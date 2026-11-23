@@ -66,14 +66,18 @@ def test_manifest_engine_ids_are_the_twelve_measured_engines_plus_the_extra_omlx
             "yunshu",
             "tf-1.2.1",
             "tf-1.1.8",
+            "tf-1.3.4",  # extras of the 2026-11-24 re-pin (fm.EXTRA_ENGINES): mirror their predecessors
             "splash-1.5.0",
+            "splash-1.7.1",
             "omlx-0.7.3",
             "omlx-0.7.3rc1",
             "omlx-0.7.4.dev1",  # extra engine (fm.EXTRA_ENGINES): mirrors omlx-0.7.3, hours outside the plan total
+            "omlx-0.8.3",
             "mlx-serve-26.11.1",
             "mlx-lm-server",
             "mlx-vlm-server",
             "llama-cpp-b12061",
+            "llama-cpp-b12651",
             "kapitsa-0.2.26",
             "kapitsa-0.2.31",
         ]

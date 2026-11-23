@@ -35,7 +35,11 @@ SOURCE_KEY = {
 ENGINE_MODE = {
     "tf-1.2.1": "dflash",
     "tf-1.1.8": "dflash",
+    "tf-1.3.4": "dflash",
     "splash-1.5.0": "dflash",
+    "splash-1.7.1": "dflash",
+    "omlx-0.8.3": "dflash",
+    "llama-cpp-b12651": "mtp",  # launch spec: --spec-type draft-mtp with the MTP GGUF (-md)
     "mlx-vlm-server": "dflash",
     "omlx-0.7.3": "dflash",
     "omlx-0.7.3rc1": "dflash",
@@ -105,6 +109,7 @@ OMLX_MTP_LINE = {
 ADD = {
     "tf-1.2.1": [ACCEPT_TF],
     "tf-1.1.8": [ACCEPT_TF],
+    "tf-1.3.4": [ACCEPT_TF],
     "splash-1.5.0": [
         {
             "kind": "acceptance_regex",
@@ -164,6 +169,7 @@ ADD = {
     "omlx-0.7.3": [OMLX_MTP_LINE],
     "omlx-0.7.3rc1": [OMLX_MTP_LINE],
     "omlx-0.7.4.dev1": [OMLX_MTP_LINE],
+    "omlx-0.8.3": [OMLX_MTP_LINE],
     "llama-cpp-b12061": [
         {
             "kind": "acceptance_regex",
@@ -201,6 +207,10 @@ SOURCE_ONLY = {
     "omlx-0.7.4.dev1",
     "llama-cpp-b12061",
     "mlx-lm-server",
+    "tf-1.3.4",
+    "splash-1.7.1",
+    "omlx-0.8.3",
+    "llama-cpp-b12651",
 }
 FAILURE_MARK = re.compile(r"could not|falls back|incompatible", re.I)
 PLACEHOLDER = re.compile(r"^(none|no |_load\(\)|n/a)", re.I)

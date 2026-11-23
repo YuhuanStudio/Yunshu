@@ -19,12 +19,14 @@
     },
     "mlx-vlm-server": {
       "latest": "0.8.0",
-      "published": null,
+      "published": "2026-11-16",
       "source": "https://pypi.org/pypi/mlx-vlm/json"
     },
     "llama-cpp": {
-      "latest": null,
-      "note": "GitHub 'latest' is v1.0.0 (2026-11-13) with no macOS arm64 asset; the usable builds are the bNNNN prereleases: not resolved"
+      "latest": "b12651",
+      "published": "2026-11-23",
+      "source": "https://api.github.com/repos/ggml-org/llama.cpp/releases (newest bNNNN with a macOS arm64 asset; GitHub 'latest' is v1.0.0 with none)",
+      "note": "the usable builds are the bNNNN prereleases; the newest one is pinned as llama-cpp-b12651"
     },
     "mlx-serve": {
       "latest": null

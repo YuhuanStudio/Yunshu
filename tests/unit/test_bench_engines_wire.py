@@ -14,7 +14,7 @@ def _launch(engine, tmp_path, ctx=1024):
 def test_mlx_vlm_server_launch_uses_dflash2_drafter(tmp_path):
     lc = _launch("mlx-vlm-server", tmp_path)
     cmd = lc.cmd
-    assert cmd[0] == be.MLXVLM_PY_0711
+    assert cmd[0] == be.MLXVLM_PY_080
     assert cmd[1:3] == ["-m", "mlx_vlm.server"]
     assert cmd[cmd.index("--model") + 1] == be.CHECKPOINT
     assert cmd[cmd.index("--port") + 1] == "18995"
@@ -57,7 +57,7 @@ def test_mlx_vlm_server_engaged_only_on_drafter_ready():
 def test_mlx_vlm_server_drafter_is_a_required_path():
     paths = be.required_paths("mlx-vlm-server")
     assert be.DRAFTER + "/config.json" in paths
-    assert be.MLXVLM_PY_0711 in paths
+    assert be.MLXVLM_PY_080 in paths
 
 
 def test_llama_cpp_b12061_launch_is_ud_q4_k_m_with_mtp_head(tmp_path):

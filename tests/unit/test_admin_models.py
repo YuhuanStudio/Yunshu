@@ -33,9 +33,12 @@ class FakeHub:
         self.first_chunk = threading.Event()
         self.gate = threading.Event()
         self.gate.set()
-        # close the gate inside the writer after the first chunk, so a test that pauses there cannot lose the race
+        # close the gate inside the writer after the first chunk of the first file that needs more than one chunk,
+        # so a test that pauses there is event-driven: the writer is provably mid-file, never between files
         self.hold_after_first = False
         self.listed = 0
+        # a writer that is slow between chunks: forces the interleaving a loaded machine produces
+        self.lag = 0.0
 
     def list_files(self, repo, revision, patterns):
         self.listed += 1
@@ -68,9 +71,15 @@ class FakeHub:
                 have += len(piece)
                 self.written += len(piece)
                 on_bytes(name, len(piece))
-                if self.hold_after_first and not self.first_chunk.is_set():
+                if (
+                    self.hold_after_first
+                    and not self.first_chunk.is_set()
+                    and have < len(data)
+                ):
                     self.gate.clear()
-                self.first_chunk.set()
+                if have < len(data) or not self.hold_after_first:
+                    self.first_chunk.set()
+                time.sleep(self.lag)
             part.rename(final)
         return out
 
@@ -141,6 +150,7 @@ def test_progress_is_visible_midway_with_rate_and_eta(env):
 def test_cancel_stops_the_transfer_and_resume_continues_it(env):
     client, hub, reg, tmp = env
     hub.chunk = 100
+    hub.lag = 0.3
     hub.hold_after_first = True
     job = client.post("/v1/yunshu/downloads", json={"repo": "org/tiny"}).json()
     assert hub.first_chunk.wait(5)

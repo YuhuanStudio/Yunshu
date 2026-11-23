@@ -245,10 +245,10 @@ def test_end_to_end_real_daemon_start_order(tmp_path):
     }
     g = [sys.executable, str(DEV / "gpuq.py")]
 
-    def submit(label, prio, tmin, secs):
+    def submit(label, prio, tmin, secs, cmd=None):
         r = subprocess.run(
             [*g, "submit", "--label", label, "--priority", str(prio), "--timeout", str(tmin),
-             "--serving-ok", "--mem-gb", "0", "--", "sleep", str(secs)],
+             "--serving-ok", "--mem-gb", "0", "--", *(cmd or ["sleep", str(secs)])],
             env=env, capture_output=True, text=True, cwd=tmp_path,
         )  # fmt: skip
         assert r.returncode == 0, r.stderr
@@ -256,9 +256,16 @@ def test_end_to_end_real_daemon_start_order(tmp_path):
 
     ids = []
     try:
-        ids.append(submit("e2e-long0", 0, 60, 4))
-        ids += [submit(f"e2e-long{n}", 0, 60, 4) for n in (1, 2, 3)]
+        # event-driven: long0 holds the GPU until the test has submitted every job AND both shorts have waited
+        # longer than GPUQ_SHORT_WAIT_S (under load the submits take seconds, so a fixed sleep let long0 finish
+        # before the shorts had queued or waited)
+        gate = tmp_path / "release-long0"
+        hold = ["sh", "-c", f"while [ ! -e {gate} ]; do sleep 0.05; done"]
+        ids.append(submit("e2e-long0", 0, 60, 4, cmd=hold))
+        ids += [submit(f"e2e-long{n}", 0, 60, 1) for n in (1, 2, 3)]
         ids += [submit(f"e2e-short{n}", -1, 5, 1) for n in (1, 2)]
+        time.sleep(1.5)  # a lower bound only: both shorts have now waited past GPUQ_SHORT_WAIT_S = 1
+        gate.write_text("go")
         deadline = time.time() + 120
         rows = {}
         while time.time() < deadline:

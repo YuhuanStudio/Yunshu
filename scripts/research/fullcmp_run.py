@@ -336,6 +336,8 @@ CONC_CTX_ENGINES = (
     "kapitsa-0.2.26",
     "kapitsa-0.2.31",
     "llama-cpp-b12061",
+    "tf-1.3.4",
+    "llama-cpp-b12651",
 )
 CTX_MARGIN = 1024  # template, system text and the warm-up requests
 
@@ -387,7 +389,7 @@ def startup_s(engine: str) -> float:
 
 # Engines whose mixed (one long + short concurrent) cell can run silent for minutes: a stall limit of
 # MIXED_SLOW_STALL_MIN applies to their mixed jobs even with heartbeats (defense in depth).
-MIXED_SLOW_ENGINES = ("mlx-vlm-server", "splash-1.5.0", "tf-1.1.8")
+MIXED_SLOW_ENGINES = ("mlx-vlm-server", "splash-1.5.0", "splash-1.7.1", "tf-1.1.8")
 MIXED_SLOW_STALL_MIN = 10.0
 MIXED_PROBE_MIN = (
     float(JB["mixed_probe_s"]["value"]) / 60.0

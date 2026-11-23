@@ -98,14 +98,25 @@ SPLASH_PY_150 = str(COMP / "splash-1.5.0/splash-1.5.0-arm64-macos26/python/bin/p
 SPLASH_LAUNCHER_150 = str(
     COMP / "splash-1.5.0/splash-1.5.0-arm64-macos26/install/launcher.py"
 )
+# 2026-11-24 re-pin: installs of the newest releases live on the Micron disk (P5Plus is nearly full)
+COMP2 = Path("/Volumes/Micron/yunshu-fullcmp/competitors-1124")
+TF_134_BIN = str(
+    COMP2 / "tensorfold-1.3.4/tensorfold-1.3.4-macos-arm64/bin/tensorfold-native"
+)
+SPLASH_PY_171 = str(COMP2 / "splash-1.7.1/splash-1.7.1-arm64-macos26/python/bin/python3")
+SPLASH_LAUNCHER_171 = str(
+    COMP2 / "splash-1.7.1/splash-1.7.1-arm64-macos26/install/launcher.py"
+)
+OMLX_BIN_083 = str(COMP2 / "venvs/omlx-0.8.3/bin/omlx")
+LLAMA_BIN_B12651 = str(COMP2 / "llama.cpp-b12651/llama-b12651/llama-server")
 OMLX_BIN_073 = str(COMP / "venvs/omlx-0.7.3/bin/omlx")
 OMLX_BIN_073RC1 = str(COMP / "venvs/omlx-0.7.3rc1/bin/omlx")
 OMLX_BIN_074DEV1 = str(COMP / "venvs/omlx-0.7.4.dev1/bin/omlx")
 MLXSERVE_BIN_26111 = str(COMP / "mlxserve-bin/26.11.1/mlx-serve-macos-arm64/mlx-serve")
 MLXLM_SERVER_BIN = str(COMP / "venvs/mlx-lm-0.32.2/bin/mlx_lm.server")
-MLXVLM_PY_0711 = str(
-    COMP / "venvs/mlx-vlm-0.7.11/bin/python"
-)  # python -m mlx_vlm.server
+MLXVLM_PY_080 = str(
+    COMP2 / "venvs/mlx-vlm-0.8.0/bin/python"
+)  # python -m mlx_vlm.server (0.8.0 since the 2026-11-24 re-pin; 0.7.11 stays in competitors/venvs)
 LLAMA_BIN_B12061 = str(COMP / "llama.cpp-b12061/llama-b12061/llama-server")
 KAPITSA_BIN_0226 = str(COMP / "kapitsa-0.2.26/kapitsa-0.2.26-darwin-arm64/kapitsa")
 # 0.2.26 self-updated to 0.2.31 inside its own directory during real-1104 (four binary shas under one label), so
@@ -425,6 +436,18 @@ ENGINES: dict[str, Engine] = {
             75.0,
         ),
         Engine(
+            "tf-1.3.4",
+            "TensorFold 1.3.4 (native Zig)",
+            "dflash",
+            "different",
+            TF_NATIVE_MODEL,
+            DRAFTER,
+            "external",
+            "TensorFold/Qwen3.8-27B-MLX-4bit + DFlash2; tf-native launch recipe plus the RAM prompt cache and the new disk prompt cache (--prompt-cache-disk), Micron install",
+            1.0,
+            75.0,
+        ),
+        Engine(
             "tf-1.1.8",
             "TensorFold 1.1.8 (native Zig, lone loop)",
             "dflash",
@@ -447,6 +470,30 @@ ENGINES: dict[str, Engine] = {
             "splash-latest HTTP recipe on the 1.5.0 binary (census: HTTP launcher flags unverified for 1.5.0)",
             1.1,
             75.0,
+        ),
+        Engine(
+            "splash-1.7.1",
+            "Splash 1.7.1",
+            "dflash",
+            "different",
+            TF_NATIVE_MODEL,
+            DRAFTER,
+            "external",
+            "launcher.py serve, DFlash2 draft, persistent SSD cache, bf16 KV, exact cached states, --max-concurrent-requests = the cell's streams (default 4), Micron install",
+            1.1,
+            75.0,
+        ),
+        Engine(
+            "omlx-0.8.3",
+            "oMLX 0.8.3",
+            "dflash",
+            "same",
+            CHECKPOINT,
+            DRAFTER,
+            "external",
+            "omlx recipe, 0.8.3 wheel venv; DFlash2 via model_settings.json (version 3); INT8-activation prefill saved off (off by default in 0.8.3)",
+            0.9,
+            60.0,
         ),
         Engine(
             "omlx-0.7.3",
@@ -511,7 +558,7 @@ ENGINES: dict[str, Engine] = {
         ),
         Engine(
             "mlx-vlm-server",
-            "mlx-vlm 0.7.11 server (DFlash2 drafter)",
+            "mlx-vlm 0.8.0 server (DFlash2 drafter, APC on)",
             "dflash",
             "same",
             CHECKPOINT,
@@ -530,6 +577,18 @@ ENGINES: dict[str, Engine] = {
             GGUF_MTP,
             "external",
             "llama-server b12061, Unsloth UD-Q4_K_M GGUF + MTP head (--spec-type draft-mtp); not the same bits as the MLX checkpoint",
+            1.0,
+            60.0,
+        ),
+        Engine(
+            "llama-cpp-b12651",
+            "llama.cpp b12651 llama-server (Metal)",
+            "mtp",
+            "different",
+            GGUF,
+            GGUF_MTP,
+            "external",
+            "llama-server b12651 (newest macOS arm64 build 2026-11-23, prerelease tag), Unsloth UD-Q4_K_M GGUF + MTP head (--spec-type draft-mtp); not the same bits as the MLX checkpoint",
             1.0,
             60.0,
         ),
@@ -561,6 +620,11 @@ ENGINES: dict[str, Engine] = {
 }
 # the legacy tfbench engines keep their old code path
 LEGACY = ("yunshu", "tf-old", "tf-new")
+LLAMA_BIN_BY_ENGINE = {
+    "llama-cpp-b12061": LLAMA_BIN_B12061,
+    "llama-cpp-b12651": LLAMA_BIN_B12651,
+}
+LLAMA_ENGINES = tuple(LLAMA_BIN_BY_ENGINE)
 
 # ---- full comparison: manifest engine ids (compsync/fullcmp-1103/manifest.jsonl) -> harness ids ----
 # "yunshu" is a LEGACY tfbench id, so the pinned-tree Yunshu row runs as "yunshu-main".
@@ -570,7 +634,11 @@ MANIFEST_ENGINES = {
     "yunshu-next": "yunshu-next",
     "tf-1.2.1": "tf-1.2.1",
     "tf-1.1.8": "tf-1.1.8",
+    "tf-1.3.4": "tf-1.3.4",
     "splash-1.5.0": "splash-1.5.0",
+    "splash-1.7.1": "splash-1.7.1",
+    "omlx-0.8.3": "omlx-0.8.3",
+    "llama-cpp-b12651": "llama-cpp-b12651",
     "omlx-0.7.3": "omlx-0.7.3",
     "omlx-0.7.3rc1": "omlx-0.7.3rc1",
     "omlx-0.7.4.dev1": "omlx-0.7.4.dev1",
@@ -620,6 +688,9 @@ WEIGHTS_CENSUS_KEY = {
     "tf-1.2.1": "qwen3.8-27b-4bit-tensorfold",
     "tf-1.1.8": "qwen3.8-27b-4bit-tensorfold",
     "splash-1.5.0": "qwen3.8-27b-4bit-tensorfold",
+    "tf-1.3.4": "qwen3.8-27b-4bit-tensorfold",
+    "splash-1.7.1": "qwen3.8-27b-4bit-tensorfold",
+    "llama-cpp-b12651": "qwen3.8-27b-gguf-unsloth",
 }
 DEFAULT_WEIGHTS_KEY = (
     "qwen3.8-27b-4bit-jundot"  # CHECKPOINT: Yunshu, oMLX, mlx-lm, mlx-vlm, mlx-serve
@@ -628,7 +699,7 @@ DEFAULT_WEIGHTS_KEY = (
 
 def launched_gguf_files(engine: str) -> list[str]:
     """GGUF files the launch loads (-m, -md); [] for MLX engines."""
-    if engine == "llama-cpp-b12061":
+    if engine in LLAMA_ENGINES:
         return [GGUF, GGUF_MTP]
     return []
 
@@ -637,7 +708,7 @@ def served_model_dir(engine: str, default: str) -> str:
     """Directory of the safetensors the launch serves (for MLX engines); default for the rest."""
     if engine in ("kapitsa-0.2.26", "kapitsa-0.2.31"):
         return KAPITSA_MODEL_DIR
-    if engine in ("tf-1.2.1", "tf-1.1.8", "splash-1.5.0"):
+    if engine in ("tf-1.2.1", "tf-1.1.8", "splash-1.5.0", "tf-1.3.4", "splash-1.7.1"):
         return TF_NATIVE_MODEL
     return default
 
@@ -721,7 +792,9 @@ def scrubbed_env(environ: dict, extra: dict | None = None) -> dict:
     return env
 
 
-def omlx_model_settings(model_id: str, a8_off: bool = False) -> dict:
+def omlx_model_settings(
+    model_id: str, a8_off: bool = False, version: int | None = None
+) -> dict:
     # mtp_enabled is written explicitly false: an absent key defaults to False in oMLX too, but
     # the written file must state it so only the DFlash2 drafter can produce MTP[uid] stats lines.
     # a8_off (0.7.4.dev1): INT8-activation prefill is on by default there (None = on); the lossless measured
@@ -734,7 +807,10 @@ def omlx_model_settings(model_id: str, a8_off: bool = False) -> dict:
     }
     if a8_off:
         settings["a8_prefill_enabled"] = False
-    return {"version": 2 if a8_off else 1, "models": {model_id: settings}}
+    return {
+        "version": version or (2 if a8_off else 1),
+        "models": {model_id: settings},
+    }
 
 
 @dataclass
@@ -976,11 +1052,16 @@ def build_launch(
             launch.cmd[0] = OMLX_BIN_BY_ENGINE[engine]
         if engine in OMLX_A8_OFF_ENGINES:
             # same model settings file, rewritten with A8 prefill saved off (settings version 2, the file version of
-            # 0.7.4.dev1); the recorded flags carry the new hash and the setting
+            # 0.7.4.dev1; 3 for 0.8.3, where A8 is off unless saved on and the file is stated explicitly anyway);
+            # the recorded flags carry the new hash and the setting
             mid = "Qwen3.8-27B-oQ4e-mtp"
             for path in list(launch.files):
                 if path.endswith("model_settings.json"):
-                    text = json.dumps(omlx_model_settings(mid, a8_off=True))
+                    text = json.dumps(
+                        omlx_model_settings(
+                            mid, a8_off=True, version=OMLX_SETTINGS_VERSION.get(engine)
+                        )
+                    )
                     launch.files[path] = text
                     launch.flags["model_settings_sha256"] = hashlib.sha256(
                         text.encode()
@@ -989,13 +1070,14 @@ def build_launch(
         elif engine == "mtplx-latest":
             launch.cmd[0] = MTPLX_BIN_LATEST
         return launch
-    if engine == "splash-1.5.0":
+    if engine in ("splash-1.5.0", "splash-1.7.1"):
+        new = engine == "splash-1.7.1"
         # Splash 1.5.0 HTTP server: its launcher serves the local TensorFold MLX directory
         # (--model-dir, offline) with the local DFlash2 drafter. No HF snapshot links needed.
         return Launch(
             [
-                SPLASH_PY_150,
-                SPLASH_LAUNCHER_150,
+                SPLASH_PY_171 if new else SPLASH_PY_150,
+                SPLASH_LAUNCHER_171 if new else SPLASH_LAUNCHER_150,
                 "serve",
                 "--model",
                 "TensorFold/Qwen3.8-27B-MLX-4bit",
@@ -1019,6 +1101,19 @@ def build_launch(
                 # ~/Library/Caches/Splash/prefix-cache, :564-571, inside the isolated HOME): automatic restore,
                 # no client call, so a user who restarts the server turns it on and the restart cell measures it
                 "--persistent-cache",
+                # 1.7.1: requests the engine runs at once = the cell's streams (default 4, range 1 to 8); cached
+                # recurrent states default to int8 codes ("a restored state can differ at near ties"): exact is the
+                # lossless configuration, the one the 1.5.0 measurements used (it had no int8 option)
+                *(
+                    [
+                        "--max-concurrent-requests",
+                        str(min(8, max(1, parallel))),
+                        "--cached-states",
+                        "exact",
+                    ]
+                    if new
+                    else []
+                ),
             ],
             scrubbed_env(
                 environ,
@@ -1029,6 +1124,15 @@ def build_launch(
                 "reasoning_effort": "none",
                 "draft": "local DFlash2",
                 "persistent_cache": "on (SSD cache kept across restarts)",
+                **(
+                    {
+                        "max_concurrent_requests": min(8, max(1, parallel)),
+                        "parallel": parallel,
+                        "cached_states": "exact (lossless; default int8)",
+                    }
+                    if new
+                    else {}
+                ),
             },
             {},
             {},
@@ -1072,6 +1176,9 @@ def build_launch(
             probe="/status",
         )
     if engine in TF_NATIVE_FAMILY:
+        # 1.3.4 adds --prompt-cache-disk DIR (a prompt cache on the SSD, kept across restarts): on, like Splash's
+        # --persistent-cache and oMLX's --paged-ssd-cache-dir, so the restart and warm cells measure each engine's cache
+        disk_cache = engine in TF_DISK_CACHE_ENGINES
         return Launch(
             [
                 TF_NATIVE_BIN_BY_ENGINE[engine],
@@ -1089,6 +1196,11 @@ def build_launch(
                 str(parallel),
                 "--context",
                 str(int(ctx_tokens)),
+                *(
+                    ["--prompt-cache-disk", str(Path(home) / "tf-prompt-cache")]
+                    if disk_cache
+                    else []
+                ),
             ],
             scrubbed_env(environ, base_env),
             # --parallel N streams, each of --context tokens (its own startup line: 'Qwen3.8-27B: 1 streams of 140000
@@ -1097,6 +1209,7 @@ def build_launch(
                 "drafter": "DFlash2 (explicit --drafter)",
                 "thinking": "off",
                 "parallel": parallel,
+                **({"prompt_cache_disk": "on (--prompt-cache-disk)"} if disk_cache else {}),
             },
             {},
             {},
@@ -1253,7 +1366,7 @@ def build_launch(
     if engine == "mlx-vlm-server":
         return Launch(
             [
-                MLXVLM_PY_0711,
+                MLXVLM_PY_080,
                 "-m",
                 "mlx_vlm.server",
                 "--model",
@@ -1280,10 +1393,10 @@ def build_launch(
             {},
             {},
         )
-    if engine == "llama-cpp-b12061":
+    if engine in LLAMA_ENGINES:
         return Launch(
             [
-                LLAMA_BIN_B12061,
+                LLAMA_BIN_BY_ENGINE[engine],
                 "-m",
                 GGUF,
                 "--host",
@@ -1392,6 +1505,10 @@ PARALLEL_FLAG = {
     "kapitsa-0.2.26": "--slots",
     "kapitsa-0.2.31": "--slots",
     "llama-cpp-b12061": "-np",
+    "llama-cpp-b12651": "-np",
+    "tf-1.3.4": "--parallel",
+    "splash-1.7.1": "--max-concurrent-requests",
+    "omlx-0.8.3": "--max-concurrent-requests",
     "omlx-0.7.3": "--max-concurrent-requests",
     "omlx-0.7.3rc1": "--max-concurrent-requests",
     "omlx-0.7.4.dev1": "--max-concurrent-requests",
@@ -1403,22 +1520,28 @@ REFSYNC_ALIASES = {
     "omlx-0.7.3": "omlx",
     "omlx-0.7.3rc1": "omlx",
     "omlx-0.7.4.dev1": "omlx",
+    "omlx-0.8.3": "omlx",
 }
 OMLX_BIN_BY_ENGINE = {
     "omlx-latest": OMLX_BIN_LATEST,
     "omlx-0.7.3": OMLX_BIN_073,
     "omlx-0.7.3rc1": OMLX_BIN_073RC1,
     "omlx-0.7.4.dev1": OMLX_BIN_074DEV1,
+    "omlx-0.8.3": OMLX_BIN_083,
 }
 # oMLX versions whose INT8-activation (A8) prefill is ON by default on M5 and changes numerics: the measured
 # configuration writes a8_prefill_enabled=false in the model settings (lossless; model_settings.py:216-222, :337-343
 # of 0.7.4.dev1). 0.7.3 and earlier default to off.
-OMLX_A8_OFF_ENGINES = frozenset({"omlx-0.7.4.dev1"})
-TF_NATIVE_FAMILY = ("tf-native", "tf-1.2.1", "tf-1.1.8")
+OMLX_A8_OFF_ENGINES = frozenset({"omlx-0.7.4.dev1", "omlx-0.8.3"})
+# model_settings.py SETTINGS_VERSION of the wheel (0.8.3: 3); absent = the 0.7.4.dev1 file version 2
+OMLX_SETTINGS_VERSION = {"omlx-0.8.3": 3}
+TF_DISK_CACHE_ENGINES = frozenset({"tf-1.3.4"})
+TF_NATIVE_FAMILY = ("tf-native", "tf-1.2.1", "tf-1.1.8", "tf-1.3.4")
 TF_NATIVE_BIN_BY_ENGINE = {
     "tf-native": TF_NATIVE_BIN,
     "tf-1.2.1": TF_121_BIN,
     "tf-1.1.8": TF_118_BIN,
+    "tf-1.3.4": TF_134_BIN,
 }
 
 
@@ -1463,12 +1586,15 @@ def detect_mode(engine: str, log: str, probe_text: str | None = None) -> str | N
         "mtplx-latest": "mtplx",
         "splash-latest": "splash",
         "splash-1.5.0": "splash",
+        "splash-1.7.1": "splash",
+        "omlx-0.8.3": "omlx",
         "omlx-0.7.3": "omlx",
         "omlx-0.7.3rc1": "omlx",
         "omlx-0.7.4.dev1": "omlx",
         "mlx-lm-server": "mlxlm",
         "mlx-vlm-server": "mlxvlm",
         "llama-cpp-b12061": "llamacpp",
+        "llama-cpp-b12651": "llamacpp",
         "llamacpp-mtp": "llamacpp",
         "fn-llamacpp-mtp": "llamacpp",
     }.get(engine, engine)
@@ -1504,7 +1630,7 @@ def detect_mode(engine: str, log: str, probe_text: str | None = None) -> str | N
         # b11565 prints no per-request speculative stats at the default log level: the MTP head file
         # loaded as the draft model, or "draft-mtp" in /props, is the engagement evidence.
         # b12061 prints per-request "draft acceptance" lines, so only a drafted reply counts there
-        loose = legacy_engine not in ("llamacpp", "llama-cpp-b12061")
+        loose = legacy_engine not in ("llamacpp", *LLAMA_ENGINES)
         if (
             (loaded_mtp and drafted)
             or (loose and loaded_mtp)
@@ -1587,7 +1713,11 @@ STATIC_VERSIONS = {
     # full comparison: exact census versions (the audit compares header version == pin)
     "tf-1.2.1": ("1.2.1", None),
     "tf-1.1.8": ("1.1.8", None),
+    "tf-1.3.4": ("1.3.4", None),
     "splash-1.5.0": ("1.5.0", None),
+    "splash-1.7.1": ("1.7.1", None),
+    "omlx-0.8.3": ("0.8.3", None),
+    "llama-cpp-b12651": ("b12651", None),
     "omlx-0.7.3": ("0.7.3", None),
     "omlx-0.7.3rc1": ("0.7.3rc1", None),
     "omlx-0.7.4.dev1": ("0.7.4.dev1", None),
@@ -1595,7 +1725,7 @@ STATIC_VERSIONS = {
     "mlx-lm-server": ("0.32.2", None),
     "kapitsa-0.2.26": ("0.2.26", None),
     "kapitsa-0.2.31": ("0.2.31", None),
-    "mlx-vlm-server": ("0.7.11", None),
+    "mlx-vlm-server": ("0.8.0", None),
     "llama-cpp-b12061": ("b12061", None),
 }
 
@@ -1666,13 +1796,26 @@ def required_paths(engine: str) -> list[str]:
             DRAFTER + "/config.json",
             TF_118_BIN,
         ],
+        "tf-1.3.4": [
+            TF_NATIVE_MODEL + "/config.json",
+            DRAFTER + "/config.json",
+            TF_134_BIN,
+        ],
+        "splash-1.7.1": [
+            SPLASH_PY_171,
+            SPLASH_LAUNCHER_171,
+            TF_NATIVE_MODEL + "/config.json",
+            DRAFTER + "/config.json",
+        ],
+        "omlx-0.8.3": common + [DRAFTER + "/config.json", OMLX_BIN_083],
+        "llama-cpp-b12651": [GGUF, GGUF_MTP, LLAMA_BIN_B12651],
         "splash-1.5.0": [
             SPLASH_PY_150,
             SPLASH_LAUNCHER_150,
             TF_NATIVE_MODEL + "/config.json",
             DRAFTER + "/config.json",
         ],
-        "mlx-vlm-server": common + [MLXVLM_PY_0711, DRAFTER + "/config.json"],
+        "mlx-vlm-server": common + [MLXVLM_PY_080, DRAFTER + "/config.json"],
         "llama-cpp-b12061": [GGUF, GGUF_MTP, LLAMA_BIN_B12061],
         "omlx-0.7.3": common + [DRAFTER + "/config.json", OMLX_BIN_073],
         "omlx-0.7.3rc1": common + [DRAFTER + "/config.json", OMLX_BIN_073RC1],

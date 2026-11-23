@@ -90,6 +90,17 @@ EXPECTED_MODE_PROBE = {
     # 2026-11-03 wiring smoke: expected modes come from bench_engines.ENGINES; the regexes are
     # filled from the real smoke log (see /Volumes/P5Plus/yunshu-build/competitors/compsync/
     # fullcmp-1103/wire_smoke.md). mlx-lm has no speculative path: its engaged mode is stock AR.
+    "tf-1.3.4": {
+        "expected_mode": "dflash",
+        "probe": "tensorfold-native serve --drafter DFLASH2_DIR (1.3.4): same serving line '[tensorfold] serving ... drafts: ...'; the 1.3.4 binary strings carry the same serving-line format, to be confirmed by its wiring smoke",
+        "log_patterns": [
+            {
+                "regex": r"drafts: DFlash2\b",
+                "confidence": "high",
+                "note": "serving line printed at startup when the DFlash2 drafter is attached (1.2.1 format; 1.3.4 unconfirmed until its smoke)",
+            },
+        ],
+    },
     "tf-1.1.8": {
         "expected_mode": "dflash",
         "probe": "tensorfold serve --drafter DFLASH2_DIR: serving line 'drafts: DFlash2 (...)' (smoke-confirmed)",
@@ -109,6 +120,43 @@ EXPECTED_MODE_PROBE = {
                 "regex": r"Decode cycles verify every row of the draft's block",
                 "confidence": "high",
                 "note": "smoke-confirmed: printed at startup once the DFlash2 draft is loaded (probe draft_weights_bytes > 0 corroborates)",
+            },
+        ],
+    },
+    "splash-1.7.1": {
+        "expected_mode": "dflash",
+        "probe": "launcher.py serve --draft-model DFlash2 (1.7.1): the message text is in the 1.7.1 engine binary ('Decode cycles verify every row of the draft's block (--verify-rows all).'); whether it prints at startup without --verify-rows all is confirmed by its wiring smoke",
+        "log_patterns": [
+            {
+                "regex": r"Decode cycles verify every row of the draft's block",
+                "confidence": "high",
+                "note": "1.5.0 smoke-confirmed startup line; present as a string in the 1.7.1 engine binary, unconfirmed in a 1.7.1 log until its smoke",
+            },
+        ],
+    },
+    "omlx-0.8.3": {
+        "expected_mode": "dflash",
+        "probe": "same as omlx-0.7.3 (0.8.3 wheel: same engine_pool branch and log line, grepped)",
+        "log_patterns": [
+            {
+                "regex": r"DFlash enabled for \S+ as a batched drafter, draft=\S+",
+                "meaning": "DFlash drafter attached as a batched drafter",
+                "confidence": "high",
+                "source": "omlx 0.8.3 engine_pool.py:4292 logger.info (grepped in the 0.8.3 wheel)",
+            },
+        ],
+    },
+    "llama-cpp-b12651": {
+        "expected_mode": "mtp",
+        "probe": (
+            "llama-server b12651 -md <MTP head> --spec-type draft-mtp. Engaged = a per-request 'draft "
+            "acceptance' line with generated > 0 (the format string is in libllama-server-impl of b12651)."
+        ),
+        "log_patterns": [
+            {
+                "regex": r"draft acceptance\s*=\s*[0-9.]+\s*\(\s*\d+ accepted /\s*[1-9]\d* generated",
+                "confidence": "high",
+                "note": "b12651 per-request speculative stats with at least one drafted token",
             },
         ],
     },
@@ -135,7 +183,7 @@ EXPECTED_MODE_PROBE = {
             {
                 "regex": r"Drafter ready; speculative decoding enabled\.",
                 "confidence": "high",
-                "note": "mlx_vlm/server/generation.py 0.7.11: drafter validated against the target",
+                "note": "mlx_vlm/server/generation.py 0.7.11 and 0.8.0 (:1256): drafter validated against the target",
             },
             {
                 "regex": r"falling back to autoregressive generation",
@@ -304,6 +352,10 @@ WEIGHT_GROUP = {
     "kapitsa-0.2.31": "qwen3.8-27b-4bit-kapitsa",
     "mlx-vlm-server": "qwen3.8-27b-4bit-jundot",
     "llama-cpp-b12061": "qwen3.8-27b-gguf-unsloth",
+    "llama-cpp-b12651": "qwen3.8-27b-gguf-unsloth",
+    "omlx-0.8.3": "qwen3.8-27b-4bit-jundot",
+    "tf-1.3.4": "qwen3.8-27b-4bit-tensorfold",
+    "splash-1.7.1": "qwen3.8-27b-4bit-tensorfold",
     # TensorFold and Splash 1.5.0 load TensorFold/Qwen3.8-27B-MLX-4bit (census key below)
     "tf-1.2.1": "qwen3.8-27b-4bit-tensorfold",
     "tf-1.1.8": "qwen3.8-27b-4bit-tensorfold",
@@ -327,6 +379,8 @@ def _date(iso) -> str | None:
 
 
 COMP = "/Volumes/P5Plus/yunshu-build/competitors"
+# installs of the 2026-11-24 re-pin (the P5Plus disk is nearly full)
+COMP2 = "/Volumes/Micron/yunshu-fullcmp/competitors-1124"
 
 # Install path of the file each engine is launched from (the audit's pinned binary). The census
 # gives the release archive digest; the harness header records sha256 of the launched file, so the
@@ -334,6 +388,10 @@ COMP = "/Volumes/P5Plus/yunshu-build/competitors"
 INSTALL = {
     "tf-1.2.1": f"{COMP}/tensorfold-<ver>/tensorfold-<ver>-macos-arm64/bin/tensorfold-native",
     "tf-1.1.8": f"{COMP}/tensorfold-<ver>/tensorfold-<ver>-macos-arm64/bin/tensorfold-native",
+    "tf-1.3.4": f"{COMP2}/tensorfold-<ver>/tensorfold-<ver>-macos-arm64/bin/tensorfold-native",
+    "splash-1.7.1": f"{COMP2}/splash-1.7.1/splash-1.7.1-arm64-macos26/python/bin/python3",
+    "omlx-0.8.3": f"{COMP2}/venvs/omlx-0.8.3/bin/omlx",
+    "llama-cpp-b12651": f"{COMP2}/llama.cpp-b12651/llama-b12651/llama-server",
     # launched as `<bundled python> install/launcher.py serve`: the pinned file is the interpreter
     "splash-1.5.0": f"{COMP}/splash-1.5.0/splash-1.5.0-arm64-macos26/python/bin/python3",
     "omlx-0.7.3": f"{COMP}/venvs/omlx-0.7.3/bin/omlx",
@@ -342,7 +400,7 @@ INSTALL = {
     "mlx-serve-26.11.1": f"{COMP}/mlxserve-bin/26.11.1/mlx-serve-macos-arm64/mlx-serve",
     "mlx-lm-server": f"{COMP}/venvs/mlx-lm-0.32.2/bin/mlx_lm.server",
     # launched as `<venv python> -m mlx_vlm.server`: the pinned file is the interpreter
-    "mlx-vlm-server": f"{COMP}/venvs/mlx-vlm-0.7.11/bin/python",
+    "mlx-vlm-server": f"{COMP2}/venvs/mlx-vlm-0.8.0/bin/python",
     "llama-cpp-b12061": f"{COMP}/llama.cpp-b12061/llama-b12061/llama-server",
     "kapitsa-0.2.26": f"{COMP}/kapitsa-0.2.26/kapitsa-0.2.26-darwin-arm64/kapitsa",
     # a read-only copy: 0.2.26's own directory self-updated to 0.2.31 during real-1104
@@ -492,6 +550,38 @@ def build_pins(census: dict, pin: dict, sha_of=file_sha256, git_head=None) -> di
             "release archive",
             sha_of,
         ),
+        "tf-1.3.4": _pin(
+            "tf-1.3.4",
+            "1.3.4",
+            _date(tf["release_dates"]["1.3.4"]),
+            tf["sha256"]["1.3.4 tarball"],
+            "release archive",
+            sha_of,
+        ),
+        "splash-1.7.1": _pin(
+            "splash-1.7.1",
+            "1.7.1",
+            _date(sp["release_dates"]["1.7.1"]),
+            sp["sha256"]["1.7.1 tarball"],
+            "release archive",
+            sha_of,
+        ),
+        "omlx-0.8.3": _pin(
+            "omlx-0.8.3",
+            "0.8.3",
+            _date(om["release_dates"]["0.8.3"]),
+            om["sha256"]["0.8.3 wheel cp313"],
+            "wheel",
+            sha_of,
+        ),
+        "llama-cpp-b12651": _pin(
+            "llama-cpp-b12651",
+            "b12651",
+            _date(lc["release_dates"]["b12651"]),
+            lc["sha256"]["b12651 macos-arm64 tarball"],
+            "release archive",
+            sha_of,
+        ),
         "splash-1.5.0": _pin(
             "splash-1.5.0",
             "1.5.0",
@@ -542,9 +632,9 @@ def build_pins(census: dict, pin: dict, sha_of=file_sha256, git_head=None) -> di
         ),
         "mlx-vlm-server": _pin(
             "mlx-vlm-server",
-            "0.7.11",
-            _date(vl["latest_date"]),
-            vl["sha256"]["mlx_vlm-0.7.11-py3-none-any.whl (PyPI digest)"],
+            "0.8.0",
+            _date(vl["release_dates"]["0.8.0"]),
+            vl["sha256"]["mlx_vlm-0.8.0-py3-none-any.whl (PyPI digest)"],
             "wheel",
             sha_of,
         ),

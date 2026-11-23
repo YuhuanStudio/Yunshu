@@ -40,7 +40,10 @@ import tfbench  # noqa: E402
 # Re-pinned 2026-11-07: mlx-lm-server thinking-on cells are unsupported (census reasoning_split false, audit fixes 5b2e17d50)
 # and kapitsa-0.2.31 (pinned re-run of kapitsa-0.2.26, an EXTRA engine: the other engines' bytes did not move with it).
 # Re-pinned 2026-11-17: the B5 (agent) batch was removed (approved DROP): its rows and its server-boot costs are gone, the cuts follow
-REAL_MANIFEST_SHA = "2670f698fa5fa829a4e4509789d3f8fde8789adb18e657eb17b2d2195ccd9ac1"
+# Re-pinned 2026-11-24: splash-1.7.1, tf-1.3.4, omlx-0.8.3 and llama-cpp-b12651 added as EXTRA engines (rows mirror their
+# predecessors) and mlx-vlm-server re-pinned in place to 0.8.0: the only change to an existing row is its engine_version
+# (REAL_MANIFEST_SHA_12 below still holds once that version is normalised back to 0.7.11)
+REAL_MANIFEST_SHA = "f9c46f261f44d9625fc764ffd53f3ce203c2bfdd941c23cb5a88359c22f87c47"
 REAL_MANIFEST_SHA_12 = (
     "e597748c453e2f1f8ec7d6d1b46b2a75426e2410be8b97e01d4a37bde517ab3e"
 )
@@ -62,10 +65,13 @@ def test_the_extra_engine_leaves_every_other_rows_bytes_unchanged():
     hours are outside the plan total, its cut decisions mirror omlx-0.7.3): adding it changes no other cell."""
     rows, _meta = fm.build_rows()
     fm.apply_cuts(rows, out=io.StringIO())
+    kept = [dict(r) for r in rows if r["engine"] not in fm.EXTRA_ENGINES]
+    for r in kept:
+        if r["engine"] == "mlx-vlm-server":
+            r["engine_version"] = "0.7.11"  # the 2026-11-24 in-place re-pin to 0.8.0 is the only change
     data = b"".join(
         (json.dumps(r, sort_keys=True, ensure_ascii=False) + "\n").encode()
-        for r in rows
-        if r["engine"] not in fm.EXTRA_ENGINES
+        for r in kept
     )
     assert hashlib.sha256(data).hexdigest() == REAL_MANIFEST_SHA_12
 

@@ -213,6 +213,17 @@ ENGINE_PERF = {
             "1K code not run in cmp-1102 (prose only)",
         ],
     ),
+    "tf-1.3.4": dict(
+        full=False,
+        **TF120,
+        slow=None,
+        ready_s=17.5,
+        source="cmp-1102 tf-1.2.0 constants (1.3.4 not measured)",
+        assumed=[
+            "1.3.4 not measured: 1.2.0 constants",
+            "1K code not run in cmp-1102 (prose only)",
+        ],
+    ),
     "tf-1.1.8": dict(
         full=False,
         **TF118,
@@ -233,6 +244,28 @@ ENGINE_PERF = {
         assumed=[
             "1.5.0 not measured: 1.4.1 constants",
             "ready_s from 1.4.1 (cold-start heavy)",
+        ],
+    ),
+    "splash-1.7.1": dict(
+        full=False,
+        **SPLASH141,
+        slow=None,
+        ready_s=75.9,
+        source="cmp-1102 splash 1.4.1 constants (1.7.1 not measured); ready_s 75.9 is the 1.4.1 median",
+        assumed=[
+            "1.7.1 not measured: 1.4.1 constants",
+            "ready_s from 1.4.1 (cold-start heavy)",
+        ],
+    ),
+    "omlx-0.8.3": dict(
+        full=False,
+        **OMLX_RC,
+        slow=OMLX_SLOW_POINTS,
+        ready_s=3.3,
+        source="cmp-1102 omlx v0.7.3rc1 constants (0.8.3 not measured); slowdown snapshot014 0.7.0",
+        assumed=[
+            "0.8.3 not measured: rc1 constants",
+            "slowdown from oMLX 0.7.0 (snapshot014)",
         ],
     ),
     "omlx-0.7.3": dict(
@@ -292,7 +325,7 @@ ENGINE_PERF = {
         **NO_MEASUREMENT,
         slow=None,
         ready_s=6.1,
-        source="ASSUMED: no run (mlx-vlm 0.7.11 server); Yunshu curve",
+        source="ASSUMED: no run (mlx-vlm 0.8.0 server); Yunshu curve",
         assumed=["no measurement; Yunshu curve", "ready_s from Yunshu"],
     ),
     "llama-cpp-b12061": dict(
@@ -301,6 +334,17 @@ ENGINE_PERF = {
         slow=None,
         ready_s=6.1,
         source="ASSUMED: no run (b12061, UD-Q4_K_M GGUF); Yunshu curve",
+        assumed=[
+            "no measurement; Yunshu curve",
+            "GGUF UD-Q4_K_M is not the MLX checkpoint",
+        ],
+    ),
+    "llama-cpp-b12651": dict(
+        full=False,
+        **NO_MEASUREMENT,
+        slow=None,
+        ready_s=6.1,
+        source="ASSUMED: no run (b12651, UD-Q4_K_M GGUF); Yunshu curve",
         assumed=[
             "no measurement; Yunshu curve",
             "GGUF UD-Q4_K_M is not the MLX checkpoint",
@@ -483,11 +527,30 @@ ENGINES = {
             "not passed by the harness launch)"
         ),
     ),
+    "tf-1.3.4": dict(
+        label="TensorFold 1.3.4 (tf-native, latest)",
+        version="1.3.4",
+        supported=True,
+        # disk tier ON: the launch passes --prompt-cache-disk DIR (new in 1.3.x; serve --help), a restart cell
+        # measures whether the relaunched server restores from it
+        caps=dict(anthropic=True, responses=True, images=False, disk_cache=True),
+        images_reason=(
+            "TensorFold refuses image input as launched unless --vision is passed (census, 1.2.1: 'this server "
+            "accepts text parts only'); the harness launch does not pass it"
+        ),
+    ),
     "splash-1.5.0": dict(
         label="Splash 1.5.0",
         version="1.5.0 (arm64-macos26)",
         supported=True,
         # disk tier ON: the launch passes --persistent-cache (server/serve_options.py:555-562): automatic, no client call
+        caps=dict(anthropic=True, responses=True, disk_cache=True),
+    ),
+    "splash-1.7.1": dict(
+        label="Splash 1.7.1",
+        version="1.7.1 (arm64-macos26)",
+        supported=True,
+        # disk tier ON: --persistent-cache; cached states exact (the default is int8 codes, which can differ at near ties)
         caps=dict(anthropic=True, responses=True, disk_cache=True),
     ),
     "omlx-0.7.3": dict(
@@ -512,6 +575,13 @@ ENGINES = {
         # model_settings.py:216-222; it changes numerics, model_settings.py:337-343)
         caps=dict(anthropic=True, responses=True, disk_cache=True),
     ),
+    "omlx-0.8.3": dict(
+        label="oMLX 0.8.3",
+        version="0.8.3 (wheel cp313)",
+        supported=True,
+        # disk tier ON (--paged-ssd-cache-dir); A8 prefill is off unless saved on (model_settings.py), saved off anyway
+        caps=dict(anthropic=True, responses=True, disk_cache=True),
+    ),
     "mlx-serve-26.11.1": dict(
         label="mlx-serve 26.11.1",
         version="26.11.1",
@@ -534,7 +604,7 @@ ENGINES = {
     ),
     "mlx-vlm-server": dict(
         label="mlx-vlm server (stock)",
-        version="0.7.11",
+        version="0.8.0",
         supported=True,
         # prefix cache ON via APC_ENABLED=1 (server/runtime_config.py:76,:360); disk persistence is then default on
         # (:78-91, :322)
@@ -557,6 +627,22 @@ ENGINES = {
             "no automatic disk tier: the prompt cache is RAM (--cache-ram, default 8192 MiB; llama-server --help); "
             "--slot-save-path (default: disabled; llama-server --help) only saves a slot's KV when a client calls "
             "the slot save / restore endpoints, which a normal OpenAI client never does"
+        ),
+    ),
+    "llama-cpp-b12651": dict(
+        label="llama.cpp llama-server b12651 (Metal, UD-Q4_K_M GGUF)",
+        version="b12651",
+        supported=True,
+        caps=dict(anthropic=True, responses=True, disk_cache=False, images=False),
+        images_reason=(
+            "unsupported in this run (mmproj not provisioned; llama.cpp supports images with --mmproj and "
+            "unsloth/Qwen3.8-27B-GGUF publishes mmproj-F16.gguf and mmproj-BF16.gguf, HF API listing 2026-11-04; "
+            "follow-up: provision and rerun)"
+        ),
+        disk_reason=(
+            "no automatic disk tier: the prompt cache is RAM (--cache-ram, default 8192 MiB; llama-server --help, "
+            "b12651); --slot-save-path only saves a slot's KV when a client calls the slot save / restore endpoints, "
+            "which a normal OpenAI client never does"
         ),
     ),
     "lmstudio": dict(
@@ -617,7 +703,14 @@ BATCH_NAMES = {
 # the manifest (their restart cells are 'unsupported') and the audit (a restart cell that ran anyway shows
 # cached=0 as an expected, labelled outcome; cached>0 would contradict the evidence and fails).
 NO_DISK_TIER = {k: v["disk_reason"] for k, v in ENGINES.items() if v.get("disk_reason")}
-TOP_ENGINES = {"yunshu", "tf-1.2.1", "splash-1.5.0", "mlx-serve-26.11.1"}
+TOP_ENGINES = {
+    "yunshu",
+    "tf-1.2.1",
+    "splash-1.5.0",
+    "mlx-serve-26.11.1",
+    "tf-1.3.4",
+    "splash-1.7.1",
+}
 
 
 def cell_status(eng, sp):
@@ -903,6 +996,10 @@ SMOKE_CONC_SKIP = (
     "omlx-0.7.4.dev1",
     "kapitsa-0.2.31",
     "yunshu-next",
+    "tf-1.3.4",
+    "splash-1.7.1",
+    "omlx-0.8.3",
+    "llama-cpp-b12651",
 )  # no concurrent path (census) / extra engine: own smoke
 
 
@@ -1032,11 +1129,25 @@ CUT_MIRROR = {
     "yunshu-next": "yunshu",
     "omlx-0.7.4.dev1": "omlx-0.7.3",
     "kapitsa-0.2.31": "kapitsa-0.2.26",
+    "tf-1.3.4": "tf-1.2.1",
+    "splash-1.7.1": "splash-1.5.0",
+    "omlx-0.8.3": "omlx-0.7.3",
+    "llama-cpp-b12651": "llama-cpp-b12061",
 }
 # Engines added after the plan was sized: their rows mirror another engine's cells and cut decisions, and their hours
 # are NOT part of the planned total (the cut step is decided by the original engine set, so adding an engine never
 # changes which cells the other engines run). Their cost is reported separately.
-EXTRA_ENGINES = frozenset({"omlx-0.7.4.dev1", "kapitsa-0.2.31", "yunshu-next"})
+EXTRA_ENGINES = frozenset(
+    {
+        "omlx-0.7.4.dev1",
+        "kapitsa-0.2.31",
+        "yunshu-next",
+        "tf-1.3.4",
+        "splash-1.7.1",
+        "omlx-0.8.3",
+        "llama-cpp-b12651",
+    }
+)
 
 
 def apply_cuts(rows, out=sys.stdout):
@@ -1221,6 +1332,10 @@ WIRE_1108_SKIP = {
     "omlx-0.7.4.dev1": "added later: its own wiring smoke (wire_omlx074_rows)",
     "kapitsa-0.2.31": "pinned re-run of kapitsa-0.2.26: the 0.2.26 rows carry the wiring evidence",
     "yunshu-next": "added later: same server as yunshu-pb2 (its wiring rows carry the evidence); cells chosen by --next-cells",
+    "tf-1.3.4": "re-pin 2026-11-24 of tf-1.2.1: its wiring smoke is a pre-batch step (new launch flag --prompt-cache-disk)",
+    "splash-1.7.1": "re-pin 2026-11-24 of splash-1.5.0: its wiring smoke is a pre-batch step (new flags --max-concurrent-requests, --cached-states)",
+    "omlx-0.8.3": "re-pin 2026-11-24 of omlx-0.7.3: its wiring smoke is a pre-batch step (settings file version 3)",
+    "llama-cpp-b12651": "re-pin 2026-11-24 of llama-cpp-b12061: same flags, wiring smoke is a pre-batch step",
 }
 
 

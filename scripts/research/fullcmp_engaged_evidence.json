@@ -506,6 +506,145 @@
       "log_source": "server stderr/log at INFO (settings.py:195 default log_level='info'; OMLX_LOG_LEVEL overrides). Per-request lines are INFO, so default logging shows them. No --metrics flag needed.",
       "notes": "from engaged_evidence_others.json; configured mode dflash; How to turn on: per model, model_settings dflash_enabled=true + dflash_draft_model=<path> (or bundled draft), or mtp_enabled=true; both default false, so an unset config is AR. Cost: the log formatting runs after finish and reads Python counters; no added GPU sync in the log function itself (not profiled; if a profile shows a delta, mark the timed run as log-off and use the same regex on a profile",
       "confidence": "source-only: high for the source-level format and that the lines are emitted (read from 0.7.3 and rc1 source); none for live output (no run). Needs one real request to confirm the regex on the wire."
+    },
+    "tf-1.3.4": {
+      "modes": {
+        "dflash": {
+          "evidence": [
+            {
+              "kind": "log_regex",
+              "pattern_or_path": "\\[tensorfold\\] serving \\S+ at \\S+ \\(.*drafts: DFlash2 \\(([^)]+)\\)",
+              "source_ref": "tensorfold-native 1.2.1 binary, string 'drafts: ' + serving format '[tensorfold] serving  at http:///v1 (sampling: ; drafts: ; context: ; loaded in s)' (strings hit at byte 9569508). Harness: bench_engines.detect_mode TF_NATIVE_FAMILY branch 'drafts: DFlash2\\b' (scripts/research/bench_engines.py, detect_mode). [re-pin 2026-11-24: copied from the predecessor; the format strings were re-checked in the new release (see HANDOFF), no live log of this version yet, the wiring smoke supplies the real lines]",
+              "real_example": "[tensorfold] serving Qwen3.8-27B-MLX-4bit at http://127.0.0.1:18990/v1 (sampling: temperature 1.0, top_k 20, top_p 0.95; drafts: DFlash2 (/Volumes/P5Plus/models/incoai/Qwen3.8-27B-DFlash2); context: 140000; loaded in 14.9s)",
+              "negative_example": "Not captured on disk. Expected: the serving line shows no 'drafts: DFlash2' (e.g. launched with --no-drafts or no --drafter), and the startup line 'Qwen3.8-27B: ... DFlash2 drafts for one of them' is absent. Unverified; needs one AR run.",
+              "per_request": false,
+              "startup_sufficient": false,
+              "real_log": "/Volumes/Micron/yunshu-fullcmp/wire-1103-work/all6/tfout/out/server-tf-1.2.1-decode-0.log"
+            },
+            {
+              "kind": "acceptance_regex",
+              "pattern_or_path": "\\[tensorfold\\] done chatcmpl-\\S+ prompt=(?P<prompt>\\d+) .*? rounds=\\d+ accepted=(?P<accepted>\\d+)/(?P<drafted>\\d+)",
+              "group": "accepted",
+              "min": 0,
+              "per_request": true,
+              "startup_sufficient": false,
+              "source_ref": "engaged_evidence_tf_splash.json tf-1.2.1 acceptance_stat; real line '[tensorfold] done ... rounds=1 accepted=9/15' in wire-1103 logs [re-pin 2026-11-24: copied from the predecessor; the format strings were re-checked in the new release (see HANDOFF), no live log of this version yet, the wiring smoke supplies the real lines]",
+              "real_example": "[tensorfold] done chatcmpl-a9307583010044733e184f6f6c375f62 prompt=15 cached=0 thinking=False effort=none tokens=10 sha=e94588627640 finish=stop rounds=1 accepted=9/15 ttft=0.037 decode=0.043 elapsed=0.080 queued=0.000 tok/s=209.2",
+              "negative_example": "[tensorfold] done … rounds=1 accepted=0/15 …",
+              "real_log": "/Volumes/Micron/yunshu-fullcmp/wire-1104/tf-1.2.1/SMOKE.smoke-core.tf-1.2.1.1K.c1.code.o64.single.th-off.none.greedy.v0-r0.server.log"
+            }
+          ],
+          "fallback": [
+            "the drafter could not start"
+          ]
+        }
+      },
+      "log_source": "Engine stdout, full file: <out>/server-tf-1.2.1-<tag>-N.log (tfbench Srv Popen stdout=). Per-cell slice <cell>.server.log is the byte range AFTER start_server, so the serving/drafts line is NOT in the slice; read the full server-*.log for startup evidence. Per-request 'done' lines are in the slice. The smoke-v2 session row shows server_log None and engine_probe None (older harness), so the wire-1103 slice path was not exercised for tf-1.2.1.",
+      "notes": "from engaged_evidence_tf_splash.json; configured mode dflash; Per request use the done-line regex (acceptance_stat, accepted>0 with rounds>0 = spec engaged). Note accepted=49/228 means 49 of 228 drafted tokens accepted (21%) over 17 rounds. The TF benchmark tool itself prints 'A drafter was passed, but the server drafted no tokens: this run does not show that the drafter ran' (byte 13280731), i.e. TF treats zero drafted tokens as not-engaged. A /metrics endp",
+      "confidence": "source-only: re-pin of tf-1.2.1, no live log of the new version yet"
+    },
+    "splash-1.7.1": {
+      "modes": {
+        "dflash": {
+          "evidence": [
+            {
+              "kind": "metrics",
+              "pattern_or_path": "GET http://127.0.0.1:<port>/metrics (Prometheus text): splash_drafted_tokens_total, splash_accepted_draft_tokens_total, splash_draft_acceptance_ratio, splash_decode_cycle_milliseconds_total. Per request = delta of the counters before/after.",
+              "source_ref": "server/server.py:569-574 (path == '/metrics' -> prometheus_metrics(self.server.status())); server/metrics.py:182-184 (splash_drafted_tokens_total -> metrics.drafted_tokens, splash_accepted_draft_tokens_total -> metrics.accepted_draft_tokens, splash_draft_acceptance_ratio -> metrics.draft_acceptance_rate). [re-pin 2026-11-24: copied from the predecessor; the format strings were re-checked in the new release (see HANDOFF), no live log of this version yet, the wiring smoke supplies the real lines]",
+              "real_example": "idle status JSON captured in wire-1103 session row engine_probe (GET /status, after the 1K decode cells): \"metrics\":{... \"drafted_tokens\":0,\"accepted_draft_tokens\":0,\"draft_acceptance_rate\":0, ... \"decode_cycle_ms\":0 ...}, \"draft_weights_bytes\":1266647040, \"draft_context\":{...}",
+              "negative_example": "drafted_tokens delta == 0 across a request = drafter not used (AR). Idle values are all 0 and are not a per-request proof.",
+              "per_request": true,
+              "startup_sufficient": false
+            },
+            {
+              "kind": "log_regex",
+              "pattern_or_path": "Decode cycles verify every row of the draft's block \\(--verify-rows (auto|all)",
+              "source_ref": "engine/splash native binary, string at byte 2460245/2460318 ('Decode cycles verify every row of the draft's block'). Python launcher forwards --draft-model (install/launcher.py:139, 162). [re-pin 2026-11-24: copied from the predecessor; the format strings were re-checked in the new release (see HANDOFF), no live log of this version yet, the wiring smoke supplies the real lines]",
+              "real_example": "00:04:46 Decode cycles verify every row of the draft's block (--verify-rows auto, as /Volumes/P5Plus/models/TensorFold/Qwen3.8-27B-MLX-4bit is dense).",
+              "negative_example": "not captured; expected absent without --draft-model (unverified). Also startup-only: a drafter can load and draft nothing.",
+              "per_request": false,
+              "startup_sufficient": false,
+              "real_log": "/Volumes/Micron/yunshu-fullcmp/wire-1103-work/splash-1.5.0/tfout/out/server-splash-1.5.0-decode-0.log"
+            },
+            {
+              "kind": "acceptance_regex",
+              "pattern_or_path": "Done · input (?P<prompt>[\\d,]+)(?: · (?:(?! · )[^\\n])+)*? · output [\\d,]+(?: · (?:(?! · )[^\\n])+)*? · (?P<tpc>[\\d.]+) tok/cycle",
+              "group": "tpc",
+              "min": 1.0,
+              "per_request": true,
+              "startup_sufficient": false,
+              "source_ref": "engaged_evidence_tf_splash.json splash-1.5.0 'tok/cycle' line; real line 'Done · input 15 · cached 0 · output 10 · TTFT 0.2s · 118.5 tok/s · 4.5 tok/cycle' [re-pin 2026-11-24: copied from the predecessor; the format strings were re-checked in the new release (see HANDOFF), no live log of this version yet, the wiring smoke supplies the real lines]",
+              "real_example": "00:06:09 Done · input 15 · cached 0 · output 10 · TTFT 0.2s · 118.5 tok/s · 4.5 tok/cycle",
+              "negative_example": "… · 1.0 tok/cycle",
+              "real_log": "/Volumes/Micron/yunshu-fullcmp/wire-1103-work/splash-1.5.0/tfout/out/server-splash-1.5.0-decode-0.log"
+            }
+          ],
+          "fallback": []
+        }
+      },
+      "log_source": "Engine stdout (launcher.py serve -> native engine). The harness Popen writes stdout to <out>/server-splash-1.5.0-<tag>-N.log (tfbench.py Srv). Per-cell slice DOES exist on wire-1103: Micron/yunshu-fullcmp/wire-1103/splash-1.5.0/SMOKE.smoke-core.splash-1.5.0.1K.c1.code.o64.single.th-off.none.greedy.v0-r0.server.log (8 lines, Started/Done only; startup lines are before log_start and are only in wire-1103-work/splash-1.5.0/tfout/out/server-splash-1.5.0-decode-0.log). The missing slice in wire-1103-work is only because the work dir holds the full log; the slice is written to --raw-root wire-1103. Splash does not write request logs to its own dir: its crash traces go to $HOME/Library/Logs/Splash/crash (serve_options/crash_trace, HOME is isolated per cell), and its SSD cache is under /Volumes/P5Plus/yunshu-gpuq/tmp/<job> (not logs).",
+      "notes": "from engaged_evidence_tf_splash.json; configured mode dflash; Harness weakness: bench_engines.detect_mode 'splash' branch (repo bench_engines.py:887) returns dflash if the substring 'draft' occurs in the /status probe text. Real /status contains draft_* keys (draft_weights_bytes, draft_context, idle_draft_rings) even at idle, so the check is not evidence of a request using the drafter. Replace it with the per-request signal: 'tok/cycle' > 1.0 in the Done lin",
+      "confidence": "source-only: re-pin of splash-1.5.0, no live log of the new version yet"
+    },
+    "omlx-0.8.3": {
+      "modes": {
+        "dflash": {
+          "evidence": [
+            {
+              "kind": "log_regex",
+              "pattern_or_path": "DFlash enabled for (?P<model>\\S+) as a batched drafter, draft=(?P<draft>\\S+)",
+              "source_ref": "/Volumes/P5Plus/yunshu-build/competitors/venvs/omlx-0.7.3/.../engine_pool.py:4189 (load-time intent, after dflash_draft_for resolves a draft); follow with 'DFlash drafter loaded: path=.. kind=.. block=..' at speculative/dflash/__init__.py:231 [0.7.4.dev1: patches/mlx_lm_mtp/batch_generator.py is byte-identical to 0.7.3 and the server.py Chat completion line text is identical (diff of the two wheels); engine_pool.py DFlash line moved to :4222; no live 0.7.4.dev1 log captured yet: the wiring smoke supplies the real lines] [re-pin 2026-11-24: copied from the predecessor; the format strings were re-checked in the new release (see HANDOFF), no live log of this version yet, the wiring smoke supplies the real lines]",
+              "real_example": "2026-11-04 00:35:05,887 - omlx.engine_pool - INFO - DFlash enabled for Qwen3.8-27B-oQ4e-mtp as a batched drafter, draft=/Volumes/P5Plus/models/incoai/Qwen3.8-27B-DFlash2",
+              "negative_example": "'DFlash enabled for X but no draft model is set; loading without DFlash' (engine_pool.py:4171) or 'DFlash is not supported for X (model_type=..., engine=...); loading without DFlash' (engine_pool.py:4178)",
+              "per_request": false,
+              "startup_sufficient": false
+            },
+            {
+              "kind": "acceptance_regex",
+              "pattern_or_path": "MTP\\[(?P<uid>[^\\]]+)\\](?=[^\\n]* finish=(?P<finish>\\S+))(?=[^\\n]* tokens=(?P<tokens>\\d+))(?=[^\\n]* cycles=(?P<cycles>\\d+))(?=[^\\n]* tok/cycle=(?P<tpc>[\\d.]+))(?=[^\\n]* accept=(?P<accepted>\\d+)/(?P<drafted>\\d+))(?:(?=[^\\n]* accept=\\d+/\\d+ \\((?P<rate>[^)]+)\\))|)[^\\n]*",
+              "group": "accepted",
+              "min": 0,
+              "request_line": "Chat completion: model=\\S+, (?P<tokens>[\\d,]+) tokens in [^\\n]*?prompt: (?P<prompt>[\\d,]+), finish_reason=[a-z_-]+",
+              "match_tokens": true,
+              "token_tolerance": 0,
+              "coverage_tolerance": 8,
+              "per_request": true,
+              "startup_sufficient": false,
+              "source_ref": "serving_path_vlm_omlx.json omlx_0.7.3_and_rc1.per_request_line; batch_generator.py:3950-3995 [0.7.4.dev1: patches/mlx_lm_mtp/batch_generator.py is byte-identical to 0.7.3 and the server.py Chat completion line text is identical (diff of the two wheels); engine_pool.py DFlash line moved to :4222; no live 0.7.4.dev1 log captured yet: the wiring smoke supplies the real lines] [re-pin 2026-11-24: copied from the predecessor; the format strings were re-checked in the new release (see HANDOFF), no live log of this version yet, the wiring smoke supplies the real lines]",
+              "real_example": "2026-11-04 00:35:15,827 - omlx.patches.mlx_lm_mtp.batch_generator - INFO - MTP[0] finish=length tokens=16 cycles=6 tok/cycle=2.67 accept=8/14 (57.1%) depth[d1=5/6,d2=3/5,d3=0/3,d4=0/0,d5=0/0,d6=0/0,d7=0/0] emits[init=2,draft=8,bonus=0,verify=6] timing[backbone=287.7ms mtp=21.9ms sample=0.5ms cache=5.3ms]",
+              "negative_example": "MTP[0] ... accept=0/7 (0.0%)"
+            }
+          ],
+          "fallback": []
+        }
+      },
+      "log_source": "server stderr/log at INFO (settings.py:195 default log_level='info'; OMLX_LOG_LEVEL overrides). Per-request lines are INFO, so default logging shows them. No --metrics flag needed.",
+      "notes": "from engaged_evidence_others.json; configured mode dflash; How to turn on: per model, model_settings dflash_enabled=true + dflash_draft_model=<path> (or bundled draft), or mtp_enabled=true; both default false, so an unset config is AR. Cost: the log formatting runs after finish and reads Python counters; no added GPU sync in the log function itself (not profiled; if a profile shows a delta, mark the timed run as log-off and use the same regex on a profile",
+      "confidence": "source-only: re-pin of omlx-0.7.4.dev1, no live log of the new version yet"
+    },
+    "llama-cpp-b12651": {
+      "modes": {
+        "mtp": {
+          "evidence": [
+            {
+              "kind": "acceptance_regex",
+              "pattern_or_path": "prompt eval time =[^\\n]*?/\\s*[\\d,]+ tokens[\\s\\S]{0,700}?draft acceptance = [\\d.]+ \\(\\s*(?P<accepted>\\d+) accepted\\s*/\\s*\\d+ generated\\)",
+              "group": "accepted",
+              "min": 0,
+              "per_request": true,
+              "startup_sufficient": false,
+              "source_ref": "engaged_evidence_vlm_llama.json llama-cpp 'draft acceptance' line; the same format tfbench.detect_mode reads (b12061 prints it per request) [re-pin 2026-11-24: copied from the predecessor; the format strings were re-checked in the new release (see HANDOFF), no live log of this version yet, the wiring smoke supplies the real lines]",
+              "real_example": "0.02.942.612 I slot print_timing: id  0 | task 0 | prompt eval time =     219.78 ms /    15 tokens (   14.65 ms per token,    68.25 tokens per second)\n0.02.942.614 I slot print_timing: id  0 | task 0 |        eval time =     173.54 ms /    10 tokens (   19.28 ms per token,    51.86 tokens per second)\n0.02.942.614 I slot print_timing: id  0 | task 0 |       total time =     393.32 ms /    25 tokens\n0.02.942.615 I slot print_timing: id  0 | task 0 |    graphs reused =          2\n0.02.942.615 I slot print_timing: id  0 | task 0 |   graph reallocs =          0    /     0        (same size) / (changed size)\n0.02.942.617 I slot print_timing: id  0 | task 0 | draft acceptance = 0.77778 (    7 accepted /     9 generated), mean len =  3.33",
+              "negative_example": "draft acceptance = 0.00 (0 accepted / 4 generated)",
+              "real_log": "/Volumes/Micron/yunshu-fullcmp/wire-1105-work/all/tfout/out/server-llama-cpp-b12061-decode-0.log"
+            }
+          ],
+          "fallback": []
+        }
+      },
+      "log_source": "llama-server stderr (default text log; --log-jsonl available). Enable: --metrics for the endpoint (help: 'enable prometheus compatible metrics endpoint'); verbosity via -lv/--log-verbosity (default unverified for slot INFO lines). The scrape and log line add no GPU sync if done outside the timed window; the timings object is always returned.",
+      "notes": "from engaged_evidence_vlm_llama.json; configured mode mtp; Requested spec types are in --help: --spec-type none,draft-simple,draft-eagle3,draft-mtp,draft-dflash,draft-dspark,ngram-*. For the MTP lane the drafter is -md <mtp GGUF> (census: mtp-Qwen3.8-27B-Q4_0.gguf). Recommended combined evidence for a per-request verdict: timings.draft_n_accepted > 0 in the response plus the 'draft acceptance' line; the metrics endpoint is the fallback when the response i",
+      "confidence": "source-only: re-pin of llama-cpp-b12061, no live log of the new version yet"
     }
   }
 }

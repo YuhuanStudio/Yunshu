@@ -26,22 +26,26 @@ def test_engine_list_is_the_approved_twelve_plus_ollama():
         "yunshu",
         "tf-1.2.1",
         "tf-1.1.8",
+        "tf-1.3.4",  # extra (2026-11-24 re-pin of tf-1.2.1)
         "splash-1.5.0",
+        "splash-1.7.1",  # extra (re-pin of splash-1.5.0)
         "omlx-0.7.3",
         "omlx-0.7.3rc1",
         "omlx-0.7.4.dev1",
+        "omlx-0.8.3",  # extra (re-pin of omlx-0.7.3)
         "mlx-serve-26.11.1",
         "mlx-lm-server",
         "mlx-vlm-server",
         "llama-cpp-b12061",
+        "llama-cpp-b12651",  # extra (re-pin of llama-cpp-b12061)
         "lmstudio",
         "kapitsa-0.2.26",
         "kapitsa-0.2.31",
         "ollama",
     ]
     assert "tf-1.2.0" not in fm.ENGINE_IDS
-    # 12 measured + the extra oMLX 0.7.4.dev1 + the pinned Kapitsa 0.2.31 re-run + lmstudio
-    assert len([e for e in fm.ENGINE_IDS if e != "ollama"]) == 16
+    # 12 measured + the extra oMLX 0.7.4.dev1 + the pinned Kapitsa 0.2.31 re-run + the four 2026-11-24 re-pin extras + lmstudio
+    assert len([e for e in fm.ENGINE_IDS if e != "ollama"]) == 20
 
 
 def test_no_dropped_scope_and_no_secondary_models():
@@ -125,7 +129,8 @@ def test_unsupported_rows_come_from_census_flags_only():
         r["engine"] == "ollama"
         # measured refusal (wire-1108 B2): TensorFold 1.2.1 refuses image parts as launched
         or (
-            r["engine"] in ("tf-1.2.1", "tf-1.1.8", "llama-cpp-b12061")
+            r["engine"]
+            in ("tf-1.2.1", "tf-1.3.4", "tf-1.1.8", "llama-cpp-b12061", "llama-cpp-b12651")
             and r.get("media") != "none"
         )
         # restart cells of engines with no disk tier as launched (fullcmp_manifest.NO_DISK_TIER, evidence cited)

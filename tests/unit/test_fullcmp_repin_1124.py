@@ -1,0 +1,125 @@
+"""The 2026-11-24 competitor re-pin: Splash 1.7.1, TensorFold 1.3.4, oMLX 0.8.3 and llama.cpp b12651 as extra engines that
+mirror their predecessors, mlx-vlm 0.8.0 bumped in place. Launch flags were checked against each release's --help."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "research"))
+import bench_engines as be  # noqa: E402
+import fullcmp_audit_manifest as fam  # noqa: E402
+import fullcmp_manifest as fm  # noqa: E402
+
+PRED = {
+    "tf-1.3.4": "tf-1.2.1",
+    "splash-1.7.1": "splash-1.5.0",
+    "omlx-0.8.3": "omlx-0.7.3",
+    "llama-cpp-b12651": "llama-cpp-b12061",
+}
+
+
+def _launch(engine, parallel=1):
+    return be.build_launch(engine, 18990, "/tmp/h", {}, parallel=parallel)
+
+
+def _arg(cmd, flag):
+    return cmd[cmd.index(flag) + 1]
+
+
+def test_splash_171_runs_every_stream_of_the_cell_with_exact_cached_states():
+    for n in (1, 2, 4, 8):
+        cmd = _launch("splash-1.7.1", n).cmd
+        assert _arg(cmd, "--max-concurrent-requests") == str(n)
+        assert _arg(cmd, "--cached-states") == "exact"
+    cmd = _launch("splash-1.7.1").cmd
+    assert cmd[0] == be.SPLASH_PY_171 and cmd[1] == be.SPLASH_LAUNCHER_171
+    assert "--persistent-cache" in cmd and _arg(cmd, "--kv-format") == "bf16"
+    assert _arg(cmd, "--draft-model") == be.DRAFTER
+    # 1.5.0 keeps its launch (no flag of 1.7.1)
+    old = _launch("splash-1.5.0", 4).cmd
+    assert "--max-concurrent-requests" not in old and "--cached-states" not in old
+    assert old[0] == be.SPLASH_PY_150
+
+
+def test_the_concurrency_flag_of_every_repinned_engine_is_declared():
+    for eng in ("splash-1.7.1", "tf-1.3.4", "omlx-0.8.3", "llama-cpp-b12651"):
+        assert eng in be.PARALLEL_FLAG, eng
+
+
+def test_tensorfold_134_turns_the_disk_prompt_cache_on_and_121_does_not():
+    new, old = _launch("tf-1.3.4", 2).cmd, _launch("tf-1.2.1", 2).cmd
+    assert _arg(new, "--prompt-cache-disk").endswith("tf-prompt-cache")
+    assert "--prompt-cache-disk" not in old
+    assert new[0] == be.TF_134_BIN and _arg(new, "--parallel") == "2"
+    assert _arg(new, "--drafter") == be.DRAFTER
+    # everything else is the predecessor's launch
+    strip = lambda c: [x for x in c if x not in ("--prompt-cache-disk",) and "tf-prompt-cache" not in x]  # noqa: E731
+    assert strip(new)[1:] == old[1:]
+
+
+def test_omlx_083_writes_the_version_3_settings_with_a8_off_and_dflash_on():
+    launch = _launch("omlx-0.8.3", 4)
+    assert launch.cmd[0] == be.OMLX_BIN_083
+    (path,) = [p for p in launch.files if p.endswith("model_settings.json")]
+    doc = json.loads(launch.files[path])
+    assert doc["version"] == 3
+    (settings,) = doc["models"].values()
+    assert settings["dflash_enabled"] is True and settings["a8_prefill_enabled"] is False
+    assert settings["mtp_enabled"] is False
+    assert launch.flags["a8_prefill_enabled"] is False
+    # the 0.7.4.dev1 file is unchanged (version 2)
+    old = _launch("omlx-0.7.4.dev1")
+    (p2,) = [p for p in old.files if p.endswith("model_settings.json")]
+    assert json.loads(old.files[p2])["version"] == 2
+
+
+def test_llama_b12651_is_the_b12061_launch_on_the_new_binary():
+    new, old = _launch("llama-cpp-b12651", 4).cmd, _launch("llama-cpp-b12061", 4).cmd
+    assert new[0] == be.LLAMA_BIN_B12651 and new[1:] == old[1:]
+    assert _arg(new, "--spec-type") == "draft-mtp" and _arg(new, "-np") == "4"
+
+
+def test_mlx_vlm_is_the_080_venv_with_dflash_and_apc():
+    launch = _launch("mlx-vlm-server")
+    assert launch.cmd[0] == be.MLXVLM_PY_080 and "mlx-vlm-0.8.0" in be.MLXVLM_PY_080
+    assert launch.env["APC_ENABLED"] == "1"
+    assert _arg(launch.cmd, "--draft-kind") == "dflash"
+    assert be.STATIC_VERSIONS["mlx-vlm-server"][0] == "0.8.0"
+
+
+def test_every_repinned_engine_is_wired_in_the_harness_tables():
+    for new in PRED:
+        assert new in be.ENGINES and new in be.MANIFEST_ENGINES and new in be.STATIC_VERSIONS
+        assert new in fm.ENGINES and new in fm.ENGINE_PERF
+        assert new in fm.EXTRA_ENGINES and fm.CUT_MIRROR[new] == PRED[new]
+        assert new in fam.EXPECTED_MODE_PROBE and new in fam.WEIGHT_GROUP and new in fam.INSTALL
+        assert fam.WEIGHT_GROUP[new] == fam.WEIGHT_GROUP[PRED[new]]
+        # a launched file exists check is by path only: the paths are on the Micron install root
+        assert fam.INSTALL[new].startswith(fam.COMP2)
+        assert be.ENGINES[new].expected_mode == be.ENGINES[PRED[new]].expected_mode
+    assert fam.EXPECTED_MODE_PROBE["tf-1.3.4"]["expected_mode"] == "dflash"
+    assert fam.EXPECTED_MODE_PROBE["llama-cpp-b12651"]["expected_mode"] == "mtp"
+
+
+def test_the_detect_mode_of_each_repinned_engine_matches_its_predecessor():
+    logs = {
+        "tf-1.3.4": "[tensorfold] serving X at http://127.0.0.1:1/v1 (sampling: a; drafts: DFlash2 (/d); context: 1)",
+        "omlx-0.8.3": "omlx.engine_pool - INFO - DFlash enabled for M as a batched drafter, draft=/d",
+        "llama-cpp-b12651": "loading draft model /m/MTP/mtp-Qwen3.8-27B-Q4_0.gguf\nslot 0 | task 1 | draft acceptance = 0.75 (    3 accepted /     4 generated)",
+    }
+    for eng, log in logs.items():
+        assert be.detect_mode(eng, log) == be.ENGINES[eng].expected_mode, eng
+
+
+def test_the_new_rows_equal_the_predecessor_rows_but_for_engine_and_version():
+    rows, _meta = fm.build_rows()
+    by = {r["id"]: r for r in rows}
+    for new, old in PRED.items():
+        for r in (r for r in rows if r["engine"] == new):
+            pr = by[r["id"].replace(new, old)]
+            drop = {"id", "engine", "engine_version", "reason", "status", "est_gpu_min"}
+            assert {k: v for k, v in r.items() if k not in drop} == {
+                k: v for k, v in pr.items() if k not in drop
+            }, r["id"]

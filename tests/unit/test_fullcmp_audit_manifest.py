@@ -508,7 +508,7 @@ def test_mlx_lm_server_home_has_an_hf_hub_dir():
 
 def test_mlx_vlm_server_command_line():
     launch = be.build_launch("mlx-vlm-server", 18999, "/h/iso", {})
-    assert launch.cmd[:3] == [be.MLXVLM_PY_0711, "-m", "mlx_vlm.server"]
+    assert launch.cmd[:3] == [be.MLXVLM_PY_080, "-m", "mlx_vlm.server"]
     assert launch.cmd[launch.cmd.index("--draft-model") + 1] == be.DRAFTER
     assert launch.cmd[launch.cmd.index("--draft-kind") + 1] == "dflash"
     assert launch.cmd[launch.cmd.index("--port") + 1] == "18999"
@@ -584,12 +584,16 @@ def test_expected_mode_probe_covers_the_unverified_and_omlx_engines():
         "omlx-0.7.3",
         "omlx-0.7.3rc1",
         "omlx-0.7.4.dev1",
+        "omlx-0.8.3",
         "tf-1.2.1",
         "tf-1.1.8",
+        "tf-1.3.4",
         "splash-1.5.0",
+        "splash-1.7.1",
         "mlx-lm-server",
         "mlx-vlm-server",
         "llama-cpp-b12061",
+        "llama-cpp-b12651",
     }
     # configured modes (bench_engines.ENGINES): mlx-serve MTP (Metal default), kapitsa DFlash2
     assert probe["mlx-serve-26.11.1"]["expected_mode"] == "mtp"

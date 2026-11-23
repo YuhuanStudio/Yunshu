@@ -98,7 +98,8 @@ def test_shapes_present_in_the_real_manifest_match_it_except_reps_and_estimate(
             continue
         matched += 1
         # request arguments only: the real matrix's budget cuts (status, reason) do not apply to this run
-        drop = ("reps", "est_gpu_min", "status", "reason")
+        # engine_version: the Nov-4 real manifest predates the 2026-11-24 re-pins (mlx-vlm 0.7.11 -> 0.8.0)
+        drop = ("reps", "est_gpu_min", "status", "reason", "engine_version")
         a = {k: v for k, v in r.items() if k not in drop}
         b = {k: v for k, v in real.items() if k not in drop}
         assert a == b, f"{r['id']} differs from the real manifest row"

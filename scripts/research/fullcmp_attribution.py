@@ -155,6 +155,23 @@ ENGINE_OVERRIDES = {
     "splash-1.5.0": EngineAttr(
         "splash-1.5.0", dict(_COMPETITOR_SERVER_STAGES), "stats_as_is"
     ),
+    "tf-1.3.4": EngineAttr("tf-1.3.4", dict(_COMPETITOR_SERVER_STAGES), "stats_as_is"),
+    "splash-1.7.1": EngineAttr(
+        "splash-1.7.1", dict(_COMPETITOR_SERVER_STAGES), "stats_as_is"
+    ),
+    "omlx-0.8.3": EngineAttr(
+        "omlx-0.8.3", dict(_COMPETITOR_SERVER_STAGES), "stats_as_is"
+    ),
+    "llama-cpp-b12651": EngineAttr(
+        "llama-cpp-b12651",
+        dict(
+            _COMPETITOR_SERVER_STAGES,
+            t_restore=_NO_RESTORE,
+            drafted=_LLAMA_LOG_ONLY,
+            accepted=_LLAMA_LOG_ONLY,
+        ),
+        "stats_as_is",
+    ),
     "omlx-0.7.3": EngineAttr(
         "omlx-0.7.3", dict(_COMPETITOR_SERVER_STAGES), "stats_as_is"
     ),
