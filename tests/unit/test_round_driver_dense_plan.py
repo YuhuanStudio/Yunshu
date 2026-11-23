@@ -78,13 +78,7 @@ def test_unsupported_equals_the_plan_reason_when_the_plan_is_unsupported():
 def test_a_qk_norm_layer_is_unsupported_without_its_block(monkeypatch):
     lm = qwen3_lm()
     registry.get("attention", "qk_norm_gqa")  # imports and registers the real block
-    assert "no executable block" in dense.unsupported(
-        lm
-    )  # registered but not adopted (_UNPROVEN)
-    monkeypatch.setattr(
-        dense, "_UNPROVEN", set()
-    )  # adoption enabled: QKNormGQA is registered, Qwen3 qualifies
-    assert dense.unsupported(lm) is None
+    assert dense.unsupported(lm) is None  # QKNormGQA is registered: Qwen3 qualifies
     monkeypatch.setattr(registry, "_BLOCKS", {})
     monkeypatch.setitem(
         registry.MODULES, ("attention", "qk_norm_gqa"), "yunshu_engine.blocks.not_there"

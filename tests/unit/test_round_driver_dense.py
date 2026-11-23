@@ -88,8 +88,9 @@ def test_supports_is_structural():
         tie_word_embeddings=True,
     )
     qk_normed = qwen3.Model(qwen3.ModelArgs.from_dict(cfg))
-    # QKNormGQA is registered but not adopted until a real Qwen3 identity run passes (dense._UNPROVEN)
-    assert not dense.supports(textlm.TextLM(qk_normed))
+    assert dense.supports(
+        textlm.TextLM(qk_normed)
+    )  # QKNormGQA is registered and adopted
     qk_normed.model.layers[0].self_attn.sinks = mx.zeros((2,))
     assert not dense.supports(textlm.TextLM(qk_normed))
     assert not dense.supports(object())
@@ -231,9 +232,7 @@ def test_unsupported_names_the_first_mismatch():
         tie_word_embeddings=True,
     )
     model = qwen3.Model(qwen3.ModelArgs.from_dict(cfg))
-    assert "qk_norm_gqa has no executable block" in dense.unsupported(
-        textlm.TextLM(model)
-    )  # registered, not adopted: dense._UNPROVEN
+    assert dense.unsupported(textlm.TextLM(model)) is None  # QKNormGQA is registered
     model.model.layers[0].self_attn.sinks = mx.zeros((2,))
     other = textlm.TextLM(model)
     assert "sinks" in dense.unsupported(other)

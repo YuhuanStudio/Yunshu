@@ -5058,6 +5058,11 @@ class Engine(LoadMixin):
         """Drop one APC tier (``ram`` / ``warm`` / ``ssd``); None when the cache is off."""
         apc = self._apc_backend
         fn = getattr(apc, "clear_tier", None)
+        if tier == "ram" and callable(fn):
+            runner = self._batch_runner
+            release = getattr(runner, "release_held_decode", None)
+            if callable(release):
+                release()  # a finished reply's cache still held for its follow-up would be stored after the clear
         return fn(tier) if callable(fn) else None
 
     def memory_admission_snapshot(self) -> dict | None:

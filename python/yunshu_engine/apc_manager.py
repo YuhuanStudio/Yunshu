@@ -1484,14 +1484,20 @@ class _Coordinator(APCCoordinator):
             return False
         if owned:
             self.manager.share_anchor_rows(tokens, extra_hash)
-        self._note_decode_tail(len(tokens), extra_hash)
+        self._note_decode_tail(tokens, extra_hash)
         return True
 
-    def _note_decode_tail(self, n: int, extra_hash) -> None:
+    def _note_decode_tail(self, tokens: tuple, extra_hash) -> None:
+        """Remember a stored reply cache as (length, last token, digest of its tokens): the next lookup restores it only for a prompt
+        that really starts with those tokens. A bare length slices whatever longer entry holds the prompt's own prefix, at a cut
+        that is not on the cold prefill's chunk grid (the partial hit then differs from the cold run)."""
+        n = len(tokens)
+        key = _sequence_hash(tokens, int(extra_hash), self.manager.block_size)
         tails = self.manager.__dict__.setdefault("_decode_tail_lengths", {})
         lengths = tails.setdefault(int(extra_hash), [])
-        if n not in lengths:
-            lengths.append(n)
+        entry = (n, int(tokens[-1]), key)
+        if entry not in lengths:
+            lengths.append(entry)
             del lengths[:-64]
 
     def republish_restore_point(self, token_ids, prompt_cache, *, extra_hash=0) -> bool:
@@ -1509,7 +1515,7 @@ class _Coordinator(APCCoordinator):
             tokens, prompt_cache, extra_hash=extra_hash, _owned=True, _any_length=True
         ):
             return False
-        self._note_decode_tail(len(tokens), extra_hash)
+        self._note_decode_tail(tokens, extra_hash)
         # what the last request restored: the supersede of its own reply keeps it for a retry
         self.manager._last_hit = (tokens, int(extra_hash))
         return True
@@ -1621,9 +1627,23 @@ class _Coordinator(APCCoordinator):
 
             offer_restore_buffers(rows)
         tails = self.manager.__dict__.get("_decode_tail_lengths", {})
-        for n in sorted(tails.get(extra_hash, ()), reverse=True):
+        whole = None
+        for n, last, digest in sorted(tails.get(extra_hash, ()), reverse=True):
             if n >= len(token_ids) or not kwargs["suffix_is_text_only"](n):
                 continue
+            if int(token_ids[n - 1]) != last:
+                continue
+            if whole is None:
+                whole = ids_array(token_ids)
+            if (
+                _sequence_hash(
+                    whole[:n] if whole is not None else tuple(token_ids[:n]),
+                    extra_hash,
+                    self.manager.block_size,
+                )
+                != digest
+            ):
+                continue  # another prompt: its stored reply cache is not this prompt's prefix
             cache, got = self.manager.lookup_exact_cache(
                 token_ids,
                 extra_hash=extra_hash,
@@ -3799,6 +3819,8 @@ class YunshuAPCManager(APCManager):
                 self._head_prefixes.clear()
                 self._entry_hits.clear()
                 self._nbytes_memo.clear()
+            for name in ("_decode_tail_lengths", "_tail_keys", "_standing"):
+                self.__dict__.pop(name, None)  # reply-cache memory of entries that are gone
             return {"tier": "ram", "entries": n, "freed_bytes": int(freed)}
         if tier == "warm":
             warm = self.warm
@@ -3839,6 +3861,8 @@ class YunshuAPCManager(APCManager):
         self._last_hit = None
         self._last_shared_keys.clear()
         self._console_requests.clear()
+        for name in ("_decode_tail_lengths", "_tail_keys", "_standing"):
+            self.__dict__.pop(name, None)  # reply-cache memory of entries that are gone
 
     def register_console_request(self, ids, request_id) -> None:
         """Link the next checkpoint plan for ``ids`` to ``request_id`` (round driver admission)."""

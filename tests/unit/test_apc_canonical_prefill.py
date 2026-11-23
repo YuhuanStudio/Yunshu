@@ -444,3 +444,38 @@ def test_a_family_without_split_invariant_prefill_gets_no_turn_start_cut():
     assert start not in _coordinator(plain).checkpoint_lengths(turn1, set())
     aligned = _mgr(prefill_alignment=64, **kw)
     assert aligned.last_turn_start(turn1) == start // 64 * 64
+
+
+def test_a_stored_reply_length_is_not_a_cut_point_of_an_unrelated_prompt():
+    """A reply cache's length used to be remembered bare: the next lookup of any prompt sliced its own longer entry at that
+    length (a partial hit off the cold prefill's chunk grid; tiny-qwen3dense apc_hit_equals_cold, 11-24). The tail is
+    matched by the digest of its tokens, so only a prompt that starts with the reply is resumed there."""
+    from mlx_vlm.models.cache import KVCache
+
+    def plain(n):  # a plain attention cache: it can be sliced at any block boundary
+        kv = KVCache()
+        kv.update_and_fetch(mx.ones((1, 1, n, 4)), mx.ones((1, 1, n, 4)))
+        mx.eval(kv.keys, kv.values)
+        return [kv]
+
+    manager = _mgr(prefill_stride=2048, prefill_alignment=64)
+    coordinator = _coordinator(manager)
+    reply = list(range(1200))
+    assert coordinator.store_decode_tail(reply, plain(1200), extra_hash=7)
+    other = [5000 + i for i in range(1700)]
+    manager.store_exact_cache(other[:1600], plain(1600), extra_hash=7)
+    hit = lookup(coordinator, other)
+    assert hit is None or hit["prefix_len"] != 1200
+    follow_up = reply + [9000 + i for i in range(40)]  # the real follow-up still resumes it
+    assert lookup(coordinator, follow_up)["prefix_len"] == 1200
+
+
+def test_clearing_the_ram_tier_forgets_the_reply_caches_it_dropped():
+    manager = _mgr(prefill_stride=2048, prefill_alignment=64)
+    coordinator = _coordinator(manager)
+    ids = list(range(1300))
+    assert coordinator.store_decode_tail(ids[:1206], _cache(1206), extra_hash=7)
+    coordinator.offer_standing(ids[:1206], _cache(1206), extra_hash=7)
+    manager.clear_tier("ram")
+    assert not manager.__dict__.get("_decode_tail_lengths")
+    assert manager.__dict__.get("_standing") is None

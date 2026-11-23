@@ -92,7 +92,7 @@ _FALLBACK = {("attention", "plain_gqa"), ("mlp", "swiglu_dense")}
 
 # Registered and CPU-proven, but not adopted by the dense layer until a real Qwen3 token-identity run passes (VERIFY2
 # q3-ident); such a model keeps the generic layer. Re-enable by emptying this set.
-_UNPROVEN = {("attention", "qk_norm_gqa")}
+_UNPROVEN: set[tuple[str, str]] = set()
 
 
 def _executable(block: str, kind: str) -> bool:
