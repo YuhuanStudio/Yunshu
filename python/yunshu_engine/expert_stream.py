@@ -49,11 +49,21 @@ _DTYPES = {
 MIN_RESIDENT = 0.10  # smallest resident share the automatic choice picks
 
 
+# Subtrees whose experts stay in memory: draft heads and the speech decoders of an omni checkpoint (a Talker has its own routed
+# experts under the same layer numbers as the Thinker, so file keys and module names would collide).
+RESIDENT_PARTS = frozenset({"talker", "code_predictor"})
+
+
+def streams_name(name: str) -> bool:
+    """False for a tensor or module path inside a subtree that is never streamed (RESIDENT_PARTS)."""
+    return "mtp" not in name and RESIDENT_PARTS.isdisjoint(name.split("."))
+
+
 def _expert_key(name: str) -> tuple[int, str, str] | None:
     """(layer, projection, kind) of a routed-expert tensor that streaming serves; None for anything else
     (draft-head experts and every non-expert tensor stay in the checkpoint's shards)."""
     m = _NAME.search(name)
-    if m is None or ".mtp." in name or name.startswith("mtp."):
+    if m is None or not streams_name(name):
         return None
     return int(m.group(1)), m.group(2), m.group(3)
 
@@ -752,7 +762,7 @@ def attach(
     for name, mod in model.named_modules():
         sw = getattr(mod, "switch_mlp", None)
         m = re.search(r"layers\.(\d+)(?:\.|$)", name)
-        if sw is None or m is None or isinstance(sw, StreamedSwitch) or "mtp" in name:
+        if sw is None or m is None or isinstance(sw, StreamedSwitch) or not streams_name(name):
             continue
         lid = int(m.group(1))
         if lid not in files.layers:

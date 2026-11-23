@@ -892,7 +892,7 @@ def test_dense_media_lane_uses_exact_checkpoint_and_rejects_foreign_pixels():
 
     m = _mgr()
     c = m.coordinator(SimpleNamespace(make_cache=lambda: [KVCache()]))
-    assert c.strategy == "block"  # text-only dense families keep their block pool
+    assert c.strategy == "checkpoint"  # a plain-KV model stores exact checkpoints on every family (the driver restores checkpoints only)
     c.media_checkpoint = True
     assert c.is_checkpoint and c.legacy_mode == "exact"
     ids = [1] * 20 + [4242] * 8 + [2] * 80

@@ -1702,8 +1702,8 @@
   },
   "gap_budget": 1,
   "gap_budget_reason": "2 -> 1 (MODV2 2026-11-24):  3 -> 2 (O23-6): draft_vocab@batch engaged with the measured exclusion draft-vocab-multi-row-mtp (multi-row use is neutral). Left: draft_family_coverage@generic (blocked on memory), split_invariant_prefill@generic (blocked on SPLIT). 2 -> 4 (NAX census 2026-11-19, lead request): nax_linear@batch and @generic are recorded gaps (Flash-Next dense conversion belongs to slice K; drafters, MTP head, vision tower and generic stock paths need a kernel trace or a conversion). 4 -> 2 (NAX trace 2026-11-19): nax_linear@batch and @generic are measured exclusions (stock MLX dispatches NAX at every prefill-size op); the Flash-Next column keeps one gap (narrow-N tails, slice K).",
-  "gap_budget_all": 110,
-  "gap_budget_all_reason": "counts every gap cell; shrinks to 0 (REFACTOR). 130 -> 103 (OMNI-4): the omni_speech column re-judged against the driver-row code: 43 -> 16 gap cells (9 engaged, 18 moved to na, 13 missing and 3 partial stay with updated reasons) 103 -> 111 (no code-only engaged claims): 8 omni_speech cells with no run evidence are partial until an Omni run shows their counter. 111 -> 110 (MODV2 2026-11-24): split_invariant_prefill@generic closed by deleting the generic split stack (measured warm TTFT cost).",
+  "gap_budget_all": 101,
+  "gap_budget_all_reason": "counts every gap cell; shrinks to 0 (REFACTOR). 130 -> 103 (OMNI-4): the omni_speech column re-judged against the driver-row code: 43 -> 16 gap cells (9 engaged, 18 moved to na, 13 missing and 3 partial stay with updated reasons) 103 -> 111 (no code-only engaged claims): 8 omni_speech cells with no run evidence are partial until an Omni run shows their counter. 111 -> 110 (MODV2 2026-11-24): split_invariant_prefill@generic closed by deleting the generic split stack (measured warm TTFT cost). 110 -> 101 (MODV2 2026-11-24): the omni_speech partial cells proven by real Qwen3-Omni runs (7 engaged, 2 na by host); see the cells for the job labels.",
   "settings_categories": [
     "speculative",
     "engine",
@@ -3736,26 +3736,22 @@
         "why": "the Thinker row runs the generic layer: each row owns its cache and takes one upstream call, so there is no shared batched KV to lay out ragged"
       },
       "kv_precision": {
-        "s": "partial",
-        "why": "the Thinker row is a generic-layer row, so the user KV setting applies to it as to other generic rows; code path is shared with the served Engine and read, not yet observed on an Omni run (no engagement counter or test with the Qwen3-Omni checkpoint)",
-        "owner": "line-modv2",
-        "impact": "low",
+        "s": "engaged",
         "ev": [
           [
             "python/yunshu_engine/omni_engine.py",
-            "iter_tokens("
+            "Engine(self.model_path)"
           ],
           [
             "python/yunshu_engine/round_driver/generic.py",
-            "self.kv_format == \"int8\""
+            "engagement.count(\"kv_precision\")"
           ]
-        ]
+        ],
+        "real_check": "gpuq modv2-omni5-probe-kv (omni_engagement_probe, YUNSHU_KV_PRECISION=int8, Qwen3-Omni-30B-A3B-Instruct-4bit: counter 2)",
+        "why": "the Thinker row is a generic-layer row, so the user KV setting applies as to other generic rows"
       },
       "weight_quant_on_load": {
-        "s": "partial",
-        "why": "the served Engine's load quantizes model.language_model (the Thinker) under YUNSHU_QUANT_MODE; the Talker keeps its checkpoint precision; code path is shared with the served Engine and read, not yet observed on an Omni run (no engagement counter or test with the Qwen3-Omni checkpoint)",
-        "owner": "line-modv2",
-        "impact": "low",
+        "s": "engaged",
         "ev": [
           [
             "python/yunshu_engine/omni_engine.py",
@@ -3763,9 +3759,11 @@
           ],
           [
             "python/yunshu_engine/engine_load.py",
-            "_quantize_language_model"
+            "engagement.count(\"weight_quant_on_load\")"
           ]
-        ]
+        ],
+        "real_check": "gpuq modv2-omni5-probe-quant (YUNSHU_QUANT_MODE=mxfp8: counter 2)",
+        "why": "the served Engine's load quantizes the Thinker; the Talker keeps its checkpoint precision"
       },
       "prefill_kernels": {
         "s": "na",
@@ -3773,21 +3771,30 @@
       },
       "apc_prefix_cache": {
         "s": "partial",
-        "why": "text-only turns use the prefix cache like any driver row; a prompt with image or audio rows carries a speech tap that needs the whole prompt prefilled, so it bypasses the cache (counter speech_tap_apc_bypass, round_driver/driver.py _restore)",
-        "owner": "refactor",
-        "impact": "low"
-      },
-      "prefill_stride_rule": {
-        "s": "partial",
-        "why": "text-only turns checkpoint under the generic stride rule; media prompts take no checkpoints (see apc_prefix_cache); code path is shared with the served Engine and read, not yet observed on an Omni run (no engagement counter or test with the Qwen3-Omni checkpoint)",
+        "why": "text turns hit the prefix cache: the same 1205-token turn twice cached 0 then 1212 tokens, texts equal and omni_golden unchanged vs the cold baseline (gpuq modv2-omni5-apc4, modv2-omni5-golden; before the checkpoint_dense fix both turns were cold: modv2-omni5-apc3); a prompt with image or audio rows carries a speech tap that needs the whole prompt prefilled, so it bypasses the cache (counter speech_tap_apc_bypass)",
         "owner": "line-modv2",
         "impact": "low",
         "ev": [
           [
-            "python/yunshu_engine/engine.py",
-            "grid = generic or"
+            "python/yunshu_engine/round_driver/driver.py",
+            "speech_tap_apc_bypass"
           ]
         ]
+      },
+      "prefill_stride_rule": {
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/omni_engine.py",
+            "Engine(self.model_path)"
+          ],
+          [
+            "python/yunshu_engine/engine.py",
+            "engagement.count(\"prefill_stride_rule\")"
+          ]
+        ],
+        "real_check": "gpuq modv2-omni5-probe-kv (counter 1; apc stride 2048 on the Omni Thinker)",
+        "why": "text turns checkpoint under the generic stride rule"
       },
       "media_input": {
         "s": "partial",
@@ -3810,20 +3817,19 @@
         "why": "LoRA is rejected for VLM rows (the Omni Thinker is a served VLM row); the speech route has no adapter field"
       },
       "idle_memory_return": {
-        "s": "partial",
-        "why": "the Thinker is a row on the served runner, which owns the idle trim; code path is shared with the served Engine and read, not yet observed on an Omni run (no engagement counter or test with the Qwen3-Omni checkpoint)",
-        "owner": "line-modv2",
-        "impact": "low",
+        "s": "engaged",
         "ev": [
           [
             "python/yunshu_engine/omni_engine.py",
-            "iter_tokens("
+            "Engine(self.model_path)"
           ],
           [
-            "python/yunshu_engine/batch_runner.py",
-            "IdleMemory"
+            "python/yunshu_engine/idle_memory.py",
+            "engagement.count(\"idle_memory_return\")"
           ]
-        ]
+        ],
+        "real_check": "gpuq modv2-omni5-probe-kv (counter 1 after the idle wait)",
+        "why": "the Thinker is a row on the served runner, which owns the idle trim"
       },
       "cancel": {
         "s": "engaged",
@@ -3859,20 +3865,19 @@
         "impact": "low"
       },
       "gc_policy": {
-        "s": "partial",
-        "why": "code path is shared with the served Engine and read, not yet observed on an Omni run (no engagement counter or test with the Qwen3-Omni checkpoint)",
-        "owner": "line-modv2",
-        "impact": "low",
+        "s": "engaged",
         "ev": [
           [
             "python/yunshu_engine/omni_engine.py",
             "Engine(self.model_path)"
           ],
           [
-            "python/yunshu_engine/engine_load.py",
-            "gc_policy.install("
+            "python/yunshu_engine/gc_policy.py",
+            "engagement.count(\"gc_policy\")"
           ]
-        ]
+        ],
+        "real_check": "gpuq modv2-omni5-probe-kv (counter 1)",
+        "why": "the served Engine's collector policy"
       },
       "grammar_prewarm": {
         "s": "missing",
@@ -3893,20 +3898,19 @@
         "impact": "low"
       },
       "empty_prompt_refusal": {
-        "s": "partial",
-        "why": "code path is shared with the served Engine and read, not yet observed on an Omni run (no engagement counter or test with the Qwen3-Omni checkpoint)",
-        "owner": "line-modv2",
-        "impact": "low",
+        "s": "engaged",
         "ev": [
           [
             "python/yunshu_engine/omni_engine.py",
-            "iter_tokens("
+            "Engine(self.model_path)"
           ],
           [
-            "python/yunshu_engine/batch_runner.py",
-            "require_non_empty_prompt"
+            "python/yunshu_engine/context_window.py",
+            "engagement.count(\"empty_prompt_refusal\")"
           ]
-        ]
+        ],
+        "real_check": "gpuq modv2-omni5-probe-kv (iter_tokens([]) raised EmptyPromptError, counter 1)",
+        "why": "a zero-token prompt is refused before anything is queued"
       },
       "finite_state_publish": {
         "s": "na",
@@ -3937,20 +3941,8 @@
         "impact": "low"
       },
       "sdpa_chunk_pre_nax": {
-        "s": "partial",
-        "why": "code path is shared with the served Engine and read, not yet observed on an Omni run (no engagement counter or test with the Qwen3-Omni checkpoint)",
-        "owner": "line-modv2",
-        "impact": "low",
-        "ev": [
-          [
-            "python/yunshu_engine/omni_engine.py",
-            "Engine(self.model_path)"
-          ],
-          [
-            "python/yunshu_engine/engine.py",
-            "serving_kernels.install("
-          ]
-        ]
+        "s": "na",
+        "why": "a pre-NAX (M1-M4) platform plan; this host (M5) is not a pre-NAX device (omni_engagement_probe gate pre_nax_device false), so the cell cannot engage here; the code path is the served Engine's, covered by test_sdpa_chunk"
       },
       "pil_channels_last": {
         "s": "na",
@@ -3993,30 +3985,27 @@
         "why": "Qwen3-Omni is not a speculative family and the Thinker row runs with allow_draft=False (omni_engine._iter_driver), so no drafter is reachable"
       },
       "wired_limit_generation": {
-        "s": "partial",
-        "why": "code path is shared with the served Engine and read, not yet observed on an Omni run (no engagement counter or test with the Qwen3-Omni checkpoint)",
-        "owner": "line-modv2",
-        "impact": "low",
-        "ev": [
-          [
-            "python/yunshu_engine/omni_engine.py",
-            "iter_tokens("
-          ],
-          [
-            "python/yunshu_engine/batch_runner.py",
-            "hold_wired_for_generation"
-          ]
-        ]
+        "s": "na",
+        "why": "the wired limit is raised only for a model above half the working set; the 17 GB Qwen3-Omni 4-bit checkpoint is below it on this host (probe gate wired_wanted false); the code path is the served Engine's"
       },
       "dense_layer": {
         "s": "na",
         "why": "text checkpoints only (served by the text layers of the round driver, not a media modality)"
       },
       "expert_stream": {
-        "s": "partial",
-        "why": "the Thinker loads through the served Engine, so expert_stream.attach() is reached when expert residency is configured; no Omni checkpoint has been run with it",
-        "owner": "estream",
-        "impact": "low"
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/omni_engine.py",
+            "Engine(self.model_path)"
+          ],
+          [
+            "python/yunshu_engine/engine_load.py",
+            "engagement.count(\"expert_stream\")"
+          ]
+        ],
+        "real_check": "gpuq modv2-omni5-estream2 (YUNSHU_ESTREAM_RESIDENT=0.25: 48 Thinker arenas, 3474 misses / 553 hits, 9.2 GB read, text 'Hello!')",
+        "why": "the Thinker's routed experts stream from the checkpoint files; the Talker's experts stay resident (streams_name); found by this run: the Talker's experts shared layer numbers with the Thinker's and attach raised a shape error before the fix"
       },
       "text_on_driver": {
         "s": "na",

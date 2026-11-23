@@ -1288,10 +1288,8 @@ class _Coordinator(APCCoordinator):
     @property
     def strategy(self):
         strategy = super().strategy
-        dense_checkpoints = self.media_checkpoint or getattr(
-            self.manager, "checkpoint_dense", False
-        )
-        return "checkpoint" if dense_checkpoints and strategy == "block" else strategy
+        # a plain-KV model stores exact checkpoints (the round driver restores checkpoints only) on every family, text or VLM
+        return "checkpoint" if strategy == "block" else strategy
 
     @property
     def legacy_mode(self):
@@ -2107,8 +2105,6 @@ def _plain_kv_rows(rows: Any) -> bool:
 
 
 class YunshuAPCManager(APCManager):
-    # a plain-KV model stores exact checkpoints (the round driver restores checkpoints only), as a media row does
-    checkpoint_dense = False
     # reserve_policy(context_tokens, storing) -> bytes | None: the free room APC must leave under the working
     # set at ``reserve_context`` tokens, from the engine's measured numbers: for a store the next request of
     # the conversation (KV + expansion + prefill workspace), for a prefill-time check that request's own

@@ -2639,7 +2639,6 @@ class Engine(LoadMixin):
                         in ("boundary", "exact")
                     ),
                 )
-                manager.checkpoint_dense = bool(self._text_mode)
                 if self._text_mode:
                     # the text fast path reuses no prefix shorter than 32 tokens (min_prefix_length): a tiny shared
                     # head (a warm-up's 21 tokens) would otherwise split a cold prompt's prefill and change its bits

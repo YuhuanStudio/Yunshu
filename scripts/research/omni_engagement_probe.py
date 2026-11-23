@@ -83,6 +83,17 @@ async def run(model_path: str, expect: list[str], idle_s: float) -> dict[str, An
         "gates": gates,
         "verdicts": verdicts(counters, gates, expect),
     }
+    arenas = getattr(eng._served, "_estream_arenas", None)
+    if arenas:
+        from yunshu_engine import expert_stream
+
+        st = expert_stream.stats(arenas)
+        result["expert_stream"] = {
+            "arenas": len(arenas),
+            "hits": int(st["hits"]),
+            "misses": int(st["misses"]),
+            "bytes_read": int(st["bytes_read"]),
+        }
     await eng.aclose()
     return result
 
