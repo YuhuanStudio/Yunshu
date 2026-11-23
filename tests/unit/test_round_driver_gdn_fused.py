@@ -10,11 +10,6 @@ pytest.importorskip("mlx_vlm.models.qwen3_5.language")
 from mlx_vlm.models.cache import ArraysCache  # noqa: E402
 from mlx_vlm.models.qwen3_5.gated_delta import gated_delta_update  # noqa: E402
 
-from yunshu_engine.arch.qwen35 import forward as fw  # noqa: E402
-from yunshu_engine.kernels import gdn_prefill  # noqa: E402
-
-from .test_gdn_conv_fused import _layer  # noqa: E402
-
 pytestmark = pytest.mark.skipif(
     mx.default_device() != mx.gpu, reason="Metal kernel needs the GPU"
 )
@@ -59,22 +54,3 @@ def _unfused(layer, qkv, z, b, a, cache):
     return layer.norm(out, z).reshape(1, S, -1)
 
 
-@pytest.mark.parametrize("rows", [3, 64, 130, 1024])
-def test_gdn_mix_fused_equals_unfused(rows, monkeypatch):
-    layer = _layer()
-    layer.eval()
-    qkv = (mx.random.normal((1, rows, 1024)) * 2).astype(mx.bfloat16)
-    z = mx.random.normal((1, rows, 512)).astype(mx.bfloat16)
-    b = mx.random.normal((1, rows, 4)).astype(mx.bfloat16)
-    a = mx.random.normal((1, rows, 4)).astype(mx.bfloat16)
-    base = _Cache()
-    ref_cache, new_cache = _Cache(), _Cache()
-    ref_cache.cache, new_cache.cache = list(base.cache), list(base.cache)
-    before = gdn_prefill.fused_conv_calls()
-    ref = _unfused(layer, qkv, z, b, a, ref_cache)
-    new = fw._gdn_mix(layer, qkv, z, b, a, new_cache)
-    mx.eval(ref, new, *ref_cache.cache, *new_cache.cache)
-    assert gdn_prefill.fused_conv_calls() == before + 1
-    assert mx.array_equal(new.view(mx.uint16), ref.view(mx.uint16)).item()
-    assert mx.array_equal(new_cache.cache[0], ref_cache.cache[0]).item()
-    assert mx.array_equal(new_cache.cache[1], ref_cache.cache[1]).item()

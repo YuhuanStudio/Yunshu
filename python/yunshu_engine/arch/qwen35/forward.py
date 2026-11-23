@@ -2,9 +2,8 @@
 """Qwen3.5 prefill and logits entry points for the round driver.
 
 ``lane_forward`` runs one segment (one row's chunk of its prompt, with the row's own caches) through the model's own
-decoder under the prefill kernel scope; ``logits`` is the LM head over hidden rows (a lane projection once converted);
-``_gdn_mix`` is the GDN conv + recurrence unit with its certified fused-kernel guards. Decoding rows run in
-``batch.DecodeBatch``, not here.
+decoder under the prefill kernel scope; ``logits`` is the LM head over hidden rows (a lane projection once converted).
+Decoding rows run in ``batch.DecodeBatch``, not here.
 """
 
 from __future__ import annotations
@@ -38,56 +37,6 @@ def _known_mlp(mlp: Any) -> bool:
         hasattr(mlp, n)
         for n in ("gate", "switch_mlp", "shared_expert", "shared_expert_gate", "top_k")
     )
-
-
-def _gdn_mix(layer, qkv, z, b, a, cache) -> mx.array:
-    from mlx_vlm.models.qwen3_5.gated_delta import gated_delta_update
-
-    from yunshu_engine.kernels import gdn_prefill
-
-    _, S, _ = qkv.shape
-    z = z.reshape(1, S, -1, layer.head_v_dim)
-    conv_state = cache[0]
-    if conv_state is None:
-        conv_state = mx.zeros(
-            (1, layer.conv_kernel_size - 1, layer.conv_dim), dtype=qkv.dtype
-        )
-    # fused window conv+GDN kernel is built for conv_kernel_size 4 (TREE_VERIFY_SHAPE.conv)
-    fused = (
-        S >= 3
-        and qkv.dtype == mx.bfloat16
-        and layer.conv_kernel_size == 4
-        and layer.conv1d.weight.dtype == mx.bfloat16
-        and getattr(layer.conv1d, "bias", None) is None
-        and mx.default_device() == mx.gpu
-    )
-    if fused:
-        cache.update_window(0, qkv[:, S - 3 :], 3)
-        conv_out = gdn_prefill.fused_conv_silu(conv_state, qkv, layer.conv1d.weight)
-    else:
-        conv_input = mx.concatenate([conv_state, qkv], axis=1)
-        cache.update_window(0, conv_input, layer.conv_kernel_size - 1)
-        conv_out = nn.silu(layer.conv1d(conv_input))
-    q, k, v = [
-        t.reshape(1, S, h, d)
-        for t, h, d in zip(
-            mx.split(conv_out, [layer.key_dim, 2 * layer.key_dim], -1),
-            [layer.num_k_heads, layer.num_k_heads, layer.num_v_heads],
-            [layer.head_k_dim, layer.head_k_dim, layer.head_v_dim],
-            strict=True,
-        )
-    ]
-    if fused and q.shape[-1] == k.shape[-1] == 128:
-        q = gdn_prefill.fused_norm_scale(q, inverse=True)
-        k = gdn_prefill.fused_norm_scale(k, inverse=False)
-    else:
-        q, k = layer._normalize_qk(q, k)
-    out, _ = gated_delta_update(
-        q, k, v, a, b, layer.A_log, layer.dt_bias, use_kernel=True, cache=cache
-    )
-    if hasattr(cache, "advance"):
-        cache.advance(S)
-    return cast(mx.array, layer.norm(out, z).reshape(1, S, -1))
 
 
 DENSE_LANE_ROWS = (

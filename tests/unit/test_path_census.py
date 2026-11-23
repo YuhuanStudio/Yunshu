@@ -358,15 +358,10 @@ REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
         "patch of the snapshot the Flash-Next GDN layer runs on: fixed constants, mlx-lm's normalize_qk eps, Qwen4 prefill / decode / verify plans, 16-row verify windows; not a copy of the Qwen3.5 patch (test_gdn_prework_trees)",
         "tests/unit/test_gdn_prework_trees.py",
     ),
-    "yunshu_engine/arch/qwen35/forward.py::_gdn_mix": (
-        "10 thresholds",
-        "the guards pick between two arithmetic plans only where the fused kernel is certified bit-equal: fused conv + SiLU for S >= 3 with kernel size 4 (it rewrites the 3-row conv window), fused q/k RMS scale for head dim 128; both certified over their listed row counts (test_gdn_conv_fused, test_coldfuse_norm_scale) and the thresholds are pinned to those lists (test_gdn_mix_guards); everything else runs MLX's own chain",
-        "tests/unit/test_gdn_mix_guards.py",
-    ),
     "yunshu_engine/arch/qwen35/dflash_plan.py::reorder": (
         "10 thresholds",
-        "the width == 1 return is the identity the kernel would compute for one row, taken without a launch; widths 1..8 are checked against the general last-use-order kernel (test_gdn_tree_order, pinned by test_gdn_mix_guards)",
-        "tests/unit/test_gdn_mix_guards.py",
+        "the width == 1 return is the identity the kernel would compute for one row, taken without a launch; widths 1..8 are checked against the general last-use-order kernel (test_gdn_tree_order)",
+        "tests/unit/test_gdn_tree_order.py",
     ),
     "yunshu_engine/arch/qwen4/flashnext_dflash.py::walk_on_device": (
         "7 speculative",

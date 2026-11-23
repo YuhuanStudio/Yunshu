@@ -1,4 +1,4 @@
-"""L-B-8: the thresholds in ``forward._gdn_mix`` are the certified domain of the fused kernels, and ``dflash_plan.reorder``'s width-1 return is a launch-avoiding identity.
+"""L-B-8: the thresholds in the served fused-kernel installs (``kernels/gdn_prefill.py``) are the certified domain of the fused kernels, and ``dflash_plan.reorder``'s width-1 return is a launch-avoiding identity.
 
 The fused conv + SiLU (rows >= 3: it rewrites the 3-row conv window from the last 3 rows) and the fused q/k RMS scale (head dim 128) were certified
 bit-equal to MLX's own concat + conv1d + silu and to ``_normalize_qk`` by tests/unit/test_gdn_conv_fused.py and test_coldfuse_norm_scale.py over the
@@ -9,14 +9,14 @@ import ast
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-FORWARD = (ROOT / "python/yunshu_engine/arch/qwen35/forward.py").read_text()
+PREFILL = ROOT / "python/yunshu_engine/kernels/gdn_prefill.py"
 
 
-def _gdn_mix_source() -> str:
+def _served_source(name: str) -> str:
     fn = next(
         n
-        for n in ast.walk(ast.parse(FORWARD))
-        if isinstance(n, ast.FunctionDef) and n.name == "_gdn_mix"
+        for n in ast.walk(ast.parse(PREFILL.read_text()))
+        if isinstance(n, ast.FunctionDef) and n.name == name
     )
     return ast.unparse(fn)
 
@@ -37,18 +37,19 @@ def _parametrized(test_file: str, arg: str) -> list[int]:
 
 
 def test_the_fused_conv_threshold_is_the_certified_minimum():
-    src = _gdn_mix_source()
+    src = _served_source("install_fused_conv")
     assert (
         "S >= 3" in src
-        and "layer.conv_kernel_size == 4" in src
-        and "update_window(0, qkv[:, S - 3:], 3)" in src
+        and "self.conv_kernel_size == 4" in src
+        and "inputs.dtype == mx.bfloat16" in src
+        and "update_window(0, mixed_qkv[:, S - 3:], 3)" in src
     )
     rows = _parametrized("test_gdn_conv_fused.py", "rows")
     assert min(rows) == 3 and {3, 4, 5, 64, 2048} <= set(rows)
 
 
 def test_the_fused_norm_guard_is_the_certified_head_dim():
-    src = _gdn_mix_source()
+    src = _served_source("install_norm_scale")
     assert "q.shape[-1] == k.shape[-1] == 128" in src
     tokens = _parametrized("test_coldfuse_norm_scale.py", "tokens")
     assert {1, 128, 2048} <= set(tokens)

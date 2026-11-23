@@ -33,7 +33,7 @@ def test_the_packed_forward_and_its_helpers_are_gone():
 
 
 def test_the_serving_symbols_stay():
-    assert {"supports", "lane_forward", "logits", "_gdn_mix"} <= _top_level_names()
+    assert {"supports", "lane_forward", "logits"} <= _top_level_names()
 
 
 def test_no_module_script_or_test_imports_the_deleted_forward():
