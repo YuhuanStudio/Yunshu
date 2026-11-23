@@ -43,6 +43,11 @@ CACHE_NAME = "yunshu-test-impact"
 PATH_RE = re.compile(
     r"[A-Za-z0-9_./-]+\.py\b"
 )  # a source named by path in a string: importlib / subprocess / Path(...).read_text
+WORD_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{7,}")
+BARE_RE = re.compile(
+    r"(?:[A-Za-z0-9_-]+/)+[A-Za-z0-9_-]+(?![A-Za-z0-9_./-])"
+)  # a path without an extension
+CACHE_VERSION = 3  # bump when the parsed fields change: an old cache entry must not hide a new dependency kind
 PYTEST = (
     "python -m pytest -q " + "-n 8"
 )  # the command m3run runs (the M5 never runs xdist: scripts/dev/m3run)
@@ -132,10 +137,14 @@ class Graph:
     def __init__(self, root: Path, cache_path: Path | None = None):
         self.root = root
         self.files = py_files(root)
-        self.by_module: dict[str, str] = {}
+        self.by_module: dict[
+            str, list[str]
+        ] = {}  # a bare name (`import gpuq` after a sys.path insert) can name several files: all are dependencies
         for rel in self.files:
             for name in module_names(rel):
-                self.by_module.setdefault(name, rel)
+                self.by_module.setdefault(name, [])
+                if rel not in self.by_module[name]:
+                    self.by_module[name].append(rel)
         self.by_path: dict[str, str] = {}
         for rel in self.files:
             self.by_path.setdefault(rel, rel)
@@ -144,6 +153,15 @@ class Graph:
                 self.by_path.setdefault(
                     "/".join(parts[i:]), rel
                 )  # `scripts/research/x.py`, `research/x.py`, `x.py` all name the file
+        stems: dict[str, list[str]] = {}
+        for rel in self.files:
+            if not rel.startswith(TEST_DIR + "/"):
+                stems.setdefault(Path(rel).stem, []).append(rel)
+        self.by_stem = {
+            k: v[0]
+            for k, v in stems.items()
+            if len(k) >= 8 and len(v) == 1 and k != "__init__"
+        }  # unambiguous, long enough to mean the module
         self.cache_path = cache_path
         self.cache: dict[str, dict] = {}
         if cache_path and cache_path.exists():
@@ -158,23 +176,42 @@ class Graph:
             st = (root / rel).stat()
             key = [st.st_mtime_ns, st.st_size]
             ent = self.cache.get(rel)
-            if not ent or ent["key"] != key:
+            if not ent or ent["key"] != key or ent.get("v") != CACHE_VERSION:
                 text = (root / rel).read_text(encoding="utf-8", errors="replace")
                 ent = {
                     "key": key,
+                    "v": CACHE_VERSION,
                     "imports": raw_imports(root / rel, rel),
                     "scan": bool(SCAN_RE.search(text)),
                     "paths": sorted(set(PATH_RE.findall(text)) - {Path(rel).name}),
+                    "words": sorted(set(WORD_RE.findall(text)))
+                    if rel.startswith(TEST_DIR + "/")
+                    else [],
+                    "bare": sorted(set(BARE_RE.findall(text)))
+                    if rel.startswith(TEST_DIR + "/")
+                    else [],
                 }
                 self.cache[rel] = ent
                 self.parsed += 1
                 dirty = True
             self.deps[rel] = {
-                self.by_module[m] for m in ent["imports"] if m in self.by_module
+                f for m in ent["imports"] for f in self.by_module.get(m, ())
             } - {rel}
             if rel.startswith(TEST_DIR + "/"):
                 for tok in ent.get("paths", ()):
                     hit = self.by_path.get(tok)
+                    if hit:
+                        self.deps[rel].add(hit)
+                for tok in ent.get(
+                    "bare", ()
+                ):  # `scripts/dev/gpuq` runs scripts/dev/gpuq.py: an extensionless script path names its .py
+                    hit = self.by_path.get(tok + ".py")
+                    if hit:
+                        self.deps[rel].add(hit)
+                for word in ent.get(
+                    "words", ()
+                ):  # a long module name used as a word (an importlib name, a string, a mock target)
+                    hit = self.by_stem.get(word)
                     if hit:
                         self.deps[rel].add(hit)
         if cache_path and dirty:

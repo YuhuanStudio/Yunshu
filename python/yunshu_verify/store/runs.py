@@ -78,6 +78,10 @@ CREATE TABLE IF NOT EXISTS ab_metrics (run_id TEXT, stage TEXT, metric TEXT, pro
 CREATE TABLE IF NOT EXISTS refequivs (run_id TEXT PRIMARY KEY, base TEXT, cand TEXT, model TEXT, mode TEXT, status TEXT,
   decode_equal INTEGER, prefill_equal INTEGER, calls_changed INTEGER, host_diff_us REAL, host_lo REAL, host_hi REAL, serial INTEGER,
   peak_gb TEXT, wall_s REAL, source TEXT, detail TEXT);
+CREATE TABLE IF NOT EXISTS job_stats (run_id TEXT, job_id TEXT, priority INTEGER, state TEXT, rc INTEGER, wall_s REAL, peak_gb REAL, mem_gb REAL,
+  contended INTEGER, paused INTEGER, host_swap_mb REAL, job_swap_mb REAL, available_min_mb REAL, foreign_cpu_mean_pct REAL, PRIMARY KEY (run_id, job_id));
+CREATE TABLE IF NOT EXISTS kernel_timing (run_id TEXT, source TEXT, tree TEXT, what TEXT, kernel TEXT, ops INTEGER, gpu_us REAL,
+  PRIMARY KEY (run_id, source, tree, what, kernel));
 CREATE INDEX IF NOT EXISTS ab_metrics_by ON ab_metrics (metric, run_id);
 CREATE INDEX IF NOT EXISTS ab_runs_by ON ab_runs (model, started);
 """
@@ -137,6 +141,50 @@ def ingest_ab(db, v: dict, *, env: dict | None = None, env_source: str = "live")
         db.execute(
             "INSERT OR REPLACE INTO env VALUES (?,?,?)", (rid, env_source, _j(env))
         )
+    return n
+
+
+GPUQ_DIR_DEFAULT = "/Volumes/P5Plus/yunshu-gpuq"
+
+
+def ingest_jobs(
+    db, run_id: str, job_ids: list[str], gpuq_dir: Path | None = None
+) -> int:
+    """The gpuq record of each job of a run: peak memory, reservation, wall time, contention, pauses, swap, foreign CPU. A job whose record is gone
+    (gpuq prunes old ones) is skipped, never invented."""
+    create(db)
+    d = Path(gpuq_dir or os.environ.get("GPUQ_DIR") or GPUQ_DIR_DEFAULT) / "jobs"
+    n = 0
+    for jid in job_ids:
+        f = d / f"{jid}.json"
+        try:
+            j = json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        wall = (
+            (j["ended"] - j["started"]) if j.get("ended") and j.get("started") else None
+        )
+        db.execute(
+            "INSERT OR REPLACE INTO job_stats VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (run_id, jid, j.get("priority"), j.get("state"), j.get("rc"), wall, j.get("peak_gb"), j.get("mem_gb"), int(bool(j.get("contended"))),
+             int(bool(j.get("paused"))), j.get("host_swap_mb"), j.get("job_swap_mb"), j.get("available_min_mb"), j.get("foreign_cpu_mean_pct")),
+        )  # fmt: skip
+        n += 1
+    return n
+
+
+def ingest_perop(db, run_id: str, result: dict, source: str = "perop") -> int:
+    """Per-kernel GPU time from a ``refequiv.perop`` result (``profiles`` of ``{decode, prefill: {by_kernel}}`` per tree)."""
+    create(db)
+    n = 0
+    for tree, prof in zip(
+        result.get("trees") or [], result.get("profiles") or [], strict=False
+    ):
+        for what in ("decode", "prefill"):
+            for kernel, v in ((prof.get(what) or {}).get("by_kernel") or {}).items():
+                db.execute("INSERT OR REPLACE INTO kernel_timing VALUES (?,?,?,?,?,?,?)",
+                           (run_id, source, str(tree), what, kernel, v.get("ops"), v.get("gpu_us")))  # fmt: skip
+                n += 1
     return n
 
 

@@ -170,6 +170,16 @@ def main(argv: list[str] | None = None) -> int:
                 f"  {r['delta_us']:+10.1f} us  {r['kernel'][:80]}  ({r['base_ops']} -> {r['cand_ops']} ops)",
                 flush=True,
             )
+    try:  # the per-kernel numbers join the results store (the verdict does not depend on it)
+        from ..store import ResultStore
+        from ..store import runs as run_tables
+
+        st = ResultStore()
+        run_tables.ingest_perop(st.db, a.out.stem, res)
+        st.db.commit()
+        st.close()
+    except Exception as exc:  # noqa: BLE001
+        print(f"results store: per-kernel timing not recorded ({exc})", file=sys.stderr)
     return (
         1
         if any(

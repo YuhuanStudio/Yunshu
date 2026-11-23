@@ -19,6 +19,11 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="results.jsonl of an archived comparison to ingest as retro_records",
     )
+    ap.add_argument(
+        "--perop",
+        default=None,
+        help="a refequiv.perop result json to ingest as kernel_timing (run id = the file stem)",
+    )
     a = ap.parse_args(argv)
     st = ResultStore(a.root)
     counts = st.backfill(REPO_ROOT)
@@ -28,6 +33,14 @@ def main(argv: list[str] | None = None) -> int:
         from .runs import ingest_retro
 
         counts["retro_records"] = ingest_retro(st.db, Path(a.retro))
+    if a.perop:
+        from pathlib import Path
+
+        from .runs import ingest_perop
+
+        p = Path(a.perop)
+        counts["kernel_timing"] = ingest_perop(st.db, p.stem, json.loads(p.read_text()))
+        st.db.commit()
     print(json.dumps(counts))
     st.close()
     return 0

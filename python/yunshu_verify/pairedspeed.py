@@ -329,9 +329,11 @@ SWAP_EXCLUDED = ("ttft_warm",)
 SWAP_EXCLUDED_WHY = "non-stationary after a load (rises with the repeat index in both arms), not measurable with one arm resident"
 
 
-def conc_workloads(size: int = CONC_SIZE, max_pairs: int = 40) -> list[Workload]:
+def conc_workloads(
+    size: int = CONC_SIZE, max_pairs: int = 40, streams: Iterable[int] = CONC_STREAMS
+) -> list[Workload]:
     """The conc stage: one stream (the reference) and N simultaneous streams, each decoding from a warm ``size``-token prompt."""
-    return [Workload(CONC_KIND, size, max_pairs, tag=str(n)) for n in CONC_STREAMS]
+    return [Workload(CONC_KIND, size, max_pairs, tag=str(n)) for n in streams]
 
 
 def overlap_fraction(spans: list[tuple[float, float]]) -> float:
