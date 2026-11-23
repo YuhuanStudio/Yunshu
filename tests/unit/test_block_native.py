@@ -276,3 +276,60 @@ def test_a_layer_bound_twice_wraps_the_model_module_not_the_first_wrapper():
     assert _modules(layers[0])["attention"] is attn  # a bind reads the model's module
     second.restore()
     assert isinstance(layers[0].self_attn, native.BlockedAttention)
+
+
+def _gemma4_mlp():
+    from mlx_vlm.models.gemma4 import language as lang
+    from mlx_vlm.models.gemma4.config import TextConfig
+
+    mx.random.seed(5)
+    cfg = TextConfig(
+        hidden_size=64,
+        num_hidden_layers=2,
+        intermediate_size=96,
+        num_attention_heads=4,
+        num_key_value_heads=2,
+        head_dim=16,
+        global_head_dim=16,
+        vocab_size=32,
+    )
+    mlp = lang.MLP(cfg, 0)
+    mx.eval(mlp.parameters())
+    return mlp
+
+
+@pytest.mark.parametrize("n", [1, 7, 64])
+def test_geglu_native_is_bit_equal_to_the_gemma4_and_gemma3_modules(n):
+    from mlx_lm.models import gemma3_text as g3
+
+    from yunshu_engine.blocks.mlp import GegluDense
+
+    mx.random.seed(6)
+    args = g3.ModelArgs.from_dict(
+        dict(
+            model_type="gemma3_text",
+            hidden_size=64,
+            num_hidden_layers=1,
+            intermediate_size=96,
+            num_attention_heads=4,
+            num_key_value_heads=2,
+            head_dim=16,
+            vocab_size=32,
+        )
+    )
+    mlps = [_gemma4_mlp(), g3.MLP(args.hidden_size, args.intermediate_size)]
+    mx.eval(mlps[1].parameters())
+    for mlp in mlps:
+        x = rand(n, 11)
+        own = mlp(x)
+        got = GegluDense.bind(mlp, None, 0).native(x)
+        mx.eval(own, got)
+        assert mx.array_equal(own, got).item()
+
+
+def test_geglu_block_is_registered_and_the_dense_layer_still_refuses_it():
+    from yunshu_engine.blocks import registry
+    from yunshu_engine.round_driver import dense
+
+    assert registry.get("mlp", "geglu_dense").kind == "geglu_dense"
+    assert not dense._executable("mlp", "geglu_dense")  # unproven there: gemma stays on the generic layer

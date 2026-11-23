@@ -111,6 +111,7 @@ ADAPTER = FamilyAdapter(
             ("attention", "plain_gqa"),
             ("attention", "sliding_window_attention"),
             ("mlp", "swiglu_dense"),
+            ("mlp", "geglu_dense"),
         }
     ),
     probe=supports,

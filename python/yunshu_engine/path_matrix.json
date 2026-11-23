@@ -332,7 +332,7 @@
         },
         "generic": {
           "s": "na",
-          "why": "generic rows each own their cache and take one upstream call, so there is no shared batched KV to lay out ragged; the dense subset (the dense adapter, chosen by structure: dense.unsupported names what blocks it) decodes on ragged slot KV, declared in arch/dense BLOCKS[SLOT_KV]",
+          "why": "generic rows each own their cache and take one upstream call, so there is no shared batched KV to lay out ragged; the dense subset (the dense adapter, chosen by structure: dense.unsupported names what blocks it) decodes on ragged slot KV, declared in arch/dense BLOCKS[SLOT_KV]. Closed pre-release (MODM M-7, 2026-11-24): the generic layer binds the blocks that own arithmetic on it (plain_gqa, sliding_window_attention, swiglu_dense, geglu_dense through BlockedAttention / BlockedMLP); MLA and routed MoE stay the model's own per-row forward (a native that only forwards would be a relabel). Batched latent-KV decode for glm5 / DeepSeek (swiglu_fused_dense block, RoutedMoE rows(), DenseBatch latent + indexer slots) is a post-release concurrency row, T2-gated (glm5 102.8 GiB against a 101 GiB budget)",
           "ev": [
             [
               "python/yunshu_engine/arch/dense/__init__.py",

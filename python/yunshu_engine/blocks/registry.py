@@ -28,6 +28,7 @@ MODULES: dict[tuple[str, str], str] = {
     ("attention", "sliding_window_attention"): "yunshu_engine.blocks.attn_window",
     ("attention", "mla_attention"): "yunshu_engine.blocks.attn_mla",
     ("mlp", "swiglu_dense"): "yunshu_engine.blocks.mlp",
+    ("mlp", "geglu_dense"): "yunshu_engine.blocks.mlp",
     ("mlp", "routed_moe"): "yunshu_engine.blocks.mlp_routed",
     ("kv", "compressed"): "yunshu_engine.blocks.kv_compressed",
     ("kv", "mla_latent_indexed"): "yunshu_engine.blocks.kv_indexed",

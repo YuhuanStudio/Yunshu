@@ -121,8 +121,8 @@ _ROWS: tuple[BlockSpec, ...] = (
     BlockSpec(
         "mlp",
         "geglu_dense",
-        "gate_proj,up_proj,down_proj with a gate activation other than SiLU (cfg hidden_activation / hidden_act); declared: "
-        "the model's own MLP forward runs it (SwiGLU arithmetic would change its output)",
+        "gate_proj,up_proj,down_proj with a gate activation other than SiLU (cfg hidden_activation / hidden_act); the block "
+        "runs the module's own GeGLU (SwiGLU arithmetic would change its output)",
         False,
         (),
         ("gemma4",),

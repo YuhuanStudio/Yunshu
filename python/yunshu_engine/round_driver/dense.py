@@ -90,9 +90,10 @@ def _parts(lm: Any) -> tuple[Any, Any]:
 _FALLBACK = {("attention", "plain_gqa"), ("mlp", "swiglu_dense")}
 
 
-# Registered and CPU-proven, but not adopted by the dense layer until a real Qwen3 token-identity run passes (VERIFY2
-# q3-ident); such a model keeps the generic layer. Re-enable by emptying this set.
-_UNPROVEN: set[tuple[str, str]] = set()
+# Registered and CPU-proven, but not adopted by the dense layer until a real token-identity run passes on a checkpoint
+# that uses it (geglu_dense: only Gemma carries it, and Gemma's sandwich norms keep it on the generic layer anyway);
+# such a model keeps the generic layer.
+_UNPROVEN: set[tuple[str, str]] = {("mlp", "geglu_dense")}
 
 
 def _executable(block: str, kind: str) -> bool:

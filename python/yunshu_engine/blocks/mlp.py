@@ -154,6 +154,68 @@ class DenseMLP:
         return _fused(self.mlp, x2d)
 
 
+def _geglu_of(mlp: Any) -> Callable[[mx.array, mx.array], mx.array]:
+    """The module's own GeGLU: the ``geglu`` function of the module's python module when it has one (Gemma-4: a compiled
+    ``gelu_approx(gate) * up``), else the plain ``gelu_approx(gate) * up`` (Gemma-3 text). The block never re-derives the
+    activation, so its bits are the module's."""
+    import sys
+
+    own = getattr(sys.modules.get(type(mlp).__module__), "geglu", None)
+    if callable(own):
+        return own  # type: ignore[no-any-return]
+    import mlx.nn as nn
+
+    return lambda gate, up: nn.gelu_approx(gate) * up
+
+
+class GegluDense:
+    """Gated GeGLU over ``gate_proj`` / ``up_proj`` / ``down_proj`` (a non-SiLU gate activation: ``swiglu_dense`` would run
+    SiLU and change the output). The activation is the module's own (``_geglu_of``)."""
+
+    kind: ClassVar[str] = "geglu_dense"
+    invariance: ClassVar[Invariance] = Invariance(False)
+
+    def __init__(self, mlp: Any, index: int = 0) -> None:
+        self.mlp = mlp
+        self.index = int(index)
+        self._act = _geglu_of(mlp)
+
+    @classmethod
+    def bind(cls, module: Any, cfg: Any = None, index: int = 0) -> Self:
+        return cls(module, index)
+
+    def __call__(self, x2d: mx.array, spans: Any, lane: Any) -> mx.array:
+        return self.packed(x2d, spans, lane)
+
+    def native(self, x: mx.array) -> mx.array:
+        """The model's own ``mlp(x)``: ``down_proj(geglu(gate_proj(x), up_proj(x)))`` through its own projections."""
+        mlp = self.mlp
+        out: mx.array = mlp.down_proj(self._act(mlp.gate_proj(x), mlp.up_proj(x)))
+        return out
+
+    def packed(self, x: mx.array, spans: list, lane: list) -> mx.array:
+        mlp = self.mlp
+        h = self._act(
+            _project(mlp.gate_proj, x, spans, lane),
+            _project(mlp.up_proj, x, spans, lane),
+        )
+        return _project(mlp.down_proj, h, spans, lane)
+
+    def rows(self, x: mx.array, linear: Any) -> mx.array:
+        mlp = self.mlp
+        out: mx.array = linear(
+            mlp.down_proj, self._act(linear(mlp.gate_proj, x), linear(mlp.up_proj, x))
+        )
+        return out
+
+    def verified(self, verifier: Any, x: mx.array) -> mx.array:
+        out: mx.array = verifier._feed_forward(self.mlp, x)
+        return out
+
+    def fused(self, x2d: mx.array) -> Any:
+        return None
+
+
 class RoutedMoE:
     """Router, routed experts and shared expert of a sparse MoE block."""
 
@@ -188,3 +250,4 @@ def _fused(mlp: Any, x2d: mx.array) -> Any:
 
 
 register("mlp", DenseMLP)
+register("mlp", GegluDense)
