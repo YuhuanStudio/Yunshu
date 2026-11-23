@@ -1657,6 +1657,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     ab_.add_argument("--ctx", help="TTFT sizes in tokens, e.g. 1024,8192")
     ab_.add_argument(
+        "--conc-streams",
+        help="conc stage: simultaneous stream counts, e.g. 1,2,4,8 (default 1,2)",
+    )
+    ab_.add_argument(
         "--followup-drift-ok",
         action="store_true",
         help="turn-2 digests may differ between base and cand when the token counts are equal (the follow-up resumes from the reply's decode KV); spec on/off stays strict",

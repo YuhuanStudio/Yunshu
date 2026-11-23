@@ -141,3 +141,20 @@ def test_conc_prompts_ask_for_a_long_answer_and_are_the_same_text_in_both_arms(
     a, b = _sampler(Client(), monkeypatch), _sampler(Client(), monkeypatch)
     assert a.conc and a.conc == b.conc
     assert all(t.endswith(ps.CONC_ASK) for t in a.conc.values())
+
+
+def test_conc_streams_come_from_the_option_or_the_gate_default():
+    from types import SimpleNamespace
+
+    from yunshu_verify import abrun
+
+    assert abrun.conc_streams(SimpleNamespace()) == (1, 2)
+    assert abrun.conc_streams(SimpleNamespace(conc_streams="1,2,4,8")) == (1, 2, 4, 8)
+    assert [w.name for w in ps.conc_workloads(streams=(4, 8))] == [
+        "conc_decode:4",
+        "conc_decode:8",
+    ]
+    import pytest
+
+    with pytest.raises(ValueError):
+        abrun.conc_streams(SimpleNamespace(conc_streams="0,99"))

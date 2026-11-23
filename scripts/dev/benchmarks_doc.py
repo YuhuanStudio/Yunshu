@@ -140,7 +140,45 @@ def versions(board):
     return seen
 
 
-def render(board, intro):
+def render_public(public):
+    """The paired-measurement section from ``publicdata.build`` (the results store under the public bar): one row per number, the method once,
+    a repro command per row. Nothing below the bar is printed; the counts of excluded rows say how much is not here."""
+    nums = public.get("numbers") or []
+    bar = public.get("bar") or {}
+    lines = [
+        "## Yunshu paired measurements (results store)",
+        "",
+        f"Published only when a number is interleaved-paired with at least {bar.get('min_pairs')} pairs, decided, its interval within "
+        f"{bar.get('max_mde_pct')} %, measured on a clean host ({bar.get('env')}) with a clean candidate tree.",
+        "",
+    ]
+    if not nums:
+        n_ex = sum((public.get("excluded") or {}).values())
+        return "\n".join(
+            lines
+            + [
+                f"No stored measurement meets the bar yet ({n_ex} rows are internal diagnostics).",
+                "",
+            ]
+        )
+    lines += [
+        f"Method: {nums[0]['method']}",
+        "",
+        "| model | metric | base | candidate | change (95 % CI) | pairs | host | repeat it |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for n in nums:
+        env = n["environment"]
+        host = f"{env.get('chip', '?')}, macOS {env.get('macos', '?')}, mlx {env.get('mlx', '?')}"
+        lo, hi = n["ci_pct"]
+        lines.append(
+            f"| {n['model']} | {n['metric']} ({n.get('unit') or ''}) | {n['base']['median']:.4g} @ {str(n['base']['commit'])[:9]} | "
+            f"{n['candidate']['median']:.4g} @ {str(n['candidate']['commit'])[:9]} | {n['delta_pct']:+.2f} % [{lo:+.2f}, {hi:+.2f}] | {n['pairs']} | {host} | `{n['repro']}` |"
+        )
+    return "\n".join(lines + [""])
+
+
+def render(board, intro, public=None):
     engines = list(ENGINE_ORDER)
     out = [intro.rstrip(), "", "## Engine versions and configurations", ""]
     out += [
@@ -174,6 +212,8 @@ def render(board, intro):
         "",
         render_head_to_head(board),
     ]
+    if public is not None:
+        out += ["", render_public(public)]
     out += [
         "",
         "## Board verdict",
@@ -196,9 +236,16 @@ def main():
         "--intro", type=Path, default=root / "scripts/dev/benchmarks_intro.md"
     )
     ap.add_argument("--out", type=Path, default=root / "docs/BENCHMARKS.md")
+    ap.add_argument(
+        "--public",
+        type=Path,
+        default=None,
+        help="`python -m yunshu_verify.publicdata --out FILE`: adds the paired-measurement section",
+    )
     args = ap.parse_args()
     board = json.loads(args.board.read_text())
-    args.out.write_text(render(board, args.intro.read_text()) + "\n")
+    public = json.loads(args.public.read_text()) if args.public else None
+    args.out.write_text(render(board, args.intro.read_text(), public) + "\n")
     print(f"wrote {args.out}")
 
 

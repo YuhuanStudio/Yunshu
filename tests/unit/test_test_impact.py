@@ -129,9 +129,48 @@ def test_the_retro_replay_counts_commits_whose_own_test_was_selected(tmp_path):
     git("add", "-A")
     git("commit", "-q", "-m", "fix")  # the source and its covering test change together
     put(r, "python/other/solo.py", "Y = 3\n")
-    put(r, "tests/unit/test_docs.py", "open('docs/GUIDE.md')  # unrelated to the other package\n")
+    put(
+        r,
+        "tests/unit/test_docs.py",
+        "open('docs/GUIDE.md')  # unrelated to the other package\n",
+    )
     git("add", "-A")
     git("commit", "-q", "-m", "gap")  # the test changed is not one the source reaches
     res = ti.retro(r, 5)
     assert res["commits"] == 2 and res["selected"] == 1
     assert [m["missing"] for m in res["missed"]] == [["tests/unit/test_docs.py"]]
+
+
+def test_a_bare_module_name_shared_by_two_files_makes_both_dependencies(tmp_path):
+    r = toy(tmp_path)
+    put(r, "scripts/dev/shared.py", "A = 1\n")
+    put(
+        r, "python/pk/shared.py", "B = 1\n"
+    )  # same stem: `import shared` after a sys.path insert could be either
+    put(
+        r,
+        "tests/unit/test_shared.py",
+        "import sys\nsys.path.insert(0, 'scripts/dev')\nimport shared\n",
+    )
+    assert "test_shared.py" in names(sel(r, "scripts/dev/shared.py"))
+    assert "test_shared.py" in names(sel(r, "python/pk/shared.py"))
+
+
+def test_an_extensionless_script_path_and_a_long_module_word_name_their_source(
+    tmp_path,
+):
+    r = toy(tmp_path)
+    put(r, "scripts/dev/runner_tool.py", "A = 1\n")
+    put(r, "python/pk/long_module_name.py", "B = 1\n")
+    put(
+        r,
+        "tests/unit/test_by_path.py",
+        "import subprocess\nsubprocess.run(['scripts/dev/runner_tool'])\n",
+    )
+    put(
+        r,
+        "tests/unit/test_by_word.py",
+        "import importlib\nimportlib.import_module('x.' + 'long_module_name')\n",
+    )
+    assert "test_by_path.py" in names(sel(r, "scripts/dev/runner_tool.py"))
+    assert "test_by_word.py" in names(sel(r, "python/pk/long_module_name.py"))
