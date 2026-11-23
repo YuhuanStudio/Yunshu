@@ -2033,7 +2033,8 @@ class BatchRunner:
             for job in self._driver_jobs.values():
                 self._emit(job, exc)
                 if self.driver is not None:
-                    (job.driver or self.driver).remove(job)
+                    with contextlib.suppress(Exception):
+                        (job.driver or self.driver).remove(job)
             self._driver_jobs.clear()
         if not resubmit:
             return

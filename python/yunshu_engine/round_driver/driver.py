@@ -942,10 +942,14 @@ class RoundDriver:
             hit_stages.add("plan", time.perf_counter() - t_plan)
         except Exception:
             logger.warning("APC lookup failed; prefilling from scratch", exc_info=True)
-            if row.hit == 0:
-                row.cache = self._new_cache()
-                if row.mtp_cache is not None:
-                    row.mtp_cache = self.head.make_cache()
+            # Whatever was applied (warm cache, restore point) and the half-prepared coordinator
+            # are dropped: the row prefills cold and stores nothing.
+            row.cache = self._new_cache()
+            if row.mtp_cache is not None:
+                row.mtp_cache = self.head.make_cache()
+            row.hit = row.done = 0
+            row.restore_point = None
+            row.apc = None
             row.ckpts = []
 
     def _republishes(self) -> bool:
