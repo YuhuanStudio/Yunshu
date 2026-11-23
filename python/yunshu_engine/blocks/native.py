@@ -13,6 +13,8 @@ from typing import Any
 
 import mlx.nn as nn
 
+from .. import engagement
+
 
 class BlockedAttention(nn.Module):
     def __init__(self, module: Any, bound: Any, index: int):
@@ -36,6 +38,7 @@ class BlockedAttention(nn.Module):
         block = self._bound.attention(self._index)
         if block is None:
             return self._wrapped(x, mask, cache)
+        engagement.count(f"{block.kind}_native")
         return block.native(x, mask, cache)
 
 
