@@ -38,6 +38,18 @@ def test_get_swiglu_returns_the_registered_function(monkeypatch):
     assert shared_mlp.get_swiglu() is fn
 
 
+def test_registering_shared_providers_does_not_import_the_qwen35_swiglu(monkeypatch):
+    """A text load of a family that never runs the packed dense MLP must not need the
+    qwen3_5 language module: its import happens at the first swiglu call."""
+    import sys
+
+    _isolate_swiglu(monkeypatch)
+    # a None entry makes any import of the module raise ImportError
+    monkeypatch.setitem(sys.modules, "mlx_vlm.models.qwen3_5.language", None)
+    LoadHooks().register_shared_providers()
+    assert callable(shared_mlp.get_swiglu())
+
+
 def test_default_mtp_lane_configuration_is_a_noop():
     kernels: dict = {}
     assert LoadHooks().configure_mtp_lane(None, None, kernels, None) is None

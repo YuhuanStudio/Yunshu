@@ -111,3 +111,17 @@ def test_failed_response_created_send_releases_the_keys_slot(store):
     with pytest.raises(ConnectionError):
         asyncio.run(s._handle_response_create({"type": "response.create"}))
     assert store._state[rec.id].inflight == 0
+
+
+def test_failed_response_created_send_does_not_rebill_the_previous_usage(store):
+    rec, _ = store.create("rt", quotas={"max_concurrent": 1})
+    s, sent = _session(rec.id)
+    s._last_usage = (1000, 500)  # the previous response, already settled
+
+    async def boom(ev):
+        raise ConnectionError("socket closed")
+
+    s.send_event = boom
+    with pytest.raises(ConnectionError):
+        asyncio.run(s._handle_response_create({"type": "response.create"}))
+    assert store._state[rec.id].tok_sum == 0

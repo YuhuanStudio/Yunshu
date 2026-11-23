@@ -2028,8 +2028,13 @@ class BatchRunner:
             for job in self._driver_jobs.values():
                 self._emit(job, exc)
                 if self.driver is not None:
-                    with contextlib.suppress(Exception):
+                    try:
                         (job.driver or self.driver).remove(job)
+                    except Exception:
+                        logger.warning(
+                            "driver.remove failed while failing the active requests",
+                            exc_info=True,
+                        )
             self._driver_jobs.clear()
         if not resubmit:
             return

@@ -1752,6 +1752,9 @@ class RealtimeSession:
         if not modalities:
             modalities = ["text"]
 
+        # before the try: the failure path settles the slot with this response's usage (none yet),
+        # not the previous response's, which was already accounted
+        self._last_usage = (0, 0)
         try:
             await self.send_event(
                 _event(
@@ -1770,7 +1773,6 @@ class RealtimeSession:
                 self._settle_key()
             raise
 
-        self._last_usage = (0, 0)
         # fresh response -> no terminal response.done yet. Reset here, not only in the
         # task body: a response.cancel handled before the task's first step must not see
         # the previous response's flag and skip its own response.done.

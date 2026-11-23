@@ -152,10 +152,10 @@ def main() -> int:
     a = ap.parse_args()
     import mlx.core as mx
 
-    from yunshu_engine.arch.generic import hooks
+    from yunshu_engine import settings
     from yunshu_engine.engine import Engine as VLMEngine
 
-    hooks.ENGAGE_ROUTED_SPLIT = bool(a.routed_split)
+    settings.set_override("YUNSHU_SPLIT_ROUTED", bool(a.routed_split))
 
     engine = VLMEngine(a.model)
     engine.load()

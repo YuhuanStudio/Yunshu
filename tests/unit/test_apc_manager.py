@@ -405,6 +405,24 @@ def test_prefix_restored_after_ttl_expiry_is_usable_again(monkeypatch):
     assert n == 96 and cache is not None
 
 
+def test_declined_store_keeps_the_ttl_tombstone(monkeypatch):
+    from mlx_vlm.apc import APCManager as _Base
+    from mlx_vlm.apc import _sequence_hash
+
+    m = _mgr()
+    ids = list(range(2000, 2200))
+    now = [100.0]
+    monkeypatch.setattr("yunshu_engine.apc_manager.time.monotonic", lambda: now[0])
+    m.protect_boundary(ids[:96], 0, 300)
+    now[0] = 401.0
+    m.lookup_exact_cache(ids)  # expires the boundary: tombstone
+    key = _sequence_hash(tuple(ids[:96]), 0, m.block_size)
+    assert key in m._expired_boundaries
+    monkeypatch.setattr(_Base, "store_exact_cache", lambda self, *a, **k: False)
+    assert not m.store_exact_cache(ids[:96], _cache(96), _any_length=True)
+    assert key in m._expired_boundaries  # nothing was stored: the veto stays
+
+
 def test_rejected_span_plan_does_not_refresh_retention(monkeypatch):
     from mlx_vlm.apc import _sequence_hash
 

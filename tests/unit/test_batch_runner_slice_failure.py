@@ -8,7 +8,7 @@ import mlx.core as mx  # noqa: F401  (batch_runner imports it)
 from yunshu_engine.batch_runner import BatchRunner
 
 
-def test_slice_failure_handler_survives_remove_raising():
+def test_slice_failure_handler_survives_remove_raising(caplog):
     runner = object.__new__(BatchRunner)
     runner._lock = threading.Lock()
     runner._pending = []
@@ -39,3 +39,6 @@ def test_slice_failure_handler_survives_remove_raising():
     assert removed == ["a", "b", "c"]
     assert runner._driver_jobs == {}
     assert runner._driving is False
+    assert (
+        "driver.remove failed" in caplog.text
+    )  # the suppressed failure leaves a trace

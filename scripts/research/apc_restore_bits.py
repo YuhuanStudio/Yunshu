@@ -137,13 +137,13 @@ def main() -> int:
     import mlx.core as mx
     from mlx_vlm.models.cache import make_prompt_cache
 
+    from yunshu_engine import settings
     from yunshu_engine.apc_manager import YunshuAPCManager
-    from yunshu_engine.arch.generic import hooks
     from yunshu_engine.engine import Engine as VLMEngine
     from yunshu_engine.kernels import gdn_prefill
     from yunshu_engine.round_driver.generic import apc_view
 
-    hooks.ENGAGE_ROUTED_SPLIT = bool(a.routed_split)
+    settings.set_override("YUNSHU_SPLIT_ROUTED", bool(a.routed_split))
     engine = VLMEngine(a.model)
     engine.load()
     lm = engine._model.language_model

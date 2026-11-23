@@ -203,9 +203,14 @@ class LoadHooks:
         shared_linear.register_quantized_linear(row_exact_qmv.quantized_linear)
         shared_linear.register_quantized_supported(row_exact_qmv.row_supported)
         # blocks/mlp.py: the SwiGLU the shared dense MLP block calls (the same function it imported before)
-        from mlx_vlm.models.qwen3_5.language import swiglu
-
         from yunshu_engine.blocks import mlp as shared_mlp
+
+        def swiglu(gate, up):
+            # imported at the first call: a text load of a family that never runs the packed dense MLP
+            # must not depend on this module
+            from mlx_vlm.models.qwen3_5.language import swiglu as stock
+
+            return stock(gate, up)
 
         shared_mlp.register_swiglu(swiglu)
 

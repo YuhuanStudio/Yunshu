@@ -46,6 +46,7 @@ def main() -> int:
     from mlx_vlm.models.cache import make_prompt_cache
     from mlx_vlm.models.deepseek_v4 import language as dsv4
 
+    from yunshu_engine import settings
     from yunshu_engine.arch.generic import hooks
     from yunshu_engine.engine import Engine
     from yunshu_engine.kernels import gdn_prefill
@@ -53,7 +54,7 @@ def main() -> int:
     hooks.has_kv_compressor = lambda cfg: (
         False
     )  # probe only: force the split prefill on a compressor family
-    hooks.ENGAGE_WINDOWED_SPLIT = True
+    settings.set_override("YUNSHU_SPLIT_WINDOWED", True)
     eng = Engine(a.model)
     eng.load()
     lm = eng._model.language_model

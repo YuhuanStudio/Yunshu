@@ -15,9 +15,9 @@ def apply(variant: str, rl) -> None:
     if (
         variant != "nosplit"
     ):  # every other variant measures the split prefill, which is off by default
-        from yunshu_engine.arch.generic import hooks as _hooks
+        from yunshu_engine import settings
 
-        _hooks.ENGAGE_ROUTED_SPLIT = True
+        settings.set_override("YUNSHU_SPLIT_ROUTED", True)
     if variant == "nolock":
         rl.run_rows = lambda fns: [fn() for fn in fns]
     elif variant == "noswitch":

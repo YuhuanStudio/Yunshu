@@ -2721,11 +2721,6 @@ class YunshuAPCManager(APCManager):
                 n,
             )
             return False
-        # A fresh publication of these tokens supersedes an earlier TTL expiry: the tombstone only
-        # vetoes stale async spills, it must not make the prefix cold for good.
-        self._expired_boundaries.discard(
-            _sequence_hash(tuple(token_ids), extra_hash, self.block_size)
-        )
         if _generation is not None:
             self.observation.request_id = self.__dict__.get(
                 "_console_generations", {}
@@ -2776,6 +2771,11 @@ class YunshuAPCManager(APCManager):
             (time.perf_counter() - t_store) * 1e3,
             bool(_owned),
         )
+        if ok:
+            # A fresh publication of these tokens supersedes an earlier TTL expiry: the tombstone only
+            # vetoes stale async spills, it must not make the prefix cold for good. Cleared once the
+            # store is accepted: a declined one leaves the veto in place.
+            self._expired_boundaries.discard(key)
         if ok and self.persist_on_store:
             self._persist_behind(key)
         if not ok and not had:

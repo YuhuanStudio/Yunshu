@@ -889,6 +889,7 @@ class RoundDriver:
         # walks every prompt id in Python (~34K ids at 32K context, several times per lookup): one
         # C-level set test decides, and an empty media set makes every check trivially true / empty.
         media = self._media_ids if not self._media_ids.isdisjoint(ids) else frozenset()
+        counted = 0
         try:
             from mlx_vlm import apc as _apc
 
@@ -927,6 +928,7 @@ class RoundDriver:
                     row.restore_point = self._restore_point(row, warm, prefix)
                 with row.apc.manager.lock:
                     row.apc.manager.stats.restored_tokens += prefix
+                counted = prefix
             row.apc.prepare_prefill(
                 [len(ids)], prefill_step_size=self.chunk, prefix_lengths=[row.hit]
             )
@@ -949,6 +951,11 @@ class RoundDriver:
                 row.mtp_cache = self.head.make_cache()
             row.hit = row.done = 0
             row.restore_point = None
+            if self.dflash is not None:
+                self.dflash.leave([row])  # a drafter window seeded from the dropped hit
+            if counted:
+                with row.apc.manager.lock:
+                    row.apc.manager.stats.restored_tokens -= counted
             row.apc = None
             row.ckpts = []
 
