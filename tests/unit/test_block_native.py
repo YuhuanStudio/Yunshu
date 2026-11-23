@@ -151,3 +151,18 @@ def test_a_bound_call_is_counted_and_an_unbound_one_is_not():
     unbound = SimpleNamespace(attention=lambda i: None)
     assert BlockedAttention(Own(), unbound, 0)("x") == "own"
     assert "plain_gqa_native" not in engagement.snapshot()
+
+
+def test_the_wrapper_reads_the_modules_plain_attributes_without_a_getattr_call():
+    import mlx.nn as nn
+
+    from yunshu_engine.blocks.native import BlockedAttention
+
+    class Own(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.n_heads = 4
+            self.scale = 0.5
+
+    wrapper = BlockedAttention(Own(), None, 0)
+    assert wrapper.__dict__["n_heads"] == 4 and wrapper.__dict__["scale"] == 0.5
