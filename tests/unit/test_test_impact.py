@@ -96,3 +96,42 @@ def test_the_parse_cache_reparses_only_a_changed_file(tmp_path):
     assert ti.Graph(r, cache).parsed == 0
     put(r, "python/pk/low.py", "X = 2  # edited\n")
     assert ti.Graph(r, cache).parsed == 1
+
+
+def test_a_source_named_by_path_in_a_string_is_a_dependency(tmp_path):
+    r = toy(tmp_path)
+    put(
+        r,
+        "tests/unit/test_loader.py",
+        "import importlib.util\nfrom pathlib import Path\nspec = importlib.util.spec_from_file_location('t', Path('.') / 'scripts' / 'dev' / 'loaded.py')\n",
+    )
+    put(r, "scripts/dev/loaded.py", "A = 1\n")
+    assert "test_loader.py" in names(sel(r, "scripts/dev/loaded.py"))
+
+
+def test_the_retro_replay_counts_commits_whose_own_test_was_selected(tmp_path):
+    import subprocess
+
+    r = toy(tmp_path)
+
+    def git(*a):
+        subprocess.run(
+            ["git", "-C", str(r), "-c", "user.name=t", "-c", "user.email=t@t", *a],
+            check=True,
+            capture_output=True,
+        )
+
+    git("init", "-q", "-b", "main")
+    git("add", "-A")
+    git("commit", "-q", "-m", "base")
+    put(r, "python/pk/low.py", "X = 2\n")
+    put(r, "tests/unit/test_top.py", "from pk.top import f\n# changed\n")
+    git("add", "-A")
+    git("commit", "-q", "-m", "fix")  # the source and its covering test change together
+    put(r, "python/other/solo.py", "Y = 3\n")
+    put(r, "tests/unit/test_docs.py", "open('docs/GUIDE.md')  # unrelated to the other package\n")
+    git("add", "-A")
+    git("commit", "-q", "-m", "gap")  # the test changed is not one the source reaches
+    res = ti.retro(r, 5)
+    assert res["commits"] == 2 and res["selected"] == 1
+    assert [m["missing"] for m in res["missed"]] == [["tests/unit/test_docs.py"]]
