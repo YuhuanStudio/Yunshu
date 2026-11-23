@@ -32,8 +32,8 @@ GLOBAL_STATES = (
     "attn_prefill._STATE",
     "ple_parallel._STATE",
     "qwen4_gdn._STATE",
-    "omlx.qwen35_verify_qmm.group_sums",
-    "omlx_q4.qwen35_verify_qmm.group_sums",
+    "omlx.verify_qmm.group_sums",
+    "omlx_q4.verify_qmm.group_sums",
 )
 # module stems that moved (M3): the registry label of a moved module stays the old name (receipts compare by it)
 STATE_LABEL_OF_STEM = {"kv": "ragged_kv", "window_store": "dflash_apc_window"}
@@ -82,13 +82,16 @@ def global_state():
     from yunshu_engine.blocks import kv as ragged_kv
     from yunshu_engine.blocks import window_store
     from yunshu_engine.kernels import arming, attn_prefill, batch_invariant, gdn_prefill
-    from yunshu_engine.kernels.omlx import qwen35_verify_qmm as omlx_q35
-    from yunshu_engine.kernels.omlx_q4 import qwen35_verify_qmm as omlx_q4
+    from yunshu_engine.kernels.omlx import verify_qmm as omlx_q35
+    from yunshu_engine.kernels.omlx_q4 import verify_qmm as omlx_q4
     from yunshu_engine.round_driver import replay
 
     # counters and cache contents move by design; only mode flags and key sets are pinned
     return {
-        "ragged_kv._STATE": dict(ragged_kv._STATE),
+        "ragged_kv._STATE": {
+            k: sorted(c.__qualname__ for c in v) if isinstance(v, set) else v
+            for k, v in ragged_kv._STATE.items()
+        },
         # the providers are the family's kernel modules (not JSON): only the mode flags are pinned
         "batch_invariant._STATE": {
             k: v for k, v in batch_invariant._STATE.items() if k != "providers"
@@ -131,10 +134,10 @@ def global_state():
         },
         "qwen4_gdn._STATE": sorted(qwen4_gdn._STATE),
         # the verify group-sum table is thread-local and cleared per step; only its size is pinned
-        "omlx.qwen35_verify_qmm.group_sums": len(
+        "omlx.verify_qmm.group_sums": len(
             getattr(omlx_q35._ROUTE_ARMED, "sums", None) or {}
         ),
-        "omlx_q4.qwen35_verify_qmm.group_sums": len(
+        "omlx_q4.verify_qmm.group_sums": len(
             getattr(omlx_q4._ROUTE_ARMED, "sums", None) or {}
         ),
     }
@@ -373,7 +376,14 @@ def build(layer, model):
         )
         batch_invariant.set_active(True)
         gdn_prefill.install()
-        ragged_kv.install()
+        from yunshu_engine.arch.qwen35.hooks import _is_qwen35_attention
+
+        ragged_kv.register_attention_patcher(
+            _is_qwen35_attention,
+            ragged_kv.patch_qwen35_attention,
+            ragged_kv.patch_qwen35_verify,
+        )
+        ragged_kv.install(lm)
         ragged_kv.set_dense_lane(False)
         mx.eval(lm.parameters())
         from mlx_vlm.speculative.drafters.qwen3_5_mtp.config import Qwen3_5MTPConfig
@@ -452,7 +462,14 @@ def _build_checkpoint(layer, model):
         from yunshu_engine.blocks import kv as ragged_kv
 
         if ragged_kv.supports(lm):
-            ragged_kv.install()
+            from yunshu_engine.arch.qwen35.hooks import _is_qwen35_attention
+
+            ragged_kv.register_attention_patcher(
+                _is_qwen35_attention,
+                ragged_kv.patch_qwen35_attention,
+                ragged_kv.patch_qwen35_verify,
+            )
+            ragged_kv.install(lm)
             ragged_kv.enable(None)
     return wrapper, lm, head, real_prompts(ids, model), kernels
 

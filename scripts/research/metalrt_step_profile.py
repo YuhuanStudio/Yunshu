@@ -247,7 +247,14 @@ def run_dense(a, mx, tracer):
         providers=qwen35_omlx.invariant_providers(),
     )
     set_active(True)
-    ragged_kv.install()
+    from yunshu_engine.arch.qwen35.hooks import _is_qwen35_attention
+
+    ragged_kv.register_attention_patcher(
+        _is_qwen35_attention,
+        ragged_kv.patch_qwen35_attention,
+        ragged_kv.patch_qwen35_verify,
+    )
+    ragged_kv.install(lm)
     ragged_kv.set_dense_lane(True)
     ids = [(i * 7919) % 100000 + 1000 for i in range(a.ctx + max(a.rows) + 64)]
     cache = lm.make_cache()

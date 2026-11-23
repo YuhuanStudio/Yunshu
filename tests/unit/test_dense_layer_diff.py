@@ -30,15 +30,15 @@ def test_the_probe_reports_a_stage_that_differs(monkeypatch):
     """A wrong RoPE base in the dense batch shows up in the first layer's attention output."""
     model = tiny_dense()
     ids = [4 + (7 * i) % 50 for i in range(24)]
-    from yunshu_engine.round_driver import dense
+    from yunshu_engine.blocks import attn_plain
 
-    original = dense.slot_attention
+    original = attn_plain.slot_attention
 
     def shifted(attn, h, i, plan, slots, linear, kernel):
         plan.n0 = plan.n0 + 1  # off-by-one position: RoPE offset (and key write) shifts
         plan.offsets = plan.offsets + 1
         return original(attn, h, i, plan, slots, linear, kernel)
 
-    monkeypatch.setattr(dense, "slot_attention", shifted)
+    monkeypatch.setattr(attn_plain, "slot_attention", shifted)
     rows = probe.compare(model, ids, [9])
     assert rows[0]["layers"][0]["attn"] > 1e-3

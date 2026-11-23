@@ -141,7 +141,7 @@ OPS: dict[str, Op] = {
             "row-exact packed 4-bit projections for verify windows",
             Variant(
                 "packed-nax",
-                "yunshu_engine/kernels/omlx/qwen35_packed_linear.py::PackedLinear",
+                "yunshu_engine/kernels/omlx/packed_linear.py::PackedLinear",
                 _nax,
             ),
             Variant(

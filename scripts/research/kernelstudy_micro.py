@@ -328,7 +328,7 @@ def prefill(mx, context):
 
 
 def gdn(mx, context):
-    from yunshu_engine.kernels.omlx import qwen35_gdn_verify_fused as local
+    from yunshu_engine.kernels.omlx import gdn_verify_fused as local
 
     other, info = external_module("qwen35_gdn_verify_fused")
     # Flash-Next config: 16 key heads,48 value heads,D128,2 verify rows.

@@ -198,7 +198,7 @@ ALLOW = {
     "yunshu_cli/integrations/agent_config.py": "unrelated device_name key",
     "yunshu_engine/apc_storage.py": "storage device name, not the GPU",
     "yunshu_engine/kernels/omlx/__init__.py": "is_nax_available: the wrapper over DeviceCaps.nax",
-    "yunshu_engine/kernels/omlx/qwen35_packed_linear.py": "calls is_nax_available",
+    "yunshu_engine/kernels/omlx/packed_linear.py": "calls is_nax_available",
     "yunshu_engine/arch/qwen4/kernels/tf_flash_next/base.py": "_generation: caps.generation or 0",
     "yunshu_engine/kernels/attn_prefill.py": "calls nax_prefill.m5_class",
     "yunshu_engine/kernels/gpu_probe.py": "the probe",

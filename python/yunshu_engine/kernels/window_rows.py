@@ -95,12 +95,6 @@ def _rows(x: mx.array) -> int:
     return int(x.size // x.shape[-1]) if x.ndim and x.shape[-1] else 0
 
 
-def _live(module: Any, x: mx.array) -> bool:
-    return bool(
-        _STATE["depth"] and getattr(module, _MARK, False) and 1 < _rows(x) <= MAX_ROWS
-    )
-
-
 def _note(kind: str, module: Any, x: mx.array) -> None:
     from .. import fallbacks
 
@@ -165,6 +159,22 @@ def install() -> bool:
         return True
     from mlx.nn.layers.quantized import QuantizedEmbedding, QuantizedLinear
 
+    from ..blocks import (
+        linear as route_table,
+    )  # once, not per call: the router is read off the module at call time
+
+    def routed(module: Any, x: mx.array, head: bool) -> bool:
+        return (
+            route_table.window_route(
+                _rows(x),
+                depth=_STATE["depth"],
+                marked=bool(getattr(module, _MARK, False)),
+                head=head,
+                max_rows=MAX_ROWS,
+            )
+            is not None
+        )
+
     stock_qlinear = QuantizedLinear.__call__
     stock_linear = nn.Linear.__call__
     stock_qhead = QuantizedEmbedding.as_linear
@@ -210,7 +220,7 @@ def install() -> bool:
         shared = row_lockstep.intercept(self, self.weight, x)
         if shared is not None:
             return shared
-        if _STATE["depth"] and _live(self, x):
+        if routed(self, x, False):
             return get_quantized_linear()(self, x)
         return stock_qlinear(self, x)  # type: ignore[no-any-return]
 
@@ -218,13 +228,13 @@ def install() -> bool:
         shared = row_lockstep.intercept(self, self.weight, x)
         if shared is not None:
             return shared
-        if _STATE["depth"] and _live(self, x):
+        if routed(self, x, False):
             _note("dense", self, x)
             return _per_row(lambda r: stock_linear(self, r), x)
         return stock_linear(self, x)  # type: ignore[no-any-return]
 
     def qhead_as_linear(self: Any, x: mx.array) -> mx.array:
-        if _STATE["depth"] and _live(self, x):
+        if routed(self, x, True):
             return get_quantized_linear()(_head_view(self, stock_qhead), x)  # type: ignore[arg-type]
         return stock_qhead(self, x)  # type: ignore[no-any-return]
 
@@ -232,7 +242,7 @@ def install() -> bool:
         shared = row_lockstep.intercept(self, self.weight, x)
         if shared is not None:
             return shared
-        if _STATE["depth"] and _live(self, x):
+        if routed(self, x, True):
             _note("dense", self, x)
             return _per_row(lambda r: stock_head(self, r), x)
         return stock_head(self, x)  # type: ignore[no-any-return]

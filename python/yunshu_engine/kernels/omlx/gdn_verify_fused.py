@@ -36,7 +36,7 @@ from typing import Any, cast
 
 import mlx.core as mx
 
-from . import qwen35_verify_qmm
+from . import verify_qmm
 
 # Set by ``_variant.load_variant`` for the omlx_q4 copy; the plain omlx import has none (q8).
 VARIANT: str = globals().get("VARIANT", "q8")
@@ -517,7 +517,7 @@ def verify_block(layer, cache, q, k, v, a, b, z):
         output_shapes=[(batch, length, width), (batch * length, width // 64)],
         output_dtypes=[q.dtype, mx.float32],
     )
-    qwen35_verify_qmm.register_group_sums(out, sums)
+    verify_qmm.register_group_sums(out, sums)
     start = outs[1] if replay else state
     rows = (k, v, a, b)
     record_block(cache, 1, layer, start, rows, length)

@@ -9,8 +9,8 @@ from mlx_vlm.speculative.ops import linear as verify_linear
 
 from yunshu_engine.kernels.patching import PatchSet
 from yunshu_engine.kernels.omlx import (
-    qwen35_packed_linear,
-    qwen35_verify_qmm,
+    packed_linear,
+    verify_qmm,
     row_exact_qmv,
 )
 
@@ -20,7 +20,7 @@ _PATCHES = PatchSet()
 
 def _routes_quantized_linear() -> bool:
     """True while an armed MTP forward owns QuantizedLinear verify routing."""
-    return qwen35_verify_qmm._is_armed() or qwen35_verify_qmm.is_row_exact_armed()
+    return verify_qmm._is_armed() or verify_qmm.is_row_exact_armed()
 
 
 def apply():
@@ -49,7 +49,7 @@ def apply():
     @wraps(original_linears)
     def target_verify_linears(linears, x):
         if (
-            qwen35_verify_qmm.is_row_exact_armed()
+            verify_qmm.is_row_exact_armed()
             and x.ndim == 3
             and x.shape[0] * x.shape[1] > 1
             and all(isinstance(linear, nn.QuantizedLinear) for linear in linears)
@@ -85,10 +85,10 @@ def apply():
         Qwen3_5BatchInvariantForward,
     )
 
-    qwen35_packed_linear.apply(Qwen3_5BatchInvariantForward)
+    packed_linear.apply(Qwen3_5BatchInvariantForward)
 
 
 def uninstall() -> None:
     """Put back the verify helpers (and the packed-linear verifier method) ``apply`` replaced."""
-    qwen35_packed_linear.uninstall()
+    packed_linear.uninstall()
     _PATCHES.restore()

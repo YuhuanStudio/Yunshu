@@ -20,7 +20,7 @@ from typing import Any
 
 import mlx.core as mx
 
-from yunshu_engine.kernels.omlx import qwen35_gdn_verify_fused as gv
+from yunshu_engine.kernels.omlx import gdn_verify_fused as gv
 
 _REPLAY = (
     gv._PROLOGUE

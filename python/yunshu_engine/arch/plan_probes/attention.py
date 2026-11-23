@@ -55,6 +55,20 @@ def attention_kind(module: Any, cfg: dict[str, Any], index: int) -> BlockChoice:
         or hasattr(module, "window_size")
     ):
         return BlockChoice("sliding_window_attention", unsupported="")
+    # (c2) a layer that reads an earlier layer's keys and values: queries and output only, flagged by the module or by the
+    # config's shared-layer count at the tail of the stack.
+    if (
+        module is not None
+        and hasattr(module, "q_proj")
+        and hasattr(module, "o_proj")
+        and not hasattr(module, "k_proj")
+        and not hasattr(module, "v_proj")
+        and (
+            bool(getattr(module, "is_kv_shared_layer", False))
+            or int(cfg.get("num_kv_shared_layers") or 0) > 0
+        )
+    ):
+        return BlockChoice("kv_shared_attention", unsupported="")
     # (d) no attention module at all, or one missing a projection / rope (names as dense.unsupported spells them).
     if module is None:
         return BlockChoice("other", unsupported="no attention module")

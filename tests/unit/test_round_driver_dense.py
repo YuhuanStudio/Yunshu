@@ -70,7 +70,7 @@ def make(adapter, dense_layer: bool, chunk: int = 8, kv_format: str = "bf16"):
 
 def test_supports_is_structural():
     assert dense.supports(textlm.TextLM(tiny_dense()))
-    # a q/k-normed block (Qwen3) is not this layer
+    # a q/k-normed block (Qwen3) is served by the registered QKNormGQA block; a block with attention sinks is not
     from mlx_lm.models import qwen3
 
     cfg = dict(
@@ -87,8 +87,11 @@ def test_supports_is_structural():
         rope_theta=1e6,
         tie_word_embeddings=True,
     )
-    other = qwen3.Model(qwen3.ModelArgs.from_dict(cfg))
-    assert not dense.supports(textlm.TextLM(other))
+    qk_normed = qwen3.Model(qwen3.ModelArgs.from_dict(cfg))
+    # QKNormGQA is registered but not adopted until a real Qwen3 identity run passes (dense._UNPROVEN)
+    assert not dense.supports(textlm.TextLM(qk_normed))
+    qk_normed.model.layers[0].self_attn.sinks = mx.zeros((2,))
+    assert not dense.supports(textlm.TextLM(qk_normed))
     assert not dense.supports(object())
 
 
@@ -227,8 +230,13 @@ def test_unsupported_names_the_first_mismatch():
         rope_theta=1e6,
         tie_word_embeddings=True,
     )
-    other = textlm.TextLM(qwen3.Model(qwen3.ModelArgs.from_dict(cfg)))
-    assert "q_norm" in dense.unsupported(other)
+    model = qwen3.Model(qwen3.ModelArgs.from_dict(cfg))
+    assert "qk_norm_gqa has no executable block" in dense.unsupported(
+        textlm.TextLM(model)
+    )  # registered, not adopted: dense._UNPROVEN
+    model.model.layers[0].self_attn.sinks = mx.zeros((2,))
+    other = textlm.TextLM(model)
+    assert "sinks" in dense.unsupported(other)
     assert dense.why_not(other) == dense.unsupported(other)
     assert "no decoder body" in dense.unsupported(object())
 

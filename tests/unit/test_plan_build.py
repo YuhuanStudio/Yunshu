@@ -159,3 +159,17 @@ def test_decoder_parts_returns_body_and_the_head_owner():
     assert decoder_parts(mlx_lm_model) == (body, mlx_lm_model)
     bare = SimpleNamespace(layers=[1])
     assert decoder_parts(bare) == (bare, bare)
+
+
+def test_text_config_prefers_the_decoder_args_over_a_wrapper_config():
+    """Flash-Next's lm.config is the model config (the decoder keys sit under text_config), lm.args the text config: the
+    MoE probe must see num_experts."""
+    from types import SimpleNamespace
+
+    args = SimpleNamespace(hidden_size=8, num_experts=4)
+    wrapper = SimpleNamespace(text_config=args, model_type="x")
+    lm = SimpleNamespace(args=args, config=wrapper)
+    assert plan_build.text_config(lm)["num_experts"] == 4
+    only_wrapper = SimpleNamespace(args=None, config=wrapper)
+    assert plan_build.text_config(only_wrapper)["num_experts"] == 4
+    assert plan_build.text_config(SimpleNamespace()) == {}

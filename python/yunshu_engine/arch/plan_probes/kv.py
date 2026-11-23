@@ -16,6 +16,7 @@ _ATTENTION_TO_KV = {
     "gated_qk_norm_gqa": "slot_ragged",
     "sliding_window_attention": "rotating_window",
     "gated_delta": "recurrent_state",
+    "kv_shared_attention": "kv_shared",
 }
 
 

@@ -1,10 +1,17 @@
 """Flash-Next (Qwen4): HC / QSA / GDN / MoE forward, row caches, HyperState head, FlashNextDFlash."""
 
 from ..manifest import Feature as F
-from ..manifest import Support, no, yes
+from ..manifest import Support, Traits, no, yes
 from . import ple_prepare as PREPARE  # noqa: F401, N812  (registry.prepare_module reads it)
+from .family import QWEN4_MODEL_TYPES
 from .hooks import Qwen4Hooks as LOAD_HOOKS  # noqa: F401  (the engine's install hook, see arch/manifest.py)
 from .ple_residency import ple_lookup_stats as RESIDENCY_STATS  # noqa: F401, N812  (weight_residency.ple_lookup_stats reads it)
+
+# Flash-Next prefill is not split-invariant: its spans are the grid the APC checkpoints sit on; drafts block - 1 per round
+TRAITS: dict[str, Traits] = {
+    t: Traits(prefill_step_setting="YUNSHU_QWEN4_PREFILL_STEP", draft_block_offset=1)
+    for t in QWEN4_MODEL_TYPES
+}
 
 MANIFEST: dict[F, Support] = {
     F.SPEC_MTP: yes("hyper-state head"),

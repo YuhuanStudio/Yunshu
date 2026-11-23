@@ -35,13 +35,13 @@ def test_lane_layers_take_the_qmm_module_from_install(monkeypatch) -> None:
 def test_the_qwen35_family_supplies_its_omlx_kernels() -> None:
     from yunshu_engine.kernels import omlx
     from yunshu_engine.kernels.omlx import (
-        qwen35_packed_linear,
-        qwen35_verify_qmm,
+        packed_linear,
+        verify_qmm,
     )
 
     got = omlx.invariant_providers()
-    assert got.qmm is qwen35_verify_qmm
-    assert got.packed_linear is qwen35_packed_linear
+    assert got.qmm is verify_qmm
+    assert got.packed_linear is packed_linear
     assert got.pack_projections is omlx.pack_projections
 
 

@@ -44,9 +44,9 @@ from yunshu_engine.blocks import attn_chain
 from yunshu_engine.blocks import kv as ragged_kv
 from yunshu_engine.kernels import arming, gdn_replay
 from yunshu_engine.kernels import ragged_attention as ra
-from yunshu_engine.kernels.omlx import qwen35_gdn_prework as gp
-from yunshu_engine.kernels.omlx import qwen35_gdn_verify_fused as gv
-from yunshu_engine.kernels.omlx import qwen35_verify_qmm as vq
+from yunshu_engine.kernels.omlx import gdn_prework as gp
+from yunshu_engine.kernels.omlx import gdn_verify_fused as gv
+from yunshu_engine.kernels.omlx import verify_qmm as vq
 
 logger = logging.getLogger(__name__)
 

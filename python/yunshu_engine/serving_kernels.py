@@ -1,7 +1,7 @@
 """The served kernel stack for a loaded VLM model.
 
 ``install`` is the kernel-setup block Engine._build_batch_runner runs for a loaded model: the
-Qwen4 lane (configure_lane), or the Qwen3.5-family verify kernels (omlx, row-invariant lane
+Qwen4 lane (configure_lane), or the shared verify kernels (omlx, row-invariant lane
 projections, NAX prefill, BQ32 attention, chunked GDN, split-invariant prefill, the optional ANE FFN
 split) with the drafter kernels that follow them. Engine and the M0 round-driver golden harness
 (scripts/research/round_driver_golden.py) both call it, so the harness exercises the configuration
@@ -192,13 +192,13 @@ def _route_verify_stack(c: _Setup) -> None:
         kernels["attn_prefill"] = (
             attn_prefill.arithmetic_id() if attn_prefill.enable() else None
         )
-    from yunshu_engine.kernels import omlx as qwen35_omlx
+    from yunshu_engine.kernels import omlx as omlx_kernels
 
     kernels["invariant"] = install_invariant(
         lm,
         model=model,
         packed=False,
-        providers=qwen35_omlx.invariant_providers(),
+        providers=omlx_kernels.invariant_providers(),
     )
 
     # Every prompt piece uses the same arithmetic, while decode and

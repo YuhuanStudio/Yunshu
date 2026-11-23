@@ -66,7 +66,14 @@ def main() -> None:
     install_invariant(
         lm, model=model, packed=False, providers=qwen35_omlx.invariant_providers()
     )
-    ragged_kv.install()
+    from yunshu_engine.arch.qwen35.hooks import _is_qwen35_attention
+
+    ragged_kv.register_attention_patcher(
+        _is_qwen35_attention,
+        ragged_kv.patch_qwen35_attention,
+        ragged_kv.patch_qwen35_verify,
+    )
+    ragged_kv.install(lm)
     ragged_kv.set_dense_lane(True)
     tok = processor.tokenizer
     filler = "".join(

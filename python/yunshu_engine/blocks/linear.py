@@ -38,6 +38,7 @@ WIDE_GROUP = 128  # checkpoint groups of 128 are read as two 64-groups with the 
 # The stock-rows threshold (calls above it run MLX's own quantized matmul on the weight untiled for the call: the lane kernel
 # reads the whole weight once per 128 rows, ~25% of a cold prefill) and the group-sum policy live in ``kernels.arming``.
 STOCK_MIN_ROWS = 512  # what the runner turns it on at (untiling the weight costs ~0.16 s a call; lane costs ~0.3 ms/token more)
+WINDOW_MAX_ROWS = 8  # == kernels.window_rows.MAX_ROWS (the row-exact qmv contract's widest window); callers pass their own
 
 
 def prefill_kernel_id(split: bool | None = None) -> str:
@@ -112,6 +113,10 @@ class LinearRoute(enum.Enum):
     )
     LANE_PIECE = "lane_piece"  # at most one piece of rows
     LANE_PIECES = "lane_pieces"  # more rows: the lane kernel in pieces
+    HEAD_ROWS = "head_rows"  # decode window: the vocabulary projection (quantized embedding read as a linear) over the window rows
+    WINDOW_ROWS = (
+        "window_rows"  # decode window: any other marked projection over the window rows
+    )
 
 
 def linear_route(
@@ -151,22 +156,20 @@ def linear_route(
     return R.LANE_PIECE if m <= PIECE else R.LANE_PIECES
 
 
-class WindowRoute(enum.Enum):
-    """Which row-exact entry a decode-window call takes (``window_route``): the route-table form of the
-    ``kernels.window_rows.install`` patches."""
-
-    HEAD_ROWS = "head_rows"  # the vocabulary projection (quantized embedding read as a linear) over the window rows
-    WINDOW_ROWS = "window_rows"  # any other marked projection over the window rows
-
-
-def window_route(m: int, *, depth: int, marked: bool, head: bool) -> WindowRoute | None:
+def window_route(
+    m: int,
+    *,
+    depth: int,
+    marked: bool,
+    head: bool,
+    max_rows: int = WINDOW_MAX_ROWS,
+) -> LinearRoute | None:
     """The window entry for an ``m``-row call, or None (the stock layer). ``depth`` is the open decode-window scope
     count, ``marked`` that the module was flagged by ``window_rows.mark``, ``head`` that it is the vocabulary head.
-    The row bound is the kernels' own (``window_rows.MAX_ROWS``); chosen by shape and armed scope, never by family."""
-    from ..kernels import window_rows
-
-    if depth and marked and 1 < m <= window_rows.MAX_ROWS:
-        return WindowRoute.HEAD_ROWS if head else WindowRoute.WINDOW_ROWS
+    ``max_rows`` is the kernels' own bound (``window_rows.MAX_ROWS``, passed by the caller: kernels import blocks late,
+    never the reverse at call time); chosen by shape and armed scope, never by family."""
+    if depth and marked and 1 < m <= max_rows:
+        return LinearRoute.HEAD_ROWS if head else LinearRoute.WINDOW_ROWS
     return None
 
 

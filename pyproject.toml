@@ -215,7 +215,12 @@ src = ["python", "tests"]
 extend-exclude = [
     "reference",
     "scripts/research/agentic/tasks",
-    "python/yunshu_engine/kernels/omlx/qwen35_*.py",
+    "python/yunshu_engine/kernels/omlx/verify_qmm.py",
+    "python/yunshu_engine/kernels/omlx/gdn_prework.py",
+    "python/yunshu_engine/kernels/omlx/gdn_verify_fused.py",
+    "python/yunshu_engine/kernels/omlx/packed_linear.py",
+    "python/yunshu_engine/kernels/omlx/verify_linear.py",
+    "python/yunshu_engine/kernels/omlx/verify_sdpa_split.py",
     "python/yunshu_engine/kernels/omlx/row_exact_qmv.py",
     "python/yunshu_engine/kernels/omlx/module_cache.py",
     "python/yunshu_engine/kernels/omlx/moe_verify_gather.py",

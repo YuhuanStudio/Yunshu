@@ -41,9 +41,9 @@ import mlx.nn as nn
 
 from yunshu_engine.kernels import gdn_flavor
 from yunshu_engine.kernels.patching import PatchSet
-from yunshu_engine.kernels.omlx import qwen35_gdn_verify_fused
+from yunshu_engine.kernels.omlx import gdn_verify_fused
 from yunshu_engine.kernels.omlx.module_cache import cached_per_module
-from yunshu_engine.kernels.omlx.qwen35_verify_qmm import is_row_exact_armed
+from yunshu_engine.kernels.omlx.verify_qmm import is_row_exact_armed
 from yunshu_engine.kernels.omlx.row_exact_qmv import one_row_qmv, rows_qmv
 from yunshu_engine.kernels import gdn_qk_eps
 
@@ -2041,11 +2041,11 @@ def apply_qwen35_gdn_prework_patch() -> bool:
             layer.head_v_dim,
             l2=l2_norm,
         )
-        fused = not l2_norm and qwen35_gdn_verify_fused.fused_eligible(
+        fused = not l2_norm and gdn_verify_fused.fused_eligible(
             layer, q, cache, length
         )
         if fused and 0 not in cache._speculation["records"]:
-            qwen35_gdn_verify_fused.record_window(
+            gdn_verify_fused.record_window(
                 cache, 0, cache[0], mixed_qkv, layer.conv_kernel_size - 1
             )
         else:
@@ -2053,7 +2053,7 @@ def apply_qwen35_gdn_prework_patch() -> bool:
             cache.record_speculative_window(0, conv_input, layer.conv_kernel_size - 1)
         cache[0] = conv_state
         if fused:
-            out = qwen35_gdn_verify_fused.verify_block(layer, cache, q, k, v, a, b, z)
+            out = gdn_verify_fused.verify_block(layer, cache, q, k, v, a, b, z)
         else:
             out, _ = q35.gated_delta_update(
                 q,
@@ -2087,7 +2087,7 @@ def apply_qwen35_gdn_prework_patch() -> bool:
     _PATCHES.setattr(cls, "__call__", decode)
     _PATCHES.setattr(cls, "_omlx_gdn_prework_patched", True)
     _PATCHES.setattr(Qwen3_5BatchInvariantForward, "_gated_delta", verify)
-    qwen35_gdn_verify_fused.apply_arrays_cache_replay_patch()
+    gdn_verify_fused.apply_arrays_cache_replay_patch()
     _PATCHED = True
     logger.info("Qwen fused GDN prework patch applied")
     return True

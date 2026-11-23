@@ -91,3 +91,11 @@ def test_plan_probe_kinds_are_catalog_keys():
         k for k in literal_kinds if k not in catalog_kinds and k != "other"
     )
     assert not missing, f"plan probe kinds missing from the catalog: {missing}"
+
+
+def test_gated_attention_is_a_declared_patcher_served_block():
+    """The 27B gated attention has no executable block class by decision (it is the model's own class routed through
+    blocks.kv's patcher registry): the catalog says engaged, and a family must register the patcher that serves it."""
+    assert CATALOG[("attention", "gated_qk_norm_gqa")].status == "engaged"
+    hooks = (REPO / "python/yunshu_engine/arch/qwen35/hooks.py").read_text()
+    assert "register_attention_patcher" in hooks

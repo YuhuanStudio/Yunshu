@@ -108,7 +108,7 @@ class Qwen4Hooks(SpecInstall, LoadHooks):
 
         kernels, block = configure_lane(lm, drafter, block)
         # the omlx_q4 fused GDN decode / prefill / batch-decode plans (verify helpers are used by qwen4_gdn already)
-        from yunshu_engine.kernels.omlx_q4 import qwen35_gdn_prework as _q4
+        from yunshu_engine.kernels.omlx_q4 import gdn_prework as _q4
 
         kernels["gdn_q4_prework"] = bool(_q4.apply_qwen35_gdn_prework_patch())
         return kernels, block
@@ -218,14 +218,6 @@ class Qwen4Hooks(SpecInstall, LoadHooks):
 
     def release(self) -> None:
         self._mtp_weights = None
-
-    def prefill_step(self, default: int) -> int:
-        # Flash-Next prefill is not split-invariant: its spans are the grid the APC checkpoints sit on
-        return int(settings.get("YUNSHU_QWEN4_PREFILL_STEP"))
-
-    def max_draft(self, block: int | None) -> int | None:
-        # drafts block - 1 tokens per round (default block 2: qwen4_mtp.configure_lane)
-        return max(0, int(block or 2) - 1)
 
     def ple_from_files(self, config: dict, model_path) -> bool:
         from yunshu_engine.arch.qwen4.ple_ssd import external_ple

@@ -11,6 +11,12 @@ from .spec_install import SpecInstall
 logger = logging.getLogger(__name__)
 
 
+def _is_qwen35_attention(cls: type) -> bool:
+    return cls.__name__ == "Qwen3_5Attention" and cls.__module__.startswith(
+        "mlx_vlm.models.qwen3_5"
+    )
+
+
 class Qwen35Hooks(SpecInstall, LoadHooks):
     def exact_speculative_verifier(self) -> object:
         from mlx_vlm.models.qwen3_5 import language as q35
@@ -45,6 +51,14 @@ class Qwen35Hooks(SpecInstall, LoadHooks):
         from yunshu_engine.kernels import int8_tile
 
         int8_tile.register_tree_verify(tree_verify)
+        # blocks/kv.py (REF-GUARD-ARCH): the gated attention class the ragged KV block patches
+        from yunshu_engine.blocks import kv as ragged_kv
+
+        ragged_kv.register_attention_patcher(
+            _is_qwen35_attention,
+            ragged_kv.patch_qwen35_attention,
+            ragged_kv.patch_qwen35_verify,
+        )
 
     def configure_mtp_lane(self, lm, drafter, kernels: dict, tokenizer) -> None:
         """Copy-row budget for the driver's MTP verify, fused residual+norm layers and a reduced draft vocabulary."""

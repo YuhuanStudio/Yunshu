@@ -420,6 +420,15 @@ def test_supports_only_qwen3_5_attention():
             super().__init__()
             self.proj = nn.Linear(4, 4)
 
+    from types import SimpleNamespace
+
+    from yunshu_engine.arch.qwen35.hooks import _is_qwen35_attention
+
+    ragged_kv.register_attention_patcher(
+        _is_qwen35_attention,
+        ragged_kv.patch_qwen35_attention,
+        ragged_kv.patch_qwen35_verify,
+    )
     assert not ragged_kv.supports(Other())
     attn = lang.Qwen3_5Attention.__new__(lang.Qwen3_5Attention)
     nn.Module.__init__(attn)
@@ -427,7 +436,7 @@ def test_supports_only_qwen3_5_attention():
     class Holder(nn.Module):
         def __init__(self):
             super().__init__()
-            self.layers = [attn]
+            self.layers = [SimpleNamespace(self_attn=attn)]
 
     assert ragged_kv.supports(Holder())
     attn.q_proj = nn.Linear(4, 4)

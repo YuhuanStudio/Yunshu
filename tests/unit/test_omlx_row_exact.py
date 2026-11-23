@@ -111,7 +111,7 @@ def _attention_inputs(kv_len, q_len=7, hq=6, hk=1, d=256, seed=0):
 
 @pytest.mark.parametrize("kv_len", [600, 1027, 1030])
 def test_row_exact_attention_matches_one_row_decode(kv_len):
-    from yunshu_engine.kernels.omlx import qwen35_verify_sdpa_split as s
+    from yunshu_engine.kernels.omlx import verify_sdpa_split as s
 
     q, k, v, scale = _attention_inputs(kv_len)
     limit = s._eligible(q, k, None)  # the vector-kernel row budget, as in use
@@ -126,7 +126,7 @@ def test_non_row_exact_verify_attention_vs_serial_decode():
     """Evidence for the report: the verify attention the batch-invariant mode
     uses (gqa / chunked kernels) is not guaranteed bit-equal to serial decode.
     This test does not fail on a mismatch; it records the count."""
-    from yunshu_engine.kernels.omlx import qwen35_verify_sdpa_split as s
+    from yunshu_engine.kernels.omlx import verify_sdpa_split as s
 
     mismatches = {}
     for kv_len in (600, 1030, 4200):
@@ -164,7 +164,7 @@ def test_partial_fast_row_exact_matches_stock(bits, n):
 def test_flash_next_verify_attention_matches_serial_decode(monkeypatch, kv_len, q_len):
     """2026-11-11 (oMLX d403e4605): Flash-Next dense positions verify through this seam; with the
     model row-exact switch every verify row equals its one-row decode (gqa 12, hd 256)."""
-    from yunshu_engine.kernels.omlx import qwen35_verify_sdpa_split as s
+    from yunshu_engine.kernels.omlx import verify_sdpa_split as s
 
     q, k, v, scale = _attention_inputs(kv_len, q_len=q_len, hq=24, hk=2, seed=3)
     limit = s._eligible(q, k, None)
@@ -178,7 +178,7 @@ def test_flash_next_verify_attention_matches_serial_decode(monkeypatch, kv_len, 
 
 def test_flash_next_default_verify_attention_differs_somewhere():
     """The fails-before evidence: without the switch some Flash-Next-shaped verify row differs."""
-    from yunshu_engine.kernels.omlx import qwen35_verify_sdpa_split as s
+    from yunshu_engine.kernels.omlx import verify_sdpa_split as s
 
     bad = 0
     for kv_len in (1000, 1025, 2000):

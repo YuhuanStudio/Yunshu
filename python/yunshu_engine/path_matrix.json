@@ -1490,7 +1490,7 @@
       "id": "verify-forwards",
       "impls": [
         "python/yunshu_engine/arch/qwen35/tree_verify.py",
-        "python/yunshu_engine/kernels/omlx/qwen35_verify_qmm.py"
+        "python/yunshu_engine/kernels/omlx/verify_qmm.py"
       ],
       "note": "Four verify/decode forwards for the same Qwen3.5 layers with their own GDN and attention handling.",
       "unify": "One packed row forward parameterized by window shape (chain, tree, ragged rows)."
@@ -1605,9 +1605,9 @@
     "python/yunshu_engine/round_driver": "RoundDriver package (driver cells); arch/qwen4/native_chain.py::native_chain_forward (moved out of round_driver, no longer a round_driver file) is an unadmitted Flash-Next HC/QSA/PLE/MoE primitive pending native MTP lifecycle gates",
     "python/yunshu_engine/kernels/omlx_q4/module_cache.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
     "python/yunshu_engine/kernels/omlx_q4/moe_verify_gather.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
-    "python/yunshu_engine/kernels/omlx_q4/qwen35_gdn_prework.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
-    "python/yunshu_engine/kernels/omlx_q4/qwen35_gdn_verify_fused.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
-    "python/yunshu_engine/kernels/omlx_q4/qwen35_verify_qmm.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
+    "python/yunshu_engine/kernels/omlx_q4/gdn_prework.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
+    "python/yunshu_engine/kernels/omlx_q4/gdn_verify_fused.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
+    "python/yunshu_engine/kernels/omlx_q4/verify_qmm.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
     "python/yunshu_engine/kernels/omlx_q4/row_exact_qmv.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
     "python/yunshu_engine/kernels/omlx_q4/__init__.py": "oMLX 125ca681 Qwen4 GDN verify kernels used by qwen4_gdn (kernels/qwen4_gdn.py)",
     "python/yunshu_engine/kernels/gpu_probe.py": "GPU capability probes (device, tensor-op support) asked of the GPU, not the caller's default device",

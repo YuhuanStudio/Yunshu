@@ -317,7 +317,7 @@ _KEYPAR_Q8 = (
 # row: Q.K^T and P.V run on MetalPerformancePrimitives matmul2d (fp32
 # scores, bf16 probabilities, fp32 accumulators); four threads own a row's
 # softmax. The structure follows oMLX's verify kernel
-# (``kernels/omlx/qwen35_verify_sdpa_split._GQA_PARTIAL``, Apache-2.0) with
+# (``kernels/omlx/verify_sdpa_split._GQA_PARTIAL``, Apache-2.0) with
 # fixed 512-key chunks, per-row lengths, slots and the causal limit per token.
 _TILE_HEADER = """
 #include <MetalPerformancePrimitives/MetalPerformancePrimitives.h>

@@ -111,6 +111,11 @@ def test_the_route_function_equals_the_old_if_elif_chain(monkeypatch):
         want = _old_chain(m, k, n, bits, group, tiled, split, stock)
         assert got.value == want, (m, k, n, bits, group, tiled, split, stock)
         seen.add(got)
+    for head in (
+        True,
+        False,
+    ):  # the decode-window members (shape-only, outside the prefill grid)
+        seen.add(linear_mod.window_route(2, depth=1, marked=True, head=head))
     assert seen == set(linear_mod.LinearRoute), set(linear_mod.LinearRoute) - seen
 
 

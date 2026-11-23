@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from yunshu_engine.kernels import batch_invariant, gdn_prefill, gdn_qk_eps
-from yunshu_engine.kernels.omlx import qwen35_gdn_prework as prework
+from yunshu_engine.kernels.omlx import gdn_prework as prework
 
 
 def _stock(q, k):

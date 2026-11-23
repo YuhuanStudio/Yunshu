@@ -95,7 +95,7 @@ def test_geometry_rule_is_one_function():
 def test_installer_geometry_gate_agrees_with_the_block(monkeypatch):
     """The Qwen4 installer's gate (arch/qwen4 plan) accepts exactly the head geometry the block names."""
     from yunshu_engine.kernels import gdn_flavor
-    from yunshu_engine.kernels.omlx_q4 import qwen35_gdn_prework as prework
+    from yunshu_engine.kernels.omlx_q4 import gdn_prework as prework
 
     monkeypatch.setattr(gdn_flavor, "is_flavor_class", lambda flavor, cls: True)
 

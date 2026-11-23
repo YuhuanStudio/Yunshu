@@ -145,7 +145,14 @@ def engine():
         lm, model=model, packed=False, providers=omlx.invariant_providers()
     )
     batch_invariant.set_active(True)
-    ragged_kv.install()
+    from yunshu_engine.arch.qwen35.hooks import _is_qwen35_attention
+
+    ragged_kv.register_attention_patcher(
+        _is_qwen35_attention,
+        ragged_kv.patch_qwen35_attention,
+        ragged_kv.patch_qwen35_verify,
+    )
+    ragged_kv.install(lm)
     ragged_kv.set_dense_lane(True)
     drafter = _random_dflash2(lm.args)
     oracle = _Oracle(drafter)

@@ -127,7 +127,9 @@ class Traits:
     that selects the family's assistant drafter; ``mtp_head`` declares the checkpoint's own MTP head drafter
     (``YUNSHU_GENERIC_HEAD``); ``joint_head`` marks a backbone the Clef joint schema head is defined on;
     ``embedding_instruction`` is the instruction prefix an embedding family's queries take ("" = none);
-    ``tool_format`` names the tool-call format a family's template emits when the template alone does not say.
+    ``tool_format`` names the tool-call format a family's template emits when the template alone does not say;
+    ``prefill_step_setting`` names a setting whose int value replaces the prefill step ("" = the caller's default);
+    ``draft_block_offset`` makes drafts per round max(0, (block or 2) - offset) (None = the family sets none).
     """
 
     chat_encoder: str = ""
@@ -141,6 +143,8 @@ class Traits:
     joint_head: bool = False
     embedding_instruction: str = ""
     tool_format: str = ""
+    prefill_step_setting: str = ""
+    draft_block_offset: int | None = None
 
 
 class LoadHooks:
@@ -187,11 +191,9 @@ class LoadHooks:
 
         Subclasses call ``super().install_kernels()`` first: the shared Qwen3.5 verify seam learns whether this
         family's dense positions verify row-exact (spec on == spec off)."""
-        from yunshu_engine.kernels.omlx import qwen35_verify_sdpa_split
+        from yunshu_engine.kernels.omlx import verify_sdpa_split
 
-        qwen35_verify_sdpa_split.set_model_row_exact(
-            self.row_exact_verify, family=self.family
-        )
+        verify_sdpa_split.set_model_row_exact(self.row_exact_verify, family=self.family)
         self.register_shared_providers()
 
     def register_shared_providers(self) -> None:
@@ -273,12 +275,6 @@ class LoadHooks:
 
     def release(self) -> None:
         """Drop load-time state the build no longer needs."""
-
-    def prefill_step(self, default: int) -> int:
-        return default
-
-    def max_draft(self, block: int | None) -> int | None:
-        return None
 
     def ple_from_files(self, config: dict, model_path) -> bool:
         """Switch ``config`` to reading the family's big embedding table from the checkpoint files (True when

@@ -108,3 +108,25 @@ def test_decoder_sparse_step_makes_every_nth_layer_routed():
 def test_sparse_step_one_or_absent_keeps_every_layer_routed():
     assert mlp_kind(_moe(), _moe_cfg(decoder_sparse_step=1), 0).kind == "routed_moe"
     assert mlp_kind(_moe(), _moe_cfg(), 0).kind == "routed_moe"
+
+
+def test_fused_gate_up_projection_is_swiglu_fused_dense():
+    from types import SimpleNamespace
+
+    module = SimpleNamespace(gate_up_proj=object(), down_proj=object())
+    assert mlp_kind(module, {}, 0).kind == "swiglu_fused_dense"
+    assert not mlp_kind(module, {}, 0).unsupported
+
+
+def test_kv_shared_attention_is_a_plan_kind_not_other():
+    from types import SimpleNamespace
+
+    from yunshu_engine.arch.plan_probes.attention import attention_kind
+    from yunshu_engine.arch.plan_probes.kv import kv_kind
+
+    module = SimpleNamespace(q_proj=object(), o_proj=object(), rope=object())
+    choice = attention_kind(module, {"num_kv_shared_layers": 2}, 5)
+    assert choice.kind == "kv_shared_attention" and not choice.unsupported
+    assert kv_kind(choice, module, {}, 5).kind == "kv_shared"
+    other = attention_kind(module, {}, 5)
+    assert other.kind == "other"

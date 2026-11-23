@@ -70,3 +70,53 @@ def test_grid_checkpoints_invariant_keeps_all():
 def test_grid_checkpoints_follows_atom_size():
     big = lambda pos: 2048 if pos >= 1024 else 512  # noqa: E731
     assert grid_checkpoints([512, 1024, 2048, 3072], big, False) == [512, 1024, 2048]
+
+
+def _fake_qwen35_plan(unsupported=""):
+    from yunshu_engine.arch.plan import BlockChoice, LayerPlan, LayerSpec
+
+    def spec(i, attention):
+        return LayerSpec(
+            index=i,
+            attention=BlockChoice(attention, unsupported=unsupported),
+            mlp=BlockChoice("swiglu_dense"),
+            kv=BlockChoice(
+                "recurrent_state" if attention == "gated_delta" else "slot_ragged"
+            ),
+        )
+
+    return LayerPlan(
+        layers=(
+            spec(0, "gated_delta"),
+            spec(1, "gated_delta"),
+            spec(2, "gated_qk_norm_gqa"),
+        )
+    )
+
+
+def test_split_install_makes_a_covered_plan_aligned_and_nothing_else_does():
+    from yunshu_engine.arch.plan_build import apply_split
+
+    plan = _fake_qwen35_plan()
+    assert plan.prefill_alignment == 0  # the probes alone claim nothing
+    assert apply_split(plan, False).prefill_alignment == 0
+    assert apply_split(plan, True).prefill_alignment == 64
+    assert apply_split(plan, True).split_invariant
+
+
+def test_an_unsupported_or_compressed_block_keeps_the_plan_unaligned_even_when_installed():
+    from yunshu_engine.arch.plan import BlockChoice, LayerPlan, LayerSpec
+    from yunshu_engine.arch.plan_build import apply_split
+
+    assert apply_split(_fake_qwen35_plan("no block"), True).prefill_alignment == 0
+    compressed = LayerPlan(
+        layers=(
+            LayerSpec(
+                0,
+                BlockChoice("plain_gqa"),
+                BlockChoice("swiglu_dense"),
+                BlockChoice("compressed"),
+            ),
+        )
+    )
+    assert apply_split(compressed, True).prefill_alignment == 0

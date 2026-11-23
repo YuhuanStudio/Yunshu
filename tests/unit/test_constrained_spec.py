@@ -243,7 +243,7 @@ def test_first_report_uses_the_distribution_already_sampled():
 def test_serial_verify_routing_restored_on_error(monkeypatch):
     from yunshu_engine.constrained_spec import exact_verify
     from yunshu_engine.kernels import batch_invariant, omlx
-    from yunshu_engine.kernels.omlx import qwen35_verify_qmm as qmm
+    from yunshu_engine.kernels.omlx import verify_qmm as qmm
 
     monkeypatch.setitem(batch_invariant._STATE, "installed", True)
     monkeypatch.setitem(batch_invariant._STATE, "active", True)

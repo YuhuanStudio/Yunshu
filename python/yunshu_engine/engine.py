@@ -378,6 +378,18 @@ def generic_draft_mode(drafters, ngram_default: bool) -> str | None:
     return "ngram" if ngram_default else None
 
 
+def _prefill_step(traits: Any, default: int) -> int:
+    """The prefill step a family's Traits set through a setting; ``default`` when it declares none."""
+    name = traits.prefill_step_setting
+    return int(settings.get(name)) if name else default
+
+
+def _max_draft(traits: Any, block: int | None) -> int | None:
+    """Drafts per round for a family whose Traits set a block offset; None when it sets none."""
+    off = traits.draft_block_offset
+    return None if off is None else max(0, int(block or 2) - off)
+
+
 def _round_prefill_chunk() -> int:
     """Prompt tokens per round-driver prefill atom (one definition: round_driver/driver.py CHUNK).
     A decoding row only steps between prefill forwards, so small atoms keep it running beside a
@@ -2307,6 +2319,31 @@ class Engine(LoadMixin):
         logger.info("Round driver: no packed model layer serves this model")
         return False
 
+    def _checked_prefill_alignment(self) -> int:
+        """The APC checkpoint alignment the layer plan derives: 64 when the split-invariant prefill kernels are installed
+        AND every block of every layer is covered by them, else 0 (MODM M-9). The plan never claims more than the installed
+        kernels (a layer the kernels do not cover keeps the strict span-plan match); when it claims less the disagreement is
+        counted as a ``plan_alignment_mismatch`` fallback. A model the probes cannot walk keeps the installed-kernels value."""
+        from . import fallbacks
+        from .arch import plan_build
+
+        installed = bool(
+            self._split_prefill
+        )  # the load's split decision (the family install label)
+        legacy = 64 if installed else 0
+        try:
+            plan, derived = plan_build.plan_for_engine(
+                self._model.language_model, split_installed=installed
+            )
+            plan_build.log_plan(plan, logger)
+        except Exception as exc:
+            fallbacks.record("plan_build_failed", f"{type(exc).__name__}: {exc}")
+            return legacy
+        if derived != legacy:
+            detail = f"plan {derived} vs installed kernels {legacy}: {plan.summary()}"
+            fallbacks.record("plan_alignment_mismatch", detail)
+        return derived
+
     def _build_batch_runner(self, model_path: str):
         """Build the runner that serves every request of this model.
 
@@ -2362,6 +2399,7 @@ class Engine(LoadMixin):
         spec_family = self.is_spec_model_type(self._config.get("model_type"))
         lm = self._model.language_model
         hooks = self._family_hooks()
+        traits = registry.traits(self._config.get("model_type"))
         own_forward = hooks.own_forward
         use_driver = spec_family and self._round_driver_wanted(lm)
         # Every other model runs the generic layer: its own upstream forward per row, no drafter, no verify
@@ -2482,7 +2520,7 @@ class Engine(LoadMixin):
             spec_family,
             bool((kernels or {}).get("invariant")),
             own_forward,
-            hooks.prefill_step(PREFILL_STEP) if own_forward else PREFILL_STEP,
+            _prefill_step(traits, PREFILL_STEP) if own_forward else PREFILL_STEP,
             generic=generic_layer,
         )
         # family-agnostic: restores any exact native KV/Arrays cache without the detached copy
@@ -2563,7 +2601,7 @@ class Engine(LoadMixin):
                     warm_mode=warm_mode,
                     warm_bytes=int(warm_gb * (1 << 30)),
                     prefill_stride=self._apc_prefill_stride,
-                    prefill_alignment=64 if self._split_prefill else 0,
+                    prefill_alignment=self._checked_prefill_alignment(),
                     prefill_boundary_tokens=tuple(boundary_tokens),
                     prefill_assistant_header=assistant_header,
                     prefill_message_end=message_end,
@@ -2627,7 +2665,7 @@ class Engine(LoadMixin):
         runner.memory_gate = self._build_memory_gate(
             measure=generic_layer,
             packed_chunk=(
-                (hooks.prefill_step(0) if own_forward else _round_prefill_chunk())
+                (_prefill_step(traits, 0) if own_forward else _round_prefill_chunk())
                 if use_driver
                 else None
             ),
@@ -2657,9 +2695,9 @@ class Engine(LoadMixin):
         if (
             use_driver
             and not own_forward
+            and ragged_kv.install(self._model.language_model)
             and ragged_kv.supports(self._model.language_model)
         ):
-            ragged_kv.install()
             runner.ragged_kv = precision
             logger.info(
                 "KV precision: %s (decode rows of the packed attention)", precision
@@ -2753,11 +2791,13 @@ class Engine(LoadMixin):
                 stop_tokens=runner.stop_tokens,
                 # a non-split-invariant family prefills on the grid the APC checkpoints sit on
                 # (apc_prefill_stride), so a hit runs the spans a cold prompt did
-                chunk=hooks.prefill_step(0) if own_forward else _round_prefill_chunk(),
+                chunk=_prefill_step(traits, 0)
+                if own_forward
+                else _round_prefill_chunk(),
                 apc=self._apc_backend,
                 apc_plan=getattr(self, "_apc_plan_manager", None),
                 kv_format=hooks.kv_format or precision,
-                max_draft=hooks.max_draft(block) if own_forward else None,
+                max_draft=_max_draft(traits, block) if own_forward else None,
             )
         logger.info(
             "Batch runner: apc=%s draft=%s block=%s verify_kernels=%s kv=%s",

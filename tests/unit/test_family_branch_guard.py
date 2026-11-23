@@ -55,12 +55,7 @@ STEMS = re.compile(
 
 # file under python/ -> (total references, reason). Totals may only go down: lower or delete the entry when code
 # moves behind the registry. A new reference in a file raises its total and fails the test.
-ALLOW: dict[str, tuple[int, str]] = {
-    "yunshu_engine/serving_kernels.py": (
-        1,
-        "MODM M-2c: omlx-rename drops the qwen35_ prefix of the kernel module names",
-    ),
-}
+ALLOW: dict[str, tuple[int, str]] = {}
 
 
 def _known_stems() -> set[str]:

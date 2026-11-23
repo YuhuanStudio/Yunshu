@@ -170,7 +170,7 @@ def test_a_b_a_family_switch_gives_each_forward_its_own_switch_values():
         nax_prefill,
     )
     from yunshu_engine.kernels.omlx import (
-        qwen35_verify_sdpa_split as seam,
+        verify_sdpa_split as seam,
     )
 
     scope.reset()

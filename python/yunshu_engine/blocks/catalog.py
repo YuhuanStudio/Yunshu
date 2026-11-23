@@ -48,12 +48,14 @@ _ROWS: tuple[BlockSpec, ...] = (
     BlockSpec(
         "attention",
         "gated_qk_norm_gqa",
-        "qk_norm_gqa structure and q_proj rows == 2 * heads * head_dim (output gate)",
+        "qk_norm_gqa structure and q_proj rows == 2 * heads * head_dim (output gate); declared as a patcher-served block: "
+        "the model's own gated attention class runs through the blocks.kv attention patcher registry and the attn_chain "
+        "prologue / epilogue kernels (no separate executable class by decision: it would repeat that arithmetic)",
         False,
         (),
         ("qwen35", "qwen4"),
-        _PLANNED,
-        "served by the packed layer's own attention; no shared decode block yet",
+        _ENGAGED,
+        "",
     ),
     BlockSpec(
         "attention",
@@ -87,6 +89,17 @@ _ROWS: tuple[BlockSpec, ...] = (
     ),
     BlockSpec(
         "attention",
+        "kv_shared_attention",
+        "q_proj and o_proj with no k_proj / v_proj in a config with shared-KV layers; declared: reads an earlier layer's "
+        "keys and values, the model's own forward serves it (no executable block)",
+        False,
+        (),
+        ("gemma4",),
+        _ENGAGED,
+        "",
+    ),
+    BlockSpec(
+        "attention",
         "other",
         "else: the reason names the missing or extra attribute",
         False,
@@ -102,6 +115,17 @@ _ROWS: tuple[BlockSpec, ...] = (
         False,
         (),
         (),
+        _ENGAGED,
+        "",
+    ),
+    BlockSpec(
+        "mlp",
+        "swiglu_fused_dense",
+        "gate_up_proj (gate and up in one projection) and down_proj; declared: the model's own MLP forward runs it "
+        "(the dense decode layer has no block for it and keeps it off)",
+        False,
+        (),
+        ("glm5",),
         _ENGAGED,
         "",
     ),
@@ -174,6 +198,16 @@ _ROWS: tuple[BlockSpec, ...] = (
         ("dsv4",),
         _PLANNED,
         "compressor not span invariant (P-2.1-dsv4-compress)",
+    ),
+    BlockSpec(
+        "kv",
+        "kv_shared",
+        "attention reads an earlier layer's KV: the layer holds no cache of its own",
+        False,
+        (),
+        ("gemma4",),
+        _ENGAGED,
+        "",
     ),
     BlockSpec(
         "kv",

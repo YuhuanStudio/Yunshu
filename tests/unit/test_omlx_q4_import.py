@@ -9,9 +9,9 @@ MODULES = (
     "module_cache",
     "moe_verify_gather",
     "row_exact_qmv",
-    "qwen35_verify_qmm",
-    "qwen35_gdn_verify_fused",
-    "qwen35_gdn_prework",
+    "verify_qmm",
+    "gdn_verify_fused",
+    "gdn_prework",
 )
 
 
@@ -21,9 +21,7 @@ def test_vendored_oq4_module_imports(name):
 
 
 def test_qwen4_entry_points_exist():
-    prework = importlib.import_module(
-        "yunshu_engine.kernels.omlx_q4.qwen35_gdn_prework"
-    )
+    prework = importlib.import_module("yunshu_engine.kernels.omlx_q4.gdn_prework")
     for attr in (
         "_qwen4_verify_plan",
         "_qwen4_verify",

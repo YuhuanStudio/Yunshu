@@ -31,7 +31,7 @@ def test_other_families_get_the_noop_defaults():
         w = {"a": 1}
         assert h.collect_weights(w, True) is w
         assert h.prepare_weights(None, w, lambda x: {"b": 2}) == {"b": 2}
-        assert h.fingerprint_extra() == {} and h.max_draft(3) is None
+        assert h.fingerprint_extra() == {}
 
 
 def test_hooks_are_per_model_instances():
@@ -46,7 +46,15 @@ def test_qwen4_fingerprint_and_draft_arithmetic():
     assert h.fingerprint_extra() == {}
     h._direct_norms = True
     assert h.fingerprint_extra() == {"qwen4_norms": "direct-gamma-v1"}
-    assert h.max_draft(None) == 1 and h.max_draft(4) == 3 and h.max_draft(1) == 0
+    from yunshu_engine.arch import registry
+    from yunshu_engine.engine import _max_draft
+
+    traits = registry.traits("qwen4_exp")
+    assert (
+        _max_draft(traits, None) == 1
+        and _max_draft(traits, 4) == 3
+        and _max_draft(traits, 1) == 0
+    )
 
 
 def test_base_hooks_leave_the_ple_table_alone():

@@ -32,7 +32,9 @@ Qwen3.5-family MTP verify kernels (`qwen35_verify_qmm.py`, `qwen35_gdn_prework.p
 `qwen35_gdn_verify_fused.py`, `qwen35_verify_sdpa_split.py`, `qwen35_packed_linear.py`,
 `qwen35_verify_linear.py`, `row_exact_qmv.py`, `module_cache.py`, `moe_verify_gather.py`) are
 copied from https://github.com/jundot/omlx (`omlx/patches/`, per-file commits in `vendor.json`),
-licensed under the Apache License 2.0. Only intra-package imports were changed, except
+licensed under the Apache License 2.0. The names above are the upstream file names; in Yunshu the `qwen35_` prefix is dropped
+(`verify_qmm.py`, `gdn_prework.py`, `gdn_verify_fused.py`, `verify_sdpa_split.py`, `packed_linear.py`, `verify_linear.py`).
+Only intra-package imports were changed, except
 `qwen35_packed_linear.py`, which Yunshu modified (2026-09-28) to route 5/6/8-bit
 projections to the TensorFold integer-code matmul (the default when projections are packed); its 4-bit
 kernels are unchanged. The files
@@ -228,7 +230,7 @@ this repository's LICENSE.
 ## oMLX Qwen4 kernels — `python/yunshu_engine/kernels/omlx_q4/`
 
 `module_cache.py`, `moe_verify_gather.py`, `qwen35_gdn_prework.py`, `qwen35_gdn_verify_fused.py`, `qwen35_verify_qmm.py`
-and `row_exact_qmv.py` are copied verbatim from https://github.com/jundot/omlx at commit `125ca6819ed78212cacdf70fbbbfb25c25dd5f3f`
+and `row_exact_qmv.py` (Yunshu names: `gdn_prework.py`, `gdn_verify_fused.py`, `verify_qmm.py`) are copied verbatim from https://github.com/jundot/omlx at commit `125ca6819ed78212cacdf70fbbbfb25c25dd5f3f`
 (`omlx/patches/`), licensed under the Apache License, Version 2.0 (SPDX-License-Identifier: Apache-2.0 in each file; some
 kernels credit mlx-serve and the mlxfast-challenge in their headers). Yunshu calls the Qwen4 fused GDN verify plan and
 deferred rollback from `python/yunshu_engine/arch/qwen4/kernels/qwen4_gdn.py`.

@@ -25,7 +25,7 @@ def _routed_layer(cfg: dict, index: int) -> bool:
 
 
 def mlp_kind(module: Any, cfg: dict, index: int) -> BlockChoice:
-    """The MLP block of layer ``index``: routed_moe, swiglu_dense, or other with the reason it is unsupported."""
+    """The MLP block of layer ``index``: routed_moe, swiglu_dense, swiglu_fused_dense (one gate_up_proj), or other with the reason it is unsupported."""
     if module is None:
         return BlockChoice("other", unsupported="no MLP module")
     if _moe_config(cfg) and _routed_layer(cfg, index):
@@ -34,4 +34,6 @@ def mlp_kind(module: Any, cfg: dict, index: int) -> BlockChoice:
         return BlockChoice("other", unsupported="routed experts without switch_mlp")
     if all(hasattr(module, name) for name in ("gate_proj", "up_proj", "down_proj")):
         return BlockChoice("swiglu_dense")
+    if all(hasattr(module, name) for name in ("gate_up_proj", "down_proj")):
+        return BlockChoice("swiglu_fused_dense")
     return BlockChoice("other", unsupported="MLP is not gate / up / down SwiGLU")

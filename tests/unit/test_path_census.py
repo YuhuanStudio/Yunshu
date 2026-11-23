@@ -158,12 +158,12 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
 # Class (a) of PATHS.md: entries that were counted as duplicates and are real, reasoned differences. They leave DUPLICATES (and the budget)
 # when a pin test proves the stated difference and fails if the code converges or the difference disappears. key -> (mechanism, reason, pin test file).
 REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
-    "yunshu_engine/kernels/omlx/qwen35_gdn_prework.py::gdn_prework_fused": (
+    "yunshu_engine/kernels/omlx/gdn_prework.py::gdn_prework_fused": (
         "2 gdn",
         "the launcher of the Qwen3.5 snapshot's own Metal kernel: its source is rendered with the project's gdn_qk_eps (the omlx_q4 launcher, textually identical, dispatches a kernel with the unrendered stock eps), so the two launchers run different arithmetic (test_gdn_prework_trees::test_the_fused_prework_launchers_dispatch_different_kernel_sources)",
         "tests/unit/test_gdn_prework_trees.py",
     ),
-    "yunshu_engine/kernels/omlx_q4/qwen35_gdn_prework.py::gdn_prework_fused": (
+    "yunshu_engine/kernels/omlx_q4/gdn_prework.py::gdn_prework_fused": (
         "2 gdn",
         "the launcher of the Flash-Next snapshot's own Metal kernel (stock eps, no gdn_qk_eps render); same pin as the omlx launcher (test_gdn_prework_trees::test_the_fused_prework_launchers_dispatch_different_kernel_sources)",
         "tests/unit/test_gdn_prework_trees.py",
@@ -348,12 +348,12 @@ REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
         "a subclass of DFlashBatch that overrides only what Flash-Next changes (chain windows through chain_forward, its commit / abort, join, step, chain construction, copy eligibility); the shared ring, budgets and stats are inherited (test_dflash_row_classes)",
         "tests/unit/test_dflash_row_classes.py",
     ),
-    "yunshu_engine/kernels/omlx/qwen35_gdn_prework.py::apply_qwen35_gdn_prework_patch": (
+    "yunshu_engine/kernels/omlx/gdn_prework.py::apply_qwen35_gdn_prework_patch": (
         "9 hooks",
         "patch of the Qwen3.5 oMLX snapshot: feature toggles from OMLX_* environment variables, the project's gdn_qk_eps; one of two vendored trees about 470 lines apart, both registered in vendor.json (test_gdn_prework_trees)",
         "tests/unit/test_gdn_prework_trees.py",
     ),
-    "yunshu_engine/kernels/omlx_q4/qwen35_gdn_prework.py::apply_qwen35_gdn_prework_patch": (
+    "yunshu_engine/kernels/omlx_q4/gdn_prework.py::apply_qwen35_gdn_prework_patch": (
         "9 hooks",
         "patch of the snapshot the Flash-Next GDN layer runs on: fixed constants, mlx-lm's normalize_qk eps, Qwen4 prefill / decode / verify plans, 16-row verify windows; not a copy of the Qwen3.5 patch (test_gdn_prework_trees)",
         "tests/unit/test_gdn_prework_trees.py",
@@ -440,7 +440,7 @@ VARIANT_PAIRS: dict[str, tuple[str, str]] = {
         "yunshu_engine/kernels/gdn_prefill.py::step_kernel",
     ),
     "packed.linear": (
-        "yunshu_engine/kernels/omlx/qwen35_packed_linear.py::PackedLinear",
+        "yunshu_engine/kernels/omlx/packed_linear.py::PackedLinear",
         "yunshu_engine/kernels/omlx/row_exact_qmv.py::rows_qmv",
     ),
 }
@@ -465,18 +465,18 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/kernels/gdn_replay.py": "2 gdn",
     "yunshu_engine/kernels/omlx/module_cache.py": "other",
     "yunshu_engine/kernels/omlx/moe_verify_gather.py": "3 moe",
-    "yunshu_engine/kernels/omlx/qwen35_gdn_prework.py": "2 gdn",
-    "yunshu_engine/kernels/omlx/qwen35_gdn_verify_fused.py": "2 gdn",
-    "yunshu_engine/kernels/omlx/qwen35_packed_linear.py": "4 linear",
-    "yunshu_engine/kernels/omlx/qwen35_verify_linear.py": "4 linear",
-    "yunshu_engine/kernels/omlx/qwen35_verify_qmm.py": "4 linear",
-    "yunshu_engine/kernels/omlx/qwen35_verify_sdpa_split.py": "1 attention",
+    "yunshu_engine/kernels/omlx/gdn_prework.py": "2 gdn",
+    "yunshu_engine/kernels/omlx/gdn_verify_fused.py": "2 gdn",
+    "yunshu_engine/kernels/omlx/packed_linear.py": "4 linear",
+    "yunshu_engine/kernels/omlx/verify_linear.py": "4 linear",
+    "yunshu_engine/kernels/omlx/verify_qmm.py": "4 linear",
+    "yunshu_engine/kernels/omlx/verify_sdpa_split.py": "1 attention",
     "yunshu_engine/kernels/omlx/row_exact_qmv.py": "4 linear",
     "yunshu_engine/kernels/omlx_q4/module_cache.py": "other",
     "yunshu_engine/kernels/omlx_q4/moe_verify_gather.py": "3 moe",
-    "yunshu_engine/kernels/omlx_q4/qwen35_gdn_prework.py": "2 gdn",
-    "yunshu_engine/kernels/omlx_q4/qwen35_gdn_verify_fused.py": "2 gdn",
-    "yunshu_engine/kernels/omlx_q4/qwen35_verify_qmm.py": "4 linear",
+    "yunshu_engine/kernels/omlx_q4/gdn_prework.py": "2 gdn",
+    "yunshu_engine/kernels/omlx_q4/gdn_verify_fused.py": "2 gdn",
+    "yunshu_engine/kernels/omlx_q4/verify_qmm.py": "4 linear",
     "yunshu_engine/kernels/omlx_q4/row_exact_qmv.py": "4 linear",
     "yunshu_engine/arch/qwen4/kernels/qsa_decode_strided.py": "1 attention",
     "yunshu_engine/arch/qwen4/kernels/qsa_fused_select.py": "1 attention",
@@ -491,8 +491,10 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/arch/qwen4/kernels/tf_flash_next/threads.py": "other",
     "yunshu_engine/arch/qwen4/kernels/tf_hc_forward.py": "other",
     "yunshu_engine/blocks/attn_chain.py": "1 attention",
+    "yunshu_engine/blocks/attn_mla.py": "1 attention",  # MLAAttention (MODM M-6, not yet wired)
     "yunshu_engine/blocks/attn_plain.py": "1 attention",  # PlainGQA over slot_attention (MODM M-6, not yet wired)
     "yunshu_engine/blocks/attn_qk_norm.py": "1 attention",  # QKNormGQA (MODM M-6, not yet wired)
+    "yunshu_engine/blocks/attn_window.py": "1 attention",  # SlidingWindowAttention (MODM M-8, not yet wired)
     "yunshu_engine/blocks/gdn_window.py": "2 gdn",  # GDNWindowRecurrence (MODM PU-3, not yet wired)
     "yunshu_engine/blocks/kv_compressed.py": "1 attention",  # KVCompressor (MODM M-6, not yet wired)
     "yunshu_engine/blocks/kv_indexed.py": "1 attention",  # LatentIndexer (MODM M-6, not yet wired)

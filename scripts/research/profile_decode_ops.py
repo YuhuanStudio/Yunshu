@@ -248,10 +248,10 @@ def main():
 
     from yunshu_engine.blocks import kv as ragged_kv
     from yunshu_engine.kernels import omlx
-    from yunshu_engine.kernels.omlx import qwen35_packed_linear
+    from yunshu_engine.kernels.omlx import packed_linear
 
     if a.packed_geometry:
-        qwen35_packed_linear.GEOMETRY = a.packed_geometry
+        packed_linear.GEOMETRY = a.packed_geometry
     from yunshu_engine.kernels import omlx as qwen35_omlx
     from yunshu_engine.kernels.batch_invariant import install as install_invariant
     from yunshu_engine.kernels.batch_invariant import set_active
@@ -287,7 +287,14 @@ def main():
             providers=qwen35_omlx.invariant_providers(),
         )
         set_active(True)
-        ragged_kv.install()
+        from yunshu_engine.arch.qwen35.hooks import _is_qwen35_attention
+
+        ragged_kv.register_attention_patcher(
+            _is_qwen35_attention,
+            ragged_kv.patch_qwen35_attention,
+            ragged_kv.patch_qwen35_verify,
+        )
+        ragged_kv.install(lm)
         ragged_kv.set_dense_lane(True)
     tok = processor.tokenizer
     ids_all = tok.encode(FILLER, add_special_tokens=False)

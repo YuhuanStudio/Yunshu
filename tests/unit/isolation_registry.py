@@ -9,20 +9,20 @@ OPEN: dict[str, str] = {}
 
 GATED: dict[str, str] = {
     "kernels/batch_invariant.py::install": "A5/A6: every patched entry returns the original unless _STATE['active']; every family load sets it False and nothing in production turns it on (test_batch_invariant_never_activated)",
-    "blocks/kv.py::install": "A13: dense_lane is set and restored around the qwen35 forward itself (arch/qwen35/forward.py _dense_lane_tail), never left on across families",
+    "blocks/kv.py::patch_qwen35_attention": "A13: dense_lane is set and restored around the qwen35 forward itself (arch/qwen35/forward.py _dense_lane_tail), never left on across families",
     "kernels/gdn_prefill.py::install_split_hooks": "A3: gated by the per-family split switch read through the family scope (test_family_scope)",
     "kernels/gdn_prefill.py::install_norm_scale": "A1: gated by the per-family split switch read through the family scope (test_family_scope)",
     "kernels/gdn_prefill.py::install_fused_conv": "A2: gated by the per-family split switch read through the family scope (test_family_scope)",
     "kernels/gdn_prefill.py::install": "A4: split / chunked are per-family state read through the family scope (a family's install no longer rewrites another's); ScopedExecutor puts every engine job in its scope; test_family_scope",
-    "kernels/omlx/qwen35_verify_sdpa_split.py::apply_qwen35_verify_sdpa_split_patch": "A11: the row-exact flag is per family (kernels/scope.py: set_model_row_exact(family=) at load, read through the engine's family scope); test_family_scope",
-    "kernels/omlx/qwen35_verify_qmm.py::apply_verify_qmm_patch": "A7: acts only inside the armed window (is_row_exact_armed / _is_armed) the qwen35 / qwen4 speculative verify wrappers open around their own "
+    "kernels/omlx/verify_sdpa_split.py::apply_qwen35_verify_sdpa_split_patch": "A11: the row-exact flag is per family (kernels/scope.py: set_model_row_exact(family=) at load, read through the engine's family scope); test_family_scope",
+    "kernels/omlx/verify_qmm.py::apply_verify_qmm_patch": "A7: acts only inside the armed window (is_row_exact_armed / _is_armed) the qwen35 / qwen4 speculative verify wrappers open around their own "
     "target forward; single MLX thread, so no other family forward runs inside it; outside the window orig_call (test_spec_verify_families)",
-    "kernels/omlx/qwen35_gdn_prework.py::apply_qwen35_gdn_prework_patch": "A18: decode acts only on exact Qwen3_5GatedDeltaNet (type is, _qwen35_decode_eligible) or a Qwen4 plan, every other module "
+    "kernels/omlx/gdn_prework.py::apply_qwen35_gdn_prework_patch": "A18: decode acts only on exact Qwen3_5GatedDeltaNet (type is, _qwen35_decode_eligible) or a Qwen4 plan, every other module "
     "falls through to the original; verify runs from a speculative forward (test_spec_verify_families); matrix + test_round_driver_flashnext_then_qwen35 show no cross-family change",
     "kernels/omlx/__init__.py::apply": "A9; arms the mlx_vlm speculative verify functions; the row-exact request is process state written only by constrained_spec: reachable only from a speculative forward, and only qwen35 / qwen4 declare a drafter (test_spec_verify_families)",
-    "kernels/omlx/qwen35_verify_qmm.py::_patch_verify_swiglu": "A8; also dormant (_is_armed never True in production): reachable only from a speculative forward, and only qwen35 / qwen4 declare a drafter (test_spec_verify_families)",
-    "kernels/omlx/qwen35_verify_qmm.py::_patch_verify_grouped_linears": "A8; also dormant (_is_armed never True in production): reachable only from a speculative forward, and only qwen35 / qwen4 declare a drafter (test_spec_verify_families)",
-    "kernels/omlx/qwen35_verify_linear.py::apply": "ops.linear verify helpers run only from a speculative forward and only qwen35 / qwen4 declare a drafter "
+    "kernels/omlx/verify_qmm.py::_patch_verify_swiglu": "A8; also dormant (_is_armed never True in production): reachable only from a speculative forward, and only qwen35 / qwen4 declare a drafter (test_spec_verify_families)",
+    "kernels/omlx/verify_qmm.py::_patch_verify_grouped_linears": "A8; also dormant (_is_armed never True in production): reachable only from a speculative forward, and only qwen35 / qwen4 declare a drafter (test_spec_verify_families)",
+    "kernels/omlx/verify_linear.py::apply": "ops.linear verify helpers run only from a speculative forward and only qwen35 / qwen4 declare a drafter "
     "(test_spec_verify_families); gemma4 / nemotron_h never reach them in the round driver (no stock speculative runner)",
     "kernels/attn_prefill.py::_install": "shape-gated (bf16, batch 1, causal, plain KV, D=256, no sinks) and bit-identical to stock outside split mode "
     "(tests/unit + scripts/research/prefillspeed_attn_identity.py), the same geometry for Qwen3.5 and Flash-Next by design; the split-mode switch it reads is gdn_prefill state (row A4)",
@@ -36,10 +36,10 @@ GATED: dict[str, str] = {
     "ane/ffn_program.py::allocate": "ANE program instance state",
     "arch/qwen35/dflash_tree.py::share_masks": "per-instance tree layer state",
     "kernels/_variant.py::load_variant": "loads a variant of yunshu's own module",
-    "kernels/omlx/qwen35_gdn_prework.py::configure_qwen4_decode": "per-instance mark on Qwen4 GDN modules only",
-    "kernels/omlx_q4/qwen35_gdn_prework.py::configure_qwen4_decode": "per-instance mark on Qwen4 GDN modules only",
-    "kernels/omlx/qwen35_gdn_verify_fused.py::_commit_replay": "cache instance state",
-    "kernels/omlx/qwen35_gdn_verify_fused.py::record_block": "cache instance state",
+    "kernels/omlx/gdn_prework.py::configure_qwen4_decode": "per-instance mark on Qwen4 GDN modules only",
+    "kernels/omlx_q4/gdn_prework.py::configure_qwen4_decode": "per-instance mark on Qwen4 GDN modules only",
+    "kernels/omlx/gdn_verify_fused.py::_commit_replay": "cache instance state",
+    "kernels/omlx/gdn_verify_fused.py::record_block": "cache instance state",
     "expert_stream.py::__init__": "expert-stream instance weights",
     "expert_stream.py::_on_stack": "expert-stream instance weights",
     "expert_stream.py::attach": "expert-stream instance weights",
@@ -58,10 +58,10 @@ GATED: dict[str, str] = {
     "spec_metrics.py::install": "counters only",
     "ane_ffn_runtime.py::_patch_mlp_class": "per-instance _ane_index mark; unmarked MLPs fall through",
     "arch/qwen35/dflash_context.py::install": "adds a missing method only when the class lacks it",
-    "kernels/omlx/qwen35_gdn_verify_fused.py::apply_arrays_cache_replay_patch": "cache bookkeeping, harmless stacking",
-    "kernels/omlx/qwen35_packed_linear.py::apply": "acts only on PackedLinear tuples",
-    "kernels/omlx/qwen35_verify_qmm.py::_patch_verify_layer_flush": "Qwen4 overrides both; thread-local armed flag, dormant",
-    "kernels/omlx_q4/qwen35_gdn_prework.py::apply_qwen35_gdn_prework_patch": "first line: non-Qwen4 module/layer -> previously installed implementation (test_q4_gdn_patch_leaves_qwen35_alone)",
+    "kernels/omlx/gdn_verify_fused.py::apply_arrays_cache_replay_patch": "cache bookkeeping, harmless stacking",
+    "kernels/omlx/packed_linear.py::apply": "acts only on PackedLinear tuples",
+    "kernels/omlx/verify_qmm.py::_patch_verify_layer_flush": "Qwen4 overrides both; thread-local armed flag, dormant",
+    "kernels/omlx_q4/gdn_prework.py::apply_qwen35_gdn_prework_patch": "first line: non-Qwen4 module/layer -> previously installed implementation (test_q4_gdn_patch_leaves_qwen35_alone)",
     "arch/qwen4/dflash.py::install": "Qwen4-only classes",
     "arch/qwen4/kernels/qsa_fused_select.py::install": "Qwen4-only class",
     "arch/qwen4/kernels/qwen4_attn_epilogue.py::install": "Qwen4-only class",

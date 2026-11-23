@@ -11,8 +11,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 K = ROOT / "python/yunshu_engine/kernels"
-A = (K / "omlx/qwen35_gdn_prework.py").read_text()
-B = (K / "omlx_q4/qwen35_gdn_prework.py").read_text()
+A = (K / "omlx/gdn_prework.py").read_text()
+B = (K / "omlx_q4/gdn_prework.py").read_text()
 
 
 def test_the_two_trees_diverge_in_the_documented_ways():

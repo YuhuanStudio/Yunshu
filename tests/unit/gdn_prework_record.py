@@ -12,8 +12,8 @@ import importlib
 import mlx.core as mx
 
 MODULES = {
-    "q8": "yunshu_engine.kernels.omlx.qwen35_gdn_prework",
-    "q4": "yunshu_engine.kernels.omlx_q4.qwen35_gdn_prework",
+    "q8": "yunshu_engine.kernels.omlx.gdn_prework",
+    "q4": "yunshu_engine.kernels.omlx_q4.gdn_prework",
 }
 BUILDERS = [
     "_kernel",

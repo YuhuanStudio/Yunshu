@@ -135,7 +135,7 @@ def test_row_exact_qmv_per_row_fallback_is_counted(variant):
 def test_verify_qmm_no_route_is_counted(monkeypatch, variant):
     import importlib
 
-    mod = importlib.import_module(f"yunshu_engine.kernels.{variant}.qwen35_verify_qmm")
+    mod = importlib.import_module(f"yunshu_engine.kernels.{variant}.verify_qmm")
     monkeypatch.setattr(nn.QuantizedLinear, "__call__", _STOCK_QL_CALL)
     monkeypatch.setattr(
         nn.QuantizedLinear, "_omlx_verify_qmm_patched", False, raising=False
@@ -155,7 +155,7 @@ def test_verify_qmm_no_route_is_counted(monkeypatch, variant):
 
 
 def test_qwen4_gdn_prework_fallback_is_counted():
-    from yunshu_engine.kernels.omlx import qwen35_gdn_prework as prework
+    from yunshu_engine.kernels.omlx import gdn_prework as prework
 
     prework._note_qwen4_fallback(
         SimpleNamespace(), mx.zeros((1, 1, 2560), dtype=mx.bfloat16)
@@ -198,7 +198,7 @@ def test_moe_verify_gather_unsupported_is_counted(variant):
 def test_verify_sdpa_split_unsupported_is_counted(monkeypatch):
     from mlx_vlm.models.qwen3_5 import language as q35_lang
 
-    from yunshu_engine.kernels.omlx import qwen35_verify_sdpa_split as split
+    from yunshu_engine.kernels.omlx import verify_sdpa_split as split
 
     def stock(*args, **kwargs):
         return "stock"
@@ -224,19 +224,19 @@ def test_verify_sdpa_split_unsupported_is_counted(monkeypatch):
 
 def test_batch_invariant_sg8_miss_is_counted(monkeypatch):
     from yunshu_engine.kernels import batch_invariant
-    from yunshu_engine.kernels.omlx import qwen35_verify_qmm
+    from yunshu_engine.kernels.omlx import verify_qmm
 
     monkeypatch.setitem(batch_invariant._STATE, "active", True)
     monkeypatch.setitem(
         batch_invariant._STATE,
         "providers",
         batch_invariant.Providers(
-            qmm=qwen35_verify_qmm,
+            qmm=verify_qmm,
             pack_projections=lambda *a, **k: 0,
             packed_linear=None,
         ),
     )
-    monkeypatch.setattr(qwen35_verify_qmm, "sg8_eligible", lambda *a, **k: False)
+    monkeypatch.setattr(verify_qmm, "sg8_eligible", lambda *a, **k: False)
     linear = nn.QuantizedLinear(64, 64, bias=False, group_size=64, bits=4)
     linear._yunshu_invariant = True
     x = mx.zeros((1, 2, 64), dtype=mx.bfloat16)

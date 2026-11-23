@@ -26,7 +26,8 @@ from typing import Any, cast
 import mlx.core as mx
 import mlx.nn as nn
 
-from ..arch.plan_build import decoder_parts
+from ..arch.plan_build import build_plan, decoder_parts, text_config
+from ..blocks import registry
 from ..blocks.kv import slot_attention
 from ..blocks.linear import head_linear, head_rows, row_exact
 from ..blocks.mlp import DenseMLP
@@ -84,36 +85,51 @@ def _parts(lm: Any) -> tuple[Any, Any]:
     return decoder_parts(lm)
 
 
+_FALLBACK = {("attention", "plain_gqa"), ("mlp", "swiglu_dense")}
+
+
+# Registered and CPU-proven, but not adopted by the dense layer until a real Qwen3 token-identity run passes (VERIFY2
+# q3-ident); such a model keeps the generic layer. Re-enable by emptying this set.
+_UNPROVEN = {("attention", "qk_norm_gqa")}
+
+
+def _executable(block: str, kind: str) -> bool:
+    """A block this forward can run: a registered class, or the built-in plain GQA / SwiGLU path."""
+    if (block, kind) in _UNPROVEN:
+        return False
+    return registry.get(block, kind) is not None or (block, kind) in _FALLBACK
+
+
 def unsupported(lm: Any) -> str | None:
-    """Why the dense layer cannot serve ``lm`` (None when it can): the first structural mismatch, by name, so the
-    engagement log and the fallback counter say what blocks the packed blocks instead of a bare False."""
+    """Why the dense layer cannot serve ``lm`` (None when it can), derived from the layer plan: the first plan
+    choice that is unsupported or has no executable block, by name, so the engagement log and the fallback counter
+    say what blocks the packed blocks instead of a bare False."""
     try:
-        body, _top = _parts(lm)
+        body, top = _parts(lm)
         layers = list(body.layers)
         body.embed_tokens, body.norm  # noqa: B018
     except (AttributeError, TypeError):
         return "no decoder body (embed_tokens / layers / norm) found"
     if not layers:
         return "no decoder layers"
-    for i, layer in enumerate(layers):
+    plan = build_plan(lm, text_config(top))
+    for i, (layer, spec) in enumerate(zip(layers, plan.layers, strict=True)):
         attn = getattr(layer, "self_attn", None)
-        mlp = getattr(layer, "mlp", None)
-        if attn is None or mlp is None:
+        if attn is None and getattr(layer, "linear_attn", None) is None:
             return f"layer {i} is not attention + MLP (self_attn / mlp missing)"
-        missing = [
-            n
-            for n in ("q_proj", "k_proj", "v_proj", "o_proj", "rope")
-            if not hasattr(attn, n)
-        ]
-        if missing:
-            return f"layer {i} attention lacks {', '.join(missing)}"
-        extra = [
-            n for n in ("q_norm", "k_norm", "sinks", "window_size") if hasattr(attn, n)
-        ]
-        if extra:
-            return f"layer {i} attention has {', '.join(extra)} (QK-norm / sinks / sliding window)"
-        if not all(hasattr(mlp, n) for n in ("gate_proj", "up_proj", "down_proj")):
-            return f"layer {i} MLP is not gate / up / down SwiGLU"
+        if getattr(layer, "mlp", None) is None:
+            return f"layer {i} is not attention + MLP (self_attn / mlp missing)"
+        for block, choice in (("attention", spec.attention), ("mlp", spec.mlp)):
+            if choice.unsupported:
+                return f"layer {i} {block}: {choice.unsupported}"
+            if not _executable(block, choice.kind):
+                seen = [
+                    n
+                    for n in ("q_norm", "k_norm", "sinks", "window_size")
+                    if attn is not None and hasattr(attn, n)
+                ]
+                note = f" ({', '.join(seen)})" if block == "attention" and seen else ""
+                return f"layer {i} {block} {choice.kind} has no executable block{note}"
         if not all(
             hasattr(layer, n) for n in ("input_layernorm", "post_attention_layernorm")
         ):
@@ -125,9 +141,11 @@ def unsupported(lm: Any) -> str | None:
             for n in ("pre_feedforward_layernorm", "post_feedforward_layernorm")
         ):
             return f"layer {i} has feed-forward sandwich norms"
-        d = int(attn.q_proj.weight.shape[0]) // int(attn.n_heads)
-        if d % 32 or getattr(attn, "head_dim", d) != d:
-            return f"layer {i} head_dim {d} is not a multiple of 32 (or differs from the declared one)"
+        if spec.attention.kind in ("plain_gqa", "qk_norm_gqa"):
+            # the ragged slot kernels take head_dim a multiple of 32, whichever class runs the attention
+            d = int(attn.q_proj.weight.shape[0]) // int(attn.n_heads)
+            if d % 32 or getattr(attn, "head_dim", d) != d:
+                return f"layer {i} head_dim {d} is not a multiple of 32 (or differs from the declared one)"
     return None
 
 
@@ -193,6 +211,24 @@ class DenseBatch(DecodeSet):
         # keys stored per row, optimistic: the driver's lone-row pipelining builds step k + 1 before step k commits
         self._len: dict[int, int] = {}
         self.head = head_linear(self.body, self.top)
+        plan = build_plan(language_model, text_config(self.top))
+        cfg = text_config(self.top)
+        self._attn: list = []
+        self._mlp: list = []
+        for i, (layer, spec) in enumerate(zip(self.layers, plan.layers, strict=True)):
+            module = getattr(layer, "self_attn", None)
+            if module is None:
+                module = getattr(layer, "linear_attn", None)
+            self._attn.append(
+                registry.bind("attention", spec.attention.kind, module, cfg, i)
+                if registry.get("attention", spec.attention.kind) is not None
+                else None
+            )
+            self._mlp.append(
+                registry.bind("mlp", spec.mlp.kind, layer.mlp, cfg, i)
+                if registry.get("mlp", spec.mlp.kind) is not None
+                else None
+            )
         # the Metal ragged kernel needs a GPU; the CPU reference (tests) reads the same slot buffers
         self.kernel = (mx.default_device() == mx.gpu) if kernel is None else kernel
         self.trace: list | None = (
@@ -339,13 +375,23 @@ class DenseBatch(DecodeSet):
         )
         for i, layer in enumerate(self.layers):
             h = layer.input_layernorm(x)
-            a = slot_attention(
-                layer.self_attn, h, i, plan, self.slots, linear, self.kernel
+            block = self._attn[i]
+            a = (
+                block(h, plan, linear, self.slots)
+                if block is not None
+                else slot_attention(
+                    layer.self_attn, h, i, plan, self.slots, linear, self.kernel
+                )
             )
             self._tap(f"{i}.attn", a)
             x = x + a
             h = layer.post_attention_layernorm(x)
-            f = DenseMLP(layer.mlp).rows(h, linear)
+            mlp = self._mlp[i]
+            f = (
+                mlp(h, plan, linear)
+                if mlp is not None
+                else DenseMLP(layer.mlp).rows(h, linear)
+            )
             self._tap(f"{i}.mlp", f)
             x = x + f
             self._tap(f"{i}.out", x)

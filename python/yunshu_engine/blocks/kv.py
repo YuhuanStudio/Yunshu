@@ -119,31 +119,66 @@ def _stock_batch_kv_classes() -> tuple:
     return hit
 
 
-_STATE: dict = {"installed": False, "format": None, "dense_lane": False}
+_STATE: dict = {
+    "installed": False,
+    "format": None,
+    "dense_lane": False,
+    "patched": set(),
+}
 _PATCHES = PatchSet()
+# (class matcher, patch_fn(cls), verify_patch_fn or None): the families register what they patch
+_PATCHERS: list = []
+
+
+def register_attention_patcher(cls_matcher, patch_fn, verify_patch_fn=None) -> None:
+    """A family's gated-attention patcher: ``patch_fn(cls)`` routes ``cls`` through the ragged kernels;
+    ``verify_patch_fn()`` (optional, run once) does the same for its speculative verify forward.
+    Registered once per matcher (a repeat is ignored)."""
+    if any(entry[0] is cls_matcher for entry in _PATCHERS):
+        return
+    _PATCHERS.append((cls_matcher, patch_fn, verify_patch_fn))
+
+
+def _attention_modules(language_model: Any) -> list:
+    from ..arch import plan_build
+
+    return [
+        m
+        for layer in plan_build.decoder_layers(language_model)
+        if (m := getattr(layer, "self_attn", None)) is not None
+    ]
+
+
+def _attention_classes(language_model: Any) -> list:
+    classes: list = []
+    for module in _attention_modules(language_model):
+        if type(module) not in classes:
+            classes.append(type(module))
+    return classes
+
+
+def _patcher_for(cls: type):
+    return next((entry for entry in _PATCHERS if entry[0](cls)), None)
 
 
 def supports(language_model: Any) -> bool:
-    """True when the model's attention is qwen3_5's (what ``install`` routes
-    through the ragged kernels); any other family keeps stock caches."""
-    try:
-        from mlx_vlm.models.qwen3_5 import language as lang
-    except ImportError:  # pragma: no cover - mlx-vlm not installed
+    """True when every attention class of the model is one ``install`` patched (or has a registered patcher to
+    patch); a class that merely looks similar (no gate) keeps stock caches."""
+    classes = _attention_classes(language_model)
+    if not classes:
         return False
-    modules = getattr(language_model, "modules", None)
-    if not callable(modules):
+    if not all(c in _STATE["patched"] or _patcher_for(c) for c in classes):
         return False
-    attention = [m for m in modules() if isinstance(m, lang.Qwen3_5Attention)]
     # The ragged kernels take bf16 queries only and have no stock fallback once a cache is
     # ragged, so an fp16/fp32 checkpoint keeps stock caches.
-    dtypes = [_projection_dtype(m) for m in attention]
+    dtypes = [_projection_dtype(m) for m in _attention_modules(language_model)]
     ok = all(d is None or d == mx.bfloat16 for d in dtypes)
-    if attention and not ok:
+    if not ok:
         logging.getLogger(__name__).warning(
-            "ragged KV off: Qwen3.5 attention computes in %s, the kernels take bf16",
+            "ragged KV off: attention computes in %s, the kernels take bf16",
             next(d for d in dtypes if d is not None and d != mx.bfloat16),
         )
-    return bool(attention) and ok
+    return ok
 
 
 def _projection_dtype(attention: Any) -> Any:
@@ -317,15 +352,8 @@ def _attention(
     return out.transpose(0, 2, 1, 3).reshape(B, L, -1), gate
 
 
-def install() -> bool:
-    """Route qwen3_5 attention through the ragged kernel while ``set_dense_lane``
-    is on (a one-row ``KVCache``) — both the model's own attention and mlx-vlm's batch-invariant
-    speculative forward. Any other cache keeps the stock path."""
-    if _STATE["installed"]:
-        return True
-    from mlx_vlm.models.qwen3_5 import language as lang
-
-    cls = lang.Qwen3_5Attention
+def patch_qwen35_attention(cls) -> None:
+    """Route Qwen3.5's gated attention class through the ragged kernel while ``set_dense_lane`` is on."""
     orig = cls.__call__
 
     def __call__(
@@ -339,36 +367,58 @@ def install() -> bool:
 
     _PATCHES.setattr(cls, "__call__", __call__)
 
+
+def patch_qwen35_verify() -> None:
+    """The same for mlx-vlm's batch-invariant speculative forward."""
     try:
         from mlx_vlm.models.qwen3_5 import speculative_verifier as sv
     except ImportError:  # pragma: no cover - mlx-vlm not installed
-        sv = None
-    if sv is not None:
-        vcls = sv.Qwen3_5BatchInvariantForward
-        vorig = vcls._attention
+        return
+    vcls = sv.Qwen3_5BatchInvariantForward
+    vorig = vcls._attention
 
-        def _v_attention(
-            self, attention, x, mask, cache, position_ids, position_embeddings
-        ):
-            res = _attention(
-                attention,
-                x,
-                cache,
-                position_ids,
-                position_embeddings,
-                linears=self._linears,
-                verify=True,
+    def _v_attention(
+        self, attention, x, mask, cache, position_ids, position_embeddings
+    ):
+        res = _attention(
+            attention,
+            x,
+            cache,
+            position_ids,
+            position_embeddings,
+            linears=self._linears,
+            verify=True,
+        )
+        if res is None:
+            return vorig(
+                self, attention, x, mask, cache, position_ids, position_embeddings
             )
-            if res is None:
-                return vorig(
-                    self, attention, x, mask, cache, position_ids, position_embeddings
-                )
-            out, gate = res
-            return self._linear(attention.o_proj, out * mx.sigmoid(gate))
+        out, gate = res
+        return self._linear(attention.o_proj, out * mx.sigmoid(gate))
 
-        _PATCHES.setattr(vcls, "_attention", _v_attention)
-    _STATE["installed"] = True
-    return True
+    _PATCHES.setattr(vcls, "_attention", _v_attention)
+
+
+def install(language_model: Any) -> bool:
+    """Patch each distinct attention class of ``language_model`` through its registered patcher (once), so the
+    ragged kernel serves it while ``set_dense_lane`` is on; any other cache keeps the stock path. Returns
+    whether every attention class is patched."""
+    classes = _attention_classes(language_model)
+    verified = _STATE.setdefault("verified", set())
+    for cls in classes:
+        if cls in _STATE["patched"]:
+            continue
+        entry = _patcher_for(cls)
+        if entry is None:
+            continue
+        _matcher, patch_fn, verify_fn = entry
+        patch_fn(cls)
+        _STATE["patched"].add(cls)
+        if verify_fn is not None and _matcher not in verified:
+            verify_fn()
+            verified.add(_matcher)
+    _STATE["installed"] = bool(_STATE["patched"])
+    return bool(classes) and all(c in _STATE["patched"] for c in classes)
 
 
 def enable(kv_format: str | None) -> None:
@@ -482,3 +532,5 @@ def uninstall() -> None:
     """Put back the Qwen3.5 attention classes' own call paths."""
     _PATCHES.restore()
     _STATE["installed"] = False
+    _STATE["patched"] = set()
+    _STATE["verified"] = set()

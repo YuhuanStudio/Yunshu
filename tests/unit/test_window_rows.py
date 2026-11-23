@@ -297,3 +297,22 @@ def test_a_partly_accepted_window_replays_the_kept_rows_one_token_at_a_time(kept
 def test_window_rows_has_no_registry_of_its_own():
     assert not hasattr(window_rows, "register_quantized_linear")
     assert not hasattr(window_rows, "_QUANTIZED_LINEAR")
+
+
+def test_a_marked_module_in_an_open_window_goes_through_the_router(monkeypatch):
+    seen = []
+    real = shared_linear.window_route
+
+    def counting(m, **kw):
+        seen.append((m, kw["depth"], kw["marked"]))
+        return real(m, **kw)
+
+    monkeypatch.setattr(shared_linear, "window_route", counting)
+    lin = _qlinear()
+    window_rows.mark(lin)
+    monkeypatch.setattr(
+        shared_linear, "_QUANTIZED_LINEAR", lambda l, x: mx.zeros((*x.shape[:-1], N))
+    )
+    with window_rows.window():
+        lin(_x(3))
+    assert seen and seen[-1] == (3, 1, True)

@@ -17,7 +17,7 @@ share the call — the property ``batch_invariant`` needs.
 ``lane_qmm.MAX_ROWS`` rows use stock ``quantized_matmul`` without re-laying out
 weights) and adds the group-major (scale, bias) pairs the kernel reads.
 Used for every 5/6/8-bit projection when projections are packed (see
-``qwen35_packed_linear``); one row outside the speculative lane stays on MLX qmv.
+``packed_linear``); one row outside the speculative lane stays on MLX qmv.
 """
 
 from __future__ import annotations

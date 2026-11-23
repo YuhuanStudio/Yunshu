@@ -42,9 +42,9 @@ from mlx_lm.models.gated_delta import normalize_qk
 
 from yunshu_engine.kernels import gdn_flavor
 from yunshu_engine.kernels.patching import PatchSet
-from yunshu_engine.kernels.omlx_q4 import qwen35_gdn_verify_fused
+from yunshu_engine.kernels.omlx_q4 import gdn_verify_fused
 from yunshu_engine.kernels.omlx_q4.module_cache import cached_per_module
-from yunshu_engine.kernels.omlx_q4.qwen35_verify_qmm import (
+from yunshu_engine.kernels.omlx_q4.verify_qmm import (
     is_row_exact_armed,
 )
 from yunshu_engine.kernels.omlx_q4.row_exact_qmv import (
@@ -1758,7 +1758,7 @@ def _qwen4_verify_step(plan, proj, cache):
     deferred = (
         _QWEN4_VERIFY_DEFERRED_STATES
         and steps > 1
-        and qwen35_gdn_verify_fused.deferred_states_ready(cache, 1, steps)
+        and gdn_verify_fused.deferred_states_ready(cache, 1, steps)
     )
     conv_state, window, states, state, gated = qwen4_verify_step_fused(
         proj, conv_start, conv_w, q_scale, A_log, dt_bias, start, norm_w,
@@ -1767,7 +1767,7 @@ def _qwen4_verify_step(plan, proj, cache):
     cache.record_speculative_window(0, window, 3)
     cache[0] = conv_state
     if deferred:
-        qwen35_gdn_verify_fused.record_deferred_states(
+        gdn_verify_fused.record_deferred_states(
             cache, 1, start, state, steps,
             functools.partial(
                 _qwen4_state_after, proj, conv_start, conv_w, q_scale, A_log, dt_bias,
@@ -2284,11 +2284,11 @@ def apply_qwen35_gdn_prework_patch() -> bool:
             layer.head_v_dim,
             l2=l2_norm,
         )
-        fused = not l2_norm and qwen35_gdn_verify_fused.fused_eligible(
+        fused = not l2_norm and gdn_verify_fused.fused_eligible(
             layer, q, cache, length
         )
         if fused and 0 not in cache._speculation["records"]:
-            qwen35_gdn_verify_fused.record_window(
+            gdn_verify_fused.record_window(
                 cache, 0, cache[0], mixed_qkv, layer.conv_kernel_size - 1
             )
         else:
@@ -2296,7 +2296,7 @@ def apply_qwen35_gdn_prework_patch() -> bool:
             cache.record_speculative_window(0, conv_input, layer.conv_kernel_size - 1)
         cache[0] = conv_state
         if fused:
-            out = qwen35_gdn_verify_fused.verify_block(layer, cache, q, k, v, a, b, z)
+            out = gdn_verify_fused.verify_block(layer, cache, q, k, v, a, b, z)
         else:
             out, _ = q35.gated_delta_update(
                 q,
@@ -2330,7 +2330,7 @@ def apply_qwen35_gdn_prework_patch() -> bool:
     _PATCHES.setattr(cls, "__call__", decode)
     _PATCHES.setattr(cls, "_omlx_gdn_prework_patched", True)
     _PATCHES.setattr(Qwen3_5BatchInvariantForward, "_gated_delta", verify)
-    qwen35_gdn_verify_fused.apply_arrays_cache_replay_patch()
+    gdn_verify_fused.apply_arrays_cache_replay_patch()
     _PATCHED = True
     logger.info("Qwen fused GDN prework patch applied")
     return True

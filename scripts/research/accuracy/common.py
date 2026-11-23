@@ -270,8 +270,15 @@ def setup_serve(model, *, driver: bool = False) -> dict:
         lm, model=model, packed=nax, providers=qwen35_omlx.invariant_providers()
     )
     set_active(False)
+    from yunshu_engine.arch.qwen35.hooks import _is_qwen35_attention
+
+    ragged_kv.register_attention_patcher(
+        _is_qwen35_attention,
+        ragged_kv.patch_qwen35_attention,
+        ragged_kv.patch_qwen35_verify,
+    )
     if ragged_kv.supports(lm):
-        ragged_kv.install()
+        ragged_kv.install(lm)
         ragged_kv.enable(None)
         info["ragged"] = True
     return info

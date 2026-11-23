@@ -9,7 +9,7 @@ def test_apply_installs_and_is_idempotent(monkeypatch):
     import mlx_vlm.speculative.mtp as mtp
 
     from yunshu_engine.kernels import omlx
-    from yunshu_engine.kernels.omlx import qwen35_verify_qmm
+    from yunshu_engine.kernels.omlx import verify_qmm
 
     applied = omlx.apply()
     assert applied["gdn_prework"] and applied["sdpa_split"] and applied["verify_qmm"]
@@ -29,7 +29,7 @@ def test_apply_installs_and_is_idempotent(monkeypatch):
 
     probe = types.SimpleNamespace(
         run=lambda *a, **k: seen.append(
-            (qwen35_verify_qmm._is_armed(), qwen35_verify_qmm.is_row_exact_armed())
+            (verify_qmm._is_armed(), verify_qmm.is_row_exact_armed())
         )
     )
     for cell in inner:
@@ -45,8 +45,8 @@ def test_apply_installs_and_is_idempotent(monkeypatch):
             if cell.cell_contents is probe.run:
                 cell.cell_contents = original
     assert seen == [(False, True), (False, False)]
-    assert qwen35_verify_qmm._is_armed() is False
-    assert qwen35_verify_qmm.is_row_exact_armed() is False
+    assert verify_qmm._is_armed() is False
+    assert verify_qmm.is_row_exact_armed() is False
 
 
 def test_invariant_linear_inactive_uses_fallback():

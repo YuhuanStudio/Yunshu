@@ -36,7 +36,7 @@ def _wire(monkeypatch, *, lane: bool, nax: bool):
         "configure_lane",
         lambda lm, d, b: ({"lane_linear": 40} if lane else {}, 2),
     )
-    from yunshu_engine.kernels.omlx_q4 import qwen35_gdn_prework as q4gdn
+    from yunshu_engine.kernels.omlx_q4 import gdn_prework as q4gdn
 
     monkeypatch.setattr(q4gdn, "apply_qwen35_gdn_prework_patch", lambda: True)
     monkeypatch.setattr(nax_prefill, "enable", lambda: calls.append("nax") or nax)

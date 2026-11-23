@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 from yunshu_engine import fallbacks
-from yunshu_engine.arch.plan import LayerPlan, LayerSpec
+from yunshu_engine.arch.plan import BlockChoice, LayerPlan, LayerSpec
 from yunshu_engine.arch.plan_probes.attention import attention_kind
 from yunshu_engine.arch.plan_probes.kv import kv_kind
 from yunshu_engine.arch.plan_probes.mlp import mlp_kind
@@ -25,18 +26,34 @@ def decoder_layers(lm: Any) -> list:
     return list(getattr(decoder_parts(lm)[0], "layers", None) or ())
 
 
-def text_config(lm: Any, cfg: Any = None) -> dict:
-    """The text-config dict the probes read: ``cfg`` when given, else ``lm.config`` / ``lm.args`` as a dict."""
-    if cfg is None:
-        cfg = getattr(lm, "config", None) or getattr(lm, "args", None)
-    if cfg is None:
-        return {}
+def _as_dict(cfg: Any) -> dict:
     if isinstance(cfg, dict):
         return cfg
     try:
         return dict(vars(cfg))
     except TypeError:
         return {}
+
+
+def text_config(lm: Any, cfg: Any = None) -> dict:
+    """The text-config dict the probes read: ``cfg`` when given, else the first of ``lm.args`` / ``lm.config`` that carries
+    the decoder's own keys (a wrapper config holds them under ``text_config``: Flash-Next's ``lm.config`` is the model
+    config, its ``lm.args`` the text one)."""
+    candidates = (
+        [cfg]
+        if cfg is not None
+        else [getattr(lm, "args", None), getattr(lm, "config", None)]
+    )
+    for candidate in candidates:
+        if candidate is None:
+            continue
+        found = _as_dict(candidate)
+        inner = found.get("text_config")
+        if inner is not None and "hidden_size" not in found:
+            found = _as_dict(inner)
+        if "hidden_size" in found or cfg is not None:
+            return found
+    return {}
 
 
 def build_plan(lm: Any, cfg: Any = None) -> LayerPlan:
@@ -60,9 +77,60 @@ def plan_alignment(lm: Any, cfg: Any = None) -> int:
     return build_plan(lm, cfg).prefill_alignment
 
 
-def plan_for_engine(lm: Any, cfg: Any = None) -> tuple[LayerPlan, int]:
-    """(plan, prefill alignment) from one build, for the engine to hold."""
-    plan = build_plan(lm, cfg)
+# The block kinds the installed split-invariant prefill kernels cover (DESIGN section 2): a family's split install
+# (``LoadHooks.install_split_prefill`` / ``gdn_prefill.enable_split``) pads every projection to its calibrated floor, runs
+# the recurrence / attention at the long kernels' arithmetic and cuts prompts on 64-aligned checkpoints, whatever block
+# runs. A KV compressor is not span invariant (SCOPE P-2.1-dsv4-compress) and an unsupported block is never covered.
+SPLIT_COVERED: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("attention", "gated_delta"),
+        ("attention", "gated_qk_norm_gqa"),
+        ("attention", "qk_norm_gqa"),
+        ("attention", "plain_gqa"),
+        ("attention", "sliding_window_attention"),
+        ("attention", "mla_attention"),
+        ("mlp", "swiglu_dense"),
+        ("mlp", "swiglu_fused_dense"),
+        ("mlp", "routed_moe"),
+        ("kv", "recurrent_state"),
+        ("kv", "slot_ragged"),
+        ("kv", "rotating_window"),
+        ("kv", "mla_latent"),
+        ("kv", "mla_latent_indexed"),
+    }
+)
+
+
+def apply_split(plan: LayerPlan, installed: bool) -> LayerPlan:
+    """The plan with ``split_invariant`` set on every supported choice the installed split kernels cover. Nothing is
+    claimed when the family did not install them: the probes alone never mark a block split invariant."""
+    if not installed:
+        return plan
+
+    def mark(block: str, choice: BlockChoice) -> BlockChoice:
+        covered = not choice.unsupported and (block, choice.kind) in SPLIT_COVERED
+        return replace(choice, split_invariant=covered)
+
+    return LayerPlan(
+        layers=tuple(
+            replace(
+                layer,
+                attention=mark("attention", layer.attention),
+                mlp=mark("mlp", layer.mlp),
+                kv=mark("kv", layer.kv),
+            )
+            for layer in plan.layers
+        )
+    )
+
+
+def plan_for_engine(
+    lm: Any, cfg: Any = None, split_installed: bool = False
+) -> tuple[LayerPlan, int]:
+    """(plan, prefill alignment) from one build, for the engine to hold. ``split_installed``: the family's split
+    prefill kernels are installed (the engine's load split decision, ``Engine._split_prefill``), which is what makes a plan
+    split invariant: the alignment is 64 only when they are AND every block of every layer is covered."""
+    plan = apply_split(build_plan(lm, cfg), split_installed)
     return plan, plan.prefill_alignment
 
 

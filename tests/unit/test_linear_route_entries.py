@@ -31,7 +31,11 @@ def test_window_route_equals_the_install_patch_predicate():
         want = _old(m, depth, marked, head)
         assert (got.value if got else None) == want, (m, depth, marked, head)
         seen.add(got)
-    assert seen == {None, *linear_mod.WindowRoute}
+    assert seen == {
+        None,
+        linear_mod.LinearRoute.HEAD_ROWS,
+        linear_mod.LinearRoute.WINDOW_ROWS,
+    }
 
 
 def test_window_route_bound_is_the_kernels_bound():
@@ -44,3 +48,16 @@ def test_window_route_bound_is_the_kernels_bound():
         )
         is None
     )
+
+
+def test_the_default_bound_is_pinned_to_the_old_rule_value():
+    assert linear_mod.WINDOW_MAX_ROWS == 8 == window_rows.MAX_ROWS
+    assert linear_mod.window_route(8, depth=1, marked=True, head=True)
+    assert linear_mod.window_route(9, depth=1, marked=True, head=True) is None
+    assert linear_mod.window_route(2, depth=1, marked=True, head=True) is (
+        linear_mod.LinearRoute.HEAD_ROWS
+    )
+
+
+def test_window_rows_has_no_private_live_predicate():
+    assert not hasattr(window_rows, "_live")

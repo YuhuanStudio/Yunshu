@@ -221,11 +221,24 @@ def test_batch_invariant_uninstall_empties_its_patch_set():
 
 def test_blocks_kv_uninstall_restores_attention_call():
     lang = pytest.importorskip("mlx_vlm.models.qwen3_5.language")
+    from types import SimpleNamespace
+
+    from yunshu_engine.arch.qwen35.hooks import _is_qwen35_attention
     from yunshu_engine.blocks import kv
 
+    kv.register_attention_patcher(
+        _is_qwen35_attention, kv.patch_qwen35_attention, kv.patch_qwen35_verify
+    )
+    lm = SimpleNamespace(
+        layers=[
+            SimpleNamespace(
+                self_attn=lang.Qwen3_5Attention.__new__(lang.Qwen3_5Attention)
+            )
+        ]
+    )
     kv.uninstall()
     stock = lang.Qwen3_5Attention.__dict__["__call__"]
-    kv.install()
+    kv.install(lm)
     assert lang.Qwen3_5Attention.__dict__["__call__"] is not stock
     kv.uninstall()
     assert lang.Qwen3_5Attention.__dict__["__call__"] is stock
@@ -239,35 +252,35 @@ _VERIFIER = "mlx_vlm.models.qwen3_5.speculative_verifier:Qwen3_5BatchInvariantFo
     ("module", "install", "uninstall", "target_path", "attrs"),
     [
         (
-            f"{_OMLX}.qwen35_verify_qmm",
+            f"{_OMLX}.verify_qmm",
             "apply_verify_qmm_patch",
             "uninstall_verify_qmm_patch",
             _VERIFIER,
             ("_linears", "_feed_forward", "_layer", "_model"),
         ),
         (
-            f"{_OMLX}.qwen35_gdn_prework",
+            f"{_OMLX}.gdn_prework",
             "apply_qwen35_gdn_prework_patch",
             "uninstall_qwen35_gdn_prework_patch",
             _VERIFIER,
             ("_gated_delta",),
         ),
         (
-            f"{_OMLX}.qwen35_verify_linear",
+            f"{_OMLX}.verify_linear",
             "apply",
             "uninstall",
             "mlx_vlm.speculative.ops.linear",
             ("_target_verify_linears", "_use_target_verify_dense"),
         ),
         (
-            f"{_OMLX}.qwen35_verify_sdpa_split",
+            f"{_OMLX}.verify_sdpa_split",
             "apply_qwen35_verify_sdpa_split_patch",
             "uninstall_qwen35_verify_sdpa_split_patch",
             "mlx_vlm.models.qwen3_5.language",
             ("_qwen3_5_left_padded_attention",),
         ),
         (
-            f"{_OMLX}.qwen35_gdn_verify_fused",
+            f"{_OMLX}.gdn_verify_fused",
             "apply_arrays_cache_replay_patch",
             "uninstall_arrays_cache_replay_patch",
             "mlx_vlm.models.cache:ArraysCache",

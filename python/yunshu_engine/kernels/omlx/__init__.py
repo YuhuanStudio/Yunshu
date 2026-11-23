@@ -45,12 +45,12 @@ def invariant_providers():
     """The verify kernels ``kernels.batch_invariant`` / ``kernels.lane_layers`` route through (Qwen3.5 family)."""
     from yunshu_engine.kernels import batch_invariant
 
-    from . import qwen35_packed_linear, qwen35_verify_qmm
+    from . import packed_linear, verify_qmm
 
     return batch_invariant.Providers(
-        qmm=qwen35_verify_qmm,
+        qmm=verify_qmm,
         pack_projections=pack_projections,
-        packed_linear=qwen35_packed_linear,
+        packed_linear=packed_linear,
         serial_scope=serial_verify_scope,
     )
 
@@ -58,7 +58,7 @@ def invariant_providers():
 @contextlib.contextmanager
 def serial_verify_scope():
     """Row-exact one-row verify arithmetic for the block, the previous arming restored on exit (error included)."""
-    from . import qwen35_verify_qmm as qmm
+    from . import verify_qmm as qmm
 
     row_exact = _STATE.get("row_exact", False)
     armed, exact_armed = qmm._is_armed(), qmm.is_row_exact_armed()
@@ -90,11 +90,11 @@ def pack_projections(model, mtp_engaged: bool = False) -> int:
     Returns the number of packed layers (0 when unsupported). Must run on the
     MLX executor thread after weights are loaded.
     """
-    from yunshu_engine.kernels.omlx import qwen35_packed_linear
+    from yunshu_engine.kernels.omlx import packed_linear
 
-    if not qwen35_packed_linear.enabled(model, mtp_engaged=mtp_engaged):
+    if not packed_linear.enabled(model, mtp_engaged=mtp_engaged):
         return 0
-    return int(qwen35_packed_linear.pack_model(model) or 0)
+    return int(packed_linear.pack_model(model) or 0)
 
 
 def apply() -> dict:
@@ -109,20 +109,20 @@ def apply() -> dict:
     import mlx_vlm.speculative.mtp as mtp
 
     from . import (
-        qwen35_gdn_prework,
-        qwen35_gdn_verify_fused,
-        qwen35_verify_linear,
-        qwen35_verify_qmm,
-        qwen35_verify_sdpa_split,
+        gdn_prework,
+        gdn_verify_fused,
+        verify_linear,
+        verify_qmm,
+        verify_sdpa_split,
     )
 
     applied = {}
     for name, fn in (
-        ("verify_linear", qwen35_verify_linear.apply),
-        ("gdn_prework", qwen35_gdn_prework.apply_qwen35_gdn_prework_patch),
-        ("sdpa_split", qwen35_verify_sdpa_split.apply_qwen35_verify_sdpa_split_patch),
-        ("verify_qmm", qwen35_verify_qmm.apply_verify_qmm_patch),
-        ("gdn_replay", qwen35_gdn_verify_fused.apply_arrays_cache_replay_patch),
+        ("verify_linear", verify_linear.apply),
+        ("gdn_prework", gdn_prework.apply_qwen35_gdn_prework_patch),
+        ("sdpa_split", verify_sdpa_split.apply_qwen35_verify_sdpa_split_patch),
+        ("verify_qmm", verify_qmm.apply_verify_qmm_patch),
+        ("gdn_replay", gdn_verify_fused.apply_arrays_cache_replay_patch),
     ):
         try:
             result = fn()
@@ -139,13 +139,13 @@ def apply() -> dict:
             return
 
         def armed(*args, **kwargs):
-            qwen35_verify_qmm.set_verify_qmm_armed(
+            verify_qmm.set_verify_qmm_armed(
                 _STATE["row_exact"], row_exact=_STATE["row_exact"]
             )
             try:
                 return original(*args, **kwargs)
             finally:
-                qwen35_verify_qmm.set_verify_qmm_armed(False)
+                verify_qmm.set_verify_qmm_armed(False)
 
         armed._yunshu_armed = True
         _PATCHES.setattr(module, name, armed)
