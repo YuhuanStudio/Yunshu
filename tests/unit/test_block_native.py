@@ -166,3 +166,17 @@ def test_the_wrapper_reads_the_modules_plain_attributes_without_a_getattr_call()
 
     wrapper = BlockedAttention(Own(), None, 0)
     assert wrapper.__dict__["n_heads"] == 4 and wrapper.__dict__["scale"] == 0.5
+
+
+def test_unwrap_returns_the_original_module():
+    import mlx.nn as nn
+
+    from yunshu_engine.blocks.native import BlockedAttention, unwrap
+
+    class Own(nn.Module):
+        def __call__(self, x, mask=None, cache=None):
+            return x
+
+    own = Own()
+    assert unwrap(BlockedAttention(own, None, 0)) is own
+    assert unwrap(own) is own
