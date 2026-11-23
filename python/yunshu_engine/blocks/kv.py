@@ -140,11 +140,11 @@ def register_attention_patcher(cls_matcher, patch_fn, verify_patch_fn=None) -> N
 
 
 def _attention_modules(language_model: Any) -> list:
-    from ..arch import plan_build
+    from .decoder import decoder_layers
 
     return [
         m
-        for layer in plan_build.decoder_layers(language_model)
+        for layer in decoder_layers(language_model)
         if (m := getattr(layer, "self_attn", None)) is not None
     ]
 

@@ -144,3 +144,44 @@ def install_tiles() -> int:
 def uninstall_tiles() -> None:
     """Put back every ``tiled_linear`` binding ``install_tiles`` replaced."""
     _PATCHES.restore()
+
+
+def _padded_multilinear_class(base: type) -> type:
+    """A ``MultiLinear`` (the MLA ``embed_q`` / ``unembed_out`` per-head matmul) whose call, in a split prefill body, takes
+    at least ``TILE`` rows on the row axis (-2): a shorter span is zero-padded to ``TILE`` rows and cut back. A prefix-cache
+    hit re-expands the whole latent in one call while a cold prefill expanded it piece by piece (the last piece short), and the
+    quantized matmul's bits depend on the row count below the tile; at ``TILE`` rows or more they do not (the same rule as
+    ``tiled_linear`` above)."""
+
+    def __call__(self: Any, x: Any, transpose: bool = True) -> Any:
+        if not split_projection() or x.ndim < 3:
+            return base.__call__(self, x, transpose)
+        rows = int(x.shape[-2])
+        if rows >= TILE:
+            _note("tile_direct", rows)
+            return base.__call__(self, x, transpose)
+        _note("tile_padded", rows)
+        pad = [(0, 0)] * (x.ndim - 2) + [(0, TILE - rows), (0, 0)]
+        return base.__call__(self, mx.pad(x, pad), transpose)[..., :rows, :]
+
+    return type("Padded" + base.__name__, (base,), {"__call__": __call__})
+
+
+def install_mla_rows(modules: Any) -> int:
+    """Swap the ``embed_q`` / ``unembed_out`` of every module that has both (MLA attention, found by structure) to the
+    padded class. Idempotent; returns the number of projections swapped."""
+    swapped = 0
+    made: dict[type, type] = {}
+    for _, module in modules:
+        if not (hasattr(module, "embed_q") and hasattr(module, "unembed_out")):
+            continue
+        for name in ("embed_q", "unembed_out"):
+            proj = getattr(module, name)
+            if type(proj).__name__.startswith("Padded"):
+                continue
+            base = type(proj)
+            if base not in made:
+                made[base] = _padded_multilinear_class(base)
+            proj.__class__ = made[base]
+            swapped += 1
+    return swapped

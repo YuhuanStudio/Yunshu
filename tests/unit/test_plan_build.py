@@ -150,7 +150,7 @@ def test_log_plan_records_nothing_for_plannable_plan():
 def test_decoder_parts_returns_body_and_the_head_owner():
     from types import SimpleNamespace
 
-    from yunshu_engine.arch.plan_build import decoder_parts
+    from yunshu_engine.blocks.decoder import decoder_parts
 
     body = SimpleNamespace(layers=[1])
     mlx_lm_model = SimpleNamespace(model=body, lm_head=object())

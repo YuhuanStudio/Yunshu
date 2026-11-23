@@ -36,6 +36,16 @@ def main() -> int:
     ap.add_argument("--model", required=True)
     ap.add_argument("--cut", type=int, default=256)
     ap.add_argument("--suffixes", default="1,8,9,64,100")
+    ap.add_argument(
+        "--cold-reexpand",
+        action="store_true",
+        help="drop the cold run's prefill-only slots before its tail (it re-expands the whole latent like a hit)",
+    )
+    ap.add_argument(
+        "--layerdiff",
+        action="store_true",
+        help="for the first failing suffix with a body, print the first decoder module whose body rows differ",
+    )
     a = ap.parse_args()
     suffixes = parse_suffixes(a.suffixes)
     if a.cut % 64:
@@ -75,6 +85,65 @@ def main() -> int:
             if subs and isinstance(subs[-1], KVCache) and len(subs) > 1:
                 layer.caches = (*subs[:-1], KVCache())
 
+    def recorded(fn):
+        """Run ``fn()`` with every decoder layer, its attention, its indexer and its MLP recording their first output; returns
+        [(name, array)] in execution order."""
+        from mlx_vlm.models.cache import make_prompt_cache as _  # noqa: F401
+
+        seen: list = []
+        swapped = []
+        body = getattr(lm, "model", lm)
+        for i, layer in enumerate(getattr(body, "layers", [])):
+            targets = [(f"layer{i}", layer)]
+            attn = getattr(layer, "self_attn", None) or getattr(
+                layer, "linear_attn", None
+            )
+            if attn is not None:
+                targets.append((f"layer{i}.attn", attn))
+                if getattr(attn, "indexer", None) is not None:
+                    targets.append((f"layer{i}.indexer", attn.indexer))
+            if getattr(layer, "mlp", None) is not None:
+                targets.append((f"layer{i}.mlp", layer.mlp))
+            for name, mod in targets:
+                base = type(mod)
+
+                def make(base, name):
+                    def __call__(self, *args, **kw):
+                        out = base.__call__(self, *args, **kw)
+                        first = out[0] if isinstance(out, tuple) else out
+                        if isinstance(first, mx.array):
+                            seen.append((name, first))
+                        return out
+
+                    return __call__
+
+                mod.__class__ = type(
+                    "Rec" + base.__name__, (base,), {"__call__": make(base, name)}
+                )
+                swapped.append((mod, base))
+        try:
+            fn()
+            mx.eval([a for _, a in seen])
+        finally:
+            for mod, base in swapped:
+                mod.__class__ = base
+        return seen
+
+    def first_divergence(cold_seen, hit_seen):
+        for (name, c), (_, h) in zip(cold_seen, hit_seen, strict=False):
+            n = min(
+                int(c.shape[1]) if c.ndim > 2 else 0,
+                int(h.shape[1]) if h.ndim > 2 else 0,
+            )
+            if n == 0:
+                continue
+            cc, hh = c[:, -n:], h[:, -n:]
+            if not bool(mx.array_equal(cc, hh)):
+                return name, float(
+                    mx.max(mx.abs(cc.astype(mx.float32) - hh.astype(mx.float32)))
+                )
+        return None
+
     rows = []
     vocab = 50
     for s in suffixes:
@@ -88,6 +157,8 @@ def main() -> int:
         # cold: the aligned region in one piece (expanded K/V cached as it goes); hit: a checkpoint at ``cut`` restored
         # (prefill-only slots empty), then the rest of the aligned region; both end with the same tail piece
         cold = logits(ids[:, :end], cold_cache)
+        if a.cold_reexpand:
+            drop_prefill_only(cold_cache)
         if tail:
             cold = logits(ids[:, end:], cold_cache)
         hit = logits(ids[:, : a.cut], hit_cache)
@@ -96,6 +167,16 @@ def main() -> int:
             hit = logits(ids[:, a.cut : end], hit_cache)
         if tail:
             hit = logits(ids[:, end:], hit_cache)
+        if a.layerdiff and body and not bool(mx.array_equal(cold, hit)):
+            cold_c, hit_c = make_prompt_cache(lm), make_prompt_cache(lm)
+            cold_seen = recorded(lambda: logits(ids[:, :end], cold_c))
+            logits(ids[:, : a.cut], hit_c)
+            drop_prefill_only(hit_c)
+            hit_seen = recorded(lambda: logits(ids[:, a.cut : end], hit_c))
+            print(
+                f"  layerdiff suffix {s} body rows: first divergence {first_divergence(cold_seen, hit_seen)}",
+                flush=True,
+            )
         equal = bool(mx.array_equal(cold, hit))
         diff = float(mx.max(mx.abs(cold - hit)))
         rows.append((s, equal, diff))

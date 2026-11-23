@@ -26,8 +26,9 @@ from typing import Any, cast
 import mlx.core as mx
 import mlx.nn as nn
 
-from ..arch.plan_build import build_plan, decoder_parts, text_config
+from ..arch.plan_build import build_plan, text_config
 from ..blocks import registry
+from ..blocks.decoder import decoder_parts
 from ..blocks.kv import slot_attention
 from ..blocks.linear import head_linear, head_rows, row_exact
 from ..blocks.mlp import DenseMLP

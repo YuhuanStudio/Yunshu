@@ -35,13 +35,12 @@ class ComposedLayer(_LayerBase):
         """Bind the adapter's listed blocks from the layer plan (built from the model when not given). Runs in the
         constructor for an adapter with ``binds``, after the adapter's ``init``."""
         from ..arch import plan_build
+        from ..blocks.decoder import decoder_layers
 
         cfg = plan_build.text_config(self.lm)
         if plan is None:
             plan = plan_build.build_plan(self.lm, cfg)
-        self.bound = bind_plan(
-            plan_build.decoder_layers(self.lm), plan, cfg, self.adapter.binds
-        )
+        self.bound = bind_plan(decoder_layers(self.lm), plan, cfg, self.adapter.binds)
         return self.bound
 
     def new_cache(self) -> list:

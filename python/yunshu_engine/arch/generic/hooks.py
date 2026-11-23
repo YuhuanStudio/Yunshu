@@ -93,6 +93,7 @@ class GenericHooks(LoadHooks):
         info = split_stock.install(lm.named_modules())
         switches = split_ops.install_switch(lm.named_modules(), self._experts)
         tiles = split_ops.install_tiles() if switches else 0
+        mla_rows = split_ops.install_mla_rows(lm.named_modules())
         attention = split_attn.install()
         if info["no_floor"]:
             from yunshu_engine import fallbacks
@@ -108,11 +109,12 @@ class GenericHooks(LoadHooks):
         lm._yunshu_split_generic = SPLIT_LABEL
         logger.info(
             "Split-invariant prefill engaged (generic): %d projections on %d layouts, %d expert switches, "
-            "%d tiled-linear references, %d attention references, alignment=64",
+            "%d tiled-linear references, %d attention references, %d MLA row-padded projections, alignment=64",
             info["modules"],
             info["layouts"],
             switches,
             tiles,
             attention,
+            mla_rows,
         )
         return SPLIT_LABEL
