@@ -37,6 +37,7 @@ MIN_CONTEXT_TOKENS = 8192
 # Prefill workspace per token of a chunk: hidden size x bf16 x an intermediate expansion
 # (MLP up/gate, attention scores, MoE gathers). Conservative; the live headroom is the truth.
 ACT_EXPANSION = 24
+# The one prefill chunk size (APC grid, cancel points); batch_runner, kldcap and the research scripts import it from here.
 PREFILL_STEP = 2048
 # The estimate of a long prefill ran 8% under the measured peak (GLM-5.3 oQ2e, 41K-token prompt: estimated
 # 8.03 GiB, peak growth about 8.7 GiB; the workspace line is fitted on 2K-6K contexts and extrapolated), and

@@ -85,24 +85,11 @@ def test_set_stock_rows_clamps_at_zero_and_reset_clears_everything(base):
     assert arming.current() == arming.Arming()
 
 
-def test_configure_sum_policy_turns_reuse_off_until_a_context_asks_for_it(base):
+def test_configure_sum_policy_turns_reuse_off_until_a_scope_asks_for_it(base):
     arming.configure_sum_policy(True)
     arming.install(sum_reuse=True)
     arming.configure_sum_policy(True)
     assert arming.sum_policy() is True and arming.sum_reuse() is False
-
-
-def test_group_sum_reuse_needs_the_policy_and_a_long_prompt(base):
-    long = range(arming.SUM_REUSE_MIN_IDS)
-    arming.set_sum_context(long)  # the model does not qualify
-    assert arming.sum_reuse() is False
-    arming.configure_sum_policy(True)
-    arming.set_sum_context(range(arming.SUM_REUSE_MIN_IDS - 1))
-    assert arming.sum_reuse() is False
-    arming.set_sum_context(long)
-    assert arming.sum_reuse() is True
-    arming.set_sum_context(None)
-    assert arming.sum_reuse() is False
 
 
 def test_the_linear_module_keeps_no_armed_state_and_reads_through_arming(monkeypatch):
@@ -124,3 +111,13 @@ def test_the_linear_module_keeps_no_armed_state_and_reads_through_arming(monkeyp
     with arming.scoped(stock_rows=0):
         assert "stock-qmm" not in linear.prefill_kernel_id()
     assert "stock-qmm" in linear.prefill_kernel_id()
+
+
+def test_no_process_global_per_request_arming_setter_remains():
+    """Per-request arming goes through ``scoped``; the old prompt-length setter (and its only caller) are gone."""
+    assert not hasattr(arming, "set_sum_context")
+    assert not hasattr(arming, "SUM_REUSE_MIN_IDS")
+    from yunshu_engine.arch.qwen35 import mtp_lane
+
+    assert not hasattr(mtp_lane, "set_context")
+    assert "context" not in mtp_lane._STATE

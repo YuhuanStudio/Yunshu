@@ -1,9 +1,9 @@
 """The MTP lane's configuration and state for the round driver: the verify window width, the copy-round row budget, the request's
-tool-call guide and full prompt ids.
+tool-call guide.
 
 The single-request MTP round loop (``rounds``) and the graft verifier it used are gone: serving runs every MTP row on the round driver
 (``round_driver/``), whose verify, accept and commit are the shared speculative block. What stays is the state the driver and the
-kernel setup read (``_STATE``, ``set_copy_rows``, ``copy_rows_for_model``, ``verify_max_rows``, ``set_context``).
+kernel setup read (``_STATE``, ``set_copy_rows``, ``copy_rows_for_model``, ``verify_max_rows``).
 """
 
 from __future__ import annotations
@@ -18,7 +18,6 @@ _STATE: dict = {
     "window": 0,
     "profile": None,
     "guide": None,
-    "context": None,  # the request's FULL prompt ids (not the tail after a prefix hit)
     "copy_rows": 32,  # verify rows a copy round may use (0: copy rounds off)
 }
 
@@ -26,16 +25,6 @@ _STATE: dict = {
 def set_guide(guide: Any) -> None:
     """The tool-call guide of the request the lane is stepping (None: none)."""
     _STATE["guide"] = guide
-
-
-def set_context(ids: Any) -> None:
-    """The full prompt ids of the request the lane is stepping (None: none). The
-    copy drafter indexes all of them, however much of the prompt a prefix-cache
-    hit skipped."""
-    _STATE["context"] = ids
-    from yunshu_engine.kernels import arming
-
-    arming.set_sum_context(ids)
 
 
 def verify_max_rows(lane_projections: bool, language_model: Any = None) -> int:

@@ -35,7 +35,9 @@ _HALF_SPLIT = "half_split"
 _EVEN_ODD = "even_odd"
 GROUP = 64
 STATS = {"prologue": 0, "epilogue": 0, "sums": 0}
-SUM_ROWS = 128  # the lane matmul's row bound (lane_qmm.MAX_ROWS)
+# Row bound of the fused row-sum / chain path: the lane matmul's own bound, kernels.tensorfold.lane_qmm.MAX_ROWS
+# (128, from upstream TensorFold lane_qmm.py). More rows fall back to unfused ops.
+SUM_ROWS = 128
 
 
 class GateRef:

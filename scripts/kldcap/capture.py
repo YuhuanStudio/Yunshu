@@ -758,9 +758,9 @@ def main(argv=None) -> int:
         if os.environ.get(
             "KLD_PREFILL_STEP"
         ):  # noise measurement: the same arithmetic with another chunking
-            from yunshu_engine import memory_admission, batch_runner
+            from yunshu_engine import memory_admission
 
-            batch_runner.PREFILL_STEP = memory_admission.PREFILL_STEP = int(
+            memory_admission.PREFILL_STEP = int(
                 os.environ["KLD_PREFILL_STEP"]
             )
         install(arm, arch)

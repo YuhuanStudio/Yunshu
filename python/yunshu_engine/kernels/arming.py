@@ -34,8 +34,6 @@ _scope: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
     "lane_arming_scope", default=None
 )
 
-SUM_REUSE_MIN_IDS = 32768  # prompts of at least this many ids reuse the group sums (long-context lane identity)
-
 
 def install(**fields: int | bool) -> None:
     """Set the loaded model's values (load time, or a request's context length for ``sum_reuse``)."""
@@ -88,15 +86,6 @@ def _bind(field: str) -> None:
 
 for _field in FIELDS:
     _bind(_field)
-
-
-def set_sum_context(ids) -> None:
-    """A request's full prompt: group-sum reuse is on when the model qualifies and the prompt is long."""
-    install(
-        sum_reuse=bool(
-            _state.sum_policy and ids is not None and len(ids) >= SUM_REUSE_MIN_IDS
-        )
-    )
 
 
 def current() -> Arming:

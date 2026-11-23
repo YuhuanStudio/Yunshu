@@ -21,6 +21,7 @@ from typing import Any
 import mlx.core as mx
 
 from yunshu_engine.blocks import attn_chain
+from yunshu_engine.kernels import gdn_flavor
 from yunshu_engine.kernels.patching import PatchSet
 
 _PATCHES = PatchSet()
@@ -81,19 +82,41 @@ def rebuilt(func: Any, q_name: str, branch: str) -> Any:
     return new
 
 
-def _upstream(func: Any, module: str, name: str) -> Any:
-    """``func``, or the upstream function a wrapper (``blocks/kv.install`` wraps the base ``_attention``) closes over."""
-    if func.__module__ == module:
+def _upstream(func: Any, owner: type, attr: str) -> Any:
+    """``func``, or the upstream method a wrapper (``blocks/kv.install`` wraps the base ``_attention``) closes over:
+    the closure function that ``owner`` defines as ``attr`` (module and qualified name, no bare-name match)."""
+    qualname = f"{owner.__qualname__}.{attr}"
+    if func.__module__ == owner.__module__ and func.__qualname__ == qualname:
         return func
     for cell in func.__closure__ or ():
         inner = cell.cell_contents
         if (
             callable(inner)
-            and getattr(inner, "__module__", None) == module
-            and inner.__name__ == name
+            and getattr(inner, "__module__", None) == owner.__module__
+            and getattr(inner, "__qualname__", None) == qualname
         ):
             return inner
     return func
+
+
+def _forward_class(language: Any) -> type:
+    """The family's forward class: the registered verifier class (``gdn_flavor``) that has the sparse attention method."""
+    for name in gdn_flavor.verifier_class_names("qwen4"):
+        cls = getattr(language, name, None)
+        if isinstance(cls, type) and "_qsa_attention" in vars(cls):
+            return cls
+    raise RuntimeError(
+        "no registered qwen4 verifier class defines _qsa_attention: review the installed mlx-vlm against "
+        "arch/qwen4/family.register_gdn_flavor"
+    )
+
+
+def _dense_owner(cls: type) -> type:
+    """The base class of ``cls`` whose own ``_attention`` the family inherits (upstream's Qwen3.5 verifier)."""
+    owner = next((k for k in cls.__mro__[1:] if "_attention" in vars(k)), None)
+    if owner is None:
+        raise RuntimeError(f"{cls.__name__} inherits no _attention from a base class")
+    return owner
 
 
 def install() -> None:
@@ -103,16 +126,11 @@ def install() -> None:
     language = qwen4_first_module("language")
     if language is None:
         raise RuntimeError("the installed mlx-vlm has no Qwen4 language module")
-    cls = language.Qwen4ExpBatchInvariantForward
+    cls = _forward_class(language)
     if getattr(cls.__dict__.get("_qsa_attention"), "_yunshu_epilogue", False):
         return
-    from mlx_vlm.models.qwen3_5 import speculative_verifier as sv
-
-    dense = _upstream(
-        sv.Qwen3_5BatchInvariantForward.__dict__["_attention"],
-        sv.__name__,
-        "_attention",
-    )
+    owner = _dense_owner(cls)
+    dense = _upstream(vars(owner)["_attention"], owner, "_attention")
     sparse = cls.__dict__["_qsa_attention"]
     new_dense = rebuilt(dense, "q_proj_output", "dense")
     new_sparse = rebuilt(sparse, "q_proj", "sparse")

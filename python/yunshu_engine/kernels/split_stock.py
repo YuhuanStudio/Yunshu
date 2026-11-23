@@ -24,7 +24,7 @@ from .gdn_prefill import in_prefill
 
 logger = logging.getLogger(__name__)
 
-CHUNK = 2048  # the reference call: a full prompt chunk (batch_runner.PREFILL_STEP)
+CHUNK = 2048  # the reference call: a full prompt chunk (memory_admission.PREFILL_STEP)
 MIN_ROWS = 64  # shorter spans are prompt tails (the 64-aligned plan never reuses their rows across prompts): the stock call
 FLOORS: dict[tuple, int | None] = {}
 CALLS = {

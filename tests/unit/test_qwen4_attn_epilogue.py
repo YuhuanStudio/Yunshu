@@ -153,7 +153,7 @@ def test_install_sees_through_the_ragged_kv_wrapper():
 
     original = epi._upstream(
         sv.Qwen3_5BatchInvariantForward.__dict__["_attention"],
-        sv.__name__,
+        sv.Qwen3_5BatchInvariantForward,
         "_attention",
     )
     assert original.__module__ == sv.__name__
@@ -166,4 +166,7 @@ def test_install_sees_through_the_ragged_kv_wrapper():
         return _v_attention
 
     wrapped = make(original)
-    assert epi._upstream(wrapped, sv.__name__, "_attention") is original
+    assert (
+        epi._upstream(wrapped, sv.Qwen3_5BatchInvariantForward, "_attention")
+        is original
+    )

@@ -220,59 +220,6 @@ class OCREngine(ActiveRequestMixin):
         tokens = (h_patches * w_patches) // (merge_size * merge_size)
         return max(1, tokens)
 
-    def _extract_sync(
-        self, image_path: str, task: str, language: str | None = None
-    ) -> dict[str, Any]:
-        """Synchronous OCR extraction — runs on the MLX executor thread.
-
-        Uses mlx_vlm's CANONICAL generate() + prompt_utils.apply_chat_template,
-        which wraps the image as ``<|begin_of_image|><|image|><|end_of_image|>``
-        and lets GlmOcrProcessor expand ``<|image|>`` to the grid-sized token
-        count so the vision patches align. A previous hand-rolled prompt +
-        decode loop (via the generic mlx_vlm.utils.prepare_inputs, which inserts
-        only ONE image token) made the model "see" no image and emit degenerate
-        output ("no images or text", <|user|> spam). Validated against the
-        canonical path (GLM-OCR → "INVOICE 2026"). (2nd-pass fix.)
-        """
-        from mlx_vlm import generate as _vlm_generate
-        from mlx_vlm.prompt_utils import apply_chat_template
-
-        task_prompt = _resolve_task_prompt(task)
-        # honor the language hint on the primary engine path (it was
-        # accepted then ignored — only the VLM-fallback in routers/ocr.py applied
-        # it, so the same endpoint behaved differently per engine).
-        if language:
-            task_prompt = f"{task_prompt}\n\nRespond in {language}."
-        messages = [{"role": "user", "content": task_prompt}]
-        formatted = apply_chat_template(
-            self._processor, self._model.config, messages, num_images=1
-        )
-        result = _vlm_generate(
-            self._model,
-            self._processor,
-            formatted,
-            [image_path],
-            max_tokens=4096,
-            verbose=False,
-        )
-        text = result.text if hasattr(result, "text") else str(result)
-        prompt_tokens = int(getattr(result, "prompt_tokens", 0) or 0)
-        completion_tokens = int(getattr(result, "generation_tokens", 0) or 0)
-        image_tokens = self._estimate_image_tokens(image_path)
-
-        return {
-            "text": text,
-            # (honesty): the VLM-OCR model emits no confidence score, so
-            # the old hardcoded 1.0 was a fabricated "measurement". Report None —
-            # confidence is genuinely unknown, not perfect.
-            "confidence": None,
-            "language": None,
-            "prompt_tokens": int(prompt_tokens),
-            "completion_tokens": int(completion_tokens),
-            "image_tokens": int(image_tokens),
-            "total_tokens": int(prompt_tokens + completion_tokens),
-        }
-
     @staticmethod
     def _build_messages(
         image_path: str, task: str, language: str | None = None

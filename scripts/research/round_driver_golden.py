@@ -100,7 +100,6 @@ def global_state():
             "copy_rows": mtp_lane._STATE["copy_rows"],
             "profile_on": mtp_lane._STATE["profile"] is not None,
             "guide_set": mtp_lane._STATE["guide"] is not None,
-            "context_set": mtp_lane._STATE["context"] is not None,
         },
         # "modules" is a plan cache keyed by id(module); its contents are not pinned
         "tf_hc_forward._STATE": {

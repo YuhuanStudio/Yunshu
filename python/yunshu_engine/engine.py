@@ -2303,8 +2303,9 @@ class Engine(LoadMixin):
         Qwen3.5-family only (an arch manifest with SPEC_MTP / SPEC_DFLASH); ``YUNSHU_MTP=0`` disables the
         MTP draft.
         """
-        from .batch_runner import PREFILL_STEP, BatchRunner
+        from .batch_runner import BatchRunner
         from .kernels import gpu_probe, nax_prefill
+        from .memory_admission import PREFILL_STEP
         from .utils.hardware import is_paravirtual_metal
 
         gpu_probe.log_nax_note()  # an M5 on a macOS without NAX kernels runs, slower: say so once at load

@@ -36,6 +36,10 @@ import mlx.nn as nn
 
 from . import row_lockstep
 
+# Rows (window positions) per call that take the one-token-arithmetic path. Source: the row-exact qmv contract
+# (tests/unit/fixtures/quantized_row_kernels_contract.json, probe3) freezes row_exact == stock one-row at
+# rows 1, 2, 4, 7, 8, 16; the same bound as kernels.batch_invariant.MAX_ROWS and row_lockstep.MAX_ROWS (the widest speculative
+# window the engine builds). Larger calls use the stock batched path.
 MAX_ROWS = 8
 _STATE: dict[str, Any] = {"installed": False, "depth": 0, "replay": 0, "rows": {}}
 _MARK = "_yunshu_window_rows"

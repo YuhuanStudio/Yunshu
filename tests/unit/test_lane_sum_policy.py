@@ -72,20 +72,8 @@ def test_original_bf_identity_reaches_the_matmul_boundary(
     assert y.shape == (1, rows, 32) and y.dtype == dtype
 
 
-def test_unqualified_contexts_and_cleared_requests_disable_reuse(monkeypatch):
-    arm(monkeypatch, sum_policy=False)
-    arm(monkeypatch, sum_reuse=False)
-    arming.set_sum_context(range(32768))
-    assert not arming.sum_reuse()
-    arming.configure_sum_policy(True)
-    for size in (1034, 8203, 32767):
-        arming.set_sum_context(range(size))
-        assert not arming.sum_reuse()
-    arming.set_sum_context(range(32768))
-    assert arming.sum_reuse()
-    arming.set_sum_context(None)
-    assert not arming.sum_reuse()
-    arming.install(sum_reuse=True)
+def test_disabling_the_policy_clears_reuse(monkeypatch):
+    arm(monkeypatch, sum_policy=True, sum_reuse=True)
     arming.configure_sum_policy(False)
     assert not arming.sum_reuse()
 

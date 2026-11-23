@@ -49,11 +49,6 @@ from .text_logit_processors import GeneratedTokenPenalty
 logger = logging.getLogger(__name__)
 
 
-# Upstream prefill default; APC checkpoints land on these chunk boundaries and
-# cancellation is honoured between chunks (~2 s at 2K tokens on a 27B model).
-PREFILL_STEP = 2048
-
-
 def media_token_ids(model) -> set[int]:
     """Media IDs can live on the VLM wrapper, not its text-only backbone."""
     from mlx_vlm.apc import multimodal_token_ids_from_config

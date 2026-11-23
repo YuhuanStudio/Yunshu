@@ -1459,9 +1459,17 @@ def build_json_constraint(
     try:
         validate_llg_json_schema(llg_schema)
         return LlgJsonSchemaConstraint(llg_schema, tokenizer, compact=compact)
-    except (UnsupportedSchemaError, UnsupportedGrammarError):
+    except (UnsupportedSchemaError, UnsupportedGrammarError) as exc:
         # llguidance cannot compile the schema, or cannot bind this tokenizer
         # (it needs a Hugging Face fast tokenizer): the in-house engine, if it can.
+        # Counted (R-8d): how often the fallback engine is used decides whether it can be deleted.
+        from yunshu_engine import fallbacks
+
+        reason = f"{type(exc).__name__}: {exc}"
+        fallbacks.record(
+            "json_schema_inhouse",
+            f"llguidance cannot take the JSON schema or this tokenizer ({reason})",
+        )
         if schema is None:
             return JsonSchemaConstraint(None)
         validate_supported_schema(schema)  # raises when neither engine can
