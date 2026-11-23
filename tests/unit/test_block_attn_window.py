@@ -257,3 +257,39 @@ def test_kv_spec_and_bind_rules():
         .window
         == 128
     )
+
+
+def test_native_is_bit_equal_to_the_gemma4_module_forward():
+    """The block's per-row call (the generic layer's convention) runs the module's own arithmetic: prefill, a decode token
+    over the native cache, and a shared-KV layer reading another layer's keys."""
+    from mlx_vlm.models.cache import KVCache
+
+    attn, cfg = _gemma4()
+    block = registry.bind("attention", "sliding_window_attention", attn, cfg)
+    x = mx.random.normal((1, 6, 64))
+    own_cache, got_cache = KVCache(), KVCache()
+    own = attn(x, "causal", own_cache)
+    got = block.native(x, "causal", got_cache)
+    assert mx.array_equal(own[0], got[0]).item()
+    assert mx.array_equal(own[1][0], got[1][0]).item()
+    assert mx.array_equal(own[1][1], got[1][1]).item()
+    step = mx.random.normal((1, 1, 64))
+    own2 = attn(step, None, own_cache)
+    got2 = block.native(step, None, got_cache)
+    assert mx.array_equal(own2[0], got2[0]).item()
+    assert mx.array_equal(own2[2], got2[2]).item()
+    shared = attn(step, None, None, shared_kv=own[1], offset=own[2])
+    again = block.native(step, None, None, shared_kv=got[1], offset=got[2])
+    assert mx.array_equal(shared[0], again[0]).item()
+
+
+def test_a_shared_kv_layer_binds_and_runs_its_own_forward_natively():
+    from mlx_vlm.models.cache import KVCache
+
+    attn, cfg = _gemma4()
+    attn.is_kv_shared_layer = True
+    block = registry.bind("attention", "sliding_window_attention", attn, cfg)
+    x = mx.random.normal((1, 3, 64))
+    assert block.native(x, "causal", KVCache())  # binds (no raise); the slot decode alone refuses a shared layer
+    with pytest.raises(NotImplementedError, match="shared-KV"):
+        block(x[0], None, None, None)

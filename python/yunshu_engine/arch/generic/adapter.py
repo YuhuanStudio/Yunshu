@@ -106,7 +106,13 @@ def supports(lm: Any) -> bool:
 ADAPTER = FamilyAdapter(
     name="generic",
     arch="generic",
-    binds=frozenset({("attention", "plain_gqa"), ("mlp", "swiglu_dense")}),
+    binds=frozenset(
+        {
+            ("attention", "plain_gqa"),
+            ("attention", "sliding_window_attention"),
+            ("mlp", "swiglu_dense"),
+        }
+    ),
     probe=supports,
     stages=Stages(
         decode_set=decode_set,

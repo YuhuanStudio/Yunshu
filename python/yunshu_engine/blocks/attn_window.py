@@ -46,11 +46,50 @@ class SlidingWindowAttention:
         window = _window_of(module, cfg)
         if window is None:
             raise ValueError("sliding_window_attention: no sliding window size found")
-        if getattr(module, "is_kv_shared_layer", False):
-            raise ValueError(
-                "sliding_window_attention: shared-KV layers are not served"
-            )
         return cls(module, window, index)
+
+    def native(
+        self,
+        x: mx.array,
+        mask: Any = None,
+        cache: Any = None,
+        shared_kv: Any = None,
+        offset: Any = None,
+    ) -> Any:
+        """The model's own per-row call (Gemma-4 convention: ``module(x, mask, cache, shared_kv=, offset=)`` returning
+        ``(output, (keys, values), offset)``), same arithmetic as the module's forward over its own projections, norms,
+        rope and native cache. A module that does not follow that convention (no ``use_k_eq_v``) runs its own forward."""
+        m = self.m
+        if not hasattr(m, "use_k_eq_v"):
+            if shared_kv is not None or offset is not None:
+                return m(x, mask, cache, shared_kv=shared_kv, offset=offset)
+            return m(x, mask, cache)
+        from mlx_vlm.models.base import scaled_dot_product_attention
+
+        B, L, _ = x.shape
+        d = int(m.head_dim)
+        queries = m.q_norm(m.q_proj(x).reshape(B, L, self.n_heads, d))
+        if shared_kv is not None:
+            keys, values = shared_kv
+        else:
+            keys = m.k_proj(x).reshape(B, L, self.n_kv_heads, d)
+            values = (
+                keys
+                if m.use_k_eq_v
+                else m.v_proj(x).reshape(B, L, self.n_kv_heads, d)
+            )
+            offset = mx.array(cache.offset) if cache is not None else 0
+            keys = m.k_norm(keys).transpose(0, 2, 1, 3)
+            keys = m.rope(keys, offset=offset)
+            values = m.v_norm(values).transpose(0, 2, 1, 3)
+            if cache is not None:
+                keys, values = cache.update_and_fetch(keys, values)
+        queries = m.rope(queries.transpose(0, 2, 1, 3), offset=offset)
+        out = scaled_dot_product_attention(
+            queries, keys, values, cache=cache, scale=m.scale, mask=mask
+        )
+        out = out.transpose(0, 2, 1, 3).reshape(B, L, -1)
+        return m.o_proj(out), (keys, values), offset
 
     def kv_spec(self) -> KVSpec:
         d = getattr(self.m, "head_dim", None)
@@ -63,6 +102,10 @@ class SlidingWindowAttention:
 
     def __call__(self, x: mx.array, spans: Any, lane: Any, cache: Any) -> mx.array:
         m = self.m
+        if getattr(m, "is_kv_shared_layer", False):
+            raise NotImplementedError(
+                "sliding_window_attention: shared-KV layers on slot KV"
+            )
         if cache.int8:
             raise NotImplementedError("sliding_window_attention: int8 slot KV")
         B, T = len(spans.slots), spans.T

@@ -52,12 +52,12 @@ class BlockedAttention(nn.Module):
                 raise
             return getattr(wrapped, name)
 
-    def __call__(self, x: Any, mask: Any = None, cache: Any = None) -> Any:
+    def __call__(self, x: Any, mask: Any = None, cache: Any = None, **kw: Any) -> Any:
         block = self._bound.attention(self._index)
         if block is None:
-            return self._wrapped(x, mask, cache)
+            return self._wrapped(x, mask, cache, **kw)
         engagement.count(f"{block.kind}_native")
-        return block.native(x, mask, cache)
+        return block.native(x, mask, cache, **kw)
 
 
 class Installed:
