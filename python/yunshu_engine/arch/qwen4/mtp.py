@@ -94,10 +94,13 @@ def lane_projections(lm: Any, *, head: bool, group: bool = True) -> dict:
         from yunshu_engine.kernels import lane_virtual
 
         lane_virtual.install_qwen4()
+    from yunshu_engine import arithmetic_id
+    from yunshu_engine.arch.plan import EMPTY_PLAN
+
     return {
         "lane_linear": report["converted"],
         "lane_skipped": len(report["skipped"]),
-        "prefill_matmul": lane_linear.prefill_kernel_id(False),
+        "prefill_matmul": arithmetic_id.linear_id(EMPTY_PLAN),
     }
 
 

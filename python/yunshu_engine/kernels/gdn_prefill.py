@@ -403,15 +403,9 @@ def step_kernel():
         _STATE["bypass"] -= 1
 
 
-def kernel_id(split: bool) -> str:
-    """The prefill GDN arithmetic key. ``split``: the load's split-invariant decision the caller holds."""
-    if split:
-        return "gdn-chunked-pad64-v1" if _STATE["chunked"] else "gdn-step-split-v1"
-    return (
-        f"gdn-chunked-ge{MIN_TOKENS}"
-        if _STATE["enabled"] and _STATE["chunked"]
-        else "gdn-step"
-    )
+def install_state() -> tuple[bool, bool]:
+    """``(enabled, chunked)``: the shared GDN install's switches, what the plan's arithmetic key reads."""
+    return bool(_STATE["enabled"]), bool(_STATE["chunked"])
 
 
 def _patch_kernel(chunked: bool = True, family: str | None = None) -> bool:

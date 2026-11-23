@@ -17,7 +17,7 @@ def cfg(**kw):
 def test_a_kv_compressor_never_qualifies():
     assert not hooks.split_capable(
         cfg(compress_ratios=[0, 4, 128], sliding_window=128, n_routed_experts=256),
-        windowed_ok=True,
+        routed_ok=True,
     )
 
 
@@ -39,13 +39,12 @@ def test_dense_full_attention_stays_on_the_stock_prefill():
     assert not hooks.split_capable(cfg(compress_ratios=[0, 0], model_type="x"))
 
 
-def test_windowed_families_wait_for_the_warm_ttft_decision(monkeypatch):
-    monkeypatch.delenv("YUNSHU_SPLIT_WINDOWED", raising=False)
+def test_sliding_window_families_keep_the_stock_prefill(monkeypatch):
+    """The windowed branch is deleted (warm TTFT +36% at 8K for the split): no flag turns it on."""
     w = cfg(sliding_window=512, layer_types=["sliding_attention", "full_attention"])
     assert not hooks.split_capable(w)
-    assert hooks.split_capable(w, windowed_ok=True)
-    monkeypatch.setenv("YUNSHU_SPLIT_WINDOWED", "1")
-    assert hooks.split_capable(w)
+    assert not hooks.split_capable(w, routed_ok=True)
+    assert not hasattr(hooks, "is_windowed")
 
 
 class _Lm:
@@ -87,7 +86,7 @@ def test_real_checkpoint_configs(name, capable):
 
 
 def test_a_flag_off_structure_says_so_at_load(monkeypatch, caplog):
-    monkeypatch.delenv("YUNSHU_SPLIT_WINDOWED", raising=False)
+    monkeypatch.delenv("YUNSHU_SPLIT_ROUTED", raising=False)
     with caplog.at_level("INFO", logger=hooks.logger.name):
-        hooks.GenericHooks().before_load({"sliding_window": 512})
-    assert "YUNSHU_SPLIT_WINDOWED=0" in caplog.text
+        hooks.GenericHooks().before_load({"n_routed_experts": 8})
+    assert "YUNSHU_SPLIT_ROUTED=0" in caplog.text

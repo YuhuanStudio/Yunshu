@@ -41,21 +41,6 @@ STOCK_MIN_ROWS = 512  # what the runner turns it on at (untiling the weight cost
 WINDOW_MAX_ROWS = 8  # == kernels.window_rows.MAX_ROWS (the row-exact qmv contract's widest window); callers pass their own
 
 
-def prefill_kernel_id(split: bool) -> str:
-    """Names the prefill arithmetic; part of every APC key and SSD namespace, so states written
-    by one prefill kernel are never read back as another's. ``split``: the load's split-invariant decision the
-    caller holds (None: the family-scoped switch)."""
-    if split:
-        return "split64-v1+" + nax_prefill.arithmetic_id()
-    rows = arming.stock_rows()
-    base = f"stock-qmm-gt{rows}" if rows else "lane-qmm"
-    return (
-        base + "+" + nax_prefill.arithmetic_id()
-        if rows and nax_prefill.enabled()
-        else base
-    )
-
-
 def eligible(module: Any) -> bool:
     """An affine bias-free-or-biased QuantizedLinear the lane kernel reads."""
     if type(module) is not nn.QuantizedLinear:

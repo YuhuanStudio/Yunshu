@@ -18,15 +18,6 @@ from pathlib import Path
 from yunshu_engine import settings
 
 EVIDENCE = {
-    "YUNSHU_SPLIT_WINDOWED": (
-        "split_prefill",
-        "pending",
-        [
-            "tests/unit/test_generic_split_types.py (structure gate, flag read, load-time log)",
-            "settings.py decide: gemma4 warm TTFT with the split on vs off",
-        ],
-        "The flag only gates a built path; the warm-TTFT cost on gemma4 is the open measurement.",
-    ),
     "YUNSHU_SPLIT_ROUTED": (
         "split_prefill",
         "pending",

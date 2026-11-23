@@ -1952,7 +1952,7 @@ class Engine(LoadMixin):
                         chunk,
                         long_from,
                         LONG_CHUNK,
-                        split=self._plan_split_stamp(),
+                        split=self._key_plan().split_invariant,
                     )
                 except Exception:
                     logger.warning("cache cost probe failed", exc_info=True)
@@ -1962,7 +1962,7 @@ class Engine(LoadMixin):
                         chunk,
                         long_from,
                         LONG_CHUNK,
-                        split=self._plan_split_stamp(),
+                        split=self._key_plan().split_invariant,
                     )
                 except Exception:
                     logger.warning("prefill workspace probe failed", exc_info=True)
@@ -2088,10 +2088,10 @@ class Engine(LoadMixin):
 
         model = getattr(self, "_model", None)
         lm = getattr(model, "language_model", None)
-        from .kernels import gdn_prefill
+        from . import arithmetic_id
 
-        # the load's decision (the family's install label); an engine that has not installed kernels yet reads the switch
-        split = bool(getattr(self, "_split_prefill", False))
+        plan = self._key_plan()
+        split = plan.split_invariant
         matmul = "stock"
         single_row = ""
         if lm is not None:
@@ -2101,7 +2101,7 @@ class Engine(LoadMixin):
                 getattr(m, "_yunshu_invariant", False) for m in modules
             )
             if lanes:
-                matmul = lane_linear.prefill_kernel_id(split)
+                matmul = arithmetic_id.linear_id(plan)
             # Old AR requests used stock attention for short prefill tails;
             # do not restore those checkpoints into the invariant lone-row path.
             if invariant:
@@ -2117,7 +2117,7 @@ class Engine(LoadMixin):
 
         return variants.compose_kernel_id(
             matmul=matmul,
-            gdn=gdn_prefill.kernel_id(split),
+            gdn=arithmetic_id.gdn_id(plan),
             single_row=single_row,
             grid=grid,
             ane=ane_ffn_runtime.kernel_suffix(),
@@ -2345,22 +2345,22 @@ class Engine(LoadMixin):
         except Exception as exc:
             fallbacks.record("plan_build_failed", f"{type(exc).__name__}: {exc}")
             return legacy
-        self._plan_split = (
-            derived == 64
-        )  # the structure-derived bit every prompt segment carries (RoundDriver.plan_split)
+        self._layer_plan = plan  # the plan the driver stamps its segments from and names the APC arithmetic with
         if derived != legacy:
             detail = f"plan {derived} vs installed kernels {legacy}: {plan.summary()}"
             fallbacks.record("plan_alignment_mismatch", detail)
         return derived
 
-    def _plan_split_stamp(self) -> bool:
-        """The split-invariant bit the layer plan derives for this model (False before the kernels are installed: the
-        plan reads the installed decision). The round driver stamps it on every prompt segment."""
+    def _key_plan(self):
+        """The layer plan that names this model's APC arithmetic and whose split bit every prompt segment carries
+        (the empty, non-split plan before the kernels are installed or when the plan cannot be built)."""
+        from .arch.plan import EMPTY_PLAN
+
         if getattr(self, "_split_prefill", None) is None:
-            return False
-        if "_plan_split" not in self.__dict__:
+            return EMPTY_PLAN
+        if "_layer_plan" not in self.__dict__:
             self._checked_prefill_alignment()
-        return bool(self.__dict__.get("_plan_split", False))
+        return self.__dict__.get("_layer_plan", EMPTY_PLAN)
 
     def _build_batch_runner(self, model_path: str):
         """Build the runner that serves every request of this model.
@@ -2789,8 +2789,7 @@ class Engine(LoadMixin):
                     else None,
                 ),
                 kv_format=kv_format,
-                split_prefill=self._split_prefill,
-                plan_split=self._plan_split_stamp(),
+                plan=self._key_plan(),
                 stop_tokens=runner.stop_tokens,
                 chunk=PREFILL_STEP,
                 apc=self._apc_backend,
@@ -2803,8 +2802,7 @@ class Engine(LoadMixin):
             runner.driver = RoundDriver(
                 self._model,
                 layer=build_layer(self._model),
-                split_prefill=self._split_prefill,
-                plan_split=self._plan_split_stamp(),
+                plan=self._key_plan(),
                 drafter=drafter if draft_kind == "mtp" else None,
                 dflash_drafter=drafter if draft_kind == "dflash" else None,
                 plain_verify=drafter is None,

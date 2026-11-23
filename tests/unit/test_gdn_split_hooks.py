@@ -6,6 +6,8 @@ import pytest
 
 pytest.importorskip("mlx_vlm")
 
+from tests.unit.split_plans import SPLIT
+from yunshu_engine import arithmetic_id
 from yunshu_engine.blocks.gdn_window import GDNWindowRecurrence  # noqa: E402
 from yunshu_engine.kernels import gdn_prefill  # noqa: E402
 
@@ -108,7 +110,7 @@ def test_step_mode_keeps_the_per_token_kernel_in_split_prefill(monkeypatch) -> N
         gdn_prefill, "chunked_padded", lambda *a: calls.append("chunked")
     )
     assert GDNWindowRecurrence.install(chunked=False)
-    assert gdn_prefill.kernel_id(True) == "gdn-step-split-v1"
+    assert arithmetic_id.gdn_id(SPLIT) == "gdn-step-split-v1"
     import mlx.core as mx
 
     q = mx.zeros((1, 128, 2, 4))

@@ -22,6 +22,7 @@ mx = pytest.importorskip("mlx.core")
 from mlx_vlm.apc import _sequence_hash  # noqa: E402
 from mlx_vlm.models.cache import ArraysCache, KVCache  # noqa: E402
 
+from tests.unit.split_plans import NO_SPLIT  # noqa: E402
 from yunshu_engine.apc_manager import YunshuAPCManager  # noqa: E402
 from yunshu_engine.round_driver import driver as drv  # noqa: E402
 
@@ -31,7 +32,7 @@ BLOCK = 16
 def _driver(dflash=None, suffix=""):
     return SimpleNamespace(
         dflash=dflash,
-        split_prefill=None,
+        plan=NO_SPLIT,
         layer=SimpleNamespace(apc_suffix=lambda: suffix),
     )
 

@@ -4,6 +4,8 @@ import pytest
 
 pytest.importorskip("mlx.core")
 from tests.unit.arming_util import arm  # noqa: E402
+from tests.unit.split_plans import NO_SPLIT
+from yunshu_engine import arithmetic_id
 from yunshu_engine.kernels import nax_prefill  # noqa: E402
 
 
@@ -160,14 +162,13 @@ def test_lane_prefill_native_route_skips_stock_layout(monkeypatch):
 
 
 def test_lane_arithmetic_id_includes_native_source_only_when_stock_enabled(monkeypatch):
-    from yunshu_engine.blocks import linear as lane_linear
 
     monkeypatch.setattr(nax_prefill, "_enabled", True)
     monkeypatch.setattr(nax_prefill, "arithmetic_id", lambda: "native-source-A")
     arm(monkeypatch, stock_rows=512)
-    assert lane_linear.prefill_kernel_id(False) == "stock-qmm-gt512+native-source-A"
+    assert arithmetic_id.linear_id(NO_SPLIT) == "stock-qmm-gt512+native-source-A"
     arm(monkeypatch, stock_rows=0)
-    assert lane_linear.prefill_kernel_id(False) == "lane-qmm"
+    assert arithmetic_id.linear_id(NO_SPLIT) == "lane-qmm"
 
 
 @pytest.mark.parametrize(

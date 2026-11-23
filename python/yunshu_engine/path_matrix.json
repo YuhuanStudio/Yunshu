@@ -435,7 +435,7 @@
           "ev": [
             [
               "python/yunshu_engine/round_driver/driver.py",
-              "gdn_prefill"
+              "arithmetic_id"
             ],
             [
               "python/yunshu_engine/serving_kernels.py",
@@ -1315,7 +1315,7 @@
         },
         "generic": {
           "s": "missing",
-          "why": "a cache hit (or a mid-prompt checkpoint cut) does not equal the plain prefill: the layer's prefill arithmetic depends on where the prompt was cut; closes when MODV2-SPLIT lands the shared prefill-schedule rule (64-aligned checkpoints, no unit tail span, declared through LoadHooks.install_split_prefill) on FN / generic",
+          "why": "a cache hit (or a mid-prompt checkpoint cut) does not equal the plain prefill on the generic families. Decision 2026-11-23: sliding-window families (gemma4) keep the stock prefill for good (the split costs +36% warm TTFT at 8K and +27% at 32K, paired A/B modv2-b29-split-windowed; the windowed branch and YUNSHU_SPLIT_WINDOWED are deleted); routed-expert MoE (glm5) has the split behind YUNSHU_SPLIT_ROUTED, undecided because its 8-row burst identity and warm TTFT cannot be measured on the real checkpoint (GLM-5.3-Flash 102.8 GiB against the 101 GiB budget); closes when that flag is decided",
           "owner": "modv2",
           "impact": "high",
           "absent": [
@@ -1679,7 +1679,6 @@
     "YUNSHU_ANE_FFN_TRACE": "ane_ffn_split",
     "YUNSHU_GRAMMAR_PREWARM": "grammar_prewarm",
     "YUNSHU_SDPA_CHUNK": "sdpa_chunk_pre_nax",
-    "YUNSHU_SPLIT_WINDOWED": "split_invariant_prefill",
     "YUNSHU_SPLIT_ROUTED": "split_invariant_prefill",
     "YUNSHU_PLE_STORAGE": "ple_ssd_rows",
     "YUNSHU_PLE_ROWS_DIR": "ple_ssd_rows",
@@ -2416,7 +2415,7 @@
         "ev": [
           [
             "python/yunshu_engine/round_driver/driver.py",
-            "gdn_prefill"
+            "arithmetic_id"
           ],
           [
             "python/yunshu_engine/serving_kernels.py",
@@ -3036,7 +3035,7 @@
         "ev": [
           [
             "python/yunshu_engine/round_driver/driver.py",
-            "gdn_prefill"
+            "arithmetic_id"
           ],
           [
             "python/yunshu_engine/serving_kernels.py",

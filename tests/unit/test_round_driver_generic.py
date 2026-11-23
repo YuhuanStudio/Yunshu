@@ -18,6 +18,7 @@ nn = pytest.importorskip("mlx.nn")
 pytest.importorskip("mlx_vlm")
 
 from tests.unit.driver_layers import layer  # noqa: E402
+from tests.unit.split_plans import NO_SPLIT  # noqa: E402
 from yunshu_engine.round_driver import driver as drv  # noqa: E402
 from yunshu_engine.round_driver import generic  # noqa: E402
 
@@ -1088,9 +1089,7 @@ def test_generic_jump_forward_caches_do_not_enter_default_namespace(monkeypatch)
 
     lm = TinyLM()
     d = make(lm)
-    packed = SimpleNamespace(
-        layer=layer("qwen3_5", lm), dflash=None, split_prefill=None
-    )
+    packed = SimpleNamespace(layer=layer("qwen3_5", lm), dflash=None, plan=NO_SPLIT)
     original = settings.get
     salts = []
     for enabled in (False, True, False):

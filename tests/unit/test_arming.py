@@ -9,6 +9,8 @@ import contextvars
 
 import pytest
 
+from tests.unit.split_plans import NO_SPLIT
+from yunshu_engine import arithmetic_id
 from yunshu_engine.kernels import arming
 
 
@@ -107,10 +109,10 @@ def test_the_linear_module_keeps_no_armed_state_and_reads_through_arming(monkeyp
     ):
         assert not hasattr(linear, name), name
     arm(monkeypatch, stock_rows=512, sum_reuse=True)
-    assert "stock-qmm" in linear.prefill_kernel_id(False)
+    assert "stock-qmm" in arithmetic_id.linear_id(NO_SPLIT)
     with arming.scoped(stock_rows=0):
-        assert "stock-qmm" not in linear.prefill_kernel_id(False)
-    assert "stock-qmm" in linear.prefill_kernel_id(False)
+        assert "stock-qmm" not in arithmetic_id.linear_id(NO_SPLIT)
+    assert "stock-qmm" in arithmetic_id.linear_id(NO_SPLIT)
 
 
 def test_no_process_global_per_request_arming_setter_remains():

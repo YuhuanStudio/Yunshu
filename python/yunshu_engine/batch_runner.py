@@ -1075,10 +1075,7 @@ class BatchRunner:
                 self._aux_driver = RoundDriver(
                     self.model,
                     layer=aux_layer,
-                    split_prefill=None
-                    if self.driver is None
-                    else self.driver.split_prefill,
-                    plan_split=False if self.driver is None else self.driver.plan_split,
+                    plan=None if self.driver is None else self.driver.plan,
                     drafter=self.drafter if self.draft_kind == "mtp" else None,
                     dflash_drafter=self.drafter
                     if self.draft_kind == "dflash"

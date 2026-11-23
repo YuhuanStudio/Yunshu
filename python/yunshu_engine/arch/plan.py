@@ -56,6 +56,23 @@ class LayerPlan:
     def prefill_alignment(self) -> int:
         return 64 if self.split_invariant else 0
 
+    def gdn_kernel_id(self, *, enabled: bool, chunked: bool, min_tokens: int) -> str:
+        """The GDN prefill arithmetic key (part of every APC key). The split-invariant plan runs the padded chunked or
+        per-token step kernel; otherwise the length-dispatched kernel when the shared install is on."""
+        if self.split_invariant:
+            return "gdn-chunked-pad64-v1" if chunked else "gdn-step-split-v1"
+        return f"gdn-chunked-ge{min_tokens}" if enabled and chunked else "gdn-step"
+
+    def linear_kernel_id(
+        self, *, stock_rows: int, nax_enabled: bool, nax_arith: str
+    ) -> str:
+        """The prefill projection arithmetic key (APC key and SSD namespace): the split atoms under a split-invariant
+        plan, else the lane or armed stock matmul."""
+        if self.split_invariant:
+            return "split64-v1+" + nax_arith
+        base = f"stock-qmm-gt{stock_rows}" if stock_rows else "lane-qmm"
+        return base + "+" + nax_arith if stock_rows and nax_enabled else base
+
     def atom_grid(self, default: int) -> int:
         """The prefill span atom the layer's own forward uses when the plan is not split invariant. Hook point:
         today every layer runs the driver's atom, so this returns ``default``."""
@@ -85,3 +102,8 @@ class LayerPlan:
         if reason:
             text += f"; unsupported: {reason}"
         return text
+
+
+EMPTY_PLAN = LayerPlan(
+    layers=()
+)  # no split-invariant claim: what a caller without a model plan names

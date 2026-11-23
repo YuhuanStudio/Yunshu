@@ -54,7 +54,7 @@ def main() -> int:
     hooks.has_kv_compressor = lambda cfg: (
         False
     )  # probe only: force the split prefill on a compressor family
-    settings.set_override("YUNSHU_SPLIT_WINDOWED", True)
+    settings.set_override("YUNSHU_SPLIT_ROUTED", True)
     eng = Engine(a.model)
     eng.load()
     lm = eng._model.language_model

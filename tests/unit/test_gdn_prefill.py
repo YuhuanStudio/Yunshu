@@ -6,6 +6,8 @@ import pytest
 mx = pytest.importorskip("mlx.core")
 gd = pytest.importorskip("mlx_vlm.models.qwen3_5.gated_delta")
 
+from tests.unit.split_plans import NO_SPLIT
+from yunshu_engine import arithmetic_id
 from yunshu_engine.blocks.gdn_window import GDNWindowRecurrence  # noqa: E402
 from yunshu_engine.kernels import gdn_prefill  # noqa: E402
 
@@ -28,9 +30,9 @@ def patched(monkeypatch):
 
 
 def test_dispatch_by_chunk_length_and_enable(patched):
-    assert gdn_prefill.kernel_id(False) == "gdn-step"
+    assert arithmetic_id.gdn_id(NO_SPLIT) == "gdn-step"
     assert GDNWindowRecurrence.install()
-    assert gdn_prefill.kernel_id(False) == f"gdn-chunked-ge{gdn_prefill.MIN_TOKENS}"
+    assert arithmetic_id.gdn_id(NO_SPLIT) == f"gdn-chunked-ge{gdn_prefill.MIN_TOKENS}"
     kernel = gd.gated_delta_kernel
     long = mx.zeros((1, gdn_prefill.MIN_TOKENS, 1, 1))
     short = mx.zeros((1, gdn_prefill.MIN_TOKENS - 1, 1, 1))
@@ -40,7 +42,7 @@ def test_dispatch_by_chunk_length_and_enable(patched):
     assert kernel(short, short, short, g3, g3, state) == "step"
     assert kernel(long, long, long, mx.zeros((1, 1, 1, 1)), g3, state) == "step"
     gdn_prefill.disable()
-    assert gdn_prefill.kernel_id(False) == "gdn-step"
+    assert arithmetic_id.gdn_id(NO_SPLIT) == "gdn-step"
     assert kernel(long, long, long, g3, g3, state) == "step"
 
 

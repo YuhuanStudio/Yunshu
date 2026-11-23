@@ -99,6 +99,7 @@ def test_qwen_capacity_gate_preserves_existing_partial_prefix():
 
 
 def test_split_prefill_namespace_includes_attention_and_alignment(monkeypatch):
+    from tests.unit.split_plans import NO_SPLIT, SPLIT
     from yunshu_engine.engine import Engine
     from yunshu_engine.kernels import attn_prefill, gdn_prefill
 
@@ -107,8 +108,10 @@ def test_split_prefill_namespace_includes_attention_and_alignment(monkeypatch):
     engine._apc_prefill_stride = 2048
     monkeypatch.setitem(gdn_prefill._STATE, "enabled", True)
     engine._split_prefill = False
+    engine._layer_plan = NO_SPLIT
     legacy = engine._prefill_kernel_id()
     engine._split_prefill = True
+    engine._layer_plan = SPLIT
     monkeypatch.setattr(attn_prefill, "arithmetic_id", lambda: "attention-source-A")
     split = engine._prefill_kernel_id()
     assert split != legacy

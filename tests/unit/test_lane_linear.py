@@ -9,6 +9,8 @@ from yunshu_engine.kernels import arming  # noqa: E402
 mx = pytest.importorskip("mlx.core")
 nn = pytest.importorskip("mlx.nn")
 
+from tests.unit.split_plans import NO_SPLIT
+from yunshu_engine import arithmetic_id
 from yunshu_engine.blocks import linear as lane_linear  # noqa: E402
 from yunshu_engine.kernels.tensorfold.lane_qmm import ready  # noqa: E402
 
@@ -115,10 +117,10 @@ def test_prefill_chunks_run_stock_matmul_only_when_enabled():
     x = mx.random.normal((300, 512)).astype(mx.bfloat16)
     lane_out = lane(x)
     assert arming.stock_rows() == 0
-    assert lane_linear.prefill_kernel_id(False) == "lane-qmm"
+    assert arithmetic_id.linear_id(NO_SPLIT) == "lane-qmm"
     arming.set_stock_rows(128)
     try:
-        assert lane_linear.prefill_kernel_id(False) == "stock-qmm-gt128"
+        assert arithmetic_id.linear_id(NO_SPLIT) == "stock-qmm-gt128"
         stock_out = lane(x)
         # above the threshold: MLX's own matmul on the same rows
         assert mx.array_equal(stock_out, q(x)).item()

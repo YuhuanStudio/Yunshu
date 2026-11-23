@@ -95,12 +95,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
     ),
     # 5 kv
     # 6 prefill
-    "yunshu_engine/blocks/linear.py::prefill_kernel_id": (
-        "6 prefill",
-        "b",
-        "PU-7",
-        "split-invariant guard on the prefill kernel choice",
-    ),
     "yunshu_engine/blocks/linear.py::LaneLinear.__call__": (
         "6 prefill",
         "b",
@@ -118,12 +112,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "b",
         "PU-7",
         "split-invariant guard, returns the stock path on split",
-    ),
-    "yunshu_engine/kernels/gdn_prefill.py::kernel_id": (
-        "6 prefill",
-        "b",
-        "PU-7",
-        "split-invariant guard on the GDN prefill kernel id",
     ),
     "yunshu_engine/arch/qwen35/dflash_fast.py::Verifier._swiglu_down": (
         "6 prefill",
@@ -427,11 +415,11 @@ VARIANT_PAIRS: dict[str, tuple[str, str]] = {
     ),
 }
 
-BUDGET = 11
+BUDGET = 9
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "2 gdn": 3,
     "4 linear": 2,
-    "6 prefill": 6,
+    "6 prefill": 4,
 }
 
 # Every kernel module under yunshu_engine/kernels/, yunshu_engine/blocks/ and yunshu_engine/arch/*/kernels/,

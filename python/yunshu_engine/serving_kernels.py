@@ -174,7 +174,10 @@ def _route_verify_stack(c: _Setup) -> None:
                     }
                 )
                 kernels["nax_prefill"] = nax_prefill.arithmetic_id()
-        kernels["prefill_matmul"] = lane_linear.prefill_kernel_id(False)
+        from . import arithmetic_id
+        from .arch.plan import EMPTY_PLAN
+
+        kernels["prefill_matmul"] = arithmetic_id.linear_id(EMPTY_PLAN)
     if not ready():
         from . import fallbacks
 

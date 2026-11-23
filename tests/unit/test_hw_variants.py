@@ -183,7 +183,7 @@ def test_the_engine_composes_through_the_function():
     src = (PY / "yunshu_engine/engine.py").read_text()
     assert (
         "variants.compose_kernel_id(" in src
-        and 'return f"{matmul}+{gdn_prefill.kernel_id()}' not in src
+        and 'return f"{matmul}+{arithmetic_id.gdn_id(plan)}' not in src
     )
 
 

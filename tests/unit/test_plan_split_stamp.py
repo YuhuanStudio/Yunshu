@@ -39,22 +39,22 @@ def test_the_probe_segment_carries_the_stamp():
     assert probe._segment(None, [], ids, 2048, 1 << 60, 2048).split is False
 
 
-def test_the_engine_stamp_is_the_plan_alignment_not_the_install_label(monkeypatch):
+def test_the_engine_stamp_is_the_plan_not_the_install_label(monkeypatch):
+    from tests.unit.split_plans import NO_SPLIT, SPLIT
+
     engine = object.__new__(Engine)
-    assert engine._plan_split_stamp() is False  # before the kernels are installed
-    engine._split_prefill = True
+    assert not engine._key_plan().split_invariant
+    engine._split_prefill = True  # the install label alone claims nothing
     engine._model = object()
-    for derived, expected in ((64, True), (0, False)):
-        engine.__dict__.pop("_plan_split", None)
-        monkeypatch.setattr(
-            Engine, "_checked_prefill_alignment", _fake_alignment(derived)
-        )
-        assert engine._plan_split_stamp() is expected
+    for plan, expected in ((SPLIT, True), (NO_SPLIT, False)):
+        engine.__dict__.pop("_layer_plan", None)
+        monkeypatch.setattr(Engine, "_checked_prefill_alignment", _fake_plan(plan))
+        assert engine._key_plan().split_invariant is expected
 
 
-def _fake_alignment(value):
+def _fake_plan(plan):
     def check(self):
-        self._plan_split = value == 64
-        return value
+        self._layer_plan = plan
+        return plan.prefill_alignment
 
     return check

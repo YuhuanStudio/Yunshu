@@ -487,15 +487,15 @@ class RoundDriver:
         kv_format: str = "bf16",
         max_draft: int | None = None,
         row_drafters: Any = None,
-        split_prefill: bool | None = None,
-        plan_split: bool = False,
+        plan: Any = None,
     ):
+        from ..arithmetic_id import EMPTY_PLAN
         from ..kernels.gdn_qk_eps import install_lossless_default
 
-        # the load's split-invariant decision (None: the family-scoped switch); names the APC arithmetic key
-        self.split_prefill = split_prefill
-        # the layer plan says every block runs split invariant: stamped on each prompt Segment
-        self.plan_split = bool(plan_split)
+        # the model's layer plan: names the APC arithmetic and says whether every block runs split invariant
+        # (stamped on each prompt Segment)
+        self.plan = plan if plan is not None else EMPTY_PLAN
+        self.plan_split = self.plan.split_invariant
 
         install_lossless_default()
         # Fixed prefill span per prompt (ROUND_PREFILL_CHUNK in engine.py). While rows
@@ -826,12 +826,13 @@ class RoundDriver:
         apart from the upstream runner's entries; the prefill arithmetic (NAX /
         chunked GDN) is part of the key, a checkpoint is not read back by a run
         without those kernels."""
-        from ..kernels import gdn_prefill, nax_prefill
+        from .. import arithmetic_id
+        from ..kernels import nax_prefill
 
         if self.dflash is not None:
             # DFlash rings are request-local proposal state, not target APC KV.
             drafting = False
-        arith = gdn_prefill.kernel_id(self.split_prefill) + (
+        arith = arithmetic_id.gdn_id(self.plan) + (
             nax_prefill.arithmetic_id() if nax_prefill.enabled() else "lane"
         )
         arith += self.layer.apc_suffix()
