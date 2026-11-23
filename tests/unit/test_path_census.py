@@ -113,12 +113,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "PU-7",
         "split-invariant guard, returns the stock path on split",
     ),
-    "yunshu_engine/arch/qwen35/dflash_fast.py::Verifier._swiglu_down": (
-        "6 prefill",
-        "b",
-        "PU-7",
-        "split-invariant guard on the dense verify SwiGLU",
-    ),
     # 7 speculative
     # 8 sampling
     # 9 hooks
@@ -415,11 +409,11 @@ VARIANT_PAIRS: dict[str, tuple[str, str]] = {
     ),
 }
 
-BUDGET = 9
+BUDGET = 8
 BUDGET_BY_MECHANISM: dict[str, int] = {
     "2 gdn": 3,
     "4 linear": 2,
-    "6 prefill": 4,
+    "6 prefill": 3,
 }
 
 # Every kernel module under yunshu_engine/kernels/, yunshu_engine/blocks/ and yunshu_engine/arch/*/kernels/,

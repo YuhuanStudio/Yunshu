@@ -167,10 +167,12 @@ class Verifier:
             or not swiglu_xsum.available()
         ):
             return None
-        from yunshu_engine.kernels import gdn_prefill
+        from yunshu_engine.blocks import span
 
-        if gdn_prefill.split_projection():
-            return None
+        if span.split_active():  # the verifier runs only on decode / verify rows (G2 probe: 0 of 6400 calls in a split scope)
+            raise RuntimeError(
+                "dense verify SwiGLU reached inside a split-invariant prefill scope"
+            )
         gate, up = self._linears((gate_proj, up_proj), x)
         rows = int(gate.shape[0] * gate.shape[1])
         n = int(gate.shape[-1])
