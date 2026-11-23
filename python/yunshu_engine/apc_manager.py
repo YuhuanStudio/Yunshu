@@ -1368,22 +1368,6 @@ class _Coordinator(APCCoordinator):
             policies.pop(tokens, None)
 
     def lookup(self, token_ids, **kwargs):
-        hit = self._lookup_hit(token_ids, **kwargs)
-        # the begin of this request (checkpoint_lengths) comes after the lookup: it stamps the
-        # restored checkpoint with its own generation, not the previous request's
-        self._restored = (
-            (tuple(map(int, token_ids[: int(hit["prefix_len"])])), kwargs["extra_hash"])
-            if hit
-            else None
-        )
-        return hit
-
-    def _adopt_restored(self) -> None:
-        restored = self.__dict__.get("_restored")
-        if restored is not None:
-            self.manager.adopt_restored(*restored, self.manager._generation)
-
-    def _lookup_hit(self, token_ids, **kwargs):
         policy = self.request(token_ids)
         if not policy or not self.is_checkpoint:
             return self._lookup_canonical(token_ids, **kwargs)
@@ -2003,7 +1987,6 @@ class _Coordinator(APCCoordinator):
             if begin:
                 mgr.begin_request()
                 self._request_generation = mgr._generation
-                self._adopt_restored()
                 self._split_lengths = False
             return sorted(set(lengths))
         lengths = {final}
@@ -2061,7 +2044,6 @@ class _Coordinator(APCCoordinator):
                 lengths.add(div)
         if begin:
             mgr.begin_request()
-            self._adopt_restored()
         self._request_generation = mgr._generation
         self._store_lengths = frozenset(lengths)
         self._split_lengths = bool(stride)
@@ -2703,13 +2685,6 @@ class YunshuAPCManager(APCManager):
                 self.warm.take(key)
             if isinstance(self.disk, SpillDiskStore):
                 self.disk.drop_exact(key)
-
-    def adopt_restored(self, tokens, extra_hash, generation: int) -> None:
-        """The checkpoint a request restored from is that request's: its own later stores do not thin it."""
-        key = _sequence_hash(tuple(tokens), extra_hash, self.block_size)
-        with self._plock:
-            if key in self._born:
-                self._born[key] = max(self._born[key], generation)
 
     def begin_request(self) -> None:
         with self._plock:
@@ -3497,11 +3472,10 @@ class YunshuAPCManager(APCManager):
                 tuple(map(int, token_ids)), int(n), self._extra_of(args, kwargs)
             )
         elif n and key is not None:
-            # The checkpoint now serves this request: it is this generation's, so this
-            # request's own later stores (its reply cache) do not thin it. A retry of the same
-            # prompt keeps finding it (gate agent.restart_idle 0.1.7: the retry's reply store
-            # dropped it, 0 of 41375 cached after the restart); the next request that grows
-            # past it still supersedes it.
+            # Runs before this request's begin_request, so this stamps the previous generation: a
+            # request that grows past the checkpoint still supersedes it (agent sessions keep one or
+            # two checkpoints each on the SSD). A retry of the same prompt is kept by the _last_hit
+            # keep-set instead (gate agent.restart_idle 0.1.7: the retry's reply store dropped it).
             with self._plock:
                 if key in self._born:
                     self._born[key] = max(self._born[key], self._generation)

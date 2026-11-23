@@ -1396,21 +1396,3 @@ def test_oversize_checkpoint_does_not_raise_the_queue_bound_for_other_threads():
     assert seen["own"] > 64  # the oversize entry may go alone into the empty queue
     assert seen["other"] == 64  # nobody else sees a raised bound
     assert disk.queue_max_bytes == 64
-
-
-def test_restored_checkpoint_belongs_to_the_generation_that_restored_it():
-    from yunshu_engine.apc_manager import _sequence_hash
-
-    m = _mgr()
-    c = _coordinator(m)
-    ids = list(range(1000, 1100))
-    m.begin_request()
-    m.store_exact_cache(ids[:96], _cache(96))
-    key = _sequence_hash(tuple(ids[:96]), 0, m.block_size)
-    m.begin_request()  # another request has been admitted since: the lookup sees its generation
-    c._restored = (
-        tuple(ids[:96]),
-        0,
-    )  # what the coordinator's lookup records for a hit
-    c.checkpoint_lengths(ids + [5, 6], set(), extra_hash=0)  # begins this request
-    assert m._born[key] == m._generation
