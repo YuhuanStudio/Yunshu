@@ -1508,7 +1508,14 @@ class BatchRunner:
         pending = self.__dict__.get("_decode_pending")
         if pending is None:
             return 0
-        return sum(int(getattr(c, "nbytes", 0) or 0) for c in pending[2])
+        from .round_driver.driver import cache_buffers
+
+        total = 0
+        for c in pending[2]:
+            # the real arrays (keys / values / scales / state): a cache type without an ``nbytes`` counts them too
+            n = sum(int(getattr(a, "nbytes", 0) or 0) for a in cache_buffers([c]))
+            total += n or int(getattr(c, "nbytes", 0) or 0)
+        return total
 
     def release_held_decode(self) -> int:
         """Drop the held reply cache so its memory is free now (no store, no buffer pooling); returns its bytes."""

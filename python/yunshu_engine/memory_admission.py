@@ -546,11 +546,12 @@ class MemoryGate:
         return max(0, int(self.held_release()))
 
     def needs_held_release(self, estimate: int) -> bool:
-        """True when ``estimate`` (with the margin) fits only if the held reply cache is released."""
+        """True when ``estimate`` (with the margin) fits only if the held reply cache is released: it does not fit
+        now and does fit once the held bytes are freed (a request refused either way keeps the follow-up's cache)."""
         hard = self.hard_free()
         held = self.held_bytes()
         need = int(estimate * (1 + ESTIMATE_MARGIN))
-        return hard is not None and held > 0 and need > hard - held
+        return hard is not None and held > 0 and hard - held < need <= hard
 
     def apc_reserve_bytes(
         self, context_tokens: int, storing: bool = True

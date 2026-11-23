@@ -743,3 +743,50 @@ def test_a_suspended_generator_iterating_the_cache_list_is_named(caplog):
         r.release_held_decode()
     assert "walk_the_caches()" in caplog.text
     del gen
+
+
+def test_a_request_refused_even_after_the_release_keeps_the_held_cache():
+    """Review #6: releasing the follow-up's cache for a request that does not fit afterwards only destroys it."""
+    total = 3 * GIB
+    gate = ma.MemoryGate(
+        kv_per_token=1000,
+        act_per_token=0,
+        reserve_bytes=0,
+        read=lambda: host(100.0),
+        ceiling_free=lambda: total - r.held_decode_bytes(),
+        ttl_s=0.0,
+    )
+    r = _runner(gate)
+    gate.held_release = r.held_decode_bytes
+    _pending_reply(r, 2 * GIB)
+    assert not gate.needs_held_release(10 * GIB)  # more than the 3 GiB even when free
+    assert gate.needs_held_release(2 * GIB)  # fits only once released
+
+
+def test_held_bytes_count_the_arrays_of_a_cache_without_nbytes():
+    """Review #7: a cache type with keys/values but no nbytes attribute counted 0 and never triggered the release."""
+
+    class _Arr:
+        def __init__(self, n):
+            self.nbytes = n
+
+    class _KVOnly:
+        def __init__(self):
+            self.keys, self.values = _Arr(GIB), _Arr(GIB)
+
+    gate = ma.MemoryGate(
+        kv_per_token=1000,
+        act_per_token=0,
+        reserve_bytes=0,
+        read=lambda: host(100.0),
+        ceiling_free=lambda: 3 * GIB,
+        ttl_s=0.0,
+    )
+    r = _runner(gate)
+    r._decode_pending = (
+        SimpleNamespace(),
+        SimpleNamespace(ids=[7], generated=[8]),
+        [_KVOnly()],
+        None,
+    )
+    assert r.held_decode_bytes() == 2 * GIB
