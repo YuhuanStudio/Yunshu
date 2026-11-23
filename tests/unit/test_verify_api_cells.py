@@ -10,6 +10,7 @@ known-bad input that must fail.
 from __future__ import annotations
 
 import dataclasses
+import functools
 import datetime
 import json
 import sys
@@ -37,7 +38,9 @@ NEW_CELLS = {
 }
 
 
+@functools.cache
 def _apicells() -> dict:
+    """Built once: it was rebuilt for every exclusion (258 x a 0.25 s manifest build = 64 s, the suite's slowest test). Callers only read it."""
     return {i: it for i, it in manifest.build().items() if i.startswith("apicell:")}
 
 
