@@ -342,6 +342,35 @@ def test_the_release_drops_a_reply_cache_that_sits_in_a_reference_cycle():
     assert ref() is None
 
 
+def test_the_release_frees_a_reply_cache_while_its_idle_timer_is_still_pending(
+    monkeypatch,
+):
+    """The idle timer's closure held the pending tuple (the cache list) until it fired, so a release inside the
+    timer window freed nothing: 64 of 64 caches stayed alive and a 262K request was refused."""
+    import gc
+    import weakref
+
+    from yunshu_engine import batch_runner
+    from yunshu_engine.blocks import window_store
+
+    monkeypatch.setattr(batch_runner, "DECODE_STORE_IDLE_S", 60.0)
+    monkeypatch.setattr(window_store, "take_decode_tail", lambda: None)
+    r = _runner(None)
+    submitted = []
+    r._executor = SimpleNamespace(submit=lambda *a: submitted.append(a))
+    cache = _Cache(2 * GIB)
+    ref = weakref.ref(cache)
+    r._defer_decode_cache(
+        SimpleNamespace(gen=SimpleNamespace(apc=None)),
+        SimpleNamespace(ids=[7], generated=[8]),
+        caches=[cache],
+    )
+    del cache
+    r.release_held_decode()
+    gc.collect()
+    assert ref() is None  # the pending timer does not keep the released reply alive
+
+
 def test_the_release_log_shows_the_room_before_and_after(caplog):
     total = 3 * GIB
     gate = ma.MemoryGate(

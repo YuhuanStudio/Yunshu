@@ -328,16 +328,37 @@ def _holders(objs: list) -> list[str]:
     import types
 
     plain = (list, tuple, dict)
-    skip = (types.FrameType, types.CellType)
+    skip = types.FrameType
     own = {"_holders", "up", "_holders_of", "release_held_decode"}
     names: set[str] = set()
     seen = {id(objs)}
 
+    own_lists = {id(objs)}  # lists this diagnostic itself built or iterates
+
+    def ours(h) -> bool:
+        # an iterator over one of our own lists (the for-loops below) is not a holder of the caches
+        return type(h).__name__.endswith("iterator") and any(
+            id(r) in own_lists for r in gc.get_referents(h)
+        )
+
     def up(o, depth: int) -> None:
-        for h in gc.get_referrers(o):
-            if isinstance(h, skip) or id(h) in seen:
+        refs = gc.get_referrers(o)
+        own_lists.add(id(refs))
+        for h in refs:
+            if isinstance(h, skip) or id(h) in seen or ours(h):
                 continue
             seen.add(id(h))
+            if isinstance(h, types.CellType):
+                # a closure variable: name the function that closes over it (a timer callback, a deferred job)
+                for t in gc.get_referrers(h):
+                    if isinstance(t, tuple):
+                        for fn in gc.get_referrers(t):
+                            if (
+                                isinstance(fn, types.FunctionType)
+                                and fn.__closure__ is t
+                            ):
+                                names.add(f"closure of {fn.__qualname__}()")
+                continue
             if isinstance(h, plain):
                 if depth < 4:
                     up(h, depth + 1)
@@ -346,7 +367,9 @@ def _holders(objs: list) -> list[str]:
                 if (
                     depth > 0 and depth < 4
                 ):  # an iterator or a bound object: what holds it (a suspended frame names its function)
-                    for g in gc.get_referrers(h):
+                    grefs = gc.get_referrers(h)
+                    own_lists.add(id(grefs))
+                    for g in grefs:
                         if isinstance(g, types.FrameType):
                             if g.f_code.co_name not in own:
                                 names.add(
@@ -1490,9 +1513,17 @@ class BatchRunner:
             return
         import threading
 
+        # The timer holds only this token: closing over ``pending`` kept the reply's whole cache list alive until
+        # the timer fired, so a release inside that window freed nothing.
+        token = object()
+        self._decode_token = token
+
         def _schedule() -> None:
+            held = self.__dict__.get("_decode_pending")
+            if held is None or self.__dict__.get("_decode_token") is not token:
+                return  # released, stored or replaced meanwhile
             with contextlib.suppress(RuntimeError):  # the executor shut down meanwhile
-                executor.submit(self._flush_decode_cache_if_idle, pending)
+                executor.submit(self._flush_decode_cache_if_idle, held)
 
         timer = threading.Timer(DECODE_STORE_IDLE_S, _schedule)
         timer.daemon = True
