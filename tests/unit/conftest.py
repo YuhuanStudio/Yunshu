@@ -722,3 +722,12 @@ def _restore_gdn_prefill_state():
     if sc is not None and base is not None:
         sc._BASE.clear()
         sc._BASE.update(base)
+
+
+@pytest.fixture(autouse=True)
+def _no_submit_time_interpreter_check(monkeypatch):
+    """yunshu-verify refuses to submit when its interpreter cannot import mlx_vlm / mlx_lm; a CPU-only box (the M3 run) runs the CLI's own refusal and
+    argument tests without them, so the check is off for every test except test_verify_interpreter, which turns it on."""
+    from yunshu_verify import interpreter
+
+    monkeypatch.setattr(interpreter, "check_enabled", False)

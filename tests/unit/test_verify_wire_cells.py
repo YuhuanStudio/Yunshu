@@ -28,6 +28,7 @@ MODEL_ONLY = {
     "reasoning_split_oracle",
     "tool_call_parse",
     "apc_hit_equals_cold",
+    "apc_media_hit_equals_cold",
     "apc_restore_p6",
     "solo_equals_concurrent",
     # the scripted engine cannot emit a tool call, a seed-dependent text or a guided choice: judged by a model session

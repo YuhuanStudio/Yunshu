@@ -166,6 +166,17 @@ mode = "apc_split"
 max_tokens = 24
 prefix_facts = [60, 120, 180, 240]
 
+[cell.apc_media_hit_equals_cold]
+tiers = ["merge", "release", "bringup"]
+covers = ["feature:apc_prefix_cache@batch", "feature:apc_prefix_cache@generic"]
+level = "L1"
+kind = "identity"
+target = ["server"]
+requires = ["chat", "vision"]
+est_s = 60  # an image and a 3.4k-token text, four requests and two cache clears
+mode = "apc_media"
+max_tokens = 24
+
 [cell.solo_equals_concurrent]
 tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["feature:batch_invariant_kernels@batch", "feature:dense_layer@generic"]

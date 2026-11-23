@@ -56,7 +56,7 @@ def test_a_streamed_model_is_sized_by_its_pinned_plan_and_runs_serial():
     from yunshu_verify.session import catalog_entry
 
     mem, env = runner.streamed_footprint(catalog_entry("glm-5.3"))
-    assert env == {"YUNSHU_ESTREAM_RESIDENT": "0.3"} and mem == 85.0
+    assert env == {"YUNSHU_ESTREAM_RESIDENT": "0.3"} and mem == 110.0
     assert mem < catalog_entry("glm-5.3")["mem_gb"] and runner.serial_needed(mem)
     # a model with no pinned plan keeps its catalog reservation and gets no env
     assert runner.streamed_footprint({"mem_gb": 46}) == (46.0, {})

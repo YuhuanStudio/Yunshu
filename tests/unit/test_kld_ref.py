@@ -473,3 +473,33 @@ def test_generic_prefill_capture_records_every_position_of_a_dense_text_model(tm
         assert not (tmp_path / "w1.npz").exists()
     finally:
         mx.set_default_device(previous)
+
+
+def test_a_model_with_another_tokenizer_is_held_to_the_comparison_not_the_manifest_size(tmp_path):
+    """11-24 (first real kld_ref on qwen2.5-3b): the corpus manifest is sized with the Flash-Next tokenizer, qwen2.5 cuts the 8192-token window into
+    8428 positions and the stage reported INFRA 'expected 8192'. With ``any_tokenizer`` the manifest size is not asserted; the arms are compared
+    with each other, and a mismatch between them still fails closed."""
+    manifest = {"windows": [{"id": "w", "tokens": 8192}]}
+    np.savez(
+        tmp_path / "w.npz",
+        ids=np.zeros((8428, 2), np.int32),
+        lp=np.full((8428, 2), -1.0, np.float32),
+        next_lp=np.zeros(8428, np.float32),
+        tokens=np.arange(8428, dtype=np.int32),
+    )
+    with pytest.raises(RuntimeError, match="expected 8192"):
+        stage.load_arm(tmp_path, manifest)
+    assert stage.load_arm(tmp_path, manifest, any_tokenizer=True)["w"].ids.shape[0] == 8428
+    short = tmp_path / "short"
+    short.mkdir()
+    np.savez(
+        short / "w.npz",
+        ids=np.zeros((8400, 2), np.int32),
+        lp=np.full((8400, 2), -1.0, np.float32),
+        next_lp=np.zeros(8400, np.float32),
+        tokens=np.arange(8400, dtype=np.int32),
+    )
+    a = stage.load_arm(tmp_path, manifest, any_tokenizer=True)["w"]
+    b = stage.load_arm(short, manifest, any_tokenizer=True)["w"]
+    with pytest.raises(RuntimeError, match="positions"):
+        metrics.summarize({"w": a}, {"w": b})

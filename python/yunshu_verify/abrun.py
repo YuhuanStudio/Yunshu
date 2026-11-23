@@ -1770,7 +1770,11 @@ class Runner(ExtraStages):
         if infra:
             return self.stage_result(name, [], infra, nums)
         try:
-            result = abkld.analyze({n: d for n, (_a, _e, d) in arms.items()}, steps)
+            result = abkld.analyze(
+                {n: d for n, (_a, _e, d) in arms.items()},
+                steps,
+                any_tokenizer=abkld.other_tokenizer(self.model_dir),
+            )
         except RuntimeError as exc:
             return self.stage_result(name, [], [str(exc)], nums)
         nums.update(abkld.numbers_of(result))

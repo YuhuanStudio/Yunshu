@@ -1889,6 +1889,10 @@ def main(argv: list[str] | None = None) -> int:
     rc.add_argument("--results", metavar="DIR")
     rc.set_defaults(fn=cmd_recalibrate_est)
     a = ap.parse_args(argv)
+    from .interpreter import require
+
+    if require(a.cmd):  # the interpreter the queued jobs launch with must import the engine's dependencies
+        return 2
     a.raw_argv = list(sys.argv[2:] if argv is None else argv[1:])
     return cast("int", a.fn(a))
 

@@ -60,9 +60,11 @@ def missing_windows(directory: Path, manifest: dict) -> list[str]:
     ]
 
 
-def load_arm(directory: Path, manifest: dict, decode_steps: int = 0) -> dict:
+def load_arm(directory: Path, manifest: dict, decode_steps: int = 0, any_tokenizer: bool = False) -> dict:
     """Every manifest window of an arm; fails closed on a missing or malformed window (numpy: run under the
-    engine interpreter, see analyze.py; yv itself runs on the system python)."""
+    engine interpreter, see analyze.py; yv itself runs on the system python). ``any_tokenizer``: the manifest's window sizes are those of the
+    Flash-Next tokenizer; a model with another tokenizer (a dense qwen2.5 read 8428 positions for an 8192-token window) is held to the
+    comparison itself instead (``stage.evaluate`` / ``metrics.summarize`` fail closed when the arms' position counts differ)."""
     import numpy as np
 
     from . import metrics
@@ -86,7 +88,7 @@ def load_arm(directory: Path, manifest: dict, decode_steps: int = 0) -> dict:
         want = (
             decode_steps or w["tokens"]
         )  # a decode window has exactly its forced steps
-        if abs(window.ids.shape[0] - want) > (0 if decode_steps else POSITION_SLACK):
+        if not any_tokenizer and abs(window.ids.shape[0] - want) > (0 if decode_steps else POSITION_SLACK):
             raise RuntimeError(
                 f"{w['id']}: {window.ids.shape[0]} positions, expected {want}"
             )

@@ -30,7 +30,7 @@ from ..spec import Cell
 from . import Ctx, Fail, Outcome, register
 from . import _wire as w
 
-MODES = ("apc", "apc_split", "concurrent")
+MODES = ("apc", "apc_split", "apc_media", "concurrent")
 
 
 def facts(n: int) -> str:
@@ -58,6 +58,8 @@ def validate(cell: Cell) -> None:
     p = cell.params
     if p.get("mode") not in MODES:
         raise ValueError(f"mode must be one of {MODES}")
+    if p.get("media", "image") != "image":
+        raise ValueError('media must be "image": there is no video fixture generator yet')
     if "n" in p and not (isinstance(p["n"], int) and 2 <= p["n"] <= 32):
         raise ValueError("n must be an integer between 2 and 32")
     for key, kind in (("stagger_s", (int, float)), ("ramp", int), ("span", int)):
@@ -207,6 +209,75 @@ def _apc(cell: Cell, ctx: Ctx) -> Outcome:
     return Outcome(evidence=ev, metrics=m)
 
 
+def media_png(nonce: str, size: int = 224) -> str:
+    """A flat PNG as a data: URI whose colour follows the session nonce, so its pixel key is new to every cache tier."""
+    import base64
+    import hashlib
+
+    from . import binary
+
+    h = hashlib.sha256(nonce.encode()).digest()
+    raw = binary.build({"kind": "png", "width": size, "height": size, "rgb": [h[0], h[1], h[2]]})
+    return "data:image/png;base64," + base64.b64encode(raw).decode()
+
+
+def _apc_media(cell: Cell, ctx: Ctx) -> Outcome:
+    """A media prompt's restored prefix equals a cold prefill (``prefill_stride_rule`` at image prompts: the media prefix ends past the image on
+    a piece boundary, and the engine restores it only when that beats recomputing). One image and a long text after it: cold -> exact repeat
+    (full hit) -> the same image and text with another question (partial hit) -> every tier cleared -> that question cold again; the repeat and the
+    partial hit must equal the cold runs token for token and logprob for logprob, and the server's cached_tokens must show the hits. A model whose
+    card claims no prefix cache has nothing to restore: INCONCLUSIVE with that reason, never a vacuous pass. Video prompts need a video fixture
+    generator (none exists); ``media = "video"`` is refused at validation until one does."""
+    c = w.card(ctx)
+    claims = bool(((c.get("yunshu") or {}).get("prefix_cache") or {}).get("supported"))
+    mx = int(cell.params.get("max_tokens", 24))
+    extra = w.thinking_off(c)
+    nonce = str(ctx.vars.get("nonce", "x"))
+    image = media_png(nonce)
+    text = f"[session {nonce}] {LONG_PREFIX}\n"
+
+    def ask(question: str) -> w.Gen:
+        content = [
+            {"type": "image_url", "image_url": {"url": image}},
+            {"type": "text", "text": text + question},
+        ]
+        return w.chat(ctx, {"messages": [{"role": "user", "content": content}], "max_tokens": mx, "logprobs": True, "top_logprobs": 0, **extra})
+
+    qa, qb = "Question: which ledger volume is on shelf 12?", "Question: which ledger volume is on shelf 40?"
+    clearable = clear_all_tiers(ctx)
+    cold1, hit1, part2 = ask(qa), ask(qa), ask(qb)
+    cold2 = None
+    if clearable:
+        clear_all_tiers(ctx)
+        cold2 = ask(qb)
+    bad: list[str] = []
+    if cold1.cached:
+        bad.append(f"the first request of a unique image reported cached_tokens {cold1.cached}, expected 0")
+    restored = cold2.cached if cold2 else 0
+    if restored:
+        cold2 = None  # a tier still served it: no cold reference
+    if claims:
+        for label, g in (("repeat", hit1), ("partial", part2)):
+            if g.cached < 1:
+                bad.append(f"{label}: the card claims a prefix cache but cached_tokens is {g.cached} (the image prefix never hit)")
+    delta = 0.0
+    pairs = [("image repeat vs cold", hit1, cold1)] + ([("image partial vs cold", part2, cold2)] if cold2 else [])
+    for label, a, b in pairs:
+        p, d = same(a, b, label)
+        bad += p
+        delta = max(delta, d)
+    if bad:
+        raise Fail("; ".join(bad))
+    ev = {"claims_prefix_cache": claims, "cached_tokens": {"repeat": hit1.cached, "partial": part2.cached}, "tokens": len(cold1.tokens), "media": "image"}
+    m = [{"name": "max_logprob_delta", "value": delta, "unit": "nat", "kind": "identity"}]
+    if not claims:
+        return Outcome("INCONCLUSIVE", ["the card claims no prefix cache for this model: an image prompt restores nothing, so hit == cold is not exercised"], m, ev)
+    if not cold2:
+        why = f"the persistent tier restored {restored} tokens after the clear" if restored else "the cache clear reached no model"
+        return Outcome("INCONCLUSIVE", [f"image repeat == cold and the cache engaged, but the partial hit has no cold reference: {why}"], m, ev)
+    return Outcome(evidence=ev, metrics=m)
+
+
 def _apc_split(cell: Cell, ctx: Ctx) -> Outcome:
     """Where does a partial prefix hit stop equalling a cold prefill? For each shared-prefix length: store the prefix (question A), answer
     question B from the partial hit, clear every tier, answer B cold, and compare the two greedy traces. The table says which prefix lengths
@@ -337,7 +408,7 @@ def _concurrent(cell: Cell, ctx: Ctx) -> Outcome:
 
 
 def run(cell: Cell, ctx: Ctx) -> Outcome | None:
-    return {"apc": _apc, "apc_split": _apc_split, "concurrent": _concurrent}[
+    return {"apc": _apc, "apc_split": _apc_split, "apc_media": _apc_media, "concurrent": _concurrent}[
         cell.params["mode"]
     ](cell, ctx)
 

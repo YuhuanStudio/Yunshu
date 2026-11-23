@@ -134,11 +134,22 @@ def capture_argv(
     return [*argv, "--out", "{out}"]
 
 
+def other_tokenizer(model: Path | str) -> bool:
+    """True for a model the capture serves through the generic layer (not the Qwen3.5 / Qwen4 families the corpus manifest was sized with): its
+    tokenizer cuts the same text into a different number of positions."""
+    capture, _, _ = _kld_modules()
+    try:
+        return capture.detect_arch(str(model)) == "generic"
+    except RuntimeError:
+        return False
+
+
 def analyze(
     dirs: dict[str, Path],
     steps: int,
     eps: float | None = None,
     top1_noise: float | None = None,
+    any_tokenizer: bool = False,
 ) -> dict:
     """The verdict of the three arms' caches, computed under the engine interpreter (numpy): the parsed JSON of kldcap.analyze."""
     argv = [sys.executable, "-m", "kldcap.analyze"] + [
@@ -146,6 +157,8 @@ def analyze(
     ]
     if steps:
         argv += ["--decode-steps", str(steps)]
+    if any_tokenizer:
+        argv += ["--any-tokenizer"]
     if eps is not None:
         argv += ["--eps", str(eps)]
     if top1_noise is not None:
