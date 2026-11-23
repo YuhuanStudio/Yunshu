@@ -486,3 +486,32 @@ def test_session_without_long_cells_keeps_the_plain_reservation(tmp_path):
         log=lambda m: None,
     )
     assert gq.submits[0]["mem_gb"] == 14
+
+
+def test_machine_swap_warns_only_a_passing_swap_kind_cell_and_never_changes_a_verdict(
+    tmp_path,
+):
+    cells = [
+        cell("mem_ok", kind="memory_ladder"),
+        cell("mem_bad", kind="memory_ladder"),
+        cell("soak_ok", kind="soak"),
+    ]
+    gq = FakeGq(
+        [
+            [
+                SESSION,
+                cell_ev("r1", "mem_ok"),
+                cell_ev("r1", "mem_bad", "FAIL"),
+                cell_ev("r1", "soak_ok"),
+                OK,
+                DONE,
+            ]
+        ],
+        job_fields={"job_swap_mb": 0.0, "swap_mb": 2500.0, "state": "done"},
+    )
+    st, _, ev = collect(gq, cells, tmp_path)
+    assert st == ["PASS", "FAIL", "PASS"]
+    why = {e["cell_id"]: e["reasons"] for e in ev if e["t"] == "cell"}
+    for cid in ("mem_ok", "soak_ok"):
+        assert any(r.startswith("WARN") and "2500 MB" in r for r in why[cid]), cid
+    assert why["mem_bad"] == []

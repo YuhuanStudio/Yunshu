@@ -156,3 +156,24 @@ def whole_job_timeout_min(
     return min(
         t, fallback_min
     ), f"whole-job p95 {p95(xs):.0f} s x {WHOLE_SAFETY} over {len(xs)} runs"
+
+
+RECAL_FACTOR = 1.25  # new est_s = this x the median stored wall time of the cell
+RECAL_FLOOR_S = 1.0
+
+
+def recalibrate(
+    est: dict[str, float], walls: dict[str, list[float]]
+) -> dict[str, float]:
+    """New est_s per cell: ceil(1.25 x median of its stored walls), never below 1 s; a cell with fewer than ``MIN_SAMPLES`` keeps its value."""
+    out: dict[str, float] = {}
+    for cell, cur in est.items():
+        xs = walls.get(cell) or []
+        if len(xs) < MIN_SAMPLES:
+            out[cell] = cur
+            continue
+        s = sorted(xs)
+        mid = len(s) // 2
+        med = s[mid] if len(s) % 2 else (s[mid - 1] + s[mid]) / 2
+        out[cell] = max(RECAL_FLOOR_S, float(math.ceil(RECAL_FACTOR * med)))
+    return out
