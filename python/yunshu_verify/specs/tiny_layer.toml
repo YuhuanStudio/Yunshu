@@ -1,0 +1,28 @@
+# T1: each tiny checkpoint loads on the round driver layer its architecture is meant to use (the server log's one line per load).
+# `layer_generic`: the model's own upstream forward per row (no packed layer); `layer_packed`: the packed round-driver layer.
+
+[cell.tiny_layer_generic]
+covers = ["feature:batch_invariant_kernels@batch"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["tiny", "layer_generic"]
+tiers = ["merge", "release", "bringup"]
+cost = 1
+est_s = 20
+step = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 4, temperature = 0, enable_thinking = false}, expect = [{status = 200}, {log = true, matches = "Round driver layer: generic"}]},
+]
+
+[cell.tiny_layer_packed]
+covers = ["feature:batch_invariant_kernels@batch"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["tiny", "layer_packed"]
+tiers = ["merge", "release", "bringup"]
+cost = 1
+est_s = 20
+step = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 4, temperature = 0, enable_thinking = false}, expect = [{status = 200}, {log = true, matches = "Round driver layer: packed"}]},
+]
