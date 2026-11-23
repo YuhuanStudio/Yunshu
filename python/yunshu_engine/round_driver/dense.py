@@ -399,7 +399,7 @@ class DenseBatch(DecodeSet):
             h = layer.post_attention_layernorm(x)
             mlp = self._mlp[i]
             f = (
-                mlp(h, plan, linear)
+                mlp.rows(h, linear)
                 if mlp is not None
                 else DenseMLP(unwrap(layer.mlp)).rows(h, linear)
             )

@@ -27,6 +27,7 @@ class ComposedLayer(_LayerBase):
         self.scoring_span = adapter.scoring_span  # type: ignore[misc]
         self.state = types.SimpleNamespace()
         self.native = None
+        self.native_mlp = None
         self.bound = (
             BoundBlocks()
         )  # the plan's blocks this adapter runs (adapter.binds)
@@ -67,6 +68,7 @@ class ComposedLayer(_LayerBase):
         self.native = native.install(
             layers, self.bound
         )  # the model's own calls reach the bound blocks
+        self.native_mlp = native.install_mlp(layers, self.bound)
         return self.bound
 
     def new_cache(self) -> list:

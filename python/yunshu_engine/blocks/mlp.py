@@ -11,9 +11,12 @@ fused router + experts (``tf_hc_forward._moe``).
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, ClassVar, Self
 
 import mlx.core as mx
+
+from .protocol import Invariance
+from .registry import register
 
 
 def _cat(parts: list) -> mx.array:
@@ -100,8 +103,26 @@ def _swiglu() -> Any:
 class DenseMLP:
     """Gated SwiGLU over ``gate_proj`` / ``up_proj`` / ``down_proj``."""
 
-    def __init__(self, mlp: Any) -> None:
+    kind: ClassVar[str] = "swiglu_dense"
+    invariance: ClassVar[Invariance] = Invariance(False)
+
+    def __init__(self, mlp: Any, index: int = 0) -> None:
         self.mlp = mlp
+        self.index = int(index)
+
+    @classmethod
+    def bind(cls, module: Any, cfg: Any = None, index: int = 0) -> Self:
+        return cls(module, index)
+
+    def __call__(self, x2d: mx.array, spans: Any, lane: Any) -> mx.array:
+        return self.packed(x2d, spans, lane)
+
+    def native(self, x: mx.array) -> mx.array:
+        """The model's own ``mlp(x)``: ``down_proj(swiglu(gate_proj(x), up_proj(x)))`` through the module's own
+        projections and mlx-lm's SwiGLU (never the registered provider), so it is bit-equal to the module."""
+        mlp = self.mlp
+        out: mx.array = mlp.down_proj(_swiglu()(mlp.gate_proj(x), mlp.up_proj(x)))
+        return out
 
     def packed(self, x: mx.array, spans: list, lane: list) -> mx.array:
         """The packed segment form: each projection per segment (lane projections as their own kernel)."""
@@ -164,3 +185,6 @@ class RoutedMoE:
 
 def _fused(mlp: Any, x2d: mx.array) -> Any:
     return get_fused_moe()(mlp, x2d)
+
+
+register("mlp", DenseMLP)

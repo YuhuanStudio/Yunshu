@@ -2337,9 +2337,17 @@ class Engine(LoadMixin):
             self._split_prefill
         )  # the load's split decision (the family install label)
         legacy = 64 if installed else 0
+        import time
+
+        t0 = time.perf_counter()
         try:
             plan, derived = plan_build.plan_for_engine(
                 self._model.language_model, split_installed=installed
+            )
+            logger.info(
+                "plan build %.1f ms (%d layers)",
+                (time.perf_counter() - t0) * 1000.0,
+                len(plan.layers),
             )
             plan_build.log_plan(plan, logger)
         except Exception as exc:

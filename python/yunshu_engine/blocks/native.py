@@ -14,12 +14,13 @@ from typing import Any
 import mlx.nn as nn
 
 from .. import engagement
+from . import bind
 
 
 def unwrap(module: Any) -> Any:
     """The module a ``BlockedAttention`` / ``BlockedMLP`` wraps, else ``module`` itself: a decode loop that reads the module's
     attributes every round takes the original, so the wrapper costs it nothing."""
-    return module.__dict__.get("_wrapped", module)
+    return bind.unwrapped(module)
 
 
 def _adopt(wrapper: Any, module: Any) -> None:
@@ -81,7 +82,55 @@ def install(layers: list, bound: Any) -> Installed:
     for i, layer in enumerate(layers):
         if bound.attention(i) is None:
             continue
-        original = layer.self_attn
-        layer.self_attn = BlockedAttention(original, bound, i)
+        original = layer.self_attn  # restore puts back what was there; a layer bound again wraps the model's module, not a wrapper
+        layer.self_attn = BlockedAttention(bind.unwrapped(original), bound, i)
+        handle.swaps.append((layer, original))
+    return handle
+
+
+class BlockedMLP(nn.Module):
+    """``BlockedAttention`` for the layer's ``mlp``: runs ``bound.mlp(i).native(x)``, or the wrapped module if none."""
+
+    def __init__(self, module: Any, bound: Any, index: int):
+        super().__init__()
+        object.__setattr__(self, "_wrapped", module)
+        object.__setattr__(self, "_bound", bound)
+        object.__setattr__(self, "_index", int(index))
+        for key, value in module.items():
+            self[key] = value
+        _adopt(self, module)
+
+    def __getattr__(self, name: str) -> Any:
+        try:
+            return super().__getattr__(name)
+        except AttributeError:
+            wrapped = self.__dict__.get("_wrapped")
+            if wrapped is None:
+                raise
+            return getattr(wrapped, name)
+
+    def __call__(self, x: Any) -> Any:
+        block = self._bound.mlp(self._index)
+        if block is None:
+            return self._wrapped(x)
+        engagement.count(f"{block.kind}_native")
+        return block.native(x)
+
+
+class InstalledMLP(Installed):
+    def restore(self) -> None:
+        for layer, original in self.swaps:
+            layer.mlp = original
+        self.swaps = []
+
+
+def install_mlp(layers: list, bound: Any) -> InstalledMLP:
+    """Swap ``mlp`` of every layer whose MLP is bound for a ``BlockedMLP``."""
+    handle = InstalledMLP()
+    for i, layer in enumerate(layers):
+        if bound.mlp(i) is None:
+            continue
+        original = layer.mlp
+        layer.mlp = BlockedMLP(bind.unwrapped(original), bound, i)
         handle.swaps.append((layer, original))
     return handle
