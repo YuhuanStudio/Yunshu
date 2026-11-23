@@ -209,7 +209,6 @@ mem_gb = 115  # ~100 GiB checkpoint: big-model job reservation (--mem-gb 115)
 traits = ["chat", "parallel_tools"]
 nightly = true
 cand_env = ["YUNSHU_NGRAM_DEFAULT=1"]
-blocked_env = ["YUNSHU_GENERIC_HEAD=memory: ESTREAM F3"]  # the DSpark head arm swaps on 128 GB
 note = "generic layer; declared alias, prefill-only caches, measured admission on 128 GB"
 
 [[model]]
