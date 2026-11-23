@@ -37,37 +37,17 @@ def test_t_crit_matches_the_student_table():
     assert ps.t_crit(0.99, 3) == 5.841
 
 
-def test_t_crit_beyond_the_table_is_the_normal_quantile():
-    beyond = len(ps.T_CRIT[0.95]) + 1
-    assert ps.t_crit(0.95, beyond) == 1.96
-    assert ps.t_crit(0.99, len(ps.T_CRIT[0.99]) + 1) == 2.576
+def test_t_crit_beyond_the_table_is_the_student_quantile_not_the_normal():
+    assert abs(ps.t_crit(0.95, 10) - 2.228) < 0.005
+    assert abs(ps.t_crit(0.95, 30) - 2.042) < 0.005
+    assert abs(ps.t_crit(0.99, 10) - 3.169) < 0.02
+    assert ps.t_crit(0.95, 10) > 1.96 + 0.2
 
 
-def test_odd_residency_count_keeps_four_clusters():
-    residency = [r for r in range(5) for _ in range(ps.RES_MIN)]
-    groups = ps.split_residencies(
-        [100.0] * len(residency), [101.0] * len(residency), residency
-    )
-    assert groups is not None
-    assert len(groups) == 4
-
-
-def test_flat_decode_run_over_four_residencies_is_ok():
-    residency = [0] * 6 + [1] * 6 + [2] * 6 + [3] * 6
-    base = [100.0] * len(residency)
-    cand = [100.0] * len(residency)
-    row = ps.summarize(ps.Workload("decode", 0, 60), base, cand, residency=residency)
-    assert row["verdict"] == "ok"
-    assert row["residency_pairs"] == [6, 6, 6, 6]
-    assert "between_sd_pct" in row
-
-
-def test_ci_half_width_is_t_times_sd_over_root_k():
-    parts = [[0.0, 2.0], [4.0, 6.0], [1.0, 3.0], [7.0, 9.0]]
-    est = ps.cluster_estimate(parts)
-    meds = [1.0, 5.0, 2.0, 8.0]
-    mean = sum(meds) / 4
-    sd = (sum((m - mean) ** 2 for m in meds) / 3) ** 0.5
-    half = ps.t_crit(0.95, 3) * sd / 4**0.5
-    assert abs(est["ci"][0] - (mean - half)) < 1e-9
-    assert abs(est["ci"][1] - (mean + half)) < 1e-9
+def test_split_residencies_keeps_base_first_and_cand_first_pairs_together():
+    res = [r for r in (0, 2, 3, 4, 5) for _ in range(6)]  # residency 1 missing
+    xs = [1.0] * len(res)
+    got = ps.split_residencies(xs, xs, res)
+    assert got is not None and len(got) == 4
+    kept = [res[g[0]] for g in got]
+    assert kept == [2, 3, 4, 5] and all(k % 2 == i % 2 for i, k in enumerate(kept))

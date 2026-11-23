@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -53,11 +54,12 @@ def repo(tmp_path, monkeypatch):
     monkeypatch.setattr(cli.session, "catalog_entry", lambda m: {"id": m})
     popen = []
     real = subprocess.Popen
+    mine = threading.get_ident()
 
     def guarded(*a, **k):
         if (
-            a and a[0] and a[0][0] == "git"
-        ):  # git is how the check works; any other process is the detached run
+            threading.get_ident() != mine or (a and a[0] and a[0][0] == "git")
+        ):  # git is how the check works, and another thread's process (a leaked memory sampler's `ps`) is not this submit's; any other process of this thread is the detached run
             return real(*a, **k)
         popen.append(a)
         raise AssertionError("a process was started")
@@ -135,3 +137,17 @@ def test_status_and_wait_say_refused_for_a_run_that_never_queued(tmp_path, capsy
     empty = tmp_path / "ab" / "none"
     empty.mkdir()
     assert "never queued" in cli.never_queued(empty)
+
+
+def test_a_process_started_by_another_thread_is_not_counted_as_the_submit_s(
+    repo, tmp_path
+):
+    """The guard is process-wide: a background `ps` sampler of a neighbouring test made this file flake twice under -n 8."""
+    _, popen = repo
+    out = []
+    t = threading.Thread(
+        target=lambda: out.append(subprocess.run(["true"], check=True).returncode)
+    )
+    t.start()
+    t.join()
+    assert out == [0] and popen == []

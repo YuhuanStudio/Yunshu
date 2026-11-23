@@ -285,14 +285,31 @@ def count_tokens(client, model: str, text: str) -> int:
     return int(r.json()["input_tokens"])
 
 
+PIECE_TOKENS = 64  # the engine prefills a tail in 64-token pieces: each piece is one pass over the weights (27B: +50 ms)
+PREFIX_TAIL_MARGIN = 32  # tokens left under a prefix cell's target for the warm prompt's own header and the tail
+TAIL_WORDS = ("alpha", "bravo", "cedar", "delta", "ember", "frost", "grove", "haven", "ivory", "jolly", "karma", "lemon", "mango", "noble", "ocean", "piano")  # fmt: skip
+
+
+def prefix_tail(nonce: str) -> str:
+    """The fresh tail of a ttft_prefix sample: two common words picked from the nonce, so its token count does not vary with the nonce
+    (a hex nonce tokenized to 5-9 tokens and pushed half the prompts past the next 64-token piece)."""
+    h = int.from_bytes(nonce.encode()[-8:].ljust(8, b"0"), "big")
+    return " Tail " + " ".join(TAIL_WORDS[(h >> (4 * i)) % 16] for i in range(2)) + "."
+
+
 def fit_targets(
-    workloads: Iterable[Workload], count: Callable[[str], int]
+    workloads: Iterable[Workload],
+    count: Callable[[str], int],
+    tail_margin: int = 0,
 ) -> dict[int, tuple[int, int]]:
-    """target tokens -> (n_facts, tokens): each distinct TTFT target's notes fitted with ``count`` (the served tokenizer)."""
+    """target tokens -> (n_facts, tokens): each distinct TTFT target's notes fitted with ``count`` (the served tokenizer). A size a
+    ttft_prefix cell uses is fitted ``tail_margin`` tokens lower, so the warm prompt plus its tail stays inside one 64-token piece."""
+    prefix_sizes = {w.size for w in workloads if w.kind == "ttft_prefix"}
     fitted: dict[int, tuple[int, int]] = {}
     for w in workloads:
         if w.kind in TTFT_KINDS and w.size and w.size not in fitted:
-            n, _, toks = tokensize.fit(w.size, count, notes_text)
+            margin = tail_margin if w.size in prefix_sizes else 0
+            n, _, toks = tokensize.fit(w.size - margin, count, notes_text)
             fitted[w.size] = (n, toks)
     return fitted
 
@@ -379,14 +396,16 @@ def halved_estimate(
 
 
 def t_crit(conf: float, df: int) -> float:
+    """Two-sided Student t quantile: the table for df <= 9, else the Cornish-Fisher expansion about the normal quantile (error < 0.2 % at df 10)."""
+    if df < 1:
+        raise ValueError("t_crit needs df >= 1")
     table = T_CRIT.get(conf)
-    if table is None:
-        table = T_CRIT[CONF if conf < 0.97 else EARLY_CONF]
-    return (
-        table[df - 1]
-        if df <= len(table)
-        else (1.96 if table is T_CRIT[CONF] else 2.576)
-    )
+    if table is not None and df <= len(table):
+        return table[df - 1]
+    if df < 10:
+        raise ValueError(f"no t table for conf={conf} at df={df}")
+    z = statistics.NormalDist().inv_cdf(1.0 - (1.0 - conf) / 2.0)
+    return z + (z**3 + z) / (4 * df) + (5 * z**5 + 16 * z**3 + 3 * z) / (96 * df**2)
 
 
 def cluster_estimate(parts: list[list[float]], conf: float = CONF) -> dict:
@@ -502,8 +521,14 @@ def split_residencies(
     for i, r in enumerate(residency):
         groups.setdefault(r, []).append(i)
     ordered = [groups[r] for r in sorted(groups)]
-    full = [g for g in ordered if len(g) >= RES_MIN]
-    full = full[: len(full) // 2 * 2]
+    # order-aware: labels (2j, 2j+1) are one base-first / cand-first pair, kept together or dropped together
+    full = [
+        g
+        for j in sorted({r // 2 for r in groups})
+        if len(groups.get(2 * j, ())) >= RES_MIN
+        and len(groups.get(2 * j + 1, ())) >= RES_MIN
+        for g in (groups[2 * j], groups[2 * j + 1])
+    ]
     if len(full) >= 4:
         return full
     if len(ordered) >= 2 and min(len(ordered[0]), len(ordered[1])) >= HALF_MIN:
@@ -561,13 +586,20 @@ def summarize(
         w.metric == "ttft_ms"
         and abs(statistics.median(cand) - statistics.median(base)) < ABS_FLOOR_MS
     )
+    # the granularity floor genuinely applies only when the whole interval, in ms, is below the timer floor; a 23 % interval on 10 ms is not that
+    half_ms = (
+        (hi - lo) / 2.0 / 100.0 * statistics.median(base)
+        if math.isfinite(hi - lo)
+        else math.inf
+    )
+    floor_applies = small and half_ms < ABS_FLOOR_MS
     if n < min_n(w, group):
         verdict = "inconclusive"
     elif worse_lo > tol_pct and not small:
         verdict = "regression"
     elif worse_hi < -tol_pct and not small:
         verdict = "improvement"
-    elif worse_hi <= tol_pct or small:
+    elif worse_hi <= tol_pct or (small and floor_applies):
         verdict = "ok"
     else:
         verdict = "inconclusive"
@@ -705,7 +737,9 @@ class Sampler:
         ask(client, model, COUNT_PROMPT, 16)
         # each TTFT target's notes, fitted with this server's own tokenizer: the same model on both arms gives the same notes
         self.notes = fit_targets(
-            workloads, lambda text: count_tokens(client, model, text)
+            workloads,
+            lambda text: count_tokens(client, model, text),
+            PREFIX_TAIL_MARGIN,
         )
         for w in workloads:
             if w.kind in ("ttft_warm", "ttft_prefix") and w.size not in self.warm:
@@ -839,11 +873,18 @@ class Sampler:
             return r
         if w.kind == "ttft_prefix":
             r = ask(
-                self.client, self.model, self.warm[w.size] + f" Tail {shared_nonce}.", 1
+                self.client,
+                self.model,
+                self.warm[w.size] + prefix_tail(shared_nonce),
+                1,
             )
             if not r["cached"]:
                 raise RuntimeError(
                     f"{w.name}: a cached prefix plus a fresh tail reported cached_tokens=0"
+                )
+            if r["prompt_tokens"] - r["cached"] > PIECE_TOKENS:
+                raise RuntimeError(
+                    f"{w.name}: the fresh tail was {r['prompt_tokens'] - r['cached']} tokens, over one {PIECE_TOKENS}-token piece (a second weight pass would be timed)"
                 )
             return r
         raise ValueError(w.kind)

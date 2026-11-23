@@ -562,3 +562,18 @@ def test_two_short_residencies_of_a_cold_cell_get_a_bounded_interval():
     cand = [1000.0 + 0.1 * (i % 3) for i in range(12)]
     row = ps.summarize(wl, [1000.0] * 12, cand, 2.0, residency=[0] * 7 + [1] * 5)
     assert row["ci_pct"][0] is not None and row["verdict"] == "ok", row
+
+
+def test_a_tiny_median_difference_with_a_wide_interval_is_inconclusive_not_ok():
+    """aap12-27b ttft_warm@8k: delta +4.7 %, CI +-23 % on ~10 ms passed only through the 0.5 ms floor rule; the floor applies when the whole interval is below it."""
+    base = [10.0] * 20
+    cand = [10.0 * (1.25 if i % 2 else 0.75) for i in range(20)]
+    row = ps.summarize(WARM, base, cand, 2.0)
+    assert row["mde_pct"] > 2.0 and row["verdict"] == "inconclusive", row
+
+
+def test_the_floor_still_applies_when_the_whole_interval_is_below_it():
+    base = [0.20] * 20
+    cand = [0.21] * 20
+    row = ps.summarize(WARM, base, cand, 2.0)
+    assert row["verdict"] == "ok", row
