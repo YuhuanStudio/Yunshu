@@ -453,6 +453,15 @@ def _yunshu_pin(census: dict, pin: dict, sha_of, git_head) -> dict:
     }
 
 
+def _preview_pin(engine: str, census: dict, pin: dict, sha_of) -> dict:
+    """The pin of a preview Yunshu engine (pb2, next). Its own tree or venv can be gone once the preview merged into main: that closes THIS engine
+    (null version and binary, so any cell of it is refused) instead of failing the pins of every engine in the run."""
+    try:
+        return _yunshu_pin(census, frun.engine_pin(engine, pin), sha_of, None)
+    except (ValueError, OSError, KeyError) as exc:
+        return {"version": None, "binary_sha256": None, "closed": f"{engine}: {exc}"}
+
+
 def build_pins(census: dict, pin: dict, sha_of=file_sha256, git_head=None) -> dict:
     """Per-engine pins from census.json (version, release date, archive sha256, install path and
     the launched file's sha256) and yunshu_pin.json. Every engine the census lists has an entry;
@@ -464,12 +473,8 @@ def build_pins(census: dict, pin: dict, sha_of=file_sha256, git_head=None) -> di
         "yunshu": _yunshu_pin(census, pin, sha_of, git_head),
         # the Phase B preview: its own pin (own tree, venv and digest), same census entry as dev0
         # its tree is read from its own worktree (git_head is the dev0 test seam only)
-        "yunshu-pb2": _yunshu_pin(
-            census, frun.engine_pin("yunshu-pb2", pin), sha_of, None
-        ),
-        "yunshu-next": _yunshu_pin(
-            census, frun.engine_pin("yunshu-next", pin), sha_of, None
-        ),
+        "yunshu-pb2": _preview_pin("yunshu-pb2", census, pin, sha_of),
+        "yunshu-next": _preview_pin("yunshu-next", census, pin, sha_of),
         "tf-1.2.1": _pin(
             "tf-1.2.1",
             "1.2.1",

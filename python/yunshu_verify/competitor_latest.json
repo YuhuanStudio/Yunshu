@@ -1,0 +1,41 @@
+{
+  "_doc": "The latest release of each competitor family (the engine id without its version: tf-1.2.1 is `tf`), as checked by a person against the project's release page. A fullcmp number is publishable only when the engine's recorded version equals `latest` here and `checked` is no older than MAX_AGE_DAYS (publicdata). Fill `checked` (YYYY-MM-DD) and each `latest` when you verify; null means not verified, and nothing from that engine is published.",
+  "checked": "2026-11-24",
+  "engines": {
+    "splash": {
+      "latest": "1.7.1",
+      "published": "2026-11-22",
+      "source": "https://api.github.com/repos/incoai/splash/releases/latest"
+    },
+    "tf": {
+      "latest": "1.3.4",
+      "published": "2026-11-22",
+      "source": "https://api.github.com/repos/ashhart/TensorFold/releases/latest"
+    },
+    "omlx": {
+      "latest": "0.8.3",
+      "published": "2026-11-22",
+      "source": "https://api.github.com/repos/jundot/omlx/releases/latest"
+    },
+    "mlx-vlm-server": {
+      "latest": "0.8.0",
+      "published": null,
+      "source": "https://pypi.org/pypi/mlx-vlm/json"
+    },
+    "llama-cpp": {
+      "latest": null,
+      "note": "GitHub 'latest' is v1.0.0 (2026-11-13) with no macOS arm64 asset; the usable builds are the bNNNN prereleases: not resolved"
+    },
+    "mlx-serve": {
+      "latest": null
+    },
+    "kapitsa": {
+      "latest": null
+    },
+    "mlx-lm-server": {
+      "latest": "0.32.2",
+      "published": null,
+      "source": "https://pypi.org/pypi/mlx-lm/json"
+    }
+  }
+}

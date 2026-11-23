@@ -2212,6 +2212,11 @@ def main(argv=None) -> int:
     )
     ap.add_argument("--phase", choices=("preflight", "run"), default="run")
     ap.add_argument(
+        "--priority",
+        default=None,
+        help="gpuq priority of every job of this batch (default 1); a background re-run uses -1 so refactor gates keep the GPU",
+    )
+    ap.add_argument(
         "--self-check",
         action="store_true",
         help="no GPU, no queue: run gpuq's preflight on every job's submit argv and job body",
@@ -2274,7 +2279,10 @@ def main(argv=None) -> int:
     except RealQueueRefused as exc:
         print(str(exc), file=sys.stderr)
         return 2
-    global LOG_USAGE_SAMPLE, INLINE
+    global LOG_USAGE_SAMPLE, INLINE, PRIORITY
+    if a.priority is not None:
+        int(a.priority)  # a number: a typo must not reach the queue
+        PRIORITY = str(a.priority)
     LOG_USAGE_SAMPLE = a.log_usage_sample
     INLINE = a.inline
     configure(a.raw_root, a.work_dir)

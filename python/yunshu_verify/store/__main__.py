@@ -20,6 +20,11 @@ def main(argv: list[str] | None = None) -> int:
         help="results.jsonl of an archived comparison to ingest as retro_records",
     )
     ap.add_argument(
+        "--fullcmp",
+        default=None,
+        help="a fullcmp raw root (<engine>/<cell>-rN.jsonl) to ingest as fullcmp_samples + job_stats",
+    )
+    ap.add_argument(
         "--perop",
         default=None,
         help="a refequiv.perop result json to ingest as kernel_timing (run id = the file stem)",
@@ -33,6 +38,12 @@ def main(argv: list[str] | None = None) -> int:
         from .runs import ingest_retro
 
         counts["retro_records"] = ingest_retro(st.db, Path(a.retro))
+    if a.fullcmp:
+        from pathlib import Path
+
+        from .fullcmp import ingest_root
+
+        counts["fullcmp"] = ingest_root(st.db, Path(a.fullcmp))
     if a.perop:
         from pathlib import Path
 
