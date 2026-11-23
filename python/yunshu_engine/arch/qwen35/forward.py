@@ -12,6 +12,7 @@ import contextlib
 from typing import Any, cast
 
 import mlx.core as mx
+import mlx.nn as nn
 
 from yunshu_engine.blocks.span import Segment
 
