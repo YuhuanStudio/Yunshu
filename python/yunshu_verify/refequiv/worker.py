@@ -190,6 +190,24 @@ def prompt_of(tokenizer, ctx: int) -> str:
     return cast("str", f"[request {_SEQ[0]}] " + tokenizer.decode(ids))
 
 
+def tokenizer_of(engine) -> Any:
+    """The served tokenizer: a VLM engine keeps it on its processor, a text-mode (mlx-lm) engine has no processor and exposes ``_tokenizer``."""
+    proc = getattr(engine, "_processor", None)
+    tok = getattr(proc, "tokenizer", None) or getattr(engine, "_tokenizer", None)
+    if tok is None:
+        raise RuntimeError(
+            "the engine exposes no tokenizer (neither _processor.tokenizer nor _tokenizer)"
+        )
+    return tok
+
+
+def is_text_checkpoint(model: str) -> bool:
+    """True for a text-only checkpoint, which model_manager serves with ``text_mode=True`` (the same call the server makes)."""
+    from yunshu_engine.model_manager import ModelType, _detect_model_type
+
+    return _detect_model_type(model) == ModelType.LLM
+
+
 async def run(args) -> int:
     import mlx.core as mx
 
@@ -217,9 +235,14 @@ async def run(args) -> int:
     set_setting("APC_MEMORY_GB", 1.0)
     # the probe prompt is the same text in every process: a persistent SSD tier (the user config) would serve a later process from the earlier one's checkpoints
     set_setting("APC_DISK", False)
-    engine = VLMEngine(args.model, EngineConfig(prefill_step_size=2048))
+    text = is_text_checkpoint(args.model)
+    engine = (
+        VLMEngine(args.model, EngineConfig(prefill_step_size=2048), text_mode=True)
+        if text
+        else VLMEngine(args.model, EngineConfig(prefill_step_size=2048))
+    )
     await engine.start()
-    tok = engine._processor.tokenizer
+    tok = tokenizer_of(engine)
     probe = Probe(mx, cdll)
     probe.prefill_nth = args.prefill_nth
     probe.install()
