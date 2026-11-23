@@ -15,6 +15,9 @@ from typing import Any, ClassVar, Self
 
 import mlx.core as mx
 
+from .protocol import Invariance
+from .registry import register
+
 
 def _cat(parts: list) -> mx.array:
     """Token-axis concatenation; one part is returned as is (a copy of every
@@ -101,6 +104,7 @@ class DenseMLP:
     """Gated SwiGLU over ``gate_proj`` / ``up_proj`` / ``down_proj``."""
 
     kind: ClassVar[str] = "swiglu_dense"
+    invariance: ClassVar[Invariance] = Invariance(False)
 
     def __init__(self, mlp: Any, index: int = 0) -> None:
         self.mlp = mlp
@@ -109,6 +113,9 @@ class DenseMLP:
     @classmethod
     def bind(cls, module: Any, cfg: Any = None, index: int = 0) -> Self:
         return cls(module, index)
+
+    def __call__(self, x2d: mx.array, spans: Any, lane: Any) -> mx.array:
+        return self.packed(x2d, spans, lane)
 
     def native(self, x: mx.array) -> mx.array:
         """The model's own ``mlp(x)``: ``down_proj(swiglu(gate_proj(x), up_proj(x)))`` through the module's own
@@ -178,3 +185,6 @@ class RoutedMoE:
 
 def _fused(mlp: Any, x2d: mx.array) -> Any:
     return get_fused_moe()(mlp, x2d)
+
+
+register("mlp", DenseMLP)

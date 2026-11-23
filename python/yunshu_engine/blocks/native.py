@@ -94,6 +94,7 @@ class BlockedMLP(nn.Module):
         block = self._bound.mlp(self._index)
         if block is None:
             return self._wrapped(x)
+        engagement.count(f"{block.kind}_native")
         return block.native(x)
 
 
