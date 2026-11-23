@@ -7,9 +7,29 @@ build the head live in the arch packages (``LoadHooks.load_draft_head``).
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 MTP_TENSOR_PREFIXES = ("mtp.", "language_model.mtp.", "model.mtp.")
+# staged head tensors under any module prefix: ``<prefix>mtp.<stage>.<rest>``
+MTP_STAGE_KEY = re.compile(r"^(?P<prefix>(?:.*\.)?)mtp\.(?P<stage>\d+)\.(?P<rest>.+)$")
+
+
+def is_mtp_key(key: str) -> bool:
+    """The one definition of "this tensor belongs to an MTP head" (a known prefix or the staged form)."""
+    return key.startswith(MTP_TENSOR_PREFIXES) or MTP_STAGE_KEY.match(key) is not None
+
+
+def ships_mtp_tensors(model_path: str) -> bool:
+    """The checkpoint carries MTP head tensors: in its weight index or as a standalone ``mtp-weights*`` file."""
+    try:
+        wm = json.loads((Path(model_path) / "model.safetensors.index.json").read_text())
+        wm = wm.get("weight_map", wm)
+        if any(is_mtp_key(k) for k in wm):
+            return True
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass
+    return bool(standalone_mtp_map(model_path))
 
 
 def standalone_mtp_map(model_path: str) -> dict[str, str]:
@@ -31,7 +51,7 @@ def standalone_mtp_map(model_path: str) -> dict[str, str]:
         if not isinstance(header, dict):
             continue
         for key in header:
-            if key.startswith(MTP_TENSOR_PREFIXES):
+            if is_mtp_key(key):
                 out[key] = file.name
     return out
 
@@ -81,9 +101,7 @@ def mtp_head_problem(model_path: str) -> str | None:
         wm = idx.get("weight_map", idx)
         if not isinstance(wm, dict):
             return f"index weight_map is not a mapping ({looked})"
-        shards = {
-            shard for key, shard in wm.items() if key.startswith(MTP_TENSOR_PREFIXES)
-        }
+        shards = {shard for key, shard in wm.items() if is_mtp_key(key)}
         if not shards:
             if standalone_mtp_map(model_path):
                 return (

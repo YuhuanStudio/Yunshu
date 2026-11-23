@@ -493,7 +493,7 @@
           "ev": [
             [
               "python/yunshu_engine/engine.py",
-              "return step if generic or"
+              "grid = generic or"
             ],
             [
               "tests/unit/test_generic_stride_rule.py",
@@ -1535,7 +1535,7 @@
     "python/yunshu_engine/arch/qwen35/dflash_copy.py": "DFlash copy wrapper (copy_rounds)",
     "python/yunshu_engine/arch/qwen35/mtp_lane.py": "MTP lane state: verify window width, copy-round row budget, request context (the rounds are on the round driver)",
     "python/yunshu_engine/arch/qwen35/tree_verify.py": "tree verify forward (verify-forwards duplicate group)",
-    "python/yunshu_engine/tree_glue.py": "tree verify data movement",
+    "python/yunshu_engine/arch/qwen35/tree_glue.py": "tree verify data movement",
     "python/yunshu_engine/copy_cost.py": "copy_rounds cost model",
     "python/yunshu_engine/spec_select.py": "drafter selection (draft_family_coverage)",
     "python/yunshu_engine/spec_metrics.py": "spec counters",
@@ -3773,7 +3773,7 @@
         "ev": [
           [
             "python/yunshu_engine/engine.py",
-            "return step if generic or"
+            "grid = generic or"
           ]
         ]
       },

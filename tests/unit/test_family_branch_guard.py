@@ -60,14 +60,6 @@ ALLOW: dict[str, tuple[int, str]] = {
         1,
         "MODM M-2c: omlx-rename drops the qwen35_ prefix of the kernel module names",
     ),
-    "yunshu_engine/tree_glue.py": (
-        2,
-        "MODM M-2c: omlx-rename drops the qwen35_ prefix of the kernel module names",
-    ),
-    "yunshu_engine/constrained_spec.py": (
-        1,
-        "MODM M-2c: omlx-rename drops the qwen35_ prefix of the kernel module names",
-    ),
 }
 
 

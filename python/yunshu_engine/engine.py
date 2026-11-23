@@ -344,7 +344,12 @@ def apc_prefill_stride(
     turn-1 prompt end, the tail was prefilled as one span the cold run never had, and logprobs
     drifted (|dlp| 0.05 at 32K; tokens equal). The generic layer (the model's own stock forward) is no more
     split-invariant than such a family, so it takes the same grid."""
-    return step if generic or (spec_family and (invariant or own_prefill_grid)) else 0
+    grid = generic or (spec_family and (invariant or own_prefill_grid))
+    if grid:
+        from . import engagement
+
+        engagement.count("prefill_stride_rule")
+    return step if grid else 0
 
 
 def _log_stream_failure(exc: BaseException, req_id: str, prompt_tokens: int) -> None:

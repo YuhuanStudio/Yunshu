@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+
 import pytest
 
 mx = pytest.importorskip("mlx.core")
@@ -96,9 +98,9 @@ def test_the_round_driver_flag_time_rows_alone_does_not_block_lockstep():
         SimpleNamespace(ngram=None, req=None),
         SimpleNamespace(ngram=None, req=None),
     ]
-    assert b._lockstep_ok([1, 1], False)
+    assert b._lockstep_refusal([1, 1], False) is None
     b.rows[0].ngram = object()  # a drafter row is timed on its own: per-row path
-    assert not b._lockstep_ok([1, 1], False)
+    assert b._lockstep_refusal([1, 1], False) == "row_timing"
 
 
 def test_quantized_rows_park_and_share_one_call(_installed, monkeypatch):
@@ -255,3 +257,39 @@ def test_quad_k_rows_share_through_the_registered_hooks(k, bits, group, monkeypa
     assert row_lockstep.STATS["q_rows_shared"] == 3
     for a, b in zip(out, ref, strict=True):
         assert bool(mx.array_equal(a, b))
+
+
+def _batch(rows=2, **lm_attrs):
+    from types import SimpleNamespace
+
+    from yunshu_engine.round_driver.generic import GenericBatch
+
+    b = object.__new__(GenericBatch)
+    b.lm = SimpleNamespace(**lm_attrs)
+    b.hiddens = []
+    b.time_rows = False
+    b.rows = [SimpleNamespace(ngram=None, req=None) for _ in range(rows)]
+    return b
+
+
+def test_every_refusal_of_lockstep_has_a_named_reason():
+    assert _batch(1)._lockstep_refusal([1], False) == "single_row"
+    assert _batch()._lockstep_refusal([1, 1], True) == "hidden_drafter"
+    assert _batch()._lockstep_refusal([1, 3], False) == "window_rows"
+    assert (
+        _batch(row_adapters=object())._lockstep_refusal([1, 1], False) == "row_adapters"
+    )
+    assert _batch(_rope_deltas=None)._lockstep_refusal([1, 1], False) == "rope_state"
+    assert _batch()._lockstep_refusal([1, 1], False) is None
+
+
+def test_a_multi_row_round_that_runs_serially_is_counted_with_its_reason(monkeypatch):
+    from yunshu_engine import fallbacks
+
+    b = _batch()
+    b.rows = []  # the serial loop has no rows to run: only the selection and its count are under test
+    fallbacks.reset()
+    monkeypatch.setattr(b, "begin_window", lambda *a: None, raising=False)
+    with contextlib.suppress(Exception):  # nothing to concatenate
+        b._forward_rows([1, 3], mx.zeros((4,), dtype=mx.int32), False)
+    assert fallbacks.counts()["generic_rows_serial_window_rows"]["count"] == 1

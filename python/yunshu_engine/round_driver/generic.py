@@ -35,6 +35,7 @@ from typing import Any, cast
 
 import mlx.core as mx
 
+from .. import engagement
 from .decode_set import DecodeSet
 from .ngram import LAST_HIDDEN
 
@@ -550,8 +551,11 @@ class GenericBatch(DecodeSet):
     generator's way) runs every projection at M=rows and attention over padding, whose kernels round
     differently from the M=1 decode GEMV; the identity of a row beside others was lost to that
     (measured on Gemma-4: first difference at the per-layer-input projection, then every layer).
-    Decode is weight-bandwidth bound, so the per-row calls cost about what the batch's matmuls did
-    in launches, not in bytes.  Same interface as ``DecodeBatch`` / ``FlashNextBatch`` (``join`` /
+    Plain one-token rows run those calls in lockstep (``kernels.row_lockstep``): each row's own upstream forward, its
+    dense and routed-expert projections read the weight once for every row parked at them, bits equal the one-row call.
+    Rows that cannot interleave (windows longer than one token, row adapters, rope state, drafter taps or hidden,
+    row timing) call the model one row after another; each such multi-row round is counted under
+    ``generic_rows_serial_<reason>``.  Same interface as ``DecodeBatch`` / ``FlashNextBatch`` (``join`` /
     ``leave`` / ``arrays`` / ``forward`` / ``commit``). The window of a row starts with its pending
     token, optionally followed by grammar-forced tokens (no drafter).
 
@@ -616,6 +620,7 @@ class GenericBatch(DecodeSet):
                         for c in row.cache
                     ]
                     row.kv_quantized = True
+                    engagement.count("kv_precision")
         elif self.kv_format == "int8":
             from mlx_vlm.models.cache import KVCache
 
@@ -626,6 +631,7 @@ class GenericBatch(DecodeSet):
                     DequantKVCache.from_kv(c) if type(c) is KVCache else c
                     for c in row.cache
                 ]
+                engagement.count("kv_precision")
         super().join(rows)
 
     def forward(self, lens: list[int], tokens: mx.array) -> mx.array:
@@ -648,8 +654,16 @@ class GenericBatch(DecodeSet):
     ) -> mx.array:
         from ..kernels.window_rows import window_if
 
-        if self._lockstep_ok(lens, hidden):
+        why = self._lockstep_refusal(lens, hidden)
+        if why is None:
             return self._forward_lockstep(lens, tokens)
+        if why != "single_row":
+            from .. import fallbacks
+
+            fallbacks.record(
+                f"generic_rows_serial_{why}",
+                f"{len(lens)} rows decode one upstream call each (lockstep refused: {why})",
+            )
         outs, at = [], 0
         for i, (row, n) in enumerate(zip(self.rows, lens, strict=True)):
             began = time.perf_counter()
@@ -688,21 +702,29 @@ class GenericBatch(DecodeSet):
             at += n
         return outs[0] if len(outs) == 1 else mx.concatenate(outs)
 
-    def _lockstep_ok(self, lens: list[int], hidden: bool) -> bool:
-        """Plain one-token decode rows (no hidden / tap drafter, no per-row adapters or model state, no row timing) can run in
-        lockstep through shared dense projections (``kernels.row_lockstep``)."""
-        if len(lens) < 2 or hidden or any(int(n) != 1 for n in lens):
-            return False
+    def _lockstep_refusal(self, lens: list[int], hidden: bool) -> str | None:
+        """Why the rows cannot run in lockstep through shared dense projections (``kernels.row_lockstep``); None when
+        they can. Lockstep is for plain one-token decode rows: coroutines interleave, so a row whose forward reads or
+        writes per-forward global state (row adapters, rope state, hyper-connection taps) or that is timed alone must
+        run its own upstream call to the end first."""
+        if len(lens) < 2:
+            return "single_row"
+        if hidden:
+            return "hidden_drafter"
+        if any(int(n) != 1 for n in lens):
+            return "window_rows"
         # row timing only applies to rows with a drafter (their forward is evaluated on its own)
         if self.time_rows and any(
             getattr(r, "ngram", None) is not None for r in self.rows
         ):
-            return False
+            return "row_timing"
         if getattr(self.lm, "row_adapters", None) is not None:
-            return False
+            return "row_adapters"
         if any(hasattr(self.lm, a) for a in STATE_ATTRS):
-            return False
-        return not any(tap_kwargs(r) for r in self.rows)
+            return "rope_state"
+        if any(tap_kwargs(r) for r in self.rows):
+            return "drafter_taps"
+        return None
 
     def _forward_lockstep(self, lens: list[int], tokens: mx.array) -> mx.array:
         """The plain branch of ``_forward_rows`` with the rows as coroutines: each row's own upstream forward, its eligible

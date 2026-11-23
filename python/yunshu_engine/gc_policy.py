@@ -150,6 +150,9 @@ def install(policy: str, collector: Any = gc) -> TtftGcGuard | None:
     if policy == "default":
         return None
     info = freeze_startup_heap(collector)
+    from . import engagement
+
+    engagement.count("gc_policy")
     logger.info("GC policy %s: froze %d objects", policy, info["frozen"])
     if policy == "freeze":
         return None

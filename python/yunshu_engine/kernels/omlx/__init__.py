@@ -51,7 +51,24 @@ def invariant_providers():
         qmm=qwen35_verify_qmm,
         pack_projections=pack_projections,
         packed_linear=qwen35_packed_linear,
+        serial_scope=serial_verify_scope,
     )
+
+
+@contextlib.contextmanager
+def serial_verify_scope():
+    """Row-exact one-row verify arithmetic for the block, the previous arming restored on exit (error included)."""
+    from . import qwen35_verify_qmm as qmm
+
+    row_exact = _STATE.get("row_exact", False)
+    armed, exact_armed = qmm._is_armed(), qmm.is_row_exact_armed()
+    _STATE["row_exact"] = True
+    qmm.set_verify_qmm_armed(True, row_exact=True)
+    try:
+        yield
+    finally:
+        _STATE["row_exact"] = row_exact
+        qmm.set_verify_qmm_armed(armed or exact_armed, row_exact=exact_armed)
 
 
 def _sync_and_clear_cache(stream=None):

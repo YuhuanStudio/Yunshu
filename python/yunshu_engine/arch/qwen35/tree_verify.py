@@ -265,7 +265,7 @@ def _gdn_layer(
         and dv == 128
     ):
         # the out projection's group sums come out of the same kernel
-        from yunshu_engine import tree_glue
+        from yunshu_engine.arch.qwen35 import tree_glue
 
         out = tree_glue.norm_gate_lane(y, z, layer.norm, hv)
     else:
@@ -722,7 +722,7 @@ def _shared_plan(tail_start: int, groups: int):
 def _add_rms(shape, h, r, norm):
     """Residual add + RMSNorm. The fast tree's lane projections take their
     input group sums from the norm kernel, which saves one launch per norm."""
-    from yunshu_engine import tree_glue
+    from yunshu_engine.arch.qwen35 import tree_glue
 
     if (
         getattr(shape, "fast_glue", False)
@@ -754,7 +754,7 @@ def _tree_attention_fused(
 
     ``shared_partials`` (``_tile_partials`` without the K / V arguments) and ``tail_kv`` (keys, values,
     meta for the tail copy) let an int8 cache supply its own prefix kernel and a dequantized tail slice."""
-    from yunshu_engine import tree_glue
+    from yunshu_engine.arch.qwen35 import tree_glue
 
     h, hkv, d = dims
     w = shape.width

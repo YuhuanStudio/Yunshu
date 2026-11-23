@@ -131,6 +131,29 @@ class RowDrafters:
         return None
 
 
+def _warn_unloaded_head(model_path: str) -> None:
+    """A checkpoint that ships MTP tensors but whose family declares no head (and is no DSpark drafter) runs without
+    drafting: counted and logged, never silent."""
+    import json
+    from pathlib import Path
+
+    from .. import fallbacks
+    from ..mtp_checkpoint import ships_mtp_tensors
+
+    try:
+        if json.loads((Path(model_path) / "config.json").read_text()).get(
+            "dspark_target_layer_ids"
+        ):
+            return
+    except (OSError, ValueError):
+        pass
+    if not ships_mtp_tensors(model_path):
+        return
+    msg = f"{model_path} ships MTP head tensors but no head format loaded them; rows decode without a drafter"
+    logger.warning(msg)
+    fallbacks.record("mtp_head_not_loaded", msg)
+
+
 def build_row_drafters(
     lm: Any,
     model_path: str,
@@ -192,5 +215,7 @@ def build_row_drafters(
                 head = kind.load_head(model_path, lm, mtp_head, head_room_bytes)
                 break
     if draft_lm is None and assistant is None and head is None:
+        if checkpoint_head and mtp_head is None:
+            _warn_unloaded_head(model_path)
         return None
     return RowDrafters(draft_lm, assistant, head)

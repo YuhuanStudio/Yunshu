@@ -15,30 +15,49 @@ from typing import Any
 _MISSING = object()
 
 
+_STASH = "__yunshu_patch_old__"
+
+
 class PatchSet:
+    """Records are (target, name, old). For a loaded instance the target is a weakref and the old value is stashed in the
+    instance's own ``__dict__``: an old bound method or closure of the model then forms a cycle the collector frees, instead
+    of the PatchSet pinning the weights."""
+
     def __init__(self) -> None:
-        # the target is held by a weakref when it is an instance (a loaded model): a model swap must free the weights
         self._saved: list[tuple[Any, str, Any]] = []
 
     @staticmethod
-    def _hold(obj: Any) -> Any:
-        if inspect.isclass(obj) or isinstance(obj, types.ModuleType):
-            return obj
-        try:
-            return weakref.ref(obj)
-        except TypeError:
-            return obj
+    def _is_instance(obj: Any) -> bool:
+        return not (
+            inspect.isclass(obj) or isinstance(obj, types.ModuleType)
+        ) and hasattr(obj, "__dict__")
+
+    def _prune(self) -> None:
+        self._saved = [
+            r
+            for r in self._saved
+            if not (isinstance(r[0], weakref.ref) and r[0]() is None)
+        ]
 
     def setattr(self, obj: Any, name: str, value: Any) -> None:
-        self._saved.append(
-            (
-                self._hold(obj),
-                name,
-                obj.__dict__.get(name, _MISSING)
-                if hasattr(obj, "__dict__")
-                else getattr(obj, name, _MISSING),
-            )
+        self._prune()
+        old = (
+            obj.__dict__.get(name, _MISSING)
+            if hasattr(obj, "__dict__")
+            else getattr(obj, name, _MISSING)
         )
+        target: Any = obj
+        if self._is_instance(obj):
+            try:
+                target = weakref.ref(obj)
+            except TypeError:
+                target = obj
+            else:
+                stash = obj.__dict__.setdefault(_STASH, {})
+                token = object()
+                stash[token] = old
+                old = token
+        self._saved.append((target, name, old))
         setattr(obj, name, value)  # noqa: B010
 
     def restore(self) -> None:
@@ -48,6 +67,7 @@ class PatchSet:
                 obj = obj()
                 if obj is None:
                     continue
+                old = obj.__dict__.get(_STASH, {}).pop(old, _MISSING)
             if old is _MISSING:
                 if hasattr(obj, name):
                     delattr(obj, name)

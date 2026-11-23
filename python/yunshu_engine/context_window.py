@@ -80,6 +80,9 @@ class EmptyPromptError(ValueError):
 def require_non_empty_prompt(prompt_tokens) -> None:
     """Refuse a zero-token prompt before any generation state is built (every serving path)."""
     if not prompt_tokens:
+        from . import engagement
+
+        engagement.count("empty_prompt_refusal")
         raise EmptyPromptError("empty prompt: the request renders to zero tokens")
 
 

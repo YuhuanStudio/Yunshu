@@ -248,6 +248,7 @@ def test_serial_verify_routing_restored_on_error(monkeypatch):
     monkeypatch.setitem(batch_invariant._STATE, "installed", True)
     monkeypatch.setitem(batch_invariant._STATE, "active", True)
     monkeypatch.setitem(omlx._STATE, "row_exact", False)
+    monkeypatch.setitem(batch_invariant._STATE, "providers", omlx.invariant_providers())
     before = qmm._is_armed(), qmm.is_row_exact_armed()
     request = SpecRequest(True)
     request.processors = [object()]
@@ -297,3 +298,22 @@ def test_stock_singleton_prefill_then_dense_verify_representation():
     assert dense.left_padding is None and dense.offset == 2
     assert mx.array_equal(dense.keys[..., :2, :], cache.keys).item()
     assert mx.array_equal(dense.values[..., :2, :], cache.values).item()
+
+
+def test_serial_verify_with_a_family_that_has_no_one_row_arming(monkeypatch):
+    """The shared module arms only what the family's providers declare (here nothing): the invariant kernels switch off
+    for the block and come back, and no family module is imported."""
+    from yunshu_engine import constrained_spec as cs
+    from yunshu_engine.kernels import batch_invariant
+
+    bare = batch_invariant.Providers(
+        qmm=object(), pack_projections=lambda *a: 0, packed_linear=object()
+    )
+    monkeypatch.setitem(batch_invariant._STATE, "installed", True)
+    monkeypatch.setitem(batch_invariant._STATE, "active", True)
+    monkeypatch.setitem(batch_invariant._STATE, "providers", bare)
+    request = SpecRequest(True)
+    request.processors = [object()]
+    with cs.exact_verify(request):
+        assert not batch_invariant._STATE["active"] and cs._SERIAL_VERIFY
+    assert batch_invariant._STATE["active"] and not cs._SERIAL_VERIFY

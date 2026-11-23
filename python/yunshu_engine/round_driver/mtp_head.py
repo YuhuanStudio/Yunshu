@@ -28,6 +28,7 @@ from typing import Any, cast
 
 import mlx.core as mx
 
+from ..mtp_checkpoint import MTP_STAGE_KEY
 from .generic import _trimmable
 from .ngram import LAST_HIDDEN, NgramDrafter
 
@@ -37,7 +38,7 @@ _NO_PROPOSER = object()
 MAX_BLOCK = 4  # drafts per window (the head is trained for one: deeper chains reuse it autoregressively)
 DEFAULT_DRAFTS = 2  # drafts per window when YUNSHU_MTP_BLOCK_SIZE is unset (upstream's runtime default block of 3)
 FEED_CHUNK = 256  # positions per catch-up forward (bounds the head's activation peak after a long cool-down)
-_KEY = re.compile(r"^(?P<prefix>(?:.*\.)?)mtp\.(?P<stage>\d+)\.(?P<rest>.+)$")
+_KEY = MTP_STAGE_KEY
 
 
 def _config_depth(cfg: dict) -> int:

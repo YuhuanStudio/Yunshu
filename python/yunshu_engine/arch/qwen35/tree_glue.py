@@ -184,7 +184,7 @@ def add_rms_lane(a, b, norm):
     """``(a + b, rms_norm(a + b), lane group sums)``; the first two are omlx's
     fused kernel's bytes, the sums the lane xsum kernel's bits. The sums are
     registered for the lane projections that read ``normed``."""
-    from .kernels.tensorfold import lane_qmm as q
+    from yunshu_engine.kernels.tensorfold import lane_qmm as q
 
     if "add_rms" not in _KERNELS:
         _KERNELS["add_rms"] = mx.fast.metal_kernel(
@@ -262,7 +262,7 @@ def norm_gate_lane_source(eps):
 def norm_gate_lane(y, z, norm, hv):
     """The GDN output norm and gate; returns the out-projection input, whose lane
     group sums are registered for the projection that reads it."""
-    from .kernels.tensorfold import lane_qmm as q
+    from yunshu_engine.kernels.tensorfold import lane_qmm as q
 
     eps = float(norm.eps)
     key = ("norm_gate", eps)

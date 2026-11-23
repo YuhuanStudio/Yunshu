@@ -13,7 +13,7 @@ from __future__ import annotations
 import inspect
 import logging
 from collections import deque
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from typing import Any
 
 import mlx.core as mx
@@ -210,6 +210,11 @@ def invariant_request(request) -> bool:
     )
 
 
+def _restore_serial(value: bool) -> None:
+    global _SERIAL_VERIFY
+    _SERIAL_VERIFY = value
+
+
 @contextmanager
 def exact_verify(request=None, guide=None):
     """Constrained/logprob rows use serial arithmetic, including non-winning logits.
@@ -235,30 +240,23 @@ def exact_verify(request=None, guide=None):
     ):
         yield
         return
-    from yunshu_engine.kernels import omlx
-    from yunshu_engine.kernels.omlx import qwen35_verify_qmm as qmm
-
+    providers = batch_invariant._STATE["providers"]
     active = batch_invariant._STATE["active"]
     serial = _SERIAL_VERIFY
-    row_exact = omlx._STATE.get("row_exact", False)
-    armed, exact_armed = qmm._is_armed(), qmm.is_row_exact_armed()
-    batch_invariant.set_active(False)
-    omlx._STATE["row_exact"] = True
-    qmm.set_verify_qmm_armed(True, row_exact=True)
-    _SERIAL_VERIFY = True
-    if request is not None:
-        if not request.serial_verify_rounds:
-            logger.info(
-                "Serial target-row verify engaged: row_exact=True invariant=False"
-            )
-        request.serial_verify_rounds += 1
-    try:
+    with ExitStack() as restore:
+        restore.callback(batch_invariant.set_active, active)
+        batch_invariant.set_active(False)
+        if providers.serial_scope:
+            restore.enter_context(providers.serial_scope())
+        restore.callback(_restore_serial, serial)
+        _SERIAL_VERIFY = True
+        if request is not None:
+            if not request.serial_verify_rounds:
+                logger.info(
+                    "Serial target-row verify engaged: row_exact=True invariant=False"
+                )
+            request.serial_verify_rounds += 1
         yield
-    finally:
-        batch_invariant.set_active(active)
-        _SERIAL_VERIFY = serial
-        omlx._STATE["row_exact"] = row_exact
-        qmm.set_verify_qmm_armed(armed or exact_armed, row_exact=exact_armed)
 
 
 class ConstraintGuide:

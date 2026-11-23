@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Any
 
@@ -46,11 +47,14 @@ _STATE: dict = {"installed": False, "active": True, "providers": None}
 class Providers:
     """The family's verify kernels this module routes through (the caller names its family; nothing here imports
     an arch package): ``qmm`` the verify-qmm module (``sg8_eligible``, ``vk_qmm_sg8``, ``_add_rms_eligible``,
-    ``add_rms_norm``), ``pack_projections`` the NAX repack entry, ``packed_linear`` the module holding ``PackedLinear``."""
+    ``add_rms_norm``), ``pack_projections`` the NAX repack entry, ``packed_linear`` the module holding ``PackedLinear``,
+    ``serial_scope`` a context manager that arms the family's one-row (row-exact) verify arithmetic and restores the
+    previous arming on exit (None: the family has no separate one-row arming)."""
 
     qmm: Any
     pack_projections: Callable[..., int]
     packed_linear: Any
+    serial_scope: Callable[[], AbstractContextManager[None]] | None = None
 
 
 def set_active(active: bool) -> None:

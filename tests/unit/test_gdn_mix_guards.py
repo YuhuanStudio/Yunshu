@@ -55,6 +55,21 @@ def test_the_fused_norm_guard_is_the_certified_head_dim():
     assert {1, 128, 2048} <= set(tokens)
 
 
+def test_the_served_installs_route_to_the_fused_kernels():
+    # the fused kernels are real differences from the stock op: the served installs call them under the gates
+    # and fall back to the stock __call__ / _normalize_qk outside them; a converged install fails here
+    conv = _served_source("install_fused_conv")
+    assert "fused_conv_silu(state, mixed_qkv, self.conv1d.weight)" in conv
+    assert "return original(self, inputs, mask=mask, cache=cache, **kwargs)" in conv
+    norm = _served_source("install_norm_scale")
+    assert (
+        "fused_norm_scale(q, inverse=True), fused_norm_scale(k, inverse=False)" in norm
+    )
+    assert "return original(self, q, k)" in norm
+    for name in ("fused_conv_silu", "fused_norm_scale"):
+        assert "mx.fast.metal_kernel(" in _served_source(name), name
+
+
 def test_reorder_width_one_is_certified_with_the_general_kernel():
     src = (ROOT / "python/yunshu_engine/arch/qwen35/dflash_plan.py").read_text()
     fn = next(

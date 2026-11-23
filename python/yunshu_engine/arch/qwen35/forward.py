@@ -120,7 +120,6 @@ def logits(language_model: Any, hidden: mx.array) -> mx.array:
 def _float_head(module: Any) -> bool:
     """A plain floating-point Linear / Embedding head (an unquantized checkpoint): the only kind whose
     R-row GEMM is not row-invariant and therefore needs the per-row loop."""
-    import mlx.nn as nn
 
     return type(module) in (nn.Linear, nn.Embedding)
 

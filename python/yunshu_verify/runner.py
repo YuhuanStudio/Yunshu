@@ -146,8 +146,9 @@ def judge_process_swap(out: Outcome, before: int | None, after: int | None) -> O
 def judge_known_gap(cell: Cell, ctx: Ctx, out: Outcome) -> Outcome:
     """A strict expected failure: the model lists ``cell:<id>`` in ``known_gaps`` (catalog). The cell's FAIL is then INCONCLUSIVE (a named engine
     gap, never green); its PASS is a FAIL: the gap closed, so the entry must go and the cell becomes required. INFRA and N/A are untouched."""
+    gaps = (getattr(ctx, "model", None) or {}).get("known_gaps") or ()
     key = f"cell:{cell.id}"
-    if key not in ((getattr(ctx, "model", None) or {}).get("known_gaps") or ()):
+    if key not in gaps:
         return out
     if out.status == "FAIL":
         return Outcome(
