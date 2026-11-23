@@ -10,8 +10,8 @@ known-bad input that must fail.
 from __future__ import annotations
 
 import dataclasses
-import functools
 import datetime
+import functools
 import json
 import sys
 from pathlib import Path

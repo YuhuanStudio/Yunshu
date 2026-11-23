@@ -926,7 +926,9 @@ def test_spec_catalog_rows_and_exclusions_agree():
         assert e["dir"] == d and "chat" in e["traits"], mid
         assert e["cand_env"] == ["YUNSHU_NGRAM_DEFAULT=1"], mid
     assert catalog_entry("qwen2.5-7b-instruct-4bit")["engine"] == "LLM"
-    assert "ESTREAM F3" in catalog_entry("deepseek-v4-flash")["blocked_env"][0]
+    assert "blocked_env" not in catalog_entry(
+        "deepseek-v4-flash"
+    )  # the head fits with streamed experts
     ids = {e.pattern for e in coverage.load_exclusions()}
     assert "setting:YUNSHU_GENERIC_HEAD=*" in ids
     assert (
@@ -1082,10 +1084,6 @@ def test_spec_stages_refuse_mixing_blocked_head_and_no_spec_off(
     tmp_path, repo, monkeypatch, capsys
 ):
     for extra, msg in (
-        (
-            dict(model="deepseek-v4-flash", cand_env=["YUNSHU_GENERIC_HEAD=on"]),
-            "ESTREAM F3",
-        ),
         (dict(no_spec_off=True), "needs the spec-off arm"),
         (dict(suite="identity,gspec_speed"), "run alone"),
     ):

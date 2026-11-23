@@ -46,6 +46,13 @@ owner = "line-verify2"
 expires = 2026-12-31
 
 [[exclude]]
+id = "setting:YUNSHU_GENERIC_HEAD=*"
+kind = "unimplemented-gap"
+reason = "measured once by ab --suite spec on deepseek-v4-flash (modv2-dspark-spec3: identity equal, free prose slower, so the head stays opt-in); no catalog stage sets it by default, so a regression is caught only by a manual spec run"
+owner = "gspec"
+expires = 2026-12-31
+
+[[exclude]]
 id = "setting:YUNSHU_KV_QUANT_BITS=*"
 kind = "unit-tested"
 reason = "every documented KV quantization width selects its decode format; the test runs each of the six values"
