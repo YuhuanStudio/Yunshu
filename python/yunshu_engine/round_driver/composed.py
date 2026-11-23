@@ -6,12 +6,15 @@ Each method calls ``adapter.stages.<name>(self, ...)`` when that stage is set, e
 
 from __future__ import annotations
 
+import logging
 import types
 from typing import Any
 
 from ..arch.adapter import FamilyAdapter
 from ..blocks.bind import BoundBlocks, bind_plan
 from .layer import Drafters, _LayerBase
+
+_log = logging.getLogger(__name__)
 
 
 class ComposedLayer(_LayerBase):
@@ -36,15 +39,25 @@ class ComposedLayer(_LayerBase):
     def bind_blocks(self, plan: Any = None) -> BoundBlocks:
         """Bind the adapter's listed blocks from the layer plan (built from the model when not given). Runs in the
         constructor for an adapter with ``binds``, after the adapter's ``init``."""
+        import time
+
         from ..arch import plan_build
         from ..blocks.decoder import decoder_layers
 
         cfg = plan_build.text_config(self.lm)
         layers = decoder_layers(self.lm)
+        t0 = time.perf_counter()
         try:
             if plan is None:
                 plan = plan_build.build_plan(self.lm, cfg)
+            t1 = time.perf_counter()
             self.bound = bind_plan(layers, plan, cfg, self.adapter.binds)
+            _log.info(
+                "plan build %.1f ms, bind %.1f ms (%d layers)",
+                (t1 - t0) * 1000.0,
+                (time.perf_counter() - t1) * 1000.0,
+                len(layers),
+            )
         except Exception as exc:  # a model the probes cannot walk keeps its own forward
             from .. import fallbacks
 

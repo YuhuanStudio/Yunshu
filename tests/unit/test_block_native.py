@@ -228,3 +228,18 @@ def test_install_mlp_swaps_bound_layers_and_restore_undoes_it():
     assert layers[0].mlp is mlps[0]
     handle.restore()
     assert layers[0].mlp is mlps[0]
+
+
+def test_the_wrapper_reads_the_modules_plain_attributes_without_a_getattr_call():
+    import mlx.nn as nn
+
+    from yunshu_engine.blocks.native import BlockedAttention
+
+    class Own(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.n_heads = 4
+            self.scale = 0.5
+
+    wrapper = BlockedAttention(Own(), None, 0)
+    assert wrapper.__dict__["n_heads"] == 4 and wrapper.__dict__["scale"] == 0.5
