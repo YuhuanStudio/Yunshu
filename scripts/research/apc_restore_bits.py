@@ -11,7 +11,7 @@ solo/burst test (conc_probe.body, salt 200+i), and compares:
 Every cache component is flattened to named native arrays (keys/values up to the offset, recurrent states, pooled rows,
 pending window); the first differing name is the root cause. Exits 1 when R != A or the tail differs.
 
-usage: apc_restore_bits.py --model DIR [--n 1500] [--salts 204,205] [--cut 1472] [--routed-split] [--json OUT]
+usage: apc_restore_bits.py --model DIR [--n 1500] [--salts 204,205] [--cut 1472] [--json OUT]
 (goes through gpuq: the real checkpoint runs on the M5)
 """
 
@@ -131,23 +131,19 @@ def main() -> int:
     ap.add_argument("--n", type=int, default=1500)
     ap.add_argument("--salts", default="204,205")
     ap.add_argument("--cut", type=int, default=1472)
-    ap.add_argument("--routed-split", action="store_true")
     ap.add_argument("--json")
     a = ap.parse_args()
     import mlx.core as mx
     from mlx_vlm.models.cache import make_prompt_cache
 
-    from yunshu_engine import settings
     from yunshu_engine.apc_manager import YunshuAPCManager
     from yunshu_engine.engine import Engine as VLMEngine
     from yunshu_engine.kernels import gdn_prefill
     from yunshu_engine.round_driver.generic import apc_view
 
-    settings.set_override("YUNSHU_SPLIT_ROUTED", bool(a.routed_split))
     engine = VLMEngine(a.model)
     engine.load()
     lm = engine._model.language_model
-    print("split: " + str(getattr(lm, "_yunshu_split_generic", None)), flush=True)
     print("mlinear row invariance: " + json.dumps(mlinear_check(lm)), flush=True)
 
     def prefill(cache, ids, spans, at=0):

@@ -6,7 +6,7 @@ import mlx.core as mx
 from yunshu_engine.blocks import span
 from yunshu_engine.engine import Engine
 from yunshu_engine.kernels import gdn_prefill
-from yunshu_engine.round_driver import generic, probe
+from yunshu_engine.round_driver import probe
 
 
 def test_prefill_and_tail_scopes_take_the_stamped_bit():
@@ -18,13 +18,6 @@ def test_prefill_and_tail_scopes_take_the_stamped_bit():
     with gdn_prefill.prefill_scope(False):
         assert not span.split_active()
     assert not span.split_active()
-
-
-def test_generic_prefill_scope_follows_the_stamp_alone():
-    with generic._prefill_scope(True):
-        assert span.split_active()
-    with generic._prefill_scope(False):
-        assert not span.split_active()
 
 
 def test_segment_carries_the_stamp():

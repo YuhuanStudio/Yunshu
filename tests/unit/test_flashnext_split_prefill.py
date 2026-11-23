@@ -240,29 +240,3 @@ def test_a_family_without_the_hook_gets_no_split_chain(monkeypatch) -> None:
     )
     assert "split_prefill" not in (kernels or {})
     assert not any(c in ("hooks", "nax_raw") for c in calls)
-
-
-def test_the_generic_route_reports_its_split_label_to_the_engine() -> None:
-    """The route that returns no kernels dict still tells the engine whether split-invariant prefill engaged."""
-    from yunshu_engine import serving_kernels
-
-    for label in ("generic-split", None):
-
-        class _Hooks:
-            own_forward = False
-
-            def install_split_prefill(self, lm):
-                return label
-
-        hooks = _Hooks()
-        serving_kernels.install(
-            SimpleNamespace(language_model=_lm()),
-            {},
-            drafter=None,
-            draft_kind="",
-            spec_family=False,
-            model_path="",
-            tokenizer=None,
-            hooks=hooks,
-        )
-        assert hooks.split_label == label

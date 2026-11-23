@@ -65,25 +65,3 @@ def test_the_fused_gdn_gates_follow_the_segment_bit_alone(monkeypatch):
     with span.split_scope(True):
         normalize(_Fake(), _Q(), _Q())
     assert "gdn_norm_scale_head_dim" in fallbacks.counts()
-
-
-def test_the_generic_split_installs_follow_the_segment_bit_in_the_prefill_body():
-    """split_attn / split_ops / split_stock gate on split_projection(): the same truth table as the old in_prefill() in
-    every state the generic layer enters (no scope, prefill body, tail), and the plan-stamped body too."""
-    assert not gdn_prefill.split_projection()
-    with gdn_prefill.prefill_scope(True):
-        assert gdn_prefill.in_prefill() and gdn_prefill.split_projection()
-    with gdn_prefill.tail_scope(True):
-        assert not gdn_prefill.in_prefill() and not gdn_prefill.split_projection()
-    with span.split_scope(
-        True
-    ):  # a segment the plan stamps: no global switch, no prefill scope
-        assert gdn_prefill.split_projection() and not gdn_prefill.in_prefill()
-
-
-def test_no_split_install_reads_the_prefill_scope_flag():
-    import pathlib
-
-    root = pathlib.Path(__file__).resolve().parents[2] / "python/yunshu_engine/kernels"
-    for name in ("split_attn.py", "split_ops.py", "split_stock.py"):
-        assert "in_prefill" not in (root / name).read_text(), name

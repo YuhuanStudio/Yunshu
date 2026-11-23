@@ -122,35 +122,19 @@ def row_adapter(lm: Any, row: Any):
     return bank.use(adapter)
 
 
-def _call(
-    lm: Any, row: Any, *args, prefill: bool = False, split: bool = False, **kwargs
-):
-    """The upstream call with this row's model state swapped in and saved back after. ``prefill``: a prompt span, run
-    inside the split-invariant prefill scope when the family installed it (kernels/split_stock.py)."""
+def _call(lm: Any, row: Any, *args, **kwargs):
+    """The upstream call with this row's model state swapped in and saved back after."""
     state: RowState = row.state
     for name in STATE_ATTRS:
         if hasattr(lm, name):
             setattr(lm, name, state.saved.get(name))
     try:
-        with (
-            row_adapter(lm, row),
-            _prefill_scope(split) if prefill else contextlib.nullcontext(),
-        ):
+        with row_adapter(lm, row):
             return lm(*args, **kwargs)
     finally:
         for name in STATE_ATTRS:
             if hasattr(lm, name):
                 state.saved[name] = getattr(lm, name)
-
-
-def _prefill_scope(split: bool):
-    if not split:
-        return contextlib.nullcontext()
-    from yunshu_engine.kernels import gdn_prefill
-
-    return gdn_prefill.prefill_scope(
-        True
-    )  # the plan stamped the segment split-invariant
 
 
 @dataclass
@@ -406,12 +390,7 @@ def _keep_tail(row: Any, rows: mx.array) -> None:
 
 
 def prefill(
-    lm: Any,
-    row: Any,
-    start: int,
-    end: int,
-    only: PrefillOnly | None = None,
-    split: bool = False,
+    lm: Any, row: Any, start: int, end: int, only: PrefillOnly | None = None
 ) -> mx.array | None:
     """Prompt positions ``[start, end)`` of ``row`` through the model; ``[1, V]`` logits of the last
     prompt position when the span ends the prompt, else None.
@@ -445,8 +424,6 @@ def prefill(
             row,
             mx.array(row.req.ids[start:stop], dtype=mx.int32)[None],
             cache=row.cache,
-            prefill=True,
-            split=split,
             inputs_embeds=feats.embeds[:, start:stop],
             n_to_process=stop - start,
             **extra,
@@ -470,8 +447,6 @@ def prefill(
         row,
         mx.array(row.req.ids[n - 1 : n], dtype=mx.int32)[None],
         cache=row.cache,
-        prefill=True,
-        split=split,
         inputs_embeds=feats.embeds[:, n - 1 : n],
         logits_to_keep=1,
         **extra,

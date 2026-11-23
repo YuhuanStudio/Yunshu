@@ -18,15 +18,6 @@ from pathlib import Path
 from yunshu_engine import settings
 
 EVIDENCE = {
-    "YUNSHU_SPLIT_ROUTED": (
-        "split_prefill",
-        "pending",
-        [
-            "tests/unit/test_generic_split_types.py (structure gate, flag read, load-time log)",
-            "settings.py decide: glm5 8-row burst vs solo identity",
-        ],
-        "Open: rows 4-7 of an 8-row burst differ from solo at ctx 1500 with the split on (SCOPE P-2.1-glm5-burst).",
-    ),
     "YUNSHU_QWEN4_LANE": (
         "lane",
         "partial",

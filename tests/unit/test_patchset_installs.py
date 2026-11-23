@@ -148,20 +148,6 @@ def _fresh_state(mod):
             "_normalize_qk",
         ),
         (
-            "split_ops",
-            "install_tiles",
-            "uninstall_tiles",
-            "mlx_vlm.models.linear",
-            "tiled_linear",
-        ),
-        (
-            "split_attn",
-            "install",
-            "uninstall",
-            "mlx_vlm.models.base",
-            "scaled_dot_product_attention",
-        ),
-        (
             "lane_layers",
             "install",
             "uninstall",

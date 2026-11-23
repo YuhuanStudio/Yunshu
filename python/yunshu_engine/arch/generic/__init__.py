@@ -13,8 +13,8 @@ MANIFEST: dict[F, Support] = {
     F.KV_INT8: yes(
         "int8 rows dequantize through DequantKVCache for the upstream forward"
     ),
-    F.SPLIT_INVARIANT_PREFILL: yes(
-        "gemma4 / glm5_next / deepseek_v4: projections at the full-chunk stock arithmetic (kernels/split_stock.py); other model_types stay on the upstream prefill"
+    F.SPLIT_INVARIANT_PREFILL: no(
+        "the generic layer runs the model's own stock prefill: the split (padding to the stock floor) was measured and deleted, its warm TTFT cost was too high"
     ),
     F.REPLAY_SLOTS: no("no replay capture for upstream caches"),
     F.SLOT_DECODE: no(

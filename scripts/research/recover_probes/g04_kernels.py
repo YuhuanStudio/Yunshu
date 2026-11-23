@@ -34,15 +34,6 @@ PROBES = [
         note="lane kernel vs quantized_matmul GB/s at M=1,2 (rolled-tile fallback) on the 27B projection shapes; same_bits_as_default in the jsonl. The script has no 8-bit shapes (prefillk-172 not covered)",
     ),
     Probe(
-        key="kern-nax-dense",
-        rows=("prefillk-429", "vendordocs-vendored-7"),
-        minutes=20,
-        mem_gb=10,
-        argv=("python", "scripts/research/nax_dense_check.py", "--model", F27),
-        engage=(r"\d+ distinct shapes", r"tile=\S+ equal=True", r"complete: true"),
-        note="NAX dense tile vs stock matmul, bit identity at every M plus speed, on M5 (stands in for the missing lead/probe naxdecode probe)",
-    ),
-    Probe(
         key="kern-nax-gather",
         rows=("prefillk-429", "vendordocs-vendored-7"),
         minutes=20,

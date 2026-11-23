@@ -100,13 +100,6 @@ def in_prefill_math() -> bool:
     return _PREFILL.get() or _TAIL.get()
 
 
-def enable_for_family() -> None:
-    """The master GDN switch on for the family being loaded (the generic layer's split install has no GDN install of
-    its own). Whether prompt segments run split-invariant is the segment bit, not a switch here."""
-    if scope.put("gdn_enabled", True):
-        _STATE["enabled"] = True
-
-
 def _bind(key: str, switch: str, unset=scope.BASE) -> None:
     def put(value, _k=switch):
         _STATE[_k] = value

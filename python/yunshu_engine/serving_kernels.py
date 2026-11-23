@@ -120,8 +120,8 @@ def _route_own_forward(c: _Setup) -> None:
 
 
 def _route_none(c: _Setup) -> None:
-    # the generic layer: a family that declares split-invariant prefill installs it here (None: upstream prefill)
-    c.split_label = c.hooks.install_split_prefill(c.lm)
+    # the generic layer: the model's own forward, no served kernels and no split-invariant prefill
+    c.split_label = None
 
 
 def _route_verify_stack(c: _Setup) -> None:

@@ -4,7 +4,7 @@ Random q/k/v of a family's attention shape (``--heads/--kv-heads/--dim``). The w
 the cut run computes the rows [c, n) as a second call whose keys are what the cache holds: all earlier keys for a full layer, the
 last ``window - 1`` for a sliding layer (the rotating cache), with the mask built the way mlx-vlm builds it (array). Each variant
 is compared row for row with the whole call: ``stock`` (the keys as the cache returns them), ``aligned`` (zero keys prepended so the
-first key sits on a multiple of 64: ``split_attn``), for cuts on 64 boundaries. Exit 1 when an ``aligned`` or full-layer cell differs.
+first key sits on a multiple of 64), for cuts on 64 boundaries. Exit 1 when an ``aligned`` or full-layer cell differs.
 
 usage: sdpa_split_probe.py [--n 1400] [--cuts 64,576,704,1024] [--window 512] [--heads 8] [--kv-heads 2] [--dim 256]
 """

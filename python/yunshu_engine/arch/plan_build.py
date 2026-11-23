@@ -65,26 +65,22 @@ def plan_alignment(lm: Any, cfg: Any = None) -> int:
 
 
 # The block kinds the installed split-invariant prefill kernels cover (DESIGN section 2): a family's split install
-# (``LoadHooks.install_split_prefill`` / ``gdn_prefill.enable_for_family``) pads every projection to its calibrated floor, runs
+# (``LoadHooks.install_split_prefill``) pads every projection to its calibrated floor, runs
 # the recurrence / attention at the long kernels' arithmetic and cuts prompts on 64-aligned checkpoints, whatever block
-# runs. A KV compressor is not span invariant (SCOPE P-2.1-dsv4-compress) and an unsupported block is never covered.
+# runs. Only the Qwen3.5 and Flash-Next installs remain (the generic-layer split was deleted 2026-11-24, so its window / MLA
+# kinds are no longer claimed); an unsupported block is never covered.
 SPLIT_COVERED: frozenset[tuple[str, str]] = frozenset(
     {
         ("attention", "gated_delta"),
         ("attention", "gated_qk_norm_gqa"),
         ("attention", "qk_norm_gqa"),
         ("attention", "plain_gqa"),
-        ("attention", "sliding_window_attention"),
-        ("attention", "mla_attention"),
         ("mlp", "swiglu_dense"),
         ("mlp", "geglu_dense"),
         ("mlp", "swiglu_fused_dense"),
         ("mlp", "routed_moe"),
         ("kv", "recurrent_state"),
         ("kv", "slot_ragged"),
-        ("kv", "rotating_window"),
-        ("kv", "mla_latent"),
-        ("kv", "mla_latent_indexed"),
     }
 )
 

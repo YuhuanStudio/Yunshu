@@ -1297,7 +1297,7 @@
     },
     "split_invariant_prefill": {
       "module": "python/yunshu_engine/arch/qwen35/hooks.py",
-      "what": "Split-invariant prefill declared by the family (LoadHooks.install_split_prefill): the last prompt row keeps the prefill forward, so a cache-hit prompt equals a cold prefill; the Qwen3.5 patch lives behind the hook, the shared prefill kernels split only when it returns a label",
+      "what": "Split-invariant prefill declared by the family (LoadHooks.install_split_prefill): the last prompt row keeps the prefill forward, so a cache-hit prompt equals a cold prefill; the Qwen3.5 packed layer and Flash-Next install it, the generic layer does not (measured and deleted 2026-11-24)",
       "cells": {
         "batch": {
           "s": "engaged",
@@ -1314,16 +1314,8 @@
           "why": "Qwen3.5 packed layer; the Flash-Next side of this cell is the flashnext architecture column (missing)"
         },
         "generic": {
-          "s": "missing",
-          "why": "a cache hit (or a mid-prompt checkpoint cut) does not equal the plain prefill on the generic families. Decision 2026-11-23: sliding-window families (gemma4) keep the stock prefill for good (the split costs +36% warm TTFT at 8K and +27% at 32K, paired A/B modv2-b29-split-windowed; the windowed branch and YUNSHU_SPLIT_WINDOWED are deleted); routed-expert MoE (glm5) has the split behind YUNSHU_SPLIT_ROUTED; the decide measurement (identity, concurrent vs solo, warm TTFT at ctx 1500 / 8K, flag on vs off) runs on the real streamed checkpoint as modv2-glm5-routed; closes when that flag is decided",
-          "owner": "modv2",
-          "impact": "high",
-          "absent": [
-            [
-              "python/yunshu_engine/arch/generic/__init__.py",
-              "install_split_prefill"
-            ]
-          ]
+          "s": "na",
+          "why": "Decision 2026-11-24, measured: the generic layer runs the model's own stock prefill. The split (every projection padded to the stock full-chunk floor, 64-row checkpoints) was built for it and deleted: sliding-window gemma4 warm TTFT +35.6% at 8K / +26.8% at 32K for -1% cold (A/B modv2-b29-split-windowed); routed-expert glm5 warm TTFT 0.28 -> 2.93 s at 1K and 0.098 -> 2.03 s at 8K (the tail rows padded to the floor read the streamed experts) for -18% / -38% cold (A/B modv2-glm5-routed). A mid-prompt cut on the generic families therefore keeps the model's own span arithmetic (tiny-generic / gemma4 split_cuts_equal_cold stay declared known gaps)."
         }
       }
     },
@@ -1552,12 +1544,8 @@
     "python/yunshu_engine/blocks/kv.py": "ragged_kv",
     "python/yunshu_engine/kernels/ragged_attention.py": "ragged_kv",
     "python/yunshu_engine/kernels/nax_prefill.py": "prefill_kernels",
-    "python/yunshu_engine/kernels/nax_dense.py": "prefill_kernels",
     "python/yunshu_engine/kernels/nax_gather.py": "prefill_kernels",
     "python/yunshu_engine/kernels/nax_raw.py": "prefill_kernels",
-    "python/yunshu_engine/kernels/split_stock.py": "prefill_kernels",
-    "python/yunshu_engine/kernels/split_ops.py": "prefill_kernels",
-    "python/yunshu_engine/kernels/split_attn.py": "prefill_kernels",
     "python/yunshu_engine/kernels/gdn_prefill.py": "prefill_kernels",
     "python/yunshu_engine/kernels/lane_virtual.py": "virtual-GPU lane variants",
     "python/yunshu_engine/kernels/int_code_linear.py": "packed integer-code linear",
@@ -1679,7 +1667,6 @@
     "YUNSHU_ANE_FFN_TRACE": "ane_ffn_split",
     "YUNSHU_GRAMMAR_PREWARM": "grammar_prewarm",
     "YUNSHU_SDPA_CHUNK": "sdpa_chunk_pre_nax",
-    "YUNSHU_SPLIT_ROUTED": "split_invariant_prefill",
     "YUNSHU_PLE_STORAGE": "ple_ssd_rows",
     "YUNSHU_PLE_ROWS_DIR": "ple_ssd_rows",
     "YUNSHU_GENERIC_HEAD": "draft_family_coverage",
@@ -1687,10 +1674,10 @@
     "YUNSHU_ESTREAM_CONTEXT_TOKENS": "expert_stream",
     "YUNSHU_ESTREAM_LAYER_MAJOR": "expert_stream"
   },
-  "gap_budget": 2,
-  "gap_budget_reason": " 3 -> 2 (O23-6): draft_vocab@batch engaged with the measured exclusion draft-vocab-multi-row-mtp (multi-row use is neutral). Left: draft_family_coverage@generic (blocked on memory), split_invariant_prefill@generic (blocked on SPLIT). 2 -> 4 (NAX census 2026-11-19, lead request): nax_linear@batch and @generic are recorded gaps (Flash-Next dense conversion belongs to slice K; drafters, MTP head, vision tower and generic stock paths need a kernel trace or a conversion). 4 -> 2 (NAX trace 2026-11-19): nax_linear@batch and @generic are measured exclusions (stock MLX dispatches NAX at every prefill-size op); the Flash-Next column keeps one gap (narrow-N tails, slice K).",
-  "gap_budget_all": 111,
-  "gap_budget_all_reason": "counts every gap cell; shrinks to 0 (REFACTOR). 130 -> 103 (OMNI-4): the omni_speech column re-judged against the driver-row code: 43 -> 16 gap cells (9 engaged, 18 moved to na, 13 missing and 3 partial stay with updated reasons) 103 -> 111 (no code-only engaged claims): 8 omni_speech cells with no run evidence are partial until an Omni run shows their counter.",
+  "gap_budget": 1,
+  "gap_budget_reason": "2 -> 1 (MODV2 2026-11-24):  3 -> 2 (O23-6): draft_vocab@batch engaged with the measured exclusion draft-vocab-multi-row-mtp (multi-row use is neutral). Left: draft_family_coverage@generic (blocked on memory), split_invariant_prefill@generic (blocked on SPLIT). 2 -> 4 (NAX census 2026-11-19, lead request): nax_linear@batch and @generic are recorded gaps (Flash-Next dense conversion belongs to slice K; drafters, MTP head, vision tower and generic stock paths need a kernel trace or a conversion). 4 -> 2 (NAX trace 2026-11-19): nax_linear@batch and @generic are measured exclusions (stock MLX dispatches NAX at every prefill-size op); the Flash-Next column keeps one gap (narrow-N tails, slice K).",
+  "gap_budget_all": 110,
+  "gap_budget_all_reason": "counts every gap cell; shrinks to 0 (REFACTOR). 130 -> 103 (OMNI-4): the omni_speech column re-judged against the driver-row code: 43 -> 16 gap cells (9 engaged, 18 moved to na, 13 missing and 3 partial stay with updated reasons) 103 -> 111 (no code-only engaged claims): 8 omni_speech cells with no run evidence are partial until an Omni run shows their counter. 111 -> 110 (MODV2 2026-11-24): split_invariant_prefill@generic closed by deleting the generic split stack (measured warm TTFT cost).",
   "settings_categories": [
     "speculative",
     "engine",

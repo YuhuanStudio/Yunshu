@@ -11,7 +11,7 @@ PY=/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python
 H=/Volumes/P5Plus/yunshu-build/agentload-home-$TAG; mkdir -p "$H" "$OUT"
 PORT=18995
 export HOME=$H YUNSHU_HOME=$H/.yunshu YUNSHU_APC_DISK=0 YUNSHU_CONSOLE=0 YUNSHU_DEBUG_ROUTES=1 YUNSHU_AUTH_DISABLED=true PYTHONPATH=$TREE/python
-if [ -n "${P3_VARIANT:-}" ]; then SERVE=("$PY" "$SCRIPTS/p3_variant_serve.py"); else SERVE=("$PY" -m yunshu_cli); fi
+SERVE=("$PY" -m yunshu_cli)
 "${SERVE[@]}" serve -m "$MODEL_DIR" --port $PORT > "$OUT/server-$TAG.log" 2>&1 &
 SRV=$!
 trap 'kill -9 $SRV 2>/dev/null; wait $SRV 2>/dev/null || true; rm -rf "${H:?}/.yunshu/cache"' EXIT
