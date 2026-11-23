@@ -3768,14 +3768,15 @@ class RealtimeSession:
                 )
             elif not asr_found:
                 # Native-omni realtime: the unified model consumes the RAW user
-                # audio (already stashed above) and produces its own transcript in
-                # the response. A separate ASR engine is OPTIONAL here — its absence
-                # is normal, not an error. The user turn just won't carry a
-                # pre-transcribed text item (the omni reply still answers the speech).
-                logger.debug(
-                    "No ASR engine, but native-omni realtime is on — using raw "
-                    "audio as the speech-in (no input transcript)."
+                # audio (already stashed above). A separate ASR engine is OPTIONAL
+                # here. The user turn is announced as an audio item (OpenAI: a null
+                # transcript), and when the session asked for input transcription the
+                # Thinker that hears the audio also writes the words down, delivered
+                # later as input_audio_transcription.completed.
+                await self._announce_omni_user_audio(
+                    _user_item_id, _prev_item_id, audio_data
                 )
+                _item_created = True
         except Exception as e:
             logger.error(f"ASR error in realtime session: {e}", exc_info=True)
         finally:
@@ -3784,6 +3785,82 @@ class RealtimeSession:
                     os.unlink(tmp_path)
 
         return _item_created
+
+    async def _announce_omni_user_audio(
+        self, item_id: str, previous_item_id: str | None, pcm: bytes
+    ) -> None:
+        """Native-omni speech-in: the user's audio turn as a conversation item (transcript null), and the Thinker's
+        transcript of it as a background task when ``input_audio_transcription`` is configured."""
+        item = ConversationItem(
+            item_id=item_id,
+            item_type="message",
+            role="user",
+            content=[{"type": "input_audio", "transcript": None}],
+        )
+        item.status = "completed"
+        self.conversation.add_item(item)
+        await self.send_event(
+            _event(
+                "conversation.item.created",
+                previous_item_id=previous_item_id,
+                item=item.to_dict(),
+            )
+        )
+        if self.session.input_audio_transcription is None:
+            return
+        rate = (
+            8000
+            if "g711" in str(getattr(self.session, "input_audio_format", "")).lower()
+            else 24000
+        )
+        task = asyncio.create_task(self._omni_transcribe(item, bytes(pcm), rate))
+        tasks = self.__dict__.setdefault("_lane_tasks", set())
+        tasks.add(task)
+        task.add_done_callback(tasks.discard)
+
+    async def _omni_transcribe(self, item: ConversationItem, pcm: bytes, rate: int) -> None:
+        """The words of one committed audio turn from the omni Thinker, as the transcription events of the spec."""
+        path: str | None = None
+        try:
+            from .omni import _get_omni_engine
+
+            path = _write_pcm16_wav(pcm, rate)
+            text = await _get_omni_engine().transcribe(path)
+            if not text:
+                return
+            for part in item.content:
+                if isinstance(part, dict) and part.get("type") == "input_audio":
+                    part["transcript"] = text
+            await self.send_event(
+                _event(
+                    RealtimeEvent.CONVERSATION_ITEM_INPUT_AUDIO_TRANSCRIPTION_COMPLETED,
+                    item_id=item.item_id,
+                    content_index=0,
+                    transcript=text,
+                )
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001 - a failed transcript must not end the session
+            logger.warning("omni input transcription failed: %s", e, exc_info=True)
+            await self.send_event(
+                _event(
+                    "conversation.item.input_audio_transcription.failed",
+                    item_id=item.item_id,
+                    content_index=0,
+                    error={
+                        "type": "server_error",
+                        "code": "transcription_failed",
+                        "message": str(e)[:200],
+                    },
+                )
+            )
+        finally:
+            if path is not None:
+                import os
+
+                with contextlib.suppress(OSError):
+                    os.unlink(path)
 
     async def _handle_output_audio_buffer_clear(self, event: dict) -> None:
         """``output_audio_buffer.clear``: cut the audio of the response being spoken (the

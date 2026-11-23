@@ -290,7 +290,9 @@ def _omni_media_cache(c: Ctx):
 # ── Realtime voice, cascade: speech in -> ASR -> chat model -> TTS -> speech out ─────────
 
 
-def _voice_turn(c: Ctx, path: str, pcm: bytes, modalities=("audio",)):
+def _voice_turn(
+    c: Ctx, path: str, pcm: bytes, modalities=("audio",), transcribe: bool = False
+):
     with c.ws(path + f"?model={c.model}") as ws:
         first = json.loads(ws.recv(timeout=60))
         expect(
@@ -302,6 +304,12 @@ def _voice_turn(c: Ctx, path: str, pcm: bytes, modalities=("audio",)):
             if path == "/realtime"
             else {"type": "realtime", "output_modalities": list(modalities)}
         )
+        if transcribe:  # OpenAI: input transcription is opt-in
+            tr = {"model": "gpt-4o-transcribe"}
+            if path == "/realtime":
+                sess["input_audio_transcription"] = tr
+            else:
+                sess["audio"] = {"input": {"transcription": tr}}
         ws.send(
             json.dumps(
                 {
@@ -325,9 +333,19 @@ def _voice_turn(c: Ctx, path: str, pcm: bytes, modalities=("audio",)):
             )
         ws.send(json.dumps({"type": "input_audio_buffer.commit"}))
         ws.send(json.dumps({"type": "response.create"}))
-        return _ws_events(
-            ws, lambda e: e.get("type") in ("response.done", "error"), timeout=600
-        )
+        seen: set[str] = set()
+
+        def done(e):
+            t = e.get("type", "")
+            if t == "error":
+                return True
+            if t == "response.done":
+                seen.add("response")
+            if "input_audio_transcription" in t:  # completed or failed: arrives beside the reply
+                seen.add("transcript")
+            return "response" in seen and (not transcribe or "transcript" in seen)
+
+        return _ws_events(ws, done, timeout=600)
 
 
 def _audio_bytes(evs) -> int:
@@ -350,15 +368,16 @@ def _spoken_text(evs) -> str:
     )
 
 
-def _realtime_voice(c: Ctx, require_transcript_word: bool):
+def _realtime_voice(c: Ctx, require_transcript_word: bool, transcribe: bool = False):
     pcm = wav_pcm16(_speech(c))
     for path in ("/v1/realtime", "/realtime"):
-        evs = _voice_turn(c, path, pcm)
+        evs = _voice_turn(c, path, pcm, transcribe=transcribe)
         types = [e["type"] for e in evs]
         errs = [e for e in evs if e["type"] == "error"]
         expect(not errs, f"{path}: error events {json.dumps(errs[:1])[:300]}")
         expect("input_audio_buffer.committed" in types, f"{path}: no committed {types}")
-        expect(types[-1] == "response.done", f"{path}: {types[-6:]}")
+        expect("response.done" in types, f"{path}: {types[-6:]}")  # a transcript may follow it
+        done_ev = next(e for e in evs if e["type"] == "response.done")
         nb = _audio_bytes(evs)
         expect(
             nb > 24000,
@@ -375,11 +394,11 @@ def _realtime_voice(c: Ctx, require_transcript_word: bool):
             "audio_bytes": nb,
             "input_transcript": heard[:80],
             "spoken": _spoken_text(evs)[:120],
-            "status": evs[-1]["response"].get("status"),
+            "status": done_ev["response"].get("status"),
         }
         expect(
-            evs[-1]["response"].get("status") in ("completed", "incomplete"),
-            f"{path}: status {evs[-1]['response'].get('status')}",
+            done_ev["response"].get("status") in ("completed", "incomplete"),
+            f"{path}: status {done_ev['response'].get('status')}",
         )
 
 
@@ -557,7 +576,8 @@ def _omni_speech_stream(c: Ctx):
     served=True,
 )
 def _realtime_voice_native(c: Ctx):
-    _realtime_voice(c, require_transcript_word=False)
+    # OpenAI: input transcription is opt-in; the Thinker that hears the audio writes the words down
+    _realtime_voice(c, require_transcript_word=True, transcribe=True)
     # native speech-in: the spoken question is answered from the raw audio
     pcm = wav_pcm16(_speech(c))
     evs = _voice_turn(c, "/v1/realtime", pcm)

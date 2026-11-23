@@ -396,7 +396,7 @@ class OmniEngine:
         async for item in self._iter_driver(conv, spk, tmax, cancel):
             yield item
 
-    def _prepare_driver(self, conv: list[dict]):
+    def _prepare_driver(self, conv: list[dict], with_tap: bool = True):
         """On the MLX thread: the Thinker row's inputs (prompt ids, prompt kwargs, speech tap) for one turn."""
         import mlx.core as mx
 
@@ -419,7 +419,7 @@ class OmniEngine:
             )
             if mi.get(k) is not None
         }
-        tap = speech_tap_for(self.model, ids)
+        tap = speech_tap_for(self.model, ids) if with_tap else None
         pkw = None
         if mm:
             if not self._runner.busy():
@@ -436,6 +436,55 @@ class OmniEngine:
             }
             mx.eval(list(pkw.values()))
         return input_ids, ids, pkw, tap
+
+    async def transcribe(
+        self,
+        audio_path: str,
+        max_new_tokens: int = 256,
+        cancel: threading.Event | None = None,
+    ) -> str:
+        """The words spoken in ``audio_path``, from the Thinker that already hears audio (a driver row, no speech tap, no Talker)."""
+        import mlx.core as mx
+        from mlx_lm.generate import generation_stream
+
+        await self.aload()
+        loop = asyncio.get_running_loop()
+        ex = getattr(self._runner, "_executor", None) or self._get_executor()
+        conv = [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "audio", "audio": audio_path},
+                    {"type": "text", "text": _TRANSCRIBE_PROMPT},
+                ],
+            }
+        ]
+
+        def _prep():
+            with mx.stream(generation_stream):
+                return self._prepare_driver(conv, with_tap=False)
+
+        _, ids, pkw, _ = await loop.run_in_executor(ex, _prep)
+        stops = set(
+            self._runner.stop_tokens or {int(self.model.config.im_end_token_id)}
+        )
+        text = _ThinkerText(self.processor, stops)
+
+        def _run() -> str:
+            out: list[str] = []
+            for t in self._runner.iter_tokens(
+                ids,
+                max_tokens=max_new_tokens,
+                temperature=0.0,
+                prompt_kwargs=pkw,
+                cancel_event=cancel,
+                allow_draft=False,
+            ):
+                out.append(text.feed(int(t)))
+            out.append(text.finish())
+            return "".join(out).strip()
+
+        return await asyncio.to_thread(_run)
 
     async def _iter_driver(
         self,
@@ -619,6 +668,9 @@ class _ThinkerText:
         self._held = None
         self._detok.finalize()
         return out + str(self._detok.last_segment)
+
+
+_TRANSCRIBE_PROMPT = "Transcribe the audio verbatim. Output only the spoken words."
 
 
 def _load_videos(conv: list[dict]) -> list[dict]:

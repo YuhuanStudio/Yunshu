@@ -1134,9 +1134,12 @@ def cmd_omni(a):
                 res["cascade_log_tail"] = srv.log_tail(30)
                 srv.kill()
     res.pop("_out")
-    want = {n for n, c in rc.REGISTRY.items() if c.needs in (needs, "cascade")}
-    if a.mode == "native":
-        want.discard("realtime_voice_cascade")
+    # native mode runs one Qwen3-Omni server: the cascade checks (ASR + TTS beside a chat model) belong to the small mode
+    want = {
+        n
+        for n, c in rc.REGISTRY.items()
+        if c.needs == needs or (a.mode == "small" and c.needs == "cascade")
+    }
     if only:
         want &= only
     res["missing_checks"] = sorted(
