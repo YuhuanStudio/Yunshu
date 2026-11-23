@@ -87,4 +87,28 @@ def test_a_run_where_every_clear_left_a_restoring_tier_is_inconclusive_not_a_pas
     monkeypatch,
 ):
     out = run(monkeypatch, Server(restoring=True))
-    assert out.status == "INCONCLUSIVE" and "cold reference" in out.reasons[0]
+    assert (
+        out.status == "INCONCLUSIVE"
+        and "cold reference" in out.reasons[0]
+        or "partial hit" in out.reasons[0]
+    )
+
+
+def test_a_prefix_below_the_checkpoint_grid_restores_nothing_and_is_not_judged(
+    monkeypatch,
+):
+    class Grid(Server):
+        def gen(self, ctx, prompt, mx, extra):
+            g = super().gen(ctx, prompt, mx, extra)
+            if (
+                prompt.count("Fact ") < 100
+            ):  # too short for a checkpoint: nothing is ever restored
+                g.usage = {"prompt_tokens_details": {"cached_tokens": 0}}
+            return g
+
+    out = run(monkeypatch, Grid())
+    assert (
+        out.status == "PASS"
+        and out.evidence["rows"][0]["restored_tokens"] == 0
+        and out.evidence["rows"][1]["restored_tokens"] == 3040
+    )

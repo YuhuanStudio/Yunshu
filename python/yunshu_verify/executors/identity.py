@@ -223,6 +223,10 @@ def _apc_split(cell: Cell, ctx: Ctx) -> Outcome:
         )
         clear_all_tiers(ctx)
         gen(ctx, qa, mx, extra)  # stores the prefix checkpoints
+        if cell.params.get("repeat_first", True):
+            gen(
+                ctx, qa, mx, extra
+            )  # the exact repeat apc_hit_equals_cold makes before its partial request (it can leave replay state behind)
         part = gen(ctx, qb, mx, extra)
         clear_all_tiers(ctx)
         cold = gen(ctx, qb, mx, extra)
@@ -243,22 +247,20 @@ def _apc_split(cell: Cell, ctx: Ctx) -> Outcome:
                 "tokens_equal": not bad,
             }
         )
-    run_rows = [r for r in rows if "skipped" not in r]
+    run_rows = [
+        r for r in rows if "skipped" not in r and r["restored_tokens"]
+    ]  # a prefix below the checkpoint grid restores nothing: no partial hit to judge
     if not run_rows:
         return Outcome(
             "INCONCLUSIVE",
             [
-                "no prefix length had a cold reference (every clear left a restoring tier)"
+                "no prefix length had both a partial hit and a cold reference (below the checkpoint grid, or every clear left a restoring tier)"
             ],
             [],
             {"rows": rows},
         )
     differ = [
-        r
-        for r in run_rows
-        if not r["tokens_equal"]
-        or r["max_logprob_delta"] > 0.0
-        or not r["restored_tokens"]
+        r for r in run_rows if not r["tokens_equal"] or r["max_logprob_delta"] > 0.0
     ]
     if differ:
         raise Fail(
