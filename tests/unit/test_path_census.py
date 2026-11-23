@@ -299,11 +299,6 @@ REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
         "the fused tree verify attention on a shared plan, the DFlash fast-tree path (fast_glue shapes up to FUSED_ROWS); bit-equal to the unfused attention on the shape grid (test_tree_attention_fused_parity)",
         "tests/unit/test_tree_attention_fused_parity.py",
     ),
-    "yunshu_engine/arch/qwen35/forward.py::_attention_mix": (
-        "1 attention",
-        "prefill / single-row attention on a KVCache: T==1 is stock sdpa and T>1 runs stock sdpa per block on the absolute block grid; SDPA's bits follow its query count, so the T==1 branch cannot fold into the block path (test_slot_attention_routes)",
-        "tests/unit/test_slot_attention_routes.py",
-    ),
     "yunshu_engine/blocks/kv.py::slot_attention": (
         "1 attention",
         "dense-layer rows on Slots: bf16 is stock sdpa per window position (a position's bits equal a lone decode), int8 is the ragged per_head kernel; two bit contracts selected by KV format (test_slot_attention_routes)",

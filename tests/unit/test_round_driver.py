@@ -581,7 +581,7 @@ def test_short_prompts_do_not_wait_out_a_long_prefill(tiny, monkeypatch):
 
 
 def test_single_segment_projection_is_not_copied():
-    from yunshu_engine.arch.qwen35 import forward as fw
+    from yunshu_engine.blocks import mlp as fw
 
     mx = pytest.importorskip("mlx.core")
     out = mx.ones((1, 4, 3))

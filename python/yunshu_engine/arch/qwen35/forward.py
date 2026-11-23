@@ -20,25 +20,7 @@ from typing import Any, cast
 import mlx.core as mx
 import mlx.nn as nn
 
-from yunshu_engine.blocks.mlp import _cat, _project
 from yunshu_engine.blocks.span import Segment
-
-EVAL_EVERY = 4  # layers between evaluations of a prefill forward
-PROFILE: dict[str, float] | None = None  # research: stage name -> synchronized seconds
-_T = [0.0]
-
-
-def _tick(name: str, *arrays) -> None:
-    """With PROFILE set, evaluate ``arrays`` and charge the wall time since the
-    last tick to ``name`` (adds a sync per stage; timing probes only)."""
-    if PROFILE is None:
-        return
-    import time
-
-    mx.eval(*arrays)
-    now = time.perf_counter()
-    PROFILE[name] = PROFILE.get(name, 0.0) + now - _T[0]
-    _T[0] = now
 
 
 def supports(language_model: Any) -> bool:
@@ -61,41 +43,6 @@ def _known_mlp(mlp: Any) -> bool:
         hasattr(mlp, n)
         for n in ("gate", "switch_mlp", "shared_expert", "shared_expert_gate", "top_k")
     )
-
-
-def _attention_mix(attn, q, k, v, seg: Segment, cache) -> mx.array:
-    T = seg.length
-    queries, keys, values, gate, _ = attn._prepare_projected_qkv(
-        q, k, v, cache, None, None, None
-    )
-    if T == 1:
-        out = mx.fast.scaled_dot_product_attention(
-            queries, keys, values, scale=attn.scale, mask=None
-        )
-    else:
-        # SDPA's bits follow its query count, so the queries go through in
-        # blocks on the absolute ``seg.block`` grid (a span's edge cuts a
-        # block): a token's attention is the same whatever span it prefilled in.
-        n = int(keys.shape[2])
-        start = n - T
-        parts = []
-        b0 = start
-        while b0 < n:
-            blk = seg.long_block if b0 >= seg.long_from else seg.block
-            b1 = min((b0 // blk + 1) * blk, n)
-            parts.append(
-                mx.fast.scaled_dot_product_attention(
-                    queries[:, :, b0 - start : b1 - start],
-                    keys[:, :, :b1],
-                    values[:, :, :b1],
-                    scale=attn.scale,
-                    mask="causal",
-                )
-            )
-            b0 = b1
-        out = parts[0] if len(parts) == 1 else mx.concatenate(parts, axis=2)
-    out = out.transpose(0, 2, 1, 3).reshape(1, T, -1)
-    return out * mx.sigmoid(gate)
 
 
 def _gdn_mix(layer, qkv, z, b, a, cache) -> mx.array:
@@ -148,86 +95,11 @@ def _gdn_mix(layer, qkv, z, b, a, cache) -> mx.array:
     return cast(mx.array, layer.norm(out, z).reshape(1, S, -1))
 
 
-def _slices(segments: list[Segment]) -> list[tuple[int, int]]:
-    out, at = [], 0
-    for s in segments:
-        out.append((at, at + s.length))
-        at += s.length
-    return out
-
-
 def _mlp(mlp, x: mx.array, spans: list[tuple[int, int]], lane: list[bool]) -> mx.array:
     # the layer's MLP block (blocks/mlp.py): routed experts run per segment, dense SwiGLU per projection
     from yunshu_engine.blocks.mlp import block_for
 
     return block_for(mlp).packed(x, spans, lane)
-
-
-def forward(
-    language_model: Any, segments: list[Segment], *, capture_ids=(), captured=None
-) -> mx.array:
-    """Run prompt ``segments`` through the decoder in one packed forward;
-    returns the final-norm hidden states ``[N, D]`` in segment order.
-
-    Every weight-bearing op runs once per segment, so a segment's hidden
-    states depend only on its own tokens and caches (never on which prompts
-    share the step); the layer loop stays outside so a lane projection
-    untiles its weight once for all segments of the step."""
-    model = language_model.model
-    spans = _slices(segments)
-    lane = [seg.lane for seg in segments]
-    tokens = mx.concatenate([s.tokens for s in segments]).astype(mx.int32)
-    x = model.embed_tokens(tokens)[None]
-    if PROFILE is not None:
-        import time
-
-        mx.eval(x)
-        _T[0] = time.perf_counter()
-    for i, layer in enumerate(model.layers):
-        xn = layer.input_layernorm(x)
-        if layer.is_linear:
-            g = layer.linear_attn
-            qkv, z = (
-                _project(g.in_proj_qkv, xn, spans, lane),
-                _project(g.in_proj_z, xn, spans, lane),
-            )
-            b, a = (
-                _project(g.in_proj_b, xn, spans, lane),
-                _project(g.in_proj_a, xn, spans, lane),
-            )
-            _tick("gdn_proj", qkv, z, b, a)
-            parts = [
-                _gdn_mix(g, qkv[:, s:e], z[:, s:e], b[:, s:e], a[:, s:e], seg.cache[i])
-                for seg, (s, e) in zip(segments, spans, strict=True)
-            ]
-            _tick("gdn_mix", *parts)
-            r = _project(g.out_proj, _cat(parts), spans, lane)
-            _tick("gdn_out", r)
-        else:
-            at = layer.self_attn
-            q = _project(at.q_proj, xn, spans, lane)
-            k, v = (
-                _project(at.k_proj, xn, spans, lane),
-                _project(at.v_proj, xn, spans, lane),
-            )
-            _tick("attn_proj", q, k, v)
-            parts = [
-                _attention_mix(at, q[:, s:e], k[:, s:e], v[:, s:e], seg, seg.cache[i])
-                for seg, (s, e) in zip(segments, spans, strict=True)
-            ]
-            _tick("attn_mix", *parts)
-            r = _project(at.o_proj, _cat(parts), spans, lane)
-            _tick("attn_out", r)
-        h = x + r
-        x = h + _mlp(layer.mlp, layer.post_attention_layernorm(h), spans, lane)
-        _tick("mlp", x)
-        if captured is not None and i in capture_ids:
-            captured.append(x[0])
-        # transient stock weights are freed every few layers (the graph would
-        # otherwise hold every layer's)
-        if i % EVAL_EVERY == EVAL_EVERY - 1:
-            mx.eval(x)
-    return cast(mx.array, model.norm(x)[0])
 
 
 DENSE_LANE_ROWS = (
@@ -317,4 +189,4 @@ def _float_head(module: Any) -> bool:
     return type(module) in (nn.Linear, nn.Embedding)
 
 
-__all__ = ["forward", "lane_forward", "logits", "supports"]
+__all__ = ["lane_forward", "logits", "supports"]

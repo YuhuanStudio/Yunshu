@@ -167,10 +167,8 @@ def test_every_allow_entry_has_a_reason() -> None:
 def test_mlp_block_fused_moe_comes_from_the_registered_provider(monkeypatch) -> None:
     import pytest
 
-    from yunshu_engine.arch.qwen35 import forward
     from yunshu_engine.blocks import mlp as blocks_mlp
 
-    assert forward._project is blocks_mlp._project and forward._cat is blocks_mlp._cat
     monkeypatch.setitem(
         blocks_mlp._PROVIDERS, "fused_moe", None
     )  # restored at teardown

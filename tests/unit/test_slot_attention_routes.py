@@ -1,10 +1,9 @@
 """PU-4 I-5 (design first): which (T, rows, KV format) reaches which attention kernel today, pinned as source facts.
 
-The six census entries are not six copies of one operation; they sit on different bit contracts:
+The five census entries are not five copies of one operation; they sit on different bit contracts:
 
 | entry | cache | T | kernel |
 |---|---|---|---|
-| forward._attention_mix | one-row KVCache, prefill / decode | 1 | stock sdpa; T>1: stock sdpa per block on the absolute block grid (split-invariant prefill) |
 | blocks/kv._attention | one-row dense-lane KVCache (B==1, L <= window) | <= window | dense_lane_attention, else stock sdpa |
 | blocks/kv.dense_lane_attention | one-row KVCache | <= window | ragged tile (D==256, G<=8, tile_ready) else ragged auto |
 | blocks/kv.slot_attention | Slots (dense layer rows) | any | bf16: stock sdpa per window position; int8: ragged per_head |
@@ -62,12 +61,3 @@ def test_ragged_decode_attention_groups_wide_windows_by_eight_and_requires_tile(
     assert "if T <= TILE_TOKENS:" in f
     assert 'if impl != "tile" or T > MAX_WINDOW:' in f
     assert "for g in range(0, T, TILE_TOKENS):" in f
-
-
-def test_prefill_attention_mix_blocks_on_the_absolute_grid():
-    f = _fn("arch/qwen35/forward.py", "_attention_mix")
-    assert (
-        "if T == 1:" in f
-        and "blk = seg.long_block if b0 >= seg.long_from else seg.block" in f
-    )
-    assert "b1 = min((b0 // blk + 1) * blk, n)" in f and 'mask="causal"' in f

@@ -1,5 +1,5 @@
 """Do prefill span plans give the same bits? Hidden states of one prompt run as
-spans of 512 / 1024 / 2048 / whole through ``round_driver.forward``, compared
+spans of 512 / 1024 / 2048 / whole through the served ``lane_forward``, compared
 bitwise per layer prefix (first layer count where plans differ).
 
     python scripts/research/probe_span_bits.py <ckpt> --length 4096
@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
 
 def run(lm, ids, span, layers):
-    from yunshu_engine.arch.qwen35.forward import forward
+    from yunshu_engine.arch.qwen35.forward import lane_forward
     from yunshu_engine.blocks.span import Segment
 
     inner = lm.model
@@ -26,8 +26,8 @@ def run(lm, ids, span, layers):
         cache = lm.make_cache()
         outs = []
         for s in range(0, len(ids), span):
-            h = forward(
-                lm, [Segment(cache, mx.array(ids[s : s + span], dtype=mx.int32))]
+            h = lane_forward(
+                lm, Segment(cache, mx.array(ids[s : s + span], dtype=mx.int32))
             )
             mx.eval(h)
             outs.append(h)
