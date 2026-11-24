@@ -267,9 +267,13 @@ def execute(
         sample = (
             hostmem.sample()
         )  # M27: host swap and available memory before every cell
-        prev = (ctx.notes.get("hostmem") or [None])[-1]
-        ctx.notes.setdefault("hostmem", []).append({"cell": cell.id, **sample})
-        stopped = stopped or hostmem.check(sample, prev)
+        history = ctx.notes.setdefault("hostmem", [])
+        prev = history[-1] if history else None
+        baseline = (
+            history[0] if history else sample
+        )  # the host's own state when the run began
+        history.append({"cell": cell.id, **sample})
+        stopped = stopped or hostmem.check(sample, prev, baseline=baseline)
         if (
             stopped
         ):  # swapping host: this and every later cell is INFRA, not a measurement

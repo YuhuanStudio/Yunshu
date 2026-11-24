@@ -72,12 +72,21 @@ def sample(run=_run) -> dict:
 
 
 def check(
-    s: dict, prev: dict | None = None, limit_gb: float = SWAP_LIMIT_GB
+    s: dict,
+    prev: dict | None = None,
+    limit_gb: float = SWAP_LIMIT_GB,
+    baseline: dict | None = None,
 ) -> str | None:
-    """The reason a cell must not run: host swap above the limit while the host is under pressure NOW (low available memory, or pages swapped
-    out since ``prev``). Swap that is merely still allocated from an earlier burst is recorded, not a stop."""
+    """The reason a cell must not run: swap this run added above the limit while the host is under pressure NOW (low available memory, or
+    pages swapped out since ``prev``). ``baseline`` is the host's first sample of the session: swap another job already holds (a shared M3)
+    or an earlier burst left allocated is recorded, not a stop; only growth since the baseline counts."""
     swap = s.get("swap_gb")
-    if swap is None or swap <= limit_gb:
+    if swap is None:
+        return None
+    base = (baseline or {}).get("swap_gb")
+    if base is not None:
+        swap = swap - base
+    if swap <= limit_gb:
         return None
     avail = s.get("avail_gb")
     grew = (
@@ -86,5 +95,5 @@ def check(
         and s["swapouts"] > prev["swapouts"]
     )
     if (avail is not None and avail < AVAIL_MIN_GB) or grew:
-        return f"host swap {swap:.1f} GB > {limit_gb:g} GB and the host is swapping now (available {avail} GB{', pages swapped out since the last sample' if grew else ''}): the cell would measure swapping, not the engine"
+        return f"host swap grew {swap:.1f} GB > {limit_gb:g} GB since the run started and the host is swapping now (available {avail} GB{', pages swapped out since the last sample' if grew else ''}): the cell would measure swapping, not the engine"
     return None

@@ -968,16 +968,46 @@ def test_swapping_host_makes_every_cell_infra_not_a_measurement(monkeypatch):
     monkeypatch.setattr(
         hostmem,
         "sample",
-        lambda: {"t": 0.0, "swap_gb": 12.0, "avail_gb": 3.0, "swapouts": 1},
+        lambda it=iter([1.0, 12.0, 12.0]): {
+            "t": 0.0,
+            "swap_gb": next(it),
+            "avail_gb": 3.0,
+            "swapouts": 1,
+        },
     )
     ev, ctx = [], Ctx()
     plan = runner.Plan(
         [Cell("a", ("x",), "L1", "http_case"), Cell("b", ("x",), "L1", "http_case")], []
     )
     st = runner.execute(plan, ctx, ev.append, run_id="r", session_id="s", model="m")
-    assert st == ["INFRA", "INFRA"] and calls == []  # nothing ran
-    assert "host swap 12.0 GB" in ev[0]["reasons"][0]
-    assert [h["swap_gb"] for h in ctx.notes["hostmem"]] == [12.0, 12.0]
+    assert st == ["PASS", "INFRA"] and calls == [
+        "a"
+    ]  # the first cell was clean, swap then grew 11 GB
+    assert "host swap grew 11.0 GB" in ev[1]["reasons"][0]
+    assert [h["swap_gb"] for h in ctx.notes["hostmem"]] == [1.0, 12.0]
+
+
+def test_swap_another_job_already_holds_does_not_stop_this_run(monkeypatch):
+    """A shared M3: 12 GB of swap and little free memory from another job's run, constant through ours: not ours to refuse."""
+    from yunshu_verify import hostmem
+
+    calls = []
+    monkeypatch.setattr(
+        executors, "executor", lambda kind: lambda c, ctx: calls.append(c.id)
+    )
+    n = iter(range(10))
+    monkeypatch.setattr(
+        hostmem,
+        "sample",
+        lambda: {"t": 0.0, "swap_gb": 12.0, "avail_gb": 3.0, "swapouts": next(n)},
+    )
+    plan = runner.Plan(
+        [Cell("a", ("x",), "L1", "http_case"), Cell("b", ("x",), "L1", "http_case")], []
+    )
+    st = runner.execute(
+        plan, Ctx(), lambda e: None, run_id="r", session_id="s", model="m"
+    )
+    assert st == ["PASS", "PASS"] and calls == ["a", "b"]
 
 
 def test_a_quiet_host_runs_the_cells(monkeypatch):
@@ -1150,7 +1180,15 @@ def test_stale_swap_on_an_idle_host_is_recorded_not_a_stop_but_active_swapping_i
     )  # negative control: pages went out since the last sample
     assert "swapping now" in hostmem.check(
         {"swap_gb": 12.0, "avail_gb": 3.0, "swapouts": 1}
-    )
+    )  # no baseline: all of it counts
+    assert (
+        hostmem.check(
+            {"swap_gb": 12.0, "avail_gb": 3.0, "swapouts": 5},
+            {"swapouts": 1},
+            baseline={"swap_gb": 11.0},
+        )
+        is None
+    )  # 1 GB grown since the run began
     assert hostmem.check({"swap_gb": 1.0, "avail_gb": 1.0, "swapouts": 9}) is None
     assert hostmem.parse_swapouts("Swapins: 1.\nSwapouts: 42.\n") == 42
     assert hostmem.sample()["swapouts"] is not None  # the real vm_stat
