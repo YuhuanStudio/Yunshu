@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.middleware.response_cache import ResponseCacheMiddleware
 
 
@@ -29,6 +30,7 @@ class _App:
     def __init__(self, cache):
         self.state = _State()
         self.state.response_cache = cache
+        self.state.registry = registry()
 
 
 def _scope(app, body: bytes, path: str = "/v1/chat/completions"):
@@ -76,10 +78,8 @@ BODY = json.dumps(
 
 
 def test_hit_then_generation_change_misses(monkeypatch):
-    from yunshu_gateway import engine as engine_mod
-
     gen = {"v": "g1"}
-    monkeypatch.setattr(engine_mod, "engine_generation", lambda: gen["v"])
+    monkeypatch.setattr(registry(), "generation", lambda: gen["v"])
     calls: list = []
     cache = FakeCache()
     app = _App(cache)

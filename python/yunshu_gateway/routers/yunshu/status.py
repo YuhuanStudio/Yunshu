@@ -13,7 +13,6 @@ from yunshu_engine.version import yunshu_version
 
 from ...auth_guard import check_permission as _check_permission
 from ...console_contracts import HistoryPage, SpecAggregate
-from ...engine import get_display_model_id, get_engine, get_model_manager
 from ...x_yunshu import BOOT_ID, live_decode_rate, recent_rates, registry
 from .snapshot import (
     STARTED,
@@ -33,8 +32,9 @@ logger = logging.getLogger(__name__)
 @router.get("/yunshu/status")
 async def status(request: Request) -> dict:
     """Everything an operator or a client wants to know before sending a big request."""
+    engine_registry = request.app.state.registry
     _check_permission(request, "can_infer")
-    reqs = _requests()
+    reqs = _requests(engine_registry)
     phases: dict[str, int] = {}
     for r in reqs:
         phases[r["phase"]] = phases.get(r["phase"], 0) + 1
@@ -54,7 +54,7 @@ async def status(request: Request) -> dict:
         "pid": os.getpid(),
         "observe": _observe_on(),
         "load_error": getattr(request.app.state, "load_error", None),
-        "models": _models(),
+        "models": _models(engine_registry),
         "memory": _memory(),
         "requests": {
             "active": len(reqs),
@@ -66,7 +66,7 @@ async def status(request: Request) -> dict:
         },
         "last": registry.last(),
         "orphans": _orphans(),
-        "gpu": _gpu_busy(),
+        "gpu": _gpu_busy(engine_registry),
         "optimizations": engagement.snapshot(),  # {name: {count, last_ms}}: proof an optimization ran (yunshu_engine/engagement.py)
         "throughput": {
             "window_s": 60,
@@ -140,10 +140,15 @@ async def history(
 async def memory_ledger(request: Request) -> dict:
     """Unified memory by owner (weights, prefix cache, MLX cache, residual), peak, limits and
     OS pressure / swap. Every figure comes from a counter; unknown is null."""
+    engine_registry = request.app.state.registry
     _check_permission(request, "can_infer")
     from ... import memory_ledger as _ledger
 
-    return _ledger.collect(get_model_manager(), get_engine(), get_display_model_id())
+    return _ledger.collect(
+        engine_registry.model_manager,
+        engine_registry.get_engine(),
+        engine_registry.display_model_id,
+    )
 
 
 @router.get("/yunshu/host")

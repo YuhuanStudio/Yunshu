@@ -610,7 +610,7 @@ def _setup_engine(monkeypatch):
     """Set up a mock engine for endpoint tests."""
     monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
     from tests.support.engine_stub import loaded_engine
-    from yunshu_gateway.engine import set_engine
+    from tests.support.gateway_registry import set_engine
 
     engine = loaded_engine("claude-3")
     set_engine(engine)
@@ -632,7 +632,7 @@ class TestAnthropicEndpoint:
         the loaded model under ANY requested name — like /chat/completions and
         /v1/responses — so a real Claude SDK model id resolves to the one loaded model
         instead of 404-ing. The 404 path is therefore the no-global-engine case.)"""
-        from yunshu_gateway.engine import set_engine
+        from tests.support.gateway_registry import set_engine
 
         set_engine(None)  # simulate multi-model: no single-model global engine
         client = _client()
@@ -1097,7 +1097,7 @@ class TestAnthropicStreamingStopSequence:
 def test_dict_result_with_stop_string_reports_stop_sequence(monkeypatch):
     """An Engine-style dict result (stop string trimmed, flag set) reports stop_reason
     stop_sequence. The detection read getattr(result, ...) on the dict, so it saw nothing."""
-    from yunshu_gateway.engine import set_engine
+    from tests.support.gateway_registry import set_engine
 
     class FakeVLM:
         is_loaded = True

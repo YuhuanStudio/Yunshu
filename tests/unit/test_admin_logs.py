@@ -10,6 +10,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway import log_ring
 from yunshu_gateway.routers import admin_logs
 
@@ -32,6 +33,7 @@ def client(ring, monkeypatch):
         "yunshu_gateway.routers.models._check_permission", lambda *a: None
     )
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(admin_logs.router, prefix="/v1")
     return TestClient(app), ring[1]
 
@@ -165,6 +167,7 @@ def test_logs_need_admin(path, monkeypatch):
     monkeypatch.delenv("YUNSHU_AUTH_DISABLED", raising=False)
     monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(admin_logs.router, prefix="/v1")
     assert TestClient(app).get(path).status_code == 401
     monkeypatch.setenv("YUNSHU_AUTH_TOKEN", "tok")

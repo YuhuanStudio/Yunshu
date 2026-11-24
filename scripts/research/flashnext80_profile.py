@@ -47,8 +47,8 @@ async def run(args):
     from mlx_vlm.models.qwen4_exp import ple_storage as ps
 
     from yunshu_engine import settings
-    from yunshu_engine.types import EngineConfig
     from yunshu_engine.engine import Engine
+    from yunshu_engine.types import EngineConfig
 
     settings.set_override("YUNSHU_APC_MEMORY_GB", 1.0)
     engine = Engine(str(args.model), EngineConfig(prefill_step_size=512))

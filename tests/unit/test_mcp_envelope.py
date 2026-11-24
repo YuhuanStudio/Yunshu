@@ -9,6 +9,7 @@ import asyncio
 import json
 import types
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.routers import (
     mcp as M,  # noqa: N812  # intentional short module alias
 )
@@ -18,6 +19,9 @@ class _FakeRequest:
     def __init__(self, raw: bytes | object):
         self._raw = raw
         self.state = types.SimpleNamespace(rbac_key=None, role="admin")
+        self.app = types.SimpleNamespace(
+            state=types.SimpleNamespace(registry=registry())
+        )
 
     async def json(self):
         if isinstance(self._raw, (bytes, str)):

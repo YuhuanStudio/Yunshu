@@ -7,12 +7,12 @@ reasoning item can take output_index 0."""
 
 from __future__ import annotations
 
-import pytest
-
 import asyncio
 import contextlib
 import json
 import types
+
+import pytest
 
 from yunshu_gateway.routers.responses import ResponsesRequest, _vlm_to_responses
 

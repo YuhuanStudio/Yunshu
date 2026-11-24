@@ -18,10 +18,13 @@ import re
 import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
+
+if TYPE_CHECKING:
+    from ..registry import EngineRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +45,6 @@ from ..anthropic_context_edit import (
 )
 from ..anthropic_context_edit import validate as validate_edits
 from ..auth_guard import check_permission as _check_permission
-from ..engine import get_engine
 from ..error_envelope import EngineStreamError
 from ..memory_refusal import anthropic_prompt_too_long
 from ..request_common import RequestCommon
@@ -398,19 +400,21 @@ def _clamped_thinking_budget(granted: int | None, max_tokens: int) -> int | None
     return min(granted, max(1, max_tokens - 1))
 
 
-def _model_reasons_natively(model: str) -> bool:
+def _model_reasons_natively(registry: EngineRegistry, model: str) -> bool:
     """True when the served model's card says its template reasons natively (opens <think>)."""
     try:
         from ..model_cards import engine_card, find_card
 
-        card = find_card(model) or engine_card(None)
+        card = find_card(registry, model) or engine_card(registry, None)
         return bool(card and card.reasoning.get("supported"))
     except Exception:  # noqa: BLE001 - a card problem must never break serving
         logger.debug("native reasoning lookup failed", exc_info=True)
         return False
 
 
-def _inject_thinking_instruction(messages: list[dict], req) -> bool:
+def _inject_thinking_instruction(
+    registry: EngineRegistry, messages: list[dict], req
+) -> bool:
     """Add the ``<think>`` format instruction a non-native model needs when thinking is enabled.
 
     A model whose template already opens ``<think>`` (card: reasoning.supported) reasons natively and is sent
@@ -420,7 +424,7 @@ def _inject_thinking_instruction(messages: list[dict], req) -> bool:
     th = req.thinking
     if not (isinstance(th, dict) and th.get("type") == "enabled"):
         return False
-    if _model_reasons_natively(req.model):
+    if _model_reasons_natively(registry, req.model):
         return False
     budget = th.get("budget_tokens")
     instruction = (
@@ -645,12 +649,12 @@ def _apply_native_tools(req, engine) -> bool:
     return False
 
 
-def _keeps_mid_system(requested_model: str | None) -> bool:
+def _keeps_mid_system(registry: EngineRegistry, requested_model: str | None) -> bool:
     """Whether the loaded model's message adapter keeps mid-conversation system
     messages in place (see ``keeps_mid_conversation_system``)."""
     from yunshu_engine.message_adapter import keeps_mid_conversation_system
 
-    engine = get_engine()
+    engine = registry.get_engine()
     name = getattr(engine, "model_name", None) if engine is not None else None
     return keeps_mid_conversation_system(
         name if isinstance(name, str) else requested_model
@@ -806,7 +810,9 @@ async def _compact_context(
 
 
 async def _apply_context_management(
-    req: AnthropicMessagesRequest, request: Request | None = None
+    registry: EngineRegistry,
+    req: AnthropicMessagesRequest,
+    request: Request | None = None,
 ) -> tuple[list[dict] | None, dict | None]:
     """Round-tripped compaction blocks, then the request's context edits over its messages.
     (applied_edits | None when none were asked for, compaction | None)."""
@@ -818,7 +824,7 @@ async def _apply_context_management(
     edits = validate_edits(req.context_management)
     count = estimate_tokens
     try:
-        engine = await _resolve_engine(req.model)
+        engine = await _resolve_engine(registry, req.model)
         tok = getattr(engine, "_tokenizer", None)
         if tok is not None:
             count = lambda text: len(tok.encode(text))  # noqa: E731
@@ -1045,14 +1051,17 @@ def _version_error(req: AnthropicMessagesRequest, request: Request):
 async def _begin(req: AnthropicMessagesRequest, request: Request):
     """What every Messages request does before it is prepared: version check, ``clear_at``, sampling
     defaults, context management. ``(early_response | None, applied_edits, compaction)``."""
+    registry = request.app.state.registry
     if (bad := _version_error(req, request)) is not None:
         return bad, None, None
     _apply_clear_at(req)
     from ..sampling_defaults import resolve_sampling
 
-    resolve_sampling(req)
+    resolve_sampling(registry, req)
     try:
-        applied_edits, compaction = await _apply_context_management(req, request)
+        applied_edits, compaction = await _apply_context_management(
+            registry, req, request
+        )
     except ContextEditError as exc:
         return _anthropic_error(400, "invalid_request_error", str(exc)), None, None
     except ContextError as exc:
@@ -1244,13 +1253,14 @@ async def _prepare_message(
     handler again for each generation round with the server tools rewritten as plain
     functions (so the recursion takes the ordinary path below).
     """
+    registry = request.app.state.registry
     from ..sampling_defaults import resolve_sampling
 
-    resolve_sampling(req)
+    resolve_sampling(registry, req)
     _check_permission(request, "can_infer")
     from ..capability_gate import enforce_anthropic
 
-    enforce_anthropic(req)
+    enforce_anthropic(registry, req)
     from ..anthropic_client_tools import fill_client_tool_schemas
     from ..file_refs import FileRefError, has_file_refs, resolve_file_refs
 
@@ -1338,7 +1348,7 @@ async def _prepare_message(
     # prefix hit, but converting them to user text changes request semantics.
     _system_parts: list[str] = []
     _filtered_messages: list[dict] = []
-    _in_place = _keeps_mid_system(req.model)
+    _in_place = _keeps_mid_system(registry, req.model)
     _lead = True
     from yunshu_engine.message_adapter import (
         is_token_counter_message,
@@ -1404,8 +1414,8 @@ async def _prepare_message(
         # reasons natively: enable_thinking/thinking_budget reach its template, and
         # a prompt instruction or regex grammar would only fight it. Models without
         # native reasoning get the instruction (and, without tools, the grammar).
-        _native_reasoning = _model_reasons_natively(req.model)
-        _inject_thinking_instruction(messages, req)
+        _native_reasoning = _model_reasons_natively(registry, req.model)
+        _inject_thinking_instruction(registry, messages, req)
         # Always emit a thinking block (empty placeholder if the model stayed silent):
         # Anthropic returns one whenever thinking={enabled}.
         req._thinking_prompt_injected = True
@@ -1535,7 +1545,7 @@ async def _prepare_message(
 
     # Resolve engine
     try:
-        engine = await _resolve_engine(req.model)
+        engine = await _resolve_engine(registry, req.model)
     except HTTPException as e:
         return JSONResponse(
             status_code=e.status_code,
@@ -1777,27 +1787,26 @@ async def _create_message(
                 _os.unlink(_tf_path)
 
 
-async def _resolve_engine(model_id: str):
+async def _resolve_engine(registry: EngineRegistry, model_id: str):
     """Resolve the engine serving ``model_id``."""
-    engine = get_engine()
+    engine = registry.get_engine()
 
     # Single-model mode serves the loaded model under ANY requested name (placeholder),
     # like /chat/completions and /v1/responses — accept the global engine when it's up
     # instead of 404-ing on a model-id mismatch (e.g. the default "local"). Only fall
-    # through to the model manager (multi-model mode, where get_engine() is None).
+    # through to the model manager (multi-model mode, where registry.get_engine() is None).
     if engine is not None and engine.is_loaded:
         return engine
 
     # Multi-model mode
-    from ..engine import get_engine_for_model
 
     try:
-        engine = await get_engine_for_model(model_id)
+        engine = await registry.get_engine_for_model(model_id)
     except (KeyError, Exception):
         engine = None
 
     if engine is None:
-        if get_engine() is None:
+        if registry.get_engine() is None:
             raise HTTPException(status_code=503, detail="Engine not initialized")
         raise HTTPException(status_code=404, detail=f"Model '{model_id}' not found")
 
@@ -2252,12 +2261,13 @@ async def count_tokens(req: AnthropicCountTokensRequest, request: Request):
     Returns Anthropic-format errors on failure:
       {"type": "error", "error": {"type": "...", "message": "..."}}
     """
+    registry = request.app.state.registry
     _check_permission(request, "can_infer")
     if (bad := _version_error(req, request)) is not None:
         return bad
     _apply_clear_at(req)
     try:
-        _cm_applied, _ = await _apply_context_management(req)
+        _cm_applied, _ = await _apply_context_management(registry, req)
     except ContextEditError as exc:
         return JSONResponse(
             status_code=400,
@@ -2286,11 +2296,11 @@ async def count_tokens(req: AnthropicCountTokensRequest, request: Request):
             )
     if has_documents([m.content for m in req.messages]):
         req, _ = await prepare_documents(
-            req, bool(getattr(get_engine(), "has_vision", False))
+            req, bool(getattr(registry.get_engine(), "has_vision", False))
         )
     fill_client_tool_schemas(req.tools)
     try:
-        engine = await _resolve_engine(req.model)
+        engine = await _resolve_engine(registry, req.model)
     except HTTPException as e:
         return JSONResponse(
             status_code=e.status_code,
@@ -2419,7 +2429,7 @@ async def count_tokens(req: AnthropicCountTokensRequest, request: Request):
     # input_tokens reflects what /messages actually sends for thinking-enabled
     # requests — it was previously omitted, under-counting by the instruction block.
     # .
-    _inject_thinking_instruction(messages, req)
+    _inject_thinking_instruction(registry, messages, req)
 
     # Use the same conversion as /messages for accurate token counting.
     # extract_text flattens tool_use/tool_result to text which
@@ -2448,12 +2458,13 @@ async def count_tokens(req: AnthropicCountTokensRequest, request: Request):
             # prompt_tokens a messages request reports
             prompt = tokenizer.apply_chat_template(
                 prepared_messages(
-                    req.model, neutralize_special_text(messages, tokenizer)
+                    registry, req.model, neutralize_special_text(messages, tokenizer)
                 ),
                 tokenize=False,
                 add_generation_prompt=True,
                 **({"tools": _native_tools} if _native_tools else {}),
                 **default_thinking_kwargs(
+                    registry,
                     req.model,
                     {"enable_thinking": _enable_thinking}
                     if _enable_thinking is not None

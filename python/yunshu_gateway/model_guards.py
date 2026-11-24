@@ -8,8 +8,12 @@ from __future__ import annotations
 
 import contextlib
 import os
+from typing import TYPE_CHECKING
 
 from fastapi import HTTPException
+
+if TYPE_CHECKING:
+    from .registry import EngineRegistry
 
 EMBEDDING_ONLY_MESSAGE = (
     "Model '{model}' is an embedding model and only supports /v1/embeddings "
@@ -91,18 +95,18 @@ _MODALITY = {
 }
 
 
-def wrong_modality_detail(kind: str, requested: str | None = None) -> str | None:
+def wrong_modality_detail(
+    registry: EngineRegistry, kind: str, requested: str | None = None
+) -> str | None:
     """Why a single-model server cannot serve an audio / image route, or None.
 
     `yunshu serve -m M` answers every request with M whatever the `model` field says, so a
     "model not found" for a speech or image request is false: the model is there, it is a chat
     model. Name what is served and what to start instead. None in multi-model mode (an unknown
     model really is not found there)."""
-    from .engine import get_engine, get_model_manager
-
-    if kind not in _MODALITY or get_model_manager() is not None:
+    if kind not in _MODALITY or registry.model_manager is not None:
         return None
-    engine = get_engine()
+    engine = registry.get_engine()
     if engine is None:
         return None
     served = (

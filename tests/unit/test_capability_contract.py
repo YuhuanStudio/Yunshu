@@ -5,14 +5,12 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from tests.support.shared_capability_contract import TEXT_CFG, VLM_CFG, _write_model  # noqa: F401,F811
 from yunshu_engine import capability_contract
 from yunshu_engine.model_card import build_model_card
 from yunshu_engine.model_manager import ModelManager
-from yunshu_gateway import model_cards
 from yunshu_gateway.main import create_app
-from yunshu_gateway.routers import chat as chat_router
-from yunshu_gateway.routers import models as models_router
 
 
 @pytest.fixture
@@ -23,8 +21,7 @@ def served(tmp_path, monkeypatch):
     mgr = ModelManager(max_memory_bytes=None)
     mgr.register_model("plain", str(tmp_path / "plain"))
     mgr.register_model("vision", str(tmp_path / "vision"))
-    for mod in (models_router, model_cards, chat_router):
-        monkeypatch.setattr(mod, "get_model_manager", lambda: mgr, raising=False)
+    monkeypatch.setattr(registry(), "model_manager", mgr)
     return TestClient(create_app())
 
 

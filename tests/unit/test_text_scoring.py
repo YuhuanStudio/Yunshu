@@ -167,7 +167,7 @@ def head_client(tmp_path, monkeypatch):
 
     engine.classify = classify
 
-    async def resolve(model):
+    async def resolve(_r, model):
         return engine
 
     monkeypatch.setattr(scoring, "_resolve_engine", resolve)

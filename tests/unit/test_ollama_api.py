@@ -10,11 +10,13 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.routers import ollama
 
 
 def _upstream() -> tuple[FastAPI, list[dict]]:
     app = FastAPI()
+    app.state.registry = registry()
     seen: list[dict] = []
 
     @app.get("/v1/models")
@@ -133,7 +135,7 @@ def _upstream() -> tuple[FastAPI, list[dict]]:
 
 @pytest.fixture
 def client(monkeypatch):
-    monkeypatch.setattr("yunshu_gateway.engine.get_model_manager", lambda: None)
+    monkeypatch.setattr(registry(), "model_manager", None)
     up, seen = _upstream()
 
     def fake_client(request):
@@ -155,6 +157,7 @@ def client(monkeypatch):
 
     monkeypatch.setattr(ollama, "create_chat_completion", fake_chat)
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(ollama.router)
     c = TestClient(app)
     c.seen = seen  # type: ignore[attr-defined]
@@ -306,7 +309,7 @@ def test_ps_filters_unloaded_models_without_private_list_fields(client, monkeypa
     manager = SimpleNamespace(
         list_entries=lambda: [SimpleNamespace(model_id="demo-4bit", is_loaded=False)]
     )
-    monkeypatch.setattr("yunshu_gateway.engine.get_model_manager", lambda: manager)
+    monkeypatch.setattr(registry(), "model_manager", manager)
     assert client.get("/api/ps").json() == {"models": []}
 
 
@@ -317,7 +320,7 @@ def test_latest_tag_routes_to_native_id_but_echoes_requested_model(client, monke
     manager = SimpleNamespace(
         get_entry=lambda name: entry if name == "demo-4bit" else None
     )
-    monkeypatch.setattr("yunshu_gateway.engine.get_model_manager", lambda: manager)
+    monkeypatch.setattr(registry(), "model_manager", manager)
     r = client.post(
         "/api/chat",
         json={

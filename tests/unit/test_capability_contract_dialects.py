@@ -14,10 +14,7 @@ from fastapi.testclient import TestClient
 
 from tests.support.shared_capability_contract import TEXT_CFG, VLM_CFG, _write_model
 from yunshu_engine.model_manager import ModelManager, ModelType
-from yunshu_gateway import model_cards
 from yunshu_gateway.main import create_app
-from yunshu_gateway.routers import chat as chat_router
-from yunshu_gateway.routers import models as models_router
 
 IMG = {"type": "image/png", "data": "QUJD"}
 
@@ -38,9 +35,10 @@ def served(tmp_path_factory):
         mgr.register_model("plain", str(tmp_path / "plain"))
         mgr.register_model("vision", str(tmp_path / "vision"))
         mgr.register_model("emb", str(tmp_path / "emb"), model_type=ModelType.EMBEDDING)
-        for mod in (models_router, model_cards, chat_router):
-            monkeypatch.setattr(mod, "get_model_manager", lambda: mgr, raising=False)
-        yield TestClient(create_app())
+        app = create_app()
+        # a module-scoped app: it carries its own registry (the per-test one does not exist yet)
+        app.state.registry.model_manager = mgr
+        yield TestClient(app)
 
 
 def anthropic_image(name="image"):

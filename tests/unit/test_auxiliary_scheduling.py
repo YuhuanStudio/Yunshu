@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.support.gateway_registry import registry
 from tests.support.shared_vlm_runner_batching import FakeDriver  # noqa: F401
 from tests.support.shared_vlm_runner_batching import runner as _runner  # noqa: F401
 from yunshu_engine import batch_runner as vbr
@@ -192,14 +193,14 @@ def test_opt_out_and_unknown_requests_keep_normal_priority(title, monkeypatch):
     token = current_request_info.set(info)
     try:
         monkeypatch.setenv("YUNSHU_AUXILIARY_SCHEDULING", "0")
-        classify_request(title)
+        classify_request(registry(), title)
         assert info.scheduling_priority == 0
         monkeypatch.setenv("YUNSHU_AUXILIARY_SCHEDULING", "1")
-        classify_request(title)
+        classify_request(registry(), title)
         assert info.scheduling_priority == -1
         assert info.auxiliary_kind == "opencode_title"
         classify_request(
-            {"messages": [{"role": "user", "content": "Generate a title"}]}
+            registry(), {"messages": [{"role": "user", "content": "Generate a title"}]}
         )
         assert info.scheduling_priority == 0
     finally:
@@ -304,21 +305,20 @@ def test_fingerprint_survives_real_gateway_schema(title):
 @pytest.mark.parametrize("qualified", [False, True])
 def test_auxiliary_default_uses_loaded_backend(title, monkeypatch, qualified):
     from yunshu_engine.request_tracker import current_request_info
-    from yunshu_gateway import engine
     from yunshu_gateway.x_yunshu import RequestInfo
 
     monkeypatch.delenv("YUNSHU_AUXILIARY_SCHEDULING", raising=False)
     monkeypatch.setattr("yunshu_engine.settings._file", lambda: {})
-    monkeypatch.setattr(engine, "get_model_manager", lambda: None)
+    monkeypatch.setattr(registry(), "model_manager", None)
     monkeypatch.setattr(
-        engine,
-        "get_engine",
-        lambda: SimpleNamespace(_prefix_invariant_dispatch=qualified),
+        registry(),
+        "engine",
+        SimpleNamespace(_prefix_invariant_dispatch=qualified),
     )
     info = RequestInfo("i8", "POST", "/v1/chat/completions")
     token = current_request_info.set(info)
     try:
-        admission.classify_request(title)
+        admission.classify_request(registry(), title)
         assert info.scheduling_priority == (-1 if qualified else 0)
     finally:
         current_request_info.reset(token)
@@ -327,7 +327,6 @@ def test_auxiliary_default_uses_loaded_backend(title, monkeypatch, qualified):
 @pytest.mark.parametrize("qualified", [False, True])
 def test_auxiliary_default_resolves_loaded_model_alias(title, monkeypatch, qualified):
     from yunshu_engine.request_tracker import current_request_info
-    from yunshu_gateway import engine
     from yunshu_gateway.x_yunshu import RequestInfo
 
     monkeypatch.delenv("YUNSHU_AUXILIARY_SCHEDULING", raising=False)
@@ -340,12 +339,12 @@ def test_auxiliary_default_resolves_loaded_model_alias(title, monkeypatch, quali
         resolve_model_id=lambda name: canonical if name == title["model"] else None,
         get_entry=lambda name: loaded if name == canonical else None,
     )
-    monkeypatch.setattr(engine, "get_engine", lambda: None)
-    monkeypatch.setattr(engine, "get_model_manager", lambda: manager)
+    monkeypatch.setattr(registry(), "engine", None)
+    monkeypatch.setattr(registry(), "model_manager", manager)
     info = RequestInfo("i8", "POST", "/v1/chat/completions")
     token = current_request_info.set(info)
     try:
-        admission.classify_request(title)
+        admission.classify_request(registry(), title)
         assert info.scheduling_priority == (-1 if qualified else 0)
     finally:
         current_request_info.reset(token)

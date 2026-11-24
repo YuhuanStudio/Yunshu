@@ -9,7 +9,7 @@ from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
 
 from tests.support.engine_stub import chunk, loaded_engine
-from yunshu_gateway.engine import set_engine
+from tests.support.gateway_registry import registry, set_engine
 from yunshu_gateway.routers import responses
 from yunshu_gateway.wire.encoders.responses import to_sse
 
@@ -39,6 +39,7 @@ def test_round_stream_equals_route_stream(monkeypatch):
 
     engine.generate_stream = generate_stream
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(responses.router, prefix="/v1")
 
     @app.post("/round")

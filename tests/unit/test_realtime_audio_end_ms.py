@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import struct
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.realtime.events import RealtimeEvent
 from yunshu_gateway.realtime.session_config import SessionConfig
 from yunshu_gateway.routers.realtime import RealtimeSession
@@ -20,6 +21,7 @@ from yunshu_gateway.routers.realtime import RealtimeSession
 
 def _session():
     s = RealtimeSession.__new__(RealtimeSession)
+    s.registry = registry()
     s.session = SessionConfig()  # pcm16 (48 B/ms), server_vad, 500ms
     s._audio_buffer = bytearray()
     s._audio_origin = 0

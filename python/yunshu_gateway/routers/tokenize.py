@@ -7,12 +7,13 @@ resolves tokenizer from loaded engine or model manager with
 case-insensitive and provider-prefix fallbacks.
 """
 
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, model_validator
 
-from ..engine import get_engine, get_model_manager
+if TYPE_CHECKING:
+    from ..registry import EngineRegistry
 
 router = APIRouter(tags=["tokenize"])
 
@@ -85,15 +86,15 @@ def _with_dict_tool_arguments(messages: list[dict]) -> list[dict]:
     return out
 
 
-def _owning_engine(tokenizer):
+def _owning_engine(registry: EngineRegistry, tokenizer):
     """The loaded engine whose tokenizer this is, or None."""
-    manager = get_model_manager()
+    manager = registry.model_manager
     engines = []
     if manager is not None:
         engines += [
             e.engine for e in manager.list_entries() if e.is_loaded and e.engine
         ]
-    engines.append(get_engine())
+    engines.append(registry.get_engine())
     for eng in engines:
         if (
             eng is not None
@@ -104,12 +105,14 @@ def _owning_engine(tokenizer):
     return None
 
 
-def _template_input(tokenizer, messages: list[dict]) -> list[dict]:
+def _template_input(
+    registry: EngineRegistry, tokenizer, messages: list[dict]
+) -> list[dict]:
     """``messages`` as generation hands them to the chat template: the owning engine's own
     preparation (role remap, family adapter with late ``[System note]`` turns and token-counter
     stripping, special-token defusing, tool-call normalisation), so counts and previews equal what
     is prefilled. Without an engine (a bare tokenizer) only the generic steps run."""
-    eng = _owning_engine(tokenizer)
+    eng = _owning_engine(registry, tokenizer)
     if eng is not None:
         # the chat route's own request normalisation (null content, text-part joins) first
         from .chat import ChatMessage, _extract_messages
@@ -154,6 +157,7 @@ def _token_strs(tokenizer, ids: list[int]) -> list[str]:
 @router.post("/tokenize", response_model=None)
 async def tokenize(req: TokenizeRequest, request: Request):
     """Tokenize a prompt or a chat conversation (vLLM `/tokenize` schema)."""
+    registry = request.app.state.registry
     from ..auth_guard import check_permission as _check_permission
     from .models import _check_model_access
 
@@ -161,10 +165,12 @@ async def tokenize(req: TokenizeRequest, request: Request):
     model = req.model or ""
     if model:
         _check_model_access(request, model)
-    tokenizer = _resolve_tokenizer(model)
+    tokenizer = _resolve_tokenizer(registry, model)
     if req.messages is not None:
-        kwargs = default_thinking_kwargs(model, req.chat_template_kwargs)
-        msgs = prepared_messages(model, _template_input(tokenizer, req.messages))
+        kwargs = default_thinking_kwargs(registry, model, req.chat_template_kwargs)
+        msgs = prepared_messages(
+            registry, model, _template_input(registry, tokenizer, req.messages)
+        )
         try:
             text = tokenizer.apply_chat_template(
                 msgs,
@@ -187,10 +193,10 @@ async def tokenize(req: TokenizeRequest, request: Request):
         add = True if req.add_special_tokens is None else req.add_special_tokens
         batches = [_encode(tokenizer, p, add) for p in prompts]
         single = not isinstance(req.prompt, list)
-    max_len = _resolve_context_limit(model) if model else 0
+    max_len = _resolve_context_limit(registry, model) if model else 0
     if not max_len:
-        eng = get_engine()
-        max_len = _resolve_context_limit(getattr(eng, "model_name", "") or "")
+        eng = registry.get_engine()
+        max_len = _resolve_context_limit(registry, getattr(eng, "model_name", "") or "")
     resp: dict[str, Any] = {
         "count": sum(len(b) for b in batches),
         "max_model_len": max_len or None,
@@ -208,6 +214,7 @@ async def tokenize(req: TokenizeRequest, request: Request):
 @router.post("/detokenize", response_model=None)
 async def detokenize(req: DetokenizeRequest, request: Request):
     """Convert token IDs back to text (vLLM `/detokenize` schema)."""
+    registry = request.app.state.registry
     from ..auth_guard import check_permission as _check_permission
     from .models import _check_model_access
 
@@ -215,7 +222,7 @@ async def detokenize(req: DetokenizeRequest, request: Request):
     model = req.model or ""
     if model:
         _check_model_access(request, model)
-    tokenizer = _resolve_tokenizer(model)
+    tokenizer = _resolve_tokenizer(registry, model)
     try:
         try:
             text = tokenizer.decode(
@@ -230,13 +237,13 @@ async def detokenize(req: DetokenizeRequest, request: Request):
     return {"prompt": text}
 
 
-def _resolve_context_limit(model_id: str) -> int:
+def _resolve_context_limit(registry: EngineRegistry, model_id: str) -> int:
     """Resolve the model's max context window from loaded-engine config.
 
     Returns 0 if no loaded engine matches (caller should treat that as
     "unknown" rather than "no limit").
     """
-    manager = get_model_manager()
+    manager = registry.model_manager
     if manager is not None:
         entry = manager.get_entry(model_id)
         engines = [entry.engine] if (entry and entry.is_loaded and entry.engine) else []
@@ -296,24 +303,26 @@ def _resolve_context_limit(model_id: str) -> int:
     return 0
 
 
-def _engine_for(model_id: str):
-    manager = get_model_manager()
+def _engine_for(registry: EngineRegistry, model_id: str):
+    manager = registry.model_manager
     if manager is not None and model_id:
         lower = model_id.lower()
         for e in manager.list_entries():
             if e.model_id.lower() == lower and e.is_loaded and e.engine:
                 return e.engine
-    return get_engine()
+    return registry.get_engine()
 
 
-def default_thinking_kwargs(model_id: str, supplied: dict | None) -> dict:
+def default_thinking_kwargs(
+    registry: EngineRegistry, model_id: str, supplied: dict | None
+) -> dict:
     """``chat_template_kwargs`` plus the thinking switch generation would render with when the caller gave
     none (Gemma-4's template enables thinking but the engine defaults it off): a count or a rendered
     prompt must be the one a chat request sends."""
     kwargs = dict(supplied or {})
     if "enable_thinking" in kwargs:
         return kwargs
-    default = getattr(_engine_for(model_id), "_default_enable_thinking", None)
+    default = getattr(_engine_for(registry, model_id), "_default_enable_thinking", None)
     if default is not None:
         try:
             value = default(None)
@@ -324,10 +333,14 @@ def default_thinking_kwargs(model_id: str, supplied: dict | None) -> dict:
     return kwargs
 
 
-def prepared_messages(model_id: str, messages: list[dict]) -> list[dict]:
+def prepared_messages(
+    registry: EngineRegistry, model_id: str, messages: list[dict]
+) -> list[dict]:
     """``messages`` as generation hands them to the chat template (role remap, the family adapter that folds
     or moves system messages, special-token neutralizing), so a count equals the usage a request reports."""
-    prepare = getattr(_engine_for(model_id), "_prepare_template_messages", None)
+    prepare = getattr(
+        _engine_for(registry, model_id), "_prepare_template_messages", None
+    )
     if prepare is None:
         return messages
     try:
@@ -336,9 +349,9 @@ def prepared_messages(model_id: str, messages: list[dict]) -> list[dict]:
         return messages
 
 
-def _resolve_tokenizer(model_id: str):
+def _resolve_tokenizer(registry: EngineRegistry, model_id: str):
     """Resolve tokenizer by model ID with case-insensitive and prefix-stripping fallbacks."""
-    manager = get_model_manager()
+    manager = registry.model_manager
     if manager is not None:
         entry = manager.get_entry(model_id)
         if entry and entry.is_loaded and entry.engine:
@@ -368,7 +381,7 @@ def _resolve_tokenizer(model_id: str):
     # model_id → callers got token IDs/counts computed with the WRONG vocabulary while
     # the response echoed the requested model name (silent, no error). Use the fallback
     # only in single-model mode (no manager) or when the engine's identity matches.
-    engine = get_engine()
+    engine = registry.get_engine()
     if engine:
         tok = getattr(engine, "_tokenizer", None)
         if tok:
@@ -406,22 +419,27 @@ class ApplyTemplateRequest(BaseModel):
 
 @router.post("/apply-template", response_model=None)
 async def apply_template(req: ApplyTemplateRequest, request: Request):
+    registry = request.app.state.registry
     from ..auth_guard import check_permission as _check_permission
     from .models import _check_model_access
 
     _check_permission(request, "can_infer")
     if req.model:
         _check_model_access(request, req.model)
-    tokenizer = _resolve_tokenizer(req.model or "")
+    tokenizer = _resolve_tokenizer(registry, req.model or "")
     try:
         prompt = tokenizer.apply_chat_template(
             prepared_messages(
-                req.model or "", _template_input(tokenizer, req.messages)
+                registry,
+                req.model or "",
+                _template_input(registry, tokenizer, req.messages),
             ),
             tools=req.tools,
             tokenize=False,
             add_generation_prompt=req.add_generation_prompt,
-            **default_thinking_kwargs(req.model or "", req.chat_template_kwargs),
+            **default_thinking_kwargs(
+                registry, req.model or "", req.chat_template_kwargs
+            ),
         )
     except Exception as exc:
         raise HTTPException(400, f"chat template failed: {exc}") from exc
@@ -430,16 +448,19 @@ async def apply_template(req: ApplyTemplateRequest, request: Request):
 
 @router.get("/props", response_model=None)
 async def props(request: Request):
+    registry = request.app.state.registry
     from ..auth_guard import check_permission as _check_permission
 
     _check_permission(request, "can_infer")
-    engine = get_engine()
+    engine = registry.get_engine()
     if engine is None or not engine.is_loaded:
         raise HTTPException(503, "No model is loaded")
-    tokenizer = _resolve_tokenizer(getattr(engine, "model_name", "") or "")
+    tokenizer = _resolve_tokenizer(registry, getattr(engine, "model_name", "") or "")
     return {
         "default_generation_settings": {
-            "n_ctx": _resolve_context_limit(getattr(engine, "model_name", "") or "")
+            "n_ctx": _resolve_context_limit(
+                registry, getattr(engine, "model_name", "") or ""
+            )
         },
         "model_path": getattr(engine, "model_name", ""),
         "chat_template": getattr(tokenizer, "chat_template", None),

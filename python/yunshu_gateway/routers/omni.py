@@ -26,6 +26,7 @@ import tempfile
 import threading
 import urllib.request
 from contextlib import suppress
+from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
 import numpy as np
@@ -36,6 +37,9 @@ from pydantic import BaseModel, Field
 from yunshu_engine import settings
 from yunshu_gateway.x_yunshu import CACHE_STORE_HEADER, cache_store_off
 from yunshu_engine.paths import confine_local_media
+
+if TYPE_CHECKING:
+    from ..registry import EngineRegistry
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["omni"])
@@ -145,7 +149,7 @@ AUDIO_SAMPLE_RATE = 24000  # Qwen3-Omni Talker output
 _omni_engine = None
 
 
-def _shared_speakable_model():
+def _shared_speakable_model(registry: EngineRegistry):
     """If the gateway's served model is loaded AND has a Talker, return its
     ``(model, processor)`` so the voice path can reuse it — one omni model, two
     endpoints, no second copy in memory. Returns None otherwise.
@@ -154,9 +158,7 @@ def _shared_speakable_model():
     (Talker included) via the same ``mlx_vlm.load`` OmniEngine would use, so the
     object is directly reusable."""
     try:
-        from ..engine import get_engine
-
-        eng = get_engine()
+        eng = registry.get_engine()
     except Exception:  # noqa: BLE001 - no/By-name engine → no reuse, fall through
         return None
     if eng is None:
@@ -172,12 +174,10 @@ def _shared_speakable_model():
     return None
 
 
-def _shared_runner():
+def _shared_runner(registry: EngineRegistry):
     """The served engine's round-driver runner (the omni Thinker row runs there), or None."""
     try:
-        from ..engine import get_engine
-
-        return getattr(get_engine(), "_batch_runner", None)
+        return getattr(registry.get_engine(), "_batch_runner", None)
     except Exception:  # noqa: BLE001 - no engine: the stream path
         return None
 
@@ -188,7 +188,7 @@ def _served_suppress_ids(engine) -> list[int] | None:
     return list(getter() or []) if callable(getter) else None
 
 
-def _get_omni_engine():
+def _get_omni_engine(registry: EngineRegistry):
     global _omni_engine
     if _omni_engine is None:
         from yunshu_engine.omni_engine import OmniEngine
@@ -196,17 +196,15 @@ def _get_omni_engine():
         # Prefer reusing the already-served model (no second copy). Fall back to a
         # separately-configured YUNSHU_OMNI_MODEL only when the served model can't
         # speak (e.g. a text-only main model + a dedicated omni model).
-        shared = _shared_speakable_model()
+        shared = _shared_speakable_model(registry)
         path = settings.get("YUNSHU_OMNI_MODEL")
         if shared is not None:
             model, processor = shared
-            from ..engine import get_engine
-
             _omni_engine = OmniEngine(
                 model=model,
                 processor=processor,
-                runner=_shared_runner(),
-                suppress_ids=_served_suppress_ids(get_engine()),
+                runner=_shared_runner(registry),
+                suppress_ids=_served_suppress_ids(registry.get_engine()),
             )
         elif path:
             _omni_engine = OmniEngine(path)
@@ -220,17 +218,17 @@ def _get_omni_engine():
     return _omni_engine
 
 
-async def preload_and_warmup() -> None:
+async def preload_and_warmup(registry: EngineRegistry) -> None:
     """Boot-time hook: compile the Talker kernels now so the first voice request is
     warm (~4s) instead of cold (~30s). Runs whenever a speakable model is available
     — the served model itself (reuse) or a separate YUNSHU_OMNI_MODEL. Opt out with
     YUNSHU_OMNI_PRELOAD=0. Best-effort — failures are logged, not fatal."""
     if not settings.get_bool("YUNSHU_OMNI_PRELOAD"):
         return
-    if not (settings.get("YUNSHU_OMNI_MODEL") or _shared_speakable_model()):
+    if not (settings.get("YUNSHU_OMNI_MODEL") or _shared_speakable_model(registry)):
         return
     try:
-        eng = _get_omni_engine()
+        eng = _get_omni_engine(registry)
         logger.info("Preloading omni model (warmup at boot)…")
         await eng.warmup()
     except Exception:  # noqa: BLE001
@@ -264,7 +262,7 @@ async def omni_speech_stream(
     Events: ``{"type":"text","delta":"..."}``, ``{"type":"audio","delta":"<b64 pcm16>","sr":24000}``,
     ``{"type":"done",...}``, then ``data: [DONE]``.
     """
-    eng = _get_omni_engine()
+    eng = _get_omni_engine(request.app.state.registry)
 
     # Validate the requested voice up front (before the stream opens) so an
     # unknown speaker returns a clean 400 with the valid set — not a silent

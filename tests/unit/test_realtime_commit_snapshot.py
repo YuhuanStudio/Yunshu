@@ -12,6 +12,7 @@ import base64
 import struct
 from unittest.mock import AsyncMock, MagicMock
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.routers import realtime as rt
 
 
@@ -27,7 +28,7 @@ def _append(b):
 def _session():
     ws = MagicMock()
     ws.send_json = AsyncMock()
-    s = rt.RealtimeSession(ws)
+    s = rt.RealtimeSession(ws, registry())
     s.session.turn_detection = {
         "type": "server_vad",
         "threshold": 0.5,
@@ -66,7 +67,7 @@ def test_manual_commit_then_clear_still_transcribes_the_committed_audio():
     async def run():
         ws = MagicMock()
         ws.send_json = AsyncMock()
-        s = rt.RealtimeSession(ws)
+        s = rt.RealtimeSession(ws, registry())
         s.session.turn_detection = None
         got = []
 

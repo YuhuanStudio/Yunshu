@@ -18,12 +18,16 @@ import time
 from collections import defaultdict
 from dataclasses import dataclass, field
 from threading import Lock
+from typing import TYPE_CHECKING
 
 from fastapi import HTTPException
 from starlette.requests import Request
 from starlette.responses import Response
 
 from yunshu_engine import settings
+
+if TYPE_CHECKING:
+    from ..registry import EngineRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -144,8 +148,8 @@ class _Metrics:
         with self._lock:
             self.inference_count += 1
 
-    def to_prometheus(self) -> str:
-        """Format metrics in Prometheus exposition format."""
+    def to_prometheus(self, registry: EngineRegistry | None = None) -> str:
+        """Prometheus text; engine gauges come from ``registry`` (none without one)."""
         lines: list[str] = []
 
         # Snapshot ALL mutable state under a single lock acquisition to
@@ -250,9 +254,7 @@ class _Metrics:
 
         # Engine stats (if available)
         try:
-            from yunshu_gateway.engine import get_engine, get_model_manager
-
-            manager = get_model_manager()
+            manager = registry.model_manager if registry is not None else None
             total_active = 0
             total_waiting = 0
             total_running = 0
@@ -281,8 +283,8 @@ class _Metrics:
                             total_waiting += s.get(
                                 "scheduler_waiting", s.get("waiting", 0)
                             )
-            else:
-                engine = get_engine()
+            elif registry is not None:
+                engine = registry.get_engine()
                 if (
                     engine
                     and hasattr(engine, "is_loaded")
@@ -457,7 +459,7 @@ class MetricsMiddleware:
 
     def _metrics_page(self, request: Request) -> Response:
         _check_metrics_auth(request)
-        parts = [_metrics.to_prometheus()]
+        parts = [_metrics.to_prometheus(request.app.state.registry)]
         from yunshu_engine.telemetry.sampler import get as get_telemetry
 
         host_telemetry = get_telemetry()
@@ -476,9 +478,9 @@ class MetricsMiddleware:
                 _populate_memory_admission_metrics,
             )
 
-            _populate_apc_metrics(pm)
-            _populate_busy_metrics(pm)
-            _populate_memory_admission_metrics(pm)
+            _populate_apc_metrics(request.app.state.registry, pm)
+            _populate_busy_metrics(request.app.state.registry, pm)
+            _populate_memory_admission_metrics(request.app.state.registry, pm)
             pm_text = pm.generate()
             if pm_text:
                 parts.append(pm_text)

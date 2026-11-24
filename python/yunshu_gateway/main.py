@@ -11,6 +11,7 @@ from .error_handlers import install_error_handlers
 from .guards import GatewayGuardsMiddleware
 from .health import router as health_router
 from .lifespan import lifespan
+from .registry import EngineRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +59,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    app.state.registry = EngineRegistry()
     install_error_handlers(app)
 
     # CORS: YUNSHU_CORS_ORIGINS (comma-separated), re-read live; a wildcard

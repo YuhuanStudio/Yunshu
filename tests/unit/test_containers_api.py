@@ -11,6 +11,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway import files_store
 from yunshu_gateway.routers import containers as containers_router
 from yunshu_gateway.sandbox import containers as cont
@@ -33,6 +34,7 @@ def env(tmp_path, monkeypatch):
     cont.reset_manager()
     monkeypatch.setattr(exmod, "_executor", FakeExec(cont.get_manager()))
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(containers_router.router, prefix="/v1")
     http = TestClient(app)
     client = openai.OpenAI(

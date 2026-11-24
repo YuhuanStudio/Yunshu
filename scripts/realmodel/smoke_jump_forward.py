@@ -3,7 +3,9 @@ the engine path — valid schema-conforming JSON, fewer forwards than tokens.
 Run: PYTHONPATH=. uv run python scripts/realmodel/smoke_jump_forward.py
 """
 
-import asyncio, json, os
+import asyncio
+import json
+import os
 
 MODEL = "mlx-community/Qwen2.5-0.5B-Instruct-4bit"
 SCHEMA = {

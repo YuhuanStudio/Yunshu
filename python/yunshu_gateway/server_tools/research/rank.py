@@ -1,15 +1,20 @@
 """BM25 first; RRF with a resident local embedder, using the scoring route's backend."""
 
 import asyncio
+import functools
 import logging
 import math
 import re
 from collections import Counter
+from typing import TYPE_CHECKING
 
 from yunshu_engine import settings
 from yunshu_engine.arch import registry
 
 from ..search import Passage
+
+if TYPE_CHECKING:
+    from ...registry import EngineRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -52,14 +57,13 @@ def embedding_inputs(model: str, texts: list[str]) -> list[str]:
     return texts
 
 
-async def local_vectors(texts: list[str]):
+async def local_vectors(engines: "EngineRegistry | None", texts: list[str]):
     model = settings.get("YUNSHU_WEB_RESEARCH_MODEL")
-    if not model:
+    if not model or engines is None:
         return None
-    from yunshu_gateway.engine import get_model_manager
     from yunshu_gateway.embedding_backend import get_embeddings
 
-    manager = get_model_manager()
+    manager = engines.model_manager
     entry = manager.get_entry(model) if manager is not None else None
     if (
         entry is None
@@ -88,13 +92,18 @@ async def local_vectors(texts: list[str]):
     return vectors
 
 
-async def rank(query: str, passages: list[Passage], embedder=None) -> list[int]:
+async def rank(
+    query: str,
+    passages: list[Passage],
+    embedder=None,
+    engines: "EngineRegistry | None" = None,
+) -> list[int]:
     sparse = bm25(query, passages)
     top = sparse[:40]
     if not top:
         return []
     try:
-        vectors = await (embedder or local_vectors)(
+        vectors = await (embedder or functools.partial(local_vectors, engines))(
             [query] + [passages[i].text for i in top]
         )
         if vectors is None or len(vectors) != len(top) + 1:

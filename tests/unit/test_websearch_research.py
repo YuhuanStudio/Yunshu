@@ -439,9 +439,9 @@ async def test_global_ranking_curates_sources_once(monkeypatch):
 
     original = pipeline.rank
 
-    async def counted(query, passages):
+    async def counted(query, passages, **kwargs):
         calls.append(len(passages))
-        return await original(query, passages)
+        return await original(query, passages, **kwargs)
 
     monkeypatch.setattr(pipeline, "page", fake_page)
     monkeypatch.setattr(pipeline, "rank", counted)

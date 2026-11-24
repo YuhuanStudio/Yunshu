@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import tempfile
+from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
@@ -24,9 +25,11 @@ from pydantic import BaseModel, Field, model_validator
 from yunshu_engine import settings
 from yunshu_engine.tts_engine import list_voices as _engine_list_voices
 
-from ..engine import get_model_manager
 from ..model_guards import wrong_modality_detail
 from ._limits import require_text
+
+if TYPE_CHECKING:
+    from ..registry import EngineRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -198,18 +201,17 @@ def _resolve_loaded_model_id(manager, requested: str) -> str | None:
     return None
 
 
-def _list_tts_voices() -> list[str]:
+def _list_tts_voices(registry: EngineRegistry) -> list[str]:
     """Voice catalogue of the loaded TTS engines (single-model engine first)."""
-    from ..engine import get_engine, get_model_manager
 
-    engines: list = [get_engine()]
-    manager = get_model_manager()
+    engines: list = [registry.get_engine()]
+    manager = registry.model_manager
     if manager is not None:
         engines += [e.engine for e in manager.list_entries() if e.is_loaded]
     return _engine_list_voices(engines)
 
 
-def _select_audio_engine(manager, model: str, engine_cls):
+def _select_audio_engine(registry: EngineRegistry, manager, model: str, engine_cls):
     """Pick the loaded engine of type `engine_cls` whose model_id matches `model`.
 
     The ASR and streaming-TTS paths grabbed the FIRST loaded engine of the
@@ -221,12 +223,10 @@ def _select_audio_engine(manager, model: str, engine_cls):
     to the first of type to preserve that behavior.
     """
     # Single-model mode: the served model is the global engine (no manager entry),
-    # so check it first — `serve -m <tts/asr-model>` otherwise 503'd. get_engine() is
+    # so check it first — `serve -m <tts/asr-model>` otherwise 503'd. registry.get_engine() is
     # None in multi-model mode, so this only fires for single-model serving.
     try:
-        from ..engine import get_engine
-
-        _global = get_engine()
+        _global = registry.get_engine()
         if isinstance(_global, engine_cls):
             return _global
     except Exception:
@@ -558,13 +558,14 @@ async def create_speech(request: Request) -> Response:
     with /audio/transcriptions). Form fields mirror the JSON schema; "format"
     is accepted as an alias for "response_format".
     """
+    registry = request.app.state.registry
     req = await _parse_tts_request(request)
     from ..auth_guard import check_permission as _check_permission
     from .models import _check_model_access
 
     _check_permission(request, "can_infer")
     _check_model_access(request, req.model)
-    manager = get_model_manager()
+    manager = registry.model_manager
     # single-model mode has no manager; _select_audio_engine resolves the global
     # engine, and a missing audio model 404s below.
 
@@ -575,7 +576,7 @@ async def create_speech(request: Request) -> Response:
     # model_id matches (handles manager=None in single-model mode).
     from yunshu_engine.tts_engine import TTSEngine
 
-    tts_engine = _select_audio_engine(manager, req.model, TTSEngine)
+    tts_engine = _select_audio_engine(registry, manager, req.model, TTSEngine)
 
     if tts_engine is None and manager is not None:
         # Try loading by model name
@@ -593,13 +594,13 @@ async def create_speech(request: Request) -> Response:
     if not isinstance(tts_engine, TTSEngine):
         # re-select by model_id (was: first loaded TTSEngine, wrong-model
         # sibling of the streaming/ASR keystone) rather than grabbing any of the type.
-        _matched = _select_audio_engine(manager, req.model, TTSEngine)
+        _matched = _select_audio_engine(registry, manager, req.model, TTSEngine)
         if _matched is not None:
             tts_engine = _matched
         if not isinstance(tts_engine, TTSEngine):
             raise HTTPException(
                 status_code=404,
-                detail=wrong_modality_detail("tts", req.model)
+                detail=wrong_modality_detail(registry, "tts", req.model)
                 or f"No TTS engine available for '{req.model}'",
             )
 
@@ -677,12 +678,13 @@ async def stream_speech(req: TTSRequest, request: Request):
     /audio/speech route, since per-chunk transcoding isn't supported. Clients that
     need a compressed container should use the non-streaming endpoint.
     """
+    registry = request.app.state.registry
     from ..auth_guard import check_permission as _check_permission
     from .models import _check_model_access
 
     _check_permission(request, "can_infer")
     _check_model_access(request, req.model)
-    manager = get_model_manager()
+    manager = registry.model_manager
     # single-model mode has no manager; _select_audio_engine resolves the global
     # engine, and a missing audio model 404s below.
 
@@ -693,12 +695,12 @@ async def stream_speech(req: TTSRequest, request: Request):
 
     # match by model_id (was: first loaded TTSEngine, ignoring req.model —
     # a `dia` stream could be served by `kokoro`, defeating the per-model rate).
-    tts_engine = _select_audio_engine(manager, req.model, TTSEngine)
+    tts_engine = _select_audio_engine(registry, manager, req.model, TTSEngine)
 
     if tts_engine is None:
         raise HTTPException(
             status_code=404,
-            detail=wrong_modality_detail("tts", req.model)
+            detail=wrong_modality_detail(registry, "tts", req.model)
             or (
                 f"TTS model '{req.model}' not found."
                 if req.model
@@ -863,6 +865,7 @@ async def create_transcription(
     ),
 ) -> dict:
     """Transcribe audio file (OpenAI /v1/audio/transcriptions compatible)."""
+    registry = request.app.state.registry
     from ..auth_guard import check_permission as _check_permission
     from .models import _check_model_access
 
@@ -884,7 +887,7 @@ async def create_transcription(
         )
     _check_model_access(request, model)
 
-    manager = get_model_manager()
+    manager = registry.model_manager
     # single-model mode has no manager; _select_audio_engine resolves the global
     # engine, and a missing audio model 404s below.
 
@@ -894,7 +897,7 @@ async def create_transcription(
     # ignoring `model` → a request for whisper served by qwen3-asr when both loaded).
     from yunshu_engine.asr_engine import ASREngine
 
-    asr_engine = _select_audio_engine(manager, model, ASREngine)
+    asr_engine = _select_audio_engine(registry, manager, model, ASREngine)
 
     if asr_engine is None and manager is not None:
         try:
@@ -909,7 +912,7 @@ async def create_transcription(
     if not isinstance(asr_engine, ASREngine):
         raise HTTPException(
             status_code=404,
-            detail=wrong_modality_detail("asr", model)
+            detail=wrong_modality_detail(registry, "asr", model)
             or f"No ASR engine for '{model}'",
         )
 
@@ -1027,6 +1030,7 @@ async def create_translation(
     Qwen3-ASR can't do it, so for those we return an honest 501 rather than
     mis-"translating" (which would just transcribe in the source language).
     """
+    registry = request.app.state.registry
     from ..auth_guard import check_permission as _check_permission
     from .models import _check_model_access
 
@@ -1043,19 +1047,19 @@ async def create_translation(
         )
     _check_model_access(request, model)
 
-    manager = get_model_manager()
+    manager = registry.model_manager
     _enforce_no_auto_load(manager, model)
 
     from yunshu_engine.asr_engine import ASREngine
 
-    asr_engine = _select_audio_engine(manager, model, ASREngine)
+    asr_engine = _select_audio_engine(registry, manager, model, ASREngine)
     if asr_engine is None and manager is not None:
         with contextlib.suppress(Exception):
             asr_engine = await manager.get_engine(model)
     if not isinstance(asr_engine, ASREngine):
         raise HTTPException(
             status_code=404,
-            detail=wrong_modality_detail("asr", model)
+            detail=wrong_modality_detail(registry, "asr", model)
             or f"ASR model '{model}' not found.",
         )
 
@@ -1144,13 +1148,14 @@ async def _list_custom_as(request, fn):
 @router.get("/audio/voices")
 async def list_voices(request: Request) -> dict:
     """List available TTS voices."""
+    registry = request.app.state.registry
     from ..auth_guard import check_permission as _check_permission
     from .voices import list_custom_voices
 
     _check_permission(request, "can_infer")
     return {
         "object": "list",
-        "data": [{"id": v, "object": "voice"} for v in _list_tts_voices()]
+        "data": [{"id": v, "object": "voice"} for v in _list_tts_voices(registry)]
         + await _list_custom_as(request, list_custom_voices),
     }
 

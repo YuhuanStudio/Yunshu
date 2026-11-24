@@ -17,7 +17,7 @@ import json
 import time
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
@@ -27,6 +27,9 @@ from yunshu_engine.version import yunshu_version
 
 from ..wire.chat_chunks import events_from_chat_sse, parse_arguments
 from .chat import ChatCompletionRequest, create_chat_completion
+
+if TYPE_CHECKING:
+    from ..registry import EngineRegistry
 
 router = APIRouter(prefix="/api", tags=["ollama"])
 
@@ -92,11 +95,10 @@ def _model_name(body: dict) -> str:
     return m
 
 
-def _native_model_id(model: str) -> str:
+def _native_model_id(registry: EngineRegistry, model: str) -> str:
     """Ollama's omitted :latest tag and configured aliases resolve to a native id."""
-    from ..engine import get_model_manager
 
-    manager = get_model_manager()
+    manager = registry.model_manager
     if manager is None:
         return model
     entry = manager.get_entry(model) or manager.get_entry(model.removesuffix(":latest"))
@@ -272,6 +274,7 @@ def _ndjson(obj: dict) -> bytes:
 
 async def _run_chat(request: Request, body: dict, *, generate: bool):
     """Shared by /api/chat and /api/generate: returns a JSONResponse or StreamingResponse."""
+    registry = request.app.state.registry
     model = _model_name(body)
     stream = body.get("stream", True)
     if generate:
@@ -290,7 +293,7 @@ async def _run_chat(request: Request, body: dict, *, generate: bool):
         if not isinstance(msgs, list):
             raise OllamaError(400, "messages is required")
     oa: dict[str, Any] = {
-        "model": _native_model_id(model),
+        "model": _native_model_id(registry, model),
         "messages": _to_openai_messages(msgs),
         "stream": bool(stream),
         **_sampling(body.get("options"), body.get("format"), body),
@@ -458,6 +461,7 @@ async def generate(request: Request):
 @router.post("/embed")
 @_wrap
 async def embed(request: Request):
+    registry = request.app.state.registry
     body = await _json_body(request)
     model = _model_name(body)
     inp = body.get("input")
@@ -465,7 +469,10 @@ async def embed(request: Request):
         raise OllamaError(400, "input is required")
     t0 = time.perf_counter()
     async with _client(request) as c:
-        payload: dict[str, Any] = {"model": _native_model_id(model), "input": inp}
+        payload: dict[str, Any] = {
+            "model": _native_model_id(registry, model),
+            "input": inp,
+        }
         if body.get("dimensions"):
             payload["dimensions"] = body["dimensions"]
         resp = await c.post("/v1/embeddings", json=payload)
@@ -484,12 +491,16 @@ async def embed(request: Request):
 @router.post("/embeddings")
 @_wrap
 async def embeddings_legacy(request: Request):
+    registry = request.app.state.registry
     body = await _json_body(request)
     model = _model_name(body)
     async with _client(request) as c:
         resp = await c.post(
             "/v1/embeddings",
-            json={"model": _native_model_id(model), "input": body.get("prompt", "")},
+            json={
+                "model": _native_model_id(registry, model),
+                "input": body.get("prompt", ""),
+            },
         )
     if resp.status_code != 200:
         raise _err_from(resp.text, resp.status_code)
@@ -531,9 +542,9 @@ async def tags(request: Request):
 @router.get("/ps")
 @_wrap
 async def ps(request: Request):
-    from ..engine import get_model_manager
 
-    manager = get_model_manager()
+    registry = request.app.state.registry
+    manager = registry.model_manager
     loaded = (
         {e.model_id for e in manager.list_entries() if e.is_loaded} if manager else None
     )

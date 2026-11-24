@@ -20,6 +20,7 @@ import os
 import pytest
 
 import yunshu_gateway.routers.realtime as rt
+from tests.support.gateway_registry import registry
 from yunshu_gateway.realtime import conversation, session_config
 
 
@@ -29,8 +30,8 @@ async def test_audio_done_emitted_when_no_manager(monkeypatch):
 
     ws = MagicMock()
     ws.send_json = AsyncMock()
-    session = rt.RealtimeSession(ws)
-    monkeypatch.setattr("yunshu_gateway.engine.get_model_manager", lambda: None)
+    session = rt.RealtimeSession(ws, registry())
+    monkeypatch.setattr(registry(), "model_manager", None)
 
     await session._synthesize_audio_response("hello", "resp_1", "item_1")
     types = [c[0][0].get("type") for c in ws.send_json.call_args_list]

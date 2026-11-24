@@ -4,6 +4,8 @@ from types import SimpleNamespace
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
+
 
 def test_a_refused_clear_names_and_logs_the_lease_holders(monkeypatch, caplog):
     from yunshu_engine import mlx_executor
@@ -17,14 +19,15 @@ def test_a_refused_clear_names_and_logs_the_lease_holders(monkeypatch, caplog):
         active_lease_holders=lambda: ["stream req-7 12.5s"],
     )
     monkeypatch.setattr(monitoring, "_collect_engines", lambda *_: [("m", engine)])
-    monkeypatch.setattr(yunshu_cache, "get_model_manager", lambda: None, raising=False)
-    monkeypatch.setattr(yunshu_cache, "get_engine", lambda: None, raising=False)
+    monkeypatch.setattr(registry(), "model_manager", None, raising=False)
+    monkeypatch.setattr(registry(), "engine", None, raising=False)
     monkeypatch.setattr(
         mlx_executor,
         "get_mlx_executor",
         lambda: None,
     )
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(yunshu.router, prefix="/v1")
     with caplog.at_level(logging.WARNING), TestClient(app) as client:
         r = client.post("/v1/yunshu/cache/clear")
@@ -51,28 +54,29 @@ def test_a_clear_stops_a_generation_parked_for_adoption_instead_of_refusing(
         active_lease_holders=lambda: ["stream req-7 55.1s"],
     )
     monkeypatch.setattr(monitoring, "_collect_engines", lambda *_: [("m", engine)])
-    monkeypatch.setattr(yunshu_cache, "get_model_manager", lambda: None, raising=False)
-    monkeypatch.setattr(yunshu_cache, "get_engine", lambda: None, raising=False)
+    monkeypatch.setattr(registry(), "model_manager", None, raising=False)
+    monkeypatch.setattr(registry(), "engine", None, raising=False)
 
     monkeypatch.setattr(mlx_executor, "get_mlx_executor", lambda: None)
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(yunshu.router, prefix="/v1")
-    registry = orphan_adoption.get_registry()
+    adoption = orphan_adoption.get_registry()
 
     async def park():
         gen = orphan_adoption.Generation("k", cancel)
         gen.buffer = []
-        registry.detach(gen, 120.0, 4)
+        adoption.detach(gen, 120.0, 4)
         return gen
 
     loop = asyncio.new_event_loop()
     try:
         loop.run_until_complete(park())
-        assert not cancel.is_set() and registry.snapshot()
+        assert not cancel.is_set() and adoption.snapshot()
         with TestClient(app) as client:
             r = client.post("/v1/yunshu/cache/clear")
         assert cancel.is_set()
         assert r.status_code != 409, r.text
     finally:
-        registry.cancel_all()
+        adoption.cancel_all()
         loop.close()

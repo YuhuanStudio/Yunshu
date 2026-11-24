@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.gateway_registry import fake_request
+
 pytest.importorskip("tokenizers")
 pytest.importorskip("transformers")
 
@@ -55,7 +57,7 @@ def tok(monkeypatch):
     tok.chat_template = TEMPLATE
     monkeypatch.setattr(models, "_check_permission", lambda *a, **k: None)
     monkeypatch.setattr(models, "_check_model_access", lambda *a, **k: None)
-    monkeypatch.setattr(tokenize, "_resolve_tokenizer", lambda m: tok)
+    monkeypatch.setattr(tokenize, "_resolve_tokenizer", lambda _r, m: tok)
     return tok
 
 
@@ -64,7 +66,7 @@ def test_apply_template_renders_string_tool_call_arguments(tok):
 
     out = asyncio.run(
         tokenize.apply_template(
-            tokenize.ApplyTemplateRequest(messages=MESSAGES), object()
+            tokenize.ApplyTemplateRequest(messages=MESSAGES), fake_request()
         )
     )
     assert "<call get_weather city=Paris>" in out["prompt"]
@@ -75,7 +77,7 @@ def test_tokenize_counts_string_tool_call_arguments(tok):
     from yunshu_gateway.routers import tokenize
 
     req = tokenize.TokenizeRequest(messages=MESSAGES, add_special_tokens=False)
-    out = asyncio.run(tokenize.tokenize(req, object()))
+    out = asyncio.run(tokenize.tokenize(req, fake_request()))
     rendered = tok.apply_chat_template(
         [
             {
@@ -105,7 +107,7 @@ def test_the_callers_messages_are_not_mutated(tok):
     keep = copy.deepcopy(MESSAGES)
     asyncio.run(
         tokenize.apply_template(
-            tokenize.ApplyTemplateRequest(messages=MESSAGES), object()
+            tokenize.ApplyTemplateRequest(messages=MESSAGES), fake_request()
         )
     )
     assert keep == MESSAGES

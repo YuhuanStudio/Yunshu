@@ -19,7 +19,7 @@ MSG = "This model architecture cannot be used as a text embedder; load a dedicat
 def client(monkeypatch):
     monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
 
-    async def resolve(model):
+    async def resolve(_r, model):
         return types.SimpleNamespace(_tokenizer=None)
 
     async def cannot(engine, texts, normalize=True):

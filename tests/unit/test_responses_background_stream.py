@@ -10,6 +10,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from tests.support.server_tools_helpers import FakeSearch
 from tests.support.server_tools_responses_helpers import (
     ScriptedResponses,
@@ -71,6 +72,7 @@ def make(monkeypatch):
             responses_loop, "engine_round", scripted_responses_round(scripted)
         )
         app = FastAPI()
+        app.state.registry = registry()
         app.include_router(responses.router, prefix="/v1")
         return TestClient(app), inner
 

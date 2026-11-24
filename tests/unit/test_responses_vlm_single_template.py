@@ -21,8 +21,8 @@ class _Tok:
 @pytest.fixture
 def _vlm():
     os.environ["YUNSHU_AUTH_DISABLED"] = "true"
+    from tests.support.gateway_registry import set_engine
     from yunshu_engine.engine import Engine
-    from yunshu_gateway.engine import set_engine
 
     engine = Engine("/models/Qwen3.8-27B")
     engine._model = object()

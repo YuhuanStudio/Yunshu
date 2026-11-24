@@ -11,6 +11,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.support.gateway_registry import registry
+
 
 # ── OmniEngine: adopt an already-loaded model instead of loading a 2nd copy ──
 def test_omni_engine_adopts_injected_model_without_loading(monkeypatch):
@@ -59,22 +61,23 @@ def test_shared_speakable_model_returns_served_talker_model(monkeypatch):
         omni, "_shared_speakable_model", omni._shared_speakable_model
     )  # ensure real fn
     monkeypatch.setattr(
-        "yunshu_gateway.engine.get_engine",
-        lambda: SimpleNamespace(_model=model, _processor=processor),
-        raising=False,
+        registry(),
+        "engine",
+        SimpleNamespace(_model=model, _processor=processor),
     )
-    assert omni._shared_speakable_model() == (model, processor)
+    assert omni._shared_speakable_model(registry()) == (model, processor)
 
 
 def test_shared_speakable_model_none_without_talker(monkeypatch):
     from yunshu_gateway.routers import omni
 
     monkeypatch.setattr(
-        "yunshu_gateway.engine.get_engine",
-        lambda: SimpleNamespace(_model=SimpleNamespace(has_talker=False), _processor=1),
+        registry(),
+        "engine",
+        SimpleNamespace(_model=SimpleNamespace(has_talker=False), _processor=1),
         raising=False,
     )
-    assert omni._shared_speakable_model() is None
+    assert omni._shared_speakable_model(registry()) is None
 
 
 def test_get_omni_engine_reuses_shared_model(monkeypatch):
@@ -83,9 +86,9 @@ def test_get_omni_engine_reuses_shared_model(monkeypatch):
     omni._omni_engine = None  # reset singleton
     model = SimpleNamespace(has_talker=True)
     processor = object()
-    monkeypatch.setattr(omni, "_shared_speakable_model", lambda: (model, processor))
+    monkeypatch.setattr(omni, "_shared_speakable_model", lambda _r: (model, processor))
 
-    eng = omni._get_omni_engine()
+    eng = omni._get_omni_engine(registry())
     assert eng.model is model  # adopted, not loaded from a path
     assert eng.model_path is None
     omni._omni_engine = None
@@ -97,10 +100,10 @@ def test_get_omni_engine_503_when_no_model(monkeypatch):
     from yunshu_gateway.routers import omni
 
     omni._omni_engine = None
-    monkeypatch.setattr(omni, "_shared_speakable_model", lambda: None)
+    monkeypatch.setattr(omni, "_shared_speakable_model", lambda _r: None)
     monkeypatch.delenv("YUNSHU_OMNI_MODEL", raising=False)
     with pytest.raises(HTTPException) as ei:
-        omni._get_omni_engine()
+        omni._get_omni_engine(registry())
     assert ei.value.status_code == 503
     omni._omni_engine = None
 
@@ -112,8 +115,8 @@ def test_realtime_enabled_auto_on_when_served_model_speaks(monkeypatch):
 
     monkeypatch.delenv("YUNSHU_REALTIME_OMNI", raising=False)
     monkeypatch.delenv("YUNSHU_OMNI_MODEL", raising=False)
-    monkeypatch.setattr(omni, "_shared_speakable_model", lambda: (object(), object()))
-    assert response_omni._omni_realtime_enabled() is True
+    monkeypatch.setattr(omni, "_shared_speakable_model", lambda _r: (object(), object()))
+    assert response_omni._omni_realtime_enabled(registry()) is True
 
 
 def test_realtime_disabled_for_nonspeaking_model(monkeypatch):
@@ -122,8 +125,8 @@ def test_realtime_disabled_for_nonspeaking_model(monkeypatch):
 
     monkeypatch.delenv("YUNSHU_REALTIME_OMNI", raising=False)
     monkeypatch.delenv("YUNSHU_OMNI_MODEL", raising=False)
-    monkeypatch.setattr(omni, "_shared_speakable_model", lambda: None)
-    assert response_omni._omni_realtime_enabled() is False
+    monkeypatch.setattr(omni, "_shared_speakable_model", lambda _r: None)
+    assert response_omni._omni_realtime_enabled(registry()) is False
 
 
 def test_realtime_env_zero_forces_cascade(monkeypatch):
@@ -131,5 +134,5 @@ def test_realtime_env_zero_forces_cascade(monkeypatch):
     from yunshu_gateway.routers import omni
 
     monkeypatch.setenv("YUNSHU_REALTIME_OMNI", "0")
-    monkeypatch.setattr(omni, "_shared_speakable_model", lambda: (object(), object()))
-    assert response_omni._omni_realtime_enabled() is False
+    monkeypatch.setattr(omni, "_shared_speakable_model", lambda _r: (object(), object()))
+    assert response_omni._omni_realtime_enabled(registry()) is False

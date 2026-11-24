@@ -26,10 +26,10 @@ async def run(args) -> int:
     import mlx.core as mx
 
     from yunshu_engine import settings
-    from yunshu_engine.round_driver import driver as drv
     from yunshu_engine.arch.qwen4 import flashnext as fn
-    from yunshu_engine.types import EngineConfig
     from yunshu_engine.engine import Engine
+    from yunshu_engine.round_driver import driver as drv
+    from yunshu_engine.types import EngineConfig
 
     settings.set_override("YUNSHU_DRAFT", "mtp")
     settings.set_override("YUNSHU_APC_MEMORY_GB", 1.0)

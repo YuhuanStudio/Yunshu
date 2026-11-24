@@ -12,7 +12,7 @@ class TestHealthChecks:
     @pytest.fixture(autouse=True)
     def _setup(self):
         import yunshu_gateway.main as _main
-        from yunshu_gateway.engine import set_engine
+        from tests.support.gateway_registry import set_engine
         from yunshu_gateway.guards import active
 
         active.reset()
@@ -47,11 +47,11 @@ class TestHealthChecks:
         assert data["state"] in ("running", "shutdown_requested", "shutting_down")
 
     def test_readiness_probe_with_model(self):
-        from yunshu_gateway.engine import get_engine, set_engine
+        from tests.support.gateway_registry import registry, set_engine
         from yunshu_gateway.main import create_app
 
         # Save and restore engine state
-        old_engine = get_engine()
+        old_engine = registry().get_engine()
 
         # Fresh engine to avoid shared state from other tests
         engine = loaded_engine("test-model")
@@ -72,7 +72,7 @@ class TestHealthChecks:
             set_engine(old_engine)
 
     def test_readiness_probe_no_model(self):
-        from yunshu_gateway.engine import set_engine
+        from tests.support.gateway_registry import set_engine
         from yunshu_gateway.main import create_app
 
         set_engine(None)
@@ -94,7 +94,7 @@ class TestRequestTracking:
 
     @pytest.fixture(autouse=True)
     def _setup(self):
-        from yunshu_gateway.engine import set_engine
+        from tests.support.gateway_registry import set_engine
 
         self._engine = loaded_engine("test-model")
         set_engine(self._engine)

@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway import chat_store
 from yunshu_gateway.routers import chat as chat_mod
 from yunshu_gateway.routers import chat_stored
@@ -72,6 +73,7 @@ def sdk(tmp_path, monkeypatch):
 
     monkeypatch.setattr(chat_mod, "_create_chat_completion", fake)
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(chat_mod.router, prefix="/v1")
     app.include_router(chat_stored.router, prefix="/v1")
     tc = TestClient(app)

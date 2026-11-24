@@ -26,3 +26,12 @@ def _disable_auth(request):
         os.environ.pop("YUNSHU_AUTH_DISABLED", None)
     else:
         os.environ["YUNSHU_AUTH_DISABLED"] = old
+
+
+from tests.support.gateway_registry import gateway_registry  # noqa: E402,F401
+
+
+@pytest.fixture(autouse=True)
+def _gateway_registry(gateway_registry):  # noqa: F811
+    """Each test serves from its own EngineRegistry; create_app() returns it."""
+    return gateway_registry

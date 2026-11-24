@@ -15,6 +15,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.routers import omni
 
 GOLDEN = Path(__file__).parent.parent / "fixtures" / "omni_golden.json"
@@ -60,8 +61,9 @@ class _Fake:
 
 @pytest.mark.parametrize("name", ["text_only", "text_and_audio", "empty", "error"])
 def test_omni_stream_equals_golden(monkeypatch, name):
-    monkeypatch.setattr(omni, "_get_omni_engine", lambda: _Fake(_chunks(name)))
+    monkeypatch.setattr(omni, "_get_omni_engine", lambda _r: _Fake(_chunks(name)))
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(omni.router)
     r = TestClient(app).post("/v1/omni/speech/stream", json={"text": "hi"})
     assert r.status_code == 200

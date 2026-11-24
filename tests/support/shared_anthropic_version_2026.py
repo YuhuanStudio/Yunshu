@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 def server():
     os.environ["YUNSHU_AUTH_DISABLED"] = "true"
     from tests.support.engine_stub import loaded_engine, result
-    from yunshu_gateway.engine import set_engine
+    from tests.support.gateway_registry import set_engine
     from yunshu_gateway.main import create_app
 
     engine = loaded_engine("Qwen3.8-27B")

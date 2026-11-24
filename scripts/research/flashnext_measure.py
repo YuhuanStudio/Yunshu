@@ -56,8 +56,8 @@ def parse_choice(text, allowed):
 async def measure(args):
     import mlx.core as mx
 
-    from yunshu_engine.types import EngineConfig
     from yunshu_engine.engine import Engine
+    from yunshu_engine.types import EngineConfig
 
     preflight(args.model)
     from yunshu_engine import settings

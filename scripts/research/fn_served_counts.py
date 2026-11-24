@@ -46,8 +46,8 @@ def wrap(owner, name: str, label: str) -> None:
 async def main_async(a) -> None:
     from yunshu_engine import settings
     from yunshu_engine.arch.qwen4 import flashnext
-    from yunshu_engine.kernels import gdn_prefill, nax_raw
     from yunshu_engine.engine import Engine
+    from yunshu_engine.kernels import gdn_prefill, nax_raw
 
     settings.set_override("YUNSHU_APC_MEMORY_GB", 1.0)
     original_prefill = flashnext.prefill

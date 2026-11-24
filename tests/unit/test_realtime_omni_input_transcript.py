@@ -7,6 +7,7 @@ import asyncio
 import struct
 from unittest.mock import AsyncMock, MagicMock
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.routers import omni as omni_router
 from yunshu_gateway.routers import realtime as rt
 
@@ -25,7 +26,7 @@ class _FakeOmni:
 def _session():
     ws = MagicMock()
     ws.send_json = AsyncMock()
-    s = rt.RealtimeSession(ws)
+    s = rt.RealtimeSession(ws, registry())
     sent: list[dict] = []
 
     async def send(event):
@@ -48,9 +49,11 @@ def _drain(s):
     return go()
 
 
-def test_the_audio_turn_is_an_item_without_a_transcript_when_transcription_is_off(monkeypatch):
+def test_the_audio_turn_is_an_item_without_a_transcript_when_transcription_is_off(
+    monkeypatch,
+):
     fake = _FakeOmni()
-    monkeypatch.setattr(omni_router, "_get_omni_engine", lambda: fake)
+    monkeypatch.setattr(omni_router, "_get_omni_engine", lambda _r: fake)
 
     async def run():
         s, sent = _session()
@@ -61,13 +64,17 @@ def test_the_audio_turn_is_an_item_without_a_transcript_when_transcription_is_of
     s, sent = asyncio.run(run())
     assert [e["type"] for e in sent] == ["conversation.item.created"]
     assert sent[0]["item"]["content"][0]["type"] == "input_audio"
-    assert fake.paths == []  # nothing transcribed: OpenAI makes input transcription opt-in
+    assert (
+        fake.paths == []
+    )  # nothing transcribed: OpenAI makes input transcription opt-in
     assert s.conversation.items[-1].item_id == "item_a"
 
 
-def test_a_configured_session_gets_the_thinkers_transcript_and_history_carries_it(monkeypatch):
+def test_a_configured_session_gets_the_thinkers_transcript_and_history_carries_it(
+    monkeypatch,
+):
     fake = _FakeOmni()
-    monkeypatch.setattr(omni_router, "_get_omni_engine", lambda: fake)
+    monkeypatch.setattr(omni_router, "_get_omni_engine", lambda _r: fake)
 
     async def run():
         s, sent = _session()
@@ -92,7 +99,9 @@ def test_a_configured_session_gets_the_thinkers_transcript_and_history_carries_i
 
 
 def test_a_failed_transcript_is_an_event_and_never_ends_the_session(monkeypatch):
-    monkeypatch.setattr(omni_router, "_get_omni_engine", lambda: _FakeOmni(fail=True))
+    monkeypatch.setattr(
+        omni_router, "_get_omni_engine", lambda _r: _FakeOmni(fail=True)
+    )
 
     async def run():
         s, sent = _session()

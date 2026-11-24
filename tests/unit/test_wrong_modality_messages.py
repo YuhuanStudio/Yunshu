@@ -11,10 +11,8 @@ import wave
 import pytest
 from fastapi.testclient import TestClient
 
-import yunshu_gateway.engine as eng_mod
+from tests.support.gateway_registry import registry
 from yunshu_gateway.main import create_app
-from yunshu_gateway.routers import audio as A  # noqa: N812
-from yunshu_gateway.routers import images as I  # noqa: E741,N812
 
 
 def _wav():
@@ -33,11 +31,8 @@ def client(monkeypatch):
     chat = types.SimpleNamespace(
         model_name="/models/Qwen3.5-0.8B-MLX-bf16", is_loaded=True
     )
-    for mod in (eng_mod, A, I):
-        monkeypatch.setattr(mod, "get_model_manager", lambda: None, raising=False)
-    monkeypatch.setattr(eng_mod, "get_engine", lambda: chat)
-    monkeypatch.setattr(A, "get_engine", lambda: chat, raising=False)
-    monkeypatch.setattr(I, "get_engine", lambda: chat, raising=False)
+    monkeypatch.setattr(registry(), "model_manager", None)
+    monkeypatch.setattr(registry(), "engine", chat)
     return TestClient(create_app())
 
 
@@ -85,9 +80,9 @@ def test_image_generation(client):
 def test_multi_model_mode_keeps_not_found(monkeypatch):
     from yunshu_gateway.model_guards import wrong_modality_detail
 
-    monkeypatch.setattr(eng_mod, "get_model_manager", lambda: object())
+    monkeypatch.setattr(registry(), "model_manager", object())
     assert wrong_modality_detail("asr", "x") is None
-    monkeypatch.setattr(eng_mod, "get_model_manager", lambda: None)
-    monkeypatch.setattr(eng_mod, "get_engine", lambda: None)
+    monkeypatch.setattr(registry(), "model_manager", None)
+    monkeypatch.setattr(registry(), "engine", None)
     assert wrong_modality_detail("asr", "x") is None
     assert wrong_modality_detail("nope", "x") is None

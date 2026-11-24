@@ -31,7 +31,7 @@ class FakeImages:
 def env(monkeypatch):
     monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
     eng = FakeImages()
-    monkeypatch.setattr(I, "_select_image_engine", lambda manager, model: eng)
+    monkeypatch.setattr(I, "_select_image_engine", lambda _r, manager, model: eng)
     return TestClient(create_app()), eng
 
 

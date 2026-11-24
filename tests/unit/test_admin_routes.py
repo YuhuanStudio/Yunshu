@@ -2,6 +2,7 @@
 
 from fastapi import FastAPI
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.routers import admin_cache, admin_logs, admin_models, admin_routes
 
 
@@ -11,11 +12,13 @@ def _paths(app: FastAPI) -> set[str]:
 
 def test_register_mounts_every_management_router_under_v1():
     app = FastAPI()
+    app.state.registry = registry()
     admin_routes.register(app)
     mounted = _paths(app)
     assert mounted
     for mod in (admin_models, admin_cache, admin_logs):
         sub = FastAPI()
+        sub.state.registry = registry()
         sub.include_router(mod.router)
         for path in _paths(sub):
             assert "/v1" + path in mounted, path

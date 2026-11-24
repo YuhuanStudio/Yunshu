@@ -4,6 +4,7 @@ import pytest
 from fastapi import FastAPI
 from starlette.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.middleware import auth_lockout as lockout
 from yunshu_gateway.middleware.auth import AuthMiddleware
 
@@ -19,6 +20,7 @@ def _env(monkeypatch):
 
 def _client(peer):
     app = FastAPI()
+    app.state.registry = registry()
     app.add_middleware(AuthMiddleware)
 
     @app.get("/v1/ping")

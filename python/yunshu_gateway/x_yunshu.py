@@ -45,10 +45,13 @@ import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from yunshu_engine import settings
 from yunshu_engine.request_tracker import current_request_id, current_request_info
+
+if TYPE_CHECKING:
+    from .registry import EngineRegistry
 
 _log = logging.getLogger("yunshu.gateway.response")
 
@@ -149,16 +152,14 @@ def sanitize_request_id(raw: str | bytes | None) -> str | None:
     return raw if _ID_OK.match(raw) else None
 
 
-def served_model(requested: str | None) -> str | None:
+def served_model(registry: EngineRegistry | None, requested: str | None) -> str | None:
     """The model that actually answers: in single-model mode every requested name maps to the one
     served model, so a client's alias ("m", "local") is not what the console should show."""
     try:
-        from .engine import get_display_model_id, get_engine, get_model_manager
-
-        if get_model_manager() is None:
+        if registry is not None and registry.model_manager is None:
             return (
-                get_display_model_id()
-                or getattr(get_engine(), "model_name", None)
+                registry.display_model_id
+                or getattr(registry.get_engine(), "model_name", None)
                 or requested
             )
     except Exception:  # noqa: BLE001 - display only
@@ -213,6 +214,8 @@ class RequestInfo:
     # yielded no call (counts only; set by yunshu_engine.tool_format.record_tool_outcome).
     tool_calls_parsed: int | None = None
     tool_markup_failed: int | None = None
+    # The engines of the app serving it (None for a record built outside the middleware).
+    registry: EngineRegistry | None = field(default=None, repr=False)
     api_key_id: str | None = None  # the stored API key that made the request, if any
     _rate: tuple[float, int, float] | None = None  # (t, processed, ema tokens/s)
     _gen_samples: list = field(default_factory=list)  # (t, generated) while decoding
@@ -686,7 +689,9 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
             }
     out = {
         "request_id": info.request_id,
-        "model": served_model(getattr(info.gen, "model", None) or info.model),
+        "model": served_model(
+            info.registry, getattr(info.gen, "model", None) or info.model
+        ),
         "reasons": {
             "cache": getattr(st, "cache_reason", None),
             "spec": getattr(st, "spec_reason", None),
@@ -833,7 +838,9 @@ def record_done(info: RequestInfo, stats: dict) -> None:
         {
             "t": time.time(),
             "request_id": info.request_id,
-            "model": served_model(getattr(info.gen, "model", None) or info.model),
+            "model": served_model(
+                info.registry, getattr(info.gen, "model", None) or info.model
+            ),
             "model_alias": (getattr(info.gen, "model", None) or info.model),
             "speculative": stats.get("speculative"),
             "cache": stats.get("cache"),
@@ -931,6 +938,9 @@ class YunshuExtensionsMiddleware:
         path = scope.get("path", "")
         tracked = scope.get("method") == "POST" and path in TRACKED_PATHS
         info = RequestInfo(request_id, scope.get("method", ""), path)
+        info.registry = (
+            getattr(scope["app"].state, "registry", None) if "app" in scope else None
+        )
         if tracked:
             info.cache_store = not cache_store_off(
                 raw_headers.get(CACHE_STORE_HEADER.lower().encode())
@@ -1341,7 +1351,7 @@ def parse_keep_alive(value: Any) -> float | None:
     return float("inf") if seconds < 0 else seconds
 
 
-def apply_keep_alive(model: str, value: Any) -> None:
+def apply_keep_alive(registry: EngineRegistry, model: str, value: Any) -> None:
     """Record a request's keep_alive on its model (multi-model mode; a single-model
     server never frees its model). Unknown models are left to the request's own 404."""
     if value is None:
@@ -1352,8 +1362,6 @@ def apply_keep_alive(model: str, value: Any) -> None:
         seconds = parse_keep_alive(value)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
-    from .engine import get_model_manager
-
-    manager = get_model_manager()
+    manager = registry.model_manager
     if manager is not None:
         manager.set_keep_alive(model, seconds)

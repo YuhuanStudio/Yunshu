@@ -19,7 +19,7 @@ import logging
 import threading
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
@@ -27,6 +27,9 @@ from pydantic import BaseModel
 
 from yunshu_engine.version import yunshu_version
 from yunshu_gateway.streaming import run_with_disconnect_guard
+
+if TYPE_CHECKING:
+    from ..registry import EngineRegistry
 
 logger = logging.getLogger(__name__)
 MCP_MAX_TOKENS = 8192  # an MCP tool call is not a bulk generation route
@@ -220,7 +223,9 @@ async def _handle_tools_list(params: dict | None, req_id: int | str | None) -> d
     return _rpc_response({"tools": tools}, req_id)
 
 
-async def _handle_tools_call(params: dict | None, req_id: int | str | None) -> dict:
+async def _handle_tools_call(
+    registry: EngineRegistry, params: dict | None, req_id: int | str | None
+) -> dict:
     """Execute a tool call."""
     if params is None:
         return _rpc_error(JSONRPCError.INVALID_PARAMS, "Missing params", req_id)
@@ -229,20 +234,21 @@ async def _handle_tools_call(params: dict | None, req_id: int | str | None) -> d
     arguments = params.get("arguments", {})
 
     if tool_name == "generate":
-        return await _tool_generate(arguments, req_id)
+        return await _tool_generate(registry, arguments, req_id)
     elif tool_name == "synthesize_speech":
-        return await _tool_synthesize_speech(arguments, req_id)
+        return await _tool_synthesize_speech(registry, arguments, req_id)
     elif tool_name == "generate_image":
-        return await _tool_generate_image(arguments, req_id)
+        return await _tool_generate_image(registry, arguments, req_id)
     else:
         return _rpc_error(
             JSONRPCError.METHOD_NOT_FOUND, f"Unknown tool: {tool_name}", req_id
         )
 
 
-async def _tool_generate(args: dict, req_id: int | str | None) -> dict:
+async def _tool_generate(
+    registry: EngineRegistry, args: dict, req_id: int | str | None
+) -> dict:
     """Execute LLM generation tool."""
-    from ..engine import get_engine, get_engine_for_model
 
     model = args.get("model", "")
     messages = args.get("messages", [])
@@ -259,7 +265,7 @@ async def _tool_generate(args: dict, req_id: int | str | None) -> dict:
     from ..wire.request import to_engine_kwargs
 
     _smp: dict[str, Any] = {f: args.get(f) for f in SAMPLING_KEYS}
-    fill_sampling(_smp, model_path_for(model))
+    fill_sampling(_smp, model_path_for(registry, model))
     enable_thinking = args.get("enable_thinking")
     seed = args.get("seed")
     stop = args.get("stop")
@@ -273,7 +279,7 @@ async def _tool_generate(args: dict, req_id: int | str | None) -> dict:
 
     try:
         # SECURITY: resolve ONLY the requested model — never silently fall
-        # back to the default engine. The old `except (KeyError, Exception): get_engine()`
+        # back to the default engine. The old `except (KeyError, Exception): registry.get_engine()`
         # caught EVERY failure and served the default model, which (1) returned a
         # different model's output with no error when the requested one failed to load,
         # and (2) bypassed the per-key model-isolation gate: the auth boundary checks
@@ -283,7 +289,7 @@ async def _tool_generate(args: dict, req_id: int | str | None) -> dict:
         # model legitimately uses the default engine (gated at the dispatch boundary).
         if model:
             try:
-                engine = await get_engine_for_model(model)
+                engine = await registry.get_engine_for_model(model)
             except KeyError:
                 return _rpc_error(
                     JSONRPCError.INVALID_PARAMS,
@@ -293,7 +299,7 @@ async def _tool_generate(args: dict, req_id: int | str | None) -> dict:
             # Any other failure (load/OOM) propagates to the outer handler as an
             # isError result — NOT a silent fallback to a different model.
         else:
-            engine = get_engine()
+            engine = registry.get_engine()
 
         if engine is None:
             return _rpc_error(
@@ -327,7 +333,9 @@ async def _tool_generate(args: dict, req_id: int | str | None) -> dict:
         )
 
 
-async def _tool_synthesize_speech(args: dict, req_id: int | str | None) -> dict:
+async def _tool_synthesize_speech(
+    registry: EngineRegistry, args: dict, req_id: int | str | None
+) -> dict:
     """Execute TTS tool via TTSEngine."""
     text = args.get("text", "")
     if not text:
@@ -335,9 +343,7 @@ async def _tool_synthesize_speech(args: dict, req_id: int | str | None) -> dict:
             JSONRPCError.INVALID_PARAMS, "Missing 'text' parameter", req_id
         )
 
-    from ..engine import get_model_manager
-
-    manager = get_model_manager()
+    manager = registry.model_manager
     if manager is None:
         return _rpc_response(
             {
@@ -405,7 +411,9 @@ async def _tool_synthesize_speech(args: dict, req_id: int | str | None) -> dict:
         )
 
 
-async def _tool_generate_image(args: dict, req_id: int | str | None) -> dict:
+async def _tool_generate_image(
+    registry: EngineRegistry, args: dict, req_id: int | str | None
+) -> dict:
     """Execute image generation tool via ImageGenEngine."""
     prompt = args.get("prompt", "")
     if not prompt:
@@ -413,9 +421,7 @@ async def _tool_generate_image(args: dict, req_id: int | str | None) -> dict:
             JSONRPCError.INVALID_PARAMS, "Missing 'prompt' parameter", req_id
         )
 
-    from ..engine import get_model_manager
-
-    manager = get_model_manager()
+    manager = registry.model_manager
     if manager is None:
         return _rpc_response(
             {
@@ -521,12 +527,13 @@ async def _tool_generate_image(args: dict, req_id: int | str | None) -> dict:
         )
 
 
-async def _handle_resources_list(params: dict | None, req_id: int | str | None) -> dict:
+async def _handle_resources_list(
+    registry: EngineRegistry, params: dict | None, req_id: int | str | None
+) -> dict:
     """List available resources."""
-    from ..engine import get_model_manager
 
     resources = []
-    manager = get_model_manager()
+    manager = registry.model_manager
     if manager:
         for model_info in manager.list_models():
             resources.append(
@@ -541,7 +548,9 @@ async def _handle_resources_list(params: dict | None, req_id: int | str | None) 
     return _rpc_response({"resources": resources}, req_id)
 
 
-async def _handle_resources_read(params: dict | None, req_id: int | str | None) -> dict:
+async def _handle_resources_read(
+    registry: EngineRegistry, params: dict | None, req_id: int | str | None
+) -> dict:
     """Read a specific resource."""
     if params is None or "uri" not in params:
         return _rpc_error(JSONRPCError.INVALID_PARAMS, "Missing uri", req_id)
@@ -550,9 +559,8 @@ async def _handle_resources_read(params: dict | None, req_id: int | str | None) 
 
     if uri.startswith("yunshu://models/"):
         model_id = uri.replace("yunshu://models/", "")
-        from ..engine import get_model_manager
 
-        manager = get_model_manager()
+        manager = registry.model_manager
         if manager:
             models = {m["id"]: m for m in manager.list_models()}
             if model_id in models:
@@ -718,6 +726,7 @@ async def mcp_endpoint(request: Request):
     Per JSON-RPC 2.0 spec, notifications (requests without an 'id') MUST NOT
     receive a response. We acknowledge them silently.
     """
+    registry = request.app.state.registry
     from pydantic import ValidationError
 
     from ..auth_guard import check_permission as _check_permission
@@ -799,9 +808,7 @@ async def mcp_endpoint(request: Request):
                     # engine; gate THAT model's id (else _check_model_access no-ops on the
                     # empty string and a key scoped away from the default drives it).
                     try:
-                        from ..engine import get_engine as _ge
-
-                        _gen_model = getattr(_ge(), "model_name", None)
+                        _gen_model = getattr(registry.get_engine(), "model_name", None)
                     except Exception:
                         _gen_model = None
                 _check_model_access(request, _gen_model)
@@ -814,9 +821,7 @@ async def mcp_endpoint(request: Request):
                 try:
                     from yunshu_engine.model_manager import ModelType
 
-                    from ..engine import get_model_manager
-
-                    _mgr = get_model_manager()
+                    _mgr = registry.model_manager
                     _want = (
                         ModelType.TTS
                         if _p["name"] == "synthesize_speech"

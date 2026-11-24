@@ -43,9 +43,8 @@ async def measure(n, warmup=10):
     import httpx
     import starlette
 
-    from yunshu_engine.request import RequestOutput
     from yunshu_engine.engine import Engine
-    from yunshu_gateway.engine import set_engine
+    from yunshu_engine.request import RequestOutput
     from yunshu_gateway.main import create_app
 
     class Fast(Engine):
@@ -70,8 +69,8 @@ async def measure(n, warmup=10):
     engine = Fast("test-model")
     engine._model = object()
     engine._running = True
-    set_engine(engine)
     app = create_app()
+    app.state.registry.set_engine(engine)
     body = {
         "model": "test-model",
         "messages": [{"role": "user", "content": "hi"}],
@@ -97,7 +96,7 @@ async def measure(n, warmup=10):
                 raise SystemExit("no SSE bytes received")
             if i >= warmup:
                 times.append(first * 1000)
-    set_engine(None)
+    app.state.registry.set_engine(None)
     return {
         "fastapi": fastapi.__version__,
         "starlette": starlette.__version__,

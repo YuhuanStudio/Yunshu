@@ -3,11 +3,13 @@
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_console.app import ConsoleStaticFiles
 
 
 def _console_app(static_dir):
     app = FastAPI()
+    app.state.registry = registry()
     app.mount("/console", ConsoleStaticFiles(static_dir), name="console")
     return app
 

@@ -14,6 +14,7 @@ import json
 from unittest.mock import AsyncMock, patch
 
 from tests.support.engine_stub import loaded_engine, result
+from tests.support.gateway_registry import registry
 from yunshu_gateway.routers.chat import (
     ChatCompletionRequest,
     ChatMessage,
@@ -50,13 +51,14 @@ def _make_request(model="test", max_tokens=64):
     mock_request.state.request_id = "test"
     mock_request.app = type("A", (), {})()
     mock_request.app.state = type("AS", (), {})()
+    mock_request.app.state.registry = registry()
     return mock_request
 
 
 def _run(engine, req, mock_request):
     with (
-        patch("yunshu_gateway.routers.chat.get_engine", return_value=engine),
-        patch("yunshu_gateway.routers.chat.get_model_manager", return_value=None),
+        patch.object(registry(), "engine", engine),
+        patch.object(registry(), "model_manager", None),
         patch("yunshu_gateway.routers.chat.validate_context_window", return_value=None),
     ):
         result = asyncio.new_event_loop().run_until_complete(

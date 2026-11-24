@@ -13,6 +13,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import fake_request, registry
 from tests.support.harness_path import use_harness
 from tests.support.shared_agent_client_compat import fake_body  # noqa: F401,F811
 from yunshu_gateway import stored_responses
@@ -210,8 +211,8 @@ def test_special_calls_replay_valid_sdk_events():
 
 def test_custom_route_does_not_drop_tool(monkeypatch):
     from tests.support.engine_stub import result
+    from tests.support.gateway_registry import set_engine
     from yunshu_engine.engine import Engine
-    from yunshu_gateway.engine import set_engine
     from yunshu_gateway.main import create_app
 
     monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
@@ -428,7 +429,7 @@ def test_document_route_renders_source_instead_of_base64(monkeypatch):
     )
 
     async def run():
-        result = await create_documents(q, None, inner)
+        result = await create_documents(q, fake_request(), inner)
         return "".join([chunk async for chunk in result.body_iterator])
 
     ev = events(asyncio.run(run()))
@@ -473,7 +474,7 @@ def test_document_stream_without_citations_is_not_buffered():
             }
         ],
     )
-    result = asyncio.run(create_documents(q, None, inner))
+    result = asyncio.run(create_documents(q, fake_request(), inner))
     assert seen == [True] and isinstance(result, StreamingResponse)
 
 
@@ -577,7 +578,7 @@ def test_apply_template_and_props_routes(monkeypatch):
     monkeypatch.setattr(
         tokenize,
         "_resolve_tokenizer",
-        lambda _: SimpleNamespace(
+        lambda _r, _: SimpleNamespace(
             chat_template="template",
             apply_chat_template=lambda messages, **kw: (
                 "rendered:" + messages[0]["content"]
@@ -585,15 +586,14 @@ def test_apply_template_and_props_routes(monkeypatch):
         ),
     )
     monkeypatch.setattr(
-        tokenize,
-        "get_engine",
-        lambda: SimpleNamespace(is_loaded=True, model_name="local"),
+        registry(), "engine", SimpleNamespace(is_loaded=True, model_name="local")
     )
-    monkeypatch.setattr(tokenize, "_resolve_context_limit", lambda _: 8192)
+    monkeypatch.setattr(tokenize, "_resolve_context_limit", lambda _r, _: 8192)
     monkeypatch.setattr(
         "yunshu_gateway.routers.models._check_permission", lambda *a: None
     )
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(tokenize.router)
     with TestClient(app) as client:
         result = client.post(
@@ -607,7 +607,7 @@ def test_apply_template_and_props_routes(monkeypatch):
 
 def test_document_messages_route_ingests_document_and_returns_citation(monkeypatch):
     from tests.support.engine_stub import loaded_engine, result
-    from yunshu_gateway.engine import set_engine
+    from tests.support.gateway_registry import set_engine
     from yunshu_gateway.main import create_app
 
     monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
@@ -1347,14 +1347,14 @@ def test_vlm_download_input_error_returns_400(monkeypatch):
         raise ValueError("SSRF blocked: private video URL")
 
     monkeypatch.setattr(engine, "generate", generate)
-    monkeypatch.setattr(chat, "get_engine", lambda: engine)
-    monkeypatch.setattr(chat, "get_model_manager", lambda: None)
+    monkeypatch.setattr(registry(), "engine", engine)
+    monkeypatch.setattr(registry(), "model_manager", None)
     monkeypatch.setattr(chat, "_apply_token_budget", lambda *a: None)
     q = chat.ChatCompletionRequest(
         model="local", messages=[{"role": "user", "content": "video"}]
     )
     response = asyncio.run(
-        chat._handle_vlm_chat(q, [{"role": "user", "content": "video"}], None)
+        chat._handle_vlm_chat(q, [{"role": "user", "content": "video"}], fake_request())
     )
     assert response.status_code == 400
     assert json.loads(response.body)["error"]["type"] == "invalid_request_error"

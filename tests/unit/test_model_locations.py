@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.gateway_registry import registry
 from yunshu_engine import model_discovery as md
 from yunshu_engine import settings
 
@@ -85,16 +86,16 @@ def test_hf_cache_models_join_discovery(tmp_path, monkeypatch):
 
 
 def test_gateway_discovery_includes_hf_cache(tmp_path, monkeypatch):
-    from yunshu_gateway import engine as gw
+    from tests.support.gateway_registry import registry
 
     snap = _model(tmp_path / "hub" / "snap")
     monkeypatch.setattr(md, "detect_model_type", lambda p: "llm")
     monkeypatch.setattr(md, "hf_cache_snapshots", lambda: [("org/Cached", snap, 1)])
-    manager = gw.init_model_manager(models_dir=str(tmp_path / "missing-dir"))
+    manager = registry().init_model_manager(models_dir=str(tmp_path / "missing-dir"))
     assert manager.resolve_model_id("org/Cached") == "Cached"
 
     monkeypatch.setenv("YUNSHU_HF_CACHE_MODELS", "0")
-    manager = gw.init_model_manager(models_dir=str(tmp_path / "missing-dir"))
+    manager = registry().init_model_manager(models_dir=str(tmp_path / "missing-dir"))
     assert manager.resolve_model_id("Cached") is None
 
 
@@ -164,11 +165,10 @@ def test_single_model_lists_hf_repo_id(mock_engine, monkeypatch):
     repo id, not the revision hash; any requested name still reaches it."""
     from fastapi.testclient import TestClient
 
-    from yunshu_gateway import engine as gw
-    from yunshu_gateway.engine import set_engine
+    from tests.support.gateway_registry import set_engine
     from yunshu_gateway.main import create_app
 
-    monkeypatch.setattr(gw, "_model_manager", None)  # single-model mode
+    monkeypatch.setattr(registry(), "model_manager", None)  # single-model mode
     mock_engine.is_loaded = True
     mock_engine.model_name = "abc123"
     set_engine(mock_engine, display_id="mlx-community/Qwen3.5-0.8B-4bit")

@@ -1,5 +1,6 @@
 """Realtime WebSocket protocol tests."""
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.realtime import audio_codec
 from yunshu_gateway.realtime.conversation import Conversation, ConversationItem
 from yunshu_gateway.realtime.events import RealtimeEvent, _event
@@ -143,6 +144,7 @@ class TestRealtimeSession:
     def test_build_messages(self):
         """Test message building from conversation items."""
         session = RealtimeSession.__new__(RealtimeSession)
+        session.registry = registry()
         session.conversation = Conversation("conv_test")
 
         user_item = ConversationItem(
@@ -174,6 +176,7 @@ class TestRealtimeSession:
         """function_call / function_call_output items are mapped into the message
         list (tool roundtrip); genuinely unknown item types are still skipped."""
         session = RealtimeSession.__new__(RealtimeSession)
+        session.registry = registry()
         session.conversation = Conversation("conv_test")
         session.session = None
 
@@ -211,9 +214,10 @@ class TestRealtimeSession:
         from unittest.mock import patch
 
         session = RealtimeSession.__new__(RealtimeSession)
+        session.registry = registry()
         with (
-            patch("yunshu_gateway.engine.get_model_manager", return_value=None),
-            patch("yunshu_gateway.engine.get_engine", return_value=None),
+            patch.object(registry(), "model_manager", None),
+            patch.object(registry(), "engine", None),
         ):
             assert session._resolve_engine() is None
 
@@ -240,14 +244,15 @@ class TestRealtimeSession:
         mgr = SimpleNamespace(list_entries=lambda: entries)
         for name in ("default", "gemma"):
             session = RealtimeSession.__new__(RealtimeSession)
+            session.registry = registry()
             session.session = SimpleNamespace(model=name)
             with (
-                patch("yunshu_gateway.engine.get_model_manager", return_value=mgr),
-                patch("yunshu_gateway.engine.get_engine", return_value=None),
+                patch.object(registry(), "model_manager", mgr),
+                patch.object(registry(), "engine", None),
             ):
                 assert session._resolve_engine() is chat, name
         session.session.model = "no-such-model"
-        with patch("yunshu_gateway.engine.get_model_manager", return_value=mgr):
+        with patch.object(registry(), "model_manager", mgr):
             assert session._resolve_engine() is None
 
     def test_item_truncate_trims_assistant_audio_transcript(self):
@@ -261,6 +266,7 @@ class TestRealtimeSession:
         from yunshu_gateway.realtime.conversation import Conversation, ConversationItem
 
         session = RealtimeSession.__new__(RealtimeSession)
+        session.registry = registry()
         session.conversation = Conversation("c1")
         session.session = type("X", (), {"instructions": ""})()
 

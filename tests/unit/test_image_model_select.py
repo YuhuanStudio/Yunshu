@@ -10,6 +10,7 @@ from __future__ import annotations
 import inspect
 import types
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.routers import (
     images as IMG,  # noqa: N812  # intentional short module alias
 )
@@ -37,21 +38,21 @@ def _mgr(entries, monkeypatch):
 def test_selects_matching_model(monkeypatch):
     a, b = _ImgEngine("A"), _ImgEngine("B")
     mgr = _mgr([_entry("img-A", a), _entry("img-B", b)], monkeypatch)
-    assert _select_image_engine(mgr, "img-B") is b
-    assert _select_image_engine(mgr, "img-A") is a
+    assert _select_image_engine(registry(), mgr, "img-B") is b
+    assert _select_image_engine(registry(), mgr, "img-A") is a
 
 
 def test_case_insensitive(monkeypatch):
     a = _ImgEngine("A")
     mgr = _mgr([_entry("Z-Image-Turbo", a)], monkeypatch)
-    assert _select_image_engine(mgr, "z-image-turbo") is a
+    assert _select_image_engine(registry(), mgr, "z-image-turbo") is a
 
 
 def test_no_match_multi_model_returns_none(monkeypatch):
     # ≥2 loaded + no match → None (wrong-model protection: don't guess among many)
     a, b = _ImgEngine("A"), _ImgEngine("B")
     mgr = _mgr([_entry("img-A", a), _entry("img-B", b)], monkeypatch)
-    assert _select_image_engine(mgr, "img-Z") is None
+    assert _select_image_engine(registry(), mgr, "img-Z") is None
 
 
 def test_no_match_single_model_served(monkeypatch):
@@ -59,13 +60,13 @@ def test_no_match_single_model_served(monkeypatch):
     # unambiguous; req.model defaults to a hardcoded id that may not match the loaded one).
     a = _ImgEngine("A")
     mgr = _mgr([_entry("my-custom-flux", a)], monkeypatch)
-    assert _select_image_engine(mgr, "Z-Image-Turbo-MLX-4bit") is a
+    assert _select_image_engine(registry(), mgr, "Z-Image-Turbo-MLX-4bit") is a
 
 
 def test_empty_model_first_of_type(monkeypatch):
     a, b = _ImgEngine("A"), _ImgEngine("B")
     mgr = _mgr([_entry("img-A", a), _entry("img-B", b)], monkeypatch)
-    assert _select_image_engine(mgr, "") is a
+    assert _select_image_engine(registry(), mgr, "") is a
 
 
 def test_registered_but_unloaded_not_served_by_sole_fallback(monkeypatch):
@@ -81,10 +82,10 @@ def test_registered_but_unloaded_not_served_by_sole_fallback(monkeypatch):
         ],
         monkeypatch,
     )
-    assert _select_image_engine(mgr, "Z-Image-Turbo-MLX-4bit") is None
+    assert _select_image_engine(registry(), mgr, "Z-Image-Turbo-MLX-4bit") is None
     # sanity: the sole-fallback still serves for a genuinely UNREGISTERED id (custom alias)
     mgr2 = _mgr([_entry("my-custom-flux", da3, loaded=True)], monkeypatch)
-    assert _select_image_engine(mgr2, "some-unregistered-id") is da3
+    assert _select_image_engine(registry(), mgr2, "some-unregistered-id") is da3
 
 
 def test_all_image_routes_use_selector():
@@ -92,4 +93,4 @@ def test_all_image_routes_use_selector():
     # no route still grabs the first-of-type engine
     assert "img_engine = entry.engine" not in src
     # every route resolves through the shared selector
-    assert src.count("_select_image_engine(manager, req.model)") >= 4
+    assert src.count("_select_image_engine(registry, manager, req.model)") >= 4

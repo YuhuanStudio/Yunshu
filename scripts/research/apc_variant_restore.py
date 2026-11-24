@@ -20,7 +20,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import apc_restart_probe as probe  # noqa: E402
 import prompt_len  # noqa: E402
 
-
 SYSTEM = None  # a system message shared by every request (a head checkpoint of a chosen length)
 
 

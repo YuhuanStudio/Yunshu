@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import TypeAdapter
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.anthropic_documents import Document, stream_citations
 from yunshu_gateway.responses_client_tools import as_function, call_item
 from yunshu_gateway.server_tools.responses_loop import input_item_to_messages
@@ -187,6 +188,7 @@ def test_voice_enrollment_sdk_and_speech_reference(monkeypatch, tmp_path):
     monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
     monkeypatch.setenv("YUNSHU_FILES_DIR", str(tmp_path))
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(voices.router, prefix="/v1")
     with TestClient(app) as http:
         consent = http.post(
@@ -246,6 +248,7 @@ def test_webrtc_two_peers_sdp_and_channel_cpu(monkeypatch):
 
     monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(rtc.router)
 
     async def run():
@@ -355,6 +358,7 @@ def test_computer_sdk_testclient_roundtrip(stream, monkeypatch):
     from yunshu_gateway.routers import responses as r
 
     app = FastAPI()
+    app.state.registry = registry()
     seen = []
 
     async def inner(q, request):
@@ -581,6 +585,7 @@ def test_webrtc_preserves_transcription_secret_scope(monkeypatch):
     monkeypatch.setitem(sys.modules, "av", SimpleNamespace(AudioResampler=None))
     secret = client_secrets.mint({}, "transcription", 60)
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(rtc.router)
     try:
         with TestClient(app) as client:

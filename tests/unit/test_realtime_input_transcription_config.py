@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.support.gateway_registry import registry
 from tests.support.shared_realtime_gaps import _session
 from yunshu_gateway.realtime import wire_ga as ga
 
@@ -61,7 +62,7 @@ def test_ga_session_update_maps_audio_input_transcription():
 async def test_commit_uses_the_requested_asr_model_and_language(monkeypatch):
     calls: list = []
     mgr = _mgr(("asr-a", _ASR("a", calls)), ("asr-b", _ASR("b", calls)))
-    monkeypatch.setattr("yunshu_gateway.engine.get_model_manager", lambda: mgr)
+    monkeypatch.setattr(registry(), "model_manager", mgr)
     s, _ = _session("beta")
     s.session.input_audio_transcription = {"model": "asr-b", "language": "de"}
     s._audio_buffer.extend(b"\x01\x00" * 4800)
@@ -75,7 +76,7 @@ async def test_without_a_config_the_first_asr_is_used_and_no_language_is_sent(
 ):
     calls: list = []
     mgr = _mgr(("asr-a", _PlainASR(calls)), ("asr-b", _ASR("b", calls)))
-    monkeypatch.setattr("yunshu_gateway.engine.get_model_manager", lambda: mgr)
+    monkeypatch.setattr(registry(), "model_manager", mgr)
     s, _ = _session("beta")
     s._audio_buffer.extend(b"\x01\x00" * 4800)
     await s._handle_input_audio_buffer_commit({})

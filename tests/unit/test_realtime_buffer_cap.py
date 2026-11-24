@@ -10,11 +10,13 @@ import asyncio
 import base64
 import types
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.routers.realtime import RealtimeSession
 
 
 def _make_session(events):
     s = RealtimeSession.__new__(RealtimeSession)
+    s.registry = registry()
     s._audio_buffer = bytearray()
     s._vad_speaking = False
     s._vad_silence_start = None

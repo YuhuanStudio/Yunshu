@@ -1,8 +1,10 @@
 """Real HTTP server (uvicorn, real lifespan) in front of the scripted engine: CPU-only, no model.
-Used by tests/unit/test_graceful_shutdown_real_server.py. Usage: scripted_server.py PORT DELAY_S PIECES [BOUND_FD]."""
+Used by tests/unit/test_graceful_shutdown_real_server.py. Usage: scripted_server.py PORT DELAY_S PIECES [BOUND_FD].
+YUNSHU_SCRIPTED_COLD_S stalls the first chat request that long (stands in for the lazy imports a loaded machine makes slow)."""
 
 from __future__ import annotations
 
+import asyncio
 import os
 import sys
 from pathlib import Path
@@ -15,14 +17,28 @@ from tests.support.wire_harness import Script, ScriptedEngine  # noqa: E402
 
 from yunshu_cli.serve import graceful_shutdown_timeout  # noqa: E402
 from yunshu_engine import settings  # noqa: E402
-from yunshu_gateway import engine as engine_mod  # noqa: E402
 from yunshu_gateway.main import create_app  # noqa: E402
 
+COLD_S = float(os.environ.get("YUNSHU_SCRIPTED_COLD_S", "0"))
 port, delay, n = int(sys.argv[1]), float(sys.argv[2]), int(sys.argv[3])
-engine_mod._engine = ScriptedEngine(
-    Script(pieces=[f"w{i} " for i in range(n)], delay=delay)
-)
-engine_mod._model_manager = None
+
+
+class ColdFirstRequest:
+    """The first /v1/chat/completions request waits COLD_S before the route runs."""
+
+    def __init__(self, app):
+        self.app = app
+        self.cold = COLD_S > 0
+
+    async def __call__(self, scope, receive, send):
+        if (
+            self.cold
+            and scope["type"] == "http"
+            and scope["path"].endswith("/chat/completions")
+        ):
+            self.cold = False
+            await asyncio.sleep(COLD_S)
+        await self.app(scope, receive, send)
 
 
 class ScriptedIdentity:
@@ -47,7 +63,11 @@ class ScriptedIdentity:
 
 
 app = create_app()
+app.state.registry.set_engine(
+    ScriptedEngine(Script(pieces=[f"w{i} " for i in range(n)], delay=delay))
+)
 app.add_middleware(ScriptedIdentity)
+app.add_middleware(ColdFirstRequest)
 uvicorn.run(
     app,
     host="127.0.0.1",

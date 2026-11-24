@@ -6,11 +6,10 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from tests.support.model_paths import model_dir
 from yunshu_engine.model_manager import ModelManager
-from yunshu_gateway import model_cards
 from yunshu_gateway.main import create_app
-from yunshu_gateway.routers import models as models_router
 from yunshu_gateway.routers import ollama
 
 
@@ -23,8 +22,8 @@ def served(monkeypatch):
     mgr = ModelManager(max_memory_bytes=None)
     mgr.register_model("qwen25-3b", str(model_dir("Qwen2.5-3B-Instruct-4bit")))
     mgr.register_model("glm-ocr", str(model_dir("GLM-OCR-bf16")))
-    monkeypatch.setattr(models_router, "get_model_manager", lambda: mgr)
-    monkeypatch.setattr(model_cards, "get_model_manager", lambda: mgr)
+    monkeypatch.setattr(registry(), "model_manager", mgr)
+    monkeypatch.setattr(registry(), "model_manager", mgr)
     app = create_app()
     # The Ollama layer reads /v1/models over loopback: point it back at this app.
     monkeypatch.setattr(

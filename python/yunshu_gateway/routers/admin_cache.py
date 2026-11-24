@@ -14,7 +14,7 @@ the inference endpoints' access; clearing needs the ``admin`` permission.
 from __future__ import annotations
 
 import logging
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
@@ -22,7 +22,9 @@ from pydantic import BaseModel
 from yunshu_engine.mlx_executor import run_on_mlx
 
 from ..auth_guard import check_permission as _check_permission
-from ..engine import get_engine, get_model_manager
+
+if TYPE_CHECKING:
+    from ..registry import EngineRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -37,16 +39,16 @@ class ClearRequest(BaseModel):
     model: str | None = None
 
 
-def _engines() -> list[tuple[str, Any]]:
+def _engines(registry: EngineRegistry) -> list[tuple[str, Any]]:
     """(model id, engine) for every loaded engine that has a prefix cache."""
     out: list[tuple[str, Any]] = []
-    manager = get_model_manager()
+    manager = registry.model_manager
     if manager is not None:
         for e in manager.list_entries():
             if e.is_loaded and callable(getattr(e.engine, "apc_overview", None)):
                 out.append((e.model_id, e.engine))
     else:
-        eng = get_engine()
+        eng = registry.get_engine()
         if eng is not None and callable(getattr(eng, "apc_overview", None)):
             out.append((str(getattr(eng, "model_name", "model")), eng))
     return out
@@ -57,9 +59,10 @@ async def cache_overview(
     request: Request,
     entries: int = Query(MAX_ENTRIES, ge=0, le=MAX_ENTRIES),
 ) -> dict[str, Any]:
+    registry = request.app.state.registry
     _check_permission(request, "can_infer")
     caches = []
-    for model_id, eng in _engines():
+    for model_id, eng in _engines(registry):
         try:
             view = eng.apc_overview(entries)
         except Exception:  # noqa: BLE001
@@ -80,10 +83,11 @@ async def clear_apc_tiers(
     Contract: a finished reply still held for its follow-up is RELEASED first (stored, then the tier is cleared), the
     SSD tier is clearable, and no idle proof is required. The resident clear in ``yunshu/cache.py``
     (``clear_resident_apc``) differs on purpose: it discards the held reply and refuses while a request is live."""
+    registry = request.app.state.registry
     _check_permission(request, "admin")
     body = body or ClearRequest()
     tiers = (body.tier,) if body.tier else TIERS
-    targets = _engines()
+    targets = _engines(registry)
     if body.model is not None:
         targets = [t for t in targets if t[0] == body.model]
         if not targets:

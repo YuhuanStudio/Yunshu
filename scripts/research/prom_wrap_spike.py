@@ -112,7 +112,7 @@ def main() -> int:
     for name, d in (("missing", missing), ("extra", extra), ("changed", changed)):
         print(f"{name}: {len(d)}", list(d.items())[:4])
     # fixed-labelnames native metric: the call sequence above mixes label sets per metric
-    from prometheus_client import Counter, CollectorRegistry
+    from prometheus_client import CollectorRegistry, Counter
 
     c = Counter("spike_total", "x", ["method"], registry=CollectorRegistry())
     try:

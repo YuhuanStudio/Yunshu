@@ -25,8 +25,8 @@ step loop does not produce tokens.
 import pytest
 from fastapi.testclient import TestClient
 from tests.support.engine_stub import loaded_engine, unloaded_engine
+from tests.support.gateway_registry import registry
 
-from yunshu_gateway import engine as engine_mod
 from yunshu_gateway.main import create_app
 
 # ─── Fake Components ───────────────────────────────────────────
@@ -80,22 +80,22 @@ def _make_engine(model_name="test-model"):
 @pytest.fixture
 def _reset_engine():
     """Reset module-level engine state between tests."""
-    old = engine_mod._engine
-    engine_mod._engine = None
+    old = registry().engine
+    registry().engine = None
     yield
-    engine_mod._engine = old
+    registry().engine = old
 
 
 def _client_with_engine(model_name="test-model"):
     """Create a TestClient with a pre-loaded fake engine."""
-    engine_mod._engine = _make_engine(model_name)
+    registry().engine = _make_engine(model_name)
     app = create_app()
     return TestClient(app)
 
 
 def _client_without_engine():
     """Create a TestClient without engine loaded."""
-    engine_mod._engine = unloaded_engine()
+    registry().engine = unloaded_engine()
     app = create_app()
     return TestClient(app)
 

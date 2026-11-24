@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from tests.support.engine_stub import loaded_engine
+from tests.support.gateway_registry import fake_request, registry
 from yunshu_gateway import streaming
 from yunshu_gateway.routers import chat
 
@@ -31,7 +32,7 @@ class _Tok:
 @pytest.fixture
 def engine():
     os.environ["YUNSHU_AUTH_DISABLED"] = "true"
-    from yunshu_gateway.engine import set_engine
+    from tests.support.gateway_registry import set_engine
 
     eng = loaded_engine("claude-test", tokenizer=_Tok())
     set_engine(eng)
@@ -145,15 +146,15 @@ async def test_vlm_non_stream_does_not_re_encode_when_engine_reports_prompt_toke
         }
 
     engine.generate = generate
-    monkeypatch.setattr(chat, "get_engine", lambda: engine)
-    monkeypatch.setattr(chat, "get_model_manager", lambda: None)
+    monkeypatch.setattr(registry(), "engine", engine)
+    monkeypatch.setattr(registry(), "model_manager", None)
     req = chat.ChatCompletionRequest(
         model="m",
         messages=[{"role": "user", "content": "hello"}],
         max_tokens=8,
     )
     response = await chat._handle_vlm_chat(
-        req, [{"role": "user", "content": "hello"}], None
+        req, [{"role": "user", "content": "hello"}], fake_request()
     )
     assert response.status_code == 200
     assert b'"prompt_tokens":7' in response.body.replace(b" ", b"")
@@ -183,14 +184,14 @@ async def test_vlm_prompt_logprobs_round_trip(monkeypatch):
         }
 
     engine.generate = generate
-    monkeypatch.setattr(chat, "get_engine", lambda: engine)
-    monkeypatch.setattr(chat, "get_model_manager", lambda: None)
+    monkeypatch.setattr(registry(), "engine", engine)
+    monkeypatch.setattr(registry(), "model_manager", None)
     req = chat.ChatCompletionRequest(
         model="m",
         messages=[{"role": "user", "content": "hello"}],
         max_tokens=8,
         prompt_logprobs=0,
     )
-    response = await chat._handle_vlm_chat(req, req.messages, None)
+    response = await chat._handle_vlm_chat(req, req.messages, fake_request())
     assert response.status_code == 200
     assert json.loads(response.body)["choices"][0]["prompt_logprobs"] == scores

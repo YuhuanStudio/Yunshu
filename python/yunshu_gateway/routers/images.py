@@ -7,15 +7,18 @@ import contextlib
 import json
 import logging
 import time
+from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, model_validator
 
-from ..engine import get_model_manager
 from ..model_guards import wrong_modality_detail
 from ..streaming import run_with_disconnect_guard  # non-streaming cancel
 from ._limits import require_text
+
+if TYPE_CHECKING:
+    from ..registry import EngineRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +47,7 @@ def _decode_image_b64(data: str) -> bytes:
     return base64.b64decode(data, validate=True)
 
 
-def _select_image_engine(manager, model):
+def _select_image_engine(registry: EngineRegistry, manager, model):
     """Select the loaded ImageGenEngine whose model_id matches `model`.
 
      the img2img-family routes (variation/edit/inpaint/
@@ -64,11 +67,9 @@ def _select_image_engine(manager, model):
 
     # Single-model mode: the served model is the global engine (no model_manager
     # entry exists), so check it first — mirrors the video/chat/omni resolution.
-    # get_engine() is None in multi-model mode, so this only fires for `serve -m`.
+    # registry.get_engine() is None in multi-model mode, so this only fires for `serve -m`.
     try:
-        from ..engine import get_engine
-
-        _global = get_engine()
+        _global = registry.get_engine()
         if isinstance(_global, ImageGenEngine):
             return _global
     except Exception:
@@ -163,10 +164,11 @@ class ImageGenerateRequest(BaseModel):
 @router.post("/images/generations")
 async def create_image(req: ImageGenerateRequest, request: Request) -> JSONResponse:
     """Generate images from text prompt (OpenAI /v1/images/generations compatible)."""
+    registry = request.app.state.registry
     from ..auth_guard import check_permission as _check_permission
 
     _check_permission(request, "can_infer")
-    manager = get_model_manager()
+    manager = registry.model_manager
     # No early manager-None guard: single-model mode has no manager and resolves via
     # the served global engine in _select_image_engine; a missing image model 404s below.
 
@@ -174,7 +176,7 @@ async def create_image(req: ImageGenerateRequest, request: Request) -> JSONRespo
 
     # Find image gen engine — match by model_id. Was: primary model_id match
     # then a first-of-type fallback that served the WRONG model. Dropped that fallback.
-    img_engine = _select_image_engine(manager, req.model)
+    img_engine = _select_image_engine(registry, manager, req.model)
 
     if img_engine is None:
         # Try loading by model name
@@ -188,7 +190,7 @@ async def create_image(req: ImageGenerateRequest, request: Request) -> JSONRespo
     if img_engine is None:
         raise HTTPException(
             status_code=404,
-            detail=wrong_modality_detail("image", req.model)
+            detail=wrong_modality_detail(registry, "image", req.model)
             or f"Image generation model '{req.model}' not found",
         )
 
@@ -312,10 +314,11 @@ async def create_image(req: ImageGenerateRequest, request: Request) -> JSONRespo
 @router.post("/images/generations/stream")
 async def stream_image_generation(req: ImageGenerateRequest, request: Request):
     """Stream image generation progress as SSE events."""
+    registry = request.app.state.registry
     from ..auth_guard import check_permission as _check_permission
 
     _check_permission(request, "can_infer")
-    manager = get_model_manager()
+    manager = registry.model_manager
     # No early manager-None guard: single-model mode has no manager and resolves via
     # the served global engine in _select_image_engine; a missing image model 404s below.
 
@@ -323,7 +326,7 @@ async def stream_image_generation(req: ImageGenerateRequest, request: Request):
 
     # Match by model_id; dropped the first-of-type fallback that served the wrong
     # (unauthorized) model. Consistent with the non-streaming path.
-    img_engine = _select_image_engine(manager, req.model)
+    img_engine = _select_image_engine(registry, manager, req.model)
 
     if img_engine is None:
         # Try loading by model name
@@ -337,7 +340,7 @@ async def stream_image_generation(req: ImageGenerateRequest, request: Request):
     if img_engine is None:
         raise HTTPException(
             status_code=404,
-            detail=wrong_modality_detail("image", req.model)
+            detail=wrong_modality_detail(registry, "image", req.model)
             or "No image generation engine available",
         )
 
@@ -518,6 +521,7 @@ async def create_image_variation(request: Request) -> JSONResponse:
     The image is decoded and used as a starting point for the generation. Multipart (the OpenAI
     SDK) or JSON with a base64 image.
     """
+    registry = request.app.state.registry
     from ..auth_guard import check_permission as _check_permission
 
     _check_permission(request, "can_infer")
@@ -537,17 +541,17 @@ async def create_image_variation(request: Request) -> JSONResponse:
             status_code=400, detail="Invalid base64 image data"
         ) from None
 
-    manager = get_model_manager()
+    manager = registry.model_manager
     # No early manager-None guard: single-model mode has no manager and resolves via
     # the served global engine in _select_image_engine; a missing image model 404s below.
 
     # match by model_id (was first-of-type, ignoring req.model — wrong-model serving).
-    img_engine = _select_image_engine(manager, req.model)
+    img_engine = _select_image_engine(registry, manager, req.model)
 
     if img_engine is None:
         raise HTTPException(
             status_code=404,
-            detail=wrong_modality_detail("image", req.model)
+            detail=wrong_modality_detail(registry, "image", req.model)
             or "No image generation model available",
         )
 
@@ -669,6 +673,7 @@ async def create_image_edit(request: Request) -> JSONResponse:
     Combines the input image with a text prompt to generate an edited version. Multipart (the
     OpenAI SDK) or JSON with a base64 image.
     """
+    registry = request.app.state.registry
     from ..auth_guard import check_permission as _check_permission
 
     _check_permission(request, "can_infer")
@@ -688,17 +693,17 @@ async def create_image_edit(request: Request) -> JSONResponse:
             status_code=400, detail="Invalid base64 image data"
         ) from None
 
-    manager = get_model_manager()
+    manager = registry.model_manager
     # No early manager-None guard: single-model mode has no manager and resolves via
     # the served global engine in _select_image_engine; a missing image model 404s below.
 
     # match by model_id (was first-of-type, ignoring req.model — wrong-model serving).
-    img_engine = _select_image_engine(manager, req.model)
+    img_engine = _select_image_engine(registry, manager, req.model)
 
     if img_engine is None:
         raise HTTPException(
             status_code=404,
-            detail=wrong_modality_detail("image", req.model)
+            detail=wrong_modality_detail(registry, "image", req.model)
             or "No image generation model available",
         )
 

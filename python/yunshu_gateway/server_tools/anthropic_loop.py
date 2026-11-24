@@ -279,7 +279,9 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
             "invalid_request_error",
             "The MCP connector is disabled (YUNSHU_MCP_CONNECTOR=0).",
         )
-    s.rt = ServerToolRuntime(s.defs)
+    s.rt = ServerToolRuntime(
+        s.defs, request.app.state.registry if request is not None else None
+    )
     s.rt.ptc_tools = ptc_tools
     if request is not None:
         from ..auth_guard import resolve_owner as _resolve_owner

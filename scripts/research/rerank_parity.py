@@ -58,7 +58,6 @@ async def run(model_dir, reference_path):
     import httpx
 
     from yunshu_engine.scoring_engine import TextScoringEngine
-    from yunshu_gateway.engine import set_engine
     from yunshu_gateway.main import create_app
 
     ref = json.loads(Path(reference_path).read_text())
@@ -73,10 +72,11 @@ async def run(model_dir, reference_path):
         raise ValueError(
             f"Model detection selected {type(engine).__name__}, expected TextScoringEngine"
         )
-    set_engine(engine)
+    app = create_app()
+    app.state.registry.set_engine(engine)
     try:
         async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=create_app()), base_url="http://test"
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
         ) as client:
             if engine.is_reranker:
                 body = {
@@ -137,7 +137,7 @@ async def run(model_dir, reference_path):
                 from route_checks_media import _classify_head_served, _rerank_served
 
                 # No lifespan: the already-loaded scoring engine is the sole model in this job.
-                sync_client = TestClient(create_app())
+                sync_client = TestClient(app)
                 try:
                     ctx = route_checks.Ctx(
                         url="http://test",
@@ -167,7 +167,7 @@ async def run(model_dir, reference_path):
                 "n_items": len(got),
             }
     finally:
-        set_engine(None)
+        app.state.registry.set_engine(None)
         await engine.stop()
 
 

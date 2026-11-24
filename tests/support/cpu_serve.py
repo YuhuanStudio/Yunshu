@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 
 @contextlib.contextmanager
 def serve(model_dir, **env) -> Iterator[tuple[TestClient, object]]:
-    from yunshu_gateway import engine as engine_mod
+    from tests.support.gateway_registry import registry
     from yunshu_gateway import main as gm
 
     mp = pytest.MonkeyPatch()
@@ -24,12 +24,12 @@ def serve(model_dir, **env) -> Iterator[tuple[TestClient, object]]:
     for key, value in env.items():
         mp.setenv(key, str(value))
     mp.setattr(gm, "DEFAULT_MODEL", str(model_dir))
-    engine_mod._engine = None
+    registry().engine = None
     try:
         with TestClient(gm.create_app()) as client:
-            yield client, engine_mod.get_engine()
+            yield client, registry().get_engine()
     finally:
-        engine_mod._engine = None
+        registry().engine = None
         mp.undo()
 
 

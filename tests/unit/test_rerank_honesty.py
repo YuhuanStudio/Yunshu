@@ -31,8 +31,10 @@ def test_rerank_ranks_by_cosine_not_by_dot_product(monkeypatch):
 
     query, docs = [1.0, 0.0], [[10.0, 10.0], [0.9, 0.1]]
 
-    async def engine(_model):
-        return object()  # neither a cross-encoder nor a VL embedding engine: the cosine path
+    async def engine(_registry, _model):
+        return (
+            object()
+        )  # neither a cross-encoder nor a VL embedding engine: the cosine path
 
     async def embeddings(_engine, texts):
         return [query] if texts == ["q"] else docs
@@ -40,8 +42,12 @@ def test_rerank_ranks_by_cosine_not_by_dot_product(monkeypatch):
     monkeypatch.setattr(scoring, "_resolve_engine", engine)
     monkeypatch.setattr(scoring, "get_embeddings", embeddings)
     monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
-    r = TestClient(create_app()).post("/v1/rerank", json={"model": "m", "query": "q", "documents": ["far", "near"]})
+    r = TestClient(create_app()).post(
+        "/v1/rerank", json={"model": "m", "query": "q", "documents": ["far", "near"]}
+    )
     assert r.status_code == 200, r.text
     got = [(x["index"], x["relevance_score"]) for x in r.json()["results"]]
     assert [i for i, _ in got] == [1, 0]
-    assert got[0][1] == round((0.9 / (0.9**2 + 0.1**2) ** 0.5 + 1) / 2, 6)  # (cosine + 1) / 2
+    assert got[0][1] == round(
+        (0.9 / (0.9**2 + 0.1**2) ** 0.5 + 1) / 2, 6
+    )  # (cosine + 1) / 2

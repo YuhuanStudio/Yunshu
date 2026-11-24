@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 import yunshu_gateway.routers.realtime as rt
+from tests.support.gateway_registry import registry
 
 
 def _loud_pcm24k(ms: int) -> bytes:
@@ -20,7 +21,7 @@ def _loud_pcm24k(ms: int) -> bytes:
 def _session_with_active_response():
     ws = MagicMock()
     ws.send_json = AsyncMock()
-    s = rt.RealtimeSession(ws)
+    s = rt.RealtimeSession(ws, registry())
     s.session.turn_detection = {
         "type": "server_vad",
         "threshold": 0.5,

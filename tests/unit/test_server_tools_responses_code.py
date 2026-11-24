@@ -14,6 +14,7 @@ from openai.types.responses import Response
 from openai.types.responses.response_stream_event import ResponseStreamEvent
 from pydantic import TypeAdapter
 
+from tests.support.gateway_registry import registry
 from tests.support.server_tools_responses_helpers import (
     ScriptedResponses,
     call,
@@ -69,6 +70,7 @@ def make(tmp_path, monkeypatch, srt_ok):
             responses_loop, "engine_round", scripted_responses_round(inner)
         )
         app = FastAPI()
+        app.state.registry = registry()
         app.include_router(responses.router, prefix="/v1")
         app.include_router(containers_router.router, prefix="/v1")
         client = TestClient(app)

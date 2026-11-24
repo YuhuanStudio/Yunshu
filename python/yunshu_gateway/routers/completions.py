@@ -28,7 +28,6 @@ from yunshu_engine.output_limits import (
 from yunshu_engine.tracing import get_inference_tracer, get_structured_logger
 
 from ..continuous_usage import update_usage, with_continuous_usage
-from ..engine import get_engine, get_engine_for_model
 from ..request_common import RequestCommon
 from ..usage_shapes import openai_usage
 from ..wire.errors import openai_error, openai_error_sse
@@ -341,14 +340,15 @@ def _untag_reasoning(text: str, reasoning_tokens: int) -> str:
 @router.post("/completions", response_model=None)
 async def create_completion(req: CompletionRequest, request: Request):
     """OpenAI-compatible text completion endpoint."""
+    registry = request.app.state.registry
     from ..sampling_defaults import resolve_sampling
 
-    resolve_sampling(req)
+    resolve_sampling(registry, req)
     _check_permission(request, "can_infer")
     from ..capability_gate import enforce_completion
 
-    enforce_completion(req)
-    apply_keep_alive(req.model, req.keep_alive)
+    enforce_completion(registry, req)
+    apply_keep_alive(registry, req.model, req.keep_alive)
     _validate_sampling_params(req.temperature, req.effective_max_tokens(), req.top_p)
 
     # Fast path: max_tokens=0 returns prompt_tokens only (OpenAI API behavior).
@@ -359,17 +359,15 @@ async def create_completion(req: CompletionRequest, request: Request):
         completion_id = f"cmpl-{uuid.uuid4().hex[:24]}"
         prompt_tok = 0
         # Resolve tokenizer: single-engine first, then multi-model manager.
-        # Multi-model mode returns None from get_engine() — must look up via
+        # Multi-model mode returns None from registry.get_engine() — must look up via
         # the model_manager so prompt_tok isn't silently 0.
         tokenizer = None
-        engine = get_engine()
+        engine = registry.get_engine()
         if engine and engine.is_loaded:
             tokenizer = getattr(engine, "_tokenizer", None)
         if tokenizer is None:
             try:
-                from ..engine import get_model_manager
-
-                _mm = get_model_manager()
+                _mm = registry.model_manager
                 if _mm is not None:
                     _entry = _mm.get_entry(req.model)
                     if (
@@ -454,15 +452,15 @@ async def create_completion(req: CompletionRequest, request: Request):
         req.stop = [s for s in req.stop if s]
         if not req.stop:
             req.stop = None
-    engine = get_engine()
+    engine = registry.get_engine()
 
     # Single-model mode serves the loaded model under ANY requested name (placeholder),
     # like /chat/completions — accept the global engine when it's up instead of 404-ing on
     # a model-id mismatch (e.g. the default "local"). Only fall through to the model
-    # manager (multi-model mode, where get_engine() is None).
+    # manager (multi-model mode, where registry.get_engine() is None).
     if engine is None or not engine.is_loaded:
         try:
-            engine = await get_engine_for_model(req.model)
+            engine = await registry.get_engine_for_model(req.model)
         except (KeyError, Exception):
             raise HTTPException(
                 status_code=404, detail=f"Model '{req.model}' not found"

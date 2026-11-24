@@ -44,8 +44,8 @@ async def run(args):
     from yunshu_engine.arch.qwen4.kernels.tf_flash_next import hc as tf_hc
     from yunshu_engine.arch.qwen4.kernels.tf_flash_next.base import QWeights
     from yunshu_engine.arch.qwen4.kernels.tf_flash_next.inputs import floats
-    from yunshu_engine.types import EngineConfig
     from yunshu_engine.engine import Engine
+    from yunshu_engine.types import EngineConfig
 
     settings.set_override("YUNSHU_APC_MEMORY_GB", 1.0)
     engine = Engine(str(args.model), EngineConfig(prefill_step_size=512))

@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-import yunshu_gateway.engine as eng_mod
+from tests.support.gateway_registry import registry
 from yunshu_engine.asr_engine import ASREngine
 from yunshu_gateway.main import create_app
 from yunshu_gateway.routers import audio as A  # noqa: N812
@@ -25,10 +25,9 @@ class Boom(ASREngine):
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
-    for mod in (eng_mod, A):
-        monkeypatch.setattr(mod, "get_model_manager", lambda: None, raising=False)
+    monkeypatch.setattr(registry(), "model_manager", None)
     eng = Boom()
-    monkeypatch.setattr(A, "_select_audio_engine", lambda m, model, t: eng)
+    monkeypatch.setattr(A, "_select_audio_engine", lambda _r, m, model, t: eng)
     return TestClient(create_app())
 
 
@@ -71,7 +70,7 @@ def _wav(n_declared, n_actual):
 
 
 def test_truncated_wav_is_400(client, monkeypatch):
-    monkeypatch.setattr(A, "_select_audio_engine", lambda m, model, t: Ok())
+    monkeypatch.setattr(A, "_select_audio_engine", lambda _r, m, model, t: Ok())
     r = post(client, _wav(32000, 16000))
     assert r.status_code == 400 and "truncated" in r.json()["error"]["message"]
     assert post(client, _wav(32000, 32000)).status_code == 200

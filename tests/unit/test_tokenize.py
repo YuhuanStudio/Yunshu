@@ -13,6 +13,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
+
 
 class FakeTokenizer:
     """Minimal tokenizer stub: deterministic encode/decode for assertions."""
@@ -69,10 +71,11 @@ def _make_app(monkeypatch, *, register_model: str | None = "qwen-test"):
         mgr.register(register_model, FakeEngine())
 
     # Patch the gateway-engine getter that tokenize.py imports at module load.
-    monkeypatch.setattr(tok_mod, "get_model_manager", lambda: mgr)
-    monkeypatch.setattr(tok_mod, "get_engine", lambda: None)
+    monkeypatch.setattr(registry(), "model_manager", mgr)
+    monkeypatch.setattr(registry(), "engine", None)
 
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(tok_mod.router, prefix="/v1")
     return app, mgr
 
@@ -129,10 +132,8 @@ class TestTokenize:
         import yunshu_gateway.routers.tokenize as tok_mod
 
         app, mgr = _make_app(monkeypatch)
-        monkeypatch.setattr(
-            tok_mod, "get_engine", lambda: mgr.get_entry("qwen-test").engine
-        )
-        monkeypatch.setattr(tok_mod, "get_model_manager", lambda: None)
+        monkeypatch.setattr(registry(), "engine", mgr.get_entry("qwen-test").engine)
+        monkeypatch.setattr(registry(), "model_manager", None)
         app.include_router(tok_mod.router)  # vLLM-native root path
         r = TestClient(app).post("/tokenize", json={"prompt": "x y"})
         assert r.status_code == 200, r.text
@@ -202,9 +203,9 @@ class TestResolveContextLimit:
     def test_unknown_model_returns_zero(self, monkeypatch):
         import yunshu_gateway.routers.tokenize as tok_mod
 
-        monkeypatch.setattr(tok_mod, "get_model_manager", lambda: FakeModelManager())
-        monkeypatch.setattr(tok_mod, "get_engine", lambda: None)
-        assert tok_mod._resolve_context_limit("does-not-exist") == 0
+        monkeypatch.setattr(registry(), "model_manager", FakeModelManager())
+        monkeypatch.setattr(registry(), "engine", None)
+        assert tok_mod._resolve_context_limit(registry(), "does-not-exist") == 0
 
     def test_engine_attr_returns_max_position_embeddings(self, monkeypatch):
         import yunshu_gateway.routers.tokenize as tok_mod
@@ -215,9 +216,9 @@ class TestResolveContextLimit:
 
         mgr = FakeModelManager()
         mgr.register("ctx-model", EngineWithCtx())
-        monkeypatch.setattr(tok_mod, "get_model_manager", lambda: mgr)
-        monkeypatch.setattr(tok_mod, "get_engine", lambda: None)
-        assert tok_mod._resolve_context_limit("ctx-model") == 4096
+        monkeypatch.setattr(registry(), "model_manager", mgr)
+        monkeypatch.setattr(registry(), "engine", None)
+        assert tok_mod._resolve_context_limit(registry(), "ctx-model") == 4096
 
 
 class TestResolveTokenizer:
@@ -228,9 +229,9 @@ class TestResolveTokenizer:
 
         mgr = FakeModelManager()
         mgr.register("exact", FakeEngine())
-        monkeypatch.setattr(tok_mod, "get_model_manager", lambda: mgr)
-        monkeypatch.setattr(tok_mod, "get_engine", lambda: None)
-        tok = tok_mod._resolve_tokenizer("exact")
+        monkeypatch.setattr(registry(), "model_manager", mgr)
+        monkeypatch.setattr(registry(), "engine", None)
+        tok = tok_mod._resolve_tokenizer(registry(), "exact")
         assert isinstance(tok, FakeTokenizer)
 
     def test_resolve_tokenizer_case_insensitive(self, monkeypatch):
@@ -238,10 +239,10 @@ class TestResolveTokenizer:
 
         mgr = FakeModelManager()
         mgr.register("Qwen3-7B", FakeEngine())
-        monkeypatch.setattr(tok_mod, "get_model_manager", lambda: mgr)
-        monkeypatch.setattr(tok_mod, "get_engine", lambda: None)
+        monkeypatch.setattr(registry(), "model_manager", mgr)
+        monkeypatch.setattr(registry(), "engine", None)
         # Lower-case lookup must succeed via the case-insensitive fallback
-        tok = tok_mod._resolve_tokenizer("qwen3-7b")
+        tok = tok_mod._resolve_tokenizer(registry(), "qwen3-7b")
         assert isinstance(tok, FakeTokenizer)
 
     def test_resolve_tokenizer_404_when_missing(self, monkeypatch):
@@ -249,10 +250,10 @@ class TestResolveTokenizer:
 
         import yunshu_gateway.routers.tokenize as tok_mod
 
-        monkeypatch.setattr(tok_mod, "get_model_manager", lambda: FakeModelManager())
-        monkeypatch.setattr(tok_mod, "get_engine", lambda: None)
+        monkeypatch.setattr(registry(), "model_manager", FakeModelManager())
+        monkeypatch.setattr(registry(), "engine", None)
         with pytest.raises(HTTPException) as ei:
-            tok_mod._resolve_tokenizer("no-model")
+            tok_mod._resolve_tokenizer(registry(), "no-model")
         assert ei.value.status_code == 404
 
 

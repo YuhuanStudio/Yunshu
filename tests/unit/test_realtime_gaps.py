@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock
 import numpy as np
 import pytest
 
+from tests.support.gateway_registry import registry
 from tests.support.shared_realtime_gaps import _session  # noqa: F401,F811
 from yunshu_engine import settings
 from yunshu_gateway.realtime import conversation, wire_ga
@@ -439,7 +440,7 @@ def test_commit_reports_the_input_transcript_event():
     mgr = SimpleNamespace(list_entries=lambda: [entry])
     s, sent = _session("beta")
     s._audio_buffer = bytearray(b"\x01\x00" * 4800)
-    with patch("yunshu_gateway.engine.get_model_manager", return_value=mgr):
+    with patch.object(registry(), "model_manager", mgr):
         assert asyncio.run(s._handle_input_audio_buffer_commit({})) is True
     types = _types(sent)
     assert "conversation.item.input_audio_transcription.completed" in types, types
@@ -495,6 +496,7 @@ def test_intent_transcription_query_opens_transcription_only_session(monkeypatch
     from fastapi.testclient import TestClient
 
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(rt.router)
     seen = []
     orig = rt.RealtimeSession.__init__

@@ -7,6 +7,7 @@ import asyncio
 
 import pytest
 
+from tests.support.gateway_registry import registry
 from tests.support.shared_realtime_audio import _make_session
 
 
@@ -45,10 +46,8 @@ def _manager(engine):
 
 @pytest.mark.asyncio
 async def test_synthesis_gets_the_response_cancel_event(monkeypatch):
-    import yunshu_gateway.engine as gw_engine
-
     tts = _TTS()
-    monkeypatch.setattr(gw_engine, "get_model_manager", lambda: _manager(tts))
+    monkeypatch.setattr(registry(), "model_manager", _manager(tts))
     session = _make_session()
     session._cancel_event = asyncio.Event()
     await session._synthesize_audio_response("hello", "resp", "item")
@@ -59,11 +58,7 @@ async def test_synthesis_gets_the_response_cancel_event(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_engine_without_the_parameter_still_streams(monkeypatch):
-    import yunshu_gateway.engine as gw_engine
-
-    monkeypatch.setattr(
-        gw_engine, "get_model_manager", lambda: _manager(_NoCancelTTS())
-    )
+    monkeypatch.setattr(registry(), "model_manager", _manager(_NoCancelTTS()))
     session = _make_session()
     session._cancel_event = asyncio.Event()
     await session._synthesize_audio_response("hello", "resp", "item")

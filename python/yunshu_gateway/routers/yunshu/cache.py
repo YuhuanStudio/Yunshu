@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, HTTPException, Request
 
 from ...auth_guard import check_permission as _check_permission
 from ...console_contracts import CacheClear, CacheView
-from ...engine import get_engine, get_model_manager
+
+if TYPE_CHECKING:
+    from ...registry import EngineRegistry
 
 router = APIRouter(tags=["yunshu"])
 
@@ -18,7 +21,7 @@ logger = logging.getLogger(__name__)
 _CLEAR_SETTLE_S = 2.0
 
 
-async def _cache_data() -> dict:
+async def _cache_data(registry: EngineRegistry) -> dict:
 
     from yunshu_engine.mlx_executor import run_on_mlx
 
@@ -28,7 +31,7 @@ async def _cache_data() -> dict:
         entries: list[dict] = []
         events: list[dict] = []
         models: list[str] = []
-        for model, engine in _collect_engines(get_engine(), get_model_manager()):
+        for model, engine in _collect_engines(registry):
             apc = getattr(engine, "_apc_backend", None)
             fn = getattr(apc, "console_snapshot", None)
             if callable(fn):
@@ -52,8 +55,9 @@ async def _cache_data() -> dict:
 @router.get("/yunshu/cache", response_model=CacheView)
 async def cache_entries(request: Request) -> dict:
     """APC entries and bounded lifecycle events; no prompt tokens are exposed."""
+    registry = request.app.state.registry
     _check_permission(request, "can_manage_models")
-    return await _cache_data()
+    return await _cache_data(registry)
 
 
 @router.post("/yunshu/cache/clear", response_model=CacheClear)
@@ -64,6 +68,7 @@ async def clear_resident_apc(request: Request) -> dict:
     the held reply is DISCARDED, not stored, and the warm in-flight work is cleared so nothing refills the cache. The
     tier clear in ``admin_cache.py`` (``clear_apc_tiers``) differs on purpose: it releases and stores the held reply
     and needs no idle proof."""
+    registry = request.app.state.registry
     import asyncio
 
     from yunshu_engine.mlx_executor import run_on_mlx
@@ -71,7 +76,7 @@ async def clear_resident_apc(request: Request) -> dict:
     from ..monitoring import _collect_engines
 
     _check_permission(request, "can_manage_models")
-    engines = list(_collect_engines(get_engine(), get_model_manager()))
+    engines = list(_collect_engines(registry))
     from yunshu_engine.request_tracker import current_request_id
 
     request_id = current_request_id.get()

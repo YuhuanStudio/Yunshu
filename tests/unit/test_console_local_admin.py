@@ -8,6 +8,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
+from tests.support.gateway_registry import registry
 from yunshu_engine import settings
 from yunshu_gateway.middleware.auth import AuthMiddleware
 from yunshu_gateway.routers import admin_keys
@@ -30,6 +31,7 @@ def _isolated(tmp_path, monkeypatch):
 
 def _client(peer: str = "127.0.0.1", host: str = "127.0.0.1:8000") -> httpx.AsyncClient:
     app = FastAPI()
+    app.state.registry = registry()
     app.add_middleware(AuthMiddleware)
     for r in (adm.router, yunshu_router.router, admin_keys.router):
         app.include_router(r, prefix="/v1")

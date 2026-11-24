@@ -13,6 +13,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from tests.support.server_tools_helpers import (
     FakeMcpHttp,
     FakeSearch,
@@ -44,6 +45,7 @@ def make(monkeypatch):
         inner = ScriptedInner(rounds)
         monkeypatch.setattr(anthropic_loop, "engine_round", scripted_round(inner))
         app = FastAPI()
+        app.state.registry = registry()
         app.include_router(anthropic.router, prefix="/v1")
         return TestClient(app), inner
 

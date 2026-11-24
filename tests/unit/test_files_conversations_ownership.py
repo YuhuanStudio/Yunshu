@@ -5,6 +5,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway import file_refs, files_store
 from yunshu_gateway.middleware.auth import AuthMiddleware
 from yunshu_gateway.ownership import may_access
@@ -22,6 +23,7 @@ def env(tmp_path, monkeypatch):
     files_store.reset_store()
     store = key_store.configure(tmp_path / "keys.json")
     app = FastAPI()
+    app.state.registry = registry()
     app.add_middleware(AuthMiddleware)
     app.include_router(files_router.router, prefix="/v1")
     app.include_router(conv_router.router, prefix="/v1")
@@ -148,6 +150,7 @@ def test_responses_conversation_reference_respects_ownership(env):
     c, k = env
     cid = c.post("/v1/conversations", json={}, headers=H(k["a"])).json()["id"]
     app = FastAPI()
+    app.state.registry = registry()
     app.add_middleware(AuthMiddleware)
 
     @app.get("/gate")
@@ -278,7 +281,7 @@ def test_responses_request_sets_the_file_access_of_its_caller(env, monkeypatch):
     c, k = env
     seen = []
 
-    def spy(req):
+    def spy(_r, req):
         seen.append(files_store.ACCESS.get())
         raise HTTPException(418, "stop")
 

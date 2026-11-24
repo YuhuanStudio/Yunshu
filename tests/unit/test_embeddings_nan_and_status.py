@@ -16,6 +16,7 @@ import json
 
 import pytest
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.routers import (
     embeddings as E,  # noqa: N812  # intentional short module alias
 )
@@ -32,13 +33,13 @@ def test_nan_inf_sanitized_to_zero_and_valid_json(monkeypatch):
 
     monkeypatch.setattr(E, "_generate_embeddings", _fake_gen)
 
-    async def _fake_resolve(model):
+    async def _fake_resolve(_r, model):
         return _StubEngine()
 
     monkeypatch.setattr(E, "_resolve_embedding_engine", _fake_resolve)
 
     req = EmbeddingRequest(model="m", input="hi", encoding_format="float")
-    out = asyncio.run(_embed_and_format(req))
+    out = asyncio.run(_embed_and_format(registry(), req))
     emb = out["data"][0]["embedding"]
     assert emb == [0.0, 0.0, 0.0, 0.5], emb
     # the whole response must be STRICT-valid JSON (no NaN/Infinity literals)
@@ -46,13 +47,13 @@ def test_nan_inf_sanitized_to_zero_and_valid_json(monkeypatch):
 
 
 def test_token_id_input_missing_model_404_not_400(monkeypatch):
-    async def _fake_resolve(model):
+    async def _fake_resolve(_r, model):
         return None  # model not found
 
     monkeypatch.setattr(E, "_resolve_embedding_engine", _fake_resolve)
     req = EmbeddingRequest(model="nope", input=[1, 2, 3])
     with pytest.raises(Exception) as ei:
-        asyncio.run(_embed_and_format(req))
+        asyncio.run(_embed_and_format(registry(), req))
     # FastAPI HTTPException with 404 (was 400 "tokenizer unavailable")
     assert getattr(ei.value, "status_code", None) == 404
 
@@ -66,12 +67,12 @@ def test_base64_path_also_sanitized(monkeypatch):
 
     monkeypatch.setattr(E, "_generate_embeddings", _fake_gen)
 
-    async def _fake_resolve(model):
+    async def _fake_resolve(_r, model):
         return _StubEngine()
 
     monkeypatch.setattr(E, "_resolve_embedding_engine", _fake_resolve)
     req = EmbeddingRequest(model="m", input="hi", encoding_format="base64")
-    out = asyncio.run(_embed_and_format(req))
+    out = asyncio.run(_embed_and_format(registry(), req))
     raw = base64.b64decode(out["data"][0]["embedding"])
     vals = list(struct.unpack(f"{len(raw) // 4}f", raw))
     assert vals == [0.0, 1.0]  # NaN packed as 0.0, not a garbage float
@@ -92,12 +93,12 @@ def test_nan_with_dimensions_still_renormalizes_to_unit(monkeypatch):
 
     monkeypatch.setattr(E, "_generate_embeddings", _fake_gen)
 
-    async def _fake_resolve(model):
+    async def _fake_resolve(_r, model):
         return _StubEngine()
 
     monkeypatch.setattr(E, "_resolve_embedding_engine", _fake_resolve)
     req = EmbeddingRequest(model="m", input="hi", dimensions=3, encoding_format="float")
-    out = asyncio.run(_embed_and_format(req))
+    out = asyncio.run(_embed_and_format(registry(), req))
     emb = out["data"][0]["embedding"]
     # [3,4,NaN] → NaN→0 → [3,4,0] → renorm → [0.6,0.8,0.0]
     assert emb == pytest.approx([0.6, 0.8, 0.0])

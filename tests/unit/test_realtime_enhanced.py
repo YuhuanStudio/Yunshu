@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-import yunshu_gateway.engine
+from tests.support.gateway_registry import registry
 from yunshu_gateway.realtime import audio_codec
 from yunshu_gateway.realtime.conversation import ConversationItem
 from yunshu_gateway.realtime.events import RealtimeEvent
@@ -29,7 +29,7 @@ class TestVAD:
     def _make_session(self, vad_threshold=0.5, silence_ms=500):
         ws = MagicMock()
         ws.send_json = AsyncMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
         session.session.turn_detection = {
             "type": "server_vad",
             "threshold": vad_threshold,
@@ -119,7 +119,7 @@ class TestChunkedAudio:
         """Audio response should be split into 20ms chunks via synthesize_stream."""
         ws = MagicMock()
         ws.send_json = AsyncMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
 
         # Create mock TTS chunks (4800 bytes in 5 chunks of 960)
         audio_chunks = [
@@ -141,9 +141,7 @@ class TestChunkedAudio:
         mock_entry.engine.synthesize_stream = _mock_stream
         mock_manager.list_entries.return_value = [mock_entry]
 
-        with patch.object(
-            yunshu_gateway.engine, "get_model_manager", return_value=mock_manager
-        ):
+        with patch.object(registry(), "model_manager", mock_manager):
             await session._synthesize_audio_response("test text", "resp_1", "item_1")
 
         calls = ws.send_json.call_args_list
@@ -156,7 +154,7 @@ class TestChunkedAudio:
         """Audio that doesn't divide evenly should send a partial last chunk."""
         ws = MagicMock()
         ws.send_json = AsyncMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
 
         # 1000 bytes → 1 full chunk (960) + 1 partial chunk (40)
         audio_chunks = [
@@ -174,9 +172,7 @@ class TestChunkedAudio:
         mock_entry.engine.synthesize_stream = _mock_stream
         mock_manager.list_entries.return_value = [mock_entry]
 
-        with patch.object(
-            yunshu_gateway.engine, "get_model_manager", return_value=mock_manager
-        ):
+        with patch.object(registry(), "model_manager", mock_manager):
             await session._synthesize_audio_response("test text", "resp_1", "item_1")
 
         calls = ws.send_json.call_args_list
@@ -191,11 +187,9 @@ class TestChunkedAudio:
         for the turn even when no TTS engine exists)."""
         ws = MagicMock()
         ws.send_json = AsyncMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
 
-        with patch.object(
-            yunshu_gateway.engine, "get_model_manager", return_value=None
-        ):
+        with patch.object(registry(), "model_manager", None):
             await session._synthesize_audio_response("test text", "resp_1", "item_1")
 
         assert ws.send_json.call_count == 1
@@ -228,7 +222,7 @@ class TestSessionUpdateTurnDetection:
     async def test_session_update_event_sent(self):
         ws = MagicMock()
         ws.send_json = AsyncMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
 
         await session._handle_session_update(
             {
@@ -250,7 +244,7 @@ class TestConversationItemDelete:
     async def test_delete_existing_item(self):
         ws = MagicMock()
         ws.send_json = AsyncMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
 
         # Add an item first
         item = ConversationItem("item_1", "message", role="user")
@@ -272,7 +266,7 @@ class TestConversationItemDelete:
     async def test_delete_nonexistent_item(self):
         ws = MagicMock()
         ws.send_json = AsyncMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
 
         await session._handle_conversation_item_delete(
             {
@@ -288,7 +282,7 @@ class TestConversationItemDelete:
     async def test_delete_missing_item_id(self):
         ws = MagicMock()
         ws.send_json = AsyncMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
 
         await session._handle_conversation_item_delete(
             {
@@ -304,7 +298,7 @@ class TestConversationItemDelete:
         """Deleting one item should not affect others."""
         ws = MagicMock()
         ws.send_json = AsyncMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
 
         item1 = ConversationItem("item_1", "message", role="user")
         item2 = ConversationItem("item_2", "message", role="assistant")
@@ -338,7 +332,7 @@ class TestResponseCreateModalities:
     async def test_text_only_modalities(self):
         ws = MagicMock()
         ws.send_json = AsyncMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
 
         await session._handle_response_create(
             {
@@ -356,7 +350,7 @@ class TestResponseCreateModalities:
     async def test_audio_only_modalities(self):
         ws = MagicMock()
         ws.send_json = AsyncMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
 
         await session._handle_response_create(
             {
@@ -372,7 +366,7 @@ class TestResponseCreateModalities:
     async def test_both_modalities(self):
         ws = MagicMock()
         ws.send_json = AsyncMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
 
         await session._handle_response_create(
             {
@@ -388,7 +382,7 @@ class TestResponseCreateModalities:
     async def test_invalid_modalities_fall_back(self):
         ws = MagicMock()
         ws.send_json = AsyncMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
 
         await session._handle_response_create(
             {
@@ -405,7 +399,7 @@ class TestResponseCreateModalities:
     async def test_empty_modalities_fall_back(self):
         ws = MagicMock()
         ws.send_json = AsyncMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
 
         await session._handle_response_create(
             {
@@ -421,7 +415,7 @@ class TestResponseCreateModalities:
     async def test_no_modalities_uses_session_default(self):
         ws = MagicMock()
         ws.send_json = AsyncMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
         session.session.modalities = ["text", "audio"]
 
         await session._handle_response_create(
@@ -442,7 +436,7 @@ class TestInputAudioBufferWithVAD:
     async def test_append_accumulates_buffer(self):
         ws = MagicMock()
         ws.send_json = AsyncMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
 
         audio_chunk = base64.b64encode(b"\x00" * 100).decode()
         await session._handle_input_audio_buffer_append(
@@ -458,7 +452,7 @@ class TestInputAudioBufferWithVAD:
     async def test_append_empty_audio_ignored(self):
         ws = MagicMock()
         ws.send_json = AsyncMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
 
         await session._handle_input_audio_buffer_append(
             {
@@ -473,7 +467,7 @@ class TestInputAudioBufferWithVAD:
     async def test_append_with_vad_triggers_detection(self):
         ws = MagicMock()
         ws.send_json = AsyncMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
         session.session.turn_detection = {
             "type": "server_vad",
             "threshold": 0.5,
@@ -499,7 +493,7 @@ class TestInputAudioBufferWithVAD:
     async def test_append_without_vad_no_detection(self):
         ws = MagicMock()
         ws.send_json = AsyncMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
         session.session.turn_detection = {"type": None}
 
         speech_data = struct.pack("<480h", *([20000] * 480))
@@ -525,7 +519,7 @@ class TestVADAutoTrigger:
         """After speech_stopped, _auto_commit_and_respond should be called."""
         ws = MagicMock()
         ws.send_json = AsyncMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
         # silence is measured in AUDIO time. Each 480-sample chunk is 960 B =
         # 20ms at 48 B/ms (pcm16 24kHz). With a 30ms threshold the first chunk (20ms) is
         # under, the second (40ms cumulative) crosses it.
@@ -555,7 +549,7 @@ class TestVADAutoTrigger:
         """When the commit produced a user item (non-empty transcript), the auto-response fires."""
         ws = MagicMock()
         ws.send_json = AsyncMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
 
         # Commit reports an item was created → response should follow.
         session._handle_input_audio_buffer_commit = AsyncMock(return_value=True)
@@ -573,7 +567,7 @@ class TestVADAutoTrigger:
         otherwise re-answer the previous user turn / burn a generation on noise)."""
         ws = MagicMock()
         ws.send_json = AsyncMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
 
         session._handle_input_audio_buffer_commit = AsyncMock(return_value=False)
         session._handle_response_create = AsyncMock()
@@ -594,7 +588,7 @@ class TestVADAutoTrigger:
         """
         ws = MagicMock()
         ws.send_json = AsyncMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
 
         session._handle_input_audio_buffer_commit = AsyncMock()
         session._handle_response_create = AsyncMock()
@@ -620,7 +614,7 @@ class TestResponseCancelTruncation:
         """response.cancel should send RESPONSE_AUDIO_DONE for truncation when audio modality is active."""
         ws = MagicMock()
         ws.send_json = AsyncMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
 
         # Create a cancellable task with audio modality
         async def _slow():
@@ -648,7 +642,7 @@ class TestResponseCancelTruncation:
         """response.cancel should NOT send RESPONSE_AUDIO_DONE when audio is not in modalities."""
         ws = MagicMock()
         ws.send_json = AsyncMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
 
         # Create a cancellable task with text-only modality
         async def _slow():
@@ -677,7 +671,7 @@ class TestResponseCancelTruncation:
         Realtime protocol), not a silent no-op — a client awaiting an ack must not hang."""
         ws = MagicMock()
         ws.send_json = AsyncMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
 
         await session._handle_response_cancel({"type": "response.cancel"})
 
@@ -691,7 +685,7 @@ class TestResponseCancelTruncation:
         """Task should have _response_id and _item_id attributes."""
         ws = MagicMock()
         ws.send_json = AsyncMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
 
         # Simulate _handle_response_create setting up the task
         await session._handle_response_create(
@@ -718,7 +712,7 @@ class TestInputAudioBufferClear:
     async def test_clear_empties_buffer(self):
         ws = MagicMock()
         ws.send_json = AsyncMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
         session._audio_buffer = bytearray(b"\x00" * 100)
 
         await session._handle_input_audio_buffer_clear(
@@ -731,7 +725,7 @@ class TestInputAudioBufferClear:
     async def test_clear_resets_vad_state(self):
         ws = MagicMock()
         ws.send_json = AsyncMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
         session._vad_speaking = True
         session._vad_silence_bytes = 4096
         session._audio_buffer = bytearray(b"\x00" * 100)
@@ -751,7 +745,7 @@ class TestG711Decode:
     def test_ulaw_decode_silence(self):
         """μ-law value 0xFF (silence) should decode to ~0."""
         ws = MagicMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
         result = audio_codec.decode_g711_ulaw(bytes([0xFF, 0xFF]))
         import struct
 
@@ -763,7 +757,7 @@ class TestG711Decode:
     def test_alaw_decode_silence(self):
         """A-law value 0xD5 (silence) should decode to ~0."""
         ws = MagicMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
         result = audio_codec.decode_g711_alaw(bytes([0xD5, 0xD5]))
         import struct
 
@@ -774,14 +768,14 @@ class TestG711Decode:
     def test_ulaw_decode_produces_pcm16(self):
         """μ-law decode should produce 2 bytes per input byte (16-bit PCM)."""
         ws = MagicMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
         result = audio_codec.decode_g711_ulaw(bytes(range(256)))
         assert len(result) == 512  # 256 * 2
 
     def test_alaw_decode_produces_pcm16(self):
         """A-law decode should produce 2 bytes per input byte (16-bit PCM)."""
         ws = MagicMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
         result = audio_codec.decode_g711_alaw(bytes(range(256)))
         assert len(result) == 512
 
@@ -806,7 +800,7 @@ class TestAudioFormatNegotiation:
         """When input_audio_format is g711_ulaw, audio should be decoded to PCM."""
         ws = MagicMock()
         ws.send_json = AsyncMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
         session.session.input_audio_format = "g711_ulaw"
         session._run_vad = AsyncMock()
 
@@ -827,7 +821,7 @@ class TestAudioFormatNegotiation:
         """When input_audio_format is g711_alaw, audio should be decoded to PCM."""
         ws = MagicMock()
         ws.send_json = AsyncMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
         session.session.input_audio_format = "g711_alaw"
         session._run_vad = AsyncMock()
 
@@ -846,7 +840,7 @@ class TestAudioFormatNegotiation:
         """When input_audio_format is pcm16, audio should pass through unchanged."""
         ws = MagicMock()
         ws.send_json = AsyncMock()
-        session = RealtimeSession(ws)
+        session = RealtimeSession(ws, registry())
         session.session.input_audio_format = "pcm16"
         session._run_vad = AsyncMock()
 

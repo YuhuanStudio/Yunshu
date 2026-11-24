@@ -9,6 +9,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway import file_refs, files_store
 from yunshu_gateway.routers import files as files_router
 
@@ -25,6 +26,7 @@ def store_dir(tmp_path, monkeypatch):
 @pytest.fixture
 def client(store_dir):
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(files_router.router, prefix="/v1")
     return TestClient(app)
 
@@ -280,9 +282,7 @@ def test_helpers(store_dir):
     assert ii["image_url"].startswith("data:image/png;base64,")
     cc = file_refs.resolve_file_block({"type": "file", "file": {"file_id": pdf}})
     assert cc["file"]["file_data"].startswith("data:application/pdf;base64,")
-    iu = file_refs.resolve_file_block(
-        {"type": "image_url", "image_url": {"url": png}}
-    )
+    iu = file_refs.resolve_file_block({"type": "image_url", "image_url": {"url": png}})
     assert iu["image_url"]["url"].startswith("data:image/png;base64,")
     # ordinary blocks and https urls pass through untouched
     plain = {"type": "image_url", "image_url": {"url": "https://x/y.png"}}

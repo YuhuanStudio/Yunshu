@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
@@ -11,6 +11,9 @@ from fastapi.responses import JSONResponse
 from ..auth_guard import check_permission as _check_permission
 from ..realtime import client_secrets as rs
 from ..realtime.session_config import SessionConfig
+
+if TYPE_CHECKING:
+    from ..registry import EngineRegistry
 
 router = APIRouter(tags=["realtime"])
 
@@ -46,11 +49,9 @@ async def _body(request: Request) -> dict:
     return data
 
 
-def _default_model() -> str:
+def _default_model(registry: EngineRegistry) -> str:
     try:
-        from ..engine import get_engine
-
-        eng = get_engine()
+        eng = registry.get_engine()
         name = getattr(eng, "model_name", None) if eng is not None else None
         if isinstance(name, str) and name:
             return name
@@ -59,13 +60,13 @@ def _default_model() -> str:
     return "default"
 
 
-def _effective(client: dict, kind: str) -> tuple[dict, dict]:
+def _effective(registry: EngineRegistry, client: dict, kind: str) -> tuple[dict, dict]:
     """(config to store, full effective session in internal shape) for a client session body."""
     cfg = rs.internal_config(client)
     model = (
         client.get("model")
         if isinstance(client.get("model"), str) and client.get("model")
-        else _default_model()
+        else _default_model(registry)
     )
     sc = SessionConfig()
     sc.update({k: v for k, v in cfg.items() if k != "model"})
@@ -101,6 +102,7 @@ def _minting_key(request: Request) -> str | None:
 
 @router.post("/realtime/client_secrets")
 async def create_client_secret(request: Request) -> Any:
+    registry = request.app.state.registry
     _check_permission(request, "can_infer")
     try:
         body = await _body(request)
@@ -109,7 +111,7 @@ async def create_client_secret(request: Request) -> Any:
             raise rs.SecretError("session must be an object", "session")
         kind = _kind(session)
         ttl = rs.ttl_from(body.get("expires_after"))
-        cfg, full = _effective(session, kind)
+        cfg, full = _effective(registry, session, kind)
     except rs.SecretError as exc:
         return _error(400, exc.message, exc.param)
     sec = rs.mint(cfg, kind, ttl, key_id=_minting_key(request))
@@ -121,10 +123,11 @@ async def create_client_secret(request: Request) -> Any:
 
 
 async def _beta(request: Request, kind: str) -> Any:
+    registry = request.app.state.registry
     _check_permission(request, "can_infer")
     try:
         body = await _body(request)
-        cfg, full = _effective(body, kind)
+        cfg, full = _effective(registry, body, kind)
         ttl = rs.DEFAULT_TTL_S
     except rs.SecretError as exc:
         return _error(400, exc.message, exc.param)

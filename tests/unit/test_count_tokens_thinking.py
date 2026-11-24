@@ -29,7 +29,7 @@ class _Tok:
 def client(monkeypatch):
     monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
     from tests.support.engine_stub import loaded_engine
-    from yunshu_gateway.engine import set_engine
+    from tests.support.gateway_registry import set_engine
     from yunshu_gateway.main import create_app
 
     engine = loaded_engine("m", tokenizer=_Tok())

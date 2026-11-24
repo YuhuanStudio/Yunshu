@@ -47,8 +47,8 @@ def reference_prefill_mode(layer, tokens):
 def serve(args):
     import mlx.core as mx
 
-    from yunshu_engine.round_driver.driver import RoundDriver
     from yunshu_engine.blocks.head import top_logprobs_device
+    from yunshu_engine.round_driver.driver import RoundDriver
 
     original = RoundDriver.add
 

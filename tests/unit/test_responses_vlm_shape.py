@@ -13,6 +13,7 @@ import types
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway import stored_responses
 from yunshu_gateway.routers.responses import (
     ResponsesRequest,
@@ -223,6 +224,7 @@ def test_computer_screenshot_sdk_reaches_vlm_bridge(monkeypatch):
 
     monkeypatch.setattr(chat, "_handle_vlm_chat", fake)
     app = FastAPI()
+    app.state.registry = registry()
 
     @app.post("/v1/responses")
     async def route(req: ResponsesRequest, request: Request):

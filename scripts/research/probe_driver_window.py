@@ -42,8 +42,8 @@ def main():
     ap.add_argument("--output", type=Path)
     a = ap.parse_args()
     model, processor, drafter, _ = load(a.ckpt, a.quantize)
-    from yunshu_engine.arch.qwen35.forward import logits
     from yunshu_engine.arch.qwen35 import decode_batch as db
+    from yunshu_engine.arch.qwen35.forward import logits
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
     tok = processor.tokenizer

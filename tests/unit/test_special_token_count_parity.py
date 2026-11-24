@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.gateway_registry import fake_request
+
 pytest.importorskip("tokenizers")
 pytest.importorskip("transformers")
 
@@ -37,9 +39,9 @@ def test_apply_template_preview_matches_generation(monkeypatch):
     tok = _tok()
     monkeypatch.setattr(models, "_check_permission", lambda *a, **k: None)
     monkeypatch.setattr(models, "_check_model_access", lambda *a, **k: None)
-    monkeypatch.setattr(tokenize, "_resolve_tokenizer", lambda m: tok)
+    monkeypatch.setattr(tokenize, "_resolve_tokenizer", lambda _r, m: tok)
     req = tokenize.ApplyTemplateRequest(messages=MSGS)
-    out = asyncio.run(tokenize.apply_template(req, object()))
+    out = asyncio.run(tokenize.apply_template(req, fake_request()))
     assert out["prompt"] == _vlm(tok)._format_prompt(MSGS)
 
 
@@ -49,9 +51,9 @@ def test_tokenize_route_counts_match_generation(monkeypatch):
     tok = _tok()
     monkeypatch.setattr(models, "_check_permission", lambda *a, **k: None)
     monkeypatch.setattr(models, "_check_model_access", lambda *a, **k: None)
-    monkeypatch.setattr(tokenize, "_resolve_tokenizer", lambda m: tok)
+    monkeypatch.setattr(tokenize, "_resolve_tokenizer", lambda _r, m: tok)
     req = tokenize.TokenizeRequest(messages=MSGS, add_special_tokens=False)
-    out = asyncio.run(tokenize.tokenize(req, object()))
+    out = asyncio.run(tokenize.tokenize(req, fake_request()))
     body = out if isinstance(out, dict) else getattr(out, "body", None)
     if not isinstance(body, dict):
         import json

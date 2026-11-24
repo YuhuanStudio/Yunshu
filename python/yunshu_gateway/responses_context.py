@@ -21,7 +21,7 @@ import logging
 import secrets
 import time
 from collections.abc import AsyncIterator, Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -30,6 +30,9 @@ from yunshu_engine import settings
 
 from .conversations_store import ConversationError, get_store, normalize_item
 from .reasoning_token import seal_compaction, unseal_compaction
+
+if TYPE_CHECKING:
+    from .registry import EngineRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -150,12 +153,10 @@ def _to_messages(items: list[dict], model: str = "local") -> list[dict]:
     return _convert_to_messages(req)
 
 
-def _count_tokens(messages: list[dict]) -> int:
+def _count_tokens(registry: EngineRegistry, messages: list[dict]) -> int:
     from yunshu_engine.tokens import count_message_tokens
 
-    from .engine import get_engine
-
-    eng = get_engine()
+    eng = registry.get_engine()
     tok = getattr(eng, "_tokenizer", None) or getattr(eng, "tokenizer", None)
     return int(count_message_tokens(messages, tok))
 
@@ -422,13 +423,12 @@ def safe_boundaries(entries: list[tuple[dict | None, list[dict]]]) -> list[int]:
     return out
 
 
-def _context_budget(model: str) -> int | None:
+def _context_budget(registry: EngineRegistry, model: str) -> int | None:
     """Prompt tokens one summary call may hold: the context window minus the summary."""
-    from .engine import get_engine
     from .streaming import get_max_context_window
 
     try:
-        win = get_max_context_window(model, get_engine())
+        win = get_max_context_window(model, registry.get_engine())
     except Exception:
         return None
     if not win:
@@ -458,7 +458,8 @@ async def summarize_history(
     messages are the prompt prefix, so the cache the conversation built is reused); otherwise
     up to ``MAX_SUMMARY_PASSES`` passes, each folding the previous summary plus the most whole
     exchanges that fit, cutting only at safe boundaries (a tool call never loses its result)."""
-    budget = _context_budget(model)
+    registry = request.app.state.registry
+    budget = _context_budget(registry, model)
     ctools = chat_tools(tools)
     pending = list(entries)
     summary_msg: list[dict] = []
@@ -470,12 +471,12 @@ async def summarize_history(
             return _summary_request_messages(hist, instructions, guidance)
 
         cut = len(pending)
-        if budget is not None and _count_tokens(build(cut)) > budget:
+        if budget is not None and _count_tokens(registry, build(cut)) > budget:
             bounds = [*safe_boundaries(pending), len(pending)]
             lo, hi = 0, len(bounds)
             while lo < hi:
                 mid = (lo + hi) // 2
-                if _count_tokens(build(bounds[mid])) <= budget:
+                if _count_tokens(registry, build(bounds[mid])) <= budget:
                     lo = mid + 1
                 else:
                     hi = mid
@@ -674,6 +675,7 @@ def count_state_items(req, request: Request) -> tuple[list[dict], str | None]:
 
 async def run_stateful_response(req, request: Request, inner):
     """Wrapper called from ``create_response``; ``inner`` is ``create_response`` itself."""
+    registry = request.app.state.registry
     from .auth_guard import check_permission as _check_permission
 
     _check_permission(request, "can_infer")
@@ -706,7 +708,7 @@ async def run_stateful_response(req, request: Request, inner):
             rendered = [m for m in chain] + [m for _, ms in entries for m in ms]
             if req.instructions:
                 rendered = [{"role": "system", "content": req.instructions}, *rendered]
-            if _count_tokens(rendered) > thr:
+            if _count_tokens(registry, rendered) > thr:
                 all_entries = entries_from_messages(chain) + entries
                 if req.stream:
                     return _compacting_stream(

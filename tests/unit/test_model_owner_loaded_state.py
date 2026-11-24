@@ -6,6 +6,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_engine import settings
 from yunshu_gateway.middleware.auth import AuthMiddleware
 from yunshu_gateway.routers import models
@@ -28,13 +29,14 @@ def test_static_owner_gets_loaded_state_and_anonymous_does_not(monkeypatch, path
         get_entry=lambda _: entry,
         resolve_model_id=lambda name: name,
     )
-    monkeypatch.setattr(models, "get_model_manager", lambda: manager)
+    monkeypatch.setattr(registry(), "model_manager", manager)
     monkeypatch.setattr(model_cards, "entry_card", lambda _: object())
-    monkeypatch.setattr(model_cards, "find_card", lambda _: object())
+    monkeypatch.setattr(model_cards, "find_card", lambda _r, _: object())
     monkeypatch.setattr(
         model_card_formats, "openai_model", lambda card, detailed: {"id": "embedding"}
     )
     app = FastAPI()
+    app.state.registry = registry()
     app.add_middleware(AuthMiddleware)
     app.include_router(models.router, prefix="/v1")
     with TestClient(app) as client:

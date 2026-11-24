@@ -11,6 +11,7 @@ import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway import files_store
 from yunshu_gateway.routers import batches as batches_router
 from yunshu_gateway.routers import files as files_router
@@ -63,6 +64,7 @@ def env(tmp_path, monkeypatch):
         headers=headers,
     )
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(files_router.router, prefix="/v1")
     app.include_router(batches_router.router, prefix="/v1")
     client = TestClient(app)
@@ -521,6 +523,7 @@ def test_worker_dispatches_in_process_whatever_the_host_header(env, monkeypatch)
     seen: list[str] = []
     runner = batches_router.runner
     app = FastAPI()
+    app.state.registry = registry()
 
     @app.post("/v1/chat/completions")
     async def chat(request: Request):

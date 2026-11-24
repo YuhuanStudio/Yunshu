@@ -11,7 +11,7 @@ def test_a_stored_cancel_reaches_the_engine_cancel_event(monkeypatch):
     from starlette.requests import Request
 
     from tests.support.engine_stub import loaded_engine, result
-    from yunshu_gateway.engine import set_engine
+    from tests.support.gateway_registry import set_engine
     from yunshu_gateway.main import create_app
     from yunshu_gateway.routers import responses as R  # noqa: N812
 

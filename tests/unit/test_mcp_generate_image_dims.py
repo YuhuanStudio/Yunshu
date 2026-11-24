@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 
+from tests.support.gateway_registry import registry
 from yunshu_engine.image_engine import ImageGenEngine
 from yunshu_gateway.routers import mcp
 
@@ -37,10 +38,9 @@ def _run(args, monkeypatch):
 
     entry = types.SimpleNamespace(is_loaded=True, engine=eng)
     mgr = types.SimpleNamespace(list_entries=lambda: [entry])
-    from yunshu_gateway import engine as eng_mod
 
-    monkeypatch.setattr(eng_mod, "get_model_manager", lambda: mgr)
-    resp = asyncio.run(mcp._tool_generate_image(args, 1))
+    monkeypatch.setattr(registry(), "model_manager", mgr)
+    resp = asyncio.run(mcp._tool_generate_image(registry(), args, 1))
     return cap.kw, resp
 
 

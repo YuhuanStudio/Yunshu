@@ -8,6 +8,7 @@ import json
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway import stored_responses
 from yunshu_gateway.routers import responses
 
@@ -62,6 +63,7 @@ def test_reconnect_older_than_oldest_kept_frame_is_a_clear_error(monkeypatch):
         )
         monkeypatch.setattr(stored_responses, "owns_stored", lambda req, p: True)
         app = FastAPI()
+        app.state.registry = registry()
         app.include_router(responses.router, prefix="/v1")
         c = TestClient(app)
         r = c.get(
@@ -87,6 +89,7 @@ def test_live_stream_cap_refuses_with_429(monkeypatch):
     responses._BG_STREAMS["c"] = done
     assert responses._bg_live_count() == 2
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(responses.router, prefix="/v1")
     c = TestClient(app)
     try:

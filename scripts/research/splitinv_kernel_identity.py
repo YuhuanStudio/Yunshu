@@ -18,10 +18,10 @@ def main():
         return
     import mlx.core as mx
 
+    from yunshu_engine.blocks.linear import LaneLinear
     from yunshu_engine.kernels import attn_prefill as attn
     from yunshu_engine.kernels import gdn_prefill as gdn
     from yunshu_engine.kernels import nax_prefill as nax
-    from yunshu_engine.blocks.linear import LaneLinear
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     failures = []

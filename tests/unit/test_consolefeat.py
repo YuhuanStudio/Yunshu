@@ -8,6 +8,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from tests.support.harness_path import harness_path
 from yunshu_gateway.routers import yunshu
 
@@ -16,6 +17,7 @@ from yunshu_gateway.routers import yunshu
 def client(monkeypatch):
     monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(yunshu.router, prefix="/v1")
     return TestClient(app)
 
@@ -77,9 +79,7 @@ def test_register_unload_only(client, monkeypatch, tmp_path):
     from yunshu_engine.model_manager import ModelManager
 
     manager = ModelManager()
-    monkeypatch.setattr(
-        "yunshu_gateway.ollama_models.get_model_manager", lambda: manager
-    )
+    monkeypatch.setattr(registry(), "model_manager", manager)
     (tmp_path / "config.json").write_text(json.dumps({"model_type": "qwen2"}))
     (tmp_path / "model.safetensors").write_bytes(b"weight-fixture")
     body = {"model": "local/model", "path": str(tmp_path)}
@@ -107,9 +107,7 @@ def test_register_unload_only(client, monkeypatch, tmp_path):
 def test_register_invalid(client, monkeypatch, tmp_path, config, index):
     from yunshu_engine.model_manager import ModelManager
 
-    monkeypatch.setattr(
-        "yunshu_gateway.ollama_models.get_model_manager", lambda: ModelManager()
-    )
+    monkeypatch.setattr(registry(), "model_manager", ModelManager())
     (tmp_path / "config.json").write_text(json.dumps(config))
     (tmp_path / "model.safetensors").write_bytes(b"weights")
     if index is not None:
@@ -127,9 +125,7 @@ def test_cancel_route(client, monkeypatch):
 
     manager = ModelManager()
     manager.register_model("test", "/missing")
-    monkeypatch.setattr(
-        "yunshu_gateway.ollama_models.get_model_manager", lambda: manager
-    )
+    monkeypatch.setattr(registry(), "model_manager", manager)
     assert (
         client.post("/v1/yunshu/models/cancel", json={"model": "test"}).status_code
         == 404
@@ -323,9 +319,7 @@ def test_probe_cpu_schema():
 def test_malformed_index_is_client_error(client, monkeypatch, tmp_path):
     from yunshu_engine.model_manager import ModelManager
 
-    monkeypatch.setattr(
-        "yunshu_gateway.ollama_models.get_model_manager", lambda: ModelManager()
-    )
+    monkeypatch.setattr(registry(), "model_manager", ModelManager())
     (tmp_path / "config.json").write_text('{"model_type":"qwen2"}')
     (tmp_path / "model.safetensors.index.json").write_text("[]")
     assert (
@@ -337,19 +331,19 @@ def test_malformed_index_is_client_error(client, monkeypatch, tmp_path):
 
 
 def test_single_engine_acquisition_marks(monkeypatch):
+    from tests.support.gateway_registry import registry
     from yunshu_engine.request_tracker import current_request_info
-    from yunshu_gateway import engine as gateway_engine
     from yunshu_gateway.x_yunshu import RequestInfo
 
     info = RequestInfo("single", "POST", "/v1/chat/completions", arrived=10.0)
     engine = SimpleNamespace(is_loaded=True)
-    monkeypatch.setattr(gateway_engine, "_engine", engine)
+    monkeypatch.setattr(registry(), "engine", engine)
     token = current_request_info.set(info)
     try:
-        assert gateway_engine.get_engine() is engine
+        assert registry().get_engine() is engine
         first = dict(info.latency_marks)
         assert "model_lease_start" in first and "model_lease" in first
-        gateway_engine.get_engine()
+        registry().get_engine()
         assert info.latency_marks == first
     finally:
         current_request_info.reset(token)
@@ -382,9 +376,7 @@ def test_register_hf_snapshot_shard_symlinks(client, monkeypatch, tmp_path):
     from yunshu_engine.model_manager import ModelManager
 
     manager = ModelManager()
-    monkeypatch.setattr(
-        "yunshu_gateway.ollama_models.get_model_manager", lambda: manager
-    )
+    monkeypatch.setattr(registry(), "model_manager", manager)
     blobs = tmp_path / "models--org--test" / "blobs"
     snapshot = tmp_path / "models--org--test" / "snapshots" / "revision"
     blobs.mkdir(parents=True)
@@ -412,9 +404,7 @@ def test_register_hf_snapshot_shard_symlinks(client, monkeypatch, tmp_path):
 def test_index_cannot_name_files_outside_model(client, monkeypatch, tmp_path, absolute):
     from yunshu_engine.model_manager import ModelManager
 
-    monkeypatch.setattr(
-        "yunshu_gateway.ollama_models.get_model_manager", lambda: ModelManager()
-    )
+    monkeypatch.setattr(registry(), "model_manager", ModelManager())
     root = tmp_path / "snapshot"
     root.mkdir()
     outside = tmp_path / "outside.safetensors"

@@ -8,7 +8,6 @@ summary: prefill tok/s, median decode step, MTP absorb / draft share.
     python scripts/research/probe_driver_steps.py <ckpt> --lengths 4096 8192 16384
 """
 
-from yunshu_engine.round_driver.layer import build_layer
 import argparse
 import json
 import random
@@ -18,6 +17,8 @@ import time
 from pathlib import Path
 
 import mlx.core as mx
+
+from yunshu_engine.round_driver.layer import build_layer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))

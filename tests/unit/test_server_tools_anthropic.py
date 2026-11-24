@@ -10,6 +10,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from tests.support.server_tools_helpers import (
     FakeMcpHttp,
     FakeSearch,
@@ -40,6 +41,7 @@ def make(monkeypatch):
         inner = ScriptedInner(rounds)
         monkeypatch.setattr(anthropic_loop, "engine_round", scripted_round(inner))
         app = FastAPI()
+        app.state.registry = registry()
         app.include_router(anthropic.router, prefix="/v1")
         return TestClient(app), inner
 
@@ -659,11 +661,12 @@ def test_mid_conversation_system_message_with_image_request_does_not_crash(monke
     message's content became a parts list and joining the lifted system text raised a 500."""
     from fastapi import HTTPException
 
-    async def no_engine(model_id):
+    async def no_engine(_r, model_id):
         raise HTTPException(status_code=404, detail="no engine in this test")
 
     monkeypatch.setattr(anthropic, "_resolve_engine", no_engine)
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(anthropic.router, prefix="/v1")
     png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
     r = TestClient(app, raise_server_exceptions=False).post(

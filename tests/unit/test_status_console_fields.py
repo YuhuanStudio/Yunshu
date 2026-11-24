@@ -3,6 +3,7 @@
 from types import SimpleNamespace
 from unittest import mock
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway import x_yunshu
 from yunshu_gateway.routers.yunshu import snapshot as yr
 
@@ -54,12 +55,12 @@ def test_single_model_size_gb_cached(tmp_path):
     yr._WEIGHT_GB.clear()
     eng = SimpleNamespace(_model_path=str(tmp_path), model_name="m", is_loaded=True)
     with (
-        mock.patch.object(yr, "get_model_manager", lambda: None),
-        mock.patch.object(yr, "get_engine", lambda: eng),
+        mock.patch.object(registry(), "model_manager", None),
+        mock.patch.object(registry(), "engine", eng),
     ):
-        assert yr._models()[0]["size_gb"] == 1.5
+        assert yr._models(registry())[0]["size_gb"] == 1.5
         (tmp_path / "b.safetensors").write_bytes(b"0" * 1_000_000_000)
-        assert yr._models()[0]["size_gb"] == 1.5  # cached, not re-stat'ed
+        assert yr._models(registry())[0]["size_gb"] == 1.5  # cached, not re-stat'ed
 
 
 def test_weights_gb_sums_safetensors(tmp_path):

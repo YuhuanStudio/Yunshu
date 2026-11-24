@@ -67,22 +67,18 @@ def context(request):
 
 
 def service(request):
+    registry = request.app.state.registry
     if not hasattr(request.app.state, "tavily_service"):
         app = request.app
 
         async def generate(system, user, schema, max_tokens):
-            from yunshu_gateway.engine import (
-                get_display_model_id,
-                get_engine,
-                get_model_manager,
-            )
 
-            engine = get_engine()
-            model = get_display_model_id() or (
+            engine = registry.get_engine()
+            model = registry.display_model_id or (
                 getattr(engine, "model_name", None) if engine else None
             )
             if model is None:
-                manager = get_model_manager()
+                manager = registry.model_manager
                 entries = manager.list_entries() if manager else []
                 entry = next(
                     (
@@ -132,16 +128,11 @@ def service(request):
             return response.json()["choices"][0]["message"]["content"]
 
         async def describe_image(url):
-            from yunshu_gateway.engine import (
-                get_display_model_id,
-                get_engine,
-                get_model_manager,
-            )
 
-            engine = get_engine()
-            model = get_display_model_id() or getattr(engine, "model_name", None)
+            engine = registry.get_engine()
+            model = registry.display_model_id or getattr(engine, "model_name", None)
             if not engine or not getattr(engine, "supports_multimodal", False):
-                manager = get_model_manager()
+                manager = registry.model_manager
                 entry = (
                     next(
                         (

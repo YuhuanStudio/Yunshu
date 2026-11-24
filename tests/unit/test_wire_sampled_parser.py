@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.routers.mcp import _tool_generate
 from yunshu_gateway.wire.parsers import sampled
 from yunshu_gateway.wire.request import to_engine_kwargs
@@ -31,8 +32,9 @@ async def test_mcp_generate_passes_the_canonical_kwargs():
     async def _for_model(model):
         return _Engine()
 
-    with patch("yunshu_gateway.engine.get_engine_for_model", _for_model):
+    with patch.object(registry(), "get_engine_for_model", _for_model):
         res = await _tool_generate(
+            registry(),
             {
                 "model": "m",
                 "messages": [{"role": "user", "content": "hi"}],

@@ -11,7 +11,6 @@ the prompt's TTFT are recorded per chunk size.
         $M --chunks 512 256 128 64 --prompt 8192 --tokens 400
 """
 
-from yunshu_engine.round_driver.layer import build_layer
 import argparse
 import sys
 import time
@@ -19,6 +18,8 @@ from pathlib import Path
 
 import mlx.core as mx
 from _common import Out
+
+from yunshu_engine.round_driver.layer import build_layer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sweep_round_driver import PROMPTS, encode, load  # noqa: E402

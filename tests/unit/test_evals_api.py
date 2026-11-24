@@ -10,6 +10,7 @@ import time
 import openai
 import pytest
 
+from tests.support.gateway_registry import registry
 from tests.support.harness_path import harness_path
 from tests.support.shared_evals_api import env  # noqa: F401,F811
 from yunshu_gateway import evals_runner
@@ -343,8 +344,8 @@ def test_sdk_run_uses_real_chat_router_and_cancel_event(env, monkeypatch):
 
     engine = loaded_engine("m")
     engine.generate = slow_generate
-    monkeypatch.setattr(chat, "get_engine", lambda: engine)
-    monkeypatch.setattr(chat, "get_model_manager", lambda: None)
+    monkeypatch.setattr(registry(), "engine", engine)
+    monkeypatch.setattr(registry(), "model_manager", None)
     # Replace fixture's fake HTTP route with the actual normal request handler.
     client.app.router.routes = [
         r
@@ -440,8 +441,8 @@ def test_actual_stored_chat_ingestion_after_apiplanned_merge(env, monkeypatch):
 
     engine = loaded_engine("m")
     engine.generate = generate
-    monkeypatch.setattr(chat, "get_engine", lambda: engine)
-    monkeypatch.setattr(chat, "get_model_manager", lambda: None)
+    monkeypatch.setattr(registry(), "engine", engine)
+    monkeypatch.setattr(registry(), "model_manager", None)
     client.app.router.routes = [
         r
         for r in client.app.router.routes

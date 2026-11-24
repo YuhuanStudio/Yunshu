@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 
 import yunshu_gateway.routers.realtime as rt
+from tests.support.gateway_registry import registry
 from yunshu_gateway.realtime import conversation, response_omni
 from yunshu_gateway.routers import omni
 
@@ -53,7 +54,7 @@ class _FakeOmniEngine:
 def _session_with_user_turn():
     ws = MagicMock()
     ws.send_json = AsyncMock()
-    session = rt.RealtimeSession(ws)
+    session = rt.RealtimeSession(ws, registry())
     session.conversation.add_item(
         conversation.ConversationItem(
             "u1",
@@ -69,37 +70,37 @@ def test_gate_default_policy(monkeypatch):
     # No env and no speakable served model → cascade (off): non-omni models unaffected.
     monkeypatch.delenv("YUNSHU_OMNI_MODEL", raising=False)
     monkeypatch.delenv("YUNSHU_REALTIME_OMNI", raising=False)
-    monkeypatch.setattr(omni, "_shared_speakable_model", lambda: None)
-    assert response_omni._omni_realtime_enabled() is False
+    monkeypatch.setattr(omni, "_shared_speakable_model", lambda _r: None)
+    assert response_omni._omni_realtime_enabled(registry()) is False
     # A configured omni model → native voice ON by default (no second flag needed).
     monkeypatch.setenv("YUNSHU_OMNI_MODEL", "/x")
-    assert response_omni._omni_realtime_enabled() is True
+    assert response_omni._omni_realtime_enabled(registry()) is True
     # Explicit opt-out forces the cascade even with a model configured.
     monkeypatch.setenv("YUNSHU_REALTIME_OMNI", "0")
-    assert response_omni._omni_realtime_enabled() is False
+    assert response_omni._omni_realtime_enabled(registry()) is False
     # Explicit opt-in forces it on even without a model path.
     monkeypatch.delenv("YUNSHU_OMNI_MODEL", raising=False)
     monkeypatch.setenv("YUNSHU_REALTIME_OMNI", "1")
-    assert response_omni._omni_realtime_enabled() is True
+    assert response_omni._omni_realtime_enabled(registry()) is True
     # Reuse: the served model itself can speak (no env) → on by default.
     monkeypatch.delenv("YUNSHU_REALTIME_OMNI", raising=False)
-    monkeypatch.setattr(omni, "_shared_speakable_model", lambda: (object(), object()))
-    assert response_omni._omni_realtime_enabled() is True
+    monkeypatch.setattr(omni, "_shared_speakable_model", lambda _r: (object(), object()))
+    assert response_omni._omni_realtime_enabled(registry()) is True
 
 
 def test_realtime_active_requires_loadable_talker(monkeypatch):
-    """_omni_realtime_active() = enabled AND a Talker model actually loadable.
+    """_omni_realtime_active(registry()) = enabled AND a Talker model actually loadable.
     Enabled but the probe failing (no Talker / load error) → inactive, so the path
     falls back to the ASR→LLM→TTS cascade instead of erroring (B1)."""
     monkeypatch.setenv("YUNSHU_OMNI_MODEL", "/x")
     monkeypatch.setenv("YUNSHU_REALTIME_OMNI", "1")
-    monkeypatch.setattr(response_omni, "_omni_speech_ready", lambda: False)
-    assert response_omni._omni_realtime_active() is False
-    monkeypatch.setattr(response_omni, "_omni_speech_ready", lambda: True)
-    assert response_omni._omni_realtime_active() is True
+    monkeypatch.setattr(response_omni, "_omni_speech_ready", lambda _r: False)
+    assert response_omni._omni_realtime_active(registry()) is False
+    monkeypatch.setattr(response_omni, "_omni_speech_ready", lambda _r: True)
+    assert response_omni._omni_realtime_active(registry()) is True
     # explicit opt-out (=0) short-circuits before the probe → inactive even if ready
     monkeypatch.setenv("YUNSHU_REALTIME_OMNI", "0")
-    assert response_omni._omni_realtime_active() is False
+    assert response_omni._omni_realtime_active(registry()) is False
 
 
 def test_messages_to_omni_prompt_prepends_system():
@@ -129,7 +130,7 @@ def test_messages_to_omni_prompt_prepends_system():
 
 @pytest.mark.asyncio
 async def test_omni_response_emits_full_event_chain(monkeypatch):
-    monkeypatch.setattr(omni, "_get_omni_engine", lambda: _FakeOmniEngine())
+    monkeypatch.setattr(omni, "_get_omni_engine", lambda _r: _FakeOmniEngine())
     session, ws = _session_with_user_turn()
 
     await session._generate_response_omni("resp_1", "item_1", ["text", "audio"], {})
@@ -159,7 +160,7 @@ async def test_omni_response_emits_full_event_chain(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_omni_response_stores_assistant_audio_turn(monkeypatch):
-    monkeypatch.setattr(omni, "_get_omni_engine", lambda: _FakeOmniEngine())
+    monkeypatch.setattr(omni, "_get_omni_engine", lambda _r: _FakeOmniEngine())
     session, _ = _session_with_user_turn()
 
     await session._generate_response_omni("resp_1", "item_1", ["text", "audio"], {})
@@ -179,7 +180,7 @@ async def test_omni_uses_raw_audio_for_native_speech_in(monkeypatch):
     import os
 
     fake = _FakeOmniEngine()
-    monkeypatch.setattr(omni, "_get_omni_engine", lambda: fake)
+    monkeypatch.setattr(omni, "_get_omni_engine", lambda _r: fake)
     session, _ = _session_with_user_turn()
     # simulate a committed user-audio buffer (pcm16 @ 24k)
     pcm = (np.zeros(4800, dtype="<i2")).tobytes()
@@ -197,7 +198,7 @@ async def test_omni_uses_raw_audio_for_native_speech_in(monkeypatch):
 @pytest.mark.asyncio
 async def test_omni_falls_back_to_text_without_audio(monkeypatch):
     fake = _FakeOmniEngine()
-    monkeypatch.setattr(omni, "_get_omni_engine", lambda: fake)
+    monkeypatch.setattr(omni, "_get_omni_engine", lambda _r: fake)
     session, _ = _session_with_user_turn()
     assert session._last_user_audio is None
 
@@ -209,7 +210,7 @@ async def test_omni_falls_back_to_text_without_audio(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_omni_response_text_only_skips_audio(monkeypatch):
-    monkeypatch.setattr(omni, "_get_omni_engine", lambda: _FakeOmniEngine())
+    monkeypatch.setattr(omni, "_get_omni_engine", lambda _r: _FakeOmniEngine())
     session, ws = _session_with_user_turn()
 
     await session._generate_response_omni("resp_1", "item_1", ["text"], {})
@@ -265,7 +266,7 @@ _WEATHER_TOOL = {
 @pytest.mark.asyncio
 async def test_omni_injects_tools_and_emits_function_call(monkeypatch):
     fake = _FakeOmniToolEngine()
-    monkeypatch.setattr(omni, "_get_omni_engine", lambda: fake)
+    monkeypatch.setattr(omni, "_get_omni_engine", lambda _r: fake)
     session, ws = _session_with_user_turn()
     session.session.tools = [_WEATHER_TOOL]
 
@@ -311,7 +312,7 @@ async def test_omni_tool_choice_none_suppresses_call(monkeypatch):
     """tool_choice='none' must NOT emit function_call items even if the Thinker
     emits markup — and the markup is still stripped from the transcript."""
     fake = _FakeOmniToolEngine()
-    monkeypatch.setattr(omni, "_get_omni_engine", lambda: fake)
+    monkeypatch.setattr(omni, "_get_omni_engine", lambda _r: fake)
     session, ws = _session_with_user_turn()
     session.session.tools = [_WEATHER_TOOL]
     session.session.tool_choice = "none"
@@ -341,7 +342,7 @@ async def test_omni_tool_choice_none_suppresses_call(monkeypatch):
 async def test_omni_no_tools_leaves_prompt_untouched(monkeypatch):
     """The common no-tools voice path must not gain any tool-instruction text."""
     fake = _FakeOmniEngine()
-    monkeypatch.setattr(omni, "_get_omni_engine", lambda: fake)
+    monkeypatch.setattr(omni, "_get_omni_engine", lambda _r: fake)
     session, _ = _session_with_user_turn()
     assert session.session.tools == []
 

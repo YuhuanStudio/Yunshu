@@ -12,6 +12,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_engine import paths
 from yunshu_gateway import downloads as dl
 from yunshu_gateway.routers import admin_models as am
@@ -91,11 +92,12 @@ def env(tmp_path, monkeypatch):
     hub = FakeHub(cache=tmp_path / "hfcache")
     reg = dl.DownloadRegistry(hub)
     dl.set_registry(reg)
-    monkeypatch.setattr(am, "get_model_manager", lambda: None)
+    monkeypatch.setattr(registry(), "model_manager", None)
     monkeypatch.setattr(
         "yunshu_gateway.routers.models._check_permission", lambda *a: None
     )
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(am.router, prefix="/v1")
     yield TestClient(app), hub, reg, tmp_path
     dl.set_registry(None)
@@ -259,7 +261,7 @@ def test_finished_model_is_registered_with_the_manager(env, monkeypatch):
         list_entries=lambda: [],
         register_model=lambda mid, path, **kw: registered.update({mid: path}),
     )
-    monkeypatch.setattr(am, "get_model_manager", lambda: manager)
+    monkeypatch.setattr(registry(), "model_manager", manager)
     job = client.post("/v1/yunshu/downloads", json={"repo": "org/tiny"}).json()
     j = wait_state(client, job["id"], ("done", "failed"))
     assert j["state"] == "done" and j["registered"] is True
@@ -272,6 +274,7 @@ def test_mutations_need_admin_reads_do_not(tmp_path, monkeypatch):
     monkeypatch.setattr(paths, "models_dir", lambda: tmp_path)
     dl.set_registry(dl.DownloadRegistry(FakeHub()))
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(am.router, prefix="/v1")
     c = TestClient(app)
     assert c.post("/v1/yunshu/downloads", json={"repo": "org/x"}).status_code == 401
@@ -303,8 +306,9 @@ def ollama_env(env, monkeypatch):
             {name: SimpleNamespace(model_id=name, model_path=path)}
         ),
     )
-    monkeypatch.setattr(om, "get_model_manager", lambda: manager)
+    monkeypatch.setattr(registry(), "model_manager", manager)
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(ollama.router)
     return TestClient(app), hub, entries, om
 
@@ -386,9 +390,9 @@ def test_local_inventory_lists_unregistered_models_with_card_facts(env, monkeypa
     )
     monkeypatch.setattr(am, "_inv_cache", None)
     monkeypatch.setattr(
-        am,
-        "get_model_manager",
-        lambda: SimpleNamespace(
+        registry(),
+        "model_manager",
+        SimpleNamespace(
             list_entries=lambda: [
                 SimpleNamespace(model_id="q4-alias", model_path=str(d), is_loaded=True)
             ]
@@ -439,14 +443,23 @@ def test_local_inventory_scan_is_cached_between_polls(env, monkeypatch):
 GB = 10**9
 
 
+class _ManagerHolder(dict):
+    """``holder["m"] = manager`` serves that manager from the test's registry."""
+
+    def __setitem__(self, key, value):
+        super().__setitem__(key, value)
+        if key == "m":
+            registry().model_manager = value
+
+
 @pytest.fixture
 def fit_client(monkeypatch):
-    holder = {}
-    monkeypatch.setattr(am, "get_model_manager", lambda: holder.get("m"))
+    holder = _ManagerHolder()
     monkeypatch.setattr(
         "yunshu_gateway.routers.models._check_permission", lambda *a: None
     )
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(am.router, prefix="/v1")
     return TestClient(app), holder
 
@@ -566,10 +579,10 @@ class FakeManager:
 
 @pytest.fixture
 def reload_client(monkeypatch):
-    holder = {}
-    monkeypatch.setattr(am, "get_model_manager", lambda: holder.get("m"))
+    holder = _ManagerHolder()
     monkeypatch.setattr(am, "_check_permission", lambda *a: None)
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(am.router, prefix="/v1")
     return TestClient(app), holder
 
@@ -628,8 +641,9 @@ def test_reload_reports_a_failed_load_and_frees_the_guard(reload_client):
 
 def test_reload_needs_admin(monkeypatch):
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(am.router, prefix="/v1")
-    monkeypatch.setattr(am, "get_model_manager", lambda: FakeManager())
+    monkeypatch.setattr(registry(), "model_manager", FakeManager())
     monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
     monkeypatch.delenv("YUNSHU_AUTH_DISABLED", raising=False)
     c = TestClient(app)
@@ -654,9 +668,9 @@ def test_local_inventory_lists_a_model_served_from_an_explicit_path(env, monkeyp
     )
     monkeypatch.setattr(am, "_inv_cache", None)
     monkeypatch.setattr(
-        am,
-        "get_model_manager",
-        lambda: SimpleNamespace(
+        registry(),
+        "model_manager",
+        SimpleNamespace(
             list_entries=lambda: [
                 SimpleNamespace(
                     model_id="my-model", model_path=str(ext), is_loaded=True
@@ -699,7 +713,7 @@ def test_local_inventory_lists_single_text_engine_explicit_path(env, monkeypatch
     )
     monkeypatch.setattr(am, "_inv_cache", None)
     monkeypatch.setattr(
-        am, "get_engine", lambda: SimpleNamespace(model_name=str(ext), is_loaded=True)
+        registry(), "engine", SimpleNamespace(model_name=str(ext), is_loaded=True)
     )
     rows = client.get("/v1/yunshu/models/local").json()["models"]
     row = next(m for m in rows if m["path"] == str(ext.resolve()))

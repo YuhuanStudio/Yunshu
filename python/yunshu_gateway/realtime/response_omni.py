@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING
 
 from yunshu_engine import settings
+
+if TYPE_CHECKING:
+    from ..registry import EngineRegistry
 
 logger = logging.getLogger(__name__)
 
 
-def _omni_realtime_enabled() -> bool:
+def _omni_realtime_enabled(registry: EngineRegistry) -> bool:
     """Native-omni on the realtime socket. On by default whenever a speakable model
     is available — the served model has a Talker (reused, no second copy), or
     YUNSHU_OMNI_MODEL points at a dedicated one. ``YUNSHU_REALTIME_OMNI=off`` forces
@@ -25,7 +29,7 @@ def _omni_realtime_enabled() -> bool:
     try:
         from ..routers.omni import _shared_speakable_model
 
-        return _shared_speakable_model() is not None
+        return _shared_speakable_model(registry) is not None
     except Exception:  # noqa: BLE001 - no engine yet → cascade
         return False
 
@@ -34,7 +38,7 @@ def _omni_realtime_enabled() -> bool:
 _OMNI_SPEECH_READY: bool | None = None
 
 
-def _omni_speech_ready() -> bool:
+def _omni_speech_ready(registry: EngineRegistry) -> bool:
     """True iff the configured omni model is actually loadable AND has a Talker.
 
     ``_omni_realtime_enabled()`` only checks the env flags; the configured
@@ -51,7 +55,7 @@ def _omni_speech_ready() -> bool:
     try:
         from ..routers.omni import _get_omni_engine
 
-        eng = _get_omni_engine()
+        eng = _get_omni_engine(registry)
         eng.load()  # idempotent; raises ValueError if the model has no Talker
         _OMNI_SPEECH_READY = getattr(eng, "model", None) is not None
     except Exception as e:
@@ -64,13 +68,13 @@ def _omni_speech_ready() -> bool:
     return _OMNI_SPEECH_READY
 
 
-def _omni_realtime_active() -> bool:
+def _omni_realtime_active(registry: EngineRegistry) -> bool:
     """The single predicate the realtime request paths branch on: env opted-in
     AND a Talker model is actually loadable. When env-enabled but the model can't
     speak, this is False and the path gracefully uses the ASR→LLM→TTS cascade.
     ``_omni_realtime_enabled()`` is checked first so the (cheap) env gate
     short-circuits before the (one-time, heavier) load probe."""
-    return _omni_realtime_enabled() and _omni_speech_ready()
+    return _omni_realtime_enabled(registry) and _omni_speech_ready(registry)
 
 
 # Bound multi-turn omni context so the Thinker's prefill (and thus TTFT, the one

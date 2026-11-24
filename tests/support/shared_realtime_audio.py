@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.routers.realtime import RealtimeSession
 
 
@@ -21,4 +22,4 @@ class MockWebSocket:
 def _make_session() -> RealtimeSession:
     """Create a RealtimeSession backed by a MockWebSocket."""
     ws = MockWebSocket()
-    return RealtimeSession(ws)
+    return RealtimeSession(ws, registry())

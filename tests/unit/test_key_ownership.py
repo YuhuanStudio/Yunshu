@@ -4,6 +4,7 @@ import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway import stored_responses
 from yunshu_gateway.audit import resolve_actor
 from yunshu_gateway.middleware.auth import AuthMiddleware
@@ -22,6 +23,7 @@ def store(tmp_path, monkeypatch):
 
 def _app():
     app = FastAPI()
+    app.state.registry = registry()
     app.add_middleware(AuthMiddleware)
 
     @app.get("/who")

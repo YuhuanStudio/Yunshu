@@ -11,6 +11,7 @@ from __future__ import annotations
 import inspect
 import types
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.routers import (
     audio as A,  # noqa: N812  # intentional short module alias
 )
@@ -41,25 +42,25 @@ def test_selects_matching_model_not_first():
     a, b = _TTSEngine(), _TTSEngine()
     mgr = _mgr([_entry("kokoro", a), _entry("dia", b)])
     # request for the SECOND-registered model must NOT return the first
-    assert _select_audio_engine(mgr, "dia", _TTSEngine) is b
-    assert _select_audio_engine(mgr, "kokoro", _TTSEngine) is a
+    assert _select_audio_engine(registry(), mgr, "dia", _TTSEngine) is b
+    assert _select_audio_engine(registry(), mgr, "kokoro", _TTSEngine) is a
 
 
 def test_case_insensitive_match():
     a = _TTSEngine()
     mgr = _mgr([_entry("Kokoro-82M", a)])
-    assert _select_audio_engine(mgr, "kokoro-82m", _TTSEngine) is a
+    assert _select_audio_engine(registry(), mgr, "kokoro-82m", _TTSEngine) is a
 
 
 def test_no_match_with_model_returns_none():
     mgr = _mgr([_entry("kokoro", _TTSEngine())])
-    assert _select_audio_engine(mgr, "whisper-large", _TTSEngine) is None
+    assert _select_audio_engine(registry(), mgr, "whisper-large", _TTSEngine) is None
 
 
 def test_empty_model_falls_back_to_first_of_type():
     a, b = _TTSEngine(), _TTSEngine()
     mgr = _mgr([_entry("kokoro", a), _entry("dia", b)])
-    assert _select_audio_engine(mgr, "", _TTSEngine) is a
+    assert _select_audio_engine(registry(), mgr, "", _TTSEngine) is a
 
 
 def test_skips_unloaded_and_wrong_type():
@@ -72,14 +73,14 @@ def test_skips_unloaded_and_wrong_type():
             _entry("kokoro", tts),  # the live one
         ]
     )
-    assert _select_audio_engine(mgr, "kokoro", _TTSEngine) is tts
-    assert _select_audio_engine(mgr, "asr-1", _ASREngine) is asr
+    assert _select_audio_engine(registry(), mgr, "kokoro", _TTSEngine) is tts
+    assert _select_audio_engine(registry(), mgr, "asr-1", _ASREngine) is asr
 
 
 def test_asr_and_stream_paths_use_selector():
     src = inspect.getsource(A)
-    assert "_select_audio_engine(manager, model, ASREngine)" in src
-    assert "_select_audio_engine(manager, req.model, TTSEngine)" in src
+    assert "_select_audio_engine(registry, manager, model, ASREngine)" in src
+    assert "_select_audio_engine(registry, manager, req.model, TTSEngine)" in src
 
 
 def test_timestamp_granularities_bracket_alias():

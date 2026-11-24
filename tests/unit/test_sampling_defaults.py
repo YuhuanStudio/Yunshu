@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.gateway_registry import registry
 from tests.support.harness_path import harness_path
 from yunshu_gateway import sampling_defaults as sd
 from yunshu_gateway.routers.anthropic import AnthropicMessage, AnthropicMessagesRequest
@@ -24,7 +25,7 @@ def model_dir(tmp_path, monkeypatch):
         d.mkdir(exist_ok=True)
         if gc is not None:
             (d / "generation_config.json").write_text(json.dumps(gc))
-        monkeypatch.setattr(sd, "model_path_for", lambda model=None: str(d))
+        monkeypatch.setattr(sd, "model_path_for", lambda _r, model=None: str(d))
         return d
 
     return make
@@ -53,7 +54,7 @@ def test_absent_takes_generation_config(kind, model_dir):
     model_dir(QWEN)
     req = _build(kind)
     assert req.temperature is None and req.top_p is None and req.top_k is None
-    sd.resolve_sampling(req)
+    sd.resolve_sampling(registry(), req)
     assert (req.temperature, req.top_p, req.top_k) == (1.0, 0.95, 20)
     assert (req.min_p, req.repetition_penalty) == (0.0, 1.0)
 
@@ -62,7 +63,7 @@ def test_absent_takes_generation_config(kind, model_dir):
 def test_explicit_wins_even_when_equal_to_old_default(kind, model_dir):
     model_dir(QWEN)
     req = _build(kind, temperature=0.7, top_p=1.0, top_k=0)
-    sd.resolve_sampling(req)
+    sd.resolve_sampling(registry(), req)
     assert (req.temperature, req.top_p, req.top_k) == (0.7, 1.0, 0)
 
 
@@ -70,7 +71,7 @@ def test_explicit_wins_even_when_equal_to_old_default(kind, model_dir):
 def test_greedy_stays_greedy(kind, model_dir):
     model_dir(QWEN)
     req = _build(kind, temperature=0.0)
-    sd.resolve_sampling(req)
+    sd.resolve_sampling(registry(), req)
     assert req.temperature == 0.0 and req.top_k == 20
 
 
@@ -78,7 +79,7 @@ def test_greedy_stays_greedy(kind, model_dir):
 def test_missing_key_falls_back_to_api_default(kind, model_dir):
     model_dir({"top_k": 40})
     req = _build(kind)
-    sd.resolve_sampling(req)
+    sd.resolve_sampling(registry(), req)
     assert (req.temperature, req.top_p, req.top_k) == (1.0, 1.0, 40)
 
 
@@ -87,14 +88,14 @@ def test_missing_key_falls_back_to_api_default(kind, model_dir):
 def test_no_or_empty_generation_config(kind, gc, model_dir):
     model_dir(gc)
     req = _build(kind)
-    sd.resolve_sampling(req)
+    sd.resolve_sampling(registry(), req)
     assert (req.temperature, req.top_p, req.top_k, req.min_p) == (1.0, 1.0, 0, 0.0)
 
 
 def test_penalties_only_when_defined(model_dir):
     model_dir({"repetition_penalty": 1.05, "presence_penalty": 1.5})
     req = _build("chat")
-    sd.resolve_sampling(req)
+    sd.resolve_sampling(registry(), req)
     assert (req.repetition_penalty, req.presence_penalty) == (1.05, 1.5)
     assert req.frequency_penalty == 0.0
 
@@ -102,7 +103,7 @@ def test_penalties_only_when_defined(model_dir):
 def test_invalid_values_ignored(model_dir):
     model_dir({"temperature": -1, "top_p": 7, "top_k": 2.5, "min_p": True})
     req = _build("chat")
-    sd.resolve_sampling(req)
+    sd.resolve_sampling(registry(), req)
     assert (req.temperature, req.top_p, req.top_k, req.min_p) == (1.0, 1.0, 0, 0.0)
 
 
@@ -118,8 +119,8 @@ def test_resolve_is_idempotent_and_reads_are_cached(model_dir, monkeypatch):
     )
     for _ in range(3):
         req = _build("chat")
-        sd.resolve_sampling(req)
-        sd.resolve_sampling(req)
+        sd.resolve_sampling(registry(), req)
+        sd.resolve_sampling(registry(), req)
     # only the generation config: the template-mode probe reads other files, and whether it does depends
     # on what an earlier test left in the module's mode cache (this failed alone and in random order)
     assert [p.name for p in reads if p.name == "generation_config.json"] == [
@@ -127,14 +128,15 @@ def test_resolve_is_idempotent_and_reads_are_cached(model_dir, monkeypatch):
     ]
     (d / "generation_config.json").write_text(json.dumps({"temperature": 0.3}))
     req = _build("chat")
-    sd.resolve_sampling(req)
+    sd.resolve_sampling(registry(), req)
     assert req.temperature == 0.3
 
 
 def test_sources_reported(model_dir):
     model_dir(QWEN)
     rep = sd.fill_sampling(
-        {"temperature": 0.2, "top_p": None, "min_p": None}, sd.model_path_for()
+        {"temperature": 0.2, "top_p": None, "min_p": None},
+        sd.model_path_for(registry()),
     )
     assert rep["temperature"] == {"value": 0.2, "source": "request"}
     assert rep["top_p"] == {"value": 0.95, "source": "generation_config"}
@@ -155,13 +157,11 @@ def test_per_model_in_multi_model_mode(tmp_path, monkeypatch):
         def get_entry(self, mid):
             return {"a": Entry(a), "b": Entry(b)}.get(mid)
 
-    import yunshu_gateway.engine as ge
-
-    monkeypatch.setattr(ge, "get_model_manager", lambda: Mgr())
+    monkeypatch.setattr(registry(), "model_manager", Mgr())
     ra = ChatCompletionRequest(model="a", messages=[{"role": "user", "content": "x"}])
     rb = ChatCompletionRequest(model="b", messages=[{"role": "user", "content": "x"}])
-    sd.resolve_sampling(ra)
-    sd.resolve_sampling(rb)
+    sd.resolve_sampling(registry(), ra)
+    sd.resolve_sampling(registry(), rb)
     assert (ra.temperature, rb.temperature) == (0.6, 0.9)
 
 
@@ -185,7 +185,10 @@ def test_every_generation_entry_resolves():
     ):
         src = (root / fn).read_text()
         m = re.search(rf"async def {name}\(.*?\n(.*?)\n(?:async )?def ", src, re.S)
-        assert m and "resolve_sampling(req)" in m.group(1)[:3000], (fn, name)
+        assert m and "resolve_sampling(registry, req)" in m.group(1)[:3000], (
+            fn,
+            name,
+        )
 
 
 def test_models_declare_sampling_unset():
@@ -218,7 +221,7 @@ def test_x_yunshu_carries_sampling(model_dir):
     info.sampling = None
     tok = current_request_info.set(info)
     try:
-        sd.resolve_sampling(_build("chat", temperature=0.5))
+        sd.resolve_sampling(registry(), _build("chat", temperature=0.5))
     finally:
         current_request_info.reset(tok)
     assert info.sampling["temperature"] == 0.5
@@ -250,7 +253,7 @@ def named(tmp_path, monkeypatch):
         if tpl is not None:
             (d / "chat_template.jinja").write_text(tpl)
         eng._MODE_CACHE.clear()
-        monkeypatch.setattr(sd, "model_path_for", lambda model=None: str(d))
+        monkeypatch.setattr(sd, "model_path_for", lambda _r, model=None: str(d))
         return d
 
     return make
@@ -259,7 +262,7 @@ def named(tmp_path, monkeypatch):
 def test_thinking_mode_uses_thinking_recommendation(named):
     named(Q38)
     req = _build("chat")
-    sd.resolve_sampling(req)
+    sd.resolve_sampling(registry(), req)
     assert (req.temperature, req.top_p, req.top_k, req.presence_penalty) == (
         1.0,
         0.95,
@@ -275,7 +278,7 @@ def test_non_thinking_mode_switches_set(named):
         {"chat_template_kwargs": {"enable_thinking": False}},
     ):
         req = _build("chat", **kw)
-        sd.resolve_sampling(req)
+        sd.resolve_sampling(registry(), req)
         assert (req.temperature, req.top_p, req.presence_penalty) == (0.7, 0.80, 1.5), (
             kw
         )
@@ -284,50 +287,50 @@ def test_non_thinking_mode_switches_set(named):
 def test_anthropic_thinking_param_picks_mode(named):
     named(Q38)
     off = _build("anthropic", thinking={"type": "disabled"})
-    sd.resolve_sampling(off)
+    sd.resolve_sampling(registry(), off)
     assert off.temperature == 0.7 and off.presence_penalty == 1.5
     on = _build(
         "anthropic", thinking={"type": "enabled", "budget_tokens": 512}, max_tokens=2048
     )
-    sd.resolve_sampling(on)
+    sd.resolve_sampling(registry(), on)
     assert on.temperature == 1.0 and on.presence_penalty == 0.0
     adaptive = _build("anthropic", thinking={"type": "adaptive"})
-    sd.resolve_sampling(adaptive)
+    sd.resolve_sampling(registry(), adaptive)
     assert adaptive.temperature == 1.0
 
 
 def test_responses_enable_thinking_false(named):
     named(Q38)
     req = _build("responses", enable_thinking=False)
-    sd.resolve_sampling(req)
+    sd.resolve_sampling(registry(), req)
     assert req.temperature == 0.7 and req.top_p == 0.80
 
 
 def test_constrained_request_is_non_thinking(named):
     named(Q38)
     req = _build("chat", response_format={"type": "json_object"})
-    sd.resolve_sampling(req)
+    sd.resolve_sampling(registry(), req)
     assert req.temperature == 0.7
 
 
 def test_template_default_off_model_uses_non_thinking_set(named):
     named("Qwen3.5-2B-MLX-bf16", gc=None, tpl=NOTHINK_TPL)
     req = _build("chat")
-    sd.resolve_sampling(req)
+    sd.resolve_sampling(registry(), req)
     assert (req.temperature, req.top_p, req.presence_penalty) == (1.0, 1.0, 2.0)
 
 
 def test_explicit_beats_recommendation_and_fields_are_independent(named):
     named(Q38)
     req = _build("chat", temperature=0.2, top_k=0)
-    sd.resolve_sampling(req)
+    sd.resolve_sampling(registry(), req)
     assert (req.temperature, req.top_k, req.top_p) == (0.2, 0, 0.95)
 
 
 def test_unknown_model_falls_through_to_generation_config(named):
     named("SomeOther-7B", gc={"temperature": 0.6})
     req = _build("chat")
-    sd.resolve_sampling(req)
+    sd.resolve_sampling(registry(), req)
     assert (req.temperature, req.top_p, req.presence_penalty) == (0.6, 1.0, 0.0)
 
 
@@ -339,7 +342,7 @@ def test_profile_field_missing_falls_to_generation_config(named, monkeypatch, tm
     monkeypatch.setattr(eng, "PROFILES_PATH", f)
     eng._PROFILES = None
     named("m", gc={"top_k": 7})
-    r = eng.effective_defaults(sd.model_path_for(), "thinking")
+    r = eng.effective_defaults(sd.model_path_for(registry()), "thinking")
     assert r["top_p"] == {"value": 0.5, "source": "model_card"}
     assert r["top_k"] == {"value": 7, "source": "generation_config"}
     assert r["temperature"]["source"] == "api_default"
@@ -362,7 +365,7 @@ def test_malformed_profile_file_never_breaks(named, monkeypatch, tmp_path, conte
     eng._PROFILES = None
     named("m", gc=None)
     req = _build("chat")
-    sd.resolve_sampling(req)
+    sd.resolve_sampling(registry(), req)
     assert (req.temperature, req.top_p, req.top_k) == (1.0, 1.0, 0)
     eng._PROFILES = None
 
@@ -372,7 +375,7 @@ def test_missing_profile_file(named, monkeypatch, tmp_path):
     eng._PROFILES = None
     named(Q38)
     req = _build("chat")
-    sd.resolve_sampling(req)
+    sd.resolve_sampling(registry(), req)
     assert (req.temperature, req.presence_penalty) == (
         1.0,
         0.0,
@@ -387,7 +390,7 @@ def test_api_policy_ignores_model(named, monkeypatch):
     monkeypatch.setenv("YUNSHU_SAMPLING_DEFAULTS", "api")
     settings.reload() if hasattr(settings, "reload") else None
     req = _build("chat")
-    sd.resolve_sampling(req)
+    sd.resolve_sampling(registry(), req)
     assert (req.top_p, req.top_k) == (1.0, 0)
 
 
@@ -427,7 +430,7 @@ def test_x_yunshu_reports_mode_and_sources(named):
     info.sampling = None
     tok = current_request_info.set(info)
     try:
-        sd.resolve_sampling(_build("chat", enable_thinking=False))
+        sd.resolve_sampling(registry(), _build("chat", enable_thinking=False))
     finally:
         current_request_info.reset(tok)
     s = info.sampling
@@ -478,11 +481,11 @@ def test_modes_check_script_finds_sampling():
 def test_effort_none_and_absent_anthropic_thinking_use_the_non_thinking_profile(named):
     named(Q38)
     off = _build("anthropic")  # no thinking field = disabled
-    sd.resolve_sampling(off)
+    sd.resolve_sampling(registry(), off)
     assert off.temperature == 0.7 and off.presence_penalty == 1.5
     for kind in ("chat", "responses"):
         req = _build(kind, reasoning_effort="none")
-        sd.resolve_sampling(req)
+        sd.resolve_sampling(registry(), req)
         assert req.temperature == 0.7 and req.presence_penalty == 1.5
 
 
@@ -492,7 +495,7 @@ def test_greedy_keeps_neutral_penalties(kind, named):
     # disabled the fast tree; release gate serve-27b 2026-10-25). Other fields stay per-field.
     named(Q38)
     req = _build(kind, temperature=0.0, enable_thinking=False)
-    sd.resolve_sampling(req)
+    sd.resolve_sampling(registry(), req)
     assert req.temperature == 0.0
     if hasattr(req, "presence_penalty"):
         assert req.presence_penalty == sd.API_DEFAULTS["presence_penalty"]

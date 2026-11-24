@@ -16,6 +16,8 @@ import types
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
+
 
 class _FakeOCR:
     """Stands in for OCREngine; returns a marker text identifying itself."""
@@ -41,7 +43,6 @@ def _entry(model_id, engine):
 def _client(monkeypatch):
     os.environ["YUNSHU_AUTH_DISABLED"] = "true"
     from yunshu_engine.ocr_engine import OCREngine
-    from yunshu_gateway import engine as eng_mod
 
     a = OCREngine.__new__(OCREngine)
     b = OCREngine.__new__(OCREngine)
@@ -51,7 +52,7 @@ def _client(monkeypatch):
     mgr = types.SimpleNamespace(
         list_entries=lambda: [_entry("ocr-A", a), _entry("ocr-B", b)],
     )
-    monkeypatch.setattr(eng_mod, "get_model_manager", lambda: mgr)
+    monkeypatch.setattr(registry(), "model_manager", mgr)
     from yunshu_gateway.main import create_app
 
     yield TestClient(create_app(), raise_server_exceptions=False)

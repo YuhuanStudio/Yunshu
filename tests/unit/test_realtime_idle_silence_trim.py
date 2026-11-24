@@ -11,6 +11,7 @@ import asyncio
 import base64
 import struct
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.realtime.session_config import SessionConfig
 from yunshu_gateway.routers.realtime import RealtimeSession
 
@@ -20,6 +21,7 @@ SILENCE = b"\x00" * 4800  # 100 ms
 
 def _session(events):
     s = RealtimeSession.__new__(RealtimeSession)
+    s.registry = registry()
     s.session = SessionConfig()  # pcm16 (48 B/ms), server_vad, prefix_padding_ms=300
     s._audio_buffer = bytearray()
     s._vad_speaking = False

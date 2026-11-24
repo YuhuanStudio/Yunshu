@@ -9,6 +9,7 @@ import time
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway import x_yunshu
 from yunshu_gateway.routers.yunshu import router
 
@@ -74,6 +75,7 @@ def test_the_route_reports_the_cursor_and_the_boot_id():
     for i in range(3):
         x_yunshu.registry.record_done(entry(i))
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(router, prefix="/v1")
     import os
 
@@ -99,6 +101,7 @@ def test_the_status_names_the_engine_process():
     import os
 
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(router, prefix="/v1")
     os.environ["YUNSHU_AUTH_DISABLED"] = "true"
     try:

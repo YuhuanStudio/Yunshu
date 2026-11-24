@@ -4,6 +4,7 @@ import threading
 
 import pytest
 
+from tests.support.gateway_registry import fake_request, registry
 from yunshu_engine.tokens import (
     TokenCountCache,
     count_message_tokens,
@@ -128,8 +129,8 @@ async def test_vlm_guard_reuses_exact_counts_without_changing_budget(
     engine._config = {"max_position_embeddings": 256}
     engine._guard_token_counts = TokenCountCache()
     engine._prefix_invariant_dispatch = qualified
-    monkeypatch.setattr(chat, "get_engine", lambda: engine)
-    monkeypatch.setattr(chat, "get_model_manager", lambda: None)
+    monkeypatch.setattr(registry(), "engine", engine)
+    monkeypatch.setattr(registry(), "model_manager", None)
     budgets = []
     monkeypatch.setattr(
         chat, "_apply_token_budget", lambda req, count, e: budgets.append(count)
@@ -142,7 +143,7 @@ async def test_vlm_guard_reuses_exact_counts_without_changing_budget(
             max_tokens=250,
         )
         response = await chat._handle_vlm_chat(
-            req, [{"role": "user", "content": "hello"}], None
+            req, [{"role": "user", "content": "hello"}], fake_request()
         )
         await response.body_iterator.aclose()
     assert budgets == [11, 11] and engine._tokenizer.calls == (1 if qualified else 2)

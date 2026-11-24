@@ -7,8 +7,8 @@ process-global patches of A are all there is to leak); ``child B [--after A]`` i
 from __future__ import annotations
 
 import hashlib
-import os
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path

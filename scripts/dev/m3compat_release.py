@@ -19,9 +19,9 @@ def server(args):
     import mlx.core as mx
     import mlx.nn as nn
 
+    from yunshu_engine.batch_runner import BatchRunner
     from yunshu_engine.kernels import ragged_attention
     from yunshu_engine.kernels.tensorfold import lane_qmm
-    from yunshu_engine.batch_runner import BatchRunner
 
     counts = {}
     modules = {}

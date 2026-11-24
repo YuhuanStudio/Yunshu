@@ -14,6 +14,7 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.routers import realtime
 
 
@@ -22,14 +23,18 @@ class _Engine:
 
     async def generate_stream(self, **kw):
         for piece in ("Hel", "lo"):
-            yield SimpleNamespace(token_text=piece, error=None, finished=False, finish_reason=None)
-        yield SimpleNamespace(token_text="", error=None, finished=True, finish_reason="stop")
+            yield SimpleNamespace(
+                token_text=piece, error=None, finished=False, finish_reason=None
+            )
+        yield SimpleNamespace(
+            token_text="", error=None, finished=True, finish_reason="stop"
+        )
 
 
 def _events(modalities):
     ws = MagicMock()
     ws.send_json = AsyncMock()
-    session = realtime.RealtimeSession(ws)
+    session = realtime.RealtimeSession(ws, registry())
     session._build_messages = lambda **k: [{"role": "user", "content": "hi"}]
     session._resolve_engine = lambda: _Engine()
     session._synthesize_audio_response = AsyncMock()
@@ -40,7 +45,9 @@ def _events(modalities):
 def test_audio_response_streams_its_transcript():
     events = _events(["audio"])
     kinds = [e["type"] for e in events]
-    deltas = [e["delta"] for e in events if e["type"] == "response.audio_transcript.delta"]
+    deltas = [
+        e["delta"] for e in events if e["type"] == "response.audio_transcript.delta"
+    ]
     assert "".join(deltas) == "Hello"
     assert kinds.count("response.audio_transcript.done") == 1
     assert "response.text.delta" not in kinds  # audio only: the text channel stays off
@@ -49,5 +56,13 @@ def test_audio_response_streams_its_transcript():
 
 def test_text_only_response_streams_text_and_no_transcript():
     kinds = [e["type"] for e in _events(["text"])]
-    assert "".join(e["delta"] for e in _events(["text"]) if e["type"] == "response.text.delta") == "Hello"
-    assert "response.audio_transcript.delta" not in kinds and "response.audio_transcript.done" not in kinds
+    assert (
+        "".join(
+            e["delta"] for e in _events(["text"]) if e["type"] == "response.text.delta"
+        )
+        == "Hello"
+    )
+    assert (
+        "response.audio_transcript.delta" not in kinds
+        and "response.audio_transcript.done" not in kinds
+    )

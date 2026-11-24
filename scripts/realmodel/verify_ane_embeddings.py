@@ -11,7 +11,6 @@ import os
 
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
 import numpy as np
-
 from python.yunshu_engine.ane_embedding import ANEEmbeddingConfig, ANEEmbeddingProcessor
 
 MODEL = "sentence-transformers/all-MiniLM-L6-v2"

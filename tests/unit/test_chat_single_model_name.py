@@ -12,6 +12,7 @@ import json
 from unittest.mock import patch
 
 from tests.support.engine_stub import result
+from tests.support.gateway_registry import registry
 from yunshu_engine.engine import Engine
 from yunshu_gateway.routers.chat import (
     ChatCompletionRequest,
@@ -52,6 +53,7 @@ def _mock_request():
     r.state.request_id = "test"
     r.app = type("A", (), {})()
     r.app.state = type("AS", (), {})()
+    r.app.state.registry = registry()
     return r
 
 
@@ -60,11 +62,8 @@ def _run(model_name):
         model=model_name, messages=[ChatMessage(role="user", content="hi")]
     )
     with (
-        patch(
-            "yunshu_gateway.routers.chat.get_engine",
-            return_value=_NameMismatchEngine(),
-        ),
-        patch("yunshu_gateway.routers.chat.get_model_manager", return_value=None),
+        patch.object(registry(), "engine", _NameMismatchEngine()),
+        patch.object(registry(), "model_manager", None),
         patch("yunshu_gateway.routers.chat.validate_context_window", return_value=None),
     ):
         result = asyncio.new_event_loop().run_until_complete(

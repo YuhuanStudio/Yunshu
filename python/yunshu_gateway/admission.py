@@ -19,9 +19,12 @@ import logging
 import math
 import time
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from yunshu_engine import settings
+
+if TYPE_CHECKING:
+    from .registry import EngineRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -194,15 +197,14 @@ def auxiliary_kind(body: dict[str, Any]) -> str | None:
     return None
 
 
-def classify_request(body: dict[str, Any]) -> None:
+def classify_request(registry: EngineRegistry, body: dict[str, Any]) -> None:
     """Attach scheduling metadata to the request record, never to the model input."""
     from yunshu_engine.request_tracker import current_request_info
 
-    from .engine import get_engine, get_model_manager
     from .x_yunshu import RequestInfo, queue_snapshot
 
-    engine = get_engine()
-    manager = get_model_manager()
+    engine = registry.get_engine()
+    manager = registry.model_manager
     if manager is not None:
         model_id = body.get("model", "")
         entry = manager.get_entry(manager.resolve_model_id(model_id) or model_id)

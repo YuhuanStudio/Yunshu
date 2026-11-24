@@ -12,6 +12,7 @@ from anthropic.types.beta import BetaMessage
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from tests.support.harness_path import harness_path
 from tests.support.server_tools_helpers import ScriptedInner, scripted_round
 from yunshu_gateway import files_store
@@ -81,6 +82,7 @@ def env(tmp_path, monkeypatch):
         inner = ScriptedInner(rounds)
         monkeypatch.setattr(anthropic_loop, "engine_round", scripted_round(inner))
         app = FastAPI()
+        app.state.registry = registry()
         app.include_router(anthropic.router, prefix="/v1")
         return TestClient(app), inner
 
@@ -454,6 +456,7 @@ def real(tmp_path, monkeypatch):
         inner = ScriptedInner(rounds)
         monkeypatch.setattr(anthropic_loop, "engine_round", scripted_round(inner))
         app = FastAPI()
+        app.state.registry = registry()
         app.include_router(anthropic.router, prefix="/v1")
         app.include_router(files_router.router, prefix="/v1")
         return TestClient(app), inner

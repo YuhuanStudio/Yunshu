@@ -59,7 +59,6 @@ def main() -> None:
     lm = load_served(a.model)
     if a.serving:
         from yunshu_engine.arch.qwen4.hooks import Qwen4Hooks
-
         from yunshu_engine.arch.qwen4.mtp import lane_projections
 
         # configure_serving's two steps without its decode-head requirement (the tiny research model has none)

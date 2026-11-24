@@ -11,8 +11,6 @@ from fastapi import APIRouter, Request
 
 from yunshu_engine.version import yunshu_version
 
-from .engine import get_engine, get_model_manager
-
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
@@ -50,16 +48,15 @@ async def health(request: Request) -> dict:
     # reconnaissance for any anonymous probe. Reduce to a minimal liveness payload
     # (status + engine-loaded bool + server_state + uptime). The rich detail is
     # available, properly gated, via the authenticated /api/v1/monitoring/* router.
-    from .engine import get_engine, get_model_manager
-
-    engine = get_engine()
+    registry = request.app.state.registry
+    engine = registry.get_engine()
     _loaded = bool(getattr(engine, "is_loaded", False)) if engine else False
     if not _loaded:
         # Multi-model mode has no global engine — report loaded when the model
         # manager holds any loaded model (mirrors /health/ready), else /health
         # reported loaded=false despite serving models.
         try:
-            _mgr = get_model_manager()
+            _mgr = registry.model_manager
             if _mgr is not None and any(
                 getattr(e, "is_loaded", False) for e in _mgr.list_entries()
             ):
@@ -79,8 +76,9 @@ async def health(request: Request) -> dict:
 @router.get("/health/ready")
 async def readiness(request: Request) -> dict:
     """Readiness probe — is the server ready to accept traffic?"""
-    engine = get_engine()
-    manager = get_model_manager()
+    registry = request.app.state.registry
+    engine = registry.get_engine()
+    manager = registry.model_manager
 
     # Use app.state for server state (reliable across TestClient
     # instances that may not trigger lifespan in Starlette 1.0+)

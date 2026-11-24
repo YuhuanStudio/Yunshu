@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import yunshu_gateway.routers.realtime as rt
+from tests.support.gateway_registry import registry
 from yunshu_gateway.realtime import client_secrets as rs
 from yunshu_gateway.security import key_store
 
@@ -27,7 +28,7 @@ def store(tmp_path, monkeypatch):
 def _session(key_id):
     ws = MagicMock()
     ws.send_json = AsyncMock()
-    s = rt.RealtimeSession(ws)
+    s = rt.RealtimeSession(ws, registry())
     s._key_id = key_id
     sent = []
 
@@ -65,6 +66,7 @@ def test_a_minted_secret_carries_the_minting_key(store):
 
     rec, sec = store.create("minter")
     app = FastAPI()
+    app.state.registry = registry()
     app.add_middleware(AuthMiddleware)
     app.include_router(realtime_secrets.router, prefix="/v1")
     r = TestClient(app).post(

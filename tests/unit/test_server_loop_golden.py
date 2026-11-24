@@ -14,6 +14,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from tests.support.server_tools_helpers import FakeSearch, ScriptedInner, scripted_round
 from tests.support.server_tools_responses_helpers import (
     ScriptedResponses,
@@ -62,6 +63,7 @@ def _anthropic_search(monkeypatch) -> str:
     )
     monkeypatch.setattr(anthropic_loop, "engine_round", scripted_round(inner))
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(anthropic.router, prefix="/v1")
     body = {
         "model": "m",
@@ -84,6 +86,7 @@ def _responses_search(monkeypatch) -> str:
     )
     monkeypatch.setattr(responses_loop, "engine_round", scripted_responses_round(inner))
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(responses.router, prefix="/v1")
     body = {
         "model": "m",

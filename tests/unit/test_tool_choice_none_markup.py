@@ -6,8 +6,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.support.engine_stub import chunk, loaded_engine, result
+from tests.support.gateway_registry import set_engine
 from yunshu_engine.tool_format import INJECTED_JSON, JSON_MESSAGE
-from yunshu_gateway.engine import set_engine
 
 CALL = '<tool_call>\n{"name": "shell", "arguments": {"command": "pwd"}}\n</tool_call>'
 FN = {

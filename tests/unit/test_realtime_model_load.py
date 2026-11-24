@@ -4,16 +4,17 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.routers import realtime
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("path", ["/v1/realtime", "/realtime"])
 async def test_query_loads_before_session(monkeypatch, path):
-    monkeypatch.setattr("yunshu_gateway.engine.get_engine", lambda: None)
+    monkeypatch.setattr(registry(), "engine", None)
     engine = object()
     load = AsyncMock(return_value=engine)
-    monkeypatch.setattr("yunshu_gateway.engine.get_engine_for_model", load)
+    monkeypatch.setattr(registry(), "get_engine_for_model", load)
 
     async def run(session):
         assert session.session.model == "alias"
@@ -22,6 +23,7 @@ async def test_query_loads_before_session(monkeypatch, path):
     monkeypatch.setattr(realtime.RealtimeSession, "run", run)
     monkeypatch.setattr(realtime.settings, "get", lambda key: "")
     ws = AsyncMock()
+    ws.app.state.registry = registry()
     ws.headers = {}
     ws.query_params = {"model": "alias"}
     ws.scope = {"path": path, "subprotocols": []}
@@ -38,14 +40,15 @@ async def test_query_loads_before_session(monkeypatch, path):
     ],
 )
 async def test_query_failure_does_not_start_session(monkeypatch, error, code):
-    monkeypatch.setattr("yunshu_gateway.engine.get_engine", lambda: None)
+    monkeypatch.setattr(registry(), "engine", None)
     monkeypatch.setattr(
-        "yunshu_gateway.engine.get_engine_for_model", AsyncMock(side_effect=error)
+        registry(), "get_engine_for_model", AsyncMock(side_effect=error)
     )
     run = AsyncMock()
     monkeypatch.setattr(realtime.RealtimeSession, "run", run)
     monkeypatch.setattr(realtime.settings, "get", lambda key: "")
     ws = AsyncMock()
+    ws.app.state.registry = registry()
     ws.headers = {}
     ws.query_params = {"model": "missing"}
     ws.scope = {"path": "/v1/realtime", "subprotocols": []}
@@ -60,9 +63,9 @@ async def test_single_model_name_is_advisory(monkeypatch):
     from types import SimpleNamespace
 
     engine = SimpleNamespace(is_loaded=True)
-    monkeypatch.setattr("yunshu_gateway.engine.get_engine", lambda: engine)
+    monkeypatch.setattr(registry(), "engine", engine)
     load = AsyncMock(side_effect=KeyError("client placeholder"))
-    monkeypatch.setattr("yunshu_gateway.engine.get_engine_for_model", load)
+    monkeypatch.setattr(registry(), "get_engine_for_model", load)
 
     async def run(session):
         assert session._resolve_engine() is engine
@@ -70,6 +73,7 @@ async def test_single_model_name_is_advisory(monkeypatch):
     monkeypatch.setattr(realtime.RealtimeSession, "run", run)
     monkeypatch.setattr(realtime.settings, "get", lambda key: "")
     ws = AsyncMock()
+    ws.app.state.registry = registry()
     ws.headers = {}
     ws.query_params = {"model": "gpt-placeholder"}
     ws.scope = {"path": "/v1/realtime", "subprotocols": []}

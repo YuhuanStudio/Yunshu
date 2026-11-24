@@ -9,6 +9,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway import x_yunshu
 from yunshu_gateway.x_yunshu import YunshuExtensionsMiddleware, normalize_usage
 
@@ -28,6 +29,7 @@ def _sse(event: str, data: dict) -> str:
 
 def _app() -> FastAPI:
     app = FastAPI()
+    app.state.registry = registry()
 
     @app.post("/v1/messages")
     async def messages(body: dict):

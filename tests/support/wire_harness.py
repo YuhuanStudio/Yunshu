@@ -255,14 +255,14 @@ def install(monkeypatch, script: Script | None = None):
     import httpx
     from fastapi.testclient import TestClient
 
-    from yunshu_gateway import engine as engine_mod
+    from tests.support.gateway_registry import registry
     from yunshu_gateway.main import create_app
     from yunshu_gateway.routers import ollama as ollama_router
 
     monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
     eng = ScriptedEngine(script)
-    monkeypatch.setattr(engine_mod, "_engine", eng)
-    monkeypatch.setattr(engine_mod, "_model_manager", None)
+    monkeypatch.setattr(registry(), "engine", eng)
+    monkeypatch.setattr(registry(), "model_manager", None)
     app = create_app()
     monkeypatch.setattr(
         ollama_router,

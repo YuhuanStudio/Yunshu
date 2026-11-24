@@ -16,6 +16,7 @@ import numpy as np
 import pytest
 
 import yunshu_gateway.routers.realtime as rt
+from tests.support.gateway_registry import registry
 from yunshu_gateway.realtime import vad
 
 
@@ -55,7 +56,7 @@ async def test_silero_load_and_feed_run_on_the_mlx_thread(monkeypatch):
     monkeypatch.setattr(vad, "_get_silero_vad", _load)
     ws = MagicMock()
     ws.send_json = AsyncMock()
-    s = rt.RealtimeSession(ws)
+    s = rt.RealtimeSession(ws, registry())
     s.session.turn_detection = {"type": "server_vad", "threshold": 0.5}
     pcm = struct.pack("<24000h", *([9000] * 24000))
     try:

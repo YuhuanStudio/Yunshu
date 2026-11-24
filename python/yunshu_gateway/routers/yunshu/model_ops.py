@@ -12,7 +12,6 @@ from pydantic import BaseModel
 
 from ...auth_guard import check_permission as _check_permission
 from ...console_contracts import ModelImpact
-from ...engine import get_display_model_id, get_engine, get_model_manager
 from ...x_yunshu import parse_keep_alive
 
 router = APIRouter(tags=["yunshu"])
@@ -32,14 +31,15 @@ class WarmupRequest(BaseModel):
 async def warmup(req: WarmupRequest, request: Request) -> dict:
     """Load the model, run one tiny generation (kernel compile, allocator warm-up) and, when
     ``prompt`` / ``messages`` is given, leave that prefix in the prompt cache."""
+    registry = request.app.state.registry
     _check_permission(request, "can_infer")
     try:
         keep_alive = parse_keep_alive(req.keep_alive)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
-    manager = get_model_manager()
-    model = req.model or get_display_model_id()
-    engine = get_engine()
+    manager = registry.model_manager
+    model = req.model or registry.display_model_id
+    engine = registry.get_engine()
     if not model and engine is not None:
         model = getattr(engine, "model_name", None)
     if not model:
@@ -255,8 +255,9 @@ async def cancel_model_operation(req: CancelModelRequest, request: Request) -> d
 @router.get("/yunshu/models/impact", response_model=ModelImpact)
 async def model_impact(request: Request, model: str) -> dict:
     """Advisory load eviction preview and actual non-forced unload policy."""
+    registry = request.app.state.registry
     _check_permission(request, "can_manage_models")
-    manager = get_model_manager()
+    manager = registry.model_manager
     if manager is None:
         raise HTTPException(409, "Model management requires multi-model mode")
     try:

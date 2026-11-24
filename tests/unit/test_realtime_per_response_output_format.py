@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import inspect
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.routers.realtime import RealtimeSession
 
 
@@ -27,7 +28,7 @@ class _WS:
 
 
 def _session():
-    return RealtimeSession(_WS())
+    return RealtimeSession(_WS(), registry())
 
 
 def test_encode_honors_per_response_fmt_over_session_default():

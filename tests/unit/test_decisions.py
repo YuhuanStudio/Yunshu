@@ -435,7 +435,7 @@ def served(monkeypatch):
 
     engine = FakeEngine()
 
-    async def resolve(model_id):
+    async def resolve(_r, model_id):
         return engine if model_id == "clef" else None
 
     monkeypatch.setattr(decisions, "_resolve_decision_engine", resolve)
@@ -625,7 +625,7 @@ def test_a_non_decision_model_is_a_clear_400(served, monkeypatch):
 
     app, _ = served
 
-    async def resolve(model_id):
+    async def resolve(_r, model_id):
         return object()
 
     monkeypatch.setattr(decisions, "_resolve_decision_engine", resolve)

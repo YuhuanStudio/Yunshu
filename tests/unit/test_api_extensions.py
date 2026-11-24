@@ -12,6 +12,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from tests.support.gateway_registry import registry
 from yunshu_engine import settings
 from yunshu_engine.batch_runner import RunStats
 from yunshu_engine.model_manager import ModelEntry, ModelManager, ModelType
@@ -54,6 +55,7 @@ def _register_fake_generation(completion_id: str, model: str = "m"):
 
 def _make_app() -> FastAPI:
     app = FastAPI()
+    app.state.registry = registry()
 
     @app.post("/v1/chat/completions")
     async def chat(body: dict):

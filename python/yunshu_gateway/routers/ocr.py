@@ -27,6 +27,7 @@ async def extract_text_from_image(
     passed to the model (it steers output language); the response's `language`/
     `confidence` are echoed/None — no language detection is performed.
     """
+    registry = request.app.state.registry
     from ..auth_guard import check_permission as _check_permission
     from .models import _check_model_access
 
@@ -84,17 +85,13 @@ async def extract_text_from_image(
         # Find OCR engine
         from yunshu_engine.ocr_engine import OCREngine
 
-        from ..engine import get_model_manager
-
-        manager = get_model_manager()
+        manager = registry.model_manager
 
         # Single-model mode: the served model is the global engine (no manager entry).
         ocr_engine = None
         ocr_model_id = None
         try:
-            from ..engine import get_engine
-
-            _global = get_engine()
+            _global = registry.get_engine()
             if isinstance(_global, OCREngine):
                 ocr_engine, ocr_model_id = _global, model or "ocr"
         except Exception:
@@ -189,9 +186,7 @@ async def extract_text_from_image(
         # single-model mode has no manager: the served engine answers when it is a VLM
         _fallback_entries = manager.list_entries() if manager is not None else ()
         if manager is None:
-            from ..engine import get_engine as _get_engine
-
-            _served = _get_engine()
+            _served = registry.get_engine()
             if isinstance(_served, Engine):
                 ocr_vlm = _served
                 vlm_model_id = model or getattr(_served, "model_name", "") or "vlm"
@@ -226,7 +221,7 @@ async def extract_text_from_image(
             # itself is missing.
             raise HTTPException(
                 status_code=503,
-                detail=wrong_modality_detail("ocr", model)
+                detail=wrong_modality_detail(registry, "ocr", model)
                 or "No OCR engine available — load a VLM model (e.g. GLM-OCR-bf16) first",
             )
 

@@ -15,13 +15,14 @@ Reads follow the inference endpoints' access; starting or cancelling a download 
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 import re
 import shutil
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
@@ -31,8 +32,10 @@ from yunshu_gateway.audit import log_operation, resolve_actor
 
 from .. import downloads as dl
 from ..auth_guard import check_permission as _check_permission
-from ..engine import get_engine, get_model_manager
 from . import models as models_router
+
+if TYPE_CHECKING:
+    from ..registry import EngineRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +57,7 @@ def local_target(repo: str) -> Path:
     return paths.models_dir() / org / name
 
 
-def _on_complete(job: dl.Job) -> None:
+def _on_complete(registry: EngineRegistry, job: dl.Job) -> None:
     """After the bytes land: prove the folder is a finished model, then register it."""
     from yunshu_engine.model_discovery import weights_complete
 
@@ -68,7 +71,7 @@ def _on_complete(job: dl.Job) -> None:
         raise RuntimeError(
             f"download finished but the model looks incomplete: {reason}"
         )
-    manager = get_model_manager()
+    manager = registry.model_manager
     if manager is None:
         return
     if any(e.model_id == job.repo for e in manager.list_entries()):
@@ -137,7 +140,7 @@ async def start_download(body: DownloadRequest, request: Request) -> dict[str, A
         revision=body.revision,
         allow_patterns=body.allow_patterns,
         local_dir=target,
-        on_complete=_on_complete,
+        on_complete=functools.partial(_on_complete, request.app.state.registry),
     )
     return _job_view(job)
 
@@ -200,16 +203,16 @@ def _scan_disk(refresh: bool) -> list[dict]:
     return rows
 
 
-def _loaded_paths() -> dict[str, tuple[str, bool]]:
+def _loaded_paths(registry: EngineRegistry) -> dict[str, tuple[str, bool]]:
     """resolved model path -> (registered id, loaded)."""
     out: dict[str, tuple[str, bool]] = {}
-    manager = get_model_manager()
+    manager = registry.model_manager
     try:
         if manager is not None:
             for e in manager.list_entries():
                 out[str(Path(e.model_path).resolve())] = (e.model_id, bool(e.is_loaded))
         else:
-            eng = get_engine()
+            eng = registry.get_engine()
             p = (
                 getattr(eng, "_model_path", None)
                 or getattr(eng, "model_path", None)
@@ -260,6 +263,7 @@ def _describe(row: dict, loaded: dict[str, tuple[str, bool]]) -> dict[str, Any]:
 async def local_models(
     request: Request, refresh: bool = Query(False)
 ) -> dict[str, Any]:
+    registry = request.app.state.registry
     _check_permission(request, "can_infer")
 
     def build() -> dict[str, Any]:
@@ -267,7 +271,7 @@ async def local_models(
         from yunshu_engine.model_discovery import model_type_name as _detect_model_type
 
         rows = list(_scan_disk(refresh))
-        loaded = _loaded_paths()
+        loaded = _loaded_paths(registry)
         known = {str(Path(r["path"]).resolve()) for r in rows}
         # A model started from an explicit path lives outside the models dir and the
         # Hugging Face cache; it is still the model the console must show as loaded.
@@ -295,8 +299,9 @@ async def local_models(
 
 @router.get("/yunshu/models/{model_id:path}/fit")
 async def model_fit(model_id: str, request: Request) -> dict[str, Any]:
+    registry = request.app.state.registry
     _check_permission(request, "can_infer")
-    manager = get_model_manager()
+    manager = registry.model_manager
     if manager is None:
         raise HTTPException(
             400, "fit-before-load needs multi-model mode (--models-dir)"
@@ -323,10 +328,11 @@ async def reload_model(
     ``PATCH /v1/yunshu/config``) take effect. Refuses while the model has running
     requests unless ``force``. Multi-model mode only; a single-engine server
     restarts instead."""
+    registry = request.app.state.registry
     _check_permission(request, "admin")
     actor = resolve_actor(request)
     force = bool(body and body.force)
-    manager = get_model_manager()
+    manager = registry.model_manager
     if manager is None:
         raise HTTPException(
             400,

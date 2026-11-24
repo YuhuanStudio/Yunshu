@@ -11,8 +11,11 @@ import json
 import os
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+
+from tests.support.gateway_registry import registry
 
 FIX = Path(__file__).parent.parent / "fixtures"
 GOLDEN = FIX / "stream_golden_ollama.json"
@@ -32,6 +35,10 @@ _NORM = [
 
 class _Request:
     headers: dict = {}
+
+    @property
+    def app(self):
+        return SimpleNamespace(state=SimpleNamespace(registry=registry()))
 
     class state:  # noqa: N801
         request_id = None
@@ -55,7 +62,7 @@ def _run(scenario: str, generate: bool, monkeypatch) -> list[str]:
 
     frames = CHAT[f"chat/{scenario}"]
     monkeypatch.setattr(ollama, "create_chat_completion", _chat_route(frames))
-    monkeypatch.setattr(ollama, "_native_model_id", lambda m: m)
+    monkeypatch.setattr(ollama, "_native_model_id", lambda _r, m: m)
     body = {"model": "m", "stream": True}
     body.update(
         {"prompt": "q"}

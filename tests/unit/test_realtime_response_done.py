@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import asyncio
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.routers.realtime import RealtimeSession
 
 
 def _session_capturing(events):
     s = RealtimeSession.__new__(RealtimeSession)
+    s.registry = registry()
     s._response_item_open = False  # _close_response_item is a no-op (item not open)
     s._active_response = None  # so the finally's `is current_task` skips the clear
 

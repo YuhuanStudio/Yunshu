@@ -11,13 +11,13 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
+from tests.support.shared_api_keys import H
 from yunshu_gateway.auth_guard import check_permission
 from yunshu_gateway.middleware.auth import AuthMiddleware
 from yunshu_gateway.middleware.live_cors import LiveCORSMiddleware
 from yunshu_gateway.routers import ollama
 from yunshu_gateway.security import key_store as api_keys
-
-from tests.support.shared_api_keys import H
 
 BODY = {"model": "m", "stream": False, "messages": [{"role": "user", "content": "hi"}]}
 
@@ -54,6 +54,7 @@ def _client(store, monkeypatch):
 
     monkeypatch.setattr(ollama, "create_chat_completion", chat)
     app = FastAPI()
+    app.state.registry = registry()
     app.add_middleware(AuthMiddleware)
     app.add_middleware(LiveCORSMiddleware)
     app.include_router(ollama.router)

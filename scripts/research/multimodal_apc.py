@@ -305,13 +305,12 @@ async def run(a):
 
     from yunshu_engine import settings
     from yunshu_engine.engine import Engine
-    from yunshu_gateway.engine import set_engine
     from yunshu_gateway.main import create_app
 
     engine = Engine(a.model)
     await engine.start()
-    set_engine(engine)
     app = create_app()
+    app.state.registry.set_engine(engine)
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -517,7 +516,7 @@ async def run(a):
                 emit({"event": "quality", "n": a.parity_items, "scores": scores})
             emit({"complete": True})
     finally:
-        set_engine(None)
+        app.state.registry.set_engine(None)
         await engine.stop()
 
 

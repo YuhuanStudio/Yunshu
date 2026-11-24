@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
+from tests.support.gateway_registry import registry
 from yunshu_engine.arch.qwen4 import ple_prepare, ple_ssd
 
 PLE = "language_model.model.layers.1.ple.ple_embedding.ngram_embedding.shards.0.weight"
@@ -176,10 +177,11 @@ def test_cancel_kills_the_child_and_clears_its_temp_file(pack, monkeypatch):
 def test_admin_endpoint_status_start_and_remove(pack, monkeypatch):
     from yunshu_gateway.routers import admin_prepare
 
-    monkeypatch.setattr(admin_prepare, "_resolve", lambda model_id: pack)
+    monkeypatch.setattr(admin_prepare, "_resolve", lambda _r, model_id: pack)
     monkeypatch.setattr(admin_prepare, "_check_permission", lambda r, p: None)
-    monkeypatch.setattr(admin_prepare, "_loaded_paths", lambda: {})
+    monkeypatch.setattr(admin_prepare, "_loaded_paths", lambda _r: {})
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(admin_prepare.router, prefix="/v1")
     client = TestClient(app)
     got = client.get("/v1/yunshu/models/m/prepare").json()

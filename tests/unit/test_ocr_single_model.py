@@ -9,7 +9,7 @@ import types
 import pytest
 from fastapi.testclient import TestClient
 
-import yunshu_gateway.engine as eng_mod
+from tests.support.gateway_registry import registry
 from yunshu_gateway.main import create_app
 
 
@@ -22,8 +22,8 @@ def make_client(monkeypatch):
     monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
 
     def make(engine):
-        monkeypatch.setattr(eng_mod, "get_model_manager", lambda: None)
-        monkeypatch.setattr(eng_mod, "get_engine", lambda: engine)
+        monkeypatch.setattr(registry(), "model_manager", None)
+        monkeypatch.setattr(registry(), "engine", engine)
         return TestClient(create_app())
 
     return make

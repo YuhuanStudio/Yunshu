@@ -14,6 +14,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from tests.support.gateway_registry import registry
+
 # ── 1. Chat completions returns 507 on MemoryError ──
 
 
@@ -41,11 +43,12 @@ class TestChatCompletionsMemoryError:
         mock_request = MagicMock()
         mock_request.state = MagicMock()
         mock_request.state.request_id = "test-req"
+        mock_request.app.state.registry = registry()
         mock_request.is_disconnected = AsyncMock(return_value=False)
 
         with (
-            patch("yunshu_gateway.routers.chat.get_engine", return_value=engine),
-            patch("yunshu_gateway.routers.chat.get_model_manager", return_value=None),
+            patch.object(registry(), "engine", engine),
+            patch.object(registry(), "model_manager", None),
         ):
             req = ChatCompletionRequest(
                 model="test-model",

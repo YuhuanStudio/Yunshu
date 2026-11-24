@@ -12,6 +12,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway import conversations_store as cs
 from yunshu_gateway.routers import conversations as conv_router
 
@@ -22,6 +23,7 @@ def app(tmp_path, monkeypatch):
     monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
     cs.reset_store()
     a = FastAPI()
+    a.state.registry = registry()
     a.include_router(conv_router.router, prefix="/v1")
     yield a
     cs.reset_store()

@@ -249,7 +249,7 @@ def _setup_engine():
     """Set up a mock engine for endpoint tests."""
     os.environ["YUNSHU_AUTH_DISABLED"] = "true"
     from tests.support.engine_stub import loaded_engine
-    from yunshu_gateway.engine import set_engine
+    from tests.support.gateway_registry import set_engine
 
     engine = loaded_engine("test-model")
     set_engine(engine)

@@ -424,7 +424,9 @@ class HealthDashboard:
     - KV cache (hit rate, utilisation): 10%
     """
 
-    def __init__(self) -> None:
+    def __init__(self, registry: Any = None) -> None:
+        # The gateway's EngineRegistry (model / memory / cache sections); None reports them empty.
+        self.registry = registry
         self._lock = threading.Lock()
         self._last_collect_time: float = 0.0
         self._last_report: dict[str, Any] = {}
@@ -573,11 +575,10 @@ class HealthDashboard:
     def _collect_models(self) -> dict[str, Any]:
         data: dict[str, Any] = {"total": 0, "loaded": 0, "details": []}
         try:
-            from yunshu_engine.gateway_link import engine_views
-
-            get_engine, get_model_manager = engine_views()
-
-            manager = get_model_manager()
+            registry = self.registry
+            if registry is None:
+                return data
+            manager = registry.model_manager
             if manager is not None:
                 for entry in manager.list_entries():
                     data["total"] += 1
@@ -590,7 +591,7 @@ class HealthDashboard:
                         }
                     )
             else:
-                engine = get_engine()
+                engine = registry.get_engine()
                 if engine and getattr(engine, "is_loaded", False):
                     data["total"] = 1
                     data["loaded"] = 1
@@ -629,12 +630,12 @@ class HealthDashboard:
         data: dict[str, Any] = {"active": False}
         try:
             from yunshu_engine.engine import Engine
-            from yunshu_engine.gateway_link import engine_views
             from yunshu_engine.memory_admission import LEVEL_CRITICAL, LEVEL_WARN
 
-            get_engine, get_model_manager = engine_views()
-
-            manager = get_model_manager()
+            registry = self.registry
+            if registry is None:
+                return data
+            manager = registry.model_manager
             engines = []
             if manager is not None:
                 engines = [
@@ -643,7 +644,7 @@ class HealthDashboard:
                     if e.is_loaded and isinstance(e.engine, Engine)
                 ]
             else:
-                engine = get_engine()
+                engine = registry.get_engine()
                 if isinstance(engine, Engine):
                     engines.append(engine)
 
@@ -672,11 +673,10 @@ class HealthDashboard:
         data: dict[str, Any] = {"active": False}
         try:
             from yunshu_engine.engine import Engine
-            from yunshu_engine.gateway_link import engine_views
-
-            get_engine, get_model_manager = engine_views()
-
-            manager = get_model_manager()
+            registry = self.registry
+            if registry is None:
+                return data
+            manager = registry.model_manager
             caches = []
             if manager is not None:
                 for entry in manager.list_entries():
@@ -689,7 +689,7 @@ class HealthDashboard:
                         except Exception:
                             logger.debug("operation failed", exc_info=True)
             else:
-                engine = get_engine()
+                engine = registry.get_engine()
                 if engine and isinstance(engine, Engine):
                     try:
                         caches.append(engine.get_kv_cache_stats())

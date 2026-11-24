@@ -41,7 +41,6 @@ from yunshu_engine.output_limits import (
     fold_effort,
 )
 
-from ..engine import get_engine, get_engine_for_model
 from ..error_envelope import EngineStreamError
 from ..memory_refusal import openai_prompt_too_long
 from ..request_common import RequestCommon
@@ -1695,13 +1694,14 @@ class _PreparedResponse:
 
 async def _prepare_response(req: ResponsesRequest, request: Request):
     """Everything before generation: a ``_PreparedResponse``, or the response that answers the request early."""
+    registry = request.app.state.registry
     from yunshu_engine.decode_tail_policy import chat_echoes_reasoning, set_request_echo
 
     from ..sampling_defaults import resolve_sampling
 
     set_request_echo(chat_echoes_reasoning(_convert_to_messages(req)))
 
-    resolve_sampling(req)
+    resolve_sampling(registry, req)
     _check_permission(request, "can_infer")
     # every file_id this request resolves (inputs, computer screenshots, tool loops) is
     # limited to what the caller may see; the context is per request task
@@ -1710,7 +1710,7 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
     ACCESS.set((_resolve_owner(request), _is_admin(request)))
     from ..capability_gate import enforce_responses
 
-    enforce_responses(req)
+    enforce_responses(registry, req)
     from ..responses_context import (
         ContextError,
         error_json,
@@ -1843,14 +1843,14 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
         "inference_request", model=req.model, trace_id=trace_id, stream=req.stream
     )
 
-    engine = get_engine()
+    engine = registry.get_engine()
     # Single-model mode serves the loaded model under ANY requested name (placeholder),
     # exactly like /chat/completions — so accept the global engine when it's up instead
     # of 404-ing on a model-id mismatch (e.g. the default "local"). Only fall through to
-    # the model manager (multi-model mode, where get_engine() is None).
+    # the model manager (multi-model mode, where registry.get_engine() is None).
     if engine is None or not engine.is_loaded:
         try:
-            engine = await get_engine_for_model(req.model)
+            engine = await registry.get_engine_for_model(req.model)
         except (KeyError, Exception) as e:
             # Don't leak the nested exception message — produces redundant
             # "Model 'X' not found: ... not found in model manager" output.
@@ -3088,6 +3088,7 @@ async def count_input_tokens(request: Request):
     counted: server-side tools (web_search / mcp definitions), the assistant prefill of a forced
     tool_choice on an engine without native tools, and the compaction a ``context_management``
     threshold would trigger."""
+    registry = request.app.state.registry
     from pydantic import ValidationError
 
     from ..conversations_store import ConversationError
@@ -3113,7 +3114,7 @@ async def count_input_tokens(request: Request):
         e = exc.errors()[0]
         loc = ".".join(str(x) for x in e.get("loc", ()))
         raise HTTPException(status_code=400, detail=f"{loc}: {e.get('msg')}") from None
-    tok = _resolve_tokenizer(str(req.model or ""))
+    tok = _resolve_tokenizer(registry, str(req.model or ""))
     if needs_state(req):
         try:
             items, prev_id = count_state_items(req, request)
@@ -3148,7 +3149,7 @@ async def count_input_tokens(request: Request):
             )
             for t in req.tools
         ]
-        engine = get_engine()
+        engine = registry.get_engine()
         if (
             req.tool_choice in (None, "auto") or _forced_by_grammar(req)
         ) and _vlm_renders_tools(engine):
@@ -3167,8 +3168,8 @@ async def count_input_tokens(request: Request):
         "object": "response.input_tokens",
         "input_tokens": _count_prompt_tokens(
             tok,
-            prepared_messages(req.model or "", messages),
+            prepared_messages(registry, req.model or "", messages),
             native,
-            default_thinking_kwargs(req.model or "", None),
+            default_thinking_kwargs(registry, req.model or "", None),
         ),
     }

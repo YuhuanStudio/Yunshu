@@ -8,6 +8,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from tests.support.server_tools_helpers import FakeSearch, ScriptedInner, scripted_round
 from yunshu_gateway import files_store
 from yunshu_gateway.routers import anthropic, responses
@@ -16,11 +17,10 @@ from yunshu_gateway.server_tools import anthropic_loop, search
 
 @pytest.fixture
 def store(tmp_path, monkeypatch):
-    import yunshu_gateway.engine as engine_state
 
     # No engine or model manager left behind by an earlier test: documents resolve the engine.
-    monkeypatch.setattr(engine_state, "_engine", None)
-    monkeypatch.setattr(engine_state, "_model_manager", None)
+    monkeypatch.setattr(registry(), "engine", None)
+    monkeypatch.setattr(registry(), "model_manager", None)
     monkeypatch.setenv("YUNSHU_FILES_DIR", str(tmp_path / "files"))
     files_store.reset_store()
     yield files_store.get_store()
@@ -37,6 +37,7 @@ def test_anthropic_document_file_id_is_inlined_before_generation(store, monkeypa
     monkeypatch.setattr(anthropic_loop, "engine_round", scripted_round(inner))
     search.set_provider_for_tests(FakeSearch())
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(anthropic.router, prefix="/v1")
     r = TestClient(app).post(
         "/v1/messages",
@@ -67,6 +68,7 @@ def test_anthropic_document_file_id_is_inlined_before_generation(store, monkeypa
 
 def test_anthropic_unknown_file_id_is_a_404(store):
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(anthropic.router, prefix="/v1")
     r = TestClient(app).post(
         "/v1/messages",
@@ -122,6 +124,7 @@ def test_responses_input_file_id_is_resolved(store, monkeypatch):
 
     monkeypatch.setattr(responses, "_prewarm_response", fake_inner)
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(responses.router, prefix="/v1")
     r = TestClient(app).post(
         "/v1/responses",

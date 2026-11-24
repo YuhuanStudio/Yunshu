@@ -8,6 +8,7 @@ import json
 from fastapi import FastAPI
 
 from yunshu_gateway.middleware.auth import AuthMiddleware
+from yunshu_gateway.registry import EngineRegistry
 from yunshu_gateway.routers.tavily import router
 from yunshu_gateway.server_tools.search import SearchResult
 from yunshu_gateway.server_tools.webfetch import FetchError, FetchResult
@@ -53,6 +54,7 @@ def create_fixture():
         return [{"url": ROOT + "/authored-fixture.png"}]
 
     app = FastAPI()
+    app.state.registry = EngineRegistry()
     app.add_middleware(AuthMiddleware)
     app.state.tavily_service = TavilyService(
         generator=generate, searcher=search, fetcher=fetch, image_searcher=image_search

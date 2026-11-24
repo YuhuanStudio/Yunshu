@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from pydantic import ValidationError
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.routers.completions import CompletionRequest
 
 
@@ -153,13 +154,9 @@ class TestCompletionsEdgeCases:
         mock_engine.resolve_model_id.return_value = False
 
         with (
-            patch(
-                "yunshu_gateway.routers.completions.get_engine",
-                return_value=mock_engine,
-            ),
-            patch(
-                "yunshu_gateway.routers.completions.get_engine_for_model",
-                side_effect=Exception("no model"),
+            patch.object(registry(), "engine", mock_engine),
+            patch.object(
+                registry(), "get_engine_for_model", side_effect=Exception("no model")
             ),
         ):
             # Even with no engine loaded, max_tokens=0 should return a response
@@ -254,9 +251,10 @@ def test_vlm_prompt_logprobs_round_trip(monkeypatch):
     engine = SimpleNamespace(
         is_loaded=True, model_name="m", generate=generate, _tokenizer=None
     )
-    monkeypatch.setattr(completions, "get_engine", lambda: engine)
-    monkeypatch.setattr(capability_gate, "enforce_completion", lambda _: None)
+    monkeypatch.setattr(registry(), "engine", engine)
+    monkeypatch.setattr(capability_gate, "enforce_completion", lambda _r, _: None)
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(completions.router, prefix="/v1")
     with TestClient(app) as client:
         response = client.post(

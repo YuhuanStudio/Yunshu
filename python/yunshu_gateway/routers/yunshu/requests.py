@@ -19,14 +19,16 @@ logger = logging.getLogger(__name__)
 
 @router.get("/requests")
 async def list_requests(request: Request) -> dict:
+    engine_registry = request.app.state.registry
     _check_permission(request, "can_infer")
-    data = _requests()
+    data = _requests(engine_registry)
     return {"object": "list", "data": data, "count": len(data)}
 
 
 @router.get("/requests/{request_id}")
 async def get_request(request_id: str, request: Request) -> dict:
     """State of one request by its ``X-Request-Id``: queued, prefill (tokens, %, ETA) or decode."""
+    engine_registry = request.app.state.registry
     _check_permission(request, "can_infer")
     info = registry.get(request_id)
     if info is None:
@@ -35,7 +37,9 @@ async def get_request(request_id: str, request: Request) -> dict:
             detail=f"Request '{request_id}' not found or already completed",
         )
     row = progress_payload(info)
-    row["model"] = served_model(getattr(info.gen, "model", None) or info.model)
+    row["model"] = served_model(
+        engine_registry, getattr(info.gen, "model", None) or info.model
+    )
     row["path"] = info.path
     row["stream"] = info.stream
     return {"object": "yunshu.request", **row}

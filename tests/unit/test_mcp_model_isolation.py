@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import pytest
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.routers.mcp import _tool_generate
 
 
@@ -27,11 +28,13 @@ async def test_unknown_model_errors_without_default_fallback():
         raise KeyError(model)
 
     with (
-        patch("yunshu_gateway.engine.get_engine_for_model", _get_engine_for_model),
-        patch("yunshu_gateway.engine.get_engine", _get_engine),
+        patch.object(registry(), "get_engine_for_model", _get_engine_for_model),
+        patch.object(registry(), "get_engine", _get_engine),
     ):
         result = await _tool_generate(
-            {"model": "model-b", "messages": [{"role": "user", "content": "hi"}]}, 1
+            registry(),
+            {"model": "model-b", "messages": [{"role": "user", "content": "hi"}]},
+            1,
         )
 
     assert "error" in result, result
@@ -55,11 +58,13 @@ async def test_load_failure_does_not_fall_back_to_default():
         raise RuntimeError("OOM loading model-b")
 
     with (
-        patch("yunshu_gateway.engine.get_engine_for_model", _get_engine_for_model),
-        patch("yunshu_gateway.engine.get_engine", _get_engine),
+        patch.object(registry(), "get_engine_for_model", _get_engine_for_model),
+        patch.object(registry(), "get_engine", _get_engine),
     ):
         result = await _tool_generate(
-            {"model": "model-b", "messages": [{"role": "user", "content": "hi"}]}, 2
+            registry(),
+            {"model": "model-b", "messages": [{"role": "user", "content": "hi"}]},
+            2,
         )
 
     # Outer handler turns the propagated error into an isError tool result.

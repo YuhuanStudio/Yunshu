@@ -19,6 +19,8 @@ import types
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
+
 
 class _FakeOCR:
     def __init__(self):
@@ -58,7 +60,6 @@ def _client(monkeypatch):
     os.environ["YUNSHU_AUTH_DISABLED"] = "true"
     from yunshu_engine import request_tracker as rt_mod
     from yunshu_engine.ocr_engine import OCREngine
-    from yunshu_gateway import engine as eng_mod
 
     a = OCREngine.__new__(OCREngine)
     fake = _FakeOCR()
@@ -68,7 +69,7 @@ def _client(monkeypatch):
             types.SimpleNamespace(model_id="ocr-A", engine=a, is_loaded=True)
         ],
     )
-    monkeypatch.setattr(eng_mod, "get_model_manager", lambda: mgr)
+    monkeypatch.setattr(registry(), "model_manager", mgr)
 
     tracker = _Tracker()
     monkeypatch.setattr(rt_mod, "get_request_tracker", lambda: tracker)

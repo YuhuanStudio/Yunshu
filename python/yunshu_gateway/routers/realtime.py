@@ -18,7 +18,7 @@ import json
 import logging
 import time
 import uuid
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
@@ -27,6 +27,9 @@ from yunshu_engine import settings
 from .. import auth_guard
 from ..error_envelope import EngineStreamError
 from ..realtime import client_secrets, wire_ga
+
+if TYPE_CHECKING:
+    from ..registry import EngineRegistry
 
 logger = logging.getLogger(__name__)
 from ..realtime import (
@@ -154,8 +157,9 @@ class RealtimeSession:
         )
         return pcm24, self._AUDIO_CHUNK_BYTES
 
-    def __init__(self, ws: WebSocket, dialect: str = "beta"):
+    def __init__(self, ws: WebSocket, registry: EngineRegistry, dialect: str = "beta"):
         self.ws = ws
+        self.registry = registry
         self._secret_kind = "realtime"
         # The stored key this session runs as (directly or through a secret it minted):
         # each response is admitted against its quotas and counted to it, like a request.
@@ -1191,8 +1195,8 @@ class RealtimeSession:
         # of the LLM→(separate)TTS cascade below. Opt-in via YUNSHU_REALTIME_OMNI;
         # off by default so the cascade behaviour is untouched. When omni is
         # env-enabled but the model can't actually speak (no Talker / load fails),
-        # response_omni._omni_realtime_active() is False → fall through to the cascade below.
-        if response_omni._omni_realtime_active():
+        # response_omni._omni_realtime_active(self.registry) is False → fall through to the cascade below.
+        if response_omni._omni_realtime_active(self.registry):
             await self._generate_response_omni(response_id, item_id, modalities, config)
             return
         # Create cancel_event so engine can check for cancellation
@@ -1313,7 +1317,7 @@ class RealtimeSession:
                 if ("temperature" in config or "temperature" in _explicit)
                 else None
             )
-            fill_sampling(_smp, model_path_for(self.session.model))
+            fill_sampling(_smp, model_path_for(self.registry, self.session.model))
             temperature = _smp["temperature"]
             # SNAPSHOT the config this response depends on at creation time. The
             # receive loop runs concurrently with this generation task and a mid-response
@@ -1940,7 +1944,7 @@ class RealtimeSession:
 
             from .omni import _get_omni_engine
 
-            eng = _get_omni_engine()
+            eng = _get_omni_engine(self.registry)
 
             # Lifecycle open (flag set BEFORE the awaits so a cancel landing mid-send
             # still balances via _close_response_item — mirrors the cascade's R1 fix).
@@ -2443,9 +2447,7 @@ class RealtimeSession:
                 logger.debug("Failed to send audio.done", exc_info=True)
 
         try:
-            from ..engine import get_model_manager
-
-            manager = get_model_manager()
+            manager = self.registry.model_manager
             if manager is None:
                 return
 
@@ -2955,7 +2957,7 @@ class RealtimeSession:
         # + its sample rate; _generate_response_omni consumes it. ASR below still runs
         # for the displayed transcript / history. Only stash when omni is enabled so the
         # cascade path never holds extra audio refs.
-        if response_omni._omni_realtime_active():
+        if response_omni._omni_realtime_active(self.registry):
             _omni_in_fmt = str(
                 getattr(self.session, "input_audio_format", "pcm16") or "pcm16"
             ).lower()
@@ -2974,8 +2976,6 @@ class RealtimeSession:
             # Convert raw PCM to WAV for ASR engine
             import wave
 
-            from ..engine import get_model_manager
-
             fd, tmp_path = tempfile.mkstemp(suffix=".wav")
             os.close(fd)  # Close raw fd so wave.open can write to the path
             # the sample RATE depends on the negotiated input format. g711
@@ -2992,7 +2992,7 @@ class RealtimeSession:
                 wf.setframerate(_in_sr)
                 wf.writeframes(bytes(audio_data))
 
-            manager = get_model_manager()
+            manager = self.registry.model_manager
             asr_found = False
             if manager is not None:
                 # input_audio_transcription.model picks the loaded ASR model (else the
@@ -3041,7 +3041,7 @@ class RealtimeSession:
                                 )
                             )
                         break
-            if not asr_found and not response_omni._omni_realtime_active():
+            if not asr_found and not response_omni._omni_realtime_active(self.registry):
                 # No transcribe-capable engine loaded — emit an error event so
                 # the client knows the audio buffer was committed but cannot be
                 # transcribed.
@@ -3116,7 +3116,7 @@ class RealtimeSession:
             from .omni import _get_omni_engine
 
             path = audio_codec._write_pcm16_wav(pcm, rate)
-            text = await _get_omni_engine().transcribe(path)
+            text = await _get_omni_engine(self.registry).transcribe(path)
             if not text:
                 return
             for part in item.content:
@@ -3216,7 +3216,7 @@ class RealtimeSession:
         # an omni-only server (the flagship config, no separate ASR) would never
         # auto-respond under server_vad — the user speaks, VAD ends the turn, silence.
         _has_omni_audio = (
-            response_omni._omni_realtime_active()
+            response_omni._omni_realtime_active(self.registry)
             and self._last_user_audio is not None
             and len(self._last_user_audio[0]) > 0
         )
@@ -3352,14 +3352,12 @@ class RealtimeSession:
 
     def _resolve_engine(self):
         """Resolve the inference engine for this session."""
-        from ..engine import get_engine, get_model_manager
-
         initial_engine = getattr(self, "_initial_engine", None)
         if initial_engine is not None and self.session.model == self._initial_model:
             return initial_engine
 
         # Try multi-model
-        manager = get_model_manager()
+        manager = self.registry.model_manager
         if manager is not None:
             # If session has a specific model set, prefer matching engine
             if self.session.model and self.session.model != "default":
@@ -3381,7 +3379,7 @@ class RealtimeSession:
                     return eng
 
         # Single engine
-        engine = get_engine()
+        engine = self.registry.get_engine()
         if engine and engine.is_loaded:
             return engine
 
@@ -3451,7 +3449,9 @@ class SessionBinding:
             session._initial_model = self.model
 
 
-async def resolve_binding(*, principal, secret, model, intent) -> SessionBinding:
+async def resolve_binding(
+    registry: EngineRegistry, *, principal, secret, model, intent
+) -> SessionBinding:
     """Key identity (for per-key quotas), session kind, and the model engine (loaded on demand) of a new session."""
     key_id = (
         principal.key_id
@@ -3466,13 +3466,11 @@ async def resolve_binding(*, principal, secret, model, intent) -> SessionBinding
         model = model or secret.config.get("model")
     engine = None
     if model:
-        from ..engine import get_engine, get_engine_for_model
-
         try:
-            engine = get_engine()
+            engine = registry.get_engine()
             # Single-model HTTP routes accept the loaded model under any client name.
             if engine is None or not engine.is_loaded:
-                engine = await get_engine_for_model(model)
+                engine = await registry.get_engine_for_model(model)
         except KeyError:
             raise SessionBindError(
                 {
@@ -3512,6 +3510,7 @@ async def realtime_endpoint(ws: WebSocket):
     the session model. Origin and bearer checks run *before* the upgrade, so a
     rejected client sees an HTTP 403 handshake failure like on api.openai.com.
     """
+    registry = ws.app.state.registry
     if not auth_guard.ws_origin_allowed(ws):
         await ws.close(code=1008)
         return
@@ -3537,13 +3536,14 @@ async def realtime_endpoint(ws: WebSocket):
 
     legacy = ws.scope.get("path", "").rstrip("/") == "/realtime"
     dialect = "beta" if legacy or wire_ga.wants_beta(ws.headers) else "ga"
-    session = RealtimeSession(ws, dialect=dialect)
+    session = RealtimeSession(ws, registry, dialect=dialect)
     if secret is None:
         # An ephemeral secret presented where no static token is configured still applies its session.
         h = auth_guard.ws_credential(ws)
         secret = client_secrets.lookup(h)
     try:
         binding = await resolve_binding(
+            registry,
             principal=principal,
             secret=secret,
             model=ws.query_params.get("model"),

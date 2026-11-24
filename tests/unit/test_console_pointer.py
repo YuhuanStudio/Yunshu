@@ -3,6 +3,7 @@
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway import console_ui
 from yunshu_gateway.console_ui import mount_console_ui
 from yunshu_gateway.middleware.auth import AuthMiddleware
@@ -10,6 +11,7 @@ from yunshu_gateway.middleware.auth import AuthMiddleware
 
 def _client() -> TestClient:
     app = FastAPI()
+    app.state.registry = registry()
     mount_console_ui(app)
     return TestClient(app, follow_redirects=False)
 
@@ -46,6 +48,7 @@ def test_the_pointer_stays_public_but_the_api_keeps_auth(monkeypatch):
         settings, "get", lambda key: "t" if key == "YUNSHU_AUTH_TOKEN" else None
     )
     app = FastAPI()
+    app.state.registry = registry()
     app.add_middleware(AuthMiddleware)
     mount_console_ui(app)
 

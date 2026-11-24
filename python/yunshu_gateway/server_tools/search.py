@@ -641,6 +641,7 @@ async def run_search(
     options: dict | None = None,
     enrich_results: bool | None = None,
     max_query_len: int = MAX_QUERY_LEN,
+    engines=None,
 ) -> tuple[str, list[SearchResult]]:
     """Run one search. Returns (provider name, filtered results) or raises :class:`SearchError`."""
     if not isinstance(query, str) or not query.strip():
@@ -686,6 +687,7 @@ async def run_search(
                 out,
                 allowed_domains=allowed_domains,
                 blocked_domains=blocked_domains,
+                engines=engines,
             )
         return name, out
     own = client is None
@@ -735,6 +737,10 @@ async def run_search(
         from .research.pipeline import enrich
 
         out = await enrich(
-            query, out, allowed_domains=allowed_domains, blocked_domains=blocked_domains
+            query,
+            out,
+            allowed_domains=allowed_domains,
+            blocked_domains=blocked_domains,
+            engines=engines,
         )
     return prov.name, out

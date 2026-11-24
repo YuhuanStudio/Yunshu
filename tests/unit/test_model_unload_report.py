@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 
+from tests.support.gateway_registry import registry
 from yunshu_engine import (
     model_manager as MM,  # noqa: N812  # intentional short module alias
 )
@@ -30,7 +31,7 @@ def _app(monkeypatch, manager):
     from yunshu_gateway.main import create_app
 
     monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
-    monkeypatch.setattr(MODELS, "get_model_manager", lambda: manager)
+    monkeypatch.setattr(registry(), "model_manager", manager)
     return TestClient(create_app())
 
 
@@ -73,20 +74,33 @@ def test_unload_model_propagates_false():
     assert asyncio.run(mgr.unload_model("m")) is True
 
 
-def test_router_unload_409s_when_the_manager_refuses_and_200s_when_it_unloaded(monkeypatch):
+def test_router_unload_409s_when_the_manager_refuses_and_200s_when_it_unloaded(
+    monkeypatch,
+):
     refusing = _Manager(unloaded=False)
     r = _app(monkeypatch, refusing).post("/v1/models/unload/real-id")
     assert r.status_code == 409 and "was not unloaded" in r.text
     ok = _Manager(unloaded=True)
     r = _app(monkeypatch, ok).post("/v1/models/unload/real-id")
-    assert r.status_code == 200 and r.json()["status"] == "unloaded" and r.json()["model"] == "real-id"
+    assert (
+        r.status_code == 200
+        and r.json()["status"] == "unloaded"
+        and r.json()["model"] == "real-id"
+    )
 
 
 def test_router_unload_resolves_aliases_and_keeps_the_raw_id_in_the_reply(monkeypatch):
     mgr = _Manager(unloaded=True)
     r = _app(monkeypatch, mgr).post("/v1/models/unload/ALIAS")
-    assert r.status_code == 200 and mgr.asked == ["real-id"] and r.json()["model"] == "ALIAS"
-    assert _app(monkeypatch, _Manager(True)).post("/v1/models/unload/nope").status_code == 404
+    assert (
+        r.status_code == 200
+        and mgr.asked == ["real-id"]
+        and r.json()["model"] == "ALIAS"
+    )
+    assert (
+        _app(monkeypatch, _Manager(True)).post("/v1/models/unload/nope").status_code
+        == 404
+    )
 
 
 def test_registry_stats_are_not_public(monkeypatch):
@@ -95,7 +109,7 @@ def test_registry_stats_are_not_public(monkeypatch):
     from yunshu_gateway.main import create_app
 
     mgr = MM.ModelManager(max_memory_bytes=None)
-    monkeypatch.setattr(MODELS, "get_model_manager", lambda: mgr)
+    monkeypatch.setattr(registry(), "model_manager", mgr)
     monkeypatch.setenv("YUNSHU_AUTH_TOKEN", "owner-secret")
     client = TestClient(create_app())
     anonymous = client.get("/v1/models")

@@ -17,6 +17,7 @@ from fastapi.responses import JSONResponse
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from tests.support.gateway_registry import registry
 from yunshu_engine import settings
 from yunshu_gateway import stored_responses
 from yunshu_gateway.routers import stream_ws
@@ -28,6 +29,7 @@ STATE = {"cancelled": 0, "seen_ids": [], "seen_auth": []}
 
 def make_app() -> FastAPI:
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(stream_ws.router)
 
     @app.post("/v1/chat/completions")
@@ -482,6 +484,7 @@ def test_responses_ws_store_false_response_chains_then_is_dropped():
     replaces it and when the socket closes, and the client still sees ``store: false``."""
 
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(stream_ws.router)
     seq = iter(range(1, 100))
 

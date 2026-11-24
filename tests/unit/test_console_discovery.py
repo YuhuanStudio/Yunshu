@@ -13,6 +13,7 @@ import uvicorn
 from fastapi import FastAPI, WebSocket
 from starlette.responses import StreamingResponse
 
+from tests.support.gateway_registry import registry
 from yunshu_console.app import create_app
 from yunshu_console.discovery import Discovery, is_yunshu_health, parse_ports
 from yunshu_console.poller import FIELDS, Poller
@@ -32,6 +33,7 @@ class Engine:
         self.name, self.uptime, self.port = name, uptime, free_port()
         self.server = self.thread = None
         app = FastAPI()
+        app.state.registry = registry()
         me = self
 
         @app.get("/health")

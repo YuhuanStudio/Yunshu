@@ -306,8 +306,10 @@ async def _create_call(
     config.update(input_audio_format="pcm16", output_audio_format="pcm16")
     from ..routers.realtime import SessionBindError, resolve_binding
 
+    registry = request.app.state.registry
     try:
         binding = await resolve_binding(
+            registry,
             principal=principal,
             secret=secret,
             model=request.query_params.get(
@@ -335,7 +337,7 @@ async def _create_call(
 
         socket = ChannelSocket(channel, output)
         sockets.append(socket)
-        session = RealtimeSession(socket, dialect="ga")
+        session = RealtimeSession(socket, registry, dialect="ga")
         socket.session = session
         session.session.update(config)
         binding.apply(session)

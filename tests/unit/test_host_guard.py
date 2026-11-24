@@ -4,11 +4,13 @@ import pytest
 from fastapi import FastAPI
 from starlette.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.middleware.host_guard import HostGuardMiddleware
 
 
 def _client(server=("127.0.0.1", 8000)):
     app = FastAPI()
+    app.state.registry = registry()
     app.add_middleware(HostGuardMiddleware)
 
     @app.get("/x")

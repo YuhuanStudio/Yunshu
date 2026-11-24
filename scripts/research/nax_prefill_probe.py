@@ -215,11 +215,11 @@ def model(a, mx):
 
     import nax_prefill_dispatch as dispatch
 
-    from yunshu_engine.blocks import linear as lane_linear
     from yunshu_engine.blocks import kv as ragged_kv
+    from yunshu_engine.blocks import linear as lane_linear
+    from yunshu_engine.engine import Engine
     from yunshu_engine.kernels import batch_invariant
     from yunshu_engine.mrope import clear_rope_state
-    from yunshu_engine.engine import Engine
 
     dispatch.install("base")
     engine = Engine(str(a.model))

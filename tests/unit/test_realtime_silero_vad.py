@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 
 import yunshu_gateway.routers.realtime as rt
+from tests.support.gateway_registry import registry
 from yunshu_gateway.realtime import vad
 
 
@@ -50,7 +51,7 @@ class _FakeSilero:
 def _session():
     ws = MagicMock()
     ws.send_json = AsyncMock()
-    s = rt.RealtimeSession(ws)
+    s = rt.RealtimeSession(ws, registry())
     s.session.turn_detection = {
         "type": "server_vad",
         "threshold": 0.5,

@@ -43,7 +43,7 @@ def test_structural_checks_pass_against_a_fake_engine(monkeypatch):
 
     engine = IdWeightedEngine()
 
-    async def resolve(_):
+    async def resolve(_r, _):
         return engine
 
     monkeypatch.setattr(decisions, "_resolve_decision_engine", resolve)

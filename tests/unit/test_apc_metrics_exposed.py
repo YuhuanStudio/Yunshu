@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.middleware.metrics import MetricsMiddleware
 from yunshu_gateway.middleware.prometheus_exporter import (
     PrometheusMetrics,
@@ -26,12 +27,8 @@ def _fake_engine():
 
 def _patch_engine(monkeypatch):
     engine = _fake_engine()
-    monkeypatch.setattr(
-        "yunshu_gateway.engine.get_engine", lambda: engine, raising=False
-    )
-    monkeypatch.setattr(
-        "yunshu_gateway.engine.get_model_manager", lambda: None, raising=False
-    )
+    monkeypatch.setattr(registry(), "engine", engine, raising=False)
+    monkeypatch.setattr(registry(), "model_manager", None, raising=False)
 
 
 def _resident_line(text):
@@ -43,7 +40,7 @@ def _resident_line(text):
 def test_apc_snapshot_populates_metrics(monkeypatch):
     _patch_engine(monkeypatch)
     pm = PrometheusMetrics()
-    monitoring._populate_apc_metrics(pm)
+    monitoring._populate_apc_metrics(registry(), pm)
     text = pm.generate()
     assert float(_resident_line(text).rsplit(" ", 1)[1]) == 3 * 2**30
     assert "yunshu_apc_entries" in text
@@ -53,14 +50,10 @@ def test_apc_snapshot_populates_metrics(monkeypatch):
 def test_busy_seconds_reach_metrics(monkeypatch):
     snap = {"slices": {"busy_seconds": 12.5}, "round_driver": {"busy_seconds": 9.0}}
     engine = SimpleNamespace(busy_snapshot=lambda: snap)
-    monkeypatch.setattr(
-        "yunshu_gateway.engine.get_engine", lambda: engine, raising=False
-    )
-    monkeypatch.setattr(
-        "yunshu_gateway.engine.get_model_manager", lambda: None, raising=False
-    )
+    monkeypatch.setattr(registry(), "engine", engine, raising=False)
+    monkeypatch.setattr(registry(), "model_manager", None, raising=False)
     pm = PrometheusMetrics()
-    monitoring._populate_busy_metrics(pm)
+    monitoring._populate_busy_metrics(registry(), pm)
     text = pm.generate()
     line = next(
         x for x in text.splitlines() if x.startswith("yunshu_gpu_busy_seconds_total{")
@@ -83,14 +76,10 @@ def test_warm_and_storage_tiers_reach_metrics(monkeypatch):
         ],
     }  # fmt: skip
     engine = SimpleNamespace(apc_snapshot=lambda: snap)
-    monkeypatch.setattr(
-        "yunshu_gateway.engine.get_engine", lambda: engine, raising=False
-    )
-    monkeypatch.setattr(
-        "yunshu_gateway.engine.get_model_manager", lambda: None, raising=False
-    )
+    monkeypatch.setattr(registry(), "engine", engine, raising=False)
+    monkeypatch.setattr(registry(), "model_manager", None, raising=False)
     pm = PrometheusMetrics()
-    monitoring._populate_apc_metrics(pm)
+    monitoring._populate_apc_metrics(registry(), pm)
     text = pm.generate()
     assert "yunshu_apc_warm_bytes" in text and "yunshu_apc_warm_hits_total" in text
     assert "yunshu_apc_tier_lookups_total{" in text and 'tier="warm"' in text
@@ -108,6 +97,7 @@ def test_metrics_endpoint_serves_apc_gauges(monkeypatch):
     _patch_engine(monkeypatch)
     reset_prometheus_metrics()
     app = FastAPI()
+    app.state.registry = registry()
     app.add_middleware(MetricsMiddleware)
     body = TestClient(app).get("/metrics").text
     assert float(_resident_line(body).rsplit(" ", 1)[1]) == 3 * 2**30
@@ -124,14 +114,10 @@ def test_memory_admission_reaches_metrics(monkeypatch):
         "reserve_bytes": 6 * 2**30,
     }
     engine = SimpleNamespace(memory_admission_snapshot=lambda: snap)
-    monkeypatch.setattr(
-        "yunshu_gateway.engine.get_engine", lambda: engine, raising=False
-    )
-    monkeypatch.setattr(
-        "yunshu_gateway.engine.get_model_manager", lambda: None, raising=False
-    )
+    monkeypatch.setattr(registry(), "engine", engine, raising=False)
+    monkeypatch.setattr(registry(), "model_manager", None, raising=False)
     pm = PrometheusMetrics()
-    monitoring._populate_memory_admission_metrics(pm)
+    monitoring._populate_memory_admission_metrics(registry(), pm)
     text = pm.generate()
     assert 'yunshu_memory_admission_holds_total{model_id="default"} 3' in text
     assert 'yunshu_memory_admission_held{model_id="default"} 2' in text

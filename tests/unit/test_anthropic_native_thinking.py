@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.routers import anthropic as anth
 
 
@@ -14,7 +15,7 @@ from yunshu_gateway.routers import anthropic as anth
 def engine(monkeypatch):
     os.environ["YUNSHU_AUTH_DISABLED"] = "true"
     from tests.support.engine_stub import loaded_engine, result
-    from yunshu_gateway.engine import set_engine
+    from tests.support.gateway_registry import set_engine
 
     eng = loaded_engine("claude-3")
     set_engine(eng)
@@ -58,7 +59,7 @@ def _sent(seen) -> str:
 
 
 def test_native_reasoning_model_gets_no_injection_or_grammar(engine, monkeypatch):
-    monkeypatch.setattr(anth, "_model_reasons_natively", lambda model: True)
+    monkeypatch.setattr(anth, "_model_reasons_natively", lambda _r, model: True)
     r = _post()
     assert r.status_code == 200
     sent = _sent(engine)
@@ -69,7 +70,7 @@ def test_native_reasoning_model_gets_no_injection_or_grammar(engine, monkeypatch
 
 
 def test_non_reasoning_model_keeps_instruction_and_grammar(engine, monkeypatch):
-    monkeypatch.setattr(anth, "_model_reasons_natively", lambda model: False)
+    monkeypatch.setattr(anth, "_model_reasons_natively", lambda _r, model: False)
     r = _post()
     assert r.status_code == 200
     sent = _sent(engine)
@@ -81,13 +82,13 @@ def test_card_drives_the_native_check(monkeypatch):
     from yunshu_gateway import model_cards
 
     card = lambda supported: SimpleNamespace(reasoning={"supported": supported})  # noqa: E731
-    monkeypatch.setattr(model_cards, "find_card", lambda m: card(True))
-    assert anth._model_reasons_natively("x") is True
-    monkeypatch.setattr(model_cards, "find_card", lambda m: card(False))
-    assert anth._model_reasons_natively("x") is False
+    monkeypatch.setattr(model_cards, "find_card", lambda _r, m: card(True))
+    assert anth._model_reasons_natively(registry(), "x") is True
+    monkeypatch.setattr(model_cards, "find_card", lambda _r, m: card(False))
+    assert anth._model_reasons_natively(registry(), "x") is False
     # unknown placeholder name in single-model mode: fall back to the loaded engine's card
-    monkeypatch.setattr(model_cards, "find_card", lambda m: None)
-    monkeypatch.setattr(model_cards, "engine_card", lambda m=None: card(True))
-    assert anth._model_reasons_natively("claude-sonnet-x") is True
-    monkeypatch.setattr(model_cards, "engine_card", lambda m=None: None)
-    assert anth._model_reasons_natively("claude-sonnet-x") is False
+    monkeypatch.setattr(model_cards, "find_card", lambda _r, m: None)
+    monkeypatch.setattr(model_cards, "engine_card", lambda _r, m=None: card(True))
+    assert anth._model_reasons_natively(registry(), "claude-sonnet-x") is True
+    monkeypatch.setattr(model_cards, "engine_card", lambda _r, m=None: None)
+    assert anth._model_reasons_natively(registry(), "claude-sonnet-x") is False

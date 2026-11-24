@@ -11,6 +11,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from tests.support.harness_path import use_harness
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -43,6 +44,7 @@ def ctx(tmp_path, monkeypatch):
 
     monkeypatch.setattr(adm, "_launchctl", fake_launchctl)
     app = FastAPI()
+    app.state.registry = registry()
     app.add_middleware(LiveCORSMiddleware)
     app.include_router(adm.router, prefix="/v1")
     app.include_router(yunshu_router.router, prefix="/v1")

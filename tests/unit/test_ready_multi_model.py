@@ -9,14 +9,15 @@ import types
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway import health
 from yunshu_gateway import main as gm
 
 
 def _client(monkeypatch, entries):
     mgr = types.SimpleNamespace(list_entries=lambda: entries)
-    monkeypatch.setattr(health, "get_model_manager", lambda: mgr)
-    monkeypatch.setattr(health, "get_engine", lambda: None)
+    monkeypatch.setattr(registry(), "model_manager", mgr)
+    monkeypatch.setattr(registry(), "engine", None)
     app = gm.create_app()
     app.state.server_state = (
         health.ServerState.RUNNING

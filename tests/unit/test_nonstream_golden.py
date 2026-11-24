@@ -16,7 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.support.engine_stub import loaded_engine, result
-from yunshu_gateway.engine import set_engine
+from tests.support.gateway_registry import set_engine
 
 GOLDEN = Path(__file__).parent.parent / "fixtures" / "nonstream_golden.json"
 CALL = '<tool_call>{"name": "f", "arguments": {"x": 1}}</tool_call>'

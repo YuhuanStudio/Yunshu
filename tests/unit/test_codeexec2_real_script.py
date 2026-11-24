@@ -15,6 +15,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from tests.support.harness_path import harness_path
 from tests.support.server_tools_helpers import ScriptedInner, scripted_round
 from tests.support.server_tools_responses_helpers import (
@@ -88,6 +89,7 @@ def stack(tmp_path, monkeypatch):
     cont.reset_manager()
     monkeypatch.setattr(exmod, "_executor", CodeExecutor(cont.get_manager()))
     app = FastAPI()
+    app.state.registry = registry()
     for r in (
         responses.router,
         anthropic_router.router,

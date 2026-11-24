@@ -9,6 +9,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.event_hub import Hub, Topic
 from yunshu_gateway.routers import events as events_router
 
@@ -144,6 +145,7 @@ def app_with(hub, monkeypatch, allow=True):
     monkeypatch.setattr(events_router, "_check_permission", check)
     monkeypatch.setattr(events_router, "_hub", hub)
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(events_router.router, prefix="/v1")
     return TestClient(app)
 

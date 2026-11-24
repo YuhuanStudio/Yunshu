@@ -76,7 +76,12 @@ def result_from_page(
 
 
 async def enrich(
-    query: str, results: list[SearchResult], *, budget: float | None = None, **kwargs
+    query: str,
+    results: list[SearchResult],
+    *,
+    budget: float | None = None,
+    engines=None,
+    **kwargs,
 ) -> list[SearchResult]:
     out = list(results)
     loop = asyncio.get_running_loop()
@@ -132,7 +137,7 @@ async def enrich(
     if ready and flat and deadline > loop.time():
         try:
             async with asyncio.timeout(deadline - loop.time()):
-                order = await rank(query, flat)
+                order = await rank(query, flat, engines=engines)
             first_rank = {
                 index: min(pos for pos, i in enumerate(order) if owners[i] == index)
                 for index in set(owners)
@@ -150,7 +155,9 @@ async def enrich(
     return out
 
 
-async def open_page(url: str, pattern: str = "", **kwargs) -> SearchResult:
+async def open_page(
+    url: str, pattern: str = "", *, engines=None, **kwargs
+) -> SearchResult:
     async with asyncio.timeout(4):
         fetched = await page(url, **kwargs)
         passages = chunks(fetched.text)
@@ -160,7 +167,7 @@ async def open_page(url: str, pattern: str = "", **kwargs) -> SearchResult:
         if pattern:
             try:
                 async with asyncio.timeout(1):
-                    order = await rank(pattern, passages)
+                    order = await rank(pattern, passages, engines=engines)
                 selected = select(pattern, passages, order)
             except TimeoutError:
                 pass

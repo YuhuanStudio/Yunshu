@@ -15,7 +15,6 @@ from yunshu_engine import settings
 from yunshu_gateway.audit import log_operation, resolve_actor
 
 from ..auth_guard import check_permission as _check_permission
-from ..engine import get_engine, get_model_manager
 
 router = APIRouter(tags=["models"])
 
@@ -102,17 +101,18 @@ async def list_models(request: Request) -> dict:
     ``yunshu_engine/model_card.py``). Loaded state, size and engine stats are only included for
     authenticated requests.
     """
+    registry = request.app.state.registry
     from ..model_cards import all_cards, entry_card
 
     # Static-token authentication uses the single-owner role; retain legacy admin stubs.
     _authenticated = _can_inspect_residency(request)
-    manager = get_model_manager()
+    manager = registry.model_manager
     models = []
     if manager is not None:
         for entry in manager.list_entries():
             models.append(_model_payload(entry_card(entry), entry, _authenticated))
     else:
-        models = [_model_payload(c, None, _authenticated) for c in all_cards()]
+        models = [_model_payload(c, None, _authenticated) for c in all_cards(registry)]
     result = {
         "object": "list",
         "data": models,
@@ -134,13 +134,14 @@ async def list_models(request: Request) -> dict:
 @router.get("/models/{model_id:path}")
 async def get_model(model_id: str, request: Request) -> dict:
     """Get one model with its full card (404 when unknown)."""
+    registry = request.app.state.registry
     from ..model_cards import find_card
 
     _check_permission(request, "can_infer")
-    card = find_card(model_id)
+    card = find_card(registry, model_id)
     if card is None:
         raise HTTPException(status_code=404, detail=f"Model '{model_id}' not found")
-    manager = get_model_manager()
+    manager = registry.model_manager
     entry = (
         manager.get_entry(manager.resolve_model_id(model_id) or model_id)
         if manager is not None
@@ -155,6 +156,7 @@ async def get_model(model_id: str, request: Request) -> dict:
 @router.post("/models/load")
 async def load_model(req: LoadModelRequest, request: Request) -> dict:
     """Load a model; fixed text/VLM checkpoints require model-manager mode."""
+    registry = request.app.state.registry
     actor = resolve_actor(request)
     _check_permission(request, "can_load_models")
     if not req.model or not req.model.strip():
@@ -180,7 +182,7 @@ async def load_model(req: LoadModelRequest, request: Request) -> dict:
         _model_ops_inflight.add(req.model)
 
     try:
-        manager = get_model_manager()
+        manager = registry.model_manager
 
         if manager is not None:
             try:
@@ -221,7 +223,7 @@ async def load_model(req: LoadModelRequest, request: Request) -> dict:
                 ) from None
 
         # Single-engine mode
-        engine = get_engine()
+        engine = registry.get_engine()
         if engine is None:
             log_operation(
                 "model_load",
@@ -261,6 +263,7 @@ async def load_model(req: LoadModelRequest, request: Request) -> dict:
 @router.post("/models/unload/{model_id:path}")
 async def unload_model(model_id: str, request: Request) -> dict:
     """Unload a model and release memory."""
+    registry = request.app.state.registry
     actor = resolve_actor(request)
     _check_permission(request, "can_unload_models")
     # Guard against concurrent load/unload of the same model
@@ -280,7 +283,7 @@ async def unload_model(model_id: str, request: Request) -> dict:
         _model_ops_inflight.add(model_id)
 
     try:
-        manager = get_model_manager()
+        manager = registry.model_manager
         if manager is None:
             log_operation(
                 "model_unload",

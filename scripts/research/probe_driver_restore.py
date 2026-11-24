@@ -7,7 +7,6 @@ batch join, head join, draft, ...), each timed with a synchronize.
     python scripts/research/probe_driver_restore.py <ckpt> --tokens 32768
 """
 
-from yunshu_engine.round_driver.layer import build_layer
 import argparse
 import json
 import random
@@ -16,6 +15,8 @@ import time
 from pathlib import Path
 
 import mlx.core as mx
+
+from yunshu_engine.round_driver.layer import build_layer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))

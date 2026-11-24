@@ -6,6 +6,8 @@ import types
 
 import pytest
 
+from tests.support.gateway_registry import fake_request
+
 
 @pytest.fixture(autouse=True)
 def _auth_env(monkeypatch):
@@ -124,7 +126,13 @@ def _metrics_client():
     async def inner(scope, receive, send):
         raise AssertionError("not reached")
 
-    return TestClient(MetricsMiddleware(inner), raise_server_exceptions=False)
+    middleware = MetricsMiddleware(inner)
+
+    async def with_app(scope, receive, send):
+        scope["app"] = fake_request().app
+        await middleware(scope, receive, send)
+
+    return TestClient(with_app, raise_server_exceptions=False)
 
 
 def test_metrics_endpoint_answers_401_envelope_not_500(monkeypatch):

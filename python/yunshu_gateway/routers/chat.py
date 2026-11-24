@@ -22,7 +22,7 @@ import math
 import time
 import uuid
 from collections.abc import AsyncIterator
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -42,7 +42,6 @@ from yunshu_engine.tool_format import parse_tool_output, tool_formats
 
 from ..auth_guard import check_permission as _check_permission
 from ..continuous_usage import update_usage, with_continuous_usage
-from ..engine import get_engine, get_model_manager
 from ..error_envelope import EngineStreamError, server_error_body, server_error_sse
 from ..memory_refusal import openai_prompt_too_long
 from ..request_common import RequestCommon
@@ -68,6 +67,9 @@ from ..wire.request import (
     validate_logit_bias,
 )
 from ..x_yunshu import apply_keep_alive
+
+if TYPE_CHECKING:
+    from ..registry import EngineRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -1416,18 +1418,21 @@ def _normalize_finish_reason(reason: str | None) -> str:
 # ── Endpoints ──
 
 
-def _enforce_capability_contract(req: ChatCompletionRequest) -> None:
+def _enforce_capability_contract(
+    registry: EngineRegistry, req: ChatCompletionRequest
+) -> None:
     """400 for a request field the served model's capability contract does not cover."""
     from ..capability_gate import enforce
 
-    enforce(req.model, req.model_dump(exclude_unset=True, mode="json"))
+    enforce(registry, req.model, req.model_dump(exclude_unset=True, mode="json"))
 
 
 @router.post("/chat/completions", response_model=None)
 async def create_chat_completion(req: ChatCompletionRequest, request: Request):
+    registry = request.app.state.registry
     from ..sampling_defaults import resolve_sampling
 
-    resolve_sampling(req)
+    resolve_sampling(registry, req)
     if not req.store:
         return await _create_chat_completion(req, request)
     from yunshu_gateway.chat_store import check_metadata
@@ -1520,16 +1525,17 @@ def _tee_store(resp, req: ChatCompletionRequest):
 
 
 async def _create_chat_completion(req: ChatCompletionRequest, request: Request):
+    registry = request.app.state.registry
     from ..sampling_defaults import resolve_sampling
 
-    resolve_sampling(req)
+    resolve_sampling(registry, req)
     from yunshu_gateway.admission import classify_request, defer_auxiliary
 
-    classify_request(req.model_dump())
+    classify_request(registry, req.model_dump())
     _check_permission(request, "can_infer")
-    _enforce_capability_contract(req)
+    _enforce_capability_contract(registry, req)
     await defer_auxiliary()
-    apply_keep_alive(req.model, req.keep_alive)
+    apply_keep_alive(registry, req.model, req.keep_alive)
     _validate_sampling_params(req.temperature, req.effective_max_tokens(), req.top_p)
 
     # Validate stop strings: reject empty strings (would match immediately)
@@ -1582,7 +1588,7 @@ async def _create_chat_completion(req: ChatCompletionRequest, request: Request):
         return await _handle_vlm_chat(req, messages, request, json_schema=json_schema)
 
     # Check if the target model is a VLM/Omni (route through VLM handler)
-    manager = get_model_manager()
+    manager = registry.model_manager
     if manager is not None:
         entry = manager.get_entry(req.model)
         if entry is not None and entry.model_type.name in ("VLM", "LLM"):
@@ -1595,8 +1601,8 @@ async def _create_chat_completion(req: ChatCompletionRequest, request: Request):
     # the round driver) is served by the same handler. _handle_vlm_chat resolves the global.
     from yunshu_engine.engine import Engine as _Engine
 
-    if isinstance(get_engine(), _Engine):
-        if not cast(Any, get_engine()).is_loaded:
+    if isinstance(registry.get_engine(), _Engine):
+        if not cast(Any, registry.get_engine()).is_loaded:
             raise HTTPException(
                 status_code=503, detail="No model loaded (set YUNSHU_MODEL)"
             )
@@ -1605,14 +1611,12 @@ async def _create_chat_completion(req: ChatCompletionRequest, request: Request):
 
     # Text-only models run on the round driver inside Engine, like every other chat model;
     # the one chat handler serves them. Anything that is not such an engine has no chat interface.
-    engine = get_engine()
+    engine = registry.get_engine()
     if manager is not None and (
         engine is None or not engine.is_loaded or not engine.resolve_model_id(req.model)
     ):
-        from ..engine import get_engine_for_model
-
         try:
-            engine = await get_engine_for_model(req.model)
+            engine = await registry.get_engine_for_model(req.model)
         except (KeyError, Exception):
             raise HTTPException(
                 status_code=404, detail=f"Model '{req.model}' not found"
@@ -1641,6 +1645,7 @@ async def _handle_vlm_chat(
     json_schema: dict | str | None = None,
 ) -> StreamingResponse | JSONResponse:
     """Handle chat completion via VLM engine (streaming + non-streaming)."""
+    registry = request.app.state.registry
     from yunshu_engine.engine import Engine
 
     # The current VLM constrained sampler masks the entire response. A JSON
@@ -1669,7 +1674,7 @@ async def _handle_vlm_chat(
                 detail=f"Invalid response_format JSON schema: {exc.message}",
             ) from exc
 
-    manager = get_model_manager()
+    manager = registry.model_manager
     engine = None
     load_error: str | None = None
 
@@ -1711,7 +1716,7 @@ async def _handle_vlm_chat(
     # Single-model mode (YUNSHU_MODEL): no manager — the global engine IS the
     # Engine. This is what lets a VLM/omni model be served without multi-model.
     if engine is None:
-        _global = get_engine()
+        _global = registry.get_engine()
         if isinstance(_global, Engine):
             engine = _global
 

@@ -11,7 +11,7 @@ class TestMCPProtocol:
 
     @pytest.fixture(autouse=True)
     def _setup(self):
-        from yunshu_gateway.engine import set_engine
+        from tests.support.gateway_registry import set_engine
 
         self._engine = loaded_engine("test-model")
         set_engine(self._engine)
@@ -221,7 +221,7 @@ class TestPrometheusMetrics:
 
     @pytest.fixture(autouse=True)
     def _setup(self):
-        from yunshu_gateway.engine import set_engine
+        from tests.support.gateway_registry import set_engine
 
         self._engine = loaded_engine("test-model")
         set_engine(self._engine)

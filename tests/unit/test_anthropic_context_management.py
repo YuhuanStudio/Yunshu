@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from tests.support.gateway_registry import registry
 from tests.support.shared_anthropic_version_2026 import server  # noqa: F401
 from yunshu_gateway.anthropic_context_edit import (
     CLEARED_PLACEHOLDER,
@@ -106,7 +107,6 @@ def test_endpoint_applies_edits_and_reports(server):  # noqa: F811
 
 def test_endpoint_stream_reports_in_message_delta(server):  # noqa: F811
     from tests.support.engine_stub import chunk
-    from yunshu_gateway.engine import get_engine
 
     async def _stream(*args, **kwargs):
         yield chunk(
@@ -118,7 +118,7 @@ def test_endpoint_stream_reports_in_message_delta(server):  # noqa: F811
             finish_reason="stop",
         )
 
-    get_engine().generate_stream = _stream
+    registry().get_engine().generate_stream = _stream
     client, _ = server
     r = client.post("/v1/messages", json=_body(stream=True))
     assert r.status_code == 200, r.text
@@ -220,7 +220,6 @@ def test_compaction_pause_returns_only_the_block(server, summarizer):  # noqa: F
 
 def test_compaction_stream_shifts_block_indexes(server, summarizer):  # noqa: F811
     from tests.support.engine_stub import chunk
-    from yunshu_gateway.engine import get_engine
 
     async def _stream(*args, **kwargs):
         yield chunk(
@@ -232,7 +231,7 @@ def test_compaction_stream_shifts_block_indexes(server, summarizer):  # noqa: F8
             finish_reason="stop",
         )
 
-    get_engine().generate_stream = _stream
+    registry().get_engine().generate_stream = _stream
     client, _ = server
     r = client.post(
         "/v1/messages",

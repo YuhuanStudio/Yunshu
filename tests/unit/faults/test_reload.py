@@ -8,8 +8,8 @@ import asyncio
 
 import pytest
 
+from tests.support.gateway_registry import registry
 from yunshu_engine.model_manager import ModelEntry, ModelManager, ModelType
-from yunshu_gateway import engine as engine_mod
 
 from .harness import (
     FakeEngine,
@@ -35,10 +35,10 @@ def managed(make_app):
         estimated_bytes=0,
     )
     app = make_app(eng)
-    engine_mod._engine = None  # multi-model mode: the manager resolves the engine
-    engine_mod._model_manager = mgr
+    registry().engine = None  # multi-model mode: the manager resolves the engine
+    registry().model_manager = mgr
     yield app, eng, mgr
-    engine_mod._model_manager = None
+    registry().model_manager = None
 
 
 @pytest.mark.parametrize("dialect", ["openai", "anthropic", "responses"])

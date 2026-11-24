@@ -71,7 +71,7 @@ SHAPES = {
 @pytest.fixture
 def engine():
     os.environ["YUNSHU_AUTH_DISABLED"] = "true"
-    from yunshu_gateway.engine import set_engine
+    from tests.support.gateway_registry import set_engine
 
     eng = loaded_engine("claude-test")
     eng._yunshu_tool_formats = (_upstream("qwen3_coder"), INJECTED_JSON, JSON_MESSAGE)

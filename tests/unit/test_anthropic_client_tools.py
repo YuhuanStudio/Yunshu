@@ -6,6 +6,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from tests.support.server_tools_helpers import ScriptedInner, scripted_round
 from yunshu_gateway.anthropic_client_tools import fill_client_tool_schemas, schema_for
 from yunshu_gateway.routers import anthropic
@@ -70,6 +71,7 @@ def test_the_model_sees_the_schema_through_the_messages_route(monkeypatch):
     inner = ScriptedInner([([{"type": "text", "text": "ok"}], "end_turn")])
     monkeypatch.setattr(anthropic_loop, "engine_round", scripted_round(inner))
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(anthropic.router, prefix="/v1")
     # a server tool in the request sends the call through the loop, which hands the inner
     # handler the converted tools (the plain path would need an engine)

@@ -38,6 +38,7 @@ def main(argv: list[str]) -> int:
     import numpy as np
     from mlx_vlm import load
     from mlx_vlm.models import cache as vcache
+
     from yunshu_verify.executors.identity import facts
     from yunshu_verify.executors.needle import shelves
 

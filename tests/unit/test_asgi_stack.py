@@ -9,6 +9,7 @@ from starlette.responses import JSONResponse, StreamingResponse
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.middleware.auth import AuthMiddleware
 from yunshu_gateway.security import key_store
 
@@ -103,6 +104,7 @@ def test_key_slot_is_released_after_the_response_and_after_an_error(store):
         raise RuntimeError("boom")
 
     app = FastAPI()
+    app.state.registry = registry()
     app.add_middleware(AuthMiddleware)
     app.router.routes.append(Route("/ok", ok))
     app.router.routes.append(Route("/boom", boom))
@@ -125,6 +127,7 @@ def test_tavily_body_api_key_is_read_and_the_body_still_reaches_the_route(
         return JSONResponse(await request.json())
 
     app = FastAPI()
+    app.state.registry = registry()
     app.add_middleware(AuthMiddleware)
     app.router.routes.append(Route("/tavily/search", search, methods=["POST"]))
     c = TestClient(app)

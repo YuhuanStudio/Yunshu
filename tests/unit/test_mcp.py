@@ -2,6 +2,7 @@
 
 import pytest
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.routers.mcp import (
     JSONRPCRequest,
     _handle_initialize,
@@ -46,26 +47,26 @@ class TestMCPToolsList:
 class TestMCPToolsCall:
     @pytest.mark.asyncio
     async def test_unknown_tool_returns_error(self):
-        result = await _handle_tools_call({"name": "nonexistent"}, 1)
+        result = await _handle_tools_call(registry(), {"name": "nonexistent"}, 1)
         assert "error" in result
         assert result["error"]["code"] == -32601
 
     @pytest.mark.asyncio
     async def test_missing_params_returns_error(self):
-        result = await _handle_tools_call(None, 1)
+        result = await _handle_tools_call(registry(), None, 1)
         assert "error" in result
 
     @pytest.mark.asyncio
     async def test_speech_tool_without_text_returns_error(self):
         result = await _handle_tools_call(
-            {"name": "synthesize_speech", "arguments": {}}, 1
+            registry(), {"name": "synthesize_speech", "arguments": {}}, 1
         )
         assert "error" in result
 
     @pytest.mark.asyncio
     async def test_image_tool_without_prompt_returns_error(self):
         result = await _handle_tools_call(
-            {"name": "generate_image", "arguments": {}}, 1
+            registry(), {"name": "generate_image", "arguments": {}}, 1
         )
         assert "error" in result
 
@@ -84,7 +85,7 @@ class TestMCPPrompts:
 class TestMCPResources:
     @pytest.mark.asyncio
     async def test_resources_list_no_manager(self):
-        result = await _handle_resources_list(None, 1)
+        result = await _handle_resources_list(registry(), None, 1)
         resources = result["result"]["resources"]
         # Without model manager, list is empty
         assert isinstance(resources, list)
@@ -100,15 +101,17 @@ class TestJSONRPCRequest:
 
 @pytest.mark.asyncio
 async def test_generate_tool_reads_the_engine_dict(monkeypatch):
-    from yunshu_gateway import engine as engine_mod
+    from tests.support.gateway_registry import registry
     from yunshu_gateway.routers import mcp
 
     class FakeVLM:
         async def generate(self, **kw):
             return {"text": "hello from vlm", "finish_reason": "stop"}
 
-    monkeypatch.setattr(engine_mod, "get_engine", lambda: FakeVLM())
-    out = await mcp._tool_generate({"messages": [{"role": "user", "content": "hi"}]}, 1)
+    monkeypatch.setattr(registry(), "engine", FakeVLM())
+    out = await mcp._tool_generate(
+        registry(), {"messages": [{"role": "user", "content": "hi"}]}, 1
+    )
     assert out["result"]["isError"] is False
     assert out["result"]["content"][0]["text"] == "hello from vlm"
 
@@ -118,7 +121,7 @@ async def test_generate_tool_hands_the_disconnect_event_to_the_engine(monkeypatc
     """The decode loop only stops through its cancel event: the endpoint's guard sets the one the tool passes on."""
     import threading
 
-    from yunshu_gateway import engine as engine_mod
+    from tests.support.gateway_registry import registry
     from yunshu_gateway.routers import mcp
 
     seen = {}
@@ -128,11 +131,13 @@ async def test_generate_tool_hands_the_disconnect_event_to_the_engine(monkeypatc
             seen["cancel"] = kw.get("cancel_event")
             return {"text": "x", "finish_reason": "stop"}
 
-    monkeypatch.setattr(engine_mod, "get_engine", lambda: FakeVLM())
+    monkeypatch.setattr(registry(), "engine", FakeVLM())
     event = threading.Event()
     token = mcp._cancel_event.set(event)
     try:
-        await mcp._tool_generate({"messages": [{"role": "user", "content": "hi"}]}, 1)
+        await mcp._tool_generate(
+            registry(), {"messages": [{"role": "user", "content": "hi"}]}, 1
+        )
     finally:
         mcp._cancel_event.reset(token)
     assert seen["cancel"] is event

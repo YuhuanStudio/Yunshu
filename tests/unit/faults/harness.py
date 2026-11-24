@@ -350,10 +350,10 @@ async def asgi_call(
 async def running_app(app, *, warm: bool = True):
     """Run the app's lifespan (startup / shutdown) around a block. ``warm`` sends one request
     per dialect first, so lazy imports do not eat into the timings the test asserts."""
-    from yunshu_gateway import engine as engine_mod
+    from tests.support.gateway_registry import registry
 
     async with app.router.lifespan_context(app):
-        eng = engine_mod._engine
+        eng = registry().engine
         if warm and isinstance(eng, FakeEngine):
             saved = (eng.script, list(eng.calls), list(eng.cancel_events))
             eng.script = Script.ok("w")

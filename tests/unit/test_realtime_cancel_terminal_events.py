@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.support.gateway_registry import registry
 from tests.support.shared_realtime_audio import _make_session
 from yunshu_gateway.realtime.conversation import ConversationItem
 
@@ -64,11 +65,8 @@ def _count(s, typ):
 
 @pytest.mark.asyncio
 async def test_cancel_during_tts_sends_one_audio_done(monkeypatch):
-    import yunshu_gateway.engine as gw_engine
 
-    monkeypatch.setattr(
-        gw_engine, "get_model_manager", lambda: _manager(_StallingTTS())
-    )
+    monkeypatch.setattr(registry(), "model_manager", _manager(_StallingTTS()))
     s = _session(_LLM(), ["audio", "text"])
     await s._handle_response_create({})
     for _ in range(300):  # until the first audio chunk went out

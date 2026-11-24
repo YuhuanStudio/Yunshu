@@ -11,6 +11,8 @@ import os
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
+
 
 class _FakeEntry:
     def __init__(self, engine):
@@ -34,14 +36,11 @@ class _FakeManager:
 def _client_with_image_engine(monkeypatch):
     os.environ["YUNSHU_AUTH_DISABLED"] = "true"
     from yunshu_engine.image_engine import ImageGenEngine
-    from yunshu_gateway.routers import images as images_mod
 
     # bare instance — passes isinstance() without loading a model; we never reach
     # generation because the malformed base64 must 400 first.
     fake_engine = ImageGenEngine.__new__(ImageGenEngine)
-    monkeypatch.setattr(
-        images_mod, "get_model_manager", lambda: _FakeManager(fake_engine)
-    )
+    monkeypatch.setattr(registry(), "model_manager", _FakeManager(fake_engine))
     from yunshu_gateway.main import create_app
 
     yield TestClient(create_app(), raise_server_exceptions=False)

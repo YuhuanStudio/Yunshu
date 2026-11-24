@@ -18,6 +18,7 @@ import pytest
 from fastapi import FastAPI
 
 from tests.support.bound_listener import reserve_listener
+from tests.support.gateway_registry import registry
 from yunshu_engine import settings
 from yunshu_gateway.routers import realtime as rt
 
@@ -59,9 +60,10 @@ def server(monkeypatch):
 
     import uvicorn
 
-    monkeypatch.setattr("yunshu_gateway.engine.get_engine", lambda: None)
+    monkeypatch.setattr(registry(), "engine", None)
     monkeypatch.setattr(
-        "yunshu_gateway.engine.get_engine_for_model",
+        registry(),
+        "get_engine_for_model",
         AsyncMock(return_value=FakeEngine()),
     )
     monkeypatch.setattr(
@@ -79,6 +81,7 @@ def server(monkeypatch):
 
     monkeypatch.setattr(rt.RealtimeSession, "_synthesize_audio_response", fake_tts)
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(rt.router)
     listener = reserve_listener()
     port = listener.getsockname()[1]

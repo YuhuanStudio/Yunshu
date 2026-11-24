@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.support.gateway_registry import registry
 from yunshu_engine.model_manager import ModelType, model_kind
 
 
@@ -46,9 +47,9 @@ def test_single_model_row_has_kind_and_no_class_name(monkeypatch):
     engine = SomethingElse()
     engine.model_name = "m"
     engine.is_loaded = True
-    monkeypatch.setattr(yunshu, "get_model_manager", lambda: None)
-    monkeypatch.setattr(yunshu, "get_engine", lambda: engine)
-    monkeypatch.setattr(yunshu, "get_display_model_id", lambda: "m")
-    (row,) = yunshu._models()
+    monkeypatch.setattr(registry(), "model_manager", None)
+    monkeypatch.setattr(registry(), "engine", engine)
+    monkeypatch.setattr(registry(), "display_model_id", "m")
+    (row,) = yunshu._models(registry())
     assert row["kind"] == "vlm"
     assert "type" not in row

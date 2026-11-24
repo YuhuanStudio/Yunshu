@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.reasoning_token import seal_reasoning, unseal_reasoning
 from yunshu_gateway.routers import anthropic as a
 
@@ -95,6 +96,7 @@ def client(monkeypatch, signed=False):
 
     monkeypatch.setattr(a, "_create_message", inner)
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(a.router, prefix="/v1")
     return TestClient(app)
 

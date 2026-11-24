@@ -301,11 +301,11 @@ async def prepare_documents(req, render_pdf_images=False):
 
 
 async def create_documents(req, request, inner):
-    from .engine import get_engine, get_model_manager
+    registry = request.app.state.registry
     from .routers.anthropic import _resolve_engine
 
-    vision = bool(getattr(get_engine(), "has_vision", False))
-    if get_engine() is None and get_model_manager() is not None:
+    vision = bool(getattr(registry.get_engine(), "has_vision", False))
+    if registry.get_engine() is None and registry.model_manager is not None:
         engine = await _resolve_engine(req.model)
         vision = bool(getattr(engine, "has_vision", False))
     adapted, docs = await prepare_documents(req, vision)

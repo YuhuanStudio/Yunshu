@@ -3,6 +3,7 @@
 import httpx
 import pytest
 
+from tests.support.gateway_registry import registry
 from yunshu_engine import log_rotation, netguard
 from yunshu_engine import model_discovery as discovery
 from yunshu_gateway.main import create_app
@@ -76,7 +77,7 @@ async def test_transcription_secret_cannot_generate():
 
     from yunshu_gateway.routers.realtime import RealtimeSession
 
-    session = RealtimeSession(MagicMock())
+    session = RealtimeSession(MagicMock(), registry())
     session._secret_kind = "transcription"
     session.send_event = AsyncMock()
     await session._handle_response_create({"type": "response.create"})
@@ -124,6 +125,7 @@ def test_transcription_scope_is_applied_at_handshake(monkeypatch):
     monkeypatch.setattr(realtime.RealtimeSession, "run", run)
     secret = client_secrets.mint({}, "transcription", 60)
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(realtime.router)
     try:
         with TestClient(app).websocket_connect(

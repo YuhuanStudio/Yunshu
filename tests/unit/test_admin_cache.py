@@ -8,6 +8,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.support.gateway_registry import registry
+
 mx = pytest.importorskip("mlx.core")
 
 from fastapi import FastAPI  # noqa: E402
@@ -180,14 +182,13 @@ def client(monkeypatch):
     eng = _Engine(apc)
     entry = SimpleNamespace(model_id="m1", is_loaded=True, engine=eng)
     monkeypatch.setattr(
-        admin_cache,
-        "get_model_manager",
-        lambda: SimpleNamespace(list_entries=lambda: [entry]),
+        registry(), "model_manager", SimpleNamespace(list_entries=lambda: [entry])
     )
     monkeypatch.setattr(
         "yunshu_gateway.routers.models._check_permission", lambda *a: None
     )
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(admin_cache.router, prefix="/v1")
     return TestClient(app), apc, eng
 
@@ -228,9 +229,9 @@ def test_clear_route_runs_on_the_mlx_thread_and_reports_freed_bytes(client):
 
 def test_cache_routes_without_a_prefix_cache(monkeypatch):
     monkeypatch.setattr(
-        admin_cache,
-        "get_model_manager",
-        lambda: SimpleNamespace(
+        registry(),
+        "model_manager",
+        SimpleNamespace(
             list_entries=lambda: [
                 SimpleNamespace(model_id="t", is_loaded=True, engine=object())
             ]
@@ -240,6 +241,7 @@ def test_cache_routes_without_a_prefix_cache(monkeypatch):
         "yunshu_gateway.routers.models._check_permission", lambda *a: None
     )
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(admin_cache.router, prefix="/v1")
     j = TestClient(app).get("/v1/yunshu/cache/tiers").json()
     assert j == {"caches": [], "enabled": False}
@@ -249,6 +251,7 @@ def test_clear_needs_admin(monkeypatch):
     monkeypatch.delenv("YUNSHU_AUTH_DISABLED", raising=False)
     monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(admin_cache.router, prefix="/v1")
     c = TestClient(app)
     assert c.post("/v1/yunshu/cache/tiers/clear", json={}).status_code == 401

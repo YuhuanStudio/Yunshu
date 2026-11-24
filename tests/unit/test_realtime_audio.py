@@ -8,6 +8,7 @@ import base64
 
 import pytest
 
+from tests.support.gateway_registry import registry
 from tests.support.shared_realtime_audio import MockWebSocket, _make_session  # noqa: F401,F811
 from yunshu_gateway.realtime.conversation import Conversation, ConversationItem
 from yunshu_gateway.realtime.events import RealtimeEvent
@@ -159,9 +160,9 @@ class TestAudioBufferCommit:
         monkeypatch.setenv("YUNSHU_OMNI_MODEL", "/fake/omni")
         monkeypatch.setenv("YUNSHU_REALTIME_OMNI", "1")
         # Simulate a genuinely omni-capable model (Talker present) without loading
-        # one — the capability probe is what _omni_realtime_active() gates on.
+        # one — the capability probe is what _omni_realtime_active(registry()) gates on.
         monkeypatch.setattr(
-            "yunshu_gateway.realtime.response_omni._omni_speech_ready", lambda: True
+            "yunshu_gateway.realtime.response_omni._omni_speech_ready", lambda _r: True
         )
         session = _make_session()
         session._audio_buffer = bytearray(b"\x00\x01\x02\x03\x04\x05")
@@ -187,7 +188,7 @@ class TestAudioBufferCommit:
         monkeypatch.setenv("YUNSHU_REALTIME_OMNI", "1")
         # Model can't speak natively → not active → cascade semantics.
         monkeypatch.setattr(
-            "yunshu_gateway.realtime.response_omni._omni_speech_ready", lambda: False
+            "yunshu_gateway.realtime.response_omni._omni_speech_ready", lambda _r: False
         )
         session = _make_session()
         session._audio_buffer = bytearray(b"\x00\x01\x02\x03\x04\x05")
@@ -258,9 +259,7 @@ class TestSynthesizeAudio:
             def list_entries(self):
                 return [_Entry()]
 
-        import yunshu_gateway.engine as gw_engine
-
-        monkeypatch.setattr(gw_engine, "get_model_manager", lambda: _Manager())
+        monkeypatch.setattr(registry(), "model_manager", _Manager())
 
         session = _make_session()
         await session._synthesize_audio_response("hello", "resp_3", "item_3")

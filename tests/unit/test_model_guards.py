@@ -14,6 +14,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_engine.version import yunshu_version
 from yunshu_gateway import model_guards
 from yunshu_gateway.routers import anthropic, chat, completions
@@ -61,14 +62,13 @@ def test_images_allowed_for_engine():
 
 def _client(monkeypatch, engine):
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(chat.router, prefix="/v1")
     app.include_router(completions.router, prefix="/v1")
     app.include_router(anthropic.router, prefix="/v1")
     app.include_router(responses_mod.router, prefix="/v1")
-    for mod in (chat, completions, responses_mod):
-        monkeypatch.setattr(mod, "get_engine", lambda: engine)
-    monkeypatch.setattr(chat, "get_model_manager", lambda: None)
-    monkeypatch.setattr(anthropic, "get_engine", lambda: engine)
+    monkeypatch.setattr(registry(), "model_manager", None)
+    monkeypatch.setattr(registry(), "engine", engine)
     return TestClient(app)
 
 

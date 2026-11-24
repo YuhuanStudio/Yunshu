@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.support.gateway_registry import registry
 from tests.support.shared_realtime_audio import _make_session
 
 
@@ -36,7 +37,7 @@ def _b64(n):
 def _install(monkeypatch, asr):
     entry = SimpleNamespace(is_loaded=True, engine=asr)
     manager = SimpleNamespace(list_entries=lambda: [entry])
-    monkeypatch.setattr("yunshu_gateway.engine.get_model_manager", lambda: manager)
+    monkeypatch.setattr(registry(), "model_manager", manager)
 
 
 @pytest.mark.asyncio

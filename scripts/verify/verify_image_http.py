@@ -3,7 +3,7 @@
 verify_image_t2i.py tests the engine directly. This gate covers the /v1/images/
 generations HTTP ROUTE end-to-end: request parsing, model-manager resolution,
 the b64_json response envelope, and size handling. Because the image route
-resolves through the model manager (not the global set_engine), this populates a
+resolves through the model manager (not the single engine), this populates a
 manager entry with a pre-loaded ImageGenEngine.
 
   - POST /v1/images/generations → HTTP 200 with a `data` list
@@ -39,12 +39,11 @@ async def main() -> int:
 
     from yunshu_engine.image_engine import ImageGenEngine
     from yunshu_engine.model_manager import ModelType
-    from yunshu_gateway.engine import get_model_manager, init_model_manager
     from yunshu_gateway.main import create_app
 
     app = create_app()
     # ASGITransport doesn't run the app lifespan, so init the manager manually.
-    mgr = get_model_manager() or init_model_manager()
+    mgr = app.state.registry.model_manager or app.state.registry.init_model_manager()
     eng = ImageGenEngine(MODEL_PATH)
     await eng.start()
 

@@ -465,8 +465,10 @@ def safe_fname(s: str) -> str:
 class ServerToolRuntime:
     """Per-request state: defs, use counters, one MCP connection per server."""
 
-    def __init__(self, defs: list[ServerToolDef]):
+    def __init__(self, defs: list[ServerToolDef], engines=None):
         self.defs = {d.fname: d for d in defs}
+        # The app's EngineRegistry (resident embedder for web research ranking); None ranks by BM25 only.
+        self.engines = engines
         self.uses: dict[str, int] = {}
         self._mcp: dict[str, McpConnection] = {}
         self._http: httpx.AsyncClient | None = None
@@ -649,6 +651,7 @@ class ServerToolRuntime:
                     allowed_domains=d.spec.get("allowed_domains"),
                     blocked_domains=d.spec.get("blocked_domains"),
                     client=self.http(),
+                    engines=self.engines,
                 )
             except (FetchError, TimeoutError) as exc:
                 return ToolOutcome("web_search", f"Error: {exc}", True, "unavailable")
@@ -665,6 +668,7 @@ class ServerToolRuntime:
                 blocked_domains=d.spec.get("blocked_domains"),
                 user_location=d.spec.get("user_location"),
                 client=self.http(),
+                engines=self.engines,
             )
         except SearchError as e:
             hint = SETUP_HINT if e.message == SETUP_HINT else None

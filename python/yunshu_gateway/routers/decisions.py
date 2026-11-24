@@ -13,7 +13,7 @@ import base64
 import binascii
 import logging
 import re
-from typing import Annotated, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -39,6 +39,9 @@ from yunshu_engine.decision_engine import (
 
 from ..auth_guard import check_permission as _check_permission
 from .models import _check_model_access
+
+if TYPE_CHECKING:
+    from ..registry import EngineRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -390,10 +393,9 @@ def systemone_response(req: DecisionRequest, res: DecisionResult) -> dict[str, A
 # ── serving ──────────────────────────────────────────────────────────────────────────────
 
 
-async def _resolve_decision_engine(model_id: str):
-    from ..engine import get_engine, get_model_manager
+async def _resolve_decision_engine(registry: EngineRegistry, model_id: str):
 
-    manager = get_model_manager()
+    manager = registry.model_manager
     if manager is not None:
         entry = manager.get_entry(model_id)
         if entry is not None and entry.is_loaded and entry.engine is not None:
@@ -407,7 +409,7 @@ async def _resolve_decision_engine(model_id: str):
                 "Failed to load engine for decision model %r", model_id, exc_info=True
             )
             return None
-    engine = get_engine()
+    engine = registry.get_engine()
     if engine and engine.is_loaded:
         return engine
     return None
@@ -423,6 +425,7 @@ def _validation_message(e: ValidationError) -> str:
 
 
 async def _serve(request: Request, parse, translate, render, bad_status: int):
+    registry = request.app.state.registry
     _check_permission(request, "can_infer")
     try:
         raw = await request.json()
@@ -441,7 +444,7 @@ async def _serve(request: Request, parse, translate, render, bad_status: int):
 
     from yunshu_engine.decision_engine import DecisionEngine
 
-    engine = await _resolve_decision_engine(req.model)
+    engine = await _resolve_decision_engine(registry, req.model)
     if engine is None:
         raise HTTPException(404, f"Model '{req.model}' not found")
     if not isinstance(engine, DecisionEngine):

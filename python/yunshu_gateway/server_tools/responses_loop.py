@@ -547,7 +547,9 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
             s.client_tools.append(t)
     if s.mcp_specs and not settings.get("YUNSHU_MCP_CONNECTOR"):
         return _err(400, "The MCP tool is disabled (YUNSHU_MCP_CONNECTOR=0).")
-    s.rt = ServerToolRuntime(s.defs)
+    s.rt = ServerToolRuntime(
+        s.defs, request.app.state.registry if request is not None else None
+    )
     if code_specs:
         bad = _setup_code(req, request, s, code_specs)
         if bad is not None:

@@ -1,6 +1,7 @@
 import json
 from types import SimpleNamespace
 
+from tests.support.gateway_registry import registry
 from tests.support.harness_path import use_harness
 from yunshu_gateway.serve_log import ServeLog
 
@@ -47,6 +48,7 @@ def test_new_routes_admin_auth_and_openapi(monkeypatch):
     monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "false")
     monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(router, prefix="/v1")
     with TestClient(app) as client:
         for path in (
@@ -87,6 +89,7 @@ def test_history_route_uses_retention_and_cursor(monkeypatch, tmp_path):
     log.append({"t_end": 1, "model": "m", "request_id": "r", "messages": ["SECRET"]})
     monkeypatch.setattr(serve_log, "get_log", lambda: log)
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(router, prefix="/v1")
     with TestClient(app) as client:
         assert (
@@ -176,6 +179,7 @@ def test_bundle_route_shares_cli_builder(monkeypatch):
         bundle, "build", lambda **kw: {"version": "test", "excluded": "prompts"}
     )
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(router, prefix="/v1")
     with TestClient(app) as client:
         result = client.get("/v1/yunshu/bundle")
@@ -199,7 +203,6 @@ def test_route_probe_on_cpu_fake_server(monkeypatch, tmp_path):
     from yunshu_gateway import serve_log
     from yunshu_gateway.diagnostics import bundle
     from yunshu_gateway.routers import monitoring, yunshu
-    from yunshu_gateway.routers.yunshu import model_ops
     from yunshu_gateway.routers.yunshu.bundle import bundle_manifest
 
     use_harness()
@@ -245,9 +248,9 @@ def test_route_probe_on_cpu_fake_server(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(monitoring, "_collect_engines", lambda *a: [("m", engine)])
     monkeypatch.setattr(
-        model_ops,
-        "get_model_manager",
-        lambda: SimpleNamespace(
+        registry(),
+        "model_manager",
+        SimpleNamespace(
             console_impact=lambda model: {
                 "object": "yunshu.model.impact",
                 "model": model,
@@ -271,6 +274,7 @@ def test_route_probe_on_cpu_fake_server(monkeypatch, tmp_path):
         lambda **kw: {k: None for k in bundle_manifest()["included"]},
     )
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(yunshu.router, prefix="/v1")
     enforced = True
 
@@ -358,7 +362,6 @@ def _clear_client(monkeypatch, busy_checks):
     from fastapi.testclient import TestClient
 
     from yunshu_gateway.routers import monitoring, yunshu
-    from yunshu_gateway.routers.yunshu import cache as yunshu_cache
 
     monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
     left = {"n": busy_checks}
@@ -369,10 +372,11 @@ def _clear_client(monkeypatch, busy_checks):
             left["n"] = max(0, left["n"] - 1)
             return left["n"] > 0
 
-    monkeypatch.setattr(yunshu_cache, "get_engine", lambda: None)
-    monkeypatch.setattr(yunshu_cache, "get_model_manager", lambda: None)
+    monkeypatch.setattr(registry(), "engine", None)
+    monkeypatch.setattr(registry(), "model_manager", None)
     monkeypatch.setattr(monitoring, "_collect_engines", lambda *_: [("m", Engine())])
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(yunshu.router, prefix="/v1")
     return TestClient(app)
 
@@ -397,7 +401,6 @@ def test_cache_clear_drops_the_held_reply_before_the_pool_is_cleared(monkeypatch
     from fastapi.testclient import TestClient
 
     from yunshu_gateway.routers import monitoring, yunshu
-    from yunshu_gateway.routers.yunshu import cache as yunshu_cache
 
     monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
     calls = []
@@ -421,10 +424,11 @@ def test_cache_clear_drops_the_held_reply_before_the_pool_is_cleared(monkeypatch
         def has_active_requests(self):
             return False
 
-    monkeypatch.setattr(yunshu_cache, "get_engine", lambda: None)
-    monkeypatch.setattr(yunshu_cache, "get_model_manager", lambda: None)
+    monkeypatch.setattr(registry(), "engine", None)
+    monkeypatch.setattr(registry(), "model_manager", None)
     monkeypatch.setattr(monitoring, "_collect_engines", lambda *_: [("m", Engine())])
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(yunshu.router, prefix="/v1")
     with TestClient(app) as client:
         assert client.post("/v1/yunshu/cache/clear").status_code == 200

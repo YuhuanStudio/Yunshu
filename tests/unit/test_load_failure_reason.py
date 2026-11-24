@@ -21,7 +21,7 @@ def test_describe_out_of_memory():
 
 
 def test_ready_reports_reason_when_load_failed():
-    from yunshu_gateway.engine import set_engine
+    from tests.support.gateway_registry import set_engine
 
     set_engine(None)
     app = create_app()

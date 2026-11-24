@@ -6,12 +6,14 @@ from types import SimpleNamespace
 
 from fastapi import FastAPI, Request
 
+from tests.support.gateway_registry import registry
 from yunshu_engine import settings
 from yunshu_gateway.routers import tavily
 
 
 def _app(seen: list[str], internal: list[str]) -> FastAPI:
     app = FastAPI()
+    app.state.registry = registry()
 
     @app.post("/v1/chat/completions")
     async def chat(request: Request):
@@ -23,10 +25,9 @@ def _app(seen: list[str], internal: list[str]) -> FastAPI:
 
 
 def test_generator_uses_the_callers_key(monkeypatch) -> None:
-    import yunshu_gateway.engine as eng
 
-    monkeypatch.setattr(eng, "get_display_model_id", lambda: "m")
-    monkeypatch.setattr(eng, "get_engine", lambda: None)
+    monkeypatch.setattr(registry(), "display_model_id", "m")
+    monkeypatch.setattr(registry(), "engine", None)
     monkeypatch.setattr(
         settings,
         "get",

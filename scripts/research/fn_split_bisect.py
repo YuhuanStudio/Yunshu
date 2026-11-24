@@ -12,13 +12,14 @@ through scripts/dev/m3run; --device gpu runs the Metal kernels and goes through 
 
 from __future__ import annotations
 
-from yunshu_engine.round_driver.layer import build_layer
 import argparse
 import json
 import sys
 from pathlib import Path
 
 import mlx.core as mx
+
+from yunshu_engine.round_driver.layer import build_layer
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "python"), str(Path(__file__).resolve().parent)]
@@ -160,8 +161,8 @@ def load_served(path):
     import asyncio
 
     from yunshu_engine import settings
-    from yunshu_engine.types import EngineConfig
     from yunshu_engine.engine import Engine
+    from yunshu_engine.types import EngineConfig
 
     settings.set_override("YUNSHU_APC_MEMORY_GB", 1.0)
     engine = Engine(str(path), EngineConfig(prefill_step_size=2048))

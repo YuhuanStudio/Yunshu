@@ -8,7 +8,6 @@ total and median milliseconds — where the wall time of N long prompts goes.
     python scripts/research/probe_driver_multi.py <ckpt> --rows 4 --context 32768
 """
 
-from yunshu_engine.round_driver.layer import build_layer
 import argparse
 import json
 import statistics
@@ -17,6 +16,8 @@ import time
 from pathlib import Path
 
 import mlx.core as mx
+
+from yunshu_engine.round_driver.layer import build_layer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))

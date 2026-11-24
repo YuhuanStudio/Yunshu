@@ -11,6 +11,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
+from tests.support.gateway_registry import registry
 from yunshu_engine import settings
 from yunshu_gateway.middleware.live_cors import LiveCORSMiddleware
 from yunshu_gateway.routers import admin_settings as adm
@@ -40,6 +41,7 @@ def _isolated(tmp_path, monkeypatch):
 
 def _client() -> httpx.AsyncClient:
     app = FastAPI()
+    app.state.registry = registry()
     app.add_middleware(LiveCORSMiddleware)
     app.include_router(adm.router, prefix="/v1")
     app.include_router(yunshu_router.router, prefix="/v1")

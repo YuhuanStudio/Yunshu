@@ -18,11 +18,13 @@ from __future__ import annotations
 import math
 import struct
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.routers.realtime import RealtimeSession
 
 
 def test_resample_converts_rate_streaming():
     s = RealtimeSession.__new__(RealtimeSession)
+    s.registry = registry()
     s._pcm16_lin_state = None
     n = 44100
     pcm = struct.pack(
@@ -38,6 +40,7 @@ def test_resample_converts_rate_streaming():
 
 def test_passthrough_when_rate_equal():
     s = RealtimeSession.__new__(RealtimeSession)
+    s.registry = registry()
     pcm = b"\x01\x02\x03\x04"
     assert s._resample_pcm16_linear(pcm, 24000, 24000, "_x") == pcm
 

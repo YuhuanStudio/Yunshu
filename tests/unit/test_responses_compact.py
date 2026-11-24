@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import fake_request, registry
 from yunshu_gateway import conversations_store as cs
 from yunshu_gateway import responses_context as ctx
 from yunshu_gateway import stored_responses
@@ -84,6 +85,7 @@ def env(tmp_path, monkeypatch):
 
     monkeypatch.setattr(ctx, "summarize", fake_summarize)
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(responses_compact.router, prefix="/v1")
     app.include_router(resp_mod.router, prefix="/v1")
     app.include_router(conv_router.router, prefix="/v1")
@@ -234,7 +236,7 @@ def _threshold(n):
 
 def test_auto_compaction_over_threshold(env, monkeypatch):
     client, inner, summaries = env
-    monkeypatch.setattr(ctx, "_count_tokens", lambda msgs: 5000)
+    monkeypatch.setattr(ctx, "_count_tokens", lambda _r, msgs: 5000)
     r = client.post(
         "/v1/responses",
         json={
@@ -263,7 +265,7 @@ def test_auto_compaction_over_threshold(env, monkeypatch):
 
 def test_auto_compaction_below_threshold(env, monkeypatch):
     client, inner, summaries = env
-    monkeypatch.setattr(ctx, "_count_tokens", lambda msgs: 10)
+    monkeypatch.setattr(ctx, "_count_tokens", lambda _r, msgs: 10)
     r = client.post(
         "/v1/responses",
         json={"model": "m", "input": "hi", "context_management": _threshold(1000)},
@@ -276,7 +278,7 @@ def test_auto_compaction_below_threshold(env, monkeypatch):
 def test_auto_compaction_stream_and_conversation(env, monkeypatch):
     client, inner, _ = env
     inner.stream = True
-    monkeypatch.setattr(ctx, "_count_tokens", lambda msgs: 5000)
+    monkeypatch.setattr(ctx, "_count_tokens", lambda _r, msgs: 5000)
     cid = client.post(
         "/v1/conversations", json={"items": [_u("old one"), _u("old two")]}
     ).json()["id"]
@@ -326,7 +328,7 @@ def test_threshold_uses_previous_response_chain(env, monkeypatch):
     )
     seen_counts: list = []
 
-    def count(msgs):
+    def count(_r, msgs):
         seen_counts.append(len(msgs))
         return 999
 
@@ -441,8 +443,8 @@ def test_safe_boundaries_never_split_tool_call_from_result():
 async def test_over_window_history_folds_in_passes(monkeypatch):
     # window of 40 "tokens" (1 per message): 3x the window must still summarize, every call
     # under the window, each later pass starting from the previous summary.
-    monkeypatch.setattr(ctx, "_context_budget", lambda model: 40)
-    monkeypatch.setattr(ctx, "_count_tokens", lambda msgs: len(msgs))
+    monkeypatch.setattr(ctx, "_context_budget", lambda _r, model: 40)
+    monkeypatch.setattr(ctx, "_count_tokens", lambda _r, msgs: len(msgs))
     entries = [
         (
             None,
@@ -464,7 +466,7 @@ async def test_over_window_history_folds_in_passes(monkeypatch):
         }
 
     monkeypatch.setattr(ctx, "summarize", fake)
-    text, usage = await ctx.summarize_history(None, "m", entries)
+    text, usage = await ctx.summarize_history(fake_request(), "m", entries)
     assert text == f"S{len(calls)}" and 2 <= len(calls) <= 8
     assert all(len(m) <= 40 for m in calls)
     assert ctx.SUMMARY_PREFIX + "S1" in calls[1][0]["content"]
@@ -473,18 +475,18 @@ async def test_over_window_history_folds_in_passes(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_single_exchange_over_window_is_an_error(monkeypatch):
-    monkeypatch.setattr(ctx, "_context_budget", lambda model: 3)
-    monkeypatch.setattr(ctx, "_count_tokens", lambda msgs: len(msgs) * 10)
+    monkeypatch.setattr(ctx, "_context_budget", lambda _r, model: 3)
+    monkeypatch.setattr(ctx, "_count_tokens", lambda _r, msgs: len(msgs) * 10)
     with pytest.raises(ctx.ContextError) as ei:
         await ctx.summarize_history(
-            None, "m", [(None, [{"role": "user", "content": "x"}])]
+            fake_request(), "m", [(None, [{"role": "user", "content": "x"}])]
         )
     assert ei.value.status == 400
 
 
 def test_streaming_auto_compaction_sends_bytes_before_summary_returns(env, monkeypatch):
     client, inner, summaries = env
-    monkeypatch.setattr(ctx, "_count_tokens", lambda msgs: 999)
+    monkeypatch.setattr(ctx, "_count_tokens", lambda _r, msgs: 999)
     monkeypatch.setattr(ctx, "_PROGRESS_SECONDS", 0.01)
     import asyncio
 

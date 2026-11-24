@@ -11,12 +11,15 @@ import logging
 import os
 import platform
 import subprocess
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
 
 from yunshu_common.token_compare import tokens_equal
+
+if TYPE_CHECKING:
+    from ..registry import EngineRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -85,27 +88,20 @@ def _check_permission(request: Request) -> None:
         )
 
 
-def _collect_engines(default_engine, model_manager) -> list[tuple[str, Any]]:
-    """Collect all loaded engines from model_manager, falling back to default engine."""
+def _collect_engines(registry: "EngineRegistry") -> list[tuple[str, Any]]:
+    """Collect all loaded engines from the model manager, falling back to the single engine."""
     engines = []
-    if model_manager is not None:
-        for entry in model_manager.list_entries():
+    if registry.model_manager is not None:
+        for entry in registry.model_manager.list_entries():
             if (
                 entry.is_loaded
                 and hasattr(entry, "engine")
                 and entry.engine is not None
             ):
                 engines.append((entry.model_id, entry.engine))
-    if not engines and default_engine is not None:
-        engines.append(("default", default_engine))
+    if not engines and registry.engine is not None:
+        engines.append(("default", registry.engine))
     return engines
-
-
-def _collect_engines_from_globals() -> list[tuple[str, Any]]:
-    """Convenience wrapper that reads engine/manager from gateway globals."""
-    from ..engine import get_engine, get_model_manager
-
-    return _collect_engines(get_engine(), get_model_manager())
 
 
 # ---------------------------------------------------------------------------
@@ -187,13 +183,12 @@ def _get_gpu_info() -> dict[str, Any]:
         return {"error": str(e)}
 
 
-def _get_model_status() -> list[dict[str, Any]]:
+def _get_model_status(registry: "EngineRegistry") -> list[dict[str, Any]]:
     """Return status list of loaded/registered models."""
-    from ..engine import get_engine, get_model_manager
 
     results: list[dict[str, Any]] = []
 
-    manager = get_model_manager()
+    manager = registry.model_manager
     if manager is not None:
         for mid, entry in ((e.model_id, e) for e in manager.list_entries()):
             info: dict[str, Any] = {
@@ -212,7 +207,7 @@ def _get_model_status() -> list[dict[str, Any]]:
             results.append(info)
         return results
 
-    engine = get_engine()
+    engine = registry.get_engine()
     if engine and hasattr(engine, "is_loaded") and engine.is_loaded:
         results.append(
             {
@@ -264,15 +259,14 @@ def _in_flight_raw() -> list[dict[str, Any]]:
     return out
 
 
-def _get_active_requests() -> dict[str, Any]:
+def _get_active_requests(registry: "EngineRegistry") -> dict[str, Any]:
     """Return active request statistics."""
-    from ..engine import get_engine, get_model_manager
 
     active = 0
     waiting = 0
     processed = 0
 
-    manager = get_model_manager()
+    manager = registry.model_manager
     if manager is not None:
         for entry in manager.list_entries():
             if entry.is_loaded and entry.engine and hasattr(entry.engine, "get_stats"):
@@ -283,7 +277,7 @@ def _get_active_requests() -> dict[str, Any]:
                 waiting += s.get("scheduler_waiting", s.get("waiting", 0))
                 processed += s.get("num_requests_processed", 0)
     else:
-        engine = get_engine()
+        engine = registry.get_engine()
         if (
             engine
             and hasattr(engine, "is_loaded")
@@ -323,8 +317,9 @@ async def engine_stats(request: Request) -> dict[str, Any]:
     historically hit /api/v1/gw/monitoring/* exclusively and the
     previously-missing /engine path returned 404.
     """
+    registry = request.app.state.registry
     _check_permission(request)
-    engines = _collect_engines_from_globals()
+    engines = _collect_engines(registry)
     if not engines:
         return {"loaded": False, "model": None, "engines": []}
     per_engine = []
@@ -397,8 +392,9 @@ async def system_stats(request: Request) -> dict[str, Any]:
 @router.get("/models")
 async def models_status(request: Request) -> dict[str, Any]:
     """Model status list (loaded, stats, etc.)."""
+    registry = request.app.state.registry
     _check_permission(request)
-    models = _get_model_status()
+    models = _get_model_status(registry)
     return {
         "models": models,
         "total": len(models),
@@ -411,8 +407,9 @@ async def requests_stats(
     window: int = Query(60, ge=1, le=3600, description="Aggregation window in seconds"),
 ) -> dict[str, Any]:
     """Active and recent request statistics."""
+    registry = request.app.state.registry
     _check_permission(request)
-    data = _get_active_requests()
+    data = _get_active_requests(registry)
     data["in_flight"] = _in_flight_raw()
     # Add aggregator percentiles.
     agg = get_metrics_aggregator()
@@ -437,16 +434,15 @@ async def requests_stats(
 @router.get("/prometheus", response_class=PlainTextResponse)
 async def prometheus_export(request: Request) -> str:
     """Full Prometheus exposition-format output with live engine stats."""
+    registry = request.app.state.registry
     _check_permission(request)
     pm = get_prometheus_metrics()
 
     # Per-model gauges (labelled with model_id so several loaded models do not overwrite each other).
     from yunshu_engine.engine import Engine
 
-    from ..engine import get_engine, get_model_manager
-
     engines: list[tuple[str, Any]] = []
-    manager = get_model_manager()
+    manager = registry.model_manager
     if manager is not None:
         engines = [
             (entry.model_id, entry.engine)
@@ -454,7 +450,7 @@ async def prometheus_export(request: Request) -> str:
             if entry.is_loaded and isinstance(getattr(entry, "engine", None), Engine)
         ]
     else:
-        engine = get_engine()
+        engine = registry.get_engine()
         if isinstance(engine, Engine):
             engines = [(getattr(engine, "model_name", "default"), engine)]
     for mid, eng in engines:
@@ -485,9 +481,9 @@ async def prometheus_export(request: Request) -> str:
         except Exception:
             logger.debug("KV cache gauge population failed", exc_info=True)
 
-    _populate_apc_metrics(pm)
-    _populate_busy_metrics(pm)
-    _populate_memory_admission_metrics(pm)
+    _populate_apc_metrics(registry, pm)
+    _populate_busy_metrics(registry, pm)
+    _populate_memory_admission_metrics(registry, pm)
     from yunshu_engine.spec_metrics import snapshot as spec_snapshot
 
     for row in spec_snapshot()["data"]:
@@ -540,13 +536,11 @@ _APC_COUNTERS = (
 )
 
 
-def _populate_busy_metrics(pm) -> None:
+def _populate_busy_metrics(registry: "EngineRegistry", pm) -> None:
     """Cumulative GPU-busy seconds per engine: ``yunshu_gpu_busy_seconds_total`` (all runner
     slices) and ``yunshu_round_driver_busy_seconds_total``; idle fraction = 1 - rate() of the counter."""
     try:
-        from ..engine import get_engine, get_model_manager
-
-        for model_id, engine in _collect_engines(get_engine(), get_model_manager()):
+        for model_id, engine in _collect_engines(registry):
             fn = getattr(engine, "busy_snapshot", None)
             snap = fn() if callable(fn) else None
             if not snap:
@@ -564,12 +558,10 @@ def _populate_busy_metrics(pm) -> None:
         logger.debug("busy-time metrics population failed", exc_info=True)
 
 
-def _populate_memory_admission_metrics(pm) -> None:
+def _populate_memory_admission_metrics(registry: "EngineRegistry", pm) -> None:
     """Memory-admission gauges / counters of every loaded VLM-runner engine."""
     try:
-        from ..engine import get_engine, get_model_manager
-
-        for model_id, engine in _collect_engines(get_engine(), get_model_manager()):
+        for model_id, engine in _collect_engines(registry):
             fn = getattr(engine, "memory_admission_snapshot", None)
             snap = fn() if callable(fn) else None
             if not snap:
@@ -594,12 +586,10 @@ def _populate_memory_admission_metrics(pm) -> None:
         logger.debug("memory-admission metrics population failed", exc_info=True)
 
 
-def _populate_apc_metrics(pm) -> None:
+def _populate_apc_metrics(registry: "EngineRegistry", pm) -> None:
     """Prefix-cache (APC) gauges / counters of every loaded VLM-runner engine."""
     try:
-        from ..engine import get_engine, get_model_manager
-
-        for model_id, engine in _collect_engines(get_engine(), get_model_manager()):
+        for model_id, engine in _collect_engines(registry):
             snap_fn = getattr(engine, "apc_snapshot", None)
             snap = snap_fn() if callable(snap_fn) else None
             if not snap:
@@ -642,13 +632,12 @@ def _populate_apc_metrics(pm) -> None:
 @router.get("/kv-cache")
 async def kv_cache_stats(request: Request) -> dict[str, Any]:
     """KV prefix cache statistics."""
+    registry = request.app.state.registry
     _check_permission(request)
     from yunshu_engine.engine import Engine
 
-    from ..engine import get_engine, get_model_manager
-
     caches = []
-    manager = get_model_manager()
+    manager = registry.model_manager
     if manager is not None:
         for entry in manager.list_entries():
             if entry.is_loaded and isinstance(getattr(entry, "engine", None), Engine):
@@ -662,7 +651,7 @@ async def kv_cache_stats(request: Request) -> dict[str, Any]:
                     )
                     caches.append({"model_id": entry.model_id, "error": "unavailable"})
     else:
-        engine = get_engine()
+        engine = registry.get_engine()
         if engine and isinstance(engine, Engine):
             try:
                 caches.append(
@@ -676,11 +665,10 @@ async def kv_cache_stats(request: Request) -> dict[str, Any]:
 @router.get("/spec-decode")
 async def spec_decode_stats(request: Request) -> dict[str, Any]:
     """Speculative decoding: the draft kind each loaded engine runs and the driver's counters."""
+    registry = request.app.state.registry
     _check_permission(request)
     from yunshu_engine.engine import Engine
     from yunshu_engine.spec_metrics import snapshot as spec_snapshot
-
-    from ..engine import get_engine, get_model_manager
 
     def _spec_info(model_id: str, engine: Engine) -> dict:
         kind = getattr(getattr(engine, "_batch_runner", None), "draft_kind", None)
@@ -692,14 +680,14 @@ async def spec_decode_stats(request: Request) -> dict[str, Any]:
         }
 
     results = []
-    manager = get_model_manager()
+    manager = registry.model_manager
     if manager is not None:
         for entry in manager.list_entries():
             if entry.is_loaded and isinstance(getattr(entry, "engine", None), Engine):
                 results.append(_spec_info(entry.model_id, entry.engine))
     else:
         # Single-model mode: no manager; fall back to the lone engine.
-        engine = get_engine()
+        engine = registry.get_engine()
         if isinstance(engine, Engine):
             results.append(_spec_info(engine.model_name, engine))
     return {"models": results, "counters": spec_snapshot()["data"]}
@@ -708,10 +696,10 @@ async def spec_decode_stats(request: Request) -> dict[str, Any]:
 @router.get("/memory-guard")
 async def memory_guard_stats(request: Request) -> dict[str, Any]:
     """Memory admission statistics (holds, sheds, host pressure) of every loaded engine."""
+    registry = request.app.state.registry
     _check_permission(request)
-    from ..engine import get_engine, get_model_manager
 
-    engines = _collect_engines(get_engine(), get_model_manager())
+    engines = _collect_engines(registry)
     results = []
     for model_id, engine in engines:
         snapshot = getattr(engine, "memory_admission_snapshot", lambda: None)()
@@ -761,10 +749,10 @@ async def kernel_fallbacks(request: Request) -> dict[str, Any]:
 @router.get("/ssd-cache")
 async def ssd_cache_stats(request: Request) -> dict[str, Any]:
     """SSD KV cache statistics across all loaded engines."""
+    registry = request.app.state.registry
     _check_permission(request)
-    from ..engine import get_engine, get_model_manager
 
-    engines = _collect_engines(get_engine(), get_model_manager())
+    engines = _collect_engines(registry)
     results = []
     for model_id, engine in engines:
         ssd = None

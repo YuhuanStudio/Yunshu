@@ -18,6 +18,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.routers.embeddings import (
     EmbeddingRequest,
     _generate_embeddings,
@@ -225,26 +226,18 @@ class TestEmbeddingEngineResolution:
 
     async def test_no_engine_returns_none(self):
         """Should return None when no engine is available."""
-        with patch(
-            "yunshu_gateway.routers.embeddings.get_model_manager", return_value=None
-        ):
-            with patch(
-                "yunshu_gateway.routers.embeddings.get_engine", return_value=None
-            ):
-                result = await _resolve_embedding_engine("nonexistent")
+        with patch.object(registry(), "model_manager", None):
+            with patch.object(registry(), "engine", None):
+                result = await _resolve_embedding_engine(registry(), "nonexistent")
                 assert result is None
 
     async def test_single_engine_loaded(self):
         """Should return loaded single engine."""
         mock_engine = MagicMock()
         mock_engine.is_loaded = True
-        with patch(
-            "yunshu_gateway.routers.embeddings.get_model_manager", return_value=None
-        ):
-            with patch(
-                "yunshu_gateway.routers.embeddings.get_engine", return_value=mock_engine
-            ):
-                result = await _resolve_embedding_engine("any-model")
+        with patch.object(registry(), "model_manager", None):
+            with patch.object(registry(), "engine", mock_engine):
+                result = await _resolve_embedding_engine(registry(), "any-model")
                 assert result == mock_engine
 
 
@@ -256,7 +249,7 @@ def _setup_engine():
     """Set up a mock engine for endpoint tests."""
     os.environ["YUNSHU_AUTH_DISABLED"] = "true"
     from tests.support.engine_stub import loaded_engine
-    from yunshu_gateway.engine import set_engine
+    from tests.support.gateway_registry import set_engine
 
     engine = loaded_engine("test-embedding")
     set_engine(engine)

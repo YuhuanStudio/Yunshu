@@ -14,6 +14,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway import stored_responses
 from yunshu_gateway.routers import stream_ws
 from yunshu_gateway.streaming import ClosingStreamingResponse as StreamingResponse
@@ -21,6 +22,7 @@ from yunshu_gateway.streaming import ClosingStreamingResponse as StreamingRespon
 
 def test_responses_ws_store_false_failed_turn_keeps_last_good_response():
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(stream_ws.router)
     seq = iter(range(1, 100))
 

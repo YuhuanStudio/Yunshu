@@ -11,6 +11,7 @@ import types
 
 from fastapi import HTTPException
 
+from tests.support.gateway_registry import fake_request
 from yunshu_gateway.middleware.auth import _ErrorFormatter
 from yunshu_gateway.routers import (
     mcp as M,  # noqa: N812  # intentional short module alias
@@ -23,7 +24,9 @@ def _body(resp):
 
 def _req(path, raw=None):
     s = types.SimpleNamespace(rbac_key=None, role="admin")
-    r = types.SimpleNamespace(state=s, url=types.SimpleNamespace(path=path))
+    r = types.SimpleNamespace(
+        state=s, url=types.SimpleNamespace(path=path), app=fake_request().app
+    )
 
     async def _json():
         return raw

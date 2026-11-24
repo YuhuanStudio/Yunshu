@@ -37,6 +37,8 @@ _sys.path.insert(
 from bench_guard import CENSUS, bench_missing  # noqa: E402
 from m5_gpu_gate import inside_gpuq, m5_gpu_run_here  # noqa: E402
 
+from tests.support.gateway_registry import gateway_registry  # noqa: E402,F401
+
 
 @pytest.fixture(autouse=True)
 def _tiny_fixture_models_are_silu(request, monkeypatch):
@@ -126,7 +128,9 @@ def pytest_runtest_teardown(item, nextitem):
     if fn is not None:
         name = getattr(fn, "__module__", "") or ""
         if not name.startswith(("mlx_vlm", "yunshu_engine")):
-            problems.append(f"{item.nodeid} left a fake _causal_conv1d_decode on Qwen3_5GatedDeltaNet ({name!r})")
+            problems.append(
+                f"{item.nodeid} left a fake _causal_conv1d_decode on Qwen3_5GatedDeltaNet ({name!r})"
+            )
     leaked = _gateway_leaks(item)
     if leaked:
         problems.append(f"{item.nodeid} left gateway module attributes replaced (use monkeypatch): {', '.join(leaked)}")
@@ -243,11 +247,8 @@ def mock_engine():
 
 @pytest.fixture
 def set_engine(mock_engine):
-    """Set a mock engine as the global engine, yield it, then clear.
-
-    Uses the engine module's set_engine/get_engine pattern.
-    """
-    from yunshu_gateway.engine import set_engine as _set_engine
+    """Serve a mock engine from the test's registry, yield it, then clear."""
+    from tests.support.gateway_registry import set_engine as _set_engine
 
     _set_engine(mock_engine)
     yield mock_engine
@@ -277,26 +278,9 @@ def _restore_environment():
 
 
 @pytest.fixture(autouse=True)
-def _restore_gateway_engine_globals():
-    """The gateway keeps its engine and model manager in module globals (init_model_manager, set_engine).
-    A test that leaves a manager behind turned /health/ready into 503 for a later test that sets only an
-    engine (random-order seed 4244: test_readiness_probe_with_model)."""
-    import sys
-
-    mod = sys.modules.get("yunshu_gateway.engine")
-    names = ("_engine", "_display_model_id", "_model_manager")
-    saved = {n: getattr(mod, n) for n in names if hasattr(mod, n)} if mod else {}
-    yield
-    mod = sys.modules.get("yunshu_gateway.engine")
-    if mod is not None:
-        for n, v in saved.items():
-            setattr(mod, n, v)
-        if (
-            not saved
-        ):  # the module was first imported by this test: back to its import-time state
-            for n in names:
-                if hasattr(mod, n):
-                    setattr(mod, n, None)
+def _gateway_registry(gateway_registry):  # noqa: F811
+    """Each test serves from its own EngineRegistry (tests/support/gateway_registry.py); create_app() returns it."""
+    return gateway_registry
 
 
 @pytest.fixture(autouse=True)

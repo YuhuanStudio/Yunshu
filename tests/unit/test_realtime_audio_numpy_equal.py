@@ -14,6 +14,7 @@ import time
 
 import pytest
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.realtime import audio_codec
 from yunshu_gateway.routers.realtime import RealtimeSession
 
@@ -86,6 +87,7 @@ def test_g711_decode_matches_table_lookup():
     rng = random.Random(1)
     data = bytes(rng.randrange(256) for _ in range(5000))
     s = RealtimeSession.__new__(RealtimeSession)
+    s.registry = registry()
     for fn, table in (
         (audio_codec.decode_g711_ulaw, audio_codec.ulaw_table()),
         (audio_codec.decode_g711_alaw, audio_codec.alaw_table()),
@@ -107,6 +109,7 @@ def test_24k_to_8k_matches_including_leftover_and_extremes():
 def test_linear_resample_streaming_matches_across_chunks(rates):
     rng = random.Random(3)
     s = RealtimeSession.__new__(RealtimeSession)
+    s.registry = registry()
     ref_state = None
     for n in (1, 2, 3, 7, 441, 1000, 4410, 13):
         pcm = _pcm(rng, n, amp=20000)
@@ -122,6 +125,7 @@ def test_encode_output_audio_g711_matches_reference_end_to_end():
         ("g711_alaw", audio_codec.alaw_encode_lut),
     ):
         s = RealtimeSession.__new__(RealtimeSession)
+        s.registry = registry()
         pcm = _pcm(rng, 4803)
         lut = lut_getter()
         got, size = s._encode_output_audio(pcm, 24000, fmt)
@@ -136,6 +140,7 @@ def test_encode_output_audio_g711_matches_reference_end_to_end():
 def test_a_minute_of_audio_converts_in_well_under_a_second():
     pcm = b"\x10\x20" * (24000 * 60)
     s = RealtimeSession.__new__(RealtimeSession)
+    s.registry = registry()
     t0 = time.process_time()
     s._encode_output_audio(pcm, 24000, "g711_ulaw")
     s._encode_output_audio(b"\x10\x20" * (44100 * 60), 44100, "g711_alaw")

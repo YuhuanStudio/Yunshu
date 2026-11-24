@@ -12,6 +12,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from tests.support.engine_stub import loaded_engine
+from tests.support.gateway_registry import fake_request, registry
 from yunshu_gateway import streaming
 from yunshu_gateway.routers import anthropic, chat, responses  # noqa: F401
 from yunshu_gateway.token_budget import estimate_tools_tokens
@@ -60,7 +61,7 @@ class _Tok:
 @pytest.fixture
 def engine():
     os.environ["YUNSHU_AUTH_DISABLED"] = "true"
-    from yunshu_gateway.engine import set_engine
+    from tests.support.gateway_registry import set_engine
 
     eng = loaded_engine("claude-test", tokenizer=_Tok())
     set_engine(eng)
@@ -128,8 +129,8 @@ async def test_chat_vlm_path_guard_counts_native_tools(monkeypatch):
     engine._tokenizer = _Tok()
     engine._processor = None
     engine._config = {"max_position_embeddings": 100_000}
-    monkeypatch.setattr(chat, "get_engine", lambda: engine)
-    monkeypatch.setattr(chat, "get_model_manager", lambda: None)
+    monkeypatch.setattr(registry(), "engine", engine)
+    monkeypatch.setattr(registry(), "model_manager", None)
     monkeypatch.setattr(chat, "_vlm_renders_tools", lambda e: True)
     budgets: list[int] = []
     monkeypatch.setattr(
@@ -144,7 +145,7 @@ async def test_chat_vlm_path_guard_counts_native_tools(monkeypatch):
             tools=tools,
         )
         response = await chat._handle_vlm_chat(
-            req, [{"role": "user", "content": "hello"}], None
+            req, [{"role": "user", "content": "hello"}], fake_request()
         )
         await response.body_iterator.aclose()
     assert budgets[1] - budgets[0] >= 900

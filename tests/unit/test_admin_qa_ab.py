@@ -13,6 +13,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
 from yunshu_gateway.routers import admin_qa  # noqa: E402
@@ -25,6 +27,7 @@ AB = "ab-fixture"
 @pytest.fixture
 def client():
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(admin_qa.router, prefix="/v1")
     return TestClient(app)
 

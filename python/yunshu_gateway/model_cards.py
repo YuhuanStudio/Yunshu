@@ -5,10 +5,12 @@ from __future__ import annotations
 import logging
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from yunshu_engine.model_card import ModelCard, build_model_card
 
-from .engine import get_display_model_id, get_engine, get_model_manager
+if TYPE_CHECKING:
+    from .registry import EngineRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -42,12 +44,14 @@ def entry_card(entry) -> ModelCard:
     )
 
 
-def engine_card(model_id: str | None = None) -> ModelCard | None:
+def engine_card(
+    registry: EngineRegistry, model_id: str | None = None
+) -> ModelCard | None:
     """The single loaded engine's card, or None when nothing is loaded."""
-    engine = get_engine()
+    engine = registry.get_engine()
     if not (engine and engine.is_loaded):
         return None
-    mid = model_id or get_display_model_id() or engine.model_name
+    mid = model_id or registry.display_model_id or engine.model_name
     load_time = getattr(engine, "_load_time", None) or getattr(
         engine, "load_time", None
     )
@@ -65,27 +69,27 @@ def engine_card(model_id: str | None = None) -> ModelCard | None:
     )
 
 
-def all_cards() -> list[ModelCard]:
-    manager = get_model_manager()
+def all_cards(registry: EngineRegistry) -> list[ModelCard]:
+    manager = registry.model_manager
     if manager is not None:
         return [entry_card(e) for e in manager.list_entries()]
-    card = engine_card()
+    card = engine_card(registry)
     return [card] if card else []
 
 
-def find_card(model_id: str) -> ModelCard | None:
+def find_card(registry: EngineRegistry, model_id: str) -> ModelCard | None:
     """Resolve ``model_id`` the way inference does; None when unknown."""
-    manager = get_model_manager()
+    manager = registry.model_manager
     if manager is not None:
         entry = manager.get_entry(manager.resolve_model_id(model_id) or model_id)
         return entry_card(entry) if entry is not None else None
-    engine = get_engine()
+    engine = registry.get_engine()
     if not (engine and engine.is_loaded):
         return None
-    served = get_display_model_id() or getattr(engine, "model_name", None)
+    served = registry.display_model_id or getattr(engine, "model_name", None)
     resolver = getattr(engine, "resolve_model_id", None)
     known = (callable(resolver) and bool(resolver(model_id))) or model_id in (
         served,
         str(served).rsplit("/", 1)[-1],
     )
-    return engine_card(model_id if known else None) if known else None
+    return engine_card(registry, model_id if known else None) if known else None

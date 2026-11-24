@@ -15,6 +15,7 @@ OpenAI API contract. Matryoshka dimension truncation is supported via the
 
 import logging
 import math
+from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -23,9 +24,11 @@ from pydantic import BaseModel, model_validator
 from yunshu_engine import settings
 
 from ..auth_guard import check_permission as _check_permission
-from ..engine import get_engine, get_model_manager
 from ._limits import require_text
 from .models import _check_model_access
+
+if TYPE_CHECKING:
+    from ..registry import EngineRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -195,12 +198,13 @@ def messages_to_item(messages: list[dict]) -> dict:
 @router.post("/embeddings", response_model=None)
 async def create_embedding(req: EmbeddingRequest, request: Request):
     """Generate embeddings for the given input text(s)."""
+    registry = request.app.state.registry
     _check_permission(request, "can_infer")
     _check_model_access(request, req.model)
-    return JSONResponse(await _embed_and_format(req))
+    return JSONResponse(await _embed_and_format(registry, req))
 
 
-async def _embed_and_format(req: EmbeddingRequest) -> dict:
+async def _embed_and_format(registry: EngineRegistry, req: EmbeddingRequest) -> dict:
     """Validate → resolve engine → embed → format an OpenAI embeddings dict.
 
     Auth-free core shared by the /v1/embeddings endpoint (which authorizes
@@ -236,7 +240,7 @@ async def _embed_and_format(req: EmbeddingRequest) -> dict:
     # (the text path below re-resolves from the manager's cache — cheap).
     from yunshu_engine.vl_embedding_engine import VLEmbeddingEngine
 
-    _vl = await _resolve_embedding_engine(req.model)
+    _vl = await _resolve_embedding_engine(registry, req.model)
     if isinstance(_vl, VLEmbeddingEngine):
         return await _embed_multimodal(req, _vl)
     if req.messages is not None or any(
@@ -266,7 +270,7 @@ async def _embed_and_format(req: EmbeddingRequest) -> dict:
         # distinguish "model not found" (404, matching the string-input path at
         # L203) from "model found but has no tokenizer" (400). The old `... if req.model
         # else None` collapsed a missing/unknown model into a misleading 400.
-        _eng = await _resolve_embedding_engine(req.model)
+        _eng = await _resolve_embedding_engine(registry, req.model)
         if _eng is None:
             raise HTTPException(
                 status_code=404, detail=f"Embedding model '{req.model}' not found"
@@ -297,7 +301,7 @@ async def _embed_and_format(req: EmbeddingRequest) -> dict:
                         status_code=422,
                         detail=f"input[{i}][{j}] is not an integer token id",
                     )
-        _eng = await _resolve_embedding_engine(req.model)
+        _eng = await _resolve_embedding_engine(registry, req.model)
         if _eng is None:
             raise HTTPException(
                 status_code=404, detail=f"Embedding model '{req.model}' not found"
@@ -342,7 +346,7 @@ async def _embed_and_format(req: EmbeddingRequest) -> dict:
         )
 
     # Resolve embedding engine
-    engine = await _resolve_embedding_engine(req.model)
+    engine = await _resolve_embedding_engine(registry, req.model)
     if engine is None:
         raise HTTPException(
             status_code=404,
@@ -602,11 +606,11 @@ def _record_embedding_metrics(prompt_tokens: int) -> None:
         pass
 
 
-async def _resolve_embedding_engine(model_id: str):
+async def _resolve_embedding_engine(registry: EngineRegistry, model_id: str):
     """Find an embedding engine for the given model."""
 
     # Try model manager first
-    manager = get_model_manager()
+    manager = registry.model_manager
     if manager is not None:
         # Direct lookup
         entry = manager.get_entry(model_id)
@@ -629,7 +633,7 @@ async def _resolve_embedding_engine(model_id: str):
             return None
 
     # Single engine
-    engine = get_engine()
+    engine = registry.get_engine()
     if engine and engine.is_loaded:
         return engine
 

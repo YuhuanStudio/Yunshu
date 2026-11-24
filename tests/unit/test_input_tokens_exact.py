@@ -13,6 +13,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway import conversations_store as cs
 from yunshu_gateway import stored_responses
 from yunshu_gateway.routers import anthropic as A  # noqa: N812
@@ -77,12 +78,13 @@ WEATHER_CHAT = {
 @pytest.fixture
 def client(monkeypatch, tmp_path):
     monkeypatch.setattr(R, "_check_permission", lambda request, perm: None)
-    monkeypatch.setattr(T, "_resolve_tokenizer", lambda model: FakeTok())
-    monkeypatch.setattr(R, "get_engine", lambda: NativeEngine())
+    monkeypatch.setattr(T, "_resolve_tokenizer", lambda _r, model: FakeTok())
+    monkeypatch.setattr(registry(), "engine", NativeEngine())
     monkeypatch.setenv("YUNSHU_CONVERSATIONS_DIR", str(tmp_path / "convs"))
     cs.reset_store()
     stored_responses.clear_stored_responses()
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(R.router, prefix="/v1")
     yield TestClient(app)
     cs.reset_store()
@@ -174,11 +176,12 @@ def test_bad_bodies_are_400(client):
 def aclient(monkeypatch):
     monkeypatch.setattr(A, "_check_permission", lambda request, perm: None)
 
-    async def resolve(model):
+    async def resolve(_r, model):
         return NativeEngine()
 
     monkeypatch.setattr(A, "_resolve_engine", resolve)
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(A.router, prefix="/v1")
     return TestClient(app)
 

@@ -28,10 +28,10 @@ TEXT = (
 async def run(args):
     import mlx.core as mx
 
-    from yunshu_engine.arch.qwen4 import mtp as qwen4_mtp
     from yunshu_engine import settings
-    from yunshu_engine.types import EngineConfig
+    from yunshu_engine.arch.qwen4 import mtp as qwen4_mtp
     from yunshu_engine.engine import Engine
+    from yunshu_engine.types import EngineConfig
 
     settings.set_override("YUNSHU_APC_MEMORY_GB", 1.0)
     settings.set_override("YUNSHU_DRAFT", "mtp")

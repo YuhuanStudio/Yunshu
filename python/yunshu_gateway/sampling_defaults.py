@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from yunshu_engine.sampling_defaults import (  # noqa: F401
     _CACHE,
@@ -17,23 +17,21 @@ from yunshu_engine.sampling_defaults import (  # noqa: F401
     read_generation_config,
 )
 
+if TYPE_CHECKING:
+    from .registry import EngineRegistry
+
 logger = logging.getLogger(__name__)
 
 
-def model_path_for(model: str | None) -> str | None:
+def model_path_for(registry: EngineRegistry, model: str | None) -> str | None:
     """The directory of the model a request will be served by, without loading anything."""
     try:
-        from . import engine as engine_mod
-        from .engine import get_model_manager
-
-        manager = get_model_manager()
+        manager = registry.model_manager
         if manager is not None and model:
             entry = manager.get_entry(model)
             if entry is not None and getattr(entry, "model_path", None):
                 return as_dir(entry.model_path)
-        eng = getattr(
-            engine_mod, "_engine", None
-        )  # not get_engine(): no lease side effects
+        eng = registry.engine  # not get_engine(): no lease side effects
         if eng is not None:
             for attr in ("_model_path", "model_path", "model_name"):
                 v = getattr(eng, attr, None)
@@ -100,7 +98,9 @@ def request_mode(req: Any, model_path: str | None) -> tuple[str, str]:
     return default_mode(model_path), "model_default"
 
 
-def resolve_sampling(req: Any, model: str | None = None) -> None:
+def resolve_sampling(
+    registry: EngineRegistry, req: Any, model: str | None = None
+) -> None:
     """Fill every sampling field of a request model that the request left out (``None``)."""
     fields = [f for f in _GC_KEYS if hasattr(req, f)]
     values = {f: getattr(req, f) for f in fields}
@@ -111,7 +111,7 @@ def resolve_sampling(req: Any, model: str | None = None) -> None:
             None,
         )
         return
-    path = model_path_for(model or getattr(req, "model", None))
+    path = model_path_for(registry, model or getattr(req, "model", None))
     mode, why = request_mode(req, path)
     report = fill_sampling(values, path, mode)
     for f, v in values.items():

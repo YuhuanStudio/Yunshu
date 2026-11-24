@@ -10,6 +10,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from tests.support.harness_path import use_harness
 from yunshu_engine import settings
 from yunshu_gateway.routers import tavily
@@ -75,6 +76,7 @@ def srv():
 @pytest.fixture
 def client(srv):
     app = FastAPI()
+    app.state.registry = registry()
     app.state.tavily_service = srv
     app.include_router(tavily.router)
     with TestClient(app) as client:

@@ -9,6 +9,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_engine import settings
 from yunshu_gateway.middleware.auth import AuthMiddleware
 from yunshu_gateway.routers import yunshu as yunshu_router
@@ -58,6 +59,7 @@ def keystore(tmp_path, monkeypatch):
 
 def _client() -> TestClient:
     app = FastAPI()
+    app.state.registry = registry()
     app.add_middleware(AuthMiddleware)
     app.include_router(yunshu_router.router, prefix="/v1")
     return TestClient(app)

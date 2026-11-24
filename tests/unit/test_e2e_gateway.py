@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.support.engine_stub import loaded_engine, unloaded_engine
-from yunshu_gateway import engine as engine_mod
+from tests.support.gateway_registry import registry
 from yunshu_gateway.main import create_app
 
 
@@ -47,9 +47,9 @@ def _env_fast_drain(monkeypatch):
     monkeypatch.delenv("DEFAULT_MODEL", raising=False)
     monkeypatch.delenv("YUNSHU_MULTI_MODEL", raising=False)
     # Reset engine state before each test to prevent cross-contamination
-    engine_mod._engine = None
+    registry().engine = None
     yield
-    engine_mod._engine = None
+    registry().engine = None
 
 
 @pytest.fixture
@@ -63,7 +63,7 @@ def app_client():
 class TestE2EGateway:
     def test_health_with_engine(self):
         """Health endpoint shows engine loaded."""
-        engine_mod._engine = _make_engine()
+        registry().engine = _make_engine()
         app = create_app()
         with TestClient(app) as client:
             resp = client.get("/health")
@@ -73,7 +73,7 @@ class TestE2EGateway:
 
     def test_models_lists_loaded(self):
         """Models endpoint lists loaded model."""
-        engine_mod._engine = _make_engine()
+        registry().engine = _make_engine()
         app = create_app()
         with TestClient(app) as client:
             resp = client.get("/v1/models")
@@ -88,7 +88,7 @@ class TestE2EGateway:
         Single-model mode serves the loaded model under any requested name, so
         a model-name mismatch is not an error; an unloaded engine is.
         """
-        engine_mod._engine = unloaded_engine()  # no model loaded
+        registry().engine = unloaded_engine()  # no model loaded
         app = create_app()
         with TestClient(app) as client:
             resp = client.post(
@@ -194,7 +194,7 @@ class TestE2EGateway:
 
     def test_models_detail(self):
         """Get model by ID returns model info."""
-        engine_mod._engine = _make_engine()
+        registry().engine = _make_engine()
         app = create_app()
         with TestClient(app) as client:
             resp = client.get("/v1/models/test-model")
@@ -204,7 +204,7 @@ class TestE2EGateway:
 
     def test_models_detail_404(self):
         """Get unknown model by ID returns 404."""
-        engine_mod._engine = _make_engine()
+        registry().engine = _make_engine()
         app = create_app()
         with TestClient(app) as client:
             resp = client.get("/v1/models/nonexistent")

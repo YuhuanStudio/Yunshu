@@ -8,6 +8,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_console.app import ConsoleStaticFiles
 
 PUBLIC = Path(__file__).resolve().parents[2] / "frontend" / "public"
@@ -26,6 +27,7 @@ def _client(tmp_path):
     ):
         shutil.copy(PUBLIC / name, console / name)
     app = FastAPI()
+    app.state.registry = registry()
     app.mount("/console", ConsoleStaticFiles(console), name="console")
     return TestClient(app)
 

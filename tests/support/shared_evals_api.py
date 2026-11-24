@@ -10,6 +10,7 @@ import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway import evals_runner, files_store
 from yunshu_gateway.routers import evals, files
 
@@ -30,6 +31,7 @@ def env(tmp_path, monkeypatch):
         await evals_runner.stop()
 
     app = FastAPI(lifespan=lifespan)
+    app.state.registry = registry()
     app.include_router(evals.router, prefix="/v1")
     app.include_router(files.router, prefix="/v1")
 

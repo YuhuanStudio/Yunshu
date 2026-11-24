@@ -6,15 +6,17 @@ import logging
 import os
 import time
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from yunshu_engine.model_discovery import model_type_of
 from yunshu_engine.model_manager import ModelType, model_kind
 from yunshu_engine.request_tracker import get_request_tracker
 from yunshu_engine.units import put_gb
 
-from ...engine import get_display_model_id, get_engine, get_model_manager
 from ...x_yunshu import progress_payload, registry, served_model
+
+if TYPE_CHECKING:
+    from ...registry import EngineRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -71,8 +73,8 @@ def _weights_gb(model_path: str | None) -> float | None:
     return _WEIGHT_GB[model_path]
 
 
-def _models() -> list[dict[str, Any]]:
-    manager = get_model_manager()
+def _models(engine_registry: EngineRegistry) -> list[dict[str, Any]]:
+    manager = engine_registry.model_manager
     rows: list[dict[str, Any]] = []
     if manager is not None:
         now = time.monotonic()
@@ -102,12 +104,14 @@ def _models() -> list[dict[str, Any]]:
                 }
             )
         return rows
-    engine = get_engine()
+    engine = engine_registry.get_engine()
     if engine is not None:
         rows.append(
             {
-                "id": get_display_model_id() or getattr(engine, "model_name", None),
-                "model": get_display_model_id() or getattr(engine, "model_name", None),
+                "id": engine_registry.display_model_id
+                or getattr(engine, "model_name", None),
+                "model": engine_registry.display_model_id
+                or getattr(engine, "model_name", None),
                 "unload_in_flight_policy": "unsupported",
                 "kind": model_kind(
                     model_type_of(path)
@@ -126,13 +130,13 @@ def _models() -> list[dict[str, Any]]:
     return rows
 
 
-def _requests() -> list[dict[str, Any]]:
+def _requests(engine_registry: EngineRegistry) -> list[dict[str, Any]]:
     tracker = get_request_tracker()
     out = []
     for info in registry.active():
         row = progress_payload(info)
         alias = getattr(info.gen, "model", None) or info.model
-        row["model"] = served_model(alias)
+        row["model"] = served_model(engine_registry, alias)
         if alias and alias != row["model"]:
             row["model_alias"] = alias
         row["path"] = info.path
@@ -153,7 +157,7 @@ def _requests() -> list[dict[str, Any]]:
                     "request_id": gen.client_request_id or gen.request_id,
                     "engine_request_id": gen.request_id,
                     "phase": "running",
-                    "model": served_model(gen.model),
+                    "model": served_model(engine_registry, gen.model),
                     "elapsed_s": round(gen.elapsed_s, 2),
                 }
             )
@@ -168,7 +172,7 @@ def _orphans() -> dict[str, Any]:
     return get_registry().stats()
 
 
-def _gpu_busy() -> dict[str, Any]:
+def _gpu_busy(engine_registry: EngineRegistry) -> dict[str, Any]:
     """Cumulative GPU-busy seconds and idle fraction per loaded engine (the idle fraction is
     since the runner was built; take two ``busy_seconds`` samples for a window). An engine that
     does not account busy time is absent, not zero."""
@@ -176,7 +180,7 @@ def _gpu_busy() -> dict[str, Any]:
 
     out: dict[str, Any] = {}
     try:
-        for model_id, engine in _collect_engines(get_engine(), get_model_manager()):
+        for model_id, engine in _collect_engines(engine_registry):
             fn = getattr(engine, "busy_snapshot", None)
             snap = fn() if callable(fn) else None
             if snap:

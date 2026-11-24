@@ -14,6 +14,7 @@ import uvicorn
 from fastapi import FastAPI, Request, WebSocket
 from starlette.responses import JSONResponse, StreamingResponse
 
+from tests.support.gateway_registry import registry
 from yunshu_console.app import create_app
 from yunshu_console.poller import FIELDS
 from yunshu_console.store import HistoryStore
@@ -22,6 +23,7 @@ from yunshu_console.store import HistoryStore
 def fake_engine() -> tuple[FastAPI, dict]:
     log: dict = {"finished_stream": False, "bodies": [], "headers": []}
     app = FastAPI()
+    app.state.registry = registry()
 
     @app.get("/v1/echo")
     async def echo(request: Request):

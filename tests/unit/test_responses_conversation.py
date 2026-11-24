@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway import conversations_store as cs
 from yunshu_gateway.routers import conversations as conv_router
 from yunshu_gateway.routers import responses as resp_mod
@@ -72,6 +73,7 @@ def env(tmp_path, monkeypatch):
     inner = Inner()
     monkeypatch.setattr(resp_mod, "create_response", inner)
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(resp_mod.router, prefix="/v1")
     app.include_router(conv_router.router, prefix="/v1")
     client = TestClient(app)

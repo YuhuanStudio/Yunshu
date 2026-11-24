@@ -3,7 +3,7 @@
 from fastapi.testclient import TestClient
 
 from tests.support.engine_stub import loaded_engine, result
-from yunshu_gateway.engine import set_engine
+from tests.support.gateway_registry import set_engine
 
 
 def test_nonstream_logprobs_reach_the_output_text_part(monkeypatch):

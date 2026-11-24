@@ -33,20 +33,20 @@ async def main() -> int:
     import httpx
 
     from yunshu_engine.engine import Engine
-    from yunshu_gateway.engine import set_engine
     from yunshu_gateway.main import create_app
     from yunshu_gateway.streaming import get_max_context_window
 
     eng = Engine(MODEL, text_mode=True)
     await eng.start()
-    set_engine(eng)
+    app = create_app()
+    app.state.registry.set_engine(eng)
 
     max_ctx = get_max_context_window(MODEL, eng) or 32768
 
     checks: dict[str, bool] = {}
     detail: list[str] = []
     try:
-        transport = httpx.ASGITransport(app=create_app())
+        transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(
             transport=transport, base_url="http://test", timeout=120
         ) as client:
@@ -87,7 +87,7 @@ async def main() -> int:
                 r2.status_code == 200
             )
     finally:
-        set_engine(None)
+        app.state.registry.set_engine(None)
         await eng.stop()
 
     for k, v in checks.items():

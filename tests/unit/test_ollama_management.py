@@ -7,6 +7,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway import ollama_models as om
 from yunshu_gateway.routers import ollama
 
@@ -43,12 +44,13 @@ def managed(monkeypatch, tmp_path):
         unregister_model=lambda name: entries.pop(name, None),
         unload_model=AsyncMock(return_value=False),
     )
-    monkeypatch.setattr(om, "get_model_manager", lambda: manager)
+    monkeypatch.setattr(registry(), "model_manager", manager)
     monkeypatch.setattr(om.paths, "models_dir", lambda: tmp_path)
     monkeypatch.setattr(
         "yunshu_gateway.routers.models._check_permission", lambda *a: None
     )
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(ollama.router)
     return TestClient(app), entries, manager
 

@@ -78,11 +78,11 @@ class Census:
 
 
 def install(C: Census) -> None:
-    from yunshu_engine.blocks.mlp import DenseMLP, RoutedMoE
-    from yunshu_engine.arch.qwen4.kernels.tf_flash_next import hc as tf_hc
-    from yunshu_engine.arch.qwen4.family import qwen4_first_module
-    from yunshu_engine.round_driver import driver as drv
     from yunshu_engine.arch.qwen4 import flashnext as fn
+    from yunshu_engine.arch.qwen4.family import qwen4_first_module
+    from yunshu_engine.arch.qwen4.kernels.tf_flash_next import hc as tf_hc
+    from yunshu_engine.blocks.mlp import DenseMLP, RoutedMoE
+    from yunshu_engine.round_driver import driver as drv
 
     orig_forward = fn.FlashNextBatch.forward
 
@@ -214,8 +214,8 @@ def install(C: Census) -> None:
 
 async def run(args) -> int:
     from yunshu_engine import gpu_window, settings
-    from yunshu_engine.types import EngineConfig
     from yunshu_engine.engine import Engine
+    from yunshu_engine.types import EngineConfig
 
     lib = gpu_window._lib()
     if lib is None or not hasattr(lib, "metalrt_profile"):

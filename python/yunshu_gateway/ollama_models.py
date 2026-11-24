@@ -15,8 +15,6 @@ from fastapi import HTTPException
 
 from yunshu_engine import paths
 
-from .engine import get_model_manager
-
 _LOCK = asyncio.Lock()
 _PREFIX = ".ollama--"
 
@@ -47,10 +45,11 @@ def model_link(name: str) -> Path:
 
 
 def manager_for(request, permission):
+    registry = request.app.state.registry
     from .auth_guard import check_permission as _check_permission
 
     _check_permission(request, permission)
-    manager = get_model_manager()
+    manager = registry.model_manager
     if manager is None:
         raise HTTPException(
             400, "Model management requires --models-dir (multi-model mode)"

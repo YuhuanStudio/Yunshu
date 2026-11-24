@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.gateway_registry import registry
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python"))
 
@@ -275,6 +277,7 @@ def test_effective_settings_route_exists_in_the_real_gateway_router_and_the_serv
         monkeypatch.delenv(k)
     monkeypatch.setenv("YUNSHU_AUTH_TOKEN", "t0-admin-token")
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(yunshu_router.router, prefix="/v1")
     client = TestClient(app)
     path = "/v1/yunshu/config"

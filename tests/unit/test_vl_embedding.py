@@ -10,6 +10,7 @@ import json
 
 import pytest
 
+from tests.support.gateway_registry import fake_request
 from yunshu_engine.model_manager import ModelType, _detect_model_type
 from yunshu_engine.vl_embedding_engine import VLEmbeddingEngine, _normalize_item
 
@@ -215,7 +216,7 @@ async def test_rerank_multimodal_rejected_on_cosine_fallback(monkeypatch):
     class _PlainEngine:
         is_loaded = True
 
-    async def _fake_resolve(_model):
+    async def _fake_resolve(_r, _model):
         return _PlainEngine()
 
     monkeypatch.setattr(scoring, "_resolve_engine", _fake_resolve)
@@ -227,6 +228,7 @@ async def test_rerank_multimodal_rejected_on_cosine_fallback(monkeypatch):
         # minimal stand-in for fastapi Request used by the permission checks
         headers: dict = {}
         state = type("S", (), {})()
+        app = fake_request().app
 
     monkeypatch.setattr(scoring, "_check_permission", lambda *a, **k: None)
     monkeypatch.setattr(scoring, "_check_model_access", lambda *a, **k: None)

@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import inspect
 
+from tests.support.gateway_registry import registry
+
 
 def test_shutdown_waits_for_live_counter(monkeypatch):
     """A request in flight at shutdown holds the drain until it ends or the timeout passes."""
@@ -24,8 +26,8 @@ def test_shutdown_waits_for_live_counter(monkeypatch):
     from yunshu_gateway.main import app
 
     monkeypatch.setattr(lf, "DEFAULT_MODEL", None)
-    monkeypatch.setattr(lf, "get_engine", lambda: None)  # never stop another test's engine
-    monkeypatch.setattr(lf, "get_model_manager", lambda: None)
+    monkeypatch.setattr(registry(), "engine", None)  # never stop another test's engine
+    monkeypatch.setattr(registry(), "model_manager", None)
     monkeypatch.setenv("YUNSHU_OMNI_PRELOAD", "0")
     monkeypatch.setenv("YUNSHU_DRAIN_TIMEOUT", "0.4")
     seen = {}

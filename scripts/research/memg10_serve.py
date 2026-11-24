@@ -46,6 +46,7 @@ def flag_reader(path: str):
 
 def install() -> dict:
     import mlx.core as mx
+
     from yunshu_engine.round_driver import driver
 
     counter = {"tokens": 0, "last": 0, "clears": 0}

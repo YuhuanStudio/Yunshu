@@ -10,6 +10,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.gateway_registry import registry
 from yunshu_gateway.routers import omni
 
 
@@ -22,6 +23,7 @@ def _reset_engine():
 
 def _app() -> FastAPI:
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(omni.router)
     return app
 
@@ -57,7 +59,7 @@ class _FakeOmni:
 
 
 def test_unknown_voice_returns_400(monkeypatch):
-    monkeypatch.setattr(omni, "_get_omni_engine", lambda: _FakeOmni())
+    monkeypatch.setattr(omni, "_get_omni_engine", lambda _r: _FakeOmni())
     client = TestClient(_app())
     r = client.post("/v1/omni/speech/stream", json={"text": "hi", "speaker": "bogus"})
     assert r.status_code == 400
@@ -67,14 +69,14 @@ def test_unknown_voice_returns_400(monkeypatch):
 
 
 def test_valid_voice_passes_validation(monkeypatch):
-    monkeypatch.setattr(omni, "_get_omni_engine", lambda: _FakeOmni())
+    monkeypatch.setattr(omni, "_get_omni_engine", lambda _r: _FakeOmni())
     client = TestClient(_app())
     r = client.post("/v1/omni/speech/stream", json={"text": "hi", "speaker": "chelsie"})
     assert r.status_code == 200  # validation passed → SSE stream opened
 
 
 def test_no_speaker_skips_validation(monkeypatch):
-    monkeypatch.setattr(omni, "_get_omni_engine", lambda: _FakeOmni())
+    monkeypatch.setattr(omni, "_get_omni_engine", lambda _r: _FakeOmni())
     client = TestClient(_app())
     r = client.post("/v1/omni/speech/stream", json={"text": "hi"})
     assert r.status_code == 200  # no speaker → default, no 400
@@ -85,7 +87,7 @@ def test_preload_noop_without_model(monkeypatch):
     import asyncio
 
     monkeypatch.delenv("YUNSHU_OMNI_MODEL", raising=False)
-    asyncio.run(omni.preload_and_warmup())
+    asyncio.run(omni.preload_and_warmup(registry()))
     assert omni._omni_engine is None  # never touched the 22GB load path
 
 
@@ -95,7 +97,7 @@ def test_preload_respects_optout(monkeypatch):
 
     monkeypatch.setenv("YUNSHU_OMNI_MODEL", "/nonexistent/model")
     monkeypatch.setenv("YUNSHU_OMNI_PRELOAD", "0")
-    asyncio.run(omni.preload_and_warmup())
+    asyncio.run(omni.preload_and_warmup(registry()))
     assert omni._omni_engine is None  # opt-out honored before any load attempt
 
 
@@ -121,7 +123,7 @@ def test_cache_store_header_reaches_the_engine_stream(monkeypatch):
             return
             yield
 
-    monkeypatch.setattr(omni, "_get_omni_engine", lambda: Spy())
+    monkeypatch.setattr(omni, "_get_omni_engine", lambda registry: Spy())
     client = TestClient(_app())
     for headers in ({}, {"X-Yunshu-Cache-Store": "off"}, {"X-Yunshu-Cache-Store": "on"}):
         assert client.post("/v1/omni/speech/stream", json={"text": "hi"}, headers=headers).status_code == 200

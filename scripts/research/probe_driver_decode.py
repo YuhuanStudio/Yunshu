@@ -7,7 +7,6 @@ anything runs), sampling / evaluation, and the MTP head's absorb and draft.
     python scripts/research/probe_driver_decode.py <ckpt> --rows 8 --steps 40
 """
 
-from yunshu_engine.round_driver.layer import build_layer
 import argparse
 import json
 import statistics
@@ -16,6 +15,8 @@ import time
 from pathlib import Path
 
 import mlx.core as mx
+
+from yunshu_engine.round_driver.layer import build_layer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))

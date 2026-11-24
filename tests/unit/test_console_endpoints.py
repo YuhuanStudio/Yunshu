@@ -13,12 +13,11 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
+from tests.support.gateway_registry import registry
 from yunshu_engine import settings
 from yunshu_engine.batch_runner import RunStats
 from yunshu_gateway import history, memory_ledger, x_yunshu
 from yunshu_gateway.routers import yunshu as yunshu_router
-from yunshu_gateway.routers.yunshu import snapshot as yunshu_snapshot
-from yunshu_gateway.routers.yunshu import status as yunshu_status
 
 
 @pytest.fixture(autouse=True)
@@ -33,6 +32,7 @@ def _clean():
 
 def _app() -> FastAPI:
     app = FastAPI()
+    app.state.registry = registry()
     app.include_router(yunshu_router.router, prefix="/v1")
     return app
 
@@ -477,9 +477,11 @@ async def test_poll_cost_is_small(capsys, monkeypatch):
     results = {}
     async with _client() as c:
         for path in PATHS + ["/v1/yunshu/history?step=60", "/v1/yunshu/status"]:
-            manager = (lambda: fake_mgr) if path.endswith("/memory") else (lambda: None)
-            monkeypatch.setattr(yunshu_snapshot, "get_model_manager", manager)
-            monkeypatch.setattr(yunshu_status, "get_model_manager", manager)
+            monkeypatch.setattr(
+                registry(),
+                "model_manager",
+                fake_mgr if path.endswith("/memory") else None,
+            )
             await c.get(path)
             n = 30
             t0 = time.perf_counter()

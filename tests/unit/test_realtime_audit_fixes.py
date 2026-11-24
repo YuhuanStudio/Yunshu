@@ -12,6 +12,7 @@ import pytest
 from starlette.websockets import WebSocketDisconnect
 
 import yunshu_gateway.routers.realtime as rt
+from tests.support.gateway_registry import registry
 from yunshu_gateway.realtime import client_secrets as rs
 from yunshu_gateway.realtime import session_config, wire_ga
 from yunshu_gateway.realtime.webrtc import ChannelSocket, _AudioMessage
@@ -25,7 +26,7 @@ def _loud(ms: int, level: int = 16000) -> bytes:
 def _session(**td):
     ws = MagicMock()
     ws.send_json = AsyncMock()
-    s = rt.RealtimeSession(ws)
+    s = rt.RealtimeSession(ws, registry())
     sent: list[dict] = []
 
     async def send_event(ev):
@@ -177,7 +178,7 @@ async def test_malformed_and_binary_frames_get_an_error_and_the_session_lives():
         return f
 
     ws.receive_text = receive
-    s = rt.RealtimeSession(ws)
+    s = rt.RealtimeSession(ws, registry())
     await s.run()
     types = [c.args[0]["type"] for c in ws.send_json.await_args_list]
     assert types.count("error") >= 4  # one per bad frame
@@ -202,7 +203,7 @@ async def test_a_crashing_handler_does_not_end_the_session():
         return f
 
     ws.receive_text = receive
-    s = rt.RealtimeSession(ws)
+    s = rt.RealtimeSession(ws, registry())
     s._handle_event = AsyncMock(side_effect=[RuntimeError("x"), None])
     await s.run()
     assert s._handle_event.await_count == 2
@@ -233,13 +234,18 @@ def test_webrtc_feed_keeps_session_update_with_audio_config_a_control_event():
 @pytest.mark.asyncio
 async def test_binding_carries_key_model_and_kind(monkeypatch):
     engine = SimpleNamespace(is_loaded=True)
-    import yunshu_gateway.engine as eng
 
-    monkeypatch.setattr(eng, "get_engine", lambda: None)
-    monkeypatch.setattr(eng, "get_engine_for_model", AsyncMock(return_value=engine))
+    monkeypatch.setattr(registry(), "engine", None)
+    monkeypatch.setattr(
+        registry(), "get_engine_for_model", AsyncMock(return_value=engine)
+    )
     principal = SimpleNamespace(key_id="key_1")
     b = await rt.resolve_binding(
-        principal=principal, secret=None, model="gpt-realtime", intent="transcription"
+        registry(),
+        principal=principal,
+        secret=None,
+        model="gpt-realtime",
+        intent="transcription",
     )
     s, _ = _session()
     b.apply(s)
@@ -249,7 +255,9 @@ async def test_binding_carries_key_model_and_kind(monkeypatch):
     sec = rs.mint(
         {"model": "alias-model", "voice": "alloy"}, "realtime", 60, key_id="key_2"
     )
-    b2 = await rt.resolve_binding(principal=None, secret=sec, model=None, intent=None)
+    b2 = await rt.resolve_binding(
+        registry(), principal=None, secret=sec, model=None, intent=None
+    )
     s2, _ = _session()
     b2.apply(s2)
     assert (
@@ -261,14 +269,15 @@ async def test_binding_carries_key_model_and_kind(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_binding_unknown_model_is_a_404(monkeypatch):
-    import yunshu_gateway.engine as eng
 
-    monkeypatch.setattr(eng, "get_engine", lambda: None)
+    monkeypatch.setattr(registry(), "engine", None)
     monkeypatch.setattr(
-        eng, "get_engine_for_model", AsyncMock(side_effect=KeyError("m"))
+        registry(), "get_engine_for_model", AsyncMock(side_effect=KeyError("m"))
     )
     with pytest.raises(rt.SessionBindError) as exc:
-        await rt.resolve_binding(principal=None, secret=None, model="nope", intent=None)
+        await rt.resolve_binding(
+            registry(), principal=None, secret=None, model="nope", intent=None
+        )
     assert exc.value.status == 404 and exc.value.error["code"] == "model_not_found"
 
 
@@ -485,7 +494,7 @@ async def test_cancel_is_not_queued_behind_slow_audio_processing():
         raise Disc()
 
     ws.receive_text = receive_text
-    s = rt.RealtimeSession(ws)
+    s = rt.RealtimeSession(ws, registry())
     order: list[str] = []
     slow = asyncio.Event()
 
@@ -523,7 +532,7 @@ async def test_cancel_keeps_its_order_behind_a_non_audio_event():
         raise Disc()
 
     ws.receive_text = receive_text
-    s = rt.RealtimeSession(ws)
+    s = rt.RealtimeSession(ws, registry())
     order: list[str] = []
 
     async def handle(event):

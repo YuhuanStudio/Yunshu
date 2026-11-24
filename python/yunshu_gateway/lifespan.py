@@ -13,7 +13,6 @@ from yunshu_engine import settings
 from yunshu_engine.model_discovery import hf_repo_id_for, resolve_model_ref
 from yunshu_engine.paths import models_dir
 
-from .engine import get_engine, get_model_manager, init_model_manager
 from .guards import active
 from .health import ServerState
 
@@ -125,6 +124,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     # Store state on app for middleware to read (avoids stale module-level
     # state when TestClient doesn't trigger lifespan in Starlette 1.0+)
+    registry = app.state.registry
     app.state.server_state = ServerState.RUNNING
     app.state.load_error = None
 
@@ -166,8 +166,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # checkpoints and VLM/omni checkpoints (e.g. gemma-4-e4b vision, NVIDIA
         # Nemotron-Omni) are both served by Engine (mlx_vlm loader, round driver).
         # The chat/completions routers serve every engine through that one path. Native-speech realtime keeps its own OmniEngine (omni.py).
-        from .engine import set_engine
-
         _engine_mt = None
         try:
             from yunshu_engine.model_discovery import model_type_of
@@ -192,7 +190,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
             from .sampling_defaults import model_path_for
 
-            _sl = log_line(model_path_for(DEFAULT_MODEL))
+            _sl = log_line(model_path_for(registry, DEFAULT_MODEL))
             if _sl:
                 logger.info("%s", _sl)
         except Exception:
@@ -203,7 +201,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 timeout=startup_timeout,
             )
             # A Hugging Face cache snapshot is listed under its repo id.
-            set_engine(engine, display_id=hf_repo_id_for(DEFAULT_MODEL))
+            registry.set_engine(engine, display_id=hf_repo_id_for(DEFAULT_MODEL))
             logger.info(
                 "Startup complete: model '%s' loaded (%.1fs)",
                 DEFAULT_MODEL,
@@ -237,7 +235,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # init_model_manager(models_dir=...) already calls _discover_models()
         # internally — no second discovery pass needed here.
         max_bytes = _get_memory_limit_bytes()
-        manager = init_model_manager(
+        manager = registry.init_model_manager(
             max_memory_bytes=max_bytes if max_bytes > 0 else None,
             models_dir=MODELS_DIR,
         )
@@ -297,7 +295,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         from .routers.omni import preload_and_warmup
 
-        await preload_and_warmup()
+        await preload_and_warmup(registry)
     except Exception:
         logger.warning("Omni preload hook failed", exc_info=True)
 
@@ -390,7 +388,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     # Stop single-engine mode — call stop() even if not fully loaded
     # to clean up partial state from a failed start()
-    engine = get_engine()
+    engine = registry.get_engine()
     if engine:
         try:
             await engine.stop()
@@ -398,7 +396,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             logger.warning("Engine stop failed", exc_info=True)
 
     # Stop model manager — use proper shutdown() for ordered unload
-    manager = get_model_manager()
+    manager = registry.model_manager
     if manager:
         try:
             await manager.shutdown()

@@ -9,7 +9,7 @@ import logging
 import math
 import time
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -19,6 +19,9 @@ from ..auth_guard import check_permission as _check_permission
 from ..embedding_backend import fallback_embeddings, get_embeddings
 from ._limits import reject_overlong, require_text
 from .models import _check_model_access
+
+if TYPE_CHECKING:
+    from ..registry import EngineRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -283,11 +286,12 @@ class ClassifyRequest(BaseModel):
 
 @router.post("/pooling", response_model=None)
 async def create_pooling(req: PoolingRequest, request: Request):
+    registry = request.app.state.registry
     _check_permission(request, "can_infer")
     _check_model_access(request, req.model)
     texts = req.input if isinstance(req.input, list) else [req.input]
 
-    engine = await _resolve_engine(req.model)
+    engine = await _resolve_engine(registry, req.model)
     if engine is None:
         raise HTTPException(status_code=404, detail=f"Model '{req.model}' not found")
 
@@ -363,6 +367,7 @@ async def create_pooling(req: PoolingRequest, request: Request):
 
 @router.post("/score", response_model=None)
 async def create_score(req: ScoreRequest, request: Request):
+    registry = request.app.state.registry
     _check_permission(request, "can_infer")
     _check_model_access(request, req.model)
     texts_a = req.text_1 if isinstance(req.text_1, list) else [req.text_1]
@@ -380,7 +385,7 @@ async def create_score(req: ScoreRequest, request: Request):
                 detail="text_1 and text_2 must have same length or be broadcastable (length 1)",
             )
 
-    engine = await _resolve_engine(req.model)
+    engine = await _resolve_engine(registry, req.model)
     if engine is None:
         raise HTTPException(status_code=404, detail=f"Model '{req.model}' not found")
 
@@ -566,6 +571,7 @@ async def _rerank_cross_encoder(
 
 @router.post("/rerank", response_model=None)
 async def create_rerank(req: RerankRequest, request: Request):
+    registry = request.app.state.registry
     _check_permission(request, "can_infer")
     _check_model_access(request, req.model)
     # Truncate long text documents; {text/image} objects pass through untouched.
@@ -581,7 +587,7 @@ async def create_rerank(req: RerankRequest, request: Request):
         else:
             truncated_docs.append(doc)
 
-    engine = await _resolve_engine(req.model)
+    engine = await _resolve_engine(registry, req.model)
     if engine is None:
         raise HTTPException(status_code=404, detail=f"Model '{req.model}' not found")
 
@@ -700,6 +706,7 @@ async def create_rerank(req: RerankRequest, request: Request):
 
 @router.post("/classify", response_model=None)
 async def classify_input(req: ClassifyRequest, request: Request):
+    registry = request.app.state.registry
     _check_permission(request, "can_infer")
     _check_model_access(request, req.model)
     """Classify input text using a model's hidden states.
@@ -709,7 +716,7 @@ async def classify_input(req: ClassifyRequest, request: Request):
     Uses temperature scaling (temperature=0.07) on cosine similarities
     to produce well-separated probability distributions.
     """
-    engine = await _resolve_engine(req.model)
+    engine = await _resolve_engine(registry, req.model)
     if engine is None:
         raise HTTPException(status_code=404, detail=f"Model '{req.model}' not found")
 
@@ -823,10 +830,9 @@ async def classify_input(req: ClassifyRequest, request: Request):
 # ── Shared helpers ───────────────────────────────────────────────────────────
 
 
-async def _resolve_engine(model_id: str):
-    from ..engine import get_engine, get_model_manager
+async def _resolve_engine(registry: EngineRegistry, model_id: str):
 
-    manager = get_model_manager()
+    manager = registry.model_manager
     if manager is not None:
         entry = manager.get_entry(model_id)
         if entry is not None and entry.is_loaded and entry.engine is not None:
@@ -847,7 +853,7 @@ async def _resolve_engine(model_id: str):
             )
             return None
 
-    engine = get_engine()
+    engine = registry.get_engine()
     if engine and engine.is_loaded:
         return engine
     return None
