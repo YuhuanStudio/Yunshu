@@ -79,3 +79,12 @@ def test_served_ids_map_directory_names_to_served_ids():
             return R()
 
     assert hol.served_ids(C(), {"Z-Image": None, "missing": None}) == {"Z-Image": "Qwen/Z-Image", "missing": "missing"}
+
+
+def test_describe_skips_the_lane_stamps_the_queue_adds_to_every_dict():
+    row = {"summary": {"interferer_wall_s": 1.0, "worst_gap_s": 1.1, "median_gap_s": 1.0, "stalled_share": 1.1}, "runs": []}
+    res = {"baseline": [{"median_outside_s": 0.002, "max_outside_s": 0.09}], "steps": 8, "failures": [],
+           "scenarios": {"tts": row, "device": "m5", "remote_host": None},
+           "image_step": {"512x512": {"per_step_s": 0.4, "wall_s": 3.2}, "device": "m5"}}  # fmt: skip
+    out = hol.describe(res)
+    assert "tts" in out and "z-image 512x512" in out and "device" not in out

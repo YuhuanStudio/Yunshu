@@ -80,6 +80,7 @@ target = ["server"]
 requires = ["chat"]
 est_s = 5
 group = "reasoning"
+think_prompt = {"gemma-4-e4b-it-bf16" = "A bat and a ball cost $1.10 in total. The bat costs $1.00 more than the ball. How much does the ball cost? Think it through step by step before you answer."}  # b46 probe (verify-results/b46-gemma-think.json): gemma-4 answers 6*7 in 3 tokens with no thinking even when asked, and thinks 568-616 tokens on a hard prompt
 stock_never_closes = {"qwen3.5-2b-mlx-bf16" = "gpuq 1122-083354-00: stock mlx-vlm greedy, thinking on, 3000 tokens, no </think> (loops on 'Wait, I will write 42')"}
 
 [cell.capmatrix_responses]

@@ -236,9 +236,13 @@ def describe(res: dict) -> str:
     b = res["baseline"][0]
     lines = [f"27B stream alone: median chunk gap {b.get('median_outside_s', 0) * 1000:.1f} ms, worst {((b.get('max_outside_s') or 0) * 1000):.1f} ms"]
     for k, v in res["scenarios"].items():
+        if not isinstance(v, dict):  # the lane stamps (device, execution_device, remote_host) ride in the same dicts
+            continue
         s = v["summary"]
         lines.append(f"{k:11s} interferer {s['interferer_wall_s']}s -> worst stream gap {s['worst_gap_s']}s (median {s['median_gap_s']}s, stalled share {s['stalled_share']})")
     for size, v in res["image_step"].items():
+        if not isinstance(v, dict):
+            continue
         lines.append(f"z-image {size}: {v['per_step_s']} s/step ({v['wall_s']} s per {res['steps']} steps)")
     lines += [f"FAILED {f}" for f in res.get("failures", [])]
     return "\n".join(lines)

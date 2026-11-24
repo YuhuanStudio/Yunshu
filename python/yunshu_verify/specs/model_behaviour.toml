@@ -121,7 +121,9 @@ target = ["server"]
 requires = ["chat"]
 est_s = 9
 prompt = "What is 17 plus 25? Reply with just the number."
+prompt_by_model = {"gemma-4-e4b-it-bf16" = "A bat and a ball cost $1.10 in total. The bat costs $1.00 more than the ball. How much does the ball cost? Think it through step by step before you answer."}  # gemma-4 does not think on a trivial prompt (b46 probe: 3-token "42"); a hard one gives 568-616 reasoning tokens
 max_tokens = 512
+max_tokens_by_model = {"gemma-4-e4b-it-bf16" = 1500}  # its hard prompt thinks 568-616 tokens, then answers
 budget = 24
 
 [cell.tool_call_parse]

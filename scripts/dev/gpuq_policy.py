@@ -220,6 +220,55 @@ def _hold_for_memory(jobs: list[dict], blockers: dict, winner, now: float):
     return winner
 
 
+# Drain reservation (2026-11-25: BIGMOE whole-machine jobs, ~110 GB at p1, waited ~8 h and never started; aging reaches the waiting top
+# and no further, and a job that does not fit never finds the slot free while smaller jobs keep being admitted). A pending job blocked by
+# memory that has waited RESERVE_S gets a drain reservation on its lane: no new admission there (any priority, the starvation admission
+# and the short interleave included) until it fits; running jobs finish normally and are never preempted for it. Bounded like aging:
+# it lasts at most RESERVE_MAX_S, and a lane gets one reservation per RESERVE_WINDOW_S (counted from when the last one started, so it
+# survives a daemon restart), so a job that can never fit cannot park the lane. Env: GPUQ_RESERVE_S, GPUQ_RESERVE_MAX_S, GPUQ_RESERVE_WINDOW_S.
+RESERVE_S = float(os.environ.get("GPUQ_RESERVE_S", 2 * 3600))
+RESERVE_MAX_S = float(os.environ.get("GPUQ_RESERVE_MAX_S", 3 * 3600))
+RESERVE_WINDOW_S = float(os.environ.get("GPUQ_RESERVE_WINDOW_S", 12 * 3600))
+RESERVE_MIN_GB = float(os.environ.get("GPUQ_RESERVE_MIN_GB", 60))  # only a whole-machine job reserves; ordinary waiting stays priority-ordered
+
+
+def _drain_reservation(jobs: list[dict], blockers: dict, winner, now: float):
+    """(winner, lanes): ``winner`` unless a drain reservation holds its lane (then None), and the lanes under reservation; starts / expires reservations."""
+    # blocked by memory, or admissible but outranked / held (the BIGMOE jobs showed "slot", not "mem": the lane never went to them)
+    pending = [
+        j
+        for j in jobs
+        if j.get("state") == "pending" and not j.get("cancel") and j["id"] in blockers and blockers[j["id"]] in (None, "mem") and _need_gb(j) >= RESERVE_MIN_GB
+    ]
+    reserved = {}
+    for j in pending:  # an active reservation (kept across daemon restarts by the stamp on the job)
+        t = j.get("reserve_started")
+        if t is not None and now - float(t) < RESERVE_MAX_S:
+            reserved.setdefault(_lane(j), j)
+    for j in pending:
+        t = j.get("reserve_started")
+        if t is not None and now - float(t) >= RESERVE_MAX_S and not j.get("reserve_ended"):
+            j["reserve_ended"] = now
+            _patch_job(paths.jobs / f"{j['id']}.json", reserve_ended=now)
+            _dlog("drain reservation expired", job=j["id"], label=j.get("label"))
+    for j in sorted(pending, key=lambda x: (float(x.get("submitted", now)), -int(x.get("priority", 0)))):
+        lane = _lane(j)
+        if lane in reserved or now - float(j.get("submitted", now)) < RESERVE_S or (j.get("reserve_started") is not None and not j.get("reserve_ended")):
+            continue
+        if any(o.get("reserve_started") is not None and _lane(o) == lane and now - float(o["reserve_started"]) < RESERVE_WINDOW_S for o in jobs):
+            continue  # this lane has had its reservation for the window
+        j.update(reserve_started=now, reserve_ended=None)
+        _patch_job(paths.jobs / f"{j['id']}.json", reserve_started=now, reserve_ended=None)
+        _dlog("drain reservation start", job=j["id"], label=j.get("label"), mem_gb=j.get("mem_gb"))
+        reserved[lane] = j
+    for lane, r in reserved.items():
+        if blockers.get(r["id"]) is None and (winner is None or _lane(winner) == lane):
+            return r, set()  # it fits: the reservation hands it the lane ahead of priority order
+    if winner is not None and _lane(winner) in reserved:
+        return None, set(reserved)
+    return winner, set(reserved)
+
+
 def m5_idle_s(jobs: list[dict], now: float) -> float:
     """Seconds the M5 lane has run nothing: 0 while any m5 job runs, else the time since the last one ended (inf: none ever ran)."""
     if any(j.get("state") == "running" and _lane(j) == "m5" for j in jobs):
@@ -279,6 +328,7 @@ def _admit(jobs: list[dict], gate: ServingGate, preempt=False) -> dict | None:
     blockers = {j["id"]: blocker(j, gate, cpu=False) for j in pending}
     now = clock.now()
     starved = None if preempt else starved_job(jobs, pending, now)
+    drained: set = set()
     winner = _pick(
         jobs,
         lambda j: (
@@ -294,12 +344,13 @@ def _admit(jobs: list[dict], gate: ServingGate, preempt=False) -> dict | None:
     )
     if not preempt:
         winner = _hold_for_memory(jobs, blockers, winner, now)
+        winner, drained = _drain_reservation(jobs, blockers, winner, now)
     for job in pending:
         if job is not winner:
             _release_quiet_hold(job, now)
         why = blockers[job["id"]]
         if why is None and job is not winner:
-            why = "slot"
+            why = "drain" if _lane(job) in drained and blockers.get(job["id"]) is None else "slot"
         if job is winner and gate.cpu is not None and requires_quiet(job):
             if job.get("quiet_hold_started") is None:
                 cap = float(os.environ.get("GPUQ_QUIET_HOLD_MAX_S", 300))

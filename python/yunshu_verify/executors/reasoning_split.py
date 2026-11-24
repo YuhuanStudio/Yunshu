@@ -110,9 +110,9 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     claimed = bool(rcard.get("supported"))
     levels = rcard.get("effort_levels") or []
     prompt, budget, mx = (
-        p["prompt"],
+        (p.get("prompt_by_model") or {}).get(w.model_key(ctx)) or p["prompt"],
         int(p.get("budget", 24)),
-        int(p.get("max_tokens", 512)),
+        int((p.get("max_tokens_by_model") or {}).get(w.model_key(ctx)) or p.get("max_tokens", 512)),
     )
     msgs = w.messages(prompt)
     bad: list[str] = []
