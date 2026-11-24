@@ -2,7 +2,7 @@
 
 import json
 
-from yunshu_gateway.routers.chat import ToolCallFunction
+from yunshu_gateway.wire.parsers.openai_messages import ToolCallFunction
 from yunshu_gateway.routers.ollama import _tool_calls_out
 
 

@@ -4,8 +4,8 @@ anthropic routers.
 ``OutputEvents`` iterates ``engine.generate_stream`` and yields typed :class:`Event` objects while
 owning the state every router used to track on its own with ``nonlocal`` variables: engine error
 raising, usage tallies, finish reason, reasoning vs text routing, ``ToolCallStreamer`` routing, the
-raw text buffers and (until the engine reports the trimmed count itself) the stop-sequence
-handling. The routers keep only a thin encoder: SSE chunk, Responses item or Anthropic block.
+raw text buffers; the stop string and its exact token count come from the engine
+(``RequestOutput.matched_stop`` / ``completion_tokens``). The routers keep only a thin encoder: SSE chunk, Responses item or Anthropic block.
 
 Event kinds:
 
@@ -23,7 +23,7 @@ import logging
 from collections.abc import AsyncIterator, Callable
 from typing import Any
 
-from .events import MAX_TEXT_BUFFER, TRUNCATE_KEEP, Event, OutputState, StopScan
+from .events import MAX_TEXT_BUFFER, TRUNCATE_KEEP, Event, OutputState
 
 logger = logging.getLogger(__name__)
 
@@ -34,12 +34,8 @@ class OutputEvents:
     ``tool_streamer``  routes visible text through a ToolCallStreamer.
     ``want_logprobs``  with a tool streamer, a target report is split off as its own event.
     ``keep_all_text``  keep the whole visible text (final json_schema validation needs it).
-    ``scan_stop``      Anthropic's gateway-side stop scan (a list of sequences).
     ``drop_tool_calls``  tool_choice "none": the streamer strips call markup but no call event is emitted.
     ``on_error``       maps an engine error string to the exception to raise.
-    ``count_tokens``   text -> token count, used to correct the count when a stop string is
-                       trimmed from the visible text (the engine counts through the string).
-    ``stop``           the request's stop strings (for that correction).
     """
 
     def __init__(
@@ -49,10 +45,7 @@ class OutputEvents:
         tool_streamer: Any = None,
         want_logprobs: bool = False,
         keep_all_text: bool = False,
-        scan_stop: list[str] | None = None,
         on_error: Callable[[str], Exception] | None = None,
-        count_tokens: Callable[[str], int] | None = None,
-        stop: list[str] | None = None,
         on_output: Callable[[OutputState], None] | None = None,
         drop_tool_calls: bool = False,
     ):
@@ -61,10 +54,7 @@ class OutputEvents:
         self._streamer = tool_streamer
         self._want_lp = want_logprobs
         self._keep_all = keep_all_text
-        self._scan = StopScan(scan_stop) if scan_stop else None
         self._on_error = on_error
-        self._count = count_tokens
-        self._stop = stop
         self._on_output = on_output
         self.state = OutputState()
 
@@ -84,6 +74,8 @@ class OutputEvents:
             s.completion_tokens = max(s.completion_tokens, out.completion_tokens)
         elif text and not reasoning:
             s.completion_tokens += 1
+        if getattr(out, "matched_stop", None):
+            s.matched_stop = out.matched_stop
         if out.finish_reason is not None:
             s.finish_reason = out.finish_reason
             if getattr(out, "stopped_by_stop_sequence", False):
@@ -136,14 +128,9 @@ class OutputEvents:
             for so in self._streamer.flush():
                 for ev in self._tool_event(so, flushed=True):
                     yield ev
-        self._correct_stop_count()
 
     def _visible(self, out: Any, text: str, lp: Any, final: bool):
         s = self.state
-        scan = self._scan
-        if scan is not None and text and s.matched_stop:
-            yield Event("text", "", None, final, raw=text, suppressed=True, output=out)
-            return
         if text:
             s.stream_tokens += 1
         if self._streamer is not None and lp and self._want_lp:
@@ -160,38 +147,11 @@ class OutputEvents:
             for so in self._streamer.process_token(text):
                 yield from self._tool_event(so, raw=text, final=final, out=out)
             return
-        if scan is not None and text:
-            piece, s.stream_tokens = self._scan_piece(text, s.stream_tokens)
-            yield Event(
-                "text",
-                piece,
-                lp,
-                final,
-                raw=text,
-                suppressed=False,
-                output=out,
-            )
-            return
         yield Event("text", text, lp, final, raw=text, output=out)
 
-    def _scan_piece(self, piece: str, tokens: int) -> tuple[str, int]:
-        scan = self._scan
-        assert scan is not None
-        out, tokens = scan.feed(piece, tokens)
-        self.state.matched_stop = scan.matched
-        return out, tokens
-
     def _tool_event(self, so, *, flushed=False, raw="", final=False, out=None):
-        s = self.state
         if so.text:
             text = so.text
-            if self._scan is not None:
-                if flushed:
-                    # text the streamer held back until the end: scanned like any other, but it
-                    # is not a token, so the token count stays
-                    text, _ = self._scan_piece(text, s.stream_tokens)
-                else:
-                    text, s.stream_tokens = self._scan_piece(text, s.stream_tokens)
             yield Event(
                 "text", text, None, final, flushed, True, raw=so.text, output=out
             )
@@ -221,24 +181,6 @@ class OutputEvents:
             yield Event(
                 "tool_call", tool=so.tool_call, final=final, flushed=flushed, output=out
             )
-
-    def _correct_stop_count(self) -> None:
-        """The engine counts tokens through a stop string it trims; OpenAI-style usage excludes
-        them. Transitional: replaced by the engine's own trimmed count."""
-        s = self.state
-        if not (self._stop and s.finish_reason == "stop"):
-            return
-        for seq in self._stop:
-            if seq and seq in s.text:
-                s.text = s.text[: s.text.find(seq)]
-                if self._count is not None:
-                    try:
-                        correct = self._count(s.text)
-                        if correct < s.completion_tokens:
-                            s.completion_tokens = correct
-                    except Exception:
-                        pass
-                break
 
 
 def _engine_error(message: str) -> Exception:

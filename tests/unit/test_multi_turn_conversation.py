@@ -2,7 +2,7 @@
 
 Covers:
 1. ChatMessage schema: tool_calls, tool_call_id, name fields
-2. _extract_messages: preserving tool call fields in multi-turn
+2. extract_messages: preserving tool call fields in multi-turn
 3. Context window truncation: tool call/response pair integrity
 4. Token counting: tool_calls, tool_call_id in count_message_tokens
 5. Engine._messages_to_text: preserving tool call fields
@@ -13,11 +13,11 @@ Covers:
 10. Message adapter: tool call fields across model families
 """
 
-from yunshu_gateway.routers.chat import (
+from yunshu_gateway.wire.parsers.openai_messages import (
     ChatMessage,
     ToolCall,
     ToolCallFunction,
-    _extract_messages,
+    extract_messages,
 )
 
 # ── 1. ChatMessage Schema ──
@@ -97,11 +97,11 @@ class TestChatMessageSchema:
         assert msg.tool_calls is not None
 
 
-# ── 2. _extract_messages ──
+# ── 2. extract_messages ──
 
 
 class TestExtractMessages:
-    """Verify _extract_messages preserves tool call fields for multi-turn."""
+    """Verify extract_messages preserves tool call fields for multi-turn."""
 
     def test_basic_messages(self):
         msgs = [
@@ -109,7 +109,7 @@ class TestExtractMessages:
             ChatMessage(role="user", content="Hello"),
             ChatMessage(role="assistant", content="Hi there!"),
         ]
-        result = _extract_messages(msgs)
+        result = extract_messages(msgs)
         assert len(result) == 3
         assert result[0] == {"role": "system", "content": "You are helpful."}
         assert result[2] == {"role": "assistant", "content": "Hi there!"}
@@ -131,7 +131,7 @@ class TestExtractMessages:
                 ],
             )
         ]
-        result = _extract_messages(msgs)
+        result = extract_messages(msgs)
         assert len(result) == 1
         assert result[0]["role"] == "assistant"
         assert result[0]["content"] == ""
@@ -151,7 +151,7 @@ class TestExtractMessages:
                 name="get_weather",
             )
         ]
-        result = _extract_messages(msgs)
+        result = extract_messages(msgs)
         assert result[0]["role"] == "tool"
         assert result[0]["content"] == '{"temp": 72}'
         assert result[0]["tool_call_id"] == "call_1"
@@ -184,7 +184,7 @@ class TestExtractMessages:
             ChatMessage(role="assistant", content="It's sunny and 72F in SF!"),
             ChatMessage(role="user", content="What about NYC?"),
         ]
-        result = _extract_messages(msgs)
+        result = extract_messages(msgs)
 
         assert len(result) == 6
         # System message
@@ -210,7 +210,7 @@ class TestExtractMessages:
     def test_no_tool_fields_when_not_set(self):
         """Messages without tool fields should not have them in output."""
         msgs = [ChatMessage(role="user", content="Hello")]
-        result = _extract_messages(msgs)
+        result = extract_messages(msgs)
         assert "tool_calls" not in result[0]
         assert "tool_call_id" not in result[0]
         assert "name" not in result[0]

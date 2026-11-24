@@ -30,17 +30,6 @@ FINISH_REASON_MAP = {
     "memory_exceeded": "max_tokens",
 }
 
-# Internal marker: a stop sequence fired but we can't identify which (engine trimmed it and >1
-# sequence was supplied). Drives stop_reason="stop_sequence" while the public `stop_sequence`
-# field is emitted as null (the spec never fabricates a sequence the caller didn't submit).
-UNKNOWN_STOP_SENTINEL = "<stop_sequence>"
-
-
-def public_stop_sequence(matched_stop: str | None) -> str | None:
-    """The value to emit in the response `stop_sequence` field."""
-    return None if matched_stop == UNKNOWN_STOP_SENTINEL else matched_stop
-
-
 def map_stop_reason(
     finish_reason: str | None,
     matched_stop: str | None = None,
@@ -78,13 +67,11 @@ class AnthropicEncoder:
         message_id: str,
         model: str,
         cache_split: Callable[[int, int], tuple[int, int, int]],
-        stop: list[str] | None = None,
         tool_arg_chunk: int = _TOOL_ARG_CHUNK,
     ):
         self.message_id = message_id
         self.model = model
         self._cache_split = cache_split
-        self._stop = stop
         self._chunk = tool_arg_chunk
         # the next block index; the open blocks (each remembers the index it opened at)
         self.block_index = 0
@@ -103,7 +90,6 @@ class AnthropicEncoder:
         self.reasoning_tokens = 0
         self.matched_stop: str | None = None
         self._finish_reason: str | None = None
-        self._stop_hit = False
 
     # ---- block helpers --------------------------------------------------------
     def _open_text(self) -> list[dict]:
@@ -211,7 +197,6 @@ class AnthropicEncoder:
         self.input_tokens = self.input_tokens or st.prompt_tokens
         self.cached_tokens = st.cached_tokens
         self._finish_reason = st.finish_reason
-        self._stop_hit = bool(st.stopped_by_stop_sequence and self._stop)
 
     def feed(self, ev: Event, st: OutputState) -> list[dict]:
         """The stream events one canonical event produces (``st`` is the pipeline's running state)."""
@@ -252,7 +237,7 @@ class AnthropicEncoder:
                 out.append(_stop(self.block_index))
                 self.block_index += 1
                 self.thinking_open = False
-            if kind == "token" or ev.suppressed:
+            if kind == "token":
                 return out
             out.extend(self._open_text())
             if ev.text:
@@ -319,11 +304,7 @@ class AnthropicEncoder:
             out.append(_stop(closing_index))
             self.text_open = self.thinking_open = False
 
-        stop = self._stop
         matched = self.matched_stop
-        if not matched and self._stop_hit and stop:
-            matched = stop[0] if len(stop) == 1 else UNKNOWN_STOP_SENTINEL
-        self.matched_stop = matched
         stop_reason = map_stop_reason(
             self._finish_reason, matched, has_tool_calls=self.has_tool_calls
         )
@@ -332,8 +313,12 @@ class AnthropicEncoder:
         d_input, d_creation, d_read = self._cache_split(
             self.input_tokens, self.cached_tokens
         )
-        if not matched:  # a trimmed stop sequence keeps its own count
-            self.output_tokens = max(self.output_tokens, st.engine_completion)
+        # the engine's count is exact and already excludes a trimmed stop string
+        self.output_tokens = (
+            st.engine_completion
+            if matched and st.engine_completion
+            else max(self.output_tokens, st.engine_completion)
+        )
         self.reasoning_tokens = max(self.reasoning_tokens, st.reasoning_tokens)
         usage: dict[str, Any] = {
             "input_tokens": d_input,
@@ -352,7 +337,7 @@ class AnthropicEncoder:
                 "type": "message_delta",
                 "delta": {
                     "stop_reason": stop_reason,
-                    "stop_sequence": public_stop_sequence(matched),
+                    "stop_sequence": matched,
                 },
                 "usage": usage,
             }

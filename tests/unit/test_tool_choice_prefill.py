@@ -18,11 +18,11 @@ from __future__ import annotations
 from yunshu_engine.tool_call_streamer import ToolCallStreamer
 from yunshu_engine.tool_format import fallback_formats, parse_tool_output
 from yunshu_gateway.routers.chat import (
-    ToolChoiceFunction,
     _append_tool_prefill,
     _enforce_tool_choice,
     _tool_choice_prefill,
 )
+from yunshu_gateway.wire.parsers.openai_messages import ToolChoiceFunction
 
 # A model without a template tool format: the injected prompt's form.
 FORMATS = fallback_formats()

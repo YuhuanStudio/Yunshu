@@ -33,7 +33,8 @@ def test_valid_json_untouched_and_hopeless_unchanged():
 
 
 def test_tool_prompt_has_no_doubled_braces():
-    from yunshu_gateway.routers.chat import ToolDefinition, _inject_tool_system_prompt
+    from yunshu_gateway.routers.chat import _inject_tool_system_prompt
+    from yunshu_gateway.wire.parsers.openai_messages import ToolDefinition
 
     tool = ToolDefinition(
         type="function",

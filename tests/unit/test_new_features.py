@@ -156,17 +156,23 @@ class TestContextWindowValidation:
         assert _resolve_model_max_ctx(object()) == 0  # unknown → no clamp
 
     def test_extract_messages_none(self):
-        from yunshu_gateway.routers.chat import ChatMessage, _extract_messages
+        from yunshu_gateway.wire.parsers.openai_messages import (
+            ChatMessage,
+            extract_messages,
+        )
 
         assert (
-            _extract_messages([ChatMessage(role="user", content=None)])[0]["content"]
+            extract_messages([ChatMessage(role="user", content=None)])[0]["content"]
             == ""
         )
 
     def test_extract_messages_string(self):
-        from yunshu_gateway.routers.chat import ChatMessage, _extract_messages
+        from yunshu_gateway.wire.parsers.openai_messages import (
+            ChatMessage,
+            extract_messages,
+        )
 
         assert (
-            _extract_messages([ChatMessage(role="user", content="hi")])[0]["content"]
+            extract_messages([ChatMessage(role="user", content="hi")])[0]["content"]
             == "hi"
         )

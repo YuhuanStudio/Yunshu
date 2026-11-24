@@ -1,5 +1,5 @@
-"""revmerge2 #4: Anthropic's gateway-side stop scan also sees the text a tool streamer releases at
-the end of the stream (it held it back until it knew it was not a call)."""
+"""F18: the stop string and the exact completion count come from the engine (RequestOutput.matched_stop /
+completion_tokens, which already excludes the stop string); the pipeline only carries them."""
 
 from __future__ import annotations
 
@@ -9,21 +9,7 @@ from types import SimpleNamespace
 from yunshu_gateway.wire.pipeline import OutputEvents
 
 
-class _HoldingStreamer:
-    """Swallows every token and gives the text back on flush."""
-
-    def __init__(self):
-        self.buf = ""
-
-    def process_token(self, text):
-        self.buf += text
-        return []
-
-    def flush(self):
-        return [SimpleNamespace(text=self.buf, tool_call_start=None)]
-
-
-def _out(text, n, finish=None):
+def _out(text, n, finish=None, matched=None):
     return SimpleNamespace(
         token_text=text,
         finish_reason=finish,
@@ -34,21 +20,21 @@ def _out(text, n, finish=None):
         cached_tokens=0,
         current_state=None,
         logprobs=None,
+        stopped_by_stop_sequence=matched is not None,
+        matched_stop=matched,
     )
 
 
-def test_flushed_text_is_cut_at_a_stop_sequence():
+def test_matched_stop_and_count_come_from_the_engine():
     async def stream():
         yield _out("one ", 1)
-        yield _out("STOP two", 2, "stop")
+        yield _out("", 1, "stop", matched="STOP")
 
     async def run():
-        ev = OutputEvents(
-            stream(), tool_streamer=_HoldingStreamer(), scan_stop=["STOP"]
-        )
+        ev = OutputEvents(stream())
         return [e async for e in ev], ev.state
 
     events, state = asyncio.run(run())
-    text = "".join(e.text for e in events if e.kind == "text")
-    assert text == "one "
+    assert "".join(e.text for e in events if e.kind == "text") == "one "
     assert state.matched_stop == "STOP"
+    assert state.completion_tokens == 1 and state.finish_reason == "stop"

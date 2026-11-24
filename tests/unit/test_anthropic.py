@@ -1015,40 +1015,6 @@ class TestToolUseStreamingOrder:
         assert stop_idx == len(events) - 1
 
 
-class TestDetectMatchedStopEOS:
-    """A single stop_sequence + natural EOS must report end_turn, not stop_sequence."""
-
-    def _f(self):
-        from yunshu_gateway.routers.anthropic import _detect_matched_stop
-
-        return _detect_matched_stop
-
-    def test_natural_eos_with_one_stop_seq_is_not_a_match(self):
-        f = self._f()
-        # Engine ended on EOS (stopped_by_stop_sequence=False); stop string not in text.
-        assert (
-            f("the answer is 42", ["<<<"], "stop", stopped_by_stop_sequence=False)
-            is None
-        )
-
-    def test_real_stop_hit_trimmed_still_reported(self):
-        f = self._f()
-        # Engine trimmed the stop and flagged a real user-stop hit.
-        assert (
-            f("the answer is 42", ["<<<"], "stop", stopped_by_stop_sequence=True)
-            == "<<<"
-        )
-
-    def test_stop_present_in_text_always_matches(self):
-        f = self._f()
-        assert f("answer<<<", ["<<<"], "stop") == "<<<"
-
-    def test_legacy_unknown_flag_preserves_old_heuristic(self):
-        f = self._f()
-        # No flag surfaced (legacy path) → keep the lone-stop fallback.
-        assert f("the answer", ["<<<"], "stop") == "<<<"
-
-
 class TestAnthropicStreamingStopSequence:
     def test_stream_reports_stop_sequence_and_completes(self, _setup_engine):
         """A user stop sequence that the engine already trimmed must still surface as

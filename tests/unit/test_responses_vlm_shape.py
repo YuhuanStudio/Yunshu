@@ -192,7 +192,9 @@ def test_vlm_bridge_preserves_computer_roundtrip_metadata(monkeypatch):
     assert seen[1].tool_calls[0].id == "call_screen"
     assert seen[1].reasoning_content == "inspect screen"
     assert seen[2].tool_call_id == "call_screen"
-    normalized = chat._extract_messages(seen)
+    from yunshu_gateway.wire.parsers.openai_messages import extract_messages
+
+    normalized = extract_messages(seen)
     assert (
         normalized[2]["content"][0]["image_url"]["url"]
         == "data:image/png;base64,aGVsbG8="

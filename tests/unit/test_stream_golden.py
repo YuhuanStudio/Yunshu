@@ -112,20 +112,12 @@ SCENARIOS: dict[str, tuple[list[dict], dict]] = {
     ),
     "tool_truncated": ([_o(_CALL[:30], n=1, finish="length")], {"tools": True}),
     "stop_text_trimmed": (
-        [_o("one ", n=1), _o("two", n=2), _o("", n=3, finish="stop", stop_hit=True)],
-        {"stop": ["END"]},
-    ),
-    "stop_text_contained": (
-        [_o("one ", n=1), _o("two END", n=2), _o("", n=3, finish="stop")],
+        [_o("one ", n=1), _o("two", n=2), _o("", n=3, finish="stop", stop_hit=True, matched_stop="END")],
         {"stop": ["END"]},
     ),
     "stop_two_seqs_trimmed": (
-        [_o("a b", n=2), _o("", n=3, finish="stop", stop_hit=True)],
+        [_o("a b", n=2), _o("", n=3, finish="stop", stop_hit=True, matched_stop="Y")],
         {"stop": ["X", "Y"]},
-    ),
-    "stop_contained_multitoken": (
-        [_o("abc ", n=1), _o("de", n=2), _o("f", n=3), _o("g", n=4, finish="stop")],
-        {"stop": ["efg"]},
     ),
     "logprobs": (
         [_o("a", n=1, lp=True), _o("b", n=2, lp=True), _o("", n=2, finish="stop")],
@@ -367,6 +359,7 @@ def test_stream_bytes_equal_golden(router, scenario):
         data[key] = got
         GOLDEN.parent.mkdir(exist_ok=True)
         GOLDEN.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
+        print("GOLDEN-BEGIN", json.dumps({key: got}), "GOLDEN-END")
         return
     want = _golden()[key]
     assert got == want

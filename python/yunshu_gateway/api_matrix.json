@@ -169,7 +169,7 @@
      "ev": [
       [
        "python/yunshu_gateway/routers/chat.py",
-       "_extract_messages"
+       "extract_messages"
       ]
      ],
      "probe": "system_prompt"
@@ -179,7 +179,7 @@
      "ev": [
       [
        "python/yunshu_gateway/routers/chat.py",
-       "_extract_messages"
+       "extract_messages"
       ]
      ],
      "probe": "system_prompt"
@@ -2059,7 +2059,7 @@
      "ev": [
       [
        "python/yunshu_gateway/routers/chat.py",
-       "_extract_messages"
+       "extract_messages"
       ]
      ],
      "probe": "tool_result_input"
@@ -2069,7 +2069,7 @@
      "ev": [
       [
        "python/yunshu_gateway/routers/chat.py",
-       "_extract_messages"
+       "extract_messages"
       ]
      ],
      "probe": "tool_result_input"
@@ -4619,7 +4619,7 @@
      "owner": "unassigned",
      "ev": [
       [
-       "python/yunshu_gateway/routers/chat.py",
+       "python/yunshu_gateway/wire/parsers/openai_messages.py",
        "prompt_cache_breakpoint"
       ]
      ]
@@ -4632,7 +4632,7 @@
      "owner": "unassigned",
      "ev": [
       [
-       "python/yunshu_gateway/routers/chat.py",
+       "python/yunshu_gateway/wire/parsers/openai_messages.py",
        "prompt_cache_breakpoint"
       ]
      ]
@@ -6642,8 +6642,8 @@
    "id": "message-and-media-conversion",
    "impls": [
     [
-     "python/yunshu_gateway/routers/chat.py",
-     "def _extract_messages"
+     "python/yunshu_gateway/wire/parsers/openai_messages.py",
+     "def extract_messages"
     ],
     [
      "python/yunshu_gateway/routers/responses.py",
@@ -6654,8 +6654,8 @@
      "def _convert_impl"
     ],
     [
-     "python/yunshu_gateway/routers/chat.py",
-     "def _normalize_image_part"
+     "python/yunshu_gateway/wire/parsers/openai_messages.py",
+     "def normalize_image_part"
     ],
     [
      "python/yunshu_gateway/wire/parsers/anthropic_messages.py",

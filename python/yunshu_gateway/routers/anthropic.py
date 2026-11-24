@@ -56,10 +56,8 @@ from ..streaming import (
 )
 from ..usage_shapes import clamp_detail
 from ..wire.encoders.anthropic import (
-    UNKNOWN_STOP_SENTINEL,
     AnthropicEncoder,
     map_stop_reason,
-    public_stop_sequence,
 )
 from ..wire.encoders.anthropic import to_sse as anthropic_sse
 from ..wire.errors import anthropic_error
@@ -81,41 +79,6 @@ router = APIRouter(tags=["anthropic"])
 # ── Anthropic stop_reason mapping ──
 # Internal: "stop", "length", "tool_calls"
 # Anthropic: "end_turn", "max_tokens", "stop_sequence", "tool_use"
-
-
-def _detect_matched_stop(
-    text: str,
-    stop_sequences: list[str] | None,
-    finish_reason: str | None,
-    stopped_by_stop_sequence: bool | None = None,
-) -> str | None:
-    """Identify which stop_sequence (if any) terminated the generation.
-
-    Anthropic's protocol requires `stop_reason: "stop_sequence"` and a
-    populated `stop_sequence` field whenever a user-supplied stop string
-    fires. Cases:
-
-    1) The engine returned text that still CONTAINS the stop sequence
-       (no internal trimming) → we find and report it precisely.
-    2) The engine trimmed the stop sequence and returned `finish_reason=="stop"`.
-       ``stopped_by_stop_sequence`` (when the engine surfaces it) disambiguates a
-       real user-stop hit from a natural EOS — BOTH return "stop", and fabricating
-       a match on EOS wrongly reports stop_reason="stop_sequence" instead of
-       "end_turn". So: if the flag is explicitly False, do NOT fabricate. Only when
-       it's True (or unknown — legacy paths that don't set it) fall back to the lone
-       provided stop_sequence (always correct), else a placeholder.
-    """
-    if not stop_sequences:
-        return None
-    if text:
-        for seq in stop_sequences:
-            if seq and seq in text:
-                return seq
-    if stopped_by_stop_sequence is False:
-        return None  # natural EOS — not a stop_sequence hit
-    if finish_reason == "stop":
-        return stop_sequences[0] if len(stop_sequences) == 1 else UNKNOWN_STOP_SENTINEL
-    return None
 
 
 def _enforce_anthropic_tool_choice(tool_calls, tool_choice):
@@ -1895,23 +1858,8 @@ async def _non_stream(
         content.append({"type": "thinking", "thinking": thinking_text, "signature": ""})
     text_block: dict = {"type": "text", "text": visible_text}
 
-    # Check for matched stop sequences — trim BEFORE tool call extraction.
-    # Some engine paths trim the stop sequence themselves before returning
-    # `finish_reason=="stop"`. In that case, recover by reporting the
-    # caller's stop_sequences[0] (correct when only one stop was passed,
-    # and "<stop_sequence>" as a placeholder otherwise) so `stop_reason`
-    # is set truthfully per Anthropic's protocol.
-    matched_stop = _detect_matched_stop(
-        visible_text,
-        stop,
-        finish_reason,
-        stopped_by_stop_sequence=_g("stopped_by_stop_sequence", None),
-    )
-    if matched_stop and visible_text:
-        idx = visible_text.find(matched_stop)
-        if idx != -1:
-            visible_text = visible_text[:idx]
-            text_block["text"] = visible_text
+    # The engine trims a stop string itself and reports which one fired (RequestOutput.matched_stop).
+    matched_stop = _g("matched_stop", None)
 
     # Include logprobs in the text content block if requested
     if req.logprobs:
@@ -2020,7 +1968,7 @@ async def _non_stream(
             "content": content,
             "model": req.model,
             "stop_reason": stop_reason,
-            "stop_sequence": public_stop_sequence(matched_stop),
+            "stop_sequence": matched_stop,
             "usage": _usage,
         }
     )
@@ -2092,14 +2040,13 @@ def _open_stream(
         )
 
     enc = AnthropicEncoder(
-        message_id=message_id, model=req.model, cache_split=_split, stop=stop
+        message_id=message_id, model=req.model, cache_split=_split
     )
     events = OutputEvents(
         engine.generate_stream(
             prompt=messages, **to_engine_kwargs(creq, cancel_event=cancel_event)
         ),
         tool_streamer=_tool_streamer if has_tools else None,
-        scan_stop=stop or None,
     )
 
     def _close() -> None:

@@ -17,11 +17,10 @@ from pydantic import ValidationError
 
 from yunshu_gateway.routers.chat import (
     ChatCompletionRequest,
-    ChatMessage,
-    _extract_messages,
     _normalize_finish_reason,
     _validate_sampling_params,
 )
+from yunshu_gateway.wire.parsers.openai_messages import ChatMessage, extract_messages
 
 
 class TestImagePartNormalization:
@@ -30,39 +29,39 @@ class TestImagePartNormalization:
     them instead of silently dropping → hallucination."""
 
     def test_image_url_passthrough(self):
-        from yunshu_gateway.routers.chat import _normalize_image_part
+        from yunshu_gateway.wire.parsers.openai_messages import normalize_image_part
 
         p = {"type": "image_url", "image_url": {"url": "https://x/y.png"}}
-        assert _normalize_image_part(p) == p
+        assert normalize_image_part(p) == p
 
     def test_image_type_with_nested_url(self):
-        from yunshu_gateway.routers.chat import _normalize_image_part
+        from yunshu_gateway.wire.parsers.openai_messages import normalize_image_part
 
-        out = _normalize_image_part(
+        out = normalize_image_part(
             {"type": "image", "image_url": {"url": "https://x/a.jpg"}}
         )
         assert out == {"type": "image_url", "image_url": {"url": "https://x/a.jpg"}}
 
     def test_image_data_bare_base64_wrapped(self):
-        from yunshu_gateway.routers.chat import _normalize_image_part
+        from yunshu_gateway.wire.parsers.openai_messages import normalize_image_part
 
-        out = _normalize_image_part({"type": "image_data", "data": "QUJD"})
+        out = normalize_image_part({"type": "image_data", "data": "QUJD"})
         assert out["type"] == "image_url"
         assert out["image_url"]["url"] == "data:image/png;base64,QUJD"
 
     def test_image_data_existing_data_url_untouched(self):
-        from yunshu_gateway.routers.chat import _normalize_image_part
+        from yunshu_gateway.wire.parsers.openai_messages import normalize_image_part
 
-        out = _normalize_image_part(
+        out = normalize_image_part(
             {"type": "image_data", "data": "data:image/jpeg;base64,QUJD"}
         )
         assert out["image_url"]["url"] == "data:image/jpeg;base64,QUJD"
 
     def test_text_part_untouched(self):
-        from yunshu_gateway.routers.chat import _normalize_image_part
+        from yunshu_gateway.wire.parsers.openai_messages import normalize_image_part
 
         p = {"type": "text", "text": "hi"}
-        assert _normalize_image_part(p) == p
+        assert normalize_image_part(p) == p
 
     def test_extract_messages_normalizes_image_type(self):
         msgs = [
@@ -74,7 +73,7 @@ class TestImagePartNormalization:
                 ],
             )
         ]
-        out = _extract_messages(msgs)
+        out = extract_messages(msgs)
         parts = out[0]["content"]
         assert any(
             p.get("type") == "image_url" and p["image_url"]["url"] == "https://x/a.png"
@@ -303,22 +302,25 @@ class TestNormalizeFinishReason:
 
 
 class TestExtractMessages:
-    """_extract_messages edge cases."""
+    """extract_messages edge cases."""
 
     def test_none_content_becomes_empty_string(self):
         """Messages with None content should convert to empty string."""
-        msgs = _extract_messages([ChatMessage(role="user", content=None)])
+        msgs = extract_messages([ChatMessage(role="user", content=None)])
         assert msgs[0]["content"] == ""
 
     def test_string_content_preserved(self):
-        msgs = _extract_messages([ChatMessage(role="user", content="hello")])
+        msgs = extract_messages([ChatMessage(role="user", content="hello")])
         assert msgs[0]["content"] == "hello"
 
     def test_tool_calls_preserved(self):
         """Tool call fields should be preserved in extracted messages."""
-        from yunshu_gateway.routers.chat import ToolCall, ToolCallFunction
+        from yunshu_gateway.wire.parsers.openai_messages import (
+            ToolCall,
+            ToolCallFunction,
+        )
 
-        msgs = _extract_messages(
+        msgs = extract_messages(
             [
                 ChatMessage(
                     role="assistant",
@@ -339,7 +341,7 @@ class TestExtractMessages:
 
     def test_tool_role_with_call_id(self):
         """Tool role messages should preserve tool_call_id."""
-        msgs = _extract_messages(
+        msgs = extract_messages(
             [
                 ChatMessage(role="tool", content="sunny", tool_call_id="call_123"),
             ]

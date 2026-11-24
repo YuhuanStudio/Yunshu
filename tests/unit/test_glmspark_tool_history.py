@@ -6,14 +6,19 @@ import pytest
 
 from yunshu_engine.engine import Engine
 from yunshu_engine.tool_arguments import coerce_tool_arguments, tool_schemas
-from yunshu_gateway.routers.anthropic import AnthropicMessage, _enforce_anthropic_tool_choice
-from yunshu_gateway.wire.parsers.anthropic_messages import convert_messages as _convert_anthropic_messages
-from yunshu_gateway.routers.chat import ChatMessage, _extract_messages
+from yunshu_gateway.routers.anthropic import (
+    AnthropicMessage,
+    _enforce_anthropic_tool_choice,
+)
+from yunshu_gateway.wire.parsers.anthropic_messages import (
+    convert_messages as _convert_anthropic_messages,
+)
+from yunshu_gateway.wire.parsers.openai_messages import ChatMessage, extract_messages
 
 
 @pytest.mark.parametrize("field", ["reasoning_content", "reasoning"])
 def test_openai_echo_preserves_interleaved_reasoning(field):
-    messages = _extract_messages(
+    messages = extract_messages(
         [
             ChatMessage.model_validate(
                 {"role": "assistant", "content": None, field: "check weather"}
@@ -35,7 +40,7 @@ def test_openai_empty_arguments_accepted(args):
             ],
         }
     )
-    assert _extract_messages([msg])[0]["tool_calls"][0]["function"]["arguments"] == "{}"
+    assert extract_messages([msg])[0]["tool_calls"][0]["function"]["arguments"] == "{}"
 
 
 @pytest.mark.parametrize("args", [None, "", "null"])
@@ -314,7 +319,7 @@ def test_real_templates_keep_reasoning_and_empty_tool_arguments(family, wire):
         / f"{family}.jinja"
     ).read_text()
     if wire == "openai":
-        messages = _extract_messages(
+        messages = extract_messages(
             [
                 ChatMessage(role="user", content="weather?"),
                 ChatMessage(

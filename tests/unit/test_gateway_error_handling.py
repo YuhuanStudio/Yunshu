@@ -33,9 +33,9 @@ class TestChatCompletionsMemoryError:
         from tests.support.engine_stub import loaded_engine
         from yunshu_gateway.routers.chat import (
             ChatCompletionRequest,
-            ChatMessage,
             create_chat_completion,
         )
+        from yunshu_gateway.wire.parsers.openai_messages import ChatMessage
 
         engine = loaded_engine("test-model")
         engine.generate = AsyncMock(side_effect=MemoryError("Out of GPU memory"))

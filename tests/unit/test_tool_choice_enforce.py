@@ -8,7 +8,8 @@ the streamer is gated off under tool_choice="none"."""
 
 from __future__ import annotations
 
-from yunshu_gateway.routers.chat import ToolChoiceFunction, _enforce_tool_choice
+from yunshu_gateway.routers.chat import _enforce_tool_choice
+from yunshu_gateway.wire.parsers.openai_messages import ToolChoiceFunction
 
 
 def _calls():

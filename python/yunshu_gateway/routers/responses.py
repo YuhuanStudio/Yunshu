@@ -86,7 +86,7 @@ def _chat_tool_choice(tool_choice: Any) -> Any:
     """Responses names a forced function flat (``{"type": "function", "name": ...}``); the chat
     tool prompt expects the chat shape, so a named choice becomes a ``ToolChoiceFunction``.
     An ``allowed_tools`` choice keeps only its ``mode``."""
-    from .chat import ToolChoiceFunction, ToolFunction
+    from ..wire.parsers.openai_messages import ToolChoiceFunction, ToolFunction
 
     if not isinstance(tool_choice, dict):
         return tool_choice
@@ -195,13 +195,8 @@ async def _vlm_to_responses(req, messages, request, logit_bias, own_input_messag
     family entirely). See."""
     import json as _json
 
-    from .chat import (
-        ChatCompletionRequest,
-        ChatMessage,
-        ToolDefinition,
-        ToolFunction,
-        _handle_vlm_chat,
-    )
+    from .chat import ChatCompletionRequest, _handle_vlm_chat
+    from ..wire.parsers.openai_messages import ChatMessage, ToolDefinition, ToolFunction
 
     chat_response_format = req.response_format or None
     chat_messages = [
@@ -1993,7 +1988,8 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
     # Inject tool definitions
     _resp_tool_prefill = ""  # prepended back onto the output before tool extraction
     if req.tools:
-        from .chat import ToolDefinition, ToolFunction, _inject_tool_system_prompt
+        from .chat import _inject_tool_system_prompt
+        from ..wire.parsers.openai_messages import ToolDefinition, ToolFunction
 
         tools = [
             ToolDefinition(
@@ -2514,8 +2510,6 @@ def _open_response_stream(
             ),
         ),
         tool_streamer=_resp_tool_streamer,
-        count_tokens=(lambda t: len(_tok.encode(t))) if _tok else None,
-        stop=req.stop,
         drop_tool_calls=req.tool_choice == "none",
     )
     _done = {"recorded": False}
@@ -3139,7 +3133,8 @@ async def count_input_tokens(request: Request):
         return error_json(exc)
     native = None
     if req.tools:
-        from .chat import ToolDefinition, ToolFunction, _vlm_renders_tools
+        from .chat import _vlm_renders_tools
+        from ..wire.parsers.openai_messages import ToolDefinition, ToolFunction
 
         defs = [
             ToolDefinition(

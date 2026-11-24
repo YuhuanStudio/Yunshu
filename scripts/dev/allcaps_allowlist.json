@@ -372,7 +372,6 @@
  "yunshu_gateway/server_tools/webfetch.py:MAX_URL_LEN": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_gateway/server_tools/webfetch.py:USER_AGENT": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_gateway/stores/_jsonstore.py:MAX_METADATA_KEYS": "OpenAI API limit: metadata holds at most 16 pairs (spec value)",
- "yunshu_gateway/wire/encoders/anthropic.py:UNKNOWN_STOP_SENTINEL": "a marker value, not a tuning constant: a stop sequence fired but the engine trimmed it and several were given",
  "yunshu_gateway/ws_transport.py:COMMENT": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_gateway/ws_transport.py:MAX_STREAM_IDS": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_gateway/x_yunshu.py:CACHE_STORE_HEADER": "unreviewed: PM-SWEEP-411 baseline",

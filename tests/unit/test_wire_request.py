@@ -6,7 +6,8 @@ from __future__ import annotations
 import pytest
 
 from yunshu_gateway.routers.anthropic import AnthropicMessage, AnthropicMessagesRequest
-from yunshu_gateway.routers.chat import ChatCompletionRequest, ChatMessage
+from yunshu_gateway.routers.chat import ChatCompletionRequest
+from yunshu_gateway.wire.parsers.openai_messages import ChatMessage
 from yunshu_gateway.routers.completions import CompletionRequest
 from yunshu_gateway.routers.responses import ResponsesRequest
 from yunshu_gateway.wire.parsers import anthropic as p_anthropic

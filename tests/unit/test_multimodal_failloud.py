@@ -9,7 +9,7 @@ from __future__ import annotations
 import pytest
 
 from yunshu_engine.engine import Engine
-from yunshu_gateway.routers.chat import _normalize_image_part
+from yunshu_gateway.wire.parsers.openai_messages import normalize_image_part
 
 # ── _extract_audio fail-loud ──
 
@@ -54,26 +54,26 @@ async def test_audio_text_only_no_raise():
     assert await engine._extract_audio(messages) == []
 
 
-# ── _normalize_image_part fail-loud ──
+# ── normalize_image_part fail-loud ──
 
 
 def test_normalize_image_data_without_url_raises():
     with pytest.raises(ValueError):
-        _normalize_image_part({"type": "image_data"})  # no url/image_url/data
+        normalize_image_part({"type": "image_data"})  # no url/image_url/data
     with pytest.raises(ValueError):
-        _normalize_image_part({"type": "image", "url": ""})
+        normalize_image_part({"type": "image", "url": ""})
 
 
 def test_normalize_valid_image_data_passthrough():
     # A bare base64 blob is wrapped as a data: URL the loader can decode.
-    out = _normalize_image_part({"type": "image_data", "data": "QUJD"})
+    out = normalize_image_part({"type": "image_data", "data": "QUJD"})
     assert out["type"] == "image_url"
     assert out["image_url"]["url"].startswith("data:image/png;base64,")
     # A normal data: url is preserved.
-    out2 = _normalize_image_part({"type": "image", "url": "data:image/png;base64,QUJD"})
+    out2 = normalize_image_part({"type": "image", "url": "data:image/png;base64,QUJD"})
     assert out2["image_url"]["url"] == "data:image/png;base64,QUJD"
 
 
 def test_normalize_non_image_part_untouched():
     p = {"type": "text", "text": "hello"}
-    assert _normalize_image_part(p) is p
+    assert normalize_image_part(p) is p

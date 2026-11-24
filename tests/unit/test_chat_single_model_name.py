@@ -14,11 +14,8 @@ from unittest.mock import patch
 from tests.support.engine_stub import result
 from tests.support.gateway_registry import registry
 from yunshu_engine.engine import Engine
-from yunshu_gateway.routers.chat import (
-    ChatCompletionRequest,
-    ChatMessage,
-    create_chat_completion,
-)
+from yunshu_gateway.routers.chat import ChatCompletionRequest, create_chat_completion
+from yunshu_gateway.wire.parsers.openai_messages import ChatMessage
 
 
 class _FakeTokenizer:

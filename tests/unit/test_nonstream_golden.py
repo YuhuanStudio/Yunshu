@@ -29,7 +29,7 @@ SCENARIOS: dict[str, tuple[dict, dict]] = {
     "tool_call": (result("Sure. " + CALL, 5, 6), {"tools": True}),
     "tool_only": (result(CALL, 5, 5), {"tools": True}),
     "stop_hit": (
-        result("one two", 5, 2, stopped_by_stop_sequence=True),
+        result("one two", 5, 2, stopped_by_stop_sequence=True, matched_stop="END"),
         {"stop": ["END"]},
     ),
     "cached": (result("a", 5, 1, cached_tokens=4), {}),
@@ -134,5 +134,6 @@ def test_nonstream_body_equals_golden(router, scenario, monkeypatch):
     if os.environ.get("YUNSHU_REGEN_STREAM_GOLDEN"):
         data[key] = got
         GOLDEN.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
+        print("GOLDEN-BEGIN", json.dumps({key: got}), "GOLDEN-END")
         return
     assert got == data[key]

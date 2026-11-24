@@ -931,8 +931,6 @@ async def _stream_completion(
                     lora_adapter=loaded_adapter,
                 ),
             ),
-            count_tokens=(lambda t: len(_tok.encode(t))) if _tok else None,
-            stop=req.stop,
             on_output=_fold,
         )
         async for ev in events:

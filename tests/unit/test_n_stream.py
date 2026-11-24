@@ -97,7 +97,8 @@ def test_vlm_stream_n3_interleaves_by_index(monkeypatch):
     import asyncio
 
     from yunshu_gateway.routers import chat
-    from yunshu_gateway.routers.chat import ChatCompletionRequest, StreamOptions
+    from yunshu_gateway.routers.chat import ChatCompletionRequest
+    from yunshu_gateway.wire.parsers.openai_messages import StreamOptions
     from yunshu_gateway.streaming import format_openai_chunk, format_openai_usage_chunk
 
     seeds = []
