@@ -17,7 +17,10 @@ from typing import Any, cast
 import mlx.core as mx
 import mlx.nn as nn
 
-from . import gdn_prefill, nax_prefill
+from ..blocks.owned import ClassSwaps
+from . import gdn_prefill, install_registry, nax_prefill
+
+_SWAPS = ClassSwaps()  # the projections this module swapped, for ``uninstall``
 
 BM = 64  # the one tile height (rows); M is padded up to a multiple of it
 BN = 64
@@ -223,9 +226,19 @@ def install(modules: Any) -> dict:
     swapped = dense = 0
     for name, module in modules:
         if type(module) is nn.QuantizedLinear:
-            module.__class__ = NaxRawLinear
+            _SWAPS.swap(module, NaxRawLinear)
             swapped += 1
         elif type(module) is nn.Linear and _is_router(name):
-            module.__class__ = DenseBlockLinear
+            _SWAPS.swap(module, DenseBlockLinear)
             dense += 1
+    if swapped or dense:
+        install_registry.touched("kernels.nax_raw")
     return {"nax_raw": swapped, "dense_block": dense}
+
+
+def uninstall() -> None:
+    """Put every swapped projection's own class back."""
+    _SWAPS.restore()
+
+
+install_registry.register("kernels.nax_raw", uninstall, active=_SWAPS.active)

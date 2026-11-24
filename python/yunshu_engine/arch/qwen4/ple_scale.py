@@ -15,6 +15,11 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from yunshu_engine.blocks.owned import ClassSwaps
+from yunshu_engine.kernels import install_registry
+
+_SWAPS = ClassSwaps()  # the PLE tables whose lookup applies a scale, for ``uninstall``
+
 _LAYER = re.compile(
     r"(?:^|\.)layers\.(\d+)\.ple\.ple_embedding\.ngram_embedding\.weight_scale$"
 )
@@ -68,11 +73,23 @@ def apply_table_scales(language_model: Any, scales: dict[int, float]) -> int:
             def __call__(self, indices, _base=base):
                 return scaled_rows(_base.__call__(self, indices), self.table_scale)
 
-            table.__class__ = type(
-                "Scaled" + base.__name__,
-                (base,),
-                {"__call__": __call__, "lookup": __call__, "_yunshu_scaled": True},
+            _SWAPS.swap(
+                table,
+                type(
+                    "Scaled" + base.__name__,
+                    (base,),
+                    {"__call__": __call__, "lookup": __call__, "_yunshu_scaled": True},
+                ),
             )
+            install_registry.touched("arch.qwen4.ple_scale")
         table.table_scale = scale
         applied += 1
     return applied
+
+
+def uninstall() -> None:
+    """Put every scaled PLE table's own class back."""
+    _SWAPS.restore()
+
+
+install_registry.register("arch.qwen4.ple_scale", uninstall, active=_SWAPS.active)

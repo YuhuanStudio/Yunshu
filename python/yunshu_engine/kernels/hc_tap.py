@@ -13,6 +13,11 @@ from typing import Any
 
 import mlx.core as mx
 
+from ..blocks.owned import ClassSwaps
+from . import install_registry
+
+_SWAPS = ClassSwaps()  # the decoder layers this module tapped, for ``uninstall``
+
 _SINK: dict[int, mx.array] = {}
 _CLASSES: dict[type, type] = {}
 
@@ -39,7 +44,8 @@ def install(language_model: Any, ids: list[int]) -> list[int]:
                 tapped = _CLASSES[cls] = type(
                     f"Tap{cls.__name__}", (_TapMixin, cls), {}
                 )
-            layer.__class__ = tapped
+            _SWAPS.swap(layer, tapped)
+            install_registry.touched("kernels.hc_tap")
         layer._yunshu_tap = i
     return list(ids)
 
@@ -57,3 +63,12 @@ def take(ids: list[int]) -> mx.array | None:
 
 def active() -> bool:
     return bool(_SINK)
+
+
+def uninstall() -> None:
+    """Put every tapped layer's own class back and drop the recorded streams."""
+    _SWAPS.restore()
+    _SINK.clear()
+
+
+install_registry.register("kernels.hc_tap", uninstall, active=_SWAPS.active)

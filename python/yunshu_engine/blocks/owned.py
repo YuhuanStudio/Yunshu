@@ -13,9 +13,42 @@ from __future__ import annotations
 import weakref
 from typing import Any
 
+from ..kernels import install_registry
+
 _CLASSES: dict[tuple[type, type], type] = {}
-_OWNED: list[weakref.ref] = []  # every module ``own`` swapped, for ``release_all``
 _base_attr = "_yunshu_owned_base"  # the attribute that names the model's own class on an owned subclass
+
+
+class ClassSwaps:
+    """The in-place class swaps one patching module made: ``swap`` records the module and the class it had, ``restore`` puts
+    every class back (newest first, modules that are gone are skipped). One tracker per patching module, registered with
+    ``kernels.install_registry`` so ``restore_all`` can undo class swaps like PatchSet patches."""
+
+    def __init__(self) -> None:
+        self._items: list[tuple[weakref.ref, type]] = []
+
+    def swap(self, module: Any, cls: type) -> None:
+        self._items.append((weakref.ref(module), type(module)))
+        module.__class__ = cls
+
+    def active(self) -> bool:
+        return any(
+            (m := ref()) is not None and type(m) is not original
+            for ref, original in self._items
+        )
+
+    def restore(self) -> int:
+        count = 0
+        for ref, original in reversed(self._items):
+            module = ref()
+            if module is not None and type(module) is not original:
+                module.__class__ = original
+                count += 1
+        self._items.clear()
+        return count
+
+
+_SWAPS = ClassSwaps()  # every module ``own`` swapped, for ``release_all``
 
 
 def base_class(cls: type) -> type:
@@ -54,8 +87,8 @@ def own(module: Any, mixin: type) -> bool:
             f"{base_class(cls).__name__} is already owned by {[m.__name__ for m in cls.__mro__[: cls.__mro__.index(base_class(cls))]]}; "
             f"disown it before owning it with {mixin.__name__}"
         )
-    module.__class__ = owned_class(cls, mixin)
-    _OWNED.append(weakref.ref(module))
+    _SWAPS.swap(module, owned_class(cls, mixin))
+    install_registry.touched("blocks.owned")
     return True
 
 
@@ -69,10 +102,7 @@ def disown(module: Any) -> bool:
 
 def release_all() -> int:
     """Put the model's own class back on every module ``own`` swapped (engine teardown); the number restored."""
-    count = 0
-    for ref in _OWNED:
-        module = ref()
-        if module is not None and disown(module):
-            count += 1
-    _OWNED.clear()
-    return count
+    return _SWAPS.restore()
+
+
+install_registry.register("blocks.owned", release_all, active=_SWAPS.active)

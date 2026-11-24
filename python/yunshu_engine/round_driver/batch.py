@@ -33,7 +33,7 @@ import mlx.core as mx
 import numpy as np
 
 from ..blocks import attn_chain
-from ..blocks.kv import _scatter_rows
+from ..blocks.kv import _scatter_rows, write_int8_rows
 from ..kernels import ragged_attention as ra
 
 CAP_STEP = 512  # key capacity granularity (a multiple of the tile's 64)
@@ -287,13 +287,7 @@ def attend(
     assert k_buf is not None and v_buf is not None
     if slots.int8:
         # new rows are quantized on write; the kernel reads codes + scales
-        kq, ks, vq, vs = ra.quantize_kv_pair(keys, values)
-        ks_buf, vs_buf = slots.ks[i], slots.vs[i]
-        assert ks_buf is not None and vs_buf is not None
-        slots.k[i] = _scatter_rows(k_buf, idx, kq)
-        slots.v[i] = _scatter_rows(v_buf, idx, vq)
-        slots.ks[i] = _scatter_rows(ks_buf, idx, ks)
-        slots.vs[i] = _scatter_rows(vs_buf, idx, vs)
+        write_int8_rows(slots, i, idx, keys, values)
     else:
         slots.k[i] = _scatter_rows(k_buf, idx, keys)
         slots.v[i] = _scatter_rows(v_buf, idx, values)
@@ -315,7 +309,7 @@ def attend(
         # int8 rows run the same token-tile family as bf16 (the int8 tile kernel dequantizes in-kernel), so
         # plain decode, MTP verify and tree verify share one arithmetic
         # tile attention kernel takes at most 8 query heads per KV head (TREE_VERIFY_SHAPE.max_gqa)
-        tile = H // HKV <= 8 and ra.tile_ready()
+        tile = ra.tile_for(D, H // HKV)
         k_now, v_now = slots.k[i], slots.v[i]
         assert k_now is not None and v_now is not None
         out = ra.ragged_decode_attention(

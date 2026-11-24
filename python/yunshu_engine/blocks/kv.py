@@ -27,6 +27,7 @@ from ..kernels import scope
 from ..kernels.patching import PatchSet
 from ..kernels.ragged_attention import (
     ragged_decode_attention,
+    tile_for,
     tile_ready,
 )
 
@@ -64,6 +65,22 @@ def token_row_index(slots, lengths, H: int, cap: int, T: int) -> mx.array:
         ],
         dtype=dtype,
     )
+
+
+def write_int8_rows(slots: Any, i: int, idx: mx.array, k: mx.array, v: mx.array):
+    """Quantize the new keys / values once and scatter codes + scales into layer ``i``'s slot buffers (the one int8 slot write of
+    the decode batch and the block attention); returns the layer's new (k, v, k_scales, v_scales) buffers."""
+    from ..kernels import ragged_attention as ra
+
+    kq, ks, vq, vs = ra.quantize_kv_pair(k, v)
+    k_buf, v_buf, ks_buf, vs_buf = slots.k[i], slots.v[i], slots.ks[i], slots.vs[i]
+    assert k_buf is not None and v_buf is not None
+    assert ks_buf is not None and vs_buf is not None
+    slots.k[i] = _scatter_rows(k_buf, idx, kq)
+    slots.v[i] = _scatter_rows(v_buf, idx, vq)
+    slots.ks[i] = _scatter_rows(ks_buf, idx, ks)
+    slots.vs[i] = _scatter_rows(vs_buf, idx, vs)
+    return slots.k[i], slots.v[i], slots.ks[i], slots.vs[i]
 
 
 def _scatter_rows(buf: mx.array, index: mx.array, x: mx.array) -> mx.array:
@@ -292,11 +309,7 @@ def dense_lane_attention(queries: mx.array, cache: Any, scale: float):
     # reads K/V once); the key-parallel fallback (no tensor ops) keeps the
     # same per-token bits for any T but reads K/V once per token.
     # tile attention kernel is built for head_dim 256 (TREE_VERIFY_SHAPE.attn_head_dim)
-    tile = (
-        keys.shape[-1] == 256
-        and queries.shape[1] // keys.shape[1] <= 8
-        and tile_ready()
-    )
+    tile = tile_for(keys.shape[-1], queries.shape[1] // keys.shape[1])
     if tile and keys.shape[2] % 64:
         # The tile kernel walks keys in 64-key windows at absolute positions,
         # but pulls the last window back inside a buffer whose capacity is not
@@ -473,14 +486,9 @@ def slot_attention(
     if slots.int8:
         # lossy option (YUNSHU_KV_PRECISION=int8): the window's keys are quantized once on write and every row
         # reads codes + scales through the per-head ragged kernel (bf16 queries; the kernel dequantizes in-kernel)
-        idx = plan.scatter_index(HKV, slots.cap)
-        kq, ks, vq, vs = ra.quantize_kv_pair(k, v)
-        ks_buf, vs_buf = slots.ks[i], slots.vs[i]
-        assert ks_buf is not None and vs_buf is not None
-        slots.k[i] = k_now = _scatter_rows(k_buf, idx, kq)
-        slots.v[i] = v_now = _scatter_rows(v_buf, idx, vq)
-        slots.ks[i] = ks_now = _scatter_rows(ks_buf, idx, ks)
-        slots.vs[i] = vs_now = _scatter_rows(vs_buf, idx, vs)
+        k_now, v_now, ks_now, vs_now = write_int8_rows(
+            slots, i, plan.scatter_index(HKV, slots.cap), k, v
+        )
         out = ra.ragged_decode_attention(
             q.astype(mx.bfloat16),
             k_now,

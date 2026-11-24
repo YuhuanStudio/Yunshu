@@ -21,7 +21,10 @@ from typing import Any
 
 import mlx.core as mx
 
-from . import nax_prefill
+from ..blocks.owned import ClassSwaps
+from . import install_registry, nax_prefill
+
+_SWAPS = ClassSwaps()  # the expert projections this module swapped, for ``uninstall``
 
 BK = 64
 BITS = (2, 3, 4, 5, 6, 8)
@@ -251,6 +254,16 @@ def install(modules: Any) -> dict:
     for _, module in modules:
         base = type(module)
         if base.__name__ == "QuantizedSwitchLinear":
-            module.__class__ = _swapped_class(base)
+            _SWAPS.swap(module, _swapped_class(base))
             swapped += 1
+    if swapped:
+        install_registry.touched("kernels.nax_gather")
     return {"nax_gather": swapped}
+
+
+def uninstall() -> None:
+    """Put every swapped expert projection's own class back."""
+    _SWAPS.restore()
+
+
+install_registry.register("kernels.nax_gather", uninstall, active=_SWAPS.active)

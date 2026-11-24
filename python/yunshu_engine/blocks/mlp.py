@@ -100,6 +100,17 @@ def _swiglu() -> Any:
         return lambda gate, up: nn.silu(gate) * up
 
 
+def _gated(mlp: Any, activation: Callable[[mx.array, mx.array], mx.array], project: Callable[[Any, mx.array], mx.array], x: mx.array) -> mx.array:
+    """The one gated feed-forward body of the dense blocks: ``down(activation(gate(x), up(x)))`` with every projection
+    called through ``project(module, tensor)`` (the module itself, one segment at a time, or the row-exact linear)."""
+    return project(mlp.down_proj, activation(project(mlp.gate_proj, x), project(mlp.up_proj, x)))
+
+
+def _direct(module: Any, x: mx.array) -> mx.array:
+    out: mx.array = module(x)
+    return out
+
+
 class DenseMLP:
     """Gated SwiGLU over ``gate_proj`` / ``up_proj`` / ``down_proj``."""
 
@@ -120,28 +131,15 @@ class DenseMLP:
     def native(self, x: mx.array) -> mx.array:
         """The model's own ``mlp(x)``: ``down_proj(swiglu(gate_proj(x), up_proj(x)))`` through the module's own
         projections and mlx-lm's SwiGLU (never the registered provider), so it is bit-equal to the module."""
-        mlp = self.mlp
-        out: mx.array = mlp.down_proj(_swiglu()(mlp.gate_proj(x), mlp.up_proj(x)))
-        return out
+        return _gated(self.mlp, _swiglu(), _direct, x)
 
     def packed(self, x: mx.array, spans: list, lane: list) -> mx.array:
         """The packed segment form: each projection per segment (lane projections as their own kernel)."""
-        swiglu = get_swiglu()
-        mlp = self.mlp
-        h = swiglu(
-            _project(mlp.gate_proj, x, spans, lane),
-            _project(mlp.up_proj, x, spans, lane),
-        )
-        return _project(mlp.down_proj, h, spans, lane)
+        return _gated(self.mlp, get_swiglu(), lambda m, t: _project(m, t, spans, lane), x)
 
     def rows(self, x: mx.array, linear: Any) -> mx.array:
         """The decode-batch form: ``x`` [rows, D] through gate / up / SwiGLU / down with ``linear`` (row-exact)."""
-        swiglu = _swiglu()
-        mlp = self.mlp
-        out: mx.array = linear(
-            mlp.down_proj, swiglu(linear(mlp.gate_proj, x), linear(mlp.up_proj, x))
-        )
-        return out
+        return _gated(self.mlp, _swiglu(), linear, x)
 
     def verified(self, verifier: Any, x: mx.array) -> mx.array:
         """The verifier's own feed-forward (a method call: the verify kernels patch it)."""
@@ -189,24 +187,13 @@ class GegluDense:
 
     def native(self, x: mx.array) -> mx.array:
         """The model's own ``mlp(x)``: ``down_proj(geglu(gate_proj(x), up_proj(x)))`` through its own projections."""
-        mlp = self.mlp
-        out: mx.array = mlp.down_proj(self._act(mlp.gate_proj(x), mlp.up_proj(x)))
-        return out
+        return _gated(self.mlp, self._act, _direct, x)
 
     def packed(self, x: mx.array, spans: list, lane: list) -> mx.array:
-        mlp = self.mlp
-        h = self._act(
-            _project(mlp.gate_proj, x, spans, lane),
-            _project(mlp.up_proj, x, spans, lane),
-        )
-        return _project(mlp.down_proj, h, spans, lane)
+        return _gated(self.mlp, self._act, lambda m, t: _project(m, t, spans, lane), x)
 
     def rows(self, x: mx.array, linear: Any) -> mx.array:
-        mlp = self.mlp
-        out: mx.array = linear(
-            mlp.down_proj, self._act(linear(mlp.gate_proj, x), linear(mlp.up_proj, x))
-        )
-        return out
+        return _gated(self.mlp, self._act, linear, x)
 
     def verified(self, verifier: Any, x: mx.array) -> mx.array:
         out: mx.array = verifier._feed_forward(self.mlp, x)

@@ -26,9 +26,8 @@ ARCH = ENGINE / "arch"
 SINGLE_FAMILY: dict[str, str] = {
     "kv": "qwen35",
     "window_store": "qwen35",
-    # TEMPORARY (lead 11-24): shared infrastructure (kernels and blocks use it) that only qwen35 imports. EXPIRES: remove both
-    # entries when the Flash-Next slice of path 1 lands (it owns its attention class through blocks/owned and blocks/decoder).
-    "owned": "qwen35",  # remove when the Flash-Next slice lands
+    # TEMPORARY (lead 11-24): shared infrastructure (kernels and blocks use it) that only qwen35 imports. EXPIRES: remove the entry
+    # when the Flash-Next slice of path 1 lands (it owns its attention class through blocks/decoder). ``owned`` left it: qwen4 uses it.
     "decoder": "qwen35",  # remove when the Flash-Next slice lands
     "gdn_window": "qwen4",  # qwen35 reaches its install through shared serving_kernels; shrinks when GDN is plan-bound (endgame G2)
 }

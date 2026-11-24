@@ -39,7 +39,7 @@ def test_slot_attention_bf16_is_stock_sdpa_per_position_and_int8_is_ragged_per_h
 
 def test_batch_attend_picks_the_tile_family_and_keeps_a_masked_sdpa_for_non_bf16():
     f = _fn("round_driver/batch.py", "attend")
-    assert "tile = H // HKV <= 8 and ra.tile_ready()" in f
+    assert "tile = ra.tile_for(D, H // HKV)" in f
     assert (
         "if not slots.int8 and (queries.dtype != mx.bfloat16 or keys.dtype != mx.bfloat16):"
         in f
@@ -49,10 +49,7 @@ def test_batch_attend_picks_the_tile_family_and_keeps_a_masked_sdpa_for_non_bf16
 
 def test_dense_lane_attention_tile_condition():
     f = _fn("blocks/kv.py", "dense_lane_attention")
-    assert (
-        "keys.shape[-1] == 256 and queries.shape[1] // keys.shape[1] <= 8 and tile_ready()"
-        in f
-    )
+    assert "tile = tile_for(keys.shape[-1], queries.shape[1] // keys.shape[1])" in f
     assert 'impl="tile" if tile else "auto"' in f
 
 

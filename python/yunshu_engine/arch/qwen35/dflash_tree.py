@@ -26,7 +26,9 @@ from typing import Any
 
 import mlx.core as mx
 
+from yunshu_engine.blocks.owned import ClassSwaps
 from yunshu_engine.blocks.speculative import accepted_path
+from yunshu_engine.kernels import install_registry
 
 logger = logging.getLogger(__name__)
 
@@ -422,6 +424,9 @@ def compiled_layer_class():
     return CompiledDecoderLayer
 
 
+_SWAPS = ClassSwaps()  # the drafter layers swapped to the compiled class, for ``uninstall_layers``
+
+
 def compile_layers(view) -> int:
     """Switch the private view's DFlash2 decoder layers to the compiled-halves class."""
     from mlx_vlm.speculative.drafters.dflash2.dflash2 import DFlash2DecoderLayer
@@ -430,9 +435,19 @@ def compile_layers(view) -> int:
     count = 0
     for layer in getattr(view, "layers", []):
         if type(layer) is DFlash2DecoderLayer:
-            layer.__class__ = cls
+            _SWAPS.swap(layer, cls)
             count += 1
+    if count:
+        install_registry.touched("arch.qwen35.dflash_tree")
     return count
+
+
+def uninstall_layers() -> None:
+    """Put the drafter's own decoder-layer classes back."""
+    _SWAPS.restore()
+
+
+install_registry.register("arch.qwen35.dflash_tree", uninstall_layers, active=_SWAPS.active)
 
 
 def share_masks() -> bool:

@@ -581,6 +581,12 @@ def tile_ready() -> bool:
     return _TILE_READY[0]
 
 
+def tile_for(head_dim: int, group: int) -> bool:
+    """Whether the token-tile attention kernel serves a head geometry: it is built for head_dim 256 (TREE_VERIFY_SHAPE.attn_head_dim)
+    and takes at most 8 query heads per KV head (TREE_VERIFY_SHAPE.max_gqa), on a device that certified tensor ops."""
+    return head_dim == 256 and group <= 8 and tile_ready()
+
+
 def _tile_selftest() -> bool:
     """The tile attention certification, once per device + OS + MLX (``gpu_probe.certified``)."""
     try:

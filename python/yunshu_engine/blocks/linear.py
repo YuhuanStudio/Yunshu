@@ -443,15 +443,10 @@ def lane_head(embedding: Any) -> LaneLinear | None:
         return None
     if getattr(embedding, "mode", "affine") != "affine":
         return None
-    if not eligible(embedding_as_linear(embedding)):
+    linear = embedding_as_linear(embedding)
+    if not eligible(linear):
         return None
-    return LaneLinear(
-        embedding.weight,
-        embedding.scales,
-        embedding.biases,
-        embedding.bits,
-        embedding.group_size,
-    )
+    return LaneLinear.from_quantized(linear)  # the one conversion: group-128 tables are read as two 64-groups
 
 
 EVAL_BATCH_BYTES = (

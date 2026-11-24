@@ -128,16 +128,6 @@ REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
         "grouped QKV/gate lanes on lane_qmm: row-invariant, not stock bits, fastest from 4 rows (test_quantized_row_kernels_contracts)",
         "tests/unit/test_quantized_row_kernels_contracts.py",
     ),
-    "yunshu_engine/blocks/mlp.py::DenseMLP.rows": (
-        "4 linear",
-        "the decode-batch SwiGLU form: [rows, D] through one row-exact linear (test_dense_mlp_forms_differ)",
-        "tests/unit/test_dense_mlp_forms_differ.py",
-    ),
-    "yunshu_engine/blocks/mlp.py::DenseMLP.packed": (
-        "4 linear",
-        "the packed-segment SwiGLU form: each projection per segment, lane projections as their own kernel (test_dense_mlp_forms_differ)",
-        "tests/unit/test_dense_mlp_forms_differ.py",
-    ),
     "yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py::router": (
         "3 moe",
         "the grouped-expert router logits kernel feeding the in-kernel top-k (test_moe_expert_plans_differ)",
