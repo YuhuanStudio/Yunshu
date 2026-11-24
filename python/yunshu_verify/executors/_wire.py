@@ -169,6 +169,12 @@ def thinking_off(c: dict) -> dict:
     )
 
 
+def thinking_on(c: dict) -> dict:
+    """Request fields that turn thinking on for a model whose template has a toggle and defaults it off (gemma-4), else {}."""
+    r = (c.get("yunshu") or {}).get("reasoning") or {}
+    return {"enable_thinking": True} if r.get("toggle") and not r.get("default_enabled") else {}
+
+
 def timed_stream(
     client,
     model: str,

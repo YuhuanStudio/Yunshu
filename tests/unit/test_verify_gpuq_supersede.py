@@ -53,7 +53,8 @@ def test_only_queued_jobs_of_the_same_line_and_gate_are_superseded(tmp_path):
     ) == ["j1"]
 
 
-def test_a_gate_submit_passes_the_gate_flag(tmp_path):
+def test_a_gate_submit_passes_the_gate_flag(tmp_path, monkeypatch):
+    monkeypatch.setattr(gpuq, "current_line", lambda: "")
     q = gpuq.Gpuq(binary="/bin/echo", jobs_dir=tmp_path)
     q.gate = True
     # /bin/echo prints its argv, so the "job id" is the last token: the command line carries --gate before the separator
@@ -95,7 +96,7 @@ def test_a_job_from_a_pinned_snapshot_is_matched_by_its_line_not_its_cwd(tmp_pat
     assert q.superseded_by(label, "/wt/a", "new", "") == ["33333"]  # a submitter that cannot name its line keeps the cwd rule
 
 
-def test_a_supersede_submit_records_its_line_in_the_job_env(tmp_path, monkeypatch):
+def test_every_submit_records_its_line_in_the_job_env(tmp_path, monkeypatch):
     import subprocess
 
     seen = []
@@ -105,4 +106,4 @@ def test_a_supersede_submit_records_its_line_in_the_job_env(tmp_path, monkeypatc
     q = gpuq.Gpuq(binary="/bin/echo", jobs_dir=tmp_path)
     q.submit("l-aaaaaaa", ["x"], timeout_min=30, mem_gb=1, supersede=True)
     q.submit("l", ["x"], timeout_min=30, mem_gb=1)
-    assert seen[0][gpuq.LINE_ENV] == "line-a" and seen[1] is None
+    assert seen[0][gpuq.LINE_ENV] == seen[1][gpuq.LINE_ENV] == "line-a"  # every submit records its line (gpuq status groups by it)

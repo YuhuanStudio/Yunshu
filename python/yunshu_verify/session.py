@@ -88,7 +88,8 @@ def resolve_model_dir(entry: dict, dirs: list[Path]) -> Path:
     skipped = []
     for d in dirs:
         try:
-            present = (d / name / "config.json").exists()
+            # a transformers / mlx checkpoint has config.json; a diffusers pipeline (Z-Image) has model_index.json instead
+            present = (d / name / "config.json").exists() or (d / name / "model_index.json").exists()
         except OSError as e:  # a volume that refuses the read (EINVAL on the M3 helper, 2026-11-20) holds no usable copy
             skipped.append(f"{d / name}: unreadable ({e.strerror or e})")
             continue

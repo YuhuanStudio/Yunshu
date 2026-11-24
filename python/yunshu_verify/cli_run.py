@@ -256,9 +256,6 @@ def cmd_gpu(a) -> int:
             file=sys.stderr,
         )
         return 2
-    if queue.TREE is None and not getattr(a, "no_snapshot", False):
-        queue.TREE = queue.snapshot_tree()
-        print(f"session tree: {queue.TREE}")
     plan = runner.select(
         cov.load_specs(),
         target="server",
@@ -270,6 +267,31 @@ def cmd_gpu(a) -> int:
     if not plan.run:
         print(f"{a.model}: no cell selected", file=sys.stderr)
         return 2
+    want = getattr(a, "device", "auto")
+    lane, why = (
+        m3.lane_choice(entry, plan.run, a.timing, a.record_golden) if want == "auto" else (want, "--device")
+    )
+    if lane == "m3":
+        try:
+            m3.preflight(entry, a.models_dir)
+        except ValueError as exc:
+            if want == "m3":
+                print(f"yunshu-verify gpu: {exc}", file=sys.stderr)
+                return 2
+            lane, why = "m5", f"M3 not usable ({exc})"
+    print(f"lane: {lane} ({why})")
+    if lane == "m3":
+        import argparse
+
+        return cmd_run(
+            argparse.Namespace(
+                model=a.model, device="m3", tier=a.tier, only=a.only, results=a.results,
+                models_dir=a.models_dir, no_lock=False, cost=getattr(a, "cost", None),
+            )
+        )
+    if queue.TREE is None and not getattr(a, "no_snapshot", False):
+        queue.TREE = queue.snapshot_tree()
+        print(f"session tree: {queue.TREE}")
     items = manifest.build()
     store = ResultStore(a.results)
     started = time.time()

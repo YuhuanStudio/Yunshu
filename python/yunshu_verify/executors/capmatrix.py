@@ -105,6 +105,8 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
                 if row.get("body", {}).get("max_tokens")
                 else row
             )
+        if row.get("think") is True and (on := w.thinking_on(card)):  # a toggle model that defaults thinking off: ask for it
+            row = {**row, "body": {**on, **row.get("body", {})}}
         res = mod.run_row(cl, row)
         status[row["id"]] = res["status"]
         note = (

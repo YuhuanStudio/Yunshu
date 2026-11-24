@@ -147,6 +147,33 @@ def stats(hours: float = 24.0) -> None:
         )
 
 
+def job_line(j: dict) -> str:
+    """Who submitted a job: its YV_LINE (branch), else GPUQ_OWNER, else the cwd's directory name."""
+    env = j.get("env") if isinstance(j.get("env"), dict) else {}
+    return (
+        env.get("YV_LINE")
+        or env.get("GPUQ_OWNER")
+        or Path(j.get("cwd") or "?").name
+        or "?"
+    )
+
+
+def line_depth(jobs: list[dict], now: float) -> list[tuple[str, int, int, float]]:
+    """(line, pending, running, estimated minutes) per submitting line over the pending and running jobs, biggest first.
+    The estimate is the declared timeout (an upper bound); a running job counts what is left of it."""
+    acc: dict[str, list] = {}
+    for j in jobs:
+        if j.get("state") not in ("pending", "running") or j.get("cancel"):
+            continue
+        t = float(j.get("timeout_s") or 0)
+        if j["state"] == "running":
+            t = max(0.0, t - (now - float(j.get("started") or now)))
+        row = acc.setdefault(job_line(j), [0, 0, 0.0])
+        row[0 if j["state"] == "pending" else 1] += 1
+        row[2] += t / 60
+    return sorted(((k, v[0], v[1], v[2]) for k, v in acc.items()), key=lambda r: -r[3])
+
+
 def status() -> None:
     now = clock.now()
     rows = _jobs()
@@ -210,6 +237,12 @@ def status() -> None:
         f"short lane (<= {SHORT_MIN:g} min): interleave budget {used / 60:.1f}/{allowed / 60:.1f} min "
         f"({SHORT_SHARE:.0%} of {long_ / 60:.0f} long min in 2 h); pending short: {len(shorts)}"
     )
+    depth = line_depth(rows, now)
+    if depth:
+        print(
+            "queue by line (pending+running, est = declared timeout): "
+            + "; ".join(f"{k} {p + r} jobs ~{m:.0f} min" for k, p, r, m in depth)
+        )
     for j in active + recent[-15:]:
         t0 = j.get("started", j["submitted"])
         age = (j.get("ended") or now) - t0

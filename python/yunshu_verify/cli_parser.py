@@ -172,6 +172,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     g.add_argument("--priority", type=int, default=3)
     g.add_argument(
+        "--device",
+        choices=("auto", "m5", "m3"),
+        default="auto",
+        help="auto (default): the helper Mac when the model is on its allowlist and no selected cell claims timing / memory / golden numerics, else the M5 queue",
+    )
+    g.add_argument(
         "--label",
         help="gpuq job label prefix (the job is named <label>-<model>; gpuq refuses a duplicate active label), e.g. verify2-nightly",
     )

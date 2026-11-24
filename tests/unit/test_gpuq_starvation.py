@@ -208,3 +208,20 @@ def test_digest_flags_underdeclared_memory(tmp_path):
     flagged = {e["id"]: e["issues"] for e in res["problems"]}
     assert "j2" not in flagged
     assert "under-declared" in flagged["j1"][0] and ">= 88" in flagged["j1"][0]
+
+
+def test_queue_depth_by_line(q):
+    import gpuq_views as v
+
+    def j(i, st, line, t, **kw):
+        return {"id": i, "state": st, "env": {"YV_LINE": line} if line else {"GPUQ_OWNER": "own"}, "timeout_s": t * 60, "submitted": NOW, **kw}
+
+    jobs = [
+        j("a", "pending", "line-a", 60),
+        j("b", "pending", "line-a", 30),
+        j("c", "running", "line-b", 100, started=NOW - 40 * 60),
+        j("d", "pending", None, 5),
+        j("e", "done", "line-a", 999),
+        j("f", "pending", "line-a", 999, cancel=True),
+    ]
+    assert v.line_depth(jobs, NOW) == [("line-a", 2, 0, 90.0), ("line-b", 0, 1, 60.0), ("own", 1, 0, 5.0)]

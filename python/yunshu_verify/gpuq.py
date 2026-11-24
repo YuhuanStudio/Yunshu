@@ -141,7 +141,7 @@ class Gpuq:
             if expect_complete:
                 cmd.append("--expect-complete")
         cmd += ["--", *argv]
-        line = current_line() if supersede else ""
+        line = current_line()  # always recorded: gpuq status groups the queue by line
         r = subprocess.run(
             cmd, capture_output=True, text=True, cwd=str(cwd) if cwd else None, env={**os.environ, LINE_ENV: line} if line else None,
         )
