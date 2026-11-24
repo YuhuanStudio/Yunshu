@@ -53,7 +53,8 @@ async def events_from_chat_sse(
         err = obj.get("error")
         if err:
             msg = err.get("message") if isinstance(err, dict) else str(err)
-            raise EngineStreamError(msg or "generation failed")
+            code = err.get("code") if isinstance(err, dict) else None
+            raise EngineStreamError(msg or "generation failed", code=code)
         if obj.get("usage"):
             usage = obj["usage"]
         if obj.get("x_yunshu"):

@@ -1,3 +1,4 @@
+from yunshu_verify import abrun
 from yunshu_verify import refactorgate as rg
 
 
@@ -44,16 +45,16 @@ def _ns(**kw):
 def _fake(monkeypatch, message, results, rc=0):
     from types import SimpleNamespace
 
-    from yunshu_verify import cli
+    from yunshu_verify import cli, cli_ab
 
     monkeypatch.setattr(
-        cli.abrun,
+        abrun,
         "resolve_arm",
         lambda name, *a, **k: SimpleNamespace(
             commit=("b" if name == "base" else "c") * 40
         ),
     )
-    monkeypatch.setattr(cli.abrun, "git", lambda *a, **k: message)
+    monkeypatch.setattr(abrun, "git", lambda *a, **k: message)
     calls = []
 
     def fake(ns):
@@ -61,7 +62,7 @@ def _fake(monkeypatch, message, results, rc=0):
         ns.refequiv_results = results
         return rc
 
-    monkeypatch.setattr(cli, "cmd_refequiv", fake)
+    monkeypatch.setattr(cli_ab, "cmd_refequiv", fake)
     return cli, calls
 
 
@@ -150,7 +151,7 @@ def test_an_identical_base_and_candidate_commit_skips_the_gate(monkeypatch):
 
     cli, calls = _fake(monkeypatch, "refactor: split", [{"status": "PASS"}])
     monkeypatch.setattr(
-        cli.abrun, "resolve_arm", lambda *a, **k: SimpleNamespace(commit="c" * 40)
+        abrun, "resolve_arm", lambda *a, **k: SimpleNamespace(commit="c" * 40)
     )
     a = _ns()
     assert cli._refactor_gate(a) is None and calls == []
@@ -164,7 +165,7 @@ def test_the_proxy_gate_skips_an_aa_so_its_speed_stages_still_run(monkeypatch):
     cli, calls = _fake(monkeypatch, "perf: touch up", [_res(), _res()])
     monkeypatch.setattr(rg, "runtime_may_differ", lambda *a, **k: False)
     monkeypatch.setattr(
-        cli.abrun, "resolve_arm", lambda *a, **k: SimpleNamespace(commit="c" * 40)
+        abrun, "resolve_arm", lambda *a, **k: SimpleNamespace(commit="c" * 40)
     )
     a = _ns(suite="smoke,identity,speed,conc")
     cli._prefill_proxy_gate(a)

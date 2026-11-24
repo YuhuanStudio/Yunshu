@@ -106,3 +106,44 @@ def test_key_changes_with_the_serving_tree_and_is_none_for_a_dirty_tree(tmp_path
     )  # tracked file modified: not a clean checkout
     sh("commit", "-qam", "engine")
     assert basecache.tree_serving_id(str(tmp_path)) != a
+
+
+def test_a_cached_attempt_that_differs_is_judged_again_with_its_control_process(
+    tmp_path, monkeypatch
+):
+    """A hit confirms or re-runs: the re-run carries the control process of the base tree, so a trace difference that the base tree
+    shows against its own second process is INCONCLUSIVE (not a FAIL the candidate cannot be blamed for), and a nondeterministic base is
+    never stored as the cached base."""
+    monkeypatch.setattr(basecache, "key", lambda *a, **k: "k4")
+    cache = BaseCache(tmp_path / "c")
+    _measure(tmp_path, cache)  # a good base is stored
+    made = []
+
+    def spawn(tree, model, mode, ctx, log):
+        # the candidate differs by one dispatch, and so does the second base process (the control): the base tree is not deterministic
+        extra = ["qmm"] if (tree == "cand" or made.count("base") >= 1) else None
+        w = FakeWorker(tree, model, mode, ctx, log, seed=len(made) + 3, extra=extra)
+        made.append(tree)
+        return w
+
+    r = runner.measure(
+        "base",
+        "cand",
+        "m",
+        "mtp",
+        reps=12,
+        outdir=tmp_path,
+        spawn=spawn,
+        base_cache=cache,
+    )
+    assert made == [
+        "cand",
+        "base",
+        "cand",
+        "base",
+    ]  # the cached attempt, then base / cand / control live
+    assert r["base_cache"].startswith("fallback")
+    assert r["control_trace"]["equal"] is False
+    assert (
+        r["status"] == "INCONCLUSIVE" and "not attributable" in r["inconclusive_reason"]
+    )

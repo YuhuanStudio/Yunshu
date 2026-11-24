@@ -12,7 +12,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
-from yunshu_verify import abrun, cli  # noqa: E402
+from yunshu_verify import abrun, cli, cli_ab, session  # noqa: E402
 
 
 def git(repo: Path, *args: str) -> str:
@@ -43,7 +43,7 @@ def repo(tmp_path, monkeypatch):
     git(r, "add", "c")
     git(r, "commit", "-q", "-m", "c")
     monkeypatch.setattr(abrun, "REPO_ROOT", r)
-    monkeypatch.setattr(cli, "REPO_ROOT", r)
+    monkeypatch.setattr(cli_ab, "REPO_ROOT", r)
     monkeypatch.setattr(
         abrun,
         "resolve_arm",
@@ -51,7 +51,7 @@ def repo(tmp_path, monkeypatch):
             name, spec, git(r, "rev-parse", spec), r, ""
         ),
     )
-    monkeypatch.setattr(cli.session, "catalog_entry", lambda m: {"id": m})
+    monkeypatch.setattr(session, "catalog_entry", lambda m: {"id": m})
     popen = []
     real = subprocess.Popen
     mine = threading.get_ident()

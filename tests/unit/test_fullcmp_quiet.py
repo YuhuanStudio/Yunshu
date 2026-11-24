@@ -251,7 +251,8 @@ def test_process_that_exits_keeps_its_last_seen_cpu(monkeypatch):
     # 30% of a core for 5 s, then gone: 1.5 CPU-s over the 10 s window = 15%.
     frames = steady({900: (1, 30.0, "burner")}, samples=6) + [{}] * 6
     rec = run_check(frames, monkeypatch=monkeypatch)
-    assert rec["holders"] == [] or rec["holders"][0]["pid"] == 900
+    assert [(h["pid"], h["name"]) for h in rec["holders"]] == [(900, "burner")]  # recorded, not dropped on exit
+    assert rec["violators"] == []  # 15% is under the 20% single-holder limit
     assert rec["total_foreign_pct"] == pytest.approx(15.0, abs=0.05)
 
 

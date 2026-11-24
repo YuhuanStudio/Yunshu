@@ -134,6 +134,30 @@ def pytest_runtest_teardown(item, nextitem):
     return result
 
 
+_MODULE_CACHES = (
+    ("yunshu_gateway.server_tools.search", "_search_cache"),
+    ("yunshu_gateway.routers.responses", "_response_store"),
+    ("yunshu_gateway.memory_ledger", "_weight_cache"),
+)
+
+
+@pytest.fixture(autouse=True)
+def _clear_module_caches():
+    """Process-global caches start and end every test empty: a test that fills one (and clears it only at its own start,
+    or not on failure) must not change what the next test in the worker sees."""
+    import sys
+
+    def clear():
+        for mod, name in _MODULE_CACHES:
+            cache = getattr(sys.modules.get(mod), name, None)
+            if cache is not None:
+                cache.clear()
+
+    clear()
+    yield
+    clear()
+
+
 @pytest.fixture
 def real_activation_probe():
     """Marker fixture: run with the probe as shipped (no SiLU default for fixtures)."""

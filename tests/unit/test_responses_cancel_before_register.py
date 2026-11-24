@@ -2,11 +2,10 @@
 cancelled for the engine too: its generation must start with the cancel event already set."""
 
 import asyncio
-import os
 
 
-def test_a_stored_cancel_reaches_the_engine_cancel_event():
-    os.environ["YUNSHU_AUTH_DISABLED"] = "true"
+def test_a_stored_cancel_reaches_the_engine_cancel_event(monkeypatch):
+    monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
     from starlette.requests import Request
 
     from tests.support.engine_stub import loaded_engine, result

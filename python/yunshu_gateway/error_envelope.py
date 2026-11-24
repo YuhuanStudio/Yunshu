@@ -20,7 +20,14 @@ from starlette.responses import JSONResponse
 class EngineStreamError(Exception):
     """The engine failed after a stream started (e.g. a chat-template error). Streaming routers
     surface it as a protocol error event carrying the engine's message, never as an empty
-    successful completion."""
+    successful completion.
+
+    ``code`` is the OpenAI error code a chat stream carried (``memory_limit``, ``oom``, ``context_length_exceeded``), kept so
+    a protocol that folds that stream (Gemini) can answer with the right status instead of a generic 500."""
+
+    def __init__(self, message: str = "", *, code: str | None = None):
+        super().__init__(message)
+        self.code = code
 
 
 def server_error_body(message: str = "Internal server error") -> dict:

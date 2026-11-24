@@ -1,0 +1,561 @@
+"""A/B commands of yunshu-verify (ab, its workers, status / wait / reprioritize, train) and their pre-run gates. Split from cli.py; ``cli`` re-exports every command so ``cli.cmd_x`` stays the patch point."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from . import (
+    REPO_ROOT,
+    ab,
+    abrun,
+    paths,
+    queue,
+    session,
+)
+from .cli_refequiv import cmd_refequiv
+from .store import default_root
+
+
+def _ab_dir(spec: str) -> Path:
+    p = Path(spec)
+    if not p.is_dir():
+        p = Path(a_root()) / "ab" / spec
+    if not p.is_dir():
+        raise SystemExit(f"yunshu-verify: no such A/B run: {spec}")
+    return p
+
+
+def a_root() -> Path:
+
+    return default_root()
+
+
+def _is_aa(a) -> bool:
+    """The same commit on both arms with the same settings: an A/A measures the tool, so no equivalence gate may shorten it."""
+    if list(a.base_env or []) != list(a.cand_env or []):
+        return False
+    try:
+        return bool(
+            abrun.resolve_arm("cand", a.cand, pin=True).commit
+            == abrun.resolve_arm("base", a.base, pin=True).commit
+        )
+    except (ValueError, abrun.InfraError):
+        return False
+
+
+def cmd_train(a) -> int:
+    """One integration head for N READY branches and one impact-selected gate set; a failing train is bisected by prefix."""
+    from . import train
+
+    def gate(branches: list[str], tag: str) -> tuple[bool, train.Train]:
+        wt = paths.BUILD_ROOT / "wt" / f"train-{int(time.time())}-{tag}"
+        t = train.build(REPO_ROOT, a.base, branches, wt)
+        models, imp = train.gate_models(
+            train.changed(REPO_ROOT, a.base, t.head),
+            tuple(a.models) if a.models else train.GATE_MODELS,
+        )
+        print(
+            f"train {tag}: head {t.head[:9]} merged {t.merged} conflicted {t.conflicted}; gate: {imp.describe()}"
+        )
+        ok = not t.conflicted
+        if not a.dry_run:
+            for m in models:
+                ns = argparse.Namespace(
+                    base=a.base,
+                    cand=t.head,
+                    model=m,
+                    mode=None,
+                    reps=12,
+                    steps=24,
+                    priority=2,
+                    models_dir=a.models_dir,
+                    results=None,
+                    gate=True,
+                )
+                ok &= cmd_refequiv(ns) == 0
+        subprocess.run(
+            ["git", "-C", str(REPO_ROOT), "worktree", "remove", "--force", str(wt)],
+            capture_output=True,
+        )  # the head stays in the object db
+        return ok, t
+
+    ok, t = gate(a.branch, "all")
+    if not ok and not a.dry_run and not t.conflicted:
+        seen = {
+            tuple(a.branch): False
+        }  # the whole train already failed: never gate it twice
+
+        def passes(prefix: list[str]) -> bool:
+            if tuple(prefix) not in seen:
+                seen[tuple(prefix)] = gate(prefix, f"p{len(prefix)}")[0]
+            return seen[tuple(prefix)]
+
+        bad = train.culprit(a.branch, passes)
+        print(f"train: first failing branch: {bad}")
+    return 0 if ok else 1
+
+
+def _impact_skip(a) -> int | None:
+    """0: the change cannot affect this model, the run ends; -1: it cannot move the engine for it but needs the server cells, so the
+    suite runs without the refequiv gate; None: the gate runs (also whenever the impact is not understood)."""
+    from . import impact
+
+    try:
+        model_id = session.catalog_entry(a.model)["id"]
+    except Exception:  # noqa: BLE001 - an unknown model id means no narrowing
+        return None
+    imp = impact.classify(impact.changed_paths(a.base, a.cand))
+    if imp.affects(model_id):
+        return None
+    print(
+        f"yunshu-verify ab: impact: this change cannot affect {model_id} ({imp.describe()})"
+    )
+    return -1 if imp.needs_server_cells else 0
+
+
+def _refactor_gate(a) -> int | None:
+    """Refactor equivalence first for a candidate that declares itself lossless / a refactor (``refactorgate``). None: go on with the
+    (possibly shortened) suite; an int: the gate decided (a FAIL or an error ends the run)."""
+    from . import refactorgate
+
+    if getattr(a, "no_refequiv", False) or a.cand is None or a.base is None:
+        return None
+    try:
+        cand = abrun.resolve_arm("cand", a.cand, pin=True)
+        if _is_aa(a):
+            return None  # an A/A: the same tree on both arms, nothing to compare
+        message = abrun.git("log", "-1", "--format=%B", cand.commit)
+    except (ValueError, abrun.InfraError):
+        return None
+    if not (getattr(a, "refactor", False) or refactorgate.declares_lossless(message)):
+        return None
+    if a.env or a.cand_env or a.base_env:
+        print(
+            "yunshu-verify ab: refequiv gate skipped (the arms differ by environment, not only by code)"
+        )
+        return None
+    skip = _impact_skip(a)
+    if skip is not None:
+        return skip if skip != -1 else None
+    ns = argparse.Namespace(
+        base=a.base,
+        cand=a.cand,
+        model=a.model,
+        mode=None,
+        reps=12,
+        steps=24,
+        priority=2,
+        models_dir=a.models_dir,
+        results=None,
+        gate=True,
+    )
+    rc = cmd_refequiv(ns)
+    if rc:
+        print(
+            "yunshu-verify ab: refequiv FAILED: not equivalent (or no result); the suite does not run",
+            file=sys.stderr,
+        )
+        return rc
+    suite, stages = ab.parse_suite(a.suite)
+    kept, why = refactorgate.stages_after_gate(stages, ns.refequiv_results)
+    print(f"yunshu-verify ab: {why}")
+    if kept != stages:
+        if not kept:
+            return 0
+        a.suite = ",".join(kept)
+    return None
+
+
+PROXY_CTX = 8192  # the prefill probe: several 2048-token steps, the second one runs on a non-empty KV (the long-prompt path)
+
+
+def _prefill_proxy_gate(a) -> None:
+    """M3/M25: before the paired speed stage, one refequiv probe (dispatch traces, env arms allowed). A prefill trace identical at a chunk with a
+    non-empty KV means the TTFT cells that are pure prefill (cold, cached-prefix + fresh tail) cannot move: they are dropped (``a.skip_ttft_prefill``).
+    Anything else (no catalog model, an error, a differing trace) leaves the suite unchanged: it fails closed to the wall-clock pairs."""
+    from . import refactorgate
+
+    if getattr(a, "no_refequiv", False) or a.cand is None or a.base is None:
+        return
+    if getattr(a, "refequiv_results", None) is not None:
+        return  # the refactor gate already measured this pair
+    if _is_aa(a):
+        return
+    try:
+        stages = ab.parse_suite(a.suite)[1]
+    except ValueError:
+        return
+    if not refactorgate.has_prefill_speed(stages):
+        return
+    shared = list(a.env or [])
+    ns = argparse.Namespace(
+        base=a.base,
+        cand=a.cand,
+        model=a.model,
+        mode=None,
+        reps=8,
+        steps=12,
+        ctx=PROXY_CTX,
+        prefill_nth=2,
+        base_env=shared + list(a.base_env or []),
+        cand_env=shared + list(a.cand_env or []),
+        priority=2,
+        models_dir=a.models_dir,
+        results=None,
+    )
+    try:
+        rc = cmd_refequiv(ns)
+    except (SystemExit, KeyError, ValueError, abrun.InfraError) as exc:
+        print(
+            f"yunshu-verify ab: prefill proxy not available ({exc}): full speed stages"
+        )
+        return
+    results = getattr(ns, "refequiv_results", None)
+    if rc == 2 or not results:
+        print("yunshu-verify ab: prefill proxy gave no result: full speed stages")
+        return
+    a.proxy_gpu_s = sum(float(r.get("wall_s") or 0) for r in results)
+    if refactorgate.equivalent_everywhere(
+        results, refactorgate.runtime_may_differ(a.base, a.cand)
+    ) and not (a.env or a.base_env or a.cand_env):
+        a.skip_stages = tuple(s for s in stages if s in refactorgate.SPEED_STAGES)
+        print(
+            "yunshu-verify ab: dispatch traces (decode and prefill) identical, host time within noise, same runtime: every speed stage skipped (use --no-refequiv to force the wall pairs)"
+        )
+        return
+    kinds, skip_stages, why = refactorgate.prefill_skips(
+        stages,
+        results,
+        refactorgate.decode_only_env_change(a.base, a.cand, ns.base_env, ns.cand_env),
+        refactorgate.runtime_may_differ(a.base, a.cand),
+    )
+    print(f"yunshu-verify ab: {why}")
+    a.skip_ttft_prefill = tuple(kinds)
+    a.skip_stages = tuple(skip_stages)
+
+
+def _underpowered_cells(a) -> int | None:
+    """M30 at submit: name the paired-speed cells this model's history says the protocol cannot decide (median MDE above the tolerance), and drop
+    them with ``--drop-underpowered`` (a dropped cell is listed in verdict.json, never silently absent)."""
+    from . import pairedspeed as ps
+    from . import scoreboard
+
+    try:
+        stages = ab.parse_suite(a.suite)[1]
+        if not {"speed", *scoreboard.LONG_STAGES} & set(stages):
+            return None
+        entry = session.catalog_entry(a.model)
+        sizes = ps.ctx_sizes(a.ctx)
+        skipped = tuple(getattr(a, "skip_ttft_prefill", None) or ())
+        names = [
+            w.name
+            for w in ps.default_workloads(sizes, bodies=[])
+            if w.kind not in skipped
+        ]
+        tol = float(a.speed_tol) if a.speed_tol else ps.TOL_PCT
+        runs = scoreboard.load_runs(scoreboard.DEFAULT_RESULTS)
+        hist = scoreboard.cell_mde_history(runs, entry["id"])
+        under = scoreboard.underpowered(hist, names, tol) if "speed" in stages else {}
+        long_under = {
+            st: u
+            for st in scoreboard.LONG_STAGES
+            if st in stages and (u := scoreboard.undecidable_long_stage(hist, st, tol))
+        }
+    except (ValueError, KeyError, OSError):
+        return None
+    if long_under:  # a whole round-based long stage whose every recorded metric is noisier than the tolerance
+        for st, u in long_under.items():
+            under.update({f"{st}:{m}": v for m, v in u.items()})
+        if getattr(a, "drop_underpowered", False):
+            left = [st for st in stages if st not in long_under]
+            a.suite = ",".join(left)
+            if not left:
+                print(
+                    "yunshu-verify ab: every stage dropped as underpowered: nothing to run"
+                )
+                return 0
+    if not under:
+        return None
+    print(
+        "yunshu-verify ab: underpowered cells (median recorded MDE above the "
+        + f"{tol:g}% tolerance, this model): "
+        + ", ".join(f"{m} +-{v}%" for m, v in under.items())
+        + (
+            " -> dropped (--drop-underpowered)"
+            if getattr(a, "drop_underpowered", False)
+            else " -> REFUSED: they would end INCONCLUSIVE after the full GPU cost; --drop-underpowered skips them, --allow-underpowered runs them anyway"
+        ),
+        file=sys.stderr if not getattr(a, "drop_underpowered", False) else sys.stdout,
+    )
+    if getattr(a, "drop_underpowered", False):
+        a.drop_cells = tuple(m for m in under if ":" not in m)
+        return None
+    return None if getattr(a, "allow_underpowered", False) else 2
+
+
+def cmd_ab(a) -> int:
+    """Base against candidate: paired interleaved rounds, one server load per arm per round, one verdict (docs/guides/VERIFICATION.md)."""
+    import subprocess
+
+    a.suite = a.suite or ("quick" if a.quick else None)
+    if not a.suite:
+        print("yunshu-verify ab: --suite or --quick is required", file=sys.stderr)
+        return 2
+    try:  # M30 power gate: a configuration that cannot reach significance is refused before anything is queued
+        power = ab.power_problems(
+            int(getattr(a, "reps", None) or ab.DEFAULT_ROUNDS),
+            ab.parse_suite(a.suite)[1],
+        )
+    except ValueError:
+        power = []  # an unknown suite is reported by the run itself
+    if power:
+        print("yunshu-verify ab: " + "; ".join(power), file=sys.stderr)
+        return 2
+    if a.detach:
+        try:  # a submission that cannot run is refused here, on stderr, before any run directory or process exists (not in a log nobody reads)
+            ab.parse_suite(a.suite)
+            session.catalog_entry(a.model)
+            for kv in (a.env, a.cand_env, a.base_env):
+                abrun.parse_kv(kv)
+            cand = abrun.resolve_arm("cand", a.cand)
+            if (
+                a.base == "merge-base"
+            ):  # an explicit choice, never a silent default: the branch point of the candidate and main
+                a.base = subprocess.run(
+                    ["git", "merge-base", "main", cand.commit],
+                    cwd=str(REPO_ROOT),
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                ).stdout.strip()
+                print(
+                    f"yunshu-verify ab: --base merge-base picked {a.base[:12]} (git merge-base main {cand.commit[:12]})"
+                )
+            base = abrun.resolve_arm("base", a.base)
+            if not a.base_not_ancestor_ok:
+                abrun.check_base_ancestor(
+                    base, cand
+                )  # refused here, before detaching: a refusal inside ab.log left owners waiting for a run that never existed
+        except (
+            ValueError,
+            KeyError,
+            abrun.InfraError,
+            subprocess.CalledProcessError,
+        ) as e:
+            print(f"yunshu-verify ab: {e}", file=sys.stderr)
+            return 2
+        rd = abrun.store_dir_for(a.label, cand, a.results)
+        rd.mkdir(parents=True, exist_ok=True)
+        pins = {
+            "--base": base.commit if not Path(a.base).is_dir() else str(base.path),
+            "--cand": cand.commit if not Path(a.cand).is_dir() else str(cand.path),
+        }
+        args, i, argv = (
+            [],
+            0,
+            [x for x in sys.argv[2:] if x != "--detach"]
+            if sys.argv[1:2] == ["ab"]
+            else a.raw_argv,
+        )
+        while i < len(argv):
+            flag = argv[i].split("=", 1)[0]
+            if flag in pins:
+                args.append(f"{flag}={pins[flag]}")
+                i += 1 if "=" in argv[i] else 2
+                continue
+            args.append(argv[i])
+            i += 1
+        log = open(rd / "ab.log", "a")  # noqa: SIM115
+        p = subprocess.Popen(
+            [sys.executable, "-m", "yunshu_verify", "ab", *args],
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+            env=dict(os.environ, PYTHONPATH=f"{REPO_ROOT / 'python'}:{REPO_ROOT}"),
+            cwd=str(REPO_ROOT),
+        )
+        print(
+            f"detached pid {p.pid}; run dir {rd}\nfollow: yunshu-verify ab-status {rd}   yunshu-verify ab-wait {rd}"
+        )
+        return 0
+    rc = _refactor_gate(
+        a
+    )  # in the run itself (a detached submission runs it in its child), never before validation
+    if rc is not None:
+        return rc
+    _prefill_proxy_gate(a)
+    if getattr(a, "skip_stages", ()):
+        a.suite = ",".join(
+            s for s in ab.parse_suite(a.suite)[1] if s not in a.skip_stages
+        )
+        if not a.suite:
+            return 0
+    if (
+        (rc := _underpowered_cells(a)) is not None
+    ):  # after the proxy gate: a cell it already skipped cannot be underpowered
+        return rc
+    if queue.TREE is None and not a.no_snapshot:
+        queue.TREE = queue.snapshot_tree()
+        print(f"harness tree: {queue.TREE}")
+    return abrun.Runner(a, results=Path(a.results) if a.results else None).run()
+
+
+def cmd_ab_worker(a) -> int:
+    """What the queue job of one A/B round runs: the arm sessions in order, events appended to --events, a closing complete record."""
+    events = Path(a.events)
+    not_run: list[
+        str
+    ] = []  # a cell that never ran (a broken venv, a model that did not load) must not leave a job that looks done
+
+    def emit(ev: dict) -> None:
+        if ev["t"] == "cell" and ev.get("status") in ("NOT_RUN", "INFRA"):
+            not_run.append(
+                f"{ev['cell_id']} {ev.get('variant', '')} {ev['status']}: {'; '.join(ev.get('reasons') or ['no reason'])[:200]}"
+            )
+        elif ev["t"] == "session" and ev.get("status") == "INFRA":
+            not_run.append(f"session {ev.get('session_id', '?')} INFRA")
+        with events.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(ev, sort_keys=True, default=str) + "\n")
+        if ev["t"] == "cell":
+            print(f"cell {ev['cell_id']} {ev['variant']} {ev['status']}", flush=True)
+
+    spec = json.loads(Path(a.spec).read_text())
+    abrun.worker(spec, emit)
+    emit(
+        {"t": "complete", "complete": True, "run_id": spec["run_id"]}
+    )  # written first: the queue keys its retries on this record, not on the exit code
+    if not_run:
+        print(
+            f"FAILED: {not_run[0]}"
+            + (f" (+{len(not_run) - 1} more)" if len(not_run) > 1 else ""),
+            flush=True,
+        )
+        return 3
+    return 0
+
+
+def cmd_speed_pairs_worker(a) -> int:
+    """The queue job of the paired speed stage: both servers, interleaved blocks, one result event, a closing complete record."""
+    from . import pairedspeed
+
+    events = Path(a.events)
+
+    def emit(ev: dict) -> None:
+        with events.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(ev, sort_keys=True, default=str) + "\n")
+        if ev["t"] == "pair" and ev["block"] % 10 == 0:
+            print(f"pair {ev['workload']} block {ev['block']}", flush=True)
+        elif ev["t"] in (
+            "hb",
+            "plan",
+            "arm",
+        ):  # a heartbeat is the proof of life gpuq's stall clock reads
+            print(json.dumps(ev, sort_keys=True), flush=True)
+
+    spec = json.loads(Path(a.spec).read_text())
+    try:
+        pairedspeed.worker(spec, emit)
+    except (
+        pairedspeed.DeadlineExceeded
+    ) as exc:  # not "complete": the parent rebuilds partial rows from the pair events
+        emit({"t": "deadline", "why": str(exc)})
+        print(f"FAILED: deadline: {exc}", flush=True)
+        return 3
+    emit({"t": "complete", "complete": True, "run_id": spec["run_id"]})
+    return 0
+
+
+def never_queued(d: Path) -> str | None:
+    """The reason a run dir has no queued run: the last ``yunshu-verify ab:`` line of its ab.log (a refusal), or a plain statement; None when it queued."""
+    if (d / "state.json").exists() or (d / "verdict.json").exists():
+        return None
+    log = d / "ab.log"
+    lines = log.read_text(errors="replace").splitlines() if log.exists() else []
+    refusals = [x for x in lines if x.startswith("yunshu-verify ab:")]
+    return (
+        refusals[-1]
+        if refusals
+        else "no state.json: the run never queued a job (see ab.log)"
+    )
+
+
+def cmd_ab_status(a) -> int:
+    d = _ab_dir(a.run)
+    why = never_queued(d)
+    if why is not None:
+        print(f"REFUSED: {why}")
+        return 2
+    st = (
+        json.loads((d / "state.json").read_text())
+        if (d / "state.json").exists()
+        else {}
+    )
+    v = d / "verdict.json"
+    if v.exists():
+        vv = json.loads(v.read_text())
+        print(
+            f"{st.get('label')} base {vv['base']['key']} cand {vv['cand']['key']} suite {vv['suite']}\nverdict {vv['overall']} (exit {vv['exit_code']})\n{d / 'verdict.md'}"
+        )
+        return 0
+    alive = False
+    try:
+        os.kill(int(st.get("pid") or 0), 0)
+        alive = True
+    except (OSError, ValueError):
+        pass
+    jobs = st.get("jobs", {})
+    print(
+        f"{st.get('label')} {'running' if alive else 'NOT RUNNING (rerun the same command to resume)'}; jobs {len(jobs)} ({sum(1 for j in jobs.values() if j.get('final'))} finished)"
+    )
+    return 0
+
+
+def cmd_ab_wait(a) -> int:
+    d = _ab_dir(a.run)
+    why = never_queued(d)
+    if (
+        why is not None and (d / "ab.log").exists()
+    ):  # a detached run writes its refusal to ab.log within seconds; one that never queued must not be waited on
+        time.sleep(3)
+        why = never_queued(d)
+        if why is not None and why.startswith("yunshu-verify ab:"):
+            print(f"REFUSED: {why}")
+            return 2
+    t0 = time.monotonic()
+    while True:
+        v = d / "verdict.json"
+        if v.exists():
+            return int(json.loads(v.read_text())["exit_code"])
+        st = (
+            json.loads((d / "state.json").read_text())
+            if (d / "state.json").exists()
+            else {}
+        )
+        try:
+            os.kill(int(st.get("pid") or 0), 0)
+        except (OSError, ValueError):
+            if st or time.monotonic() - t0 > 120:
+                print(
+                    "yunshu-verify ab-wait: the run process is gone without a verdict; rerun the same command to resume"
+                )
+                return 2
+        time.sleep(10)
+
+
+def cmd_ab_reprioritize(a) -> int:
+    d = _ab_dir(a.run)
+    st = json.loads((d / "state.json").read_text())
+    gq = queue.gpuq_client()
+    moved = [
+        j["job"]
+        for j in st.get("jobs", {}).values()
+        if not j.get("final") and gq.reprioritize(j["job"], a.priority)
+    ]
+    print(f"priority {a.priority}; moved {len(moved)} queued job(s): {' '.join(moved)}")
+    return 0

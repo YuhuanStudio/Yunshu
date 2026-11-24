@@ -7,26 +7,19 @@ guard's profile-root path.
 
 from __future__ import annotations
 
-import importlib.util
 import json
-import sys
 from pathlib import Path
 
 import pytest
 
-from tests.support.harness_path import harness_path, use_harness
+from tests.support.harness_path import harness_path, load_script, use_harness
 
 ROOT = Path(__file__).resolve().parents[2]
 use_harness()
 import fullcmp_audit as fa  # noqa: E402
 import fullcmp_provenance as fp  # noqa: E402
 
-_SPEC = importlib.util.spec_from_file_location(
-    "fullcmp_run_observe", harness_path() / "fullcmp_run.py"
-)
-run = importlib.util.module_from_spec(_SPEC)
-sys.modules["fullcmp_run_observe"] = run
-_SPEC.loader.exec_module(run)
+run = load_script("fullcmp_run_observe", harness_path() / "fullcmp_run.py")
 
 PIN = {
     "sha": "0f2960047855546a9f13b2631b680352b1c57cfe",

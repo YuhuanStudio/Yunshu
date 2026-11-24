@@ -4,8 +4,6 @@ M3 sweep: count 28 vs usage 30)."""
 
 from __future__ import annotations
 
-import os
-
 import pytest
 from fastapi.testclient import TestClient
 
@@ -28,8 +26,8 @@ class _Tok:
 
 
 @pytest.fixture
-def client():
-    os.environ["YUNSHU_AUTH_DISABLED"] = "true"
+def client(monkeypatch):
+    monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
     from tests.support.engine_stub import loaded_engine
     from yunshu_gateway.engine import set_engine
     from yunshu_gateway.main import create_app
@@ -38,7 +36,6 @@ def client():
     set_engine(engine)
     yield TestClient(create_app(), raise_server_exceptions=False), engine._tokenizer
     set_engine(None)
-    os.environ.pop("YUNSHU_AUTH_DISABLED", None)
 
 
 @pytest.mark.parametrize(

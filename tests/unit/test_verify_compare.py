@@ -4,7 +4,6 @@ No GPU, no competitors, no real queue: the gpuq client and the driver's audit ar
 tiny shell bodies in place of the cell jobs.
 """
 
-import importlib.util
 import json
 import sqlite3
 import subprocess
@@ -14,19 +13,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.support.harness_path import harness_path, use_harness
+from tests.support.harness_path import harness_path, load_script, use_harness
 
 ROOT = Path(__file__).parents[2]
 sys.path.insert(0, str(ROOT / "python"))
 use_harness()
 from yunshu_verify import compare  # noqa: E402
 
-_SPEC = importlib.util.spec_from_file_location(
-    "fullcmp_run_inline_t", harness_path() / "fullcmp_run.py"
-)
-drv = importlib.util.module_from_spec(_SPEC)
-sys.modules["fullcmp_run_inline_t"] = drv
-_SPEC.loader.exec_module(drv)
+drv = load_script("fullcmp_run_inline_t", harness_path() / "fullcmp_run.py")
 
 DONE_LOG = "B1: 3 jobs done, audit clean\n"
 EXPECTED = [("eng", "c1", 0), ("eng", "c1", 1)]

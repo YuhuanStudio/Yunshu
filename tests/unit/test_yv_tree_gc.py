@@ -4,24 +4,18 @@ Each test builds a throwaway git repo (tmp_path) with main, a verify-style trees
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import subprocess
-import sys
 import time
 from pathlib import Path
 
 import pytest
 
+from tests.support.harness_path import load_script
+
 ROOT = Path(__file__).resolve().parents[2]
-_spec = importlib.util.spec_from_file_location(
-    "yv_tree_gc", ROOT / "scripts/dev/yv_tree_gc.py"
-)
-gc = importlib.util.module_from_spec(_spec)
-sys.modules["yv_tree_gc"] = gc
-assert _spec.loader is not None
-_spec.loader.exec_module(gc)
+gc = load_script("yv_tree_gc", ROOT / "scripts/dev/yv_tree_gc.py")
 
 OLD = time.time() - 100 * 3600  # older than the 48 h default
 

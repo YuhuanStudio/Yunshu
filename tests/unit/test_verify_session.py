@@ -357,7 +357,7 @@ def test_a_session_whose_cell_never_ran_exits_nonzero_and_names_it(
     """A job that finished with a NOT_RUN / INFRA cell must not look done (rc 0): the log ends with one FAILED line and the exit is 3."""
     import types
 
-    from yunshu_verify import cli, session
+    from yunshu_verify import cli, cli_run, session
 
     def fake_run_model(entry, plan, items, emit, **kw):
         emit(
@@ -374,7 +374,7 @@ def test_a_session_whose_cell_never_ran_exits_nonzero_and_names_it(
     monkeypatch.setattr(
         session, "catalog_entry", lambda m: {"id": "m", "traits": ["chat"]}
     )
-    monkeypatch.setattr(cli, "_items_provider", lambda: lambda cell: [])
+    monkeypatch.setattr(cli_run, "_items_provider", lambda: lambda cell: [])
     a = types.SimpleNamespace(
         model="m",
         record_golden=False,

@@ -12,7 +12,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python"))
 
-from yunshu_verify import cli, housekeeping, nightly  # noqa: E402
+from yunshu_verify import cli, cli_run, housekeeping, nightly  # noqa: E402
 from yunshu_verify.sources.models import load_catalog  # noqa: E402
 from yunshu_verify.store import ResultStore  # noqa: E402
 
@@ -78,7 +78,7 @@ def test_catalog_rotation_puts_the_27b_on_monday_only():
 
 def test_nightly_budget_skip_queues_nothing_over_budget(monkeypatch, capsys):
     queued = []
-    monkeypatch.setattr(cli, "cmd_gpu", lambda ns: queued.append(ns) or 0)
+    monkeypatch.setattr(cli_run, "cmd_gpu", lambda ns: queued.append(ns) or 0)
     assert cli.cmd_nightly(_ns(dry_run=False, budget_min=0.0, day="auto")) == 0
     assert queued == [] and "skipped (budget)" in capsys.readouterr().out
     assert cli.cmd_nightly(_ns(dry_run=False, budget_min=1000.0, day="mon")) == 0
@@ -163,7 +163,7 @@ def test_report_on_an_empty_store_is_not_run_and_fails(tmp_path, capsys):
 def _no_real_housekeeping(monkeypatch):
     """Other tests here must not run the real tree GC; test_nightly_runs_housekeeping replaces this stub."""
     monkeypatch.setattr(
-        cli,
+        cli_run,
         "housekeeping",
         type("HK", (), {"run": staticmethod(lambda apply, repo=None: 0)}),
     )
@@ -172,7 +172,7 @@ def _no_real_housekeeping(monkeypatch):
 def test_nightly_runs_housekeeping(monkeypatch):
     calls = []
     monkeypatch.setattr(
-        cli,
+        cli_run,
         "housekeeping",
         type(
             "HK",
@@ -180,7 +180,7 @@ def test_nightly_runs_housekeeping(monkeypatch):
             {"run": staticmethod(lambda apply, repo=None: calls.append(apply) or 0)},
         ),
     )
-    monkeypatch.setattr(cli, "load_catalog", lambda: [])
+    monkeypatch.setattr(cli_run, "load_catalog", lambda: [])
     cli.cmd_nightly(_ns(dry_run=True))
     cli.cmd_nightly(_ns(dry_run=False))
     assert calls == [

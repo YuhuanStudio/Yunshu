@@ -61,6 +61,10 @@ def classify(exc: BaseException) -> ErrorInfo:
     if isinstance(exc, TimeoutError):
         return ErrorInfo(504, "The request timed out", True)
     if isinstance(exc, EngineStreamError):
+        if exc.code in ("memory_limit", "oom"):
+            return ErrorInfo(507, str(exc), kind=exc.code)
+        if exc.code == "context_length_exceeded":
+            return ErrorInfo(400, str(exc))
         return ErrorInfo(500, str(exc) or "generation failed", kind="engine")
     if isinstance(exc, ValueError):
         return ErrorInfo(400, str(exc))

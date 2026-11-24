@@ -207,3 +207,111 @@ def test_anthropic_parallel_flag_and_thinking():
 def test_chat_stream_carries_no_prompt_logprobs():
     assert p_chat.parse(_chat(prompt_logprobs=2)).prompt_logprobs == 2
     assert p_chat.parse(_chat(prompt_logprobs=2, stream=True)).prompt_logprobs is None
+
+
+def _all_four(**common):
+    """The same request through each protocol's parser, as the engine keyword set."""
+    chat = to_engine_kwargs(p_chat.parse(_chat(max_tokens=9, **common)))
+    comp = to_engine_kwargs(
+        p_completions.parse(
+            CompletionRequest(model="m", prompt="x", max_tokens=9, **common)
+        )
+    )
+    resp = to_engine_kwargs(
+        p_responses.parse(
+            ResponsesRequest(model="m", input="x", max_output_tokens=9, **common),
+            object(),
+        )
+    )
+    anth = to_engine_kwargs(
+        p_anthropic.parse(
+            AnthropicMessagesRequest(
+                model="m",
+                max_tokens=9,
+                messages=[AnthropicMessage(role="user", content="x")],
+                **common,
+            ),
+            object(),
+            stop=common.get("stop"),
+        )
+    )
+    return {"chat": chat, "completions": comp, "responses": resp, "messages": anth}
+
+
+def test_every_protocol_forwards_logit_bias_stop_and_timeout_identically():
+    outs = _all_four(
+        logit_bias={"7": 1.5, "11": -2.0},
+        stop=["END", "\n\n"],
+        stop_token_ids=[3],
+        timeout=12.5,
+    )
+    for proto, kw in outs.items():
+        assert kw["logit_bias"] == {7: 1.5, 11: -2.0}, proto
+        assert kw["stop"] == ["END", "\n\n"], proto
+        assert kw["stop_token_ids"] == [3], proto
+        assert kw["timeout_seconds"] == 12.5, proto
+
+
+def test_every_protocol_leaves_unset_constraints_to_the_engine():
+    """Nothing the client did not send may reach the engine as a value: an unset logit_bias / stop / schema /
+    tool kwarg stays None or absent, the same in all four protocols."""
+    for proto, kw in _all_four().items():
+        assert kw["logit_bias"] is None, proto
+        assert kw["stop"] is None, proto
+        assert kw["timeout_seconds"] is None, proto
+        for absent in ("json_schema", "tools", "tool_choice", "prompt_logprobs"):
+            assert absent not in kw, (proto, absent)
+
+
+def test_a_resolved_json_schema_reaches_the_engine_from_every_parser():
+    schema = {"type": "object", "properties": {"a": {"type": "string"}}}
+    ckw = to_engine_kwargs(p_chat.parse(_chat(max_tokens=3), json_schema=schema))
+    okw = to_engine_kwargs(
+        p_completions.parse(
+            CompletionRequest(model="m", prompt="x", max_tokens=3), json_schema=schema
+        )
+    )
+    rkw = to_engine_kwargs(
+        p_responses.parse(
+            ResponsesRequest(model="m", input="x", max_output_tokens=3),
+            object(),
+            json_schema=schema,
+        )
+    )
+    assert ckw["json_schema"] == okw["json_schema"] == rkw["json_schema"] == schema
+
+
+def test_native_tools_reach_the_engine_per_each_protocols_rule():
+    """Chat sends tools and tool_choice whenever the template renders them; Responses and Messages only when the
+    choice is forced (the model's own template handles "auto" there)."""
+    tools = [{"type": "function", "function": {"name": "f"}}]
+    chat = to_engine_kwargs(
+        p_chat.parse(_chat(max_tokens=3, tool_choice="auto"), native_tools=tools)
+    )
+    assert chat["tools"] == tools and chat["tool_choice"] == "auto"
+    for forced, expect_choice in (("auto", False), ("required", True)):
+        req = ResponsesRequest(
+            model="m",
+            input="x",
+            max_output_tokens=3,
+            tool_choice=forced,
+            tools=[{"type": "function", "name": "f", "parameters": {}}],
+        )
+        req._native_tools = tools
+        kw = to_engine_kwargs(p_responses.parse(req, object()))
+        assert kw["tools"] == tools
+        assert ("tool_choice" in kw) is expect_choice, forced
+
+
+def test_the_cache_fields_follow_the_engine_contract_in_responses_only():
+    req = ResponsesRequest(model="m", input="x", prompt_cache_key="k1")
+
+    class Renderer:
+        _runner_input = None
+
+    assert (
+        to_engine_kwargs(p_responses.parse(req, Renderer()))["prompt_cache_key"] == "k1"
+    )
+    assert "prompt_cache_key" not in to_engine_kwargs(p_responses.parse(req, object()))
+    chat = to_engine_kwargs(p_chat.parse(_chat(max_tokens=3, prompt_cache_key="k2")))
+    assert chat["prompt_cache_key"] == "k2"

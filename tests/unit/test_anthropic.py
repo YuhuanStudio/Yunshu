@@ -12,7 +12,6 @@ Tests:
 """
 
 import json
-import os
 from unittest.mock import patch
 
 import pytest
@@ -607,9 +606,9 @@ class TestAnthropicStreamingEvents:
 
 
 @pytest.fixture
-def _setup_engine():
+def _setup_engine(monkeypatch):
     """Set up a mock engine for endpoint tests."""
-    os.environ["YUNSHU_AUTH_DISABLED"] = "true"
+    monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
     from tests.support.engine_stub import loaded_engine
     from yunshu_gateway.engine import set_engine
 
@@ -617,7 +616,6 @@ def _setup_engine():
     set_engine(engine)
     yield engine
     set_engine(None)
-    os.environ.pop("YUNSHU_AUTH_DISABLED", None)
 
 
 def _client():
@@ -1096,7 +1094,7 @@ class TestAnthropicStreamingStopSequence:
         assert '"stop_sequence": "5"' in resp.text
 
 
-def test_dict_result_with_stop_string_reports_stop_sequence():
+def test_dict_result_with_stop_string_reports_stop_sequence(monkeypatch):
     """An Engine-style dict result (stop string trimmed, flag set) reports stop_reason
     stop_sequence. The detection read getattr(result, ...) on the dict, so it saw nothing."""
     from yunshu_gateway.engine import set_engine
@@ -1119,7 +1117,7 @@ def test_dict_result_with_stop_string_reports_stop_sequence():
         def __getattr__(self, name):
             raise AttributeError(name)
 
-    os.environ["YUNSHU_AUTH_DISABLED"] = "true"
+    monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
     set_engine(FakeVLM())
     try:
         r = _client().post(
@@ -1133,7 +1131,6 @@ def test_dict_result_with_stop_string_reports_stop_sequence():
         )
     finally:
         set_engine(None)
-        os.environ.pop("YUNSHU_AUTH_DISABLED", None)
     assert r.status_code == 200, r.text
     assert r.json()["stop_reason"] == "stop_sequence"
     assert r.json()["stop_sequence"] == "5"
