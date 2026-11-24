@@ -1012,9 +1012,12 @@ _QUANT = r"""
   const uint gi = threadgroup_position_in_grid.y;              // (token row) * NG + group
   const bool isv = threadgroup_position_in_grid.z == 1;
   const float x = float((isv ? v : k)[gi * 32 + lane]);
-  const half sh = half(simd_max(fabs(x)) / 127.0f);
+  // A group holding a NaN / inf stores a NaN scale and zero codes: the whole group dequantizes to NaN (visible to the
+  // engine's finiteness guards) instead of finite-looking garbage from int8_t(NaN) and x / inf.
+  const bool finite = simd_min(isfinite(x) ? 1.0f : 0.0f) > 0.5f;
+  const half sh = finite ? half(simd_max(fabs(x)) / 127.0f) : half(NAN);
   const float sf = float(sh);
-  const float q = clamp(rint(x / (sf > 0.0f ? sf : 1.0f)), -127.0f, 127.0f);
+  const float q = finite ? clamp(rint(x / (sf > 0.0f ? sf : 1.0f)), -127.0f, 127.0f) : 0.0f;
   (isv ? vq : kq)[gi * 32 + lane] = int8_t(q);
   if (lane == 0) (isv ? vs : ks)[gi] = sh;
 """
@@ -1059,9 +1062,12 @@ def quantize_kv_reference(x: mx.array) -> tuple[mx.array, mx.array]:
     *lead, d = x.shape
     xg = x.astype(mx.float32).reshape(*lead, d // GROUP, GROUP)
     s = (mx.max(mx.abs(xg), axis=-1) / 127.0).astype(mx.float16)
+    finite = mx.all(mx.isfinite(xg), axis=-1)
+    s = mx.where(finite, s, mx.array(float("nan"), dtype=mx.float16))
     sf = s.astype(mx.float32)
     safe = mx.where(sf > 0, sf, mx.ones_like(sf))
-    q = mx.clip(mx.round(xg / safe[..., None]), -127, 127).astype(mx.int8)
+    q = mx.clip(mx.round(xg / safe[..., None]), -127, 127)
+    q = mx.where(finite[..., None], q, mx.zeros_like(q)).astype(mx.int8)
     return q.reshape(*lead, d), s
 
 

@@ -573,6 +573,7 @@ def spec_gate(
             "drafted": d,
             "accepted": a,
             "accept_rate": round(a / d, 3) if d else None,
+            **({"per_depth": depth_rates(c["per_depth"])} if c.get("per_depth") else {}),
         }
         if not spec_on:
             if d:
@@ -586,6 +587,26 @@ def spec_gate(
     if spec_on and not any(n.startswith(COPY_PREFIX) for n in expect):
         fail.append("no copy_* prompt to show speculation on")
     return fail, nums
+
+
+def sum_depth(rows: Iterable[dict]) -> list[list[int]]:
+    """Per draft position [drafted, accepted] over several counter records."""
+    total: list[list[int]] = []
+    for c in rows:
+        for pos, (d, a) in enumerate(c.get("per_depth") or []):
+            while len(total) <= pos:
+                total.append([0, 0])
+            total[pos][0] += int(d)
+            total[pos][1] += int(a)
+    return total
+
+
+def depth_rates(rows: Iterable[Iterable[int]] | None) -> list[list[Any]]:
+    """[[position, drafted, accepted, rate]] per draft position (rate None when nothing drafted there)."""
+    return [
+        [pos, d, a, round(a / d, 3) if d else None]
+        for pos, (d, a) in enumerate(rows or [])
+    ]
 
 
 def spec_cell_gate(
@@ -610,6 +631,7 @@ def spec_cell_gate(
         "drafted": drafted,
         "accepted": accepted,
         "accept_rate": round(accepted / drafted, 3) if drafted else None,
+        **({"per_depth": depth_rates(depth)} if (depth := sum_depth(rows)) else {}),
     }
     if not spec_on:
         return (
@@ -627,9 +649,15 @@ def spec_cell_gate(
 
 
 def spec_en(spec: dict) -> str:
-    """``{arm: {cell: {prompt: numbers}}}`` as one verdict line."""
+    """``{arm: {cell: {prompt: numbers}}}`` as one verdict line (per draft position: ``d1 a/n`` accepted of drafted)."""
     return "; ".join(
         f"{arm} {cell}/{p} drafted {c['drafted']} accepted {c['accepted']} (rate {c['accept_rate']})"
+        + (
+            " by depth "
+            + " ".join(f"d{pos + 1} {a}/{d}" for pos, d, a, _ in c["per_depth"])
+            if c.get("per_depth")
+            else ""
+        )
         for arm, cells in spec.items()
         for cell, prompts in cells.items()
         for p, c in prompts.items()

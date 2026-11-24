@@ -526,3 +526,39 @@ est_s = 120
 counters = ["cache_store_opt_out"]
 # the speech route takes X-Yunshu-Cache-Store: off: the Thinker row looks its prefix up and stores nothing
 request = [{method = "POST", path = "/v1/omni/speech/stream", timeout = 600, headers = {"X-Yunshu-Cache-Store" = "off"}, json = {text = "Say hi.", thinker_max_new_tokens = 8}}]
+
+# MODM F24 (2026-11-25): lane_linear counts every lane projection that ran (engagement.cheap, one unlocked add per call);
+# ple_ssd_rows one parallel SSD row read; pil_channels_last one PIL image read channels-last.
+[cell.engaged_lane_linear]
+covers = ["feature:lane_linear@batch"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["dflash"]
+tiers = ["release", "bringup"]
+est_s = 60
+counters = ["lane_linear"]
+request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi in three words."}], max_tokens = 16, temperature = 0, enable_thinking = false}}]
+
+[cell.engaged_ple_ssd_rows]
+covers = ["feature:ple_ssd_rows@batch", "feature:ple_ssd_rows@generic"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["flash_next"]
+tiers = ["release", "bringup"]
+est_s = 90
+cost = 1
+counters = ["ple_ssd_rows"]
+request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi in three words."}], max_tokens = 16, temperature = 0, enable_thinking = false}}]
+
+[cell.engaged_pil_channels_last]
+covers = ["feature:pil_channels_last@generic"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["generic_host", "vision"]
+tiers = ["release", "bringup"]
+est_s = 60
+counters = ["pil_channels_last"]
+request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = [{type = "image_url", image_url = {url = "${png_uri:255,0,0,64}"}}, {type = "text", text = "Name the colour."}]}], max_tokens = 8, temperature = 0, enable_thinking = false}}]

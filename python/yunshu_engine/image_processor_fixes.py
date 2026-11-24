@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 
+from yunshu_engine import engagement
 from yunshu_engine.kernels import install_registry
 
 from .kernels.patching import PatchSet
@@ -81,6 +82,7 @@ def install() -> list[str]:
 
         def _infer(image, *args, _orig=infer, **kwargs):
             if PilPixels is not None and isinstance(image, PilPixels):
+                engagement.count("pil_channels_last")  # a PIL image read channels-last
                 return channels_last_if_pil(image, _orig)
             return _orig(image, *args, **kwargs)
 

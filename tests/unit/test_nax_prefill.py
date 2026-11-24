@@ -128,7 +128,7 @@ def test_long_narrow_dispatch_does_not_widen_general_row_limit(monkeypatch):
         lane_qmm.lane_matmul(
             x,
             mx.zeros((256, 8), dtype=mx.uint32),
-            sbt,
+            mx.zeros((1, 256, 2), dtype=mx.bfloat16),
             row_block=32,
             prefill_narrow=True,
         )

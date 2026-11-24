@@ -27,11 +27,13 @@ from typing import Any
 import mlx.core as mx
 import mlx.nn as nn
 
+from .. import engagement
 from ..kernels import arming, gdn_prefill, nax_prefill
 from ..kernels.tensorfold import lane_qmm
 
 logger = logging.getLogger(__name__)
 
+_CALLS = engagement.cheap("lane_linear")
 PIECE = 512  # prefill dispatch only; other lane callers retain the 128-row guard
 NARROW = 256  # outputs below this run the lane matmul in prefill too
 WIDE_GROUP = 128  # checkpoint groups of 128 are read as two 64-groups with the scale and bias repeated
@@ -249,6 +251,7 @@ class LaneLinear(nn.Module):
         # default 32-row block, 10-35% faster on projections up to ~20K wide;
         # the 248K-wide LM head is slower that way)
         m = int(x2.shape[0])
+        _CALLS[0] += 1  # engagement counter "lane_linear": every lane projection that ran (read via engagement.cheap)
         block = (
             32
             if prefill_narrow

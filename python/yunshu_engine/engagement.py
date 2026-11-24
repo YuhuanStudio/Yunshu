@@ -40,12 +40,30 @@ def timed(name: str):
 _ms: dict[str, float] = {}
 
 
+# Counters for a call site too hot for the lock in ``count`` (every projection of every decode step): the site
+# increments ``cell[0]`` (one unlocked int add, the GIL makes it safe enough for a telemetry count) and the snapshot
+# reads it relative to the last ``reset``.
+_cheap: dict[str, list[int]] = {}
+_cheap_base: dict[str, int] = {}
+
+
+def cheap(name: str) -> list[int]:
+    """The one-element counter cell of ``name`` (created once; the caller keeps it and does ``cell[0] += 1``)."""
+    with _lock:
+        return _cheap.setdefault(name, [0])
+
+
 def snapshot() -> dict[str, dict]:
     """``{name: {count, last_ms}}``; ``last_ms`` is the last ``timed`` duration, else null."""
     with _lock:
-        return {
+        out = {
             k: {"count": v, "last_ms": _ms.get(k)} for k, v in sorted(_counts.items())
         }
+        for k, cell in _cheap.items():
+            n = cell[0] - _cheap_base.get(k, 0)
+            if n > 0:
+                out[k] = {"count": n, "last_ms": None}
+        return dict(sorted(out.items()))
 
 
 def reset() -> None:
@@ -53,3 +71,4 @@ def reset() -> None:
         _counts.clear()
         _last.clear()
         _ms.clear()
+        _cheap_base.update({k: cell[0] for k, cell in _cheap.items()})

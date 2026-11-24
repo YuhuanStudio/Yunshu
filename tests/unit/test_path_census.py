@@ -646,7 +646,7 @@ COPIES: dict[tuple[str, str], tuple[int, str]] = {
     ),
     ("arch/qwen35/dflash.py", "arch/qwen4/flashnext_dflash.py"): (
         63,
-        "TRACKED: the Qwen3.5 and Flash-Next DFlash drafters share their draft-step scaffolding; F12 audit decides the shared helper (57 -> 63: the Flash-Next step names its host segments in the GPU window / round profile with the Qwen3.5 batch's own mark lines, 3158b590c)",
+        "TRACKED: the Qwen3.5 and Flash-Next DFlash drafters share their draft-step scaffolding; F12 audit decides the shared helper (57 -> 63: the Flash-Next step names its host segments in the GPU window / round profile with the Qwen3.5 batch's own mark lines, 3158b590c; temporary: the duplicate goes away with the shared speculative block, MS-182)",
     ),
     ("kernels/tensorfold/lane_widen.py", "kernels/tensorfold/lane_widen_m5.py"): (
         50,

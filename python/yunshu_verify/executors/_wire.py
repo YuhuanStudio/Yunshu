@@ -19,6 +19,21 @@ CHAT = "/v1/chat/completions"
 SPEC_ZERO = {"responses": 0, "missing": 0, "mode": None, "drafted": 0, "accepted": 0}
 
 
+def _add_depth(total: list[list[int]], rows: Any) -> list[list[int]]:
+    """Per draft position [drafted, accepted] added up (``rows``: x_yunshu.speculative.per_depth entries or a summed list)."""
+    for pos, row in enumerate(rows or []):
+        d, a = (
+            (row.get("drafted"), row.get("accepted"))
+            if isinstance(row, dict)
+            else (row[0], row[1])
+        )
+        while len(total) <= pos:
+            total.append([0, 0])
+        total[pos][0] += int(d or 0)
+        total[pos][1] += int(a or 0)
+    return total
+
+
 def spec_counts(x_yunshu: dict | None) -> dict:
     """One response's speculation counters from its ``x_yunshu`` object (``missing`` 1 when the response carried none)."""
     if not isinstance(x_yunshu, dict) or "speculative" not in x_yunshu:
@@ -32,6 +47,7 @@ def spec_counts(x_yunshu: dict | None) -> dict:
         "mode": spec.get("mode"),
         "drafted": int(spec.get("drafted") or 0),
         "accepted": int(spec.get("accepted") or 0),
+        "per_depth": _add_depth([], spec.get("per_depth")),
     }
 
 
@@ -42,6 +58,7 @@ def spec_sum(*parts: dict) -> dict:
         for k in ("responses", "missing", "drafted", "accepted"):
             out[k] += int(p.get(k) or 0)
         out["mode"] = p.get("mode") or out["mode"]
+        _add_depth(out.setdefault("per_depth", []), p.get("per_depth"))
     return out
 
 

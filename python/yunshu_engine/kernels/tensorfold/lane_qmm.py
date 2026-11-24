@@ -353,6 +353,16 @@ def lane_matmul(x: mx.array, weight: mx.array, sbt: mx.array, *, tiled: bool = F
     lead = x.shape[:-1]
     x2 = x.reshape(-1, K)
     M = int(x2.shape[0])
+    if x.dtype != mx.bfloat16:
+        raise ValueError(f"lane_matmul takes a bfloat16 input, got {x.dtype}")
+    if weight.dtype != mx.uint32 or weight.ndim != 2:
+        raise ValueError(f"lane_matmul takes a 2-D uint32 packed weight, got {weight.dtype} {tuple(weight.shape)}")
+    if K % group:
+        raise ValueError(f"lane_matmul: K = {K} is not a multiple of the group size {group}")
+    if tuple(sbt.shape) != (K // group, N, 2):
+        raise ValueError(f"lane_matmul: packed scales {tuple(sbt.shape)} do not match (K/group, N, 2) = {(K // group, N, 2)}")
+    if M == 0:      # an empty row set launches no kernel (a zero-size grid is undefined on Metal)
+        return mx.zeros((*lead, N), dtype=mx.bfloat16)
     if prefill_narrow:
         if not (N < 256 and 512 < M <= 8192 and M % 128 == 0 and group == 64 and row_block == 32):
             raise ValueError("long narrow prefill requires aligned rows, group64 and the original 32-row block")
