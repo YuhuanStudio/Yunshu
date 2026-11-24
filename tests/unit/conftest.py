@@ -57,7 +57,10 @@ def _fake_originals() -> dict[str, list[str]]:
     for name, entry in registry._ENTRIES.items():
         patches = entry.patches
         for target, attr, old in list(getattr(patches, "_saved", ())):
-            owner = getattr(old, "__module__", None)
+            try:
+                owner = getattr(old, "__module__", None)
+            except Exception:  # an object with a raising __getattr__ (torch.classes) is not a test's fake
+                continue
             if callable(old) and isinstance(owner, str) and not owner.startswith(("mlx", "yunshu_engine", "builtins", "transformers")):
                 out.setdefault(name, []).append(f"{getattr(target, '__name__', target)}.{attr} (from {owner})")
     return out
