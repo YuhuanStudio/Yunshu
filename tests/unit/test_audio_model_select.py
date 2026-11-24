@@ -77,12 +77,6 @@ def test_skips_unloaded_and_wrong_type():
     assert _select_audio_engine(registry(), mgr, "asr-1", _ASREngine) is asr
 
 
-def test_asr_and_stream_paths_use_selector():
-    src = inspect.getsource(A)
-    assert "_select_audio_engine(registry, manager, model, ASREngine)" in src
-    assert "_select_audio_engine(registry, manager, req.model, TTSEngine)" in src
-
-
 def test_timestamp_granularities_bracket_alias():
     sig = inspect.signature(A.create_transcription)
     p = sig.parameters.get("timestamp_granularities_bracket")

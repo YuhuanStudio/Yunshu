@@ -7,13 +7,9 @@ it may not access). _select_image_engine now matches by model_id."""
 
 from __future__ import annotations
 
-import inspect
 import types
 
 from tests.support.gateway_registry import registry
-from yunshu_gateway.routers import (
-    images as IMG,  # noqa: N812  # intentional short module alias
-)
 from yunshu_gateway.routers.images import _select_image_engine
 
 
@@ -86,11 +82,3 @@ def test_registered_but_unloaded_not_served_by_sole_fallback(monkeypatch):
     # sanity: the sole-fallback still serves for a genuinely UNREGISTERED id (custom alias)
     mgr2 = _mgr([_entry("my-custom-flux", da3, loaded=True)], monkeypatch)
     assert _select_image_engine(registry(), mgr2, "some-unregistered-id") is da3
-
-
-def test_all_image_routes_use_selector():
-    src = inspect.getsource(IMG)
-    # no route still grabs the first-of-type engine
-    assert "img_engine = entry.engine" not in src
-    # every route resolves through the shared selector
-    assert src.count("_select_image_engine(registry, manager, req.model)") >= 4

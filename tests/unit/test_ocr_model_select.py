@@ -9,7 +9,6 @@
 
 from __future__ import annotations
 
-import inspect
 import os
 import types
 
@@ -95,12 +94,61 @@ def test_ocr_empty_model_falls_back_to_first(_client):
     assert resp.json()["text"] == "from-modelA"  # first-of-type when no model named
 
 
-def test_source_rechecks_resolved_model():
-    from yunshu_gateway.routers import ocr
+_PNG = __import__("base64").b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+)
 
-    src = inspect.getsource(ocr)
-    # both the OCREngine and VLM-fallback paths re-check the resolved id
-    assert "_check_model_access(request, ocr_model_id)" in src
-    assert "_check_model_access(request, vlm_model_id)" in src
-    # selection matches by model_id
-    assert "entry.model_id == model or entry.model_id.lower() == _model_lower" in src
+
+def _recording_access(monkeypatch) -> list:
+    """Record every model id the route checks against the key's scope."""
+    from yunshu_gateway.routers import models
+
+    checked: list = []
+    monkeypatch.setattr(models, "_check_model_access", lambda _r, m: checked.append(m))
+    return checked
+
+
+def test_ocr_engine_path_rechecks_the_resolved_model(_client, monkeypatch):
+    """With no `model` named the top-of-handler check sees an empty id; the engine the route picked is
+    checked again by its own id (a scoped key must not reach a model by omitting the field)."""
+    checked = _recording_access(monkeypatch)
+    resp = _client.post(
+        "/v1/ocr", data={"task": "text"}, files={"file": ("x.png", _PNG, "image/png")}
+    )
+    assert resp.status_code == 200, resp.text
+    assert "ocr-A" in checked
+
+
+def test_vlm_fallback_path_rechecks_the_resolved_model(monkeypatch):
+    from tests.support.engine_stub import loaded_engine, result
+    from yunshu_engine.model_manager import ModelType
+
+    os.environ["YUNSHU_AUTH_DISABLED"] = "true"
+    try:
+        engine = loaded_engine("vlm-1")
+
+        async def generate(**kw):
+            return result("from-vlm", prompt_tokens=5, completion_tokens=2)
+
+        monkeypatch.setattr(engine, "generate", generate)
+        entry = types.SimpleNamespace(
+            model_id="vlm-1", engine=engine, is_loaded=True, model_type=ModelType.VLM
+        )
+        monkeypatch.setattr(
+            registry(),
+            "model_manager",
+            types.SimpleNamespace(list_entries=lambda: [entry]),
+        )
+        checked = _recording_access(monkeypatch)
+        from yunshu_gateway.main import create_app
+
+        resp = TestClient(create_app(), raise_server_exceptions=False).post(
+            "/v1/ocr",
+            data={"task": "text"},
+            files={"file": ("x.png", _PNG, "image/png")},
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["text"] == "from-vlm"
+        assert "vlm-1" in checked
+    finally:
+        os.environ.pop("YUNSHU_AUTH_DISABLED", None)
