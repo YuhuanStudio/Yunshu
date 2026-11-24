@@ -14,15 +14,44 @@ to exercise without a live engine).
 
 from __future__ import annotations
 
-import inspect
-
-from yunshu_gateway.routers import completions
+from fastapi.testclient import TestClient
 
 
-def test_stop_correction_does_not_truncate_by_suffix():
-    src = inspect.getsource(completions)
-    code = "\n".join(ln.split("#", 1)[0] for ln in src.splitlines())
-    # the stale suffix-truncation of _raw is gone
-    assert "_raw[:-len(req.suffix)]" not in code
-    # the route no longer re-tokenizes a trimmed completion at all: the engine's completion_tokens is exact
-    assert "_correct_count" not in code and "stop-sequence overcount" not in src
+def _complete(monkeypatch, **extra):
+    """An engine that returns the text past the stop string (a token can straddle it), 6 tokens billed."""
+    from tests.support.engine_stub import loaded_engine, result
+    from tests.support.gateway_registry import set_engine
+    from tests.support.wire_harness import _Tok
+    from yunshu_gateway.main import create_app
+
+    monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
+    engine = loaded_engine("m", tokenizer=_Tok())
+
+    async def generate(prompt=None, **kw):
+        return result("one two STOP three four", prompt_tokens=1, completion_tokens=6)
+
+    monkeypatch.setattr(engine, "generate", generate)
+    set_engine(engine)
+    try:
+        r = TestClient(create_app()).post(
+            "/v1/completions",
+            json={"model": "m", "prompt": "hi", "stop": ["STOP"], **extra},
+        )
+    finally:
+        set_engine(None)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_suffix_changes_neither_the_text_nor_the_billed_tokens(monkeypatch):
+    """`suffix` is fill-in-the-middle context this engine does not use: the stop-sequence token correction bills
+    the same with and without it (it once chopped len(suffix) characters off the completion before searching
+    for the stop, so the stop was missed and the overcount stayed)."""
+    plain = _complete(monkeypatch)
+    with_suffix = _complete(monkeypatch, suffix="0123456789 and then some")
+    assert (
+        plain["usage"]["completion_tokens"] == 2
+    )  # "one two" re-counted, not the engine's 6
+    assert with_suffix["usage"] == plain["usage"]
+    assert with_suffix["choices"][0]["text"] == plain["choices"][0]["text"]
+    assert "0123456789" not in with_suffix["choices"][0]["text"]

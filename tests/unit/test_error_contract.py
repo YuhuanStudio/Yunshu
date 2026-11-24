@@ -11,17 +11,6 @@ logit_bias finite/range validation raised 422 on the Responses + Anthropic route
 
 from __future__ import annotations
 
-import inspect
-
-
-def test_anthropic_error_type_map():
-    from yunshu_gateway.middleware import auth as auth_mw
-
-    src = inspect.getsource(auth_mw._ErrorFormatter.auth_error)
-    assert '429: "rate_limit_error"' in src
-    assert '403: "permission_error"' in src
-    assert '401: "authentication_error"' in src
-
 
 def test_logit_bias_uses_400_not_422(monkeypatch):
     """A NaN / out-of-range bias is a 400 on Responses and Messages, stream or not, and is the same

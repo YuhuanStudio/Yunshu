@@ -11,7 +11,7 @@ handler + tracker slot promptly on disconnect.
 
 from __future__ import annotations
 
-import inspect
+import asyncio
 import os
 import threading
 import types
@@ -106,19 +106,6 @@ def test_ocr_registers_and_unregisters_with_tracker(_client):
     assert tracker.unregistered == [tracker.registered[0][0]]
 
 
-def test_ocr_source_wires_disconnect_guard_and_fallback_cancel():
-    from yunshu_gateway.routers import ocr
-
-    src = inspect.getsource(ocr)
-    # both engine calls run under the disconnect guard
-    assert src.count("run_with_disconnect_guard(") >= 2
-    # the VLM fallback receives cancel_event (real mid-gen cancellation)
-    assert "cancel_event=_ocr_cancel" in src
-    # registration + unregistration present
-    assert ".register(_ocr_id" in src
-    assert "_ocr_tracker.unregister(_ocr_id)" in src
-
-
 def test_native_ocr_path_receives_the_disconnect_cancel_event(_client):
     """The native OCREngine path must get the request's cancel_event: the disconnect guard
     sets it, and Engine.generate stops the decode between steps (census B1 cancel gap)."""
@@ -139,3 +126,51 @@ def test_native_ocr_path_receives_the_disconnect_cancel_event(_client):
     events = _client._yunshu_fake_ocr.cancel_events
     assert len(events) == 1
     assert events[0] is not None, "native OCR path got no cancel_event"
+
+
+def test_a_dropped_ocr_request_sets_the_engine_cancel_event_and_frees_the_tracker(
+    _client,
+):
+    """The disconnect guard runs the engine call: a client that drops mid-extraction sets the event the
+    engine polls, and the tracker slot is released (no false 'busy')."""
+    from tests.support.asgi_client import post_then_drop
+
+    seen = {}
+
+    async def slow_extract(path, language=None, task="text", cancel_event=None):
+        try:
+            for _ in range(250):  # 10 s if nothing cancels
+                await asyncio.sleep(0.04)
+        except asyncio.CancelledError:
+            seen["cancelled"] = (
+                cancel_event.is_set()
+            )  # the guard sets the event, then cancels the await
+            raise
+        return {"text": "late"}
+
+    list(registry().model_manager.list_entries())[0].engine.extract_text = slow_extract
+    boundary = "b0undary"
+    parts = (
+        (
+            f'--{boundary}\r\nContent-Disposition: form-data; name="model"\r\n\r\nocr-A\r\n'
+            f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="x.png"\r\n'
+            f"Content-Type: image/png\r\n\r\n"
+        ).encode()
+        + __import__("base64").b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        )
+        + f"\r\n--{boundary}--\r\n".encode()
+    )
+    elapsed = asyncio.run(
+        post_then_drop(
+            _client.app,
+            "/v1/ocr",
+            None,
+            raw=parts,
+            content_type=f"multipart/form-data; boundary={boundary}".encode(),
+        )
+    )
+    assert elapsed < 5, "OCR kept running after the client dropped"
+    assert seen.get("cancelled"), "the engine never saw its cancel event"
+    tracker = _client._yunshu_tracker
+    assert tracker.unregistered == [tracker.registered[0][0]]

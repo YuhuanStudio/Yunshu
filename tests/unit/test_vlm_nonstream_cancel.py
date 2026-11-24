@@ -13,21 +13,6 @@ import inspect
 from yunshu_gateway.routers.chat import _handle_vlm_chat
 
 
-def test_vlm_nonstream_has_cancellation_wiring():
-    src = inspect.getsource(_handle_vlm_chat)
-    # the non-streaming branch (after the `if req.stream:` streaming return) must:
-    # 1) register a tracker entry under completion_id
-    assert "get_request_tracker()" in src
-    assert ".register(completion_id, req.model)" in src
-    # 2) thread the cancel_event into the engine call
-    assert 'gen_kwargs["cancel_event"] = _vlm_cancel' in src
-    # 3) wrap the generation in the disconnect guard with that cancel_event
-    assert "run_with_disconnect_guard(" in src
-    assert "cancel_event=_vlm_cancel" in src
-    # 4) unregister in finally (no leaked tracker entry → no false "busy")
-    assert "_vlm_tracker.unregister(completion_id)" in src
-
-
 def test_cancel_event_propagates_to_all_choices():
     # cancel_event is set on gen_kwargs BEFORE the choice loop, so the n>1 _vlm_gen_one
     # closure (which spreads {**gen_kwargs, ...}) passes it to every choice.

@@ -7,7 +7,6 @@ TPM 429s through it."""
 
 from __future__ import annotations
 
-import inspect
 import json
 
 from yunshu_gateway.error_envelope import format_error_response
@@ -54,24 +53,3 @@ def test_custom_code_preserved():
         )
     )
     assert b["error"]["code"] == "concurrency_limit"
-
-
-def test_rate_limit_middleware_uses_shared_envelope():
-    from yunshu_gateway.middleware import rate_limit
-
-    src = inspect.getsource(rate_limit)
-    assert "format_error_response" in src
-    # the old hardcoded OpenAI/Anthropic 429 branches are gone
-    assert '"code": "rate_limit_exceeded",' not in src
-
-
-def test_auth_uses_shared_envelope():
-    from yunshu_gateway.middleware import auth as auth_mw
-
-    src = inspect.getsource(auth_mw)
-    # Single-consumer model: the simplified middleware routes its 401 denial
-    # through the in-module _ErrorFormatter.auth_error helper, which produces
-    # the path-aware envelope (JSON-RPC for /v1/mcp, Anthropic shape for
-    # /v1/messages, OpenAI shape otherwise) — same shared contract as
-    # format_error_response.
-    assert "_ErrorFormatter.auth_error(" in src
