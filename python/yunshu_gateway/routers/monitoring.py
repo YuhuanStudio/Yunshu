@@ -803,7 +803,15 @@ async def per_model_stats(request: Request) -> dict[str, Any]:
 # Aggregated endpoint — single HTTP call for all monitoring data
 # ---------------------------------------------------------------------------
 
+# Filled once by _register_endpoints() after the handlers below are defined (it names them), so it cannot be a literal
+# table at import time; reset_endpoint_map() lets a test rebuild it.
 _ENDPOINT_MAP: dict[str, Any] = {}
+
+
+def reset_endpoint_map() -> None:
+    """Empty the /all aggregation map and register the endpoints again."""
+    _ENDPOINT_MAP.clear()
+    _register_endpoints()
 
 
 @router.get("/all")
@@ -826,15 +834,17 @@ async def all_monitoring_stats(request: Request) -> dict[str, Any]:
 
 
 def _register_endpoints() -> None:
-    global _ENDPOINT_MAP
-    _ENDPOINT_MAP = {
-        "spec_decode": spec_decode_stats,
-        "kv_cache": kv_cache_stats,
-        "requests": requests_stats,
-        "memory_guard": memory_guard_stats,
-        "ssd_cache": ssd_cache_stats,
-        "per_model": per_model_stats,
-    }
+    _ENDPOINT_MAP.clear()
+    _ENDPOINT_MAP.update(
+        {
+            "spec_decode": spec_decode_stats,
+            "kv_cache": kv_cache_stats,
+            "requests": requests_stats,
+            "memory_guard": memory_guard_stats,
+            "ssd_cache": ssd_cache_stats,
+            "per_model": per_model_stats,
+        }
+    )
 
 
 _register_endpoints()

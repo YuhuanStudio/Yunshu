@@ -45,7 +45,13 @@ def _memory() -> dict[str, Any]:
     return out
 
 
+# Lazy cache (not a table): a checkpoint's on-disk size is stat'ed once per path, on first use.
 _WEIGHT_GB: dict[str, float | None] = {}
+
+
+def reset_weights_cache() -> None:
+    """Forget every cached checkpoint size (tests, and a model directory replaced in place)."""
+    _WEIGHT_GB.clear()
 
 
 def _weights_gb(model_path: str | None) -> float | None:
