@@ -123,6 +123,14 @@ def scan_hf_cache(detect=None) -> list[dict]:
     ]
 
 
+def hf_cached_snapshot(repo_id: str) -> Path | None:
+    """The Hugging Face cache snapshot directory of ``repo_id``, or None when it is not cached."""
+    for m in scan_hf_cache():
+        if m["name"] == repo_id:
+            return Path(m["path"])
+    return None
+
+
 def weights_complete(path: Path) -> tuple[bool, str]:
     """Is the model folder a finished download? Returns (complete, reason)."""
     if not path.is_dir():

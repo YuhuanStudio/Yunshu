@@ -49,9 +49,31 @@ def qwen_input_ids(
     budget = max_length - len(prefix) - len(suffix)
     if budget <= 0:
         raise ValueError("Context too short for the reranker template")
-    body = f"<Instruct>: {fam["default_instruction"] if instruction is None else instruction}\n<Query>: {query}\n<Document>: {document}"
+    body = f"<Instruct>: {fam['default_instruction'] if instruction is None else instruction}\n<Query>: {query}\n<Document>: {document}"
     ids = tokenizer(body, truncation=True, max_length=budget)["input_ids"]
     return prefix + ids + suffix
+
+
+def config_value(config: dict, key: str, *, class_lacks=None):
+    """``config[key]``, else the HF config class default of its ``model_type`` (new ``save_pretrained`` omits
+    default values, so a missing key is that default, not an unknown). ``class_lacks``: what a missing key means
+    when the installed config class no longer has the field at all (the only option left). Refused when
+    nothing names it."""
+    if key in config:
+        return config[key]
+    family = config.get("model_type")
+    try:
+        from transformers import AutoConfig
+
+        cls_config = AutoConfig.for_model(family)
+        if not hasattr(cls_config, key) and class_lacks is not None:
+            return class_lacks
+        default = getattr(cls_config, key)
+    except (ImportError, ValueError, KeyError, AttributeError):
+        raise ValueError(
+            f"{family or 'model'} config lacks {key} and it has no known default: refusing to guess it"
+        ) from None
+    return default
 
 
 def scoring_max_length(config: dict, tokenizer_max_length=None) -> int:
@@ -59,7 +81,7 @@ def scoring_max_length(config: dict, tokenizer_max_length=None) -> int:
     if config.get("model_type") == "qwen3":
         return min(scoring_family("qwen3")["max_length"], limit)
     if config.get("model_type") in ("roberta", "xlm-roberta"):
-        limit -= int(config.get("pad_token_id", 1)) + 1
+        limit -= int(config_value(config, "pad_token_id")) + 1
     return (
         min(limit, int(tokenizer_max_length))
         if tokenizer_max_length is not None
@@ -100,13 +122,15 @@ def load_sequence_classifier(path: str, config: dict):
         raise ValueError(
             f"Sequence classification architecture '{family}' is not supported; supported: bert, roberta, xlm-roberta"
         )
-    if (
-        config.get("hidden_act", "gelu") != "gelu"
-        or config.get("position_embedding_type", "absolute") != "absolute"
+    for key, supported in (
+        ("hidden_act", "gelu"),
+        ("position_embedding_type", "absolute"),
     ):
-        raise ValueError(
-            "Only GELU / absolute-position encoder classifiers are supported"
-        )
+        value = config_value(config, key, class_lacks=supported)
+        if value != supported:
+            raise ValueError(
+                f"Only GELU / absolute-position encoder classifiers are supported ({key}={value!r})"
+            )
     from mlx_vlm.encoder_loader import load_encoder_model
 
     labels = int(config.get("num_labels", len(config.get("id2label", {})) or 2))

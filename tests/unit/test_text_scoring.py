@@ -233,6 +233,58 @@ def test_unsupported_head_fails_before_mlx_work(tmp_path):
         load_sequence_classifier(str(tmp_path), {"model_type": "unknown"})
 
 
+def test_missing_activation_or_position_type_is_the_hf_default_or_refused(tmp_path):
+    from yunshu_engine.scoring_engine import config_value, load_sequence_classifier
+
+    # new save_pretrained omits default values: the HF config class default, not a guess
+    assert config_value({"model_type": "bert"}, "hidden_act") == "gelu"
+    assert (
+        config_value(
+            {"model_type": "xlm-roberta"},
+            "position_embedding_type",
+            class_lacks="absolute",
+        )
+        == "absolute"
+    )
+    assert (
+        config_value({"model_type": "bert", "hidden_act": "relu"}, "hidden_act")
+        == "relu"
+    )
+    with pytest.raises(ValueError, match="no known default"):
+        config_value({"model_type": "not-a-family"}, "hidden_act")
+    with pytest.raises(ValueError, match="supported"):
+        load_sequence_classifier(
+            str(tmp_path), {"model_type": "bert", "hidden_act": "relu"}
+        )
+    with pytest.raises(ValueError, match="supported"):
+        load_sequence_classifier(
+            str(tmp_path),
+            {"model_type": "bert", "position_embedding_type": "relative_key"},
+        )
+
+
+def test_roberta_max_length_needs_the_pad_token_id():
+    from yunshu_engine.scoring_engine import scoring_max_length
+
+    assert (
+        scoring_max_length(
+            {
+                "model_type": "xlm-roberta",
+                "max_position_embeddings": 514,
+                "pad_token_id": 1,
+            }
+        )
+        == 512
+    )
+    # a missing pad_token_id is the HF class default (1), read from the class, not hard-coded here
+    assert (
+        scoring_max_length(
+            {"model_type": "xlm-roberta", "max_position_embeddings": 514}
+        )
+        == 512
+    )
+
+
 def test_parity_probe_dry_run_and_failure_rule(tmp_path):
     path = harness_path("rerank_parity.py")
     spec = importlib.util.spec_from_file_location("rerank_parity", path)
@@ -403,6 +455,8 @@ def test_quantized_classifier_keeps_float_trained_head(tmp_path):
         "num_attention_heads": 1,
         "max_position_embeddings": 64,
         "num_labels": 2,
+        "hidden_act": "gelu",
+        "position_embedding_type": "absolute",
     }
     original = SequenceClassificationModel(ModelConfig.from_dict(cfg))
     original.eval()
@@ -464,6 +518,8 @@ def test_published_bge_quantized_namespace_keeps_head(tmp_path, labels):
         "num_attention_heads": 1,
         "max_position_embeddings": 64,
         "num_labels": labels,
+        "hidden_act": "gelu",
+        "position_embedding_type": "absolute",
     }
     original = SequenceClassificationModel(ModelConfig.from_dict(config))
     original.eval()

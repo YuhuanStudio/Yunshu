@@ -562,8 +562,8 @@ the routes and query parameters. M5 Qwen3.5-0.8B-MLX-bf16 pilot (2026-10-08, `11
 | `GET /v1/yunshu/cache` | APC entries: model, namespace, tokens, logical/attributed physical bytes, tier, last hit and process hits. Up to 512 lifecycle events, reason and originating request ID when known. Read-side snapshots run on the existing MLX executor. |
 | `POST /v1/yunshu/cache/clear` | Refuses if any loaded engine cannot be proven idle (409). Clears resident APC, including pending WARM encode results; keeps SSD files and WARM configuration. Scope is explicitly `resident_apc`. |
 | `GET /v1/yunshu/requests/history?limit=50&before=CURSOR` | Newest-first rotated serve-log metadata; limit 1–512, opaque exclusive cursor. Disabled log returns `enabled:false`. Unknown old measurements remain null. `YUNSHU_SERVE_LOG_RETENTION_DAYS` filters aged records; MAX_MB/KEEP bound stored bytes. No prompt/output/token IDs. |
-| `GET /v1/yunshu/bundle/manifest` | Exact top-level fields included by `yunshu_cli.bundle.build`, redaction/exclusion policy and line caps. |
-| `GET /v1/yunshu/bundle` | JSON attachment from the CLI diagnostics builder; no upload. |
+| `GET /v1/yunshu/bundle/manifest` | Exact top-level fields included by `yunshu_gateway.diagnostics.bundle.build`, redaction/exclusion policy and line caps. |
+| `GET /v1/yunshu/bundle` | JSON attachment from the diagnostics builder (`yunshu_gateway.diagnostics`, also used by `yunshu diagnose bundle`); no upload. |
 | `GET /v1/yunshu/models/impact?model=ID` | Non-forced unload rejects in-flight requests (does not wait or interrupt). Advisory pre-load budget/slot LRU eviction list; post-load pressure is rechecked separately. Multi-model mode required. |
 
 Recent rows now carry `model`, `speculative` (rounds and per-depth counts), cache

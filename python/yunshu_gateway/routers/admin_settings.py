@@ -25,6 +25,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from yunshu_common.launchd import parse_print
 from yunshu_engine import paths, settings
 from yunshu_gateway.audit import log_operation, resolve_actor
 
@@ -353,8 +354,6 @@ def _manual_command() -> str:
 
 
 def _service_state() -> dict:
-    from yunshu_cli import service as svc  # log_file / parse_print only
-
     plist = paths.launch_agent_plist()
     info: dict[str, Any] = {
         "label": paths.SERVICE_LABEL,
@@ -364,7 +363,7 @@ def _service_state() -> dict:
         "pid": None,
         "state": None,
         "last_exit_code": None,
-        "log": str(svc.log_file()),
+        "log": str(paths.log_file()),
     }
     try:
         r = _launchctl("print", _target())
@@ -372,7 +371,7 @@ def _service_state() -> dict:
         return info
     info["loaded"] = r.returncode == 0
     if info["loaded"]:
-        parsed = svc.parse_print(r.stdout)
+        parsed = parse_print(r.stdout)
         info["pid"] = parsed.get("pid")
         info["state"] = parsed.get("state")
         info["last_exit_code"] = parsed.get("last_exit_code")

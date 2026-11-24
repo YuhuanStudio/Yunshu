@@ -9,7 +9,7 @@ from pathlib import Path
 
 from yunshu_engine import paths
 
-doctor = importlib.import_module("yunshu_cli.doctor")
+doctor = importlib.import_module("yunshu_gateway.diagnostics")
 
 
 def test_default_dir_is_under_the_yunshu_home(monkeypatch, tmp_path):

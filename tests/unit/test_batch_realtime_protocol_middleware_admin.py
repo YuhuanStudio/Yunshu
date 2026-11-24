@@ -83,7 +83,7 @@ def test_session_update_validates_modalities():
             cfg_cls = obj
             break
     assert cfg_cls is not None
-    assert 'if key == "modalities":' in inspect.getsource(cfg_cls.update)
+    assert 'elif key == "modalities":' in inspect.getsource(cfg_cls._check)
     cfg = cfg_cls()
     before = list(cfg.modalities)
     # garbage rejected

@@ -291,8 +291,8 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
 
 def _setup_code(req, s: _Setup) -> JSONResponse | None:
     """Gate the code execution tool and resolve its container; an error response, or None."""
+    from ..ownership import may_access
     from ..sandbox import ContainerError, SandboxUnavailableError, get_executor
-    from ..sandbox.containers import owner_ok
 
     if not settings.get("YUNSHU_CODE_EXECUTION"):
         return _err(
@@ -315,7 +315,7 @@ def _setup_code(req, s: _Setup) -> JSONResponse | None:
             box = ex.manager.get(str(cid))
         except ContainerError as e:
             return _err(400, "invalid_request_error", e.message)
-        if not owner_ok(box, rt.owner, s.admin):
+        if not may_access(box.owner, rt.owner, s.admin):
             return _err(
                 400,
                 "invalid_request_error",
@@ -472,6 +472,9 @@ def _setup_ptc(req, s: _Setup, code_tool: dict) -> JSONResponse | None:
     return None
 
 
+_PASSAGE_FIELDS = {"text", "score", "heading", "start", "end"}
+
+
 # ── history: turn the spec's server-tool blocks back into plain tool_use / tool_result turns ──
 def replay_search_results(block: dict) -> list[SearchResult]:
     content = block.get("content")
@@ -479,6 +482,8 @@ def replay_search_results(block: dict) -> list[SearchResult]:
         return []
     results = []
     for item in content:
+        if not isinstance(item, dict):
+            continue
         d = decode_result(item.get("encrypted_content", "")) or {
             "title": item.get("title", ""),
             "url": item.get("url", ""),
@@ -491,7 +496,11 @@ def replay_search_results(block: dict) -> list[SearchResult]:
                 d["url"],
                 d["snippet"],
                 d.get("page_age"),
-                passages=[Passage(**p) for p in d.get("passages", [])],
+                passages=[
+                    Passage(**{k: v for k, v in p.items() if k in _PASSAGE_FIELDS})
+                    for p in d.get("passages", [])
+                    if isinstance(p, dict) and "text" in p
+                ],
                 content_hash=d.get("content_hash", ""),
                 fetched=d.get("fetched", False),
             )
@@ -928,6 +937,7 @@ async def run_stream(req, request, inner: Inner, setup: _Setup) -> AsyncIterator
     ]
     sources: list[SearchResult] = []
     history = normalize_history(setup.messages or req.messages, sources=sources)
+    rt.note_messages(setup.messages or req.messages)
     total = _Usage()
     out_index = 0
     started = False
@@ -935,6 +945,7 @@ async def run_stream(req, request, inner: Inner, setup: _Setup) -> AsyncIterator
     stats = {"rounds": 0, "tools": [], "round_usage": []}
     msg_id = _new_id("msg_")
     paused = False
+    inner_body = None  # the engine stream of the current round: closed on every exit so generation stops
     try:
         rs = setup.resume
         if rs is not None:
@@ -1042,6 +1053,7 @@ async def run_stream(req, request, inner: Inner, setup: _Setup) -> AsyncIterator
                     },
                 )
                 return
+            inner_body = resp.body_iterator
             blocks_map: dict[int, int] = {}
             text_acc: dict[int, str] = {}
             text_pending: dict[int, str] = {}
@@ -1349,6 +1361,10 @@ async def run_stream(req, request, inner: Inner, setup: _Setup) -> AsyncIterator
         )
         yield _sse("message_stop", {"type": "message_stop"})
     finally:
+        close = getattr(inner_body, "aclose", None)
+        if close is not None:
+            with contextlib.suppress(Exception):
+                await close()
         with contextlib.suppress(Exception):
             await rt.aclose()
 
@@ -1427,8 +1443,28 @@ def _inner_request(
     )
 
 
+class StreamError(Exception):
+    """The loop emitted an ``error`` event (a later round failed): a non-streaming reply is an error response."""
+
+    STATUS = {
+        "invalid_request_error": 400,
+        "authentication_error": 401,
+        "permission_error": 403,
+        "not_found_error": 404,
+        "request_too_large": 413,
+        "rate_limit_error": 429,
+        "overloaded_error": 529,
+    }
+
+    def __init__(self, error: dict):
+        super().__init__(error.get("message", "generation failed"))
+        self.error = error
+        self.status = self.STATUS.get(error.get("type"), 500)
+
+
 async def assemble_message(events: AsyncIterator[bytes]) -> dict:
-    """Fold the SSE stream into a non-streaming Message (used when the client did not stream)."""
+    """Fold the SSE stream into a non-streaming Message (used when the client did not stream).
+    Raises ``StreamError`` when the stream carries an ``error`` event."""
     msg: dict = {}
     blocks: dict[int, dict] = {}
     jbuf: dict[int, str] = {}
@@ -1441,6 +1477,8 @@ async def assemble_message(events: AsyncIterator[bytes]) -> dict:
         if name == "__comment__":
             continue
         t = ev.get("type")
+        if t == "error" or name == "error":
+            raise StreamError(ev.get("error") or {})
         if t == "message_start":
             msg = dict(ev["message"])
         elif t == "content_block_start":
@@ -1490,12 +1528,9 @@ async def create_with_server_tools(req, request, inner: Inner):
     if isinstance(setup, JSONResponse):
         return setup
     gen = run_stream(req, request, inner, setup)
-    if req.stream:
-        return StreamingResponse(
-            gen, media_type="text/event-stream", headers={"Cache-Control": "no-cache"}
-        )
     first = await gen.__anext__()
     if first.startswith(b'{"__error__"'):
+        # The first round failed before anything streamed: a real HTTP error, streaming or not.
         info = json.loads(first)
         return JSONResponse(
             status_code=info["__error__"], content=json.loads(info["body"] or "{}")
@@ -1506,7 +1541,18 @@ async def create_with_server_tools(req, request, inner: Inner):
         async for c in gen:
             yield c
 
-    msg = await assemble_message(rest())
+    if req.stream:
+        return StreamingResponse(
+            rest(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache"},
+        )
+    try:
+        msg = await assemble_message(rest())
+    except StreamError as exc:
+        return JSONResponse(
+            status_code=exc.status, content={"type": "error", "error": exc.error}
+        )
     return JSONResponse(content=msg)
 
 

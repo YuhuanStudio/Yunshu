@@ -168,7 +168,7 @@ def test_bundle_route_shares_cli_builder(monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from yunshu_cli import bundle
+    from yunshu_gateway.diagnostics import bundle
     from yunshu_gateway.routers.yunshu import router
 
     monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
@@ -183,7 +183,7 @@ def test_bundle_route_shares_cli_builder(monkeypatch):
         assert "attachment" in result.headers["content-disposition"]
         assert (
             client.get("/v1/yunshu/bundle/manifest").json()["generator"]
-            == "yunshu_cli.bundle.build"
+            == "yunshu_gateway.diagnostics.bundle.build"
         )
 
 
@@ -195,9 +195,9 @@ def test_route_probe_on_cpu_fake_server(monkeypatch, tmp_path):
     from fastapi import FastAPI, Request
     from fastapi.testclient import TestClient
 
-    from yunshu_cli import bundle
     from yunshu_engine import mlx_executor
     from yunshu_gateway import serve_log
+    from yunshu_gateway.diagnostics import bundle
     from yunshu_gateway.routers import monitoring, yunshu
     from yunshu_gateway.routers.yunshu import model_ops
     from yunshu_gateway.routers.yunshu.bundle import bundle_manifest

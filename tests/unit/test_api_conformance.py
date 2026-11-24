@@ -118,7 +118,7 @@ def test_removed_surfaces_are_gone(client):
 
 def test_staged_media_lives_under_media_dir(tmp_path, monkeypatch):
     """Anthropic base64 images are staged to disk; the VLM path only reads under the media dir."""
-    from yunshu_engine.engine import _VALIDATE_LOCAL_PATH
+    from yunshu_engine.paths import confine_local_media
     from yunshu_engine.paths import stage_media_file
 
     monkeypatch.setenv("YUNSHU_MEDIA_DIR", str(tmp_path / "media"))
@@ -126,7 +126,7 @@ def test_staged_media_lives_under_media_dir(tmp_path, monkeypatch):
     f = stage_media_file(".png")
     f.write(b"x")
     f.close()
-    assert _VALIDATE_LOCAL_PATH(f.name)
+    assert confine_local_media(f.name)
 
 
 def test_responses_text_format_maps_to_response_format():

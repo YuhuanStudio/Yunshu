@@ -30,7 +30,7 @@ def model_path_for(model: str | None) -> str | None:
         if manager is not None and model:
             entry = manager.get_entry(model)
             if entry is not None and getattr(entry, "model_path", None):
-                return _as_dir(entry.model_path)
+                return as_dir(entry.model_path)
         eng = getattr(
             engine_mod, "_engine", None
         )  # not get_engine(): no lease side effects
@@ -38,20 +38,20 @@ def model_path_for(model: str | None) -> str | None:
             for attr in ("_model_path", "model_path", "model_name"):
                 v = getattr(eng, attr, None)
                 if isinstance(v, str) and v:
-                    d = _as_dir(v)
+                    d = as_dir(v)
                     if d:
                         return d
         from yunshu_engine import settings
 
         v = settings.get("YUNSHU_MODEL")
         if v:
-            return _as_dir(str(v))
+            return as_dir(str(v))
     except Exception:
         logger.debug("model path lookup failed", exc_info=True)
     return None
 
 
-def _as_dir(p: str) -> str | None:
+def as_dir(p: str) -> str | None:
     if Path(p).is_dir():
         return p
     try:

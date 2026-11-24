@@ -102,3 +102,19 @@ class TestMCPServerConnection:
         conn = MCPServerConnection(config)
         assert conn.is_connected is False
         assert conn.tools == []
+
+
+@pytest.mark.asyncio
+async def test_a_failed_tool_call_is_an_error_not_an_empty_result():
+    from yunshu_engine.mcp_client import (
+        MCPCallError,
+        MCPServerConfig,
+        MCPServerConnection,
+    )
+
+    conn = MCPServerConnection(MCPServerConfig("dead", transport="stdio"))  # no process
+    with pytest.raises(MCPCallError, match="dead"):
+        await conn.call_tool("t", {})
+    assert (
+        await conn._send_request("tools/list", {}) is None
+    )  # discovery stays best-effort

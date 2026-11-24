@@ -129,8 +129,8 @@ class OCREngine(ModalityEngine):
         prompt.
 
         Approximates ``(H/patch_size) * (W/patch_size) / (merge_size**2)``,
-        falling back to a conservative default when image dimensions or
-        vision_config cannot be resolved. This is used to make the returned
+        returning 0 (unknown) when image dimensions or
+        vision_config.patch_size cannot be resolved. This is used to make the returned
         ``prompt_tokens`` reflect the real model input cost rather than just
         the text portion (which would underreport by >90% for image inputs).
         """
@@ -143,12 +143,12 @@ class OCREngine(ModalityEngine):
             return 0
 
         vision_cfg = self._get_vision_config()
-        patch_size = int(vision_cfg.get("patch_size", 14) or 14)
-        merge_size = int(vision_cfg.get("spatial_merge_size", 1) or 1)
+        patch_size = int(vision_cfg.get("patch_size") or 0)
         if patch_size <= 0:
-            patch_size = 14
-        if merge_size <= 0:
-            merge_size = 1
+            return 0  # unknown: report no image tokens rather than a guessed patch size
+        merge_size = max(
+            1, int(vision_cfg.get("spatial_merge_size") or 1)
+        )  # absent = no spatial merge
 
         # Floor division mirrors how processors tile the image into patches.
         h_patches = max(1, height // patch_size)

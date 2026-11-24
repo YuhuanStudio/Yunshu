@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import uuid
+from contextvars import ContextVar
 
 import httpx
 from fastapi import APIRouter, Request
@@ -25,6 +26,22 @@ from yunshu_gateway.tavily.service import TavilyError, TavilyService
 router = APIRouter(prefix="/tavily", tags=["tavily"])
 TAVILY_COMPAT_DATE = "2026-10-07"
 logger = logging.getLogger(__name__)
+# The calling request's credentials: the in-process /v1/chat/completions dispatch (answer generation, image
+# descriptions) runs under the CALLER's key so per-key quota and usage see it; background research tasks inherit
+# this through the context copy of asyncio.create_task. Empty (auth off) falls back to the owner token.
+_caller_auth: ContextVar[dict[str, str] | None] = ContextVar(
+    "tavily_caller_auth", default=None
+)
+
+
+def _internal_headers() -> dict[str, str]:
+    caller = _caller_auth.get()
+    if caller:
+        return dict(caller)
+    token = settings.get("YUNSHU_AUTH_TOKEN")
+    return {"Authorization": "Bearer " + token} if token else {}
+
+
 MODELS: dict[str, type[CompatRequest]] = {
     "search": SearchRequest,
     "extract": ExtractRequest,
@@ -96,8 +113,7 @@ def service(request):
                         "strict": True,
                     },
                 }
-            token = settings.get("YUNSHU_AUTH_TOKEN")
-            headers = {"Authorization": "Bearer " + token} if token else {}
+            headers = _internal_headers()
             # In-process ASGI dispatch reuses leases, cancellation, admission and JSON decoding.
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app),
@@ -139,8 +155,7 @@ def service(request):
                 model = entry.model_id if entry else None
             if not model:
                 return None  # never load another VLM for image descriptions
-            token = settings.get("YUNSHU_AUTH_TOKEN")
-            headers = {"Authorization": "Bearer " + token} if token else {}
+            headers = _internal_headers()
             payload = {
                 "model": model,
                 "messages": [
@@ -198,6 +213,13 @@ def response(result, status=200):
 
 
 async def execute(endpoint, body, request):
+    _caller_auth.set(
+        {
+            name: value
+            for name in ("authorization", "x-api-key")
+            if (value := request.headers.get(name))
+        }
+    )
     try:
         model = MODELS[endpoint].model_validate(body)
     except ValidationError as exc:

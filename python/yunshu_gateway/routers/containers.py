@@ -22,6 +22,7 @@ from yunshu_engine import settings
 
 from ..auth_guard import actor as _actor
 from ..files_store import FileStoreError, get_store
+from ..ownership import may_access
 from ..sandbox import (
     Container,
     ContainerError,
@@ -30,7 +31,7 @@ from ..sandbox import (
     get_manager,
 )
 from ..sandbox import files as cfiles
-from ..sandbox.containers import MEMORY_LIMITS, owner_ok
+from ..sandbox.containers import MEMORY_LIMITS
 from ..sandbox.srt import host_allowed, parse_allowlist
 from .files import _int_param, _read_upload, auth, paginate_ids
 
@@ -126,7 +127,7 @@ def _load(request: Request, cid: str) -> Container | JSONResponse:
             404, f"Container '{cid}' not found or expired.", "container_not_found"
         )
     actor, admin = _actor(request)
-    if not cid.startswith(PREFIX + "_") or not owner_ok(c, actor, admin):
+    if not cid.startswith(PREFIX + "_") or not may_access(c.owner, actor, admin):
         return _err(404, f"Container '{cid}' not found.", "container_not_found")
     return c
 
@@ -290,7 +291,7 @@ async def list_containers(request: Request):
     items = [
         c
         for c in get_manager().list(PREFIX)
-        if owner_ok(c, actor, admin) and (not q.get("name") or c.name == q["name"])
+        if may_access(c.owner, actor, admin) and (not q.get("name") or c.name == q["name"])
     ]
     if order == "desc":
         items.reverse()

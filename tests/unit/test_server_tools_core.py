@@ -487,7 +487,7 @@ async def test_mcp_connector_blocks_private_by_default(monkeypatch):
         srv.stop()
 
 
-def test_a_failed_server_tool_is_logged_with_its_error_and_arguments(caplog):
+def test_a_failed_server_tool_is_logged_with_its_error_and_argument_names(caplog):
     import asyncio
 
     from yunshu_gateway.server_tools.runtime import ServerToolDef, ServerToolRuntime
@@ -505,4 +505,26 @@ def test_a_failed_server_tool_is_logged_with_its_error_and_arguments(caplog):
         out = asyncio.run(rt.execute("web_search", {"query": "paris weather"}))
     assert out.is_error
     assert "web_search failed" in caplog.text
-    assert "max_uses_exceeded" in caplog.text and "paris weather" in caplog.text
+    assert "max_uses_exceeded" in caplog.text and "query" in caplog.text
+    assert "paris weather" not in caplog.text  # argument values can hold tokens or code
+
+
+async def test_fetch_validators_are_sent_to_the_first_url_only(monkeypatch):
+    monkeypatch.setenv("YUNSHU_WEB_FETCH_ALLOW_PRIVATE", "1")
+    seen: dict[str, str | None] = {}
+
+    def handler(req: httpx.Request):
+        seen[req.url.path] = req.headers.get("if-none-match")
+        if req.url.path == "/a":
+            return httpx.Response(302, headers={"location": "/b"})
+        return httpx.Response(200, text="hello", headers={"content-type": "text/plain"})
+
+    r = await webfetch._fetch_url(
+        "http://127.0.0.1/a",
+        request_headers={"If-None-Match": '"v1"'},
+        client=httpx.AsyncClient(
+            transport=httpx.MockTransport(handler), follow_redirects=False
+        ),
+    )
+    assert r.text == "hello"
+    assert seen == {"/a": '"v1"', "/b": None}

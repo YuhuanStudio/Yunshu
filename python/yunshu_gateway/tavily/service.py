@@ -656,6 +656,9 @@ class TavilyService:
                     "url": url,
                     "error": str(exc) or "Failed to retrieve content",
                 }
+            except Exception:  # noqa: BLE001 - one bad page must not abort the other urls
+                logger.warning("tavily extract failed for one url", exc_info=True)
+                return None, {"url": url, "error": "Failed to retrieve content"}
 
         for result, failed in await asyncio.gather(*(one(url) for url in syntactic)):
             if result is not None:

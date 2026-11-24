@@ -555,6 +555,7 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
 
 def _setup_code(req, request, s: _Setup, specs: list[dict]) -> JSONResponse | None:
     """Gate code_interpreter / hosted shell and decide which container the request runs in."""
+    from ..ownership import may_access
     from ..routers.containers import PREFIX, parse_options
     from ..routers.responses import _is_admin, _resolve_owner
     from ..sandbox import (
@@ -563,7 +564,6 @@ def _setup_code(req, request, s: _Setup, specs: list[dict]) -> JSONResponse | No
         get_executor,
         get_manager,
     )
-    from ..sandbox.containers import owner_ok
 
     if not settings.get("YUNSHU_CODE_EXECUTION"):
         return _err(
@@ -639,7 +639,7 @@ def _setup_code(req, request, s: _Setup, specs: list[dict]) -> JSONResponse | No
             c = mgr.get(cid)
         except ContainerError as e:
             return _err(400, e.message, "container_not_found", "tools")
-        if not owner_ok(c, actor, admin):
+        if not may_access(c.owner, actor, admin):
             return _err(
                 400, f"Container '{cid}' was not found.", "container_not_found", "tools"
             )
@@ -658,7 +658,7 @@ def _setup_code(req, request, s: _Setup, specs: list[dict]) -> JSONResponse | No
                     old = mgr.get(prior)
                 except ContainerError:
                     continue
-                if owner_ok(old, actor, admin):
+                if may_access(old.owner, actor, admin):
                     rt.container = old
                     return None
 
@@ -957,6 +957,11 @@ async def run_stream(req, request, inner: Inner, setup: _Setup, run: _Run):
     cap = req.max_tool_calls
     include_sources = "web_search_call.action.sources" in (req.include or [])
     hist: list[dict] = []
+    rt.note_messages(
+        list(req.input)
+        if isinstance(req.input, list)
+        else [{"role": "user", "content": req.input}]
+    )
     fn_tools = [
         {"name": d.fname, "description": d.description, "parameters": d.schema}
         for d in setup.defs
@@ -1629,6 +1634,11 @@ def _pair(call_id: str, fname: str, args: str, result: str) -> list[dict]:
 
 
 async def _finish_mcp(run: _Run, rt, idx: int, call: dict, fname: str, cap):
+    if cap is not None and run.total_calls >= cap:
+        # approved calls replayed by the client count against max_tool_calls like any other
+        async for b in _fail_mcp(run, idx, call, "max_tool_calls was reached"):
+            yield b
+        return
     [oc] = await run_all(rt, [(fname, _parse_args(call["arguments"]))])
     run.total_calls += 1
     call = {

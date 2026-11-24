@@ -215,7 +215,9 @@ def load_diffusion_lora(path, *, resolve_module, key_remap=None, strength=1.0):
         # The old `isinstance(target, nn.Linear)` rejected it → the 2nd adapter was
         # silently dropped (applied=0 → load returns False). The caller already unwraps
         # in REVERSE order, which unwinds the nesting back to the original Linear.
-        if target is None or not isinstance(target, (nn.Linear, DiffusionLoRALinear)):
+        if target is None or not isinstance(
+            target, (nn.Linear, nn.QuantizedLinear, DiffusionLoRALinear)
+        ):
             skipped += 1
             continue
         rank = int(g["down"].shape[0])

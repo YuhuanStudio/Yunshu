@@ -24,6 +24,7 @@ def _session():
     s = RealtimeSession.__new__(RealtimeSession)
     s.session = SessionConfig()  # pcm16 (48 B/ms), server_vad, 500ms
     s._audio_buffer = bytearray()
+    s._audio_origin = 0
     s._vad_speaking = False
     s._vad_silence_bytes = 0
     s._vad_speech_start_offset = 0

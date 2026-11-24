@@ -29,12 +29,21 @@ from . import settings
 logger = logging.getLogger(__name__)
 
 
+_STDIO_LINE_LIMIT = (
+    16 * 1024 * 1024
+)  # asyncio's default 64 KiB breaks on one large tool result
+
+
 @dataclass
 class MCPTool:
     name: str
     description: str
     input_schema: dict = field(default_factory=dict)
     server_id: str = ""
+
+
+class MCPCallError(RuntimeError):
+    """A tool call that got no usable answer (transport failure, timeout, JSON-RPC error)."""
 
 
 @dataclass
@@ -87,7 +96,9 @@ class MCPServerConnection:
                 *self.config.args,
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
+                # Never read, so a PIPE would block the server on its own logging once the OS buffer fills.
+                stderr=asyncio.subprocess.DEVNULL,
+                limit=_STDIO_LINE_LIMIT,
             )
             self._connected = True
             await self._initialize()
@@ -98,6 +109,7 @@ class MCPServerConnection:
                 f"Failed to connect to MCP server {self.config.server_id}: {e}",
                 exc_info=True,
             )
+            await self.disconnect()  # the child must not outlive a failed connect
             return False
 
     async def _connect_http(self) -> bool:
@@ -161,15 +173,25 @@ class MCPServerConnection:
                 "name": tool_name,
                 "arguments": arguments,
             },
+            strict=True,
         )
 
-    async def _send_request(self, method: str, params: dict) -> Any:
+    def _failed(self, strict: bool, reason: str) -> None:
+        """A request that got no answer: ``None`` for the best-effort calls (initialize, tools/list), an error for a
+        tool call, whose failure must not look like an empty result."""
+        if strict:
+            raise MCPCallError(f"MCP server {self.config.server_id}: {reason}")
+        return None
+
+    async def _send_request(
+        self, method: str, params: dict, *, strict: bool = False
+    ) -> Any:
         """Send a JSON-RPC request to the MCP server."""
         if self.config.transport == "stdio" and self._process:
-            return await self._send_stdio(method, params)
+            return await self._send_stdio(method, params, strict=strict)
         elif self.config.transport in ("sse", "streamable_http"):
-            return await self._send_http(method, params)
-        return None
+            return await self._send_http(method, params, strict=strict)
+        return self._failed(strict, "no connected transport")
 
     @classmethod
     def _next_request_id(cls) -> int:
@@ -178,10 +200,12 @@ class MCPServerConnection:
         cls._next_id += 1
         return req_id
 
-    async def _send_stdio(self, method: str, params: dict) -> Any:
+    async def _send_stdio(
+        self, method: str, params: dict, *, strict: bool = False
+    ) -> Any:
         """Send request via stdio transport."""
         if not self._process or not self._process.stdin:
-            return None
+            return self._failed(strict, "not connected")
         req_id = self._next_request_id()
         request = {
             "jsonrpc": "2.0",
@@ -205,12 +229,22 @@ class MCPServerConnection:
                         logger.warning(
                             f"MCP stdio timeout waiting for response to {method}"
                         )
-                        return None
-                    response_line = await asyncio.wait_for(
-                        self._process.stdout.readline(), timeout=remaining
-                    )
+                        return self._failed(
+                            strict, "timed out waiting for the response"
+                        )
+                    try:
+                        response_line = await asyncio.wait_for(
+                            self._process.stdout.readline(), timeout=remaining
+                        )
+                    except (ValueError, asyncio.LimitOverrunError):
+                        # A line past the stream limit leaves the buffer undefined: the server is unusable.
+                        logger.error(
+                            "MCP stdio: response line over %d bytes", _STDIO_LINE_LIMIT
+                        )
+                        await self.disconnect()
+                        return self._failed(strict, "response line over the size limit")
                     if not response_line:
-                        return None
+                        return self._failed(strict, "the server closed the connection")
                     try:
                         response = json.loads(response_line.decode())
                     except json.JSONDecodeError:
@@ -237,17 +271,22 @@ class MCPServerConnection:
                         logger.error(
                             f"MCP server error: {err.get('code')} {err.get('message')}"
                         )
-                        return None
+                        return self._failed(
+                            strict,
+                            f"JSON-RPC error {err.get('code')}: {err.get('message')}",
+                        )
                     return response.get("result")
-        return None
+        return self._failed(strict, "no response")
 
-    async def _send_http(self, method: str, params: dict) -> Any:
+    async def _send_http(
+        self, method: str, params: dict, *, strict: bool = False
+    ) -> Any:
         """Send request via HTTP transport."""
         import aiohttp
 
         url = self.config.url
         if not url:
-            return None
+            return self._failed(strict, "no url configured")
         req_id = self._next_request_id()
         request = {
             "jsonrpc": "2.0",
@@ -295,7 +334,10 @@ class MCPServerConnection:
                                 logger.error(
                                     "MCP HTTP: no JSON-RPC response in event-stream reply"
                                 )
-                                return None
+                                return self._failed(
+                                    strict,
+                                    "no JSON-RPC response in the event-stream reply",
+                                )
                         else:
                             data = await resp.json()
                         if "error" in data:
@@ -303,11 +345,17 @@ class MCPServerConnection:
                             logger.error(
                                 f"MCP HTTP error: {err.get('code')} {err.get('message')}"
                             )
-                            return None
+                            return self._failed(
+                                strict,
+                                f"JSON-RPC error {err.get('code')}: {err.get('message')}",
+                            )
                         return data.get("result")
+        except MCPCallError:
+            raise
         except Exception as e:
             logger.error(f"HTTP MCP request failed: {e}", exc_info=True)
-        return None
+            return self._failed(strict, f"HTTP request failed: {e}")
+        return self._failed(strict, "no response")
 
     async def disconnect(self) -> None:
         if self._process:
@@ -319,6 +367,11 @@ class MCPServerConnection:
             self._process = None
         self._connected = False
         self.tools.clear()
+
+
+_STDIO_LINE_LIMIT = (
+    16 * 1024 * 1024
+)  # asyncio's default 64 KiB breaks on one large tool result
 
 
 class MCPClientManager:

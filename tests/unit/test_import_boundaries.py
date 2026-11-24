@@ -107,11 +107,8 @@ ENGINE_TO_GATEWAY: dict[str, list[str]] = {
     "yunshu_engine.next_turn": ["yunshu_gateway"],
     "yunshu_engine.tracing": ["yunshu_gateway"],
 }
-# gateway -> cli: shrinks to zero as GA9 lands.
-GATEWAY_TO_CLI: dict[str, list[str]] = {
-    "yunshu_gateway.routers.admin_settings": ["yunshu_cli"],
-    "yunshu_gateway.routers.yunshu.bundle": ["yunshu_cli"],
-}
+# gateway -> cli: empty (the diagnostics bundle and doctor checks live in yunshu_gateway.diagnostics).
+GATEWAY_TO_CLI: dict[str, list[str]] = {}
 # verify -> scripts (research / dev scripts imported from the tool): shrinks to zero as CV6 lands.
 VERIFY_TO_SCRIPTS: dict[str, list[str]] = {
     "yunshu_verify.compare": ["fullcmp_audit"],
@@ -193,9 +190,7 @@ def test_the_probe_sees_a_lazy_import_inside_a_function(tmp_path) -> None:
 # exception) changes when the CLI is gone depends on it at request time. Routes that need a path parameter or a body are covered by the
 # bytecode scan above. Allowlist (shrink-only): today's routes that break without the CLI. A log line that tries to import the CLI and
 # survives (log_ring scrubs inside a guard) is not a break and is not listed.
-GATEWAY_ROUTES_NEEDING_CLI: dict[str, list[str]] = {
-    "/v1/yunshu/bundle": ["yunshu_cli"],  # yunshu_cli.bundle.build
-}
+GATEWAY_ROUTES_NEEDING_CLI: dict[str, list[str]] = {}
 
 ROUTE_PROBE = r"""
 import json, os, signal, sys, tempfile

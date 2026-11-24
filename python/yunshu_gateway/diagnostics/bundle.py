@@ -1,4 +1,4 @@
-"""Yunshu CLI — diagnose bundle: a local file to attach to a bug report.
+"""Diagnostics bundle: a local file to attach to a bug report.
 
 Contents: version, platform, package versions, effective settings (secrets redacted),
 paths, the doctor checks, SSD cache state, and the recent error lines of the service log with
@@ -92,26 +92,24 @@ def _packages() -> dict:
 
 def build(*, host: str = "127.0.0.1", port: int = 8000) -> dict:
     """The bundle as a JSON-serialisable dict."""
-    import importlib
     from dataclasses import asdict
 
+    from yunshu_engine.apc.cache_report import scan_caches
     from yunshu_engine.version import yunshu_version
 
-    doctor = importlib.import_module("yunshu_cli.doctor")
-    from .cache import _run as cache_status
+    from . import run_checks
 
-    log = paths.log_dir() / "yunshu.log"
+    log = paths.log_file()
     try:
         checks = [
-            asdict(c)
-            for c in doctor.run_checks(settings.get("YUNSHU_MODEL"), host, port)
+            asdict(c) for c in run_checks(settings.get("YUNSHU_MODEL"), host, port)
         ]
     except Exception as exc:  # noqa: BLE001 - a broken check must not stop the bundle
         checks = [{"name": "doctor", "status": "fail", "detail": str(exc), "fix": ""}]
     for c in checks:
         c["detail"] = scrub_line(c["detail"])
     try:
-        caches = cache_status(apply=False)
+        caches = scan_caches(apply=False)
     except Exception as exc:  # noqa: BLE001
         caches = [{"error": str(exc)}]
     return {

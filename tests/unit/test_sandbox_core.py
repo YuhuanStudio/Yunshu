@@ -230,7 +230,7 @@ def test_doctor_check_states(monkeypatch):
 
     import yunshu_gateway.sandbox.srt as srt_mod
 
-    doctor = importlib.import_module("yunshu_cli.doctor")
+    doctor = importlib.import_module("yunshu_gateway.diagnostics")
     from yunshu_engine import settings as st
 
     monkeypatch.setattr(srt_mod, "find_srt", lambda: None)
@@ -291,3 +291,37 @@ def test_private_media_deny_names_the_symlink_and_its_real_path(tmp_path, monkey
     assert given != real
     deny = build_settings(tmp_path / "c")["filesystem"]["denyRead"]
     assert given in deny and real in deny
+
+
+def test_kill_tree_does_not_walk_a_recycled_pid() -> None:
+    """T19: after the leader is reaped its pid may belong to an unrelated process: the tree walk checks the start time."""
+    import subprocess
+    import sys
+
+    from yunshu_gateway.sandbox import supervisor
+
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        born = supervisor.start_time(other.pid)
+        assert born is not None
+        supervisor.kill_tree(
+            other.pid, born - 100.0
+        )  # "leader started 100 s ago": this pid is a stranger
+        assert other.poll() is None
+        supervisor.kill_tree(other.pid, born)
+        assert other.wait(timeout=5) != 0
+    finally:
+        if other.poll() is None:
+            other.kill()
+            other.wait()
+
+
+def test_editor_refuses_a_file_over_the_read_cap(ex, monkeypatch):
+    from yunshu_gateway.sandbox import editor
+
+    monkeypatch.setattr(editor, "MAX_EDITOR_READ_BYTES", 100)
+    assert ed(ex, command="create", path="big.txt", file_text="x" * 500).ok
+    r = ed(ex, command="view", path="big.txt")
+    assert not r.ok and r.error_code == "invalid_tool_input" and "larger than" in r.text
+    assert ed(ex, command="create", path="small.txt", file_text="x" * 50).ok
+    assert ed(ex, command="view", path="small.txt").ok

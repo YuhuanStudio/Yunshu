@@ -20,6 +20,7 @@ DEFAULT_TTL_S = 600
 MIN_TTL_S = 10
 MAX_TTL_S = 7200
 MAX_LIVE = 1000
+MAX_LIVE_PER_KEY = 100  # one caller cannot push other keys' secrets out of the store
 
 
 class SecretError(Exception):
@@ -88,9 +89,13 @@ def mint(
     with _lock:
         for k in [k for k, v in _secrets.items() if v.expires_at <= t]:
             del _secrets[k]
+        # A caller over its own cap, or the store full, loses its OWN soonest-expiring secret first.
+        mine = [v for v in _secrets.values() if v.key_id == key_id]
+        if len(mine) >= MAX_LIVE_PER_KEY:
+            del _secrets[min(mine, key=lambda v: v.expires_at).value]
         if len(_secrets) >= MAX_LIVE:
-            oldest = min(_secrets.values(), key=lambda v: v.expires_at)
-            del _secrets[oldest.value]
+            pool = mine or list(_secrets.values())
+            del _secrets[min(pool, key=lambda v: v.expires_at).value]
         _secrets[sec.value] = sec
     return sec
 

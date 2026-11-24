@@ -88,7 +88,16 @@ class Gateway:
     ) -> Any:
         kw = {"json": json} if method == "POST" else {}
         resp = self.send(method, path, timeout=timeout, **kw)
-        return resp.json() if resp.content else {}
+        if not resp.content:
+            return {}
+        try:
+            return resp.json()
+        except ValueError as exc:  # a proxy or captive-portal page answered 200
+            raise GatewayError(
+                f"{method} {path}: the answer is not JSON",
+                resp.status_code,
+                detail=resp.text[:200],
+            ) from exc
 
     def get(self, path: str, **kw: Any) -> Any:
         return self.request("GET", path, **kw)

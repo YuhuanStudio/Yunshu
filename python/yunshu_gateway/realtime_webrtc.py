@@ -15,11 +15,15 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request, WebSocketDisconnect
 from fastapi.responses import Response
 
+from yunshu_engine import settings
+
 from . import realtime_secrets
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["realtime"])
 _calls: dict[str, tuple[Any, list[asyncio.Task], list[ChannelSocket]]] = {}
+MAX_CALLS = 16
+_pending = [0]  # offers past the limit check, not yet in _calls
 
 
 class _AudioMessage(str):
@@ -96,14 +100,14 @@ class ChannelSocket:
                     for key in ("input_audio_format", "output_audio_format"):
                         if key in config:
                             config[key] = "pcm16"
-                    audio = config.get("audio")
-                    if isinstance(audio, dict):
+                    audio_cfg = config.get("audio")
+                    if isinstance(audio_cfg, dict):
                         for direction in ("input", "output"):
                             if (
-                                isinstance(audio.get(direction), dict)
-                                and "format" in audio[direction]
+                                isinstance(audio_cfg.get(direction), dict)
+                                and "format" in audio_cfg[direction]
                             ):
-                                audio[direction]["format"] = {
+                                audio_cfg[direction]["format"] = {
                                     "type": "audio/pcm",
                                     "rate": 24000,
                                 }
@@ -215,12 +219,19 @@ async def close_all():
 
 @router.post("/v1/realtime/calls")
 async def create_call(request: Request):
+    from yunshu_gateway.security import key_store
+
     from .auth_guard import check_permission as _check_permission
 
     token = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
     secret = realtime_secrets.lookup(token)
     if secret is None:
         _check_permission(request, "can_infer")
+    principal = (
+        None
+        if secret is not None
+        else key_store.principal_for(token, settings.get("YUNSHU_AUTH_TOKEN"))
+    )
     try:
         from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
         from av import AudioResampler
@@ -229,10 +240,36 @@ async def create_call(request: Request):
             503,
             "WebRTC requires yunshu[webrtc]; use WS /v1/realtime with PCM audio events instead",
         ) from exc
-    if len(_calls) >= 16:
+    if len(_calls) + _pending[0] >= MAX_CALLS:
         raise HTTPException(429, "Too many active WebRTC calls")
+    # Held across the body reads below, so concurrent offers cannot all pass the limit check.
+    _pending[0] += 1
+    try:
+        return await _create_call(
+            request,
+            secret,
+            principal,
+            RTCConfiguration,
+            RTCPeerConnection,
+            RTCSessionDescription,
+            AudioResampler,
+        )
+    finally:
+        _pending[0] -= 1
+
+
+async def _create_call(
+    request,
+    secret,
+    principal,
+    RTCConfiguration,
+    RTCPeerConnection,
+    RTCSessionDescription,
+    AudioResampler,
+):
     content_type = request.headers.get("content-type", "").split(";")[0]
     config = dict(secret.config) if secret else {}
+    intent = request.query_params.get("intent")
     if content_type == "application/sdp":
         raw = await request.body()
         if len(raw) > 128 * 1024:
@@ -257,6 +294,8 @@ async def create_call(request: Request):
                 # An ephemeral key fixes its session settings; it cannot be overridden.
                 if not secret:
                     config.update(realtime_secrets.internal_config(body))
+                    if body.get("type") == "transcription":
+                        intent = "transcription"
             except (TypeError, ValueError) as exc:
                 raise HTTPException(400, "session must be a JSON object") from exc
     else:
@@ -265,6 +304,19 @@ async def create_call(request: Request):
         raise HTTPException(400, "Invalid SDP offer")
     # The bridge's internal audio is PCM24k regardless of the negotiated RTP codec.
     config.update(input_audio_format="pcm16", output_audio_format="pcm16")
+    from .routers.realtime import SessionBindError, resolve_binding
+
+    try:
+        binding = await resolve_binding(
+            principal=principal,
+            secret=secret,
+            model=request.query_params.get(
+                "model"
+            ),  # a secret's own model is resolved inside
+            intent=intent,
+        )
+    except SessionBindError as exc:
+        raise HTTPException(exc.status, exc.error["message"]) from exc
     pc = RTCPeerConnection(RTCConfiguration(iceServers=[]))
     identifier = "rtc_" + uuid.uuid4().hex
     tasks: list[asyncio.Task] = []
@@ -286,9 +338,7 @@ async def create_call(request: Request):
         session = RealtimeSession(socket, dialect="ga")
         socket.session = session
         session.session.update(config)
-        if secret:
-            session._secret_kind = secret.kind
-            session.session.id = secret.session_id
+        binding.apply(session)
         channel.on("message", socket.feed)
         channel.on("close", socket.disconnect)
 

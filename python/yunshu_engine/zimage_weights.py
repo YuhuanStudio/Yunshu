@@ -26,9 +26,15 @@ def load_component_weights(model_path: Path, subdir: str) -> dict:
 
 
 def dequantize_weights(
-    pairs: list[tuple[str, mx.array]], group_size: int = 64, bits: int = 4
+    pairs: list[tuple[str, mx.array]],
+    group_size: int = 64,
+    bits: int = 4,
+    keep_quantized: set[str] | None = None,
 ) -> list[tuple[str, mx.array]]:
-    """Dequantize any quantized weight triplets (weight+scales+biases) to float16.
+    """Dequantize quantized weight triplets (weight+scales+biases) to float16.
+
+    ``keep_quantized`` holds module paths whose triplet passes through untouched (the module is a
+    QuantizedLinear and loads weight / scales / biases as they are).
 
     Takes a list of (key, value) pairs. For any .weight key that is uint32
     (quantized), finds the corresponding .scales and .biases, dequantizes,
@@ -39,15 +45,22 @@ def dequantize_weights(
     for k, v in pairs:
         by_key[k] = v
 
+    keep = keep_quantized or set()
     result = []
     processed = set()
     for k, v in pairs:
         if k in processed:
             continue
-        if k.endswith(".scales") or k.endswith(".biases"):
+        if k.endswith((".scales", ".biases")):
+            if k.rsplit(".", 1)[0] in keep:
+                result.append((k, v))
             processed.add(k)
             continue
-        if k.endswith(".weight") and v.dtype == mx.uint32:
+        if (
+            k.endswith(".weight")
+            and v.dtype == mx.uint32
+            and k[: -len(".weight")] not in keep
+        ):
             # Found quantized weight — dequantize
             prefix = k[: -len(".weight")]
             scales = by_key.get(f"{prefix}.scales")

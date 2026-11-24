@@ -444,7 +444,7 @@ def test_surfaces_card_log_doctor(named):
     assert by["non_thinking"]["temperature"] == {"value": 0.7, "source": "model_card"}
     line = eng.log_line(d)
     assert "thinking T=1.0" in line and "non_thinking T=0.7" in line
-    from yunshu_cli.doctor import check_sampling
+    from yunshu_gateway.diagnostics import check_sampling
 
     c = check_sampling(str(d))[0]
     assert c.status == "ok" and "T=0.7" in c.detail

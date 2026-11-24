@@ -13,6 +13,7 @@ class _WS:
     def __init__(self, headers):
         self.headers = headers
         self.query_params = {}
+        self.scope = {}
         self.closed = None
 
     async def close(self, code=1000):

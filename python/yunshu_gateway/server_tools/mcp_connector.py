@@ -16,6 +16,7 @@ import asyncio
 import contextlib
 import json
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 
 import httpx
 
@@ -214,7 +215,12 @@ class McpConnection:
             res = await self._request(
                 "tools/list", {"cursor": cursor} if cursor else {}
             )
-            for t in (res or {}).get("tools", []):
+            listed = (res or {}).get("tools", [])
+            if not isinstance(listed, list):
+                raise McpError("MCP tools/list did not return a list of tools")
+            for t in listed:
+                if not isinstance(t, dict) or not isinstance(t.get("name"), str):
+                    raise McpError("MCP tools/list returned a malformed tool entry")
                 tools.append(
                     McpTool(
                         t.get("name", ""),
@@ -238,7 +244,9 @@ class McpConnection:
         content = res.get("content") or []
         parts = []
         for c in content:
-            if c.get("type") == "text":
+            if not isinstance(c, dict):
+                parts.append(json.dumps(c, default=str))
+            elif c.get("type") == "text":
                 parts.append(c.get("text", ""))
             elif c.get("type") in ("image", "audio"):
                 parts.append(f"[{c['type']}: {c.get('mimeType', '')}]")
@@ -282,10 +290,11 @@ class McpConnection:
         return self._client
 
     async def _call(self, method: str, url: str, *, headers: dict, **kw):
-        pinned, hdrs, ext = await self._pinned(url, headers)
-        return await self._http().request(
-            method, pinned, headers=hdrs, extensions=ext, **kw
-        )
+        """One request whose answer is only a status (notification, DELETE, legacy POST): the body is
+        never read, so a hostile server cannot make us buffer it."""
+        ctx = await self._open(method, url, headers=headers, **kw)
+        async with ctx as r:
+            return SimpleNamespace(status_code=r.status_code, headers=r.headers)
 
     async def _open(self, method: str, url: str, *, headers: dict, **kw):
         pinned, hdrs, ext = await self._pinned(url, headers)

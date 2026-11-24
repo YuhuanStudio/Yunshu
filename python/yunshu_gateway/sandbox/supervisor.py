@@ -27,12 +27,17 @@ class RunResult:
     timed_out: bool = False
     oom: bool = False  # killed for exceeding the memory limit
     output_overflow: bool = False  # killed for writing more than max_total bytes
+    disk_exceeded: bool = (
+        False  # killed for growing the container's files past the disk quota
+    )
     stdout_truncated: bool = False
     stderr_truncated: bool = False
     elapsed: float = 0.0
     peak_rss: int = 0
     notes: list[str] = field(default_factory=list)
 
+
+LAUNCH_FAILED = "yunshu-launch-failed: "  # the launcher's stderr marker when the command cannot be executed
 
 # The child sets its own rlimits and execs the real command. A ``preexec_fn`` would run Python code in the
 # forked child of a process that holds MLX / Metal threads, which can deadlock the child (and with it the
@@ -45,7 +50,11 @@ _LAUNCH = (
     "hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]\n"
     "n = nofile if hard == resource.RLIM_INFINITY else min(nofile, hard)\n"
     "resource.setrlimit(resource.RLIMIT_NOFILE, (n, hard))\n"
-    "os.execvp(sys.argv[4], sys.argv[4:])\n"
+    "try:\n"
+    "    os.execvp(sys.argv[4], sys.argv[4:])\n"
+    "except OSError as e:\n"
+    f"    sys.stderr.write('{LAUNCH_FAILED}' + sys.argv[4] + ': ' + e.strerror + chr(10))\n"
+    "    os._exit(127)\n"
 )
 
 
@@ -64,12 +73,36 @@ def with_rlimits(argv: list[str], cpu_s: int, fsize: int, nofile: int) -> list[s
     ]
 
 
-def _tree(pid: int) -> list[psutil.Process]:
+def dir_bytes(path) -> int:
+    """Bytes of the regular files under ``path`` (symlinks are not followed)."""
+    total = 0
+    for dp, _dn, fn in os.walk(path, followlinks=False):
+        for f in fn:
+            with contextlib.suppress(OSError):
+                total += os.lstat(os.path.join(dp, f)).st_size
+    return total
+
+
+DISK_SAMPLE_S = 1.0  # a quota check walks the tree: not every poll
+
+
+def _tree(pid: int, created: float | None = None) -> list[psutil.Process]:
+    """The process and its descendants. With ``created`` (the leader's start time) a process that is not the
+    leader any more (the pid was recycled after the leader was reaped) is not returned."""
     try:
         p = psutil.Process(pid)
+        if created is not None and abs(p.create_time() - created) > 0.01:
+            return []
         return [p, *p.children(recursive=True)]
     except psutil.Error:
         return []
+
+
+def start_time(pid: int) -> float | None:
+    try:
+        return psutil.Process(pid).create_time()
+    except psutil.Error:
+        return None
 
 
 def _tree_rss(pid: int) -> int:
@@ -80,8 +113,11 @@ def _tree_rss(pid: int) -> int:
     return total
 
 
-def kill_tree(pid: int) -> None:
-    procs = _tree(pid)
+def kill_tree(pid: int, created: float | None = None) -> None:
+    """Kill the session of leader ``pid``. Pass ``created`` (``start_time(pid)`` taken at launch) once the leader
+    may have been reaped: a recycled pid is then not walked (psutil kills it directly). killpg is left as is: the
+    group id stays reserved while any orphan lives, and an empty group is ESRCH."""
+    procs = _tree(pid, created)
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(pid, signal.SIGKILL)  # pid is the session / group leader
     for p in procs:
@@ -113,6 +149,8 @@ async def run_supervised(
     max_total: int = 1024 * 1024,
     max_file: int = 256 * 1024 * 1024,
     poll: float = 0.1,
+    disk_dir: str | None = None,
+    disk_bytes: int = 0,
 ) -> RunResult:
     res = RunResult()
     t0 = time.monotonic()
@@ -126,6 +164,7 @@ async def run_supervised(
         start_new_session=True,
     )
     pid = proc.pid
+    born = start_time(pid)
     got = {"total": 0}
     bufs = {"out": bytearray(), "err": bytearray()}
     killed = asyncio.Event()
@@ -148,9 +187,10 @@ async def run_supervised(
             if got["total"] > max_total and not killed.is_set():
                 res.output_overflow = True
                 killed.set()
-                kill_tree(pid)
+                kill_tree(pid, born)
 
     async def watch() -> None:
+        last_disk = time.monotonic()
         while not killed.is_set():
             await asyncio.sleep(poll)
             rss = _tree_rss(pid)
@@ -158,8 +198,19 @@ async def run_supervised(
             if rss > mem_bytes:
                 res.oom = True
                 killed.set()
-                kill_tree(pid)
+                kill_tree(pid, born)
                 return
+            if (
+                disk_dir
+                and disk_bytes
+                and time.monotonic() - last_disk >= DISK_SAMPLE_S
+            ):
+                last_disk = time.monotonic()
+                if await asyncio.to_thread(dir_bytes, disk_dir) > disk_bytes:
+                    res.disk_exceeded = True
+                    killed.set()
+                    kill_tree(pid, born)
+                    return
 
     tasks = [
         asyncio.create_task(pump(proc.stdout, "out")),
@@ -172,22 +223,27 @@ async def run_supervised(
         except TimeoutError:
             res.timed_out = True
             killed.set()
-            kill_tree(pid)
+            kill_tree(pid, born)
             await _wait_exit(proc)
         # whatever the command left running (daemons, background jobs) dies with the call, and
         # only then the pipes are drained (a survivor would otherwise hold them open)
-        kill_tree(pid)
+        kill_tree(pid, born)
         with contextlib.suppress(asyncio.TimeoutError):
             await asyncio.wait_for(asyncio.gather(*tasks), 2.0)
     finally:
         killed.set()
-        kill_tree(pid)  # sweep the session: nothing outlives the call
+        kill_tree(pid, born)  # sweep the session: nothing outlives the call
         watcher.cancel()
         for t in tasks:
             t.cancel()
         with contextlib.suppress(asyncio.CancelledError, Exception):
             await asyncio.gather(watcher, *tasks, return_exceptions=True)
     res.stdout, res.stderr = bytes(bufs["out"]), bytes(bufs["err"])
+    if proc.returncode == 127 and res.stderr.startswith(LAUNCH_FAILED.encode()):
+        # what create_subprocess_exec raised before the launcher: the command (srt) is not there
+        raise FileNotFoundError(
+            res.stderr[len(LAUNCH_FAILED) :].decode(errors="replace").strip()
+        )
     rc = proc.returncode if proc.returncode is not None else -9
     res.return_code = rc if rc >= 0 else 128 + (-rc)
     res.elapsed = time.monotonic() - t0

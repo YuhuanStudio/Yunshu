@@ -10,6 +10,30 @@ from typing import Any, cast
 logger = logging.getLogger(__name__)
 
 
+class _PoolingSpecError(ValueError):
+    """A sentence-transformers pooling spec is present but unreadable or names a mode this engine does not run."""
+
+
+def _pooling_from_spec(path: str) -> str:
+    """MEAN | CLS | LAST from a ``1_Pooling/config.json``. A spec that is corrupt, or asks for max / sqrt-length mean pooling, is
+    refused: serving it with another pooling returns vectors in the wrong space."""
+    import json as _json
+
+    try:
+        with open(path) as f:
+            d = _json.load(f)
+    except (OSError, ValueError) as exc:
+        raise _PoolingSpecError(f"{path}: unreadable pooling spec ({exc})") from exc
+    for key in ("pooling_mode_max_tokens", "pooling_mode_mean_sqrt_len_tokens"):
+        if d.get(key):
+            raise _PoolingSpecError(f"{path}: {key} pooling is not supported")
+    if d.get("pooling_mode_cls_token"):
+        return "CLS"
+    if d.get("pooling_mode_lasttoken"):
+        return "LAST"
+    return "MEAN"
+
+
 class TextEmbedder:
     """``embed`` / ``pool`` over one loaded mlx-lm model; Engine hands them out as its own."""
 
@@ -35,7 +59,6 @@ class TextEmbedder:
             return cast(str, cached)
         pooling = "MEAN"
         try:
-            import json as _json
             import os as _os
 
             cand = self.model_name if isinstance(self.model_name, str) else ""
@@ -55,14 +78,11 @@ class TextEmbedder:
                     pass
             pcfg = _os.path.join(cand, "1_Pooling", "config.json")
             if cand and _os.path.isfile(pcfg):
-                with open(pcfg) as _f:
-                    d = _json.load(_f)
-                if d.get("pooling_mode_cls_token"):
-                    pooling = "CLS"
-                elif d.get("pooling_mode_lasttoken"):
-                    pooling = "LAST"
+                pooling = _pooling_from_spec(pcfg)
+        except _PoolingSpecError:
+            raise
         except Exception:
-            pooling = "MEAN"
+            pooling = "MEAN"  # the spec could not be located (offline repo id): sentence-transformers default
         self._embed_pooling = pooling
         return pooling
 

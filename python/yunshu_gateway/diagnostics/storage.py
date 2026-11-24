@@ -109,7 +109,7 @@ def check_prefix_tiers() -> Check | None:
 
 def check_disk_budget(models_base: Path, free=None) -> list[Check]:
     """Models + APC SSD cache against the free space of their volumes."""
-    from ..cache import cache_targets
+    from yunshu_engine.apc.cache_report import cache_targets
 
     free = free or (lambda p: shutil.disk_usage(p).free)
     out = []
@@ -147,8 +147,7 @@ def check_disk_budget(models_base: Path, free=None) -> list[Check]:
 def check_cache_integrity() -> list[Check]:
     """Corrupt / truncated / old-format cache entries and orphaned temp files."""
     from yunshu_engine.apc import cache_gc
-
-    from ..cache import cache_targets
+    from yunshu_engine.apc.cache_report import cache_targets
 
     out = []
     for label, directory, cap in cache_targets():

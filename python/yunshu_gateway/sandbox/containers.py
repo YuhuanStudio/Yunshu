@@ -19,6 +19,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from yunshu_engine import settings
+from yunshu_gateway.ownership import valid_handle
+
+from .supervisor import dir_bytes
 
 # "container_" ids belong to the Anthropic API, "cntr_" ids to OpenAI's /v1/containers; both name one
 # directory kind, so a container made through either API can be used through the other.
@@ -27,6 +30,9 @@ PREFIXES = ("container", "cntr")
 MEMORY_LIMITS = {"1g": 1024, "4g": 4096, "16g": 16384, "64g": 65536}
 SUBDIRS = ("work", "home", "tmp", "out")
 MAX_TOTAL_BYTES = 2 * 1024**3
+MAX_CONTAINER_BYTES = (
+    1024**3
+)  # one container's files; enforced while code runs, not only at gc
 
 
 class ContainerError(Exception):
@@ -70,22 +76,11 @@ class Container:
         return self.path / "out"
 
 
-def owner_ok(c: Container, actor: str, admin: bool) -> bool:
-    """May ``actor`` use this container? Unowned ones are open; admins see everything."""
-    return not c.owner or admin or c.owner == actor
-
-
 def valid_id(value: str) -> bool:
-    return bool(_ID.match(value or ""))
+    return valid_handle(_ID, value)
 
 
-def _dir_size(p: Path) -> int:
-    total = 0
-    for dp, _dn, fn in os.walk(p, followlinks=False):
-        for f in fn:
-            with contextlib.suppress(OSError):
-                total += os.lstat(os.path.join(dp, f)).st_size
-    return total
+_dir_size = dir_bytes
 
 
 class ContainerManager:

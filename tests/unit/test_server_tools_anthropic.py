@@ -392,6 +392,9 @@ def test_web_fetch_blocked_then_allowed(make, monkeypatch):
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{srv.server_address[1]}/d"
+    um = [
+        {"role": "user", "content": f"read {url}"}
+    ]  # web_fetch only opens URLs from the conversation
     tool = {"type": "web_fetch_20250910", "name": "web_fetch"}
     try:
         c, inner = make(
@@ -400,7 +403,7 @@ def test_web_fetch_blocked_then_allowed(make, monkeypatch):
                 ([text("sorry")], "end_turn"),
             ]
         )
-        m = c.post("/v1/messages", json=body([tool])).json()
+        m = c.post("/v1/messages", json=body([tool], messages=um)).json()
         assert (
             m["content"][0]["type"] == "server_tool_use"
             and m["content"][0]["name"] == "web_fetch"
@@ -416,7 +419,7 @@ def test_web_fetch_blocked_then_allowed(make, monkeypatch):
                 ([text("It says hello.")], "end_turn"),
             ]
         )
-        m = c.post("/v1/messages", json=body([tool])).json()
+        m = c.post("/v1/messages", json=body([tool], messages=um)).json()
         res = m["content"][1]
         assert (
             res["type"] == "web_fetch_tool_result"
@@ -779,6 +782,9 @@ def test_web_fetch_wrong_key_is_recovered_and_missing_url_is_actionable(
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{srv.server_address[1]}/d"
+    um = [
+        {"role": "user", "content": f"read {url}"}
+    ]  # web_fetch only opens URLs from the conversation
     monkeypatch.setenv("YUNSHU_WEB_FETCH_ALLOW_PRIVATE", "1")
     tool = {"type": "web_fetch_20250910", "name": "web_fetch"}
     try:
@@ -788,7 +794,7 @@ def test_web_fetch_wrong_key_is_recovered_and_missing_url_is_actionable(
                 ([text("ok")], "end_turn"),
             ]
         )
-        m = c.post("/v1/messages", json=body([tool])).json()
+        m = c.post("/v1/messages", json=body([tool], messages=um)).json()
         assert m["content"][1]["content"]["type"] == "web_fetch_result"
         c, inner = make(
             [
@@ -796,7 +802,7 @@ def test_web_fetch_wrong_key_is_recovered_and_missing_url_is_actionable(
                 ([text("ok")], "end_turn"),
             ]
         )
-        m = c.post("/v1/messages", json=body([tool])).json()
+        m = c.post("/v1/messages", json=body([tool], messages=um)).json()
         assert m["content"][1]["content"] == {
             "type": "web_fetch_tool_result_error",
             "error_code": "invalid_tool_input",

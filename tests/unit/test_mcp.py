@@ -111,3 +111,28 @@ async def test_generate_tool_reads_the_engine_dict(monkeypatch):
     out = await mcp._tool_generate({"messages": [{"role": "user", "content": "hi"}]}, 1)
     assert out["result"]["isError"] is False
     assert out["result"]["content"][0]["text"] == "hello from vlm"
+
+
+@pytest.mark.asyncio
+async def test_generate_tool_hands_the_disconnect_event_to_the_engine(monkeypatch):
+    """The decode loop only stops through its cancel event: the endpoint's guard sets the one the tool passes on."""
+    import threading
+
+    from yunshu_gateway import engine as engine_mod
+    from yunshu_gateway.routers import mcp
+
+    seen = {}
+
+    class FakeVLM:
+        async def generate(self, **kw):
+            seen["cancel"] = kw.get("cancel_event")
+            return {"text": "x", "finish_reason": "stop"}
+
+    monkeypatch.setattr(engine_mod, "get_engine", lambda: FakeVLM())
+    event = threading.Event()
+    token = mcp._cancel_event.set(event)
+    try:
+        await mcp._tool_generate({"messages": [{"role": "user", "content": "hi"}]}, 1)
+    finally:
+        mcp._cancel_event.reset(token)
+    assert seen["cancel"] is event

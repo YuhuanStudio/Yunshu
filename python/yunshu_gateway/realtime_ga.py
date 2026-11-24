@@ -82,8 +82,9 @@ def _session_from_ga(s: dict) -> dict:
             # semantic_vad has no separate implementation here: serve it as server_vad.
             if td.get("type") == "semantic_vad":
                 td["type"] = "server_vad"
-            for k in ("create_response", "interrupt_response", "eagerness"):
-                td.pop(k, None)
+            td.pop(
+                "eagerness", None
+            )  # create_response / interrupt_response are honoured by the VAD
         out["turn_detection"] = td
     if "noise_reduction" in inp:
         out["input_audio_noise_reduction"] = inp["noise_reduction"]

@@ -34,6 +34,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from yunshu_engine import settings
+from yunshu_engine.paths import confine_local_media
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["omni"])
@@ -122,8 +123,13 @@ async def _resolve_media(value: str | None, kind: str, tmp: list[str]) -> str | 
         raw, mime = await asyncio.to_thread(_download_media, v)
         return _write_temp_media(raw, _media_ext(mime, kind), tmp)
     # Plain base64 (no data: prefix) is ambiguous vs a path — require the data: URI
-    # form for inline media. Otherwise treat as a local filesystem path (unchanged).
-    return v
+    # form for inline media. Otherwise it is a local file: the same rule as every other media field
+    # (only under YUNSHU_MEDIA_DIR unless YUNSHU_ALLOW_LOCAL_FILES), so an open server cannot be made to read
+    # a host file through image_path / audio_path / video_path.
+    try:
+        return confine_local_media(v.removeprefix("file://"))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
 
 def _cleanup_media(tmp: list[str]) -> None:

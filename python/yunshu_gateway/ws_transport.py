@@ -328,7 +328,11 @@ class Connection:
             )
         try:
             while True:
-                raw = await self.ws.receive_text()
+                try:
+                    raw = await self.ws.receive_text()
+                except KeyError:  # a binary frame carries no "text"
+                    await self._error(None, 400, "Binary frames are not supported")
+                    continue
                 try:
                     msg = json.loads(raw)
                     if not isinstance(msg, dict):
@@ -434,7 +438,12 @@ class Connection:
     async def _cancel(self, msg: dict, reason: str) -> None:
         key = msg.get("id", msg.get("stream_id"))
         targets: list[Job] = []
-        if key is not None and str(key) in self.jobs:
+        response_id = msg.get("response_id")
+        if response_id is not None:
+            # A response.cancel naming a response cancels that response only (never every lane).
+            key = str(response_id)
+            targets = [j for j in self.jobs.values() if j.response_id == key]
+        elif key is not None and str(key) in self.jobs:
             targets = [self.jobs[str(key)]]
         elif key is not None:
             targets = [j for j in self.jobs.values() if j.stream_id == str(key)]
@@ -538,11 +547,11 @@ class Connection:
 
     def _wrap(self, job: Job, event: str | None, data: Any) -> dict:
         if self.dialect == "responses":
-            if job.ephemeral and isinstance(data, dict):
+            if isinstance(data, dict):
                 resp = data.get("response")
                 if isinstance(resp, dict):
                     job.response_id = resp.get("id") or job.response_id
-                    if "store" in resp:
+                    if job.ephemeral and "store" in resp:
                         resp["store"] = False  # what the client asked for
             return data if isinstance(data, dict) else {"type": "raw", "data": data}
         return {"type": "event", "id": job.id, "event": event, "data": data}

@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any
 
 import mlx.core as mx
+import mlx.nn as nn
 import numpy as np
 
 from . import settings
@@ -219,7 +220,7 @@ class ImageGenEngine(ModalityEngine):
         self._text_encoder = text_encoder
         logger.info(f"Text encoder loaded: {len(te_weights)} tensors")
 
-        # 2. Transformer — dequantize quantized weights, load as float16
+        # 2. Transformer — quantized layers stay quantized
         logger.info("Loading transformer...")
         transformer = ZImageTransformer(
             patch_size=tf_config.get("all_patch_size", [2])[0],
@@ -239,9 +240,26 @@ class ImageGenEngine(ModalityEngine):
         )
         tf_weights = load_component_weights(model_path, "transformer")
         remapped = remap_transformer_weights(tf_weights)
-        # Dequantize quantized weights to float16 (avoids QuantizedLinear list issues)
-        tf_pairs = dequantize_weights(remapped)
-        load_weights_into(transformer, tf_pairs)
+        # Keep the published 4-bit layers quantized (QuantizedLinear): the old dequantize-to-float16 load
+        # held 15.3 GB resident for a 4-bit checkpoint. A layer the quantizer cannot take (size not a
+        # multiple of the group) is still dequantized so its triplet loads.
+        tf_quant = tf_config.get("quantization", {})
+        if tf_quant:
+            quantize_model(transformer, tf_quant, {k for k, _ in remapped})
+            kept = {
+                path
+                for path, m in transformer.named_modules()
+                if isinstance(m, nn.QuantizedLinear)
+            }
+            remapped = dequantize_weights(
+                remapped,
+                group_size=tf_quant.get("group_size", 64),
+                bits=tf_quant.get("bits", 4),
+                keep_quantized=kept,
+            )
+        else:
+            remapped = dequantize_weights(remapped)
+        load_weights_into(transformer, remapped)
         # Handle pad tokens
         for token_name in ("x_pad_token", "cap_pad_token"):
             if token_name in tf_weights:
@@ -297,6 +315,9 @@ class ImageGenEngine(ModalityEngine):
         # drop them too or they leak GPU memory and a reload would return a stale
         # controlnet built for the previous model.
         self._zimage_controlnet = None
+        # LoRA wrappers keep the original Linear modules (the base weights) reachable: a stopped engine holds none.
+        self._original_modules.clear()
+        self._diff_lora_restore = []
 
     def resolve_model_id(self, model_id: str) -> bool:
         return model_id in {
@@ -1521,12 +1542,11 @@ class ImageGenEngine(ModalityEngine):
         num_layers = config.get("num_layers", 16)
 
         try:
-            import mlx.nn as nn
             from mlx_lm.tuner.lora import LoRALinear
 
             applied = 0
             for name, module in self._transformer.named_modules():
-                if not isinstance(module, nn.Linear):
+                if not isinstance(module, (nn.Linear, nn.QuantizedLinear)):
                     continue
                 if applied >= num_layers:
                     break

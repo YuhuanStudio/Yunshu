@@ -93,6 +93,13 @@ _LIBRARY_ENV = frozenset(
 )
 
 
+def export_environment(env: dict[str, str]) -> None:
+    """Put the settings overrides and the library variables (HF endpoint, proxies) into the process environment."""
+    os.environ.update(
+        {k: v for k, v in env.items() if k in _LIBRARY_ENV or k.startswith("YUNSHU_")}
+    )
+
+
 def _flag_overrides(
     *,
     model: str | None,
@@ -423,17 +430,10 @@ def serve(
             "Run [bold]python examples/talk.py[/] to talk to it.[/]"
         )
 
-    # This process reads its settings from the overrides set above. The libraries that read the
-    # environment (huggingface_hub, httpx proxies) get their variables here; the YUNSHU_* overrides go
-    # to os.environ only when uvicorn will start worker / reload processes that import settings afresh.
-    os.environ.update(
-        {
-            k: v
-            for k, v in env.items()
-            if k in _LIBRARY_ENV
-            or ((reload or workers > 1) and k.startswith("YUNSHU_"))
-        }
-    )
+    # Every YUNSHU_* override goes to os.environ as well as to the in-process overrides: reload / worker
+    # processes import settings afresh, and so does every child this process starts without an explicit env
+    # (the sandbox, PLE repack, workers), which must resolve the same directories and flags as the server.
+    export_environment(env)
 
     # The console is its own light process: started next to the engine, never inside it.
     # If it dies the engine is unaffected; the service runs it as a separate job instead.

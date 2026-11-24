@@ -46,6 +46,11 @@ def log_dir() -> Path:
     return Path.home() / "Library" / "Logs" / "Yunshu"
 
 
+def log_file() -> Path:
+    """The engine's own log (the service log under launchd, the file the diagnostics bundle reads)."""
+    return log_dir() / "yunshu.log"
+
+
 def console_launch_agent_plist() -> Path:
     return Path.home() / "Library" / "LaunchAgents" / f"{CONSOLE_SERVICE_LABEL}.plist"
 
@@ -109,3 +114,32 @@ def private_media_dir() -> str:
     if stat.S_IMODE(st.st_mode) != 0o700:
         os.chmod(d, 0o700)
     return d
+
+
+def confine_local_media(path: str) -> str:
+    """SECURITY: validate that a local filesystem path used for VLM
+    media input (image/audio/video) is within the configured `YUNSHU_MEDIA_DIR`.
+
+    Without this check, an authenticated user can pass `file:///etc/passwd` or
+    a bare `/etc/passwd` path and exfiltrate sensitive host files via the VLM
+    output. With `YUNSHU_ALLOW_LOCAL_FILES` unset, only paths under
+    `YUNSHU_MEDIA_DIR` (default: `$TMPDIR/yunshu_media`) are allowed. Set
+    `YUNSHU_ALLOW_LOCAL_FILES=1` to opt back into the legacy unrestricted
+    behavior (NOT recommended when the API is reachable by anyone but the owner).
+
+    Returns the resolved absolute path on success.
+    Raises ValueError if the path escapes the allow-listed directory.
+    """
+    if settings.get_bool("YUNSHU_ALLOW_LOCAL_FILES"):
+        return path
+
+    media_root = Path(media_dir()).resolve()
+    resolved = Path(path).resolve()
+    try:
+        resolved.relative_to(media_root)
+    except ValueError as e:
+        raise ValueError(
+            f"Local file access blocked: {path} is not under YUNSHU_MEDIA_DIR={media_root}. "
+            f"Set YUNSHU_ALLOW_LOCAL_FILES=1 to bypass (NOT recommended when the API is reachable by anyone but the owner)."
+        ) from e
+    return str(resolved)

@@ -160,7 +160,7 @@ def test_json_statusline(monkeypatch):
 
 
 def test_doctor_no_metal_and_new_storage_checks(monkeypatch):
-    doctor = importlib.import_module("yunshu_cli.doctor")
+    doctor = importlib.import_module("yunshu_gateway.diagnostics")
     monkeypatch.setattr(doctor, "check_platform", lambda: [])
     monkeypatch.setattr(doctor, "check_mlx", lambda: pytest.fail("Metal probe ran"))
     r = runner.invoke(app, ["--json", "doctor", "--no-metal", "--port", "18999"])
@@ -273,7 +273,7 @@ def test_models_server_http_error_is_json(monkeypatch):
 
 
 def test_doctor_no_metal_with_downloaded_model(tmp_path, monkeypatch):
-    doctor = importlib.import_module("yunshu_cli.doctor")
+    doctor = importlib.import_module("yunshu_gateway.diagnostics")
     p = checkpoint(tmp_path / ".yunshu/models/org/test")
     monkeypatch.setattr(doctor, "check_platform", lambda: [])
     monkeypatch.setattr(doctor, "check_mlx", lambda: pytest.fail("Metal probe ran"))

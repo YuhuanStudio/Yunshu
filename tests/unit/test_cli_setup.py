@@ -18,6 +18,7 @@ from typer.testing import CliRunner
 from yunshu_cli import app, model, service
 from yunshu_engine import model_discovery as discovery
 from yunshu_engine import paths, settings
+from yunshu_gateway.diagnostics import Check, check_model
 
 runner = CliRunner()
 
@@ -229,12 +230,12 @@ def doctor_cli(home, monkeypatch):
 
     monkeypatch.setattr(output, "set_json_mode", json_mode)
     healthy = [
-        doctor.Check(name, "ok", "fixture")
+        Check(name, "ok", "fixture")
         for name in ("platform", "python", "mlx", "memory", "port")
     ]
 
     def checks(model, host, port, *, no_metal=False):
-        return healthy + (doctor.check_model(model, {}) if model else [])
+        return healthy + (check_model(model, {}) if model else [])
 
     monkeypatch.setattr(doctor, "run_checks", checks)
 
@@ -269,7 +270,7 @@ def test_doctor_cli_keeps_dependency_failures(doctor_cli, monkeypatch):
         doctor,
         "run_checks",
         lambda *args, **kwargs: [
-            doctor.Check("version mlx-vlm", "fail", "below minimum", "upgrade")
+            Check("version mlx-vlm", "fail", "below minimum", "upgrade")
         ],
     )
     code, out = invoke()
@@ -278,7 +279,7 @@ def test_doctor_cli_keeps_dependency_failures(doctor_cli, monkeypatch):
 
 
 def test_doctor_model_checks(tmp_path):
-    from yunshu_cli.doctor import check_model
+    from yunshu_gateway.diagnostics import check_model
 
     m = _model(tmp_path / "m")
     gib = 1024**3
@@ -296,7 +297,7 @@ def test_doctor_model_checks(tmp_path):
 def test_doctor_port_in_use():
     import socket
 
-    from yunshu_cli.doctor import check_port
+    from yunshu_gateway.diagnostics import check_port
 
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -417,3 +418,43 @@ def test_serve_bounds_graceful_shutdown_by_the_drain_timeout(tmp_path, monkeypat
     monkeypatch.setenv("YUNSHU_DRAIN_TIMEOUT", "7")
     runner.invoke(app, ["serve", "-m", str(tmp_path / "missing"), "--port", "0"])
     assert seen["timeout_graceful_shutdown"] == 7
+
+
+def test_serve_exports_yunshu_overrides_to_the_environment_for_child_processes(
+    monkeypatch,
+):
+    """A single-process `yunshu serve --set KEY=V` must reach children that read settings themselves."""
+    from yunshu_cli.serve import export_environment
+
+    fake = dict(os.environ)
+    monkeypatch.setattr(os, "environ", fake)
+    export_environment(
+        {
+            "YUNSHU_PLE_ROWS_DIR": "/big/disk",
+            "YUNSHU_CONFIG": "/x.toml",
+            "HF_ENDPOINT": "https://h",
+            "UNRELATED": "1",
+        }
+    )
+    assert (
+        fake["YUNSHU_PLE_ROWS_DIR"] == "/big/disk"
+        and fake["YUNSHU_CONFIG"] == "/x.toml"
+    )
+    assert fake["HF_ENDPOINT"] == "https://h" and "UNRELATED" not in fake
+
+
+def test_status_health_on_a_non_json_body_is_unhealthy_not_a_traceback(monkeypatch):
+    import httpx
+
+    from yunshu_cli._client import Gateway
+
+    monkeypatch.setattr(
+        httpx,
+        "get",
+        lambda *a, **k: httpx.Response(
+            200,
+            text="<html>portal</html>",
+            request=httpx.Request("GET", "http://x/health"),
+        ),
+    )
+    assert Gateway("http://x").health() is None

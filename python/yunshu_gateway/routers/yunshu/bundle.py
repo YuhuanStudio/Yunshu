@@ -38,7 +38,7 @@ def bundle_manifest() -> dict:
         "excluded": ["prompts", "completions", "request_bodies", "model_weights"],
         "error_line_limit": 100,
         "error_line_max_chars": 300,
-        "generator": "yunshu_cli.bundle.build",
+        "generator": "yunshu_gateway.diagnostics.bundle.build",
     }
 
 
@@ -56,7 +56,7 @@ async def support_bundle(request: Request):
 
     from fastapi.responses import JSONResponse
 
-    from yunshu_cli.bundle import build
+    from yunshu_gateway.diagnostics.bundle import build
 
     _check_permission(request, "can_manage_models")
     host, port = request.scope.get("server") or ("127.0.0.1", 8000)

@@ -9,6 +9,8 @@ from urllib.robotparser import RobotFileParser
 
 from ..webfetch import FetchError, _fetch_url
 
+MAX_HOSTS = 2048
+
 
 @dataclass
 class Host:
@@ -31,11 +33,30 @@ class Politeness:
         p = urlsplit(url)
         key = urlunsplit((p.scheme, p.netloc.lower(), "", "", ""))
         if key not in self.hosts:
-            # Don't evict active admission state (which would bypass host limits).
-            if len(self.hosts) >= 2048:
+            if len(self.hosts) >= MAX_HOSTS and not self._evict_idle():
                 raise FetchError("too_many_requests", "Origin admission table is full")
             self.hosts[key] = Host()
+        self.hosts.move_to_end(key)
         return self.hosts[key]
+
+    def _idle(self, state: Host) -> bool:
+        """No request in flight or waiting, no cooldown to remember: dropping the entry changes nothing."""
+        now = self.clock()
+        return (
+            not state.lock.locked()
+            and state.slots._value == 2  # noqa: SLF001 - both slots free
+            and state.blocked_until <= now
+            and state.next_request <= now
+        )
+
+    def _evict_idle(self) -> bool:
+        """Drop the least recently used idle origin. Active or cooling origins are never evicted (that would
+        bypass their limits); when every origin is one of those the table is genuinely full."""
+        for key, state in self.hosts.items():
+            if self._idle(state):
+                del self.hosts[key]
+                return True
+        return False
 
     async def admit(self, state: Host):
         async with state.lock:

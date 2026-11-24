@@ -56,7 +56,7 @@ from .memory_admission import (
     metal_oom_refusal,
     refusal_text,
 )
-from .paths import private_media_dir
+from .paths import confine_local_media, private_media_dir
 from .request import RequestOutput
 from .special_tokens import neutralize_special_text
 from .types import EngineConfig
@@ -95,39 +95,6 @@ async def _resolve_media_target(url: str):
         return await resolve_target(url, allow_private=False)
     except UrlNotAllowedError as e:
         raise ValueError(f"SSRF blocked: {e}") from e
-
-
-def _VALIDATE_LOCAL_PATH(path: str) -> str:
-    """SECURITY: validate that a local filesystem path used for VLM
-    media input (image/audio/video) is within the configured `YUNSHU_MEDIA_DIR`.
-
-    Without this check, an authenticated user can pass `file:///etc/passwd` or
-    a bare `/etc/passwd` path and exfiltrate sensitive host files via the VLM
-    output. With `YUNSHU_ALLOW_LOCAL_FILES` unset, only paths under
-    `YUNSHU_MEDIA_DIR` (default: `$TMPDIR/yunshu_media`) are allowed. Set
-    `YUNSHU_ALLOW_LOCAL_FILES=1` to opt back into the legacy unrestricted
-    behavior (NOT recommended when the API is reachable by anyone but the owner).
-
-    Returns the resolved absolute path on success.
-    Raises ValueError if the path escapes the allow-listed directory.
-    """
-    from pathlib import Path as _Path
-
-    if settings.get_bool("YUNSHU_ALLOW_LOCAL_FILES"):
-        return path
-
-    from .paths import media_dir
-
-    media_root = _Path(media_dir()).resolve()
-    resolved = _Path(path).resolve()
-    try:
-        resolved.relative_to(media_root)
-    except ValueError as e:
-        raise ValueError(
-            f"Local file access blocked: {path} is not under YUNSHU_MEDIA_DIR={media_root}. "
-            f"Set YUNSHU_ALLOW_LOCAL_FILES=1 to bypass (NOT recommended when the API is reachable by anyone but the owner)."
-        ) from e
-    return str(resolved)
 
 
 def _completion_count(stats) -> int:
@@ -4436,7 +4403,7 @@ class Engine(LoadMixin):
                             # request (matching the data:/http: branches, which raise
                             # on failure) — NOT be silently dropped, which would make
                             # the VLM confidently answer about an image it never saw.
-                            file_path = _VALIDATE_LOCAL_PATH(
+                            file_path = confine_local_media(
                                 url[7:]
                             )  # raises ValueError if blocked
                             if not os.path.exists(file_path):
@@ -4446,7 +4413,7 @@ class Engine(LoadMixin):
                             paths.append(file_path)
                         elif url and os.path.exists(url):
                             # bare-path access is gated by YUNSHU_MEDIA_DIR.
-                            paths.append(_VALIDATE_LOCAL_PATH(url))  # raises if blocked
+                            paths.append(confine_local_media(url))  # raises if blocked
                         else:
                             # an image_url routed to the VLM that resolves to
                             # NOTHING — empty url, a non-image data: mime
@@ -4551,7 +4518,7 @@ class Engine(LoadMixin):
                             # unconditionally, so dropping a part here desyncs the
                             # placeholder/feature counts → mlx_vlm masked_scatter crash
                             # ("tokens N, features N-1"). Mirror the image file:// branch.
-                            path = _VALIDATE_LOCAL_PATH(
+                            path = confine_local_media(
                                 url[7:]
                             )  # raises ValueError if blocked
                             if not os.path.exists(path):
@@ -4560,7 +4527,7 @@ class Engine(LoadMixin):
                                 )
                             paths.append(path)
                         elif os.path.exists(url):
-                            paths.append(_VALIDATE_LOCAL_PATH(url))  # raises if blocked
+                            paths.append(confine_local_media(url))  # raises if blocked
                         else:
                             # http(s):// audio download is not supported and an
                             # empty/unknown-scheme audio_url must not be silently dropped
@@ -4821,7 +4788,7 @@ class Engine(LoadMixin):
                             path = await self._save_base64_file(data, ext)
                             video_paths.append(path)
                         elif url.startswith("file://"):
-                            path = _VALIDATE_LOCAL_PATH(url[7:])  # raises on traversal
+                            path = confine_local_media(url[7:])  # raises on traversal
                             if not os.path.exists(path):
                                 raise ValueError(f"video file not found: {url}")
                             video_paths.append(path)
@@ -4829,7 +4796,7 @@ class Engine(LoadMixin):
                             path = await self._download_video(url)
                             video_paths.append(path)
                         elif url:
-                            path = _VALIDATE_LOCAL_PATH(url)  # raises on traversal
+                            path = confine_local_media(url)  # raises on traversal
                             if not os.path.exists(path):
                                 raise ValueError(f"video file not found: {url}")
                             video_paths.append(path)
@@ -4847,7 +4814,7 @@ class Engine(LoadMixin):
                             raise ValueError(
                                 "video_file part present but file_id is empty"
                             )
-                        _vp = _VALIDATE_LOCAL_PATH(fid)  # raises on traversal
+                        _vp = confine_local_media(fid)  # raises on traversal
                         if not os.path.exists(_vp):
                             raise ValueError(f"video file not found: {fid}")
                         video_paths.append(_vp)

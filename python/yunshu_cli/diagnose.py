@@ -147,8 +147,9 @@ def diagnose_bundle(
     import time
     from pathlib import Path
 
+    from yunshu_gateway.diagnostics.bundle import write
+
     from ._output import emit
-    from .bundle import write
 
     stamp = time.strftime("%Y%m%d-%H%M%S")
     dest = Path(output or f"yunshu-diagnostics-{stamp}.json").expanduser()

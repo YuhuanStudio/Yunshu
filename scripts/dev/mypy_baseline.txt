@@ -4,7 +4,7 @@
 1	python/yunshu_cli/benchmark.py	misc	Too many values to unpack (2 expected, 3 provided)
 2	python/yunshu_cli/config.py	arg-type	Argument 3 to "write_config_value" has incompatible type "str | None"; expected "Path | None"
 1	python/yunshu_cli/diagnose.py	assignment	Incompatible types in assignment (expression has type "float", variable has type "int")
-2	python/yunshu_cli/doctor/system.py	attr-defined	Module has no attribute "__version__"
+2	python/yunshu_gateway/diagnostics/system.py	attr-defined	Module has no attribute "__version__"
 2	python/yunshu_cli/eval.py	no-any-return	Returning Any from function declared to return "bool"
 2	python/yunshu_cli/eval.py	no-any-return	Returning Any from function declared to return "str | None"
 3	python/yunshu_cli/eval.py	no-any-return	Returning Any from function declared to return "str"

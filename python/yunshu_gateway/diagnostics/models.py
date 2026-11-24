@@ -18,9 +18,7 @@ def weights_bytes(model_path: Path) -> int:
 
 def check_model(model: str, info: dict, *, metadata_only: bool = False) -> list[Check]:
     """Does ``model`` (a path or a Hugging Face repo id) exist, and does it fit?"""
-    from yunshu_engine.model_discovery import weights_complete
-
-    from ..model import _hf_cached_snapshot
+    from yunshu_engine.model_discovery import hf_cached_snapshot, weights_complete
 
     p = Path(model).expanduser()
     looks_like_path = model.startswith(("/", ".", "~")) or p.exists()
@@ -61,7 +59,7 @@ def check_model(model: str, info: dict, *, metadata_only: bool = False) -> list[
                 (p for repo, p, _ in hf_cache_snapshots() if repo == model), None
             )
         else:
-            cached = _hf_cached_snapshot(model)
+            cached = hf_cached_snapshot(model)
         if cached is None:
             return [
                 Check(
@@ -198,9 +196,9 @@ def check_sampling(model: str) -> list[Check]:
 
         p = Path(model).expanduser()
         if not p.is_dir():
-            from yunshu_gateway.sampling_defaults import _as_dir
+            from ..sampling_defaults import as_dir
 
-            resolved = _as_dir(model)
+            resolved = as_dir(model)
             p = Path(resolved) if resolved else p
         if not p.is_dir():
             return []

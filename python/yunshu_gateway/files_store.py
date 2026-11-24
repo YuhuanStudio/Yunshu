@@ -32,16 +32,11 @@ from typing import Any
 
 from yunshu_engine import settings
 
+from .ownership import may_access, valid_handle
 from .stores._jsonstore import StoreError, atomic_write
 
 _ID_RE = re.compile(r"^(file|batch|msgbatch)[_-][0-9a-f]{24}$")
 _lock = threading.RLock()
-
-
-def visible_to(meta: dict[str, Any], actor: str, admin: bool) -> bool:
-    """May ``actor`` see this file? Unowned (legacy) files are open; admins see everything."""
-    owner = meta.get("owner")
-    return not owner or admin or owner == actor
 
 
 # (actor, admin) of the request resolving file references; None = no per-caller check
@@ -80,7 +75,7 @@ def new_id(prefix: str = "file") -> str:
 
 
 def valid_id(value: str) -> bool:
-    return isinstance(value, str) and bool(_ID_RE.match(value))
+    return valid_handle(_ID_RE, value)
 
 
 def normalize_id(value: str) -> str:
@@ -255,7 +250,7 @@ class FileStore:
     def get_meta_for(self, file_id: str, actor: str, admin: bool) -> dict[str, Any]:
         """``get_meta`` for a caller: a file it may not see reads as not found."""
         meta = self.get_meta(file_id)
-        if not visible_to(meta, actor, admin):
+        if not may_access(meta.get("owner"), actor, admin):
             raise FileNotFound(file_id)
         return meta
 

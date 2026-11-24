@@ -123,13 +123,6 @@ def list_models(
     )
 
 
-def _hf_cached_snapshot(repo_id: str) -> Path | None:
-    for m in discovery.scan_hf_cache():
-        if m["name"] == repo_id:
-            return Path(m["path"])
-    return None
-
-
 def pull(
     repo_id: str = typer.Argument(
         help="Hugging Face repo id, e.g. mlx-community/Qwen3.5-9B-MLX-4bit."
@@ -181,7 +174,7 @@ def pull(
                     ),
                 )
                 return
-        cached = _hf_cached_snapshot(repo_id)
+        cached = discovery.hf_cached_snapshot(repo_id)
         if cached is not None:
             emit(
                 {"status": "present", "path": str(cached), "repo_id": repo_id},

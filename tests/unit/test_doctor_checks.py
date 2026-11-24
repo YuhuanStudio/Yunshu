@@ -5,10 +5,10 @@ from __future__ import annotations
 import importlib
 import json
 
-from yunshu_cli import cache as cache_cli
+from yunshu_engine.apc import cache_report
 
-doctor = importlib.import_module("yunshu_cli.doctor")
-doctor_system = importlib.import_module("yunshu_cli.doctor.system")
+doctor = importlib.import_module("yunshu_gateway.diagnostics")
+doctor_system = importlib.import_module("yunshu_gateway.diagnostics.system")
 
 
 def _by_name(checks):
@@ -105,7 +105,7 @@ def test_half_downloaded_models_are_reported_with_pull_fix(tmp_path):
 
 def test_disk_budget_warns_when_cache_cap_exceeds_free_space(tmp_path, monkeypatch):
     monkeypatch.setattr(
-        cache_cli, "cache_targets", lambda: [("apc", tmp_path / "apc", 64 << 30)]
+        cache_report, "cache_targets", lambda: [("apc", tmp_path / "apc", 64 << 30)]
     )
     (c,) = doctor.check_disk_budget(tmp_path, free=lambda p: 10 << 30)
     assert c.status == "warn" and "YUNSHU_APC_DISK_GB" in c.fix
@@ -117,7 +117,7 @@ def test_cache_integrity_check_points_at_gc(tmp_path, monkeypatch):
     bad = tmp_path / "ns" / ("shard_" + "a" * 32 + ".safetensors")
     bad.parent.mkdir()
     bad.write_bytes(b"\x01")
-    monkeypatch.setattr(cache_cli, "cache_targets", lambda: [("apc", tmp_path, None)])
+    monkeypatch.setattr(cache_report, "cache_targets", lambda: [("apc", tmp_path, None)])
     (c,) = doctor.check_cache_integrity()
     assert c.status == "warn" and "yunshu cache gc --apply" in c.fix
     bad.unlink()

@@ -20,6 +20,7 @@ from pathlib import Path
 import typer
 from rich.console import Console
 
+from yunshu_common.launchd import parse_print
 from yunshu_engine import paths, settings
 
 from ._output import emit, fail, is_json
@@ -173,20 +174,6 @@ def _loaded() -> bool:
 
 def _console_loaded() -> bool:
     return _launchctl("print", _console_target()).returncode == 0
-
-
-def parse_print(text: str) -> dict:
-    """pid / state / last exit code from ``launchctl print`` output."""
-    out: dict = {}
-    for key, pattern in (
-        ("pid", r"^\s*pid = (\d+)"),
-        ("state", r"^\s*state = (\S+)"),
-        ("last_exit_code", r"^\s*last exit code = (.+)$"),
-    ):
-        m = re.search(pattern, text, re.MULTILINE)
-        if m:
-            out[key] = int(m.group(1)) if key == "pid" else m.group(1).strip()
-    return out
 
 
 def _installed_console_address(plist_path: Path) -> tuple[str, int] | None:

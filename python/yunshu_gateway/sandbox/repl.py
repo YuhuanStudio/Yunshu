@@ -23,7 +23,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .supervisor import _tree_rss, kill_tree, with_rlimits
+from .containers import MAX_CONTAINER_BYTES
+from .supervisor import DISK_SAMPLE_S, _tree_rss, dir_bytes, kill_tree, with_rlimits
 
 logger = logging.getLogger("yunshu.sandbox")
 
@@ -48,9 +49,7 @@ class ReplError(Exception):
 
 @dataclass
 class ReplOutcome:
-    status: (
-        str  # done | tool_calls | timeout | oom | overflow | too_many_calls | crashed
-    )
+    status: str  # done | tool_calls | timeout | oom | disk | overflow | too_many_calls | crashed
     stdout: str = ""
     stderr: str = ""
     return_code: int = 0
@@ -207,12 +206,18 @@ class ReplSession:
         timeout: float,
         mem_bytes: int,
         meta: dict | None = None,
+        fresh: bool = False,
     ) -> ReplOutcome:
-        """Run a cell. Cancels a cell that is still waiting for tool results (its state is lost)."""
+        """Run a cell. Cancels a cell that is still waiting for tool results (its state is lost).
+        ``fresh`` starts a clean process first, after any cell still running has finished: a stateless call
+        beside another one in the same turn must not kill the process the other is driving."""
         self.last_used = time.monotonic()
         if self.paused:
             self.kill()
         async with self._lock:
+            if fresh:
+                await self.close()
+                self._lost = False
             self._mem = mem_bytes  # before a spawn: the process-long watcher reads it
             lost = False
             if not self.alive:
@@ -248,6 +253,12 @@ class ReplSession:
             self._pause_timer = None
         self.last_used = time.monotonic()
         async with self._lock:
+            # The check above ran before the lock: a concurrent resume with the same ids may have finished since.
+            if not self.paused or set(results) != set(self.pending):
+                raise ReplError(
+                    "no_pending",
+                    "These tool results do not match the code execution that is waiting.",
+                )
             ids = list(self.pending)
             self.pending = {}
             for cid in ids:
@@ -264,10 +275,27 @@ class ReplSession:
 
     async def _watch_memory(self, pid: int, q: asyncio.Queue) -> None:
         """Lives as long as the process: a cell's threads can keep allocating after it returned."""
+        last_disk = time.monotonic()
         while True:
             await asyncio.sleep(0.1)
             if self.proc is None or self.proc.pid != pid:
                 return
+            if time.monotonic() - last_disk >= DISK_SAMPLE_S:
+                last_disk = time.monotonic()
+                if (
+                    await asyncio.to_thread(dir_bytes, self.c.path)
+                    > MAX_CONTAINER_BYTES
+                ):
+                    if self._active:
+                        kill_tree(pid)
+                        q.put_nowait({"op": "disk"})
+                    else:
+                        logger.info(
+                            "code_exec container=%s idle process over disk quota",
+                            self.c.id,
+                        )
+                        self.kill()
+                    return
             if _tree_rss(pid) > self._mem:
                 if self._active:
                     kill_tree(pid)
@@ -366,6 +394,8 @@ class ReplSession:
                     )
                 if op == "oom":
                     return fail("oom")
+                if op == "disk":
+                    return fail("disk")
                 if op == "overflow":
                     return fail("overflow")
                 if op == "eof":
@@ -405,7 +435,11 @@ class ReplPool:
             while len(self.sessions) >= MAX_SESSIONS:
                 idle = sorted(
                     self.sessions.items(),
-                    key=lambda kv: (kv[1].paused, kv[1].last_used),
+                    key=lambda kv: (
+                        kv[1]._active,
+                        kv[1].paused,
+                        kv[1].last_used,
+                    ),  # a running cell goes last
                 )
                 self.drop(idle[0][0])
             found = ReplSession(executor, container)

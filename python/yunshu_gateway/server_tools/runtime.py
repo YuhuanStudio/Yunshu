@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import hashlib
 import html
 import json
 import logging
@@ -306,14 +307,31 @@ def extract_fetch_url(args) -> tuple[str | None, str]:
 
 
 def _log_failure(fname: str, args: Any, out: ToolOutcome) -> None:
+    """Metadata only: arguments can hold tokens (URL queries, MCP arguments) or the code itself."""
     if out.is_error:
         logger.warning(
-            "server tool %s failed (%s): %s; arguments %s",
+            "server tool %s failed (%s); argument names %s",
             fname,
             out.error_code,
-            out.error_message or out.text,
-            json.dumps(args, ensure_ascii=False, default=str)[:300],
+            sorted(args) if isinstance(args, dict) else type(args).__name__,
         )
+
+
+_URL_IN_TEXT = re.compile(r"https?://[^\s\"'<>\]\\)]+", re.I)
+
+
+def _url_key(url: str) -> str:
+    """A URL as the allow-list compares it: no fragment, no trailing punctuation or slash, lower-case scheme / host."""
+    from urllib.parse import urlsplit
+
+    u = url.strip().rstrip(".,;:!?)\"'")
+    try:
+        p = urlsplit(u)
+    except ValueError:
+        return u
+    return f"{p.scheme.lower()}://{p.netloc.lower()}{p.path.rstrip('/')}" + (
+        f"?{p.query}" if p.query else ""
+    )
 
 
 @dataclass
@@ -434,7 +452,14 @@ def explicit_tool_request(text: str, defs) -> str | None:
 
 
 def safe_fname(s: str) -> str:
-    return re.sub(r"[^a-zA-Z0-9_-]", "_", s)[:64]
+    """A function name the model APIs accept (``[A-Za-z0-9_-]``, 64 chars). A name that is already valid is
+    unchanged; one that had to be rewritten or cut carries a hash of the original, so two different MCP tools
+    (``a.b`` and ``a_b``, or long names sharing a prefix) can never share a function name."""
+    clean = re.sub(r"[^a-zA-Z0-9_-]", "_", s)
+    if clean == s and len(s) <= 64:
+        return s
+    digest = hashlib.sha1(s.encode()).hexdigest()[:8]
+    return f"{clean[:55]}_{digest}"
 
 
 class ServerToolRuntime:
@@ -461,9 +486,54 @@ class ServerToolRuntime:
         # () -> Container, for the first use (OpenAI "auto")
         self.container_factory: Callable[[], Container] | None = None
         self.owner = ""
+        # web_fetch only fetches URLs that appeared in the conversation: a user message, or a result of an earlier
+        # search / fetch (Anthropic's rule). A URL the model builds itself could carry conversation text to a third party.
+        self._known_urls: set[str] = set()
+        self._box_lock = asyncio.Lock()
         self.created: dict[
             str, dict
         ] = {}  # rel path -> container.file record, this request
+
+    # ── fetch allow-list ─────────────────────────────────────────────────────
+    def note_text(self, text: str) -> None:
+        for m in _URL_IN_TEXT.findall(text or ""):
+            self._known_urls.add(_url_key(m))
+
+    def note_messages(self, messages) -> None:
+        """URLs the user wrote, and those in tool results already in the history (assistant text is not a source)."""
+
+        def strings(node):
+            if isinstance(node, str):
+                yield node
+            elif isinstance(node, dict):
+                for v in node.values():
+                    yield from strings(v)
+            elif isinstance(node, list):
+                for v in node:
+                    yield from strings(v)
+
+        for m in messages or []:
+            if hasattr(m, "model_dump"):
+                m = m.model_dump()
+            if not isinstance(m, dict):
+                continue
+            role, content = m.get("role"), m.get("content")
+            if role == "user":
+                for t in strings(content):
+                    self.note_text(t)
+            elif isinstance(content, list):
+                for b in content:
+                    if isinstance(b, dict) and str(b.get("type", "")).endswith(
+                        "tool_result"
+                    ):
+                        for t in strings(b):
+                            self.note_text(t)
+            if m.get("type") in ("function_call_output", "web_search_call", "mcp_call"):
+                for t in strings(m):
+                    self.note_text(t)
+
+    def url_known(self, url: str) -> bool:
+        return _url_key(url) in self._known_urls
 
     # ── connections ──────────────────────────────────────────────────────────
     async def mcp_connect(
@@ -532,8 +602,10 @@ class ServerToolRuntime:
             )
         out.elapsed = time.monotonic() - t0
         _log_failure(fname, args, out)
-        if out.kind in self.counts:
-            self.counts[out.kind] += 1
+        if out.kind in ("web_search", "web_fetch") and not out.is_error:
+            self.note_text(out.text)  # links in a result may be fetched next
+        if out.kind in self.counts and not out.is_error:
+            self.counts[out.kind] += 1  # failed calls are not billed requests
         return out
 
     async def _search(self, d: ServerToolDef, args: dict) -> ToolOutcome:
@@ -623,6 +695,14 @@ class ServerToolRuntime:
                 "invalid_tool_input",
                 problem,
             )
+        if not self.url_known(url):
+            msg = (
+                "the URL did not appear in the conversation: web_fetch only opens URLs the user gave or "
+                "an earlier web search / fetch returned. Search first, or ask the user for the link."
+            )
+            return ToolOutcome(
+                "web_fetch", f"Error: {msg}", True, "url_not_allowed", msg, query=url
+            )
         cap = None
         if d.spec.get("max_content_tokens"):
             cap = int(d.spec["max_content_tokens"]) * 4
@@ -662,6 +742,11 @@ class ServerToolRuntime:
         self.uploads = []
         return box
 
+    async def _abox(self, ex) -> Container:
+        """``_box`` off the event loop; parallel tool calls of one turn share the one container it creates."""
+        async with self._box_lock:
+            return await asyncio.to_thread(self._box, ex)
+
     def ensure_box(self) -> Container:
         """Create the container now (the Responses items name it before the code runs)."""
         from ..sandbox import get_executor
@@ -694,7 +779,7 @@ class ServerToolRuntime:
         if code is None and isinstance(args.get("input"), str):
             code = args["input"]
         try:
-            box = self._box(ex)
+            box = await self._abox(ex)
             r = await ex.python(box, code or "")
         except SandboxUnavailableError as e:
             return ToolOutcome(
@@ -743,7 +828,7 @@ class ServerToolRuntime:
         cap = args.get("max_output_length")
         cap = int(cap) if isinstance(cap, int | float) and cap > 0 else None
         try:
-            box = self._box(ex)
+            box = await self._abox(ex)
             before = await asyncio.to_thread(cfiles.snapshot, box)
             rows: list[dict] = []
             for c in cmds:
@@ -818,7 +903,7 @@ class ServerToolRuntime:
             for t in self.ptc_tools
         ]
         try:
-            box = self._box(ex)
+            box = await self._abox(ex)
             r = await ex.python(
                 box,
                 str(args.get("code") or ""),
@@ -851,7 +936,7 @@ class ServerToolRuntime:
         if d.fname == "code_execution":
             return await self._code_python(d, args)
         try:
-            box = self._box(ex)
+            box = await self._abox(ex)
             if d.fname == "bash_code_execution":
                 r = await ex.bash(box, str(args.get("command") or ""))
             else:

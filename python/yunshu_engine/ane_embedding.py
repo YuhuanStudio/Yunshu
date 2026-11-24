@@ -188,8 +188,8 @@ def _model_is_mean_pooled(model_path: str) -> bool:
         try:
             with open(cfg) as f:
                 pool = json.load(f)
-        except Exception:
-            return True
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"{cfg}: unreadable pooling spec ({exc})") from exc
     else:
         # model_path is an HF id (the DEFAULT + documented case — e.g.
         # intfloat/e5-small-v2, BAAI/bge-small-en-v1.5), not a local dir, so the local

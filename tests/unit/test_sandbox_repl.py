@@ -456,7 +456,7 @@ def test_python_has_no_network_and_no_loopback(env):
 def test_doctor_self_test_runs_the_sandbox_python(monkeypatch):
     import importlib
 
-    doctor = importlib.import_module("yunshu_cli.doctor")
+    doctor = importlib.import_module("yunshu_gateway.diagnostics")
     c = doctor.check_code_execution()
     assert c.status in ("ok", "warn", "fail")
     if c.status == "ok":

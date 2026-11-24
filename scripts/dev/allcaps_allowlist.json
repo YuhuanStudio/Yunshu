@@ -1,9 +1,9 @@
 {
  "yunshu_cli/__init__.py:DEFAULT_GATEWAY_URL": "unreviewed: PM-SWEEP-411 baseline",
- "yunshu_cli/bundle.py:MAX_ERRORS": "unreviewed: PM-SWEEP-411 baseline",
+ "yunshu_gateway/diagnostics/bundle.py:MAX_ERRORS": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_engine/log_rotation.py:MAX_LINE": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_cli/console_cmd.py:DEFAULT_ENGINE": "unreviewed: PM-SWEEP-411 baseline",
- "yunshu_cli/doctor/models.py:WEIGHTS_WARN_FRACTION": "unreviewed: PM-SWEEP-411 baseline",
+ "yunshu_gateway/diagnostics/models.py:WEIGHTS_WARN_FRACTION": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_cli/integrations/agent_config.py:CODEX_BASE_INSTRUCTIONS": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_cli/serve.py:MIN_TOKEN_CHARS": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_console/cli.py:DEFAULT_ENGINE": "unreviewed: PM-SWEEP-411 baseline",
@@ -340,7 +340,7 @@
  "yunshu_gateway/sandbox/executor.py:INSTALL_HINT": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_gateway/sandbox/executor.py:MAX_CONCURRENT": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_gateway/sandbox/executor.py:MAX_FILES_PER_CALL": "unreviewed: PM-SWEEP-411 baseline",
- "yunshu_gateway/sandbox/executor.py:VIEW_LIMIT": "unreviewed: PM-SWEEP-411 baseline",
+ "yunshu_gateway/sandbox/editor.py:VIEW_LIMIT": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_gateway/sandbox/files.py:MAX_DEPTH": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_gateway/sandbox/files.py:MAX_LINK_HOPS": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_gateway/sandbox/files.py:MAX_LIST": "unreviewed: PM-SWEEP-411 baseline",
@@ -569,5 +569,11 @@
  "yunshu_verify/serverlaunch.py:POLL_S": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_engine/blocks/gdn_split.py:CONV_MIN_ROWS": "certified domain of the fused conv kernel (rows >= 3: it rewrites the 3-row conv window), pinned by tests/unit/test_gdn_mix_guards.py",
  "yunshu_engine/blocks/gdn_split.py:CONV_KERNEL": "certified conv kernel size of the fused conv kernel, pinned by test_gdn_mix_guards.py",
- "yunshu_engine/blocks/gdn_split.py:NORM_HEAD_DIM": "certified head width of the fused norm-scale kernel, pinned by test_gdn_mix_guards.py"
+ "yunshu_engine/blocks/gdn_split.py:NORM_HEAD_DIM": "certified head width of the fused norm-scale kernel, pinned by test_gdn_mix_guards.py",
+ "yunshu_gateway/realtime_secrets.py:MAX_LIVE_PER_KEY": "protocol bound: live ephemeral secrets one key may hold (a key evicts only its own), pinned by test_realtime_audit_fixes.py",
+ "yunshu_gateway/realtime_webrtc.py:MAX_CALLS": "protocol bound: concurrent WebRTC calls (each holds a peer connection and a session)",
+ "yunshu_gateway/routers/mcp.py:MCP_MAX_TOKENS": "protocol bound: an MCP tool call is not a bulk generation route",
+ "yunshu_gateway/sandbox/supervisor.py:LAUNCH_FAILED": "wire marker: the rlimit launcher's stderr line when the command cannot be executed",
+ "yunshu_gateway/sandbox/supervisor.py:DISK_SAMPLE_S": "safety bound: how often the container disk quota is sampled (a tree walk)",
+ "yunshu_gateway/server_tools/research/politeness.py:MAX_HOSTS": "safety bound: origin admission table size (idle origins are evicted past it)"
 }

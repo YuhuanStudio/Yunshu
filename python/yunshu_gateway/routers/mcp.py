@@ -16,6 +16,8 @@ through a standardized protocol, enabling tool-calling workflows.
 import asyncio
 import json
 import logging
+import threading
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -24,10 +26,16 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
 from yunshu_engine.version import yunshu_version
+from yunshu_gateway.streaming import run_with_disconnect_guard
 
 logger = logging.getLogger(__name__)
+MCP_MAX_TOKENS = 8192  # an MCP tool call is not a bulk generation route
 
 router = APIRouter(tags=["mcp"])
+# set around one tools/call so the generate tool's engine call is cancelled when the client disconnects
+_cancel_event: ContextVar[threading.Event | None] = ContextVar(
+    "mcp_cancel_event", default=None
+)
 
 # ── Safety limits ──
 
@@ -239,6 +247,13 @@ async def _tool_generate(args: dict, req_id: int | str | None) -> dict:
     model = args.get("model", "")
     messages = args.get("messages", [])
     max_tokens = args.get("max_tokens", 512)
+    if (
+        isinstance(max_tokens, bool)
+        or not isinstance(max_tokens, int)
+        or max_tokens < 1
+    ):
+        max_tokens = 512
+    max_tokens = min(max_tokens, MCP_MAX_TOKENS)
     from ..sampling_defaults import fill_sampling, model_path_for
 
     _smp: dict[str, Any] = {
@@ -296,6 +311,7 @@ async def _tool_generate(args: dict, req_id: int | str | None) -> dict:
 
         state = await engine.generate(
             prompt=messages,
+            cancel_event=_cancel_event.get(),
             max_tokens=max_tokens,
             temperature=temperature,
             top_p=top_p,
@@ -324,7 +340,7 @@ async def _tool_generate(args: dict, req_id: int | str | None) -> dict:
         logger.error(f"MCP generate error: {e}", exc_info=True)
         return _rpc_response(
             {
-                "content": [{"type": "text", "text": f"Error: {e}"}],
+                "content": [{"type": "text", "text": "Error: generation failed"}],
                 "isError": True,
             },
             req_id,
@@ -400,7 +416,9 @@ async def _tool_synthesize_speech(args: dict, req_id: int | str | None) -> dict:
         logger.debug(f"TTS tool error: {e}", exc_info=True)
         return _rpc_response(
             {
-                "content": [{"type": "text", "text": f"TTS error: {e}"}],
+                "content": [
+                    {"type": "text", "text": "TTS error: speech synthesis failed"}
+                ],
                 "isError": True,
             },
             req_id,
@@ -511,7 +529,12 @@ async def _tool_generate_image(args: dict, req_id: int | str | None) -> dict:
         logger.debug(f"image generation tool error: {e}", exc_info=True)
         return _rpc_response(
             {
-                "content": [{"type": "text", "text": f"Image generation error: {e}"}],
+                "content": [
+                    {
+                        "type": "text",
+                        "text": "Image generation error: image generation failed",
+                    }
+                ],
                 "isError": True,
             },
             req_id,
@@ -865,7 +888,17 @@ async def mcp_endpoint(request: Request):
         )
 
     try:
-        result = await handler(req.params, req.id)
+        # a tools/call generation stops when the client goes away: the engine's decode loop only polls its cancel event
+        cancel = threading.Event()
+        token = _cancel_event.set(cancel)
+        try:
+            result = await run_with_disconnect_guard(
+                request, handler(req.params, req.id), cancel_event=cancel
+            )
+        finally:
+            _cancel_event.reset(token)
+        if result is None:  # the client disconnected
+            return Response(status_code=204)
         if is_notification:
             return Response(status_code=204)
         return JSONResponse(result)

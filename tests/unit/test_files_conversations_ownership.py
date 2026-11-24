@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from yunshu_gateway import file_refs, files_store
 from yunshu_gateway.middleware.auth import AuthMiddleware
+from yunshu_gateway.ownership import may_access
 from yunshu_gateway.routers import conversations as conv_router
 from yunshu_gateway.routers import files as files_router
 from yunshu_gateway.security import key_store
@@ -189,9 +190,9 @@ def test_batch_output_files_belong_to_the_batch_creator(fstore):
     fid = fstore.load_batch(rec["id"])["output_file_id"]
     meta = fstore.get_meta(fid)
     assert meta["owner"] == "key:A"
-    assert files_store.visible_to(meta, "key:A", False)
-    assert not files_store.visible_to(meta, "key:B", False)
-    assert files_store.visible_to(meta, "key:B", True)
+    assert may_access(meta.get("owner"), "key:A", False)
+    assert not may_access(meta.get("owner"), "key:B", False)
+    assert may_access(meta.get("owner"), "key:B", True)
 
 
 def test_new_batch_record_carries_the_creator(env):

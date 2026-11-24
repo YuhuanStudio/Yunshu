@@ -56,14 +56,13 @@ def test_estimate_image_tokens_minimum_one(tmp_path):
 
 
 def test_estimate_image_tokens_handles_missing_config(tmp_path):
-    """No vision_config → fall back to defaults (patch=14, merge=1)."""
+    """No vision_config → the patch size is unknown: no image tokens are reported (a guessed 14 mislabelled other models)."""
     from yunshu_engine.ocr_engine import OCREngine
 
     engine = OCREngine("/fake/no-config")
     engine._model = SimpleNamespace(config=None)
     tokens = engine._estimate_image_tokens(_save_image(tmp_path, 224, 224))
-    # 224//14 == 16, 16*16 == 256 (no merge division when merge_size==1)
-    assert tokens == 256
+    assert tokens == 0
 
 
 def test_estimate_image_tokens_unreadable_returns_zero(tmp_path):

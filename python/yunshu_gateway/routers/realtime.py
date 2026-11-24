@@ -24,7 +24,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from yunshu_engine import settings
 
-from .. import realtime_ga, realtime_secrets
+from .. import auth_guard, realtime_ga, realtime_secrets
 from ..error_envelope import EngineStreamError
 
 logger = logging.getLogger(__name__)
@@ -596,92 +596,161 @@ class SessionConfig:
         self.logit_bias: dict | None = None
         self.enable_thinking = False
         self.seed: int | None = None
+        self.last_errors: list[tuple[str, str]] = []
+
+    # The session fields a client may set. An explicit list, not ``hasattr``: that also matched methods
+    # (``update``, ``to_dict``) and internals (``id``, ``_explicit_sampling``), so one ``session.update``
+    # could wedge the whole connection.
+    UPDATABLE = frozenset(
+        {
+            "model",
+            "modalities",
+            "voice",
+            "input_audio_format",
+            "output_audio_format",
+            "turn_detection",
+            "input_audio_noise_reduction",
+            "input_audio_transcription",
+            "max_response_output_tokens",
+            "temperature",
+            "tools",
+            "tool_choice",
+            "instructions",
+            "top_p",
+            "top_k",
+            "min_p",
+            "repetition_penalty",
+            "frequency_penalty",
+            "presence_penalty",
+            "logit_bias",
+            "enable_thinking",
+            "seed",
+        }
+    )
+    _SAMPLING = (
+        "temperature",
+        "top_p",
+        "top_k",
+        "min_p",
+        "repetition_penalty",
+        "frequency_penalty",
+        "presence_penalty",
+    )
+
+    @staticmethod
+    def _is_number(value, lo=None, hi=None) -> bool:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return False
+        if value != value or value in (float("inf"), float("-inf")):
+            return False
+        return (lo is None or value >= lo) and (hi is None or value <= hi)
+
+    def _checked_turn_detection(self, value: dict):
+        """The turn_detection dict with every field validated, or an error text. A field that is not
+        the type the VAD does arithmetic with would raise on every later audio append."""
+        td_type = value.get("type")
+        if td_type is not None and td_type != "server_vad":
+            return None, f"turn_detection.type {td_type!r} is not supported"
+        out = dict(value)
+        idle = out.get("idle_timeout_ms")
+        if idle is not None and (
+            isinstance(idle, bool) or not isinstance(idle, int) or idle <= 0
+        ):
+            del out["idle_timeout_ms"]
+        if "threshold" in out and not self._is_number(out["threshold"], 0, 1):
+            return None, "turn_detection.threshold must be a number in [0, 1]"
+        for key in ("prefix_padding_ms", "silence_duration_ms", "barge_in_min_ms"):
+            if key in out and not self._is_number(out[key], 0, 3_600_000):
+                return None, f"turn_detection.{key} must be a non-negative number"
+        for key in ("create_response", "interrupt_response"):
+            if key in out and not isinstance(out[key], bool):
+                return None, f"turn_detection.{key} must be a boolean"
+        return out, None
+
+    def _check(self, key: str, value):
+        """``(value, error)`` for one field: the value to store, or why it is refused."""
+        if key in ("input_audio_format", "output_audio_format"):
+            if value not in self.SUPPORTED_AUDIO_FORMATS:
+                return None, f"unsupported audio format {value!r}"
+        elif key == "voice":
+            if not _is_valid_realtime_voice(value):
+                return None, f"unsupported voice {value!r}"
+        elif key == "tool_choice":
+            if not (value in ("auto", "none", "required") or isinstance(value, dict)):
+                return None, "tool_choice must be auto, none, required or an object"
+        elif key == "turn_detection":
+            # null disables VAD; a dict is the server_vad config. Anything else (a bare string, a list)
+            # stored verbatim made every later append raise.
+            if value is not None and not isinstance(value, dict):
+                return None, "turn_detection must be an object or null"
+            if isinstance(value, dict):
+                return self._checked_turn_detection(value)
+        elif key == "input_audio_noise_reduction":
+            from ..realtime_dsp import supported
+
+            if value is not None and not (
+                isinstance(value, dict) and supported(value.get("type"))
+            ):
+                return None, "unsupported input_audio_noise_reduction"
+        elif key == "input_audio_transcription":
+            if value is not None and not isinstance(value, dict):
+                return None, "input_audio_transcription must be an object or null"
+        elif key == "modalities":
+            if (
+                not isinstance(value, list)
+                or not value
+                or any(m not in ("text", "audio") for m in value)
+            ):
+                return None, "modalities must be a non-empty list of text / audio"
+        elif key == "max_response_output_tokens":
+            sentinel = object()
+            coerced = _coerce_max_response_tokens(value, sentinel)
+            if coerced is sentinel:
+                return None, "max_response_output_tokens must be an integer or 'inf'"
+            return coerced, None
+        elif key in self._SAMPLING:
+            if not self._is_number(value):
+                return None, f"{key} must be a number"
+        elif key == "tools":
+            if not isinstance(value, list) or not all(
+                isinstance(t, dict) for t in value
+            ):
+                return None, "tools must be a list of objects"
+        elif key in ("instructions", "model"):
+            if not isinstance(value, str):
+                return None, f"{key} must be a string"
+        elif key == "logit_bias":
+            if value is not None and not isinstance(value, dict):
+                return None, "logit_bias must be an object or null"
+        elif key == "enable_thinking":
+            if not isinstance(value, bool):
+                return None, "enable_thinking must be a boolean"
+        elif key == "seed":
+            if value is not None and (
+                isinstance(value, bool) or not isinstance(value, int)
+            ):
+                return None, "seed must be an integer or null"
+        return value, None
 
     def update(self, data: dict) -> list[str]:
-        """Apply partial updates, return list of changed fields."""
+        """Apply the valid fields of a partial update and return the changed names; each refused field is
+        listed in ``self.last_errors`` as ``(field, reason)``. Unknown names are ignored."""
         changed = []
+        self.last_errors = []
+        if not isinstance(data, dict):
+            self.last_errors.append(("session", "session must be an object"))
+            return changed
         for key, value in data.items():
-            if hasattr(self, key):
-                if key in ("input_audio_format", "output_audio_format"):
-                    if value not in self.SUPPORTED_AUDIO_FORMATS:
-                        continue
-                if key == "voice":
-                    if not _is_valid_realtime_voice(value):
-                        continue
-                if key == "tool_choice":
-                    # a string mode or a named-function dict; reject other types
-                    # so a garbage value can't be stored and later mis-compared.
-                    if not (
-                        value in ("auto", "none", "required") or isinstance(value, dict)
-                    ):
-                        continue
-                if key == "turn_detection":
-                    # turn_detection must be a dict (server_vad config) or
-                    # null (disable VAD). The old guard validated ONLY when value was a
-                    # dict, so a non-dict (e.g. the bare string "server_vad", or a list)
-                    # skipped validation and was stored verbatim → every later
-                    # input_audio_buffer.append ran turn_detection.get("type") on a str
-                    # → AttributeError → a 500 on EVERY append for the rest of the
-                    # session (VAD effectively dead + an opaque per-append error storm).
-                    if value is not None and not isinstance(value, dict):
-                        continue
-                    if isinstance(value, dict):
-                        td_type = value.get("type")
-                        if td_type is not None and td_type not in ("server_vad", None):
-                            continue
-                        # idle_timeout_ms: null / a positive int (ms) only
-                        idle = value.get("idle_timeout_ms")
-                        if idle is not None and (
-                            isinstance(idle, bool)
-                            or not isinstance(idle, int)
-                            or idle <= 0
-                        ):
-                            value = {
-                                k: v for k, v in value.items() if k != "idle_timeout_ms"
-                            }
-                if key == "input_audio_noise_reduction":
-                    from ..realtime_dsp import supported
-
-                    if value is not None and not (
-                        isinstance(value, dict) and supported(value.get("type"))
-                    ):
-                        continue
-                if key == "input_audio_transcription":
-                    if value is not None and not isinstance(value, dict):
-                        continue
-                if key == "modalities":
-                    # validate modalities like voice/format/turn_detection — a
-                    # client could otherwise set a non-list or ["video"] and to_dict() would
-                    # echo the garbage back (response.create re-sanitizes, but the session
-                    # state was still corrupt). Accept only a list drawn from {text,audio}.
-                    if (
-                        not isinstance(value, list)
-                        or not value
-                        or any(m not in ("text", "audio") for m in value)
-                    ):
-                        continue
-                if key == "max_response_output_tokens":
-                    # Coerce to an int (see _coerce_max_response_tokens). A non-int that
-                    # can't convert → skip the update (keep the current value): use a
-                    # sentinel fallback so we can tell "coercion failed" apart from a
-                    # value that legitimately equals the current one.
-                    _SENTINEL = object()
-                    _coerced = _coerce_max_response_tokens(value, _SENTINEL)
-                    if _coerced is _SENTINEL:
-                        continue
-                    value = _coerced
-                if key in (
-                    "temperature",
-                    "top_p",
-                    "top_k",
-                    "min_p",
-                    "repetition_penalty",
-                    "frequency_penalty",
-                    "presence_penalty",
-                ):
-                    self._explicit_sampling.add(key)
-                setattr(self, key, value)
-                changed.append(key)
+            if key not in self.UPDATABLE:
+                continue
+            value, error = self._check(key, value)
+            if error is not None:
+                self.last_errors.append((key, error))
+                continue
+            if key in self._SAMPLING:
+                self._explicit_sampling.add(key)
+            setattr(self, key, value)
+            changed.append(key)
         return changed
 
     def to_dict(self) -> dict:
@@ -790,11 +859,17 @@ class Conversation:
 # ── Handler ──
 
 
+# Client events the reader task runs the moment they arrive instead of queueing them behind audio processing.
+_URGENT_EVENTS = frozenset({"response.cancel", "output_audio_buffer.clear"})
+
+
 class RealtimeSession:
     """Handles a single realtime WebSocket connection."""
 
     # Audio chunk duration for streaming: 20ms at 24kHz, 16-bit mono = 960 bytes
     _AUDIO_CHUNK_BYTES = 960
+    # Bytes that left the front of the input buffer so far (class default: sessions built without __init__).
+    _audio_origin = 0
 
     # Engine/model preloaded at connect time (lazy-load handoff).
     _initial_engine: Any = None
@@ -1040,6 +1115,9 @@ class RealtimeSession:
         self._active_response: asyncio.Task | None = None
         self._cancel_event: asyncio.Event | None = None
         self._audio_buffer = bytearray()
+        # Bytes that left the front of the input buffer since the session began: the buffer's first byte sits at
+        # this offset of the session's audio timeline (speech_started / speech_stopped report ms on that timeline).
+        self._audio_origin = 0
         # Native-omni speech-in: (pcm16_bytes, sample_rate) of the last committed
         # user audio, stashed so the omni response can use it directly. None when
         # absent/consumed. Only populated when the omni realtime path is enabled.
@@ -1355,24 +1433,52 @@ class RealtimeSession:
                 )
             )
 
+        # R8: frames are read by their own task and handled in arrival order by this one. Handling can wait on
+        # the single MLX thread (Silero VAD scoring, ASR), and a response.cancel / buffer clear behind it must not
+        # wait for that: the reader runs those urgent events the moment they arrive, as long as nothing but audio
+        # appends is ahead of them (a response.create followed by a response.cancel keeps its order).
+        inbox: asyncio.Queue = asyncio.Queue(maxsize=4096)
+        ahead = {"other": 0}  # queued or running events that are not audio appends
+
+        async def read_frames() -> None:
+            try:
+                while True:
+                    try:
+                        raw = await self.ws.receive_text()
+                    except KeyError:  # a binary frame: Starlette has no "text" in it
+                        await self._client_error(
+                            "Binary frames are not supported; send JSON text events"
+                        )
+                        continue
+                    try:
+                        event = json.loads(raw)
+                    except (json.JSONDecodeError, TypeError):
+                        await self._client_error("Invalid JSON")
+                        continue
+                    if not isinstance(event, dict):
+                        await self._client_error("Events must be JSON objects")
+                        continue
+                    kind = event.get("type")
+                    if kind in _URGENT_EVENTS and ahead["other"] == 0:
+                        await self._handle_one(event)
+                        continue
+                    if kind != "input_audio_buffer.append":
+                        ahead["other"] += 1
+                    await inbox.put(event)
+            except BaseException as exc:  # noqa: BLE001 - handed to the handler loop below
+                await inbox.put(exc)
+
+        reader = asyncio.create_task(read_frames())
         try:
             while True:
-                raw = await self.ws.receive_text()
+                event = await inbox.get()
+                if isinstance(event, BaseException):
+                    raise event
                 try:
-                    event = json.loads(raw)
-                except json.JSONDecodeError:
-                    await self.send_event(
-                        _event(
-                            RealtimeEvent.ERROR,
-                            error={
-                                "message": "Invalid JSON",
-                                "type": "invalid_request_error",
-                            },
-                        )
-                    )
-                    continue
-
-                await self._handle_event(event)
+                    await self._handle_one(event)
+                finally:
+                    if event.get("type") != "input_audio_buffer.append":
+                        ahead["other"] -= 1
         except WebSocketDisconnect:
             logger.info("Realtime client disconnected")
             # Signal cancellation immediately so GPU work stops promptly
@@ -1381,6 +1487,7 @@ class RealtimeSession:
         except Exception as e:
             logger.error(f"Realtime session error: {e}", exc_info=True)
         finally:
+            reader.cancel()
             self._cancel_idle_timer()
             # Cancel any active generation
             if self._cancel_event is not None:
@@ -1407,28 +1514,65 @@ class RealtimeSession:
             with contextlib.suppress(Exception):
                 await self.ws.close()
 
+    async def _handle_one(self, event: dict) -> None:
+        try:
+            await self._handle_event(event)
+        except (WebSocketDisconnect, asyncio.CancelledError):
+            raise
+        except Exception:  # noqa: BLE001 - one bad event must not end the session
+            logger.error("Realtime event failed", exc_info=True)
+            await self._client_error("Internal server error", kind="server_error")
+
+    async def _client_error(
+        self, message: str, *, kind: str = "invalid_request_error", **extra
+    ) -> None:
+        await self.send_event(
+            _event(
+                RealtimeEvent.ERROR, error={"message": message, "type": kind, **extra}
+            )
+        )
+
     async def _handle_event(self, event: dict) -> None:
         """Dispatch incoming events to handlers."""
         event_type = event.get("type", "")
         sess = event.get("session")
         # A transcription-only session (OpenAI: ``?intent=transcription``, a transcription client
         # secret, ``session.update`` with ``session.type == "transcription"``, or the beta
-        # ``transcription_session.update``) transcribes committed audio and never answers.
-        if event_type == "transcription_session.update" or (
+        # ``transcription_session.update``) transcribes committed audio and never answers. The type is
+        # fixed once set, and a refused update does not change it.
+        wants_transcription = event_type == "transcription_session.update" or (
             event_type == "session.update"
             and isinstance(sess, dict)
             and sess.get("type") == "transcription"
-        ):
-            self._secret_kind = "transcription"
+        )
+        wants_realtime = (
+            event_type == "session.update"
+            and isinstance(sess, dict)
+            and sess.get("type") == "realtime"
+        )
+        if wants_realtime and self._secret_kind == "transcription":
+            await self._client_error(
+                "A transcription session cannot become a realtime session",
+                code="session_type_immutable",
+                param="session.type",
+            )
+            return
         if event_type == "transcription_session.update":
-            await self._handle_session_update(
+            previous, self._secret_kind = self._secret_kind, "transcription"
+            if not await self._handle_session_update(
                 {**event, "type": "session.update"},
                 updated_type="transcription_session.updated",
-            )
+            ):
+                self._secret_kind = previous
             return
         if self.dialect == "ga":
             event = realtime_ga.from_ga(event)
         event_type = event.get("type", "")
+        if wants_transcription and event_type == "session.update":
+            await self._dispatch(
+                RealtimeSession._handle_transcription_type_update, event, event_type
+            )
+            return
         handler = _EVENT_HANDLERS.get(event_type)
         if handler is None:
             await self.send_event(
@@ -1490,9 +1634,15 @@ class RealtimeSession:
                 )
             )
 
+    async def _handle_transcription_type_update(self, event: dict) -> None:
+        # The session.updated this sends is already shaped as a transcription session; a refused update gives it back.
+        previous, self._secret_kind = self._secret_kind, "transcription"
+        if not await self._handle_session_update(event):
+            self._secret_kind = previous
+
     async def _handle_session_update(
         self, event: dict, updated_type: str = RealtimeEvent.SESSION_UPDATED
-    ) -> None:
+    ) -> bool:
         """Handle session.update — modify session configuration.
 
         Supports updating turn_detection configuration for VAD control.
@@ -1504,17 +1654,36 @@ class RealtimeSession:
         """
         session_data = event.get("session", {})
         self.session.update(session_data)
+        for field, reason in self.session.last_errors:
+            await self._client_error(
+                f"Invalid session.{field}: {reason}",
+                code="invalid_value",
+                param=f"session.{field}",
+            )
         await self.send_event(
             _event(
                 updated_type,
                 session=self.session.to_dict(),
             )
         )
+        return not self.session.last_errors
 
     async def _handle_conversation_item_create(self, event: dict) -> None:
         """Handle conversation.item.create — add a message to conversation."""
-        item_data = event.get("item", {})
-        item_id = item_data.get("id", f"item_{uuid.uuid4().hex[:24]}")
+        item_data = event.get("item")
+        if not isinstance(item_data, dict):
+            await self._client_error(
+                "item must be an object",
+                code="missing_required_parameter",
+                param="item",
+            )
+            return
+        item_id = item_data.get("id") or f"item_{uuid.uuid4().hex[:24]}"
+        if not isinstance(item_id, str) or len(item_id) > 64:
+            await self._client_error(
+                "item.id must be a string of at most 64 characters", param="item.id"
+            )
+            return
         # reject a client-supplied id that already exists. Otherwise both
         # copies live in the list but get_item/delete/truncate all resolve to the
         # FIRST → the second is unreachable/un-deletable and silently duplicates
@@ -1590,6 +1759,17 @@ class RealtimeSession:
             )
             return
 
+        _resp = self._active_response
+        if (
+            _resp is not None
+            and not _resp.done()
+            and item_id == getattr(_resp, "_item_id", None)
+        ):
+            await self._client_error(
+                "The item of the response being generated cannot be deleted",
+                param="item_id",
+            )
+            return
         # Find and remove the item
         removed = False
         for i, item in enumerate(self.conversation.items):
@@ -1627,6 +1807,19 @@ class RealtimeSession:
         item_id = event.get("item_id", "")
         content_index = event.get("content_index", 0)
         audio_end_ms = event.get("audio_end_ms", 0)
+        if (
+            isinstance(audio_end_ms, bool)
+            or not isinstance(audio_end_ms, (int, float))
+            or audio_end_ms < 0
+            or isinstance(content_index, bool)
+            or not isinstance(content_index, int)
+            or content_index < 0
+        ):
+            await self._client_error(
+                "audio_end_ms and content_index must be non-negative numbers",
+                param="audio_end_ms",
+            )
+            return
         if not item_id:
             await self.send_event(
                 _event(
@@ -1650,6 +1843,11 @@ class RealtimeSession:
                         "type": "invalid_request_error",
                     },
                 )
+            )
+            return
+        if target.role != "assistant" or target.item_type != "message":
+            await self._client_error(
+                "Only an assistant message item can be truncated", param="item_id"
             )
             return
         # Best-effort transcript truncation proportional to audio_end_ms when we know the
@@ -3358,9 +3556,13 @@ class RealtimeSession:
                     },
                 )
             )
-            self._audio_buffer = bytearray()
+            self._drop_audio()
             self._vad_speaking = False
             self._vad_silence_bytes = 0
+            self._pending_user_item_id = None
+            self._vad_speech_start_offset = 0
+            self._vad_speech_bytes = 0
+            self._barge_in_fired = False
             self._reset_silero()
             return
 
@@ -3373,6 +3575,16 @@ class RealtimeSession:
             # drop the rest instead of letting it fill the cap (overflow error ~3.5 min).
             if not self._vad_speaking:
                 self._trim_idle_audio(turn_detection)
+
+    def _drop_audio(self, count: int | None = None) -> None:
+        """Remove the first ``count`` bytes (all when None) of the input buffer, keeping the timeline origin."""
+        n = (
+            len(self._audio_buffer)
+            if count is None
+            else min(count, len(self._audio_buffer))
+        )
+        del self._audio_buffer[:n]
+        self._audio_origin += n
 
     def _trim_idle_audio(self, turn_detection: dict) -> None:
         """Keep only ~prefix_padding_ms of trailing idle audio in the buffer.
@@ -3394,7 +3606,7 @@ class RealtimeSession:
         keep = max(int(_pad_ms / 1000 * _sr) * 2, 2)
         # Trim in batches (at 2x the pre-roll) so the front delete isn't per chunk.
         if len(self._audio_buffer) > 2 * keep:
-            del self._audio_buffer[: len(self._audio_buffer) - keep]
+            self._drop_audio(len(self._audio_buffer) - keep)
             self._vad_speech_start_offset = 0
             self._pending_user_item_id = None
 
@@ -3505,7 +3717,8 @@ class RealtimeSession:
                 await self.send_event(
                     _event(
                         RealtimeEvent.INPUT_AUDIO_BUFFER_SPEECH_STARTED,
-                        audio_start_ms=_pre_offset // _bytes_per_ms,
+                        audio_start_ms=(self._audio_origin + _pre_offset)
+                        // _bytes_per_ms,
                         item_id=self._pending_user_item_id,
                     )
                 )
@@ -3522,7 +3735,8 @@ class RealtimeSession:
             self._vad_speech_bytes += len(audio_chunk)
             _barge_in_min_ms = turn_detection.get("barge_in_min_ms", 120)
             if (
-                not self._barge_in_fired
+                turn_detection.get("interrupt_response", True)
+                and not self._barge_in_fired
                 and self._vad_speech_bytes / _bytes_per_ms >= _barge_in_min_ms
                 and self._active_response is not None
                 and not self._active_response.done()
@@ -3550,7 +3764,11 @@ class RealtimeSession:
                     # accumulated silence (which includes this chunk, added just above) to
                     # the true speech-end offset. Capture BEFORE the reset below.
                     _speech_end = max(
-                        0, _pre_offset + len(audio_chunk) - self._vad_silence_bytes
+                        0,
+                        self._audio_origin
+                        + _pre_offset
+                        + len(audio_chunk)
+                        - self._vad_silence_bytes,
                     )
                     self._vad_silence_bytes = 0
                     await self.send_event(
@@ -3564,7 +3782,12 @@ class RealtimeSession:
                     # in the lane so the ASR does not stall the receive loop.
                     if self._active_response is None or self._active_response.done():
                         snap = self._take_commit_snapshot(vad_trim=True)
-                        self._lane_run(self._auto_commit_and_respond(snap))
+                        self._lane_run(
+                            self._auto_commit_and_respond(
+                                snap,
+                                respond=turn_detection.get("create_response", True),
+                            )
+                        )
             else:
                 self._vad_silence_bytes = 0
 
@@ -3603,7 +3826,7 @@ class RealtimeSession:
         # satisfy the aged silence counter -> a phantom speech_stopped + auto-response on
         # a near-empty buffer, and the speech-start offset would mislead the next
         # prefix-padding trim (R6).
-        self._audio_buffer = bytearray()
+        self._drop_audio()
         self._vad_speaking = False
         self._vad_silence_bytes = 0
         self._vad_speech_start_offset = 0
@@ -3888,14 +4111,16 @@ class RealtimeSession:
 
     async def _handle_input_audio_buffer_clear(self, event: dict) -> None:
         """Handle input_audio_buffer.clear — discard audio buffer without processing."""
-        self._audio_buffer = bytearray()
+        self._drop_audio()
         self._vad_speaking = False
         self._vad_silence_bytes = 0
         self._pending_user_item_id = None
         self._reset_silero()
         await self.send_event(_event("input_audio_buffer.cleared"))
 
-    async def _auto_commit_and_respond(self, snapshot: tuple | None = None) -> None:
+    async def _auto_commit_and_respond(
+        self, snapshot: tuple | None = None, *, respond: bool = True
+    ) -> None:
         """Auto-commit audio buffer and trigger response (server_vad mode).
 
         Called when VAD detects speech has ended. Commits the accumulated audio
@@ -3930,7 +4155,19 @@ class RealtimeSession:
             and self._last_user_audio is not None
             and len(self._last_user_audio[0]) > 0
         )
-        if self._secret_kind != "transcription" and (created or _has_omni_audio):
+        if (
+            respond
+            and self._secret_kind != "transcription"
+            and (created or _has_omni_audio)
+        ):
+            # R9: a response the client (or the idle timer) started while the ASR ran must not turn this
+            # transcribed turn into a "Response already in progress" error and no answer: the turn is queued
+            # behind it (the lane is ordered, so later turns wait too). A response that starts again before
+            # this one is admitted is waited for as well.
+            while (
+                self._active_response is not None and not self._active_response.done()
+            ):
+                await asyncio.wait({self._active_response})
             await self._handle_response_create(
                 {"type": "response.create", "response": {}}
             )
@@ -4116,6 +4353,88 @@ _EVENT_HANDLERS = {
 # ── WebSocket endpoint ──
 
 
+class SessionBindError(Exception):
+    """The session's model cannot be served: ``error`` is the realtime error body, ``status`` the HTTP status
+    (WebRTC), ``close_code`` the WebSocket close code."""
+
+    def __init__(self, error: dict, *, status: int, close_code: int):
+        super().__init__(error.get("message"))
+        self.error, self.status, self.close_code = error, status, close_code
+
+
+class SessionBinding:
+    """Who a realtime session runs as and on what, resolved once for a WebSocket upgrade or a WebRTC call."""
+
+    def __init__(self, *, key_id, kind, secret, model, engine):
+        self.key_id, self.kind, self.secret = key_id, kind, secret
+        self.model, self.engine = model, engine
+
+    def apply(self, session: RealtimeSession) -> None:
+        session._key_id = self.key_id
+        if self.kind is not None:
+            session._secret_kind = self.kind
+        if self.secret is not None:
+            session.session.update(
+                {k: v for k, v in self.secret.config.items() if k != "model"}
+            )
+            session.session.id = self.secret.session_id
+        if self.model:
+            session.session.model = self.model
+            # Keep the resolved alias as well as the requested session name.
+            session._initial_engine = self.engine
+            session._initial_model = self.model
+
+
+async def resolve_binding(*, principal, secret, model, intent) -> SessionBinding:
+    """Key identity (for per-key quotas), session kind, and the model engine (loaded on demand) of a new session."""
+    key_id = (
+        principal.key_id
+        if secret is None and principal is not None
+        else getattr(secret, "key_id", None)
+    )
+    kind = None
+    if secret is None and intent == "transcription":
+        kind = "transcription"
+    if secret is not None:
+        kind = secret.kind
+        model = model or secret.config.get("model")
+    engine = None
+    if model:
+        from ..engine import get_engine, get_engine_for_model
+
+        try:
+            engine = get_engine()
+            # Single-model HTTP routes accept the loaded model under any client name.
+            if engine is None or not engine.is_loaded:
+                engine = await get_engine_for_model(model)
+        except KeyError:
+            raise SessionBindError(
+                {
+                    "type": "invalid_request_error",
+                    "code": "model_not_found",
+                    "message": f"Model '{model}' not found",
+                    "param": "model",
+                },
+                status=404,
+                close_code=1008,
+            ) from None
+        except Exception:
+            logger.exception("Realtime model load failed for %s", model)
+            raise SessionBindError(
+                {
+                    "type": "server_error",
+                    "code": "model_load_failed",
+                    "message": f"Model '{model}' failed to load",
+                    "param": "model",
+                },
+                status=500,
+                close_code=1011,
+            ) from None
+    return SessionBinding(
+        key_id=key_id, kind=kind, secret=secret, model=model, engine=engine
+    )
+
+
 @router.websocket("/v1/realtime")
 @router.websocket("/realtime")
 async def realtime_endpoint(ws: WebSocket):
@@ -4127,16 +4446,9 @@ async def realtime_endpoint(ws: WebSocket):
     the session model. Origin and bearer checks run *before* the upgrade, so a
     rejected client sees an HTTP 403 handshake failure like on api.openai.com.
     """
-    origin = ws.headers.get("origin", "")
-    if origin:
-        cors_origins_str = settings.get("YUNSHU_CORS_ORIGINS")
-        if cors_origins_str != "*":
-            allowed = {
-                o.strip().rstrip("/") for o in cors_origins_str.split(",") if o.strip()
-            }
-            if origin.rstrip("/") not in allowed:
-                await ws.close(code=1008)
-                return
+    if not auth_guard.ws_origin_allowed(ws):
+        await ws.close(code=1008)
+        return
 
     from yunshu_gateway.security import key_store
 
@@ -4146,15 +4458,7 @@ async def realtime_endpoint(ws: WebSocket):
     if (auth_token or key_store.get_store().has_keys()) and not settings.get_bool(
         "YUNSHU_AUTH_DISABLED"
     ):
-        token = ws.headers.get("authorization", "").removeprefix("Bearer ").strip()
-        if not token:
-            # Browsers cannot set headers: OpenAI accepts the key as a
-            # "openai-insecure-api-key.<key>" subprotocol; also ?token=.
-            for proto in ws.scope.get("subprotocols", []):
-                if proto.startswith("openai-insecure-api-key."):
-                    token = proto.removeprefix("openai-insecure-api-key.")
-        if not token:
-            token = ws.query_params.get("token") or ""
+        token = auth_guard.ws_credential(ws)
         # A static token or an API key with inference rights, else an ephemeral realtime secret.
         principal = key_store.principal_for(token, auth_token)
         if principal is None or not ({"infer", "admin"} & principal.scopes):
@@ -4163,72 +4467,25 @@ async def realtime_endpoint(ws: WebSocket):
                 await ws.close(code=1008)
                 return
 
-    protos = ws.scope.get("subprotocols", [])
-    accept_proto = "realtime" if "realtime" in protos else None
-    await ws.accept(subprotocol=accept_proto)
+    await ws.accept(subprotocol=auth_guard.ws_accept_subprotocol(ws, "realtime"))
 
     legacy = ws.scope.get("path", "").rstrip("/") == "/realtime"
     dialect = "beta" if legacy or realtime_ga.wants_beta(ws.headers) else "ga"
     session = RealtimeSession(ws, dialect=dialect)
     if secret is None:
         # An ephemeral secret presented where no static token is configured still applies its session.
-        h = ws.headers.get("authorization", "").removeprefix("Bearer ").strip()
-        for proto in ws.scope.get("subprotocols", []):
-            if proto.startswith("openai-insecure-api-key."):
-                h = proto.removeprefix("openai-insecure-api-key.")
-        secret = realtime_secrets.lookup(h or ws.query_params.get("token"))
-    model = ws.query_params.get("model")
-    session._key_id = (
-        principal.key_id
-        if secret is None and principal is not None
-        else getattr(secret, "key_id", None)
-    )
-    if secret is None and ws.query_params.get("intent") == "transcription":
-        session._secret_kind = "transcription"
-    if secret is not None:
-        session._secret_kind = secret.kind
-        session.session.update({k: v for k, v in secret.config.items() if k != "model"})
-        session.session.id = secret.session_id
-        model = model or secret.config.get("model")
-    if model:
-        from ..engine import get_engine, get_engine_for_model
-
-        try:
-            engine = get_engine()
-            # Single-model HTTP routes accept the loaded model under any client name.
-            if engine is None or not engine.is_loaded:
-                engine = await get_engine_for_model(model)
-        except KeyError:
-            await ws.send_json(
-                _event(
-                    "error",
-                    error={
-                        "type": "invalid_request_error",
-                        "code": "model_not_found",
-                        "message": f"Model '{model}' not found",
-                        "param": "model",
-                    },
-                )
-            )
-            await ws.close(code=1008)
-            return
-        except Exception:
-            logger.exception("Realtime model load failed for %s", model)
-            await ws.send_json(
-                _event(
-                    "error",
-                    error={
-                        "type": "server_error",
-                        "code": "model_load_failed",
-                        "message": f"Model '{model}' failed to load",
-                        "param": "model",
-                    },
-                )
-            )
-            await ws.close(code=1011)
-            return
-        session.session.model = model
-        # Keep the resolved alias as well as the requested session name.
-        session._initial_engine = engine
-        session._initial_model = model
+        h = auth_guard.ws_credential(ws)
+        secret = realtime_secrets.lookup(h)
+    try:
+        binding = await resolve_binding(
+            principal=principal,
+            secret=secret,
+            model=ws.query_params.get("model"),
+            intent=ws.query_params.get("intent"),
+        )
+    except SessionBindError as exc:
+        await ws.send_json(_event("error", error=exc.error))
+        await ws.close(code=exc.close_code)
+        return
+    binding.apply(session)
     await session.run()

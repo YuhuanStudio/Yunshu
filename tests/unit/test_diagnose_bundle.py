@@ -7,9 +7,10 @@ import json
 
 from typer.testing import CliRunner
 
-from yunshu_cli import bundle, diagnose
+from yunshu_cli import diagnose
+from yunshu_gateway.diagnostics import bundle
 
-doctor = importlib.import_module("yunshu_cli.doctor")
+doctor = importlib.import_module("yunshu_gateway.diagnostics")
 from yunshu_engine import log_rotation, paths, settings
 
 PROMPT = "my secret diary entry about the merger"

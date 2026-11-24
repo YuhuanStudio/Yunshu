@@ -9,7 +9,7 @@ import struct
 from typer.testing import CliRunner
 
 from yunshu_cli import cache as cache_cli
-from yunshu_engine.apc import cache_gc
+from yunshu_engine.apc import cache_gc, cache_report
 
 
 def _st(path, payload=b"x" * 64, meta=None, cut=0, extra=b""):
@@ -106,7 +106,7 @@ def test_unrecognized_files_are_never_removed(tmp_path):
 
 def test_cli_gc_dry_run_then_apply(tmp_path, monkeypatch):
     bad = _st(tmp_path / "ns" / ("shard_" + "a" * 32 + ".safetensors"), cut=3)
-    monkeypatch.setattr(cache_cli, "cache_targets", lambda: [("apc", tmp_path, None)])
+    monkeypatch.setattr(cache_report, "cache_targets", lambda: [("apc", tmp_path, None)])
     runner = CliRunner()
     r = runner.invoke(cache_cli.cache_app, ["gc"])
     assert r.exit_code == 0 and bad.exists() and "--apply" in r.output

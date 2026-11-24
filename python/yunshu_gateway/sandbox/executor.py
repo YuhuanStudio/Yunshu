@@ -3,13 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-import base64
-import contextlib
 import json
 import logging
 import os
 import shutil
-import stat as stat_mod
 import sys
 import time
 import uuid
@@ -17,8 +14,15 @@ from pathlib import Path
 
 from yunshu_engine import settings
 
+from . import editor as sandbox_editor
 from . import files as cfiles
-from .containers import MEMORY_LIMITS, Container, ContainerManager, get_manager
+from .containers import (
+    MAX_CONTAINER_BYTES,
+    MEMORY_LIMITS,
+    Container,
+    ContainerManager,
+    get_manager,
+)
 from .repl import ReplError, ReplOutcome, get_pool
 from .result import ExecResult, clip, model_text
 from .srt import SrtInfo, build_settings, find_srt, host_allowed, parse_allowlist
@@ -27,7 +31,6 @@ from .supervisor import run_supervised
 logger = logging.getLogger("yunshu.sandbox")
 
 MAX_FILES_PER_CALL = 20
-VIEW_LIMIT = 200_000  # characters handed back by one text-editor view
 MAX_CONCURRENT = 2
 INSTALL_HINT = (
     "Code execution needs Anthropic's sandbox-runtime: `npm install -g "
@@ -160,14 +163,22 @@ class CodeExecutor:
             )
             try:
                 async with self._sem:
-                    r = await run_supervised(
-                        argv,
-                        env=self._env(c, out_dir),
-                        cwd=str(c.work),
-                        timeout=limit,
-                        mem_bytes=mem,
-                    )
-                files = self._capture(out_dir, c.owner)
+                    try:
+                        r = await run_supervised(
+                            argv,
+                            env=self._env(c, out_dir),
+                            cwd=str(c.work),
+                            timeout=limit,
+                            mem_bytes=mem,
+                            disk_dir=str(c.path),
+                            disk_bytes=MAX_CONTAINER_BYTES,
+                        )
+                    except FileNotFoundError as e:
+                        raise SandboxUnavailableError(
+                            f"The sandbox runtime cannot be started ({e}). "
+                            + INSTALL_HINT
+                        ) from e
+                files = await asyncio.to_thread(self._capture, out_dir, c.owner)
             finally:
                 shutil.rmtree(out_dir, ignore_errors=True)
         res = ExecResult(
@@ -189,6 +200,11 @@ class CodeExecutor:
         elif r.output_overflow:
             res.ok, res.error_code = False, "output_file_too_large"
             res.text = "output exceeded 1 MiB"
+        elif r.disk_exceeded:
+            res.ok, res.error_code = False, "output_file_too_large"
+            res.text = (
+                f"killed: container files above {MAX_CONTAINER_BYTES // 2**20} MB"
+            )
         # metadata only: never the command, its output or file contents
         logger.info(
             "code_exec container=%s rc=%s ms=%d out_bytes=%d files=%d timed_out=%s oom=%s "
@@ -258,10 +274,6 @@ class CodeExecutor:
         if timeout:
             limit = max(1.0, min(limit, float(timeout)))
         sess = get_pool().get(self, c)
-        if fresh:
-            await sess.close()
-            sess.proc = None
-            sess._lost = False
         before = await asyncio.to_thread(cfiles.snapshot, c)
         m = dict(meta or {})
         m["before"] = before
@@ -273,6 +285,7 @@ class CodeExecutor:
                 timeout=limit,
                 mem_bytes=self.memory_bytes(c),
                 meta=m,
+                fresh=fresh,
             )
         except ReplError as e:
             return ExecResult(False, "unavailable", text=e.message)
@@ -321,6 +334,12 @@ class CodeExecutor:
         elif out.status == "overflow":
             res.ok, res.error_code = False, "output_file_too_large"
             res.text = "output exceeded 1 MiB; the Python process was restarted"
+        elif out.status == "disk":
+            res.ok, res.error_code = False, "output_file_too_large"
+            res.text = (
+                f"killed: container files above {MAX_CONTAINER_BYTES // 2**20} MB; "
+                "the Python process was restarted"
+            )
         elif out.status == "too_many_calls":
             res.ok, res.error_code = False, "too_many_requests"
             res.text = (
@@ -369,224 +388,19 @@ class CodeExecutor:
         return found
 
     # ── text editor (runs in the gateway, confined to the container) ─────────
-    def _resolve(self, c: Container, path: str | None) -> tuple[Path, list[str]] | None:
-        """(container root, components below it), normalised lexically. The editor opens these
-        with ``files.open_confined`` (descriptor walk, O_NOFOLLOW), never through a resolved
-        path, so a link the sandbox swaps in between check and use cannot lead out."""
-        if not isinstance(path, str) or not path or "\0" in path:
-            return None
-        roots = [c.path, c.path.resolve()]
-        rel = None
-        if path.startswith("/"):
-            for r in roots:
-                with contextlib.suppress(ValueError):
-                    rel = os.path.normpath(Path(path).relative_to(r))
-                    break
-            if rel is None:
-                rel = os.path.normpath("work/" + path.lstrip("/"))
-        else:
-            rel = os.path.normpath("work/" + path)
-        if rel == ".":
-            return roots[1], []
-        parts = rel.split("/")
-        if parts[0] == ".." or any(len(x.encode()) > cfiles.MAX_NAME for x in parts):
-            return None
-        return roots[1], parts
-
     async def editor(self, c: Container, args: dict) -> ExecResult:
         t0 = time.monotonic()
         cmd = args.get("command") if isinstance(args, dict) else None
-        p = self._resolve(c, args.get("path") if isinstance(args, dict) else None)
+        p = sandbox_editor.resolve(
+            c, args.get("path") if isinstance(args, dict) else None
+        )
         if p is None or cmd not in ("view", "create", "str_replace"):
             return ExecResult(False, "invalid_tool_input", text="bad command or path")
         async with self._lock(c.id):
-            r = await asyncio.to_thread(self._edit, p, cmd, args, str(c.path))
+            r = await asyncio.to_thread(sandbox_editor.edit, p, cmd, args, str(c.path))
         r.elapsed = time.monotonic() - t0
         logger.info("code_exec_editor container=%s cmd=%s ok=%s", c.id, cmd, r.ok)
         return r
-
-    @staticmethod
-    def _read_fd(fd: int) -> bytes:
-        chunks = []
-        while b := os.read(fd, 1 << 20):
-            chunks.append(b)
-        return b"".join(chunks)
-
-    @staticmethod
-    def _replace_fd(fd: int, data: bytes) -> ExecResult | None:
-        """Overwrite the regular file behind ``fd`` (None on success)."""
-        if not stat_mod.S_ISREG(os.fstat(fd).st_mode):
-            return ExecResult(False, "invalid_tool_input", text="not a regular file")
-        os.ftruncate(fd, 0)
-        view = memoryview(data)
-        while view:
-            view = view[os.write(fd, view) :]
-        return None
-
-    def _edit(
-        self, p: tuple[Path, list[str]], cmd: str, a: dict, unresolved_root: str = ""
-    ) -> ExecResult:
-        root, parts = p
-        extra = (str(root), unresolved_root) if unresolved_root else (str(root),)
-
-        def _open(path_parts, flags, **kw):
-            return cfiles.open_confined(
-                root, path_parts, flags, extra_roots=extra, **kw
-            )
-
-        def _refused(verb: str, err: OSError) -> ExecResult:
-            if isinstance(err, cfiles.LinkEscapeError):
-                return ExecResult(
-                    False,
-                    "invalid_tool_input",
-                    text=f"cannot {verb} that path: a link on the way leads outside the container",
-                )
-            return ExecResult(
-                False, "invalid_tool_input", text=f"cannot {verb} that path"
-            )
-
-        name = parts[-1] if parts else ""
-        if cmd == "create":
-            text = a.get("file_text")
-            if not isinstance(text, str):
-                return ExecResult(
-                    False, "invalid_tool_input", text="file_text required"
-                )
-            if not parts:
-                return ExecResult(
-                    False, "invalid_tool_input", text="path is a directory"
-                )
-            existed = True
-            try:
-                try:
-                    fd = _open(parts, os.O_WRONLY)
-                except FileNotFoundError:
-                    existed = False
-                    fd = _open(parts, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mkdirs=True)
-            except IsADirectoryError:
-                return ExecResult(
-                    False, "invalid_tool_input", text="path is a directory"
-                )
-            except OSError as err:
-                return _refused("write to", err)
-            try:
-                bad = self._replace_fd(fd, text.encode())
-            finally:
-                os.close(fd)
-            if bad:
-                return bad
-            return ExecResult(
-                data={
-                    "type": "text_editor_code_execution_create_result",
-                    "is_file_update": existed,
-                },
-                text=f"{'Updated' if existed else 'Created'} {a['path']}",
-            )
-        try:
-            fd = _open(parts, os.O_RDONLY)
-        except FileNotFoundError:
-            return ExecResult(False, "file_not_found", text=str(a.get("path")))
-        except OSError as err:
-            return _refused("read", err)
-        try:
-            mode = os.fstat(fd).st_mode
-            if stat_mod.S_ISDIR(mode):
-                entries = sorted(os.listdir(fd))
-                raw = b""
-            elif stat_mod.S_ISREG(mode):
-                entries = None
-                raw = self._read_fd(fd)
-            else:  # FIFO, device, socket: never read (the open was O_NONBLOCK, a read would block)
-                return ExecResult(
-                    False, "invalid_tool_input", text="not a regular file"
-                )
-        finally:
-            os.close(fd)
-        if cmd == "view":
-            if entries is not None:
-                names = entries
-                body = "\n".join(names)
-                return ExecResult(
-                    data={
-                        "type": "text_editor_code_execution_view_result",
-                        "file_type": "text",
-                        "content": body,
-                        "num_lines": len(names),
-                        "start_line": 1,
-                        "total_lines": len(names),
-                    },
-                    text=body,
-                )
-            ext = os.path.splitext(name)[1].lower()
-            if ext in (".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf"):
-                kind = "pdf" if ext == ".pdf" else "image"
-                return ExecResult(
-                    data={
-                        "type": "text_editor_code_execution_view_result",
-                        "file_type": kind,
-                        "content": base64.b64encode(raw).decode(),
-                    },
-                    text=f"[{kind} file, {len(raw)} bytes]",
-                )
-            lines = raw.decode("utf-8", errors="replace").splitlines()
-            start, end = 1, len(lines)
-            vr = a.get("view_range")
-            if (
-                isinstance(vr, list)
-                and len(vr) == 2
-                and all(isinstance(x, int) for x in vr)
-            ):
-                start = max(1, vr[0])
-                end = len(lines) if vr[1] == -1 else min(len(lines), vr[1])
-            body = "\n".join(lines[start - 1 : end])[:VIEW_LIMIT]
-            return ExecResult(
-                data={
-                    "type": "text_editor_code_execution_view_result",
-                    "file_type": "text",
-                    "content": body,
-                    "num_lines": max(0, end - start + 1),
-                    "start_line": start,
-                    "total_lines": len(lines),
-                },
-                text=body,
-            )
-        # str_replace
-        old, new = a.get("old_str"), a.get("new_str", "")
-        if not isinstance(old, str) or not old or not isinstance(new, str):
-            return ExecResult(False, "invalid_tool_input", text="old_str required")
-        if entries is not None:
-            return ExecResult(False, "invalid_tool_input", text="path is a directory")
-        text = raw.decode("utf-8", errors="replace")
-        n = text.count(old)
-        if n != 1:
-            return ExecResult(
-                False,
-                "invalid_tool_input",
-                text="old_str matched " + ("nothing" if n == 0 else f"{n} places"),
-            )
-        start_line = text[: text.index(old)].count("\n") + 1
-        try:
-            wfd = _open(parts, os.O_WRONLY)
-        except OSError as err:
-            return _refused("write to", err)
-        try:
-            bad = self._replace_fd(wfd, text.replace(old, new, 1).encode())
-        finally:
-            os.close(wfd)
-        if bad:
-            return bad
-        old_l, new_l = old.split("\n"), new.split("\n")
-        return ExecResult(
-            data={
-                "type": "text_editor_code_execution_str_replace_result",
-                "old_start": start_line,
-                "old_lines": len(old_l),
-                "new_start": start_line,
-                "new_lines": len(new_l),
-                "lines": [f"-{x}" for x in old_l] + [f"+{x}" for x in new_l],
-            },
-            text=f"Edited {a['path']}",
-        )
 
 
 _executor: CodeExecutor | None = None

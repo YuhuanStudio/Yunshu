@@ -50,7 +50,7 @@ def test_mtp_detection_rejects_unreadable_index(tmp_path):
 
 
 def test_unindexed_head_warns_in_doctor_and_startup(caplog, monkeypatch, tmp_path):
-    from yunshu_cli.doctor import check_speculative
+    from yunshu_gateway.diagnostics import check_speculative
     from yunshu_engine.mtp_checkpoint import unindexed_mtp_warning
 
     (tmp_path / "config.json").write_text(
@@ -100,7 +100,7 @@ def test_doctor_reports_speculation_for_every_engine_spec_family(
     monkeypatch, tmp_path, model_type
 ):
     # doctor must use the engine's own family list: Flash-Next (qwen4_exp) was reported as "none"
-    from yunshu_cli.doctor import check_speculative
+    from yunshu_gateway.diagnostics import check_speculative
     from yunshu_engine import mtp_checkpoint as mlxvlm_mtp
     from yunshu_engine import spec_select
 

@@ -17,7 +17,8 @@ from yunshu_engine.apc.disk_budget import is_enospc
 
 from ..auth_guard import actor as _actor
 from ..auth_guard import check_permission as _check_permission
-from ..files_store import FileStore, FileStoreError, get_store, visible_to
+from ..files_store import FileStore, FileStoreError, get_store
+from ..ownership import may_access
 
 router = APIRouter(tags=["files"])
 
@@ -259,7 +260,7 @@ async def list_files(request: Request):
     items = [
         m
         for m in store.list(None if anth else q.get("purpose"))
-        if visible_to(m, actor, admin)
+        if may_access(m.get("owner"), actor, admin)
     ]
     if anth:
         page, more = paginate_ids(items, limit, q.get("after_id"), q.get("before_id"))

@@ -19,6 +19,43 @@ from yunshu_gateway.local_operator import local_console_route, local_operator
 logger = logging.getLogger(__name__)
 
 
+_KEY_SUBPROTOCOL = "openai-insecure-api-key."  # browsers cannot set headers: OpenAI's WebSocket convention
+
+
+def ws_origin_allowed(ws) -> bool:
+    """A browser Origin must be one ``YUNSHU_CORS_ORIGINS`` lists (no Origin header = not a browser = allowed)."""
+    origin = ws.headers.get("origin", "")
+    if not origin:
+        return True
+    configured = settings.get("YUNSHU_CORS_ORIGINS")
+    if configured == "*":
+        return True
+    allowed = {o.strip().rstrip("/") for o in configured.split(",") if o.strip()}
+    return origin.rstrip("/") in allowed
+
+
+def ws_credential(ws) -> str:
+    """The credential of a WebSocket handshake: Authorization bearer, else the ``openai-insecure-api-key.<key>``
+    subprotocol, else x-api-key, else ``?token=``."""
+    got = ws.headers.get("authorization", "").removeprefix("Bearer ").strip()
+    if not got:
+        for proto in ws.scope.get("subprotocols", []):
+            if proto.startswith(_KEY_SUBPROTOCOL):
+                got = proto.removeprefix(_KEY_SUBPROTOCOL)
+    return (
+        got or ws.headers.get("x-api-key", "") or (ws.query_params.get("token") or "")
+    )
+
+
+def ws_accept_subprotocol(ws, preferred: str | None = None) -> str | None:
+    """The subprotocol to echo on accept: ``preferred`` when offered, else the first offered one that is not the
+    key carrier (a browser that offered subprotocols fails the handshake when none is accepted)."""
+    offered = ws.scope.get("subprotocols", [])
+    if preferred and preferred in offered:
+        return preferred
+    return next((p for p in offered if not p.startswith(_KEY_SUBPROTOCOL)), None)
+
+
 def is_owner(request: Request) -> bool:
     """The caller is the owner (static token, or no auth / auth disabled), not a managed key."""
     return getattr(getattr(request, "state", None), "role", None) == "owner"

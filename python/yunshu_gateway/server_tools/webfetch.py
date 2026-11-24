@@ -296,7 +296,9 @@ async def _fetch_url(
                 raise FetchError("url_not_allowed", str(e)) from e
             pinned, pin_headers, ext = pin_request(tgt)
             headers = {
-                **(request_headers or {}),
+                # validators (If-None-Match / If-Modified-Since) belong to the first URL only: a redirect target is
+                # another resource, and a cross-origin hop must not see them at all
+                **((request_headers or {}) if not hops else {}),
                 **pin_headers,
                 "Cookie": "",  # no ambient cookies, including a shared client jar
                 "User-Agent": USER_AGENT,

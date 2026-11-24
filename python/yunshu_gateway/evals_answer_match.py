@@ -17,8 +17,11 @@ other grader. The grade is 1.0 or 0.0.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
+import uuid
+from decimal import Decimal
 from threading import Event
 
 from .conversations_store import ConversationError
@@ -30,22 +33,44 @@ _PY_TIMEOUT_S = 20.0
 
 def choice_letter(response: str, letters: str = "ABCD") -> str:
     """The answer letter: ``answer is X`` / ``answer: X`` last, else the last standalone letter, else a
-    leading letter; empty when the reply names none."""
+    leading letter; empty when the reply names none. The article "a" is not option A: a lower-case "a" counts
+    only as the reply's first word or inside parentheses, so "it's C because a ..." is C (the CLI scorer this
+    replaced read it as A)."""
     upper = response.strip().upper()
     pattern = re.escape(letters)
     matches = re.findall(r"(?:answer\s*(?:is|:)\s*)([" + pattern + r"])\b", upper)
     if matches:
         return matches[-1]
-    loose = re.findall(r"\b([" + pattern + r"])\b", upper)
+    text = response.strip()
+    loose = [
+        m.group(1).upper()
+        for m in re.finditer(r"\b([" + pattern + pattern.lower() + r"])\b", text)
+        if m.group(1) != "a" or m.start() == 0 or text[max(0, m.start() - 1)] == "("
+    ]
     if loose:
         return loose[-1]
-    head = response.strip()[:1].upper()
+    head = text[:1].upper()
     return head if head and head in letters else ""
 
 
+def _canonical_number(raw: str) -> str:
+    """``1,234`` -> ``1234``, ``18.0`` -> ``18``, ``$18.50`` -> ``18.5``: the value, not the digits."""
+    value = Decimal(raw.replace(",", ""))
+    text = format(value.normalize(), "f")
+    return "0" if text in ("-0", "") else text
+
+
+def _numbers(text: str) -> list[str]:
+    return [
+        _canonical_number(m)
+        for m in re.findall(r"-?\d[\d,]*(?:\.\d+)?", text)
+        if re.search(r"\d", m)
+    ]
+
+
 def last_number(response: str) -> str:
-    numbers = re.findall(r"-?\d+\.?\d*", response)
-    return numbers[-1].replace(".", "") if numbers else ""
+    numbers = _numbers(response)
+    return numbers[-1] if numbers else ""
 
 
 def _as_list(value) -> list[str]:
@@ -85,22 +110,46 @@ def program(code: str, prompt: str, tests: str, entry_point: str) -> str:
     return f"{source}\n\n{tests}\n\ncheck({entry_point})\n"
 
 
-async def run_python(source: str) -> bool:
-    """Run ``source`` in a throw-away sandbox container; True when it exits 0."""
+def with_pass_marker(source: str, marker: str) -> str:
+    """The program ends by printing ``marker``: a reply that exits early (``sys.exit(0)``) never reaches it."""
+    return f"{source}print({marker!r})\n"
+
+
+class GraderInfraError(RuntimeError):
+    """The sandbox could not run the program (not a wrong answer): the item is an error, not a 0."""
+
+
+async def run_python(source: str, event: Event | None = None) -> bool:
+    """Run ``source`` in a throw-away sandbox container; True when it exits 0 and reaches its pass marker.
+    A cancelled run (``event``) stops the sandbox execution."""
     from .sandbox import files as cfiles
     from .sandbox.executor import get_executor
 
     executor = get_executor()
     manager = executor.manager
+    marker = "yunshu-pass-" + uuid.uuid4().hex
     container = manager.create(prefix="container", ttl_s=300)
     try:
-        cfiles.write_file(container, "main.py", source.encode())
-        result = await executor.bash(
-            container, "python3 main.py", timeout=_PY_TIMEOUT_S
+        cfiles.write_file(
+            container, "main.py", with_pass_marker(source, marker).encode()
         )
+        task = asyncio.ensure_future(
+            executor.bash(container, "python3 main.py", timeout=_PY_TIMEOUT_S)
+        )
+        while not task.done():
+            if event is not None and event.is_set():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+                raise GraderInfraError("run cancelled")
+            await asyncio.wait({task}, timeout=0.2)
+        result = task.result()
     finally:
         manager.delete(container.id)
-    return bool(result.ok and result.return_code == 0)
+    if not result.ok and result.error_code == "unavailable":
+        raise GraderInfraError(f"the sandbox could not run the program: {result.text}")
+    return bool(
+        result.ok and result.return_code == 0 and marker in (result.stdout or "")
+    )
 
 
 async def answer_match(
@@ -115,8 +164,8 @@ async def answer_match(
             == str(g["reference"]).upper()
         )
     elif extract == "last_number":
-        expected = re.findall(r"-?\d+", str(g["reference"]))
-        passed = bool(expected) and last_number(reply).replace(",", "") == expected[-1]
+        expected = _numbers(str(g["reference"]))
+        passed = bool(expected) and last_number(reply) == expected[-1]
     elif extract == "contains_any":
         text = reply.lower().strip()
         passed = any(
@@ -124,7 +173,8 @@ async def answer_match(
         )
     elif extract == "python_tests":
         passed = await run_python(
-            program(code_of(reply), g.get("prompt", ""), g["tests"], g["entry_point"])
+            program(code_of(reply), g.get("prompt", ""), g["tests"], g["entry_point"]),
+            event,
         )
     else:
         raise ConversationError(400, f"Unknown extract {extract!r}", "invalid_value")
