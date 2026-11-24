@@ -77,7 +77,7 @@ dependencies = [
     "mlx>=0.32.5.dev0",
     "mlx-lm>=0.32.2",
     # ── Model / Tokenizer ──
-    "transformers>=5.22.2",
+    "transformers>=5.24.1",
     "tokenizers>=0.23.2",
     "safetensors>=0.5.0",
     # greenlet: expert_stream.layer_major runs the prefill spans of one prompt as coroutines on ONE thread (the MLX
@@ -131,7 +131,7 @@ web-render = ["playwright>=1.48,<2"]
 vision = [
     # >=0.7.3: APC (semantic_extra_hash / resident_bytes) and speculative MTP,
     # both used by the Qwen3.5/3.8 VLM path.
-    "mlx-vlm>=0.7.12",
+    "mlx-vlm>=0.8.1",
     "Pillow>=10.0.0",
 ]
 # Audio: speech-to-text (ASR) + text-to-speech (TTS) via mlx-audio.
@@ -139,7 +139,7 @@ vision = [
 audio = [
     # Kokoro TTS text processing (mlx-audio imports it lazily; Apache-2.0, hexgrad/misaki).
     "misaki[en]>=0.9.4,<1",
-    "mlx-audio>=0.6.5",
+    "mlx-audio>=0.6.8",
     # Voice enrollment decodes recordings directly; mlx-audio no longer pulls this in.
     "soundfile>=0.12",
 ]
@@ -152,7 +152,7 @@ audio = [
 # to keep turn 2+ correct for text and speech input (2026-09-28), so the fork's
 # position_ids patch is gone.
 omni = [
-    "mlx-vlm>=0.7.12",
+    "mlx-vlm>=0.8.1",
     "torch>=2.1.0",
     "torchvision>=0.16.0",
     "Pillow>=10.0.0",

@@ -33,7 +33,7 @@ FIXED = "fixed"
 PER_HEAD_DIM = "per_head_dim"
 
 
-REVIEWED_MLX_VLM = ("0.7.10", "0.7.11", "0.7.12", "0.8.0")  # the mlx-vlm versions whose stock q/k norm was reviewed
+REVIEWED_MLX_VLM = ("0.7.10", "0.7.11", "0.7.12", "0.8.0", "0.8.1")  # the mlx-vlm versions whose stock q/k norm was reviewed
 
 
 def install_lossless_default() -> bool:

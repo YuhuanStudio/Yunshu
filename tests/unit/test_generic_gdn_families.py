@@ -9,6 +9,8 @@ import pytest
 
 SPEC_FAMILY_DIRS = {"qwen3_5", "qwen3_5_moe", "qwen4_exp"}  # packed layers (batch path)
 DECLARED_GENERIC_GDN = {
+    "bailing_hybrid",  # mlx-vlm 0.8.1: decision = keep stock (generic layer, own forward)
+    "sensenova_loop",  # mlx-vlm 0.8.1: decision = keep stock
     "glm5_next",
     "kimi_k3",
     "kimi_linear",

@@ -25,6 +25,9 @@ class _Tok:
     def convert_tokens_to_ids(self, name):
         return self._vocab.get(name, 50257)  # unk == eot
 
+    def convert_ids_to_tokens(self, token_id):  # the id round trip mlx-audio >= 0.6.8 uses
+        return next((n for n, i in self._vocab.items() if i == token_id), "<|endoftext|>")
+
 
 @pytest.fixture
 def whisper_restored(monkeypatch):
@@ -68,6 +71,9 @@ class _FakeQwen:
     _tokenizer = object()
     _feature_extractor = object()
     extract_language = qwen3.Qwen3ASRModel.extract_language
+
+    def _language_name(self, language):  # mlx-audio >= 0.6.8 normalises ISO codes first
+        return language
 
     def __init__(self):
         self.languages_seen = []

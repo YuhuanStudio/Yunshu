@@ -51,6 +51,7 @@ ACCEPTED_IGNORED = {
         "moderation": HOSTED,
         "image": "request-level image options (openai 3.50) for the hosted image_generation tool; none apply locally",
         "prompt": "stored prompt templates live on the hosted platform; KNOWN GAP",
+        "background_options": "options of hosted background responses (openai 3.58); background runs are not offered locally",
     },
     "messages": {
         "speed": "fast-mode tier of the hosted API",
@@ -69,6 +70,7 @@ ACCEPTED_IGNORED = {
         "fallback_credit_token": HOSTED,
         "fallbacks": "model fallback list of the hosted API",
         "speed": "fast-mode tier of the hosted API",
+        "billing_policy": HOSTED,
         "thread": "server-held conversation state of the hosted API (Threads); KNOWN GAP, clients resend history",
     },
     "completions": {},
