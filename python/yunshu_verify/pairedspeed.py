@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import concurrent.futures as cf
 import contextlib
+import hashlib
 import json
 import math
 import os
@@ -105,6 +106,7 @@ class Workload:
     size: int = 0
     max_pairs: int = 60
     tag: str = ""  # decode: a key of PROMPTS
+    min_pairs: int = 0  # 0: the default rule (``min_n``); a number: this many pairs before a decision (``--long-pairs``: the public bar's 10 on a long cell)
 
     @property
     def name(self) -> str:
@@ -163,21 +165,25 @@ def ttft_cell_est_s(tokens: Iterable[int], max_reps: int = 5) -> float:
 
 def min_n(w: Workload, group: int = 1) -> int:
     """Pairs (or arm swaps, when ``group`` > 1) before a decision."""
+    if w.min_pairs:
+        return -(-w.min_pairs // group)
     if is_long(w.size):
         return LONG_MIN_PAIRS if group == 1 else 2
     return MIN_PAIRS if group == 1 else MIN_GROUPS
 
 
-def plan_long(sizes: Iterable[int], resident: bool) -> dict:
+def plan_long(sizes: Iterable[int], resident: bool, pairs: int = 0) -> dict:
     """Budget and chunk of a run whose ``--ctx`` has a long target: enough for ``LONG_MIN_PAIRS`` blocks of every workload on both arms
-    (cold prefill twice per pair: the sample and its warm-up) plus the loads. Empty when no target is long."""
+    (cold prefill twice per pair: the sample and its warm-up) plus the loads; ``pairs`` replaces ``LONG_MIN_PAIRS`` (``--long-pairs``).
+    Empty when no target is long."""
     big = [s for s in sizes if is_long(s)]
     if not big:
         return {}
+    n = pairs or LONG_MIN_PAIRS
     per_block = sum(2 * 2 * s * PREFILL_S_PER_TOKEN for s in big)
-    loads = 2 if resident else 2 * LONG_MIN_PAIRS // LONG_CHUNK
+    loads = 2 if resident else 2 * n // LONG_CHUNK
     return {
-        "budget_s": round(LONG_MIN_PAIRS * per_block * 1.25 + loads * LOAD_S),
+        "budget_s": round(n * per_block * 1.25 + loads * LOAD_S),
         "chunk": LONG_CHUNK,
         "block_s": round(per_block),
     }
@@ -354,20 +360,20 @@ def default_workloads(
     decode_pairs: int = 60,
     bodies: Iterable[str] = (),
     resident: bool = True,
+    long_pairs: int = 0,
 ) -> list[Workload]:
+    """``long_pairs`` > 0: every long cell (32K+) takes exactly that many pairs (the public bar is 10), not the 4-5 of a developer run."""
     out = [Workload("decode", 0, decode_pairs, tag=t) for t in PROMPTS]
     for n in sizes:
+        lp = long_pairs if is_long(n) else 0
+        cap = (max(LONG_MAX_PAIRS, lp)) if is_long(n) else 0
         if resident or is_long(n):  # see SWAP_EXCLUDED
-            out.append(Workload("ttft_warm", n, LONG_MAX_PAIRS if is_long(n) else 80))
+            out.append(Workload("ttft_warm", n, cap or 80, min_pairs=lp))
         if (
             n >= PREFIX_MIN_TOKENS
         ):  # a hybrid model snapshots every 2048 tokens: a shorter prefix is not reusable with a new tail
-            out.append(Workload("ttft_prefix", n, LONG_MAX_PAIRS if is_long(n) else 40))
-        out.append(
-            Workload(
-                "ttft_cold", n, LONG_MAX_PAIRS if is_long(n) else 12 if n <= 2048 else 8
-            )
-        )
+            out.append(Workload("ttft_prefix", n, cap or 40, min_pairs=lp))
+        out.append(Workload("ttft_cold", n, cap or (12 if n <= 2048 else 8), min_pairs=lp))
     for b in bodies:  # real agent traffic: a recorded request cold (nonce) and its follow-up on a warm prefix
         out += [
             Workload("agentic_cold", 0, 8, tag=b),
@@ -782,12 +788,14 @@ class Sampler:
         workloads: list[Workload],
         decode_tokens: int = 128,
         bodies: dict[str, dict] | None = None,
+        nonce: str | None = None,
     ):
         self.client, self.model, self.decode_tokens = client, model, decode_tokens
         self.bodies = bodies or {}
         self.warm: dict[int, str] = {}
         self.conc: dict[tuple[int, int], str] = {}
-        self.nonce = uuid.uuid4().hex[:8]
+        # the warm / prefix prompts carry this nonce: BOTH ARMS MUST GET THE SAME ONE (see ``residency_nonce``)
+        self.nonce = nonce or uuid.uuid4().hex[:8]
         self.n = 0
         ask(client, model, "Say hello in one short sentence.", 8)  # warm-up, discarded
         ask(client, model, COUNT_PROMPT, 16)
@@ -1359,6 +1367,14 @@ class Lazy:
         return cast("dict[str, Any]", self._sampler.sample(w, nonce))
 
 
+def residency_nonce(run_id: str, start_index: int) -> str:
+    """The nonce of a server residency's warm / prefix prompts, the same for both arms. A per-arm random nonce changed the prompt's token count
+    (digits and letters of a hex string tokenise to 4-8 tokens), so the warm prompt's length against the engine's 64-aligned checkpoint grid, and
+    with it the number of 64-token tail pieces prefilled (27B: +50 ms each), differed between the arms for a whole residency: an A/A showed
+    ttft_prefix@8k medians 145 vs 195 ms and ttft_warm@8k 20 vs 27 ms (per-residency sd 13-18 %, the 40 % INCONCLUSIVE A/A cells)."""
+    return hashlib.sha1(f"{run_id}:{start_index}".encode()).hexdigest()[:8]
+
+
 def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=None) -> None:
     """The queue job: both arms' servers (resident together, or one at a time when ``spec["resident"]`` is false), the paired blocks, one
     ``result`` event with the rows and the verdict. ``spec``: model_dir, arms [{name, tree, env, proc_env, python}], workloads, tol_pct,
@@ -1375,10 +1391,12 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=None) -> 
     arms_spec = {a["name"]: a for a in spec["arms"]}
     servers: list = []
     started = [0]  # server starts so far: every start has its own log file
+    per_arm: dict[str, int] = {}  # starts of each arm: the n-th start of both arms is one residency and shares its nonce
 
     def start(name: str):
         a = arms_spec[name]
         started[0] += 1
+        per_arm[name] = per_arm.get(name, 0) + 1
         log = Path(spec["log_dir"]) / f"{spec['run_id']}_{name}_{started[0]}.log"
         srv = factory(
             Path(spec["model_dir"]),
@@ -1405,6 +1423,7 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=None) -> 
             workloads,
             int(spec.get("decode_tokens", 128)),
             agent_bodies(spec.get("bodies_dir")),
+            nonce=residency_nonce(str(spec.get("run_id", "")), per_arm[name]),
         )
 
     arms: dict

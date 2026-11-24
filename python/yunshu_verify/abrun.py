@@ -537,7 +537,7 @@ def ab_args(**kw):
     from types import SimpleNamespace
 
     d = dict(
-        base=None, cand=None, model=None, suite=None, quick=False, label="ab", env=[], cand_env=[], base_env=[], reps=3, speed_tol=None, ctx=None,
+        base=None, cand=None, model=None, suite=None, quick=False, label="ab", env=[], cand_env=[], base_env=[], reps=3, speed_tol=None, ctx=None, long_pairs=0,
         no_spec_off=False, base_not_ancestor_ok=False, priority=3, budget_min=None, detach=False, models_dir=None, results=None, no_snapshot=True,
         followup_drift_ok=False, input_change_ok=False, arith_change_ok=False, spec_mode_change_ok=False, engaged=[], mmlu_n=None,
         quality_thinking=False, probe_ms_tol=None,

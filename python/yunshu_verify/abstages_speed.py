@@ -244,8 +244,9 @@ class SpeedStages(StageHost):
         loads = (
             1 + 2 * (ps.RESIDENCIES - 1) if self.resident() else 4
         )  # every residency restart loads both arms
+        long_pairs = int(getattr(self.a, "long_pairs", 0) or 0)
         plan = ps.plan_long(
-            sizes, self.resident()
+            sizes, self.resident(), long_pairs
         )  # a 32K+ target: budget, chunk and timeout from the prefill cost, not the short-prompt constants
         budget = (
             float(self.a.budget_min) * 60
@@ -268,6 +269,7 @@ class SpeedStages(StageHost):
                         sizes,
                         bodies=sorted(ps.agent_bodies()),
                         resident=self.resident(),
+                        long_pairs=long_pairs,
                     )
                 )
                 if w.kind not in (getattr(self.a, "skip_ttft_prefill", None) or ())

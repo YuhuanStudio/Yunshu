@@ -222,6 +222,26 @@ def main(argv: list[str] | None = None) -> int:
         "--no-base-cache", action="store_true", help="measure the base live"
     )
     re_.set_defaults(fn=C.cmd_refequiv)
+    ct_ = sub.add_parser(
+        "contracts",
+        help="the per-block performance contract: dispatches, GPU time, bytes and roofline share per model, checked against docs/reports/BLOCK_CONTRACTS.json",
+    )
+    ct_.add_argument("--model", action="append", help="catalog model id (default: every contract row)")
+    ct_.add_argument("--tree", default="main", help="git ref or checkout to measure (pinned to its commit)")
+    ct_.add_argument("--write", action="store_true", help="re-baseline the file from this capture (say why in the commit)")
+    ct_.add_argument("--harvest", action="store_true", help="read the captures of a pinned commit that finished jobs already wrote (<results>/contracts/<commit>/), submit nothing")
+    ct_.add_argument("--priority", type=int, default=-1)
+    ct_.add_argument("--models-dir")
+    ct_.add_argument("--results")
+    ct_.set_defaults(fn=C.cmd_contracts)
+    hp = sub.add_parser(
+        "hol-probe",
+        help="head-of-line probe: the longest stall of a streaming 27B decode while an image / TTS / rerank / ASR request runs (one gpuq job)",
+    )
+    hp.add_argument("--priority", type=int, default=-1)
+    hp.add_argument("--models-dir")
+    hp.add_argument("--results")
+    hp.set_defaults(fn=C.cmd_hol_probe)
     ni = sub.add_parser(
         "nightly",
         help="the nightly tier over the catalog's nightly models, idle-gated, inside a GPU budget",
@@ -315,6 +335,12 @@ def main(argv: list[str] | None = None) -> int:
         "--speed-tol", type=float, help="percent regression tolerance (default 2)"
     )
     ab_.add_argument("--ctx", help="TTFT sizes in tokens, e.g. 1024,8192")
+    ab_.add_argument(
+        "--long-pairs",
+        type=int,
+        default=0,
+        help="pairs of every long (32K+) TTFT cell: the public bar needs 10 (a developer run takes 4-5; a 128K cold prefill is minutes)",
+    )
     ab_.add_argument(
         "--conc-streams",
         help="conc stage: simultaneous stream counts, e.g. 1,2,4,8 (default 1,2)",

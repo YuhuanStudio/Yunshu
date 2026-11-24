@@ -428,7 +428,7 @@ def run_gate(
             "zsh",
             str(repo / "scripts/release/gate.sh"),
         ]
-        label = f"{label_prefix}-gate-{commit[:8]}-{name}-{int(now()) % 100000}"
+        label = f"{label_prefix}-gate-{commit[:8]}-{name}-t{int(now()) % 100000 + 10000}"
         jid = gq.submit(
             label,
             argv,
@@ -438,6 +438,7 @@ def run_gate(
             priority=priority,
             cwd=repo,
             quiet=name == "serve-27b",
+            supersede=True,  # a newer head of the same gate stage on this line replaces the older one that has not started (MS-139: stale heads started)
         )
         rd.append(name, {"ev": "cell_submitted", "cell": name, "job": jid})
         log(f"gate {name}: job {jid}")

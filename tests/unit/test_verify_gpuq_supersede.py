@@ -69,3 +69,40 @@ def test_a_gate_submit_passes_the_gate_flag(tmp_path):
     finally:
         subprocess.run = real
     assert "--gate" in out[0] and out[0].index("--gate") < out[0].index("--")
+
+
+def test_the_gate_stamp_is_not_part_of_the_supersede_key():
+    a = gpuq.supersede_key("rel-gate-1a2b3c4d-serve-27b-t54321")
+    b = gpuq.supersede_key("rel-gate-9f8e7d6c-serve-27b-t10002")
+    assert a == b == "rel-gate-serve-27b"
+    assert gpuq.supersede_key("rel-gate-9f8e7d6c-apc-t10002") != a  # another stage
+
+
+def test_a_job_from_a_pinned_snapshot_is_matched_by_its_line_not_its_cwd(tmp_path):
+    q = gpuq.Gpuq(binary="true", jobs_dir=tmp_path)
+    label = "rel-gate-1a2b3c4d-serve-27b-t54321"
+
+    def job(jid, line, cwd):
+        (tmp_path / f"{jid}.json").write_text(
+            json.dumps({"id": jid, "label": f"rel-gate-aaaaaaaa-serve-27b-t{jid}", "cwd": cwd, "state": "pending", "env": {gpuq.LINE_ENV: line} if line else {}})
+        )
+
+    job("11111", "line-a", "/snap/old")  # the same line, another tree: replaced
+    job("22222", "line-b", "/snap/old")  # another line: kept
+    job("33333", "", "/wt/a")  # an old job with no line: matched by cwd
+    job("44444", "", "/wt/other")  # no line, another cwd: kept
+    assert q.superseded_by(label, "/wt/a", "new", "line-a") == ["11111", "33333"]
+    assert q.superseded_by(label, "/wt/a", "new", "") == ["33333"]  # a submitter that cannot name its line keeps the cwd rule
+
+
+def test_a_supersede_submit_records_its_line_in_the_job_env(tmp_path, monkeypatch):
+    import subprocess
+
+    seen = []
+    monkeypatch.setattr(gpuq, "current_line", lambda: "line-a")
+    real = subprocess.run
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **k: seen.append(k.get("env")) or real(["/bin/echo", "jid"], **{**k, "env": None}))
+    q = gpuq.Gpuq(binary="/bin/echo", jobs_dir=tmp_path)
+    q.submit("l-aaaaaaa", ["x"], timeout_min=30, mem_gb=1, supersede=True)
+    q.submit("l", ["x"], timeout_min=30, mem_gb=1)
+    assert seen[0][gpuq.LINE_ENV] == "line-a" and seen[1] is None

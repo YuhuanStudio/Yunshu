@@ -10,7 +10,7 @@
 # must be mounted at 02:30, or launchd cannot open the log and the job does not start).
 set -euo pipefail
 
-LABEL=com.yunshu.verify-nightly
+LABEL="${VERIFY_LAUNCHD_LABEL:-com.yunshu.verify-nightly}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
 TEMPLATE="$HERE/launchd/$LABEL.plist.template"

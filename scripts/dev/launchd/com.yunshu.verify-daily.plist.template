@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Template: scripts/dev/verify-nightly-install renders @REPO@ (the checkout that runs the nightly tier) and loads it.
+     Every hour (and at load, so a reboot or a sleep misses nothing) `python -m yunshu_verify.daily run`: it submits the day's idle-admitted (gpuq priority -1) 27B and Flash-Next A/A scoreboard runs
+     unless one is already running or decided (flock + live-pid check: never stacks), resumes a run a reboot killed, and writes the finished days' tables to <results>/daily/<day>.md. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.yunshu.verify-daily</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>@REPO@/.venv/bin/python</string>
+        <string>-m</string>
+        <string>yunshu_verify.daily</string>
+        <string>run</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>@REPO@</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>@REPO@/.venv/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+        <key>PYTHONPATH</key>
+        <string>@REPO@/python</string>
+        <key>GPUQ_DIR</key>
+        <string>/Volumes/P5Plus/yunshu-gpuq</string>
+        <key>YUNSHU_VERIFY_RESULTS</key>
+        <string>/Volumes/P5Plus/yunshu-build/verify-results</string>
+    </dict>
+    <key>StartInterval</key>
+    <integer>3600</integer>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>StandardOutPath</key>
+    <string>/Volumes/P5Plus/yunshu-build/verify-results/daily.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Volumes/P5Plus/yunshu-build/verify-results/daily.log</string>
+    <key>ProcessType</key>
+    <string>Background</string>
+</dict>
+</plist>

@@ -577,3 +577,63 @@ def test_the_floor_still_applies_when_the_whole_interval_is_below_it():
     cand = [0.21] * 20
     row = ps.summarize(WARM, base, cand, 2.0)
     assert row["verdict"] == "ok", row
+
+
+def test_both_arms_of_a_residency_share_the_prompt_nonce(tmp_path, monkeypatch):
+    """A per-arm random nonce made the warm / prefix prompts differ in token count between the arms, so a whole residency's medians differed by
+    tail pieces (A/A ttft_prefix@8k 145 vs 195 ms): the nonce is a function of the run and the residency, never of the arm."""
+    made = []
+
+    class Srv:
+        def __init__(self, *a, **k):
+            self.model_id, self.effective = "m", None
+
+        def wait_ready(self):
+            return 0.0
+
+        def client(self):
+            return object()
+
+        def stop(self):
+            pass
+
+    class Rec:
+        def __init__(self, client, model, workloads, decode_tokens, bodies, nonce=None):
+            made.append(nonce)
+
+    monkeypatch.setattr(ps, "Sampler", Rec)
+    monkeypatch.setattr(ps, "agent_bodies", lambda d: {})
+    monkeypatch.setattr(ps, "overall", lambda rows: ("PASS", []))
+
+    def fake_run_pairs(arms, workloads, *, reload=None, **kw):
+        reload()  # a second residency, the load order reversed
+        return ps.Run(), []
+
+    monkeypatch.setattr(ps, "run_pairs", fake_run_pairs)
+    spec = {
+        "model_dir": str(tmp_path), "arms": [{"name": "base", "tree": None}, {"name": "cand", "tree": None}], "workloads": [],
+        "run_id": "r1", "log_dir": str(tmp_path), "resident": True,
+    }  # fmt: skip
+    ps.worker(spec, lambda ev: None, server_factory=Srv)
+    assert len(made) == 4 and made[0] == made[1] and made[2] == made[3] and made[0] != made[2]
+    assert all(n and len(n) == 8 for n in made)
+    assert ps.residency_nonce("r1", 1) != ps.residency_nonce("r2", 1)
+
+
+def test_long_pairs_raise_the_floor_and_the_cap_of_the_long_cells_only():
+    ws = ps.default_workloads([1024, 32768, 131072], long_pairs=10)
+    long_ = [w for w in ws if ps.is_long(w.size)]
+    short = [w for w in ws if w.kind != "decode" and not ps.is_long(w.size)]
+    assert long_ and all(w.min_pairs == 10 and w.max_pairs == 10 for w in long_)
+    assert short and all(w.min_pairs == 0 for w in short)
+    assert all(ps.min_n(w) == 10 and ps.min_n(w, 2) == 5 for w in long_)  # arm swaps of 2 blocks: 5 swaps = 10 pairs
+    dev = ps.default_workloads([131072])
+    assert all(ps.min_n(w) == ps.LONG_MIN_PAIRS and w.max_pairs == ps.LONG_MAX_PAIRS for w in dev if w.size)
+    assert ps.plan_long([131072], True, 10)["budget_s"] > 2 * ps.plan_long([131072], True)["budget_s"] - 600
+
+
+def test_the_daily_command_asks_for_the_bars_pairs_on_long_cells():
+    from yunshu_verify import daily
+
+    cmd = daily.argv("27b", "20261125")
+    assert cmd[cmd.index("--long-pairs") + 1] == "10"

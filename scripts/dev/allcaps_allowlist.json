@@ -573,5 +573,19 @@
  "yunshu_gateway/routers/mcp.py:MCP_MAX_TOKENS": "protocol bound: an MCP tool call is not a bulk generation route",
  "yunshu_gateway/sandbox/supervisor.py:LAUNCH_FAILED": "wire marker: the rlimit launcher's stderr line when the command cannot be executed",
  "yunshu_gateway/sandbox/supervisor.py:DISK_SAMPLE_S": "safety bound: how often the container disk quota is sampled (a tree walk)",
- "yunshu_gateway/server_tools/research/politeness.py:MAX_HOSTS": "safety bound: origin admission table size (idle origins are evicted past it)"
+ "yunshu_gateway/server_tools/research/politeness.py:MAX_HOSTS": "safety bound: origin admission table size (idle origins are evicted past it)",
+ "yunshu_verify/daily.py:MAX_ATTEMPTS": "verification-tool constant (a probe / scheduler knob of yunshu_verify, not an engine tuning setting)",
+ "yunshu_verify/daily.py:FRESH_S": "verification-tool constant (a probe / scheduler knob of yunshu_verify, not an engine tuning setting)",
+ "yunshu_verify/gpuq.py:LINE_ENV": "verification-tool constant (a probe / scheduler knob of yunshu_verify, not an engine tuning setting)",
+ "yunshu_verify/hol.py:CHAT_TOKENS": "verification-tool constant (a probe / scheduler knob of yunshu_verify, not an engine tuning setting)",
+ "yunshu_verify/hol.py:FIRE_AFTER_S": "verification-tool constant (a probe / scheduler knob of yunshu_verify, not an engine tuning setting)",
+ "yunshu_verify/hol.py:TAIL_S": "verification-tool constant (a probe / scheduler knob of yunshu_verify, not an engine tuning setting)",
+ "yunshu_verify/hol.py:REPS": "verification-tool constant (a probe / scheduler knob of yunshu_verify, not an engine tuning setting)",
+ "yunshu_verify/hol.py:STEPS": "verification-tool constant (a probe / scheduler knob of yunshu_verify, not an engine tuning setting)",
+ "yunshu_verify/hol.py:RERANK_DOCS": "verification-tool constant (a probe / scheduler knob of yunshu_verify, not an engine tuning setting)",
+ "yunshu_verify/hol.py:ASR_SECONDS": "verification-tool constant (a probe / scheduler knob of yunshu_verify, not an engine tuning setting)",
+ "yunshu_verify/refequiv/contracts.py:SCHEMA": "verification-tool constant (a probe / scheduler knob of yunshu_verify, not an engine tuning setting)",
+ "yunshu_verify/refequiv/contracts.py:DISPATCH_SLACK": "verification-tool constant (a probe / scheduler knob of yunshu_verify, not an engine tuning setting)",
+ "yunshu_verify/refequiv/contracts.py:GPU_TOL_PCT": "verification-tool constant (a probe / scheduler knob of yunshu_verify, not an engine tuning setting)",
+ "yunshu_verify/refequiv/contracts.py:BYTES_TOL_PCT": "verification-tool constant (a probe / scheduler knob of yunshu_verify, not an engine tuning setting)"
 }

@@ -4,6 +4,7 @@ append-only log (T0)."""
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -54,7 +55,7 @@ def test_run_submits_only_models_without_a_record_for_the_day(tmp_path):
         json.dumps({"overall": "PASS"})
     )
     got = daily.run(tmp_path, "20261125", dry=True)
-    assert "27b: already measured" in got[0] and "fn: would run" in got[1]
+    assert "27b: skipped, already measured" in got[0] and "fn: would run" in got[1]
     (tmp_path / "ab" / "daily-20261125-27b-abc" / "verdict.json").write_text(
         json.dumps({"overall": "INFRA_ERROR"})
     )
@@ -113,3 +114,66 @@ def test_the_command_parses_with_the_real_ab_parser(monkeypatch):
         and a.ctx == daily.RUN["ctx"]
         and a.conc_streams == "1,8"
     )
+
+
+def _run_dir(root, day, key, state=None, verdict_overall=None, name="abc"):
+    d = root / "ab" / f"daily-{day}-{key}-{name}"
+    d.mkdir(parents=True)
+    (d / "ab.log").write_text("x")
+    if state is not None:
+        (d / "state.json").write_text(json.dumps(state))
+    if verdict_overall:
+        (d / "verdict.json").write_text(json.dumps({"overall": verdict_overall}))
+    return d
+
+
+def test_a_live_run_blocks_resubmission_even_from_an_earlier_day(tmp_path):
+    # a p-1 run can wait in the gpuq queue for a day: tomorrow's tick must not stack a second one
+    _run_dir(tmp_path, "20261124", "27b", state={"pid": os.getpid()})
+    ok, why = daily.verdict_for(tmp_path, "20261125", "27b")
+    assert not ok and "already running" in why
+    assert daily.verdict_for(tmp_path, "20261125", "fn")[0]
+
+
+def test_a_dead_run_is_resubmitted_a_bounded_number_of_times(tmp_path):
+    # a reboot kills the detached process: the next tick resumes it (same label and commit, same directory)
+    dead = os.getpid() + 7_000_000
+    _run_dir(tmp_path, "20261125", "27b", state={"pid": dead}, name="a1")
+    ok, why = daily.verdict_for(tmp_path, "20261125", "27b")
+    assert ok and "resumes" in why
+    _run_dir(tmp_path, "20261125", "27b", verdict_overall="INFRA_ERROR", name="a2")
+    ok, why = daily.verdict_for(tmp_path, "20261125", "27b")
+    assert not ok and "a person looks" in why
+
+
+def test_a_run_dir_without_state_is_running_only_while_fresh(tmp_path):
+    d = _run_dir(tmp_path, "20261125", "fn")
+    assert daily.run_state(d, d.stat().st_mtime + 5) == "running"
+    assert daily.run_state(d, d.stat().st_mtime + 2 * daily.FRESH_S + 3600) == "dead"
+
+
+def test_run_takes_a_lock_and_writes_the_table_of_a_settled_day(tmp_path, monkeypatch):
+    st = ResultStore(tmp_path)
+    runs.ingest_ab(
+        st.db,
+        verdict("r1", "daily-20261124-27b-x", "qwen3.8-27b-oq4e-mtp", [pair("decode:prose", 20, 1.0, 78.0, 80.0)]),
+        env=CLEAN, env_source="live",
+    )  # fmt: skip
+    st.db.commit()
+    _run_dir(tmp_path, "20261124", "27b", verdict_overall="PASS", name="x")
+    for key in daily.MODELS:  # both models are blocked today so nothing is submitted
+        _run_dir(tmp_path, "20261125", key, state={"pid": os.getpid()}, name="live")
+    monkeypatch.setattr(daily.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(AssertionError("submitted")))
+    out = daily.run(tmp_path, "20261125")
+    assert any("table written" in o for o in out)
+    assert "| decode:prose |" in (tmp_path / "daily" / "20261124.md").read_text()
+    assert not any("table written" in o for o in daily.run(tmp_path, "20261125"))  # written once
+
+
+def test_the_launchd_agent_renders_and_runs_the_idempotent_command():
+    import subprocess
+
+    root = Path(__file__).resolve().parents[2]
+    out = subprocess.run([str(root / "scripts/dev/verify-daily-install")], capture_output=True, text=True, check=True).stdout
+    assert "com.yunshu.verify-daily" in out and "yunshu_verify.daily" in out and "<integer>3600</integer>" in out
+    assert "@REPO@" not in out and "(dry run" in out

@@ -59,13 +59,24 @@ def gpuq_dir() -> Path:
     raise InfraError("GPUQ_DIR is not set")
 
 
-_SHA = re.compile(r"^[0-9a-f]{7,12}$")
+_SHA = re.compile(r"^(?:[0-9a-f]{7,12}|t\d{5,})$")  # a commit sha, or a submission stamp ``t<seconds>`` (the gate's unique suffix)
+LINE_ENV = "YV_LINE"  # the submitting checkout's branch, recorded in the job's env: a job from a pinned tree / snapshot still names its line
 
 
 def supersede_key(label: str) -> str:
-    """A label without its commit shas (7-12 hex characters): the same gate of the same model on another head has the same key.
+    """A label without its commit shas (7-12 hex characters) and submission stamps: the same gate of the same model on another head has the same key.
     Config hashes (6 characters) stay in it, so a different configuration is a different gate."""
     return "-".join(t for t in label.split("-") if not _SHA.match(t))
+
+
+def current_line() -> str:
+    """The branch of the harness checkout that submits (the line these jobs belong to); "" when it is not a git checkout or HEAD is detached."""
+    try:
+        r = subprocess.run(["git", "-C", str(REPO_ROOT), "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    b = r.stdout.strip() if r.returncode == 0 else ""
+    return "" if b == "HEAD" else b
 
 
 class Gpuq:
@@ -130,8 +141,9 @@ class Gpuq:
             if expect_complete:
                 cmd.append("--expect-complete")
         cmd += ["--", *argv]
+        line = current_line() if supersede else ""
         r = subprocess.run(
-            cmd, capture_output=True, text=True, cwd=str(cwd) if cwd else None
+            cmd, capture_output=True, text=True, cwd=str(cwd) if cwd else None, env={**os.environ, LINE_ENV: line} if line else None,
         )
         text = (r.stdout + r.stderr).strip()
         if r.returncode != 0:
@@ -141,12 +153,14 @@ class Gpuq:
             raise InfraError(f"gpuq submit printed no job id: {text[-300:]}")
         jid = ids[-1].split()[-1]
         if supersede:
-            for old in self.superseded_by(label, str(cwd) if cwd else os.getcwd(), jid):
+            for old in self.superseded_by(label, str(cwd) if cwd else os.getcwd(), jid, line):
                 self.cancel(old)
         return jid
 
-    def superseded_by(self, label: str, cwd: str, new_id: str = "") -> list[str]:
-        """Ids of the queued, not yet started jobs that ``label`` (submitted from ``cwd``) replaces."""
+    def superseded_by(self, label: str, cwd: str, new_id: str = "", line: str = "") -> list[str]:
+        """Ids of the queued, not yet started jobs that ``label`` (submitted from ``cwd`` on branch ``line``) replaces. A job that recorded its line
+        (``YV_LINE`` in its env) is matched by line, so a pinned snapshot tree of an older head (another cwd) is still the same line's; an older job
+        without one is matched by cwd as before."""
         key, out = supersede_key(label), []
         for f in sorted(self.jobs_dir.glob("*.json")):
             try:
@@ -155,11 +169,9 @@ class Gpuq:
                 continue
             if d.get("id") == new_id or d.get("state") in TERMINAL or d.get("started"):
                 continue
-            if (
-                d.get("label") != label
-                and supersede_key(d.get("label", "")) == key
-                and d.get("cwd") == cwd
-            ):
+            theirs = (d.get("env") or {}).get(LINE_ENV) if isinstance(d.get("env"), dict) else None
+            same_line = (theirs == line) if (line and theirs) else d.get("cwd") == cwd
+            if d.get("label") != label and supersede_key(d.get("label", "")) == key and same_line:
                 out.append(d["id"])
         return out
 

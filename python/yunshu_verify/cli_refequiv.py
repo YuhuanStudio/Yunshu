@@ -236,3 +236,95 @@ def cmd_cold_ab(a) -> int:
     print(json.dumps(ev, indent=1, sort_keys=True))
     print(f"run {run_id}: {verdict}, gpu {gpu_s / 60:.1f} min")
     return 0 if verdict == "PASS" else 1
+
+
+def cmd_contracts(a) -> int:
+    """MS-138: capture the per-block performance contract rows (one gpuq job per model and mode, one op per command buffer) and check them against
+    docs/reports/BLOCK_CONTRACTS.json (--check, the default) or re-baseline the file from them (--write)."""
+    from .refequiv import contracts as ct
+    from .refequiv.runner import serial_needed, streamed_footprint  # noqa: F401
+
+    path = REPO_ROOT / "docs" / "reports" / "BLOCK_CONTRACTS.json"
+    doc = ct.load(path) if path.exists() else {"schema": ct.SCHEMA, "rows": {}}
+    wanted = [(m, mode) for m, mode in ct.ROWS if not a.model or m in a.model]
+    if not wanted:
+        print(f"contracts: no row for {a.model}; rows: {sorted({m for m, _ in ct.ROWS})}", file=sys.stderr)
+        return 2
+    try:
+        arm = abrun.resolve_arm("cand", a.tree, pin=True)
+        target.preflight_tree(arm.path, arm.python)
+    except abrun.InfraError as exc:
+        print(f"contracts: {exc}", file=sys.stderr)
+        return 2
+    if queue.TREE is None:
+        queue.TREE = queue.snapshot_tree()
+    outdir = Path(a.results or default_root()) / "contracts" / arm.commit[:8]
+    outdir.mkdir(parents=True, exist_ok=True)
+    g = Gpuq()
+    jobs = []
+    for mid, mode in wanted:
+        if a.harvest:  # captures a finished job already wrote (its submitting command died): read, never resubmit
+            jobs.append((mid, mode, None, outdir / f"{mid}-{mode}.json"))
+            continue
+        entry = session.catalog_entry(mid)
+        model_dir = next((d / entry["dir"] for d in session.model_dirs(a.models_dir) if (d / entry["dir"]).exists()), None)
+        if model_dir is None:
+            print(f"contracts: {mid}: checkpoint {entry['dir']} not found", file=sys.stderr)
+            continue
+        mem, env = streamed_footprint(entry)
+        out = outdir / f"{mid}-{mode}.json"
+        out.unlink(missing_ok=True)
+        argv = [sys.executable, "-m", "yunshu_verify.refequiv.contracts", "--tree", str(arm.path), "--model", str(model_dir), "--mode", mode, "--out", str(out)]
+        jid = g.submit(f"verify2-contracts-{mid}-{mode}-{arm.commit[:7]}", ["env", f"PYTHONPATH={queue.TREE}/python", *[f"{k}={v}" for k, v in env.items()], *argv],
+                       timeout_min=int(entry.get("refequiv_timeout_min") or 25), mem_gb=mem, priority=a.priority, quiet=True, supersede=True)  # fmt: skip
+        print(f"contracts {mid} {mode}: gpuq job {jid}", flush=True)
+        jobs.append((mid, mode, jid, out))
+    bad = 0
+    for mid, mode, jid, out in jobs:
+        if jid:
+            g.wait(jid)
+        if not out.exists():
+            print(f"{mid}:{mode}: no capture written", file=sys.stderr)
+            bad += 1
+            continue
+        row = json.loads(out.read_text())
+        k = ct.key(mid, mode)
+        if a.write:
+            doc["rows"][k] = ct.baseline(row, arm.commit)
+            print(f"{k}: baselined at {arm.commit[:8]} ({row['decode']['dispatches']} decode dispatches)")
+        elif k not in doc["rows"]:
+            print(f"{k}: no contract row yet (run with --write)")
+            bad += 1
+        else:
+            why = ct.check(doc["rows"][k], row)
+            print(f"{k}: {'FAIL ' + '; '.join(why) if why else 'holds'}")
+            bad += bool(why)
+    if a.write:
+        doc["schema"] = ct.SCHEMA
+        path.write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n")
+        print(f"wrote {path}")
+    return 1 if bad else 0
+
+
+def cmd_hol_probe(a) -> int:
+    """MS-137: the head-of-line probe as one gpuq job (the 27B and one model of every other modality on one server)."""
+    from . import hol
+
+    out = Path(a.results or default_root()) / "hol" / f"{time.strftime('%Y%m%d-%H%M%S')}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if queue.TREE is None:
+        queue.TREE = queue.snapshot_tree()
+    g = Gpuq()
+    entry = session.catalog_entry("qwen3.8-27b-oq4e-mtp")
+    argv = [sys.executable, "-m", "yunshu_verify.hol", "--out", str(out), *(["--models-dir", a.models_dir] if a.models_dir else [])]
+    jid = g.submit(f"verify2-hol-probe-{out.stem}", ["env", f"PYTHONPATH={queue.TREE}/python", *argv], timeout_min=60,
+                   mem_gb=float(entry.get("mem_gb", 46)) + 30, priority=a.priority, quiet=True, supersede=True)  # fmt: skip
+    print(f"hol-probe: gpuq job {jid}", flush=True)
+    job = g.wait(jid)
+    print(g.log_tail(jid, 30))
+    if not out.exists():
+        print(f"no result written ({job.state} rc={job.rc})", file=sys.stderr)
+        return 2
+    res = json.loads(out.read_text())
+    print(hol.describe(res))
+    return 1 if res.get("failures") else 0
