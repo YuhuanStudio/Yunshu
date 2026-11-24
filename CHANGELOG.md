@@ -181,6 +181,7 @@ patch release collects them.
 
 ### Fixed
 
+- GLM-OCR and other mRoPE vision models on the generic layer no longer fail on an image prompt longer than the prefill chunk (a 2048 px page, 5334 prompt tokens: "shape mismatch (3,5334) into (3,2048)"): the position index of the whole prompt is built once and sliced per chunk.
 - `/v1/messages` stop sequences come from the engine (which already trims the string and counts exactly): with several `stop_sequences` the response `stop_sequence` names the one that fired (it was `null`), and streamed `output_tokens` is the engine's exact count, as on the OpenAI routes; the gateway-side stop scan is deleted.
 - A `response_format` JSON schema (and regex / choice / grammar) on Gemma 3 no longer answers HTTP 500 "Invalid buffer size": its tokenizer has one id more than the model head (262145 against 262144 logits) and the constraint mask is now built at the tokenizer width and cut to the head.
 - `/v1/responses` non-streaming `logprobs` were never returned (the engine result was read as an object); `tool_choice: "none"` no longer shows raw `<tool_call>` markup in the reply on chat streams or on Responses (stream and not); `n > 1` with `stream` on Responses is documented as a 400. A Gemini `?key=` is masked in the server's access log.

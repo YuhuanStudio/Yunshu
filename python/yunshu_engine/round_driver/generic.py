@@ -429,6 +429,16 @@ def prefill(
         else:
             seed_media_rope(lm, row, feats)
     n = len(row.req.ids)
+    if (
+        start == 0
+        and end < n
+        and not row.state.saved
+        and getattr(row.req, "media", False)
+    ):
+        # A media prompt that does not fit one call: the model's own forward would number its first chunk from the
+        # chunk's ids with the WHOLE prompt's image grid (mismatch for any mRoPE VLM past the chunk size). The
+        # index of the whole prompt is built once here and the model slices it per chunk by the cache offset.
+        seed_media_rope(lm, row, feats)
     final = end == n
     stop = end - 1 if final else end
     taps = tap_ids(row)
