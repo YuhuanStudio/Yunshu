@@ -240,7 +240,7 @@ def test_branch_check_mutants_are_caught() -> None:
 KERNEL_ALLOW: dict[str, tuple[int, str]] = {
     "yunshu_engine/kernels/attn_prefill.py": (1, "PATCH: imports mlx_vlm.models.qwen3_5 whose attention it replaces"),
     "yunshu_engine/kernels/batch_invariant.py": (3, "PATCH+OWN: mlx_vlm.models.qwen3_5 import and the Qwen3_5BatchInvariantForward class"),
-    "yunshu_engine/kernels/gdn_prefill.py": (4, "PATCH: the Qwen3.5 GDN prefill forward and its advance_lengths helper from mlx_vlm"),
+    "yunshu_engine/kernels/gdn_prefill.py": (1, "PATCH: the Qwen3.5 GDN prefill helper import from mlx_vlm (the forward moved to blocks/gdn_split.py in own6)"),
     "yunshu_engine/kernels/gdn_qk_eps.py": (6, "PATCH: Qwen3_5GatedDeltaNet is the class whose q/k epsilon it patches"),
     "yunshu_engine/kernels/hc_rows.py": (1, "PATCH: mlx_vlm.models.deepseek_v4 hyper-connection module"),
     "yunshu_engine/kernels/lane_layers.py": (2, "PATCH+OWN: the Qwen3.5 speculative verifier import and the batch-invariant forward class"),
@@ -257,6 +257,7 @@ KERNEL_ALLOW: dict[str, tuple[int, str]] = {
     "yunshu_engine/kernels/variants.py": (1, "DATA: a pin string naming arch/qwen4/kernels/qsa_sparse_prefill.py::ready"),
     "yunshu_engine/blocks/catalog.py": (14, "DATA: the block catalog lists which families bind each block"),
     "yunshu_engine/blocks/gdn_window.py": (1, "PATCH: imports mlx_vlm.models.qwen3_5"),
+    "yunshu_engine/blocks/gdn_split.py": (3, "OWN: the owned split-prefill GDN body imports mlx_vlm.models.qwen3_5 language helpers (Qwen3.5 / Flash-Next share the GatedDeltaNet class)"),
     "yunshu_engine/blocks/kv.py": (2, "PATCH+OWN: mlx_vlm.models.qwen3_5 import and the batch-invariant forward class"),
 }
 # Family-name BRANCHES (comparison / startswith / match against a family string) in kernels/ and blocks/: file -> (lines, reason).
