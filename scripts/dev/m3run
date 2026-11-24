@@ -133,8 +133,11 @@ run() {
   jtmp=\$PWD/.m3-home/tmp/$job
   top=\$PWD
   gonemark=\$top/.m3-home/tmp/$job.gone
-  trap 'kill "\$wpid" 2>/dev/null; cd "\$top"; git worktree remove --force "\$wt" >/dev/null 2>&1 || rm -rf -- "\$wt"; git worktree prune; rm -rf -- "\$jtmp" "\$gonemark"; git update-ref -d $(q1 "$ref") 2>/dev/null; rm -f -- "\$M3RUN_REC"' EXIT
+  trap 'kill "\$wpid" 2>/dev/null; cd "\$top"; git worktree remove --force "\$wt" >/dev/null 2>&1 || rm -rf -- "\$wt"; git worktree prune; for i in 1 2 3 4 5; do chmod -R u+w "\$jtmp" 2>/dev/null; rm -rf -- "\$jtmp" 2>/dev/null; [ -e "\$jtmp" ] || break; sleep 2; done; rm -f -- "\$gonemark"; git update-ref -d $(q1 "$ref") 2>/dev/null; rm -f -- "\$M3RUN_REC"' EXIT
   mkdir -p "\$jtmp"
+  # 11-25 the helper's disk filled again (136 GB in 711 leftover per-job temp dirs: a test child still writing when the
+  # EXIT trap ran made rm fail "Directory not empty"); besides the retrying trap, every job sweeps temp dirs older than 6 h.
+  find "\$top/.m3-home/tmp" -mindepth 1 -maxdepth 1 -type d -mmin +360 -exec chmod -R u+w {} + -exec rm -rf {} + 2>/dev/null || true
   # running-job client watch (mirror of the queued check above; the rule is m3run_guard.client_gone): every 2 s ask
   # the guard whether the queued shell's client is gone; if so mark the job and kill its tree (not this shell, not
   # the watcher) by pid, TERM then KILL. The watcher ends when this shell ends (the EXIT trap kills it too).
