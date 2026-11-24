@@ -113,6 +113,13 @@ patch release collects them.
 - `docs/guides/MODEL_BRINGUP.md`: how a new model family is brought up on the round driver and arch packages, with the acceptance checklist and the GLM-5.3 and DeepSeek-V4 worked example.
 - `YUNSHU_GENERIC_HEAD` loads GLM-5.3's one-layer checkpoint MTP head on the generic layer as a row drafter (`round_driver/mtp_head.py`), experimental and off by default.
 - Generic-layer decode windows take row-invariant kernels (`kernels/hc_rows.py`, `kernels/window_rows.py`, `kernels/window_ssm.py`), installed whenever the generic layer runs, with no setting.
+- Qwen3-Omni accepts video input (`video_path` on the Omni stream and `/v1/omni/speech/stream`; a file path, data URI
+  or URL; frames are sampled with mlx-vlm's `load_video`). A real run read 16 frames as 196 video tokens and answered
+  correctly with speech.
+- Realtime with a native Omni model: when the session asks for input transcription (GA `audio.input.transcription` or
+  beta `input_audio_transcription`), the audio turn is transcribed in the background and reported as
+  `conversation.item.input_audio_transcription.completed` / `.failed`; the next turn's history carries the transcript.
+  The user item is emitted too.
 
 ### Changed
 
@@ -154,6 +161,20 @@ patch release collects them.
 - Removed `YUNSHU_GENERIC_LANE` (experimental, default off): its A/B lost on Gemma 4 E2B (decode -27..-33%, follow-up decode -35..-42%, cold TTFT +2..+16% at 1K/8K), so the generic-layer lane conversion and its NAX enable are deleted. Generic-layer models keep their stock projections.
 - Memory: a reply is not kept as a decode-tail cache when the client sent the history back without its reasoning (that next prompt can never reach it). W10 128K thinking trace, content-only client: APC steady footprint 23.5 → 12.4 GiB, peak 23.5 → 14.3 GiB; turn-2 hit unchanged (131072), turn-2 time 4.6 → 4.2 s. Clients that send reasoning back keep the store and hit it.
 - Memory admission measures the cache cost per token and the prefill workspace for every layer kind at load: the packed Qwen3.5 and Flash-Next layers through their own prefill path (contexts 2048 and 32768), the generic layer through its upstream forward. With APC on, the estimate counts the end-of-prefill checkpoint flush (1.15 x the prompt's KV bytes). Qwen3.8-27B: the estimate was 23-40 % short of the measured peak at 8K, 32K and 64K; `memory_ladder` now passes with zero swap, and the Flash-Next ladder no longer swaps the host. 8 concurrent 32K prompts with `YUNSHU_MAX_MEMORY_GB=48`: all 200, Metal peak 47.69 GiB, zero swap.
+- Flash-Next with `YUNSHU_KV_PRECISION=int8` now fails the load naming the setting instead of logging a warning and
+  continuing.
+- Sliding-window and generic-layer families (Gemma 4, GLM-5.3) run the model's own prefill: the generic split-prefill
+  stack and `YUNSHU_SPLIT_WINDOWED` / `YUNSHU_SPLIT_ROUTED` are removed. Gemma-4 E4B warm TTFT was +35.6 % at 8K and
+  +26.8 % at 32K slower with the split for about 1 % cold gain; GLM-5.3 warm TTFT was 6-40x slower.
+- Unloading the last resident model restores every upstream class patched for serving; Qwen3.5-2B unloaded and reloaded
+  three times gave identical greedy output each cycle.
+- `YUNSHU_GENERIC_HEAD` is a stable opt-in option (no longer experimental): DeepSeek-V4-Flash's DSpark head with
+  streamed experts fits (peak 50.7 GB, no swap) and is token-identical with speculation on and off (7/7).
+- `YUNSHU_SDPA_CHUNK` is a stable opt-in option (about 1 bf16 ulp off on causal masks; peak 252 -> 75 MB).
+- The gateway streams chat, Anthropic, Responses and legacy completions through one shared event pipeline; wire bytes
+  are unchanged (19/19 real-server requests identical to the old build).
+- Model discovery (`scan_models_dir`, `scan_hf_cache`, ...) lives in `yunshu_engine.model_discovery`; the gateway no
+  longer imports the CLI package.
 
 ### Fixed
 
@@ -248,6 +269,24 @@ patch release collects them.
 - Silent-fallback gates (tree verify, DFlash 27B lane, MTP verify window, APC capacity) now count their misses in `/monitoring/kernel-fallbacks`, as the fused kernels already did.
 
 - Requests with logprobs hold far less memory while their stream is buffered for reconnect or replay: top-20 token logprobs took about 5.5 KB per token and now take about 0.94 KB, and `prompt_logprobs` about 5.1 KB and now about 0.6 KB per prompt position. Replayed output is unchanged.
+- Per-request LoRA works again on layers that run through block-bound modules (a LoRA loaded at request time was not
+  seen by the blocks or by dense decode); checked on Qwen2.5-3B with a rank-8 adapter, output equals the earlier
+  build and differs from the base model.
+- Prefix cache: reuse of a previous reply's cache compares the tokens, not only a length. A stale reply length cut an
+  unrelated prompt short (hit 3040 instead of 4096 / 4966, and the off-grid tail flipped near-tie tokens); a
+  follow-up on the tiny test model now hits 10240 tokens instead of 3040 (warm TTFT 121 -> 35 ms). Clearing the RAM
+  cache no longer lets the held reply cache come back.
+- GLM-OCR: a prefix-cache restore lost the mRoPE state, so the continuation restarted at position 0 and differed from a
+  cold run from the 4th character; the position index is rebuilt on restore.
+- Flash-Next: restored-prefix output stays identical to a cold run.
+- `/v1/messages/count_tokens` no longer over-counts natively reasoning models.
+- Admin checks use one rule on every route: a legacy owner role stamp could grant admin on the Responses routes while
+  API keys were configured.
+- The sandbox no longer deadlocks code execution inside a gateway that holds MLX / Metal threads (the REPL pool starts
+  lazily and its launcher no longer uses `preexec_fn`).
+- A held reply cache is freed when its release timer is pending, so a 262K request on Qwen3.8-27B is admitted instead
+  of refused; cache clear stops generations parked for adoption.
+- Omni speech streams: a consumer cancel or disconnect stops the Thinker row and the Talker; text streams per token.
 
 ### Security
 
