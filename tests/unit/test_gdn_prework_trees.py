@@ -16,10 +16,8 @@ B = (K / "omlx_q4/gdn_prework.py").read_text()
 
 
 def test_the_two_trees_diverge_in_the_documented_ways():
-    assert (
-        'os.environ.get("OMLX_QWEN4_GDN_PREFILL_FUSED"' in A
-        and "OMLX_QWEN4" not in B.replace("OMLX_QWEN4 ", "")
-    )
+    # neither tree reads an env switch: the fused Flash-Next GDN routes are always on (settings registry rule)
+    assert "OMLX_QWEN4" not in A and "OMLX_QWEN4" not in B
     assert (
         "from yunshu_engine.kernels import gdn_qk_eps" in A
         and "import gdn_qk_eps" not in B

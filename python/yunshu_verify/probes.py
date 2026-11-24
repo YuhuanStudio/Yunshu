@@ -228,7 +228,7 @@ def build(name: str, tree: Path, model: str, work: Path) -> list[Job]:
                 [
                     "env",
                     f"PYTHONPATH={tree / 'python'}",
-                    f"YUNSHU_SSD_CACHE_DIR={work / 'toolparse-cache'}",
+                    f"YUNSHU_APC_DISK_DIR={work / 'toolparse-cache'}",
                     _py(),
                     str(s / "toolparse_smoke.py"),
                     "--model",

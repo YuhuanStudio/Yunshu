@@ -56,6 +56,7 @@ from yunshu_engine.round_driver import replay
 from .. import (
     engagement,
     expert_stream,
+    fallbacks,
     fn_ttft,
     gpu_window,
     hit_stages,
@@ -68,7 +69,6 @@ from ..cache_prefill import reserve_prompt_kv
 from ..constrained_spec import forced_tokens
 from ..constraint_eos import GrammarDeadEndError
 from ..kernels import preempt
-from ..keyed_sampling import top_k_filter, top_p_filter
 from ..prompt_ids import ids_array
 from ..serving.work_scheduler import (
     DECODE_EARLY_TOKENS,
@@ -77,6 +77,7 @@ from ..serving.work_scheduler import (
 )
 from .allocate import CostCurve, allocate, chain
 from .batch import MAX_WINDOW
+from .contracts import Event, Item, PerRow, cache_buffers, window_processed
 from .layer import language_model
 from .speech_tap import SpeechTap
 from .stage_profile import RoundProfile
@@ -122,25 +123,6 @@ def _head_kv_token_bytes(row: Any) -> int:
         if k is not None and len(k.shape) == 4:
             total += 2 * int(k.shape[1]) * int(k.shape[-1]) * int(k.dtype.size)
     return total
-
-
-def cache_buffers(cache: list) -> list:
-    """A row's cache arrays (KV buffers, GDN conv / recurrent state)."""
-    out = []
-    for c in cache:
-        if getattr(c, "keys", None) is not None:
-            out += [c.keys, c.values]
-            if getattr(c, "k_scales", None) is not None:  # int8 row cache
-                out += [c.k_scales, c.v_scales]
-            for name in ("index_keys", "index_position_ids", "index_block_keys"):
-                a = getattr(c, name, None)  # Flash-Next QSA indexer state
-                if isinstance(a, mx.array):
-                    out.append(a)
-        elif getattr(c, "caches", None) is not None:  # a CacheList of sub-caches
-            out += cache_buffers(list(c.caches))
-        else:
-            out += [a for a in getattr(c, "cache", ()) if isinstance(a, mx.array)]
-    return out
 
 
 def static_mask_only(processors) -> bool:
@@ -204,50 +186,6 @@ def generic_processors(
     return not static_mask_only(processors) and draft_penalty(processors) is None
 
 
-def _row_path(tokens, parents, j) -> list:
-    """Window tokens on the root-to-``j`` path (root first, ``j`` included)."""
-    if parents is None:
-        return list(tokens[: j + 1])
-    chain, at = [], j
-    while at >= 0:
-        chain.append(tokens[at])
-        at = parents[at]
-    return chain[::-1]
-
-
-def window_processed(
-    processors, logits: mx.array, context, generated: int, tokens=None, parents=None
-) -> mx.array:
-    """The request's processors on every row of a window, in list order, each row exactly as the
-    serial step that draws it: ``logits`` [n, V]; ``context`` the row's token context (ending
-    with the window root); ``generated`` the draw index of row 0; ``tokens`` the window's tokens
-    (root first) and ``parents`` its tree (None: a chain), or ``tokens`` None for the prompt's
-    first draw (nothing fed yet). Row j sees the committed context plus its path, and a stateful
-    token mask counts ``generated + depth`` draws, as ``process_last_token`` would have."""
-    from ..constrained_spec import PENALTY_CONTEXT
-
-    n = int(logits.shape[0])
-    rows = []
-    for j in range(n):
-        path = _row_path(tokens, parents, j) if tokens is not None else []
-        depth = max(len(path) - 1, 0)
-        row = logits[j : j + 1]
-        for p in processors:
-            if hasattr(p, "pure_at"):
-                row = p.pure_at(generated + depth, row)
-            elif hasattr(p, "window_row"):
-                row = p.window_row(path, row)
-            else:
-                history = [*context[-PENALTY_CONTEXT:], *path[1:]][-PENALTY_CONTEXT:]
-                row = p(mx.array(history, dtype=mx.int32), row)
-        rows.append(row)
-    return rows[0] if n == 1 else mx.concatenate(rows, axis=0)
-
-
-class _PerRow(list):
-    """Reported logprobs of an n-row window: entry j is row j's ``[logprob, *top]``."""
-
-
 def _report_lp(req, lp: mx.array, x: mx.array) -> mx.array:
     """The logprobs a request reports: the ones the token was drawn from, in float32 when asked (the cast
     is for the reported values only; the draw never depends on whether logprobs are requested)."""
@@ -258,7 +196,7 @@ def _report_lp(req, lp: mx.array, x: mx.array) -> mx.array:
 
 def _report(req, lp: mx.array, tok: mx.array):
     """The logprob report of a draw over the rows of ``lp`` [n, V]: ``[lp, (ids, values)]`` of the
-    one row of a plain step, a ``_PerRow`` of them for a window (an MTP chain)."""
+    one row of a plain step, a ``PerRow`` of them for a window (an MTP chain)."""
     if not req.logprobs:
         return None
     n = int(lp.shape[0])
@@ -270,7 +208,7 @@ def _report(req, lp: mx.array, tok: mx.array):
             extra += list(top_logprobs_device(lp[j : j + 1], req.top_logprobs))
         return extra
 
-    return one(0) if n == 1 else _PerRow(one(j) for j in range(n))
+    return one(0) if n == 1 else PerRow(one(j) for j in range(n))
 
 
 def window_penalty(penalty, logits: mx.array, window: mx.array) -> mx.array:
@@ -336,16 +274,6 @@ class Request:
     speech_tap: SpeechTap | None = None
 
 
-@dataclass
-class Event:
-    handle: Any
-    token: int | None
-    logprob: dict | None = None
-    finish: str | None = None
-    cached_tokens: int = 0
-    prompt_logprobs: list | None = None
-
-
 @dataclass(eq=False)
 class _Row:
     req: Request
@@ -363,6 +291,7 @@ class _Row:
     draft_dev: Any = None  # the next window's drafts: a (maybe lazy) int32 array
     forced_windows: int = 0
     ngram_logged: bool = False
+    adapter_bank: Any = None  # the bank holding this row's adapter reference
     propose_s: float = 0.0  # seconds the drafter took to propose this step's window
     ngram: Any = None  # NgramDrafter of a greedy generic-layer row that asked for n-gram speculation
     nd: int = 0  # how many drafts ``draft_dev`` holds
@@ -404,18 +333,6 @@ class _Row:
     # checkpoint holds: republished from its own buffers when it joins (_republish_restore)
     restore_point: Any = None
     kv_quantized: bool = False  # the row joined the decode batch on lossy quantized KV (auto / 2-4 bit): its reply cache is not stored
-
-
-@dataclass
-class _Item:
-    kind: str  # "d": decode window, "p": prefill chunk
-    row: _Row
-    seg: Segment | None = None
-    start: int = 0
-    end: int = 0
-    at: int = 0  # first packed / padded position of the row's tokens
-    count: int = 0  # tokens of the row in the step
-    tokens: Any = None  # a decode window's tokens (pending + drafts); None: just the pending token
 
 
 def _prefix(ids, n: int):
@@ -533,7 +450,7 @@ class RoundDriver:
             except Exception:  # a model without media tokens
                 self._media_ids = set()
         # the wrapper's own placeholder ids (a backbone config may omit them: Gemma 4)
-        from ..batch_runner import media_token_ids
+        from ..media_ids import media_token_ids
 
         with contextlib.suppress(
             Exception
@@ -733,6 +650,13 @@ class RoundDriver:
             else:
                 vocab.set_context(req.ids)
         self.rows.append(row)
+        if req.adapter:
+            # one reference for the row's life (released in ``_release``): another request's adapter load
+            # cannot evict it mid-reply. Last in ``add`` so a failed admission holds nothing; the MLX thread
+            # runs one call at a time, so no load interleaves with the admission itself.
+            bank = getattr(self.lm, "row_adapters", None)
+            if bank is not None and bank.acquire_adapter(req.adapter):
+                row.adapter_bank = bank
         self._ple_admit(row)
         return row.hit
 
@@ -861,10 +785,11 @@ class RoundDriver:
                 for c in planner.checkpoint_lengths(ids, media, begin=False)
                 if 0 < c < len(ids) and c >= floor
             ]
-        except Exception:
+        except Exception as exc:
             logger.warning(
                 "checkpoint plan failed; prefilling unplanned", exc_info=True
             )
+            fallbacks.record("apc_plan_failed", lambda exc=exc: repr(exc))
             row.ckpts = []
 
     def _restore(self, row: _Row) -> None:
@@ -898,6 +823,7 @@ class RoundDriver:
         # C-level set test decides, and an empty media set makes every check trivially true / empty.
         media = self._media_ids if not self._media_ids.isdisjoint(ids) else frozenset()
         counted = 0
+        looked = 0  # tokens of a lookup that found a hit (its stats are taken back on a failure)
         try:
             from mlx_vlm import apc as _apc
 
@@ -922,6 +848,7 @@ class RoundDriver:
             want = n + (len(row.mtp_cache) if row.mtp_cache is not None else 0)
             warm = hit.get("warm_cache") if hit else None
             prefix = int(hit["prefix_len"]) if hit else 0
+            looked = prefix
             if warm is not None and len(warm) == want and 0 < prefix < len(ids):
                 from ..kernels import int8_kv
 
@@ -953,8 +880,12 @@ class RoundDriver:
                 if row.hit < c < len(ids) and c >= floor
             ]
             hit_stages.add("plan", time.perf_counter() - t_plan)
-        except Exception:
+        except Exception as exc:
             logger.warning("APC lookup failed; prefilling from scratch", exc_info=True)
+            fallbacks.record("apc_lookup_failed", lambda exc=exc: repr(exc))
+            # it served nothing: its hit and matched-token stats are not a hit
+            if looked:
+                row.apc.manager.retract_lookup(looked)
             # Whatever was applied (warm cache, restore point) and the half-prepared coordinator
             # are dropped: the row prefills cold and stores nothing.
             row.cache = self._new_cache()
@@ -987,7 +918,7 @@ class RoundDriver:
         store) or the layout is not plain K/V + recurrent state."""
         from mlx_vlm.models.cache import ArraysCache, KVCache
 
-        from ..apc_manager import _single_native_arrays_row
+        from ..apc_manager import single_native_arrays_row
 
         if not self._republishes() or row.apc is None or not row.req.cache_store:
             return None
@@ -1000,7 +931,7 @@ class RoundDriver:
             if type(c) is KVCache and c.keys is not None and c.offset == prefix:
                 snaps.append(None)
                 continue
-            snap = _single_native_arrays_row(c) if type(c) is ArraysCache else None
+            snap = single_native_arrays_row(c) if type(c) is ArraysCache else None
             if snap is None:
                 return None
             snaps.append(snap)
@@ -1165,8 +1096,9 @@ class RoundDriver:
         for apc in pending:
             try:
                 apc.flush_deferred_checkpoints()
-            except Exception:
+            except Exception as exc:
                 logger.warning("APC deferred checkpoint flush failed", exc_info=True)
+                fallbacks.record("apc_flush_failed", lambda exc=exc: repr(exc))
 
     def remove(self, handle: Any) -> None:
         gone = [r for r in self.rows if r.req.handle is handle]
@@ -1197,6 +1129,10 @@ class RoundDriver:
                 [round(x, 2) for x in gone[0].rates[: self.max_draft]],
             )
         for r in gone:
+            bank = getattr(r, "adapter_bank", None)
+            if bank is not None:
+                bank.release_adapter(r.req.adapter)
+                r.adapter_bank = None
             ng = getattr(r, "ngram", None)
             if ng is not None and ng.windows:
                 logger.info(
@@ -1238,8 +1174,9 @@ class RoundDriver:
                 self.batch.cut_out(row)
                 if self.head is not None and row.drafting and row.hslot is not None:
                     row.head_cache = self.head.restore(row)
-            except Exception:
+            except Exception as exc:
                 logger.warning("decode cache cut-out failed", exc_info=True)
+                fallbacks.record("decode_cutout_failed", lambda exc=exc: repr(exc))
                 row.cache = None
         if len(gone) == 1 and not self.rows and gone[0].cache:
             # The last row leaves with its own K/V buffers (the DFlash batch decodes in the row's
@@ -1256,8 +1193,9 @@ class RoundDriver:
                     self.dflash.finish_tail(row)
                 try:
                     held = bool(self.finish_hook(row))
-                except Exception:
+                except Exception as exc:
                     logger.warning("decode cache store failed", exc_info=True)
+                    fallbacks.record("decode_store_failed", lambda exc=exc: repr(exc))
             if not held:
                 buffer_cache.offer_restore_buffers(row.cache)
         if any(r.slot is not None for r in gone):
@@ -1278,8 +1216,6 @@ class RoundDriver:
         return lg
 
     def _sample(self, row: _Row, logprobs: mx.array) -> mx.array:
-        from mlx_lm.sample_utils import apply_min_p, apply_xtc
-
         p = row.req.sampling
         if p is None:
             return mx.argmax(logprobs, axis=-1)
@@ -1291,23 +1227,13 @@ class RoundDriver:
                 mx.array(np.array([row.base], dtype=np.uint64)),
                 mx.array([row.generated]),
             )
-        x = logprobs
-        if p.top_p < 1.0:
-            x = top_p_filter(x, max(p.top_p, 0.0))
-        if p.min_p:
-            x = apply_min_p(x, p.min_p)
-        if p.xtc_probability > 0.0:
-            x = apply_xtc(
-                x, p.xtc_probability, p.xtc_threshold, list(p.xtc_special_tokens or [])
-            )
-        x = top_k_filter(x, p.top_k)
-        x = x * (1 / p.temperature)
+        x = keyed_sampling.filter_logprobs(logprobs, p)
         if row.key is not None:
             row.key, sub = mx.random.split(row.key)
             return mx.random.categorical(x, key=sub)
         return mx.random.categorical(x)
 
-    def _draw(self, items: list[_Item], hidden: mx.array | None, target_logits=None):
+    def _draw(self, items: list[Item], hidden: mx.array | None, target_logits=None):
         """Logits at every decode window position and the last position of a
         prompt finished this step; the row's token(s) at each. Returns
         ``[(item, token ids array, logprob arrays or None)]``."""
@@ -1337,7 +1263,7 @@ class RoundDriver:
         # argmax so a verified row picks the token serial decode would (omlx 26375259).
         # the argmax of ``lg`` is computed on first use: None while ``lg`` changes below
         greedy: mx.array | None = None
-        draws: list[tuple[_Item, Any, Any]] = []
+        draws: list[tuple[Item, Any, Any]] = []
         for it, off, n in outs:
             row = it.row
             req = row.req
@@ -1631,7 +1557,7 @@ class RoundDriver:
         )
 
     @staticmethod
-    def _preempt_event(items: list[_Item]):
+    def _preempt_event(items: list[Item]):
         """The cancel event of a lone background (rehearsal) request: its prefill may stop
         between layer groups when the event is set (kernels/preempt.py, as in the runner's
         ``_next_preemptible``). None for any other step."""
@@ -1645,7 +1571,7 @@ class RoundDriver:
             else None
         )
 
-    def _preempted(self, items: list[_Item], stop) -> list[Event]:
+    def _preempted(self, items: list[Item], stop) -> list[Event]:
         """A preemptible prefill was cancelled inside a span: nothing of the partial span is
         kept; checkpoints captured by its completed spans are published, then the rows leave."""
         from .. import next_turn
@@ -1661,7 +1587,7 @@ class RoundDriver:
         next_turn.record("preempted")
         return []
 
-    def _replay_key(self, it: _Item):
+    def _replay_key(self, it: Item):
         """Replay key of a prompt's final block, or None when ``it`` is not one."""
         row = it.row
         ids = row.req.ids
@@ -1677,11 +1603,17 @@ class RoundDriver:
             return None
         from yunshu_engine.blocks import window_store as win
 
-        return (
-            id(self.lm),
-            self.dflash is not None,
-            win.key_for(row.salt, ids),
+        # A row the prefix cache never planned (APC off, a capacity refusal, prompt logprobs) has no ``row.salt``;
+        # its tail is still the product of this request's media / adapter / model, so the key is the same salt
+        # the planned row would have (a bare token-id key would hand another image's final block to this prompt).
+        salt = (
+            row.salt
+            if row.apc is not None
+            else self.apc_salt(
+                int(row.req.extra_hash), row.mtp_cache is not None, row.ngram is not None
+            )
         )
+        return (id(self.lm), self.dflash is not None, win.key_for(salt, ids))
 
     def _head_lazy(self, row: _Row, advanced: dict, hidden, items: list) -> bool:
         """Keep ``row``'s head prefill queued past this step's first token (packed and Flash-Next
@@ -1773,7 +1705,7 @@ class RoundDriver:
                 len(items),
             )
 
-    def _record_tail(self, items: list[_Item], hidden, captures) -> None:
+    def _record_tail(self, items: list[Item], hidden, captures) -> None:
         """Keep the final block a real forward produced for the next identical prompt."""
         for it in items:
             key = self._replay_key(it)
@@ -1844,7 +1776,7 @@ class RoundDriver:
                 return False
         return True
 
-    def _snapshot_tap(self, it: _Item, snap: dict) -> Callable[[int, int | None], None]:
+    def _snapshot_tap(self, it: Item, snap: dict) -> Callable[[int, int | None], None]:
         """Callback for ``expert_stream.layer_major``: clone the caches of layers ``lo..hi`` of ``it``'s row now (evaluated,
         detached from the live cache that later spans keep growing) into ``snap``, the checkpoint at ``it.end``."""
         from mlx_vlm.apc_adapters import clone_cache_entry
@@ -1869,7 +1801,7 @@ class RoundDriver:
 
         return tap
 
-    def _layer_major_block(self, items: list[_Item]) -> str:
+    def _layer_major_block(self, items: list[Item]) -> str:
         """Why this step's spans cannot run layer-major (``expert_stream.layer_major``); "" when they can. It runs one
         row's spans interleaved, so: text spans of one row, no per-row model state, scoring or drafter captures."""
         row = items[0].row
@@ -1897,7 +1829,7 @@ class RoundDriver:
         gpu_window.boundary(
             "prefill"
         )  # a prefill is not steady decode: no window spans it
-        items: list[_Item] = []
+        items: list[Item] = []
         budget = self.chunk if decoding else self.idle_budget
         budget_at_start = budget
         at = 0
@@ -1922,7 +1854,7 @@ class RoundDriver:
                 assert r.cache is not None
                 chunk = mx.array(ids[start:end], dtype=mx.int32)
                 items.append(
-                    _Item(
+                    Item(
                         "p",
                         r,
                         Segment(
@@ -1990,7 +1922,7 @@ class RoundDriver:
                     parts: list[mx.array] = []
                     per_seg: list[list[mx.array]] = []
 
-                    def run_item(it: _Item) -> None:
+                    def run_item(it: Item) -> None:
                         span_t.append(
                             time.perf_counter()
                         )  # host time of the previous item
@@ -2336,7 +2268,7 @@ class RoundDriver:
         tokens = mx.concatenate([d[1].reshape(-1) for d in draws]).astype(mx.int32)
         hidden = self._forward(rows, [1] * len(rows), tokens)
         self._open = True
-        items = [_Item("d", r, None, 0, 0, i, 1) for i, r in enumerate(rows)]
+        items = [Item("d", r, None, 0, 0, i, 1) for i, r in enumerate(rows)]
         for row, (_, tok, _) in zip(rows, self._draw(items, hidden), strict=True):
             row.ahead = tok
         mx.async_eval(*[r.ahead for r in rows])
@@ -2374,7 +2306,7 @@ class RoundDriver:
             early_out: mx.array | None = None
             early_seeds: mx.array | None = None
             head = self.head
-            items = [_Item("d", r, None, 0, 0, i, 1) for i, r in enumerate(rows)]
+            items = [Item("d", r, None, 0, 0, i, 1) for i, r in enumerate(rows)]
             if all(r.ahead is not None for r in rows):
                 # the previous step queued this step's forward: its tokens are the rows' next tokens
                 draws = [(it, r.ahead, None) for it, r in zip(items, rows, strict=True)]
@@ -2422,7 +2354,7 @@ class RoundDriver:
             hidden = self._forward(rows, lens, mx.concatenate(parts))
             items, at = [], 0
             for r, n, win in zip(rows, lens, wins, strict=True):
-                items.append(_Item("d", r, None, 0, 0, at, n, tokens=win))
+                items.append(Item("d", r, None, 0, 0, at, n, tokens=win))
                 at += n
             draws = self._draw(items, hidden)
 
@@ -2667,7 +2599,7 @@ class RoundDriver:
                 ]
             return lp
 
-        per_row = isinstance(extra, _PerRow)
+        per_row = isinstance(extra, PerRow)
         lp = report(committed[0], extra[0] if per_row else extra)
         row.drafts, row.draft_dev, row.nd = [], None, 0
         before = row.pending

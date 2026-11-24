@@ -233,7 +233,7 @@ Both SSD tiers keep one namespace directory per checkpoint under a root. The bud
 models can no longer add up to more than the cap (a 117 GiB directory against a 64 GiB cap, and a
 full 1 TB volume, was the failure this replaces):
 
-- **Global cap**: `YUNSHU_APC_DISK_GB` / `YUNSHU_SSD_CACHE_MAX_GB` bound everything under the
+- **Global cap**: `YUNSHU_APC_DISK_GB` bounds everything under the
   root; over it, the least recently used files go first across namespaces (mtime is the clock; loads
   touch it).
 - **Stale namespaces** go before anything else: unused for `YUNSHU_CACHE_STALE_DAYS` (7), or whose

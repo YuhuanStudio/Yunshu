@@ -231,3 +231,14 @@ def test_c8_driver_reads_only_layer_caps_and_hooks():
     ).read_text()
     assert not re.search(r"self\.(flash|generic)\b", src)
     assert "generic_layer" not in src
+
+
+def test_a_sibling_layer_keeps_the_init_kwargs_and_shares_the_bound_blocks(generic_lm):
+    """The auxiliary (background) driver's layer is built from the main layer's recipe: same init kwargs (the
+    prefill-only admission room), the same bound blocks / installed model-call hooks (no second bind)."""
+    room = lambda: 123  # noqa: E731
+    main = ComposedLayer(GENERIC, generic_lm, prefill_only_room=room)
+    aux = ComposedLayer(GENERIC, generic_lm, share_bound=main, **main.init_kw)
+    assert main.init_kw == {"prefill_only_room": room} and aux.init_kw == main.init_kw
+    assert aux.bound is main.bound and aux.native is main.native
+    assert aux.native_mlp is main.native_mlp

@@ -53,13 +53,13 @@ def test_bad_values_raise(monkeypatch):
 
 def test_typed_values(monkeypatch):
     monkeypatch.setenv("YUNSHU_DEFAULT_MAX_TOKENS", "1024")
-    monkeypatch.setenv("YUNSHU_SSD_CACHE_MAX_GB", "2.5")
+    monkeypatch.setenv("YUNSHU_APC_DISK_GB", "2.5")
     monkeypatch.setenv("YUNSHU_TRUSTED_PROXIES", "10.0.0.1, 10.0.0.2")
     monkeypatch.setenv("YUNSHU_MCP_SERVERS", '[{"id": "a"}]')
     monkeypatch.setenv("YUNSHU_LOG_LEVEL", "debug")
     monkeypatch.setenv("YUNSHU_KV_QUANT_BITS", "OFF")
     assert settings.get("YUNSHU_DEFAULT_MAX_TOKENS") == 1024
-    assert settings.get("YUNSHU_SSD_CACHE_MAX_GB") == 2.5
+    assert settings.get("YUNSHU_APC_DISK_GB") == 2.5
     assert settings.get("YUNSHU_TRUSTED_PROXIES") == ("10.0.0.1", "10.0.0.2")
     assert settings.get("YUNSHU_MCP_SERVERS") == [{"id": "a"}]
     assert settings.get("YUNSHU_LOG_LEVEL") == "DEBUG"
@@ -283,11 +283,8 @@ def test_cli_serve_set_rejects_unknown_key():
 def test_path_settings_expand_the_home_directory(monkeypatch, tmp_path):
     # A "~/..." default used to reach Path() unexpanded and create ./~/.cache/... in the cwd.
     monkeypatch.setenv("HOME", str(tmp_path))
-    assert settings.get("YUNSHU_SSD_CACHE_DIR") == str(
-        tmp_path / ".cache/yunshu/kv-ssd"
-    )
-    monkeypatch.setenv("YUNSHU_SSD_CACHE_DIR", "~/elsewhere")
-    assert settings.get("YUNSHU_SSD_CACHE_DIR") == str(tmp_path / "elsewhere")
+    monkeypatch.setenv("YUNSHU_APC_DISK_DIR", "~/elsewhere")
+    assert settings.get("YUNSHU_APC_DISK_DIR") == str(tmp_path / "elsewhere")
     for name, s in settings.REGISTRY.items():
         if s.type == "path":
             assert not str(settings.get(name) or "").startswith("~"), name

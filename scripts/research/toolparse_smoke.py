@@ -253,7 +253,7 @@ def main() -> int:
                     "--auth-token",
                     "",
                     "--set",
-                    f"YUNSHU_SSD_CACHE_DIR={args.out.parent / 'toolparse-cache'}",
+                    f"YUNSHU_APC_DISK_DIR={args.out.parent / 'toolparse-cache'}",
                 ],
                 stdout=log,
                 stderr=log,

@@ -17,6 +17,9 @@ from tests.support.shared_patchset_installs import _keep_process_patches  # noqa
             "apply_branch",
         ),
         ("cache_restore", "mlx_vlm.apc_adapters", "clone_cache_entry"),
+        ("window_rows", "mlx.nn.layers.quantized:QuantizedLinear", "__call__"),
+        ("window_rows", "mlx.nn:Linear", "__call__"),
+        ("window_rows", "mlx.core:fast", "scaled_dot_product_attention"),
     ],
 )
 def test_uninstall_restores_the_upstream_attribute(mod_name, target_path, attr):
@@ -112,13 +115,6 @@ def _fresh_state(mod):
             "_normalize_qk",
         ),
         (
-            "lane_layers",
-            "install",
-            "uninstall",
-            "mlx_vlm.models.qwen3_5.speculative_verifier:Qwen3_5BatchInvariantForward",
-            "_layer",
-        ),
-        (
             "gdn_prefill",
             "_patch_kernel",
             "uninstall",
@@ -144,29 +140,12 @@ def test_kernel_uninstall_restores_the_attribute(
         target.__dict__[attr] if hasattr(target, "__dict__") else getattr(target, attr)
     )
     install = getattr(kernel, install_name)
-    args = (object(),) if mod_name == "lane_layers" else ()
-    install(*args)
+    install()
     if getattr(target, attr) is stock:
         getattr(kernel, uninstall_name)()
         pytest.skip(f"{mod_name} declined to install in this environment")
     getattr(kernel, uninstall_name)()
     assert getattr(target, attr) is stock
-
-
-def test_batch_invariant_uninstall_empties_its_patch_set():
-    from yunshu_engine.kernels import batch_invariant as bi
-
-    class Target:
-        def call(self):
-            return "stock"
-
-    stock = Target.call
-    bi._PATCHES.setattr(Target, "call", lambda self: "patched")
-    bi._STATE["installed"] = True
-    bi.uninstall()
-    assert len(bi._PATCHES) == 0
-    assert bi._STATE["installed"] is False
-    assert Target.call is stock
 
 
 def test_blocks_kv_uninstall_restores_attention_call():

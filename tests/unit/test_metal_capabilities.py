@@ -1,6 +1,5 @@
 """Numerical admission and serial floating-point projections on Apple GPUs."""
 
-from types import SimpleNamespace
 
 import pytest
 
@@ -78,39 +77,6 @@ def test_nax_requires_the_installed_metallib(monkeypatch):
     assert omlx.is_nax_available()
 
 
-def test_floating_verify_projection_equals_serial_decode(monkeypatch):
-    from mlx_vlm.models.qwen3_5 import language, speculative_verifier
-    from mlx_vlm.speculative.ops import linear as ops
-
-    from yunshu_engine.kernels import batch_invariant
-
-    # The install patches upstream symbols. Snapshot each to keep this test local.
-    cls = speculative_verifier.Qwen3_5BatchInvariantForward
-    for module in (ops, language, speculative_verifier):
-        for name in (
-            "_target_verify_linear",
-            "_target_verify_linears",
-            "_target_verify_quantized_linear",
-        ):
-            if hasattr(module, name):
-                monkeypatch.setattr(module, name, getattr(module, name))
-    for name in ("_linear", "_linears", "quantized_linear", "quantized_argmax"):
-        monkeypatch.setattr(cls, name, getattr(cls, name))
-    monkeypatch.setattr(nn.QuantizedLinear, "__call__", nn.QuantizedLinear.__call__)
-    monkeypatch.setattr(batch_invariant, "_STATE", {"installed": False, "active": True})
-    from yunshu_engine.kernels import omlx
-
-    batch_invariant.install(
-        SimpleNamespace(named_modules=lambda: []),
-        providers=omlx.invariant_providers(),
-    )
-    projection = nn.Linear(512, 1024, bias=False)
-    projection.set_dtype(mx.bfloat16)
-    mx.random.seed(77)
-    x = mx.random.normal((1, 6, 512)).astype(mx.bfloat16)
-    expected = mx.concatenate([projection(x[:, t : t + 1]) for t in range(6)], axis=1)
-    got = cls()._linear(projection, x)
-    assert mx.array_equal(got, expected).item()
 
 
 @pytest.mark.parametrize(

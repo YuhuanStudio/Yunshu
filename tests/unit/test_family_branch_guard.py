@@ -178,10 +178,6 @@ KERNEL_ALLOW: dict[str, tuple[int, str]] = {
         1,
         "PATCH: imports mlx_vlm.models.qwen3_5 whose attention it replaces",
     ),
-    "yunshu_engine/kernels/batch_invariant.py": (
-        3,
-        "PATCH+OWN: mlx_vlm.models.qwen3_5 import and the Qwen3_5BatchInvariantForward class",
-    ),
     "yunshu_engine/kernels/gdn_prefill.py": (
         1,
         "PATCH: the Qwen3.5 GDN prefill helper import from mlx_vlm (the forward moved to blocks/gdn_split.py in own6)",
@@ -194,10 +190,6 @@ KERNEL_ALLOW: dict[str, tuple[int, str]] = {
         1,
         "PATCH: mlx_vlm.models.deepseek_v4 hyper-connection module",
     ),
-    "yunshu_engine/kernels/lane_layers.py": (
-        2,
-        "PATCH+OWN: the Qwen3.5 speculative verifier import and the batch-invariant forward class",
-    ),
     "yunshu_engine/kernels/lane_virtual.py": (
         7,
         "OWN: the Qwen4 exp batch-invariant forward class and its first-module lookup; its install_registry.register row names uninstall_qwen4",
@@ -207,8 +199,8 @@ KERNEL_ALLOW: dict[str, tuple[int, str]] = {
         "OWN: the two apply_qwen35_* patch entry points (the kernel package's public names)",
     ),
     "yunshu_engine/kernels/omlx/gdn_prework.py": (
-        172,
-        "PATCH+OWN: Qwen3.5 / Qwen4 GDN prework (duplicated in omlx_q4: see test_path_census F14); the Qwen4 env toggles are data; +1 its install_registry.register row names the qwen35 uninstall",
+        167,
+        "PATCH+OWN: Qwen3.5 / Qwen4 GDN prework (duplicated in omlx_q4: see test_path_census F14); +1 its install_registry.register row names the qwen35 uninstall",
     ),
     "yunshu_engine/kernels/omlx/gdn_verify_fused.py": (
         4,
@@ -258,10 +250,6 @@ KERNEL_ALLOW: dict[str, tuple[int, str]] = {
 }
 # Family-name BRANCHES (comparison / startswith / match against a family string) in kernels/ and blocks/: file -> (lines, reason).
 KERNEL_BRANCH_ALLOW: dict[str, tuple[int, str]] = {
-    "yunshu_engine/kernels/omlx/gdn_prework.py": (
-        5,
-        "five OMLX_QWEN4_GDN_* environment toggles compared with '0': names of switches, not model branches",
-    ),
     "yunshu_engine/kernels/omlx/packed_linear.py": (
         1,
         "a branch on the module path ('qwen3_5' / 'qwen35' in module) choosing the patch target: to move behind the layer's declared module",

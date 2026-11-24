@@ -96,6 +96,11 @@ same prompt as 512 / 1024 / 2048 / 4096-token spans gives identical hidden state
   that keeps the document and asks a new question (that request diverges after it, and the final checkpoint includes the
   old question). A trial that skipped it saved 3.4 GiB of peak at 128K (Qwen3.8-27B) but left such a follow-up with no
   hit (cached_tokens 0 on a 2688-token prompt), so it was dropped.
+- Concurrency has no request-count cap of its own: the old global max-concurrent setting and `serve` flag
+  went with the EngineCore loop, and what bounds concurrent requests now is this memory gate (a request waits in the
+  queue while the host has no headroom for its KV and prefill workspace; rows that fit share one decode batch). A
+  per-client cap is the API key quota `max_concurrent` (429 `max_concurrent_exceeded`, `docs/guides/AUTH_AND_KEYS.md`);
+  the text WebSocket keeps `YUNSHU_WS_MAX_INFLIGHT`.
 - The idle trim (`idle_memory.IDLE_TRIM_S`, 30 s) returns the allocator pool and replay blocks. Read memory in the
   idle state only after it.
 

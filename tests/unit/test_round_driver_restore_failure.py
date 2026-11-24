@@ -17,6 +17,7 @@ def test_restore_failure_after_warm_apply_goes_cold():
         manager = SimpleNamespace(
             lock=contextlib.nullcontext(),
             stats=SimpleNamespace(restored_tokens=0),
+            retract_lookup=lambda n: None,
         )
 
         def lookup(self, *a, **k):
@@ -70,7 +71,10 @@ def test_restore_failure_after_seed_clears_the_drafter_window_and_the_count():
     class Apc:
         media_checkpoint = False
         manager = SimpleNamespace(
-            lock=contextlib.nullcontext(), stats=stats, exact_cache_min_tokens=0
+            lock=contextlib.nullcontext(),
+            stats=stats,
+            exact_cache_min_tokens=0,
+            retract_lookup=lambda n: None,
         )
 
         def lookup(self, *a, **k):

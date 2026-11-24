@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import os
 
 from ... import settings
 from ..manifest import LoadHooks
@@ -19,6 +18,7 @@ class Qwen4Hooks(SpecInstall, LoadHooks):
     own_forward = True
     row_exact_verify = True
     kv_format = "bf16"
+    max_ops_per_buffer = 200
 
     def __init__(self) -> None:
         self._ple_scales: dict = {}
@@ -26,10 +26,10 @@ class Qwen4Hooks(SpecInstall, LoadHooks):
         self._direct_norms = False
 
     def before_load(self, config: dict) -> None:
-        # Only the op cap is raised. A raised per-buffer MB cap gave no decode gain on MLX main and
-        # made a 48-layer prompt span hold 20-25 GiB of command-buffer temporaries (main reads the cap per
-        # commit); the stock 50 MB keeps the prefill workspace at the 0.32.4 level. A user-set value wins.
-        os.environ.setdefault("MLX_MAX_OPS_PER_BUFFER", "200")
+        # Only the op cap is raised (``max_ops_per_buffer``, applied by the engine with the user's setting
+        # first). A raised per-buffer MB cap gave no decode gain on MLX main and made a 48-layer prompt span hold
+        # 20-25 GiB of command-buffer temporaries (main reads the cap per commit); the stock 50 MB keeps the
+        # prefill workspace at the 0.32.4 level.
         from yunshu_engine.arch.qwen4.config_gate import normalize_config
 
         normalize_config(config)

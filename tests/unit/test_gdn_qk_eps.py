@@ -5,11 +5,10 @@ fused norm against stock after the 0.7.10 bump is on the Mac verification list.
 """
 
 import mlx.core as mx
-import mlx.nn as nn
 import numpy as np
 import pytest
 
-from yunshu_engine.kernels import batch_invariant, gdn_prefill, gdn_qk_eps
+from yunshu_engine.kernels import gdn_prefill, gdn_qk_eps
 from yunshu_engine.kernels.omlx import gdn_prework as prework
 
 
@@ -82,25 +81,6 @@ def test_kernel_sources_carry_the_measured_epsilon(monkeypatch):
     # L2 arms keep mlx-lm's sum + 1e-6
     assert "T(1e-6f)" in prework._SOURCE
 
-
-def test_scaled_quantized_linear_rows_are_singleton_calls():
-    types = batch_invariant.scaled_linear_types()
-    if not types:
-        pytest.skip("installed mlx-vlm has no ScaledQuantizedLinear")
-    lin = nn.Linear(64, 32, bias=False)
-    ql = nn.QuantizedLinear.from_linear(lin, group_size=16, bits=4, mode="nvfp4")
-    scaled = types[0](ql, mx.array(0.5), "weight_global_scale")
-    x = mx.random.normal((2, 3, 64)).astype(mx.bfloat16)
-    out = batch_invariant.scaled_rows(scaled, x)
-    assert out.shape == (2, 3, 32)
-    for b in range(2):
-        for t in range(3):
-            assert mx.array_equal(
-                out[b : b + 1, t : t + 1], scaled(x[b : b + 1, t : t + 1])
-            ).item()
-    # not a scaled layer, or a single row: left to the caller
-    assert batch_invariant.scaled_rows(ql, x) is None
-    assert batch_invariant.scaled_rows(scaled, x[:1, :1]) is None
 
 
 @pytest.mark.parametrize("dtype", [mx.float32, mx.bfloat16])

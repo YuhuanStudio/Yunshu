@@ -16,7 +16,6 @@ same route (same math, only draft acceptance can move).
 
 from __future__ import annotations
 
-import logging
 from typing import Any
 
 import mlx.core as mx
@@ -173,7 +172,9 @@ def _attention_classes(language_model: Any) -> list:
 
     classes: list = []
     for module in _attention_modules(language_model):
-        cls = base_class(type(module))  # an owned subclass is patched through the model's own class, once
+        cls = base_class(
+            type(module)
+        )  # an owned subclass is patched through the model's own class, once
         if cls not in classes:
             classes.append(cls)
     return classes
@@ -196,9 +197,14 @@ def supports(language_model: Any) -> bool:
     dtypes = [_projection_dtype(m) for m in _attention_modules(language_model)]
     ok = all(d is None or d == mx.bfloat16 for d in dtypes)
     if not ok:
-        logging.getLogger(__name__).warning(
-            "ragged KV off: attention computes in %s, the kernels take bf16",
-            next(d for d in dtypes if d is not None and d != mx.bfloat16),
+        from .. import fallbacks
+
+        # counted per call, logged once per process (``supports`` runs for every layer probe)
+        fallbacks.record(
+            "ragged_kv_off",
+            lambda: (
+                f"ragged KV off: attention computes in {next(d for d in dtypes if d is not None and d != mx.bfloat16)}, the kernels take bf16"
+            ),
         )
     return ok
 

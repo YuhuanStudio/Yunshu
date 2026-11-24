@@ -32,6 +32,7 @@ from yunshu_engine.arch.qwen4.family import is_qwen4_module_name, qwen4_first_mo
 from yunshu_engine.blocks import span
 from yunshu_engine.blocks.mlp import block_for
 from yunshu_engine.blocks.speculative import DRIVER_MAX_ROWS
+from yunshu_engine.round_driver import contracts
 from yunshu_engine.round_driver.decode_set import DecodeSet
 
 logger = logging.getLogger(__name__)
@@ -74,13 +75,18 @@ def is_flash_next(language_model: Any) -> bool:
     )
 
 
+# the QSA indexer arrays of a Flash-Next cache: the driver's cache_buffers returns them with keys / values
+INDEXER_ARRAYS = ("index_keys", "index_position_ids", "index_block_keys")
+contracts.register_cache_buffers(*INDEXER_ARRAYS)
+
+
 def cache_arrays(cache: list) -> list:
     """Every array a row's Flash-Next cache keeps between steps (KV, QSA indexer, GDN / PLE state)."""
     out: list = []
     for c in cache:
         if getattr(c, "keys", None) is not None:
             out += [c.keys, c.values]
-            for name in ("index_keys", "index_position_ids", "index_block_keys"):
+            for name in INDEXER_ARRAYS:
                 a = getattr(c, name, None)
                 if isinstance(a, mx.array):
                     out.append(a)

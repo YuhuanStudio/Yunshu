@@ -2169,21 +2169,6 @@ async def create_response(req: ResponsesRequest, request: Request):
             _reasoning_tokens = state.get("reasoning_tokens") or 0
             _cached_tokens = state.get("cached_tokens") or 0
 
-            # Stop-sequence overcount correction
-            if req.stop and finish_reason == "stop":
-                for _seq in req.stop:
-                    if _seq and _seq in text:
-                        _corrected = text[: text.find(_seq)]
-                        _tok = getattr(engine, "_tokenizer", None)
-                        if _tok:
-                            try:
-                                _cc = len(_tok.encode(_corrected))
-                                if _cc < ct:
-                                    ct = _cc
-                            except Exception:
-                                pass
-                        break
-
             # Extract thinking content for reasoning models
             from ..streaming import extract_thinking
 

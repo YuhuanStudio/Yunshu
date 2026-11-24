@@ -181,6 +181,12 @@ def _shared_runner():
         return None
 
 
+def _served_suppress_ids(engine) -> list[int] | None:
+    """The served engine's default suppress ids (None: the omni engine asks for itself)."""
+    getter = getattr(engine, "_generation_suppress_ids", None)
+    return list(getter() or []) if callable(getter) else None
+
+
 def _get_omni_engine():
     global _omni_engine
     if _omni_engine is None:
@@ -193,8 +199,13 @@ def _get_omni_engine():
         path = settings.get("YUNSHU_OMNI_MODEL")
         if shared is not None:
             model, processor = shared
+            from ..engine import get_engine
+
             _omni_engine = OmniEngine(
-                model=model, processor=processor, runner=_shared_runner()
+                model=model,
+                processor=processor,
+                runner=_shared_runner(),
+                suppress_ids=_served_suppress_ids(get_engine()),
             )
         elif path:
             _omni_engine = OmniEngine(path)

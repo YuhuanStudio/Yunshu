@@ -224,7 +224,6 @@ def model(a, mx):
     dispatch.install("base")
     engine = Engine(str(a.model))
     asyncio.run(engine.start())
-    batch_invariant.set_active(True)
     ragged_kv.set_dense_lane(True)
     lm = engine._model.language_model
     inner = lm.model

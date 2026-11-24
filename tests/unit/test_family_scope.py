@@ -71,16 +71,14 @@ def test_chunked_recurrence_is_per_family(monkeypatch):
     )  # a family install never rewrites the base (pre-scope) value
 
 
-def test_dense_lane_and_batch_invariant_flags_are_per_family():
+def test_dense_lane_flag_is_per_family():
     from yunshu_engine.blocks import kv
-    from yunshu_engine.kernels import batch_invariant as bi
 
     with scope.family_scope("qwen35"):
         kv.set_dense_lane(True)
-        bi.set_active(False)
-        assert kv.dense_lane_active() is True and bi._STATE["active"] is False
+        assert kv.dense_lane_active() is True
     with scope.family_scope("qwen4"):
-        assert kv.dense_lane_active() is False and bi._STATE["active"] is True
+        assert kv.dense_lane_active() is False
     with scope.family_scope("qwen35"):
         assert kv.dense_lane_active() is True
 

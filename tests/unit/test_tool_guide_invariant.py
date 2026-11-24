@@ -40,14 +40,12 @@ def test_exact_verify_keeps_invariant_kernels_for_a_tool_guide(tool_guide, monke
     assert request.serial_verify_rounds == 0
 
 
-def test_report_only_verify_keeps_invariant_arithmetic(monkeypatch):
+def test_report_only_verify_stays_off_the_serial_path(monkeypatch):
     from yunshu_engine import constrained_spec as cs
     from yunshu_engine.kernels import batch_invariant
 
     monkeypatch.setattr(batch_invariant, "is_installed", lambda: True)
-    monkeypatch.setitem(batch_invariant._STATE, "active", True)
     request = cs.SpecRequest(True, 3)
     with cs.exact_verify(request):
-        assert batch_invariant._STATE["active"]
         assert not cs._SERIAL_VERIFY
     assert request.serial_verify_rounds == 0

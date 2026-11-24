@@ -24,6 +24,9 @@ MODEL_ONLY = {
     "responses_input_tokens",
     # model behaviour: needs real template/tokenizer/reasoning, judged by a model session (executors: test_verify_behaviour.py)
     "vision_colour",
+    "video_colours",
+    "apc_video_hit_equals_cold",
+    "apc_video_frames_hit_equals_cold",
     "card_vs_measured",
     "reasoning_split_oracle",
     "tool_call_parse",

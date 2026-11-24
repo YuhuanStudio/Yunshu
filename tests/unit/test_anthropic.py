@@ -1075,6 +1075,7 @@ class TestAnthropicStreamingStopSequence:
                 finished=True,
                 finish_reason="stop",
                 stopped_by_stop_sequence=True,
+                matched_stop="5",
             )
 
         with patch.object(engine, "generate_stream", _gen):
@@ -1112,6 +1113,7 @@ def test_dict_result_with_stop_string_reports_stop_sequence():
                 "prompt_tokens": 3,
                 "completion_tokens": 4,
                 "stopped_by_stop_sequence": True,
+                "matched_stop": "5",
             }
 
         def __getattr__(self, name):

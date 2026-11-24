@@ -250,3 +250,32 @@ def test_int8_row_reply_cache_is_not_held_for_the_follow_up():
     assert runner._decode_pending_job() is None
     job.driver = SimpleNamespace(kv_format="bf16", dflash=None)
     assert runner._driver_store_decode(row) is True
+
+
+def test_a_failed_standing_handoff_releases_the_standing_slot_before_the_copy_path(monkeypatch):
+    """The offer holds the live reply buffers; when a later step of the hand-over raises, the copy path
+    pools those buffers, so the standing slot must be dropped (a restore into the pool would write into it)."""
+    from mlx_vlm import apc
+
+    from yunshu_engine import fallbacks
+    from yunshu_engine.blocks import window_store
+
+    group, coord, _caches = _group(6)
+    group.driver_salt = 5
+    standing = {"slot": None}
+    coord.offer_standing = lambda tokens, rows, **kw: standing.update(slot=rows)
+    coord.take_standing = lambda: standing.update(slot=None)
+    monkeypatch.setattr(apc, "snapshot_prompt_cache_row", lambda *a, **kw: [object()])
+
+    def boom(*a, **kw):
+        raise RuntimeError("window store failed")
+
+    monkeypatch.setattr(window_store, "store_decode_window", boom)
+    runner = _runner()
+    job = _job([1, 2, 3, 4], [10, 11, 12], salt=7)
+    runner._decode_pending = (group, job, [_KV(6)], None)
+    before = fallbacks.counts().get("apc_standing_failed", {}).get("count", 0)
+    assert runner._stand_decode_cache() is False
+    assert standing["slot"] is None  # not left pointing at buffers the copy path pools
+    assert runner._decode_pending_job() is job  # still pending for the copy flush
+    assert fallbacks.counts()["apc_standing_failed"]["count"] == before + 1

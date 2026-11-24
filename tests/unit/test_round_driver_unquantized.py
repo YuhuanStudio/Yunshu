@@ -48,7 +48,7 @@ def tiny():
     from yunshu_engine.blocks.gdn_window import GDNWindowRecurrence
     from yunshu_engine.kernels import omlx, ragged_attention
     from yunshu_engine.kernels import omlx as qwen35_omlx
-    from yunshu_engine.kernels.batch_invariant import install, set_active
+    from yunshu_engine.kernels.batch_invariant import install
 
     if not mx.metal.is_available() or not ragged_attention.tile_ready():
         pytest.skip("needs the tile kernels")
@@ -60,8 +60,7 @@ def tiny():
     )  # unquantized: no nn.quantize, nothing for the lane to convert
     assert not any(isinstance(m, nn.QuantizedLinear) for _, m in lm.named_modules())
     assert lane_linear.convert(lm)["converted"] == 0
-    install(lm, packed=False, providers=qwen35_omlx.invariant_providers())
-    set_active(True)
+    install(lm, providers=qwen35_omlx.invariant_providers())
     GDNWindowRecurrence.install()
     from yunshu_engine.arch.qwen35.hooks import _is_qwen35_attention
 

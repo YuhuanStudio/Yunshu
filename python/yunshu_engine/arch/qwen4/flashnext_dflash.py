@@ -33,7 +33,7 @@ from yunshu_engine.round_driver.allocate import fair_nodes
 from yunshu_engine.spec_schedule import CHAIN_PRIOR, NodeBudget
 
 if TYPE_CHECKING:
-    from yunshu_engine.round_driver.driver import Event
+    from yunshu_engine.round_driver.contracts import Event
 
 logger = logging.getLogger(__name__)
 
@@ -195,7 +195,7 @@ class FlashNextDFlash(DFlashBatch):
 
     def _step_rows(self, driver, rows) -> list[Event]:
         from yunshu_engine.arch.qwen35.tree_verify import TreeShape
-        from yunshu_engine.round_driver.driver import _Item, _PerRow
+        from yunshu_engine.round_driver.contracts import Item, PerRow
 
         t_start = time.perf_counter()
         rooms = []
@@ -276,7 +276,7 @@ class FlashNextDFlash(DFlashBatch):
                 row_logits = packed[at : at + n]
                 at += n
                 if b in forced or not r.drafting or r.force or _plain_guided(r):
-                    it = _Item("d", r, at=0, count=n, tokens=w)
+                    it = Item("d", r, at=0, count=n, tokens=w)
                     _, targets, extra = driver._draw(
                         [it], res[0][0], target_logits=row_logits
                     )[0]
@@ -294,7 +294,7 @@ class FlashNextDFlash(DFlashBatch):
                     )
                     drawn = apply_bitmask(drawn[0], masks)[None]
                 if r.generic:
-                    from yunshu_engine.round_driver.driver import window_processed
+                    from yunshu_engine.round_driver.contracts import window_processed
 
                     drawn = window_processed(
                         r.req.processors,
@@ -332,7 +332,7 @@ class FlashNextDFlash(DFlashBatch):
                 committed = list(accepted.tokens)
                 used = 0
                 for p, token in zip(path, committed, strict=True):
-                    emit_extra = extra[p] if isinstance(extra, _PerRow) else extra
+                    emit_extra = extra[p] if isinstance(extra, PerRow) else extra
                     if r.req.logprobs and lp is not None:
                         emit_extra = [lp[p, token]]
                         if r.req.top_logprobs:

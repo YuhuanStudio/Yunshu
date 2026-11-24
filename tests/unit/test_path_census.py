@@ -118,11 +118,6 @@ REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
         "the lane head: lane_qmm bits, row-invariant, not the stock one-row bits, faster than row_exact from 4 rows (test_quantized_row_kernels_contracts)",
         "tests/unit/test_quantized_row_kernels_contracts.py",
     ),
-    "yunshu_engine/kernels/batch_invariant.py::invariant_linear": (
-        "4 linear",
-        "the sg8 row-invariant projection: its own bits (differs from stock and from lane), the non-NAX fallback of the lane kernel (test_quantized_row_kernels_contracts)",
-        "tests/unit/test_quantized_row_kernels_contracts.py",
-    ),
     "yunshu_engine/kernels/lane_virtual.py::grouped_linears": (
         "4 linear",
         "grouped QKV/gate lanes on lane_qmm: row-invariant, not stock bits, fastest from 4 rows (test_quantized_row_kernels_contracts)",
@@ -457,7 +452,6 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/kernels/int8_kv.py": "5 kv",
     "yunshu_engine/kernels/int8_tile.py": "1 attention",
     "yunshu_engine/kernels/int_code_linear.py": "4 linear",
-    "yunshu_engine/kernels/lane_layers.py": "other",
     "yunshu_engine/kernels/lane_virtual.py": "4 linear",
     "yunshu_engine/kernels/nax_prefill.py": "6 prefill",
     "yunshu_engine/kernels/nax_gather.py": "6 prefill",
@@ -647,11 +641,11 @@ COPY_MIN = 40
 COPY_MIN_SMALL = 20
 COPIES: dict[tuple[str, str], tuple[int, str]] = {
     ("kernels/omlx/gdn_prework.py", "kernels/omlx_q4/gdn_prework.py"): (
-        593,
+        596,
         "TRACKED: the q4 variant is a copy of the q8 file with about 400 lines changed; dedupe through load_variant (MODV2, post-release)",
     ),
     ("arch/qwen35/dflash.py", "arch/qwen4/flashnext_dflash.py"): (
-        58,
+        57,
         "TRACKED: the Qwen3.5 and Flash-Next DFlash drafters share their draft-step scaffolding; F12 audit decides the shared helper",
     ),
     ("kernels/tensorfold/lane_widen.py", "kernels/tensorfold/lane_widen_m5.py"): (

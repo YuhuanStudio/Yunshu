@@ -189,9 +189,6 @@ _add("YUNSHU_MEMORY_ADMISSION", "bool", True, "batch runner: hold a new request 
 _add("YUNSHU_MEMORY_RESERVE_GB", "float", None, "Memory the admission gate keeps free for macOS (page cache, compressor, other apps) in GiB. Unset: 5% of physical RAM, at least 4 GiB (128 GiB machine: 6.4; 16 GiB: 4). Also the line below which APC RAM entries are shed.", "memory", minimum=0.0)
 
 # ── cache (text engine) ────────────────────────────────────────────────
-_add("YUNSHU_SSD_CACHE", "bool", False, "Text engine: persist prefix KV to SSD.", "cache")
-_add("YUNSHU_SSD_CACHE_DIR", "path", "~/.cache/yunshu/kv-ssd", "Text engine: SSD prefix-cache directory.", "cache")
-_add("YUNSHU_SSD_CACHE_MAX_GB", "float", 10.0, "Text engine: SSD prefix-cache size cap in GiB, one budget for the whole directory (all models together).", "cache", minimum=0.0)
 _add("YUNSHU_CACHE_RESERVE_PCT", "float", 10.0, "SSD prefix caches (APC and text): free space, as a percentage of the volume, that no cache write may eat into. The reserve is max(this percentage, YUNSHU_CACHE_RESERVE_GB); the effective cap of a cache root is also limited to what the reserve leaves it.", "cache", minimum=0.0)
 _add("YUNSHU_CACHE_RESERVE_GB", "float", 20.0, "SSD prefix caches (APC and text): minimum free space in GiB left on the volume (see YUNSHU_CACHE_RESERVE_PCT). A write that would leave less is dropped and spilling pauses until space is back.", "cache", minimum=0.0)
 _add("YUNSHU_CACHE_STALE_DAYS", "float", 7.0, "SSD prefix caches (APC and text): a checkpoint namespace not used for this many days, or whose checkpoint no longer exists or has changed, is removed before anything else is evicted (0 = never by age).", "cache", minimum=0.0)
@@ -221,6 +218,10 @@ _add("YUNSHU_APC_WARM", "enum", "off", "APC WARM tier: what happens to a prefix 
 _add("YUNSHU_APC_WARM_SHARE", "float", 0.4, "Share of the APC RAM budget (YUNSHU_APC_MEMORY_GB) that the WARM tier takes when YUNSHU_APC_WARM is on; the HOT tier keeps the rest. One budget, split: total APC RAM does not grow.", "engine", minimum=0.05)
 _add("YUNSHU_MEDIA_MAX_IMAGE_BYTES", "int", 25 * 1024 * 1024, "Largest image a request may reference by URL, in bytes.", "engine", minimum=1)
 _add("YUNSHU_MEDIA_MAX_VIDEO_BYTES", "int", 100 * 1024 * 1024, "Largest video a request may reference by URL, in bytes.", "engine", minimum=1)
+_add("YUNSHU_VIDEO_FPS", "float", 0.0, "Frames per second sampled from a video input of a model whose processor takes whole videos (Qwen3-VL family: video_url / video_file parts reach the model as pixel_values_videos with per-group timestamps; other models get frame images). 0 = the processor's own rate (Qwen3-VL: 2). A request carrying images and a video keeps the video as frame images.", "engine", minimum=0.0, stability="stable")
+_add("YUNSHU_VIDEO_MAX_FRAMES", "int", 0, "Most frames sampled from one video (native video input). 0 = the processor's own limit (Qwen3-VL: 768), still capped by YUNSHU_VIDEO_DECODE_MB. More frames = more prompt tokens and a longer prefill.", "engine", minimum=0, stability="stable")
+_add("YUNSHU_VIDEO_DECODE_MB", "int", 512, "Memory bound of one decoded video, in MiB of 8-bit RGB frames: the sampled frame count is cut so the clip fits (1080p: about 85 frames). The processor's default of up to 768 frames would hold several GiB before the processor resizes them.", "engine", minimum=16, stability="stable")
+_add("YUNSHU_MLX_MAX_OPS_PER_BUFFER", "int", None, "Metal command-buffer op cap (MLX_MAX_OPS_PER_BUFFER, 4-400). Unset: the loading family's declared value (Flash-Next: 200, fewer command-buffer commits per decode step; other families: MLX's own), or the MLX_MAX_OPS_PER_BUFFER of the environment. MLX reads it once before the first GPU op, so it holds for the first model a process loads; a later load asking for another value is logged.", "engine", minimum=4, stability="stable")
 _add("YUNSHU_MEDIA_INSECURE_SSL", "bool", False, "Retry image downloads without TLS verification when verification fails.", "engine")
 
 # ── speculative decoding ───────────────────────────────────────────────
@@ -386,6 +387,9 @@ _add("YUNSHU_HF_ENDPOINT", "str", None, "Hugging Face Hub endpoint for `yunshu s
 APPLIES_CLASSES = ("live", "reload", "restart")
 _LIVE = frozenset(
     {
+        "YUNSHU_VIDEO_FPS",
+        "YUNSHU_VIDEO_MAX_FRAMES",
+        "YUNSHU_VIDEO_DECODE_MB",
         "YUNSHU_BG_STREAM_MAX_FRAMES",
         "YUNSHU_BG_STREAMS_MAX_LIVE",
         "YUNSHU_NEXT_TURN_DELAY_S",
@@ -503,9 +507,6 @@ _RELOAD = frozenset(
         "YUNSHU_DECODE_TAIL_SHARE",
         "YUNSHU_DEFAULT_MAX_TOKENS",
         "YUNSHU_SAMPLING_DEFAULTS",
-        "YUNSHU_SSD_CACHE",
-        "YUNSHU_SSD_CACHE_DIR",
-        "YUNSHU_SSD_CACHE_MAX_GB",
         "YUNSHU_KV_QUANT_BITS",
         "YUNSHU_APC_MEMORY_GB",
         "YUNSHU_APC_RESERVE_GB",
@@ -543,6 +544,7 @@ _RELOAD = frozenset(
 )
 _RESTART = frozenset(
     {
+        "YUNSHU_MLX_MAX_OPS_PER_BUFFER",
         "YUNSHU_ANE_FFN_SPLIT",
         "YUNSHU_GENERIC_HEAD",
         "YUNSHU_ANE_FFN_SHARE",

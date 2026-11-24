@@ -41,7 +41,6 @@ def _build(monkeypatch, model_type, lanes=True):
 
     monkeypatch.setattr(omlx, "apply", lambda: calls.append("omlx") or {})
     monkeypatch.setattr(bi, "install", lambda *a, **k: calls.append("install") or True)
-    monkeypatch.setattr(bi, "set_active", lambda v: calls.append(("active", v)))
     monkeypatch.setattr(qmm, "ready", lambda: False)
 
     def stop(*_a, **_k):
@@ -63,7 +62,6 @@ def _build(monkeypatch, model_type, lanes=True):
 def test_spec_off_spec_family_installs_invariant(monkeypatch):
     eng, calls = _build(monkeypatch, "qwen3_5")
     assert "install" in calls and "omlx" in calls
-    assert ("active", False) in calls
     assert eng._prefix_invariant_dispatch is True
     assert eng._apc_prefill_stride > 0
 

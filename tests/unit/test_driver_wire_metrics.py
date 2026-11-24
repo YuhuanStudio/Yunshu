@@ -85,9 +85,9 @@ def test_first_token_counts_a_prefix_cache_hit_or_miss(monkeypatch):
         def inc_counter(self, name, labels=None, amount=1):
             counted.append((name, labels))
 
-    from yunshu_gateway.middleware import prometheus_exporter
+    from yunshu_engine import gateway_link
 
-    monkeypatch.setattr(prometheus_exporter, "get_prometheus_metrics", lambda: _Prom())
+    monkeypatch.setattr(gateway_link, "_metrics", lambda: _Prom())
     engine = SimpleNamespace(model_name="m1")
     Engine._count_prefix_cache(engine, 12)
     Engine._count_prefix_cache(engine, 0)

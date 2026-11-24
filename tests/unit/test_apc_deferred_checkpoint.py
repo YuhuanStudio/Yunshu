@@ -204,14 +204,17 @@ def test_lone_row_arithmetic_revision_is_in_apc_identity():
     assert engine._prefill_kernel_id().endswith("+single-row-invariant-v1")
 
 
-def test_sg8_target_also_versions_its_lone_row_arithmetic():
-    from yunshu_engine.engine import Engine
+def test_sg8_target_also_versions_its_lone_row_arithmetic(monkeypatch):
+    import mlx.nn as nn
 
+    from yunshu_engine.engine import Engine
+    from yunshu_engine.kernels import batch_invariant
+
+    monkeypatch.setitem(batch_invariant._STATE, "installed", True)
     engine = Engine.__new__(Engine)
+    proj = nn.QuantizedLinear(64, 64, bias=False, group_size=64, bits=4)
     engine._model = SimpleNamespace(
-        language_model=SimpleNamespace(
-            named_modules=lambda: [("proj", SimpleNamespace(_yunshu_invariant=True))]
-        )
+        language_model=SimpleNamespace(named_modules=lambda: [("proj", proj)])
     )
     assert engine._prefill_kernel_id().endswith("+single-row-invariant-v1")
 
@@ -297,7 +300,7 @@ def test_rejected_deferred_admission_does_not_publish_policy(monkeypatch):
     "slots", [(False, False), (False, True), (True, False), (True, True)]
 )
 def test_private_arrays_restore_view_matches_upstream_state_and_metadata(slots):
-    from yunshu_engine.apc_manager import _single_native_arrays_row
+    from yunshu_engine.apc_manager import single_native_arrays_row
 
     source = ArraysCache(2)
     source.cache = [
@@ -307,7 +310,7 @@ def test_private_arrays_restore_view_matches_upstream_state_and_metadata(slots):
     source.lengths = mx.array([12])
     source.left_padding = mx.array([3])
     expected = ArraysCache.merge([source])
-    restored = _single_native_arrays_row(source)
+    restored = single_native_arrays_row(source)
     assert restored is not None
     mx.eval(expected.state, restored.state)
     for a, b in zip(restored.state, expected.state, strict=True):
@@ -332,16 +335,16 @@ def test_private_arrays_restore_view_matches_upstream_state_and_metadata(slots):
 
 
 def test_private_arrays_restore_view_rejects_multirow_and_custom_contracts():
-    from yunshu_engine.apc_manager import _single_native_arrays_row
+    from yunshu_engine.apc_manager import single_native_arrays_row
 
     source = ArraysCache(1)
     source.cache = [mx.ones((2, 2, 3))]
-    assert _single_native_arrays_row(source) is None
+    assert single_native_arrays_row(source) is None
 
     class CustomArraysCache(ArraysCache):
         pass
 
-    assert _single_native_arrays_row(CustomArraysCache(1)) is None
+    assert single_native_arrays_row(CustomArraysCache(1)) is None
 
 
 @pytest.mark.parametrize("fresh", [1, 63, 64])

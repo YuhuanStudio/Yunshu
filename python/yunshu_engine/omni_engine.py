@@ -115,6 +115,7 @@ class OmniEngine:
         model: Any = None,
         processor: Any = None,
         runner: Any = None,
+        suppress_ids: list[int] | None = None,
     ) -> None:
         # Either load from ``model_path`` OR adopt an already-loaded
         # ``(model, processor)`` — the latter lets the voice path reuse the model
@@ -148,6 +149,47 @@ class OmniEngine:
         # load() with the loaded model's own speaker map (model-agnostic).
         self._valid_speakers: set[str] = set(_OMNI_SPEAKERS)
         self._served: Any = None  # the Engine an OmniEngine(path) started
+        # token ids the checkpoint's generation_config bans from the Thinker (None: ask the served engine / path)
+        self._suppress_ids = suppress_ids
+
+    def _thinker_processors(self) -> list | None:
+        """The checkpoint's default ``suppress_tokens`` ban as the Thinker row's logits processor, as the served
+        Engine applies it to every chat request (None when the checkpoint declares none)."""
+        ids = self._suppress_ids
+        if ids is None:
+            served = self._served
+            if served is not None:
+                ids = served._generation_suppress_ids()
+            elif self.model_path:
+                from .generation_suppress import default_suppress_ids
+
+                ids = default_suppress_ids(
+                    self.model_path, getattr(self.processor, "tokenizer", None)
+                )
+            self._suppress_ids = ids = list(ids or [])
+        if not ids:
+            return None
+        from .batch_runner import TokenMaskProcessor
+
+        kw = {
+            "suppress": ids,
+            "min_tokens": 0,
+            "ignore_eos": False,
+            "top_n_sigma": None,
+        }
+        if not TokenMaskProcessor.active(**kw):
+            return None
+        eos = list(self._runner.stop_tokens or ()) if self._runner is not None else []
+        return [TokenMaskProcessor(eos_ids=eos, **kw)]
+
+    def _neutralized(self, conv: list[dict]) -> list[dict]:
+        """``conv`` with the template's structural special-token strings defused in the user's text (the served
+        Engine does this for every chat request), so a spoken or typed ``<|im_end|>`` cannot close the turn."""
+        from .special_tokens import neutralize_special_text
+
+        return neutralize_special_text(
+            conv, getattr(self.processor, "tokenizer", self.processor)
+        )
 
     def is_loaded(self) -> bool:
         return self.model is not None
@@ -346,12 +388,14 @@ class OmniEngine:
             if thinker_max_new_tokens is not None
             else self.thinker_max
         )
-        conv = [
-            {
-                "role": "user",
-                "content": _build_content(text, image_path, audio_path, video_path),
-            }
-        ]
+        conv = self._neutralized(
+            [
+                {
+                    "role": "user",
+                    "content": _build_content(text, image_path, audio_path, video_path),
+                }
+            ]
+        )
         start = loop.time()
         first_audio: float | None = None
         audio_samples = 0
@@ -479,6 +523,7 @@ class OmniEngine:
                 prompt_kwargs=pkw,
                 cancel_event=cancel,
                 allow_draft=False,
+                logits_processors=self._thinker_processors(),
             ):
                 out.append(text.feed(int(t)))
             out.append(text.finish())
@@ -524,6 +569,7 @@ class OmniEngine:
                     cancel_event=event,
                     speech_tap=tap,
                     allow_draft=False,
+                    logits_processors=self._thinker_processors(),
                 ):
                     out.append(int(t))
                     loop.call_soon_threadsafe(queue.put_nowait, int(t))

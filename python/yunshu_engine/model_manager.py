@@ -702,6 +702,9 @@ class ModelManager:
             # Load using the appropriate engine type
             entry.is_loading = True
             notify_state_change()
+            engine: Any = None
+            counted = False  # estimated_bytes is in _current_memory_bytes
+            owned_model = None  # the model object registered in ModelRegistry
             try:
                 engine = await self._create_and_load_engine(entry, engine_config)
 
@@ -709,6 +712,8 @@ class ModelManager:
                     await engine.stop()
                     engine = None
                     raise RuntimeError("Model load cancelled")
+                if self._shutting_down:  # the manager shut down while this load ran: nothing stops a resident engine later
+                    raise RuntimeError("Model manager is shutting down")
 
                 entry.engine = engine
                 entry.is_loaded = True
@@ -725,6 +730,7 @@ class ModelManager:
                 # single authority for this counter (short, non-blocking).
                 with self._sync_lock:
                     self._current_memory_bytes += entry.estimated_bytes
+                counted = True
 
                 # Register model ownership in ModelRegistry to prevent
                 # BatchKVCache conflicts when multiple engines share a model
@@ -738,6 +744,7 @@ class ModelManager:
                             engine,
                             f"model_manager:{model_id}",
                         )
+                        owned_model = model_obj
                 except Exception:
                     logger.debug("model_registry acquire failed", exc_info=True)
 
@@ -764,25 +771,17 @@ class ModelManager:
 
                 return engine
 
-            except Exception as e:
+            except BaseException as e:  # a cancelled load (CancelledError) must not leave the entry loading
                 entry.is_loading = False
                 entry.is_loaded = False
                 entry.engine = None
-                entry.load_error = str(e)
+                entry.load_error = str(e) or type(e).__name__
                 notify_state_change()
-                logger.error(f"Failed to load model {model_id}: {e}")
-                # Clean up any partial Metal buffers from the failed load.
-                # Weight loading may have allocated Metal buffer temporaries
-                # that stay in the buffer pool even after the Python exception.
-                gc.collect()
-                try:
-                    loop = asyncio.get_running_loop()
-                    await loop.run_in_executor(
-                        self._get_mlx_executor(),
-                        lambda: (mx.synchronize(), mx.clear_cache()),
-                    )
-                except Exception:
-                    logger.debug("post-failure cache clear failed", exc_info=True)
+                logger.error(f"Failed to load model {model_id}: {e!r}")
+                await self._dispose_failed_load(
+                    model_id, entry, engine, counted, owned_model
+                )
+                engine = None  # the traceback frames must not keep the weights alive
                 raise
 
             finally:
@@ -790,6 +789,58 @@ class ModelManager:
                 self._cancelled_loads.discard(model_id)
                 load_event.set()
                 self._loading_events.pop(model_id, None)
+
+    async def _dispose_failed_load(
+        self,
+        model_id: str,
+        entry: ModelEntry,
+        engine: Any,
+        counted: bool,
+        owned_model: Any,
+    ) -> None:
+        """Undo what a load that failed after (part of) its work left behind: the engine that finished loading is
+        stopped (its patches, caches and tables released), the memory counter and the registry claim are given
+        back, and with no other model resident the upstream patches go back to stock. Never raises: the load's own
+        error is the one the caller sees."""
+        if engine is not None:
+            try:
+                result = engine.stop()
+                if asyncio.iscoroutine(result):
+                    await result
+            except Exception:  # noqa: BLE001
+                logger.warning("stopping the failed load of %s", model_id, exc_info=True)
+        if owned_model is not None:
+            try:
+                from .model_registry import get_registry
+
+                get_registry().release(owned_model, f"model_manager:{model_id}")
+            except Exception:  # noqa: BLE001
+                logger.debug("model_registry release failed", exc_info=True)
+        if counted:
+            with self._sync_lock:
+                self._current_memory_bytes = max(
+                    0, self._current_memory_bytes - entry.estimated_bytes
+                )
+        # partial Metal buffers of the failed load stay in the pool until the cache is cleared
+        gc.collect()
+        last_model = not any(
+            e.is_loaded for i, e in self._entries.items() if i != model_id
+        ) and not any(i != model_id for i in self._loading_events)
+
+        def _release() -> None:
+            if last_model:
+                from .kernels import install_registry
+
+                install_registry.restore_all()
+            mx.synchronize()
+            mx.clear_cache()
+
+        try:
+            await asyncio.get_running_loop().run_in_executor(
+                self._get_mlx_executor(), _release
+            )
+        except Exception:  # noqa: BLE001
+            logger.debug("post-failure cache clear failed", exc_info=True)
 
     async def _create_and_load_engine(
         self,
@@ -941,11 +992,9 @@ class ModelManager:
         # Clear stale Prometheus gauge labels for this model to prevent
         # ghost metric series accumulating after model unload.
         try:
-            from yunshu_gateway.middleware.prometheus_exporter import (
-                get_prometheus_metrics,
-            )
+            from . import gateway_link
 
-            get_prometheus_metrics().clear_model_labels(model_id)
+            gateway_link.metrics().clear_model_labels(model_id)
         except Exception:
             pass
 
@@ -1455,8 +1504,8 @@ class ModelManager:
                 # Re-check: a concurrent access may have updated last_access
                 if ka is None or entry.last_access > time.monotonic() - ka:
                     continue
-                await self._unload_model_locked(entry.model_id)
-                unloaded.append(entry.model_id)
+                if await self._unload_model_locked(entry.model_id):
+                    unloaded.append(entry.model_id)
         return unloaded
 
     @property
@@ -1628,10 +1677,11 @@ class ModelManager:
         Also signals any in-progress loading events so waiters don't hang.
         Idempotent: safe to call multiple times.
         """
-        # Signal all loading events so any waiters unblock
+        # No new load starts from here, whether or not a model is resident yet
+        self._shutting_down = True
+        # Signal all loading events so any waiters unblock (the loader's own finally pops its event)
         for _model_id, event in list(self._loading_events.items()):
             event.set()
-        self._loading_events.clear()
 
         # If no models are loaded, shutdown is a no-op
         if not any(e.is_loaded for e in self._entries.values()):
@@ -1639,7 +1689,6 @@ class ModelManager:
 
         # Collect loaded model IDs under the lock, then unload each
         async with self._lock:
-            self._shutting_down = True
             loaded_ids = [mid for mid, e in self._entries.items() if e.is_loaded]
 
         for model_id in loaded_ids:

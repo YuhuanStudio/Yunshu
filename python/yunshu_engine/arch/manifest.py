@@ -165,6 +165,8 @@ class LoadHooks:
     kv_format: str | None = (
         None  # a KV format the family forces (None: the user's precision)
     )
+    # the Metal command-buffer op cap the family wants (None: MLX's own); YUNSHU_MLX_MAX_OPS_PER_BUFFER overrides it
+    max_ops_per_buffer: int | None = None
 
     @property
     def family(self) -> str:

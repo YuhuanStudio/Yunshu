@@ -10,7 +10,7 @@ def install():
     from mlx_vlm import apc, apc_adapters
     from mlx_vlm.models.cache import ArraysCache, BatchKVCache, KVCache
 
-    from yunshu_engine.apc_manager import _Coordinator, _single_native_arrays_row
+    from yunshu_engine.apc_manager import _Coordinator, single_native_arrays_row
 
     original_clone = apc._clone_prompt_cache_for_apc
     original_merge = _Coordinator.merge_rows
@@ -76,7 +76,7 @@ def install():
                 batch.offset += prefix
                 merged.append(batch)
             else:
-                row = _single_native_arrays_row(c)
+                row = single_native_arrays_row(c)
                 if row is None:
                     return original_merge(
                         self, picks, prefix_lens, kv_quant_config=kv_quant_config

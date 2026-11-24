@@ -132,6 +132,9 @@ class RequestOutput:
     ttft_ms: float = 0.0
     # True only when a user stop string fired (not EOS); Anthropic needs stop_sequence vs end_turn.
     stopped_by_stop_sequence: bool = False
+    # which user stop string fired (None: none, or not known); completion_tokens already excludes the tokens of
+    # the stop string and after it
+    matched_stop: str | None = None
 
     # Chunked prefill progress
     # Tuple of (processed_tokens, total_tokens) for chunked prefill progress reporting.

@@ -177,6 +177,13 @@ def build_row_drafters(
         assistant = getattr(importlib.import_module(module), name)(
             lm, model_path, assistant_dir
         )
+    if draft_model and assistant is not None:
+        from .. import fallbacks
+
+        fallbacks.record(
+            "draft_model_ignored",
+            f"the assistant drafter {assistant_dir} is set, so YUNSHU_DRAFT_MODEL={draft_model} is not used",
+        )
     if draft_model and assistant is None:
         from . import dflash_row
 

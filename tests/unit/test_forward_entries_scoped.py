@@ -165,7 +165,6 @@ def test_a_b_a_family_switch_gives_each_forward_its_own_switch_values():
     from yunshu_engine.kernels import (
         arming,
         attn_prefill,
-        batch_invariant,
         gdn_prefill,
         nax_prefill,
     )
@@ -179,7 +178,6 @@ def test_a_b_a_family_switch_gives_each_forward_its_own_switch_values():
     def configure(fam, on):
         with scope.family_scope(fam):
             kv.set_dense_lane(on)
-            batch_invariant.set_active(on)
             scope.put("gdn_enabled", on)
             scope.put("nax_enabled", on)
             scope.put("attn_enabled", on)
@@ -190,7 +188,6 @@ def test_a_b_a_family_switch_gives_each_forward_its_own_switch_values():
     def observe():
         return (
             kv._STATE["dense_lane"],
-            batch_invariant._STATE["active"],
             gdn_prefill._STATE["enabled"],
             gdn_prefill._STATE["chunked"],
             nax_prefill._enabled,
@@ -214,9 +211,9 @@ def test_a_b_a_family_switch_gives_each_forward_its_own_switch_values():
         finally:
             inner.shutdown()
         assert first == third
-        assert first[:4] == (True,) * 4 and first[7] == 512
-        assert second[0] is False and second[1] is False and second[7] == 32
-        assert all(x != y for x, y in zip(first[:7], second[:7], strict=True)), (
+        assert first[:4] == (True,) * 4 and first[6] == 512
+        assert second[0] is False and second[1] is False and second[6] == 32
+        assert all(x != y for x, y in zip(first[:6], second[:6], strict=True)), (
             first,
             second,
         )

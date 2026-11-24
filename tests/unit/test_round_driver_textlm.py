@@ -92,13 +92,75 @@ def test_make_cache_is_the_prefix_cache_class_per_layer():
     assert model_apc_plan(adapter.language_model).restorable
 
 
-def test_a_model_with_its_own_make_cache_keeps_mlx_lm_caches():
-    from mlx_lm.models.cache import RotatingKVCache
+def test_a_model_with_its_own_make_cache_keeps_its_geometry_in_the_prefix_cache_class():
+    from mlx_lm.models.cache import RotatingKVCache as LmRotatingKVCache
+    from mlx_vlm.models.cache import RotatingKVCache
 
     model = tiny_model()
-    model.make_cache = lambda: [RotatingKVCache(max_size=8) for _ in model.layers]
+    model.make_cache = lambda: [
+        LmRotatingKVCache(max_size=8, keep=2) for _ in model.layers
+    ]
     cache = textlm.TextLM(model).make_cache()
-    assert all(isinstance(c, RotatingKVCache) for c in cache)
+    assert all(type(c) is RotatingKVCache for c in cache)
+    assert all((c.max_size, c.keep) == (8, 2) for c in cache)
+
+
+def tiny_gemma3(seed: int = 0, window: int = 8):
+    from mlx_lm.models import gemma3_text
+
+    mx.random.seed(seed)
+    args = gemma3_text.ModelArgs(
+        model_type="gemma3_text",
+        hidden_size=32,
+        num_hidden_layers=4,
+        intermediate_size=64,
+        num_attention_heads=2,
+        num_key_value_heads=1,
+        head_dim=16,
+        query_pre_attn_scalar=16,
+        vocab_size=VOCAB,
+        sliding_window=window,
+        sliding_window_pattern=2,
+        max_position_embeddings=512,
+    )
+    model = gemma3_text.Model(args)
+    mx.eval(model.parameters())
+    return model
+
+
+def test_gemma3_text_sliding_layers_are_admitted_by_the_prefix_cache_and_snapshot_exactly():
+    """mlx-lm's own RotatingKVCache has no meta_state (every APC store of gemma3 text failed): the row's ring is mlx-vlm's
+    class, the model is admitted, a prompt longer than the window decodes to mlx-lm's tokens, and the clone every store
+    takes restores the same ring."""
+    from mlx_vlm.apc_adapters import clone_cache_entry
+    from mlx_vlm.models.cache import RotatingKVCache
+
+    from yunshu_engine.apc_manager import prefix_cache_refusal
+
+    model = tiny_gemma3()
+    adapter = textlm.TextModelAdapter(model)
+    assert prefix_cache_refusal(adapter.language_model) is None
+    ids = prompt(21)  # window 8: the ring has wrapped
+    d = make(adapter)
+    r = request(adapter, ids, n=12)
+    assert run(d, [r])[r.handle] == reference(model, ids, 12)
+
+    cache = adapter.language_model.make_cache()
+    adapter.language_model(mx.array(ids, dtype=mx.int32)[None], cache=cache)
+    adapter.language_model(mx.array([[5]], dtype=mx.int32), cache=cache)
+    rings = [c for c in cache if isinstance(c, RotatingKVCache)]
+    assert len(rings) == 2
+    for c in rings:
+        out = clone_cache_entry(c, min_capacity_tokens=None, eval_targets=[])
+        assert out is not None and out is not c
+        assert (out.offset, out._idx, out.max_size, out.keep) == (
+            c.offset,
+            c._idx,
+            c.max_size,
+            c.keep,
+        )
+        assert mx.array_equal(out.keys, c.keys).item()
+        assert mx.array_equal(out.values, c.values).item()
 
 
 def test_logits_to_keep_keeps_the_last_rows_and_extra_kwargs_are_refused():

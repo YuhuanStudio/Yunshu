@@ -80,11 +80,8 @@ class IntCodeLinear(nn.Module):
             rows *= int(d)
         # One row outside the speculative lane: MLX's qmv is faster than a
         # 16-row tensor-unit tile (256 vs 331 us on 17408x5120). Inside the
-        # lane (batch-invariant active) one row must match a verify row, so it
-        # stays on the lane kernel.
-        from .batch_invariant import _STATE as INVARIANT_STATE
-
-        single = rows == 1 and not INVARIANT_STATE.get("active", False)
+        # lane one row must match a verify row, so it stays on the lane kernel.
+        single = rows == 1
         if rows > lane_qmm.MAX_ROWS or single:
             return mx.quantized_matmul(
                 x,

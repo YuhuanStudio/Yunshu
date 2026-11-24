@@ -453,27 +453,6 @@ owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
-id = "setting:YUNSHU_SSD_CACHE=*"
-kind = "unimplemented-gap"
-reason = "the settings tests cover the default only; no test enables the SSD APC tier through the setting and asserts it engages"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "setting:YUNSHU_SSD_CACHE_DIR=*"
-kind = "unimplemented-gap"
-reason = "the settings tests cover the default directory only; no test asserts the SSD cache writes there"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "setting:YUNSHU_SSD_CACHE_MAX_GB=*"
-kind = "unimplemented-gap"
-reason = "the settings tests cover the default only; no test asserts the SSD cache eviction at the cap"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
 id = "setting:YUNSHU_APC_DISK_ENCODING=*"
 kind = "unimplemented-gap"
 reason = "no test sets the APC disk encoding. A cell attempt 11-17 (clear the RAM tier, ask again) failed its premise: clearing RAM drops entries, it does not demote them (apc_manager.clear_tier), and the lower tiers only receive what RAM evicts or what is resident at shutdown; the encoding also applies to the YUNSHU_APC_DISK_TIERS volumes. It needs a two-session cell (serve, shut down so resident checkpoints persist, restart on the same disk dir with a lower tier, ask again: cached tokens and identical output) that the session runner does not have"
@@ -1839,10 +1818,10 @@ expires = 2027-01-31
 [[exclude]]
 id = "kernel:batch_invariant"
 kind = "unit-tested"
-reason = "decode rows are bit-identical to the one-row result at every batch size (row-invariance parity on the Metal kernel)"
+reason = "the installed flag, the family providers and the no-fused-greedy decode rule; the row-invariant arithmetic itself is the lane / window kernels"
 owner = "line-verify2"
 expires = 2027-01-31
-tests = ["tests/unit/test_invariant_wide_decode.py::test_decode_row_bits_do_not_depend_on_batch_size"]
+tests = ["tests/unit/test_batch_invariant_install.py::test_install_sets_the_flag_providers_and_drops_the_fused_greedy_decode"]
 
 [[exclude]]
 id = "kernel:arming"
@@ -2007,13 +1986,6 @@ expires = 2027-01-31
 id = "kernel:gpu_probe"
 kind = "unimplemented-gap"
 reason = "the GPU probe reports the device class and has no test that asserts its reported value on the helper"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "kernel:lane_layers"
-kind = "unimplemented-gap"
-reason = "no unit test calls the lane layers kernel; it is only named in the path parity list"
 owner = "line-verify2"
 expires = 2027-01-31
 
@@ -4856,3 +4828,67 @@ kind = "unimplemented-gap"
 reason = "proven by a real-checkpoint research probe (scripts/research/ocr_probe.py, modv2-gap-ocr5; Flash-Next: the modm-g2c / modm-g1 apc_hit_equals_cold runs); no verify cell runs it yet"
 owner = "line-verify2"
 expires = 2027-01-31
+
+[[exclude]]
+id = "setting:YUNSHU_MLX_MAX_OPS_PER_BUFFER=default"
+kind = "unimplemented-gap"
+reason = "new 2026-11-24: the settings tests cover the registry entry only; no served cell sets it and asserts its effect (the video cells run with the defaults)"
+owner = "line-verify2"
+expires = 2027-01-31
+
+[[exclude]]
+id = "setting:YUNSHU_MLX_MAX_OPS_PER_BUFFER=min"
+kind = "unimplemented-gap"
+reason = "new 2026-11-24: the settings tests cover the registry entry only; no served cell sets it and asserts its effect (the video cells run with the defaults)"
+owner = "line-verify2"
+expires = 2027-01-31
+
+[[exclude]]
+id = "setting:YUNSHU_VIDEO_FPS=default"
+kind = "unimplemented-gap"
+reason = "new 2026-11-24: the settings tests cover the registry entry only; no served cell sets it and asserts its effect (the video cells run with the defaults)"
+owner = "line-verify2"
+expires = 2027-01-31
+
+[[exclude]]
+id = "setting:YUNSHU_VIDEO_FPS=min"
+kind = "unimplemented-gap"
+reason = "new 2026-11-24: the settings tests cover the registry entry only; no served cell sets it and asserts its effect (the video cells run with the defaults)"
+owner = "line-verify2"
+expires = 2027-01-31
+
+[[exclude]]
+id = "setting:YUNSHU_VIDEO_MAX_FRAMES=default"
+kind = "unimplemented-gap"
+reason = "new 2026-11-24: the settings tests cover the registry entry only; no served cell sets it and asserts its effect (the video cells run with the defaults)"
+owner = "line-verify2"
+expires = 2027-01-31
+
+[[exclude]]
+id = "setting:YUNSHU_VIDEO_MAX_FRAMES=min"
+kind = "unimplemented-gap"
+reason = "new 2026-11-24: the settings tests cover the registry entry only; no served cell sets it and asserts its effect (the video cells run with the defaults)"
+owner = "line-verify2"
+expires = 2027-01-31
+
+[[exclude]]
+id = "setting:YUNSHU_VIDEO_DECODE_MB=default"
+kind = "unimplemented-gap"
+reason = "new 2026-11-24: the settings tests cover the registry entry only; no served cell sets it and asserts its effect (the video cells run with the defaults)"
+owner = "line-verify2"
+expires = 2027-01-31
+
+[[exclude]]
+id = "setting:YUNSHU_VIDEO_DECODE_MB=min"
+kind = "unimplemented-gap"
+reason = "new 2026-11-24: the settings tests cover the registry entry only; no served cell sets it and asserts its effect (the video cells run with the defaults)"
+owner = "line-verify2"
+expires = 2027-01-31
+
+[[exclude]]
+id = "feature:special_token_text@omni_speech"
+kind = "unit-tested"
+reason = "omni_engine._neutralized defuses special-token strings in the Thinker's user text; no real Qwen3-Omni run yet"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_omni_thinker_inputs.py::test_a_special_token_string_in_the_users_text_is_defused"]

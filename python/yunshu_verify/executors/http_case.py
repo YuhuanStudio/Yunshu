@@ -246,14 +246,15 @@ def _validate_over(o, where: str) -> None:
 
 
 _GEN = re.compile(
-    r"\$\{(speech_b64|speech_uri|speech_pcm_b64|png_uri|png_b64):([^}]*)\}"
+    r"\$\{(speech_b64|speech_uri|speech_pcm_b64|png_uri|png_b64|mp4_uri):([^}]*)\}"
 )
 _GEN_CACHE: dict = {}
 
 
 def _gen(m) -> str:
     """A generated binary fixture inlined into a JSON body: ``${speech_b64:text}`` (base64 of a spoken WAV), ``${speech_uri:text}``
-    (the same as a data: URI), ``${speech_pcm_b64:text}`` (raw 24 kHz PCM16 of the speech, the Realtime input), ``${png_uri:r,g,b[,size]}`` (a flat PNG, 16x16 unless a size is given, as a data: URI; ``png_b64`` the bare base64)."""
+    (the same as a data: URI), ``${speech_pcm_b64:text}`` (raw 24 kHz PCM16 of the speech, the Realtime input), ``${png_uri:r,g,b[,size]}`` (a flat PNG, 16x16 unless a size is given, as a data: URI; ``png_b64`` the bare base64), ``${mp4_uri:red,green,blue}`` (a 256x256 MP4 of
+    one second per named colour, as a data: URI; names red green blue yellow white black)."""
     import base64
 
     kind, arg = m.group(1), m.group(2)
@@ -272,6 +273,13 @@ def _gen(m) -> str:
             _GEN_CACHE[key] = (
                 "data:image/png;base64," + b64 if kind == "png_uri" else b64
             )
+        elif kind == "mp4_uri":
+            names = [n.strip() for n in arg.split(",") if n.strip()]
+            unknown = [n for n in names if n not in binary.COLOURS]
+            if unknown or not names:
+                raise ValueError(f"mp4_uri colours must be among {sorted(binary.COLOURS)}, got {arg!r}")
+            raw = binary.build({"kind": "mp4", "colours": [list(binary.COLOURS[n]) for n in names]})
+            _GEN_CACHE[key] = "data:video/mp4;base64," + base64.b64encode(raw).decode()
         elif (
             kind == "speech_pcm_b64"
         ):  # raw mono int16 PCM at 24 kHz: the Realtime input format

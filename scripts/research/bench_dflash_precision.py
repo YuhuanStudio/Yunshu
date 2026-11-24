@@ -72,7 +72,7 @@ def main():
     from yunshu_engine.blocks.gdn_window import GDNWindowRecurrence
     from yunshu_engine.kernels import arming, omlx
     from yunshu_engine.kernels import omlx as qwen35_omlx
-    from yunshu_engine.kernels.batch_invariant import install, set_active
+    from yunshu_engine.kernels.batch_invariant import install
     from yunshu_engine.mrope import clear_rope_state
 
     raw_conv = d2._grouped_dynamic_convolve
@@ -107,9 +107,8 @@ def main():
     lm, tok = model.language_model, processor.tokenizer
     lane_linear.convert(lm)
     arming.set_stock_rows(lane_linear.PIECE)
-    install(lm, model=model, packed=False, providers=qwen35_omlx.invariant_providers())
+    install(lm, providers=qwen35_omlx.invariant_providers())
     GDNWindowRecurrence.install()
-    set_active(True)
     from yunshu_engine.arch.qwen35.hooks import _is_qwen35_attention
 
     ragged_kv.register_attention_patcher(

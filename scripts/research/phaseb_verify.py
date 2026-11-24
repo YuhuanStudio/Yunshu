@@ -86,7 +86,7 @@ def tiny():
     from yunshu_engine.blocks.gdn_window import GDNWindowRecurrence
     from yunshu_engine.kernels import arming, omlx
     from yunshu_engine.kernels import omlx as qwen35_omlx
-    from yunshu_engine.kernels.batch_invariant import install, set_active
+    from yunshu_engine.kernels.batch_invariant import install
 
     omlx.apply()
     mx.random.seed(23)
@@ -95,8 +95,7 @@ def tiny():
     nn.quantize(lm, group_size=64, bits=4)
     lane_linear.convert(lm)
     arming.set_stock_rows(lane_linear.PIECE)
-    install(lm, packed=False, providers=qwen35_omlx.invariant_providers())
-    set_active(True)
+    install(lm, providers=qwen35_omlx.invariant_providers())
     GDNWindowRecurrence.install()
     from yunshu_engine.arch.qwen35.hooks import _is_qwen35_attention
 

@@ -8,7 +8,6 @@ A new patch must be added here with a rule, or test_isolation_registry fails.
 OPEN: dict[str, str] = {}
 
 GATED: dict[str, str] = {
-    "kernels/batch_invariant.py::install": "A5/A6: every patched entry returns the original unless _STATE['active']; every family load sets it False and nothing in production turns it on (test_batch_invariant_never_activated)",
     "blocks/kv.py::patch_qwen35_attention": "A13: dense_lane is set and restored around the qwen35 forward itself (arch/qwen35/forward.py _dense_lane_tail), never left on across families",
     "kernels/gdn_prefill.py::install_split_hooks": "A3: gated by the per-family split switch read through the family scope (test_family_scope)",
     "kernels/gdn_prefill.py::_patch_kernel": "A4: split / chunked are per-family state read through the family scope (a family's install no longer rewrites another's); ScopedExecutor puts every engine job in its scope; test_family_scope",
@@ -42,9 +41,7 @@ GATED: dict[str, str] = {
     "expert_stream.py::_on_stack": "expert-stream instance weights",
     "expert_stream.py::attach": "expert-stream instance weights",
     "image_processor_fixes.py::install": "gemma4 / embedding_gemma2 image processor modules only, non-arithmetic",
-    "kernels/batch_invariant.py::mark_target": "per-instance _yunshu_invariant mark",
     "kernels/cache_restore.py::install": "exact KV restore, falls through to the original",
-    "kernels/lane_layers.py::install": "Qwen3.5 verifier methods only; Qwen4 overrides both",
     "blocks/owned.py::swap": "per-instance class swap on the module passed (every in-place swap goes through ClassSwaps: nax_raw, nax_gather, hc_tap, dflash_tree, ple_scale, owned); restore puts it back, registered with install_registry",
     "blocks/owned.py::restore": "per-instance class restore of the modules this tracker swapped",
     "blocks/owned.py::disown": "per-instance class restore on the module passed",
@@ -72,12 +69,10 @@ GATED: dict[str, str] = {
     "checkpoint_keys.py::lenient_extras_load": "scoped context manager, load time",
     "deltanet_inversion.py::register_hooks": "research observer, per-instance",
     "deltanet_inversion.py::unregister_hooks": "restores the observer",
-    "kernels/batch_invariant.py::_install_packed": "PackedLinear instances only, latent",
     "kernels/hc_rows.py::install": "DeepSeek-V4/GLM hyper-connection class only",
     "kernels/lane_virtual.py::install_qwen4": "Qwen4 subclass-owned attribute",
     "kernels/preempt.py::install": "scheduling wrapper, arithmetic untouched",
     "kernels/window_rows.py::install": "generic layer: per-instance mark plus window depth",
-    "kernels/window_rows.py::uninstall": "restores window_rows",
     "kernels/window_ssm.py::_patch": "per-instance mark plus window depth",
     "kernels/window_ssm.py::uninstall": "restores window_ssm",
     "model_registry.py::__new__": "singleton, not an upstream patch",

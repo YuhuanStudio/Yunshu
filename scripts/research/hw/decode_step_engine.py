@@ -55,14 +55,12 @@ def main():
     )
 
     from yunshu_engine.kernels import omlx as qwen35_omlx
-    from yunshu_engine.kernels.batch_invariant import install, set_active
+    from yunshu_engine.kernels.batch_invariant import install
     from yunshu_engine.kernels.omlx import apply, is_nax_available
 
     apply()
     info = install(
         lm,
-        model=model,
-        packed=is_nax_available(),
         providers=qwen35_omlx.invariant_providers(),
     )
     out(kind="installed", **info)
@@ -71,7 +69,6 @@ def main():
         lm(ids[:, s : s + 256], cache=cache)
         mx.eval([c.state for c in cache])
     for active in (True, False):
-        set_active(active)
         decode_steps(lm, cache, y, 10)
         t, y = decode_steps(lm, cache, y, a.steps)
         out(
@@ -80,7 +77,6 @@ def main():
             ms_median=round(pct(t, 0.5) * 1e3, 2),
             ms_p95=round(pct(t, 0.95) * 1e3, 2),
         )
-    set_active(True)
 
     # per-projection efficiency at 1..16 rows
     groups = collections.defaultdict(list)

@@ -6581,10 +6581,6 @@
      "def map_stop_reason"
     ],
     [
-     "python/yunshu_gateway/routers/anthropic.py",
-     "def _detect_matched_stop"
-    ],
-    [
      "python/yunshu_gateway/routers/responses.py",
      "incomplete"
     ]

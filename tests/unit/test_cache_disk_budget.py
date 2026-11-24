@@ -272,3 +272,30 @@ def test_budget_status_lists_namespaces(tmp_path, n):
         (tmp_path / ns / ("exact_" + "d" * 32 + ".safetensors")).write_bytes(b"x" * 100)
     st = _budget(tmp_path).status()
     assert st.namespaces == {"nsa": 100, "nsb": 100} and st.used == 200
+
+
+def test_a_store_that_is_gone_is_not_kept_alive_by_the_budget_and_its_files_are_removed(tmp_path):
+    """The budget is a per-root singleton: a strong owner callback pinned the unloaded model's cache store (and the model)."""
+    import gc
+    import weakref
+
+    class Store:
+        def evict(self, path):
+            path.unlink()
+            return True
+
+        def busy(self):
+            return set()
+
+    budget = DiskBudget(tmp_path, cap_bytes=1, reserve_pct=0, reserve_min_bytes=0)
+    store = Store()
+    ref = weakref.ref(store)
+    budget.register_owner("ns", store.evict, store.busy)
+    del store
+    gc.collect()
+    assert ref() is None
+    leftover = tmp_path / "ns" / "x.safetensors"
+    leftover.parent.mkdir()
+    leftover.write_bytes(b"0" * 64)
+    entry = next((e for e in budget._scan(force=True) if e.path == leftover), None)
+    assert entry is not None and budget._drop(entry) is True and not leftover.exists()

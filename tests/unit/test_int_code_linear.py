@@ -51,28 +51,21 @@ def test_int_code_matches_quantized_matmul(bits, rows):
 
 
 @pytest.mark.parametrize("bits", [5, 8])
-def test_int_code_rows_are_row_invariant(bits, monkeypatch):
-    """Rows 1..16 share one 16-row op: a row's bits never depend on the row count
-    (the speculative lane relies on it for 1 decode row and 2..8 verify rows)."""
-    from yunshu_engine.kernels import batch_invariant
+def test_int_code_rows_are_row_invariant(bits):
+    """Rows 2..16 share one 16-row op: a row's bits never depend on the row count; one row takes MLX's qmv."""
     from yunshu_engine.kernels.int_code_linear import IntCodeLinear
 
-    monkeypatch.setitem(batch_invariant._STATE, "active", True)
     ic = IntCodeLinear(_linear(2048, 1024, bits, seed=3))
     mx.random.seed(4)
     x = (mx.random.normal((16, 2048)) * 0.5).astype(mx.bfloat16)
     full = ic(x)
-    for rows in range(1, 17):
+    for rows in range(2, 17):
         assert mx.array_equal(ic(x[:rows]), full[:rows]).item(), rows
-    # A single row equals a 2-row call's first row without padding.
-    assert mx.array_equal(ic(x[:1]), ic(x[:2])[:1]).item()
 
 
-def test_int_code_single_row_outside_lane_uses_stock(monkeypatch):
-    from yunshu_engine.kernels import batch_invariant
+def test_int_code_single_row_uses_stock():
     from yunshu_engine.kernels.int_code_linear import IntCodeLinear
 
-    monkeypatch.setitem(batch_invariant._STATE, "active", False)
     lin = _linear(2048, 1024, 5, seed=11)
     ic = IntCodeLinear(lin)
     x = (mx.random.normal((1, 2048)) * 0.5).astype(mx.bfloat16)

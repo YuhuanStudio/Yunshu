@@ -657,7 +657,7 @@ def _prefix_cache(kind: str, config: dict, text_cfg: dict) -> dict:
     hybrid = "linear_attention" in layer_types
     return {
         "supported": not sliding,
-        "kind": "apc" if kind in ("vlm", "omni") else "kv_prefix",
+        "kind": "apc",  # every served model, text-only included, uses the APC
         "hybrid_checkpoints": hybrid,
         "media_keyed": kind in ("vlm", "omni"),
         "reason": "sliding-window layers cannot be checkpointed at a prefix boundary"
@@ -832,6 +832,11 @@ def _apply_engine(card: ModelCard, engine: Any) -> None:
         # families included): the loaded fact overrides the config-only prediction
         card.prefix_cache.update(supported=True, active=True, reason=None)
         card.prefix_cache["memory_max_bytes"] = stats["apc"].get("memory_max_bytes")
+    elif isinstance(stats, dict) and stats.get("apc_refusal"):
+        # the engine refused the prefix cache for this checkpoint (a cache class that cannot be snapshotted): no claim
+        card.prefix_cache.update(
+            supported=False, active=False, reason=stats["apc_refusal"]
+        )
 
 
 def _derive(p: Path, mid: str, model_type_name: str | None) -> ModelCard:

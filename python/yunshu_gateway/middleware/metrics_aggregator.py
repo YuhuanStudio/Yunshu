@@ -364,3 +364,8 @@ def reset_metrics_aggregator() -> None:
     global _instance
     with _instance_lock:
         _instance = None
+
+
+from yunshu_engine import gateway_link as _gateway_link  # noqa: E402
+
+_gateway_link.set_aggregator(get_metrics_aggregator)

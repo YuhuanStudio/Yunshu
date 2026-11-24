@@ -34,7 +34,6 @@ from __future__ import annotations
 
 import functools
 import logging
-import os
 
 import mlx.core as mx
 import mlx.nn as nn
@@ -64,20 +63,20 @@ _QWEN4_DECODE_ENGAGED_LOGGED = False
 _QWEN35_DECODE_ENGAGED_LOGGED = False
 _QWEN4_PREFILL_KERNELS = None
 _QWEN4_PREFILL_ENGAGED_LOGGED = False
-_QWEN4_PREFILL_ENABLED = os.environ.get("OMLX_QWEN4_GDN_PREFILL_FUSED", "1") != "0"
+_QWEN4_PREFILL_ENABLED = True
 _QWEN4_PREFILL_MIN_ROWS = 64
 # The B1/T1 decode resolves its static eligibility and operands once per layer
 # (rebuilt when a weight or child module is replaced); =0 re-derives them per call.
-_QWEN4_DECODE_PLAN_ENABLED = os.environ.get("OMLX_QWEN4_GDN_DECODE_PLAN", "1") != "0"
+_QWEN4_DECODE_PLAN_ENABLED = True
 # On the planned decode: the prework, recurrence and norm-gate as one launch
 # (=0 keeps the three launches), and the in-/out-projections as one-row
 # qmv_fast with a narrower column tile (=0 keeps stock quantized_matmul).
-_QWEN4_DECODE_STEP_FUSED = os.environ.get("OMLX_QWEN4_GDN_DECODE_STEP_FUSED", "1") != "0"
-_QWEN4_DECODE_QMV = os.environ.get("OMLX_QWEN4_GDN_DECODE_QMV", "1") != "0"
+_QWEN4_DECODE_STEP_FUSED = True
+_QWEN4_DECODE_QMV = True
 # B1 speculative verify rows (Qwen4 L2 arm): the stacked in-projection, one
 # launch for every row's prework, recurrence (with the per-step rollback
 # states) and norm-gate, and the out-projection (=0 keeps the per-op path).
-_QWEN4_VERIFY_FUSED = os.environ.get("OMLX_QWEN4_GDN_VERIFY_FUSED", "1") != "0"
+_QWEN4_VERIFY_FUSED = True
 _QWEN4_VERIFY_STEP_KERNELS: dict = {}
 _QWEN4_VERIFY_ENGAGED_LOGGED = False
 _VERIFY_REJECT_DIAG = 0

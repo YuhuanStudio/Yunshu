@@ -25,8 +25,17 @@ KINDS = {
     "png": {"width", "height", "rgb"},
     "bytes": {"hex"},
     "speech": {"text", "rate", "voice"},
+    "mp4": {"colours", "seconds", "fps", "width", "height"},
 }
 CORRUPT = ("magic", "truncated")
+COLOURS = {
+    "red": (220, 30, 30),
+    "green": (30, 200, 30),
+    "blue": (30, 30, 220),
+    "yellow": (230, 220, 30),
+    "white": (250, 250, 250),
+    "black": (5, 5, 5),
+}
 MAX_SECONDS = 60
 RATES = (8000, 11025, 16000, 22050, 24000, 44100, 48000)
 MAX_SIDE = 1024
@@ -74,6 +83,25 @@ def validate(gen, where: str) -> None:
             )
         if gen.get("rate", 16000) not in RATES:
             raise ValueError(f"{where}: gen.rate must be one of {RATES}")
+    elif gen["kind"] == "mp4":
+        cols = gen.get("colours")
+        if not (
+            isinstance(cols, list)
+            and 1 <= len(cols) <= 8
+            and all(
+                isinstance(c, list) and len(c) == 3 and all(isinstance(v, int) and 0 <= v <= 255 for v in c)
+                for c in cols
+            )
+        ):
+            raise ValueError(f"{where}: gen.colours is one to eight [r, g, b] lists")
+        if not 0 < gen.get("seconds", 1) <= 10:
+            raise ValueError(f"{where}: gen.seconds (per colour) must be in (0, 10]")
+        if not (isinstance(gen.get("fps", 8), int) and 1 <= gen.get("fps", 8) <= 30):
+            raise ValueError(f"{where}: gen.fps must be an integer in [1, 30]")
+        for side in ("width", "height"):
+            v = gen.get(side, 256)
+            if not (isinstance(v, int) and not isinstance(v, bool) and 64 <= v <= 1024):
+                raise ValueError(f"{where}: gen.{side} must be an integer in [64, 1024]")
     elif gen["kind"] == "bytes":
         h = gen.get("hex")
         if not isinstance(h, str) or len(h) % 2 or len(h) // 2 > MAX_BYTES:
@@ -100,9 +128,40 @@ def build(gen: dict) -> bytes:
             int(gen.get("height", 8)),
             bytes(gen.get("rgb", [255, 255, 255])),
         )
+    if gen["kind"] == "mp4":
+        return _mp4(
+            [tuple(c) for c in gen["colours"]],
+            float(gen.get("seconds", 1)),
+            int(gen.get("fps", 8)),
+            int(gen.get("width", 256)),
+            int(gen.get("height", 256)),
+        )
     if gen["kind"] == "speech":
         return _speech(gen["text"], int(gen.get("rate", 16000)), gen.get("voice"))
     return bytes.fromhex(gen["hex"])
+
+
+def _mp4(colours: list[tuple[int, int, int]], seconds: float, fps: int, width: int, height: int) -> bytes:
+    """A silent MP4 (mp4v) whose whole frame shows each colour in turn for ``seconds``: a clip whose content the
+    answer to "which colours, in what order" depends on."""
+    import tempfile
+    from pathlib import Path
+
+    import cv2
+    import numpy as np
+
+    with tempfile.TemporaryDirectory(prefix="verify-mp4-") as d:
+        out = Path(d) / "c.mp4"
+        w = cv2.VideoWriter(str(out), cv2.VideoWriter_fourcc(*"mp4v"), float(fps), (width, height))
+        if not w.isOpened():
+            raise RuntimeError("OpenCV cannot write an mp4v video here")
+        for r, g, b in colours:
+            frame = np.empty((height, width, 3), np.uint8)
+            frame[:] = (b, g, r)  # OpenCV is BGR
+            for _ in range(max(1, int(round(seconds * fps)))):
+                w.write(frame)
+        w.release()
+        return out.read_bytes()
 
 
 def _speech(text: str, rate: int, voice: str | None) -> bytes:

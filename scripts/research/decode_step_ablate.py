@@ -56,7 +56,6 @@ def main() -> None:
     from yunshu_engine.kernels import omlx
     from yunshu_engine.kernels import omlx as qwen35_omlx
     from yunshu_engine.kernels.batch_invariant import install as install_invariant
-    from yunshu_engine.kernels.batch_invariant import set_active
     from yunshu_engine.kernels.tensorfold import lane_qmm
 
     model, processor = load(a.model_dir)
@@ -64,7 +63,7 @@ def main() -> None:
     omlx.apply()
     lane_linear.convert(lm)
     install_invariant(
-        lm, model=model, packed=False, providers=qwen35_omlx.invariant_providers()
+        lm, providers=qwen35_omlx.invariant_providers()
     )
     from yunshu_engine.arch.qwen35.hooks import _is_qwen35_attention
 
@@ -128,7 +127,6 @@ def main() -> None:
             (lambda n, k, s=int(arm[2:]): s) if arm in ("sk4", "sk8") else real_split
         )
         lane_qmm._xs_cache.clear()
-        set_active(arm != "inv_off")
         ragged_kv.set_dense_lane(arm != "no_dense_lane")
 
     def fresh_cache(ctx):

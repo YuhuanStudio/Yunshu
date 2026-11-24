@@ -241,11 +241,8 @@ def exact_verify(request=None, guide=None):
         yield
         return
     providers = batch_invariant._STATE["providers"]
-    active = batch_invariant._STATE["active"]
     serial = _SERIAL_VERIFY
     with ExitStack() as restore:
-        restore.callback(batch_invariant.set_active, active)
-        batch_invariant.set_active(False)
         if providers.serial_scope:
             restore.enter_context(providers.serial_scope())
         restore.callback(_restore_serial, serial)

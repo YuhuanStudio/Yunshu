@@ -86,11 +86,9 @@ def record(outcome: str, tokens: int = 0) -> None:
         _counts[outcome] += 1
         _tokens += tokens
     try:
-        from yunshu_gateway.middleware.prometheus_exporter import (
-            get_prometheus_metrics,
-        )
+        from . import gateway_link
 
-        m = get_prometheus_metrics()
+        m = gateway_link.metrics()
         m.inc_counter("next_turn_rehearsals", {"outcome": outcome})
         if tokens:
             m.inc_counter("next_turn_rehearsed_tokens", None, tokens)

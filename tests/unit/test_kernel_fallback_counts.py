@@ -229,33 +229,15 @@ def test_verify_sdpa_split_unsupported_is_counted(monkeypatch):
         (1, 8, 4, 128), dtype=mx.bfloat16
     )  # head width 128: the split kernel is 256-only
     k = mx.zeros((1, 2, 16, 128), dtype=mx.bfloat16)
-    got = q35_lang._qwen3_5_left_padded_attention(
-        q, k, k, cache=DenseCache(), scale=1.0, mask="causal"
-    )
-    assert got == "stock"
-    assert _count("verify_sdpa_split_unsupported") == 1
+    try:
+        got = q35_lang._qwen3_5_left_padded_attention(
+            q, k, k, cache=DenseCache(), scale=1.0, mask="causal"
+        )
+        assert got == "stock"
+        assert _count("verify_sdpa_split_unsupported") == 1
+    finally:  # the patch set remembers the fake as the original: restore_all would put it back for later tests
+        split.uninstall_qwen35_verify_sdpa_split_patch()
 
-
-def test_batch_invariant_sg8_miss_is_counted(monkeypatch):
-    from yunshu_engine.kernels import batch_invariant
-    from yunshu_engine.kernels.omlx import verify_qmm
-
-    monkeypatch.setitem(batch_invariant._STATE, "active", True)
-    monkeypatch.setitem(
-        batch_invariant._STATE,
-        "providers",
-        batch_invariant.Providers(
-            qmm=verify_qmm,
-            pack_projections=lambda *a, **k: 0,
-            packed_linear=None,
-        ),
-    )
-    monkeypatch.setattr(verify_qmm, "sg8_eligible", lambda *a, **k: False)
-    linear = nn.QuantizedLinear(64, 64, bias=False, group_size=64, bits=4)
-    linear._yunshu_invariant = True
-    x = mx.zeros((1, 2, 64), dtype=mx.bfloat16)
-    assert batch_invariant.invariant_linear(linear, x, lambda l, x: "exact") == "exact"
-    assert _count("batch_invariant_sg8") == 1
 
 
 def test_ragged_kv_lane_window_miss_is_counted(monkeypatch):

@@ -19,30 +19,12 @@ def server(args):
     import mlx.core as mx
     import mlx.nn as nn
 
-    from yunshu_engine.kernels import batch_invariant, ragged_attention
+    from yunshu_engine.kernels import ragged_attention
     from yunshu_engine.kernels.tensorfold import lane_qmm
     from yunshu_engine.batch_runner import BatchRunner
 
     counts = {}
     modules = {}
-    original_linear = batch_invariant.invariant_linear
-
-    def tracked(linear, x, fallback):
-        def fallback_receipt(layer, value):
-            if isinstance(layer, nn.Linear) and value.ndim == 3 and value.shape[1] > 1:
-                key = str(
-                    (
-                        str(layer.weight.dtype),
-                        tuple(layer.weight.shape),
-                        tuple(value.shape),
-                    )
-                )
-                counts[key] = counts.get(key, 0) + 1
-            return fallback(layer, value)
-
-        return original_linear(linear, x, fallback_receipt)
-
-    batch_invariant.invariant_linear = tracked
     original = BatchRunner.iter_tokens
 
     def tokens(self, *a, **kw):

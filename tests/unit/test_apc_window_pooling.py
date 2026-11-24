@@ -60,6 +60,18 @@ def test_a_cache_without_a_snapshot_contract_is_still_refused():
     assert not prefix_cache_admitted(_model([Opaque()]))
 
 
+def test_a_windowed_class_that_labels_windowed_but_cannot_clone_is_refused():
+    """gemma3 text: mlx-lm's own RotatingKVCache has no meta_state, so every store of it failed after a successful admission."""
+    pytest.importorskip("mlx_lm")
+    from mlx_lm.models.cache import RotatingKVCache as LmRotatingKVCache
+
+    from yunshu_engine.apc_manager import prefix_cache_refusal
+
+    refusal = prefix_cache_refusal(_model([LmRotatingKVCache(max_size=8)]))
+    assert refusal is not None and "RotatingKVCache" in refusal
+    assert prefix_cache_refusal(_model(_layout())) is None  # mlx-vlm's own windowed class (gemma-4) stays admitted
+
+
 @pytest.mark.parametrize("which", [0, 1, 2])
 def test_clone_restores_each_component_exactly(which):
     entry = _layout()[which]

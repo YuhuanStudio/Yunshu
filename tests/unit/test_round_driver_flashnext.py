@@ -583,20 +583,20 @@ def _sampled_row(logprobs=True, top=2, seed=11):
 def test_window_report_is_bit_equal_to_plain_steps(vocab, dtype):
     """A two-row verify window (an MTP draft) draws and reports every position with the bits of the plain
     step that would have run there: logprobs, the drawn token and the top-k report."""
-    from yunshu_engine.round_driver.driver import _Item
+    from yunshu_engine.round_driver.contracts import Item
 
     mx.random.seed(3)
     rows = (mx.random.normal((2, vocab)) * 3).astype(dtype)
     d = _draw_driver()
     window_row = _sampled_row()
     ((it, tok2, extra2),) = d._draw(
-        [_Item("d", window_row, at=0, count=2)], None, target_logits=rows
+        [Item("d", window_row, at=0, count=2)], None, target_logits=rows
     )
     for j in range(2):
         plain_row = _sampled_row()
         plain_row.generated = 3 + j
         ((_, tok1, extra1),) = d._draw(
-            [_Item("d", plain_row, at=0, count=1)], None, target_logits=rows[j : j + 1]
+            [Item("d", plain_row, at=0, count=1)], None, target_logits=rows[j : j + 1]
         )
         assert int(tok1[0].item()) == int(tok2[j].item())
         got, want = extra2[j], extra1

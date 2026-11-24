@@ -293,3 +293,9 @@ __all__ = [
     "init_model_manager",
     "set_engine",
 ]
+
+
+# the engine package reads these through gateway_link (it imports no front end)
+from yunshu_engine import gateway_link as _gateway_link  # noqa: E402
+
+_gateway_link.set_engine_views(get_engine, get_model_manager)

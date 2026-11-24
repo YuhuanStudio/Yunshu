@@ -80,10 +80,7 @@ def engine():
     )
     from yunshu_engine.kernels import omlx
 
-    batch_invariant.install(
-        lm, model=model, packed=False, providers=omlx.invariant_providers()
-    )
-    batch_invariant.set_active(True)
+    batch_invariant.install(lm, providers=omlx.invariant_providers())
     from yunshu_engine.arch.qwen35.hooks import _is_qwen35_attention
 
     ragged_kv.register_attention_patcher(
@@ -97,7 +94,6 @@ def engine():
         yield model, processor, _drafter(MODEL)
     finally:
         ragged_kv.set_dense_lane(False)
-        batch_invariant.set_active(False)
 
 
 def _generate(engine, prompt: str, max_tokens: int, block: int) -> list[int]:

@@ -2,7 +2,7 @@
 
 - row_exact_qmv: each row equals the stock one-row matmul bit for bit (decode and verify rows; the spec-on == spec-off anchor).
 - lane_qmm (grouped_linears / lane_head): row-invariant, NOT equal to the stock one-row bits, the fastest from 4 rows on.
-- sg8 (invariant_linear): row-invariant, NOT equal to stock or to lane; the non-NAX fallback of the lane kernel (slower than lane).
+- sg8 (omlx verify_qmm vk_qmm_sg8): row-invariant, NOT equal to stock or to lane; the non-NAX fallback of the lane kernel (slower than lane).
 Different bits, so none can replace another without an arithmetic change; the frozen table pins the measured reasons.
 """
 
@@ -60,8 +60,6 @@ def _source(rel: str, name: str) -> str:
 
 
 def test_each_route_calls_its_own_kernel_only():
-    inv = _source("kernels/batch_invariant.py", "invariant_linear")
-    assert "vk_qmm_sg8" in inv and "lane_qmm" not in inv and "row_exact" not in inv
     grouped = (PY / "kernels/lane_virtual.py").read_text()
     assert "lane_qmm" in grouped and "vk_qmm_sg8" not in grouped
     row = _source("blocks/linear.py", "row_exact")

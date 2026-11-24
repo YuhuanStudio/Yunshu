@@ -76,7 +76,7 @@ yunshu service uninstall
 uv tool uninstall yunshu               # or: pipx uninstall yunshu
 rm -rf ~/Library/Logs/Yunshu
 rm -rf ~/.yunshu                       # downloaded models: check before deleting
-rm -rf ~/.cache/yunshu                 # text-engine SSD prefix cache, if YUNSHU_SSD_CACHE was on
+rm -rf ~/.cache/yunshu                 # leftover text-engine SSD prefix cache of older versions
 ```
 
 The prefix-cache SSD tier lives in `~/.yunshu/cache/apc` (covered by the line above) or in `YUNSHU_APC_DISK_DIR` if you set it; delete that directory too.

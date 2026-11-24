@@ -246,7 +246,6 @@ def test_serial_verify_routing_restored_on_error(monkeypatch):
     from yunshu_engine.kernels.omlx import verify_qmm as qmm
 
     monkeypatch.setitem(batch_invariant._STATE, "installed", True)
-    monkeypatch.setitem(batch_invariant._STATE, "active", True)
     monkeypatch.setitem(omlx._STATE, "row_exact", False)
     monkeypatch.setitem(batch_invariant._STATE, "providers", omlx.invariant_providers())
     before = qmm._is_armed(), qmm.is_row_exact_armed()
@@ -254,10 +253,8 @@ def test_serial_verify_routing_restored_on_error(monkeypatch):
     request.processors = [object()]
     with pytest.raises(RuntimeError, match="abort"):
         with exact_verify(request):
-            assert not batch_invariant._STATE["active"]
             assert omlx._STATE["row_exact"] and qmm.is_row_exact_armed()
             raise RuntimeError("abort")
-    assert batch_invariant._STATE["active"]
     assert not omlx._STATE["row_exact"]
     assert (qmm._is_armed(), qmm.is_row_exact_armed()) == before
 
@@ -301,19 +298,16 @@ def test_stock_singleton_prefill_then_dense_verify_representation():
 
 
 def test_serial_verify_with_a_family_that_has_no_one_row_arming(monkeypatch):
-    """The shared module arms only what the family's providers declare (here nothing): the invariant kernels switch off
-    for the block and come back, and no family module is imported."""
+    """The shared module arms only what the family's providers declare (here nothing): serial verify is on
+    for the block and restored, and no family module is imported."""
     from yunshu_engine import constrained_spec as cs
     from yunshu_engine.kernels import batch_invariant
 
-    bare = batch_invariant.Providers(
-        qmm=object(), pack_projections=lambda *a: 0, packed_linear=object()
-    )
+    bare = batch_invariant.Providers()
     monkeypatch.setitem(batch_invariant._STATE, "installed", True)
-    monkeypatch.setitem(batch_invariant._STATE, "active", True)
     monkeypatch.setitem(batch_invariant._STATE, "providers", bare)
     request = SpecRequest(True)
     request.processors = [object()]
     with cs.exact_verify(request):
-        assert not batch_invariant._STATE["active"] and cs._SERIAL_VERIFY
-    assert batch_invariant._STATE["active"] and not cs._SERIAL_VERIFY
+        assert cs._SERIAL_VERIFY
+    assert not cs._SERIAL_VERIFY

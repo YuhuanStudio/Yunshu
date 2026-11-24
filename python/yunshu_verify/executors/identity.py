@@ -58,8 +58,8 @@ def validate(cell: Cell) -> None:
     p = cell.params
     if p.get("mode") not in MODES:
         raise ValueError(f"mode must be one of {MODES}")
-    if p.get("media", "image") != "image":
-        raise ValueError('media must be "image": there is no video fixture generator yet')
+    if p.get("media", "image") not in ("image", "video", "video_frames"):
+        raise ValueError('media must be "image", "video" or "video_frames"')
     if "n" in p and not (isinstance(p["n"], int) and 2 <= p["n"] <= 32):
         raise ValueError("n must be an integer between 2 and 32")
     for key, kind in (("stagger_s", (int, float)), ("ramp", int), ("span", int)):
@@ -217,8 +217,32 @@ def media_png(nonce: str, size: int = 224) -> str:
     from . import binary
 
     h = hashlib.sha256(nonce.encode()).digest()
-    raw = binary.build({"kind": "png", "width": size, "height": size, "rgb": [h[0], h[1], h[2]]})
+    raw = binary.build(
+        {"kind": "png", "width": size, "height": size, "rgb": [h[0], h[1], h[2]]}
+    )
     return "data:image/png;base64," + base64.b64encode(raw).decode()
+
+
+def media_mp4(nonce: str) -> str:
+    """A short MP4 as a data: URI whose three colours follow the session nonce, so its patch key is new to every cache tier."""
+    import base64
+    import hashlib
+
+    from . import binary
+
+    h = hashlib.sha256(nonce.encode()).digest()
+    cols = [[h[3 * i], h[3 * i + 1], h[3 * i + 2]] for i in range(3)]
+    raw = binary.build(
+        {
+            "kind": "mp4",
+            "colours": cols,
+            "seconds": 1,
+            "fps": 8,
+            "width": 256,
+            "height": 256,
+        }
+    )
+    return "data:video/mp4;base64," + base64.b64encode(raw).decode()
 
 
 def _apc_media(cell: Cell, ctx: Ctx) -> Outcome:
@@ -226,22 +250,29 @@ def _apc_media(cell: Cell, ctx: Ctx) -> Outcome:
     a piece boundary, and the engine restores it only when that beats recomputing). One image and a long text after it: cold -> exact repeat
     (full hit) -> the same image and text with another question (partial hit) -> every tier cleared -> that question cold again; the repeat and the
     partial hit must equal the cold runs token for token and logprob for logprob, and the server's cached_tokens must show the hits. A model whose
-    card claims no prefix cache has nothing to restore: INCONCLUSIVE with that reason, never a vacuous pass. Video prompts belong to the native-video
-    line (line-modv2-video adds media = "video" and its fixture)."""
+    card claims no prefix cache has nothing to restore: INCONCLUSIVE with that reason, never a vacuous pass. ``media = "video"`` sends a
+    generated MP4 as a ``video_url`` part instead of the PNG (a model whose processor takes videos gets pixel_values_videos; the key is the video's
+    patches and grid)."""
     c = w.card(ctx)
     claims = bool(((c.get("yunshu") or {}).get("prefix_cache") or {}).get("supported"))
     mx = int(cell.params.get("max_tokens", 24))
     extra = w.thinking_off(c)
     nonce = str(ctx.vars.get("nonce", "x"))
-    kind = "image"
-    part = {"type": "image_url", "image_url": {"url": media_png(nonce)}}
+    kind = str(cell.params.get("media", "image"))
+    video = {"type": "video_url", "video_url": {"url": media_mp4(nonce)}}
+    image = {"type": "image_url", "image_url": {"url": media_png(nonce)}}
+    # video_frames: an image next to a video, so the video travels as frame images (the fallback path)
+    parts = {"video": [video], "video_frames": [image, video]}.get(kind, [image])
     text = f"[session {nonce}] {LONG_PREFIX}\n"
 
     def ask(question: str) -> w.Gen:
-        content = [part, {"type": "text", "text": text + question}]
+        content = [*parts, {"type": "text", "text": text + question}]
         return w.chat(ctx, {"messages": [{"role": "user", "content": content}], "max_tokens": mx, "logprobs": True, "top_logprobs": 0, **extra})
 
-    qa, qb = "Question: which ledger volume is on shelf 12?", "Question: which ledger volume is on shelf 40?"
+    qa, qb = (
+        "Question: which ledger volume is on shelf 12?",
+        "Question: which ledger volume is on shelf 40?",
+    )
     clearable = clear_all_tiers(ctx)
     cold1, hit1, part2 = ask(qa), ask(qa), ask(qb)
     cold2 = None

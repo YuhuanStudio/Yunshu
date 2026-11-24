@@ -19,7 +19,11 @@ _log = logging.getLogger(__name__)
 
 class ComposedLayer(_LayerBase):
     def __init__(self, adapter: FamilyAdapter, lm: Any, **kw: Any) -> None:
+        """``share_bound``: another layer of the same model whose bound blocks (and the model-call hooks installed
+        for them) this layer reuses instead of binding a second set (the auxiliary driver's layer)."""
+        share = kw.pop("share_bound", None)
         super().__init__(lm)
+        self.init_kw = dict(kw)  # what a sibling layer needs to be built the same way
         self.adapter = adapter
         self.name = adapter.name
         self.caps = adapter.caps
@@ -31,7 +35,13 @@ class ComposedLayer(_LayerBase):
         self.bound = (
             BoundBlocks()
         )  # the plan's blocks this adapter runs (adapter.binds)
-        if adapter.binds:
+        if share is not None:
+            self.bound, self.native, self.native_mlp = (
+                share.bound,
+                share.native,
+                share.native_mlp,
+            )
+        elif adapter.binds:
             self.bind_blocks()
         if adapter.init is not None:
             adapter.init(self, kw)

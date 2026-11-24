@@ -62,18 +62,24 @@ class TextLM:
         return getattr(model, name)
 
     def make_cache(self) -> list:
-        """The row's prompt cache: the model's own, with every plain mlx-lm ``KVCache`` swapped for mlx-vlm's
-        ``KVCache`` (same arrays, same ``update_and_fetch`` / ``make_mask`` contract the mlx-lm attention calls),
-        because the prefix cache (APC) restores that class and has no contract for mlx-lm's. Sliding-window and
-        hybrid layers keep mlx-lm's classes."""
+        """The row's prompt cache: the model's own, with every plain mlx-lm ``KVCache`` and ``RotatingKVCache`` swapped
+        for mlx-vlm's class of the same name (same arrays, same ``update_and_fetch`` / ``make_mask`` contract the
+        mlx-lm attention calls), because the prefix cache (APC) restores those classes and has no contract for
+        mlx-lm's (mlx-lm's ``RotatingKVCache`` has no ``meta_state``: gemma3 text could not store a checkpoint).
+        Hybrid layers keep mlx-lm's classes."""
         from mlx_lm.models.cache import KVCache as LmKVCache
+        from mlx_lm.models.cache import RotatingKVCache as LmRotatingKVCache
         from mlx_lm.models.cache import make_prompt_cache
-        from mlx_vlm.models.cache import KVCache
+        from mlx_vlm.models.cache import KVCache, RotatingKVCache
 
-        return [
-            KVCache() if type(c) is LmKVCache else c
-            for c in make_prompt_cache(self.model)
-        ]
+        def own(c: Any) -> Any:
+            if type(c) is LmKVCache:
+                return KVCache()
+            if type(c) is LmRotatingKVCache:
+                return RotatingKVCache(max_size=c.max_size, keep=c.keep)
+            return c
+
+        return [own(c) for c in make_prompt_cache(self.model)]
 
     def __call__(
         self, inputs: mx.array, cache: list | None = None, **kwargs: Any
@@ -187,11 +193,13 @@ _QUANT_DEFAULTS = {
 }
 
 
-def quantize_on_load(model: Any, mode: str) -> bool:
-    """Quantize a loaded model's weights in memory (``YUNSHU_QUANT_MODE``: affine / mxfp4 / nvfp4 / mxfp8).
+def quantize_on_load(model: Any, mode: str) -> int:
+    """Quantize a loaded model's weights in memory (``YUNSHU_QUANT_MODE``: affine / mxfp4 / nvfp4 / mxfp8) and
+    return how many layers were quantized.
 
     Layers without ``to_quantized`` or with a width the group does not divide are skipped, so an already
-    quantized checkpoint is a no-op. A mode that is not one of the four raises (a typo is never served
+    quantized checkpoint quantizes nothing: that is counted as the fallback ``weight_quant_noop`` (never as an
+    engaged ``weight_quant_on_load``). A mode that is not one of the four raises (a typo is never served
     silently as bf16)."""
     import mlx.nn as nn
 
@@ -207,9 +215,18 @@ def quantize_on_load(model: Any, mode: str) -> bool:
             and weight.shape[-1] % group_size == 0
         )
 
+    layers = sum(1 for _, m in model.named_modules() if _pred("", m))
+    if not layers:
+        from .. import fallbacks
+
+        fallbacks.record(
+            "weight_quant_noop",
+            f"YUNSHU_QUANT_MODE={mode}: no layer is left to quantize (the checkpoint is already quantized)",
+        )
+        return 0
     nn.quantize(model, group_size, bits, mode=mode, class_predicate=_pred)
     engagement.count("weight_quant_on_load")
-    return True
+    return layers
 
 
 def text_driver_supported(model_path: str | Path) -> bool:

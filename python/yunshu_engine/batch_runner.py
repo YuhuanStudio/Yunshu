@@ -49,30 +49,6 @@ from .text_logit_processors import GeneratedTokenPenalty
 logger = logging.getLogger(__name__)
 
 
-def media_token_ids(model) -> set[int]:
-    """Media IDs can live on the VLM wrapper, not its text-only backbone."""
-    from mlx_vlm.apc import multimodal_token_ids_from_config
-
-    configs = [
-        getattr(model, "config", None),
-        getattr(getattr(model, "language_model", None), "config", None),
-    ]
-    ids: set[int] = set()
-    for config in list(configs):
-        configs.extend(
-            getattr(config, key, None) for key in ("thinker_config", "text_config")
-        )
-    for config in configs:
-        if config is None:
-            continue
-        ids.update(multimodal_token_ids_from_config(config))
-        for key in ("audio_token_id", "audio_token_index"):
-            token = getattr(config, key, None)
-            if token is not None:
-                ids.add(int(token))
-    return ids
-
-
 def _record_itl(gap: float) -> None:
     """One inter-token gap into ServerMetrics (the ITL percentiles the console and /metrics read)."""
     try:
@@ -103,6 +79,8 @@ class RunStats:
     consumed: int = 0
     finish_reason: str | None = None
     stop_string_hit: bool = False  # a user stop string (not EOS) ended the request
+    stop_string: str | None = None  # which one
+    stop_dropped_tokens: int = 0  # consumed tokens that lie wholly inside / after the matched stop (not in the reply)
     used_apc: bool = False
     used_draft: bool = False
     # Per-token {"token_id", "logprob", "top_logprobs": [...]} when requested.
@@ -170,19 +148,6 @@ def _row_fault(job: Any) -> BaseException | None:
         if isinstance(fault, BaseException):
             return fault
     return None
-
-
-def build_sampler(temperature: float, top_p: float, top_k: int, min_p: float):
-    from mlx_lm.sample_utils import make_sampler
-
-    if temperature is None or temperature < 1e-6:
-        return None  # greedy argmax (fused when possible)
-    return make_sampler(
-        temp=float(temperature),
-        top_p=float(top_p) if top_p and top_p < 1.0 else 0.0,
-        min_p=float(min_p or 0.0),
-        top_k=int(top_k or 0),
-    )
 
 
 def spec_safe_processors(processors) -> bool:
@@ -424,6 +389,8 @@ class BatchRunner:
         prefix_invariant: bool = False,
     ):
         self.model = model
+        from .media_ids import media_token_ids
+
         self._media_token_ids = frozenset(media_token_ids(model))
         self.prefix_invariant = prefix_invariant
         logger.info(
@@ -550,14 +517,19 @@ class BatchRunner:
         prompt: str,
         image_paths: list[str] | None = None,
         audio: list | None = None,
+        videos: list | None = None,
+        video_metadata: list | None = None,
     ):
-        """Preprocess + encode images / audio for one prompt on the MLX thread.
+        """Preprocess + encode images / audio / videos for one prompt on the MLX thread.
 
         ``audio`` is the preloaded waveform list from ``Engine._audio_arg``;
         the processor turns it into ``input_features`` (and masks), which ride
         in the prompt kwargs to the model's ``get_input_embeddings``. Returns
-        ``(input_ids, prompt_kwargs, apc_semantic_hash)``. The APC salt hashes
-        the processed pixel values and audio features, so a prefix is only
+        ``(input_ids, prompt_kwargs, apc_semantic_hash)``. ``videos`` are decoded
+        ``(T, C, H, W)`` frames (``video_metadata``: their source frame indices and fps; the
+        processor expands the video placeholder and returns ``pixel_values_videos`` /
+        ``video_grid_thw``). The APC salt hashes
+        the processed pixel values, video patches and audio features, so a prefix is only
         reused for the same media content (never across media or with
         text-only prompts).
         """
@@ -579,6 +551,8 @@ class BatchRunner:
             self.processor,
             images=image_paths or None,
             audio=audio or None,
+            videos=videos or None,
+            **({"video_metadata": video_metadata} if videos and video_metadata else {}),
             prompts=prompt,
             image_token_index=image_token_index,
             add_special_tokens=True,
@@ -1037,12 +1011,16 @@ class BatchRunner:
             else self.apc_semantic_hash or 0
         )
         if getattr(job, "adapter", None):
-            # K/V computed under an adapter belong to that adapter only
+            # K/V computed under an adapter belong to that adapter's weights only (its content, not its name)
             import hashlib
 
+            bank = getattr(
+                getattr(self.model, "language_model", None), "row_adapters", None
+            )
+            digest = bank.adapter_digest(job.adapter) if bank is not None else None
             salt = int.from_bytes(
                 hashlib.blake2b(
-                    f"{salt}:lora:{job.adapter}".encode(), digest_size=8
+                    f"{salt}:lora:{job.adapter}:{digest or ''}".encode(), digest_size=8
                 ).digest(),
                 "little",
             )
@@ -1066,23 +1044,32 @@ class BatchRunner:
                 from .round_driver.composed import ComposedLayer
                 from .round_driver.driver import RoundDriver
 
-                # the same layer family as the main driver, bound to the same language model
+                # the main driver's recipe minus the prefix cache: the same layer family and init arguments
+                # (the prefill-only admission room), the same bound blocks, the same drafters and draft width
+                main = self.driver
                 aux_layer = (
                     None
-                    if self.driver is None
-                    else ComposedLayer(self.driver.layer.adapter, self.driver.lm)
+                    if main is None
+                    else ComposedLayer(
+                        main.layer.adapter,
+                        main.lm,
+                        share_bound=main.layer,
+                        **main.layer.init_kw,
+                    )
                 )
                 self._aux_driver = RoundDriver(
                     self.model,
                     layer=aux_layer,
-                    plan=None if self.driver is None else self.driver.plan,
+                    plan=None if main is None else main.plan,
                     drafter=self.drafter if self.draft_kind == "mtp" else None,
                     dflash_drafter=self.drafter
                     if self.draft_kind == "dflash"
                     else None,
                     plain_verify=self.drafter is None,
                     stop_tokens=self.stop_tokens,
-                    chunk=self.driver.chunk,
+                    chunk=main.chunk,
+                    row_drafters=main.row_drafters,
+                    max_draft=main.max_draft,
                     apc=None,
                     kv_format=self.driver.kv_format,
                 )
@@ -1188,6 +1175,12 @@ class BatchRunner:
                 "Round driver engaged without drafting (plain row #%d)",
                 self._driver_plain_rows,
             )
+        if (
+            self._driver_jobs
+        ):  # it shares the GPU with every job already running, and they with it
+            for other in self._driver_jobs.values():
+                other.contended = True
+            job.contended = True
         self._driver_jobs[id(job)] = job
 
     def _step_driver(self, primary: bool = False) -> None:
@@ -1537,7 +1530,7 @@ class BatchRunner:
         pending = self.__dict__.get("_decode_pending")
         if pending is None:
             return 0
-        from .round_driver.driver import cache_buffers
+        from .round_driver.contracts import cache_buffers
 
         total = 0
         for c in pending[2]:
@@ -1545,6 +1538,12 @@ class BatchRunner:
             n = sum(int(getattr(a, "nbytes", 0) or 0) for a in cache_buffers([c]))
             total += n or int(getattr(c, "nbytes", 0) or 0)
         return total
+
+    def close(self) -> None:
+        """The engine is unloading: stop the idle timers (each holds this runner, hence the model) and drop the held reply cache."""
+        if self._idle_memory is not None:
+            self._idle_memory.close()
+        self.__dict__.pop("_decode_pending", None)  # references only; the caller clears the buffer pool on the MLX thread
 
     def release_held_decode(self) -> int:
         """Drop the held reply cache so its memory is free now (no store, no buffer pooling); returns its bytes."""
@@ -1636,8 +1635,17 @@ class BatchRunner:
                 stand=True,
             ):
                 return True
-        except Exception:  # fall back to the copy
+        except Exception as exc:  # fall back to the copy
             logger.warning("standing decode cache failed", exc_info=True)
+            from . import fallbacks
+
+            fallbacks.record("apc_standing_failed", lambda exc=exc: repr(exc))
+            # the offer may already hold the live buffers: the copy path hands them to the restore
+            # pool, so the standing slot must not keep pointing at them (a restore would write into it)
+            take = getattr(getattr(group.gen, "apc", None), "take_standing", None)
+            if take is not None:
+                with contextlib.suppress(Exception):
+                    take()
         self._decode_pending = pending
         return False
 
@@ -1671,6 +1679,7 @@ class BatchRunner:
             and st.t_first
             and st.t_admit
             and self._active_jobs() == 0
+            and not job.contended
         ):
             cost.observe(len(job.ids), st.cached_tokens, st.t_first - st.t_admit)
         if (
@@ -1678,6 +1687,7 @@ class BatchRunner:
             or not st.t_first
             or not st.t_admit
             or self._active_jobs() > 0
+            or job.contended
         ):
             return
         reload_s = (st.cache_reload_ms or 0.0) / 1000.0
@@ -2177,12 +2187,12 @@ def _standing_copy(caches: list, n: int) -> list | None:
     import mlx.core as mx
     from mlx_vlm.models.cache import ArraysCache, KVCache
 
-    from .apc_manager import _single_native_arrays_row
+    from .apc_manager import single_native_arrays_row
 
     out: list = []
     for c in caches:
         if type(c) is ArraysCache:
-            row = _single_native_arrays_row(c)
+            row = single_native_arrays_row(c)
             if row is None:
                 return None
             out.append(row)
@@ -2254,6 +2264,7 @@ class _Job:
     stats: RunStats
     prompt_logprobs: int | None = None
     priority: int = 0
+    contended: bool = False  # another request ran at any point of this one's life (its prefill time is not alone-speed)
     queued: float = 0.0
     last_service: float = 0.0
     driver: Any = None

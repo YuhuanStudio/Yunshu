@@ -41,7 +41,7 @@ from yunshu_engine.round_driver.decode_set import DecodeSet
 from yunshu_engine.round_driver.stage_profile import RoundProfile
 
 if TYPE_CHECKING:
-    from yunshu_engine.round_driver.driver import Event
+    from yunshu_engine.round_driver.contracts import Event
 
 
 logger = logging.getLogger(__name__)
@@ -246,7 +246,7 @@ class DFlashBatch(DecodeSet):
             self.prof.finish(id(row))
 
     def _row_arrays(self, row):
-        from yunshu_engine.round_driver.driver import cache_buffers
+        from yunshu_engine.round_driver.contracts import cache_buffers
 
         return cache_buffers(row.cache)
 
@@ -305,7 +305,7 @@ class DFlashBatch(DecodeSet):
 
     def _step_rows_inner(self, driver, rows) -> list[Event]:
         from yunshu_engine import gpu_window
-        from yunshu_engine.round_driver.driver import _Item, _PerRow
+        from yunshu_engine.round_driver.contracts import Item, PerRow
 
         t_start = time.perf_counter()
         prof = self.prof
@@ -435,7 +435,7 @@ class DFlashBatch(DecodeSet):
                 row_logits = packed_logits[at : at + w.shape.width]
                 at += w.shape.width
                 if b in forced or not r.drafting or r.force or _plain_guided(r):
-                    it = _Item("d", r, at=0, count=w.shape.width, tokens=w.tokens)
+                    it = Item("d", r, at=0, count=w.shape.width, tokens=w.tokens)
                     _, targets, extra = driver._draw(
                         [it], res.hidden[0], target_logits=row_logits
                     )[0]
@@ -456,7 +456,9 @@ class DFlashBatch(DecodeSet):
                     if r.generic:
                         # processors one window row at a time, in list order and before the
                         # guide, as the serial step draws it (Driver.window_processed)
-                        from yunshu_engine.round_driver.driver import window_processed
+                        from yunshu_engine.round_driver.contracts import (
+                            window_processed,
+                        )
 
                         toks = w.tokens.reshape(-1).tolist()
                         parents = w.shape.parents_array().tolist()
@@ -514,7 +516,7 @@ class DFlashBatch(DecodeSet):
                 committed = list(accepted.tokens)
                 used = 0
                 for p, token in zip(path, committed, strict=True):
-                    emit_extra = extra[p] if isinstance(extra, _PerRow) else extra
+                    emit_extra = extra[p] if isinstance(extra, PerRow) else extra
                     if r.req.logprobs and lp is not None:
                         emit_extra = [lp[p, token]]
                         if r.req.top_logprobs:

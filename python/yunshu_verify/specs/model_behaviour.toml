@@ -191,6 +191,46 @@ est_s = 60  # an image and a 3.4k-token text, four requests and two cache clears
 mode = "apc_media"
 max_tokens = 24
 
+[cell.apc_video_hit_equals_cold]
+tiers = ["merge", "release", "bringup"]
+covers = ["feature:media_input@batch"]
+level = "L1"
+kind = "identity"
+target = ["server"]
+requires = ["chat", "video"]
+est_s = 70  # a generated three-colour clip and a 3.4k-token text, four requests and two cache clears
+mode = "apc_media"
+media = "video"
+max_tokens = 24
+
+[cell.video_colours]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]
+covers = ["feature:media_input@batch"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat", "video"]
+est_s = 12
+# a generated MP4 of one red second then one blue second reaches the model as a video (pixel_values_videos + timestamps, not frame images): the answer names both colours, red first
+step = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 300, json = {model = "${model}", temperature = 0, max_tokens = 600, enable_thinking = false, messages = [{role = "user", content = [
+    {type = "video_url", video_url = {url = "${mp4_uri:red,blue}"}},
+    {type = "text", text = "This video shows two solid colours, one after the other. Name them in order of appearance, first the colour it starts with, then the colour it ends with."}]}]}, expect = [
+    {status = 200}, {json = "choices.*.message.content", joined_matches = "(?is)red.*blue"}]},
+]
+
+[cell.apc_video_frames_hit_equals_cold]
+tiers = ["merge", "release", "bringup"]
+covers = ["feature:media_input@batch"]
+level = "L1"
+kind = "identity"
+target = ["server"]
+requires = ["chat", "video"]
+est_s = 70  # an image plus a clip sent as frame images (the fallback), a 3.4k-token text, four requests and two cache clears
+mode = "apc_media"
+media = "video_frames"
+max_tokens = 24
+
 [cell.solo_equals_concurrent]
 tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["feature:batch_invariant_kernels@batch", "feature:dense_layer@generic"]

@@ -102,6 +102,7 @@ class ScriptedEngine(Engine):
         text = ""
         reasoning = 0
         stopped = False
+        matched = None
         for i, (t, state) in enumerate(pieces, 1):
             if state == "reasoning":
                 reasoning += 1
@@ -113,16 +114,18 @@ class ScriptedEngine(Engine):
                 new = t[: max(0, len(t) - (len(visible) - cut))]
                 out.append((new, state, i, reasoning, True))
                 stopped = True
+                matched = hit
                 break
             out.append((t, state, i, reasoning, False))
-        return out, ("stop" if stopped else finish), stopped
+        return out, ("stop" if stopped else finish), matched
 
     def _record(self, kind, kw):
         self.calls.append({"kind": kind, **kw})
 
     async def _stream(self, max_tokens, stop, messages=None, cancel_event=None, **kw):
         sc = self.script
-        steps, finish, stopped = self._steps(max_tokens, stop, messages)
+        steps, finish, matched = self._steps(max_tokens, stop, messages)
+        stopped = matched is not None
         acc = ""
         completed = False
         try:
@@ -148,6 +151,7 @@ class ScriptedEngine(Engine):
                     finished=last,
                     finish_reason=finish if last else None,
                     stopped_by_stop_sequence=stopped and last,
+                    matched_stop=matched if last else None,
                     current_state=state,
                 )
             if sc.error_after is not None:
@@ -202,6 +206,7 @@ class ScriptedEngine(Engine):
             "logprobs": None,
             "prompt_logprobs": None,
             "stopped_by_stop_sequence": last.stopped_by_stop_sequence,
+            "matched_stop": last.matched_stop,
         }
 
     # ── Engine surface used by the routers ────────────────────────────────────

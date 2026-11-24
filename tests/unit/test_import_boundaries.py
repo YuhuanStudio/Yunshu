@@ -101,12 +101,7 @@ def _compare(found: dict[str, list[str]], allow: dict[str, list[str]], what: str
 
 
 # engine -> gateway: MUST be empty at release (audit F16).
-ENGINE_TO_GATEWAY: dict[str, list[str]] = {
-    "yunshu_engine.engine": ["yunshu_gateway"],
-    "yunshu_engine.model_manager": ["yunshu_gateway"],
-    "yunshu_engine.next_turn": ["yunshu_gateway"],
-    "yunshu_engine.tracing": ["yunshu_gateway"],
-}
+ENGINE_TO_GATEWAY: dict[str, list[str]] = {}
 # gateway -> cli: empty (the diagnostics bundle and doctor checks live in yunshu_gateway.diagnostics).
 GATEWAY_TO_CLI: dict[str, list[str]] = {}
 # verify -> scripts (research / dev scripts imported from the tool): shrinks to zero as CV6 lands.

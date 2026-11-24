@@ -47,11 +47,9 @@ def _cache_tiers(card: Any) -> list[dict]:
     if not pc.get("supported"):
         return []
     tiers: list[dict] = [{"tier": "ram", "kind": pc.get("kind")}]
-    if card.kind in ("vlm", "omni"):
-        if settings.get_bool("YUNSHU_APC_DISK"):
-            tiers.append({"tier": "ssd", "kind": "apc"})
-    elif settings.get_bool("YUNSHU_SSD_CACHE"):
-        tiers.append({"tier": "ssd", "kind": "kv_prefix"})
+    # every served model, text-only included, keeps its prefix cache in the APC (RAM, then the SSD tier)
+    if settings.get_bool("YUNSHU_APC_DISK"):
+        tiers.append({"tier": "ssd", "kind": "apc"})
     return tiers
 
 

@@ -20,7 +20,7 @@ from yunshu_engine import engine
 
 
 def test_video_subtype_split_is_defensive():
-    src = inspect.getsource(engine.Engine._extract_video_frames)
+    src = inspect.getsource(engine.Engine._video_file_paths)
     code = "\n".join(ln.split("#", 1)[0] for ln in src.splitlines())
     # the comma separator is guarded (clean ValueError, not an IndexError)
     assert 'if "," not in url:' in code

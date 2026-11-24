@@ -28,9 +28,11 @@ import re
 import shutil
 import threading
 import time
+import weakref
 from collections.abc import Callable
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
+from typing import Any
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -207,6 +209,21 @@ def resolve_cap_gb(configured: float | None, path: Path | str) -> float:
     return float(configured) if configured is not None else auto_cap_gb(path)
 
 
+def _weak(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """``fn`` without keeping its store alive: a bound method is held by a ``WeakMethod`` (the budget is a per-root
+    process singleton, so a strong reference would pin the store, its model and every cache it holds after unload).
+    The returned callable gives ``None`` once the store is gone."""
+    if not hasattr(fn, "__self__"):
+        return fn
+    ref = weakref.WeakMethod(fn)  # type: ignore[arg-type]
+
+    def call(*args: Any) -> Any:
+        method = ref()
+        return None if method is None else method(*args)
+
+    return call
+
+
 class DiskBudget:
     """The budget of one cache root; shared by every store that writes under it."""
 
@@ -252,9 +269,9 @@ class DiskBudget:
     ) -> None:
         with self._lock:
             if evict is not None:
-                self._owners[ns] = evict
+                self._owners[ns] = _weak(evict)
             if protected is not None:
-                self._protected[ns] = protected
+                self._protected[ns] = _weak(protected)
 
     def _scan(self, force: bool = False) -> list[_Entry]:
         with self._lock:
@@ -348,10 +365,11 @@ class DiskBudget:
     def _drop(self, e: _Entry) -> bool:
         owner = self._owners.get(e.ns)
         try:
-            if owner is not None:
-                if not owner(e.path):
+            dropped = owner(e.path) if owner is not None else None
+            if owner is not None and dropped is not None:
+                if not dropped:
                     return False
-            else:
+            else:  # no live store owns the namespace (never registered, or the store was unloaded): remove the file
                 e.path.unlink()
         except FileNotFoundError:
             pass
@@ -423,7 +441,7 @@ class DiskBudget:
                 busy = set(protect)
                 for fn in self._protected.values():
                     with contextlib.suppress(Exception):
-                        busy |= fn()
+                        busy |= fn() or set()
                 gone: set[Path] = set()
                 for e in sorted(entries, key=lambda e: e.mtime):
                     if total <= cap:

@@ -475,6 +475,23 @@ def _prefix_id(tokens) -> tuple[int, int]:
     return len(t), hash(t)
 
 
+def _fsync_file_and_dir(path) -> None:
+    """Make a just-written checkpoint durable before the write counts as done (upstream renames the temp file without
+    an fsync: after a power loss the name can survive with unwritten data pages behind a valid header). The file is
+    synced, then its directory entry. Best effort: a filesystem that refuses fsync leaves the write as it was."""
+    for target, flags in ((path, os.O_RDONLY), (path.parent, os.O_RDONLY)):
+        try:
+            fd = os.open(target, flags)
+        except OSError:
+            continue
+        try:
+            os.fsync(fd)
+        except OSError:
+            pass
+        finally:
+            os.close(fd)
+
+
 class SpillDiskStore(DiskBlockStore):
     """SSD tier that receives a checkpoint when RAM evicts it, not when it is stored.
 
@@ -700,7 +717,10 @@ class SpillDiskStore(DiskBlockStore):
     def _write_payload_impl(self, shard_id, block_hashes, payload) -> bool:
         budget = self.budget
         if budget is None:
-            return bool(super()._write_payload(shard_id, block_hashes, payload))
+            ok = bool(super()._write_payload(shard_id, block_hashes, payload))
+            if ok:
+                _fsync_file_and_dir(self._shard_path(shard_id))
+            return ok
         from mlx_vlm.apc import _cache_nbytes
 
         path = self._shard_path(shard_id)
@@ -724,6 +744,7 @@ class SpillDiskStore(DiskBlockStore):
                     self._write_exact_cache_snapshot(path, payload)
                 else:
                     self._write_layer_major_snapshot(path, payload)
+                _fsync_file_and_dir(path)
         except Exception as e:
             from yunshu_engine.apc.disk_budget import sweep_tmp
 
@@ -1038,7 +1059,7 @@ class Lookup:
     device: str | None = None  # storage tier (volume name) of an ssd hit
 
 
-def _single_native_arrays_row(source):
+def single_native_arrays_row(source):
     """A private native restore row with upstream merge's metadata reset.
 
     Return None for non-native or multi-row state. Views use separate array
@@ -1139,17 +1160,45 @@ def materialize(target_lists, limit_bytes: int = MATERIALIZE_BYTES) -> None:
 SHARE_MAX_TAIL = 4096
 
 
-def prefix_cache_admitted(language_model) -> bool:
-    """Whether every cache component of the model has an exact snapshot / restore contract.
+def prefix_cache_refusal(language_model) -> str | None:
+    """Why the prefix cache cannot serve this model's caches, or None when every component can.
 
-    Windowed (``RotatingKVCache``: window, absolute offset and ring index), compressed-pooling
-    (``PoolingCache``: remainder buffer, pooled rows, ratio) and composite caches all snapshot their
-    full native state, so a checkpoint restores bit-exactly at the position it was taken; a
-    sliding window is not a reason to refuse the prefix cache.
+    Two checks. The grouped plan says every component has a capability: windowed (``RotatingKVCache``: window,
+    absolute offset and ring index), compressed-pooling (``PoolingCache``) and composite caches snapshot their full
+    native state, so a checkpoint restores bit-exactly at the position it was taken; a sliding window is not a
+    reason to refuse. A capability is a class label, not a working copy: mlx-lm's own ``RotatingKVCache`` (gemma3
+    text) is labelled windowed but has no ``meta_state``, so every store of it fails. So one fresh cache of each
+    class is cloned through the clone every store uses, and a class that does not clone refuses the model here
+    instead of failing at each request.
     """
     from mlx_vlm.apc import model_apc_plan
+    from mlx_vlm.apc_adapters import clone_cache_entry
 
-    return bool(model_apc_plan(language_model).restorable)
+    if not model_apc_plan(language_model).restorable:
+        return "a cache component has no snapshot / restore contract"
+    lm = getattr(language_model, "language_model", language_model)
+    make_cache = getattr(lm, "make_cache", None) or getattr(
+        language_model, "make_cache", None
+    )
+    if not callable(make_cache):
+        return None  # the plan built the default layout itself; nothing else to probe
+    probed: set[type] = set()
+    for entry in make_cache():
+        if type(entry) in probed:
+            continue
+        probed.add(type(entry))
+        try:
+            clone = clone_cache_entry(entry, min_capacity_tokens=None, eval_targets=[])
+        except Exception as exc:  # noqa: BLE001
+            return f"{type(entry).__name__} cannot be snapshotted ({exc!r})"
+        if clone is None:
+            return f"{type(entry).__name__} cannot be snapshotted"
+    return None
+
+
+def prefix_cache_admitted(language_model) -> bool:
+    """Whether every cache component of the model can be snapshotted and restored (``prefix_cache_refusal``)."""
+    return prefix_cache_refusal(language_model) is None
 
 
 def _extra_defer_types() -> tuple:
@@ -1456,8 +1505,8 @@ class _Coordinator(APCCoordinator):
                 tails.pop(next(iter(tails)))
         policy["written"] = max(policy.get("written", 0), len(tokens))
 
-    # Enabled only around a runner generator step. Round-driver and external APC
-    # callers retain synchronous admission until they supply the same flush boundary.
+    # Set around a runner generator step and by the round driver for a lone row (it flushes at its own
+    # step boundary); other APC callers keep synchronous admission.
     defer_checkpoint_stores = False
 
     def store_decode_tail(
@@ -1553,6 +1602,15 @@ class _Coordinator(APCCoordinator):
                 with self.manager.lock:
                     self.manager.stats.hits += 1
                     self.manager.stats.matched_tokens += n
+                self.manager._hit_undo.append(
+                    {
+                        "n": n,
+                        "deltas": {"hits": 1, "matched_tokens": n},
+                        "ekey": None,
+                        "eprior": None,
+                        "standing": True,
+                    }
+                )
                 # what this request restored (the bits of the idle store's copy, when there is
                 # one): the supersede of its own reply keeps that checkpoint for a retry
                 self.manager._last_hit = (tokens, int(extra_hash))
@@ -1735,7 +1793,7 @@ class _Coordinator(APCCoordinator):
                     batch.offset += prefix
                     merged.append(batch)
                 else:
-                    row = _single_native_arrays_row(c) if arrays_view else None
+                    row = single_native_arrays_row(c) if arrays_view else None
                     merged.append(
                         row if row is not None else merge_cache_entries([c], [prefix])
                     )
@@ -3457,6 +3515,10 @@ class YunshuAPCManager(APCManager):
             in self._expired_boundaries
         ):
             maximum = n - 1
+            with self.lock:  # the vetoed restore served no request: its hit must not count
+                for f, b in zip(stat_fields, stats_before, strict=True):
+                    if hasattr(self.stats, f):
+                        setattr(self.stats, f, b)
             retry = dict(kwargs, max_prefix_tokens=maximum)
             positional = list(args)
             if len(positional) > 1:
@@ -3517,11 +3579,16 @@ class YunshuAPCManager(APCManager):
     def retract_lookup(self, cached: int) -> None:
         """Take back the stats of the newest hit of ``cached`` tokens: the coordinator's
         acceptance checks refused the restore, so it served no request."""
-        for rec in reversed(self.lookups):
-            if rec.cached == cached and rec.tier != "none":
-                self.lookups.remove(rec)
-                self.tier_hits[rec.tier] -= 1
-                break
+        newest = next(
+            (u for u in reversed(self._hit_undo) if u["n"] == cached), None
+        )
+        # a standing-reply hit made no Lookup record: another hit of the same length is not its record
+        if newest is None or not newest.get("standing"):
+            for rec in reversed(self.lookups):
+                if rec.cached == cached and rec.tier != "none":
+                    self.lookups.remove(rec)
+                    self.tier_hits[rec.tier] -= 1
+                    break
         for undo in reversed(self._hit_undo):
             if undo["n"] != cached:
                 continue
@@ -3531,7 +3598,9 @@ class YunshuAPCManager(APCManager):
                     if delta and hasattr(self.stats, field):
                         setattr(self.stats, field, getattr(self.stats, field) - delta)
             with self._plock:
-                if undo["eprior"] is None:
+                if undo["ekey"] is None:
+                    pass
+                elif undo["eprior"] is None:
                     self._entry_hits.pop(undo["ekey"], None)
                 else:
                     self._entry_hits[undo["ekey"]] = undo["eprior"]
@@ -3816,7 +3885,11 @@ class YunshuAPCManager(APCManager):
                 self._entry_hits.clear()
                 self._nbytes_memo.clear()
             for name in ("_decode_tail_lengths", "_tail_keys", "_standing"):
-                self.__dict__.pop(name, None)  # reply-cache memory of entries that are gone
+                self.__dict__.pop(
+                    name, None
+                )  # reply-cache memory of entries that are gone
+            self._span_plans.clear()
+            self._expired_boundaries.clear()
             return {"tier": "ram", "entries": n, "freed_bytes": int(freed)}
         if tier == "warm":
             warm = self.warm
@@ -3834,6 +3907,10 @@ class YunshuAPCManager(APCManager):
             disk = self.disk
             if not isinstance(disk, SpillDiskStore):
                 return {"tier": "ssd", "entries": 0, "freed_bytes": 0}
+            # a checkpoint already handed to the writer is in neither index nor RAM: stop the postponed ones and
+            # let the queued ones land first, so the sweep below sees (and drops) every file this clear covers
+            self._unpersisted.clear()
+            disk.flush()
             before = sum(int(t.get("used_bytes") or 0) for t in _disk_tiers(disk))
             keys = _disk_keys(disk)
             n = sum(1 for k in keys if disk.drop_exact(k))
@@ -3857,6 +3934,9 @@ class YunshuAPCManager(APCManager):
         self._last_hit = None
         self._last_shared_keys.clear()
         self._console_requests.clear()
+        self._unpersisted.clear()  # no postponed write of an entry that is gone
+        self._span_plans.clear()
+        self._expired_boundaries.clear()
         for name in ("_decode_tail_lengths", "_tail_keys", "_standing"):
             self.__dict__.pop(name, None)  # reply-cache memory of entries that are gone
 

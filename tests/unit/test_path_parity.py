@@ -287,7 +287,6 @@ FEATURES_2026_10_24 = {
     "idle_memory_return",
     "jump_forward",
     "kv_precision",
-    "lane_layers",
     "lane_linear",
     "lane_promotion",
     "logprobs",

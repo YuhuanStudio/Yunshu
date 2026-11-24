@@ -96,7 +96,7 @@ class RowLoRALinear(nn.Module):
         adapter = self._bank.current
         if adapter is None:
             return y
-        hit = self._bank.weights.get(adapter, {}).get(self._path)
+        hit = self._bank.rows_of(adapter).get(self._path)
         if hit is None:
             return y
         a, b, scale = hit
@@ -122,6 +122,27 @@ class AdapterEntry:
         self.is_loaded = False
         self.estimated_bytes = 0
         self.ref_count = 0
+        self._digest: str | None = None
+
+    def digest(self) -> str:
+        """Content fingerprint of the adapter (config + weights files), computed once on first use: the prefix-cache key of a row
+        that runs under it. The name is not identity: the directory can be retrained or replaced under the same name."""
+        if self._digest is None:
+            import hashlib
+
+            h = hashlib.blake2b(digest_size=16)
+            root = Path(self.adapter_path)
+            for name in ("adapter_config.json", "adapters.safetensors", "adapter_model.safetensors"):
+                f = root / name
+                h.update(name.encode())
+                try:
+                    with f.open("rb") as fh:
+                        while chunk := fh.read(1 << 22):
+                            h.update(chunk)
+                except OSError:
+                    h.update(b"\0missing")
+            self._digest = h.hexdigest()
+        return self._digest
 
 
 class RowLoRABank:
@@ -153,8 +174,15 @@ class RowLoRABank:
                 f"path traversal not allowed in adapter path: {adapter_path}"
             )
         with self._lock:
-            if adapter_id in self._adapters:
-                return
+            old = self._adapters.get(adapter_id)
+            if old is not None:
+                if old.adapter_path == adapter_path:
+                    return
+                # the same name now points elsewhere: the registry follows it (cached rows are keyed by content)
+                if old.is_loaded:
+                    raise ValueError(
+                        f"adapter {adapter_id!r} is loaded from {old.adapter_path}; unload it before registering {adapter_path}"
+                    )
             entry = AdapterEntry(adapter_id, adapter_path)
             entry.estimated_bytes = estimated_bytes
             entry.rank, entry.scale = _rank_scale(Path(adapter_path), adapter_id)
@@ -174,6 +202,11 @@ class RowLoRABank:
                     self.register_adapter(child.name, str(child), estimated_bytes=size)
                     found.append(child.name)
         return found
+
+    def adapter_digest(self, adapter_id: str) -> str | None:
+        """Content digest of a registered adapter (None: unknown id)."""
+        entry = self._adapters.get(adapter_id)
+        return entry.digest() if entry is not None else None
 
     def is_registered(self, adapter_id: str) -> bool:
         return adapter_id in self._adapters
@@ -199,6 +232,15 @@ class RowLoRABank:
             "registered": len(self._adapters),
             "loaded": sum(e.is_loaded for e in self._adapters.values()),
         }
+
+    def rows_of(self, adapter: str) -> dict[str, tuple[mx.array, mx.array, float]]:
+        """The loaded projections of ``adapter``; an adapter that is not loaded is an error, never the base model."""
+        loaded = self.weights.get(adapter)
+        if loaded is None:
+            raise RuntimeError(
+                f"LoRA adapter {adapter!r} is not loaded while a row uses it (it would continue as the base model)"
+            )
+        return loaded
 
     def acquire_adapter(self, adapter_id: str) -> bool:
         """Load ``adapter_id`` if needed and count one request on it. Must run on the MLX thread."""

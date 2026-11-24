@@ -555,9 +555,15 @@ def test_prefill_speed_is_observed_from_the_tokens_really_computed():
     st.t_admit, st.t_first, st.cache_reload_ms = 10.0, 15.0, 500.0
     st.cached_tokens = 25000
     st.prefill_total = 28000  # counts the cached tokens while the prompt is processed
-    job = SimpleNamespace(stats=st, ids=list(range(28000)), priority=0)
+    job = SimpleNamespace(stats=st, ids=list(range(28000)), priority=0, contended=False)
     BatchRunner._observe_prefill(runner, job)
     assert seen == [(3000, pytest.approx(4.5))]
+    # a request that shared the GPU with another at any point of its life is not alone-speed, even when
+    # that other finished first (the runner is idle again by the time this one is observed)
+    seen.clear()
+    job.contended = True
+    BatchRunner._observe_prefill(runner, job)
+    assert seen == []
 
 
 def test_corrupt_lower_file_falls_back_and_is_deleted(tmp_path):

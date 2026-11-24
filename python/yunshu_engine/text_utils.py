@@ -40,6 +40,19 @@ class StopHoldbackBuffer:
         # True once flush()/take_stopped() dropped a COMPLETE stop string (so a stop that
         # completed only in the final detokenizer flush is still reported as a stop).
         self.stop_hit = False
+        # which configured stop string fired, and how many buffered characters lie at / after its start
+        # (set when a complete stop is dropped): the engine reports the string and trims the token count
+        self.matched: str | None = None
+        self.dropped_chars = 0
+
+    def _locate(self, buf: str) -> tuple[int, str | None]:
+        """Index and string of the first complete stop in ``buf`` (-1, None when there is none)."""
+        first, which = -1, None
+        for s in self._stops:
+            i = buf.find(s)
+            if i >= 0 and (first < 0 or i < first):
+                first, which = i, s
+        return first, which
 
     def _first_stop_pos(self) -> int:
         """Index of the first COMPLETE stop occurrence in the buffer, or -1.
@@ -168,17 +181,15 @@ class StopHoldbackBuffer:
         buf = self._buf
         self._buf = ""
         self._pend = []
-        first = -1
-        for s in self._stops:
-            i = buf.find(s)
-            if i >= 0 and (first < 0 or i < first):
-                first = i
+        first, which = self._locate(buf)
         if first >= 0:
             self.stop_hit = True
+            self.matched, self.dropped_chars = which, len(buf) - first
             return buf[:first]
         for s in self._stops:  # fall back to suffix-prefix (partial tail)
             if buf.endswith(s):
                 self.stop_hit = True
+                self.matched, self.dropped_chars = s, len(s)
                 return buf[: -len(s)]
         return buf
 
@@ -187,13 +198,10 @@ class StopHoldbackBuffer:
         held (engine didn't fire), drop it and everything after so it can't leak."""
         buf, self._buf = self._buf, ""
         self._pend = []
-        first = -1
-        for s in self._stops:
-            i = buf.find(s)
-            if i >= 0 and (first < 0 or i < first):
-                first = i
+        first, which = self._locate(buf)
         if first >= 0:
             self.stop_hit = True
+            self.matched, self.dropped_chars = which, len(buf) - first
             return buf[:first]
         return buf
 

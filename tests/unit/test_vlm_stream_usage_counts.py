@@ -9,7 +9,7 @@ import mlx.core as mx
 
 from yunshu_engine.engine import Engine
 
-TEXT = {10: "ok ", 11: "ST", 12: "OP", 13: " after"}
+TEXT = {10: "ok ", 11: "ST", 12: "OP", 13: " after", 14: "fooST", 15: "OPx"}
 LEAD = 5  # tokens the runner has produced beyond what the consumer has read
 
 
@@ -96,7 +96,21 @@ def test_usage_counts_consumed_tokens_not_the_runner_lead():
     )  # "ok " + "ST" + "OP" completes the stop at token 3
     last = outs[-1]
     assert last.finished and last.stopped_by_stop_sequence
-    assert last.completion_tokens == 3  # the runner had produced 3 + LEAD
+    # the runner had produced 3 + LEAD; "ST" and "OP" are the stop string itself, not part of the reply
+    assert last.completion_tokens == 1
+    assert last.matched_stop == "STOP"
+
+
+def test_a_token_that_carries_text_before_the_stop_stays_in_the_count():
+    last = _stream([10, 14, 15, 13])[-1]
+    # "ok " kept, "fooST" kept (its "foo" is reply text), "OPx" lies wholly in / after the stop
+    assert last.stopped_by_stop_sequence and last.matched_stop == "STOP"
+    assert last.completion_tokens == 2
+
+
+def test_natural_end_reports_no_matched_stop():
+    last = _stream([10, 13], stop=("never",))[-1]
+    assert last.matched_stop is None
 
 
 def test_first_token_event_is_flagged_once_even_if_runner_is_ahead():

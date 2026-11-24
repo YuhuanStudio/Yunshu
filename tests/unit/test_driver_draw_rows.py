@@ -15,12 +15,8 @@ pytest.importorskip("llguidance")
 sys.path.insert(0, str(Path(__file__).parent))
 from tests.support.shared_driver_window_processors import PROMPT, SETS, V  # noqa: E402
 from yunshu_engine import constrained_spec as cs  # noqa: E402
-from yunshu_engine.round_driver.driver import (  # noqa: E402
-    RoundDriver,
-    _Item,
-    _PerRow,
-    _Row,
-)
+from yunshu_engine.round_driver.contracts import Item, PerRow  # noqa: E402
+from yunshu_engine.round_driver.driver import RoundDriver, _Row  # noqa: E402
 
 
 class Automaton:
@@ -103,7 +99,7 @@ def _plain_steps(make, use_guide, logprobs, gen, drafts, logits):
             else mx.zeros((1, V), dtype=logits.dtype)
         )
         kind = "p" if k == 0 else "d"
-        item = _Item(kind, row, None, len(PROMPT) - 1, len(PROMPT), 0, 1)
+        item = Item(kind, row, None, len(PROMPT) - 1, len(PROMPT), 0, 1)
         ((_, tok, extra),) = drv._draw([item], None, target_logits=lg)
         if final:
             toks.append(int(tok.tolist()[0]))
@@ -145,11 +141,11 @@ def test_window_draw_equals_plain_steps(name, use_guide, logprobs, dtype):
             guide.feed(t)
     row = _row(make, guide, logprobs, gen, generic=name != "none")
     window = mx.array([gen[-1], *drafts], dtype=mx.int32)
-    item = _Item("d", row, None, 0, 0, 0, n, tokens=window)
+    item = Item("d", row, None, 0, 0, 0, n, tokens=window)
     ((_, tok, extra),) = _driver()._draw([item], None, target_logits=logits)
     assert [int(t) for t in tok.tolist()] == want_tok
     if logprobs:
-        assert isinstance(extra, _PerRow)
+        assert isinstance(extra, PerRow)
         got = [float(e[0].item()) for e in extra]
         assert got == want_lp
     else:
@@ -170,7 +166,7 @@ def test_window_draw_computes_greedy_once(monkeypatch, name):
         guide.feed(t)
     row = _row(SETS[name], guide, False, gen, generic=True)
     window = mx.array([gen[-1], *drafts], dtype=mx.int32)
-    item = _Item("d", row, None, 0, 0, 0, len(drafts) + 1, tokens=window)
+    item = Item("d", row, None, 0, 0, 0, len(drafts) + 1, tokens=window)
     calls.clear()
     _driver()._draw([item], None, target_logits=logits)
     assert len(calls) == 1

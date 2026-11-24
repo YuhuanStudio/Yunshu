@@ -283,3 +283,24 @@ def test_an_adapter_for_a_missing_projection_fails_to_load(tmp_path):
     with pytest.raises(ValueError, match="not a projection"):
         bank.load_adapter("bad")
     assert not bank.is_registered("nope")
+
+
+def test_a_live_row_keeps_its_adapter_while_another_request_loads_one(tmp_path):
+    model, adapter, bank = adapter_engine(tmp_path, load=False)
+    bank.max_loras = 1
+    bank.load_adapter("one")
+    d = make(adapter)
+    ids = prompt(12)
+    r = with_adapter(adapter, ids, "a", "one", n=10)
+    d.add(r)
+    d.step()  # the row is live and decoding under adapter one
+    with pytest.raises(RuntimeError, match="in use"):
+        bank.load_adapter("two")  # max_loras 1: the only loaded adapter is held by the row, so nothing is evicted
+    assert set(bank.weights) == {"one"}
+    got = []
+    while d.busy():
+        got += [e.token for e in d.step() if e.handle == r.handle]
+    assert bank._adapters["one"].ref_count == 0  # released when the row left
+    assert len(got) >= 1
+    bank.load_adapter("two")  # idle now: one is evicted for two
+    assert set(bank.weights) == {"two"}

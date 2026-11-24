@@ -35,12 +35,16 @@ import mlx.core as mx
 import mlx.nn as nn
 
 from . import install_registry, row_lockstep
+from .patching import PatchSet
 
 # Rows (window positions) per call that take the one-token-arithmetic path. Source: the row-exact qmv contract
 # (tests/unit/fixtures/quantized_row_kernels_contract.json, probe3) freezes row_exact == stock one-row at
-# rows 1, 2, 4, 7, 8, 16; the same bound as kernels.batch_invariant.MAX_ROWS and row_lockstep.MAX_ROWS (the widest speculative
+# rows 1, 2, 4, 7, 8, 16; the same bound as row_lockstep.MAX_ROWS (the widest speculative
 # window the engine builds). Larger calls use the stock batched path.
 MAX_ROWS = 8
+_PATCHES = (
+    PatchSet()
+)  # every upstream attribute install() rebinds; uninstall() restores them
 _STATE: dict[str, Any] = {"installed": False, "depth": 0, "replay": 0, "rows": {}}
 _MARK = "_yunshu_window_rows"
 
@@ -281,8 +285,6 @@ def install() -> bool:
             )
         return mx.concatenate(outs, axis=2)
 
-    switch_stock: list[tuple[type, Any]] = []
-
     def patch_switch(cls: type) -> None:
         stock = cls.__call__
 
@@ -294,21 +296,18 @@ def install() -> bool:
                 return shared
             return stock(self, x, indices, sorted_indices)  # type: ignore[no-any-return]
 
-        switch_stock.append((cls, stock))
-        cls.__call__ = switch_call  # type: ignore[method-assign]
+        _PATCHES.setattr(cls, "__call__", switch_call)
 
     for mod in ("mlx_vlm.models.switch_layers", "mlx_lm.models.switch_layers"):
         with contextlib.suppress(ImportError):  # one of the two packages may be absent
             patch_switch(importlib.import_module(mod).QuantizedSwitchLinear)
-    _STATE["switch_stock"] = switch_stock
-    RotatingKVCache.update_and_fetch = rotating_update  # type: ignore[method-assign]
-    QuantizedLinear.__call__ = qlinear_call  # type: ignore[method-assign]
-    nn.Linear.__call__ = linear_call  # type: ignore[method-assign]
-    QuantizedEmbedding.as_linear = qhead_as_linear  # type: ignore[method-assign]
-    nn.Embedding.as_linear = head_as_linear  # type: ignore[method-assign]
-    mx.fast.scaled_dot_product_attention = sdpa
+    _PATCHES.setattr(RotatingKVCache, "update_and_fetch", rotating_update)
+    _PATCHES.setattr(QuantizedLinear, "__call__", qlinear_call)
+    _PATCHES.setattr(nn.Linear, "__call__", linear_call)
+    _PATCHES.setattr(QuantizedEmbedding, "as_linear", qhead_as_linear)
+    _PATCHES.setattr(nn.Embedding, "as_linear", head_as_linear)
+    _PATCHES.setattr(mx.fast, "scaled_dot_product_attention", sdpa)
     _STATE["installed"] = True
-    install_registry.touched("kernels.window_rows")
     _STATE["stock"] = (
         stock_qlinear,
         stock_linear,
@@ -324,22 +323,9 @@ def uninstall() -> None:
     """Restore the calls installed over (tests)."""
     if not _STATE["installed"]:
         return
-    from mlx.nn.layers.quantized import QuantizedEmbedding, QuantizedLinear
-
-    qlinear, linear, qhead, head, sdpa, rotating = _STATE.pop("stock")
-    from mlx_vlm.models.cache import RotatingKVCache
-
-    for cls, stock in _STATE.pop("switch_stock", []):
-        cls.__call__ = stock  # type: ignore[method-assign]
-    RotatingKVCache.update_and_fetch = rotating  # type: ignore[method-assign]
-    QuantizedLinear.__call__ = qlinear  # type: ignore[method-assign]
-    nn.Linear.__call__ = linear  # type: ignore[method-assign]
-    QuantizedEmbedding.as_linear = qhead  # type: ignore[method-assign]
-    nn.Embedding.as_linear = head  # type: ignore[method-assign]
-    mx.fast.scaled_dot_product_attention = sdpa
+    _STATE.pop("stock", None)
+    _PATCHES.restore()
     _STATE["installed"] = False
 
 
-install_registry.register(
-    "kernels.window_rows", uninstall, active=lambda: bool(_STATE["installed"])
-)
+install_registry.register("kernels.window_rows", uninstall, patches=_PATCHES)

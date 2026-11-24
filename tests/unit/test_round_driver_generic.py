@@ -1048,5 +1048,10 @@ def test_a_speech_row_prefills_the_whole_prompt_and_skips_the_prefix_cache(caplo
     assert len(out[tuple(ids[:2])]) == 2
     assert "APC lookup failed" not in caplog.text  # the lookup never ran
     # control: the same driver without a tap does reach the prefix cache (the lookup failure is logged, not raised)
+    from yunshu_engine import fallbacks
+
+    failed = fallbacks.counts().get("apc_lookup_failed", {}).get("count", 0)
     run(d, [request(lm, ids, n=2)])
     assert "APC lookup failed" in caplog.text
+    # ... and the failure is counted, not only logged
+    assert fallbacks.counts()["apc_lookup_failed"]["count"] == failed + 1

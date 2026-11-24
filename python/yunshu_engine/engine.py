@@ -46,7 +46,15 @@ from typing import Any, cast
 
 import mlx.core as mx
 
-from . import answer_now, gc_policy, netguard, next_turn, settings
+from . import (
+    answer_now,
+    engagement,
+    fallbacks,
+    gc_policy,
+    netguard,
+    next_turn,
+    settings,
+)
 from .arch import registry
 from .engine_load import LoadMixin
 from .memory_admission import (
@@ -60,8 +68,10 @@ from .paths import confine_local_media, private_media_dir
 from .request import RequestOutput
 from .special_tokens import neutralize_special_text
 from .types import EngineConfig
+from .video_input import FrameGroup, LoadedVideo, load_video_file
 
 logger = logging.getLogger(__name__)
+_DISPOSALS: set[asyncio.Future] = set()  # releases of cancelled starts still in flight (strong refs)
 
 
 # Per-request temp-file registry. Set to a fresh list at the start of each
@@ -99,7 +109,22 @@ async def _resolve_media_target(url: str):
 
 def _completion_count(stats) -> int:
     """Tokens the reply consumed: the consumer's count, else the runner's progress."""
-    return int(getattr(stats, "consumed", 0) or stats.generated)
+    return max(
+        0,
+        int(getattr(stats, "consumed", 0) or stats.generated)
+        - int(getattr(stats, "stop_dropped_tokens", 0) or 0),
+    )
+
+
+def note_missing_mtp_head(problem: str | None) -> None:
+    """A speculative family whose checkpoint has no usable MTP head (and no DFlash drafter) decodes plain: logged and
+    counted as the fallback ``mtp_head_missing`` (EN-135), never silent."""
+    if problem is None:
+        return
+    logger.warning(
+        "Checkpoint has no detectable MTP head (and no DFlash drafter): %s", problem
+    )
+    fallbacks.record("mtp_head_missing", problem)
 
 
 _UNSET: Any = object()  # "argument not given" (None is a real value for an orphan key)
@@ -558,19 +583,41 @@ class Engine(LoadMixin):
         # Always load on the MLX executor thread — required for mlx-vlm models
         # whose weights must share the same GPU stream as compute
         loop = asyncio.get_running_loop()
+        load = loop.run_in_executor(
+            self._executor,  # type: ignore[arg-type]  # ScopedExecutor
+            self.load,
+        )
         try:
-            await loop.run_in_executor(
-                self._executor,  # type: ignore[arg-type]  # ScopedExecutor
-                self.load,
-            )
-        except Exception:
-            # load() failed — do NOT set _running=True.  The engine has no
-            # model and must not be used.  Re-raise so the caller knows.
+            await load
+        except BaseException as exc:
+            # load() failed or the start was cancelled: do NOT set _running=True, and release what the load built
+            # (patches, tables, the model) so nothing outlives the engine nobody holds. A cancelled start leaves
+            # the load thread running; it is released once that thread ends.
             self._running = False
+            if isinstance(exc, Exception):
+                await self._dispose_failed_start()
+            else:
+                task = asyncio.ensure_future(self._dispose_failed_start(after_load=True))
+                _DISPOSALS.add(task)
+                task.add_done_callback(_DISPOSALS.discard)
             raise
         self._running = True
         self._start_time = time.monotonic()
         await self._warm_prompt_prefill()
+
+    async def _dispose_failed_start(self, after_load: bool = False) -> None:
+        """Stop the engine a failed or cancelled ``start`` left half built. ``after_load``: the load thread may
+        still run (the start was cancelled); a no-op queued on the single MLX executor returns once it has ended."""
+        if after_load:
+            with contextlib.suppress(BaseException):
+                await asyncio.get_running_loop().run_in_executor(
+                    self._executor,  # type: ignore[arg-type]  # ScopedExecutor
+                    lambda: None,
+                )
+        try:
+            await self.stop()
+        except Exception:  # noqa: BLE001 - the start's own error is the one the caller sees
+            logger.warning("releasing the failed start of %s", self._model_path, exc_info=True)
 
     def _warm_prompt_ids(self) -> list[list[int]]:
         """Token ids of every ``YUNSHU_WARM_PROMPTS`` entry; empty without a prefix cache to fill."""
@@ -665,9 +712,15 @@ class Engine(LoadMixin):
         self._cleanup_temp_files()
         apc = self._apc_backend
         if apc is not None:
-            # Persist resident checkpoints to the SSD tier (if any) before dropping them.
-            with contextlib.suppress(Exception):
-                await asyncio.get_running_loop().run_in_executor(None, apc.close)
+            # Persist resident checkpoints to the SSD tier (if any) before dropping them. close() decodes and
+            # evaluates cache arrays, so it runs on the MLX thread like every other array work.
+            try:
+                await asyncio.get_running_loop().run_in_executor(
+                    self._executor,  # type: ignore[arg-type]  # ScopedExecutor
+                    apc.close,
+                )
+            except Exception:  # noqa: BLE001
+                logger.warning("APC close failed: SSD checkpoints not saved", exc_info=True)
         self._family_hooks().forget(self._model)
         arenas = getattr(self, "_estream_arenas", None)
         if arenas:  # streamed experts: close the files, drop the arenas (their device memory) with this model
@@ -675,6 +728,9 @@ class Engine(LoadMixin):
 
             expert_stream.release(arenas)
         self._estream_arenas = None
+        runner = self._batch_runner
+        if runner is not None:
+            runner.close()
         self._hooks = None
         self._model = None
         self._tokenizer = None
@@ -828,223 +884,11 @@ class Engine(LoadMixin):
             top_logprobs=top_logprobs,
             **kwargs,
         )
-        _key = self._orphan_key(messages, _params)
-        if _key is not None:
-            # One generation core for both modes: a retry that arrives non-streaming can
-            # adopt a streamed orphan (and the reverse) instead of recomputing it.
-            return await self._generate_collect(messages, _params, _key)
-        from .structural_tag import constrains_initial_output
-
-        tpl_extra = self._request_template_extra(kwargs)
-        # A timeout below must be able to stop the generation it abandons.
-        if kwargs.get("cancel_event") is None:
-            kwargs["cancel_event"] = threading.Event()
-
-        _lease = self._take_active_lease("generate")
-        # Per-request temp-file tracking (identity-based, race-free). _register_temp_file
-        # appends every file this request creates into this list; cleanup deletes exactly
-        # those — not a positional slice that collides with concurrent/n>1 requests.
-        _req_temp_files: list[str] = []
-        _temp_token = _request_temp_files.set(_req_temp_files)
-        _consumer_fut = None
-        _lease_deferred = False
-
-        try:
-            image_paths = await self._extract_images(messages)
-            audio_paths = await self._extract_audio(messages)
-            video_frames = await self._extract_video_frames(messages)
-            image_paths.extend(video_frames)
-            _enable_thinking = self._default_enable_thinking(
-                enable_thinking,
-                constrained=constrains_initial_output(kwargs.get("json_schema")),
-            )
-            tpl_extra, _enable_thinking = answer_now.resolve(
-                tpl_extra, _enable_thinking
-            )
-            self._track_pipeline(kwargs, messages, image_paths, audio_paths)
-            self._check_request_supported(image_paths, audio_paths, kwargs)
-            _raw_text = self._raw_prompt_text(messages, kwargs)
-            await self._settle_rehearsal_early(
-                messages, _enable_thinking, tpl_extra, raw=_raw_text is not None
-            )
-
-            _runner_extras: dict = {}
-            runner_params = self._runner_kwargs(
-                max_tokens=max(1, int(max_tokens)),
-                temperature=temperature,
-                top_p=top_p,
-                top_k=top_k,
-                min_p=min_p,
-                seed=seed,
-                stop=stop,
-                stop_token_ids=kwargs.get("stop_token_ids") or [],
-                repetition_penalty=repetition_penalty,
-                logprobs=logprobs,
-                top_logprobs=top_logprobs,
-                enable_thinking=_enable_thinking,
-                thinking_budget=kwargs.get("thinking_budget"),
-                cancel_event=kwargs["cancel_event"],
-                kwargs=kwargs,
-            )
-
-            from .request_tracker import current_request_info
-
-            _latency_info = current_request_info.get()
-
-            def _prepare():
-                # Templating + media encoding on the MLX thread; generation is
-                # then consumed off it (the runner's driver needs that thread).
-                _marks = getattr(_latency_info, "latency_marks", {})
-                _marks["template_start"] = time.perf_counter()
-                ids, pkw, salt = self._runner_input(
-                    messages,
-                    image_paths,
-                    audio_paths,
-                    _enable_thinking,
-                    tpl_extra,
-                    raw_text=_raw_text,
-                )
-                self._settle_rehearsal(ids)
-                _marks["template_end"] = time.perf_counter()
-                return _RunnerCall(
-                    self._generate_vlm_runner_text,
-                    ids,
-                    extras=_runner_extras,
-                    prompt_kwargs=pkw,
-                    apc_semantic_hash=salt,
-                    prompt_cache_plan=self._resolve_prompt_cache_plan(
-                        kwargs.get("prompt_cache_plan"),
-                        messages,
-                        ids,
-                        pkw,
-                        _enable_thinking,
-                        tpl_extra,
-                        kwargs.get("prompt_cache_options")
-                        or {"ttl": kwargs.get("prompt_cache_retention")},
-                    ),
-                    **runner_params,
-                )
-
-            loop = asyncio.get_running_loop()
-            try:
-                # Only a client-set timeout applies: a fixed default would also
-                # count time spent waiting for a batch slot.
-                _timeout_seconds = kwargs.get("timeout_seconds") or None
-                from .grammar_compile import prepare_constraint
-
-                async def _prepare_call():
-                    # gather waits for validation before the consumer can admit any token.
-                    call, _ = await asyncio.gather(
-                        loop.run_in_executor(self._executor, _prepare),
-                        prepare_constraint(kwargs.get("json_schema")),
-                    )
-                    return call
-
-                call = await asyncio.wait_for(
-                    _prepare_call(),
-                    timeout=_timeout_seconds,
-                )
-                # Shielded: a timeout cancels the wait, not the worker thread, which keeps its
-                # runner row until it sees the cancel event.
-                _consumer_fut = loop.run_in_executor(self._runner_consumers(), call)
-                (
-                    result,
-                    reasoning_tokens,
-                    completion_token_count,
-                    stop_hit,
-                    budget_hit,
-                    cached_token_count,
-                ) = await asyncio.wait_for(
-                    asyncio.shield(_consumer_fut),
-                    timeout=_timeout_seconds,
-                )
-            except TimeoutError:
-                self._num_requests_processed += 1
-                kwargs["cancel_event"].set()
-                if _consumer_fut is not None and not _consumer_fut.done():
-                    # The executor thread is still winding down: it holds the lease
-                    # (runner.inflight reads this count), so release when it exits, as the
-                    # stream path does, not now.
-                    _lease_deferred = True
-                    _consumer_fut.add_done_callback(
-                        functools.partial(self._release_active_lease, token=_lease)
-                    )
-                logger.warning(
-                    f"VLM non-streaming generate timed out after {_timeout_seconds}s"
-                )
-                return {
-                    "text": "",
-                    "finish_reason": "timeout",
-                    "model": self.model_name,
-                    "created": int(time.time()),
-                    "reasoning_tokens": 0,
-                    "prompt_tokens": 0,
-                    "completion_tokens": 0,
-                }
-            except Exception:
-                self._num_requests_processed += 1
-                raise
-
-            self._num_requests_processed += 1
-            self._total_reasoning_tokens += reasoning_tokens
-            # The runner reports the exact prompt length (incl. media tokens).
-            prompt_tokens = int(_runner_extras.get("prompt_tokens") or 0)
-            # Determine correct finish_reason based on exit condition
-            _finish_reason = "stop" if stop_hit or budget_hit else "length"
-            # record ServerMetrics for VLM NON-streaming. Only
-            # generate_stream recorded (line ~1934); when the gateway stopped double-recording
-            # (commit 37568f5), non-streaming VLM requests stopped being counted at all. The
-            # engine is the single source of truth.
-            try:
-                from .server_metrics import get_server_metrics
-
-                get_server_metrics().record_request_complete(
-                    prompt_tokens=prompt_tokens,
-                    completion_tokens=completion_token_count,
-                    model_id=self.model_name,
-                )
-            except Exception:
-                pass
-            self._maybe_rehearse(
-                messages,
-                result.rsplit("</think>", 1)[-1].strip(),
-                finish_reason=_finish_reason,
-                completion_tokens=completion_token_count,
-                prompt_tokens=prompt_tokens,
-                enable_thinking=_enable_thinking,
-                tpl_extra=tpl_extra,
-                has_media=bool(image_paths or audio_paths),
-                kwargs=kwargs,
-            )
-            return {
-                "text": result,
-                "finish_reason": _finish_reason,
-                "model": self.model_name,
-                "created": int(time.time()),
-                "reasoning_tokens": reasoning_tokens,
-                "prompt_tokens": prompt_tokens,
-                "completion_tokens": completion_token_count,
-                "cached_tokens": cached_token_count,
-                "prompt_logprobs": _runner_extras.get("prompt_logprobs"),
-                "logprobs": _runner_extras.get("logprobs"),
-                "stopped_by_stop_sequence": bool(
-                    _runner_extras.get("stopped_by_stop_sequence")
-                ),
-            }
-        finally:
-            if not _lease_deferred:
-                self._release_active_lease(token=_lease)
-            _request_temp_files.reset(_temp_token)
-            # Our files are exactly those THIS request registered (identity-based).
-            _mine = list(_req_temp_files)
-            if _mine:
-                _mine_set = set(_mine)
-                with self._temp_files_lock:
-                    if self._temp_files is not None:
-                        self._temp_files[:] = [
-                            f for f in self._temp_files if f not in _mine_set
-                        ]
-            self._cleanup_temp_files(_mine)
+        # one generation core: the reply is the fold of the stream (a retry that arrives non-streaming can adopt a
+        # streamed orphan and the reverse, instead of recomputing it)
+        return await self._generate_collect(
+            messages, _params, self._orphan_key(messages, _params)
+        )
 
     async def _generate_collect(
         self, messages, params: dict, key: Any = _UNSET
@@ -1057,6 +901,7 @@ class Engine(LoadMixin):
         thinking = generated = cached = prompt_tokens = 0
         finish = None
         stop_seq = False
+        matched: str | None = None
         prompt_scores = None
         timed_out = {
             "text": "",
@@ -1101,6 +946,7 @@ class Engine(LoadMixin):
                     if out.finished:
                         finish = out.finish_reason
                         stop_seq = bool(out.stopped_by_stop_sequence)
+                        matched = out.matched_stop
         except TimeoutError:
             if not deadline.expired():
                 raise
@@ -1128,6 +974,7 @@ class Engine(LoadMixin):
             "prompt_logprobs": prompt_scores,
             "logprobs": lps if params.get("logprobs") else None,
             "stopped_by_stop_sequence": stop_seq,
+            "matched_stop": matched,
         }
 
     def _orphan_key(self, messages, params: dict) -> str | None:
@@ -1221,8 +1068,7 @@ class Engine(LoadMixin):
         try:
             image_paths = await self._extract_images(messages)
             audio_paths = await self._extract_audio(messages)
-            video_frames = await self._extract_video_frames(messages)
-            image_paths.extend(video_frames)
+            videos = await self._resolve_videos(messages, image_paths)
 
             enable_thinking = self._default_enable_thinking(
                 enable_thinking,
@@ -1237,7 +1083,7 @@ class Engine(LoadMixin):
                 ),
             )
             self._track_pipeline(kwargs, messages, image_paths, audio_paths)
-            self._check_request_supported(image_paths, audio_paths, kwargs)
+            self._check_request_supported(image_paths, audio_paths, kwargs, videos)
             _raw_text = self._raw_prompt_text(messages, kwargs)
             await self._settle_rehearsal_early(
                 messages, enable_thinking, tpl_extra, raw=_raw_text is not None
@@ -1309,6 +1155,7 @@ class Engine(LoadMixin):
                 enable_thinking,
                 tpl_extra,
                 raw_text=_raw_text,
+                videos=videos,
             )
             self._settle_rehearsal(ids)
             _marks["template_end"] = time.perf_counter()
@@ -1432,11 +1279,9 @@ class Engine(LoadMixin):
                 # Record TTFT in Prometheus on the first token
                 if output.ttft_ms > 0:
                     try:
-                        from yunshu_gateway.middleware.prometheus_exporter import (
-                            get_prometheus_metrics,
-                        )
+                        from . import gateway_link
 
-                        get_prometheus_metrics().observe_histogram(
+                        gateway_link.metrics().observe_histogram(
                             "ttft_seconds",
                             output.ttft_ms / 1000.0,
                             labels={"model_id": self.model_name},
@@ -1490,7 +1335,7 @@ class Engine(LoadMixin):
                     prompt_tokens=_prompt_tokens_count,
                     enable_thinking=enable_thinking,
                     tpl_extra=tpl_extra,
-                    has_media=bool(image_paths or audio_paths),
+                    has_media=bool(image_paths or audio_paths or videos),
                     kwargs=kwargs,
                 )
             # This async generator is driven step-by-step from a separate task by
@@ -2064,8 +1909,13 @@ class Engine(LoadMixin):
         if lm is not None:
             modules = [m for _, m in lm.named_modules()]
             lanes = any(isinstance(m, lane_linear.LaneLinear) for m in modules)
-            invariant = lanes or any(
-                getattr(m, "_yunshu_invariant", False) for m in modules
+            import mlx.nn as nn
+
+            from .kernels import batch_invariant
+
+            invariant = lanes or (
+                batch_invariant.is_installed()
+                and any(isinstance(m, nn.QuantizedLinear) for m in modules)
             )
             if lanes:
                 matmul = arithmetic_id.linear_id(plan)
@@ -2368,7 +2218,7 @@ class Engine(LoadMixin):
             # air64's stock BF16 prefix arithmetic differs by prefill span.
             # Keep cold upstream forwards, without APC or custom verify/cache kernels.
             logger.warning(
-                "Apple Paravirtual Metal: using stock batch runner without APC or speculation"
+                "Apple Paravirtual Metal: generic-layer round driver without APC or speculation"
             )
             self._prefix_invariant_dispatch = False
             self._apc_prefill_stride = 0
@@ -2441,6 +2291,7 @@ class Engine(LoadMixin):
         warning = unindexed_mtp_warning(model_path)
         if warning:
             logger.warning(warning)
+            fallbacks.record("mtp_head_unindexed", warning)
         choice = spec_select.choose(
             self._config,
             spec_family=spec_family,
@@ -2451,11 +2302,7 @@ class Engine(LoadMixin):
             logger.info("Speculative decoding: %s (%s)", choice.kind, choice.reason)
         elif own_forward or spec_family:
             problem = mtp_head_problem(model_path)
-            if problem is not None:
-                logger.warning(
-                    "Checkpoint has no detectable MTP head (and no DFlash drafter): %s",
-                    problem,
-                )
+            note_missing_mtp_head(problem)
             logger.info(
                 "Speculative decoding: off (drafting off: %s)",
                 problem or choice.reason,
@@ -2477,6 +2324,9 @@ class Engine(LoadMixin):
                     "DFlash drafter %s is not usable; falling back to MTP",
                     external,
                     exc_info=True,
+                )
+                fallbacks.record(
+                    "dflash_drafter_unusable", f"{external}: falling back to MTP"
                 )
                 drafter, draft_kind = None, "mtp"
             if draft_kind == "dflash":
@@ -2550,9 +2400,19 @@ class Engine(LoadMixin):
             # has a restore contract before admitting exact checkpoints.
             from mlx_vlm.apc import semantic_extra_hash
 
-            from .apc_manager import YunshuAPCManager, prefix_cache_admitted
+            from .apc_manager import YunshuAPCManager, prefix_cache_refusal
 
-            if prefix_cache_admitted(lm):
+            refusal = prefix_cache_refusal(lm)
+            self._apc_refusal = refusal
+            if refusal is not None:
+                # a structural decision, not a degraded path: counted and logged, not a kernel fallback
+                from . import engagement
+
+                engagement.count("apc_not_admitted")
+                logger.info(
+                    "prefix cache not admitted for %s: %s", self._model_path, refusal
+                )
+            else:
                 warm_mode = "off" if plan_only else str(settings.get("YUNSHU_APC_WARM"))
                 share = float(settings.get("YUNSHU_APC_WARM_SHARE"))
                 warm_gb = budget * share if warm_mode != "off" else 0.0
@@ -2821,6 +2681,9 @@ class Engine(LoadMixin):
             logger.warning(
                 "the assistant-drafter setting is ignored: this model declares no assistant drafter"
             )
+            fallbacks.record(
+                "assistant_setting_ignored", "this model declares no assistant drafter"
+            )
         from .round_driver.draftlm import build_row_drafters
 
         room = None
@@ -2982,11 +2845,9 @@ class Engine(LoadMixin):
     def _count_prefix_cache(self, cached_tokens: int) -> None:
         """Prefix-cache hit / miss counter for one request (the fast path's accounting, per first token)."""
         try:
-            from yunshu_gateway.middleware.prometheus_exporter import (
-                get_prometheus_metrics,
-            )
+            from . import gateway_link
 
-            get_prometheus_metrics().inc_counter(
+            gateway_link.metrics().inc_counter(
                 "kv_prefix_cache_hits"
                 if cached_tokens > 0
                 else "kv_prefix_cache_misses",
@@ -3106,18 +2967,31 @@ class Engine(LoadMixin):
         holdback = StopHoldbackBuffer(stop_strings)
         detok = self._tokenizer.detokenizer
         detok.reset()
+        # text length of each token fed to the holdback (the last few: what a stop string can span)
+        fed: collections.deque[int] = collections.deque(maxlen=256)
+
+        def stop_fired() -> None:
+            """A stop string completed: say which, and how many consumed tokens lie wholly in the stop or after it
+            (they are not part of the reply, so usage must not count them)."""
+            stats.stop_string_hit = True
+            stats.stop_string = holdback.matched
+            left, dropped = holdback.dropped_chars, 0
+            while fed and left > 0 and fed[-1] <= left:
+                left -= fed.pop()
+                dropped += 1
+            stats.stop_dropped_tokens = dropped
 
         def drain_tail(reasoning: bool) -> tuple[str, bool]:
             """The text still held back at the end, and whether a stop string completed in
             it (only in the final detokenizer flush; stop strings never apply to reasoning)."""
             detok.finalize()
-            tail = (
-                holdback.feed(_clean_special_tokens(detok.last_segment))
-                + holdback.flush()
-            )
+            last = _clean_special_tokens(detok.last_segment)
+            if fed:
+                fed[-1] += len(last)  # the flushed bytes belong to the last token
+            tail = holdback.feed(last) + holdback.flush()
             hit = holdback.stop_hit and not reasoning
             if hit:
-                stats.stop_string_hit = True
+                stop_fired()
             return tail, hit
 
         think_start, think_end, open_text, close_text, channel = (
@@ -3246,11 +3120,13 @@ class Engine(LoadMixin):
             # the same marker strip the fast path applies to output text (engine_text)
             segment = _clean_special_tokens(detok.last_segment)
             if stop_strings and not in_think:
+                fed.append(len(segment))
                 text = holdback.feed(segment)
                 if holdback.contains_stop():
-                    stats.stop_string_hit = True
+                    stopped_text = holdback.take_stopped()
+                    stop_fired()
                     yield (
-                        text + holdback.take_stopped(),
+                        text + stopped_text,
                         token,
                         state,
                         "stop",
@@ -3373,7 +3249,9 @@ class Engine(LoadMixin):
         except Exception:
             logger.debug("pipeline tracking failed", exc_info=True)
 
-    def _check_request_supported(self, image_paths, audio_paths, kwargs) -> None:
+    def _check_request_supported(
+        self, image_paths, audio_paths, kwargs, videos=None
+    ) -> None:
         unsupported = [k for k in self._UNSUPPORTED_KWARGS if kwargs.get(k)]
         adapter = kwargs.get("lora_adapter")
         if adapter and self.get_lora_manager() is None:
@@ -3386,7 +3264,7 @@ class Engine(LoadMixin):
             )
         if self._batch_runner is None:
             raise RuntimeError("VLM engine has no batch runner (model not loaded)")
-        if image_paths and not self._has_vision:
+        if (image_paths or videos) and not self._has_vision:
             raise ValueError(
                 f"model {self.model_name!r} has no vision encoder; image input is "
                 "not supported"
@@ -3396,7 +3274,7 @@ class Engine(LoadMixin):
                 f"model {self.model_name!r} has no audio encoder; audio input is "
                 "not supported"
             )
-        if (image_paths or audio_paths) and self._processor is None:
+        if (image_paths or audio_paths or videos) and self._processor is None:
             raise RuntimeError(
                 f"model {self.model_name!r} has no mlx_vlm processor; media input "
                 "cannot be prepared (see load-time logs)"
@@ -3421,6 +3299,7 @@ class Engine(LoadMixin):
         enable_thinking: bool | None,
         template_extra: dict | None,
         raw_text: str | None = None,
+        videos: list | None = None,
     ):
         """Template + tokenize (and encode media) for one request on the MLX
         thread. Returns ``(token_ids, prompt_kwargs, apc_semantic_hash)``."""
@@ -3430,18 +3309,23 @@ class Engine(LoadMixin):
 
             raw_ids = encode_raw_prompt(self._tokenizer, raw_text)
             return self._non_empty_ids(list(raw_ids)), None, None
-        if image_paths or audio_paths:
+        if image_paths or audio_paths or videos:
+            whole = [v for v in videos or () if isinstance(v, LoadedVideo)]
+            counts = [v.count for v in videos or () if isinstance(v, FrameGroup)]
             prompt = self._apply_vlm_template_with_cache(
                 messages,
                 enable_thinking=enable_thinking,
                 num_audios=len(audio_paths),
                 max_images=len(image_paths) if image_paths else None,
                 template_extra=template_extra,
+                frame_counts=counts or None,
             )
             ids, pkw, salt = self._batch_runner.prepare_media(
                 prompt,
                 image_paths=image_paths,
                 audio=self._audio_arg(audio_paths) if audio_paths else None,
+                videos=[v.frames for v in whole] if whole else None,
+                video_metadata=[v.metadata for v in whole] if whole else None,
             )
             return self._non_empty_ids(cast(list[int], ids.tolist())), pkw, salt
         ids = self._tokenize_with_cache(
@@ -3536,10 +3420,11 @@ class Engine(LoadMixin):
             logger.warning(
                 "explicit cache breakpoints ignored, serving without them: %s", exc
             )
+            fallbacks.record("cache_breakpoints_dropped", lambda exc=exc: str(exc))
             return None
         minimum = 0
         if prompt_kwargs is not None:
-            from .batch_runner import media_token_ids
+            from .media_ids import media_token_ids
             from .prompt_caching import image_token_wrappers
 
             try:
@@ -3573,6 +3458,7 @@ class Engine(LoadMixin):
                 ]
             except ValueError as exc:
                 logger.warning("explicit media cache breakpoints ignored: %s", exc)
+                fallbacks.record("cache_breakpoints_dropped", lambda exc=exc: str(exc))
                 return None
         manager = getattr(self, "_apc_backend", None)
         alignment = getattr(manager, "prefill_alignment", 0)
@@ -3697,6 +3583,7 @@ class Engine(LoadMixin):
             extras["prompt_logprobs"] = stats.prompt_logprobs
             extras["prompt_tokens"] = stats.prompt_tokens
             extras["stopped_by_stop_sequence"] = stats.stop_string_hit
+            extras["matched_stop"] = stats.stop_string
             if params.get("logprobs"):
                 extras["logprobs"] = lps
         if finish == "cancel":
@@ -3760,6 +3647,9 @@ class Engine(LoadMixin):
                         stopped_by_stop_sequence=bool(
                             reason == "stop" and stats.stop_string_hit
                         ),
+                        matched_stop=stats.stop_string
+                        if reason == "stop" and stats.stop_string_hit
+                        else None,
                     )
                 )
                 if not ok or reason is not None:
@@ -3795,7 +3685,10 @@ class Engine(LoadMixin):
     # ── Prompt Formatting ──
 
     def _build_vlm_messages(
-        self, messages: list[dict], max_images: int | None = None
+        self,
+        messages: list[dict],
+        max_images: int | None = None,
+        frame_counts: list[int] | None = None,
     ) -> list[dict]:
         """Build messages with image/audio references for processor's chat template.
 
@@ -3813,6 +3706,11 @@ class Engine(LoadMixin):
         # The extra placeholders needed for frames = max_images − (image_url parts we
         # emit). Pre-count to derive it, then emit them at the FIRST video part (frames
         # are appended after real images, so this keeps the count exact + order sane).
+        native_video = self._native_video_for(messages)
+        # frames of a video the model takes as images: one image placeholder per frame, where the video part stands
+        # (``frame_counts`` per video part in order); without counts they are deferred to the end of the message
+        in_place = iter(frame_counts or ())
+        place_frames = frame_counts is not None
         _num_img_parts = 0
         _has_video = False
         for _m in messages:
@@ -3831,7 +3729,12 @@ class Engine(LoadMixin):
         )
         _video_ph_total = (
             max(0, max_images - _emitted_img)
-            if (max_images is not None and _has_video)
+            if (
+                max_images is not None
+                and _has_video
+                and not native_video
+                and not place_frames
+            )
             else 0
         )
 
@@ -3858,7 +3761,15 @@ class Engine(LoadMixin):
                             # placeholders out of order vs pixel_values → the model
                             # grounded on the wrong images. Deferring to the end
                             # matches the [images-then-frames] concat order.
-                            if not _video_emitted:
+                            if native_video:
+                                # the processor's own video placeholder, in place: the
+                                # frames reach the model as pixel_values_videos
+                                parts.append({"type": "video"})
+                            elif place_frames:
+                                parts.extend(
+                                    {"type": "image"} for _ in range(next(in_place, 0))
+                                )
+                            elif not _video_emitted:
                                 _emit_video_frames_here = True
                         elif (
                             part.get("type") == "input_audio"
@@ -4093,6 +4004,49 @@ class Engine(LoadMixin):
         """Exactly the messages generation passes to ``apply_chat_template``."""
         return self._template_messages_clean(self._prepare_template_messages(messages))
 
+    @property
+    def tokenizer(self) -> Any:
+        """The loaded tokenizer (None before load)."""
+        return getattr(self, "_tokenizer", None)
+
+    @property
+    def hf_model(self) -> Any:
+        """The loaded language-model object (None before load)."""
+        return getattr(self, "_model", None)
+
+    def template_messages(self, messages: list[dict]) -> list[dict]:
+        """Public form of ``_template_messages`` (routers must not read the private one)."""
+        return self._template_messages(messages)
+
+    def _config_value(self, *keys: str) -> Any:
+        """First of ``keys`` found in the checkpoint config, its ``text_config`` or the Thinker's ``text_config``."""
+        cfg = getattr(self, "_config", None)
+        if not isinstance(cfg, dict):
+            return None
+        for part in (
+            cfg,
+            cfg.get("text_config"),
+            (cfg.get("thinker_config") or {}).get("text_config"),
+        ):
+            if isinstance(part, dict):
+                for k in keys:
+                    if part.get(k) is not None:
+                        return part[k]
+        return None
+
+    def hidden_size(self) -> int | None:
+        """The model's hidden size from its checkpoint config (None when it declares none)."""
+        v = self._config_value("hidden_size")
+        return int(v) if isinstance(v, int) and v > 0 else None
+
+    def context_limit(self) -> int:
+        """The model's context length from its config (0 = unknown)."""
+        for key in ("max_position_embeddings", "context_length", "max_seq_len"):
+            v = self._config_value(key)
+            if isinstance(v, int) and v > 0:
+                return v
+        return 0
+
     def _format_prompt(
         self,
         messages: list[dict],
@@ -4237,6 +4191,7 @@ class Engine(LoadMixin):
         num_audios: int = 0,
         max_images: int | None = None,
         template_extra: dict | None = None,
+        frame_counts: list[int] | None = None,
     ) -> str:
         """Apply VLM processor chat template with caching.
 
@@ -4258,6 +4213,8 @@ class Engine(LoadMixin):
             key_parts.append(f"audios={num_audios}")
         if max_images is not None:
             key_parts.append(f"max_images={max_images}")
+        if frame_counts:
+            key_parts.append(f"frames={frame_counts}")
         extra = template_extra or {}
         if extra:
             key_parts.append(json.dumps(extra, sort_keys=True))
@@ -4281,7 +4238,9 @@ class Engine(LoadMixin):
         except Exception:
             logger.debug("VLM message adapter failed", exc_info=True)
         messages = neutralize_special_text(messages, getattr(self, "_tokenizer", None))
-        vlm_messages = self._build_vlm_messages(messages, max_images=max_images)
+        vlm_messages = self._build_vlm_messages(
+            messages, max_images=max_images, frame_counts=frame_counts
+        )
         tpl_kwargs: dict = {"tokenize": False, "add_generation_prompt": True}
         if enable_thinking is not None:
             tpl_kwargs["enable_thinking"] = enable_thinking
@@ -4750,7 +4709,27 @@ class Engine(LoadMixin):
 
         Frames are extracted using ffmpeg at the given fps, up to max_frames.
         """
-        video_paths = []
+        groups = await self._video_frame_groups(messages, fps, max_frames)
+        return [f for g in groups for f in g]
+
+    async def _video_frame_groups(
+        self, messages: list[dict], fps: float = 1.0, max_frames: int = 8
+    ) -> list[list[str]]:
+        """Frame image paths of each video part, in document order; at most ``max_frames`` frames in all (a later
+        video is cut first)."""
+        groups: list[list[str]] = []
+        room = max_frames
+        for vp in await self._video_file_paths(messages):
+            frames = await self._extract_frames_from_file(
+                vp, fps=fps, max_frames=max_frames
+            )
+            groups.append(frames[: max(room, 0)])
+            room -= len(groups[-1])
+        return groups
+
+    async def _video_file_paths(self, messages: list[dict]) -> list[str]:
+        """Local files of every video part in ``messages`` (data: URLs and downloads become temp files)."""
+        video_paths: list[str] = []
         for msg in messages:
             content = msg.get("content", "")
             if isinstance(content, list):
@@ -4818,18 +4797,79 @@ class Engine(LoadMixin):
                         if not os.path.exists(_vp):
                             raise ValueError(f"video file not found: {fid}")
                         video_paths.append(_vp)
+        return video_paths
 
-        if not video_paths:
-            return []
+    @property
+    def _video_native(self) -> bool:
+        """Whether the processor takes whole videos (``pixel_values_videos`` + ``video_grid_thw``): the model has a
+        video placeholder token and the processor a video processor. Other models get frames as images."""
+        proc, model = getattr(self, "_processor", None), getattr(self, "_model", None)
+        if (
+            proc is None
+            or model is None
+            or getattr(proc, "video_processor", None) is None
+        ):
+            return False
+        cfg = getattr(model, "config", None)
+        return any(
+            getattr(cfg, name, None) is not None
+            for name in ("video_token_index", "video_token_id")
+        )
 
-        frame_paths = []
-        for vp in video_paths:
-            frames = await self._extract_frames_from_file(
-                vp, fps=fps, max_frames=max_frames
+    def _native_video_for(self, messages: list[dict]) -> bool:
+        """Whether ``messages``' videos go to the processor as videos. The model's embedding step takes one pixel
+        stream (images or videos), so a request mixing images with a video keeps the video as frames."""
+        if not self._video_native:
+            return False
+        has_video = has_image = False
+        for m in messages:
+            c = m.get("content")
+            for p in c if isinstance(c, list) else ():
+                kind = p.get("type") if isinstance(p, dict) else None
+                has_video = has_video or kind in ("video_url", "video_file")
+                has_image = has_image or kind == "image_url"
+        return has_video and not has_image
+
+    async def _resolve_videos(
+        self, messages: list[dict], image_paths: list[str]
+    ) -> list:
+        """The request's videos. A natively supported video is decoded off the MLX thread into frames + metadata
+        (a list of ``LoadedVideo``); any other video is turned into frame images appended to ``image_paths``
+        (which then returns an empty list)."""
+        if not self._native_video_for(messages):
+            groups = await self._video_frame_groups(messages)
+            if not groups:
+                return []
+            fallbacks.record(
+                "video_frames_as_images",
+                "the request mixes images with a video"
+                if self._video_native
+                else "this model's processor takes no whole videos",
             )
-            frame_paths.extend(frames)
-
-        return frame_paths[:max_frames]
+            # the frames go where their video part stands, among the images, in document order: the media then
+            # precedes the text after it, so a repeated prompt hits the prefix cache
+            images, frames = iter(list(image_paths)), iter(groups)
+            merged: list[str] = []
+            for msg in messages:
+                content = msg.get("content")
+                for part in content if isinstance(content, list) else ():
+                    kind = part.get("type") if isinstance(part, dict) else None
+                    if kind == "image_url":
+                        path = next(images, None)
+                        if path is not None:
+                            merged.append(path)
+                    elif kind in ("video_url", "video_file"):
+                        merged.extend(next(frames, []))
+            image_paths[:] = merged
+            return [FrameGroup(len(g)) for g in groups]
+        paths = await self._video_file_paths(messages)
+        loop = asyncio.get_running_loop()
+        loaded = [
+            await loop.run_in_executor(None, load_video_file, self._processor, p)
+            for p in paths
+        ]
+        engagement.count("video_native", len(loaded))
+        return loaded
 
     async def _extract_frames_from_file(
         self,
@@ -5088,6 +5128,8 @@ class Engine(LoadMixin):
         snap = self.apc_snapshot()
         if snap is not None:
             stats["apc"] = snap
+        elif getattr(self, "_apc_refusal", None):
+            stats["apc_refusal"] = self._apc_refusal
         try:
             stats["pipeline"] = self._pipeline.get_stats()
         except Exception:

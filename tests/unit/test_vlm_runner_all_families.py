@@ -235,7 +235,7 @@ def test_media_salt_includes_geometry_and_audio_mask_but_not_text_length(monkeyp
 
 
 def test_media_ids_include_wrapper_config_and_native_audio():
-    from yunshu_engine.batch_runner import media_token_ids
+    from yunshu_engine.media_ids import media_token_ids
 
     model = SimpleNamespace(
         config=SimpleNamespace(

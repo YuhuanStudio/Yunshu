@@ -30,10 +30,19 @@ def test_affine_defaults():
 
 
 def test_already_quantized_is_noop():
+    from yunshu_engine import engagement, fallbacks
+
     m = _Tiny()
-    quantize_on_load(m, "mxfp4")  # now QuantizedLinear
-    # Re-applying must be a safe no-op (QuantizedLinear has no to_quantized).
-    quantize_on_load(m, "affine")
+    assert quantize_on_load(m, "mxfp4") == 1  # now QuantizedLinear
+    # Re-applying must be a safe no-op (QuantizedLinear has no to_quantized): nothing quantized, and it is
+    # counted as a fallback, never as an engagement.
+    before = engagement.snapshot().get("weight_quant_on_load", {}).get("count", 0)
+    noop = fallbacks.counts().get("weight_quant_noop", {}).get("count", 0)
+    assert quantize_on_load(m, "affine") == 0
+    assert (
+        engagement.snapshot().get("weight_quant_on_load", {}).get("count", 0) == before
+    )
+    assert fallbacks.counts()["weight_quant_noop"]["count"] == noop + 1
     assert isinstance(m.fc, nn.QuantizedLinear)
     assert m.fc.group_size == 32  # unchanged from the mxfp4 pass (not re-quantized)
 

@@ -293,9 +293,9 @@ class LoadMixin:
 
             quantization = _parse_quant_config_env(qconfig)
             if quantization is None:
-                logger.warning(
-                    "YUNSHU_QUANT_CONFIG=%r not parseable as JSON or bits[,group_size]; ignored",
-                    qconfig,
+                raise ValueError(
+                    f"YUNSHU_QUANT_CONFIG={qconfig!r} is not JSON or bits[,group_size]: refusing to serve "
+                    "the checkpoint at a precision the operator did not ask for"
                 )
         registry.load_hooks(None).register_shared_providers()
         self._model = load_text_model(model_path, quantization)
@@ -321,8 +321,10 @@ class LoadMixin:
         if quant_mode:
             from .round_driver.textlm import quantize_on_load
 
-            quantize_on_load(self._model.model, quant_mode)
-            logger.info("On-the-fly quantization applied: mode=%s", quant_mode)
+            n = quantize_on_load(self._model.model, quant_mode)
+            logger.info(
+                "On-the-fly quantization: mode=%s, %d layers quantized", quant_mode, n
+            )
         from .text_utils import cache_tokenizer_vocab
 
         cache_tokenizer_vocab(self._tokenizer)
@@ -374,6 +376,9 @@ class LoadMixin:
         config = mlx_vlm_load_config(model_path)
         hooks = registry.load_hooks(config)
         self._hooks = hooks
+        from . import mlx_env
+
+        mlx_env.apply_ops_cap(hooks.max_ops_per_buffer)
         hooks.before_load(config)
 
         weight_files = [
@@ -550,10 +555,11 @@ class LoadMixin:
             return False
         from .round_driver.textlm import quantize_on_load
 
-        quantize_on_load(self._model.language_model, quant_mode)
-        engagement.count("weight_quant_on_load")
-        logger.info("On-the-fly quantization applied: mode=%s", quant_mode)
-        return True
+        n = quantize_on_load(self._model.language_model, quant_mode)
+        logger.info(
+            "On-the-fly quantization: mode=%s, %d layers quantized", quant_mode, n
+        )
+        return n > 0
 
     def _finish_engine_load(self, model_path) -> None:
         """Common post-load initialization."""

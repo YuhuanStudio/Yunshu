@@ -73,13 +73,26 @@ class IdleMemory:
         # a beat queued before the trim must not re-wire after the release
         self._beats_open = False
         self._beat_timer: threading.Timer | None = None
+        self._closed = False
         self.collections = 0
         self.trims = 0
         self.beats = 0
 
+    def close(self) -> None:
+        """The runner is going away: cancel the pending timers (each holds the runner and, through it, the model) for good."""
+        with self._lock:
+            self._closed = True
+            self._beats_open = False
+            for timer in (self._timer, self._beat_timer):
+                if timer is not None:
+                    timer.cancel()
+            self._timer = self._beat_timer = None
+
     def drained(self) -> None:
         """The runner has no work left: start the idle schedule."""
         with self._lock:
+            if self._closed:
+                return
             self._beats_open = True
         self._arm(0)
         self._arm_beat(self._beats_per_idle)
@@ -99,6 +112,8 @@ class IdleMemory:
         timer = threading.Timer(self._heartbeat_s, self._fire_beat, args=(left,))
         timer.daemon = True
         with self._lock:
+            if self._closed:
+                return
             if self._beat_timer is not None:
                 self._beat_timer.cancel()
             self._beat_timer = timer
@@ -135,6 +150,8 @@ class IdleMemory:
         timer = threading.Timer(self._stages[stage][0], self._fire, args=(stage,))
         timer.daemon = True
         with self._lock:
+            if self._closed:
+                return
             if self._timer is not None:
                 self._timer.cancel()
             self._timer = timer

@@ -573,7 +573,9 @@ class HealthDashboard:
     def _collect_models(self) -> dict[str, Any]:
         data: dict[str, Any] = {"total": 0, "loaded": 0, "details": []}
         try:
-            from yunshu_gateway.engine import get_engine, get_model_manager
+            from yunshu_engine.gateway_link import engine_views
+
+            get_engine, get_model_manager = engine_views()
 
             manager = get_model_manager()
             if manager is not None:
@@ -609,11 +611,11 @@ class HealthDashboard:
             "avg_latency_ms": 0.0,
         }
         try:
-            from yunshu_gateway.middleware.metrics_aggregator import (
-                get_metrics_aggregator,
-            )
+            from yunshu_engine.gateway_link import aggregator
 
-            agg = get_metrics_aggregator()
+            agg = aggregator()
+            if agg is None:
+                return data
             summary = agg.get_summary(window_seconds=60)
             data["active"] = summary.get("total_requests", 0)
             data["error_rate"] = summary.get("error_rate", 0)
@@ -627,8 +629,10 @@ class HealthDashboard:
         data: dict[str, Any] = {"active": False}
         try:
             from yunshu_engine.engine import Engine
+            from yunshu_engine.gateway_link import engine_views
             from yunshu_engine.memory_admission import LEVEL_CRITICAL, LEVEL_WARN
-            from yunshu_gateway.engine import get_engine, get_model_manager
+
+            get_engine, get_model_manager = engine_views()
 
             manager = get_model_manager()
             engines = []
@@ -668,7 +672,9 @@ class HealthDashboard:
         data: dict[str, Any] = {"active": False}
         try:
             from yunshu_engine.engine import Engine
-            from yunshu_gateway.engine import get_engine, get_model_manager
+            from yunshu_engine.gateway_link import engine_views
+
+            get_engine, get_model_manager = engine_views()
 
             manager = get_model_manager()
             caches = []

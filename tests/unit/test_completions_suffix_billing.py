@@ -24,5 +24,5 @@ def test_stop_correction_does_not_truncate_by_suffix():
     code = "\n".join(ln.split("#", 1)[0] for ln in src.splitlines())
     # the stale suffix-truncation of _raw is gone
     assert "_raw[:-len(req.suffix)]" not in code
-    # the correction still runs on the real completion: stop search over _raw
-    assert "_raw.find(_seq)" in code
+    # the route no longer re-tokenizes a trimmed completion at all: the engine's completion_tokens is exact
+    assert "_correct_count" not in code and "stop-sequence overcount" not in src

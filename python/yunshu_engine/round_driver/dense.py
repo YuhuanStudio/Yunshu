@@ -67,7 +67,7 @@ def adapter_linear(bank: Any, adapters: list, T: int) -> Any:
         parts, hit = [], False
         for b, adapter in enumerate(adapters):
             yb = y[b * T : (b + 1) * T]
-            weights = bank.weights.get(adapter, {}).get(path) if adapter else None
+            weights = bank.rows_of(adapter).get(path) if adapter else None
             if weights is not None:
                 a, bb, scale = weights
                 xb = x[b * T : (b + 1) * T]

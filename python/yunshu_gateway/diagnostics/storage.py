@@ -127,7 +127,7 @@ def check_disk_budget(models_base: Path, free=None) -> list[Check]:
                     f"disk {label} cache",
                     "warn",
                     f"cap {_gib(cap)} > {_gib(avail)} free on {probe}",
-                    "Lower the cap (YUNSHU_APC_DISK_GB / YUNSHU_SSD_CACHE_MAX_GB)"
+                    "Lower the cap (YUNSHU_APC_DISK_GB)"
                     " or move the cache with YUNSHU_APC_DISK_DIR.",
                 )
             )

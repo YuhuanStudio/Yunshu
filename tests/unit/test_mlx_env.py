@@ -1,0 +1,46 @@
+"""The Metal op cap: the setting, then the operator's environment, then the family's declared value; one value per process."""
+
+from __future__ import annotations
+
+import pytest
+
+from yunshu_engine import mlx_env, settings
+
+
+@pytest.fixture(autouse=True)
+def _clean(monkeypatch):
+    monkeypatch.delenv("MLX_MAX_OPS_PER_BUFFER", raising=False)
+    monkeypatch.setattr(mlx_env, "_applied", [])
+
+
+def test_a_family_default_applies_when_nothing_else_is_set(monkeypatch):
+    monkeypatch.setattr(settings, "get", lambda k, *a: None)
+    assert mlx_env.apply_ops_cap(200) == "200"
+    import os
+
+    assert os.environ["MLX_MAX_OPS_PER_BUFFER"] == "200"
+
+
+def test_the_operators_environment_beats_the_family_default(monkeypatch):
+    monkeypatch.setattr(settings, "get", lambda k, *a: None)
+    monkeypatch.setenv("MLX_MAX_OPS_PER_BUFFER", "64")
+    assert mlx_env.apply_ops_cap(200) == "64"
+
+
+def test_the_setting_beats_both(monkeypatch):
+    monkeypatch.setattr(settings, "get", lambda k, *a: 100)
+    monkeypatch.setenv("MLX_MAX_OPS_PER_BUFFER", "64")
+    assert mlx_env.apply_ops_cap(200) == "100"
+
+
+def test_a_later_load_asking_for_another_value_is_told_not_silently_given_the_first(monkeypatch, caplog):
+    monkeypatch.setattr(settings, "get", lambda k, *a: None)
+    assert mlx_env.apply_ops_cap(200) == "200"
+    monkeypatch.setattr(settings, "get", lambda k, *a: 50)
+    assert mlx_env.apply_ops_cap(None) == "200"
+    assert "already runs with 200" in caplog.text
+
+
+def test_no_family_value_and_nothing_set_leaves_mlx_alone(monkeypatch):
+    monkeypatch.setattr(settings, "get", lambda k, *a: None)
+    assert mlx_env.apply_ops_cap(None) is None

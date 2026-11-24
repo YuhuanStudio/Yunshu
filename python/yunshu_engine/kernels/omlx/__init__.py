@@ -42,15 +42,10 @@ _PATCHES = PatchSet()
 
 
 def invariant_providers():
-    """The verify kernels ``kernels.batch_invariant`` / ``kernels.lane_layers`` route through (Qwen3.5 family)."""
+    """The verify kernels ``kernels.batch_invariant`` registers (Qwen3.5 family)."""
     from yunshu_engine.kernels import batch_invariant
 
-    from . import packed_linear, verify_qmm
-
     return batch_invariant.Providers(
-        qmm=verify_qmm,
-        pack_projections=pack_projections,
-        packed_linear=packed_linear,
         serial_scope=serial_verify_scope,
     )
 
@@ -82,19 +77,6 @@ def is_nax_available() -> bool:
     """True on GPUs whose NAX kernels MLX can use: the one definition, ``gpu_probe.DeviceCaps.nax`` (generation >= 17, 18 for the ``p``
     suffix, macOS >= 26.2, ``affine_qmm_t_nax`` inside the installed metallib)."""
     return bool(gpu_probe.caps().nax)
-
-
-def pack_projections(model, mtp_engaged: bool = False) -> int:
-    """Repack eligible 4-bit dense Qwen3.5 projections for the M5 tensor unit.
-
-    Returns the number of packed layers (0 when unsupported). Must run on the
-    MLX executor thread after weights are loaded.
-    """
-    from yunshu_engine.kernels.omlx import packed_linear
-
-    if not packed_linear.enabled(model, mtp_engaged=mtp_engaged):
-        return 0
-    return int(packed_linear.pack_model(model) or 0)
 
 
 def apply() -> dict:

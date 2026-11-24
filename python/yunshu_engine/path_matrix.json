@@ -493,20 +493,6 @@
         }
       }
     },
-    "lane_layers": {
-      "module": "python/yunshu_engine/kernels/lane_layers.py",
-      "what": "Fused residual+RMSNorm and early async_eval inside the verify forward",
-      "cells": {
-        "batch": {
-          "s": "na",
-          "why": "round_driver/forward.py has its own packed forward"
-        },
-        "generic": {
-          "s": "na",
-          "why": "Qwen3.5 verifier patch"
-        }
-      }
-    },
     "ragged_kv": {
       "module": "python/yunshu_engine/blocks/kv.py",
       "what": "Per-row-length KV and ragged decode attention (lossless layout)",
@@ -2105,7 +2091,7 @@
   ],
   "orphans": {
     "python/yunshu_engine/arch/qwen35/dflash_draft.py": "Quantized DFlash context-KV fusion and the trained-selector greedy readout; unit tested, never installed (quantize_drafter does not call it). Wire or delete after an A/B; only scripts/research/{bench_dflash_precision,profile_dflash_draft}.py and its unit test use it, so it stays until that A/B is recorded.",
-    "python/yunshu_engine/spec_prefill.py": "unwired: to be re-homed on the round driver; NOT in the text-engine plan, needs an owner and a decision (plan T4 is the closest step). Restored from history at T0 correction."
+    "python/yunshu_engine/spec_prefill.py": "unwired, decision 2026-11-24 (F21): kept, not deleted (CLAUDE.md KEPT clause); attention-sparse prefill is LOSSY, so it would be a stable user option with a lossless default and its own APC arithmetic namespace; needs a line owner, tracked as POST row F21-specprefill in modv2/HANDOFF."
   },
   "modules_other": {
     "python/yunshu_engine/kernels/group_sums.py": "clear_group_sums: resets the per-step group-sum scratch of the omlx verify kernels (moved from the deleted layer classes by the adapter cutover; no arithmetic).",
@@ -2146,7 +2132,6 @@
     "python/yunshu_engine/suffix_proposer.py": "text suffix proposer (proposers duplicate group)",
     "python/yunshu_engine/kernels/batch_invariant.py": "batch_invariant_kernels",
     "python/yunshu_engine/blocks/linear.py": "lane_linear",
-    "python/yunshu_engine/kernels/lane_layers.py": "lane_layers",
     "python/yunshu_engine/blocks/kv.py": "ragged_kv",
     "python/yunshu_engine/kernels/ragged_attention.py": "ragged_kv",
     "python/yunshu_engine/kernels/nax_prefill.py": "prefill_kernels",
@@ -2245,9 +2230,6 @@
     "YUNSHU_MEDIA_MAX_IMAGE_BYTES": "media_input",
     "YUNSHU_MEDIA_MAX_VIDEO_BYTES": "media_input",
     "YUNSHU_MEDIA_INSECURE_SSL": "media_input",
-    "YUNSHU_SSD_CACHE": "apc_prefix_cache",
-    "YUNSHU_SSD_CACHE_DIR": "apc_prefix_cache",
-    "YUNSHU_SSD_CACHE_MAX_GB": "apc_prefix_cache",
     "YUNSHU_CACHE_RESERVE_PCT": "apc_prefix_cache",
     "YUNSHU_CACHE_RESERVE_GB": "apc_prefix_cache",
     "YUNSHU_CACHE_STALE_DAYS": "apc_prefix_cache",
@@ -2277,12 +2259,16 @@
     "YUNSHU_GENERIC_HEAD": "draft_family_coverage",
     "YUNSHU_ESTREAM_RESIDENT": "expert_stream",
     "YUNSHU_ESTREAM_CONTEXT_TOKENS": "expert_stream",
-    "YUNSHU_ESTREAM_LAYER_MAJOR": "expert_stream"
+    "YUNSHU_ESTREAM_LAYER_MAJOR": "expert_stream",
+    "YUNSHU_VIDEO_FPS": "media_input",
+    "YUNSHU_VIDEO_MAX_FRAMES": "media_input",
+    "YUNSHU_VIDEO_DECODE_MB": "media_input",
+    "YUNSHU_MLX_MAX_OPS_PER_BUFFER": "text-only: Metal command-buffer cap, read by MLX once before the first GPU op"
   },
   "gap_budget": 1,
   "gap_budget_reason": "2 -> 1 (MODV2 2026-11-24):  3 -> 2 (O23-6): draft_vocab@batch engaged with the measured exclusion draft-vocab-multi-row-mtp (multi-row use is neutral). Left: draft_family_coverage@generic (blocked on memory), split_invariant_prefill@generic (blocked on SPLIT). 2 -> 4 (NAX census 2026-11-19, lead request): nax_linear@batch and @generic are recorded gaps (Flash-Next dense conversion belongs to slice K; drafters, MTP head, vision tower and generic stock paths need a kernel trace or a conversion). 4 -> 2 (NAX trace 2026-11-19): nax_linear@batch and @generic are measured exclusions (stock MLX dispatches NAX at every prefill-size op); the Flash-Next column keeps one gap (narrow-N tails, slice K).",
-  "gap_budget_all": 89,
-  "gap_budget_all_reason": "counts every gap cell; shrinks to 0 (REFACTOR). 130 -> 103 (OMNI-4): the omni_speech column re-judged against the driver-row code: 43 -> 16 gap cells (9 engaged, 18 moved to na, 13 missing and 3 partial stay with updated reasons) 103 -> 111 (no code-only engaged claims): 8 omni_speech cells with no run evidence are partial until an Omni run shows their counter. 111 -> 110 (MODV2 2026-11-24): split_invariant_prefill@generic closed by deleting the generic split stack (measured warm TTFT cost). 110 -> 101 (MODV2 2026-11-24): the omni_speech partial cells proven by real Qwen3-Omni runs (7 engaged, 2 na by host); see the cells for the job labels. 101 -> 100 (MODV2 2026-11-24): Omni video input implemented and run on the real checkpoint (omni_speech media_input engaged). 100 -> 89 (MODV2 2026-11-24, re-checked against current-main runs): OCR cancel / prefix cache / gc / stride / kv engaged on the real GLM-OCR checkpoint (the OCR column wrongly said OCREngine bypasses the driver: it is a served Engine), image / video / Flash-Next weight_quant_on_load engaged, Flash-Next split_invariant_prefill engaged (hit == cold, max_logprob_delta 0.0), Flash-Next kv_precision refused at load and ragged_kv na.",
+  "gap_budget_all": 76,
+  "gap_budget_all_reason": "counts every gap cell; shrinks to 0 (REFACTOR). 130 -> 103 (OMNI-4): the omni_speech column re-judged against the driver-row code: 43 -> 16 gap cells (9 engaged, 18 moved to na, 13 missing and 3 partial stay with updated reasons) 103 -> 111 (no code-only engaged claims): 8 omni_speech cells with no run evidence are partial until an Omni run shows their counter. 111 -> 110 (MODV2 2026-11-24): split_invariant_prefill@generic closed by deleting the generic split stack (measured warm TTFT cost). 110 -> 101 (MODV2 2026-11-24): the omni_speech partial cells proven by real Qwen3-Omni runs (7 engaged, 2 na by host); see the cells for the job labels. 101 -> 100 (MODV2 2026-11-24): Omni video input implemented and run on the real checkpoint (omni_speech media_input engaged). 100 -> 89 (MODV2 2026-11-24, re-checked against current-main runs): OCR cancel / prefix cache / gc / stride / kv engaged on the real GLM-OCR checkpoint (the OCR column wrongly said OCREngine bypasses the driver: it is a served Engine), image / video / Flash-Next weight_quant_on_load engaged, Flash-Next split_invariant_prefill engaged (hit == cold, max_logprob_delta 0.0), Flash-Next kv_precision refused at load and ragged_kv na. 89 -> 78 (MODV2 2026-11-24 audit slice): real VLM video input engaged (media_input@video, 1); 9 omni_speech cells moved to na because the speech routes have no such request field (logprobs, top_logprobs, thinking budget, grammar / jump-forward x4, one-token greedy, budget markers) and generation_suppress_default na (the checkpoint declares none); special_token_text implemented (partial until a real Omni run); cache_store_opt_out and next_turn_rehearsal stay missing as named POST rows. 78 -> 76 (MODV2 F7): the lane_layers feature (a dead fused add+norm route, never engaged in serving) deleted with its two gap cells.",
   "settings_categories": [
     "speculative",
     "engine",
@@ -2413,10 +2399,6 @@
         "owner": "flashnext80",
         "impact": "medium"
       },
-      "lane_layers": {
-        "s": "na",
-        "why": "Qwen3.5 layer layout lacks Qwen4 hyper-connections, PLE and QSA; applying that class patch would be incorrect."
-      },
       "ragged_kv": {
         "s": "na",
         "why": "the ragged decode attention family reads Qwen3.5-style attention; Flash-Next's QSA attention has its own KV layout and no user setting selects the ragged kernels (the KV precision setting that would is refused at load, see kv_precision)"
@@ -2429,7 +2411,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/engine_load.py",
+            "python/yunshu_engine/round_driver/textlm.py",
             "engagement.count(\"weight_quant_on_load\")"
           ]
         ],
@@ -2792,7 +2774,7 @@
     }
   },
   "modality_columns": {
-    "_doc": "Feature x modality audit (phase E0). Columns: image / video (Qwen3.5-family dense VLM, Engine -> round driver packed layer via prepare_media; video frames ride the image path), audio_in (same family; no audio encoder upstream, so every cell but media_input is na), omni_speech (Qwen3-Omni: the Thinker is a round-driver row on a served Engine with a speech tap; the Talker and code2wav run on the MLX thread in omni_talker.py), ocr (OCREngine, ocr_engine.py: a served Engine, so a round-driver row on the generic layer). Every feature has a cell in every column. engaged needs ev (file + grep string that occurs in the file) and real_check (TODO until the lead's real-server run). missing / partial need owner and impact and why. na needs a physical reason. Unverified means missing. Source: lead/phaseE_plan.md E0, lead/bypass_census_1109.md.",
+    "_doc": "Feature x modality audit (phase E0). Columns: image / video (Qwen3.5-family dense VLM, Engine -> round driver packed layer via prepare_media; a video_url part reaches the model as pixel_values_videos + video_grid_thw when its processor takes whole videos, else as frame images), audio_in (same family; no audio encoder upstream, so every cell but media_input is na), omni_speech (Qwen3-Omni: the Thinker is a round-driver row on a served Engine with a speech tap; the Talker and code2wav run on the MLX thread in omni_talker.py), ocr (OCREngine, ocr_engine.py: a served Engine, so a round-driver row on the generic layer). Every feature has a cell in every column. engaged needs ev (file + grep string that occurs in the file) and real_check (TODO until the lead's real-server run). missing / partial need owner and impact and why. na needs a physical reason. Unverified means missing. Source: lead/phaseE_plan.md E0, lead/bypass_census_1109.md.",
     "image": {
       "draft_vocab": {
         "s": "partial",
@@ -2956,12 +2938,6 @@
         ],
         "real_check": "TODO"
       },
-      "lane_layers": {
-        "s": "missing",
-        "why": "fused residual+RMSNorm / early async_eval are not shown in the driver's packed forward (round_driver/forward.py); batch cell marked na",
-        "owner": "modal",
-        "impact": "low"
-      },
       "ragged_kv": {
         "s": "engaged",
         "ev": [
@@ -3006,7 +2982,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/engine_load.py",
+            "python/yunshu_engine/round_driver/textlm.py",
             "engagement.count(\"weight_quant_on_load\")"
           ]
         ],
@@ -3581,12 +3557,6 @@
         ],
         "real_check": "TODO"
       },
-      "lane_layers": {
-        "s": "missing",
-        "why": "fused residual+RMSNorm / early async_eval are not shown in the driver's packed forward (round_driver/forward.py); batch cell marked na",
-        "owner": "modal",
-        "impact": "low"
-      },
       "ragged_kv": {
         "s": "engaged",
         "ev": [
@@ -3631,7 +3601,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/engine_load.py",
+            "python/yunshu_engine/round_driver/textlm.py",
             "engagement.count(\"weight_quant_on_load\")"
           ]
         ],
@@ -3681,10 +3651,26 @@
         "impact": "medium"
       },
       "media_input": {
-        "s": "partial",
-        "why": "video frames are extracted (engine _extract_video_frames) and sent as images: no pixel_values_videos / video_grid_thw path, so temporal grouping is not the video one (unverified)",
-        "owner": "modal",
-        "impact": "high"
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/engine.py",
+            "_resolve_videos"
+          ],
+          [
+            "python/yunshu_engine/engine.py",
+            "engagement.count(\"video_native\""
+          ],
+          [
+            "python/yunshu_engine/video_input.py",
+            "def load_video_file"
+          ],
+          [
+            "python/yunshu_engine/batch_runner.py",
+            "video_metadata"
+          ]
+        ],
+        "real_check": "gpuq modv2-video1-qwen3.5-2b-mlx-bf16 (yunshu-verify gpu, Qwen3.5-2B): video_colours PASS (a red-then-blue clip answered in order), apc_video_hit_equals_cold PASS (repeat 5167 / partial 4096 cached tokens, max_logprob_delta 0.0); a model whose processor takes no whole videos, or a request mixing images with a video, keeps frames as images (fallback video_frames_as_images counted)"
       },
       "draft_family_coverage": {
         "s": "na",
@@ -4080,10 +4066,6 @@
         "s": "na",
         "why": "Qwen3.5-family VLM has no audio encoder (mlx_vlm qwen3_5 has no audio code); audio rows are media_input (missing)"
       },
-      "lane_layers": {
-        "s": "na",
-        "why": "Qwen3.5-family VLM has no audio encoder (mlx_vlm qwen3_5 has no audio code); audio rows are media_input (missing)"
-      },
       "ragged_kv": {
         "s": "na",
         "why": "Qwen3.5-family VLM has no audio encoder (mlx_vlm qwen3_5 has no audio code); audio rows are media_input (missing)"
@@ -4295,20 +4277,16 @@
         "why": "Qwen3-Omni is not a speculative family and the Thinker row runs with allow_draft=False (omni_engine._iter_driver), so no drafter is reachable"
       },
       "logprobs": {
-        "s": "missing",
-        "why": "the omni stream passes only a prompt, a speaker and a token budget to iter_tokens (temperature 0): no logprobs request reaches the row",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "the speech routes (POST /v1/omni/speech/stream, the Realtime socket) take text / media / speaker / thinker_max_new_tokens and answer with text deltas + audio chunks; neither has a logprobs request field or a logprobs event, so none is asked for"
       },
       "penalties_in_spec": {
         "s": "na",
         "why": "Qwen3-Omni is not a speculative family and the Thinker row runs with allow_draft=False (omni_engine._iter_driver), so no drafter is reachable"
       },
       "thinking_budget": {
-        "s": "missing",
-        "why": "the omni stream passes only a prompt, a speaker and a token budget to iter_tokens (temperature 0): the budget is a plain max_tokens, no thinking-close forcing",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "the speech routes (POST /v1/omni/speech/stream, the Realtime socket) take text / media / speaker / thinker_max_new_tokens and answer with text deltas + audio chunks; no thinking switch or budget field (Qwen3-Omni Instruct is not a reasoning model; the Thinker length is thinker_max_new_tokens)"
       },
       "spec_under_concurrency": {
         "s": "na",
@@ -4321,10 +4299,6 @@
       "lane_linear": {
         "s": "na",
         "why": "Qwen3.5 layout lane matmul; the Qwen3-Omni Thinker is a Qwen3-MoE stack"
-      },
-      "lane_layers": {
-        "s": "na",
-        "why": "Qwen3.5 verifier patch; the Qwen3-Omni Thinker has no Qwen3.5 layers"
       },
       "ragged_kv": {
         "s": "na",
@@ -4353,7 +4327,7 @@
             "Engine(self.model_path)"
           ],
           [
-            "python/yunshu_engine/engine_load.py",
+            "python/yunshu_engine/round_driver/textlm.py",
             "engagement.count(\"weight_quant_on_load\")"
           ]
         ],
@@ -4411,10 +4385,8 @@
         "why": "Qwen3-Omni is not a speculative family and the Thinker row runs with allow_draft=False (omni_engine._iter_driver), so no drafter is reachable"
       },
       "jump_forward": {
-        "s": "missing",
-        "why": "the omni stream passes only a prompt, a speaker and a token budget to iter_tokens (temperature 0): no constrained decoding on the speech route",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "the speech routes (POST /v1/omni/speech/stream, the Realtime socket) take text / media / speaker / thinker_max_new_tokens and answer with text deltas + audio chunks; no response_format / grammar / tools field, so no row carries a guide to jump on"
       },
       "lora_adapters": {
         "s": "na",
@@ -4464,7 +4436,7 @@
       },
       "next_turn_rehearsal": {
         "s": "missing",
-        "why": "rehearsal is an Engine request feature and the speech route does not call it; the Qwen3.5-only preempt layer does not apply to the Qwen3-Omni Thinker",
+        "why": "a multi-turn Realtime voice session could rehearse the next turn (next_turn.py is an Engine request feature the speech route does not call, and its preempt layer is Qwen3.5-only); not built: tracked as POST row F-omni-rehearsal",
         "owner": "refactor",
         "impact": "low"
       },
@@ -4484,21 +4456,17 @@
         "why": "the served Engine's collector policy"
       },
       "grammar_prewarm": {
-        "s": "missing",
-        "why": "the omni stream passes only a prompt, a speaker and a token budget to iter_tokens (temperature 0): no grammar, so nothing to prewarm",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "the speech routes (POST /v1/omni/speech/stream, the Realtime socket) take text / media / speaker / thinker_max_new_tokens and answer with text deltas + audio chunks; no grammar can be requested, so there is nothing to prewarm"
       },
       "fast_top_logprobs": {
-        "s": "missing",
-        "why": "the omni stream passes only a prompt, a speaker and a token budget to iter_tokens (temperature 0): no top_logprobs",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "the speech routes (POST /v1/omni/speech/stream, the Realtime socket) take text / media / speaker / thinker_max_new_tokens and answer with text deltas + audio chunks; no top_logprobs field exists on either route"
       },
       "special_token_text": {
-        "s": "missing",
-        "why": "OmniEngine builds its prompt itself (_build_content, processor chat template), so user text is not passed through neutralize_special_text",
-        "owner": "refactor",
+        "s": "partial",
+        "why": "implemented 2026-11-24: omni_engine._neutralized defuses special-token strings in the user's text before the Thinker prompt is built (unit-tested with a ChatML tokenizer); no real Qwen3-Omni run has shown it yet",
+        "owner": "modal",
         "impact": "low"
       },
       "empty_prompt_refusal": {
@@ -4521,26 +4489,20 @@
         "why": "the Qwen3-Omni Thinker is attention-only: no recurrent state to publish"
       },
       "grammar_mask_fast": {
-        "s": "missing",
-        "why": "the omni stream passes only a prompt, a speaker and a token budget to iter_tokens (temperature 0): no grammar",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "the speech routes (POST /v1/omni/speech/stream, the Realtime socket) take text / media / speaker / thinker_max_new_tokens and answer with text deltas + audio chunks; no grammar can be requested, so no mask is applied"
       },
       "generation_suppress_default": {
-        "s": "missing",
-        "why": "the Thinker row does not receive the checkpoint's generation_config suppress ids (omni_engine passes no processors)",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "the Thinker row gets the checkpoint's generation_config suppress ids as a static ban (omni_engine._thinker_processors, tests/unit/test_omni_thinker_inputs.py), but the Qwen3-Omni Instruct checkpoint declares none (its generation_config.json holds only talker_* keys), so no real run can show it engaged"
       },
       "grammar_dead_end_isolation": {
-        "s": "missing",
-        "why": "the omni stream passes only a prompt, a speaker and a token budget to iter_tokens (temperature 0): no grammar",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "the speech routes (POST /v1/omni/speech/stream, the Realtime socket) take text / media / speaker / thinker_max_new_tokens and answer with text deltas + audio chunks; no grammar can be requested, so no row can dead-end on one"
       },
       "cache_store_opt_out": {
         "s": "missing",
-        "why": "the omni stream passes only a prompt, a speaker and a token budget to iter_tokens (temperature 0): iter_tokens cache_store keeps its default; the speech route has no opt-out",
+        "why": "a speech route could take the X-Yunshu-Cache-Store opt-out (iter_tokens would need a cache_store argument the omni stream does not pass); not built: tracked as POST row F-omni-cache-store",
         "owner": "refactor",
         "impact": "low"
       },
@@ -4553,16 +4515,12 @@
         "why": "fix is for the Gemma 4 / EmbeddingGemma 2 image processors; the Qwen3-Omni processor is not on that path"
       },
       "one_token_greedy": {
-        "s": "missing",
-        "why": "the omni stream passes only a prompt, a speaker and a token budget to iter_tokens (temperature 0): the row is greedy by temperature 0 but takes no filters; the one-token greedy route is not exercised",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "the speech routes (POST /v1/omni/speech/stream, the Realtime socket) take text / media / speaker / thinker_max_new_tokens and answer with text deltas + audio chunks; no temperature / top_k field: the Thinker row is plain greedy (temperature 0) and never reaches the one-token-by-filters case"
       },
       "budget_marker_strip": {
-        "s": "missing",
-        "why": "the prompt is built by _build_content with no adapt_messages",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "na",
+        "why": "the speech routes (POST /v1/omni/speech/stream, the Realtime socket) take text / media / speaker / thinker_max_new_tokens and answer with text deltas + audio chunks; the prompt is one plain user turn built by _build_content, with no Anthropic-style budget markers to strip"
       },
       "docs_ask": {
         "s": "na",
@@ -4700,10 +4658,6 @@
       "lane_linear": {
         "s": "na",
         "why": "Qwen3.5 layout lane matmul; GLM-OCR is a different architecture"
-      },
-      "lane_layers": {
-        "s": "na",
-        "why": "Qwen3.5 verifier patch; GLM-OCR has no Qwen3.5 layers"
       },
       "ragged_kv": {
         "s": "missing",

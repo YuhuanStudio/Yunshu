@@ -139,17 +139,11 @@ def _route_verify_stack(c: _Setup) -> None:
     from yunshu_engine.kernels.omlx import apply as apply_verify_kernels
 
     kernels = c.kernels = apply_verify_kernels()
-    # Lossless MTP decode: decode and verify share row-invariant kernels,
-    # so speculative output == this engine's plain decode. On Qwen3.8-27B
-    # (M5 Max) invariant + NAX-packed at block 6 decodes code/prose/json
-    # at 88.6/59.9/67.3 tok/s vs 57-67/50-53/58-62 for row-exact kernels
-    # at block 3 (the removed row-exact alternative) and
-    # 83.8/59.9/66.7 for the non-exact fast verify, with parity on every
-    # task (measured on Qwen3.8-27B, 2026-09-28).
-    # DFlash verifies through the same target forward, so it gets the
-    # same guarantee.
+    # Lossless MTP decode: decode and verify share row-invariant kernels, so speculative output == this engine's
+    # plain decode (DFlash verifies through the same target forward). The row-invariant projections are the lane
+    # matmul converted below (blocks/linear.convert; TensorFold's lane_qmm, 27B: +0..+17% decode over the earlier
+    # sg8 + NAX-packed route with identical tokens); batch_invariant keeps the providers and the installed flag.
     from .kernels.batch_invariant import install as install_invariant
-    from .kernels.batch_invariant import set_active
 
     # Target projections run TensorFold's row-invariant lane matmul
     # (M5-class tensor ops; sg8 elsewhere). 27B, in-process vs the
@@ -201,8 +195,6 @@ def _route_verify_stack(c: _Setup) -> None:
 
     kernels["invariant"] = install_invariant(
         lm,
-        model=model,
-        packed=False,
         providers=omlx_kernels.invariant_providers(),
     )
 
@@ -255,8 +247,8 @@ def _route_verify_stack(c: _Setup) -> None:
             runtime.trace = True
             runtime.split.profile(True)
         kernels["ane_ffn_split"] = ane_ffn_runtime.kernel_suffix() if runtime else None
-    # The runner turns them on for spec and lone AR target steps.
-    set_active(False)
+    # Serving decode and verify run the row-invariant lane / window kernels of the round driver; batch_invariant
+    # keeps ``installed`` + the providers (guided rows' serial scope, the tree-verify gate).
     if draft_kind == "dflash" and drafter is not None:
         # Reduced candidate vocabulary for the DFlash lattice (draft_vocab.logits_subset).
         from .draft_vocab import DRAFT_VOCAB as DFLASH_KEEP

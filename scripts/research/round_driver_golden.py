@@ -373,9 +373,8 @@ def build(layer, model):
         nn.quantize(lm, group_size=64, bits=4)
         lane_linear.convert(lm)
         batch_invariant.install(
-            lm, packed=False, providers=qwen35_omlx.invariant_providers()
+            lm, providers=qwen35_omlx.invariant_providers()
         )
-        batch_invariant.set_active(True)
         GDNWindowRecurrence.install()
         from yunshu_engine.arch.qwen35.hooks import _is_qwen35_attention
 

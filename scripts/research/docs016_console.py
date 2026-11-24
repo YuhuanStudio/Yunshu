@@ -165,7 +165,6 @@ def main() -> int:
         "YUNSHU_CONSOLE_DB": str(work / "history.sqlite"),
         "YUNSHU_CONSOLE_PORT": str(cp),
         "YUNSHU_APC_DISK_DIR": str(work / "apc"),
-        "YUNSHU_SSD_CACHE_DIR": str(work / "text-cache"),
         "HF_HOME": "/Volumes/P5Plus/hf-cache",
     }
     if args.context_file:

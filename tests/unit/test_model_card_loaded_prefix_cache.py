@@ -29,3 +29,11 @@ def test_an_engine_without_a_prefix_cache_leaves_the_claim_alone():
     card.prefix_cache = {"supported": False, "reason": "x"}
     _apply_engine(card, SimpleNamespace(get_stats=lambda: {"apc": None}))
     assert card.prefix_cache == {"supported": False, "reason": "x"}
+
+
+def test_an_engine_that_refused_the_prefix_cache_says_why_and_claims_nothing():
+    card = ModelCard.__new__(ModelCard)
+    card.prefix_cache = {"supported": True, "active": True, "reason": None}
+    refusal = "RotatingKVCache cannot be snapshotted"
+    _apply_engine(card, SimpleNamespace(get_stats=lambda: {"apc_refusal": refusal}))
+    assert card.prefix_cache == {"supported": False, "active": False, "reason": refusal}

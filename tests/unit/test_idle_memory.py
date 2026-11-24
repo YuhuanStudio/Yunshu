@@ -271,3 +271,16 @@ def test_trim_releases_a_wired_limit_that_generation_raised_without_a_beat():
     idle.drained()
     assert _wait(lambda: idle.trims == 1)
     assert _wait(lambda: beats == ["release"])
+
+
+def test_close_cancels_the_pending_timers_and_later_drains_arm_nothing():
+    """The timers hold the runner (bound methods) and so the model: a closed schedule must hold nothing."""
+    from yunshu_engine.idle_memory import IdleMemory
+
+    idle = IdleMemory(lambda fn: fn(), lambda: False, collect_after_s=60, trim_after_s=120, heartbeat_s=30)
+    idle.drained()
+    assert idle._timer is not None and idle._beat_timer is not None
+    idle.close()
+    assert idle._timer is None and idle._beat_timer is None
+    idle.drained()
+    assert idle._timer is None and idle._beat_timer is None
