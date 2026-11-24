@@ -64,8 +64,44 @@ def registered() -> dict[tuple[str, str], type]:
     return dict(_BLOCKS)
 
 
+class BindRefusedError(ValueError):
+    """A block's bind-time self-check found it not bit-equal to the module it would replace."""
+
+
+def _own_input(module: Any) -> Any:
+    """A fixed tiny random input of the module's width and dtype: the first projection's input features."""
+    import mlx.core as mx
+
+    proj = module.gate_proj
+    if hasattr(proj, "scales"):
+        width, dtype = int(proj.scales.shape[-1]) * int(proj.group_size), proj.scales.dtype
+    else:
+        width, dtype = int(proj.weight.shape[-1]), proj.weight.dtype
+    return mx.random.normal((1, 2, width), key=mx.random.key(0)).astype(dtype)
+
+
+def _self_check(block: str, made: Any, module: Any) -> None:
+    """Refuse a dense MLP block whose ``native`` forward differs from the module's own on a tiny fixed input. A wrong
+    activation probe (SiLU run for a GELU module) is caught here whatever caused it."""
+    if block != "mlp" or not hasattr(made, "native") or not hasattr(module, "gate_proj"):
+        return
+    import mlx.core as mx
+
+    x = _own_input(module)
+    got, want = made.native(x), module(x)
+    mx.eval(got, want)
+    if got.shape != want.shape or not bool(mx.array_equal(got, want)):
+        from yunshu_engine import fallbacks
+
+        reason = f"{type(made).__name__} is not bit-equal to {type(module).__name__} on a probe input"
+        fallbacks.record("plan_bind_refused", f"{block}:{made.kind}: {reason}")
+        raise BindRefusedError(reason)
+
+
 def bind(block: str, kind: str, module: Any, cfg: Any, index: int = 0) -> Any:
     cls = get(block, kind)
     if cls is None:
         raise KeyError(f"no executable {block} block for kind {kind!r}")
-    return cls.bind(module, cfg, index)  # type: ignore[attr-defined]
+    made = cls.bind(module, cfg, index)  # type: ignore[attr-defined]
+    _self_check(block, made, module)
+    return made

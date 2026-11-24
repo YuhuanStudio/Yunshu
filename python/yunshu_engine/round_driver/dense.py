@@ -122,6 +122,11 @@ def unsupported(lm: Any) -> str | None:
             return f"layer {i} is not attention + MLP (self_attn / mlp missing)"
         if getattr(layer, "mlp", None) is None:
             return f"layer {i} is not attention + MLP (self_attn / mlp missing)"
+        if not spec.mlp.unsupported and registry.get("mlp", spec.mlp.kind) is not None:
+            try:  # the bind-time bit-equality self-check, so a refused block keeps this layer off the dense path
+                registry.bind("mlp", spec.mlp.kind, unwrap(layer.mlp), None, i)
+            except registry.BindRefusedError as exc:
+                return f"layer {i} mlp: {exc}"
         for block, choice in (("attention", spec.attention), ("mlp", spec.mlp)):
             if choice.unsupported:
                 return f"layer {i} {block}: {choice.unsupported}"

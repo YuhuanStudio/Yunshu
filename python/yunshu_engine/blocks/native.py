@@ -55,6 +55,13 @@ class _Wrapper(nn.Module):
             wrapped[key] = value
 
 
+    def __delitem__(self, key: Any) -> None:
+        super().__delitem__(key)
+        wrapped = self.__dict__.get("_wrapped")
+        if wrapped is not None:
+            wrapped.pop(key, None)
+
+
 class BlockedAttention(_Wrapper):
     def __init__(self, module: Any, bound: Any, index: int):
         super().__init__()

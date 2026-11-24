@@ -33,6 +33,9 @@ FIXED = "fixed"
 PER_HEAD_DIM = "per_head_dim"
 
 
+REVIEWED_MLX_VLM = ("0.7.10", "0.7.11", "0.7.12", "0.8.0")  # the mlx-vlm versions whose stock q/k norm was reviewed
+
+
 def install_lossless_default() -> bool:
     """Retain v0.7.8 q/k arithmetic across the reviewed dependency upgrade.
 
@@ -44,11 +47,19 @@ def install_lossless_default() -> bool:
     """
     from importlib.metadata import PackageNotFoundError, version
 
+    from yunshu_engine import fallbacks
+
     try:
-        reviewed = version("mlx-vlm") in ("0.7.10", "0.7.11", "0.7.12", "0.8.0")
+        installed = version("mlx-vlm")
     except PackageNotFoundError:
+        fallbacks.record("gdn_lossless_qk_unreviewed", "mlx-vlm is not installed as a package: the stock q/k norm stays")
         return False
-    if not reviewed:
+    if installed not in REVIEWED_MLX_VLM:
+        fallbacks.record(
+            "gdn_lossless_qk_unreviewed",
+            lambda: f"mlx-vlm {installed} is not a reviewed version {REVIEWED_MLX_VLM}: the stock q/k norm stays and the fused "
+            "norm-scale / fused-conv prefill paths that certify against the lossless default stay off",
+        )
         return False
     from mlx_vlm.models.qwen3_5.language import Qwen3_5GatedDeltaNet
 

@@ -116,6 +116,18 @@ def _load_mtp_head_tensors(model_path: str, keep_prefix: bool = False) -> dict:
     return sel
 
 
+def tie_word_embeddings(src_cfg: dict) -> bool:
+    """The target's ``tie_word_embeddings``: the text config's, else the top-level one (Qwen3.5-35B-A3B keeps it there only);
+    a config that names neither raises (a drafter tied to the wrong head proposes from the wrong logits)."""
+    text = src_cfg.get("text_config") or {}
+    tie = text.get("tie_word_embeddings")
+    if tie is None:
+        tie = src_cfg.get("tie_word_embeddings")
+    if tie is None:
+        raise ValueError("MTP head: config.json names no tie_word_embeddings (text_config or top level)")
+    return bool(tie)
+
+
 def _load_drafter_in_memory(model_path: str):
     """Instantiate mlx-vlm's Qwen MTP head from the existing target shards."""
     import mlx.core as mx
@@ -127,12 +139,13 @@ def _load_drafter_in_memory(model_path: str):
 
     src_cfg = json.loads((Path(model_path) / "config.json").read_text())
     text_cfg = src_cfg.get("text_config") or {}
+    tie = tie_word_embeddings(src_cfg)
     config = Qwen3_5MTPConfig.from_dict(
         {
             "model_type": "qwen3_5_mtp",
             "text_config": text_cfg,
             "block_size": int(text_cfg.get("mtp_num_hidden_layers", 1)) + 2,
-            "tie_word_embeddings": bool(text_cfg.get("tie_word_embeddings", True)),
+            "tie_word_embeddings": bool(tie),
         }
     )
     drafter = Qwen3_5MTPDraftModel(config)

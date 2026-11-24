@@ -559,6 +559,11 @@ class LoadMixin:
         """Common post-load initialization."""
 
         self._quantize_language_model()
+        from .arch import plan_build
+
+        plan_build.register_checkpoint_config(
+            self._config, self._model, getattr(self._model, "language_model", None)
+        )
 
         # The processor prepares image/audio/video inputs and renders media
         # chat templates; every mlx_vlm model needs it for media requests.

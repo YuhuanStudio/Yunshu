@@ -27,9 +27,11 @@ def _routed_layer(cfg: dict, index: int) -> bool:
 _SILU = ("silu", "swish")
 
 
-def _gate_activation(cfg: dict) -> str:
-    """The gated MLP's activation as the config names it (``hidden_activation`` or ``hidden_act``); SiLU when it names none."""
-    return str(cfg.get("hidden_activation") or cfg.get("hidden_act") or "silu").lower()
+def _gate_activation(cfg: dict) -> str | None:
+    """The gated MLP's activation as the config names it (``hidden_activation`` or ``hidden_act``); None when it names none:
+    never a default (an mlx-lm args class that lacks the key says nothing about what its MLP computes)."""
+    named = cfg.get("hidden_activation") or cfg.get("hidden_act")
+    return str(named).lower() if named else None
 
 
 def mlp_kind(module: Any, cfg: dict, index: int) -> BlockChoice:
@@ -41,7 +43,13 @@ def mlp_kind(module: Any, cfg: dict, index: int) -> BlockChoice:
             return BlockChoice("routed_moe")
         return BlockChoice("other", unsupported="routed experts without switch_mlp")
     if all(hasattr(module, name) for name in ("gate_proj", "up_proj", "down_proj")):
-        if _gate_activation(cfg) not in _SILU:  # GeGLU etc.: SwiGLU arithmetic would change the output
+        activation = _gate_activation(cfg)
+        if activation is None:  # fail closed: the module's own forward runs
+            return BlockChoice(
+                "other",
+                unsupported="gate activation unknown (the config names no hidden_act / hidden_activation)",
+            )
+        if activation not in _SILU:  # GeGLU etc.: SwiGLU arithmetic would change the output
             return BlockChoice("geglu_dense")
         return BlockChoice("swiglu_dense")
     if all(hasattr(module, name) for name in ("gate_up_proj", "down_proj")):

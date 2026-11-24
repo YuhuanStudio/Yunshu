@@ -48,10 +48,18 @@ def attention_kind(module: Any, cfg: dict[str, Any], index: int) -> BlockChoice:
         hasattr(module, "conv1d") and hasattr(module, "A_log")
     ):
         return BlockChoice("gated_delta", unsupported="")
-    # (c) sliding window: per-layer layer_types, else the config window when no layer_types, else a module window.
+    # (c) sliding window: per-layer layer_types, else the module's own per-layer statement (``is_sliding``: mlx-lm gemma3 decides
+    # (layer + 1) % pattern per layer, its args carry only the window and the pattern), else the config window when neither
+    # names a layer type, else a module window.
+    own = getattr(module, "is_sliding", None)
     if (
         _layer_type(cfg, index) == "sliding_attention"
-        or (not cfg.get("layer_types") and int(cfg.get("sliding_window") or 0) > 0)
+        or own is True
+        or (
+            not isinstance(own, bool)
+            and not cfg.get("layer_types")
+            and int(cfg.get("sliding_window") or 0) > 0
+        )
         or hasattr(module, "window_size")
     ):
         return BlockChoice("sliding_window_attention", unsupported="")

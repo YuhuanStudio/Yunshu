@@ -33,6 +33,24 @@ from m5_gpu_gate import inside_gpuq, m5_gpu_run_here  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
+def _tiny_fixture_models_are_silu(request, monkeypatch):
+    """The MLP probe never defaults the gate activation (a config that names none is 'other'); the tiny test models are built
+    from mlx-lm args classes with no config.json behind them and are SiLU, so the probe reads SiLU for them. A test that checks
+    the fail-closed rule asks for ``real_activation_probe``."""
+    if "real_activation_probe" in request.fixturenames:
+        return
+    from yunshu_engine.arch.plan_probes import mlp as probe
+
+    real = probe._gate_activation
+    monkeypatch.setattr(probe, "_gate_activation", lambda cfg: real(cfg) or "silu")
+
+
+@pytest.fixture
+def real_activation_probe():
+    """Marker fixture: run with the probe as shipped (no SiLU default for fixtures)."""
+
+
+@pytest.fixture(autouse=True)
 def _disable_auth(request):
     """Disable auth for all unit tests by default.
 

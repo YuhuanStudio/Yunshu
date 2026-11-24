@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from dataclasses import replace
 from typing import Any
 
@@ -22,6 +23,27 @@ def _as_dict(cfg: Any) -> dict:
         return {}
 
 
+_CHECKPOINT_CONFIGS: dict[int, dict] = {}
+# keys an mlx-lm / mlx-vlm args class may drop that the probes must read from the checkpoint's own config.json
+_CHECKPOINT_KEYS = ("hidden_activation", "hidden_act")
+
+
+def register_checkpoint_config(config: dict, *models: Any) -> None:
+    """Remember the checkpoint's config.json (text part) for ``models``: ``text_config`` fills the keys in
+    ``_CHECKPOINT_KEYS`` from it when the loaded args class has no such field (mlx-lm's gemma3_text args carry no
+    ``hidden_activation`` while its MLP hard-codes the tanh GELU the config names)."""
+    import weakref
+
+    text = config.get("text_config") if isinstance(config.get("text_config"), dict) else config
+    for model in models:
+        if model is None:
+            continue
+        key = id(model)
+        _CHECKPOINT_CONFIGS[key] = text
+        with contextlib.suppress(TypeError):  # a model that cannot be weakly referenced keeps its entry
+            weakref.finalize(model, _CHECKPOINT_CONFIGS.pop, key, None)
+
+
 def text_config(lm: Any, cfg: Any = None) -> dict:
     """The text-config dict the probes read: ``cfg`` when given, else the first of ``lm.args`` / ``lm.config`` that carries
     the decoder's own keys (a wrapper config holds them under ``text_config``: Flash-Next's ``lm.config`` is the model
@@ -39,8 +61,15 @@ def text_config(lm: Any, cfg: Any = None) -> dict:
         if inner is not None and "hidden_size" not in found:
             found = _as_dict(inner)
         if "hidden_size" in found or cfg is not None:
+            checkpoint = _CHECKPOINT_CONFIGS.get(id(lm))
+            if checkpoint:
+                for key in _CHECKPOINT_KEYS:
+                    if not found.get(key) and checkpoint.get(key):
+                        found = {**found, key: checkpoint[key]}
             return found
-    return {}
+    # no candidate carries the decoder's keys (a wrapper-only args class): the checkpoint's own text config, never a silent {}
+    checkpoint = _CHECKPOINT_CONFIGS.get(id(lm))
+    return dict(checkpoint) if checkpoint else {}
 
 
 def build_plan(lm: Any, cfg: Any = None) -> LayerPlan:

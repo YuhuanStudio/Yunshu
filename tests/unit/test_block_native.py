@@ -348,3 +348,11 @@ def test_geglu_block_is_registered_and_the_dense_layer_still_refuses_it():
 
     assert registry.get("mlp", "geglu_dense").kind == "geglu_dense"
     assert not dense._executable("mlp", "geglu_dense")  # unproven there: gemma stays on the generic layer
+
+
+def test_a_removed_child_is_removed_from_the_wrapped_module_too():
+    attn = tiny("qwen2")
+    wrapper = native.BlockedAttention(attn, BoundBlocks(), 0)
+    assert "q_proj" in attn
+    del wrapper.q_proj
+    assert "q_proj" not in wrapper and "q_proj" not in attn
