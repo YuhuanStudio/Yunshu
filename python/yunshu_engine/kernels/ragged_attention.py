@@ -789,6 +789,37 @@ def _attend_grouped(queries, keys, values, lengths, scale, max_length, n):
     return out
 
 
+def _refuse(reason: str) -> None:
+    """A host-side contract violation of ``_attend``: counted, then raised (a wrong host length gives attention over the wrong keys, never an error)."""
+    from yunshu_engine import fallbacks
+
+    fallbacks.record("ragged_attention_bad_call", reason)
+    raise ValueError(f"ragged_decode_attention: {reason}")
+
+
+def _check_host_lengths(B, T, CAP, G, max_length, row_lengths, impl) -> None:
+    """The host integers ``_attend`` trusts. ``row_lengths`` (one per query row) size the work list; ``max_length`` sizes the chunk grid, so a
+    ``max_length`` under a row's length silently drops that row's later keys, and a row length over the buffer reads past it. The device
+    ``lengths`` array cannot be read here without a sync: callers that pass ``row_lengths`` promise they equal it (a smaller host length makes
+    the merge read partial slots the kernel never wrote)."""
+    if max_length is not None and max_length < 1:
+        _refuse(f"max_length {max_length} < 1")
+    if row_lengths is not None:
+        rows = [int(n) for n in row_lengths]
+        if len(rows) != B:
+            _refuse(f"{len(rows)} row_lengths for {B} query rows")
+        if rows and max(rows) > CAP:
+            _refuse(f"row length {max(rows)} exceeds the buffer capacity {CAP}")
+        if rows and max_length is not None and max_length < max(rows):
+            _refuse(
+                f"max_length {max_length} is below a row length {max(rows)}: keys past the chunk grid would be dropped"
+            )
+    if impl in ("per_head",) and G > 32:
+        _refuse(
+            f"{G} query heads per KV head exceed the per-head kernel's 32-thread-row threadgroup"
+        )
+
+
 def _attend(
     queries: mx.array,
     keys: mx.array,
@@ -840,6 +871,15 @@ def _attend(
     if q8 and (k_scales is None or v_scales is None or values.dtype != mx.int8):
         raise ValueError("ragged_decode_attention: int8 K/V need k_scales/v_scales")
     G = H // HKV
+    _check_host_lengths(
+        B,
+        T,
+        CAP,
+        G,
+        max_length,
+        row_lengths,
+        ("key_parallel" if D == 256 else "per_head") if impl == "auto" else impl,
+    )
     nc = max(1, -(-int(max_length or CAP) // CHUNK))
     # The kernel indexes a dense [S, HKV, CAP, D] buffer; the ragged cache hands
     # over its whole buffer (not a slice), so these are no-ops there.

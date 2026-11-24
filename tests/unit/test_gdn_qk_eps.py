@@ -12,6 +12,20 @@ from yunshu_engine.kernels import gdn_prefill, gdn_qk_eps
 from yunshu_engine.kernels.omlx import gdn_prework as prework
 
 
+@pytest.fixture(autouse=True)
+def _lossless_default_installed():
+    """The round driver installs the lossless q/k norm default before any model compute; these tests measure THAT function. Without the
+    install the class carries mlx-vlm's own norm (0.7.12: per-head-dim epsilon), which the tests passed against only when an earlier test in
+    the same worker had installed it and never restored it (run alone, five failed). Install here, restore after."""
+    real_kind = gdn_qk_eps.qk_norm_kind  # a test may monkeypatch the module attribute: clear the real cache, not that
+    real_kind.cache_clear()
+    gdn_qk_eps.install_lossless_default()
+    real_kind.cache_clear()
+    yield
+    gdn_qk_eps._PATCHES.restore()
+    real_kind.cache_clear()
+
+
 def _stock(q, k):
     from mlx_vlm.models.qwen3_5.language import Qwen3_5GatedDeltaNet
 
