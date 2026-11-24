@@ -249,3 +249,78 @@ def check_local_api_storage() -> list[Check]:
         )
     )
     return out
+
+
+def check_placement(
+    models_base: Path,
+    apc: Path | None,
+    *,
+    usage=None,
+    device=None,
+    reserve_pct: float | None = None,
+    reserve_gb: float | None = None,
+) -> list[Check]:
+    """Where the models and the SSD cache sit: which volume, internal or external, and whether the cache
+    volume still has the free-space reserve below which APC writes are dropped (the cache then silently
+    stops saving prefixes, so the next long turn re-prefills)."""
+    usage = usage or shutil.disk_usage
+    device = device or (lambda p: os.stat(p).st_dev)
+    reserve_pct = (
+        float(settings.get("YUNSHU_CACHE_RESERVE_PCT"))
+        if reserve_pct is None
+        else reserve_pct
+    )
+    reserve_gb = (
+        float(settings.get("YUNSHU_CACHE_RESERVE_GB"))
+        if reserve_gb is None
+        else reserve_gb
+    )
+
+    def probe(p: Path) -> Path:
+        while not p.exists() and p != p.parent:
+            p = p.parent
+        return p
+
+    try:
+        boot = device(Path("/"))
+    except OSError:
+        boot = None
+    out: list[Check] = []
+    for label, directory in (("models", models_base), ("prefix cache", apc)):
+        if directory is None:
+            continue
+        p = probe(directory)
+        try:
+            du = usage(p)
+            dev = device(p)
+        except OSError:
+            continue
+        where = "the startup disk" if boot is not None and dev == boot else "an external volume"
+        name = f"placement {label}"
+        detail = f"{directory} on {where}, {_gib(du.free)} free of {_gib(du.total)}"
+        if label == "prefix cache":
+            reserve = max(du.total * reserve_pct / 100.0, reserve_gb * 2**30)
+            if du.free <= reserve:
+                out.append(
+                    Check(
+                        name,
+                        "warn",
+                        f"{detail}: below the {_gib(reserve)} free-space reserve, so cache writes are "
+                        "dropped and new prefixes are not saved",
+                        "Free space on that volume, point YUNSHU_APC_DISK_DIR at a volume with room, "
+                        "or lower YUNSHU_CACHE_RESERVE_GB / YUNSHU_CACHE_RESERVE_PCT.",
+                    )
+                )
+                continue
+        elif du.free < 0.05 * du.total:
+            out.append(
+                Check(
+                    name,
+                    "warn",
+                    f"{detail}: under 5% free, a model download or load can fail",
+                    "Free space, or move the models with YUNSHU_MODELS_DIR.",
+                )
+            )
+            continue
+        out.append(Check(name, "ok", detail))
+    return out

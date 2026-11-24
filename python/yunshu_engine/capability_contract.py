@@ -100,6 +100,26 @@ def build_contract(card: Any) -> dict:
         "context": {
             "length": (card.context or {}).get("length"),
             "max_output_tokens": card.max_output_tokens,
+            # nothing is cut silently: a prompt that leaves no room is a 400, and max_tokens is
+            # lowered to the room that is left (the granted value is reported in x_yunshu)
+            "policy": {
+                "prompt_overflow": "400",
+                "max_tokens": "clamped to the remaining window",
+                "silent_truncation": False,
+            },
+        },
+        "seed": {
+            "supported": text,
+            # the token drawn at position g is a function of (logits, seed, g); n > 1 uses seed + index
+            "sampler": "position-keyed",
+            "scope": "same checkpoint and build",
+            "speculation_invariant": (spec.get("method") or "none") != "none",
+        },
+        "admission": {
+            "queue_limit": settings.get_int("YUNSHU_QUEUE_LIMIT"),
+            "queue_full": {"status": 429, "retry_after": True},
+            "memory_pressure": {"status": 503, "retry_after": True},
+            "deadline": {"header": "X-Yunshu-Deadline-Ms", "status": 504},
         },
         "unsupported_fields": "400",
     }

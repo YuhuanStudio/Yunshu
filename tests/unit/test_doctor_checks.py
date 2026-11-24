@@ -123,3 +123,36 @@ def test_cache_integrity_check_points_at_gc(tmp_path, monkeypatch):
     bad.unlink()
     (c,) = doctor.check_cache_integrity()
     assert c.status == "ok"
+
+
+def test_placement_warns_when_cache_volume_is_inside_the_write_reserve(tmp_path):
+    from collections import namedtuple
+
+    du = namedtuple("du", "total used free")
+    models, apc = tmp_path / "models", tmp_path / "apc"
+    models.mkdir()
+    apc.mkdir()
+    # 1 TiB volume, 50 GiB free: below the 10% reserve, so APC writes are dropped
+    low = lambda p: du(1024 << 30, 974 << 30, 50 << 30)  # noqa: E731
+    out = {
+        c.name: c
+        for c in doctor.check_placement(
+            models, apc, usage=low, device=lambda p: 1, reserve_pct=10, reserve_gb=20
+        )
+    }
+    assert out["placement prefix cache"].status == "warn"
+    assert "YUNSHU_APC_DISK_DIR" in out["placement prefix cache"].fix
+    assert "startup disk" in out["placement prefix cache"].detail
+    roomy = lambda p: du(1024 << 30, 24 << 30, 1000 << 30)  # noqa: E731
+    out = {
+        c.name: c
+        for c in doctor.check_placement(
+            models, apc, usage=roomy, device=lambda p: 7 if p == apc else 1
+        )
+    }
+    assert out["placement prefix cache"].status == "ok"
+    assert "external" in out["placement prefix cache"].detail
+    assert out["placement models"].status == "ok"
+    assert [c.name for c in doctor.check_placement(models, None, usage=roomy)] == [
+        "placement models"
+    ]

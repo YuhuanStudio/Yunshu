@@ -20,6 +20,8 @@ Check what is already on disk:
 yunshu model list
 ```
 
+`yunshu model starters` lists the checkpoints that passed the real-server receipt in [model support](MODEL_SUPPORT.md) and marks which fit this Mac's memory.
+
 A small first-run checkpoint is `mlx-community/Qwen3.5-0.8B-MLX-bf16`. It is a smoke-test model; choose a larger checkpoint for coding quality. Download once, then serve:
 
 ```bash

@@ -122,3 +122,21 @@ def test_openai_sdk_sees_the_400(served):
             ],
         )
     assert "image" in str(e.value)
+
+
+def test_contract_states_context_seed_and_admission_policy(tmp_path, monkeypatch):
+    """F07 / F09 / F10: the policy the card declares is the policy the code applies."""
+    from yunshu_gateway import token_budget
+
+    monkeypatch.setenv("YUNSHU_QUEUE_LIMIT", "7")
+    d = _write_model(tmp_path, "m", TEXT_CFG)
+    c = build_model_card(d).contract
+    assert c["admission"]["queue_limit"] == 7
+    assert c["admission"]["queue_full"] == {"status": 429, "retry_after": True}
+    assert c["seed"]["supported"] and c["seed"]["sampler"] == "position-keyed"
+    pol = c["context"]["policy"]
+    assert pol["silent_truncation"] is False
+    # the declared overflow / clamp behaviour is what the budget does
+    with pytest.raises(ValueError, match="exceeds max context window"):
+        token_budget.plan(100, 100, 10)
+    assert token_budget.plan(100, 90, 50).max_tokens_granted == 10

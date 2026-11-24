@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Template: scripts/dev/verify-nightly-install renders @REPO@ (the checkout that runs the nightly tier) and loads it.
      Every hour (and at load, so a reboot or a sleep misses nothing) `python -m yunshu_verify.daily run`: it submits the day's idle-admitted (gpuq priority -1) 27B and Flash-Next A/A scoreboard runs
-     unless one is already running or decided (flock + live-pid check: never stacks), resumes a run a reboot killed, and writes the finished days' tables to <results>/daily/<day>.md. -->
+     unless one is already running or decided (flock + live-pid check: never stacks), resumes a run a reboot killed, and writes the finished days' tables to <results>/daily/<day>.md. Once a week the same tick runs scripts/dev/refsync.sh and scripts/vendor/check_upstream.py (no GPU) and writes <results>/daily/upstream-<day>.md. -->
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>

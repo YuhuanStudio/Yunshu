@@ -110,11 +110,14 @@ JSON with a pointer to `complete`. `top --json` is one snapshot; JSON logs rejec
 comes from `/health`, not the startup event. `--json` is not a server-log format.
 `--version`, `--help` and shell completion control options retain Typer's normal text behavior.
 
+`model starters` lists verified starter checkpoints (each backed by a passing row in MODEL_SUPPORT.md) with the memory they need and whether they fit this Mac.
+
 `doctor` checks platform, dependencies, model fit/completeness, storage, settings,
 auth, server tools, launchd and APC tiers. Its 0.1.5 checks cover writable Evals and
 stored-completion directories, and explain Realtime secret/Decisions prerequisites. Realtime secrets follow inference
 auth: a configured server token is required when auth is enabled; the default
 local open-inference mode also permits minting them.
+`doctor` also reports where the models and the SSD cache sit (startup disk or an external volume) and warns when the cache volume is inside its free-space reserve (`YUNSHU_CACHE_RESERVE_PCT` / `YUNSHU_CACHE_RESERVE_GB`), because cache writes are then dropped.
 `--no-metal` skips the MLX import and GPU availability probe; it cannot prove that
 Metal or a checkpoint works.
 

@@ -120,8 +120,45 @@ def pending(results: Path, day: str, key: str, now: float | None = None) -> bool
     return verdict_for(results, day, key, now)[0]
 
 
-def run(results: Path, day: str, dry: bool = False) -> list[str]:
-    """Submit what is due. One flock across callers (a launchd tick and a person at once); the checks run under it."""
+UPSTREAM_EVERY_S = 7 * 86400  # the weekly upstream look: reference clones (refsync) and the vendored / patched / pinned check
+UPSTREAM_STEPS = (
+    ("refsync", ["bash", str(REPO_ROOT / "scripts/dev/refsync.sh")]),
+    ("vendor-check", [sys.executable, str(REPO_ROOT / "scripts/vendor/check_upstream.py")]),
+)  # fmt: skip
+
+
+def upstream_due(results: Path, now: float) -> bool:
+    stamp = results / "daily" / "upstream.stamp"
+    return not stamp.exists() or now - stamp.stat().st_mtime >= UPSTREAM_EVERY_S
+
+
+def run_upstream(results: Path, day: str, dry: bool = False, now: float | None = None, timeout_s: int = 3600) -> list[str]:
+    """Once a week: sync the reference clones, then run vendor-check; both outputs go to <results>/daily/upstream-<day>.md.
+    CPU and network only (no GPU, no gpuq). vendor-check exits 1 when something upstream moved: that is the report, not a failure."""
+    now = now or time.time()
+    if not upstream_due(results, now):
+        return ["upstream: checked within the last 7 days"]
+    if dry:
+        return ["upstream: would run " + ", ".join(n for n, _ in UPSTREAM_STEPS)]
+    parts, out = [f"# Upstream check {day}\n"], []
+    for name, cmd in UPSTREAM_STEPS:
+        try:
+            r = subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True, timeout=timeout_s)
+            rc, text = r.returncode, (r.stdout + r.stderr)[-200_000:]
+        except subprocess.TimeoutExpired:
+            rc, text = -1, f"timed out after {timeout_s} s"
+        parts.append(f"## {name} (exit {rc})\n\n```\n{text}\n```\n")
+        out.append(f"upstream {name}: exit {rc}")
+    (results / "daily").mkdir(parents=True, exist_ok=True)
+    (results / "daily" / f"upstream-{day}.md").write_text("\n".join(parts))
+    (results / "daily" / "upstream.stamp").write_text(day)
+    os.utime(results / "daily" / "upstream.stamp", (now, now))
+    return out
+
+
+def run(results: Path, day: str, dry: bool = False, upstream: bool = False) -> list[str]:
+    """Submit what is due. One flock across callers (a launchd tick and a person at once); the checks run under it.
+    ``upstream`` also does the weekly upstream look (the launchd tick passes it; plain callers and tests do not)."""
     import fcntl
 
     (results / "daily").mkdir(parents=True, exist_ok=True)
@@ -143,6 +180,8 @@ def run(results: Path, day: str, dry: bool = False) -> list[str]:
             )
         if not dry:
             out += settle(results)
+        if upstream:
+            out += run_upstream(results, day, dry)
     return out
 
 
@@ -301,11 +340,11 @@ def main(argv_: list[str] | None = None) -> int:
             )
         print(
             f"total about {total / 60:.1f} GPU h per day\n"
-            + "\n".join(run(a.results, a.day, dry=True))
+            + "\n".join(run(a.results, a.day, dry=True, upstream=True))
         )
         return 0
     if a.cmd == "run":
-        print("\n".join(run(a.results, a.day)))
+        print("\n".join(run(a.results, a.day, upstream=True)))
         return 0
     rs = rows(a.results, a.day)
     text = render(rs, a.day)

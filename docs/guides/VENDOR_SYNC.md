@@ -21,6 +21,13 @@
 `$VENDOR_SCAN_DIR` (default `/Volumes/P5Plus/yunshu-build/upstream-scan`) holds one clone per upstream
 (`omlx`, `TensorFold`, `mlx`, `mlx-vlm`, ...). Both tools look there first and fall back to `reference/`.
 
+## Weekly check
+
+The daily verification tick (`python -m yunshu_verify.daily run`, hourly under launchd) also runs, at most once every 7 days,
+`scripts/dev/refsync.sh` (fast-forward the reference clones) and then `scripts/vendor/check_upstream.py`. Both outputs go to
+`<results>/daily/upstream-<day>.md`; vendor-check exits 1 when something upstream moved, which is the report. No GPU and no
+extra LaunchAgent: it rides the existing daily one. Run both after every release as well (`just vendor-check`).
+
 ## Workflow
 
 1. `just vendor-check --no-fetch` lists the entries that are behind.

@@ -123,6 +123,31 @@ def list_models(
     )
 
 
+@model_app.command("starters")
+def starters():
+    """Models that passed the real-server receipt, and which of them fit this Mac's memory."""
+    from yunshu_gateway.diagnostics.common import _sysctl
+
+    from .starters import starters_for
+
+    total = int(_sysctl("hw.memsize") or 0)
+    ram = total / 1024**3 if total else None
+    rows = starters_for(ram)
+    if is_json():
+        emit({"ram_gb": ram, "starters": rows})
+        return
+    table = Table(title="Starter models")
+    for col in ("Model", "Role", "Weights", "Needs", "Fits"):
+        table.add_column(col)
+    for r in rows:
+        fits = {True: "yes", False: "no", None: "?"}[r["fits"]]
+        table.add_row(
+            r["repo"], r["role"], f"{r['weights_gb']:.1f} GB", f"{r['min_ram_gb']} GB", fits
+        )
+    console.print(table)
+    console.print("[dim]Download one with: yunshu pull <model>[/]")
+
+
 def pull(
     repo_id: str = typer.Argument(
         help="Hugging Face repo id, e.g. mlx-community/Qwen3.5-9B-MLX-4bit."

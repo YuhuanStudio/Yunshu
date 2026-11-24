@@ -185,7 +185,9 @@ Anthropic `{"type": "error", ...}`, Ollama `{"error": "..."}`):
 | `media` | accepted input and produced output modalities beyond text |
 | `speculative` | `mode` (`mtp`, `dflash2`, `none`) and `lossless` |
 | `cache_tiers` | `ram` (`kv_prefix` or `apc`) and `ssd` when that tier is enabled |
-| `context` | window and maximum output tokens |
+| `context` | window and maximum output tokens, and `policy`: a prompt that leaves no room is a 400, `max_tokens` is clamped to the remaining window, nothing is truncated silently |
+| `seed` | `supported`, `sampler` (`position-keyed`: the token at position g depends only on logits, seed and g), `scope` (same checkpoint and build), `speculation_invariant`; `n > 1` uses `seed + index` |
+| `admission` | `queue_limit` (`YUNSHU_QUEUE_LIMIT`), `queue_full` 429 and `memory_pressure` 503 (both with `Retry-After`), the `X-Yunshu-Deadline-Ms` header and its 504 |
 
 A request that uses what the contract rules out returns 400 naming the field: an `image` / `audio` / `video` content part the model does not accept
 (also inside an Anthropic `tool_result` or a Responses `function_call_output`), and tools, `response_format`,

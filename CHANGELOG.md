@@ -83,6 +83,10 @@ patch release collects them.
 
 ### Added
 
+- The hourly daily-verification tick runs the reference-clone sync (`refsync.sh`) and `vendor-check` once a week and writes `<results>/daily/upstream-<day>.md` (CPU and network only, no new LaunchAgent).
+- `yunshu model starters` lists the checkpoints that passed the real-server receipt (load, chat, stream, tools) with their memory need and whether they fit this Mac; a test ties every entry to a passing row in MODEL_SUPPORT.md.
+- The model contract (`yunshu.contract` on `/v1/models`) also states the context policy (overflow is a 400, `max_tokens` is clamped, no silent truncation), the seed contract and the admission semantics (queue limit, 429 / 503 with `Retry-After`, deadline header), each pinned to the code that applies it.
+- `yunshu doctor` reports where the models and the SSD cache sit (startup disk or external volume) and warns when the cache volume has less free space than the write reserve, which silently stops the cache from saving new prefixes.
 - Gemini API: `POST /v1beta/models/{model}:generateContent` / `:streamGenerateContent` (SSE or JSON array) / `:countTokens` and `GET /v1beta/models`. Tools, system instruction, JSON schema output, thinking config, image / audio / video parts, `usageMetadata` with thoughts counted apart; the key can be sent as `x-goog-api-key` or `?key=`. Runs on the same chat route as every other API, so auth, quotas, the prefix cache and constrained decoding are shared.
 - MoE expert streaming (`YUNSHU_ESTREAM_RESIDENT`, experimental, off by default): a fraction of each MoE layer's routed
   experts stays resident in a slot arena (LRU) and the rest are read with `pread` from the checkpoint's safetensors when

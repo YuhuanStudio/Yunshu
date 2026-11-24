@@ -22,6 +22,7 @@ from .storage import (
     check_disk_budget,
     check_downloads,
     check_local_api_storage,
+    check_placement,
     check_prefix_disk,
     check_prefix_tiers,
 )
@@ -75,6 +76,7 @@ def run_checks(
     checks += check_downloads(paths.models_dir())
     checks += check_disk_budget(paths.models_dir())
     checks += check_cache_integrity()
+    checks += check_placement(paths.models_dir(), paths.apc_dir())
     checks += check_api_features(host)
     checks.append(check_code_execution())
     checks += check_local_api_storage()

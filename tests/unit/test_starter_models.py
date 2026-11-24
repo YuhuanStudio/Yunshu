@@ -1,0 +1,50 @@
+"""F12: the starter list only names checkpoints with a passing receipt and picks by memory."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from typer.testing import CliRunner
+
+from yunshu_cli import starters
+from yunshu_cli import model as model_cli
+
+SUPPORT = (Path(__file__).resolve().parents[2] / "docs/guides/MODEL_SUPPORT.md").read_text()
+
+
+def _receipt(name: str) -> list[str]:
+    row = next(x for x in SUPPORT.splitlines() if x.startswith(f"| `{name}`"))
+    return [c.strip() for c in row.strip("|").split("|")]
+
+
+def test_every_starter_has_a_passing_receipt_row():
+    for s in starters.STARTERS:
+        cells = _receipt(s.receipt)
+        assert s.repo.endswith(s.receipt)
+        assert cells[2:6] == ["pass"] * 4, (s.repo, cells)  # load, chat, stream, tools
+
+
+def test_fit_follows_memory():
+    by_repo = lambda ram: {r["repo"]: r["fits"] for r in starters.starters_for(ram)}  # noqa: E731
+    assert not any(by_repo(4).values())
+    small = by_repo(8)
+    assert small["mlx-community/Qwen3.5-0.8B-MLX-bf16"] and not small["mlx-community/Qwen3.5-9B-MLX-4bit"]
+    assert all(by_repo(128).values())
+    assert all(v is None for v in by_repo(None).values())
+
+
+def test_cli_lists_starters_as_json(monkeypatch):
+    monkeypatch.setattr(
+        "yunshu_gateway.diagnostics.common._sysctl", lambda key: str(16 * 1024**3)
+    )
+    got = []
+    monkeypatch.setattr(model_cli, "is_json", lambda: True)
+    monkeypatch.setattr(model_cli, "emit", got.append)
+    r = CliRunner().invoke(model_cli.model_app, ["starters"])
+    assert r.exit_code == 0, r.output
+    (data,) = got
+    assert data["ram_gb"] == 16
+    assert {x["repo"] for x in data["starters"] if x["fits"]} >= {
+        "mlx-community/Qwen3.5-9B-MLX-4bit"
+    }

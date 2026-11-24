@@ -109,6 +109,20 @@ follow the [deprecation policy](RELEASING.md#compatibility-and-deprecation-polic
 Large architecture changes use the [RFC process](docs/ROADMAP.md#lightweight-rfc-process).
 Triage uses the [label vocabulary](.github/LABELS.md).
 
+## Standing engineering rules and where they are enforced
+
+| Rule | Enforced by |
+|---|---|
+| A deleted path needs a parity row (mechanism, where it lives now or why it is not needed, evidence) | `yunshu_verify.refactor_parity`, `tests/unit/test_refactor_parity.py` |
+| Tests verify behaviour, not the implementation's source text | `tests/unit/test_no_new_source_text_tests.py` (new offenders fail; the known list in `tests/fixtures/source_text_tests_known.txt` only shrinks; a repo-wide structure guard carries `# source-scan: reason`) |
+| Every `YUNSHU_*` setting is registered and documented | `python/yunshu_engine/settings.py`, `scripts/gen_config_docs.py`, the configuration-doc test |
+| Machine paths live in one module | `tests/unit/test_hostpaths_single_source.py` |
+| Gateway code does not reach into engine private names | `tests/unit/test_gateway_engine_private_names.py` (known list only shrinks) |
+| Every shipped feature is indexed and linked from the READMEs | `tests/unit/test_feature_index.py` |
+| Upstream copies, patches and pins are registered and checked | `vendor.json`, `just vendor-check`, run weekly by the daily verification tick ([guide](docs/guides/VENDOR_SYNC.md#weekly-check)) |
+| Lossless optimizations are never deleted for being small, and a lossy option never becomes the default | review rule; the settings registry carries `decide=` / `added=` for experimental flags |
+| Look at prior work (guides, `ORIGINAL_IDEAS`, git log) before starting a direction; improve Yunshu before measuring others | review rule |
+
 ## Local CI and shared GPU verification
 
 `scripts/dev/ci-local <commit-sha>` reproduces release build-and-check in a clean
