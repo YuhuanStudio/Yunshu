@@ -4,19 +4,19 @@ import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
-from yunshu_gateway import api_keys
 from yunshu_gateway.audit import resolve_actor
 from yunshu_gateway.middleware.auth import AuthMiddleware
 from yunshu_gateway.routers.responses import _is_admin, _owns_stored
+from yunshu_gateway.security import key_store
 
 
 @pytest.fixture
 def store(tmp_path, monkeypatch):
     monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
     monkeypatch.delenv("YUNSHU_AUTH_DISABLED", raising=False)
-    s = api_keys.configure(tmp_path / "keys.json")
+    s = key_store.configure(tmp_path / "keys.json")
     yield s
-    api_keys._store = None
+    key_store._store = None
 
 
 def _app():

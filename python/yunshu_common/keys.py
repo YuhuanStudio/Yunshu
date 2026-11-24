@@ -1,0 +1,133 @@
+"""The API-key file as every process reads it: the record, its validity rule and a read-only reader.
+
+``~/.yunshu/keys.json`` holds only a SHA-256 of each secret. The gateway's ``KeyStore`` (security/key_store.py) writes
+the file and keeps quotas; the console process, which only has to decide whether a presented key is valid, reads it
+here without importing the gateway.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+SCOPES = ("infer", "admin")
+QUOTA_FIELDS = ("requests_per_day", "tokens_per_day", "max_concurrent")
+SECRET_PREFIX = "ysk-"
+RELOAD_CHECK_S = 1.0
+
+
+def hash_secret(secret: str) -> str:
+    return hashlib.sha256(secret.encode("utf-8", "surrogatepass")).hexdigest()
+
+
+def default_path() -> Path:
+    return Path.home() / ".yunshu" / "keys.json"
+
+
+@dataclass
+class KeyRecord:
+    id: str
+    name: str
+    prefix: str
+    hash: str
+    created: float
+    enabled: bool = True
+    scopes: tuple[str, ...] = ("infer",)
+    expires: float | None = None
+    quotas: dict[str, int | None] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "prefix": self.prefix,
+            "hash": self.hash,
+            "created": self.created,
+            "enabled": self.enabled,
+            "scopes": list(self.scopes),
+            "expires": self.expires,
+            "quotas": {k: self.quotas.get(k) for k in QUOTA_FIELDS},
+        }
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> KeyRecord:
+        return cls(
+            id=d["id"],
+            name=d.get("name", ""),
+            prefix=d.get("prefix", ""),
+            hash=d["hash"],
+            created=float(d.get("created", 0)),
+            enabled=bool(d.get("enabled", True)),
+            scopes=tuple(s for s in d.get("scopes", ["infer"]) if s in SCOPES),
+            expires=d.get("expires"),
+            quotas={k: (d.get("quotas") or {}).get(k) for k in QUOTA_FIELDS},
+        )
+
+
+def read_key_file(path: Path) -> dict[str, KeyRecord] | None:
+    """The records of the key file by id; ``{}`` when it does not exist; None when it exists but cannot be read right
+    now (mid-write, bad edit): the caller keeps what it had."""
+    try:
+        data = json.loads(path.read_text())
+        return {
+            rec.id: rec
+            for rec in (KeyRecord.from_dict(d) for d in data.get("keys", []))
+        }
+    except (OSError, ValueError, KeyError, TypeError):
+        return None if _mtime(path) is not None else {}
+
+
+def _mtime(path: Path) -> float | None:
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return None
+
+
+def unusable_reason(rec: KeyRecord, now: float | None = None) -> str | None:
+    """Why a stored key cannot authenticate (disabled / expired), or None."""
+    now = time.time() if now is None else now
+    if not rec.enabled:
+        return "This API key is disabled"
+    if rec.expires is not None and now >= rec.expires:
+        return "This API key has expired"
+    return None
+
+
+class KeyFileReader:
+    """Read-only view of the key file, re-read when another process changes it (at most one stat per second)."""
+
+    def __init__(self, path: Path | None = None) -> None:
+        self.path = Path(path) if path else default_path()
+        self._mtime: float | None = None
+        self._next_check = 0.0
+        self._by_hash: dict[str, KeyRecord] = {}
+        self._reload()
+
+    def _reload(self) -> None:
+        self._mtime = _mtime(self.path)
+        keys = read_key_file(self.path)
+        if keys is not None:
+            self._by_hash = {k.hash: k for k in keys.values()}
+
+    def _refresh(self) -> None:
+        now = time.monotonic()
+        if now < self._next_check:
+            return
+        self._next_check = now + RELOAD_CHECK_S
+        if _mtime(self.path) != self._mtime:
+            self._reload()
+
+    def has_keys(self) -> bool:
+        self._refresh()
+        return bool(self._by_hash)
+
+    def is_valid(self, secret: str, now: float | None = None) -> bool:
+        """True when ``secret`` is a stored key that is enabled and not expired."""
+        self._refresh()
+        rec = self._by_hash.get(hash_secret(secret))
+        return rec is not None and unusable_reason(rec, now) is None

@@ -10,19 +10,21 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from yunshu_gateway import api_keys
+from yunshu_common.keys import hash_secret
 from yunshu_gateway.middleware.auth import AuthMiddleware
 from yunshu_gateway.routers import admin_keys
 from yunshu_gateway.routers.models import _check_permission
+from yunshu_gateway.security import key_store
+from yunshu_gateway.security.principal import Principal, QuotaExceededError
 
 
 @pytest.fixture
 def store(tmp_path, monkeypatch):
     monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
     monkeypatch.delenv("YUNSHU_AUTH_DISABLED", raising=False)
-    s = api_keys.configure(tmp_path / "keys.json")
+    s = key_store.configure(tmp_path / "keys.json")
     yield s
-    api_keys._store = None
+    key_store._store = None
 
 
 def make_app():
@@ -128,9 +130,9 @@ def test_token_quota_after_accounting(store):
 
 def test_concurrency_quota_and_release(store):
     rec, _ = store.create("c", quotas={"max_concurrent": 1})
-    p = api_keys.Principal("key", frozenset({"infer"}), rec.id)
+    p = Principal("key", frozenset({"infer"}), rec.id)
     store.admit(p)
-    with pytest.raises(api_keys.QuotaExceededError) as ei:
+    with pytest.raises(QuotaExceededError) as ei:
         store.admit(p)
     assert ei.value.which == "max_concurrent" and ei.value.retry_after >= 1
     store.release(rec.id)
@@ -139,11 +141,11 @@ def test_concurrency_quota_and_release(store):
 
 def test_rolling_window_expires(store):
     rec, _ = store.create("w", quotas={"requests_per_day": 1})
-    p = api_keys.Principal("key", frozenset({"infer"}), rec.id)
+    p = Principal("key", frozenset({"infer"}), rec.id)
     t0 = 1_000_000.0
     store.admit(p, now=t0)
     store.release(rec.id)
-    with pytest.raises(api_keys.QuotaExceededError) as ei:
+    with pytest.raises(QuotaExceededError) as ei:
         store.admit(p, now=t0 + 3600)
     assert 20 * 3600 < ei.value.retry_after <= 23 * 3600 + 301
     store.admit(p, now=t0 + 86400 + 600)  # window rolled past it
@@ -164,11 +166,11 @@ def test_no_plaintext_on_disk_and_permissions(store, tmp_path):
     rec, sec = store.create("h")
     store.account(rec.id, 1, 1)
     store.flush(force=True)
-    for p in (store.path, store.usage_path):
+    for p in (store.path, store.ledger.usage_path):
         assert sec not in p.read_text()
         assert stat.S_IMODE(os.stat(p).st_mode) == 0o600
     data = json.loads(store.path.read_text())
-    assert data["keys"][0]["hash"] == api_keys.hash_secret(sec)
+    assert data["keys"][0]["hash"] == hash_secret(sec)
     assert data["keys"][0]["prefix"] == sec[:8]
     # list / get never return the hash or secret
     assert "hash" not in store.list_keys()[0] and "secret" not in store.list_keys()[0]
@@ -237,7 +239,7 @@ def test_admin_crud_validation_and_persist(store, tmp_path):
         == 400
     )
     # a fresh store on the same file sees them
-    assert {k["id"] for k in api_keys.KeyStore(store.path).list_keys()} == {
+    assert {k["id"] for k in key_store.KeyStore(store.path).list_keys()} == {
         admin.id,
         kid,
     }
@@ -249,9 +251,9 @@ def test_admin_crud_validation_and_persist(store, tmp_path):
 
 def test_usage_survives_restart(store):
     rec, _ = store.create("p", quotas={"requests_per_day": 5})
-    store.admit(api_keys.Principal("key", frozenset({"infer"}), rec.id))
+    store.admit(Principal("key", frozenset({"infer"}), rec.id))
     store.flush(force=True)
-    again = api_keys.KeyStore(store.path)
+    again = key_store.KeyStore(store.path)
     assert again.list_keys()[0]["window"]["requests"] == 1
     assert again.list_keys()[0]["last_used"] is not None
 

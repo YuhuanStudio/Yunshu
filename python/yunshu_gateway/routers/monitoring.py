@@ -16,7 +16,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
 
-from yunshu_gateway.token_compare import tokens_equal
+from yunshu_common.token_compare import tokens_equal
 
 logger = logging.getLogger(__name__)
 

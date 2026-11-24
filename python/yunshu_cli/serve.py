@@ -383,12 +383,12 @@ def serve(
             env["YUNSHU_MODEL"] = local
             effective_model = local
         _preflight_model(effective_model)
-    from yunshu_gateway import api_keys
+    from yunshu_gateway.security import key_store
 
     for warning in auth_startup_warnings(
         host,
         settings.get("YUNSHU_AUTH_TOKEN"),
-        api_keys.get_store().has_keys(),
+        key_store.get_store().has_keys(),
         settings.get_bool("YUNSHU_AUTH_DISABLED"),
     ):
         console.print(f"[yellow]Warning:[/] {warning}")

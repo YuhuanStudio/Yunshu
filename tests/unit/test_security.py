@@ -149,13 +149,13 @@ def test_metrics_endpoint_answers_401_envelope_not_500():
 
 
 def test_metrics_need_auth_when_only_managed_keys_exist(tmp_path):
-    from yunshu_gateway import api_keys
+    from yunshu_gateway.security import key_store
 
-    store = api_keys.configure(tmp_path / "keys.json")
+    store = key_store.configure(tmp_path / "keys.json")
     try:
         _managed_keys_case(store)
     finally:
-        api_keys._store = None
+        key_store._store = None
 
 
 def _managed_keys_case(store):

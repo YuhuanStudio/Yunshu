@@ -22,6 +22,7 @@ import importlib.util
 import logging
 import time as _time
 from pathlib import Path
+from typing import Any
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket
@@ -103,20 +104,35 @@ def _presented(headers) -> str | None:
     return str(key) if key else None
 
 
+_KEYS: Any = None
+
+
+def _key_reader():
+    """The process-wide read-only view of the key file (the gateway's store writes it)."""
+    global _KEYS
+    if _KEYS is None:
+        from yunshu_common.keys import KeyFileReader
+
+        _KEYS = KeyFileReader()
+    return _KEYS
+
+
 def check_access(request: Request) -> None:
     """Same rule as the engine's console reads (``can_infer``): open when no token and no API key
     is configured, otherwise the caller must present the token or a key. The console process shares
     the engine's settings and key file, so it knows both."""
+    from yunshu_common.token_compare import tokens_equal
     from yunshu_engine import settings
-    from yunshu_gateway import api_keys
 
     token = settings.get("YUNSHU_AUTH_TOKEN")
     if settings.get("YUNSHU_AUTH_DISABLED"):
         return
-    store = api_keys.get_store()
-    if (token and str(token)) or store.has_keys():
-        principal = api_keys.principal_for(_presented(request.headers), token)
-        if principal is None:
+    keys = _key_reader()
+    if (token and str(token)) or keys.has_keys():
+        presented = _presented(request.headers)
+        if not presented or not (
+            (token and tokens_equal(presented, str(token))) or keys.is_valid(presented)
+        ):
             raise HTTPException(
                 401,
                 "Invalid or missing Authorization header",

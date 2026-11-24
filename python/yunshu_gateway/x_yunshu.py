@@ -878,7 +878,7 @@ def record_done(info: RequestInfo, stats: dict) -> None:
         )
     if info.api_key_id:  # the one place tokens are counted per key
         with contextlib.suppress(Exception):
-            from .api_keys import get_store
+            from .security.key_store import get_store
 
             get_store().account(
                 info.api_key_id,
@@ -953,7 +953,7 @@ class YunshuExtensionsMiddleware:
             info.api_key_id = (scope.get("state") or {}).get("api_key_id")
             if info.api_key_id and info.status >= 400:
                 with contextlib.suppress(Exception):
-                    from .api_keys import get_store
+                    from .security.key_store import get_store
 
                     get_store().account(info.api_key_id, error=True)
             if tracked:

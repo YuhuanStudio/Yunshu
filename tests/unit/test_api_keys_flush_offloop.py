@@ -5,16 +5,16 @@ import threading
 
 import pytest
 
-from yunshu_gateway import api_keys
-from yunshu_gateway.api_keys import Principal
+from yunshu_gateway.security import key_store
+from yunshu_gateway.security.principal import Principal
 
 
 @pytest.fixture
 def store(tmp_path, monkeypatch):
     monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
-    s = api_keys.configure(tmp_path / "keys.json")
+    s = key_store.configure(tmp_path / "keys.json")
     yield s
-    api_keys._store = None
+    key_store._store = None
 
 
 def test_due_flush_runs_off_the_calling_thread(store, monkeypatch):
@@ -24,21 +24,21 @@ def test_due_flush_runs_off_the_calling_thread(store, monkeypatch):
     )
     store.admit(principal)
     writes = []
-    real_write = store._write_private
+    real_write = store.ledger._write
 
     def recording_write(path, payload):
         writes.append(threading.current_thread())
         real_write(path, payload)
 
-    monkeypatch.setattr(store, "_write_private", recording_write)
-    store._last_flush = 0.0  # the flush interval has passed
+    monkeypatch.setattr(store.ledger, "_write", recording_write)
+    store.ledger._last_flush = 0.0  # the flush interval has passed
 
     store.account(rec.id, prompt=7, completion=3)
 
-    store._flush_thread.join(5)
+    store.ledger._flush_thread.join(5)
     assert writes, "the due usage write did not happen"
     assert all(t is not threading.main_thread() for t in writes)
-    usage = json.loads(store.usage_path.read_text())
+    usage = json.loads(store.ledger.usage_path.read_text())
     assert usage["keys"][rec.id]["days"]
 
 
@@ -50,17 +50,17 @@ def test_flush_on_the_loop_is_not_repeated_while_a_write_runs(store, monkeypatch
     store.admit(principal)
     gate = threading.Event()
     starts = []
-    real_write = store._write_private
+    real_write = store.ledger._write
 
     def slow_write(path, payload):
         starts.append(1)
         gate.wait(5)
         real_write(path, payload)
 
-    monkeypatch.setattr(store, "_write_private", slow_write)
-    store._last_flush = 0.0
+    monkeypatch.setattr(store.ledger, "_write", slow_write)
+    store.ledger._last_flush = 0.0
     store.account(rec.id, prompt=1, completion=1)
     store.account(rec.id, prompt=1, completion=1)  # returns at once, no second thread
     gate.set()
-    store._flush_thread.join(5)
+    store.ledger._flush_thread.join(5)
     assert len(starts) == 1

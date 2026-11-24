@@ -45,9 +45,9 @@ def check_permission(request: Request, permission: str) -> None:
     # Static token auth — must verify the request actually provides it.
     # When a token IS configured it gates everything, inference included.
     auth_token = settings.get("YUNSHU_AUTH_TOKEN")
-    from yunshu_gateway import api_keys
+    from yunshu_gateway.security import key_store
 
-    store = api_keys.get_store()
+    store = key_store.get_store()
     if (auth_token is not None and auth_token) or store.has_keys():
         principal = getattr(getattr(request, "state", None), "principal", None)
         if principal is None:  # not through AuthMiddleware (direct call): resolve here
@@ -58,7 +58,7 @@ def check_permission(request: Request, permission: str) -> None:
                 if auth.startswith("Bearer ")
                 else request.headers.get("x-api-key")
             )
-            principal = api_keys.principal_for(presented, auth_token)
+            principal = key_store.principal_for(presented, auth_token)
         if (
             principal is None
             and not request.headers.get("Authorization")
@@ -120,14 +120,14 @@ def is_admin(request) -> bool:
     """The one admin rule: auth disabled; else an admin-scope principal; else, with no token and no stored keys
     (the one local user), the middleware's role stamp (``owner`` on every admitted request there is); else the
     ``admin`` permission check (a stamp grants nothing once keys or a token exist)."""
-    from . import api_keys
+    from .security import key_store
 
     if settings.get_bool("YUNSHU_AUTH_DISABLED"):
         return True
     principal = getattr(getattr(request, "state", None), "principal", None)
     if principal is not None:
         return "admin" in principal.scopes
-    if not settings.get("YUNSHU_AUTH_TOKEN") and not api_keys.get_store().has_keys():
+    if not settings.get("YUNSHU_AUTH_TOKEN") and not key_store.get_store().has_keys():
         role = str(getattr(getattr(request, "state", None), "role", "") or "").lower()
         return role in _ADMIN_ROLES or role.endswith("admin")
     try:

@@ -24,10 +24,10 @@ async def _admit(ws: WebSocket) -> bool:
             if origin.rstrip("/") not in allowed:
                 await ws.close(code=1008)
                 return False
-    from yunshu_gateway import api_keys
+    from yunshu_gateway.security import key_store
 
     token = settings.get("YUNSHU_AUTH_TOKEN")
-    if (token or api_keys.get_store().has_keys()) and not settings.get_bool(
+    if (token or key_store.get_store().has_keys()) and not settings.get_bool(
         "YUNSHU_AUTH_DISABLED"
     ):
         got = ws.headers.get("authorization", "").removeprefix("Bearer ").strip()
@@ -36,7 +36,7 @@ async def _admit(ws: WebSocket) -> bool:
                 ws.query_params.get("token") or ""
             )
         # the static token or a stored API key with inference rights (as realtime does)
-        principal = api_keys.principal_for(got, token)
+        principal = key_store.principal_for(got, token)
         if principal is None or not ({"infer", "admin"} & principal.scopes):
             await ws.close(code=1008)
             return False

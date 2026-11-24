@@ -66,7 +66,7 @@ def _can_inspect_residency(request: Request) -> bool:
     presented = (
         auth[7:] if auth.startswith("Bearer ") else request.headers.get("x-api-key")
     )
-    from ..token_compare import tokens_equal
+    from yunshu_common.token_compare import tokens_equal
 
     return bool(token and presented and tokens_equal(presented, token))
 

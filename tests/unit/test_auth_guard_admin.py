@@ -10,7 +10,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from yunshu_gateway import api_keys, auth_guard
+from yunshu_gateway import auth_guard
+from yunshu_gateway.security import key_store
 
 
 def _req(principal=None, role=""):
@@ -52,7 +53,7 @@ def cfg(monkeypatch):
             lambda k, *a: token if k == "YUNSHU_AUTH_TOKEN" else None,
         )
         monkeypatch.setattr(
-            api_keys, "get_store", lambda: SimpleNamespace(has_keys=lambda: has_keys)
+            key_store, "get_store", lambda: SimpleNamespace(has_keys=lambda: has_keys)
         )
 
     return _set

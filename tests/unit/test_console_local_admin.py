@@ -9,11 +9,11 @@ import pytest
 from fastapi import FastAPI
 
 from yunshu_engine import settings
-from yunshu_gateway import api_keys
 from yunshu_gateway.middleware.auth import AuthMiddleware
 from yunshu_gateway.routers import admin_keys
 from yunshu_gateway.routers import admin_settings as adm
 from yunshu_gateway.routers import yunshu as yunshu_router
+from yunshu_gateway.security import key_store
 
 
 @pytest.fixture(autouse=True)
@@ -22,9 +22,9 @@ def _isolated(tmp_path, monkeypatch):
     for name in settings.REGISTRY:
         monkeypatch.delenv(name, raising=False)
     settings.clear_overrides()
-    api_keys.configure(tmp_path / "keys.json")
+    key_store.configure(tmp_path / "keys.json")
     yield
-    api_keys._store = None
+    key_store._store = None
     settings.clear_overrides()
 
 
@@ -72,7 +72,7 @@ async def test_first_key_does_not_lock_the_local_console_out():
             "/v1/yunshu/keys", json={"name": "app", "scopes": ["infer"]}
         )
         assert made.status_code == 201, made.text
-        assert api_keys.get_store().has_keys()
+        assert key_store.get_store().has_keys()
         # stored keys switched auth on; the console (no key, loopback) still manages everything
         assert (await c.get("/v1/yunshu/keys")).status_code == 200
         assert (await c.patch("/v1/yunshu/config", json=PATCH)).status_code == 200
@@ -118,7 +118,7 @@ async def test_owner_sees_and_writes_every_setting_but_the_config_pointer():
 
 @pytest.mark.asyncio
 async def test_managed_admin_key_sees_host_settings_read_only():
-    store = api_keys.get_store()
+    store = key_store.get_store()
     _, secret = store.create("adm", ["admin"])
     async with _client() as c:
         h = {"Authorization": f"Bearer {secret}"}

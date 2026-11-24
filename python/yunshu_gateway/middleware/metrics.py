@@ -337,7 +337,7 @@ def _check_metrics_auth(request: Request) -> None:
     Raises ``HTTPException``; ``MetricsMiddleware`` turns it into the JSON error envelope
     (it runs outside the exception handlers, so letting it escape would be a 500).
     """
-    from yunshu_gateway.token_compare import tokens_equal
+    from yunshu_common.token_compare import tokens_equal
 
     if settings.get_bool("YUNSHU_AUTH_DISABLED"):
         return
@@ -352,9 +352,10 @@ def _check_metrics_auth(request: Request) -> None:
         if _role in ("admin", "system", "owner"):
             return
 
-    from yunshu_gateway import api_keys
+    from yunshu_gateway.security import key_store
+    from yunshu_gateway.security.principal import AuthFailureError
 
-    store = api_keys.get_store()
+    store = key_store.get_store()
     # No auth configured at all → allow for Prometheus scraper compatibility.
     if not static_token and not store.has_keys():
         return
@@ -383,7 +384,7 @@ def _check_metrics_auth(request: Request) -> None:
     # A stored key reads the metrics only with the admin scope (no quota is charged).
     try:
         principal = store.authenticate(token)
-    except api_keys.AuthFailureError:
+    except AuthFailureError:
         pass
     else:
         lockout.succeeded(request)

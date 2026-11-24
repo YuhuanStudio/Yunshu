@@ -7,14 +7,14 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from yunshu_gateway import api_keys
+from yunshu_gateway.security import key_store
 
 
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
     monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
     monkeypatch.delenv("YUNSHU_AUTH_DISABLED", raising=False)
-    store = api_keys.configure(tmp_path / "keys.json")
+    store = key_store.configure(tmp_path / "keys.json")
     from yunshu_engine.engine import Engine
     from yunshu_gateway.engine import set_engine
 
@@ -42,7 +42,7 @@ def setup(tmp_path, monkeypatch):
     set_engine(engine)
     yield store, gate
     set_engine(None)
-    api_keys._store = None
+    key_store._store = None
 
 
 def test_background_response_keeps_the_slot_and_counts_its_tokens(setup):
@@ -66,6 +66,6 @@ def test_background_response_keeps_the_slot_and_counts_its_tokens(setup):
                 break
             time.sleep(0.02)
         time.sleep(0.1)
-        st = store._state[rec.id]
+        st = store.ledger._state[rec.id]
         assert st.inflight == 0
         assert st.tok_sum >= 16, st.tok_sum

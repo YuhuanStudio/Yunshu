@@ -11,17 +11,17 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import yunshu_gateway.routers.realtime as rt
-from yunshu_gateway import api_keys
 from yunshu_gateway import realtime_secrets as rs
+from yunshu_gateway.security import key_store
 
 
 @pytest.fixture
 def store(tmp_path, monkeypatch):
     monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
     monkeypatch.delenv("YUNSHU_AUTH_DISABLED", raising=False)
-    s = api_keys.configure(tmp_path / "keys.json")
+    s = key_store.configure(tmp_path / "keys.json")
     yield s
-    api_keys._store = None
+    key_store._store = None
 
 
 def _session(key_id):
@@ -55,7 +55,7 @@ def test_response_holds_a_slot_and_counts_its_tokens(store):
     assert not asyncio.run(other._admit_key())  # the key's one slot is taken
     s._last_usage = (30, 7)
     s._settle_key()
-    st = store._state[rec.id]
+    st = store.ledger._state[rec.id]
     assert st.inflight == 0 and st.tok_sum == 37
 
 
@@ -97,7 +97,7 @@ def test_invalid_response_input_releases_the_keys_slot(store):
             )
         )
         assert sent[-1]["error"]["code"] == "invalid_type"
-    assert store._state[rec.id].inflight == 0
+    assert store.ledger._state[rec.id].inflight == 0
 
 
 def test_failed_response_created_send_releases_the_keys_slot(store):
@@ -110,7 +110,7 @@ def test_failed_response_created_send_releases_the_keys_slot(store):
     s.send_event = boom
     with pytest.raises(ConnectionError):
         asyncio.run(s._handle_response_create({"type": "response.create"}))
-    assert store._state[rec.id].inflight == 0
+    assert store.ledger._state[rec.id].inflight == 0
 
 
 def test_failed_response_created_send_does_not_rebill_the_previous_usage(store):
@@ -124,4 +124,4 @@ def test_failed_response_created_send_does_not_rebill_the_previous_usage(store):
     s.send_event = boom
     with pytest.raises(ConnectionError):
         asyncio.run(s._handle_response_create({"type": "response.create"}))
-    assert store._state[rec.id].tok_sum == 0
+    assert store.ledger._state[rec.id].tok_sum == 0

@@ -73,9 +73,14 @@ async def cache_overview(
 
 
 @router.post("/yunshu/cache/tiers/clear")
-async def clear_cache(
+async def clear_apc_tiers(
     request: Request, body: ClearRequest | None = None
 ) -> dict[str, Any]:
+    """Tier clear (admin): drop ram / warm / ssd tiers of the APC through ``engine.apc_clear``.
+
+    Contract: a finished reply still held for its follow-up is RELEASED first (stored, then the tier is cleared), the
+    SSD tier is clearable, and no idle proof is required. The resident clear in ``yunshu/cache.py``
+    (``clear_resident_apc``) differs on purpose: it discards the held reply and refuses while a request is live."""
     _check_permission(request, "admin")
     body = body or ClearRequest()
     tiers = (body.tier,) if body.tier else TIERS

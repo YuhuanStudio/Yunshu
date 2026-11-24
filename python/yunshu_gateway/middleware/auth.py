@@ -27,12 +27,20 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from yunshu_engine import settings
-from yunshu_gateway import api_keys
 from yunshu_gateway.error_envelope import ANTHROPIC_PATHS, format_error_response
 from yunshu_gateway.local_operator import local_console_route
 from yunshu_gateway.middleware import auth_lockout as lockout
 from yunshu_gateway.middleware.body import BODY_KEY, replay_receive
-from yunshu_gateway.token_compare import tokens_equal
+from yunshu_gateway.security import key_store
+from yunshu_gateway.security.principal import (
+    ADMIN_TOKEN,
+    INTERNAL_HEADER,
+    INTERNAL_KEY_HEADER,
+    INTERNAL_SECRET,
+    AuthFailureError,
+    QuotaExceededError,
+)
+from yunshu_common.token_compare import tokens_equal
 
 logger = logging.getLogger(__name__)
 
@@ -168,10 +176,10 @@ class AuthMiddleware:
         _static = settings.get("YUNSHU_AUTH_TOKEN")
         if _static:
             return True
-        from yunshu_gateway import api_keys
+        from yunshu_gateway.security import key_store
 
         return (
-            api_keys.get_store().has_keys()
+            key_store.get_store().has_keys()
         )  # stored keys switch auth on, like a token
 
     def __init__(self, app):
@@ -201,7 +209,7 @@ class AuthMiddleware:
             await self.app(scope, receive, send)
         finally:
             if not getattr(request.state, "slot_moved", False):
-                api_keys.get_store().release(key_id)
+                key_store.get_store().release(key_id)
 
     async def _admit(self, request: Request) -> tuple[Response | None, str | None]:
         """``(error response, None)`` to refuse, else ``(None, key id whose slot to release or None)``."""
@@ -226,16 +234,16 @@ class AuthMiddleware:
         auth_token = settings.get("YUNSHU_AUTH_TOKEN") or ""
         # A queued job's line (batches) runs as the key that submitted it.
         act_as = (
-            request.headers.get(api_keys.INTERNAL_KEY_HEADER, "")
+            request.headers.get(INTERNAL_KEY_HEADER, "")
             if tokens_equal(
-                request.headers.get(api_keys.INTERNAL_HEADER, ""),
-                api_keys.INTERNAL_SECRET,
+                request.headers.get(INTERNAL_HEADER, ""),
+                INTERNAL_SECRET,
             )
             else ""
         )
-        if act_as == api_keys.ADMIN_TOKEN.name:
+        if act_as == ADMIN_TOKEN.name:
             with contextlib.suppress(Exception):
-                request.state.principal = api_keys.ADMIN_TOKEN
+                request.state.principal = ADMIN_TOKEN
             _stamp_identity(request)
             return None, None
         auth = request.headers.get("Authorization", "")
@@ -283,12 +291,12 @@ class AuthMiddleware:
         if auth_token and token and tokens_equal(token, auth_token):
             lockout.succeeded(request)
             with contextlib.suppress(Exception):
-                request.state.principal = api_keys.ADMIN_TOKEN
+                request.state.principal = ADMIN_TOKEN
             _stamp_identity(request)
             return None, None
 
         # Stored API keys: enabled / expiry, then quotas (429 + Retry-After).
-        store = api_keys.get_store()
+        store = key_store.get_store()
         if store.has_keys():
             try:
                 principal = (
@@ -299,14 +307,14 @@ class AuthMiddleware:
                 # an in-process loopback call rides the slot its outer request already
                 # holds; a queued job's line has no outer request and is admitted
                 internal = not act_as and tokens_equal(
-                    request.headers.get(api_keys.INTERNAL_HEADER, ""),
-                    api_keys.INTERNAL_SECRET,
+                    request.headers.get(INTERNAL_HEADER, ""),
+                    INTERNAL_SECRET,
                 )
                 if not internal:
                     store.admit(principal)
-            except api_keys.AuthFailureError as exc:
+            except AuthFailureError as exc:
                 return _auth_failed(request, str(exc), exc.status), None
-            except api_keys.QuotaExceededError as exc:
+            except QuotaExceededError as exc:
                 return (
                     format_error_response(
                         request.url.path,

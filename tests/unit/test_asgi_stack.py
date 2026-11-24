@@ -9,8 +9,8 @@ from starlette.responses import JSONResponse, StreamingResponse
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
-from yunshu_gateway import api_keys
 from yunshu_gateway.middleware.auth import AuthMiddleware
+from yunshu_gateway.security import key_store
 
 
 def _app(monkeypatch, **env):
@@ -88,9 +88,9 @@ def test_streamed_response_passes_through_every_layer(monkeypatch):
 def store(tmp_path, monkeypatch):
     monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
     monkeypatch.delenv("YUNSHU_AUTH_DISABLED", raising=False)
-    s = api_keys.configure(tmp_path / "keys.json")
+    s = key_store.configure(tmp_path / "keys.json")
     yield s
-    api_keys._store = None
+    key_store._store = None
 
 
 def test_key_slot_is_released_after_the_response_and_after_an_error(store):
@@ -113,7 +113,7 @@ def test_key_slot_is_released_after_the_response_and_after_an_error(store):
             200,
             500,
         )  # never 429: the slot came back
-    assert store._state[rec.id].inflight == 0
+    assert store.ledger._state[rec.id].inflight == 0
 
 
 def test_tavily_body_api_key_is_read_and_the_body_still_reaches_the_route(

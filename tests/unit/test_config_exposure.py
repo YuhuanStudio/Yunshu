@@ -10,9 +10,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from yunshu_engine import settings
-from yunshu_gateway import api_keys
 from yunshu_gateway.middleware.auth import AuthMiddleware
 from yunshu_gateway.routers import yunshu as yunshu_router
+from yunshu_gateway.security import key_store
 
 _CRED_NAME = re.compile(r"_(KEY|TOKEN|SECRET|PASSWORD)$")
 _CRED_DOC = re.compile(r"\b(credentials?|password|secret|bearer (token|key))\b", re.I)
@@ -51,9 +51,9 @@ def test_url_user_info_is_masked(monkeypatch):
 def keystore(tmp_path, monkeypatch):
     monkeypatch.delenv("YUNSHU_AUTH_DISABLED", raising=False)
     monkeypatch.setenv("YUNSHU_AUTH_TOKEN", "tok")
-    s = api_keys.configure(tmp_path / "keys.json")
+    s = key_store.configure(tmp_path / "keys.json")
     yield s
-    api_keys._store = None
+    key_store._store = None
 
 
 def _client() -> TestClient:
@@ -79,8 +79,8 @@ def test_config_read_needs_admin_when_auth_is_on(keystore):
 def test_config_read_stays_open_without_auth(tmp_path, monkeypatch):
     monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
     monkeypatch.delenv("YUNSHU_AUTH_DISABLED", raising=False)
-    api_keys.configure(tmp_path / "keys.json")
+    key_store.configure(tmp_path / "keys.json")
     try:
         assert _client().get("/v1/yunshu/config").status_code == 200
     finally:
-        api_keys._store = None
+        key_store._store = None

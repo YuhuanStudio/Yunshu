@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import asyncio
 
-from yunshu_gateway import api_keys
 from yunshu_gateway.routers import stream_ws
+from yunshu_gateway.security import key_store
+from yunshu_gateway.security.principal import AuthFailureError, Principal
 
 
 class _WS:
@@ -24,14 +25,14 @@ class _Store:
 
     def authenticate(self, secret):
         if secret != "sk-stored":
-            raise api_keys.AuthFailureError(401, "bad")
-        return api_keys.Principal("key", frozenset({"infer"}), "k1", "n")
+            raise AuthFailureError(401, "bad")
+        return Principal("key", frozenset({"infer"}), "k1", "n")
 
 
 def _admit(headers, monkeypatch):
     monkeypatch.delenv("YUNSHU_AUTH_DISABLED", raising=False)
     monkeypatch.setenv("YUNSHU_AUTH_TOKEN", "static-token")
-    monkeypatch.setattr(api_keys, "get_store", lambda: _Store())
+    monkeypatch.setattr(key_store, "get_store", lambda: _Store())
     ws = _WS(headers)
     ok = asyncio.run(stream_ws._admit(ws))
     return ok, ws

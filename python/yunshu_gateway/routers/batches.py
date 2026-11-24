@@ -177,13 +177,17 @@ class BatchJobRunner:
 
     @staticmethod
     def _headers(rec: dict[str, Any]) -> dict[str, str]:
-        from yunshu_gateway import api_keys
+        from yunshu_gateway.security.principal import (
+            INTERNAL_HEADER,
+            INTERNAL_KEY_HEADER,
+            INTERNAL_SECRET,
+        )
 
         h: dict[str, str] = {}
         if rec.get("principal"):
             # Run as the submitting key: its scopes, quotas and token accounting.
-            h[api_keys.INTERNAL_HEADER] = api_keys.INTERNAL_SECRET
-            h[api_keys.INTERNAL_KEY_HEADER] = rec["principal"]
+            h[INTERNAL_HEADER] = INTERNAL_SECRET
+            h[INTERNAL_KEY_HEADER] = rec["principal"]
         elif token := settings.get("YUNSHU_AUTH_TOKEN"):
             # A batch recorded before submitters were (or with auth off).
             h["Authorization"] = f"Bearer {token}"

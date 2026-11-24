@@ -1,4 +1,4 @@
-from yunshu_gateway.token_compare import tokens_equal
+from yunshu_common.token_compare import tokens_equal
 
 
 def test_non_ascii_does_not_raise():

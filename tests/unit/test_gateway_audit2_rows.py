@@ -36,12 +36,12 @@ def test_live_bg_stream_not_evicted():
 def client(tmp_path, monkeypatch):
     monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
     monkeypatch.delenv("YUNSHU_AUTH_DISABLED", raising=False)
-    from yunshu_gateway import api_keys
     from yunshu_gateway.main import create_app
+    from yunshu_gateway.security import key_store
 
-    api_keys.configure(tmp_path / "keys.json")
+    key_store.configure(tmp_path / "keys.json")
     yield TestClient(create_app(), raise_server_exceptions=False)
-    api_keys._store = None
+    key_store._store = None
 
 
 def _poll(c, rid):

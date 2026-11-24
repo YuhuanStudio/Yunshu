@@ -5,10 +5,11 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from yunshu_gateway import api_keys, file_refs, files_store
+from yunshu_gateway import file_refs, files_store
 from yunshu_gateway.middleware.auth import AuthMiddleware
 from yunshu_gateway.routers import conversations as conv_router
 from yunshu_gateway.routers import files as files_router
+from yunshu_gateway.security import key_store
 
 
 @pytest.fixture
@@ -18,7 +19,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("YUNSHU_FILES_DIR", str(tmp_path / "files"))
     monkeypatch.setenv("YUNSHU_CONVERSATIONS_DIR", str(tmp_path / "conv"))
     files_store.reset_store()
-    store = api_keys.configure(tmp_path / "keys.json")
+    store = key_store.configure(tmp_path / "keys.json")
     app = FastAPI()
     app.add_middleware(AuthMiddleware)
     app.include_router(files_router.router, prefix="/v1")
@@ -27,7 +28,7 @@ def env(tmp_path, monkeypatch):
     _, b = store.create("b", scopes=["infer"])
     _, adm = store.create("adm", scopes=["infer", "admin"])
     yield TestClient(app), {"a": a, "b": b, "adm": adm, "tok": "tok"}
-    api_keys._store = None
+    key_store._store = None
     files_store.reset_store()
 
 
@@ -86,9 +87,7 @@ def test_file_references_in_a_request_respect_ownership(env):
         assert "file_data" in file_refs.resolve_file_refs([block])[0]
     with files_store.file_access("key:other", True):  # admin
         assert "file_data" in file_refs.resolve_file_refs([block])[0]
-    assert (
-        "file_data" in file_refs.resolve_file_refs([block])[0]
-    )  # no request context
+    assert "file_data" in file_refs.resolve_file_refs([block])[0]  # no request context
 
 
 def test_conversations_are_per_key(env):

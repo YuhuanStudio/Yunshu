@@ -58,8 +58,13 @@ async def cache_entries(request: Request) -> dict:
 
 
 @router.post("/yunshu/cache/clear", response_model=CacheClear)
-async def clear_cache(request: Request) -> dict:
-    """Clear idle loaded models' resident APC; persistent SSD files remain usable."""
+async def clear_resident_apc(request: Request) -> dict:
+    """Resident clear (console): empty every loaded model's in-memory APC; persistent SSD files remain usable.
+
+    Contract: every engine must be proven idle (409 otherwise, after a short settle that also stops parked retries);
+    the held reply is DISCARDED, not stored, and the warm in-flight work is cleared so nothing refills the cache. The
+    tier clear in ``admin_cache.py`` (``clear_apc_tiers``) differs on purpose: it releases and stores the held reply
+    and needs no idle proof."""
     import asyncio
 
     from yunshu_engine.mlx_executor import get_mlx_executor

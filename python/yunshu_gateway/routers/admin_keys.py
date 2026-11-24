@@ -8,8 +8,8 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
-from .. import api_keys
 from ..auth_guard import check_permission as _check_permission
+from ..security import key_store
 
 router = APIRouter(tags=["yunshu-keys"])
 
@@ -23,12 +23,12 @@ class KeyCreate(BaseModel):
     expires: float | None = None  # epoch seconds
 
 
-def _admin(request: Request) -> api_keys.KeyStore:
+def _admin(request: Request) -> key_store.KeyStore:
     _check_permission(request, "admin")
-    return api_keys.get_store()
+    return key_store.get_store()
 
 
-def _get(store: api_keys.KeyStore, key_id: str) -> api_keys.KeyRecord:
+def _get(store: key_store.KeyStore, key_id: str) -> key_store.KeyRecord:
     rec = store._keys.get(key_id)
     if rec is None:
         raise HTTPException(status_code=404, detail=f"API key '{key_id}' not found")

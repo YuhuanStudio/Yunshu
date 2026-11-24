@@ -30,9 +30,9 @@ async def effective_config(
     This is operator configuration (paths, endpoints, which tools are on), so when
     auth is configured it needs the ``admin`` scope: a managed key with only
     ``infer`` gets 403. With no auth configured it stays readable like inference."""
-    from yunshu_gateway import api_keys
+    from yunshu_gateway.security import key_store
 
-    auth_on = bool(_settings_auth_token()) or api_keys.get_store().has_keys()
+    auth_on = bool(_settings_auth_token()) or key_store.get_store().has_keys()
     _check_permission(request, "admin" if auth_on else "can_infer")
     from yunshu_engine import settings as _settings
 

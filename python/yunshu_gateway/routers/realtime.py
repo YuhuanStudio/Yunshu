@@ -1152,12 +1152,13 @@ class RealtimeSession:
         slot until ``_settle_key``); on refusal send the error event and return False."""
         if not self._key_id:
             return True
-        from .. import api_keys
+        from ..security import key_store
+        from ..security.principal import AuthFailureError, QuotaExceededError
 
-        store = api_keys.get_store()
+        store = key_store.get_store()
         try:
             store.admit(store.principal_by_id(self._key_id))
-        except api_keys.QuotaExceededError as exc:
+        except QuotaExceededError as exc:
             await self.send_event(
                 _event(
                     RealtimeEvent.ERROR,
@@ -1169,7 +1170,7 @@ class RealtimeSession:
                 )
             )
             return False
-        except api_keys.AuthFailureError as exc:
+        except AuthFailureError as exc:
             await self.send_event(
                 _event(
                     RealtimeEvent.ERROR,
@@ -1184,9 +1185,9 @@ class RealtimeSession:
         return True
 
     def _settle_key(self) -> None:
-        from .. import api_keys
+        from ..security import key_store
 
-        store = api_keys.get_store()
+        store = key_store.get_store()
         store.release(self._key_id)
         store.account(self._key_id, *self._last_usage)
 
@@ -4137,12 +4138,12 @@ async def realtime_endpoint(ws: WebSocket):
                 await ws.close(code=1008)
                 return
 
-    from yunshu_gateway import api_keys
+    from yunshu_gateway.security import key_store
 
     auth_token = settings.get("YUNSHU_AUTH_TOKEN")
     secret = None
     principal = None
-    if (auth_token or api_keys.get_store().has_keys()) and not settings.get_bool(
+    if (auth_token or key_store.get_store().has_keys()) and not settings.get_bool(
         "YUNSHU_AUTH_DISABLED"
     ):
         token = ws.headers.get("authorization", "").removeprefix("Bearer ").strip()
@@ -4155,7 +4156,7 @@ async def realtime_endpoint(ws: WebSocket):
         if not token:
             token = ws.query_params.get("token") or ""
         # A static token or an API key with inference rights, else an ephemeral realtime secret.
-        principal = api_keys.principal_for(token, auth_token)
+        principal = key_store.principal_for(token, auth_token)
         if principal is None or not ({"infer", "admin"} & principal.scopes):
             secret = realtime_secrets.lookup(token)
             if secret is None:

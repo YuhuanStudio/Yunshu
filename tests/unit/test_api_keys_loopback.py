@@ -7,8 +7,14 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from yunshu_gateway import api_keys
 from yunshu_gateway.routers import ollama
+from yunshu_gateway.security import key_store
+from yunshu_gateway.security.principal import (
+    INTERNAL_HEADER,
+    INTERNAL_KEY_HEADER,
+    INTERNAL_SECRET,
+    Principal,
+)
 
 from .test_api_keys import H, make_app
 
@@ -17,14 +23,14 @@ from .test_api_keys import H, make_app
 def _store(tmp_path, monkeypatch):
     monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
     monkeypatch.delenv("YUNSHU_AUTH_DISABLED", raising=False)
-    s = api_keys.configure(tmp_path / "keys.json")
+    s = key_store.configure(tmp_path / "keys.json")
     yield s
-    api_keys._store = None
+    key_store._store = None
 
 
 def _outer_holds_slot(store):
     rec, sec = store.create("c", quotas={"max_concurrent": 1})
-    store.admit(api_keys.Principal("key", frozenset({"infer"}), rec.id))
+    store.admit(Principal("key", frozenset({"infer"}), rec.id))
     return sec
 
 
@@ -32,21 +38,21 @@ def test_loopback_header_bypasses_concurrency_slot(store):
     sec = _outer_holds_slot(store)
     c = TestClient(make_app())
     assert c.post("/v1/chat/completions", headers=H(sec)).status_code == 429
-    h = {**H(sec), api_keys.INTERNAL_HEADER: api_keys.INTERNAL_SECRET}
+    h = {**H(sec), INTERNAL_HEADER: INTERNAL_SECRET}
     assert c.post("/v1/chat/completions", headers=h).status_code == 200
 
 
 def test_wrong_internal_secret_does_not_bypass(store):
     sec = _outer_holds_slot(store)
     c = TestClient(make_app())
-    h = {**H(sec), api_keys.INTERNAL_HEADER: "guess"}
+    h = {**H(sec), INTERNAL_HEADER: "guess"}
     assert c.post("/v1/chat/completions", headers=h).status_code == 429
 
 
 def test_internal_header_still_needs_a_valid_key(store):
     _outer_holds_slot(store)
     c = TestClient(make_app())
-    h = {**H("sk-bogus"), api_keys.INTERNAL_HEADER: api_keys.INTERNAL_SECRET}
+    h = {**H("sk-bogus"), INTERNAL_HEADER: INTERNAL_SECRET}
     assert c.post("/v1/chat/completions", headers=h).status_code == 401
 
 
@@ -58,7 +64,7 @@ def test_ollama_loopback_client_marks_itself_internal():
         scope={"server": ("127.0.0.1", 18990)},
     )
     c = ollama._client(req)
-    assert c.headers[api_keys.INTERNAL_HEADER] == api_keys.INTERNAL_SECRET
+    assert c.headers[INTERNAL_HEADER] == INTERNAL_SECRET
 
 
 def _batch_app(monkeypatch, tmp_path):
@@ -128,8 +134,8 @@ def test_batch_lines_run_as_and_are_counted_to_the_submitting_key(
     batch = files_store.get_store().load_batch(bid)
     assert batch["status"] == "completed" and batch["counts"]["succeeded"] == 3, batch
     # upload + create + three lines, all on this key
-    assert store._state[rec.id].req_sum == 5
-    assert store._state[rec.id].inflight == 0
+    assert store.ledger._state[rec.id].req_sum == 5
+    assert store.ledger._state[rec.id].inflight == 0
 
 
 def test_batch_lines_respect_the_submitting_keys_daily_quota(
@@ -148,5 +154,5 @@ def test_batch_lines_respect_the_submitting_keys_daily_quota(
 def test_act_as_header_needs_the_internal_secret(store):
     rec, _ = store.create("victim")
     c = TestClient(make_app())
-    h = {api_keys.INTERNAL_HEADER: "guess", api_keys.INTERNAL_KEY_HEADER: rec.id}
+    h = {INTERNAL_HEADER: "guess", INTERNAL_KEY_HEADER: rec.id}
     assert c.post("/v1/chat/completions", headers=h).status_code == 401

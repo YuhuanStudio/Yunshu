@@ -1431,10 +1431,10 @@ async def _start_background_response(req: ResponsesRequest, request: Request):
             await _generate()
         finally:
             if key_id:
-                from .. import api_keys
+                from ..security import key_store
 
                 usage = (_get_stored_response(response_id) or {}).get("usage") or {}
-                store = api_keys.get_store()
+                store = key_store.get_store()
                 store.release(key_id)
                 store.account(
                     key_id,
