@@ -19,6 +19,21 @@ _STOCK_QL_CALL = nn.QuantizedLinear.__call__
 
 
 @pytest.fixture(autouse=True)
+def _no_stale_patch_records():
+    """A test that installs a kernel over a FAKE stock function (attn_prefill._install over a "stock" string) must uninstall it before its
+    monkeypatch is undone: the kernel's PatchSet otherwise keeps the fake as "the value to restore", and the next uninstall / restore_all in
+    that xdist worker puts the string back on the real mlx_vlm module (qwen3_5 attention: 'str' object has no attribute 'transpose')."""
+    from yunshu_engine.kernels import attn_prefill
+
+    yield
+    leaked = len(attn_prefill._PATCHES)
+    attn_prefill._PATCHES.restore()  # never let one test's leak reach the next
+    assert leaked == 0, (
+        f"attn_prefill's PatchSet kept {leaked} record(s) of a fake stock function"
+    )
+
+
+@pytest.fixture(autouse=True)
 def _fresh_counters():
     fallbacks.reset()
     yield
@@ -53,7 +68,7 @@ def test_lane_linear_nax_prefill_shape_is_counted(monkeypatch):
     assert _count("nax_prefill_shape") == 1
 
 
-def test_attn_prefill_shape_skip_is_counted(monkeypatch):
+def test_attn_prefill_shape_skip_is_counted(monkeypatch, request):
     from mlx_vlm.models.qwen3_5 import language as lang
 
     from yunshu_engine.kernels import attn_prefill
@@ -70,6 +85,9 @@ def test_attn_prefill_shape_skip_is_counted(monkeypatch):
     monkeypatch.setitem(attn_prefill._STATE, "installed", False)
     monkeypatch.setitem(attn_prefill._STATE, "stock_fn", None)  # restored at teardown
     attn_prefill._install()  # wraps the fake stock; the wrapper is what the test calls
+    request.addfinalizer(
+        attn_prefill.uninstall
+    )  # runs before monkeypatch puts the real function back (LIFO)
     monkeypatch.setitem(attn_prefill._STATE, "enabled", True)
     # head width 128 is not the 256 the kernel takes: a 1024-row prefill skip
     q = mx.zeros((1, 24, 1024, 128), dtype=mx.bfloat16)
