@@ -75,7 +75,7 @@ def test_plain_multiturn_assistant_text_preserved():
 
 
 def test_production_filter_strips_only_system():
-    src = inspect.getsource(R.create_response)
+    src = inspect.getsource(R._prepare_response) + inspect.getsource(R.create_response)
     code = "\n".join(ln.split("#", 1)[0] for ln in src.splitlines())
     # the fix: snapshot strips only system, not assistant
     assert 'if m.get("role") != "system"' in code

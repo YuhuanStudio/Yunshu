@@ -36,7 +36,12 @@ class Round:
     meta: RoundMeta | None = None
     response: Any = None
     _close: Callable[[], None] = field(default=lambda: None, repr=False)
+    _complete: Callable[[], None] = field(default=lambda: None, repr=False)
     _closed: bool = field(default=False, repr=False)
+
+    def complete(self) -> None:
+        """After the encoder's ``finish``: store the response and record metrics (rounds that have nothing to do ignore it)."""
+        self._complete()
 
     async def aclose(self) -> None:
         """``close()`` after closing the engine stream (an abandoned or cancelled stream stops its generation)."""

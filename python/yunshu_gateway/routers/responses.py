@@ -19,6 +19,7 @@ import threading
 import time
 import uuid
 from collections import OrderedDict
+from dataclasses import dataclass
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
@@ -49,6 +50,7 @@ from ..usage_shapes import responses_usage
 from ..wire.errors import openai_error
 from ..wire.parsers.responses import parse as _parse_responses
 from ..wire.pipeline import OutputEvents
+from ..wire.rounds import Round, RoundMeta
 from ..wire.request import to_engine_kwargs
 
 logger = logging.getLogger(__name__)
@@ -561,8 +563,9 @@ from ..server_tools.responses_loop import (
     has_server_tools_responses,
     input_item_to_messages,
 )
-from ..streaming import (
-    ClosingStreamingResponse,
+from ..streaming import ClosingStreamingResponse, run_with_disconnect_guard
+from ..wire.encoders.responses import (
+    ResponsesEncoder,
     format_responses_completed,
     format_responses_content_part_added,
     format_responses_content_part_done,
@@ -574,7 +577,7 @@ from ..streaming import (
     format_responses_output_item_done,
     format_responses_text_delta,
     format_responses_text_done,
-    run_with_disconnect_guard,
+    to_sse,
 )
 from .chat import (
     _format_chat_logprobs,
@@ -1707,9 +1710,25 @@ def _apply_previous_response_chain(req, messages: list[dict], request) -> list[d
     return messages
 
 
-@router.post("/responses", response_model=None)
-async def create_response(req: ResponsesRequest, request: Request):
-    """OpenAI Responses API endpoint."""
+@dataclass
+class _PreparedResponse:
+    engine: Any
+    req: ResponsesRequest
+    messages: list
+    response_id: str
+    json_schema: Any
+    loaded_adapter: Any
+    own_input_messages: Any
+    logit_bias: Any
+    resp_tool_prefill: str
+    tok: Any
+    slog: Any
+    trace_id: Any
+    tracer: Any
+
+
+async def _prepare_response(req: ResponsesRequest, request: Request):
+    """Everything before generation: a ``_PreparedResponse``, or the response that answers the request early."""
     from yunshu_engine.decode_tail_policy import chat_echoes_reasoning, set_request_echo
 
     from ..sampling_defaults import resolve_sampling
@@ -1736,7 +1755,7 @@ async def create_response(req: ResponsesRequest, request: Request):
     if needs_state(req):
         # conversation / compaction items / auto compaction: rewrite the request, re-enter here
         return await run_stateful_response(req, request, create_response)
-    from ..streaming import RESPONSES_ECHO
+    from ..wire.encoders.responses import RESPONSES_ECHO
 
     RESPONSES_ECHO.set(_config_echo(req))
     if isinstance(req.input, list):
@@ -2067,12 +2086,41 @@ async def create_response(req: ResponsesRequest, request: Request):
         response_id = f"resp-{uuid.uuid4().hex[:24]}"
 
     # LoRA adapter lifecycle
-    from .chat import _apply_lora_adapter, _release_lora_adapter
+    from .chat import _apply_lora_adapter
 
     loaded_adapter = _apply_lora_adapter(engine, req.lora_adapter)
+    return _PreparedResponse(
+        engine=engine,
+        req=req,
+        messages=messages,
+        response_id=response_id,
+        json_schema=json_schema,
+        loaded_adapter=loaded_adapter,
+        own_input_messages=_own_input_messages,
+        logit_bias=_logit_bias,
+        resp_tool_prefill=_resp_tool_prefill,
+        tok=_tok,
+        slog=slog,
+        trace_id=trace_id,
+        tracer=tracer,
+    )
 
-    # Streaming: must return before the try/finally releases LoRA.
-    # LoRA lifecycle is managed inside _stream_response's finally block.
+
+@router.post("/responses", response_model=None)
+async def create_response(req: ResponsesRequest, request: Request):
+    """OpenAI Responses API endpoint."""
+    prepared = await _prepare_response(req, request)
+    if not isinstance(prepared, _PreparedResponse):
+        return prepared
+    engine, req, messages = prepared.engine, prepared.req, prepared.messages
+    response_id, json_schema = prepared.response_id, prepared.json_schema
+    loaded_adapter = prepared.loaded_adapter
+    _own_input_messages = prepared.own_input_messages
+    _logit_bias, _resp_tool_prefill = prepared.logit_bias, prepared.resp_tool_prefill
+    _tok, slog = prepared.tok, prepared.slog
+    trace_id, tracer = prepared.trace_id, prepared.tracer
+    from .chat import _release_lora_adapter
+
     if req.stream:
         if req.n > 1:
             _release_lora_adapter(engine, loaded_adapter)
@@ -2396,6 +2444,188 @@ async def create_response(req: ResponsesRequest, request: Request):
                 _ns_tracker.unregister(response_id)
 
 
+def _open_response_stream(
+    engine,
+    req,
+    messages,
+    response_id,
+    json_schema,
+    loaded_adapter=None,
+    request=None,
+    own_input_messages=None,
+) -> Round:
+    """A prepared streaming Responses round: the pipeline events and the encoder of one response, the
+    request registered with the tracker. ``complete()`` stores the response and records metrics after
+    ``encoder.finish``; ``close()`` releases the LoRA adapter and the tracker entry (and records the
+    metrics when ``complete`` never ran)."""
+    from .chat import _release_lora_adapter
+
+    _logit_bias = _normalized_logit_bias(req)
+    creq = _parse_responses(
+        req, engine, json_schema=json_schema, logit_bias=_logit_bias
+    )
+    # Register with request tracker for cancellation support.
+    # Use the public response_id so POST /v1/responses/{id}/cancel can
+    # signal this generation.
+    _stream_id = response_id
+    _tracker = None
+    _tracker_gen = None
+    try:
+        from yunshu_engine.request_tracker import get_request_tracker
+
+        _tracker = get_request_tracker()
+        _tracker_gen = _tracker.register(_stream_id, req.model or "")
+    except Exception:
+        _tracker = None
+
+    _cancel_evt = _tracker_gen.cancel_event if _tracker_gen is not None else None
+    _honor_stored_cancel(response_id, _tracker_gen)
+
+    # hold back tool-call markup from response.output_text.delta: streamed tokens go through a
+    # ToolCallStreamer (as on chat) so the delta stream stays clean; the encoder keeps the RAW text
+    # (used for end-of-stream tool extraction).
+    _resp_tool_streamer = None
+    if req.tools:
+        from yunshu_engine.tool_call_streamer import ToolCallStreamer
+
+        _tc_forced = (
+            req.tool_choice.get("name") if isinstance(req.tool_choice, dict) else None
+        )
+        from yunshu_engine.tool_format import tool_formats
+
+        _resp_tool_streamer = ToolCallStreamer(
+            tool_formats(engine),
+            forced_tool_name=_tc_forced,
+            allow_parallel=req.parallel_tool_calls,
+            max_calls=req.max_tool_calls,
+            tools=req.tools,
+        )
+
+    _tok = getattr(engine, "_tokenizer", None)
+
+    def _resolve_calls(text, finish_reason):
+        """The end-of-stream tool calls and the visible text (a forced choice with no call fails)."""
+        tool_calls = None
+        clean_text = text
+        if req.tools:
+            from yunshu_engine.tool_format import parse_tool_output, tool_formats
+
+            # with a ToolCallStreamer, its flush() already recorded this response's outcome
+            tool_calls, _clean = parse_tool_output(
+                text,
+                tool_formats(engine),
+                req.tools,
+                record=_resp_tool_streamer is None,
+            )
+            if tool_calls:
+                clean_text = _clean
+                tool_calls = _enforce_tool_choice(req, tool_calls)
+        _require_forced_call(req, tool_calls, finish_reason)
+        return tool_calls, clean_text
+
+    def _logprobs_of(ev):
+        if not req.logprobs:
+            return None
+        _flp = _format_chat_logprobs(
+            ev.logprobs, tokenizer=_tok, top_logprobs=req.top_logprobs
+        )
+        return _flp.get("content", []) if _flp else None
+
+    enc = ResponsesEncoder(
+        response_id=response_id,
+        model=req.model,
+        resolve_calls=_resolve_calls,
+        format_logprobs=_logprobs_of,
+        seal=lambda text: _seal_extra(req, text),
+        cancelled=lambda: _cancel_evt is not None and _cancel_evt.is_set(),
+        truncated=_TRUNCATED_FINISH,
+    )
+    events = OutputEvents(
+        engine.generate_stream(
+            prompt=messages,
+            **to_engine_kwargs(
+                creq, cancel_event=_cancel_evt, lora_adapter=loaded_adapter
+            ),
+        ),
+        tool_streamer=_resp_tool_streamer,
+        count_tokens=(lambda t: len(_tok.encode(t))) if _tok else None,
+        stop=req.stop,
+        drop_tool_calls=req.tool_choice == "none",
+    )
+    _done = {"recorded": False}
+
+    def _complete() -> None:
+        # Persist final response when the client requested storage. Mirrors the non-streaming path
+        # so GET /v1/responses/{id} succeeds. A cancel (POST .../cancel) already persisted the
+        # terminal "cancelled"; the generation ending afterwards must not overwrite it.
+        _prior_stream = _get_stored_response(response_id)
+        if getattr(req, "store", None) and not (
+            _prior_stream is not None and _prior_stream.get("status") == "cancelled"
+        ):
+            _usage_dict: dict = responses_usage(
+                enc.prompt_tokens,
+                enc.completion_tokens,
+                enc.reasoning_tokens,
+                enc.cached_tokens,
+            )
+            try:
+                _store_response(
+                    response_id,
+                    {
+                        "id": response_id,
+                        "object": "response",
+                        **_config_echo(req),
+                        "created_at": int(time.time()),
+                        "completed_at": int(time.time()),
+                        "model": req.model,
+                        "status": enc.terminal_status,
+                        "output": enc.final_output,
+                        "metadata": req.metadata,
+                        "usage": _usage_dict,
+                        # Stash the raw input + predecessor id so previous_response_id
+                        # chaining can rebuild the full conversation on follow-up.
+                        "_input_messages": (
+                            own_input_messages
+                            if own_input_messages is not None
+                            else [
+                                m
+                                for m in messages
+                                if m.get("role") not in ("assistant", "system")
+                            ]
+                        ),
+                        "previous_response_id": req.previous_response_id,
+                        "_owner": _resolve_owner(request)
+                        if request is not None
+                        else "",
+                    },
+                )
+            except Exception:
+                logger.debug("failed to store streaming response", exc_info=True)
+        # completion_tokens already includes reasoning tokens (a subset detail).
+        _record_metrics(enc.prompt_tokens, enc.completion_tokens)
+        _done["recorded"] = True
+
+    def _close() -> None:
+        if _tracker is not None:
+            with contextlib.suppress(Exception):
+                _tracker.unregister(_stream_id)
+        if loaded_adapter is not None:
+            _release_lora_adapter(engine, loaded_adapter)
+        if not _done["recorded"] and (
+            enc.prompt_tokens > 0 or enc.completion_tokens > 0
+        ):
+            with contextlib.suppress(Exception):
+                _record_metrics(enc.prompt_tokens, enc.completion_tokens)
+
+    return Round(
+        events=events,
+        encoder=enc,
+        meta=RoundMeta(req.model, response_id, _cancel_evt),
+        _close=_close,
+        _complete=_complete,
+    )
+
+
 async def _stream_response(
     engine,
     req,
@@ -2422,660 +2652,29 @@ async def _stream_response(
     reaching this function.
     """
     from ..streaming import with_sse_keepalive
-    from .chat import _release_lora_adapter
 
-    _logit_bias = _normalized_logit_bias(req)
-    creq = _parse_responses(
-        req, engine, json_schema=json_schema, logit_bias=_logit_bias
+    rnd = _open_response_stream(
+        engine,
+        req,
+        messages,
+        response_id,
+        json_schema,
+        loaded_adapter,
+        request,
+        own_input_messages,
     )
-    prompt_tok = 0
-    completion_tok = 0
-    reasoning_tok = 0
-    cached_tok = 0
-
-    # Register with request tracker for cancellation support.
-    # Use the public response_id so POST /v1/responses/{id}/cancel can
-    # signal this generation.
-    _stream_id = response_id
-    _tracker = None
-    _tracker_gen = None
-    try:
-        from yunshu_engine.request_tracker import get_request_tracker
-
-        _tracker = get_request_tracker()
-        _tracker_gen = _tracker.register(_stream_id, req.model or "")
-    except Exception:
-        _tracker = None
-
-    _cancel_evt = _tracker_gen.cancel_event if _tracker_gen is not None else None
-    _honor_stored_cancel(response_id, _tracker_gen)
-
-    # IDs for the output message and sequence numbering
-    msg_id = f"msg-{uuid.uuid4().hex[:24]}"
-    _seq = 0
-    accumulated_text = ""
-    accumulated_thinking = ""
-
-    # hold back tool-call markup from response.output_text.delta. Previously every
-    # non-reasoning token was emitted verbatim as a delta — raw <tool_call>…</tool_call> /
-    # ChatML markup leaked into the streamed visible text, while only the terminal .done
-    # carried the cleaned text (markup-stripped). The chat router already routes streamed
-    # tokens through a ToolCallStreamer; mirror that here so the delta stream stays clean.
-    # accumulated_text still keeps the RAW text (used for end-of-stream tool extraction).
-    _resp_tool_streamer = None
-    if req.tools:
-        from yunshu_engine.tool_call_streamer import ToolCallStreamer
-
-        _tc_forced = (
-            req.tool_choice.get("name") if isinstance(req.tool_choice, dict) else None
-        )
-        from yunshu_engine.tool_format import tool_formats
-
-        _resp_tool_streamer = ToolCallStreamer(
-            tool_formats(engine),
-            forced_tool_name=_tc_forced,
-            allow_parallel=req.parallel_tool_calls,
-            max_calls=req.max_tool_calls,
-            tools=req.tools,
-        )
-
-    def _next_seq():
-        nonlocal _seq
-        _seq += 1
-        return _seq
-
-    _metrics_recorded = False
-    _stream_last_finish_reason = None
-    _content_part_added = False
-    _output_item_added = False
-    _lead_ws: list[str] = []
-    # reasoning is a SEPARATE output item (OpenAI Responses spec: type=reasoning,
-    # rs_ id, output_index 0) PRECEDING the message (output_index 1 when reasoning present).
-    # The message's output_item.added/content_part.added are therefore emitted LAZILY (once
-    # we know whether reasoning came first) instead of unconditionally up front. These
-    # flags live in the OUTER scope so the error/incomplete close paths can read them.
-    _reasoning_item_added = False
-    _reasoning_done_emitted = False
-    _msg_idx = 0
-    _rs_id = f"rs-{uuid.uuid4().hex[:24]}"
+    enc, events, _cancel_evt = rnd.encoder, rnd.events, rnd.meta.cancel_event
     try:
 
         async def _token_source():
-            nonlocal \
-                prompt_tok, \
-                completion_tok, \
-                reasoning_tok, \
-                cached_tok, \
-                accumulated_text, \
-                accumulated_thinking, \
-                _metrics_recorded, \
-                _stream_last_finish_reason, \
-                _content_part_added, \
-                _output_item_added, \
-                _reasoning_item_added, \
-                _reasoning_done_emitted, \
-                _msg_idx
-            last_finish_reason = None
-
-            # ── Lifecycle: response.created ──
-            yield format_responses_created(response_id, req.model, seq=_next_seq())
-
-            # ── Lifecycle: response.in_progress ──
-            yield format_responses_in_progress(response_id, req.model, seq=_next_seq())
-
-            # NOTE : no unconditional output_item.added here — the message item is
-            # opened lazily by _ensure_msg_item() on the first non-reasoning token (or at
-            # close), so a leading reasoning item can take output_index 0.
-
-            def _ensure_reasoning_item():
-                """Open the reasoning output item once (output_index 0)."""
-                nonlocal _reasoning_item_added
-                if _reasoning_item_added:
-                    return
-                _reasoning_item_added = True
-                yield format_responses_output_item_added(
-                    response_id,
-                    req.model,
-                    item_id=_rs_id,
-                    output_index=0,
-                    seq=_next_seq(),
-                    item_type="reasoning",
-                )
-                yield (
-                    "event: response.reasoning_summary_part.added\ndata: "
-                    + json.dumps(
-                        {
-                            "type": "response.reasoning_summary_part.added",
-                            "item_id": _rs_id,
-                            "output_index": 0,
-                            "summary_index": 0,
-                            "part": {"type": "summary_text", "text": ""},
-                            "sequence_number": _next_seq(),
-                        }
-                    )
-                    + "\n\n"
-                )
-
-            def _close_reasoning_part():
-                """Close the reasoning item once: summary text.done + part.done +
-                output_item.done (reads accumulated_thinking at iteration time)."""
-                nonlocal _reasoning_done_emitted
-                if _reasoning_done_emitted or not _reasoning_item_added:
-                    return
-                _reasoning_done_emitted = True
-                yield (
-                    "event: response.reasoning_summary_text.done\ndata: "
-                    + json.dumps(
-                        {
-                            "type": "response.reasoning_summary_text.done",
-                            "item_id": _rs_id,
-                            "output_index": 0,
-                            "summary_index": 0,
-                            "text": accumulated_thinking,
-                            "sequence_number": _next_seq(),
-                        }
-                    )
-                    + "\n\n"
-                )
-                yield (
-                    "event: response.reasoning_summary_part.done\ndata: "
-                    + json.dumps(
-                        {
-                            "type": "response.reasoning_summary_part.done",
-                            "item_id": _rs_id,
-                            "output_index": 0,
-                            "summary_index": 0,
-                            "part": {
-                                "type": "summary_text",
-                                "text": accumulated_thinking,
-                            },
-                            "sequence_number": _next_seq(),
-                        }
-                    )
-                    + "\n\n"
-                )
-                yield (
-                    "event: response.output_item.done\ndata: "
-                    + json.dumps(
-                        {
-                            "type": "response.output_item.done",
-                            "output_index": 0,
-                            "item": {
-                                "type": "reasoning",
-                                "id": _rs_id,
-                                "summary": [
-                                    {
-                                        "type": "summary_text",
-                                        "text": accumulated_thinking,
-                                    }
-                                ],
-                                **_seal_extra(req, accumulated_thinking),
-                                "status": "completed",
-                            },
-                            "sequence_number": _next_seq(),
-                        }
-                    )
-                    + "\n\n"
-                )
-
-            def _ensure_msg_item():
-                """Open the message output item once, at _msg_idx (1 if a reasoning item
-                precedes it, else 0)."""
-                nonlocal _output_item_added, _content_part_added, _msg_idx
-                if _output_item_added:
-                    return
-                _msg_idx = 1 if _reasoning_item_added else 0
-                _output_item_added = True
-                yield format_responses_output_item_added(
-                    response_id,
-                    req.model,
-                    item_id=msg_id,
-                    output_index=_msg_idx,
-                    seq=_next_seq(),
-                )
-                yield format_responses_content_part_added(
-                    item_id=msg_id,
-                    output_index=_msg_idx,
-                    content_index=0,
-                    seq=_next_seq(),
-                )
-                _content_part_added = True
-
-            def _emit_reasoning(token_text):
-                """Lazily open the reasoning item and yield its delta (output_index 0)."""
-                if not token_text:
-                    return
-                yield from _ensure_reasoning_item()
-                yield (
-                    "event: response.reasoning_summary_text.delta\ndata: "
-                    + json.dumps(
-                        {
-                            "type": "response.reasoning_summary_text.delta",
-                            "item_id": _rs_id,
-                            "output_index": 0,
-                            "summary_index": 0,
-                            "delta": token_text,
-                            "sequence_number": _next_seq(),
-                        }
-                    )
-                    + "\n\n"
-                )
-
-            def _emit_text(token_text, lp=None, *, streamed=False):
-                """Yield a visible-text delta, closing the reasoning item first. A streamed
-                piece (released by the tool streamer) holds leading whitespace back until real
-                text opens the message item, so a reply that is only a call never opens one;
-                logprobs are dropped on that path (the text no longer aligns with its token)."""
-                if not token_text:
-                    return
-                if streamed:
-                    if not _output_item_added and not token_text.strip():
-                        _lead_ws.append(token_text)
-                        return
-                    for _ev in _ensure_msg_item():
-                        yield _ev
-                    yield format_responses_text_delta(
-                        delta="".join(_lead_ws) + token_text,
-                        item_id=msg_id,
-                        output_index=_msg_idx,
-                        content_index=0,
-                        logprobs=None,
-                        seq=_next_seq(),
-                    )
-                    _lead_ws.clear()
-                else:
-                    for _ev in _ensure_msg_item():
-                        yield _ev
-                    yield format_responses_text_delta(
-                        delta=token_text,
-                        item_id=msg_id,
-                        output_index=_msg_idx,
-                        content_index=0,
-                        logprobs=lp,
-                        seq=_next_seq(),
-                    )
-
-            _tok = getattr(engine, "_tokenizer", None)
-
-            def _sync(st):
-                nonlocal \
-                    prompt_tok, \
-                    completion_tok, \
-                    reasoning_tok, \
-                    cached_tok, \
-                    accumulated_text, \
-                    accumulated_thinking
-                prompt_tok = st.prompt_tokens or prompt_tok
-                completion_tok = st.completion_tokens
-                reasoning_tok = st.reasoning_tokens or reasoning_tok
-                cached_tok = st.cached_tokens
-                accumulated_text = st.text
-                accumulated_thinking = st.thinking
-
-            events = OutputEvents(
-                engine.generate_stream(
-                    prompt=messages,
-                    **to_engine_kwargs(
-                        creq, cancel_event=_cancel_evt, lora_adapter=loaded_adapter
-                    ),
-                ),
-                tool_streamer=_resp_tool_streamer,
-                count_tokens=(lambda t: len(_tok.encode(t))) if _tok else None,
-                stop=req.stop,
-                drop_tool_calls=req.tool_choice == "none",
-            )
+            for _d in enc.start():
+                yield to_sse(_d)
             async for ev in events:
-                _sync(events.state)
-                if ev.kind == "reasoning":
-                    for _ev in _emit_reasoning(ev.text):
-                        yield _ev
-                elif ev.kind == "token":
-                    # visible text closes the reasoning item, even when the streamer holds it
-                    for _ev in _close_reasoning_part():
-                        yield _ev
-                elif ev.kind == "text" and ev.flushed:
-                    # text the streamer held back that turned out to be plain text
-                    if ev.text:
-                        for _ev in _close_reasoning_part():
-                            yield _ev
-                        for _ev in _ensure_msg_item():
-                            yield _ev
-                        yield format_responses_text_delta(
-                            delta="".join(_lead_ws) + ev.text,
-                            item_id=msg_id,
-                            output_index=_msg_idx,
-                            content_index=0,
-                            logprobs=None,
-                            seq=_next_seq(),
-                        )
-                        _lead_ws.clear()
-                elif ev.kind == "text":
-                    if not ev.text:
-                        continue
-                    for _ev in _close_reasoning_part():
-                        yield _ev
-                    lp = None
-                    if req.logprobs and not ev.via_tool:
-                        _flp = _format_chat_logprobs(
-                            ev.logprobs, tokenizer=_tok, top_logprobs=req.top_logprobs
-                        )
-                        lp = _flp.get("content", []) if _flp else None
-                    for _ev in _emit_text(ev.text, lp, streamed=ev.via_tool):
-                        yield _ev
-            _sync(events.state)
-            last_finish_reason = events.state.finish_reason
-
-            # Close the reasoning item if it never saw a following text token (all-reasoning
-            # response, or the stream ended mid-reasoning) — otherwise it's unterminated. Then
-            # ensure the message item exists (an all-reasoning response still emits an empty
-            # message at output_index 1).
-            for _ev in _close_reasoning_part():
-                yield _ev
-
-            # ── Check for tool calls in the accumulated text (before closing lifecycles) ──
-            tool_calls = None
-            clean_text = accumulated_text
-            if req.tools:
-                from yunshu_engine.tool_format import parse_tool_output, tool_formats
-
-                # with a ToolCallStreamer, its flush() already recorded this response's outcome
-                tool_calls, _clean = parse_tool_output(
-                    accumulated_text,
-                    tool_formats(engine),
-                    req.tools,
-                    record=_resp_tool_streamer is None,
-                )
-                if tool_calls:
-                    clean_text = _clean
-                    tool_calls = _enforce_tool_choice(req, tool_calls)
-
-            _require_forced_call(req, tool_calls, last_finish_reason)
-            # A call with no text before it carries no message item (OpenAI's own shape); every
-            # other response, an all-reasoning one included, keeps its (possibly empty) message.
-            _drop_msg = (
-                bool(tool_calls) and not clean_text.strip() and not _output_item_added
-            )
-            if not _drop_msg:
-                for _ev in _ensure_msg_item():
-                    yield _ev
-                if _lead_ws:
-                    yield format_responses_text_delta(
-                        delta="".join(_lead_ws),
-                        item_id=msg_id,
-                        output_index=_msg_idx,
-                        content_index=0,
-                        logprobs=None,
-                        seq=_next_seq(),
-                    )
-                # ── Lifecycle: response.output_text.done (use cleaned text). output_index is
-                # _msg_idx (1 when a reasoning item precedes the message, else 0) —. ──
-                yield format_responses_text_done(
-                    text=clean_text,
-                    item_id=msg_id,
-                    output_index=_msg_idx,
-                    content_index=0,
-                    seq=_next_seq(),
-                )
-
-                # ── Lifecycle: response.content_part.done (use cleaned text) ──
-                yield format_responses_content_part_done(
-                    item_id=msg_id,
-                    text=clean_text,
-                    output_index=_msg_idx,
-                    content_index=0,
-                    seq=_next_seq(),
-                )
-
-                # ── Lifecycle: response.output_item.done (use cleaned text) ──
-                yield format_responses_output_item_done(
-                    item_id=msg_id,
-                    text=clean_text,
-                    output_index=_msg_idx,
-                    seq=_next_seq(),
-                )
-
-            # ── Build final output for response.completed ── (: reasoning is a
-            # SEPARATE output item preceding the message, matching the streamed events.)
-            final_output = []
-            if accumulated_thinking:
-                final_output.append(
-                    {
-                        "type": "reasoning",
-                        "id": _rs_id,
-                        "summary": [
-                            {"type": "summary_text", "text": accumulated_thinking}
-                        ],
-                        **_seal_extra(req, accumulated_thinking),
-                        "status": "completed",
-                    }
-                )
-            if not _drop_msg:
-                final_output.append(
-                    {
-                        "type": "message",
-                        "id": msg_id,
-                        "role": "assistant",
-                        "content": [
-                            {
-                                "type": "output_text",
-                                "text": clean_text,
-                                "annotations": [],
-                            }
-                        ],
-                        "status": "completed",
-                    }
-                )
-
-            # Append function_call items for detected tool calls
-            if tool_calls:
-                for _tc_idx, tc in enumerate(tool_calls):
-                    fc_id = f"fc-{uuid.uuid4().hex[:24]}"
-                    fc_call_id = f"call_{uuid.uuid4().hex[:8]}"
-                    output_index = len(final_output)  # next output slot
-
-                    # Lifecycle: response.output_item.added for the function_call. :
-                    # carry call_id/name/arguments so a strict SDK client reading them off the
-                    # `added` event (not just `.done`) sees the call.
-                    yield format_responses_output_item_added(
-                        response_id,
-                        req.model,
-                        item_id=fc_id,
-                        output_index=output_index,
-                        seq=_next_seq(),
-                        item_type="function_call",
-                        call_id=fc_call_id,
-                        # tc is a dict ({"name","arguments"} from
-                        # parse_tool_output), NOT an object — getattr() on a
-                        # dict returns the default, so the fix silently emitted EMPTY
-                        # name/arguments on the streaming output_item.added (re-breaking
-                        # on the sibling path). Use subscript like the .done events
-                        # below and the non-streaming path do.
-                        name=tc["name"],
-                        arguments=tc["arguments"],
-                    )
-
-                    # Lifecycle: response.function_call_arguments.done
-                    _args_done_data = {
-                        "type": "response.function_call_arguments.done",
-                        "item_id": fc_id,
-                        "output_index": output_index,
-                        "call_id": fc_call_id,
-                        "name": tc["name"],
-                        "arguments": tc["arguments"],
-                        "sequence_number": _next_seq(),
-                    }
-                    yield (
-                        "event: response.function_call_arguments.done\ndata: "
-                        + json.dumps(_args_done_data, ensure_ascii=False)
-                        + "\n\n"
-                    )
-
-                    # Lifecycle: response.output_item.done for the function_call
-                    fc_item = {
-                        "type": "function_call",
-                        "id": fc_id,
-                        "call_id": fc_call_id,
-                        "name": tc["name"],
-                        "arguments": tc["arguments"],
-                        "status": "completed",
-                    }
-                    _fc_done_data = {
-                        "type": "response.output_item.done",
-                        "output_index": output_index,
-                        "item": fc_item,
-                        "sequence_number": _next_seq(),
-                    }
-                    yield (
-                        "event: response.output_item.done\ndata: "
-                        + json.dumps(_fc_done_data, ensure_ascii=False)
-                        + "\n\n"
-                    )
-
-                    final_output.append(fc_item)
-
-            # ── Lifecycle: response.completed or response.incomplete ──
-            # Per OpenAI Responses API spec, output_tokens includes ALL tokens
-            # (visible + reasoning), with reasoning_tokens as a SUBSET detail.
-            # completion_tok already holds the engine's total completion_tokens
-            # (n_tok includes reasoning; only stop/suffix tokens are excluded), so output_tokens == completion_tok. The
-            # visible-only `elif completion_tok += 1` fallback never fires on the
-            # real path (output.completion_tokens is always set). Previously this
-            # ADDED reasoning_tok, double-counting it — the non-streaming path
-            # (output_tokens=total_ct) does NOT add it, so streaming over-reported
-            # usage by the reasoning-token count for every thinking-model request.
-            _total_output_tok = completion_tok
-            _stream_last_finish_reason = last_finish_reason
-            # A non-normal termination must NOT report "completed": length → incomplete
-            # (max_output_tokens), and an interrupted/cancelled/aborted/errored stream →
-            # incomplete with its own reason. Only a genuine stop/eos/tool_calls/None
-            # (normal end) is "completed". The old code mapped everything-but-length to
-            # "completed", so a cancelled stream was stored + emitted as completed.
-            _interrupt_reasons = {
-                "cancel": "cancelled",
-                "cancelled": "cancelled",
-                "abort": "cancelled",
-                "aborted": "cancelled",
-                "error": "error",
-                "content_filter": "content_filter",
-            }
-            if _cancel_evt is not None and _cancel_evt.is_set():
-                # a POST /v1/responses/{id}/cancel sets this event, but every
-                # engine streaming path emits finish_reason="stop" on cancel (not a
-                # distinct reason), so the _interrupt_reasons map below never matched →
-                # a CANCELLED stream was stored + emitted as "completed". The
-                # cancel_event is the authoritative signal; check it first. (Restores
-                # the cancelled→incomplete behavior on the streaming path,
-                # which the cancel_response docstring promises but never delivered.)
-                _terminal_status = "incomplete"
-                yield format_responses_incomplete(
-                    response_id=response_id,
-                    model=req.model,
-                    reason="cancelled",
-                    output=final_output,
-                    input_tokens=prompt_tok,
-                    output_tokens=_total_output_tok,
-                    total_tokens=prompt_tok + _total_output_tok,
-                    reasoning_tokens=reasoning_tok,
-                    cached_tokens=cached_tok,
-                    seq=_next_seq(),
-                )
-            elif last_finish_reason in _TRUNCATED_FINISH:
-                _terminal_status = "incomplete"
-                yield format_responses_incomplete(
-                    response_id=response_id,
-                    model=req.model,
-                    reason="max_output_tokens",
-                    output=final_output,
-                    input_tokens=prompt_tok,
-                    output_tokens=_total_output_tok,
-                    total_tokens=prompt_tok + _total_output_tok,
-                    reasoning_tokens=reasoning_tok,
-                    cached_tokens=cached_tok,
-                    seq=_next_seq(),
-                )
-            elif last_finish_reason in _interrupt_reasons:
-                _terminal_status = "incomplete"
-                yield format_responses_incomplete(
-                    response_id=response_id,
-                    model=req.model,
-                    reason=_interrupt_reasons[last_finish_reason],
-                    output=final_output,
-                    input_tokens=prompt_tok,
-                    output_tokens=_total_output_tok,
-                    total_tokens=prompt_tok + _total_output_tok,
-                    reasoning_tokens=reasoning_tok,
-                    cached_tokens=cached_tok,
-                    seq=_next_seq(),
-                )
-            else:
-                _terminal_status = "completed"
-                yield format_responses_completed(
-                    response_id=response_id,
-                    model=req.model,
-                    output=final_output,
-                    input_tokens=prompt_tok,
-                    output_tokens=_total_output_tok,
-                    total_tokens=prompt_tok + _total_output_tok,
-                    reasoning_tokens=reasoning_tok,
-                    cached_tokens=cached_tok,
-                    seq=_next_seq(),
-                )
-
-            # Persist final response when the client requested storage. Mirrors
-            # the non-streaming path so GET /v1/responses/{id} succeeds.
-            # A cancel (POST .../cancel) already persisted the terminal "cancelled"; the
-            # generation ending afterwards must not overwrite it (a background stream does).
-            _prior_stream = _get_stored_response(response_id)
-            if getattr(req, "store", None) and not (
-                _prior_stream is not None and _prior_stream.get("status") == "cancelled"
-            ):
-                _usage_dict: dict = responses_usage(
-                    prompt_tok, _total_output_tok, reasoning_tok, cached_tok
-                )
-                try:
-                    _store_response(
-                        response_id,
-                        {
-                            "id": response_id,
-                            "object": "response",
-                            **_config_echo(req),
-                            "created_at": int(time.time()),
-                            "completed_at": int(time.time()),
-                            "model": req.model,
-                            "status": _terminal_status,
-                            "output": final_output,
-                            "metadata": req.metadata,
-                            "usage": _usage_dict,
-                            # Stash the raw input + predecessor id so previous_response_id
-                            # chaining can rebuild the full conversation on follow-up — the
-                            # non-streaming path stores these (see ~line 764); without them a
-                            # streamed-then-stored response breaks as a chaining parent.
-                            "_input_messages": (
-                                own_input_messages
-                                if own_input_messages is not None
-                                else [
-                                    m
-                                    for m in messages
-                                    if m.get("role") not in ("assistant", "system")
-                                ]
-                            ),
-                            "previous_response_id": req.previous_response_id,
-                            "_owner": _resolve_owner(request)
-                            if request is not None
-                            else "",
-                        },
-                    )
-                except Exception:
-                    logger.debug("failed to store streaming response", exc_info=True)
-
-            # completion_tok already includes reasoning tokens on the
-            # batched path (reasoning_tok is a subset detail); adding it double-counted
-            # the server-side completion metric (reasoning-double-count class,
-            # un-fixed sibling). The non-streaming path + chat/anthropic already use
-            # completion_tok alone.
-            _record_metrics(prompt_tok, completion_tok)
-            _metrics_recorded = True
-
+                for _d in enc.feed(ev, events.state):
+                    yield to_sse(_d)
+            for _d in enc.finish(events.state):
+                yield to_sse(_d)
+            rnd.complete()
             # [DONE] sentinel — required by SSE protocol to signal stream end
             yield "data: [DONE]\n\n"
 
@@ -3084,219 +2683,70 @@ async def _stream_response(
             http_request=request,
             cancel_event=_cancel_evt,
             interval=4.0,  # 2 s polls: a status event every 4 s during prefill
-            keepalive=lambda: format_responses_in_progress(
-                response_id, req.model, seq=_next_seq()
-            ),
+            keepalive=lambda: to_sse(enc.keepalive()),
         ):
             yield chunk.encode("utf-8") if isinstance(chunk, str) else chunk
     except MemoryError as mem_exc:
         if _cancel_evt is not None:
             _cancel_evt.set()
-        # Emit initial lifecycle events if they were never sent (error before
-        # first engine output). Clients expect response.created before any
-        # terminal event.
-        if not _output_item_added and not _reasoning_item_added:
-            yield format_responses_created(
-                response_id, req.model, seq=_next_seq()
-            ).encode("utf-8")
-            yield format_responses_in_progress(
-                response_id, req.model, seq=_next_seq()
-            ).encode("utf-8")
-        # close an open-but-unterminated reasoning item (output_index 0) before
-        # reporting failure, so the SDK's reasoning item isn't left dangling.
-        if _reasoning_item_added and not _reasoning_done_emitted:
-            _reasoning_done_emitted = True
-            yield (
-                "event: response.reasoning_summary_text.done\ndata: "
-                + json.dumps(
-                    {
-                        "type": "response.reasoning_summary_text.done",
-                        "item_id": _rs_id,
-                        "output_index": 0,
-                        "summary_index": 0,
-                        "text": accumulated_thinking,
-                        "sequence_number": _next_seq(),
-                    }
-                )
-                + "\n\n"
-            ).encode("utf-8")
-            yield (
-                "event: response.reasoning_summary_part.done\ndata: "
-                + json.dumps(
-                    {
-                        "type": "response.reasoning_summary_part.done",
-                        "item_id": _rs_id,
-                        "output_index": 0,
-                        "summary_index": 0,
-                        "part": {"type": "summary_text", "text": accumulated_thinking},
-                        "sequence_number": _next_seq(),
-                    }
-                )
-                + "\n\n"
-            ).encode("utf-8")
-            yield (
-                "event: response.output_item.done\ndata: "
-                + json.dumps(
-                    {
-                        "type": "response.output_item.done",
-                        "output_index": 0,
-                        "item": {
-                            "type": "reasoning",
-                            "id": _rs_id,
-                            "summary": [
-                                {"type": "summary_text", "text": accumulated_thinking}
-                            ],
-                            **_seal_extra(req, accumulated_thinking),
-                            "status": "completed",
-                        },
-                        "sequence_number": _next_seq(),
-                    }
-                )
-                + "\n\n"
-            ).encode("utf-8")
-        # Close open message lifecycle items (at _msg_idx) before reporting failure
-        if _content_part_added:
-            yield format_responses_content_part_done(
-                msg_id,
-                text=accumulated_text,
-                output_index=_msg_idx,
-                content_index=0,
-                seq=_next_seq(),
-            ).encode("utf-8")
-        if _output_item_added:
-            yield format_responses_output_item_done(
-                msg_id,
-                text=accumulated_text,
-                output_index=_msg_idx,
-                seq=_next_seq(),
-            ).encode("utf-8")
         prompt_body = openai_prompt_too_long(mem_exc)
-        yield format_responses_failed(
-            response_id,
-            req.model,
-            error_code="context_length_exceeded" if prompt_body else "server_error",
-            error_message=(
-                prompt_body["error"]["message"]
-                if prompt_body
-                else "Insufficient GPU memory"
-            ),
-            input_tokens=prompt_tok,
-            output_tokens=completion_tok,
-            total_tokens=prompt_tok + completion_tok,
-            reasoning_tokens=reasoning_tok,
-            seq=_next_seq(),
-        ).encode("utf-8")
+        for _d in enc.abort(
+            "context_length_exceeded" if prompt_body else "server_error",
+            prompt_body["error"]["message"]
+            if prompt_body
+            else "Insufficient GPU memory",
+        ):
+            yield to_sse(_d).encode("utf-8")
         yield b"data: [DONE]\n\n"
         return
     except Exception as e:
         if _cancel_evt is not None:
             _cancel_evt.set()
         logger.error(f"Responses API streaming error: {e}", exc_info=True)
-        # Emit initial lifecycle events if they were never sent (error before
-        # first engine output). Clients expect response.created before any
-        # terminal event.
-        if not _output_item_added and not _reasoning_item_added:
-            yield format_responses_created(
-                response_id, req.model, seq=_next_seq()
-            ).encode("utf-8")
-            yield format_responses_in_progress(
-                response_id, req.model, seq=_next_seq()
-            ).encode("utf-8")
-        # close an open-but-unterminated reasoning item (output_index 0) before
-        # reporting failure, so the SDK's reasoning item isn't left dangling.
-        if _reasoning_item_added and not _reasoning_done_emitted:
-            _reasoning_done_emitted = True
-            yield (
-                "event: response.reasoning_summary_text.done\ndata: "
-                + json.dumps(
-                    {
-                        "type": "response.reasoning_summary_text.done",
-                        "item_id": _rs_id,
-                        "output_index": 0,
-                        "summary_index": 0,
-                        "text": accumulated_thinking,
-                        "sequence_number": _next_seq(),
-                    }
-                )
-                + "\n\n"
-            ).encode("utf-8")
-            yield (
-                "event: response.reasoning_summary_part.done\ndata: "
-                + json.dumps(
-                    {
-                        "type": "response.reasoning_summary_part.done",
-                        "item_id": _rs_id,
-                        "output_index": 0,
-                        "summary_index": 0,
-                        "part": {"type": "summary_text", "text": accumulated_thinking},
-                        "sequence_number": _next_seq(),
-                    }
-                )
-                + "\n\n"
-            ).encode("utf-8")
-            yield (
-                "event: response.output_item.done\ndata: "
-                + json.dumps(
-                    {
-                        "type": "response.output_item.done",
-                        "output_index": 0,
-                        "item": {
-                            "type": "reasoning",
-                            "id": _rs_id,
-                            "summary": [
-                                {"type": "summary_text", "text": accumulated_thinking}
-                            ],
-                            **_seal_extra(req, accumulated_thinking),
-                            "status": "completed",
-                        },
-                        "sequence_number": _next_seq(),
-                    }
-                )
-                + "\n\n"
-            ).encode("utf-8")
-        # Close open message lifecycle items (at _msg_idx) before reporting failure
-        if _content_part_added:
-            yield format_responses_content_part_done(
-                msg_id,
-                text=accumulated_text,
-                output_index=_msg_idx,
-                content_index=0,
-                seq=_next_seq(),
-            ).encode("utf-8")
-        if _output_item_added:
-            yield format_responses_output_item_done(
-                msg_id,
-                text=accumulated_text,
-                output_index=_msg_idx,
-                seq=_next_seq(),
-            ).encode("utf-8")
-        yield format_responses_failed(
-            response_id,
-            req.model,
-            error_code="server_error",
-            error_message=str(e)
-            if isinstance(e, EngineStreamError)
-            else "Internal server error",
-            input_tokens=prompt_tok,
-            output_tokens=completion_tok,
-            total_tokens=prompt_tok + completion_tok,
-            reasoning_tokens=reasoning_tok,
-            seq=_next_seq(),
-        ).encode("utf-8")
+        for _d in enc.abort(
+            "server_error",
+            str(e) if isinstance(e, EngineStreamError) else "Internal server error",
+        ):
+            yield to_sse(_d).encode("utf-8")
         yield b"data: [DONE]\n\n"
         return
     finally:
-        if _tracker is not None:
-            with contextlib.suppress(Exception):
-                _tracker.unregister(_stream_id)
-        if loaded_adapter is not None:
-            _release_lora_adapter(engine, loaded_adapter)
-        if not _metrics_recorded and (prompt_tok > 0 or completion_tok > 0):
-            with contextlib.suppress(Exception):
-                # completion_tok already includes reasoning tokens (subset
-                # detail) — adding reasoning_tok again double-counted the server
-                # metric. See the in-loop record above.
-                _record_metrics(prompt_tok, completion_tok)
+        await rnd.aclose()
+
+
+async def responses_round(req: ResponsesRequest, request: Request) -> Round:
+    """One streaming Responses generation, prepared but not consumed (a server-tool loop drives it).
+
+    Runs everything ``create_response`` does before generation. ``Round.response`` is set instead of
+    ``events`` when the request is answered early (a refusal, stateful rewrite, server tools); otherwise
+    iterate ``events`` through ``encoder.start`` / ``feed`` / ``finish``, call ``complete()`` after the
+    last event and ``await aclose()``. A cancelled or failed stream: ``encoder.abort(...)``."""
+    from .chat import _release_lora_adapter
+
+    req = req.model_copy(update={"stream": True})
+    prepared = await _prepare_response(req, request)
+    if not isinstance(prepared, _PreparedResponse):
+        return Round(response=prepared)
+    if prepared.req.n > 1:
+        _release_lora_adapter(prepared.engine, prepared.loaded_adapter)
+        raise HTTPException(
+            status_code=400,
+            detail="n>1 is not supported with stream=True for the Responses API.",
+        )
+    try:
+        return _open_response_stream(
+            prepared.engine,
+            prepared.req,
+            prepared.messages,
+            prepared.response_id,
+            prepared.json_schema,
+            prepared.loaded_adapter,
+            request,
+            prepared.own_input_messages,
+        )
+    except BaseException:
+        _release_lora_adapter(prepared.engine, prepared.loaded_adapter)
+        raise
 
 
 # ──────────────────────────────────────────────────────────────────────

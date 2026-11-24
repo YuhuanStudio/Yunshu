@@ -12,7 +12,7 @@ from yunshu_gateway.routers.responses import (
     _auto_truncate,
     _config_echo,
 )
-from yunshu_gateway.streaming import (
+from yunshu_gateway.wire.encoders.responses import (
     RESPONSES_ECHO,
     format_responses_completed,
     format_responses_created,

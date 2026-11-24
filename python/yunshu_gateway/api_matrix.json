@@ -6427,7 +6427,7 @@
      "_format_tool_call_start_chunk"
     ],
     [
-     "python/yunshu_gateway/routers/responses.py",
+     "python/yunshu_gateway/wire/encoders/responses.py",
      "function_call_arguments"
     ],
     [

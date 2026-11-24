@@ -179,7 +179,7 @@ def test_every_generation_entry_resolves():
         ("chat.py", "create_chat_completion"),
         ("chat.py", "_create_chat_completion"),
         ("completions.py", "create_completion"),
-        ("responses.py", "create_response"),
+        ("responses.py", "_prepare_response"),
         ("anthropic.py", "_begin"),
         ("anthropic.py", "_prepare_message"),
     ):

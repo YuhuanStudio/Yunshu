@@ -16,7 +16,9 @@ import inspect
 def test_function_call_item_carries_fields():
     import json
 
-    from yunshu_gateway.streaming import format_responses_output_item_added
+    from yunshu_gateway.wire.encoders.responses import (
+        format_responses_output_item_added,
+    )
 
     out = format_responses_output_item_added(
         "resp_1",
@@ -49,9 +51,9 @@ def test_stream_function_call_added_uses_subscript_not_getattr():
     Guard the real call site against regression to getattr."""
     import json
 
-    from yunshu_gateway.routers import responses as _resp
+    from yunshu_gateway.wire.encoders.responses import ResponsesEncoder
 
-    src = inspect.getsource(_resp._stream_response)
+    src = inspect.getsource(ResponsesEncoder)
     # The function_call output_item.added must NOT use getattr on tc for name/args.
     assert 'getattr(tc, "name"' not in src
     assert 'getattr(tc, "arguments"' not in src
@@ -60,7 +62,9 @@ def test_stream_function_call_added_uses_subscript_not_getattr():
     assert 'arguments=tc["arguments"]' in src
 
     # Behavioral proof: a dict tc (the real shape) must yield non-empty fields.
-    from yunshu_gateway.streaming import format_responses_output_item_added
+    from yunshu_gateway.wire.encoders.responses import (
+        format_responses_output_item_added,
+    )
 
     tc = {"name": "get_weather", "arguments": '{"city":"SF"}'}
     out = format_responses_output_item_added(

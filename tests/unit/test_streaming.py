@@ -14,6 +14,8 @@ from yunshu_gateway.streaming import (
     format_openai_chunk,
     format_openai_done,
     format_openai_non_stream,
+)
+from yunshu_gateway.wire.encoders.responses import (
     format_responses_completed,
     format_responses_content_part_added,
     format_responses_content_part_done,
