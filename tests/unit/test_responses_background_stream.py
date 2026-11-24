@@ -15,26 +15,24 @@ from tests.support.server_tools_responses_helpers import (
     ScriptedResponses,
     call,
     parse_sse,
+    scripted_responses_round,
     text,
 )
+from yunshu_gateway import stored_responses
 from yunshu_gateway.routers import responses
-from yunshu_gateway.server_tools import search
+from yunshu_gateway.server_tools import responses_loop, search
 
 
 @pytest.fixture
 def make(monkeypatch):
     search.set_provider_for_tests(None)
     real = responses.create_response
-    responses._response_store.clear()
+    stored_responses.clear_stored_responses()
 
     def _make(rounds):
         inner = ScriptedResponses(rounds)
 
-        async def dispatch(req, request):
-            # The request the client sent runs the real handler; the generation rounds it
-            # issues (function tools only) are scripted.
-            if any(t.type in ("web_search", "mcp") for t in (req.tools or [])):
-                return await real(req, request)
+        async def scripted(req, request):
             rid = getattr(request.state, "_forced_response_id", None)
             res = await inner(req, request)
             if rid is None:
@@ -48,8 +46,8 @@ def make(monkeypatch):
                     yield chunk
                     for name, data in parse_sse(chunk.decode()):
                         if name == "response.completed":
-                            queued = responses._get_stored_response(rid) or {}
-                            responses._store_response(
+                            queued = stored_responses.get_stored_response(rid) or {}
+                            stored_responses.store_response(
                                 rid,
                                 {
                                     **data["response"],
@@ -61,7 +59,17 @@ def make(monkeypatch):
             res.body_iterator = storing()
             return res
 
+        async def dispatch(req, request):
+            # The request the client sent runs the real handler; the generation rounds it
+            # issues (function tools only, through the loop's engine_round) are scripted.
+            if any(t.type in ("web_search", "mcp") for t in (req.tools or [])):
+                return await real(req, request)
+            return await scripted(req, request)
+
         monkeypatch.setattr(responses, "create_response", dispatch)
+        monkeypatch.setattr(
+            responses_loop, "engine_round", scripted_responses_round(scripted)
+        )
         app = FastAPI()
         app.include_router(responses.router, prefix="/v1")
         return TestClient(app), inner

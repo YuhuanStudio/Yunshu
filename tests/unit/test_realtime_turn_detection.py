@@ -1,7 +1,7 @@
 """Server-wide default server-VAD turn detection is env-tunable (conversation feel),
 with a client's session.update still overriding per-session."""
 
-from yunshu_gateway.routers.realtime import _default_turn_detection
+from yunshu_gateway.realtime.session_config import _default_turn_detection
 
 _ENVS = (
     "YUNSHU_REALTIME_SILENCE_MS",

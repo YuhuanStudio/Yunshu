@@ -57,7 +57,7 @@ async def local_vectors(texts: list[str]):
     if not model:
         return None
     from yunshu_gateway.engine import get_model_manager
-    from yunshu_gateway.routers.scoring import _get_embeddings
+    from yunshu_gateway.embedding_backend import get_embeddings
 
     manager = get_model_manager()
     entry = manager.get_entry(model) if manager is not None else None
@@ -74,7 +74,7 @@ async def local_vectors(texts: list[str]):
     scope = LeaseScope()
     scope.add(entry)
     task = asyncio.create_task(
-        _get_embeddings(entry.engine, embedding_inputs(model, texts))
+        get_embeddings(entry.engine, embedding_inputs(model, texts))
     )
 
     def finished(future):

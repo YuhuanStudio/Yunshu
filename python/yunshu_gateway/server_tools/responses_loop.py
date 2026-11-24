@@ -2,7 +2,7 @@
 executed inside the generation loop.
 
 Same design as :mod:`anthropic_loop`: the wrapper sits in front of the normal ``create_response``
-handler (``inner``). For a request that declares server tools it repeats: generate (server tools
+round pipeline (``responses_round``). For a request that declares server tools it repeats: generate (server tools
 are shown to the model as ordinary function tools, inner call is always ``stream=True``) -> parse
 the inner Responses SSE -> when the model calls a server tool, run it here and emit the spec's
 items -> append call + result to the history -> generate again. The client gets ONE response
@@ -26,7 +26,7 @@ import logging
 import re
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator
 from typing import Any, cast
 
 from fastapi import HTTPException
@@ -35,6 +35,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from yunshu_engine import settings
 from yunshu_engine.mcp_connection import McpError
 
+from .round_stream import RoundStream
 from .runtime import (
     CODE_INTERPRETER_DESC,
     CODE_INTERPRETER_SCHEMA,
@@ -55,7 +56,51 @@ from .search import SearchResult
 
 logger = logging.getLogger(__name__)
 
-Inner = Callable[[Any, Any], Awaitable[Any]]
+
+async def engine_round(req, request) -> RoundStream:
+    """Start one streaming generation round for ``req`` (a function-tools Responses request)."""
+    from ..error_envelope import EngineStreamError
+    from ..memory_refusal import openai_prompt_too_long
+    from ..routers.responses import responses_round
+    from ..streaming import with_sse_keepalive
+
+    rnd = await responses_round(req, request)
+    if rnd.response is not None:
+        return RoundStream(response=rnd.response)
+    enc, events = rnd.encoder, rnd.events
+
+    async def source():
+        try:
+            for d in enc.start():
+                yield d
+            async for ev in events:
+                for d in enc.feed(ev, events.state):
+                    yield d
+            for d in enc.finish(events.state):
+                yield d
+            rnd.complete()
+        except MemoryError as exc:
+            body = openai_prompt_too_long(exc)
+            for d in enc.abort(
+                "context_length_exceeded" if body else "server_error",
+                body["error"]["message"] if body else "Insufficient GPU memory",
+            ):
+                yield d
+        except Exception as exc:
+            logger.error("Responses server-tool round failed", exc_info=True)
+            for d in enc.abort(
+                "server_error",
+                str(exc)
+                if isinstance(exc, EngineStreamError)
+                else "Internal server error",
+            ):
+                yield d
+
+    kept = with_sse_keepalive(
+        source(), http_request=request, cancel_event=rnd.meta.cancel_event
+    )
+    return RoundStream(kept, rnd=rnd)
+
 
 _MARK = re.compile(r"\[(\d{1,3}(?:\s*,\s*\d{1,3})*)\]")
 _SECRET_KEYS = ("authorization", "headers")
@@ -428,15 +473,15 @@ def _input_items(req) -> list[dict]:
 
 def _stored_chain(req, request) -> list[dict]:
     """Stored payloads along previous_response_id (newest first, ownership-gated)."""
-    from ..routers.responses import _get_stored_response, _owns_stored
+    from .. import stored_responses
 
     out, seen, pid = [], set(), req.previous_response_id
     for _ in range(16):
         if not pid or pid in seen:
             break
         seen.add(pid)
-        p = _get_stored_response(pid)
-        if not p or not _owns_stored(request, p):
+        p = stored_responses.get_stored_response(pid)
+        if not p or not stored_responses.owns_stored(request, p):
             break
         out.append(p)
         pid = p.get("previous_response_id")
@@ -951,7 +996,7 @@ def _inner_request(
     )
 
 
-async def run_stream(req, request, inner: Inner, setup: _Setup, run: _Run):
+async def run_stream(req, request, setup: _Setup, run: _Run):
     rt = setup.rt
     assert rt is not None
     max_iter = int(settings.get("YUNSHU_SERVER_TOOL_MAX_ITERATIONS"))
@@ -1059,8 +1104,9 @@ async def run_stream(req, request, inner: Inner, setup: _Setup, run: _Run):
             )
             with contextlib.suppress(Exception):
                 request.state._forced_response_id = run.id
-            resp = await inner(inner_req, request)
-            if not isinstance(resp, StreamingResponse):
+            src = await engine_round(inner_req, request)
+            resp = src.response
+            if resp is not None:
                 body = resp.body.decode() if hasattr(resp, "body") else "{}"
                 try:
                     err = json.loads(body)
@@ -1086,9 +1132,8 @@ async def run_stream(req, request, inner: Inner, setup: _Setup, run: _Run):
             client_call = False
             round_status = "completed"
             failed_ev = None
-            body_it = resp.body_iterator
             try:
-                async for name, ev in _parse_sse(body_it):
+                async for name, ev in src:
                     if name == "__comment__":
                         yield (ev + "\n\n").encode()
                         continue
@@ -1199,9 +1244,7 @@ async def run_stream(req, request, inner: Inner, setup: _Setup, run: _Run):
                     yield run.ev(t, **ev)
             finally:
                 with contextlib.suppress(Exception):
-                    aclose = getattr(body_it, "aclose", None)
-                    if aclose:
-                        await aclose()
+                    await src.aclose()
 
             if round_status == "failed":
                 run.status = "failed"
@@ -1669,11 +1712,8 @@ async def _fail_mcp(run: _Run, idx: int, call: dict, why: str):
 def _persist(req, request, run: _Run):
     if not req.store or run.final is None:
         return
-    from ..routers.responses import (
-        _convert_to_messages,
-        _resolve_owner,
-        _store_response,
-    )
+    from .. import stored_responses
+    from ..routers.responses import _convert_to_messages, _resolve_owner
 
     payload = dict(run.final)
     payload["_input_messages"] = [
@@ -1681,16 +1721,16 @@ def _persist(req, request, run: _Run):
     ]
     payload["_owner"] = _resolve_owner(request)
     payload["_server_tool_texts"] = dict(run.tool_texts)
-    _store_response(run.id, payload)
+    stored_responses.store_response(run.id, payload)
 
 
-async def create_with_server_tools_responses(req, request, inner: Inner):
+async def create_with_server_tools_responses(req, request):
     """Entry point from the Responses handler; returns a Response."""
     setup = await _setup(req, request)
     if isinstance(setup, JSONResponse):
         return setup
     run = _Run(req, setup, request)
-    gen = run_stream(req, request, inner, setup, run)
+    gen = run_stream(req, request, setup, run)
     if req.stream:
         return StreamingResponse(
             gen, media_type="text/event-stream", headers={"Cache-Control": "no-cache"}

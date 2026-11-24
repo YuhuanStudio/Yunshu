@@ -1,13 +1,10 @@
 """Realtime WebSocket protocol tests."""
 
-from yunshu_gateway.routers.realtime import (
-    Conversation,
-    ConversationItem,
-    RealtimeEvent,
-    RealtimeSession,
-    SessionConfig,
-    _event,
-)
+from yunshu_gateway.realtime import audio_codec
+from yunshu_gateway.realtime.conversation import Conversation, ConversationItem
+from yunshu_gateway.realtime.events import RealtimeEvent, _event
+from yunshu_gateway.realtime.session_config import SessionConfig
+from yunshu_gateway.routers.realtime import RealtimeSession
 
 
 class TestSessionConfig:
@@ -261,7 +258,7 @@ class TestRealtimeSession:
         (Was a silent no-op when the reply was stored text-only.)"""
         import asyncio
 
-        from yunshu_gateway.routers.realtime import Conversation, ConversationItem
+        from yunshu_gateway.realtime.conversation import Conversation, ConversationItem
 
         session = RealtimeSession.__new__(RealtimeSession)
         session.conversation = Conversation("c1")
@@ -302,8 +299,8 @@ class TestG711OutputEncoding:
         import math
 
         R = self._R()
-        dec = R._get_ulaw_table()
-        enc = R._get_ulaw_encode_lut()
+        dec = audio_codec.ulaw_table()
+        enc = audio_codec.ulaw_encode_lut()
         # encode→decode a 440Hz tone, expect G.711-grade SNR (~33-38 dB)
         sig = [int(20000 * math.sin(2 * math.pi * 440 * i / 8000)) for i in range(4000)]
         recov = [dec[enc[s & 0xFFFF]] for s in sig]
@@ -318,8 +315,8 @@ class TestG711OutputEncoding:
         import math
 
         R = self._R()
-        dec = R._get_alaw_table()
-        enc = R._get_alaw_encode_lut()
+        dec = audio_codec.alaw_table()
+        enc = audio_codec.alaw_encode_lut()
         sig = [int(20000 * math.sin(2 * math.pi * 440 * i / 8000)) for i in range(4000)]
         recov = [dec[enc[s & 0xFFFF]] for s in sig]
         err = (

@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import types
 
+from yunshu_gateway import stored_responses
 from yunshu_gateway.routers import (
     responses as R,  # noqa: N812  # intentional short module alias
 )
@@ -36,14 +37,14 @@ def test_background_field_accepted():
 
 
 def test_background_returns_queued_then_completes(monkeypatch):
-    R._response_store.clear()
+    stored_responses.clear_stored_responses()
 
     async def _fake_create_response(req, request):
         # Mirror the real handler's id-forcing + store-on-completion contract.
         rid = request.state._forced_response_id
         assert rid is not None  # id propagated to the generation
         assert req.background is False and req.stream is False and req.store is True
-        R._store_response(
+        stored_responses.store_response(
             rid,
             {
                 "id": rid,
@@ -75,10 +76,10 @@ def test_background_returns_queued_then_completes(monkeypatch):
         # Let the background runner finish.
         for _ in range(50):
             await asyncio.sleep(0.01)
-            cur = R._get_stored_response(rid)
+            cur = stored_responses.get_stored_response(rid)
             if cur and cur.get("status") == "completed":
                 break
-        cur = R._get_stored_response(rid)
+        cur = stored_responses.get_stored_response(rid)
         assert cur is not None and cur["status"] == "completed"
         assert cur["output"][0]["content"][0]["text"] == "done"
         return rid
@@ -87,7 +88,7 @@ def test_background_returns_queued_then_completes(monkeypatch):
 
 
 def test_background_failure_flips_to_failed(monkeypatch):
-    R._response_store.clear()
+    stored_responses.clear_stored_responses()
 
     async def _boom(req, request):
         raise RuntimeError("engine exploded")
@@ -100,10 +101,10 @@ def test_background_failure_flips_to_failed(monkeypatch):
         rid = _payload_json(resp)["id"]
         for _ in range(50):
             await asyncio.sleep(0.01)
-            cur = R._get_stored_response(rid)
+            cur = stored_responses.get_stored_response(rid)
             if cur and cur.get("status") == "failed":
                 break
-        cur = R._get_stored_response(rid)
+        cur = stored_responses.get_stored_response(rid)
         assert cur is not None and cur["status"] == "failed"
         assert cur["error"]["code"] == "internal_error"
 
@@ -113,7 +114,7 @@ def test_background_failure_flips_to_failed(monkeypatch):
 def test_background_no_store_no_terminal_flips_failed(monkeypatch):
     """If create_response returns without storing a terminal payload (e.g. it
     emitted a 500 JSONResponse), the runner must not leave the entry stuck."""
-    R._response_store.clear()
+    stored_responses.clear_stored_responses()
 
     async def _silent(req, request):
         return None  # never stores → entry stays in_progress
@@ -126,10 +127,10 @@ def test_background_no_store_no_terminal_flips_failed(monkeypatch):
         rid = _payload_json(resp)["id"]
         for _ in range(50):
             await asyncio.sleep(0.01)
-            cur = R._get_stored_response(rid)
+            cur = stored_responses.get_stored_response(rid)
             if cur and cur.get("status") == "failed":
                 break
-        cur = R._get_stored_response(rid)
+        cur = stored_responses.get_stored_response(rid)
         assert cur is not None and cur["status"] == "failed"
 
     asyncio.run(_run())

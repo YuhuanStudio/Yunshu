@@ -1,6 +1,6 @@
 """GA <-> internal Realtime event translation (pure functions)."""
 
-from yunshu_gateway import realtime_ga as ga
+from yunshu_gateway.realtime import wire_ga as ga
 
 
 def test_wants_beta():

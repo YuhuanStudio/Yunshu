@@ -163,7 +163,7 @@ async def _run_turn(
 
 
 async def _capture_async(engine: Any, args: argparse.Namespace) -> list[dict[str, Any]]:
-    from yunshu_gateway.routers.realtime import _messages_to_omni_prompt
+    from yunshu_gateway.realtime.response_omni import _messages_to_omni_prompt
 
     results: list[dict[str, Any]] = []
     for index, entry in enumerate(PROMPTS):

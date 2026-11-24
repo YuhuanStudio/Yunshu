@@ -3,6 +3,8 @@ cancelled for the engine too: its generation must start with the cancel event al
 
 import asyncio
 
+from yunshu_gateway import stored_responses
+
 
 def test_a_stored_cancel_reaches_the_engine_cancel_event(monkeypatch):
     monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
@@ -25,7 +27,7 @@ def test_a_stored_cancel_reaches_the_engine_cancel_event(monkeypatch):
     set_engine(engine)
     app = create_app()
     rid = "resp-cancelledbeforeregister01"
-    R._store_response(
+    stored_responses.store_response(
         rid, {"id": rid, "object": "response", "status": "cancelled", "output": []}
     )
     request = Request(

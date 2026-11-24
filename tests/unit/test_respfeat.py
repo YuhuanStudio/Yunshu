@@ -242,7 +242,7 @@ def test_webrtc_two_peers_sdp_and_channel_cpu(monkeypatch):
     from httpx import ASGITransport, AsyncClient
     from openai import AsyncOpenAI
 
-    from yunshu_gateway import realtime_webrtc as rtc
+    from yunshu_gateway.realtime import webrtc as rtc
 
     monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
     app = FastAPI()
@@ -321,7 +321,7 @@ def test_webrtc_pcm_track_and_bounded_queue_cpu():
     pytest.importorskip("aiortc")
     from types import SimpleNamespace
 
-    from yunshu_gateway.realtime_webrtc import ChannelSocket, output_track
+    from yunshu_gateway.realtime.webrtc import ChannelSocket, output_track
 
     async def run():
         output = output_track()
@@ -529,8 +529,8 @@ def test_webrtc_preserves_transcription_secret_scope(monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from yunshu_gateway import realtime_secrets
-    from yunshu_gateway import realtime_webrtc as rtc
+    from yunshu_gateway.realtime import client_secrets
+    from yunshu_gateway.realtime import webrtc as rtc
     from yunshu_gateway.routers.realtime import RealtimeSession
 
     seen = []
@@ -579,7 +579,7 @@ def test_webrtc_preserves_transcription_secret_scope(monkeypatch):
         ),
     )
     monkeypatch.setitem(sys.modules, "av", SimpleNamespace(AudioResampler=None))
-    secret = realtime_secrets.mint({}, "transcription", 60)
+    secret = client_secrets.mint({}, "transcription", 60)
     app = FastAPI()
     app.include_router(rtc.router)
     try:
@@ -595,7 +595,7 @@ def test_webrtc_preserves_transcription_secret_scope(monkeypatch):
             assert response.status_code == 201, response.text
         assert seen == ["transcription"] and not rtc._calls
     finally:
-        realtime_secrets.reset()
+        client_secrets.reset()
 
 
 def test_respfeat_waits_for_pool_without_retrying_model_failures():

@@ -10,6 +10,7 @@ from __future__ import annotations
 import jinja2
 import pytest
 
+from yunshu_gateway import stored_responses
 from yunshu_gateway.routers import responses as resp_mod
 
 # Qwen-style rendering: one <|im_start|>assistant block per assistant message.
@@ -69,8 +70,8 @@ def test_chain_replay_is_one_assistant_turn(monkeypatch):
             "output": GENERATED,
         }
     }
-    monkeypatch.setattr(resp_mod, "_get_stored_response", lambda i: store.get(i))
-    monkeypatch.setattr(resp_mod, "_owns_stored", lambda request, p: True)
+    monkeypatch.setattr(stored_responses, "get_stored_response", lambda i: store.get(i))
+    monkeypatch.setattr(stored_responses, "owns_stored", lambda request, p: True)
     req = resp_mod.ResponsesRequest(
         model="m", input=_outputs(), previous_response_id="r1"
     )

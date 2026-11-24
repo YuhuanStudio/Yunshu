@@ -230,11 +230,8 @@ def _msg_to_item(msg: dict) -> dict | None:
 
 def stored_chain_messages(prev_id: str, request: Request) -> list[dict]:
     """Chat messages of a stored ``previous_response_id`` chain, oldest first."""
-    from .routers.responses import (
-        _CHAIN_MAX_HOPS,
-        _get_stored_response,
-        _owns_stored,
-    )
+    from . import stored_responses
+    from .routers.responses import _CHAIN_MAX_HOPS
 
     hops: list[list[dict]] = []
     seen: set[str] = set()
@@ -243,8 +240,8 @@ def stored_chain_messages(prev_id: str, request: Request) -> list[dict]:
         if not pid or pid in seen:
             break
         seen.add(pid)
-        p = _get_stored_response(pid)
-        if not p or not _owns_stored(request, p):
+        p = stored_responses.get_stored_response(pid)
+        if not p or not stored_responses.owns_stored(request, p):
             break
         turn = list(p.get("_input_messages") or [])
         for out in p.get("output") or []:
@@ -272,7 +269,7 @@ def stored_chain_messages(prev_id: str, request: Request) -> list[dict]:
         hops.append(turn)
         pid = p.get("previous_response_id")
     else:
-        if pid and pid not in seen and _get_stored_response(pid):
+        if pid and pid not in seen and stored_responses.get_stored_response(pid):
             raise ContextError(
                 400,
                 f"previous_response_id chain is longer than {_CHAIN_MAX_HOPS} responses.",
@@ -588,10 +585,10 @@ def _append(conv_id: str, own_items: list[dict], body: dict) -> None:
 
 def _restore_store(body: dict, conv_id: str | None, compaction: dict | None) -> None:
     """The stored copy of the response carries the same additions."""
-    from .routers.responses import _get_stored_response
+    from . import stored_responses
 
     rid = body.get("id")
-    stored = _get_stored_response(rid) if rid else None
+    stored = stored_responses.get_stored_response(rid) if rid else None
     if stored is None:
         return
     if compaction is not None and not any(
@@ -879,10 +876,10 @@ async def compact_endpoint(request: Request, body: dict) -> dict:
         )
     entries: list[tuple[dict | None, list[dict]]] = []
     if prev:
-        from .routers.responses import _get_stored_response, _owns_stored
+        from . import stored_responses
 
-        p = _get_stored_response(prev)
-        if p is None or not _owns_stored(request, p):
+        p = stored_responses.get_stored_response(prev)
+        if p is None or not stored_responses.owns_stored(request, p):
             raise ContextError(
                 404,
                 f"Response '{str(prev)[:80]}' not found",

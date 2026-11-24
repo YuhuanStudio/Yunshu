@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from yunshu_gateway import realtime_secrets as rs
+from yunshu_gateway.realtime import client_secrets as rs
 from yunshu_gateway.routers import realtime as realtime_mod
 from yunshu_gateway.routers import realtime_secrets as secrets_router
 

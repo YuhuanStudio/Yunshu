@@ -13,8 +13,8 @@ import pytest
 
 from tests.support.shared_realtime_gaps import _session  # noqa: F401,F811
 from yunshu_engine import settings
-from yunshu_gateway import realtime_ga
-from yunshu_gateway.realtime_dsp import NoiseReducer, supported
+from yunshu_gateway.realtime import conversation, wire_ga
+from yunshu_gateway.realtime.dsp import NoiseReducer, supported
 from yunshu_gateway.routers import realtime as rt
 
 
@@ -32,7 +32,7 @@ def _clean():
 
 
 def test_ga_session_maps_idle_timeout_and_noise_reduction():
-    internal = realtime_ga.from_ga(
+    internal = wire_ga.from_ga(
         {
             "type": "session.update",
             "session": {
@@ -51,7 +51,7 @@ def test_ga_session_maps_idle_timeout_and_noise_reduction():
     )["session"]
     assert internal["input_audio_noise_reduction"] == {"type": "far_field"}
     assert internal["turn_detection"]["idle_timeout_ms"] == 6000
-    back = realtime_ga._session_to_ga(
+    back = wire_ga._session_to_ga(
         {
             "input_audio_noise_reduction": {"type": "far_field"},
             "turn_detection": {"type": "server_vad", "idle_timeout_ms": 6000},
@@ -59,11 +59,11 @@ def test_ga_session_maps_idle_timeout_and_noise_reduction():
     )
     assert back["audio"]["input"]["noise_reduction"] == {"type": "far_field"}
     assert back["audio"]["input"]["turn_detection"]["idle_timeout_ms"] == 6000
-    assert realtime_ga._session_to_ga({})["audio"]["input"]["noise_reduction"] is None
+    assert wire_ga._session_to_ga({})["audio"]["input"]["noise_reduction"] is None
 
 
 def test_ga_response_create_keeps_input():
-    out = realtime_ga.from_ga(
+    out = wire_ga.from_ga(
         {"type": "response.create", "response": {"input": [], "conversation": "none"}}
     )
     assert out["response"]["input"] == []
@@ -171,7 +171,7 @@ async def test_audio_content_part_shape():
         {"type": "response.created", "response": {"id": "r", "modalities": ["audio"]}}
     )
     assert s._content_part("hi") == {"type": "audio", "transcript": "hi"}
-    ga = realtime_ga.to_ga(
+    ga = wire_ga.to_ga(
         {"type": "response.content_part.done", "part": s._content_part("hi")}
     )
     assert ga[0]["part"] == {"type": "output_audio", "transcript": "hi"}
@@ -239,7 +239,7 @@ def _item(text, role="user", id_=None):
 def test_response_input_replaces_conversation_context():
     s, _ = _session()
     s.conversation.add_item(
-        rt.ConversationItem(
+        conversation.ConversationItem(
             "i1", "message", "user", [{"type": "input_text", "text": "old"}]
         )
     )
@@ -377,7 +377,7 @@ async def test_spoken_response_flow_ga():
 
     s._synthesize_audio_response = fake_tts  # type: ignore[method-assign]
     s.conversation.add_item(
-        rt.ConversationItem(
+        conversation.ConversationItem(
             "u1", "message", "user", [{"type": "input_text", "text": "hi"}]
         )
     )
@@ -406,7 +406,7 @@ async def test_response_input_reaches_the_prompt_and_is_out_of_band():
     engine = _FakeEngine()
     s._resolve_engine = lambda: engine  # type: ignore[method-assign]
     s.conversation.add_item(
-        rt.ConversationItem(
+        conversation.ConversationItem(
             "u1", "message", "user", [{"type": "input_text", "text": "BANANA"}]
         )
     )

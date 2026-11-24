@@ -5,6 +5,8 @@ import asyncio
 import json
 import os
 
+from yunshu_gateway import stored_responses
+
 
 async def _drive():
     os.environ["YUNSHU_AUTH_DISABLED"] = "true"
@@ -82,7 +84,7 @@ async def _drive():
                             assert json.loads(got.body)["status"] == "cancelled"
                             release.set()
         await asyncio.sleep(0.5)  # the detached runner may finish after the follower
-        final = R._public_stored(R._get_stored_response(rid))
+        final = R._public_stored(stored_responses.get_stored_response(rid))
         return final, names
     finally:
         set_engine(None)

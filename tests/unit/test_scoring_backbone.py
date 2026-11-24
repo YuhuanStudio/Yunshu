@@ -11,7 +11,7 @@ import asyncio
 
 import mlx.core as mx
 
-from yunshu_gateway.routers.scoring import _fallback_embeddings
+from yunshu_gateway.embedding_backend import fallback_embeddings
 
 _HIDDEN_DIM = 8
 _VOCAB_DIM = 1000
@@ -62,7 +62,7 @@ class _Engine:
 
 
 def test_vlm_fallback_uses_hidden_not_logits():
-    out = asyncio.run(_fallback_embeddings(_Engine(_VLMModel()), ["hi"], "MEAN", False))
+    out = asyncio.run(fallback_embeddings(_Engine(_VLMModel()), ["hi"], "MEAN", False))
     # the pooled vector must be the HIDDEN dim (8), NOT the vocab/logits dim (1000)
     assert len(out[0]) == _HIDDEN_DIM, (
         f"pooled logits ({len(out[0])}) instead of hidden state"
@@ -70,7 +70,7 @@ def test_vlm_fallback_uses_hidden_not_logits():
 
 
 def test_standard_model_backbone_still_resolves():
-    out = asyncio.run(_fallback_embeddings(_Engine(_StdModel()), ["hi"], "MEAN", False))
+    out = asyncio.run(fallback_embeddings(_Engine(_StdModel()), ["hi"], "MEAN", False))
     assert len(out[0]) == _HIDDEN_DIM
 
 

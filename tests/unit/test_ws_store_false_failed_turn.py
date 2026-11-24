@@ -14,7 +14,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.testclient import TestClient
 
-from yunshu_gateway.routers import responses as rsp
+from yunshu_gateway import stored_responses
 from yunshu_gateway.routers import stream_ws
 from yunshu_gateway.streaming import ClosingStreamingResponse as StreamingResponse
 
@@ -28,7 +28,7 @@ def test_responses_ws_store_false_failed_turn_keeps_last_good_response():
     async def create(request: Request):
         body = await request.json()
         prev = body.get("previous_response_id")
-        if prev and rsp._get_stored_response(prev) is None:
+        if prev and stored_responses.get_stored_response(prev) is None:
             return JSONResponse(
                 {
                     "error": {
@@ -41,7 +41,7 @@ def test_responses_ws_store_false_failed_turn_keeps_last_good_response():
         rid = f"resp_wsf_{next(seq)}"
         failing = body.get("input") == "fail"
         if body.get("store") and not failing:
-            rsp._store_response(rid, {"id": rid})
+            stored_responses.store_response(rid, {"id": rid})
         created = {"type": "response.created", "response": {"id": rid}}
         end = {
             "type": "response.failed" if failing else "response.completed",
@@ -68,6 +68,6 @@ def test_responses_ws_store_false_failed_turn_keeps_last_good_response():
         good = turn(ws)["response"]["id"]
         assert turn(ws, good, "fail")["type"] == "response.failed"
         time.sleep(0.3)  # the failed job's cleanup runs after its last event
-        assert rsp._get_stored_response(good) is not None
+        assert stored_responses.get_stored_response(good) is not None
         third = turn(ws, good)
         assert third["type"] == "response.completed", third

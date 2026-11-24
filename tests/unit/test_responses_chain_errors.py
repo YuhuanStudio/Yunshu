@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from yunshu_gateway import stored_responses
 from yunshu_gateway.responses_context import ContextError
 from yunshu_gateway.routers import responses as resp_mod
 
@@ -13,8 +14,8 @@ def _req(prev):
 
 
 def _store(monkeypatch, store):
-    monkeypatch.setattr(resp_mod, "_get_stored_response", lambda i: store.get(i))
-    monkeypatch.setattr(resp_mod, "_owns_stored", lambda request, p: True)
+    monkeypatch.setattr(stored_responses, "get_stored_response", lambda i: store.get(i))
+    monkeypatch.setattr(stored_responses, "owns_stored", lambda request, p: True)
 
 
 def test_unknown_previous_response_id_is_404(monkeypatch):

@@ -10,6 +10,7 @@ import types
 
 import pytest
 
+from yunshu_gateway import stored_responses
 from yunshu_gateway.routers import responses as R  # noqa: N812
 
 
@@ -40,9 +41,9 @@ def _stub(monkeypatch):
     monkeypatch.setattr(al, "resolve_actor", lambda request: "")
     monkeypatch.setattr(R, "_check_permission", lambda request, perm: None)
     monkeypatch.setattr(rt, "get_request_tracker", lambda: Tracker(True))
-    R._response_store.clear()
+    stored_responses.clear_stored_responses()
     yield
-    R._response_store.clear()
+    stored_responses.clear_stored_responses()
 
 
 def _cancel(rid):
@@ -52,17 +53,19 @@ def _cancel(rid):
 
 @pytest.mark.parametrize("status", ["queued", "in_progress"])
 def test_cancel_of_a_running_background_response_says_cancelled(status):
-    R._store_response(
+    stored_responses.store_response(
         "resp-bg",
         {"id": "resp-bg", "object": "response", "status": status, "output": []},
     )
     code, body = _cancel("resp-bg")
     assert code == 200 and body["status"] == "cancelled"
-    assert R._get_stored_response("resp-bg")["status"] == "cancelled"  # a poll agrees
+    assert (
+        stored_responses.get_stored_response("resp-bg")["status"] == "cancelled"
+    )  # a poll agrees
 
 
 def test_cancel_of_a_finished_response_is_idempotent():
-    R._store_response(
+    stored_responses.store_response(
         "resp-done",
         {"id": "resp-done", "object": "response", "status": "completed", "output": []},
     )
@@ -85,7 +88,9 @@ def test_background_failure_path_does_not_overwrite_a_cancel(monkeypatch):
 
     async def boom(req, request):
         rid = request.state._forced_response_id
-        mod._store_response(rid, {"id": rid, "status": "cancelled", "output": []})
+        stored_responses.store_response(
+            rid, {"id": rid, "status": "cancelled", "output": []}
+        )
         raise RuntimeError("generation cancelled")
 
     monkeypatch.setattr(mod, "create_response", boom)
@@ -99,4 +104,4 @@ def test_background_failure_path_does_not_overwrite_a_cancel(monkeypatch):
         return json.loads(bytes(r.body).decode())["id"]
 
     rid = asyncio.run(go())
-    assert mod._get_stored_response(rid)["status"] == "cancelled"
+    assert stored_responses.get_stored_response(rid)["status"] == "cancelled"

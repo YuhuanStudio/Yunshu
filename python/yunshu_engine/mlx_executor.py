@@ -45,6 +45,15 @@ def _init_mlx_thread() -> None:
     logger.info(f"MLX executor thread initialized: generation_stream = {stream}")
 
 
+async def run_on_mlx(fn, *args):
+    """Run ``fn(*args)`` on the single MLX thread and wait for it (the one way a router touches MLX)."""
+    import asyncio
+
+    return await asyncio.get_running_loop().run_in_executor(
+        get_mlx_executor(), fn, *args
+    )
+
+
 def get_mlx_executor() -> ThreadPoolExecutor:
     """Get or create the global MLX executor (lazy singleton).
 

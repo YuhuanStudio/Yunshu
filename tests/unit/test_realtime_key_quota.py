@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import yunshu_gateway.routers.realtime as rt
-from yunshu_gateway import realtime_secrets as rs
+from yunshu_gateway.realtime import client_secrets as rs
 from yunshu_gateway.security import key_store
 
 

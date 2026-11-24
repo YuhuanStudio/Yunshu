@@ -10,7 +10,7 @@ single-turn prompts stay unchanged.
   raw audio, which is NOT present in `messages` as text on the native path).
 """
 
-from yunshu_gateway.routers.realtime import (
+from yunshu_gateway.realtime.response_omni import (
     _OMNI_DEFAULT_PERSONA,
     _OMNI_HISTORY_MAX_CHARS,
     _messages_to_omni_prompt,

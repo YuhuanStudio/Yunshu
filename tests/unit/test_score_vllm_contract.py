@@ -47,7 +47,7 @@ async def test_bi_encoder_instruction_is_not_prepended(monkeypatch):
         scoring, "_resolve_engine", AsyncMock(return_value=SimpleNamespace())
     )
     embeddings = AsyncMock(return_value=[[1.0, 0.0]])
-    monkeypatch.setattr(scoring, "_get_embeddings", embeddings)
+    monkeypatch.setattr(scoring, "get_embeddings", embeddings)
     monkeypatch.setattr(scoring, "_check_permission", lambda *a: None)
     monkeypatch.setattr(scoring, "_check_model_access", lambda *a: None)
     await scoring.create_score(

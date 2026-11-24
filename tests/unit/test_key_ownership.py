@@ -4,9 +4,10 @@ import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
+from yunshu_gateway import stored_responses
 from yunshu_gateway.audit import resolve_actor
 from yunshu_gateway.middleware.auth import AuthMiddleware
-from yunshu_gateway.routers.responses import _is_admin, _owns_stored
+from yunshu_gateway.routers.responses import _is_admin
 from yunshu_gateway.security import key_store
 
 
@@ -28,8 +29,8 @@ def _app():
         return {
             "actor": resolve_actor(request),
             "admin": _is_admin(request),
-            "owns_legacy": _owns_stored(request, {"_owner": "owner"}),
-            "owns_a": _owns_stored(request, {"_owner": "key:A"}),
+            "owns_legacy": stored_responses.owns_stored(request, {"_owner": "owner"}),
+            "owns_a": stored_responses.owns_stored(request, {"_owner": "key:A"}),
         }
 
     return app

@@ -8,6 +8,7 @@ import pytest
 from fastapi.responses import JSONResponse
 from starlette.requests import Request
 
+from yunshu_gateway import stored_responses
 from yunshu_gateway.routers import responses
 
 
@@ -98,7 +99,7 @@ async def test_prewarm_keeps_a_real_input(inner):
 async def test_prewarm_response_is_chainable_and_replays_nothing(inner):
     r = await responses._prewarm_response(_req(), _request())
     rid = json.loads(r.body)["id"]
-    stored = responses._get_stored_response(rid)
+    stored = stored_responses.get_stored_response(rid)
     assert (
         stored is not None
         and stored["_input_messages"] == []

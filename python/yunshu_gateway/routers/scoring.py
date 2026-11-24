@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, model_validator
 
 from ..auth_guard import check_permission as _check_permission
+from ..embedding_backend import fallback_embeddings, get_embeddings
 from ._limits import reject_overlong, require_text
 from .models import _check_model_access
 
@@ -442,8 +443,8 @@ async def create_score(req: ScoreRequest, request: Request):
             emb_a, emb_b = [], []
         else:
             # Like vLLM, bi-encoder scoring does not apply a score template or instruction.
-            emb_a = await _get_embeddings(engine, texts_a, normalize=_norm_for_score)
-            emb_b = await _get_embeddings(engine, texts_b, normalize=_norm_for_score)
+            emb_a = await get_embeddings(engine, texts_a, normalize=_norm_for_score)
+            emb_b = await get_embeddings(engine, texts_b, normalize=_norm_for_score)
     except HTTPException:
         raise
     except MemoryError:
@@ -619,8 +620,8 @@ async def create_rerank(req: RerankRequest, request: Request):
 
     try:
         # Compute normalized embeddings for query and documents
-        query_emb = (await _get_embeddings(engine, [req.query]))[0]
-        doc_embs = await _get_embeddings(engine, truncated_docs)
+        query_emb = (await get_embeddings(engine, [req.query]))[0]
+        doc_embs = await get_embeddings(engine, truncated_docs)
     except MemoryError:
         logger.error("Rerank OOM", exc_info=True)
         raise HTTPException(status_code=507, detail="Out of GPU memory") from None
@@ -756,8 +757,8 @@ async def classify_input(req: ClassifyRequest, request: Request):
         )
 
     try:
-        input_emb = (await _get_embeddings(engine, [req.input]))[0]
-        label_embs = await _get_embeddings(engine, req.labels)
+        input_emb = (await get_embeddings(engine, [req.input]))[0]
+        label_embs = await get_embeddings(engine, req.labels)
     except MemoryError:
         logger.error("Classify OOM", exc_info=True)
         raise HTTPException(status_code=507, detail="Out of GPU memory") from None
@@ -852,51 +853,6 @@ async def _resolve_engine(model_id: str):
     return None
 
 
-async def _get_embeddings(
-    engine, texts: list[str], normalize: bool = True
-) -> list[list[float]]:
-    """Get embeddings for scoring tasks.
-
-    ``normalize=True`` (default) L2-normalizes — correct for cosine similarity.
-    ``normalize=False`` returns raw pooled vectors — REQUIRED for ``dot`` and
-    ``euclidean`` scoring: on unit vectors a dot product collapses to cosine and
-    euclidean distance becomes a monotone re-encoding of cosine, so both would
-    silently return cosine-equivalent scores instead of the requested metric.
-
-    Uses engine.embed() when available; falls back to raw hidden-state extraction
-    + mean pooling.
-    """
-    from yunshu_engine.vl_embedding_engine import VLEmbeddingEngine
-
-    if isinstance(engine, VLEmbeddingEngine):
-        # Multimodal VL embedder: embed() is async and takes no `normalize` kwarg
-        # (it runs on its own executor). The generic run_in_executor(partial(...))
-        # path would hand back an un-awaited coroutine / TypeError → 500.
-        vecs: list[list[float]] = await engine.embed(list(texts))
-        if normalize:
-            vecs = [_l2_normalize(v) for v in vecs]
-        return vecs
-
-    if hasattr(engine, "embed"):
-        import asyncio
-        import functools
-
-        from yunshu_engine.mlx_executor import get_mlx_executor
-
-        loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(
-            get_mlx_executor(),
-            functools.partial(engine.embed, texts, normalize=normalize),
-        )
-
-    return await _fallback_embeddings(engine, texts, "MEAN", normalize=normalize)
-
-
-def _l2_normalize(v: list[float]) -> list[float]:
-    n = math.sqrt(sum(x * x for x in v)) or 1.0
-    return [x / n for x in v]
-
-
 async def _get_hidden_states(
     engine, texts: list[str], pooling_type: str
 ) -> list[list[float]]:
@@ -909,7 +865,7 @@ async def _get_hidden_states(
 
     if isinstance(engine, VLEmbeddingEngine):
         # VL embedder has no pool() and no _tokenizer (only _processor), so the
-        # _fallback_embeddings path below would crash. Pooling-type semantics don't
+        # fallback_embeddings path below would crash. Pooling-type semantics don't
         # map onto the VL embedder's fixed pooled vector — reject clearly.
         raise HTTPException(
             status_code=400,
@@ -918,51 +874,12 @@ async def _get_hidden_states(
         )
 
     if hasattr(engine, "pool"):
-        import asyncio
+        from yunshu_engine.mlx_executor import run_on_mlx
 
-        from yunshu_engine.mlx_executor import get_mlx_executor
-
-        loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(
-            get_mlx_executor(), engine.pool, texts, pooling_type
-        )
+        return await run_on_mlx(engine.pool, texts, pooling_type)
 
     # Fallback: raw hidden state extraction with pooling
-    return await _fallback_embeddings(engine, texts, pooling_type, normalize=False)
-
-
-async def _fallback_embeddings(
-    engine,
-    texts: list[str],
-    pooling_type: str,
-    normalize: bool = False,
-) -> list[list[float]]:
-    """Pooled hidden states of the served language model (CLS / MEAN / LAST), optionally L2-normalised."""
-    import asyncio
-
-    from yunshu_engine.hidden_pooling import pooled_embeddings
-    from yunshu_engine.mlx_executor import get_mlx_executor
-
-    tokenizer = getattr(engine, "_tokenizer", None)
-    model = getattr(engine, "_model", None)
-    if tokenizer is None or model is None:
-        raise ValueError(
-            "This model cannot produce embeddings; load an embedding model for /v1/score, /v1/rerank, /v1/pooling and /v1/classify"
-        )
-    loop = asyncio.get_running_loop()
-    try:
-        return await loop.run_in_executor(
-            get_mlx_executor(),
-            lambda: pooled_embeddings(
-                model, tokenizer, texts, pooling_type, normalize=normalize
-            ),
-        )
-    except (AttributeError, TypeError):
-        # e.g. hybrid / linear-attention backbones that need a decode cache to run.
-        raise ValueError(
-            "This model architecture cannot be used as a text embedder; load a dedicated "
-            "embedding model"
-        ) from None
+    return await fallback_embeddings(engine, texts, pooling_type, normalize=False)
 
 
 def _compute_similarity(a: list[float], b: list[float], method: str) -> float:

@@ -7,10 +7,15 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from tests.support.server_tools_helpers import FakeSearch, ScriptedInner
-from tests.support.server_tools_responses_helpers import ScriptedResponses, call, text
+from tests.support.server_tools_helpers import FakeSearch, ScriptedInner, scripted_round
+from tests.support.server_tools_responses_helpers import (
+    ScriptedResponses,
+    call,
+    scripted_responses_round,
+    text,
+)
 from yunshu_gateway.routers import anthropic, responses
-from yunshu_gateway.server_tools import search
+from yunshu_gateway.server_tools import anthropic_loop, responses_loop, search
 
 
 @pytest.fixture(autouse=True)
@@ -22,7 +27,7 @@ def _provider():
 
 def _responses(monkeypatch, rounds):
     inner = ScriptedResponses(rounds)
-    monkeypatch.setattr(responses, "create_response", inner)
+    monkeypatch.setattr(responses_loop, "engine_round", scripted_responses_round(inner))
     app = FastAPI()
     app.include_router(responses.router, prefix="/v1")
     return TestClient(app), inner
@@ -30,7 +35,7 @@ def _responses(monkeypatch, rounds):
 
 def _anthropic(monkeypatch, rounds):
     inner = ScriptedInner(rounds)
-    monkeypatch.setattr(anthropic, "create_message", inner)
+    monkeypatch.setattr(anthropic_loop, "engine_round", scripted_round(inner))
     app = FastAPI()
     app.include_router(anthropic.router, prefix="/v1")
     return TestClient(app), inner

@@ -47,7 +47,7 @@ async def test_non_stream_message_with_a_mid_loop_error_is_an_error_response():
 async def test_first_round_failure_is_a_real_http_error_for_streaming_requests_too(
     monkeypatch,
 ):
-    async def fake_run_stream(req, request, inner, setup):
+    async def fake_run_stream(req, request, setup):
         yield json.dumps(
             {
                 "__error__": 400,
@@ -64,7 +64,7 @@ async def test_first_round_failure_is_a_real_http_error_for_streaming_requests_t
     monkeypatch.setattr(anthropic_loop, "_setup", fake_setup)
     for stream in (True, False):
         req = type("R", (), {"stream": stream})()
-        resp = await anthropic_loop.create_with_server_tools(req, None, None)
+        resp = await anthropic_loop.create_with_server_tools(req, None)
         assert isinstance(resp, JSONResponse) and resp.status_code == 400
         assert b"__error__" not in resp.body
 

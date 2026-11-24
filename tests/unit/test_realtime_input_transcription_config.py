@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from tests.support.shared_realtime_gaps import _session
-from yunshu_gateway import realtime_ga as ga
+from yunshu_gateway.realtime import wire_ga as ga
 
 
 class _ASR:

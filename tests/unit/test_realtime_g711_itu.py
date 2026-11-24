@@ -15,17 +15,18 @@ from __future__ import annotations
 
 import struct
 
+from yunshu_gateway.realtime import audio_codec
 from yunshu_gateway.routers.realtime import RealtimeSession
 
 
 def _decode_byte_ulaw(b):
     s = RealtimeSession.__new__(RealtimeSession)
-    return struct.unpack("<h", s._decode_g711_ulaw(bytes([b])))[0]
+    return struct.unpack("<h", audio_codec.decode_g711_ulaw(bytes([b])))[0]
 
 
 def _decode_byte_alaw(b):
     s = RealtimeSession.__new__(RealtimeSession)
-    return struct.unpack("<h", s._decode_g711_alaw(bytes([b])))[0]
+    return struct.unpack("<h", audio_codec.decode_g711_alaw(bytes([b])))[0]
 
 
 def test_ulaw_matches_itu_reference():
@@ -47,7 +48,7 @@ def test_ulaw_decode_table_full_itu_match():
     # the WHOLE μ-law decode table must be the standard one (the inversion bug was
     # systematic across all 256 codes, not just a few)
     s = RealtimeSession.__new__(RealtimeSession)
-    tbl = s._get_ulaw_table()
+    tbl = audio_codec.ulaw_table()
     # standard μ-law is antisymmetric: code i and its sign-bit-flipped partner negate.
     # spot-check monotonic magnitude within a segment + correct sign half.
     assert tbl[0] < 0 and tbl[128] > 0  # high-amplitude codes, opposite signs

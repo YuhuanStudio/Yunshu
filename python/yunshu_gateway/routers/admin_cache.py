@@ -13,14 +13,13 @@ the inference endpoints' access; clearing needs the ``admin`` permission.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
-from yunshu_engine.mlx_executor import get_mlx_executor
+from yunshu_engine.mlx_executor import run_on_mlx
 
 from ..auth_guard import check_permission as _check_permission
 from ..engine import get_engine, get_model_manager
@@ -89,12 +88,11 @@ async def clear_apc_tiers(
         targets = [t for t in targets if t[0] == body.model]
         if not targets:
             raise HTTPException(404, f"no prefix cache for model '{body.model}'")
-    loop = asyncio.get_running_loop()
     results = []
     for model_id, eng in targets:
         for tier in tiers:
             # On the MLX thread, like every other owner of those buffers.
-            res = await loop.run_in_executor(get_mlx_executor(), eng.apc_clear, tier)
+            res = await run_on_mlx(eng.apc_clear, tier)
             if res is not None:
                 results.append({"model": model_id, **res})
     return {

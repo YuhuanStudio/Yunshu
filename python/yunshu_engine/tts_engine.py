@@ -25,9 +25,6 @@ from .audio_wav import (
 from .modality_engine import ModalityEngine
 from .types import EngineConfig
 
-# Longest the shared MLX thread waits on a TTS client that stopped reading.
-_CLIENT_STALL_S = 1.0
-
 # Qwen3-TTS decodes at most this many codec frames per segment. mlx-audio <= 0.5 defaults
 # to it; 0.6+ defaults ``max_tokens=None`` -> the checkpoint's generation_config.json, else
 # 2048, which truncates long speech. Passed explicitly whenever the model leaves it open.
@@ -374,39 +371,26 @@ class TTSEngine(ModalityEngine):
             resolved, _ref_tmp = materialize_ref_audio(gen_kwargs["ref_audio"])
             gen_kwargs["ref_audio"] = resolved
 
-        import queue as _queue_mod
-
-        _thread_queue: _queue_mod.Queue[dict | None] = _queue_mod.Queue(maxsize=64)
         sample_rate = getattr(model, "sample_rate", DEFAULT_SAMPLE_RATE)
-        # Thread-safe cancel flag — asyncio.Event.is_set() reads a bool but
-        # calling it from the executor thread is technically unsafe in older
-        # Python.  Mirror the state into a threading.Event for safe cross-thread
-        # access.
+        # One chunk per executor task: the GPU thread never waits for the client. Between chunks
+        # it is free for every other model, and a client that stops reading only stops the next
+        # task from being submitted (backpressure lives on the event loop, not on the GPU thread).
         _cancel = threading.Event()
         if cancel_event is not None and cancel_event.is_set():
             _cancel.set()
 
         def _cancelled() -> bool:
-            # The caller's event is read directly (a plain bool) so a barge-in stops
-            # the thread at its next chunk even while the consumer is not reading.
             return _cancel.is_set() or (
                 cancel_event is not None and cancel_event.is_set()
             )
 
-        def _put_terminal(item):
-            # Never drop queued audio to make room for the terminal marker: wait
-            # for the consumer (bounded by the stalled-client deadline).
-            _deadline = time.monotonic() + _CLIENT_STALL_S
-            while time.monotonic() < _deadline:
-                try:
-                    _thread_queue.put(item, timeout=0.05)
-                    return
-                except _queue_mod.Full:
-                    if _cancelled():
-                        return
+        _state: dict[str, Any] = {"iter": None}
 
-        def _stream_sync():
-            try:
+        def _next_chunk():
+            """Runs on the MLX thread: the next chunk as (pcm bytes, text), or None at the end."""
+            if _cancelled():
+                return None
+            if _state["iter"] is None:
                 if _seed is not None:
                     import mlx.core as _mx
 
@@ -417,132 +401,65 @@ class TTSEngine(ModalityEngine):
                     and callable(model.stream_generate)
                     else model.generate
                 )
-                _first_chunk = True
-                _produced = False
-                # cancelled while queued behind other work: never start the model
-                gen_iter = iter(()) if _cancelled() else iter(gen_fn(**gen_kwargs))
-                while True:
-                    # Cooperative cancel BEFORE paying for the next chunk.
-                    if _cancelled():
-                        logger.info("TTS stream cancelled mid-generation")
-                        break
-                    result = next(gen_iter, None)
-                    if result is None:
-                        break
-                    _produced = True
-                    audio = np.array(result.audio).flatten()
-                    if speed != 1.0 and "speed" not in gen_kwargs:
-                        audio = _resample_for_speed(audio, speed)
-                    # Propagate the NaN/Inf guard to the streaming
-                    # encoder — this third encode site was missed (np.clip passes NaN
-                    # through and (NaN*32767).astype(int16) is a garbage sample + a
-                    # RuntimeWarning mid-stream). Mirrors audio_to_wav_bytes.
-                    audio = np.nan_to_num(audio, nan=0.0, posinf=1.0, neginf=-1.0)
-                    audio = np.clip(audio, -1.0, 1.0)
-                    pcm = (audio * 32767).astype(np.int16)
-                    raw_bytes = pcm.tobytes()
-                    if _first_chunk:
-                        # Send a WAV header with data_size=0 to signal
-                        # unknown length.  Clients read until the stream
-                        # ends.  This avoids a fabricated size that could
-                        # be wrong or overflow the 32-bit RIFF field.
-                        wav_header = make_wav_header(
-                            data_size=0,
-                            sample_rate=int(sample_rate),
-                            num_channels=1,
-                            streaming=True,
-                        )
-                        _thread_queue.put_nowait(
-                            {
-                                "audio": wav_header + raw_bytes,
-                                "text": getattr(result, "text", ""),
-                                "is_final": False,
-                            }
-                        )
-                        _first_chunk = False
-                    else:
-                        # The executor is shared with every other model: never
-                        # wait long on a client that stopped reading.
-                        _deadline = time.monotonic() + _CLIENT_STALL_S
-                        _item = {
-                            "audio": raw_bytes,
-                            "text": getattr(result, "text", ""),
-                            "is_final": False,
-                        }
-                        while True:
-                            try:
-                                _thread_queue.put(_item, timeout=0.05)
-                                break
-                            except _queue_mod.Full:
-                                if _cancelled():
-                                    break
-                                if time.monotonic() >= _deadline:
-                                    logger.warning(
-                                        "TTS stream client stalled for %.1fs; "
-                                        "aborting stream",
-                                        _CLIENT_STALL_S,
-                                    )
-                                    _cancel.set()
-                                    raise RuntimeError(
-                                        "TTS stream aborted: client not reading"
-                                    ) from None
-                if not _produced and not _cancelled():
-                    # synthesize() raises here: a stream must not end "successfully" with no audio at all
-                    raise RuntimeError("TTS model produced no audio output")
-                # Send is_final sentinel — drain one item if full so the client
-                # always receives the completion marker and doesn't hang.
-                _put_terminal({"audio": b"", "text": "", "is_final": True})
-            except Exception as e:
-                logger.error(f"TTS stream error: {e}", exc_info=True)
-                # Enqueue an ERROR-tagged terminal chunk, NOT a bare None. A bare
-                # None tripped synthesize_stream's `if chunk is None: break` drain WITHOUT
-                # yielding an is_final marker, so the /v1/audio/speech route never reached its
-                # terminal error/done block → a mid-synthesis failure produced a TRUNCATED SSE
-                # stream indistinguishable from a successful short clip. The error chunk
-                # (is_final=True) is yielded to the consumer, which surfaces a proper error
-                # event + [DONE]. The realtime consumer treats empty-audio+is_final as a clean
-                # turn end (its finally still emits the terminal audio.done).
-                _err = {"audio": b"", "text": "", "error": str(e), "is_final": True}
-                _put_terminal(_err)
+                _state["iter"] = iter(gen_fn(**gen_kwargs))
+            result = next(_state["iter"], None)
+            if result is None:
+                return None
+            audio = np.array(result.audio).flatten()
+            if speed != 1.0 and "speed" not in gen_kwargs:
+                audio = _resample_for_speed(audio, speed)
+            # NaN/Inf guard (np.clip passes NaN through and (NaN*32767).astype(int16) is a
+            # garbage sample + a RuntimeWarning mid-stream). Mirrors audio_to_wav_bytes.
+            audio = np.nan_to_num(audio, nan=0.0, posinf=1.0, neginf=-1.0)
+            audio = np.clip(audio, -1.0, 1.0)
+            return (audio * 32767).astype(np.int16).tobytes(), getattr(
+                result, "text", ""
+            )
 
         loop = asyncio.get_running_loop()
-        stream_task = loop.run_in_executor(self._executor, _stream_sync)
-
         stream_t0 = time.monotonic()
         try:
+            _first_chunk = True
+            _produced = False
             while True:
-                # Propagate cancel_event to the thread-safe flag so the
-                # executor thread can pick it up without touching asyncio.
                 if cancel_event is not None and cancel_event.is_set():
                     _cancel.set()
-                try:
-                    chunk = _thread_queue.get_nowait()
-                except _queue_mod.Empty:
-                    await asyncio.sleep(0.01)  # Brief yield to event loop
-                    continue
-                if chunk is None:
+                if _cancelled():
+                    logger.info("TTS stream cancelled mid-generation")
                     break
-                yield chunk
-                if chunk.get("is_final"):
+                step = await loop.run_in_executor(self._executor, _next_chunk)
+                if step is None:
                     break
+                _produced = True
+                raw_bytes, seg_text = step
+                if _first_chunk:
+                    # WAV header with data_size=0 signals unknown length: clients read until the
+                    # stream ends (no fabricated size that could overflow the 32-bit RIFF field).
+                    wav_header = make_wav_header(
+                        data_size=0,
+                        sample_rate=int(sample_rate),
+                        num_channels=1,
+                        streaming=True,
+                    )
+                    raw_bytes = wav_header + raw_bytes
+                    _first_chunk = False
+                yield {"audio": raw_bytes, "text": seg_text, "is_final": False}
+            if not _produced and not _cancelled():
+                # synthesize() raises here: a stream must not end "successfully" with no audio at all
+                raise RuntimeError("TTS model produced no audio output")
+            yield {"audio": b"", "text": "", "is_final": True}
+        except Exception as e:
+            logger.error(f"TTS stream error: {e}", exc_info=True)
+            # An ERROR-tagged terminal chunk (is_final=True), not a bare end: the route surfaces
+            # a proper error event + [DONE] instead of a truncated stream that looks like a short
+            # clip. The realtime consumer treats empty audio + is_final as a clean turn end.
+            yield {"audio": b"", "text": "", "error": str(e), "is_final": True}
         finally:
-            # Signal the executor thread to stop (in case it hasn't yet)
             _cancel.set()
             stream_elapsed = time.monotonic() - stream_t0
             with self._stats_lock:
                 self._stream_count += 1
                 self._total_stream_ms += stream_elapsed * 1000.0
-            if not stream_task.done():
-                stream_task.cancel()
-                with contextlib.suppress(asyncio.CancelledError, Exception):
-                    await stream_task
-            # Drain remaining queue items to unblock the executor thread
-            while True:
-                try:
-                    _thread_queue.get_nowait()
-                except _queue_mod.Empty:
-                    break
-            # Clean up temp ref_audio file (if any)
             if _ref_tmp is not None:
                 with contextlib.suppress(OSError):
                     _os.unlink(_ref_tmp)

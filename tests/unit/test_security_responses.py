@@ -16,6 +16,7 @@ import types
 
 import pytest
 
+from yunshu_gateway import stored_responses
 from yunshu_gateway.routers import (
     responses as R,  # noqa: N812  # intentional short module alias
 )
@@ -42,29 +43,36 @@ def _stub_actor(monkeypatch):
     monkeypatch.setattr(R, "_check_permission", lambda request, perm: None)
     # Ensure auth-disabled env doesn't auto-grant admin.
     monkeypatch.delenv("YUNSHU_AUTH_DISABLED", raising=False)
-    R._response_store.clear()
+    stored_responses.clear_stored_responses()
     yield
-    R._response_store.clear()
+    stored_responses.clear_stored_responses()
 
 
 # ── _owns_stored / _public_stored helpers ──
 
 
 def test_owns_stored_owner_match():
-    assert R._owns_stored(_req(actor="alice"), {"_owner": "alice"}) is True
+    assert (
+        stored_responses.owns_stored(_req(actor="alice"), {"_owner": "alice"}) is True
+    )
 
 
 def test_owns_stored_cross_tenant_denied():
-    assert R._owns_stored(_req(actor="bob"), {"_owner": "alice"}) is False
+    assert stored_responses.owns_stored(_req(actor="bob"), {"_owner": "alice"}) is False
 
 
 def test_owns_stored_admin_bypass():
-    assert R._owns_stored(_req(actor="bob", role="admin"), {"_owner": "alice"}) is True
+    assert (
+        stored_responses.owns_stored(
+            _req(actor="bob", role="admin"), {"_owner": "alice"}
+        )
+        is True
+    )
 
 
 def test_owns_stored_unowned_is_permissive():
     # Legacy entries with no _owner stay readable (don't break pre-stores).
-    assert R._owns_stored(_req(actor="bob"), {"id": "x"}) is True
+    assert stored_responses.owns_stored(_req(actor="bob"), {"id": "x"}) is True
 
 
 def test_public_stored_strips_internal_keys():
@@ -83,7 +91,7 @@ def _run(coro):
 
 
 def test_get_response_cross_tenant_is_404():
-    R._store_response(
+    stored_responses.store_response(
         "resp-1", {"id": "resp-1", "status": "completed", "_owner": "alice"}
     )
     resp = _run(R.get_response("resp-1", _req(actor="bob")))
@@ -91,7 +99,7 @@ def test_get_response_cross_tenant_is_404():
 
 
 def test_get_response_owner_ok_and_stripped():
-    R._store_response(
+    stored_responses.store_response(
         "resp-2",
         {
             "id": "resp-2",
@@ -111,7 +119,7 @@ def test_get_response_owner_ok_and_stripped():
 
 
 def test_get_response_admin_can_read_any():
-    R._store_response(
+    stored_responses.store_response(
         "resp-3", {"id": "resp-3", "status": "completed", "_owner": "alice"}
     )
     resp = _run(R.get_response("resp-3", _req(actor="bob", role="admin")))

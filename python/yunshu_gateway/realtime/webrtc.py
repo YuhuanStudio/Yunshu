@@ -17,7 +17,7 @@ from fastapi.responses import Response
 
 from yunshu_engine import settings
 
-from . import realtime_secrets
+from . import client_secrets
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["realtime"])
@@ -221,10 +221,10 @@ async def close_all():
 async def create_call(request: Request):
     from yunshu_gateway.security import key_store
 
-    from .auth_guard import check_permission as _check_permission
+    from ..auth_guard import check_permission as _check_permission
 
     token = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
-    secret = realtime_secrets.lookup(token)
+    secret = client_secrets.lookup(token)
     if secret is None:
         _check_permission(request, "can_infer")
     principal = (
@@ -293,7 +293,7 @@ async def _create_call(
                     raise ValueError()
                 # An ephemeral key fixes its session settings; it cannot be overridden.
                 if not secret:
-                    config.update(realtime_secrets.internal_config(body))
+                    config.update(client_secrets.internal_config(body))
                     if body.get("type") == "transcription":
                         intent = "transcription"
             except (TypeError, ValueError) as exc:
@@ -304,7 +304,7 @@ async def _create_call(
         raise HTTPException(400, "Invalid SDP offer")
     # The bridge's internal audio is PCM24k regardless of the negotiated RTP codec.
     config.update(input_audio_format="pcm16", output_audio_format="pcm16")
-    from .routers.realtime import SessionBindError, resolve_binding
+    from ..routers.realtime import SessionBindError, resolve_binding
 
     try:
         binding = await resolve_binding(
@@ -331,7 +331,7 @@ async def _create_call(
         if channel.label != "oai-events" or sockets:
             channel.close()
             return
-        from .routers.realtime import RealtimeSession
+        from ..routers.realtime import RealtimeSession
 
         socket = ChannelSocket(channel, output)
         sockets.append(socket)

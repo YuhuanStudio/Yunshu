@@ -38,7 +38,7 @@ def test_rerank_ranks_by_cosine_not_by_dot_product(monkeypatch):
         return [query] if texts == ["q"] else docs
 
     monkeypatch.setattr(scoring, "_resolve_engine", engine)
-    monkeypatch.setattr(scoring, "_get_embeddings", embeddings)
+    monkeypatch.setattr(scoring, "get_embeddings", embeddings)
     monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
     r = TestClient(create_app()).post("/v1/rerank", json={"model": "m", "query": "q", "documents": ["far", "near"]})
     assert r.status_code == 200, r.text

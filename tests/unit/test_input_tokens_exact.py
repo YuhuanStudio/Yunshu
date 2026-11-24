@@ -14,6 +14,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from yunshu_gateway import conversations_store as cs
+from yunshu_gateway import stored_responses
 from yunshu_gateway.routers import anthropic as A  # noqa: N812
 from yunshu_gateway.routers import responses as R  # noqa: N812
 from yunshu_gateway.routers import tokenize as T  # noqa: N812
@@ -80,12 +81,12 @@ def client(monkeypatch, tmp_path):
     monkeypatch.setattr(R, "get_engine", lambda: NativeEngine())
     monkeypatch.setenv("YUNSHU_CONVERSATIONS_DIR", str(tmp_path / "convs"))
     cs.reset_store()
-    R._response_store.clear()
+    stored_responses.clear_stored_responses()
     app = FastAPI()
     app.include_router(R.router, prefix="/v1")
     yield TestClient(app)
     cs.reset_store()
-    R._response_store.clear()
+    stored_responses.clear_stored_responses()
 
 
 def count(client, **body):
@@ -115,7 +116,7 @@ def test_function_tools_count_natively(client):
 
 
 def test_previous_response_chain_is_counted(client):
-    R._store_response(
+    stored_responses.store_response(
         "resp-p",
         {
             "id": "resp-p",

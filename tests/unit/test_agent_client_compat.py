@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 
 from tests.support.harness_path import use_harness
 from tests.support.shared_agent_client_compat import fake_body  # noqa: F401,F811
+from yunshu_gateway import stored_responses
 from yunshu_gateway.responses_client_tools import (
     call_item,
     create_client_tools,
@@ -173,7 +174,9 @@ def test_custom_raw_input_uses_decoder_constraint_and_preserves_whitespace(
         == "PATCH\n"
     )
     assert [e["sequence_number"] for e in ev] == list(range(len(ev)))
-    assert r._get_stored_response(final["id"])["output"] == final["output"]
+    assert (
+        stored_responses.get_stored_response(final["id"])["output"] == final["output"]
+    )
 
 
 def test_special_calls_replay_valid_sdk_events():
@@ -1053,7 +1056,9 @@ def test_forced_custom_stream_is_incremental_and_marks_truncation(status):
     )
     final = ev[-1]["response"]
     assert final["output"][0]["type"] == "custom_tool_call"
-    assert r._get_stored_response(final["id"])["output"] == final["output"]
+    assert (
+        stored_responses.get_stored_response(final["id"])["output"] == final["output"]
+    )
 
 
 @pytest.mark.parametrize("grammar", [False, True])
@@ -1292,7 +1297,10 @@ def test_invalid_client_tool_arguments_end_in_response_failed(kind, args):
     ev = events(asyncio.run(run()))
     assert ev[-1]["type"] == "response.failed"
     assert ev[-1]["response"]["error"]["code"] == "server_error"
-    assert r._get_stored_response(ev[-1]["response"]["id"])["status"] == "failed"
+    assert (
+        stored_responses.get_stored_response(ev[-1]["response"]["id"])["status"]
+        == "failed"
+    )
     TypeAdapter(ResponseStreamEvent).validate_python(ev[-1])
 
 

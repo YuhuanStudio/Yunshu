@@ -14,12 +14,15 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from tests.support.server_tools_helpers import FakeSearch, ScriptedInner
-from tests.support.server_tools_responses_helpers import ScriptedResponses
+from tests.support.server_tools_helpers import FakeSearch, ScriptedInner, scripted_round
+from tests.support.server_tools_responses_helpers import (
+    ScriptedResponses,
+    scripted_responses_round,
+)
 from tests.support.server_tools_responses_helpers import call as rcall
 from tests.support.server_tools_responses_helpers import text as rtext
 from yunshu_gateway.routers import anthropic, responses
-from yunshu_gateway.server_tools import search
+from yunshu_gateway.server_tools import anthropic_loop, responses_loop, search
 
 GOLDEN = Path(__file__).parent.parent / "fixtures" / "server_loop_golden.json"
 _NORM = [
@@ -57,7 +60,7 @@ def _anthropic_search(monkeypatch) -> str:
             ([{"type": "text", "text": "Result [2]."}], "end_turn"),
         ]
     )
-    monkeypatch.setattr(anthropic, "create_message", inner)
+    monkeypatch.setattr(anthropic_loop, "engine_round", scripted_round(inner))
     app = FastAPI()
     app.include_router(anthropic.router, prefix="/v1")
     body = {
@@ -79,7 +82,7 @@ def _responses_search(monkeypatch) -> str:
             [rtext("Yunshu is a local engine [1]. MLX too [2].")],
         ]
     )
-    monkeypatch.setattr(responses, "create_response", inner)
+    monkeypatch.setattr(responses_loop, "engine_round", scripted_responses_round(inner))
     app = FastAPI()
     app.include_router(responses.router, prefix="/v1")
     body = {

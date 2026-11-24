@@ -6,12 +6,13 @@ speech; the TTS stopped 1 ms after it started)."""
 import asyncio
 import inspect
 
+from yunshu_gateway.realtime import events
 from yunshu_gateway.routers import realtime as rt
 
 
 def test_child_set_does_not_cancel_the_response():
     async def main():
-        resp = rt._ResponseCancel()
+        resp = events._ResponseCancel()
         llm = resp.child()
         llm.set()  # the LLM stream's own teardown
         assert not resp.is_set()

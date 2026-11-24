@@ -8,10 +8,10 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from tests.support.server_tools_helpers import FakeSearch, ScriptedInner
+from tests.support.server_tools_helpers import FakeSearch, ScriptedInner, scripted_round
 from yunshu_gateway import files_store
 from yunshu_gateway.routers import anthropic, responses
-from yunshu_gateway.server_tools import search
+from yunshu_gateway.server_tools import anthropic_loop, search
 
 
 @pytest.fixture
@@ -34,15 +34,7 @@ def test_anthropic_document_file_id_is_inlined_before_generation(store, monkeypa
     )
     inner = ScriptedInner([([{"type": "text", "text": "ok"}], "end_turn")])
 
-    async def non_stream_inner(req, request):
-        from fastapi.responses import JSONResponse
-
-        from yunshu_gateway.server_tools.anthropic_loop import assemble_message
-
-        result = await inner(req, request)
-        return JSONResponse(await assemble_message(result.body_iterator))
-
-    monkeypatch.setattr(anthropic, "create_message", non_stream_inner)
+    monkeypatch.setattr(anthropic_loop, "engine_round", scripted_round(inner))
     search.set_provider_for_tests(FakeSearch())
     app = FastAPI()
     app.include_router(anthropic.router, prefix="/v1")

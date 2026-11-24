@@ -113,7 +113,7 @@ async with YunshuStream("ws://127.0.0.1:8000/v1/stream", token=None) as conn:
 
 `/v1/realtime` implements the OpenAI Realtime protocol in two dialects, chosen at the handshake:
 GA (default, what `client.realtime.connect()` speaks) and beta (`OpenAI-Beta: realtime=v1`, and the legacy
-`/realtime` path). The session engine is shared; `yunshu_gateway/realtime_ga.py` translates event names
+`/realtime` path). The session engine is shared; `yunshu_gateway/realtime/wire_ga.py` translates event names
 and the session shape at the socket boundary. Also implemented: `?model=`, the `realtime` and
 `openai-insecure-api-key.<key>` subprotocols, auth and Origin checks before the upgrade (HTTP 403).
 
@@ -125,7 +125,7 @@ real-model smoke in `scripts/dev/transport_smoke.py`). Known differences from ap
   audio) without user speech, the server sends `input_audio_buffer.timeout_triggered`, commits the empty
   buffer as a silent user turn and answers.
 - `audio.input.noise_reduction` (`near_field` / `far_field`; beta `input_audio_noise_reduction`): a causal
-  CPU high-pass plus noise-floor expander (`realtime_dsp.py`) on the input audio before VAD and ASR.
+  CPU high-pass plus noise-floor expander (`realtime/dsp.py`) on the input audio before VAD and ASR.
   It is a light filter, not a neural denoiser.
 - `rate_limits.updated` follows `response.created`. A local server has no quota: `requests` reports
   `YUNSHU_RATE_LIMIT_RPM` (unlimited = 2^31-1 when 0), `tokens` the model's context window.

@@ -18,6 +18,7 @@ from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from yunshu_engine import settings
+from yunshu_gateway import stored_responses
 from yunshu_gateway.routers import stream_ws
 from yunshu_gateway.streaming import ClosingStreamingResponse as StreamingResponse
 from yunshu_gateway.ws_transport import SSEParser, is_delta
@@ -479,7 +480,6 @@ def test_responses_ws_store_false_response_chains_then_is_dropped():
     so the second turn of a ``store: false`` conversation failed (route check ``ws_responses``,
     2026-10-24). The response stays unstored for everyone else: it is dropped when a newer one
     replaces it and when the socket closes, and the client still sees ``store: false``."""
-    from yunshu_gateway.routers import responses as rsp
 
     app = FastAPI()
     app.include_router(stream_ws.router)
@@ -489,7 +489,7 @@ def test_responses_ws_store_false_response_chains_then_is_dropped():
     async def create(request: Request):
         body = await request.json()
         prev = body.get("previous_response_id")
-        if prev and rsp._get_stored_response(prev) is None:
+        if prev and stored_responses.get_stored_response(prev) is None:
             return JSONResponse(
                 {
                     "error": {
@@ -501,7 +501,7 @@ def test_responses_ws_store_false_response_chains_then_is_dropped():
             )
         rid = f"resp_ws_{next(seq)}"
         if body.get("store"):
-            rsp._store_response(rid, {"id": rid})
+            stored_responses.store_response(rid, {"id": rid})
         done = {
             "type": "response.completed",
             "response": {"id": rid, "store": body.get("store")},
@@ -531,14 +531,16 @@ def test_responses_ws_store_false_response_chains_then_is_dropped():
         import time as _t
 
         for _ in range(50):
-            if rsp._get_stored_response(first["response"]["id"]) is None:
+            if stored_responses.get_stored_response(first["response"]["id"]) is None:
                 break
             _t.sleep(0.02)
-        assert rsp._get_stored_response(first["response"]["id"]) is None
-        assert rsp._get_stored_response(second["response"]["id"]) is not None
+        assert stored_responses.get_stored_response(first["response"]["id"]) is None
+        assert (
+            stored_responses.get_stored_response(second["response"]["id"]) is not None
+        )
         head = second["response"]["id"]
     for _ in range(100):
-        if rsp._get_stored_response(head) is None:
+        if stored_responses.get_stored_response(head) is None:
             break
         time.sleep(0.02)
-    assert rsp._get_stored_response(head) is None
+    assert stored_responses.get_stored_response(head) is None

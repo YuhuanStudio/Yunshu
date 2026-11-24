@@ -17,10 +17,11 @@ from tests.support.server_tools_helpers import (
     FakeMcpHttp,
     FakeSearch,
     ScriptedInner,
+    scripted_round,
     tiny_mcp,
 )
 from yunshu_gateway.routers import anthropic
-from yunshu_gateway.server_tools import search
+from yunshu_gateway.server_tools import anthropic_loop, search
 
 from .harness import assert_one_terminal
 
@@ -41,7 +42,7 @@ def make(monkeypatch):
 
     def _make(rounds):
         inner = ScriptedInner(rounds)
-        monkeypatch.setattr(anthropic, "create_message", inner)
+        monkeypatch.setattr(anthropic_loop, "engine_round", scripted_round(inner))
         app = FastAPI()
         app.include_router(anthropic.router, prefix="/v1")
         return TestClient(app), inner

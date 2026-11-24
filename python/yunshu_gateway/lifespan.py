@@ -351,7 +351,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             active.count,
         )
 
-    from .realtime_webrtc import close_all
+    from .realtime.webrtc import close_all
 
     await close_all()
 

@@ -246,10 +246,9 @@ async def load_model(req: LoadModelRequest, request: Request) -> dict:
                 status_code=400,
                 detail="Single-engine load not supported for a fixed checkpoint — use model manager",
             )
-        from yunshu_engine.mlx_executor import get_mlx_executor
+        from yunshu_engine.mlx_executor import run_on_mlx
 
-        loop = asyncio.get_running_loop()
-        await loop.run_in_executor(get_mlx_executor(), engine.load, req.model)
+        await run_on_mlx(engine.load, req.model)
         await engine.start()
 
         log_operation("model_load", req.model, "success", actor=actor)

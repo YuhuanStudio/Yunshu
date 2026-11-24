@@ -9,6 +9,7 @@ import types
 
 import pytest
 
+from yunshu_gateway import stored_responses
 from yunshu_gateway.routers import responses as R  # noqa: N812
 
 
@@ -36,9 +37,9 @@ def _stub(monkeypatch):
     monkeypatch.setattr(al, "resolve_actor", lambda request: request._actor)
     monkeypatch.setattr(R, "_check_permission", lambda request, perm: None)
     monkeypatch.delenv("YUNSHU_AUTH_DISABLED", raising=False)
-    R._response_store.clear()
+    stored_responses.clear_stored_responses()
     yield
-    R._response_store.clear()
+    stored_responses.clear_stored_responses()
 
 
 MSGS = [
@@ -56,7 +57,7 @@ MSGS = [
 
 
 def _store(owner=""):
-    R._store_response(
+    stored_responses.store_response(
         "resp-1",
         {
             "id": "resp-1",

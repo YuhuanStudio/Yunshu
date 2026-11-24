@@ -124,9 +124,9 @@ def test_check_has_no_harness_bug(name, monkeypatch):
         pass
     finally:
         signal.alarm(0)
-        from yunshu_gateway import realtime_webrtc
+        from yunshu_gateway.realtime import webrtc
 
-        assert not realtime_webrtc._calls, f"{name}: leaked a live WebRTC peer"
+        assert not webrtc._calls, f"{name}: leaked a live WebRTC peer"
 
 
 def test_omni_helpers():

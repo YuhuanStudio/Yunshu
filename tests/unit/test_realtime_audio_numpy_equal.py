@@ -14,6 +14,7 @@ import time
 
 import pytest
 
+from yunshu_gateway.realtime import audio_codec
 from yunshu_gateway.routers.realtime import RealtimeSession
 
 
@@ -75,10 +76,10 @@ def _pcm(rng, n, amp=32767):
 
 def test_encode_luts_match_the_bisect_build():
     for table in (
-        RealtimeSession._get_ulaw_table(),
-        RealtimeSession._get_alaw_table(),
+        audio_codec.ulaw_table(),
+        audio_codec.alaw_table(),
     ):
-        assert RealtimeSession._build_encode_lut(table) == _ref_lut(table)
+        assert audio_codec.build_encode_lut(table) == _ref_lut(table)
 
 
 def test_g711_decode_matches_table_lookup():
@@ -86,20 +87,20 @@ def test_g711_decode_matches_table_lookup():
     data = bytes(rng.randrange(256) for _ in range(5000))
     s = RealtimeSession.__new__(RealtimeSession)
     for fn, table in (
-        (s._decode_g711_ulaw, RealtimeSession._get_ulaw_table()),
-        (s._decode_g711_alaw, RealtimeSession._get_alaw_table()),
+        (audio_codec.decode_g711_ulaw, audio_codec.ulaw_table()),
+        (audio_codec.decode_g711_alaw, audio_codec.alaw_table()),
     ):
         assert fn(data) == struct.pack(f"<{len(data)}h", *[table[b] for b in data])
-    assert s._decode_g711_ulaw(b"") == b""
+    assert audio_codec.decode_g711_ulaw(b"") == b""
 
 
 def test_24k_to_8k_matches_including_leftover_and_extremes():
     rng = random.Random(2)
     for n in (0, 1, 2, 3, 4, 5, 7, 960, 4801):
         pcm = _pcm(rng, n)
-        assert RealtimeSession._resample_24k_to_8k(pcm) == _ref_24k_to_8k(pcm)
+        assert audio_codec.resample_24k_to_8k(pcm) == _ref_24k_to_8k(pcm)
     ext = struct.pack("<6h", -32768, -32768, -32767, 32767, 32767, -1)
-    assert RealtimeSession._resample_24k_to_8k(ext) == _ref_24k_to_8k(ext)
+    assert audio_codec.resample_24k_to_8k(ext) == _ref_24k_to_8k(ext)
 
 
 @pytest.mark.parametrize("rates", [(44100, 24000), (44100, 8000), (16000, 24000)])
@@ -117,8 +118,8 @@ def test_linear_resample_streaming_matches_across_chunks(rates):
 def test_encode_output_audio_g711_matches_reference_end_to_end():
     rng = random.Random(4)
     for fmt, lut_getter in (
-        ("g711_ulaw", RealtimeSession._get_ulaw_encode_lut),
-        ("g711_alaw", RealtimeSession._get_alaw_encode_lut),
+        ("g711_ulaw", audio_codec.ulaw_encode_lut),
+        ("g711_alaw", audio_codec.alaw_encode_lut),
     ):
         s = RealtimeSession.__new__(RealtimeSession)
         pcm = _pcm(rng, 4803)

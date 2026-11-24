@@ -10,9 +10,14 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from tests.support.server_tools_helpers import FakeMcpHttp, FakeSearch, ScriptedInner
+from tests.support.server_tools_helpers import (
+    FakeMcpHttp,
+    FakeSearch,
+    ScriptedInner,
+    scripted_round,
+)
 from yunshu_gateway.routers import anthropic
-from yunshu_gateway.server_tools import search
+from yunshu_gateway.server_tools import anthropic_loop, search
 from yunshu_gateway.server_tools.anthropic_loop import normalize_history
 
 TU = "toolu_model1"
@@ -33,7 +38,7 @@ def make(monkeypatch):
 
     def _make(rounds):
         inner = ScriptedInner(rounds)
-        monkeypatch.setattr(anthropic, "create_message", inner)
+        monkeypatch.setattr(anthropic_loop, "engine_round", scripted_round(inner))
         app = FastAPI()
         app.include_router(anthropic.router, prefix="/v1")
         return TestClient(app), inner

@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-from yunshu_gateway.routers.realtime import (
-    RealtimeSession,
-)
+from yunshu_gateway.routers.realtime import RealtimeSession
 
 
 class MockWebSocket:

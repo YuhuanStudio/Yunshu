@@ -20,6 +20,7 @@ import os
 import pytest
 
 import yunshu_gateway.routers.realtime as rt
+from yunshu_gateway.realtime import conversation, session_config
 
 
 @pytest.mark.asyncio
@@ -38,10 +39,10 @@ async def test_audio_done_emitted_when_no_manager(monkeypatch):
 
 def test_conversation_history_capped(monkeypatch):
     monkeypatch.setenv("YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS", "5")
-    conv = rt.Conversation("c1")
+    conv = conversation.Conversation("c1")
     for i in range(50):
         conv.add_item(
-            rt.ConversationItem(
+            conversation.ConversationItem(
                 item_id=f"i{i}",
                 item_type="message",
                 role="user",
@@ -55,19 +56,21 @@ def test_conversation_history_capped(monkeypatch):
 
 def test_default_cap_is_positive():
     os.environ.pop("YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS", None)
-    assert rt._max_conversation_items() == 1000
+    assert session_config._max_conversation_items() == 1000
 
 
 def test_trim_preserves_previous_item_insert(monkeypatch):
     # inserting after a ref id still trims, and ordering stays correct
     monkeypatch.setenv("YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS", "3")
-    conv = rt.Conversation("c2")
+    conv = conversation.Conversation("c2")
     for i in range(3):
         conv.add_item(
-            rt.ConversationItem(item_id=f"a{i}", item_type="message", role="user")
+            conversation.ConversationItem(
+                item_id=f"a{i}", item_type="message", role="user"
+            )
         )
     conv.add_item(
-        rt.ConversationItem(item_id="ins", item_type="message", role="user"),
+        conversation.ConversationItem(item_id="ins", item_type="message", role="user"),
         previous_item_id="a2",
     )
     assert len(conv.items) == 3  # still capped

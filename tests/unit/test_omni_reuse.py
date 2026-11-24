@@ -107,26 +107,29 @@ def test_get_omni_engine_503_when_no_model(monkeypatch):
 
 # ── realtime: native voice is on by default when a model can speak ──────────
 def test_realtime_enabled_auto_on_when_served_model_speaks(monkeypatch):
-    from yunshu_gateway.routers import omni, realtime
+    from yunshu_gateway.realtime import response_omni
+    from yunshu_gateway.routers import omni
 
     monkeypatch.delenv("YUNSHU_REALTIME_OMNI", raising=False)
     monkeypatch.delenv("YUNSHU_OMNI_MODEL", raising=False)
     monkeypatch.setattr(omni, "_shared_speakable_model", lambda: (object(), object()))
-    assert realtime._omni_realtime_enabled() is True
+    assert response_omni._omni_realtime_enabled() is True
 
 
 def test_realtime_disabled_for_nonspeaking_model(monkeypatch):
-    from yunshu_gateway.routers import omni, realtime
+    from yunshu_gateway.realtime import response_omni
+    from yunshu_gateway.routers import omni
 
     monkeypatch.delenv("YUNSHU_REALTIME_OMNI", raising=False)
     monkeypatch.delenv("YUNSHU_OMNI_MODEL", raising=False)
     monkeypatch.setattr(omni, "_shared_speakable_model", lambda: None)
-    assert realtime._omni_realtime_enabled() is False
+    assert response_omni._omni_realtime_enabled() is False
 
 
 def test_realtime_env_zero_forces_cascade(monkeypatch):
-    from yunshu_gateway.routers import omni, realtime
+    from yunshu_gateway.realtime import response_omni
+    from yunshu_gateway.routers import omni
 
     monkeypatch.setenv("YUNSHU_REALTIME_OMNI", "0")
     monkeypatch.setattr(omni, "_shared_speakable_model", lambda: (object(), object()))
-    assert realtime._omni_realtime_enabled() is False
+    assert response_omni._omni_realtime_enabled() is False

@@ -53,9 +53,6 @@ from ..streaming import (
     with_sse_keepalive,
 )
 from ..usage_shapes import clamp_detail
-from ..wire.errors import anthropic_error
-from ..wire.parsers.anthropic import parse as _parse_anthropic
-from ..wire.parsers.anthropic import thinking_switches
 from ..wire.encoders.anthropic import (
     UNKNOWN_STOP_SENTINEL,
     AnthropicEncoder,
@@ -63,14 +60,17 @@ from ..wire.encoders.anthropic import (
     public_stop_sequence,
 )
 from ..wire.encoders.anthropic import to_sse as anthropic_sse
+from ..wire.errors import anthropic_error
+from ..wire.parsers.anthropic import parse as _parse_anthropic
+from ..wire.parsers.anthropic import thinking_switches
 from ..wire.parsers.anthropic_messages import (
     convert_messages,
     extract_text,
     unlink_staged,
 )
 from ..wire.pipeline import OutputEvents
-from ..wire.rounds import Round, RoundMeta
 from ..wire.request import RequestError, to_engine_kwargs
+from ..wire.rounds import Round, RoundMeta
 from .chat import _apply_lora_adapter, _release_lora_adapter
 
 router = APIRouter(tags=["anthropic"])
@@ -1295,7 +1295,7 @@ async def _prepare_message(
         return await create_documents(req, request, create_message)
 
     if has_server_tools(req):
-        return await create_with_server_tools(req, request, create_message)
+        return await create_with_server_tools(req, request)
     # Build messages list. The canonical system text (top-level `system` field +
     # any role="system" lifted from messages[]) is prepended once AFTER the lift
     # block below — do NOT add it here, or it gets lifted back out and the merge

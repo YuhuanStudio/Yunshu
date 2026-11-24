@@ -26,7 +26,7 @@ def client(monkeypatch):
         raise ValueError(MSG)
 
     monkeypatch.setattr(S, "_resolve_engine", resolve)
-    monkeypatch.setattr(S, "_get_embeddings", cannot)
+    monkeypatch.setattr(S, "get_embeddings", cannot)
     return TestClient(create_app())
 
 

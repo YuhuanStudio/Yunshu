@@ -60,7 +60,7 @@ def test_under_cap_no_error(monkeypatch):
 
 def test_default_cap_is_generous(monkeypatch):
     monkeypatch.delenv("YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES", raising=False)
-    from yunshu_gateway.routers.realtime import _max_input_audio_bytes
+    from yunshu_gateway.realtime.session_config import _max_input_audio_bytes
 
     # ~10MB default ≈ 3.5 min @ 24kHz/16-bit — a real utterance fits.
     assert _max_input_audio_bytes() >= 8 * 1024 * 1024

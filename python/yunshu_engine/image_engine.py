@@ -123,6 +123,23 @@ from .active_tracking import tracks_active, tracks_active_gen
 from .modality_engine import ModalityEngine
 
 
+def put_terminal(q, item) -> None:
+    """Put the stream's terminal event without ever waiting on the consumer (this runs on the MLX thread).
+
+    The queue holds droppable preview frames; when it is full, the oldest frame makes room."""
+    import queue
+
+    while True:
+        try:
+            q.put_nowait(item)
+            return
+        except queue.Full:
+            try:
+                q.get_nowait()
+            except queue.Empty:
+                pass
+
+
 class ImageGenEngine(ModalityEngine):
     """MLX-native image generation engine.
 
@@ -725,14 +742,7 @@ class ImageGenEngine(ModalityEngine):
             return self._vae.decode(lat)
 
         def _put_terminal(item):
-            # The terminal event must not be lost to a full queue: wait for the
-            # consumer to make room unless the request is cancelled.
-            while not _cancel.is_set():
-                try:
-                    _thread_queue.put(item, timeout=0.1)
-                    return
-                except _queue_mod.Full:
-                    continue
+            put_terminal(_thread_queue, item)
 
         def _stream_sync():
             _applied = False

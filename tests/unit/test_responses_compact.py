@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from yunshu_gateway import conversations_store as cs
 from yunshu_gateway import responses_context as ctx
+from yunshu_gateway import stored_responses
 from yunshu_gateway.reasoning_token import seal_compaction, unseal_compaction
 from yunshu_gateway.routers import conversations as conv_router
 from yunshu_gateway.routers import responses as resp_mod
@@ -142,7 +143,7 @@ def test_compact_endpoint_shape(env):
 
 def test_compact_previous_response_id(env):
     client, _, summaries = env
-    resp_mod._store_response(
+    stored_responses.store_response(
         "resp_prev",
         {
             "id": "resp_prev",
@@ -314,7 +315,7 @@ def test_auto_compaction_stream_and_conversation(env, monkeypatch):
 
 def test_threshold_uses_previous_response_chain(env, monkeypatch):
     client, inner, summaries = env
-    resp_mod._store_response(
+    stored_responses.store_response(
         "resp_p",
         {
             "id": "resp_p",

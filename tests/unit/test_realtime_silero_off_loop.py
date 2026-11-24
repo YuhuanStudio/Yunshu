@@ -8,9 +8,7 @@ dedicated MLX thread (the executor docstring: all MLX work must be serialized on
 from __future__ import annotations
 
 import struct
-import sys
 import threading
-import types
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import AsyncMock, MagicMock
 
@@ -18,6 +16,7 @@ import numpy as np
 import pytest
 
 import yunshu_gateway.routers.realtime as rt
+from yunshu_gateway.realtime import vad
 
 
 class _Cfg:
@@ -45,15 +44,15 @@ async def test_silero_load_and_feed_run_on_the_mlx_thread(monkeypatch):
     monkeypatch.setenv("YUNSHU_REALTIME_VAD", "silero")
     seen: dict = {}
     pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="fake-mlx")
-    fake = types.ModuleType("yunshu_engine.mlx_executor")
-    fake.get_mlx_executor = lambda: pool
-    monkeypatch.setitem(sys.modules, "yunshu_engine.mlx_executor", fake)
+    from yunshu_engine import mlx_executor
+
+    monkeypatch.setattr(mlx_executor, "get_mlx_executor", lambda: pool)
 
     def _load():
         seen["load"] = threading.current_thread().name
         return _Model(seen)
 
-    monkeypatch.setattr(rt, "_get_silero_vad", _load)
+    monkeypatch.setattr(vad, "_get_silero_vad", _load)
     ws = MagicMock()
     ws.send_json = AsyncMock()
     s = rt.RealtimeSession(ws)

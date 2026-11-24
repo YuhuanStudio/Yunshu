@@ -13,6 +13,8 @@ import uuid
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from . import stored_responses
+
 SHELL_SCHEMA = {
     "type": "object",
     "properties": {
@@ -310,8 +312,8 @@ async def create_client_tools(req, request, inner):
     visited = set()
     while previous and previous not in visited:
         visited.add(previous)
-        stored = r._get_stored_response(previous)
-        if stored is None or not r._owns_stored(request, stored):
+        stored = stored_responses.get_stored_response(previous)
+        if stored is None or not stored_responses.owns_stored(request, stored):
             break
         for name, declaration in (stored.get("_loaded_tools") or {}).items():
             loaded.setdefault(name, declaration)
@@ -535,8 +537,8 @@ def finish_body(body, req, request):
         body["_client_input_items"] = raw_items
     body.update(r._config_echo(req))
     if req.store:
-        stored = r._get_stored_response(body["id"]) or {}
-        r._store_response(
+        stored = stored_responses.get_stored_response(body["id"]) or {}
+        stored_responses.store_response(
             body["id"], {**stored, **body, "_owner": r._resolve_owner(request)}
         )
     return r._public_stored(body)

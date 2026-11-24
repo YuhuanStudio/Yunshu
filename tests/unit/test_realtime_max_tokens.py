@@ -9,10 +9,13 @@ from __future__ import annotations
 
 import inspect
 
+from yunshu_gateway.realtime.session_config import (
+    SessionConfig,
+    _coerce_max_response_tokens,
+)
 from yunshu_gateway.routers import (
     realtime as RT,  # noqa: N812  # intentional short module alias
 )
-from yunshu_gateway.routers.realtime import SessionConfig, _coerce_max_response_tokens
 
 
 def test_coerce_inf_and_none_to_large_cap():

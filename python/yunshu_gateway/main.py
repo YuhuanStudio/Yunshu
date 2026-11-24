@@ -266,9 +266,9 @@ def create_app() -> FastAPI:
     )  # config PATCH, service, CORS
     app.include_router(ocr_mod.router)
     app.include_router(realtime.router)
-    from . import realtime_webrtc
+    from .realtime import webrtc
 
-    app.include_router(realtime_webrtc.router)
+    app.include_router(webrtc.router)
     app.include_router(stream_ws.router)
     from .routers import ollama as ollama_mod
 

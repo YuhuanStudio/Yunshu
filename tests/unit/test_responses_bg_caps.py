@@ -8,6 +8,7 @@ import json
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from yunshu_gateway import stored_responses
 from yunshu_gateway.routers import responses
 
 
@@ -43,7 +44,7 @@ def test_frame_cap_drops_oldest_and_flags_gap(monkeypatch):
 
 def test_reconnect_older_than_oldest_kept_frame_is_a_clear_error(monkeypatch):
     monkeypatch.setenv("YUNSHU_BG_STREAM_MAX_FRAMES", "2")
-    responses._response_store.clear()
+    stored_responses.clear_stored_responses()
     bg = responses._BgStream("o")
 
     async def go():
@@ -55,9 +56,11 @@ def test_reconnect_older_than_oldest_kept_frame_is_a_clear_error(monkeypatch):
     responses._BG_STREAMS["resp-x"] = bg
     try:
         monkeypatch.setattr(
-            responses, "_get_stored_response", lambda rid: {"id": rid, "_owner": "o"}
+            stored_responses,
+            "get_stored_response",
+            lambda rid: {"id": rid, "_owner": "o"},
         )
-        monkeypatch.setattr(responses, "_owns_stored", lambda req, p: True)
+        monkeypatch.setattr(stored_responses, "owns_stored", lambda req, p: True)
         app = FastAPI()
         app.include_router(responses.router, prefix="/v1")
         c = TestClient(app)

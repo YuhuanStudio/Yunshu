@@ -13,7 +13,7 @@ from anthropic.types.beta import BetaMessage
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from tests.support.server_tools_helpers import ScriptedInner
+from tests.support.server_tools_helpers import ScriptedInner, scripted_round
 from yunshu_gateway import files_store
 from yunshu_gateway.routers import anthropic
 from yunshu_gateway.routers import files as files_router
@@ -22,6 +22,7 @@ from yunshu_gateway.sandbox import executor as exmod
 from yunshu_gateway.sandbox import repl as repl_mod
 from yunshu_gateway.sandbox.executor import CodeExecutor
 from yunshu_gateway.sandbox.srt import find_srt
+from yunshu_gateway.server_tools import anthropic_loop
 from yunshu_gateway.server_tools.anthropic_loop import (
     drop_programmatic_calls,
     normalize_history,
@@ -88,7 +89,7 @@ def env(tmp_path, monkeypatch):
 
     def make(rounds):
         inner = ScriptedInner(rounds)
-        monkeypatch.setattr(anthropic, "create_message", inner)
+        monkeypatch.setattr(anthropic_loop, "engine_round", scripted_round(inner))
         app = FastAPI()
         app.include_router(anthropic.router, prefix="/v1")
         app.include_router(files_router.router, prefix="/v1")

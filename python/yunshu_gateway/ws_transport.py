@@ -275,12 +275,12 @@ class Connection:
 
     def _drop_ephemeral(self, keep_last: bool) -> None:
         """Forget the ``store: false`` responses of this socket (all, or all but the newest)."""
-        from .routers.responses import _delete_stored_response
+        from . import stored_responses
 
         drop = self._ephemeral_ids[:-1] if keep_last else self._ephemeral_ids
         self._ephemeral_ids = self._ephemeral_ids[-1:] if keep_last else []
         for rid in drop:
-            _delete_stored_response(rid)
+            stored_responses.delete_stored_response(rid)
 
     # ── output ──
 
@@ -637,12 +637,12 @@ class Connection:
                     await asyncio.shield(job.call.close())
             self.jobs.pop(job.id, None)
             if job.ephemeral and job.response_id:
-                from .routers.responses import _get_stored_response
+                from . import stored_responses
 
                 # Only a response that reached the store replaces the kept one: a turn
                 # that was cancelled or failed after response.created has nothing to
                 # chain from, and evicting the last good response would break the next turn.
-                if _get_stored_response(job.response_id) is not None:
+                if stored_responses.get_stored_response(job.response_id) is not None:
                     self._ephemeral_ids.append(job.response_id)
                     self._drop_ephemeral(keep_last=True)
             if job.stream_id is not None and not any(

@@ -136,7 +136,7 @@ def pytest_runtest_teardown(item, nextitem):
 
 _MODULE_CACHES = (
     ("yunshu_gateway.server_tools.search", "_search_cache"),
-    ("yunshu_gateway.routers.responses", "_response_store"),
+    ("yunshu_gateway.stored_responses", "_response_store"),
     ("yunshu_gateway.memory_ledger", "_weight_cache"),
 )
 

@@ -15,7 +15,6 @@ Supports:
 """
 import json
 import logging
-import threading
 import time
 import uuid
 from collections import OrderedDict
@@ -61,11 +60,8 @@ logger = logging.getLogger(__name__)
 # GET /v1/responses/{id} when the client sent `store: true` on create.
 # In-memory, bounded LRU; not persisted across process restarts.
 # ──────────────────────────────────────────────────────────────────────
-_RESPONSE_STORE_MAX = 1024
 # previous_response_id hops replayed into a prompt; a longer chain is an error, never truncated.
 _CHAIN_MAX_HOPS = 1000
-_response_store: OrderedDict[str, dict] = OrderedDict()
-_response_store_lock = threading.Lock()
 
 
 def _forced_by_grammar(req) -> bool:
@@ -108,48 +104,11 @@ def _seal_extra(req, text: str | None) -> dict:
     return {}
 
 
-def _store_response(response_id: str, payload: dict) -> None:
-    """Insert/refresh a stored response (LRU evict to keep below the cap)."""
-    with _response_store_lock:
-        _response_store[response_id] = payload
-        _response_store.move_to_end(response_id)
-        while len(_response_store) > _RESPONSE_STORE_MAX:
-            _response_store.popitem(last=False)
-
-
-def _get_stored_response(response_id: str) -> dict | None:
-    with _response_store_lock:
-        payload = _response_store.get(response_id)
-        if payload is not None:
-            _response_store.move_to_end(response_id)
-        return payload
-
-
-def _delete_stored_response(response_id: str) -> bool:
-    """Remove a stored response. Returns True if it existed."""
-    with _response_store_lock:
-        return _response_store.pop(response_id, None) is not None
-
-
 def _file_access(request):
     """Context manager: file references in this request resolve only to files the caller may see."""
     from ..files_store import file_access
 
     return file_access(_resolve_owner(request), _is_admin(request))
-
-
-def _owns_stored(request, payload: dict) -> bool:
-    """True if the caller may read/cancel this stored response.
-
-    Unowned (legacy) entries stay readable to avoid breaking older
-    stores; admins bypass. Access by a different key to an owned entry is denied.
-    """
-    owner = payload.get("_owner")
-    if not owner:
-        return True
-    if _is_admin(request):
-        return True
-    return owner == _resolve_owner(request)
 
 
 def _config_echo(req: ResponsesRequest) -> dict:
@@ -397,7 +356,7 @@ async def _vlm_to_responses(req, messages, request, logit_bias, own_input_messag
         _persist["_input_messages"] = own_input_messages
         _persist["previous_response_id"] = req.previous_response_id
         _persist["_owner"] = _resolve_owner(request)
-        _store_response(response_id, _persist)
+        stored_responses.store_response(response_id, _persist)
 
     if not req.stream:
         return JSONResponse(payload)
@@ -553,6 +512,7 @@ async def _vlm_to_responses(req, messages, request, logit_bias, own_input_messag
     )
 
 
+from .. import stored_responses
 from ..auth_guard import check_permission as _check_permission
 from ..auth_guard import is_admin as _is_admin
 from ..auth_guard import resolve_owner as _resolve_owner
@@ -1289,7 +1249,7 @@ def _honor_stored_cancel(response_id: str, tracked) -> None:
     with the tracker found no entry and only stored status=cancelled: signal the new event, or the
     generation runs to its end holding the model's request lease (cache/clear then answers 409).
     ``cancelled`` (not a bare event.set) marks it a requested cancel, so orphan adoption does not keep the row decoding."""
-    cur = _get_stored_response(response_id)
+    cur = stored_responses.get_stored_response(response_id)
     if tracked is not None and cur is not None and cur.get("status") == "cancelled":
         tracked.cancelled = True
         tracked.cancel_event.set()
@@ -1347,7 +1307,7 @@ async def _start_background_response(req: ResponsesRequest, request: Request):
         "metadata": req.metadata,
         "_owner": owner,
     }
-    _store_response(response_id, queued_payload)
+    stored_responses.store_response(response_id, queued_payload)
     bg = _BgStream(owner) if req.stream else None
     if bg is not None:
         _register_bg_stream(response_id, bg)
@@ -1358,10 +1318,10 @@ async def _start_background_response(req: ResponsesRequest, request: Request):
         code: str = "internal_error",
         etype: str = "server_error",
     ):
-        cur = _get_stored_response(response_id)
+        cur = stored_responses.get_stored_response(response_id)
         if cur is not None and cur.get("status") == "cancelled":
             return  # a cancel already ended it; the engine's cancel exception is not a failure
-        _store_response(
+        stored_responses.store_response(
             response_id,
             {
                 **{k: v for k, v in queued_payload.items()},
@@ -1392,7 +1352,9 @@ async def _start_background_response(req: ResponsesRequest, request: Request):
             if key_id:
                 from ..security import key_store
 
-                usage = (_get_stored_response(response_id) or {}).get("usage") or {}
+                usage = (stored_responses.get_stored_response(response_id) or {}).get(
+                    "usage"
+                ) or {}
                 store = key_store.get_store()
                 store.release(key_id)
                 store.account(
@@ -1407,7 +1369,7 @@ async def _start_background_response(req: ResponsesRequest, request: Request):
 
     async def _generate():
         # Flip queued → in_progress so a poll mid-generation reflects reality.
-        cur = _get_stored_response(response_id)
+        cur = stored_responses.get_stored_response(response_id)
         # honor a cancel that landed during the queued window (cancel_response
         # persisted status=cancelled because the tracker had no entry to signal yet) — bail
         # before burning any GPU work.
@@ -1416,7 +1378,7 @@ async def _start_background_response(req: ResponsesRequest, request: Request):
         if cur is not None and cur.get("status") == "queued":
             _in = dict(cur)
             _in["status"] = "in_progress"
-            _store_response(response_id, _in)
+            stored_responses.store_response(response_id, _in)
         err_info: dict = {}
         try:
             request.state._forced_response_id = response_id
@@ -1438,7 +1400,7 @@ async def _start_background_response(req: ResponsesRequest, request: Request):
             # create_response stores the terminal payload under response_id (store=True).
             # If it returned an error JSONResponse without storing, the entry is still
             # queued/in_progress → surface a failed status instead of hanging.
-            final = _get_stored_response(response_id)
+            final = stored_responses.get_stored_response(response_id)
             if final is None or final.get("status") in ("queued", "in_progress"):
                 _mark_failed(**err_info)
         except Exception:
@@ -1524,7 +1486,7 @@ async def _prewarm_response(req: ResponsesRequest, request: Request):
         "store": bool(req.store),
         "x_yunshu": {"prewarm": True},
     }
-    _store_response(
+    stored_responses.store_response(
         rid,
         {
             **obj,
@@ -1598,12 +1560,12 @@ def _apply_previous_response_chain(req, messages: list[dict], request) -> list[d
         if not _prev_id or _prev_id in _seen:
             break
         _seen.add(_prev_id)
-        _prev = _get_stored_response(_prev_id)
+        _prev = stored_responses.get_stored_response(_prev_id)
         # SECURITY: ownership-gate the chain parent. Without this a
         # different API key could chain off another key's stored response id to
         # replay (and then exfiltrate) its private input/output. Mirrors the
         # GET /responses/{id} ownership guard. A foreign id reads as unknown.
-        if not _prev or not _owns_stored(request, _prev):
+        if not _prev or not stored_responses.owns_stored(request, _prev):
             # Any missing hop (evicted from the LRU, deleted mid-chain, foreign) is an
             # error: walking on with the newest turns only would answer from a silently
             # truncated history (the task statement is usually in the oldest turn).
@@ -1615,7 +1577,7 @@ def _apply_previous_response_chain(req, messages: list[dict], request) -> list[d
             raise ContextError(
                 404,
                 f"Previous response with id '{_prev_id}' not found{_where}. Yunshu keeps "
-                f"the {_RESPONSE_STORE_MAX} most recent stored responses in memory and "
+                f"the {stored_responses.RESPONSE_STORE_MAX} most recent stored responses in memory and "
                 "forgets them on restart; send the conversation again in `input` without "
                 "`previous_response_id` to continue.",
                 "previous_response_not_found",
@@ -1693,7 +1655,11 @@ def _apply_previous_response_chain(req, messages: list[dict], request) -> list[d
         chain[0:0] = _turn
         _prev_id = _prev.get("previous_response_id")
     else:
-        if _prev_id and _prev_id not in _seen and _get_stored_response(_prev_id):
+        if (
+            _prev_id
+            and _prev_id not in _seen
+            and stored_responses.get_stored_response(_prev_id)
+        ):
             raise ContextError(
                 400,
                 f"previous_response_id chain is longer than {_CHAIN_MAX_HOPS} responses.",
@@ -1791,7 +1757,7 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
     if req.background:
         return await _start_background_response(req, request)
     if has_server_tools_responses(req):
-        return await create_with_server_tools_responses(req, request, create_response)
+        return await create_with_server_tools_responses(req, request)
     from ..responses_client_tools import (
         create_client_tools,
         declarations,
@@ -1805,10 +1771,10 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
                 _client_defs.update(declarations(getattr(item, "tools", [])))
     _loaded_previous = False
     if req.previous_response_id:
-        previous = _get_stored_response(req.previous_response_id)
+        previous = stored_responses.get_stored_response(req.previous_response_id)
         _loaded_previous = bool(
             previous
-            and _owns_stored(request, previous)
+            and stored_responses.owns_stored(request, previous)
             and previous.get("_loaded_tools")
         )
     if (
@@ -2421,14 +2387,14 @@ async def create_response(req: ResponsesRequest, request: Request):
             # marker can't slip in afterward. (The registered-path cancel goes through
             # _ns_cancel_event → "incomplete" above and never persists "cancelled", so
             # this is scoped strictly to the unregistered-window clobber.)
-            _prior = _get_stored_response(response_id)
+            _prior = stored_responses.get_stored_response(response_id)
             if _prior is not None and _prior.get("status") == "cancelled":
                 return JSONResponse(_public_stored(_prior))
             _persist_payload = dict(_response_payload)
             _persist_payload["_input_messages"] = _own_input_messages
             _persist_payload["previous_response_id"] = req.previous_response_id
             _persist_payload["_owner"] = _resolve_owner(request)
-            _store_response(response_id, _persist_payload)
+            stored_responses.store_response(response_id, _persist_payload)
         return JSONResponse(_response_payload)
     except HTTPException:
         raise  # let the disconnect (499) propagate, not become a 500
@@ -2558,7 +2524,7 @@ def _open_response_stream(
         # Persist final response when the client requested storage. Mirrors the non-streaming path
         # so GET /v1/responses/{id} succeeds. A cancel (POST .../cancel) already persisted the
         # terminal "cancelled"; the generation ending afterwards must not overwrite it.
-        _prior_stream = _get_stored_response(response_id)
+        _prior_stream = stored_responses.get_stored_response(response_id)
         if getattr(req, "store", None) and not (
             _prior_stream is not None and _prior_stream.get("status") == "cancelled"
         ):
@@ -2569,7 +2535,7 @@ def _open_response_stream(
                 enc.cached_tokens,
             )
             try:
-                _store_response(
+                stored_responses.store_response(
                     response_id,
                     {
                         "id": response_id,
@@ -2767,12 +2733,12 @@ async def get_response(
     created without storage enabled.
     """
     _check_permission(request, "can_infer")
-    payload = _get_stored_response(response_id)
+    payload = stored_responses.get_stored_response(response_id)
     # SECURITY (cross-key IDOR): a stored response is owned by the
     # API key that created it. Treat access by a different key exactly like
     # not-found so the id space isn't enumerable. (Every other per-handle router
     # enforces this —; Responses was missed.)
-    if payload is None or not _owns_stored(request, payload):
+    if payload is None or not stored_responses.owns_stored(request, payload):
         # Return JSONResponse directly — using HTTPException with a dict
         # detail causes the global error middleware to stringify the dict
         # and re-wrap it (double-encoded error.message). See Bug-3 fix.
@@ -2896,8 +2862,8 @@ async def list_response_input_items(
     Cursor pagination with ``limit`` (1-100), ``order`` (``desc`` default) and ``after`` /
     ``before`` item ids."""
     _check_permission(request, "can_infer")
-    payload = _get_stored_response(response_id)
-    if payload is None or not _owns_stored(request, payload):
+    payload = stored_responses.get_stored_response(response_id)
+    if payload is None or not stored_responses.owns_stored(request, payload):
         return JSONResponse(
             status_code=404,
             content={
@@ -2965,8 +2931,8 @@ async def delete_response(response_id: str, request: Request):
     OpenAI delete envelope. Ownership-gated exactly like GET (delete by a different key is denied as not-found so the id space stays non-enumerable, the IDOR class).
     """
     _check_permission(request, "can_infer")
-    payload = _get_stored_response(response_id)
-    if payload is None or not _owns_stored(request, payload):
+    payload = stored_responses.get_stored_response(response_id)
+    if payload is None or not stored_responses.owns_stored(request, payload):
         return JSONResponse(
             status_code=404,
             content={
@@ -2977,7 +2943,7 @@ async def delete_response(response_id: str, request: Request):
                 }
             },
         )
-    _delete_stored_response(response_id)
+    stored_responses.delete_stored_response(response_id)
     return JSONResponse(
         {
             "id": response_id,
@@ -3025,9 +2991,9 @@ async def cancel_response(response_id: str, request: Request):
     except Exception:
         logger.debug("cancel: request tracker unavailable", exc_info=True)
 
-    stored = _get_stored_response(response_id)
+    stored = stored_responses.get_stored_response(response_id)
     # A stored (already-finalized) response is also ownership-gated.
-    if stored is not None and not _owns_stored(request, stored):
+    if stored is not None and not stored_responses.owns_stored(request, stored):
         stored = None
     if not cancelled and stored is None:
         return JSONResponse(
@@ -3054,7 +3020,7 @@ async def cancel_response(response_id: str, request: Request):
             _cancel_payload = dict(stored)
             _cancel_payload["status"] = "cancelled"
             _cancel_payload["completed_at"] = int(time.time())
-            _store_response(response_id, _cancel_payload)
+            stored_responses.store_response(response_id, _cancel_payload)
             return JSONResponse(_public_stored(_cancel_payload))
         # If the response already finalized as completed/incomplete before
         # the cancel landed, surface that terminal state.

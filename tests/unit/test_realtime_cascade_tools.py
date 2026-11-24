@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import inspect
 
+from yunshu_gateway.realtime import response_omni, response_text
 from yunshu_gateway.routers import realtime
 
 
 def test_with_tools_system_prepends_tool_prompt():
     tools = [{"type": "function", "name": "get_w", "description": "weather"}]
-    out = realtime._with_tools_system([{"role": "user", "content": "hi"}], tools)
+    out = response_omni._with_tools_system([{"role": "user", "content": "hi"}], tools)
     assert out[0]["role"] == "system" and "get_w" in out[0]["content"]
     assert out[1] == {"role": "user", "content": "hi"}
 
@@ -21,16 +22,16 @@ def test_with_tools_system_joins_the_existing_system_turn():
         {"role": "system", "content": "Be brief."},
         {"role": "user", "content": "hi"},
     ]
-    out = realtime._with_tools_system(msgs, tools)
+    out = response_omni._with_tools_system(msgs, tools)
     assert [m["role"] for m in out] == ["system", "user"]
     assert out[0]["content"].startswith("Be brief.") and "get_w" in out[0]["content"]
 
 
 def test_with_tools_system_honors_tool_choice_and_empty():
     msgs = [{"role": "user", "content": "hi"}]
-    assert realtime._with_tools_system(msgs, []) == msgs
+    assert response_omni._with_tools_system(msgs, []) == msgs
     t = [{"type": "function", "name": "f"}]
-    out = realtime._with_tools_system(msgs, t, "required")
+    out = response_omni._with_tools_system(msgs, t, "required")
     assert "MUST call" in out[0]["content"]
 
 
@@ -43,7 +44,7 @@ def test_native_tool_shapes():
             "parameters": {"type": "object"},
         }
     ]
-    assert realtime._chat_tools(tools) == [
+    assert response_text._chat_tools(tools) == [
         {
             "type": "function",
             "function": {
@@ -53,11 +54,11 @@ def test_native_tool_shapes():
             },
         }
     ]
-    assert realtime._chat_tool_choice({"type": "function", "name": "get_w"}) == {
+    assert response_text._chat_tool_choice({"type": "function", "name": "get_w"}) == {
         "type": "function",
         "function": {"name": "get_w"},
     }
-    assert realtime._chat_tool_choice("required") == "required"
+    assert response_text._chat_tool_choice("required") == "required"
 
 
 def test_generate_response_gives_tools_to_both_engine_paths():

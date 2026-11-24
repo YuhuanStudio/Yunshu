@@ -317,3 +317,24 @@ class FakeMcpHttp:
         self.stopped = True
         self.httpd.shutdown()
         self.httpd.server_close()
+
+
+def scripted_round(inner):
+    """``anthropic_loop.engine_round`` driven by a scripted Messages handler that answers with SSE bytes.
+
+    The bytes are parsed into the wire dicts the loop consumes (what AnthropicEncoder yields in production)."""
+    from yunshu_gateway.server_tools.anthropic_loop import _parse_sse
+    from yunshu_gateway.server_tools.round_stream import RoundStream
+
+    async def engine_round(req, request):
+        resp = await inner(req, request)
+        if not isinstance(resp, StreamingResponse):
+            return RoundStream(response=resp)
+
+        async def events():
+            async for name, ev in _parse_sse(resp.body_iterator):
+                yield ev if name != "__comment__" else ev + "\n\n"
+
+        return RoundStream(events())
+
+    return engine_round

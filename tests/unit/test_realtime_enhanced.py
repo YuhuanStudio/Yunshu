@@ -16,12 +16,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 import yunshu_gateway.engine
-from yunshu_gateway.routers.realtime import (
-    ConversationItem,
-    RealtimeEvent,
-    RealtimeSession,
-    SessionConfig,
-)
+from yunshu_gateway.realtime import audio_codec
+from yunshu_gateway.realtime.conversation import ConversationItem
+from yunshu_gateway.realtime.events import RealtimeEvent
+from yunshu_gateway.realtime.session_config import SessionConfig
+from yunshu_gateway.routers.realtime import RealtimeSession
 
 
 class TestVAD:
@@ -753,7 +752,7 @@ class TestG711Decode:
         """μ-law value 0xFF (silence) should decode to ~0."""
         ws = MagicMock()
         session = RealtimeSession(ws)
-        result = session._decode_g711_ulaw(bytes([0xFF, 0xFF]))
+        result = audio_codec.decode_g711_ulaw(bytes([0xFF, 0xFF]))
         import struct
 
         samples = struct.unpack("<2h", result)
@@ -765,7 +764,7 @@ class TestG711Decode:
         """A-law value 0xD5 (silence) should decode to ~0."""
         ws = MagicMock()
         session = RealtimeSession(ws)
-        result = session._decode_g711_alaw(bytes([0xD5, 0xD5]))
+        result = audio_codec.decode_g711_alaw(bytes([0xD5, 0xD5]))
         import struct
 
         samples = struct.unpack("<2h", result)
@@ -776,26 +775,26 @@ class TestG711Decode:
         """μ-law decode should produce 2 bytes per input byte (16-bit PCM)."""
         ws = MagicMock()
         session = RealtimeSession(ws)
-        result = session._decode_g711_ulaw(bytes(range(256)))
+        result = audio_codec.decode_g711_ulaw(bytes(range(256)))
         assert len(result) == 512  # 256 * 2
 
     def test_alaw_decode_produces_pcm16(self):
         """A-law decode should produce 2 bytes per input byte (16-bit PCM)."""
         ws = MagicMock()
         session = RealtimeSession(ws)
-        result = session._decode_g711_alaw(bytes(range(256)))
+        result = audio_codec.decode_g711_alaw(bytes(range(256)))
         assert len(result) == 512
 
     def test_ulaw_table_cached(self):
         """Table should be built once and cached on the class."""
-        t1 = RealtimeSession._get_ulaw_table()
-        t2 = RealtimeSession._get_ulaw_table()
+        t1 = audio_codec.ulaw_table()
+        t2 = audio_codec.ulaw_table()
         assert t1 is t2
 
     def test_alaw_table_cached(self):
         """Table should be built once and cached on the class."""
-        t1 = RealtimeSession._get_alaw_table()
-        t2 = RealtimeSession._get_alaw_table()
+        t1 = audio_codec.alaw_table()
+        t2 = audio_codec.alaw_table()
         assert t1 is t2
 
 

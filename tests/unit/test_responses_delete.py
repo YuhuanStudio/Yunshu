@@ -13,6 +13,7 @@ import types
 
 import pytest
 
+from yunshu_gateway import stored_responses
 from yunshu_gateway.routers import (
     responses as R,  # noqa: N812  # intentional short module alias
 )
@@ -40,13 +41,13 @@ def _stub(monkeypatch):
     )
     monkeypatch.setattr(R, "_check_permission", lambda request, perm: None)
     monkeypatch.delenv("YUNSHU_AUTH_DISABLED", raising=False)
-    R._response_store.clear()
+    stored_responses.clear_stored_responses()
     yield
-    R._response_store.clear()
+    stored_responses.clear_stored_responses()
 
 
 def test_delete_removes_stored_response():
-    R._store_response(
+    stored_responses.store_response(
         "resp-1", {"id": "resp-1", "object": "response", "_owner": "alice"}
     )
     resp = asyncio.run(R.delete_response("resp-1", _req(actor="alice")))
@@ -64,22 +65,22 @@ def test_delete_unknown_id_404():
 
 
 def test_delete_cross_tenant_denied_and_preserves_entry():
-    R._store_response(
+    stored_responses.store_response(
         "resp-2", {"id": "resp-2", "object": "response", "_owner": "alice"}
     )
     # bob may not delete alice's response → 404, and it must remain for alice
     resp = asyncio.run(R.delete_response("resp-2", _req(actor="bob")))
     assert resp.status_code == 404
-    assert R._get_stored_response("resp-2") is not None
+    assert stored_responses.get_stored_response("resp-2") is not None
     # alice can still delete it
     ok = asyncio.run(R.delete_response("resp-2", _req(actor="alice")))
     assert ok.status_code == 200
 
 
 def test_delete_admin_bypass():
-    R._store_response(
+    stored_responses.store_response(
         "resp-3", {"id": "resp-3", "object": "response", "_owner": "alice"}
     )
     resp = asyncio.run(R.delete_response("resp-3", _req(actor="bob", role="admin")))
     assert resp.status_code == 200
-    assert R._get_stored_response("resp-3") is None
+    assert stored_responses.get_stored_response("resp-3") is None

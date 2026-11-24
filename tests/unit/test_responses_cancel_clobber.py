@@ -20,11 +20,10 @@ from __future__ import annotations
 
 import inspect
 
+from yunshu_gateway import stored_responses
 from yunshu_gateway.routers import responses
 from yunshu_gateway.routers.responses import (
-    _get_stored_response,
     _public_stored,
-    _store_response,
 )
 
 
@@ -32,7 +31,9 @@ def test_clobber_guard_rereads_store_before_terminal_write():
     src = inspect.getsource(responses.create_response)
     store_block = src.index("if req.store:")
     # the terminal persist call inside the store block
-    persist = src.index("_store_response(response_id, _persist_payload)", store_block)
+    persist = src.index(
+        "stored_responses.store_response(response_id, _persist_payload)", store_block
+    )
     guard = src.index('_prior.get("status") == "cancelled"', store_block)
     # the guard must come BEFORE the terminal store (so it can skip the clobber)
     assert store_block < guard < persist, (
@@ -40,7 +41,7 @@ def test_clobber_guard_rereads_store_before_terminal_write():
     )
     # and it must RE-READ the store (not rely on a stale snapshot)
     window = src[store_block:guard]
-    assert "_get_stored_response(response_id)" in window, (
+    assert "stored_responses.get_stored_response(response_id)" in window, (
         "guard must re-read the live store"
     )
 
@@ -50,7 +51,7 @@ def test_terminal_cancelled_status_survives_a_later_completed_write():
     the create_response terminal path returns it unchanged rather than clobbering to
     'completed'. We reproduce the exact guard condition against the REAL store helpers."""
     rid = "resp_w1041_clobber_test"
-    _store_response(
+    stored_responses.store_response(
         rid,
         {
             "id": rid,
@@ -61,7 +62,7 @@ def test_terminal_cancelled_status_survives_a_later_completed_write():
             "_owner": "t",
         },
     )
-    prior = _get_stored_response(rid)
+    prior = stored_responses.get_stored_response(rid)
     assert prior is not None and prior.get("status") == "cancelled"
     # _public_stored must expose the cancelled status (what the client GETs) and must
     # strip the private _owner key.
@@ -74,8 +75,10 @@ def test_registered_path_unaffected_non_cancelled_status_proceeds():
     """A normal terminal status in the store (e.g. left-over in_progress) must NOT trip the
     guard — only an exact 'cancelled' is honored, so completed responses still persist."""
     rid = "resp_w1041_normal"
-    _store_response(rid, {"id": rid, "status": "in_progress", "output": []})
-    prior = _get_stored_response(rid)
+    stored_responses.store_response(
+        rid, {"id": rid, "status": "in_progress", "output": []}
+    )
+    prior = stored_responses.get_stored_response(rid)
     assert (
         prior.get("status") != "cancelled"
     )  # guard would NOT fire → terminal store proceeds

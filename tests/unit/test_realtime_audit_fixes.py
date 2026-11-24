@@ -12,9 +12,9 @@ import pytest
 from starlette.websockets import WebSocketDisconnect
 
 import yunshu_gateway.routers.realtime as rt
-from yunshu_gateway import realtime_ga
-from yunshu_gateway import realtime_secrets as rs
-from yunshu_gateway.realtime_webrtc import ChannelSocket, _AudioMessage
+from yunshu_gateway.realtime import client_secrets as rs
+from yunshu_gateway.realtime import session_config, wire_ga
+from yunshu_gateway.realtime.webrtc import ChannelSocket, _AudioMessage
 
 
 def _loud(ms: int, level: int = 16000) -> bytes:
@@ -39,7 +39,7 @@ def _session(**td):
 
 # R4: the allow-list is explicit, methods and internals cannot be overwritten
 def test_session_update_cannot_overwrite_methods_or_internals():
-    cfg = rt.SessionConfig()
+    cfg = session_config.SessionConfig()
     original_id = cfg.id
     changed = cfg.update(
         {
@@ -67,7 +67,7 @@ def test_session_update_cannot_overwrite_methods_or_internals():
     ],
 )
 def test_session_update_refuses_wrong_types(field, value):
-    cfg = rt.SessionConfig()
+    cfg = session_config.SessionConfig()
     before = getattr(cfg, field)
     assert cfg.update({field: value}) == []
     assert getattr(cfg, field) == before and cfg.last_errors[0][0] == field
@@ -101,8 +101,8 @@ async def test_bad_turn_detection_never_reaches_the_vad(bad):
 
 # R2: create_response / interrupt_response survive the GA mapping and are honoured
 def test_ga_turn_detection_flags_are_kept_and_echoed():
-    cfg = rt.SessionConfig()
-    ev = realtime_ga.from_ga(
+    cfg = session_config.SessionConfig()
+    ev = wire_ga.from_ga(
         {
             "type": "session.update",
             "session": {
@@ -120,7 +120,7 @@ def test_ga_turn_detection_flags_are_kept_and_echoed():
     )
     cfg.update(ev["session"])
     assert cfg.turn_detection["create_response"] is False
-    ga = realtime_ga.to_ga({"type": "session.updated", "session": cfg.to_dict()})[0]
+    ga = wire_ga.to_ga({"type": "session.updated", "session": cfg.to_dict()})[0]
     td = ga["session"]["audio"]["input"]["turn_detection"]
     assert td["create_response"] is False and td["interrupt_response"] is False
 
@@ -333,7 +333,7 @@ async def test_item_create_truncate_delete_validation():
 @pytest.mark.asyncio
 async def test_buffer_overflow_clears_the_pending_utterance(monkeypatch):
     s, _ = _session()
-    monkeypatch.setattr(rt, "_max_input_audio_bytes", lambda: 100)
+    monkeypatch.setattr(session_config, "_max_input_audio_bytes", lambda: 100)
     s._pending_user_item_id = "item_old"
     s._vad_speech_start_offset = 50
     s._barge_in_fired = True

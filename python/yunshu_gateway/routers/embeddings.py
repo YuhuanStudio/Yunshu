@@ -652,15 +652,9 @@ async def _generate_embeddings(
     """
     # ── Explicit pooling override → engine.pool() (skips ANE/embed auto-detect) ──
     if pooling_type and hasattr(engine, "pool"):
-        import asyncio
+        from yunshu_engine.mlx_executor import run_on_mlx
 
-        from yunshu_engine.mlx_executor import get_mlx_executor
-
-        loop = asyncio.get_running_loop()
-        vecs = await loop.run_in_executor(
-            get_mlx_executor(),
-            lambda: engine.pool(texts, pooling_type),
-        )
+        vecs = await run_on_mlx(lambda: engine.pool(texts, pooling_type))
         # pool() returns UN-normalized vectors, but embed() (the
         # auto-detect path) returns L2-normalized ones and the OpenAI/vLLM
         # contract is unit vectors. L2-normalize here so the override doesn't
@@ -706,13 +700,10 @@ async def _generate_embeddings(
 
     # ── Engine with embed() method (TextEmbedder.embed normalizes by default) ──
     if hasattr(engine, "embed"):
-        import asyncio
+        from yunshu_engine.mlx_executor import run_on_mlx
 
-        from yunshu_engine.mlx_executor import get_mlx_executor
-
-        loop = asyncio.get_running_loop()
-        # embed() is synchronous and does GPU work — run on MLX executor thread
-        return await loop.run_in_executor(get_mlx_executor(), engine.embed, texts)
+        # embed() is synchronous and does GPU work: run on the MLX thread
+        return await run_on_mlx(engine.embed, texts)
 
     # Fallback: pooled hidden states of the served language model (no dedicated embedder).
     tokenizer = getattr(engine, "_tokenizer", None)
@@ -720,12 +711,7 @@ async def _generate_embeddings(
     if tokenizer is None or model is None:
         raise RuntimeError("Engine does not support embedding generation")
 
-    import asyncio
-
     from yunshu_engine.hidden_pooling import pooled_embeddings
-    from yunshu_engine.mlx_executor import get_mlx_executor
+    from yunshu_engine.mlx_executor import run_on_mlx
 
-    loop = asyncio.get_running_loop()
-    return await loop.run_in_executor(
-        get_mlx_executor(), lambda: pooled_embeddings(model, tokenizer, texts, "MEAN")
-    )
+    return await run_on_mlx(lambda: pooled_embeddings(model, tokenizer, texts, "MEAN"))

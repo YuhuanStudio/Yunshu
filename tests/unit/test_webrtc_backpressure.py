@@ -4,7 +4,7 @@ import asyncio
 import json
 from types import SimpleNamespace
 
-from yunshu_gateway.realtime_webrtc import ChannelSocket
+from yunshu_gateway.realtime.webrtc import ChannelSocket
 
 AUDIO = json.dumps({"type": "input_audio_buffer.append", "audio": "AAAA"})
 CANCEL = json.dumps({"type": "response.cancel"})

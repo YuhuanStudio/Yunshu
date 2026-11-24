@@ -68,6 +68,24 @@ async def test_stalled_client_releases_executor_quickly():
     eng._executor.shutdown(wait=True)
 
 
+@pytest.mark.asyncio
+async def test_a_stalled_client_neither_pins_the_thread_nor_lets_the_model_run_ahead():
+    """MS-092: one chunk per executor task. A client that stopped reading leaves the shared thread
+    free at once (no bounded-queue wait on it) and the model does not compute chunks nobody asked for."""
+    model = _Model(n=500)
+    eng = _engine(model)
+    agen = eng.synthesize_stream("hi")
+    await agen.__anext__()
+    await asyncio.sleep(0.5)
+    assert model.computed <= 2, f"the model ran ahead of the client: {model.computed}"
+    t0 = time.monotonic()
+    done = eng._executor.submit(lambda: 1)
+    assert await asyncio.wait_for(asyncio.wrap_future(done), 4.0) == 1
+    assert time.monotonic() - t0 < 0.3
+    await agen.aclose()
+    eng._executor.shutdown(wait=True)
+
+
 class _SlowModel(_Model):
     def stream_generate(self, text, verbose=False):
         for _ in range(self.n):

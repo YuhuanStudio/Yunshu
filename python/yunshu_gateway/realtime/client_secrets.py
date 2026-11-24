@@ -14,7 +14,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 
-from . import realtime_ga
+from . import wire_ga
 
 DEFAULT_TTL_S = 600
 MIN_TTL_S = 10
@@ -124,7 +124,7 @@ def reset() -> None:
 
 def internal_config(body: dict) -> dict:
     """Client session (GA or beta shaped) -> the internal fields SessionConfig.update accepts."""
-    cfg = realtime_ga._session_from_ga(body)
+    cfg = wire_ga._session_from_ga(body)
     if not body.get("model"):
         cfg.pop("model", None)
     tr = ((body.get("audio") or {}).get("input") or {}).get("transcription")
@@ -153,16 +153,14 @@ def ga_session(sec: Secret, cfg_full: dict) -> dict:
             "expires_at": sec.expires_at,
             "audio": {
                 "input": {
-                    "format": realtime_ga._fmt_to_ga(
-                        cfg_full.get("input_audio_format")
-                    ),
+                    "format": wire_ga._fmt_to_ga(cfg_full.get("input_audio_format")),
                     "transcription": cfg_full.get("input_audio_transcription"),
                     "noise_reduction": cfg_full.get("input_audio_noise_reduction"),
                     "turn_detection": _td_ga(cfg_full.get("turn_detection")),
                 }
             },
         }
-    out = realtime_ga._session_to_ga({**cfg_full, "id": sec.session_id})
+    out = wire_ga._session_to_ga({**cfg_full, "id": sec.session_id})
     out["expires_at"] = sec.expires_at
     return out
 

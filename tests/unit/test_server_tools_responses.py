@@ -17,11 +17,13 @@ from tests.support.server_tools_responses_helpers import (
     custom,
     parse_sse,
     reasoning,
+    scripted_responses_round,
     text,
 )
+from yunshu_gateway import stored_responses
 from yunshu_gateway.routers import responses
 from yunshu_gateway.routers.responses import ResponsesRequest, _convert_to_messages
-from yunshu_gateway.server_tools import search
+from yunshu_gateway.server_tools import responses_loop, search
 from yunshu_gateway.server_tools.responses_loop import (
     annotations_for,
     function_tools,
@@ -45,7 +47,9 @@ def make(monkeypatch):
 
     def _make(rounds):
         inner = ScriptedResponses(rounds)
-        monkeypatch.setattr(responses, "create_response", inner)
+        monkeypatch.setattr(
+            responses_loop, "engine_round", scripted_responses_round(inner)
+        )
         app = FastAPI()
         app.include_router(responses.router, prefix="/v1")
         return TestClient(app), inner
@@ -317,7 +321,7 @@ def test_mcp_approval_two_step_chain(make):
         assert [i.type for i in items[-2:]] == ["function_call", "function_call_output"]
         assert items[-1].output == "3"
         # the merged first response is what the chain stores
-        stored = responses._get_stored_response(m1["id"])
+        stored = stored_responses.get_stored_response(m1["id"])
         assert [i["type"] for i in stored["output"]] == types(m1)
     finally:
         srv.stop()

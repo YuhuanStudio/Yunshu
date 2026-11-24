@@ -8,9 +8,9 @@ from typing import Any, cast
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from .. import realtime_secrets as rs
 from ..auth_guard import check_permission as _check_permission
-from .realtime import SessionConfig
+from ..realtime import client_secrets as rs
+from ..realtime.session_config import SessionConfig
 
 router = APIRouter(tags=["realtime"])
 

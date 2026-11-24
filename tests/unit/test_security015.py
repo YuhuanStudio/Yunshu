@@ -111,7 +111,7 @@ def test_transcription_scope_is_applied_at_handshake(monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from yunshu_gateway import realtime_secrets
+    from yunshu_gateway.realtime import client_secrets
     from yunshu_gateway.routers import realtime
 
     monkeypatch.setenv("YUNSHU_AUTH_TOKEN", "owner-token")
@@ -122,7 +122,7 @@ def test_transcription_scope_is_applied_at_handshake(monkeypatch):
         seen.append(session._secret_kind)
 
     monkeypatch.setattr(realtime.RealtimeSession, "run", run)
-    secret = realtime_secrets.mint({}, "transcription", 60)
+    secret = client_secrets.mint({}, "transcription", 60)
     app = FastAPI()
     app.include_router(realtime.router)
     try:
@@ -132,4 +132,4 @@ def test_transcription_scope_is_applied_at_handshake(monkeypatch):
             pass
         assert seen == ["transcription"]
     finally:
-        realtime_secrets.reset()
+        client_secrets.reset()

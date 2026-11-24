@@ -13,11 +13,9 @@ from __future__ import annotations
 import asyncio
 import struct
 
-from yunshu_gateway.routers.realtime import (
-    RealtimeEvent,
-    RealtimeSession,
-    SessionConfig,
-)
+from yunshu_gateway.realtime.events import RealtimeEvent
+from yunshu_gateway.realtime.session_config import SessionConfig
+from yunshu_gateway.routers.realtime import RealtimeSession
 
 
 def _session():

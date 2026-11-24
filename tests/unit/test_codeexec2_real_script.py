@@ -16,8 +16,13 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from tests.support.harness_path import harness_path
-from tests.support.server_tools_helpers import ScriptedInner
-from tests.support.server_tools_responses_helpers import ScriptedResponses, call, text
+from tests.support.server_tools_helpers import ScriptedInner, scripted_round
+from tests.support.server_tools_responses_helpers import (
+    ScriptedResponses,
+    call,
+    scripted_responses_round,
+    text,
+)
 from yunshu_gateway import files_store
 from yunshu_gateway.routers import anthropic as anthropic_router
 from yunshu_gateway.routers import containers as containers_router
@@ -28,6 +33,7 @@ from yunshu_gateway.sandbox import executor as exmod
 from yunshu_gateway.sandbox import repl as repl_mod
 from yunshu_gateway.sandbox.executor import CodeExecutor
 from yunshu_gateway.sandbox.srt import find_srt
+from yunshu_gateway.server_tools import anthropic_loop, responses_loop
 
 ROOT = Path(__file__).resolve().parents[2]
 _DEV = Path(
@@ -130,7 +136,7 @@ def test_small_suite_passes_against_a_scripted_server(stack):
             return await real(req, request)
         return await scripted(req, request)
 
-    mp.setattr(responses, "create_response", dispatch)
+    mp.setattr(responses_loop, "engine_round", scripted_responses_round(dispatch))
 
     def cc(code):
         block = {
@@ -149,7 +155,9 @@ def test_small_suite_passes_against_a_scripted_server(stack):
         cc("result = await get_weather(city='Paris')\nprint(result)"),
         ([{"type": "text", "text": "Sunny"}], "end_turn"),
     ]
-    mp.setattr(anthropic_router, "create_message", ScriptedInner(ant_rounds))
+    mp.setattr(
+        anthropic_loop, "engine_round", scripted_round(ScriptedInner(ant_rounds))
+    )
     oai = openai.OpenAI(
         base_url="http://testserver/v1", api_key="k", http_client=http, max_retries=0
     )
@@ -204,7 +212,11 @@ def test_big_suite_passes_against_a_scripted_server(stack):
         [call("shell", {"commands": ["echo shell-ok && python3 -c 'print(6*7)'"]})],
         [text("done")],
     ]
-    mp.setattr(responses, "create_response", ScriptedResponses(oai_rounds))
+    mp.setattr(
+        responses_loop,
+        "engine_round",
+        scripted_responses_round(ScriptedResponses(oai_rounds)),
+    )
     ptc_code = (
         "import asyncio\n"
         "rs = await asyncio.gather(*[get_stock(product=p) for p in ['apple','pear','plum']])\n"
@@ -220,7 +232,9 @@ def test_big_suite_passes_against_a_scripted_server(stack):
         ([block], "tool_use"),
         ([{"type": "text", "text": "23"}], "end_turn"),
     ]
-    mp.setattr(anthropic_router, "create_message", ScriptedInner(ant_rounds))
+    mp.setattr(
+        anthropic_loop, "engine_round", scripted_round(ScriptedInner(ant_rounds))
+    )
     oai = openai.OpenAI(
         base_url="http://testserver/v1", api_key="k", http_client=http, max_retries=0
     )

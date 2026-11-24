@@ -1,7 +1,7 @@
 """Anthropic Messages: server-side tools (``web_search_*``, ``web_fetch_*``) and the MCP connector
 (``mcp_servers`` / ``mcp_toolset``), executed inside the generation loop.
 
-The wrapper sits in front of the normal Messages handler (``inner``). For a request that declares
+The wrapper drives the Messages round pipeline (``anthropic_round``). For a request that declares
 server tools it repeats: generate (the server tools are shown to the model as ordinary functions) ->
 the model calls one -> run it here (async, off the MLX thread) -> append the result -> generate
 again, until the model answers without a server tool call. The client sees one message whose
@@ -24,7 +24,7 @@ import json
 import logging
 import re
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator
 from datetime import UTC
 from typing import Any
 
@@ -34,6 +34,7 @@ from yunshu_engine import settings
 from yunshu_engine.mcp_connection import McpError
 
 from ..auth_guard import is_admin as _is_admin
+from .round_stream import RoundStream
 from .runtime import (
     CODE_BASH_DESC,
     CODE_BASH_SCHEMA,
@@ -61,7 +62,55 @@ from .search import Passage, SearchResult
 
 logger = logging.getLogger(__name__)
 
-Inner = Callable[[Any, Any], Awaitable[Any]]
+
+async def engine_round(req, request) -> RoundStream:
+    """Start one streaming generation round for ``req`` (a function-tools Messages request)."""
+    from ..error_envelope import EngineStreamError
+    from ..memory_refusal import anthropic_prompt_too_long
+    from ..routers.anthropic import anthropic_round
+    from ..streaming import with_sse_keepalive
+
+    rnd = await anthropic_round(req, request)
+    if rnd.response is not None:
+        return RoundStream(response=rnd.response)
+    enc, events = rnd.encoder, rnd.events
+
+    async def source():
+        try:
+            async for ev in events:
+                for d in enc.feed(ev, events.state):
+                    yield d
+            for d in enc.finish(events.state):
+                yield d
+            for d in enc.close_open():
+                yield d
+        except MemoryError as exc:
+            body = anthropic_prompt_too_long(exc)
+            for d in enc.abort():
+                yield d
+            yield body or {
+                "type": "error",
+                "error": {"type": "overloaded_error", "message": "Out of GPU memory"},
+            }
+        except Exception as exc:
+            logger.error("Anthropic server-tool round failed", exc_info=True)
+            for d in enc.abort():
+                yield d
+            yield {
+                "type": "error",
+                "error": {
+                    "type": "api_error",
+                    "message": str(exc)
+                    if isinstance(exc, EngineStreamError)
+                    else "Internal server error",
+                },
+            }
+
+    kept = with_sse_keepalive(
+        source(), http_request=request, cancel_event=rnd.meta.cancel_event
+    )
+    return RoundStream(kept, rnd=rnd)
+
 
 _MARK = re.compile(r"\[(\d{1,3}(?:\s*,\s*\d{1,3})*)\]")
 
@@ -926,7 +975,7 @@ def _remember_pause(rt: ServerToolRuntime, srv_id: str, mapping: dict) -> None:
             sess.meta["ptc"] = {"srv_id": srv_id, "calls": dict(mapping)}
 
 
-async def run_stream(req, request, inner: Inner, setup: _Setup) -> AsyncIterator[bytes]:
+async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
     """The whole server-tool loop as one Anthropic SSE stream."""
     rt = setup.rt
     assert rt is not None
@@ -1029,8 +1078,10 @@ async def run_stream(req, request, inner: Inner, setup: _Setup) -> AsyncIterator
                 setup.defs,
                 used_output=used,
             )
-            resp = await inner(inner_req, request)
-            if not isinstance(resp, StreamingResponse):
+            src = await engine_round(inner_req, request)
+            inner_body = src  # closed on every exit so generation stops
+            resp = src.response
+            if resp is not None:
                 body = resp.body.decode() if hasattr(resp, "body") else "{}"
                 try:
                     err = json.loads(body).get("error", {})
@@ -1053,7 +1104,6 @@ async def run_stream(req, request, inner: Inner, setup: _Setup) -> AsyncIterator
                     },
                 )
                 return
-            inner_body = resp.body_iterator
             blocks_map: dict[int, int] = {}
             text_acc: dict[int, str] = {}
             text_pending: dict[int, str] = {}
@@ -1063,7 +1113,7 @@ async def run_stream(req, request, inner: Inner, setup: _Setup) -> AsyncIterator
             ] = []  # blocks as the model produced them (for the next round)
             turn_stop = "end_turn"
             round_usage: dict = {}
-            async for name, ev in _parse_sse(resp.body_iterator):
+            async for name, ev in src:
                 if name == "__comment__":
                     yield (ev + "\n\n").encode()
                     continue
@@ -1522,12 +1572,12 @@ async def _aiter(items):
         yield x
 
 
-async def create_with_server_tools(req, request, inner: Inner):
+async def create_with_server_tools(req, request):
     """Entry point from the Messages handler; returns a Response."""
     setup = await _setup(req, request)
     if isinstance(setup, JSONResponse):
         return setup
-    gen = run_stream(req, request, inner, setup)
+    gen = run_stream(req, request, setup)
     first = await gen.__anext__()
     if first.startswith(b'{"__error__"'):
         # The first round failed before anything streamed: a real HTTP error, streaming or not.

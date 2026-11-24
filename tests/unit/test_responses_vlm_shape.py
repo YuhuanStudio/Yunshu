@@ -13,9 +13,9 @@ import types
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
+from yunshu_gateway import stored_responses
 from yunshu_gateway.routers.responses import (
     ResponsesRequest,
-    _get_stored_response,
     _vlm_to_responses,
 )
 
@@ -62,7 +62,7 @@ def test_nonstream_returns_response_object_and_stores(monkeypatch):
     assert data["usage"]["input_tokens"] == 12
     assert data["usage"]["output_tokens"] == 7
     # store honored → retrievable
-    stored = _get_stored_response(data["id"])
+    stored = stored_responses.get_stored_response(data["id"])
     assert stored is not None
     assert stored["_input_messages"] == msgs
 
@@ -73,7 +73,7 @@ def test_nonstream_no_store_not_retrievable(monkeypatch):
     msgs = [{"role": "user", "content": "x"}]
     resp = asyncio.run(_vlm_to_responses(req, msgs, _fake_request(), None, msgs))
     data = json.loads(bytes(resp.body))
-    assert _get_stored_response(data["id"]) is None
+    assert stored_responses.get_stored_response(data["id"]) is None
 
 
 def test_reasoning_is_separate_output_item(monkeypatch):

@@ -18,6 +18,7 @@ from tests.support.server_tools_responses_helpers import (
     ScriptedResponses,
     call,
     parse_sse,
+    scripted_responses_round,
     text,
 )
 from yunshu_gateway import files_store
@@ -28,6 +29,7 @@ from yunshu_gateway.sandbox import executor as exmod
 from yunshu_gateway.sandbox import repl as repl_mod
 from yunshu_gateway.sandbox.executor import CodeExecutor
 from yunshu_gateway.sandbox.srt import find_srt
+from yunshu_gateway.server_tools import responses_loop
 from yunshu_gateway.server_tools.responses_loop import (
     container_file_annotations,
     input_item_to_messages,
@@ -63,7 +65,9 @@ def make(tmp_path, monkeypatch, srt_ok):
 
     def _make(rounds):
         inner = ScriptedResponses(rounds)
-        monkeypatch.setattr(responses, "create_response", inner)
+        monkeypatch.setattr(
+            responses_loop, "engine_round", scripted_responses_round(inner)
+        )
         app = FastAPI()
         app.include_router(responses.router, prefix="/v1")
         app.include_router(containers_router.router, prefix="/v1")
@@ -557,7 +561,9 @@ def test_code_interpreter_in_background_mode_and_resumed_stream(make, monkeypatc
             return await real(req, request)
         return await scripted(req, request)
 
-    monkeypatch.setattr(responses, "create_response", dispatch)
+    monkeypatch.setattr(
+        responses_loop, "engine_round", scripted_responses_round(dispatch)
+    )
     r = c.post(
         "/v1/responses",
         json=body([CI], background=True, include=["code_interpreter_call.outputs"]),

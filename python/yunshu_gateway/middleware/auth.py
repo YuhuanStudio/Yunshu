@@ -292,7 +292,7 @@ class AuthMiddleware:
             ), None
 
         if path == "/v1/realtime/calls" and request.method == "POST":
-            from ..realtime_secrets import lookup
+            from ..realtime.client_secrets import lookup
 
             if lookup(token) is not None:
                 lockout.succeeded(request)

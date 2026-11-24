@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 
 import yunshu_gateway.routers.realtime as rt
+from yunshu_gateway.realtime import conversation, response_omni
 from yunshu_gateway.routers import omni
 
 
@@ -54,7 +55,7 @@ def _session_with_user_turn():
     ws.send_json = AsyncMock()
     session = rt.RealtimeSession(ws)
     session.conversation.add_item(
-        rt.ConversationItem(
+        conversation.ConversationItem(
             "u1",
             "message",
             role="user",
@@ -69,21 +70,21 @@ def test_gate_default_policy(monkeypatch):
     monkeypatch.delenv("YUNSHU_OMNI_MODEL", raising=False)
     monkeypatch.delenv("YUNSHU_REALTIME_OMNI", raising=False)
     monkeypatch.setattr(omni, "_shared_speakable_model", lambda: None)
-    assert rt._omni_realtime_enabled() is False
+    assert response_omni._omni_realtime_enabled() is False
     # A configured omni model → native voice ON by default (no second flag needed).
     monkeypatch.setenv("YUNSHU_OMNI_MODEL", "/x")
-    assert rt._omni_realtime_enabled() is True
+    assert response_omni._omni_realtime_enabled() is True
     # Explicit opt-out forces the cascade even with a model configured.
     monkeypatch.setenv("YUNSHU_REALTIME_OMNI", "0")
-    assert rt._omni_realtime_enabled() is False
+    assert response_omni._omni_realtime_enabled() is False
     # Explicit opt-in forces it on even without a model path.
     monkeypatch.delenv("YUNSHU_OMNI_MODEL", raising=False)
     monkeypatch.setenv("YUNSHU_REALTIME_OMNI", "1")
-    assert rt._omni_realtime_enabled() is True
+    assert response_omni._omni_realtime_enabled() is True
     # Reuse: the served model itself can speak (no env) → on by default.
     monkeypatch.delenv("YUNSHU_REALTIME_OMNI", raising=False)
     monkeypatch.setattr(omni, "_shared_speakable_model", lambda: (object(), object()))
-    assert rt._omni_realtime_enabled() is True
+    assert response_omni._omni_realtime_enabled() is True
 
 
 def test_realtime_active_requires_loadable_talker(monkeypatch):
@@ -92,13 +93,13 @@ def test_realtime_active_requires_loadable_talker(monkeypatch):
     falls back to the ASR→LLM→TTS cascade instead of erroring (B1)."""
     monkeypatch.setenv("YUNSHU_OMNI_MODEL", "/x")
     monkeypatch.setenv("YUNSHU_REALTIME_OMNI", "1")
-    monkeypatch.setattr(rt, "_omni_speech_ready", lambda: False)
-    assert rt._omni_realtime_active() is False
-    monkeypatch.setattr(rt, "_omni_speech_ready", lambda: True)
-    assert rt._omni_realtime_active() is True
+    monkeypatch.setattr(response_omni, "_omni_speech_ready", lambda: False)
+    assert response_omni._omni_realtime_active() is False
+    monkeypatch.setattr(response_omni, "_omni_speech_ready", lambda: True)
+    assert response_omni._omni_realtime_active() is True
     # explicit opt-out (=0) short-circuits before the probe → inactive even if ready
     monkeypatch.setenv("YUNSHU_REALTIME_OMNI", "0")
-    assert rt._omni_realtime_active() is False
+    assert response_omni._omni_realtime_active() is False
 
 
 def test_messages_to_omni_prompt_prepends_system():
@@ -107,7 +108,7 @@ def test_messages_to_omni_prompt_prepends_system():
         {"role": "user", "content": "first"},
         {"role": "user", "content": "latest"},
     ]
-    p = rt._messages_to_omni_prompt(msgs)
+    p = response_omni._messages_to_omni_prompt(msgs)
     # persona + prior-turn context ("first") + the latest user turn last —
     # multi-turn continuity (prior turns are no longer dropped).
     assert p.startswith("You are Yun.\n\n")
@@ -115,7 +116,7 @@ def test_messages_to_omni_prompt_prepends_system():
     assert p.rstrip().endswith("User: latest")
     # single-turn still collapses to persona + the lone user text (unchanged)
     assert (
-        rt._messages_to_omni_prompt(
+        response_omni._messages_to_omni_prompt(
             [
                 {"role": "system", "content": "You are Yun."},
                 {"role": "user", "content": "only"},
@@ -123,7 +124,7 @@ def test_messages_to_omni_prompt_prepends_system():
         )
         == "You are Yun.\n\nonly"
     )
-    assert rt._messages_to_omni_prompt([]) == ""
+    assert response_omni._messages_to_omni_prompt([]) == ""
 
 
 @pytest.mark.asyncio
@@ -351,19 +352,19 @@ async def test_omni_no_tools_leaves_prompt_untouched(monkeypatch):
 
 def test_omni_tools_prompt_honors_tool_choice():
     # auto: advisory, includes the markup format + tool name
-    p = rt._omni_tools_prompt([_WEATHER_TOOL], "auto")
+    p = response_omni._omni_tools_prompt([_WEATHER_TOOL], "auto")
     assert "get_weather" in p and "<tool_call>" in p and "Decide whether" in p
     # required: must call at least one
-    assert "MUST call at least one" in rt._omni_tools_prompt(
+    assert "MUST call at least one" in response_omni._omni_tools_prompt(
         [_WEATHER_TOOL], "required"
     )
     # named dict: force a specific tool
-    forced = rt._omni_tools_prompt(
+    forced = response_omni._omni_tools_prompt(
         [_WEATHER_TOOL], {"type": "function", "function": {"name": "get_weather"}}
     )
     assert "MUST call the tool 'get_weather'" in forced
     # none: forbid, no format guidance
-    none_p = rt._omni_tools_prompt([_WEATHER_TOOL], "none")
+    none_p = response_omni._omni_tools_prompt([_WEATHER_TOOL], "none")
     assert "must NOT call" in none_p and "<tool_call>" not in none_p
     # empty tools → empty string (no injection)
-    assert rt._omni_tools_prompt([], "auto") == ""
+    assert response_omni._omni_tools_prompt([], "auto") == ""

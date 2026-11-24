@@ -13,8 +13,8 @@ from __future__ import annotations
 
 import inspect
 
+from yunshu_gateway.realtime.session_config import SessionConfig
 from yunshu_gateway.routers import realtime
-from yunshu_gateway.routers.realtime import SessionConfig
 
 
 def test_session_default_tool_choice_is_auto():

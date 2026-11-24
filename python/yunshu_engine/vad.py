@@ -182,3 +182,10 @@ def create_vad(engine: str = "energy", **kwargs) -> VADBase:
         silence_duration_ms=kwargs.get("silence_duration_ms", 600),
         speech_duration_ms=kwargs.get("speech_duration_ms", 100),
     )
+
+
+def load_silero(model_id: str):
+    """The Silero VAD model (mlx-audio), for neural turn detection; raises when mlx-audio or the weights are missing."""
+    import mlx_audio.vad as _vad
+
+    return _vad.load(model_id)
