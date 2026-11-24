@@ -148,10 +148,8 @@ def test_diagnostic_marker_preserves_template_trimming():
 
 def test_moving_anthropic_breakpoint_has_twenty_block_lookback():
     from yunshu_engine.prompt_caching import mark_anthropic, strip_markers
-    from yunshu_gateway.routers.anthropic import (
-        AnthropicMessagesRequest,
-        _convert_anthropic_messages,
-    )
+    from yunshu_gateway.routers.anthropic import AnthropicMessagesRequest
+    from yunshu_gateway.wire.parsers.anthropic_messages import convert_messages as _convert_anthropic_messages
 
     messages = [{"role": "user", "content": f"block {i}"} for i in range(27)]
     messages[-1]["content"] = [
@@ -311,11 +309,8 @@ def test_token_counter_messages_never_reach_the_prompt_when_cache_control_is_act
     # mark_anthropic put a cache marker on it, the counter filter then missed it, and the gateway hoisted
     # every counter into the system prompt: the prompt diverged at the system end on every turn.
     from yunshu_engine.prompt_caching import mark_anthropic
-    from yunshu_gateway.routers.anthropic import (
-        AnthropicMessagesRequest,
-        _convert_anthropic_messages,
-        _drop_token_counters,
-    )
+    from yunshu_gateway.routers.anthropic import AnthropicMessagesRequest, _drop_token_counters
+    from yunshu_gateway.wire.parsers.anthropic_messages import convert_messages as _convert_anthropic_messages
 
     req = AnthropicMessagesRequest(
         model="local",

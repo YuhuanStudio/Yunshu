@@ -1,9 +1,7 @@
 """Behavior tests for Anthropic tool call detection — tests real logic, not dict construction."""
 
-from yunshu_gateway.routers.anthropic import (
-    _extract_text_from_content,
-    _try_parse_tool_call_delta,
-)
+from yunshu_gateway.routers.anthropic import _try_parse_tool_call_delta
+from yunshu_gateway.wire.parsers.anthropic_messages import extract_text as _extract_text_from_content
 
 
 class TestToolCallDetection:

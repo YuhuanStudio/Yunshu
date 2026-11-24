@@ -3,7 +3,7 @@ title: Ollama
 description: Ollama-compatible /api routes so Ollama clients and SDKs can talk to Yunshu, with a precise list of what is real and what is not.
 ---
 
-Yunshu answers the Ollama native API under `/api`, so tools written for Ollama (the official `ollama` Python and JavaScript libraries, Open WebUI, Continue and similar) can point at the server without changes. The routes are a thin translation layer: each `/api/chat`, `/api/generate`, `/api/embed` or `/api/embeddings` request is converted to the matching OpenAI request and sent back to the same server, so model routing, authentication, the prefix cache, tool calling and constrained decoding behave exactly as on the OpenAI routes.
+Yunshu answers the Ollama native API under `/api`, so tools written for Ollama (the official `ollama` Python and JavaScript libraries, Open WebUI, Continue and similar) can point at the server without changes. The routes are a thin translation layer: `/api/chat` and `/api/generate` requests are converted to a chat-completions request that runs in process on the chat route, and `/api/embed` and `/api/embeddings` are converted to the matching OpenAI request and sent back to the same server, so model routing, authentication, the prefix cache, tool calling and constrained decoding behave exactly as on the OpenAI routes.
 
 <Endpoint method="POST" path="/api/chat" />
 <Endpoint method="POST" path="/api/generate" />

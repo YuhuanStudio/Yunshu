@@ -38,6 +38,11 @@
   "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"answer\"}, \"done\": false}\n",
   "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"\"}, \"done\": true, \"done_reason\": \"stop\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 5, \"prompt_eval_duration\": 0, \"eval_count\": 3, \"eval_duration\": 0}\n"
  ],
+ "chat/reasoning_tool_logprobs": [
+  "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"\", \"thinking\": \"hm\"}, \"done\": false}\n",
+  "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"Sure. \"}, \"done\": false}\n",
+  "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"\", \"tool_calls\": [{\"function\": {\"name\": \"f\", \"arguments\": {\"x\": 1}}}]}, \"done\": true, \"done_reason\": \"stop\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 5, \"prompt_eval_duration\": 0, \"eval_count\": 4, \"eval_duration\": 0}\n"
+ ],
  "chat/stop_contained_multitoken": [
   "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"abc \"}, \"done\": false}\n",
   "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"de\"}, \"done\": false}\n",
@@ -133,6 +138,11 @@
   "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"\", \"done\": false, \"thinking\": \"more\"}\n",
   "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"answer\", \"done\": false}\n",
   "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"\", \"done\": true, \"done_reason\": \"stop\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 5, \"prompt_eval_duration\": 0, \"eval_count\": 3, \"eval_duration\": 0}\n"
+ ],
+ "generate/reasoning_tool_logprobs": [
+  "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"\", \"done\": false, \"thinking\": \"hm\"}\n",
+  "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"Sure. \", \"done\": false}\n",
+  "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"\", \"done\": true, \"done_reason\": \"stop\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 5, \"prompt_eval_duration\": 0, \"eval_count\": 4, \"eval_duration\": 0}\n"
  ],
  "generate/stop_contained_multitoken": [
   "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"abc \", \"done\": false}\n",

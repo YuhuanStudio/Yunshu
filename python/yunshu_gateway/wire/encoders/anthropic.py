@@ -1,0 +1,364 @@
+"""Canonical events -> Anthropic Messages stream events, as data (dicts before serialization).
+
+``AnthropicEncoder`` owns the block state (which block is open, the next index) and the usage /
+stop-reason bookkeeping of one streamed message. The router serializes each returned dict with
+``to_sse``; a server-tool loop can rewrite the dicts or inject its own blocks (``emit_block``) first.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from collections.abc import Callable
+from typing import Any
+
+from ...usage_shapes import clamp_detail
+from ..events import Event, OutputState
+
+_TOOL_ARG_CHUNK = 4096  # input_json_delta frame size (the whole call is known; 8-char frames cost ~100x SSE sends)
+
+# Internal finish reason -> Anthropic stop_reason
+FINISH_REASON_MAP = {
+    "stop": "end_turn",
+    "length": "max_tokens",
+    "tool_calls": "tool_use",
+    # Output cut short by the engine (the request's `timeout`, the memory guard) is
+    # "max_tokens", never "end_turn": a truncated answer must not look finished. (The chat
+    # route maps the same reasons to "length".)
+    "timeout": "max_tokens",
+    "memory_limit": "max_tokens",
+    "memory_exceeded": "max_tokens",
+}
+
+# Internal marker: a stop sequence fired but we can't identify which (engine trimmed it and >1
+# sequence was supplied). Drives stop_reason="stop_sequence" while the public `stop_sequence`
+# field is emitted as null (the spec never fabricates a sequence the caller didn't submit).
+UNKNOWN_STOP_SENTINEL = "<stop_sequence>"
+
+
+def public_stop_sequence(matched_stop: str | None) -> str | None:
+    """The value to emit in the response `stop_sequence` field."""
+    return None if matched_stop == UNKNOWN_STOP_SENTINEL else matched_stop
+
+
+def map_stop_reason(
+    finish_reason: str | None,
+    matched_stop: str | None = None,
+    has_tool_calls: bool = False,
+) -> str:
+    """Map internal finish_reason to Anthropic stop_reason."""
+    if has_tool_calls:
+        return "tool_use"
+    if matched_stop:
+        return "stop_sequence"
+    if finish_reason in FINISH_REASON_MAP:
+        return FINISH_REASON_MAP[finish_reason]
+    return "end_turn"
+
+
+def to_sse(event: dict) -> str:
+    """One stream event dict as an SSE frame (the event name is the dict's ``type``)."""
+    return f"event: {event['type']}\ndata: {json.dumps(event)}\n\n"
+
+
+def _stop(index: int) -> dict:
+    return {"type": "content_block_stop", "index": index}
+
+
+class AnthropicEncoder:
+    """Stateful encoder of one message stream.
+
+    ``cache_split(input_tokens, cached_tokens) -> (input, cache_creation, cache_read)`` is the
+    request's prompt-cache accounting; ``stop`` the request's stop sequences.
+    """
+
+    def __init__(
+        self,
+        *,
+        message_id: str,
+        model: str,
+        cache_split: Callable[[int, int], tuple[int, int, int]],
+        stop: list[str] | None = None,
+        tool_arg_chunk: int = _TOOL_ARG_CHUNK,
+    ):
+        self.message_id = message_id
+        self.model = model
+        self._cache_split = cache_split
+        self._stop = stop
+        self._chunk = tool_arg_chunk
+        # the next block index; the open blocks (each remembers the index it opened at)
+        self.block_index = 0
+        self.thinking_open = False
+        self._thinking_idx = 0
+        self.text_open = False
+        self._text_idx = 0
+        self.tool_open = False
+        self._tool_idx = 0
+        self.has_tool_calls = False
+        self.message_started = False
+        # running totals (read by the router for metrics)
+        self.input_tokens = 0
+        self.output_tokens = 0
+        self.cached_tokens = 0
+        self.reasoning_tokens = 0
+        self.matched_stop: str | None = None
+        self._finish_reason: str | None = None
+        self._stop_hit = False
+
+    # ---- block helpers --------------------------------------------------------
+    def _open_text(self) -> list[dict]:
+        if self.text_open:
+            return []
+        self.text_open = True
+        self._text_idx = self.block_index
+        return [
+            {
+                "type": "content_block_start",
+                "index": self.block_index,
+                "content_block": {"type": "text", "text": ""},
+            }
+        ]
+
+    def _tool_use(self, tool: Any) -> list[dict]:
+        """A complete tool call: close any open text block, then one tool_use block."""
+        out: list[dict] = []
+        if self.text_open:
+            out.append(_stop(self.block_index))
+            self.block_index += 1
+            self.text_open = False
+        self.tool_open = True
+        self._tool_idx = self.block_index
+        self.has_tool_calls = True
+        out.append(
+            {
+                "type": "content_block_start",
+                "index": self.block_index,
+                "content_block": {
+                    "type": "tool_use",
+                    "id": f"toolu_{uuid.uuid4().hex[:24]}",
+                    "name": tool.name,
+                    "input": {},
+                },
+            }
+        )
+        args = tool.arguments or "{}"
+        for i in range(0, len(args), self._chunk):
+            out.append(
+                {
+                    "type": "content_block_delta",
+                    "index": self.block_index,
+                    "delta": {
+                        "type": "input_json_delta",
+                        "partial_json": args[i : i + self._chunk],
+                    },
+                }
+            )
+        out.append(_stop(self.block_index))
+        self.block_index += 1
+        self.tool_open = False
+        return out
+
+    def emit_block(self, block: dict, deltas: list[dict] | None = None) -> list[dict]:
+        """A whole block the caller built (a server tool's use / result): start, its deltas, stop,
+        at the next index. Any open text / thinking block is closed first."""
+        out = self._close_reasoning_and_text()
+        index = self.block_index
+        out.append(
+            {"type": "content_block_start", "index": index, "content_block": block}
+        )
+        for delta in deltas or []:
+            out.append({"type": "content_block_delta", "index": index, "delta": delta})
+        out.append(_stop(index))
+        self.block_index += 1
+        return out
+
+    def _close_reasoning_and_text(self) -> list[dict]:
+        out: list[dict] = []
+        if self.text_open or self.thinking_open:
+            out.append(_stop(self.block_index))
+            self.block_index += 1
+            self.text_open = self.thinking_open = False
+        return out
+
+    # ---- the message ----------------------------------------------------------
+    def message_start(self) -> dict:
+        """Built once, when the first engine output arrives (so the cache split is accurate)."""
+        self.message_started = True
+        inp, creation, read = self._cache_split(self.input_tokens, self.cached_tokens)
+        return {
+            "type": "message_start",
+            "message": {
+                "id": self.message_id,
+                "type": "message",
+                "role": "assistant",
+                "content": [],
+                "model": self.model,
+                "stop_reason": None,
+                "stop_sequence": None,
+                "usage": {
+                    "input_tokens": inp,
+                    "output_tokens": 0,
+                    "cache_creation_input_tokens": creation,
+                    "cache_read_input_tokens": read,
+                },
+            },
+        }
+
+    def _sync(self, st: OutputState) -> None:
+        self.output_tokens = st.stream_tokens
+        self.reasoning_tokens = st.stream_reasoning
+        self.matched_stop = st.matched_stop
+        self.input_tokens = self.input_tokens or st.prompt_tokens
+        self.cached_tokens = st.cached_tokens
+        self._finish_reason = st.finish_reason
+        self._stop_hit = bool(st.stopped_by_stop_sequence and self._stop)
+
+    def feed(self, ev: Event, st: OutputState) -> list[dict]:
+        """The stream events one canonical event produces (``st`` is the pipeline's running state)."""
+        self._sync(st)
+        out: list[dict] = []
+        kind = ev.kind
+        if kind == "start":
+            out.append(self.message_start())
+        elif kind == "reasoning":
+            if not ev.text:
+                return out
+            if not self.thinking_open:
+                out.append(
+                    {
+                        "type": "content_block_start",
+                        "index": self.block_index,
+                        "content_block": {
+                            "type": "thinking",
+                            "thinking": "",
+                            "signature": "",
+                        },
+                    }
+                )
+                self._thinking_idx = self.block_index
+                self.thinking_open = True
+            out.append(
+                {
+                    "type": "content_block_delta",
+                    "index": self.block_index,
+                    "delta": {"type": "thinking_delta", "thinking": ev.text},
+                }
+            )
+        elif kind in ("text", "token") and not ev.flushed:
+            if not ev.raw:
+                return out
+            # visible text closes the reasoning block (even a token the streamer buffers)
+            if self.thinking_open and not self.text_open:
+                out.append(_stop(self.block_index))
+                self.block_index += 1
+                self.thinking_open = False
+            if kind == "token" or ev.suppressed:
+                return out
+            out.extend(self._open_text())
+            if ev.text:
+                out.append(self._text_delta(ev.text))
+        elif kind == "text":  # released by the end-of-stream flush
+            out.extend(self._open_text())
+            out.append(self._text_delta(ev.text))
+        elif kind == "tool_call":
+            out.extend(self._tool_use(ev.tool))
+        return out
+
+    def _text_delta(self, text: str) -> dict:
+        return {
+            "type": "content_block_delta",
+            "index": self.block_index,
+            "delta": {"type": "text_delta", "text": text},
+        }
+
+    def _ensure_block(self) -> list[dict]:
+        """Every message has at least one content block: a text block when nothing was opened
+        (never thinking: thinking blocks appear only when the model reasoned)."""
+        if self.text_open or self.thinking_open or self.tool_open:
+            return []
+        return self._open_text()
+
+    def close_open(self) -> list[dict]:
+        """Stop every block still open (tool, text, thinking), each at its own index."""
+        out: list[dict] = []
+        if self.tool_open:
+            out.append(_stop(self._tool_idx))
+        if self.text_open:
+            out.append(_stop(self._text_idx))
+        if self.thinking_open:
+            out.append(_stop(self._thinking_idx))
+        return out
+
+    def abort(self) -> list[dict]:
+        """An error ended the stream: message_start if never sent, an empty block when none was
+        opened, every open block closed. No message_delta (it would announce a stop_reason for a
+        message that failed); the caller appends the terminal error event."""
+        out: list[dict] = []
+        if not self.message_started:
+            out.append(self.message_start())
+        out.extend(self._ensure_block())
+        out.extend(self.close_open())
+        return out
+
+    def finish(self, st: OutputState) -> list[dict]:
+        """The end of a completed stream: message_start if never sent, an empty block when none
+        was opened, the open block closed, then message_delta with the stop reason and usage."""
+        self.output_tokens = st.stream_tokens
+        self.reasoning_tokens = st.stream_reasoning
+        self.matched_stop = st.matched_stop
+        out: list[dict] = []
+        if not self.message_started:
+            out.append(self.message_start())
+        out.extend(self._ensure_block())
+        # a tool_use block pending here closes before message_delta (spec ordering)
+        closing_index = self.block_index
+        if self.tool_open:
+            out.append(_stop(self._tool_idx))
+            self.tool_open = False
+        if self.text_open or self.thinking_open:
+            out.append(_stop(closing_index))
+            self.text_open = self.thinking_open = False
+
+        stop = self._stop
+        matched = self.matched_stop
+        if not matched and self._stop_hit and stop:
+            matched = stop[0] if len(stop) == 1 else UNKNOWN_STOP_SENTINEL
+        self.matched_stop = matched
+        stop_reason = map_stop_reason(
+            self._finish_reason, matched, has_tool_calls=self.has_tool_calls
+        )
+        # Cumulative usage, as the final message reports it: the prompt split is restated here
+        # because message_start went out with whatever the first engine output knew.
+        d_input, d_creation, d_read = self._cache_split(
+            self.input_tokens, self.cached_tokens
+        )
+        if not matched:  # a trimmed stop sequence keeps its own count
+            self.output_tokens = max(self.output_tokens, st.engine_completion)
+        self.reasoning_tokens = max(self.reasoning_tokens, st.reasoning_tokens)
+        usage: dict[str, Any] = {
+            "input_tokens": d_input,
+            "cache_creation_input_tokens": d_creation,
+            "cache_read_input_tokens": d_read,
+            "output_tokens": self.output_tokens,
+        }
+        if self.reasoning_tokens > 0:
+            usage["output_tokens_details"] = {
+                "reasoning_tokens": clamp_detail(
+                    self.reasoning_tokens, self.output_tokens
+                )
+            }
+        out.append(
+            {
+                "type": "message_delta",
+                "delta": {
+                    "stop_reason": stop_reason,
+                    "stop_sequence": public_stop_sequence(matched),
+                },
+                "usage": usage,
+            }
+        )
+        return out
+
+    @staticmethod
+    def message_stop() -> dict:
+        return {"type": "message_stop"}

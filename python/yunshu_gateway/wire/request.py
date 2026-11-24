@@ -210,7 +210,10 @@ def to_engine_kwargs(creq: CanonicalRequest, **overrides: Any) -> dict[str, Any]
     """The keyword set for ``engine.generate`` / ``generate_stream`` (everything but the prompt).
 
     ``overrides`` win (per-call values: ``cancel_event``, a per-choice ``seed``, ``raw_prompt``).
-    Optional fields that are unset are left out so the engine's own defaults apply.
+    The plain sampling / stopping / reasoning fields are always passed, ``None`` meaning "the engine
+    default" (the engine reads them with ``kwargs.get`` / a ``None`` default, as chat always passed
+    them); ``extra`` entries and optional constraints that are ``None`` are left out (absent == ``None``
+    for every engine consumer: prompt_cache_*, chat_template_kwargs, lora_adapter, json_schema).
     """
     kw: dict[str, Any] = {"max_tokens": creq.max_tokens}
     for name in _PLAIN_FIELDS:

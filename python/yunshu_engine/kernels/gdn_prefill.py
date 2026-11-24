@@ -357,7 +357,7 @@ def uninstall() -> None:
     GatedDeltaNet modules a block owns)."""
     from ..blocks import owned
 
-    owned.release_all()
+    owned.release("kernels.gdn_prefill")
     _PATCHES.restore()
     _STATE["installed"] = False
 

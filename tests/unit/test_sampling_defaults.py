@@ -180,8 +180,8 @@ def test_every_generation_entry_resolves():
         ("chat.py", "_create_chat_completion"),
         ("completions.py", "create_completion"),
         ("responses.py", "create_response"),
-        ("anthropic.py", "create_message"),
-        ("anthropic.py", "_create_message"),
+        ("anthropic.py", "_begin"),
+        ("anthropic.py", "_prepare_message"),
     ):
         src = (root / fn).read_text()
         m = re.search(rf"async def {name}\(.*?\n(.*?)\n(?:async )?def ", src, re.S)

@@ -3,7 +3,7 @@ title: API 總覽
 description: 基礎 URL、Yunshu 提供的各種 API 方言、驗證方式、model 欄位的解析規則、錯誤格式、請求 ID，以及整份 API 的路由對照表。
 ---
 
-同一個 Yunshu 行程會同時提供多種線上格式：OpenAI API、Anthropic Messages API、相容 Ollama 的層、JSON-RPC 的 MCP 端點，以及一組 vLLM 風格的工具路由（tokenize、score、rerank）。它們都是同一個引擎之上的薄薄一層。本頁說明所有路由共通的部分，各路由的細節請看[路由總覽](#路由總覽)中連結的頁面。
+同一個 Yunshu 行程會同時提供多種線上格式：OpenAI API、Anthropic Messages API、相容 Ollama 的層、相容 Gemini 的層、JSON-RPC 的 MCP 端點，以及一組 vLLM 風格的工具路由（tokenize、score、rerank）。它們都是同一個引擎之上的薄薄一層。本頁說明所有路由共通的部分，各路由的細節請看[路由總覽](#路由總覽)中連結的頁面。
 
 ## 基礎 URL
 
@@ -14,6 +14,7 @@ description: 基礎 URL、Yunshu 提供的各種 API 方言、驗證方式、mod
 | OpenAI SDK 與任何相容 OpenAI 的工具 | `http://localhost:8000/v1` | SDK 會自行接上 `/chat/completions`、`/embeddings` 等路徑。 |
 | Anthropic SDK | `http://localhost:8000` | SDK 會自行接上 `/v1/messages`，請不要自己加 `/v1`。 |
 | Ollama 用戶端 | `http://localhost:8000` | 路由位於 `/api/*` 底下。 |
+| Gemini SDK 與 Gemini CLI | `http://localhost:8000` | 路由位於 `/v1beta/*` 底下；金鑰放在 `x-goog-api-key` 或 `?key=`。 |
 | vLLM 風格工具（tokenize） | `http://localhost:8000` | `/tokenize` 與 `/detokenize` 也提供不帶 `/v1` 前綴的版本。 |
 
 ```python
@@ -165,6 +166,7 @@ Yunshu 新增的內容都放在專屬的命名空間下，官方 SDK 因此完�
 | `POST /v1/evals` 及相關路由 | [Evals](/docs/api/evals) |
 | `WS /v1/realtime`、`POST /v1/realtime/client_secrets`、`POST /v1/realtime/calls` | [Realtime](/docs/api/realtime) |
 | `POST /api/chat`、`POST /api/generate`、`POST /api/embed`、`GET /api/tags` 及相關路由 | [Ollama](/docs/api/ollama) |
+| `POST /v1beta/models/{model}:generateContent`、`:streamGenerateContent`、`:countTokens`、`GET /v1beta/models` | [Gemini](/docs/api/gemini) |
 | `POST /v1/mcp`、`GET /v1/mcp/sse` | [MCP](/docs/api/mcp) |
 | `POST /v1/decisions`、`POST /v1/systemone` | [Decisions](/docs/api/decisions) |
 | `GET /v1/requests`、`DELETE /v1/requests/{id}`、`POST /v1/cancel`、`GET /v1/yunshu/status`、`GET /health`、`GET /metrics` | [營運](/docs/api/operations) |

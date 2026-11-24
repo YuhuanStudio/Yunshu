@@ -3,7 +3,7 @@ title: API overview
 description: Base URLs, the dialects Yunshu serves, authentication, how the model field is resolved, error shapes, request ids and the route map for the whole API.
 ---
 
-One Yunshu process serves several wire formats at once: the OpenAI API, the Anthropic Messages API, an Ollama-compatible layer, a JSON-RPC MCP endpoint and a set of vLLM-style utility routes (tokenize, score, rerank). All of them are thin layers over the same engine. This page covers what all of them share. The per-route details are on the pages linked in the [route map](#route-map).
+One Yunshu process serves several wire formats at once: the OpenAI API, the Anthropic Messages API, an Ollama-compatible layer, a Gemini-compatible layer, a JSON-RPC MCP endpoint and a set of vLLM-style utility routes (tokenize, score, rerank). All of them are thin layers over the same engine. This page covers what all of them share. The per-route details are on the pages linked in the [route map](#route-map).
 
 ## Base URLs
 
@@ -14,6 +14,7 @@ The server listens on port `8000` by default.
 | OpenAI SDKs and any OpenAI-compatible tool | `http://localhost:8000/v1` | The SDK appends `/chat/completions`, `/embeddings` and so on. |
 | Anthropic SDKs | `http://localhost:8000` | The SDK appends `/v1/messages`. Do not add `/v1` yourself. |
 | Ollama clients | `http://localhost:8000` | Routes live under `/api/*`. |
+| Gemini SDKs and Gemini CLI | `http://localhost:8000` | Routes live under `/v1beta/*`; the key goes in `x-goog-api-key` or `?key=`. |
 | vLLM-style tools (tokenize) | `http://localhost:8000` | `/tokenize` and `/detokenize` also exist without the `/v1` prefix. |
 
 ```python
@@ -165,6 +166,7 @@ The fields and their meaning are listed in [Extensions](/docs/api/extensions).
 | `POST /v1/evals` and related | [Evals](/docs/api/evals) |
 | `WS /v1/realtime`, `POST /v1/realtime/client_secrets`, `POST /v1/realtime/calls` | [Realtime](/docs/api/realtime) |
 | `POST /api/chat`, `POST /api/generate`, `POST /api/embed`, `GET /api/tags` and related | [Ollama](/docs/api/ollama) |
+| `POST /v1beta/models/{model}:generateContent`, `:streamGenerateContent`, `:countTokens`, `GET /v1beta/models` | [Gemini](/docs/api/gemini) |
 | `POST /v1/mcp`, `GET /v1/mcp/sse` | [MCP](/docs/api/mcp) |
 | `POST /v1/decisions`, `POST /v1/systemone` | [Decisions](/docs/api/decisions) |
 | `GET /v1/requests`, `DELETE /v1/requests/{id}`, `POST /v1/cancel`, `GET /v1/yunshu/status`, `GET /health`, `GET /metrics` | [Operations](/docs/api/operations) |

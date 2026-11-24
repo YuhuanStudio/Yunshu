@@ -9,14 +9,8 @@ Covers:
 - System as list[dict] support
 """
 
-from yunshu_gateway.routers.anthropic import (
-    AnthropicMessage,
-    AnthropicMessagesRequest,
-    _extract_cache_control_hints,
-    _extract_text_from_content,
-    _has_image_blocks,
-    _try_parse_tool_call_delta,
-)
+from yunshu_gateway.routers.anthropic import AnthropicMessage, AnthropicMessagesRequest, _extract_cache_control_hints, _has_image_blocks, _try_parse_tool_call_delta
+from yunshu_gateway.wire.parsers.anthropic_messages import extract_text as _extract_text_from_content
 
 # ── Image block support ──
 

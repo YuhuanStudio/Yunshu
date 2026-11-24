@@ -37,14 +37,21 @@ class ClassSwaps:
             for ref, original in self._items
         )
 
-    def restore(self) -> int:
+    def restore(self, owner: str | None = None) -> int:
+        """Put the classes back (all, or only the modules whose owned class names ``owner`` in ``OWNED_BY``); the number restored."""
         count = 0
+        kept: list[tuple[weakref.ref, type]] = []
         for ref, original in reversed(self._items):
             module = ref()
-            if module is not None and type(module) is not original:
+            if module is None:
+                continue
+            if owner is not None and getattr(type(module), "OWNED_BY", None) != owner:
+                kept.append((ref, original))
+                continue
+            if type(module) is not original:
                 module.__class__ = original
                 count += 1
-        self._items.clear()
+        self._items[:] = reversed(kept)
         return count
 
 
@@ -71,7 +78,11 @@ def owned_class(base: type, mixin: type) -> type:
         cls = _CLASSES[key] = type(
             base.__name__,
             (mixin, base),
-            {"__module__": base.__module__, "__qualname__": base.__qualname__, _base_attr: base},
+            {
+                "__module__": base.__module__,
+                "__qualname__": base.__qualname__,
+                _base_attr: base,
+            },
         )
     return cls
 
@@ -103,6 +114,12 @@ def disown(module: Any) -> bool:
 def release_all() -> int:
     """Put the model's own class back on every module ``own`` swapped (engine teardown); the number restored."""
     return _SWAPS.restore()
+
+
+def release(owner: str) -> int:
+    """Put the model's own class back on the modules whose mixin declares ``OWNED_BY == owner`` (the uninstall of the
+    patching module that owns with it); modules other patching modules own stay owned. The number restored."""
+    return _SWAPS.restore(owner)
 
 
 install_registry.register("blocks.owned", release_all, active=_SWAPS.active)

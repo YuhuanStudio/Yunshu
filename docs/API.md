@@ -43,6 +43,15 @@ upload (`push`) remains unsupported. GGUF imports and arbitrary Modelfiles are r
 | POST | `/v1/messages` | Anthropic Messages API (system/messages, streaming). |
 | POST | `/v1/messages/count_tokens` | Token counting. |
 
+## Gemini-compatible
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/v1beta/models/{model}` | The model path takes the Gemini action as a suffix: `:generateContent`, `:streamGenerateContent` (`?alt=sse` for server-sent events, a JSON array otherwise), `:countTokens`. |
+| GET | `/v1beta/models`, `/v1beta/models/{model}` | Model list / card. |
+
+The key goes in `x-goog-api-key`, `Authorization: Bearer` or (Gemini paths only) `?key=`, which is masked in every log line. Errors use Google's `{"error": {"code", "message", "status"}}`. `candidateCount` other than 1 is a 400; `safetySettings`, `cachedContent` and hosted tools are ignored. The coverage matrix is in [guides/API_SURFACE.md](guides/API_SURFACE.md#gemini-api-v1beta).
+
 ## Yunshu-specific
 
 ### POST `/v1/omni/speech/stream` — native speech-to-speech

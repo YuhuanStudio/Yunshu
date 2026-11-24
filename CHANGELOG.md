@@ -124,6 +124,7 @@ patch release collects them.
 
 ### Changed
 
+- Chat streaming with reasoning, tool calls and logprobs together sends a reasoning delta in the same chunk as its own token's logprobs (12 chunks instead of 13); content, logprobs, tool call and usage are unchanged. This is what the other streaming paths already did.
 - `yunshu eval` runs through the server's `/v1/evals` runner (one eval implementation): the CLI keeps the datasets and
   prompts and creates an eval with the new x-yunshu grader `yunshu.answer_match` (choice letter, last number, any-of
   strings, or Python tests run in the code sandbox). HumanEval is now graded by running the item's tests (it compared
@@ -179,6 +180,7 @@ patch release collects them.
 
 ### Fixed
 
+- `/v1/responses` non-streaming `logprobs` were never returned (the engine result was read as an object); `tool_choice: "none"` no longer shows raw `<tool_call>` markup in the reply on chat streams or on Responses (stream and not); `n > 1` with `stream` on Responses is documented as a 400. A Gemini `?key=` is masked in the server's access log.
 - Docs (all three languages) no longer describe removed settings (`YUNSHU_GRAMMAR_BITMASK`, `YUNSHU_SPEC_UNVERIFIED`, `YUNSHU_PREFIX_*`, `YUNSHU_SSD_CACHE_PRECISION`, `YUNSHU_PREFILL_STEP_SIZE`, `YUNSHU_MEM_PRESSURE_THRESHOLD`) or the deleted text fast path; the chat `user` field is listed as logged-only; `YUNSHU_KV_PRECISION=int8` is documented as refused (not ignored) on Flash-Next and generic layers.
 - Long prompts on Qwen3.5 / Flash-Next with an MTP head no longer hold a quadratic amount of memory while the head's prompt prefill is queued behind the first token: the queue bound now counts the head KV versions its graph retains, not only the hidden states (Qwen3.5-2B, 104K-token prompt: peak memory growth 15.2 → 5.8 GiB; 52K: 5.2 → 4.0 GiB; request time unchanged). Output is bit-identical.
 - `/v1/responses/compact` and Messages compaction reuse the conversation's prefix cache on Qwen3.8 (27B: 0 of 23.5K tokens cached before; the Qwen3.8 template writes its reasoning-effort system message only when thinking is on, so the thinking-off summary request shared no prefix). The summary request now renders as the default mode and swaps only the generation prompt (`chat_template_kwargs.yunshu_answer_now`, internal), and an empty summary's error names the finish reason.
@@ -291,6 +293,7 @@ patch release collects them.
 
 ### Security
 
+- A credential sent in a URL query (`?key=` on Gemini paths) is masked in the uvicorn access log.
 - Frontend dependencies patched against open Dependabot advisories: dompurify 3.4.17 (GHSA-c6gr-qvv4-5v3f, GHSA-cg2g-xh64-v4q7, GHSA-mrv2-3pqr-j5jr), katex 0.19.1 (GHSA-238p-pmpm-9mq7), vite 8.3.8 (GHSA-587h-7wmj-h5pm, GHSA-698v-4r3x-3vcv, GHSA-9jrq-w75r-8gcw, GHSA-r825-w8mm-5pxw, GHSA-rq7h-c2jc-7f22); mermaid 11.17.2.
 
 [Full changelog: v0.1.7...main](https://github.com/YuhuanStudio/Yunshu/compare/v0.1.7...main)

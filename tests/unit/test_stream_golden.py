@@ -148,6 +148,16 @@ SCENARIOS: dict[str, tuple[list[dict], dict]] = {
         ],
         {"logprobs": True},
     ),
+    "reasoning_tool_logprobs": (
+        [
+            _o("hm", state="reasoning", n=1, lp=True, reasoning_tokens=1),
+            _o("Sure. ", n=2, lp=True, reasoning_tokens=1),
+            _o("<tool_", n=3, lp=True, reasoning_tokens=1),
+            _o(_CALL[len("<tool_") :], n=4, lp=True, reasoning_tokens=1),
+            _o("", n=4, finish="stop", lp=True, reasoning_tokens=1),
+        ],
+        {"tools": True, "logprobs": True},
+    ),
     "text_whitespace_tool": (
         [_o("  ", n=1), _o("\n", n=2), _o(_CALL, n=3), _o("", n=3, finish="stop")],
         {"tools": True},

@@ -3,7 +3,7 @@ title: Ollama
 description: 與 Ollama 相容的 /api 路由，讓 Ollama 用戶端與 SDK 能直接連到 Yunshu，並精確列出哪些是真實支援、哪些不是。
 ---
 
-Yunshu 在 `/api` 下提供 Ollama 原生 API，因此為 Ollama 寫的工具（官方 `ollama` Python 與 JavaScript 函式庫、Open WebUI、Continue 等）不必修改就能指向這個伺服器。這些路由是一層很薄的轉換：每個 `/api/chat`、`/api/generate`、`/api/embed` 或 `/api/embeddings` 請求都會轉成對應的 OpenAI 請求，再送回同一個伺服器，所以模型路由、驗證、前綴快取、工具呼叫與受限解碼的行為，與 OpenAI 路由完全一樣。
+Yunshu 在 `/api` 下提供 Ollama 原生 API，因此為 Ollama 寫的工具（官方 `ollama` Python 與 JavaScript 函式庫、Open WebUI、Continue 等）不必修改就能指向這個伺服器。這些路由是一層很薄的轉換：`/api/chat` 與 `/api/generate` 請求會轉成 chat completions 請求並在行程內交給 chat 路由執行，`/api/embed` 與 `/api/embeddings` 則轉成對應的 OpenAI 請求再送回同一個伺服器，所以模型路由、驗證、前綴快取、工具呼叫與受限解碼的行為，與 OpenAI 路由完全一樣。
 
 <Endpoint method="POST" path="/api/chat" />
 <Endpoint method="POST" path="/api/generate" />

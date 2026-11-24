@@ -74,12 +74,3 @@ def test_nonstream_path_calls_enforce():
     # and the call passes the request's tool schemas (typed arguments).
     call = "_raw_calls, req.tool_choice, req.parallel_tool_calls, tools=req.tools"
     assert flat.count(call) >= 1
-
-
-def test_streamer_gated_on_not_none():
-    import inspect
-
-    from yunshu_gateway.routers import chat
-
-    src = inspect.getsource(chat)
-    assert 'use_tool_streamer = bool(req.tools and req.tool_choice != "none")' in src

@@ -21,10 +21,19 @@ from yunshu_engine.blocks import kv, owned, span
 from yunshu_engine.blocks.decoder import decoder_layers
 
 # the signature of the upstream method this body mirrors (a new upstream signature must be reviewed here)
-EXPECTED_SIGNATURE = ("self", "x", "mask", "cache", "position_ids", "position_embeddings")
+EXPECTED_SIGNATURE = (
+    "self",
+    "x",
+    "mask",
+    "cache",
+    "position_ids",
+    "position_embeddings",
+)
 
 
 class SplitPrefillAttention:
+    OWNED_BY = "kernels.attn_prefill"  # the patching module whose uninstall releases the modules owned with this mixin
+
     def __call__(
         self, x, mask=None, cache=None, position_ids=None, position_embeddings=None
     ):
@@ -60,7 +69,7 @@ class SplitPrefillAttention:
 
 def install(lm: Any, matches: Callable[[type], bool]) -> int:
     """Own the decoder's gated attention modules whose class ``matches`` (the family's matcher); the number owned now.
-    ``blocks.owned.release_all`` (called by ``attn_prefill.uninstall``) puts the model's own classes back."""
+    ``blocks.owned.release(SplitPrefillAttention)`` (called by ``attn_prefill.uninstall``) puts the model's own classes back."""
     count = 0
     for layer in decoder_layers(lm):
         attention = getattr(layer, "self_attn", None)

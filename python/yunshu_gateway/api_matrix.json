@@ -2961,8 +2961,8 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
-       "_split_thinking"
+       "python/yunshu_gateway/wire/parsers/anthropic_messages.py",
+       "split_thinking"
       ]
      ],
      "probe": "reasoning_split"
@@ -2971,8 +2971,8 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
-       "_split_thinking"
+       "python/yunshu_gateway/wire/parsers/anthropic_messages.py",
+       "split_thinking"
       ]
      ],
      "probe": "reasoning_split"
@@ -4776,7 +4776,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
+       "python/yunshu_gateway/wire/parsers/anthropic_messages.py",
        "_convert_image_block"
       ]
      ],
@@ -4795,7 +4795,7 @@
      "owner": "unassigned",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
+       "python/yunshu_gateway/wire/parsers/anthropic_messages.py",
        "_convert_image_block"
       ]
      ]
@@ -6577,8 +6577,8 @@
      "def _normalize_finish_reason"
     ],
     [
-     "python/yunshu_gateway/routers/anthropic.py",
-     "def _map_stop_reason"
+     "python/yunshu_gateway/wire/encoders/anthropic.py",
+     "def map_stop_reason"
     ],
     [
      "python/yunshu_gateway/routers/anthropic.py",
@@ -6604,8 +6604,8 @@
      "class ThinkingParser"
     ],
     [
-     "python/yunshu_gateway/routers/anthropic.py",
-     "def _split_thinking"
+     "python/yunshu_gateway/wire/parsers/anthropic_messages.py",
+     "def split_thinking"
     ],
     [
      "python/yunshu_gateway/routers/completions.py",
@@ -6654,15 +6654,15 @@
      "def _convert_to_messages"
     ],
     [
-     "python/yunshu_gateway/routers/anthropic.py",
-     "def _convert_anthropic_messages_impl"
+     "python/yunshu_gateway/wire/parsers/anthropic_messages.py",
+     "def _convert_impl"
     ],
     [
      "python/yunshu_gateway/routers/chat.py",
      "def _normalize_image_part"
     ],
     [
-     "python/yunshu_gateway/routers/anthropic.py",
+     "python/yunshu_gateway/wire/parsers/anthropic_messages.py",
      "def _convert_image_block"
     ]
    ],

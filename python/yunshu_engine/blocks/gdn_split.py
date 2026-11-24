@@ -22,7 +22,9 @@ from . import span
 # the signature of the upstream method this body mirrors (a new upstream signature must be reviewed here)
 EXPECTED_SIGNATURE = ("self", "inputs", "mask", "cache")
 
-CONV_MIN_ROWS = 3  # the fused conv carries the last three input rows as the next conv state
+CONV_MIN_ROWS = (
+    3  # the fused conv carries the last three input rows as the next conv state
+)
 CONV_KERNEL = 4
 NORM_HEAD_DIM = 128  # the fused norm-scale is the 128-wide GDN head only
 
@@ -50,7 +52,9 @@ def normalize_qk(self: Any, q: Any, k: Any):
     mlx-lm ``normalize_qk``) keeps its own arithmetic, as it did before the layer was owned (cut 2 on Flash-Next changed 3 of 10
     ab identity streams when the fused kernel replaced it)."""
     if (
-        getattr(getattr(type(self), "_normalize_qk", None), "_yunshu_lossless_qk", False)
+        getattr(
+            getattr(type(self), "_normalize_qk", None), "_yunshu_lossless_qk", False
+        )
         and q.ndim == k.ndim == 4
         and q.dtype == k.dtype == mx.bfloat16
         and q.shape[-1] == k.shape[-1] == NORM_HEAD_DIM
@@ -72,6 +76,8 @@ def normalize_qk(self: Any, q: Any, k: Any):
 
 
 class SplitPrefillGDN:
+    OWNED_BY = "kernels.gdn_prefill"  # the patching module whose uninstall releases the modules owned with this mixin
+
     def __call__(self, inputs, mask=None, cache=None, **kwargs):
         if not span.split_active() or not conv_eligible(
             self, inputs, mask, cache, kwargs

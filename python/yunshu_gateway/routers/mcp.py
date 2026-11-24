@@ -255,30 +255,21 @@ async def _tool_generate(args: dict, req_id: int | str | None) -> dict:
         max_tokens = 512
     max_tokens = min(max_tokens, MCP_MAX_TOKENS)
     from ..sampling_defaults import fill_sampling, model_path_for
+    from ..wire.parsers.sampled import SAMPLING_KEYS, parse as parse_sampled
+    from ..wire.request import to_engine_kwargs
 
-    _smp: dict[str, Any] = {
-        f: args.get(f)
-        for f in (
-            "temperature",
-            "top_p",
-            "top_k",
-            "min_p",
-            "repetition_penalty",
-            "frequency_penalty",
-            "presence_penalty",
-        )
-    }
+    _smp: dict[str, Any] = {f: args.get(f) for f in SAMPLING_KEYS}
     fill_sampling(_smp, model_path_for(model))
-    temperature: float = _smp["temperature"]
-    top_p: float = _smp["top_p"]
-    top_k: int = _smp["top_k"]
-    min_p: float = _smp["min_p"]
-    repetition_penalty: float = _smp["repetition_penalty"]
-    frequency_penalty: float = _smp["frequency_penalty"]
-    presence_penalty: float = _smp["presence_penalty"]
     enable_thinking = args.get("enable_thinking")
     seed = args.get("seed")
     stop = args.get("stop")
+    creq = parse_sampled(
+        _smp,
+        max_tokens=max_tokens,
+        enable_thinking=enable_thinking,
+        seed=seed,
+        stop=stop,
+    )
 
     try:
         # SECURITY: resolve ONLY the requested model — never silently fall
@@ -311,18 +302,7 @@ async def _tool_generate(args: dict, req_id: int | str | None) -> dict:
 
         state = await engine.generate(
             prompt=messages,
-            cancel_event=_cancel_event.get(),
-            max_tokens=max_tokens,
-            temperature=temperature,
-            top_p=top_p,
-            top_k=top_k,
-            min_p=min_p,
-            repetition_penalty=repetition_penalty,
-            frequency_penalty=frequency_penalty,
-            presence_penalty=presence_penalty,
-            enable_thinking=enable_thinking,
-            seed=seed,
-            stop=stop,
+            **to_engine_kwargs(creq, cancel_event=_cancel_event.get()),
         )
         text = state.get("text", "")
 

@@ -397,7 +397,7 @@ def uninstall() -> None:
     """Put back the Qwen3.5 module's own attention function (and the model class of the attention modules a block owns)."""
     from ..blocks import owned
 
-    owned.release_all()
+    owned.release("kernels.attn_prefill")
     _PATCHES.restore()
     _STATE["installed"] = False
 

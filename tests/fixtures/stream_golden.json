@@ -86,6 +86,23 @@
   "event: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\", \"stop_sequence\": null}, \"usage\": {\"input_tokens\": 5, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 3, \"output_tokens_details\": {\"reasoning_tokens\": 2}}}\n\n",
   "event: message_stop\ndata: {\"type\": \"message_stop\"}\n\n"
  ],
+ "anthropic/reasoning_tool_logprobs": [
+  ": keep-alive\n\n",
+  "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg-ID\", \"type\": \"message\", \"role\": \"assistant\", \"content\": [], \"model\": \"m\", \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 5, \"output_tokens\": 0, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0}}}\n\n",
+  "event: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"thinking\", \"thinking\": \"\", \"signature\": \"\"}}\n\n",
+  "event: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"thinking_delta\", \"thinking\": \"hm\"}}\n\n",
+  "event: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\n",
+  "event: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 1, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\n",
+  "event: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 1, \"delta\": {\"type\": \"text_delta\", \"text\": \"Sure. \"}}\n\n",
+  "event: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 1}\n\n",
+  "event: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 2, \"content_block\": {\"type\": \"tool_use\", \"id\": \"toolu-ID\", \"name\": \"f\", \"input\": {}}}\n\n",
+  "event: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 2, \"delta\": {\"type\": \"input_json_delta\", \"partial_json\": \"{\\\"x\\\": 1}\"}}\n\n",
+  "event: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 2}\n\n",
+  "event: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 3, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\n",
+  "event: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 3}\n\n",
+  "event: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"tool_use\", \"stop_sequence\": null}, \"usage\": {\"input_tokens\": 5, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0, \"output_tokens\": 4, \"output_tokens_details\": {\"reasoning_tokens\": 1}}}\n\n",
+  "event: message_stop\ndata: {\"type\": \"message_stop\"}\n\n"
+ ],
  "anthropic/stop_contained_multitoken": [
   ": keep-alive\n\n",
   "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"id\": \"msg-ID\", \"type\": \"message\", \"role\": \"assistant\", \"content\": [], \"model\": \"m\", \"stop_reason\": null, \"stop_sequence\": null, \"usage\": {\"input_tokens\": 5, \"output_tokens\": 0, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0}}}\n\n",
@@ -298,6 +315,20 @@
   "data: {\"id\": \"chatcmpl-ID\", \"object\": \"chat.completion.chunk\", \"created\": 0, \"model\": \"m\", \"choices\": [{\"index\": 0, \"delta\": {\"content\": \"answer\"}, \"finish_reason\": null}]}\n\n",
   "data: {\"id\": \"chatcmpl-ID\", \"object\": \"chat.completion.chunk\", \"created\": 0, \"model\": \"m\", \"choices\": [{\"index\": 0, \"delta\": {\"content\": \"\"}, \"finish_reason\": \"stop\"}]}\n\n",
   "data: {\"id\": \"chatcmpl-ID\", \"object\": \"chat.completion.chunk\", \"created\": 0, \"model\": \"m\", \"choices\": [], \"usage\": {\"prompt_tokens\": 5, \"completion_tokens\": 3, \"total_tokens\": 8, \"completion_tokens_details\": {\"reasoning_tokens\": 2}, \"prompt_tokens_details\": {\"cached_tokens\": 0}}}\n\n",
+  "data: [DONE]\n\n"
+ ],
+ "chat/reasoning_tool_logprobs": [
+  ": keep-alive\n\n",
+  "data: {\"id\": \"chatcmpl-ID\", \"object\": \"chat.completion.chunk\", \"created\": 0, \"model\": \"m\", \"choices\": [{\"index\": 0, \"delta\": {\"content\": null, \"role\": \"assistant\", \"reasoning_content\": \"hm\"}, \"finish_reason\": null, \"logprobs\": {\"content\": [{\"token\": \"t1\", \"logprob\": -1.0, \"bytes\": [116, 49], \"top_logprobs\": [{\"token\": \"t1\", \"logprob\": -1.0, \"bytes\": [116, 49]}]}]}}]}\n\n",
+  "data: {\"id\": \"chatcmpl-ID\", \"object\": \"chat.completion.chunk\", \"created\": 0, \"model\": \"m\", \"choices\": [{\"index\": 0, \"delta\": {\"content\": \"\"}, \"finish_reason\": null, \"logprobs\": {\"content\": [{\"token\": \"t2\", \"logprob\": -2.0, \"bytes\": [116, 50], \"top_logprobs\": [{\"token\": \"t2\", \"logprob\": -2.0, \"bytes\": [116, 50]}]}]}}]}\n\n",
+  "data: {\"id\": \"chatcmpl-ID\", \"object\": \"chat.completion.chunk\", \"created\": 0, \"model\": \"m\", \"choices\": [{\"index\": 0, \"delta\": {\"content\": \"Sure. \"}, \"finish_reason\": null}]}\n\n",
+  "data: {\"id\": \"chatcmpl-ID\", \"object\": \"chat.completion.chunk\", \"created\": 0, \"model\": \"m\", \"choices\": [{\"index\": 0, \"delta\": {\"content\": \"\"}, \"finish_reason\": null, \"logprobs\": {\"content\": [{\"token\": \"t3\", \"logprob\": -3.0, \"bytes\": [116, 51], \"top_logprobs\": [{\"token\": \"t3\", \"logprob\": -3.0, \"bytes\": [116, 51]}]}]}}]}\n\n",
+  "data: {\"id\": \"chatcmpl-ID\", \"object\": \"chat.completion.chunk\", \"created\": 0, \"model\": \"m\", \"choices\": [{\"index\": 0, \"delta\": {\"content\": \"\"}, \"finish_reason\": null, \"logprobs\": {\"content\": [{\"token\": \"t4\", \"logprob\": -4.0, \"bytes\": [116, 52], \"top_logprobs\": [{\"token\": \"t4\", \"logprob\": -4.0, \"bytes\": [116, 52]}]}]}}]}\n\n",
+  "data: {\"id\": \"chatcmpl-ID\", \"object\": \"chat.completion.chunk\", \"created\": 0, \"model\": \"m\", \"choices\": [{\"index\": 0, \"delta\": {\"content\": null, \"tool_calls\": [{\"index\": 0, \"id\": \"call_0\", \"type\": \"function\", \"function\": {\"name\": \"f\", \"arguments\": \"\"}}]}, \"finish_reason\": null}]}\n\n",
+  "data: {\"id\": \"chatcmpl-ID\", \"object\": \"chat.completion.chunk\", \"created\": 0, \"model\": \"m\", \"choices\": [{\"index\": 0, \"delta\": {\"content\": null, \"tool_calls\": [{\"index\": 0, \"function\": {\"arguments\": \"{\\\"x\\\": 1}\"}}]}, \"finish_reason\": null}]}\n\n",
+  "data: {\"id\": \"chatcmpl-ID\", \"object\": \"chat.completion.chunk\", \"created\": 0, \"model\": \"m\", \"choices\": [{\"index\": 0, \"delta\": {\"content\": \"\"}, \"finish_reason\": null, \"logprobs\": {\"content\": [{\"token\": \"t4\", \"logprob\": -4.0, \"bytes\": [116, 52], \"top_logprobs\": [{\"token\": \"t4\", \"logprob\": -4.0, \"bytes\": [116, 52]}]}]}}]}\n\n",
+  "data: {\"id\": \"chatcmpl-ID\", \"object\": \"chat.completion.chunk\", \"created\": 0, \"model\": \"m\", \"choices\": [{\"index\": 0, \"delta\": {\"content\": \"\"}, \"finish_reason\": \"tool_calls\"}]}\n\n",
+  "data: {\"id\": \"chatcmpl-ID\", \"object\": \"chat.completion.chunk\", \"created\": 0, \"model\": \"m\", \"choices\": [], \"usage\": {\"prompt_tokens\": 5, \"completion_tokens\": 4, \"total_tokens\": 9, \"completion_tokens_details\": {\"reasoning_tokens\": 1}, \"prompt_tokens_details\": {\"cached_tokens\": 0}}}\n\n",
   "data: [DONE]\n\n"
  ],
  "chat/stop_contained_multitoken": [
@@ -709,6 +740,28 @@
   "event: response.content_part.done\ndata: {\"type\": \"response.content_part.done\", \"output_index\": 1, \"content_index\": 0, \"item_id\": \"msg-ID\", \"part\": {\"type\": \"output_text\", \"text\": \"answer\", \"annotations\": []}, \"sequence_number\": 14}\n\n",
   "event: response.output_item.done\ndata: {\"type\": \"response.output_item.done\", \"output_index\": 1, \"item\": {\"type\": \"message\", \"id\": \"msg-ID\", \"role\": \"assistant\", \"content\": [{\"type\": \"output_text\", \"text\": \"answer\", \"annotations\": []}], \"status\": \"completed\"}, \"sequence_number\": 15}\n\n",
   "event: response.completed\ndata: {\"type\": \"response.completed\", \"response\": {\"id\": \"resp-ID\", \"object\": \"response\", \"created\": 0, \"model\": \"m\", \"status\": \"completed\", \"output\": [{\"type\": \"reasoning\", \"id\": \"rs-ID\", \"summary\": [{\"type\": \"summary_text\", \"text\": \"think more\"}], \"status\": \"completed\"}, {\"type\": \"message\", \"id\": \"msg-ID\", \"role\": \"assistant\", \"content\": [{\"type\": \"output_text\", \"text\": \"answer\", \"annotations\": []}], \"status\": \"completed\"}], \"parallel_tool_calls\": true, \"tool_choice\": \"auto\", \"tools\": [], \"usage\": {\"input_tokens\": 5, \"output_tokens\": 3, \"total_tokens\": 8, \"output_tokens_details\": {\"reasoning_tokens\": 2}, \"input_tokens_details\": {\"cached_tokens\": 0, \"cache_write_tokens\": 0}}, \"completed\": 0}, \"sequence_number\": 16}\n\n",
+  "data: [DONE]\n\n"
+ ],
+ "responses/reasoning_tool_logprobs": [
+  ": keep-alive\n\n",
+  "event: response.created\ndata: {\"type\": \"response.created\", \"response\": {\"id\": \"resp-ID\", \"object\": \"response\", \"created\": 0, \"model\": \"m\", \"status\": \"in_progress\", \"output\": [], \"parallel_tool_calls\": true, \"tool_choice\": \"auto\", \"tools\": []}, \"sequence_number\": 1}\n\n",
+  "event: response.in_progress\ndata: {\"type\": \"response.in_progress\", \"response\": {\"id\": \"resp-ID\", \"object\": \"response\", \"created\": 0, \"model\": \"m\", \"status\": \"in_progress\", \"output\": [], \"parallel_tool_calls\": true, \"tool_choice\": \"auto\", \"tools\": []}, \"sequence_number\": 2}\n\n",
+  "event: response.output_item.added\ndata: {\"type\": \"response.output_item.added\", \"output_index\": 0, \"item\": {\"type\": \"reasoning\", \"id\": \"rs-ID\", \"status\": \"in_progress\", \"summary\": []}, \"sequence_number\": 3}\n\n",
+  "event: response.reasoning_summary_part.added\ndata: {\"type\": \"response.reasoning_summary_part.added\", \"item_id\": \"rs-ID\", \"output_index\": 0, \"summary_index\": 0, \"part\": {\"type\": \"summary_text\", \"text\": \"\"}, \"sequence_number\": 4}\n\n",
+  "event: response.reasoning_summary_text.delta\ndata: {\"type\": \"response.reasoning_summary_text.delta\", \"item_id\": \"rs-ID\", \"output_index\": 0, \"summary_index\": 0, \"delta\": \"hm\", \"sequence_number\": 5}\n\n",
+  "event: response.reasoning_summary_text.done\ndata: {\"type\": \"response.reasoning_summary_text.done\", \"item_id\": \"rs-ID\", \"output_index\": 0, \"summary_index\": 0, \"text\": \"hm\", \"sequence_number\": 6}\n\n",
+  "event: response.reasoning_summary_part.done\ndata: {\"type\": \"response.reasoning_summary_part.done\", \"item_id\": \"rs-ID\", \"output_index\": 0, \"summary_index\": 0, \"part\": {\"type\": \"summary_text\", \"text\": \"hm\"}, \"sequence_number\": 7}\n\n",
+  "event: response.output_item.done\ndata: {\"type\": \"response.output_item.done\", \"output_index\": 0, \"item\": {\"type\": \"reasoning\", \"id\": \"rs-ID\", \"summary\": [{\"type\": \"summary_text\", \"text\": \"hm\"}], \"status\": \"completed\"}, \"sequence_number\": 8}\n\n",
+  "event: response.output_item.added\ndata: {\"type\": \"response.output_item.added\", \"output_index\": 1, \"item\": {\"type\": \"message\", \"id\": \"msg-ID\", \"role\": \"assistant\", \"content\": [], \"status\": \"in_progress\"}, \"sequence_number\": 9}\n\n",
+  "event: response.content_part.added\ndata: {\"type\": \"response.content_part.added\", \"output_index\": 1, \"content_index\": 0, \"item_id\": \"msg-ID\", \"part\": {\"type\": \"output_text\", \"text\": \"\", \"annotations\": []}, \"sequence_number\": 10}\n\n",
+  "event: response.output_text.delta\ndata: {\"type\": \"response.output_text.delta\", \"output_index\": 1, \"content_index\": 0, \"item_id\": \"msg-ID\", \"delta\": \"Sure. \", \"logprobs\": [], \"sequence_number\": 11}\n\n",
+  "event: response.output_text.done\ndata: {\"type\": \"response.output_text.done\", \"output_index\": 1, \"content_index\": 0, \"item_id\": \"msg-ID\", \"text\": \"Sure.\", \"logprobs\": [], \"sequence_number\": 12}\n\n",
+  "event: response.content_part.done\ndata: {\"type\": \"response.content_part.done\", \"output_index\": 1, \"content_index\": 0, \"item_id\": \"msg-ID\", \"part\": {\"type\": \"output_text\", \"text\": \"Sure.\", \"annotations\": []}, \"sequence_number\": 13}\n\n",
+  "event: response.output_item.done\ndata: {\"type\": \"response.output_item.done\", \"output_index\": 1, \"item\": {\"type\": \"message\", \"id\": \"msg-ID\", \"role\": \"assistant\", \"content\": [{\"type\": \"output_text\", \"text\": \"Sure.\", \"annotations\": []}], \"status\": \"completed\"}, \"sequence_number\": 14}\n\n",
+  "event: response.output_item.added\ndata: {\"type\": \"response.output_item.added\", \"output_index\": 2, \"item\": {\"type\": \"function_call\", \"id\": \"fc-ID\", \"call_id\": \"call-ID\", \"name\": \"f\", \"arguments\": \"{\\\"x\\\": 1}\", \"status\": \"in_progress\"}, \"sequence_number\": 15}\n\n",
+  "event: response.function_call_arguments.done\ndata: {\"type\": \"response.function_call_arguments.done\", \"item_id\": \"fc-ID\", \"output_index\": 2, \"call_id\": \"call-ID\", \"name\": \"f\", \"arguments\": \"{\\\"x\\\": 1}\", \"sequence_number\": 16}\n\n",
+  "event: response.output_item.done\ndata: {\"type\": \"response.output_item.done\", \"output_index\": 2, \"item\": {\"type\": \"function_call\", \"id\": \"fc-ID\", \"call_id\": \"call-ID\", \"name\": \"f\", \"arguments\": \"{\\\"x\\\": 1}\", \"status\": \"completed\"}, \"sequence_number\": 17}\n\n",
+  "event: response.completed\ndata: {\"type\": \"response.completed\", \"response\": {\"id\": \"resp-ID\", \"object\": \"response\", \"created\": 0, \"model\": \"m\", \"status\": \"completed\", \"output\": [{\"type\": \"reasoning\", \"id\": \"rs-ID\", \"summary\": [{\"type\": \"summary_text\", \"text\": \"hm\"}], \"status\": \"completed\"}, {\"type\": \"message\", \"id\": \"msg-ID\", \"role\": \"assistant\", \"content\": [{\"type\": \"output_text\", \"text\": \"Sure.\", \"annotations\": []}], \"status\": \"completed\"}, {\"type\": \"function_call\", \"id\": \"fc-ID\", \"call_id\": \"call-ID\", \"name\": \"f\", \"arguments\": \"{\\\"x\\\": 1}\", \"status\": \"completed\"}], \"parallel_tool_calls\": true, \"tool_choice\": \"auto\", \"tools\": [], \"usage\": {\"input_tokens\": 5, \"output_tokens\": 4, \"total_tokens\": 9, \"output_tokens_details\": {\"reasoning_tokens\": 1}, \"input_tokens_details\": {\"cached_tokens\": 0, \"cache_write_tokens\": 0}}, \"completed\": 0}, \"sequence_number\": 18}\n\n",
   "data: [DONE]\n\n"
  ],
  "responses/stop_contained_multitoken": [

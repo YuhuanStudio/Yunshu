@@ -382,10 +382,8 @@ def test_pdf_text_layer_and_page_citation():
 
 def test_document_route_renders_source_instead_of_base64(monkeypatch):
     from yunshu_gateway.anthropic_documents import create_documents
-    from yunshu_gateway.routers.anthropic import (
-        AnthropicMessagesRequest,
-        _convert_anthropic_messages,
-    )
+    from yunshu_gateway.routers.anthropic import AnthropicMessagesRequest
+    from yunshu_gateway.wire.parsers.anthropic_messages import convert_messages as _convert_anthropic_messages
 
     seen = []
 

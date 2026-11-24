@@ -770,25 +770,25 @@ class TestAnthropicStreamingFormat:
 
     def test_stop_reason_map_end_turn(self):
         """Default finish maps to end_turn."""
-        from yunshu_gateway.routers.anthropic import _map_stop_reason
+        from yunshu_gateway.wire.encoders.anthropic import map_stop_reason as _map_stop_reason
 
         assert _map_stop_reason("stop") == "end_turn"
 
     def test_stop_reason_map_stop_sequence(self):
         """matched_stop maps to stop_sequence."""
-        from yunshu_gateway.routers.anthropic import _map_stop_reason
+        from yunshu_gateway.wire.encoders.anthropic import map_stop_reason as _map_stop_reason
 
         assert _map_stop_reason(None, matched_stop="<end>") == "stop_sequence"
 
     def test_stop_reason_map_tool_use(self):
         """has_tool_calls=True maps to tool_use."""
-        from yunshu_gateway.routers.anthropic import _map_stop_reason
+        from yunshu_gateway.wire.encoders.anthropic import map_stop_reason as _map_stop_reason
 
         assert _map_stop_reason("stop", has_tool_calls=True) == "tool_use"
 
     def test_stop_reason_map_max_tokens(self):
         """'length' finish_reason maps to max_tokens."""
-        from yunshu_gateway.routers.anthropic import _map_stop_reason
+        from yunshu_gateway.wire.encoders.anthropic import map_stop_reason as _map_stop_reason
 
         assert _map_stop_reason("length") == "max_tokens"
 

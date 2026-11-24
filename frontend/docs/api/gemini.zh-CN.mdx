@@ -1,0 +1,42 @@
+---
+title: Gemini
+description: /v1beta 下与 Google Gemini API 兼容的路由，让 Gemini SDK 与 Gemini CLI 能直接连到 Yunshu，并精确列出哪些是真实支持、哪些不是。
+---
+
+Yunshu 在 `/v1beta` 下提供 Gemini API，因此为它编写的工具（`google-genai` SDK 与 Gemini CLI）可以指向这个服务器。请求会先转成 chat completions 的形状，并在进程内交给 chat 路由执行，所以模型路由、认证、配额、前缀缓存、工具调用与受限解码的行为与 OpenAI 路由完全一样；响应再写成 `GenerateContentResponse` 对象。非流式响应就是流式的折叠结果。
+
+<Endpoint method="POST" path="/v1beta/models/{model}:generateContent" />
+<Endpoint method="POST" path="/v1beta/models/{model}:streamGenerateContent" />
+<Endpoint method="POST" path="/v1beta/models/{model}:countTokens" />
+<Endpoint method="GET" path="/v1beta/models" />
+<Endpoint method="GET" path="/v1beta/models/{model}" />
+
+<Callout type="info">
+密钥可放在 `x-goog-api-key`、`Authorization: Bearer ...`，或（仅限 Gemini 路径）`?key=...`。查询字符串中的密钥在所有服务器日志中都会被遮蔽。拒绝与错误使用 Google 的格式 `{"error": {"code", "message", "status"}}`。模型名称可带 `models/` 前缀。流式加上 `?alt=sse` 时为 server-sent events，否则为 JSON 数组。
+</Callout>
+
+## 真实支持的部分
+
+| 路由 | 状态 | 行为 |
+| --- | --- | --- |
+| `POST .../{model}:generateContent` | <Support status="supported">真实</Support> | `contents` 支持 `text`、`thought`、`inlineData`（图片、音频、视频）、`fileData`（http(s) 与 data URI）、`functionCall`、`functionResponse`；`systemInstruction`；`tools.functionDeclarations`；`toolConfig.functionCallingConfig`（`AUTO`、`NONE`、`ANY`，指定单个允许名称则强制调用该函数）；`generationConfig`（`temperature`、`topP`、`topK`、`maxOutputTokens`、`stopSequences`、`seed`、`presencePenalty`、`frequencyPenalty`、`responseMimeType` 搭配 `responseSchema` 或 `responseJsonSchema`、`responseLogprobs`、`thinkingConfig.thinkingBudget`、`thinkingLevel`、`includeThoughts`）。`usageMetadata` 将思考 token 与候选分开计算。 |
+| `POST .../{model}:streamGenerateContent` | <Support status="supported">真实</Support> | 相同请求，以 `GenerateContentResponse` 分块流式返回。 |
+| `POST .../{model}:countTokens` | <Support status="supported">真实</Support> | 按聊天模板计算 `contents`（及 `generateContentRequest`）的 token 数。 |
+| `GET /v1beta/models`、`GET /v1beta/models/{model}` | <Support status="supported">真实</Support> | `name`、`baseModelId`、`inputTokenLimit`、`supportedGenerationMethods`。 |
+| `candidateCount` 不为 1 | <Support status="unsupported">400</Support> | 每个请求只有一个候选。 |
+| `safetySettings`、`cachedContent`、`googleSearch` 与其他托管工具 | <Support status="unsupported">忽略</Support> | 接受但忽略；自动前缀缓存就是 `cachedContent` 的替代。 |
+
+## 客户端
+
+Gemini CLI 用 `GOOGLE_GEMINI_BASE_URL` 指向服务器、设置 `GEMINI_API_KEY`，并将 `security.auth.selectedType` 设为 `gemini-api-key` 即可使用。实机测试（Qwen2.5-3B-Instruct-4bit）涵盖原始 HTTP、`google-genai` 3.6.1（生成、流式、用量、函数调用、JSON schema 输出、token 计数）与 Gemini CLI 0.71.0 headless，15 项全部通过。
+
+```python
+from google import genai
+
+client = genai.Client(
+    api_key="ysk-...",
+    http_options={"base_url": "http://localhost:8000"},
+)
+reply = client.models.generate_content(model="my-model", contents="Say hi")
+print(reply.text)
+```

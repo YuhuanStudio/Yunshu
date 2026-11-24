@@ -6,11 +6,8 @@ import pytest
 
 from yunshu_engine.engine import Engine
 from yunshu_engine.tool_arguments import coerce_tool_arguments, tool_schemas
-from yunshu_gateway.routers.anthropic import (
-    AnthropicMessage,
-    _convert_anthropic_messages,
-    _enforce_anthropic_tool_choice,
-)
+from yunshu_gateway.routers.anthropic import AnthropicMessage, _enforce_anthropic_tool_choice
+from yunshu_gateway.wire.parsers.anthropic_messages import convert_messages as _convert_anthropic_messages
 from yunshu_gateway.routers.chat import ChatMessage, _extract_messages
 
 

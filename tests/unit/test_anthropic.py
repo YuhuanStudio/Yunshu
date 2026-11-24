@@ -380,7 +380,7 @@ class TestAnthropicResponseFormat:
 
     def test_stop_reason_mapping(self):
         """Internal finish reasons should map to Anthropic stop_reason values."""
-        from yunshu_gateway.routers.anthropic import _map_stop_reason
+        from yunshu_gateway.wire.encoders.anthropic import map_stop_reason as _map_stop_reason
 
         assert _map_stop_reason("stop") == "end_turn"
         assert _map_stop_reason("length") == "max_tokens"

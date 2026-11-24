@@ -2340,7 +2340,7 @@ async def _stream_vlm_response(
     vlm_prompt_tok = 0
     vlm_completion_tok = 0
     vlm_reasoning_tok = 0
-    use_tool_streamer = bool(req.tools and req.tool_choice != "none")
+    use_tool_streamer = bool(req.tools)
     tool_streamer = (
         ToolCallStreamer(
             tool_formats(engine),
@@ -2473,6 +2473,7 @@ async def _stream_vlm_response(
                 count_tokens=(lambda t: len(_tok.encode(t))) if _tok else None,
                 stop=req.stop,
                 on_output=_sync_usage,
+                drop_tool_calls=req.tool_choice == "none",
             )
             async for ev in events:
                 if ev.kind in ("start", "token"):

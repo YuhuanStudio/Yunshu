@@ -1,0 +1,42 @@
+---
+title: Gemini
+description: Google Gemini API routes under /v1beta so the Gemini SDKs and Gemini CLI can talk to Yunshu, with a precise list of what is real and what is not.
+---
+
+Yunshu answers the Gemini API under `/v1beta`, so tools written for it (the `google-genai` SDKs and the Gemini CLI) can point at the server. A request is parsed to the chat-completions shape and runs on the chat route in process, so model routing, authentication, quotas, the prefix cache, tool calling and constrained decoding behave exactly as on the OpenAI routes; the answer is written back as `GenerateContentResponse` objects. The non-streaming body is the fold of the stream.
+
+<Endpoint method="POST" path="/v1beta/models/{model}:generateContent" />
+<Endpoint method="POST" path="/v1beta/models/{model}:streamGenerateContent" />
+<Endpoint method="POST" path="/v1beta/models/{model}:countTokens" />
+<Endpoint method="GET" path="/v1beta/models" />
+<Endpoint method="GET" path="/v1beta/models/{model}" />
+
+<Callout type="info">
+Send the key as `x-goog-api-key`, `Authorization: Bearer ...` or, on Gemini paths only, `?key=...`. A key in the query string is masked in every server log line. Denials and errors use Google's envelope, `{"error": {"code", "message", "status"}}`. Model names may carry the `models/` prefix. Streaming uses `?alt=sse` for server-sent events, and a JSON array otherwise.
+</Callout>
+
+## What is real
+
+| Route | Status | Behavior |
+| --- | --- | --- |
+| `POST .../{model}:generateContent` | <Support status="supported">real</Support> | `contents` with `text`, `thought`, `inlineData` (image, audio, video), `fileData` (http(s) and data URIs), `functionCall` and `functionResponse` parts; `systemInstruction`; `tools.functionDeclarations`; `toolConfig.functionCallingConfig` (`AUTO`, `NONE`, `ANY`, one allowed name forces that function); `generationConfig` (`temperature`, `topP`, `topK`, `maxOutputTokens`, `stopSequences`, `seed`, `presencePenalty`, `frequencyPenalty`, `responseMimeType` with `responseSchema` or `responseJsonSchema`, `responseLogprobs`, `thinkingConfig.thinkingBudget`, `thinkingLevel`, `includeThoughts`). `usageMetadata` counts thoughts apart from candidates. |
+| `POST .../{model}:streamGenerateContent` | <Support status="supported">real</Support> | The same request, streamed as `GenerateContentResponse` chunks. |
+| `POST .../{model}:countTokens` | <Support status="supported">real</Support> | The chat template's token count of `contents` (and `generateContentRequest`). |
+| `GET /v1beta/models`, `GET /v1beta/models/{model}` | <Support status="supported">real</Support> | `name`, `baseModelId`, `inputTokenLimit`, `supportedGenerationMethods`. |
+| `candidateCount` other than 1 | <Support status="unsupported">400</Support> | One candidate per request. |
+| `safetySettings`, `cachedContent`, `googleSearch` and other hosted tools | <Support status="unsupported">ignored</Support> | Accepted and ignored; the automatic prefix cache does the job of `cachedContent`. |
+
+## Clients
+
+The Gemini CLI speaks this API with `GOOGLE_GEMINI_BASE_URL` set to the server, `GEMINI_API_KEY` set and `security.auth.selectedType` set to `gemini-api-key`. A real run (Qwen2.5-3B-Instruct-4bit) passed raw HTTP, `google-genai` 3.6.1 (generate, stream, usage, function call, JSON-schema output, count tokens) and Gemini CLI 0.71.0 headless, 15 of 15.
+
+```python
+from google import genai
+
+client = genai.Client(
+    api_key="ysk-...",
+    http_options={"base_url": "http://localhost:8000"},
+)
+reply = client.models.generate_content(model="my-model", contents="Say hi")
+print(reply.text)
+```

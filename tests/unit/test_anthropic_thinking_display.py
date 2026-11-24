@@ -1,6 +1,7 @@
 """Claude Code's display=updates and the native thinking stream envelope."""
 
 import json
+from yunshu_gateway.wire.parsers.anthropic_messages import convert_messages, split_thinking
 
 import pytest
 from fastapi import FastAPI
@@ -172,7 +173,7 @@ def test_unknown_display_rejected(monkeypatch):
 def test_hidden_reasoning_roundtrips_through_message_conversion(monkeypatch):
     c = client(monkeypatch)
     response = c.post("/v1/messages", json=request("omitted")).json()
-    converted, _ = a._convert_anthropic_messages(
+    converted, _ = convert_messages(
         [a.AnthropicMessage(role="assistant", content=response["content"])]
     )
     assert converted == [
@@ -182,7 +183,7 @@ def test_hidden_reasoning_roundtrips_through_message_conversion(monkeypatch):
 
 def test_foreign_or_malformed_signature_does_not_become_prompt_text():
     for signature in ("hosted-signature", "yunshu1:%%%%"):
-        keep, thinking = a._split_thinking(
+        keep, thinking = split_thinking(
             [
                 {"type": "thinking", "thinking": "", "signature": signature},
                 {"type": "text", "text": "42"},

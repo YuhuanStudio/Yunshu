@@ -311,34 +311,34 @@ class TestAnthropicMapStopReason:
     """Test Anthropic stop_reason mapping edge cases."""
 
     def test_stop_maps_to_end_turn(self):
-        from yunshu_gateway.routers.anthropic import _map_stop_reason
+        from yunshu_gateway.wire.encoders.anthropic import map_stop_reason as _map_stop_reason
 
         assert _map_stop_reason("stop") == "end_turn"
 
     def test_length_maps_to_max_tokens(self):
-        from yunshu_gateway.routers.anthropic import _map_stop_reason
+        from yunshu_gateway.wire.encoders.anthropic import map_stop_reason as _map_stop_reason
 
         assert _map_stop_reason("length") == "max_tokens"
 
     def test_tool_calls_maps_to_tool_use(self):
-        from yunshu_gateway.routers.anthropic import _map_stop_reason
+        from yunshu_gateway.wire.encoders.anthropic import map_stop_reason as _map_stop_reason
 
         assert _map_stop_reason("tool_calls") == "tool_use"
 
     def test_matched_stop_sequence(self):
-        from yunshu_gateway.routers.anthropic import _map_stop_reason
+        from yunshu_gateway.wire.encoders.anthropic import map_stop_reason as _map_stop_reason
 
         assert _map_stop_reason(None, matched_stop="\n\n") == "stop_sequence"
 
     def test_has_tool_calls_overrides(self):
-        from yunshu_gateway.routers.anthropic import _map_stop_reason
+        from yunshu_gateway.wire.encoders.anthropic import map_stop_reason as _map_stop_reason
 
         assert _map_stop_reason("stop", has_tool_calls=True) == "tool_use"
         assert _map_stop_reason("length", has_tool_calls=True) == "tool_use"
 
     def test_matched_stop_overrides_has_tool_calls(self):
         """When both matched_stop and has_tool_calls, tool_use wins."""
-        from yunshu_gateway.routers.anthropic import _map_stop_reason
+        from yunshu_gateway.wire.encoders.anthropic import map_stop_reason as _map_stop_reason
 
         # has_tool_calls is checked first
         assert (
@@ -347,19 +347,19 @@ class TestAnthropicMapStopReason:
         )
 
     def test_unknown_falls_to_end_turn(self):
-        from yunshu_gateway.routers.anthropic import _map_stop_reason
+        from yunshu_gateway.wire.encoders.anthropic import map_stop_reason as _map_stop_reason
 
         assert _map_stop_reason("unknown") == "end_turn"
 
     def test_none_no_match_returns_end_turn(self):
-        from yunshu_gateway.routers.anthropic import _map_stop_reason
+        from yunshu_gateway.wire.encoders.anthropic import map_stop_reason as _map_stop_reason
 
         assert _map_stop_reason(None) == "end_turn"
 
     def test_internal_timeout_maps_to_max_tokens(self):
         """A timeout / memory-guard cut is "max_tokens" (the chat route says "length"): a
         truncated answer must not look finished."""
-        from yunshu_gateway.routers.anthropic import _map_stop_reason
+        from yunshu_gateway.wire.encoders.anthropic import map_stop_reason as _map_stop_reason
 
         assert _map_stop_reason("timeout") == "max_tokens"
         assert _map_stop_reason("memory_limit") == "max_tokens"

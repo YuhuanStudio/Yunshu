@@ -35,6 +35,7 @@ class OutputEvents:
     ``want_logprobs``  with a tool streamer, a target report is split off as its own event.
     ``keep_all_text``  keep the whole visible text (final json_schema validation needs it).
     ``scan_stop``      Anthropic's gateway-side stop scan (a list of sequences).
+    ``drop_tool_calls``  tool_choice "none": the streamer strips call markup but no call event is emitted.
     ``on_error``       maps an engine error string to the exception to raise.
     ``count_tokens``   text -> token count, used to correct the count when a stop string is
                        trimmed from the visible text (the engine counts through the string).
@@ -53,7 +54,9 @@ class OutputEvents:
         count_tokens: Callable[[str], int] | None = None,
         stop: list[str] | None = None,
         on_output: Callable[[OutputState], None] | None = None,
+        drop_tool_calls: bool = False,
     ):
+        self._drop_tools = drop_tool_calls
         self._stream = stream
         self._streamer = tool_streamer
         self._want_lp = want_logprobs
@@ -93,6 +96,12 @@ class OutputEvents:
         if not self._keep_all and len(s.text) > MAX_TEXT_BUFFER:
             logger.error("streaming text buffer exceeded 1MB — truncating")
             s.text = s.text[-TRUNCATE_KEEP:]
+
+    async def aclose(self) -> None:
+        """Close the engine stream under this iterator (the engine's own cleanup runs)."""
+        close = getattr(self._stream, "aclose", None)
+        if close is not None:
+            await close()
 
     # ---- iteration -------------------------------------------------------------
     async def __aiter__(self):
@@ -186,6 +195,12 @@ class OutputEvents:
             yield Event(
                 "text", text, None, final, flushed, True, raw=so.text, output=out
             )
+        elif self._drop_tools and (
+            getattr(so, "tool_call_start", None)
+            or getattr(so, "tool_call_args_delta", None)
+            or getattr(so, "tool_call", None)
+        ):
+            return
         elif getattr(so, "tool_call_start", None):
             yield Event(
                 "tool_start",

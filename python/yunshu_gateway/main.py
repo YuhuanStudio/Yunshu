@@ -30,6 +30,9 @@ def _configure_logging() -> None:
     was silently dropped. An existing root configuration (an embedding app,
     pytest) is left untouched; third-party libraries stay at WARNING.
     """
+    from . import log_redact
+
+    log_redact.install()  # a URL's ?key= never reaches a log line
     root = logging.getLogger()
     if root.handlers:
         return

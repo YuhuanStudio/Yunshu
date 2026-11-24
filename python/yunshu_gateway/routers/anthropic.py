@@ -17,6 +17,7 @@ import logging
 import re
 import uuid
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
@@ -24,14 +25,12 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 logger = logging.getLogger(__name__)
 
-_TOOL_ARG_CHUNK = 4096  # input_json_delta frame size (the whole call is known; 8-char frames cost ~100x SSE sends)
 import contextlib
 import os
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from yunshu_engine.output_limits import check_effort
-from yunshu_engine.paths import stage_media_file
 from yunshu_engine.tool_arguments import coerce_tool_calls
 from yunshu_engine.tool_call_streamer import ToolCallStreamer
 from yunshu_engine.tool_format import parse_tool_output, tool_formats
@@ -57,7 +56,20 @@ from ..usage_shapes import clamp_detail
 from ..wire.errors import anthropic_error
 from ..wire.parsers.anthropic import parse as _parse_anthropic
 from ..wire.parsers.anthropic import thinking_switches
+from ..wire.encoders.anthropic import (
+    UNKNOWN_STOP_SENTINEL,
+    AnthropicEncoder,
+    map_stop_reason,
+    public_stop_sequence,
+)
+from ..wire.encoders.anthropic import to_sse as anthropic_sse
+from ..wire.parsers.anthropic_messages import (
+    convert_messages,
+    extract_text,
+    unlink_staged,
+)
 from ..wire.pipeline import OutputEvents
+from ..wire.rounds import Round, RoundMeta
 from ..wire.request import RequestError, to_engine_kwargs
 from .chat import _apply_lora_adapter, _release_lora_adapter
 
@@ -67,18 +79,6 @@ router = APIRouter(tags=["anthropic"])
 # ── Anthropic stop_reason mapping ──
 # Internal: "stop", "length", "tool_calls"
 # Anthropic: "end_turn", "max_tokens", "stop_sequence", "tool_use"
-
-_FINISH_REASON_MAP = {
-    "stop": "end_turn",
-    "length": "max_tokens",
-    "tool_calls": "tool_use",
-    # Output cut short by the engine (the request's `timeout`, the memory guard) is
-    # "max_tokens", never "end_turn": a truncated answer must not look finished. (The chat
-    # route maps the same reasons to "length".)
-    "timeout": "max_tokens",
-    "memory_limit": "max_tokens",
-    "memory_exceeded": "max_tokens",
-}
 
 
 def _detect_matched_stop(
@@ -112,20 +112,8 @@ def _detect_matched_stop(
     if stopped_by_stop_sequence is False:
         return None  # natural EOS — not a stop_sequence hit
     if finish_reason == "stop":
-        return stop_sequences[0] if len(stop_sequences) == 1 else _UNKNOWN_STOP_SENTINEL
+        return stop_sequences[0] if len(stop_sequences) == 1 else UNKNOWN_STOP_SENTINEL
     return None
-
-
-# Internal marker: a stop sequence fired but we can't identify which (engine
-# trimmed it and >1 sequence was supplied). Drives stop_reason="stop_sequence"
-# while the public `stop_sequence` field is emitted as null (per Anthropic
-# spec, which never fabricates a sequence the caller didn't submit).
-_UNKNOWN_STOP_SENTINEL = "<stop_sequence>"
-
-
-def _public_stop_sequence(matched_stop: str | None) -> str | None:
-    """The value to emit in the response `stop_sequence` field."""
-    return None if matched_stop == _UNKNOWN_STOP_SENTINEL else matched_stop
 
 
 def _enforce_anthropic_tool_choice(tool_calls, tool_choice):
@@ -155,21 +143,6 @@ def _enforce_anthropic_tool_choice(tool_calls, tool_choice):
     if tool_choice.get("disable_parallel_tool_use") and len(out) > 1:
         out = out[:1]
     return out
-
-
-def _map_stop_reason(
-    finish_reason: str | None,
-    matched_stop: str | None = None,
-    has_tool_calls: bool = False,
-) -> str:
-    """Map internal finish_reason to Anthropic stop_reason."""
-    if has_tool_calls:
-        return "tool_use"
-    if matched_stop:
-        return "stop_sequence"
-    if finish_reason in _FINISH_REASON_MAP:
-        return _FINISH_REASON_MAP[finish_reason]
-    return "end_turn"
 
 
 def _record_metrics(prompt_tokens: int, completion_tokens: int) -> None:
@@ -396,65 +369,6 @@ class AnthropicCountTokensRequest(AnthropicMessagesRequest):
     max_tokens: int = Field(default=1, ge=1, le=1048576)
 
 
-def _extract_text_from_content(content: str | list[dict] | None) -> str:
-    """Convert Anthropic content (string or list of blocks) to plain text.
-
-    Handles:
-    - Plain string content
-    - List of content blocks (text, image, tool_result, etc.)
-    - Image blocks are converted to a placeholder description
-    - Cache control hints are stripped (routing hints, not content)
-    """
-    if content is None:
-        return ""
-    if isinstance(content, str):
-        return content
-
-    parts: list[str] = []
-    for block in content:
-        if not isinstance(block, dict):
-            parts.append(str(block))
-            continue
-        block_type = block.get("type", "")
-
-        if block_type == "text":
-            parts.append(block.get("text", ""))
-            if block.get("citations"):
-                parts.append(
-                    "[Citations: "
-                    + json.dumps(block["citations"], ensure_ascii=False)
-                    + "]"
-                )
-
-        elif block_type == "image":
-            source = block.get("source", {})
-            media_type = source.get("media_type", "unknown")
-            parts.append(f"[Image: {media_type}]")
-
-        elif block_type == "tool_use":
-            tool_name = block.get("name", "unknown")
-            tool_input = block.get("input", {})
-            parts.append(f"[Tool use: {tool_name}({json.dumps(tool_input)})]")
-
-        elif block_type == "tool_result":
-            tool_use_id = block.get("tool_use_id", "unknown")
-            inner = block.get("content", "")
-            if isinstance(inner, list):
-                inner_text = _extract_text_from_content(inner)
-            else:
-                inner_text = str(inner) if inner is not None else ""
-            parts.append(f"[Tool result {tool_use_id}: {inner_text}]")
-
-        elif block_type == "thinking":
-            parts.append(block.get("thinking", ""))
-
-        else:
-            clean = {k: v for k, v in block.items() if k != "_yunshu_cache_marker"}
-            parts.append(str(clean) + block.get("_yunshu_cache_marker", ""))
-
-    return "\n".join(parts)
-
-
 def _has_image_blocks(content: str | list[dict] | None) -> bool:
     """Check whether a message content contains any image blocks."""
     if not isinstance(content, list):
@@ -474,303 +388,6 @@ def _has_image_blocks(content: str | list[dict] | None) -> bool:
             ):
                 return True
     return False
-
-
-def _convert_anthropic_messages(
-    messages_input: list[AnthropicMessage],
-    has_images: bool = False,
-    temp_files: list[str] | None = None,
-) -> tuple[list[dict], list[str]]:
-    """Convert, unlinking whatever it staged if a later block fails (see below)."""
-    if temp_files is None:
-        temp_files = []
-    staged_before = len(temp_files)
-    try:
-        return _convert_anthropic_messages_impl(messages_input, has_images, temp_files)
-    except BaseException:
-        _unlink_staged(temp_files[staged_before:])
-        del temp_files[staged_before:]
-        raise
-
-
-def _convert_anthropic_messages_impl(
-    messages_input: list[AnthropicMessage],
-    has_images: bool,
-    temp_files: list[str],
-) -> tuple[list[dict], list[str]]:
-    """Convert Anthropic messages to OpenAI-compatible format.
-
-    Properly handles:
-    - tool_use blocks -> assistant messages with tool_calls
-    - tool_result blocks -> tool role messages with tool_call_id
-    - image blocks -> OpenAI image_url content parts (VLM path)
-    - text blocks -> plain text content
-
-    Returns (messages, temp_files) where temp_files tracks any image temp files
-    created during conversion.
-    """
-    if temp_files is None:
-        temp_files = []
-
-    # Phase 1: Convert each Anthropic message to intermediate form
-    # We need to split assistant messages with tool_use into separate messages:
-    # the text part stays as assistant, and each tool_use gets its own entry.
-    intermediate: list[dict] = []
-    # map tool_use id → function name across turns, so a later tool_result message
-    # can carry the originating tool's `name` (templates that key the tool turn on the
-    # function name — Hermes/Qwen/Mistral — otherwise render a nameless tool response).
-    _tool_id_to_name: dict[str, str] = {}
-
-    for m in messages_input:
-        content = m.content
-        role = m.role
-        _n0 = len(intermediate)
-        _thinking_text = ""
-        if role == "assistant" and isinstance(content, list):
-            content, _thinking_text = _split_thinking(content)
-
-        if not isinstance(content, list):
-            # Simple string or None content — no block processing needed
-            intermediate.append({"role": role, "content": content or ""})
-            continue
-
-        # Check for tool_use and tool_result blocks
-        has_tool_use = any(
-            isinstance(b, dict) and b.get("type") == "tool_use" for b in content
-        )
-        has_tool_result = any(
-            isinstance(b, dict) and b.get("type") == "tool_result" for b in content
-        )
-
-        if has_tool_use and role == "assistant":
-            # Convert tool_use blocks to OpenAI tool_calls format
-            text_parts = []
-            tool_calls = []
-            for block in content:
-                if not isinstance(block, dict):
-                    text_parts.append(str(block))
-                    continue
-                bt = block.get("type", "")
-                if bt == "text":
-                    text_parts.append(block.get("text", ""))
-                elif bt == "tool_use":
-                    tool_id = block.get("id", f"toolu_{uuid.uuid4().hex[:24]}")
-                    tool_name = block.get("name", "unknown")
-                    tool_input = block.get("input", {})
-                    if tool_input is None:
-                        tool_input = {}
-                    _tool_id_to_name[tool_id] = tool_name  # for the tool_result name
-                    # json.dumps handles any JSON-serializable input (Anthropic spec
-                    # says object, but a list/scalar must still be valid JSON, not str()'s
-                    # single-quoted Python repr which downstream arg-parsing can't json.loads).
-                    try:
-                        _args = json.dumps(tool_input)
-                    except (TypeError, ValueError):
-                        _args = json.dumps({"value": str(tool_input)})
-                    tool_calls.append(
-                        {
-                            "id": tool_id,
-                            "type": "function",
-                            "function": {
-                                "name": tool_name
-                                + block.get("_yunshu_cache_marker", ""),
-                                "arguments": _args,
-                            },
-                        }
-                    )
-                else:
-                    text_parts.append(_extract_text_from_content([block]))
-
-            msg: dict = {"role": "assistant", "content": "\n".join(text_parts).strip()}
-            if tool_calls:
-                msg["tool_calls"] = tool_calls
-            intermediate.append(msg)
-
-        elif has_tool_result and role == "user":
-            # Convert each tool_result block to a separate tool role message
-            # This is how OpenAI format represents tool results
-            for block in content:
-                if not isinstance(block, dict):
-                    continue
-                bt = block.get("type", "")
-                if bt == "tool_result":
-                    tool_use_id = block.get("tool_use_id", "toolu_unknown")
-                    inner = block.get("content", "")
-                    _img_blocks: list[dict] = []
-                    if isinstance(inner, list):
-                        # separate text from image sub-blocks. Text → the tool
-                        # message; images → real image_url user messages (via
-                        # _convert_image_block) so the VLM actually SEES a tool-returned
-                        # screenshot (vision-tool / computer-use agents). Previously every
-                        # image was flattened to the literal "[Image: …]" → model blind.
-                        _img_blocks = [
-                            x
-                            for x in inner
-                            if isinstance(x, dict) and x.get("type") == "image"
-                        ]
-                        _text_blocks = [x for x in inner if x not in _img_blocks]
-                        inner_text = _extract_text_from_content(_text_blocks)
-                    else:
-                        inner_text = str(inner) if inner is not None else ""
-                    _content = inner_text or ("[image result]" if _img_blocks else "")
-                    # honor is_error. Anthropic sets it when the tool raised/
-                    # failed; the old code dropped it → the model saw a FAILED result as a
-                    # success and proceeded (skipped retries, hallucinated on garbage). Mark it.
-                    if block.get("is_error"):
-                        _content = (
-                            f"[tool_error] {_content}"
-                            if _content
-                            else "[tool_error] (no detail)"
-                        )
-                    _tmsg = {
-                        "role": "tool",
-                        "content": _content,
-                        "tool_call_id": tool_use_id,
-                    }
-                    # carry the originating tool's name (id→name map) for templates
-                    # that key the tool turn on the function name.
-                    _tn = _tool_id_to_name.get(tool_use_id)
-                    if _tn:
-                        _tmsg["name"] = _tn
-                    intermediate.append(_tmsg)
-                    # Emit each tool-result image as a real image_url user message so the
-                    # VLM picks it up (only when the VLM path is active + temp_files sink).
-                    if _img_blocks and has_images and temp_files is not None:
-                        for _ib in _img_blocks:
-                            try:
-                                _convert_image_block(_ib, intermediate, temp_files)
-                            except HTTPException:
-                                raise
-                            except Exception:
-                                logger.debug(
-                                    "tool_result image conversion failed", exc_info=True
-                                )
-                elif bt == "text":
-                    intermediate.append(
-                        {"role": "user", "content": block.get("text", "")}
-                    )
-                elif bt == "image" and has_images:
-                    # Handle image blocks in VLM path
-                    _convert_image_block(block, intermediate, temp_files)
-                else:
-                    text = _extract_text_from_content([block])
-                    if text:
-                        intermediate.append({"role": "user", "content": text})
-
-        elif has_images:
-            # VLM path: preserve image blocks as OpenAI-style content parts
-            converted_parts = []
-            for block in content:
-                if not isinstance(block, dict):
-                    converted_parts.append({"type": "text", "text": str(block)})
-                    continue
-                bt = block.get("type", "")
-                if bt == "text":
-                    converted_parts.append(
-                        {"type": "text", "text": block.get("text", "")}
-                    )
-                elif bt == "image":
-                    source = block.get("source", {})
-                    media_type = source.get("media_type", "unknown")
-                    source_type = source.get("type", "")
-                    data = source.get("data")
-                    if data and source_type == "base64":
-                        import base64 as _b64
-
-                        try:
-                            raw = _b64.b64decode(data, validate=False)
-                        except Exception:
-                            logger.debug(
-                                "base64 decode failed, trying with padding",
-                                exc_info=True,
-                            )
-                            raw = _b64.b64decode(data + "==", validate=False)
-                        ext_map = {
-                            "image/png": "png",
-                            "image/jpeg": "jpg",
-                            "image/gif": "gif",
-                            "image/webp": "webp",
-                        }
-                        ext = ext_map.get(media_type, "png")
-                        # delete=False is intentional — file must outlive function for
-                        # downstream image inference; cleanup via temp_files registry.
-                        tmp = stage_media_file(f".{ext}")
-                        try:
-                            tmp.write(raw)
-                            tmp.close()
-                        except Exception:
-                            tmp.close()
-                            import os as _os
-
-                            with contextlib.suppress(OSError):
-                                _os.unlink(tmp.name)
-                            raise
-                        temp_files.append(tmp.name)
-                        converted_parts.append(
-                            {
-                                "type": "image_url",
-                                "image_url": {"url": f"file://{tmp.name}"},
-                            }
-                        )
-                    elif source_type == "url" and source.get("url"):
-                        # Anthropic url source: scheme-validate before pass-through
-                        # to prevent SSRF (mirror the check in chat.py).
-                        _src_url = source["url"]
-                        from .chat import _is_safe_image_url
-
-                        if not _is_safe_image_url(_src_url):
-                            raise HTTPException(
-                                status_code=400,
-                                detail=f"Image URL blocked by SSRF protection: '{_src_url[:80]}'",
-                            )
-                        converted_parts.append(
-                            {"type": "image_url", "image_url": {"url": _src_url}}
-                        )
-                    else:
-                        converted_parts.append(
-                            {"type": "text", "text": f"[Image: {media_type}]"}
-                        )
-                else:
-                    text = _extract_text_from_content([block])
-                    converted_parts.append({"type": "text", "text": text})
-                if block.get("_yunshu_cache_marker") and converted_parts:
-                    converted_parts[-1]["_yunshu_cache_marker"] = block[
-                        "_yunshu_cache_marker"
-                    ]
-            intermediate.append({"role": role, "content": converted_parts})
-
-        else:
-            # Standard content: flatten to text
-            content_text = _extract_text_from_content(content)
-            intermediate.append({"role": role, "content": content_text})
-
-        # Earlier reasoning goes back as ``reasoning_content`` (the field chat templates
-        # read), not as visible text: Claude Code and the SDKs send thinking blocks back
-        # verbatim, and flattening them into the reply confused the model and re-billed them.
-        if _thinking_text and len(intermediate) > _n0:
-            intermediate[_n0]["reasoning_content"] = _thinking_text
-
-    return intermediate, temp_files
-
-
-def _split_thinking(content: list) -> tuple[list, str]:
-    """Separate ``thinking`` blocks (and drop ``redacted_thinking``) from an assistant turn."""
-    keep: list = []
-    think: list[str] = []
-    for b in content:
-        t = b.get("type") if isinstance(b, dict) else None
-        if t == "thinking":
-            if b.get("thinking"):
-                think.append(b["thinking"])
-            else:
-                from ..reasoning_token import unseal_reasoning
-
-                restored = unseal_reasoning(b.get("signature"))
-                if restored:
-                    think.append(restored)
-        elif t != "redacted_thinking":
-            keep.append(b)
-    return keep, "\n".join(think)
 
 
 def _clamped_thinking_budget(granted: int | None, max_tokens: int) -> int | None:
@@ -822,70 +439,6 @@ def _inject_thinking_instruction(messages: list[dict], req) -> bool:
     else:
         messages.insert(0, {"role": "system", "content": instruction.strip()})
     return True
-
-
-def _convert_image_block(
-    block: dict, intermediate: list[dict], temp_files: list[str]
-) -> None:
-    """Convert an Anthropic image block and append to intermediate messages."""
-    source = block.get("source", {})
-    media_type = source.get("media_type", "unknown")
-    source_type = source.get("type", "")
-    data = source.get("data")
-    if data and source_type == "base64":
-        import base64 as _b64
-
-        try:
-            raw = _b64.b64decode(data, validate=False)
-        except Exception:
-            raw = _b64.b64decode(data + "==", validate=False)
-        ext_map = {
-            "image/png": "png",
-            "image/jpeg": "jpg",
-            "image/gif": "gif",
-            "image/webp": "webp",
-        }
-        ext = ext_map.get(media_type, "png")
-        # delete=False is intentional — file must outlive function for downstream
-        # image inference; cleanup via temp_files registry.
-        tmp = stage_media_file(f".{ext}")
-        try:
-            tmp.write(raw)
-            tmp.close()
-        except Exception:
-            tmp.close()
-            import os as _os
-
-            with contextlib.suppress(OSError):
-                _os.unlink(tmp.name)
-            raise
-        temp_files.append(tmp.name)
-        intermediate.append(
-            {
-                "role": "user",
-                "content": [
-                    {"type": "image_url", "image_url": {"url": f"file://{tmp.name}"}}
-                ],
-            }
-        )
-    elif source_type == "url" and source.get("url"):
-        # Anthropic url source: scheme-validate before pass-through (SSRF).
-        _src_url = source["url"]
-        from .chat import _is_safe_image_url
-
-        if not _is_safe_image_url(_src_url):
-            raise HTTPException(
-                status_code=400,
-                detail=f"Image URL blocked by SSRF protection: '{_src_url[:80]}'",
-            )
-        intermediate.append(
-            {
-                "role": "user",
-                "content": [{"type": "image_url", "image_url": {"url": _src_url}}],
-            }
-        )
-    else:
-        intermediate.append({"role": "user", "content": f"[Image: {media_type}]"})
 
 
 def _cacheable_prefix_token_count(system, char_offsets, tokenizer, plan=None) -> int:
@@ -958,7 +511,7 @@ def _extract_cache_control_hints(
     of each block that carries a cache_control marker.
 
     Offsets account for newlines between blocks (matching the \n.join
-    in _extract_text_from_content).
+    in extract_text).
     """
     # KNOWN LIMITATION: only `system` blocks are scanned for cache_control. The common
     # Anthropic pattern of marking cache_control on the LAST content block of a messages[]
@@ -980,7 +533,7 @@ def _extract_cache_control_hints(
             if isinstance(block, dict):
                 text = block.get("text", "")
                 if block_idx > 0:
-                    cum_len += 1  # newline separator from _extract_text_from_content
+                    cum_len += 1  # newline separator from extract_text
                 cum_len += len(text)
                 block_idx += 1
                 if "cache_control" in block:
@@ -1227,7 +780,7 @@ async def _compact_context(
     head = [m for m in req.messages[:cut] if m.role != "system"]
     if not head:
         return None
-    converted, staged = _convert_anthropic_messages(
+    converted, staged = convert_messages(
         head, has_images=any(_has_image_blocks(m.content) for m in head)
     )
     try:
@@ -1239,7 +792,7 @@ async def _compact_context(
             edit.get("instructions"),
         )
     finally:
-        _unlink_staged(staged)
+        unlink_staged(staged)
     keep = [m for m in req.messages[:cut] if m.role == "system"] + req.messages[cut:]
     req.messages = [
         AnthropicMessage(role="user", content=SUMMARY_PREFIX + summary),
@@ -1489,11 +1042,11 @@ def _version_error(req: AnthropicMessagesRequest, request: Request):
     )
 
 
-@router.post("/messages", response_model=None)
-async def create_message(req: AnthropicMessagesRequest, request: Request):
-    """Run the Messages endpoint; unlink staged images unless a stream owns them."""
+async def _begin(req: AnthropicMessagesRequest, request: Request):
+    """What every Messages request does before it is prepared: version check, ``clear_at``, sampling
+    defaults, context management. ``(early_response | None, applied_edits, compaction)``."""
     if (bad := _version_error(req, request)) is not None:
-        return bad
+        return bad, None, None
     _apply_clear_at(req)
     from ..sampling_defaults import resolve_sampling
 
@@ -1501,34 +1054,38 @@ async def create_message(req: AnthropicMessagesRequest, request: Request):
     try:
         applied_edits, compaction = await _apply_context_management(req, request)
     except ContextEditError as exc:
-        return JSONResponse(
-            status_code=400,
-            content={
-                "type": "error",
-                "error": {"type": "invalid_request_error", "message": str(exc)},
-            },
-        )
+        return _anthropic_error(400, "invalid_request_error", str(exc)), None, None
     except ContextError as exc:
-        return JSONResponse(
-            status_code=exc.status,
-            content={
-                "type": "error",
-                "error": {"type": "api_error", "message": str(exc)},
-            },
-        )
+        return _anthropic_error(exc.status, "api_error", str(exc)), None, None
     if compaction is not None and compaction["pause"]:
-        return _compaction_message(req, compaction)
+        return _compaction_message(req, compaction), None, None
     from yunshu_engine.decode_tail_policy import (
         anthropic_echoes_reasoning,
         set_request_echo,
     )
 
     set_request_echo(anthropic_echoes_reasoning(req.messages))
+    return None, applied_edits, compaction
+
+
+def _anthropic_error(status: int, kind: str, message: str) -> JSONResponse:
+    return JSONResponse(
+        status_code=status,
+        content={"type": "error", "error": {"type": kind, "message": message}},
+    )
+
+
+@router.post("/messages", response_model=None)
+async def create_message(req: AnthropicMessagesRequest, request: Request):
+    """Run the Messages endpoint; unlink staged images unless a stream owns them."""
+    early, applied_edits, compaction = await _begin(req, request)
+    if early is not None:
+        return early
     temp_files: list[str] = []
     try:
         result = await _create_message(req, request, temp_files)
     except BaseException:
-        _unlink_staged(temp_files)
+        unlink_staged(temp_files)
         raise
     if applied_edits is not None:
         result = _report_context_management(result, applied_edits, compaction)
@@ -1539,7 +1096,7 @@ async def create_message(req: AnthropicMessagesRequest, request: Request):
             _thinking_events(result.body_iterator, req), temp_files
         )
     else:
-        _unlink_staged(temp_files)
+        unlink_staged(temp_files)
         if (
             isinstance(result, JSONResponse)
             and result.status_code == 200
@@ -1674,19 +1231,13 @@ async def _unlink_after(body, paths: list[str]):
         async for chunk in body:
             yield chunk
     finally:
-        _unlink_staged(paths)
+        unlink_staged(paths)
 
 
-def _unlink_staged(paths: list[str]) -> None:
-    for path in paths:
-        with contextlib.suppress(OSError):
-            os.unlink(path)
-
-
-async def _create_message(
+async def _prepare_message(
     req: AnthropicMessagesRequest, request: Request, _temp_files: list[str]
 ):
-    """Anthropic Messages API endpoint.
+    """Everything before generation: a ``_Prepared`` request, or the response that answers it early.
 
     Requests that declare server tools (web_search / web_fetch) or MCP servers run the
     generate -> execute -> continue loop in ``server_tools.anthropic_loop``, which calls this
@@ -1773,7 +1324,7 @@ async def _create_message(
 
     # Convert Anthropic messages to OpenAI-compatible format
     # This properly handles tool_use/tool_result blocks instead of flattening them
-    converted_msgs, _ = _convert_anthropic_messages(
+    converted_msgs, _ = convert_messages(
         req.messages,
         has_images=has_images,
         temp_files=_temp_files,
@@ -1821,9 +1372,7 @@ async def _create_message(
     _all_system: list[str] = []
     if req.system:
         _all_system.append(
-            _extract_text_from_content(req.system)
-            if isinstance(req.system, list)
-            else req.system
+            extract_text(req.system) if isinstance(req.system, list) else req.system
         )
     _all_system.extend(p for p in _system_parts if p)
     # snapshot the ORIGINAL system (the list-of-blocks carrying cache_control)
@@ -2103,6 +1652,43 @@ async def _create_message(
         )
 
     loaded_adapter = _apply_lora_adapter(engine, req.lora_adapter)
+    return _Prepared(
+        engine=engine,
+        messages=messages,
+        req=req,
+        stop=stop,
+        lora_adapter=loaded_adapter,
+        kv_cache_breakpoints=_kv_cache_breakpoints,
+    )
+
+
+@dataclass
+class _Prepared:
+    engine: Any
+    messages: list
+    req: AnthropicMessagesRequest
+    stop: list
+    lora_adapter: Any
+    kv_cache_breakpoints: Any
+
+
+async def _create_message(
+    req: AnthropicMessagesRequest, request: Request, _temp_files: list[str]
+):
+    """Anthropic Messages API endpoint.
+
+    Requests that declare server tools (web_search / web_fetch) or MCP servers run the
+    generate -> execute -> continue loop in ``server_tools.anthropic_loop``, which calls this
+    handler again for each generation round with the server tools rewritten as plain
+    functions (so the recursion takes the ordinary path below).
+    """
+    prepared = await _prepare_message(req, request, _temp_files)
+    if not isinstance(prepared, _Prepared):
+        return prepared
+    engine, messages, req = prepared.engine, prepared.messages, prepared.req
+    stop, loaded_adapter = prepared.stop, prepared.lora_adapter
+    _kv_cache_breakpoints = prepared.kv_cache_breakpoints
+    _plan = req._prompt_cache_plan
 
     if req.stream:
         return ClosingStreamingResponse(
@@ -2374,7 +1960,7 @@ async def _non_stream(
                     }
                 )
 
-    stop_reason = _map_stop_reason(
+    stop_reason = map_stop_reason(
         finish_reason, matched_stop, has_tool_calls=has_tool_calls
     )
 
@@ -2425,27 +2011,19 @@ async def _non_stream(
             "content": content,
             "model": req.model,
             "stop_reason": stop_reason,
-            "stop_sequence": _public_stop_sequence(matched_stop),
+            "stop_sequence": public_stop_sequence(matched_stop),
             "usage": _usage,
         }
     )
 
 
-async def _stream_anthropic(
-    engine,
-    messages,
-    req,
-    stop,
-    request,
-    temp_files=None,
-    lora_adapter=None,
-    kv_cache_breakpoints=None,
-) -> AsyncIterator[bytes]:
-    """Anthropic SSE streaming with keepalive, disconnect detection, and tool-use deltas."""
+def _open_stream(
+    engine, messages, req, stop, temp_files, lora_adapter, kv_cache_breakpoints
+) -> Round:
+    """A prepared streaming round: the pipeline events and the encoder of one message, the
+    request registered with the tracker (cancel support). ``close()`` releases the LoRA adapter,
+    the tracker entry and the staged files, and records metrics."""
     message_id = f"msg_{uuid.uuid4().hex[:24]}"
-    input_tokens = 0
-    output_tokens = 0
-    cached_tokens = 0
     creq = _canonical(
         req,
         engine,
@@ -2478,21 +2056,6 @@ async def _stream_anthropic(
         if has_tools
         else None
     )
-    block_index = 0
-    thinking_block_started = False
-    _thinking_block_idx = 0
-    text_block_started = False
-    _text_block_idx = 0
-    tool_use_block_started = False
-    _tool_block_idx = 0
-    _tc_args_streamed = False  # did we already emit input_json_delta chunks for the
-    # current tool block? (avoid re-emitting full args)
-    _has_tool_calls = False  # persists across blocks (unlike tool_use_block_started)
-    matched_stop: str | None = None
-    _stream_stop_hit = False
-    _streaming_finish_reason: str | None = None
-    reasoning_tok: int = 0  # reasoning tokens emitted as thinking_delta
-
     # Register with request tracker for cancellation support
     _anth_tracker = None
     try:
@@ -2502,270 +2065,14 @@ async def _stream_anthropic(
         _anth_gen = _anth_tracker.register(message_id, req.model)
     except Exception:
         _anth_gen = None
+    cancel_event = _anth_gen.cancel_event if _anth_gen else None
 
-    # Track whether message_start has been emitted (deferred until first
-    # engine output so we can report accurate cache token counts).
-    _message_start_emitted = False
-
-    def _emit_message_start(inp_tokens: int, cached_toks: int) -> bytes:
-        """Build and return the message_start event bytes.
-
-        Called once, when the first engine output arrives with prompt_tokens.
-        Uses the shared faithful accounting (input + creation + read == prompt).
-        """
-        # pass the REAL cacheable-prefix token count, not bool(breakpoints) (which
-        # capped cache_creation_input_tokens at 1). The streaming scope has engine + req +
-        # breakpoints, so this can be computed exactly like the non-stream path.
-        _ms_tok = getattr(engine, "_tokenizer", None) or getattr(
-            engine, "tokenizer", None
-        )
-        _ms_cacheable = _cacheable_prefix_token_count(
-            getattr(req, "_anthropic_orig_system", req.system),
-            kv_cache_breakpoints,
-            _ms_tok,
-            getattr(req, "_prompt_cache_plan", None),
-        )
-        _ms_input, cache_creation, cache_read = _anthropic_cache_usage(
-            inp_tokens, cached_toks, _ms_cacheable
-        )
-        msg_start = {
-            "type": "message_start",
-            "message": {
-                "id": message_id,
-                "type": "message",
-                "role": "assistant",
-                "content": [],
-                "model": req.model,
-                "stop_reason": None,
-                "stop_sequence": None,
-                "usage": {
-                    "input_tokens": _ms_input,
-                    "output_tokens": 0,
-                    "cache_creation_input_tokens": cache_creation,
-                    "cache_read_input_tokens": cache_read,
-                },
-            },
-        }
-        return f"event: message_start\ndata: {json.dumps(msg_start)}\n\n".encode()
-
-    # content_block_start for thinking is NOT eagerly emitted — it opens
-    # only when the first reasoning token arrives, avoiding empty thinking
-    # blocks when the model decides not to think.
-
-    async def _token_source():
-        nonlocal input_tokens, output_tokens, block_index, cached_tokens
-        nonlocal thinking_block_started, text_block_started, tool_use_block_started
-        nonlocal matched_stop, _message_start_emitted, _streaming_finish_reason
-        nonlocal reasoning_tok, _has_tool_calls, _stream_stop_hit
-        # the open-block indices are read by the error handlers in the enclosing scope: they must
-        # be nonlocal here, or the handlers close block 0 instead of the real open block
-        nonlocal _thinking_block_idx, _text_block_idx, _tool_block_idx
-
-        def _sse(event: str, data: dict) -> str:
-            return f"event: {event}\ndata: {json.dumps(data)}\n\n"
-
-        def _stop_block(index: int) -> str:
-            return _sse(
-                "content_block_stop", {"type": "content_block_stop", "index": index}
-            )
-
-        def _open_text() -> str | None:
-            nonlocal text_block_started, _text_block_idx
-            if text_block_started:
-                return None
-            text_block_started = True
-            _text_block_idx = block_index
-            return _sse(
-                "content_block_start",
-                {
-                    "type": "content_block_start",
-                    "index": block_index,
-                    "content_block": {"type": "text", "text": ""},
-                },
-            )
-
-        def _tool_use_events(tool_call):
-            """A complete tool call: close any open text block, then one tool_use block."""
-            nonlocal block_index, text_block_started, tool_use_block_started
-            nonlocal _tool_block_idx, _has_tool_calls
-            if text_block_started:
-                yield _stop_block(block_index)
-                block_index += 1
-                text_block_started = False
-            tool_use_block_started = True
-            _tool_block_idx = block_index
-            _has_tool_calls = True
-            yield _sse(
-                "content_block_start",
-                {
-                    "type": "content_block_start",
-                    "index": block_index,
-                    "content_block": {
-                        "type": "tool_use",
-                        "id": f"toolu_{uuid.uuid4().hex[:24]}",
-                        "name": tool_call.name,
-                        "input": {},
-                    },
-                },
-            )
-            args = tool_call.arguments or "{}"
-            for i in range(0, len(args), _TOOL_ARG_CHUNK):
-                yield _sse(
-                    "content_block_delta",
-                    {
-                        "type": "content_block_delta",
-                        "index": block_index,
-                        "delta": {
-                            "type": "input_json_delta",
-                            "partial_json": args[i : i + _TOOL_ARG_CHUNK],
-                        },
-                    },
-                )
-            yield _stop_block(block_index)
-            block_index += 1
-            tool_use_block_started = False
-
-        events = OutputEvents(
-            engine.generate_stream(
-                prompt=messages,
-                **to_engine_kwargs(
-                    creq,
-                    cancel_event=_anth_gen.cancel_event if _anth_gen else None,
-                ),
-            ),
-            tool_streamer=_tool_streamer if has_tools else None,
-            scan_stop=stop or None,
-        )
-        async for ev in events:
-            st = events.state
-            output_tokens = st.stream_tokens
-            reasoning_tok = st.stream_reasoning
-            matched_stop = st.matched_stop
-            input_tokens = input_tokens or st.prompt_tokens
-            cached_tokens = st.cached_tokens
-            _streaming_finish_reason = st.finish_reason
-            _stream_stop_hit = bool(st.stopped_by_stop_sequence and stop)
-            if ev.kind == "start":
-                # deferred until the first engine output, for accurate cache token counts
-                _message_start_emitted = True
-                yield _emit_message_start(input_tokens, cached_tokens)
-            elif ev.kind == "reasoning":
-                if not ev.text:
-                    continue
-                if not thinking_block_started:
-                    yield _sse(
-                        "content_block_start",
-                        {
-                            "type": "content_block_start",
-                            "index": block_index,
-                            "content_block": {
-                                "type": "thinking",
-                                "thinking": "",
-                                "signature": "",
-                            },
-                        },
-                    )
-                    _thinking_block_idx = block_index
-                    thinking_block_started = True
-                yield _sse(
-                    "content_block_delta",
-                    {
-                        "type": "content_block_delta",
-                        "index": block_index,
-                        "delta": {"type": "thinking_delta", "thinking": ev.text},
-                    },
-                )
-            elif ev.kind in ("text", "token") and not ev.flushed:
-                if not ev.raw:
-                    continue
-                # visible text closes the reasoning block (even a token the streamer buffers)
-                if thinking_block_started and not text_block_started:
-                    yield _stop_block(block_index)
-                    block_index += 1
-                    thinking_block_started = False
-                if ev.kind == "token" or ev.suppressed:
-                    continue
-                opened = _open_text()
-                if opened:
-                    yield opened
-                if ev.text:
-                    yield _sse(
-                        "content_block_delta",
-                        {
-                            "type": "content_block_delta",
-                            "index": block_index,
-                            "delta": {"type": "text_delta", "text": ev.text},
-                        },
-                    )
-            elif ev.kind == "text":  # released by the end-of-stream flush
-                opened = _open_text()
-                if opened:
-                    yield opened
-                yield _sse(
-                    "content_block_delta",
-                    {
-                        "type": "content_block_delta",
-                        "index": block_index,
-                        "delta": {"type": "text_delta", "text": ev.text},
-                    },
-                )
-            elif ev.kind == "tool_call":
-                for chunk in _tool_use_events(ev.tool):
-                    yield chunk
-        st = events.state
-        output_tokens = st.stream_tokens
-        reasoning_tok = st.stream_reasoning
-        matched_stop = st.matched_stop
-
-        # If message_start was never emitted (engine produced zero outputs or
-        # only outputs without prompt_tokens), emit it now with whatever we have.
-        if not _message_start_emitted:
-            _message_start_emitted = True
-            yield _emit_message_start(input_tokens, cached_tokens)
-
-        # If no content blocks were started at all (zero tokens), emit an empty text block
-        # so that the response always has at least one content block (Anthropic protocol requirement).
-        # Always use text block, NOT thinking — thinking blocks should only appear when
-        # the model actually produces reasoning output.
-        if (
-            not text_block_started
-            and not thinking_block_started
-            and not tool_use_block_started
-        ):
-            yield f"event: content_block_start\ndata: {json.dumps({'type': 'content_block_start', 'index': block_index, 'content_block': {'type': 'text', 'text': ''}})}\n\n"
-            text_block_started = True
-            _text_block_idx = block_index
-
-        # Close last content block (only if one was actually started and not
-        # already closed — tool_use blocks are closed inside the loop above).
-        # also close tool_use block here if it was the LAST block
-        # opened and is still pending — otherwise the safety-close at the bottom
-        # emits content_block_stop AFTER message_delta, violating Anthropic spec
-        # ordering (all content_block_stop must precede message_delta).
-        nonlocal_idx = block_index
-        if tool_use_block_started:
-            yield f"event: content_block_stop\ndata: {json.dumps({'type': 'content_block_stop', 'index': _tool_block_idx})}\n\n"
-            tool_use_block_started = False
-        if text_block_started or thinking_block_started:
-            yield f"event: content_block_stop\ndata: {json.dumps({'type': 'content_block_stop', 'index': nonlocal_idx})}\n\n"
-            text_block_started = False
-            thinking_block_started = False
-
-        # message_delta (stop + usage)
-        # Per Anthropic streaming spec, message_delta usage contains output_tokens
-        # and optionally output_tokens_details (reasoning_tokens).
-        # cache_creation_input_tokens / cache_read_input_tokens are in message_start
-        # (emitted deferred above when the first engine output arrives).
-        if not matched_stop and _stream_stop_hit and stop:
-            matched_stop = stop[0] if len(stop) == 1 else _UNKNOWN_STOP_SENTINEL
-        stop_reason = _map_stop_reason(
-            _streaming_finish_reason, matched_stop, has_tool_calls=_has_tool_calls
-        )
-        # Cumulative usage, as the final message reports it: the prompt split is restated
-        # here because message_start went out with whatever the first engine output knew.
-        _d_input, _d_creation, _d_read = _anthropic_cache_usage(
-            input_tokens,
-            cached_tokens,
+    def _split(inp_tokens: int, cached_toks: int) -> tuple[int, int, int]:
+        """The shared faithful accounting (input + creation + read == prompt) with the REAL
+        cacheable-prefix token count, not bool(breakpoints) (which capped creation at 1)."""
+        return _anthropic_cache_usage(
+            inp_tokens,
+            cached_toks,
             _cacheable_prefix_token_count(
                 getattr(req, "_anthropic_orig_system", req.system),
                 kv_cache_breakpoints,
@@ -2774,81 +2081,82 @@ async def _stream_anthropic(
                 getattr(req, "_prompt_cache_plan", None),
             ),
         )
-        if not matched_stop:  # a trimmed stop sequence keeps its own count
-            output_tokens = max(output_tokens, events.state.engine_completion)
-        reasoning_tok = max(reasoning_tok, events.state.reasoning_tokens)
-        _delta_usage: dict = {
-            "input_tokens": _d_input,
-            "cache_creation_input_tokens": _d_creation,
-            "cache_read_input_tokens": _d_read,
-            "output_tokens": output_tokens,
-        }
-        if reasoning_tok > 0:
-            _delta_usage["output_tokens_details"] = {
-                "reasoning_tokens": clamp_detail(reasoning_tok, output_tokens)
-            }
-        delta_data = {
-            "type": "message_delta",
-            "delta": {
-                "stop_reason": stop_reason,
-                "stop_sequence": _public_stop_sequence(matched_stop),
-            },
-            "usage": _delta_usage,
-        }
-        yield f"event: message_delta\ndata: {json.dumps(delta_data)}\n\n"
+
+    enc = AnthropicEncoder(
+        message_id=message_id, model=req.model, cache_split=_split, stop=stop
+    )
+    events = OutputEvents(
+        engine.generate_stream(
+            prompt=messages, **to_engine_kwargs(creq, cancel_event=cancel_event)
+        ),
+        tool_streamer=_tool_streamer if has_tools else None,
+        scan_stop=stop or None,
+    )
+
+    def _close() -> None:
+        _release_lora_adapter(engine, lora_adapter)
+        if _anth_tracker is not None:
+            try:
+                _anth_tracker.unregister(message_id)
+            except Exception:
+                logger.debug("tracker unregister failed", exc_info=True)
+        # Clean up temp files created for image blocks during streaming
+        unlink_staged(temp_files or [])
+        # output_tokens already includes reasoning tokens: do NOT add them again.
+        _record_metrics(enc.input_tokens, enc.output_tokens)
+
+    return Round(
+        events=events,
+        encoder=enc,
+        meta=RoundMeta(req.model, message_id, cancel_event),
+        _close=_close,
+    )
+
+
+async def _stream_anthropic(
+    engine,
+    messages,
+    req,
+    stop,
+    request,
+    temp_files=None,
+    lora_adapter=None,
+    kv_cache_breakpoints=None,
+) -> AsyncIterator[bytes]:
+    """Anthropic SSE streaming with keepalive, disconnect detection, and tool-use deltas."""
+    rnd = _open_stream(
+        engine, messages, req, stop, temp_files, lora_adapter, kv_cache_breakpoints
+    )
+    enc, events = rnd.encoder, rnd.events
+
+    async def _token_source():
+        async for ev in events:
+            for d in enc.feed(ev, events.state):
+                yield anthropic_sse(d)
+        for d in enc.finish(events.state):
+            yield anthropic_sse(d)
 
     try:
         async for event in with_sse_keepalive(
             _token_source(),
             http_request=request,
-            cancel_event=_anth_gen.cancel_event if _anth_gen else None,
+            cancel_event=rnd.meta.cancel_event,
         ):
             yield event.encode("utf-8") if isinstance(event, str) else event
 
-        # Safety close: if content blocks are still open after the generator
-        # completed (e.g. early exit due to max_tokens or generator GC),
-        # close them before emitting message_stop. Under normal flow,
-        # _token_source already closed all blocks — this is a defensive
-        # duplicate that produces a no-op in that case because Anthropic
-        # clients tolerate duplicate content_block_stop events gracefully.
-        if tool_use_block_started:
-            yield f"event: content_block_stop\ndata: {json.dumps({'type': 'content_block_stop', 'index': _tool_block_idx})}\n\n".encode()
-        if text_block_started:
-            yield f"event: content_block_stop\ndata: {json.dumps({'type': 'content_block_stop', 'index': _text_block_idx})}\n\n".encode()
-        if thinking_block_started:
-            yield f"event: content_block_stop\ndata: {json.dumps({'type': 'content_block_stop', 'index': _thinking_block_idx})}\n\n".encode()
-
+        # Safety close: blocks still open after the generator completed (an early exit such as
+        # max_tokens or generator GC) stop before message_stop; a no-op after a normal finish.
+        for d in enc.close_open():
+            yield anthropic_sse(d).encode()
         # Only emit message_stop on normal completion, NOT after errors
-        yield f"event: message_stop\ndata: {json.dumps({'type': 'message_stop'})}\n\n".encode()
+        yield anthropic_sse(enc.message_stop()).encode()
     except MemoryError as mem_exc:
         prompt_body = anthropic_prompt_too_long(mem_exc)
         if prompt_body is not None:
             yield f"event: error\ndata: {json.dumps(prompt_body)}\n\n".encode()
             return
-        # Emit message_start if it was never sent (error before first engine output)
-        if not _message_start_emitted:
-            _message_start_emitted = True
-            yield _emit_message_start(input_tokens, cached_tokens)
-        # If no content blocks were opened, emit an empty text block (Anthropic
-        # spec requires at least one content block in every message).
-        if (
-            not text_block_started
-            and not thinking_block_started
-            and not tool_use_block_started
-        ):
-            yield f"event: content_block_start\ndata: {json.dumps({'type': 'content_block_start', 'index': block_index, 'content_block': {'type': 'text', 'text': ''}})}\n\n".encode()
-            text_block_started = True
-            _text_block_idx = block_index
-        # Close ALL open blocks — the Anthropic spec requires every
-        # content_block_start to have a matching content_block_stop.
-        if tool_use_block_started:
-            yield f"event: content_block_stop\ndata: {json.dumps({'type': 'content_block_stop', 'index': _tool_block_idx})}\n\n".encode()
-        if text_block_started:
-            yield f"event: content_block_stop\ndata: {json.dumps({'type': 'content_block_stop', 'index': _text_block_idx})}\n\n".encode()
-        if thinking_block_started:
-            yield f"event: content_block_stop\ndata: {json.dumps({'type': 'content_block_stop', 'index': _thinking_block_idx})}\n\n".encode()
-        # No message_delta: it would announce a stop_reason (end_turn) for a message that
-        # failed. The terminal error event below is the end of the stream.
+        for d in enc.abort():
+            yield anthropic_sse(d).encode()
         error_event = {
             "type": "error",
             "error": {"type": "overloaded_error", "message": "Out of GPU memory"},
@@ -2856,29 +2164,8 @@ async def _stream_anthropic(
         yield f"event: error\ndata: {json.dumps(error_event)}\n\n".encode()
     except Exception as _stream_exc:
         logger.error("Anthropic streaming error", exc_info=True)
-        # Emit message_start if it was never sent (error before first engine output)
-        if not _message_start_emitted:
-            _message_start_emitted = True
-            yield _emit_message_start(input_tokens, cached_tokens)
-        # If no content blocks were opened, emit an empty text block (Anthropic
-        # spec requires at least one content block in every message).
-        if (
-            not text_block_started
-            and not thinking_block_started
-            and not tool_use_block_started
-        ):
-            yield f"event: content_block_start\ndata: {json.dumps({'type': 'content_block_start', 'index': block_index, 'content_block': {'type': 'text', 'text': ''}})}\n\n".encode()
-            text_block_started = True
-            _text_block_idx = block_index
-        # Close ALL open blocks — same logic as MemoryError handler.
-        if tool_use_block_started:
-            yield f"event: content_block_stop\ndata: {json.dumps({'type': 'content_block_stop', 'index': _tool_block_idx})}\n\n".encode()
-        if text_block_started:
-            yield f"event: content_block_stop\ndata: {json.dumps({'type': 'content_block_stop', 'index': _text_block_idx})}\n\n".encode()
-        if thinking_block_started:
-            yield f"event: content_block_stop\ndata: {json.dumps({'type': 'content_block_stop', 'index': _thinking_block_idx})}\n\n".encode()
-        # No message_delta: it would announce a stop_reason (end_turn) for a message that
-        # failed. The terminal error event below is the end of the stream.
+        for d in enc.abort():
+            yield anthropic_sse(d).encode()
         error_event = {
             "type": "error",
             "error": {
@@ -2890,22 +2177,42 @@ async def _stream_anthropic(
         }
         yield f"event: error\ndata: {json.dumps(error_event)}\n\n".encode()
     finally:
-        _release_lora_adapter(engine, lora_adapter)
-        if _anth_tracker is not None:
-            try:
-                _anth_tracker.unregister(message_id)
-            except Exception:
-                logger.debug("tracker unregister failed", exc_info=True)
-        # Clean up temp files created for image blocks during streaming
-        if temp_files:
-            import os as _os
+        await rnd.aclose()
 
-            for _tf_path in temp_files:
-                with contextlib.suppress(OSError):
-                    _os.unlink(_tf_path)
-        # output_tokens already includes reasoning tokens (incremented once per
-        # thinking token at line ~1163), so do NOT add reasoning_tok again.
-        _record_metrics(input_tokens, output_tokens)
+
+async def anthropic_round(req: AnthropicMessagesRequest, request: Request) -> Round:
+    """One streaming Messages generation, prepared but not consumed (a server-tool loop drives it).
+
+    Runs everything ``create_message`` does before generation. ``Round.response`` is set instead of
+    ``events`` when the request is answered early (a refusal, a compaction pause, documents, server
+    tools); otherwise iterate ``events`` through ``encoder.feed`` / ``finish`` and call ``close()``."""
+    req = req.model_copy(update={"stream": True})
+    early, _, _ = await _begin(req, request)
+    if early is not None:
+        return Round(response=early)
+    temp_files: list[str] = []
+    try:
+        prepared = await _prepare_message(req, request, temp_files)
+    except BaseException:
+        unlink_staged(temp_files)
+        raise
+    if not isinstance(prepared, _Prepared):
+        unlink_staged(temp_files)
+        return Round(response=prepared)
+    try:
+        return _open_stream(
+            prepared.engine,
+            prepared.messages,
+            prepared.req,
+            prepared.stop,
+            temp_files,
+            prepared.lora_adapter,
+            prepared.kv_cache_breakpoints,
+        )
+    except BaseException:
+        _release_lora_adapter(prepared.engine, prepared.lora_adapter)
+        unlink_staged(temp_files)
+        raise
 
 
 def _format_anthropic_logprobs(logprobs_list: list[dict] | None) -> list[dict] | None:
@@ -3023,16 +2330,12 @@ async def count_tokens(req: AnthropicCountTokensRequest, request: Request):
     _sys_parts: list[str] = []
     if req.system:
         _sys_parts.append(
-            _extract_text_from_content(req.system)
-            if isinstance(req.system, list)
-            else req.system
+            extract_text(req.system) if isinstance(req.system, list) else req.system
         )
     for _m in req.messages:
         if getattr(_m, "role", None) == "system":
             _c = _m.content
-            _sys_parts.append(
-                _extract_text_from_content(_c) if isinstance(_c, list) else (_c or "")
-            )
+            _sys_parts.append(extract_text(_c) if isinstance(_c, list) else (_c or ""))
     _sys_parts = [p for p in _sys_parts if p]
     if _sys_parts:
         messages.append({"role": "system", "content": "\n\n".join(_sys_parts)})
@@ -3119,11 +2422,11 @@ async def count_tokens(req: AnthropicCountTokensRequest, request: Request):
     _inject_thinking_instruction(messages, req)
 
     # Use the same conversion as /messages for accurate token counting.
-    # _extract_text_from_content flattens tool_use/tool_result to text which
+    # extract_text flattens tool_use/tool_result to text which
     # undercounts tokens compared to the actual OpenAI-format messages that
     # the /messages endpoint sends to the engine.
     has_images = any(_has_image_blocks(m.content) for m in req.messages)
-    converted_msgs, _ct_temp_files = _convert_anthropic_messages(
+    converted_msgs, _ct_temp_files = convert_messages(
         req.messages,
         has_images=has_images,
     )
@@ -3165,7 +2468,7 @@ async def count_tokens(req: AnthropicCountTokensRequest, request: Request):
             text_parts = [
                 m["content"]
                 if isinstance(m["content"], str)
-                else _extract_text_from_content(m["content"])
+                else extract_text(m["content"])
                 for m in messages
             ]
             prompt = "\n".join(text_parts)
@@ -3205,7 +2508,7 @@ async def count_tokens(req: AnthropicCountTokensRequest, request: Request):
             },
         }
     finally:
-        # _convert_anthropic_messages writes each base64 image to a NamedTemporaryFile
+        # convert_messages writes each base64 image to a NamedTemporaryFile
         # (delete=False); count_tokens never sends them to an engine, so unlink them
         # or every count_tokens-with-image call orphans /tmp files (the /messages path
         # cleans these up in its finally — this path previously discarded the list).

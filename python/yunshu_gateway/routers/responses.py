@@ -1563,6 +1563,8 @@ def _enforce_tool_choice(req: ResponsesRequest, calls: list[dict]) -> list[dict]
     """The tool_choice / parallel_tool_calls / max_tool_calls contract on a finished call list
     (chat's ``_enforce_tool_choice``): a named function keeps only its own calls,
     ``parallel_tool_calls=false`` keeps the first, ``max_tool_calls`` caps the total."""
+    if req.tool_choice == "none":
+        return []  # tool_choice none: no call is surfaced (chat does the same)
     named = req.tool_choice.get("name") if isinstance(req.tool_choice, dict) else None
     if named:
         calls = [c for c in calls if c.get("name") == named]
@@ -2211,7 +2213,7 @@ async def create_response(req: ResponsesRequest, request: Request):
 
             # Extract tool calls for this choice
             tool_calls = None
-            if req.tools and req.tool_choice != "none":
+            if req.tools:
                 from yunshu_engine.tool_format import parse_tool_output, tool_formats
 
                 # Prepend the forced-tool prefill (if any) so the markup is complete for
@@ -2240,7 +2242,7 @@ async def create_response(req: ResponsesRequest, request: Request):
             # Responses API logprobs format: flat list of {"token", "logprob", "top_logprobs"}
             # NOT the Chat Completions {"content": [...]} wrapper.
             if req.logprobs:
-                _result_lp = getattr(state, "logprobs", None)
+                _result_lp = state.get("logprobs")
                 if isinstance(_result_lp, (list, tuple)) and len(_result_lp) > 0:
                     _chat_lp = _format_chat_logprobs(
                         _result_lp, top_logprobs=req.top_logprobs
@@ -2476,7 +2478,7 @@ async def _stream_response(
     # tokens through a ToolCallStreamer; mirror that here so the delta stream stays clean.
     # accumulated_text still keeps the RAW text (used for end-of-stream tool extraction).
     _resp_tool_streamer = None
-    if req.tools and req.tool_choice != "none":
+    if req.tools:
         from yunshu_engine.tool_call_streamer import ToolCallStreamer
 
         _tc_forced = (
@@ -2735,6 +2737,7 @@ async def _stream_response(
                 tool_streamer=_resp_tool_streamer,
                 count_tokens=(lambda t: len(_tok.encode(t))) if _tok else None,
                 stop=req.stop,
+                drop_tool_calls=req.tool_choice == "none",
             )
             async for ev in events:
                 _sync(events.state)
@@ -2787,7 +2790,7 @@ async def _stream_response(
             # ── Check for tool calls in the accumulated text (before closing lifecycles) ──
             tool_calls = None
             clean_text = accumulated_text
-            if req.tools and req.tool_choice != "none":
+            if req.tools:
                 from yunshu_engine.tool_format import parse_tool_output, tool_formats
 
                 # with a ToolCallStreamer, its flush() already recorded this response's outcome
