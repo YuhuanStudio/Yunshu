@@ -57,6 +57,14 @@
               "python/yunshu_engine/arch/qwen4/flashnext_dflash.py",
               "CopyDrafter("
             ]
+          ],
+          "run": [
+            {
+              "run": "20261122-202406-df4c6db4-qwen3.8-27b-oq4e-mtp",
+              "cell": "engaged_copy_rounds",
+              "model": "qwen3.8-27b-oq4e-mtp",
+              "status": "PASS"
+            }
           ]
         },
         "generic": {
@@ -67,6 +75,20 @@
               "python/yunshu_engine/round_driver/generic.py",
               "def rolls_back"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261123-232024-2ff9a546-modv2-dspark-spec3",
+              "cell": "ab_gspec_identity",
+              "model": "deepseek-v4-flash",
+              "status": "PASS"
+            },
+            {
+              "run": "20261123-232024-2ff9a546-modv2-dspark-spec3",
+              "cell": "ab_gspec_speed_decode",
+              "model": "deepseek-v4-flash",
+              "status": "PASS"
+            }
           ]
         }
       }
@@ -82,6 +104,14 @@
               "python/yunshu_engine/arch/qwen35/dflash.py",
               "plan_window_tree("
             ]
+          ],
+          "run": [
+            {
+              "run": "20261122-202406-df4c6db4-qwen3.8-27b-oq4e-mtp",
+              "cell": "engaged_tree_drafts",
+              "model": "qwen3.8-27b-oq4e-mtp",
+              "status": "PASS"
+            }
           ]
         },
         "generic": {
@@ -101,6 +131,14 @@
               "python/yunshu_engine/round_driver/driver.py",
               "allocate"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261122-202406-df4c6db4-qwen3.8-27b-oq4e-mtp",
+              "cell": "engaged_cost_aware_depth",
+              "model": "qwen3.8-27b-oq4e-mtp",
+              "status": "PASS"
+            }
           ]
         },
         "generic": {
@@ -120,6 +158,14 @@
               "python/yunshu_engine/round_driver/driver.py",
               "keyed_sampling"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261122-202406-df4c6db4-qwen3.8-27b-oq4e-mtp",
+              "cell": "engaged_sampled_spec",
+              "model": "qwen3.8-27b-oq4e-mtp",
+              "status": "PASS"
+            }
           ]
         },
         "generic": {
@@ -145,6 +191,20 @@
               "python/yunshu_engine/round_driver/driver.py",
               "req.guide.mask()"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261122-202406-df4c6db4-qwen3.8-27b-oq4e-mtp",
+              "cell": "engaged_mtp_forced_penalties_and_guide",
+              "model": "qwen3.8-27b-oq4e-mtp",
+              "status": "PASS"
+            },
+            {
+              "run": "20261117-133346-5067cab3-qwen3.5-9b-mlx-4bit",
+              "cell": "engaged_mtp_forced_penalties_and_guide",
+              "model": "qwen3.5-9b-mlx-4bit",
+              "status": "PASS"
+            }
           ]
         },
         "generic": {
@@ -170,6 +230,20 @@
               "python/yunshu_engine/round_driver/driver.py",
               "top_logprobs_device"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261123-000923-de77df09-rel10-2b-qwen3.5-2b-mlx-bf16",
+              "cell": "card_vs_measured",
+              "model": "qwen3.5-2b-mlx-bf16",
+              "status": "PASS"
+            },
+            {
+              "run": "20261122-212248-df4c6db4-qwen3.8-flash-next-oq2.5e-mtp",
+              "cell": "card_vs_measured",
+              "model": "qwen3.8-flash-next-oq2.5e-mtp",
+              "status": "PASS"
+            }
           ]
         },
         "generic": {
@@ -179,6 +253,20 @@
               "python/yunshu_engine/batch_runner.py",
               "Fp32LogitsProcessor"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261122-224842-ae521f7e-rel9-gemma-gemma-4-e4b-it-bf16",
+              "cell": "card_vs_measured",
+              "model": "gemma-4-e4b-it-bf16",
+              "status": "PASS"
+            },
+            {
+              "run": "20261116-054434-3ce65beb-deepseek-v4-flash",
+              "cell": "card_vs_measured",
+              "model": "deepseek-v4-flash",
+              "status": "PASS"
+            }
           ]
         }
       }
@@ -195,6 +283,20 @@
               "python/yunshu_engine/round_driver/driver.py",
               "return penalties <= 1"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261122-202406-df4c6db4-qwen3.8-27b-oq4e-mtp",
+              "cell": "engaged_mtp_forced_penalties_and_guide",
+              "model": "qwen3.8-27b-oq4e-mtp",
+              "status": "PASS"
+            },
+            {
+              "run": "20261117-133346-5067cab3-qwen3.5-9b-mlx-4bit",
+              "cell": "engaged_mtp_forced_penalties_and_guide",
+              "model": "qwen3.5-9b-mlx-4bit",
+              "status": "PASS"
+            }
           ]
         },
         "generic": {
@@ -219,6 +321,20 @@
               "python/yunshu_engine/round_driver/driver.py",
               "row.req.budget"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261123-000923-de77df09-rel10-2b-qwen3.5-2b-mlx-bf16",
+              "cell": "reasoning_split_oracle",
+              "model": "qwen3.5-2b-mlx-bf16",
+              "status": "PASS"
+            },
+            {
+              "run": "20261122-212248-df4c6db4-qwen3.8-flash-next-oq2.5e-mtp",
+              "cell": "reasoning_split_oracle",
+              "model": "qwen3.8-flash-next-oq2.5e-mtp",
+              "status": "PASS"
+            }
           ]
         },
         "generic": {
@@ -228,6 +344,20 @@
               "python/yunshu_engine/round_driver/driver.py",
               "row.force"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261122-224842-ae521f7e-rel9-gemma-gemma-4-e4b-it-bf16",
+              "cell": "engaged_thinking_budget",
+              "model": "gemma-4-e4b-it-bf16",
+              "status": "PASS"
+            },
+            {
+              "run": "20261119-015838-fccdeaf7-gemma-4-e2b-it-4bit",
+              "cell": "engaged_thinking_budget",
+              "model": "gemma-4-e2b-it-4bit",
+              "status": "PASS"
+            }
           ]
         }
       }
@@ -257,6 +387,20 @@
               "python/yunshu_engine/round_driver/mtp_head.py",
               "lone_only = False"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261123-232024-2ff9a546-modv2-dspark-spec3",
+              "cell": "ab_gspec_concurrent_identity",
+              "model": "deepseek-v4-flash",
+              "status": "PASS"
+            },
+            {
+              "run": "20261117-204557-9dabc3dc-gsdense-q2-9dabc3dc4",
+              "cell": "ab_gspec_concurrent_identity",
+              "model": "qwen2.5-7b-instruct-4bit",
+              "status": "PASS"
+            }
           ]
         }
       }
@@ -272,6 +416,20 @@
               "python/yunshu_engine/engine.py",
               "lane_linear.convert(lm)"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261123-150815-b8ffe92c-verify2-b22-mtpid-qwen3.8-27b-oq4e-mtp",
+              "cell": "mtp_spec_identity",
+              "model": "qwen3.8-27b-oq4e-mtp",
+              "status": "PASS"
+            },
+            {
+              "run": "20261123-135334-cf838f2c-modv2-b28-tiny-mixed-tiny-qwen35",
+              "cell": "tiny_mixed_staggered_8",
+              "model": "tiny-qwen35",
+              "status": "PASS"
+            }
           ]
         },
         "generic": {
@@ -362,7 +520,15 @@
               "class Int8KVCache"
             ]
           ],
-          "why": "every driver row is int8 when YUNSHU_KV_PRECISION=int8: DecodeBatch slots (plain / MTP rows) and Int8KVCache rows (DFlash / plain-verify), quantized once at join; drafting and verify read the int8 KV"
+          "why": "every driver row is int8 when YUNSHU_KV_PRECISION=int8: DecodeBatch slots (plain / MTP rows) and Int8KVCache rows (DFlash / plain-verify), quantized once at join; drafting and verify read the int8 KV",
+          "run": [
+            {
+              "run": "20261117-113137-b932ac0c-qwen3.5-0.8b-mlx-bf16",
+              "cell": "engaged_kv_precision_int8",
+              "model": "qwen3.5-0.8b-mlx-bf16",
+              "status": "PASS"
+            }
+          ]
         },
         "generic": {
           "s": "engaged",
@@ -408,7 +574,15 @@
               "def _quantize_language_model"
             ]
           ],
-          "why": "the same load step quantizes the language model of Qwen3.5 / Flash-Next checkpoints (lossy user option, off by default)"
+          "why": "the same load step quantizes the language model of Qwen3.5 / Flash-Next checkpoints (lossy user option, off by default)",
+          "run": [
+            {
+              "run": "20261117-113137-b932ac0c-qwen3.5-0.8b-mlx-bf16",
+              "cell": "engaged_weight_quant_on_load",
+              "model": "qwen3.5-0.8b-mlx-bf16",
+              "status": "PASS"
+            }
+          ]
         },
         "generic": {
           "s": "engaged",
@@ -441,6 +615,14 @@
               "python/yunshu_engine/serving_kernels.py",
               "attn_prefill.enable()"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261122-202406-df4c6db4-qwen3.8-27b-oq4e-mtp",
+              "cell": "engaged_prefill_kernels",
+              "model": "qwen3.8-27b-oq4e-mtp",
+              "status": "PASS"
+            }
           ]
         },
         "generic": {
@@ -461,7 +643,21 @@
               "apc.store_checkpoint"
             ]
           ],
-          "why": "the driver restores and stores exact hybrid checkpoints for every request it serves (every request of every model)"
+          "why": "the driver restores and stores exact hybrid checkpoints for every request it serves (every request of every model)",
+          "run": [
+            {
+              "run": "20261124-094403-aa7573f6-verify2-f24-qwen3.5-9b-mlx-4bit-qwen3.5-9b-mlx-4bit",
+              "cell": "seeded_cold_equals_warm",
+              "model": "qwen3.5-9b-mlx-4bit",
+              "status": "PASS"
+            },
+            {
+              "run": "20261124-094403-aa7573f6-verify2-f24-qwen3.5-9b-mlx-4bit-qwen3.5-9b-mlx-4bit",
+              "cell": "apc_media_hit_equals_cold",
+              "model": "qwen3.5-9b-mlx-4bit",
+              "status": "PASS"
+            }
+          ]
         },
         "generic": {
           "s": "engaged",
@@ -471,6 +667,20 @@
               "python/yunshu_engine/apc_manager.py",
               "def prefix_cache_admitted"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261124-094403-aa7573f6-verify2-f24-qwen2.5-3b-instruct-4bit-qwen2.5-3b-instruct-4bit",
+              "cell": "seeded_cold_equals_warm",
+              "model": "qwen2.5-3b-instruct-4bit",
+              "status": "PASS"
+            },
+            {
+              "run": "20261124-071125-e64e51e0-verify2-apcmedia-gemma-4-e4b-it-bf16",
+              "cell": "apc_media_hit_equals_cold",
+              "model": "gemma-4-e4b-it-bf16",
+              "status": "PASS"
+            }
           ]
         }
       }
@@ -486,6 +696,20 @@
               "python/yunshu_engine/round_driver/driver.py",
               "chunk"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261124-094403-aa7573f6-verify2-f24-qwen3.5-9b-mlx-4bit-qwen3.5-9b-mlx-4bit",
+              "cell": "apc_media_hit_equals_cold",
+              "model": "qwen3.5-9b-mlx-4bit",
+              "status": "PASS"
+            },
+            {
+              "run": "20261124-094403-aa7573f6-verify2-f24-qwen3.8-27b-oq4e-mtp-qwen3.8-27b-oq4e-mtp",
+              "cell": "apc_media_hit_equals_cold",
+              "model": "qwen3.8-27b-oq4e-mtp",
+              "status": "PASS"
+            }
           ]
         },
         "generic": {
@@ -499,6 +723,14 @@
               "tests/unit/test_generic_stride_rule.py",
               "generic=True"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261124-071125-e64e51e0-verify2-apcmedia-gemma-4-e4b-it-bf16",
+              "cell": "apc_media_hit_equals_cold",
+              "model": "gemma-4-e4b-it-bf16",
+              "status": "PASS"
+            }
           ]
         }
       }
@@ -518,6 +750,20 @@
               "python/yunshu_engine/batch_runner.py",
               "_generic_request"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261124-094403-aa7573f6-verify2-f24-qwen3.5-9b-mlx-4bit-qwen3.5-9b-mlx-4bit",
+              "cell": "apc_media_hit_equals_cold",
+              "model": "qwen3.5-9b-mlx-4bit",
+              "status": "PASS"
+            },
+            {
+              "run": "20261124-094403-aa7573f6-verify2-f24-qwen3.8-27b-oq4e-mtp-qwen3.8-27b-oq4e-mtp",
+              "cell": "apc_media_hit_equals_cold",
+              "model": "qwen3.8-27b-oq4e-mtp",
+              "status": "PASS"
+            }
           ]
         },
         "generic": {
@@ -527,6 +773,14 @@
               "python/yunshu_engine/batch_runner.py",
               "def prepare_media"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261124-071125-e64e51e0-verify2-apcmedia-gemma-4-e4b-it-bf16",
+              "cell": "apc_media_hit_equals_cold",
+              "model": "gemma-4-e4b-it-bf16",
+              "status": "PASS"
+            }
           ]
         }
       }
@@ -568,6 +822,14 @@
               "python/yunshu_engine/round_driver/generic.py",
               "self._lens"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261117-115520-41dac576-qwen3.5-9b-mlx-4bit",
+              "cell": "engaged_jump_forward",
+              "model": "qwen3.5-9b-mlx-4bit",
+              "status": "PASS"
+            }
           ]
         },
         "generic": {
@@ -609,7 +871,15 @@
               "def adapter_linear"
             ]
           ],
-          "why": "per-request adapters are per row: the generic layer selects the row's adapter around its model call, the dense layer adds each row's delta inside its batched forward; custom logits_processors are driver-level (CustomLogitsProcessor)"
+          "why": "per-request adapters are per row: the generic layer selects the row's adapter around its model call, the dense layer adds each row's delta inside its batched forward; custom logits_processors are driver-level (CustomLogitsProcessor)",
+          "run": [
+            {
+              "run": "20261123-115404-adc0b20b-tiny-generic",
+              "cell": "engaged_lora_adapters",
+              "model": "tiny-generic",
+              "status": "PASS"
+            }
+          ]
         }
       }
     },
@@ -624,6 +894,20 @@
               "python/yunshu_engine/batch_runner.py",
               "IdleMemory"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261123-000923-de77df09-rel10-2b-qwen3.5-2b-mlx-bf16",
+              "cell": "soak_mixed",
+              "model": "qwen3.5-2b-mlx-bf16",
+              "status": "PASS"
+            },
+            {
+              "run": "20261122-212248-df4c6db4-qwen3.8-flash-next-oq2.5e-mtp",
+              "cell": "memory_ladder",
+              "model": "qwen3.8-flash-next-oq2.5e-mtp",
+              "status": "PASS"
+            }
           ]
         },
         "generic": {
@@ -672,6 +956,20 @@
               "python/yunshu_engine/batch_runner.py",
               "cancel_event"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261123-000923-de77df09-rel10-2b-qwen3.5-2b-mlx-bf16",
+              "cell": "soak_mixed",
+              "model": "qwen3.5-2b-mlx-bf16",
+              "status": "PASS"
+            },
+            {
+              "run": "20261122-072223-df7f95c6-qwen3.8-27b-oq4e-mtp",
+              "cell": "soak_mixed",
+              "model": "qwen3.8-27b-oq4e-mtp",
+              "status": "PASS"
+            }
           ]
         },
         "generic": {
@@ -736,7 +1034,15 @@
               "def fused_chain_forward"
             ]
           ],
-          "why": "the packed Flash-Next step runs the fused HC + router/expert kernels once over all rows"
+          "why": "the packed Flash-Next step runs the fused HC + router/expert kernels once over all rows",
+          "run": [
+            {
+              "run": "20261122-212248-df4c6db4-qwen3.8-flash-next-oq2.5e-mtp",
+              "cell": "engaged_flash_next_kernels",
+              "model": "qwen3.8-flash-next-oq2.5e-mtp",
+              "status": "PASS"
+            }
+          ]
         },
         "generic": {
           "s": "engaged",
@@ -822,6 +1128,20 @@
               "python/yunshu_engine/round_driver/driver.py",
               "top_logprobs_device"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261123-000923-de77df09-rel10-2b-qwen3.5-2b-mlx-bf16",
+              "cell": "engaged_fast_top_logprobs",
+              "model": "qwen3.5-2b-mlx-bf16",
+              "status": "PASS"
+            },
+            {
+              "run": "20261122-212248-df4c6db4-qwen3.8-flash-next-oq2.5e-mtp",
+              "cell": "engaged_fast_top_logprobs",
+              "model": "qwen3.8-flash-next-oq2.5e-mtp",
+              "status": "PASS"
+            }
           ]
         },
         "generic": {
@@ -831,6 +1151,14 @@
               "python/yunshu_engine/round_driver/driver.py",
               "top_logprobs_device"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261122-224842-ae521f7e-rel9-gemma-gemma-4-e4b-it-bf16",
+              "cell": "engaged_fast_top_logprobs",
+              "model": "gemma-4-e4b-it-bf16",
+              "status": "PASS"
+            }
           ]
         }
       }
@@ -918,6 +1246,20 @@
               "python/yunshu_engine/constrained_spec.py",
               "allowed_mask"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261123-000923-de77df09-rel10-2b-qwen3.5-2b-mlx-bf16",
+              "cell": "engaged_grammar_mask_fast",
+              "model": "qwen3.5-2b-mlx-bf16",
+              "status": "PASS"
+            },
+            {
+              "run": "20261122-212248-df4c6db4-qwen3.8-flash-next-oq2.5e-mtp",
+              "cell": "engaged_grammar_mask_fast",
+              "model": "qwen3.8-flash-next-oq2.5e-mtp",
+              "status": "PASS"
+            }
           ]
         },
         "generic": {
@@ -927,6 +1269,14 @@
               "python/yunshu_engine/constrained_spec.py",
               "allowed_mask"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261122-224842-ae521f7e-rel9-gemma-gemma-4-e4b-it-bf16",
+              "cell": "engaged_grammar_mask_fast",
+              "model": "gemma-4-e4b-it-bf16",
+              "status": "PASS"
+            }
           ]
         }
       }
@@ -990,6 +1340,20 @@
               "python/yunshu_engine/round_driver/driver.py",
               "if not row.req.cache_store"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261123-000923-de77df09-rel10-2b-qwen3.5-2b-mlx-bf16",
+              "cell": "cache_optout_text",
+              "model": "qwen3.5-2b-mlx-bf16",
+              "status": "PASS"
+            },
+            {
+              "run": "20261122-212248-df4c6db4-qwen3.8-flash-next-oq2.5e-mtp",
+              "cell": "cache_optout_text",
+              "model": "qwen3.8-flash-next-oq2.5e-mtp",
+              "status": "PASS"
+            }
           ]
         },
         "generic": {
@@ -1003,6 +1367,20 @@
               "python/yunshu_engine/apc_manager.py",
               "_store_off"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261122-224842-ae521f7e-rel9-gemma-gemma-4-e4b-it-bf16",
+              "cell": "engaged_cache_store_opt_out",
+              "model": "gemma-4-e4b-it-bf16",
+              "status": "PASS"
+            },
+            {
+              "run": "20261119-015838-fccdeaf7-gemma-4-e2b-it-4bit",
+              "cell": "engaged_cache_store_opt_out",
+              "model": "gemma-4-e2b-it-4bit",
+              "status": "PASS"
+            }
           ]
         }
       }
@@ -1018,6 +1396,14 @@
               "python/yunshu_engine/serving_kernels.py",
               "sdpa_chunk.install()"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261117-114019-6b2c3c0c-qwen3.5-0.8b-mlx-bf16",
+              "cell": "engaged_sdpa_chunk_pre_nax",
+              "model": "qwen3.5-0.8b-mlx-bf16",
+              "status": "PASS"
+            }
           ]
         },
         "generic": {
@@ -1061,6 +1447,20 @@
               "python/yunshu_engine/batch_runner.py",
               "effective_temperature("
             ]
+          ],
+          "run": [
+            {
+              "run": "20261123-000923-de77df09-rel10-2b-qwen3.5-2b-mlx-bf16",
+              "cell": "engaged_one_token_greedy",
+              "model": "qwen3.5-2b-mlx-bf16",
+              "status": "PASS"
+            },
+            {
+              "run": "20261122-212248-df4c6db4-qwen3.8-flash-next-oq2.5e-mtp",
+              "cell": "engaged_one_token_greedy",
+              "model": "qwen3.8-flash-next-oq2.5e-mtp",
+              "status": "PASS"
+            }
           ]
         },
         "generic": {
@@ -1070,6 +1470,20 @@
               "python/yunshu_engine/batch_runner.py",
               "effective_temperature("
             ]
+          ],
+          "run": [
+            {
+              "run": "20261122-224842-ae521f7e-rel9-gemma-gemma-4-e4b-it-bf16",
+              "cell": "engaged_one_token_greedy",
+              "model": "gemma-4-e4b-it-bf16",
+              "status": "PASS"
+            },
+            {
+              "run": "20261119-015838-fccdeaf7-gemma-4-e2b-it-4bit",
+              "cell": "engaged_one_token_greedy",
+              "model": "gemma-4-e2b-it-4bit",
+              "status": "PASS"
+            }
           ]
         }
       }
@@ -1085,6 +1499,20 @@
               "python/yunshu_engine/engine.py",
               "adapt_messages"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261123-000923-de77df09-rel10-2b-qwen3.5-2b-mlx-bf16",
+              "cell": "budget_strip_text",
+              "model": "qwen3.5-2b-mlx-bf16",
+              "status": "PASS"
+            },
+            {
+              "run": "20261122-212248-df4c6db4-qwen3.8-flash-next-oq2.5e-mtp",
+              "cell": "budget_strip_text",
+              "model": "qwen3.8-flash-next-oq2.5e-mtp",
+              "status": "PASS"
+            }
           ]
         },
         "generic": {
@@ -1236,6 +1664,20 @@
               "python/yunshu_engine/engine_load.py",
               "_load_text_checkpoint"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261124-061853-e7a6b927-modm-geglu-gemma",
+              "cell": "apc_hit_equals_cold",
+              "model": "gemma-4-e4b-it-bf16",
+              "status": "PASS"
+            },
+            {
+              "run": "20261124-055635-8856d69c-modm-a4-aa-glm5",
+              "cell": "apc_hit_equals_cold",
+              "model": "tiny-glm5",
+              "status": "PASS"
+            }
           ]
         }
       }
@@ -1259,6 +1701,20 @@
               "python/yunshu_engine/engine.py",
               "adapter(\"dense\").probe"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261123-130521-adc0b20b-tiny-dsv4",
+              "cell": "solo_equals_concurrent",
+              "model": "tiny-dsv4",
+              "status": "PASS"
+            },
+            {
+              "run": "20261123-122656-adc0b20b-tiny-glm5",
+              "cell": "solo_equals_concurrent",
+              "model": "tiny-glm5",
+              "status": "PASS"
+            }
           ]
         }
       }
@@ -1278,6 +1734,14 @@
               "python/yunshu_engine/arch/qwen4/kernels/tf_hc_forward.py",
               "arena.chunks("
             ]
+          ],
+          "run": [
+            {
+              "run": "20261122-212248-df4c6db4-qwen3.8-flash-next-oq2.5e-mtp",
+              "cell": "engaged_flash_next_wired_and_stream",
+              "model": "qwen3.8-flash-next-oq2.5e-mtp",
+              "status": "PASS"
+            }
           ]
         },
         "generic": {

@@ -77,9 +77,49 @@ def diff_traces(base: list[Dispatch], cand: list[Dispatch], context: int = 2) ->
     return res
 
 
+def diff_streamed(base: list[Dispatch], cand: list[Dispatch], misses: tuple[int, int] | None = None) -> dict:
+    """``diff_traces`` for a PREFILL under expert streaming. Which routed experts are resident when a layer runs (and so how many
+    slot-fill copies the prefill issues, and which binding table or barrier the kernel after one inherits) depends on read timing:
+    two runs of the SAME tree differ by a copy (11-24 GLM-5.3 A/A: 13885 vs 13886 dispatches, the extra one g1_copy). The copies
+    are dropped from both sides and the rest is compared on name, grid, threadgroup and kind in order; binding counts and barrier
+    flags are not compared at all in this mode (the dispatch after a copy inherits another encoder state). PROVISIONAL (one A/A sample):
+    a refactor that adds a copy per layer would pass; the follow-up is to count arena fills in the capture window and require
+    copy delta == fill delta. ``ignored`` reports what was dropped."""
+
+    def keep(t: list[Dispatch]) -> list[Dispatch]:
+        return [
+            d._replace(barrier=0, binds=0)
+            for d in t
+            if not d.name.startswith("g1_copy")
+        ]
+
+    res = diff_traces(keep(base), keep(cand))
+    res["ignored"] = {
+        "base": sum(d.name.startswith("g1_copy") for d in base),
+        "cand": sum(d.name.startswith("g1_copy") for d in cand),
+    }
+    # the dropped copies must be explained by arena loads: copies per load is the same on both sides (an added copy per layer changes it)
+    cb, cc = res["ignored"]["base"], res["ignored"]["cand"]
+    if misses is None:
+        res["copies_explained"] = None  # an old worker record without the arena load count: nothing proves the copies
+        res["equal"] = False
+    else:
+        mb, mc = misses
+        ok = cb * mc == cc * mb and (mb > 0 or cb == 0) and (mc > 0 or cc == 0)  # a copy with no arena load behind it is never explained
+        res["copies_explained"] = ok
+        res["misses"] = {"base": mb, "cand": mc}
+        if not ok:
+            res["equal"] = False
+    return res
+
+
 def describe(d: dict, label: str) -> str:
+    if d.get("copies_explained") is False or (d.get("ignored") and d.get("copies_explained") is None):
+        return f"{label}: slot-fill copies NOT explained by arena loads (copies {d.get('ignored')}, loads {d.get('misses')}): a copy was added or removed"
     if d["equal"]:
-        return f"{label}: identical, {d['count_base']} dispatches"
+        ign = d.get("ignored")
+        extra = f" (streamed prefill: slot-fill copies dropped, base {ign['base']} cand {ign['cand']}, arena loads {d.get('misses')})" if ign else ""
+        return f"{label}: identical, {d['count_base']} dispatches{extra}"
     parts = [
         f"{label}: DIFFERENT, {d['count_base']} base vs {d['count_cand']} cand dispatches, first difference at #{d['first_index']}"
     ]

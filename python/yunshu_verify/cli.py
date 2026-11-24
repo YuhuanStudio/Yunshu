@@ -122,6 +122,24 @@ def cmd_manifest(a) -> int:
     return 0
 
 
+def cmd_refactor_parity(a) -> int:
+    """Every code or test path the diff base...cand deletes has a complete PARITY.tsv row (fail closed: exit 1 lists the uncovered paths)."""
+    from . import refactor_parity as rp
+
+    try:
+        missing, n = rp.check(a.base, a.cand, Path(a.parity), REPO_ROOT)
+    except rp.ParityError as exc:
+        print(f"refactor-parity: {exc}", file=sys.stderr)
+        return 2
+    if missing:
+        print(f"refactor-parity: {len(missing)} of {n} deleted path(s) have no PARITY row (mechanism, destination, evidence):")
+        for p in missing:
+            print(f"  {p}")
+        return 1
+    print(f"refactor-parity: all {n} deleted path(s) between {a.base} and {a.cand} are covered by {a.parity}")
+    return 0
+
+
 def cmd_migrate_status(a) -> int:
     """Old checks and where each one stands: migrated (a new cell asserts all of it), partial, keep (a cell to write), phase (a later product phase), or not
     yet in the migration table."""
@@ -613,7 +631,7 @@ def cmd_refequiv(a) -> int:
     if serial:  # two resident copies do not fit the job: one worker at a time, and the reservation is one copy
         argv.append("--serial")
     g = Gpuq()
-    jid = g.submit(refequiv_label(entry["id"], base.commit, cand.commit, tag), ["env", f"PYTHONPATH={tool_tree}/python", *argv], timeout_min=10 + 6 * len(modes) + (20 if serial else 0),
+    jid = g.submit(refequiv_label(entry["id"], base.commit, cand.commit, tag), ["env", f"PYTHONPATH={tool_tree}/python", *argv], timeout_min=int(entry.get("refequiv_timeout_min") or 10 + 6 * len(modes) + (20 if serial else 0)),
                    mem_gb=entry_mem * (1 if serial else 2), priority=a.priority, quiet=True)  # fmt: skip
     print(
         f"refequiv {base.commit[:8]} -> {cand.commit[:8]} on {entry['id']} ({','.join(modes)}): gpuq job {jid}"
@@ -1416,6 +1434,11 @@ def main(argv: list[str] | None = None) -> int:
         "manifest", help="print every manifest item (id, source, detail)"
     )
     m.set_defaults(fn=cmd_manifest)
+    rp_ = sub.add_parser("refactor-parity", help="every path the diff deletes has a PARITY.tsv row (deletion keeps function)")
+    rp_.add_argument("--base", default="main", help="the base ref (default main); the diff is base...cand")
+    rp_.add_argument("--cand", default="HEAD")
+    rp_.add_argument("--parity", default="/Volumes/P5Plus/yunshu-build/lead/audit_1124/PARITY.tsv")
+    rp_.set_defaults(fn=cmd_refactor_parity)
     s = sub.add_parser(
         "migrate-status",
         help="old tools' checks: how many the new system has taken over",

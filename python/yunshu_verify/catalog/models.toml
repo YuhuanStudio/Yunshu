@@ -103,6 +103,28 @@ traits = ["chat", "text_engine"]
 note = "text-only mlx-lm fast path"
 
 [[model]]
+id = "qwen3-1.7b-4bit"
+name = "mlx-community/Qwen3-1.7B-4bit"
+engine = "LLM"
+family = "qwen3"
+devices = ["m5"]
+dir = "Qwen3-1.7B-4bit"
+traits = ["chat", "text_engine"]
+mem_gb = 8
+note = "real Qwen3 dense checkpoint (QK-norm attention, SwiGLU): the real-weights pin of the text dense layer's QK-norm block next to tiny-qwen3dense (11-24)"
+
+[[model]]
+id = "gemma-3-1b-it-4bit"
+name = "mlx-community/gemma-3-1b-it-4bit"
+engine = "LLM"
+family = "gemma3_text"
+devices = ["m5"]
+dir = "gemma-3-1b-it-4bit"
+traits = ["chat", "text_engine"]
+mem_gb = 8
+note = "Gemma-3 text: dense GeGLU (gelu_approx(gate) * up) with sliding-window layers: the real checkpoint for MODM's GegluDense adoption row (11-24)"
+
+[[model]]
 id = "qwen2.5-7b-instruct-4bit"
 name = "Qwen2.5-7B-Instruct-4bit"
 engine = "LLM"
@@ -146,7 +168,7 @@ engine = "VLM"
 family = "qwen3_omni_moe"
 devices = ["m5"]
 dir = "Qwen3-Omni-30B-A3B-Instruct-4bit"
-traits = ["chat", "audio_in", "omni_speech"]  # audio_in: spoken audio as input_audio / audio_url in chat and Responses; omni_speech: Talker speech out (/v1/omni/speech/stream)
+traits = ["chat", "vision", "audio_in", "omni_speech"]  # vision: images in chat (the Thinker is a VLM row; first run 11-24); audio_in: spoken audio as input_audio / audio_url in chat and Responses; omni_speech: Talker speech out (/v1/omni/speech/stream)
 cand_env = ["YUNSHU_NGRAM_DEFAULT=1"]
 note = "audio, image, video in; text and speech out (Thinker + Talker)"
 
@@ -220,8 +242,9 @@ family = "glm5_next"
 devices = ["m5"]
 dir = "GLM-5.3-Flash-oQ2e-mtp"
 mem_gb = 115  # ~100 GiB checkpoint: big-model job reservation (--mem-gb 115)
-refequiv_estream = 0.3  # PROVISIONAL until the glm-5.3 refequiv A/A (job 1124-025016) lands. refequiv: pinned resident expert share on both trees (the automatic plan takes the whole budget: 107 GiB planned, OOM-killed under the trace interposer, 11-24)
-mem_gb_refequiv = 110  # refequiv reservation: the plan needs about 70 GB, but two A/A runs (11-24) were OOM-killed (rc -9, 96 GB job swap) while other glm / Flash-Next jobs shared the machine under small reservations; 110 keeps the run alone on the device. PROVISIONAL until an A/A passes alone (then re-measure peak and size to it)
+refequiv_estream = 0.3  # refequiv: pinned resident expert share on both trees (the automatic plan takes the whole budget: 107 GiB planned, OOM-killed under the trace interposer, 11-24)
+refequiv_timeout_min = 150  # every rep is a streamed prefill from the SSD (reads every routed expert): the default 36 min budget does not cover 3 workers x 8 reps
+mem_gb_refequiv = 60  # refequiv reservation: measured A/A peak 53.0 GB (job 1124-073801, 12 reps x 3 workers, serial, resident share 0.3, interposer without buffer retention), ceil(peak + 3)
 traits = ["chat", "vision", "parallel_tools"]
 nightly = true
 cand_env = ["YUNSHU_NGRAM_DEFAULT=1"]

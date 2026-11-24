@@ -217,7 +217,7 @@ REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
     ),
     "yunshu_engine/kernels/sdpa_chunk.py::install": (
         "1 attention",
-        "a platform plan: chunked prefill SDPA for pre-NAX GPUs (M1-M4) that keeps the unfused fallback's arithmetic on bounded row chunks (oMLX's force_fused would change every M1-M4 prefill); not installed on M5; wraps stock sdpa (test_sdpa_chunk)",
+        "a platform plan: chunked prefill SDPA for pre-NAX GPUs (M1-M4) that runs the unfused fallback's ops on bounded row chunks: bit-exact for array masks but about one bf16 ulp on causal masks (settings.py YUNSHU_SDPA_CHUNK, opt-in; oMLX's force_fused would change every M1-M4 prefill); not installed on M5; wraps stock sdpa (test_sdpa_chunk)",
         "tests/unit/test_sdpa_chunk.py",
     ),
     "yunshu_engine/kernels/int8_tile.py::_kernel": (
@@ -656,3 +656,89 @@ def test_variant_pairs_match_the_variant_table_exist_and_are_not_duplicates() ->
             assert key not in DUPLICATES, (
                 f"{op}: {key} is a variant, not a duplicate: drop it from DUPLICATES"
             )
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Whole-file / large line-level copies (VERIFY2 F14, 11-24 audit): the qualname census above only sees what DUPLICATES lists,
+# so a copied file (omlx_q4/gdn_prework.py vs omlx/gdn_prework.py: 592 identical code lines) was invisible. This test compares
+# every pair of engine files by their normalised code lines (30+ characters, no comments or docstring delimiters, whitespace
+# collapsed) and fails on a pair with at least COPY_MIN shared lines, or at least COPY_MIN_SMALL shared lines making up half
+# of the smaller file, unless the pair is in COPIES with a reason; each entry's count may only go down.
+COPY_MIN = 40
+COPY_MIN_SMALL = 20
+COPIES: dict[tuple[str, str], tuple[int, str]] = {
+    ("kernels/omlx/gdn_prework.py", "kernels/omlx_q4/gdn_prework.py"): (
+        593,
+        "TRACKED: the q4 variant is a copy of the q8 file with about 400 lines changed; dedupe through load_variant (MODV2, post-release)",
+    ),
+    ("arch/qwen35/dflash.py", "arch/qwen4/flashnext_dflash.py"): (
+        58,
+        "TRACKED: the Qwen3.5 and Flash-Next DFlash drafters share their draft-step scaffolding; F12 audit decides the shared helper",
+    ),
+    ("kernels/tensorfold/lane_widen.py", "kernels/tensorfold/lane_widen_m5.py"): (
+        49,
+        "TRACKED: the M5 variant of the lane widening kernel re-states the shared prologue; fold into one module with a device switch",
+    ),
+    ("kernels/tensorfold/lane_m5.py", "kernels/tensorfold/lane_qmm.py"): (
+        48,
+        "TRACKED: two lane qmm entry points sharing launch plumbing; fold the plumbing",
+    ),
+}
+
+
+def _code_lines(text: str) -> set[str]:
+    out = set()
+    for raw in text.split("\n"):
+        t = raw.strip()
+        if len(t) < 30 or t.startswith("#") or t.startswith(('"""', "'''")):
+            continue
+        out.add(" ".join(t.split()))
+    return out
+
+
+def _copy_pairs(files: dict[str, str]) -> dict[tuple[str, str], int]:
+    lines = {k: _code_lines(v) for k, v in files.items()}
+    inv: dict[str, list[str]] = {}
+    for k, s in lines.items():
+        for t in s:
+            inv.setdefault(t, []).append(k)
+    shared: dict[tuple[str, str], int] = {}
+    for t, ks in inv.items():
+        if 1 < len(ks) <= 6:
+            for i, a in enumerate(sorted(ks)):
+                for b in sorted(ks)[i + 1 :]:
+                    shared[(a, b)] = shared.get((a, b), 0) + 1
+    return {
+        pair: n
+        for pair, n in shared.items()
+        if n >= COPY_MIN or (n >= COPY_MIN_SMALL and n >= 0.5 * min(len(lines[pair[0]]), len(lines[pair[1]])))
+    }
+
+
+def _engine_sources() -> dict[str, str]:
+    return {
+        p.relative_to(ENGINE).as_posix(): p.read_text()
+        for p in ENGINE.rglob("*.py")
+        if "_vendor" not in p.parts
+    }
+
+
+def test_large_copies_between_engine_files_are_listed_and_only_shrink() -> None:
+    found = _copy_pairs(_engine_sources())
+    new = {k: n for k, n in found.items() if n > COPIES.get(k, (0, ""))[0]}
+    stale = {k: v[0] for k, v in COPIES.items() if found.get(k, 0) < v[0]}
+    assert not new, (
+        "two engine files share a large block of code lines (a copied file or function): unify them behind one "
+        f"parametrised implementation, or add a reasoned COPIES entry with the lead's decision: {new}"
+    )
+    assert not stale, f"COPIES entries that shrank or vanished (lower or delete them): {stale}"
+    assert all(r.strip() for _, r in COPIES.values())
+
+
+def test_copy_detection_catches_a_copied_file_and_a_half_copy() -> None:
+    body = "\n".join(f"    value_{i} = compute_something_long({i}) + other_long_name" for i in range(60))
+    files = {"a.py": body, "b.py": body + "\nx = 1", "c.py": "\n".join(body.split("\n")[:30]) + "\n" + "\n".join(f"    unrelated_statement_{i} = call_function_name({i})" for i in range(30))}
+    pairs = _copy_pairs(files)
+    assert ("a.py", "b.py") in pairs and pairs[("a.py", "b.py")] == 60
+    assert ("a.py", "c.py") in pairs  # 30 shared lines = half of the smaller file
+    assert _copy_pairs({"a.py": body, "d.py": "\n".join(f"    other_{i} = totally_different_expression({i})" for i in range(60))}) == {}

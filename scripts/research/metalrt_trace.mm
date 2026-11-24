@@ -101,16 +101,18 @@ static void swz_commit(id self, SEL _cmd) {
 // encoder, (1) a concurrent encoder with the captured barriers, (2) an indirect command buffer with the captured
 // barriers, (3) an ICB with a barrier before every command, and (4) one encoder per dispatch with timestamp samples
 // (per-kernel durations by function name). Replay re-executes the step on the buffers the step left behind.
-struct Bind { int idx; id<MTLBuffer> buf; NSUInteger off; std::vector<uint8_t> bytes; };
+// buf is nil for a setBytes constant (cst) and also for a buffer bound while retain is off (key/len keep its identity and size).
+struct Bind { int idx; id<MTLBuffer> buf; NSUInteger off; std::vector<uint8_t> bytes; void* key; NSUInteger len; bool cst; };
 struct Cmd {
   id<MTLComputePipelineState> pso; std::vector<Bind> binds; std::vector<std::pair<int, NSUInteger>> tg;
   MTLSize grid, tpg; bool threads; bool barrier;
 };
 static std::vector<Cmd> g_cmds;
 static bool g_cap = false;
+static bool g_retain = true;       // false: a captured window keeps buffer identity and size only, never a reference (a streamed prefill binds every expert read buffer; retaining them held the whole checkpoint)
 static bool g_pending_barrier = true;
 static id<MTLComputePipelineState> g_cur_pso;
-static id<MTLBuffer> g_buf[31]; static NSUInteger g_off[31]; static std::vector<uint8_t> g_bytes[31]; static bool g_has_bytes[31];
+static id<MTLBuffer> g_buf[31]; static NSUInteger g_len[31]; static NSUInteger g_off[31]; static std::vector<uint8_t> g_bytes[31]; static bool g_has_bytes[31];
 static NSUInteger g_tg[31];
 static NSMapTable* g_psoName;       // pso pointer -> function name
 static NSMapTable* g_psoDesc;       // pso pointer -> MTLComputePipelineDescriptor (copy) or MTLFunction
@@ -122,17 +124,17 @@ static void cap_dispatch(MTLSize grid, MTLSize tpg, bool threads) {
   std::lock_guard<std::mutex> l(g_cap_mu);
   Cmd c; c.pso = g_cur_pso; c.grid = grid; c.tpg = tpg; c.threads = threads; c.barrier = g_pending_barrier; g_pending_barrier = false;
   for (int i = 0; i < 31; i++) {
-    if (g_has_bytes[i]) c.binds.push_back({i, nil, 0, g_bytes[i]});
-    else if (g_buf[i]) c.binds.push_back({i, g_buf[i], g_off[i], {}});
+    if (g_has_bytes[i]) c.binds.push_back({i, nil, 0, g_bytes[i], nullptr, 0, true});
+    else if (g_buf[i]) c.binds.push_back({i, g_retain ? g_buf[i] : nil, g_off[i], {}, (__bridge void*)g_buf[i], g_len[i], false});
     if (g_tg[i]) c.tg.push_back({i, g_tg[i]});
   }
   g_cmds.push_back(std::move(c));
 }
 static void s_setPSO(id self, SEL c, id<MTLComputePipelineState> p) { if (g_cap) g_cur_pso = p; ((void (*)(id, SEL, id))o_setPSO)(self, c, p); }
-static void s_setBuf(id self, SEL c, id<MTLBuffer> b, NSUInteger off, NSUInteger i) { if (g_cap && i < 31) { g_buf[i] = b; g_off[i] = off; g_has_bytes[i] = false; } ((void (*)(id, SEL, id, NSUInteger, NSUInteger))o_setBuf)(self, c, b, off, i); }
+static void s_setBuf(id self, SEL c, id<MTLBuffer> b, NSUInteger off, NSUInteger i) { if (g_cap && i < 31) { g_buf[i] = b; g_len[i] = b.length; g_off[i] = off; g_has_bytes[i] = false; } ((void (*)(id, SEL, id, NSUInteger, NSUInteger))o_setBuf)(self, c, b, off, i); }
 static IMP o_setBufs;
 static void s_setBufs(id self, SEL c, const id<MTLBuffer>* b, const NSUInteger* off, NSRange r) {
-  if (g_cap) for (NSUInteger k = 0; k < r.length; k++) { NSUInteger i = r.location + k; if (i < 31) { g_buf[i] = b[k]; g_off[i] = off[k]; g_has_bytes[i] = false; } }
+  if (g_cap) for (NSUInteger k = 0; k < r.length; k++) { NSUInteger i = r.location + k; if (i < 31) { g_buf[i] = b[k]; g_len[i] = b[k].length; g_off[i] = off[k]; g_has_bytes[i] = false; } }
   ((void (*)(id, SEL, const id<MTLBuffer>*, const NSUInteger*, NSRange))o_setBufs)(self, c, b, off, r);
 }
 static void s_setOff(id self, SEL c, NSUInteger off, NSUInteger i) { if (g_cap && i < 31) g_off[i] = off; ((void (*)(id, SEL, NSUInteger, NSUInteger))o_setOff)(self, c, off, i); }
@@ -171,6 +173,8 @@ extern "C" void metalrt_cap_begin(void) {
   g_cap = true;
 }
 extern "C" int metalrt_cap_end(void) { g_cap = false; std::lock_guard<std::mutex> l(g_cap_mu); return (int)g_cmds.size(); }
+// retain=0: later captures keep buffer identity and size only (enough for metalrt_cap_dump*, not for replay); default 1.
+extern "C" void metalrt_cap_retain(int on) { g_retain = on != 0; }
 extern "C" void metalrt_cap_free(void) { std::lock_guard<std::mutex> l(g_cap_mu); g_cmds.clear(); g_cmds.shrink_to_fit(); }
 
 // Ordered dump of the captured dispatches (refactor equivalence, yunshu_verify/refequiv): one line per dispatch,
@@ -238,11 +242,11 @@ extern "C" long metalrt_cap_dump_bytes(char* out, long n) {
       unsigned long long bound = 0, consts = 0; int distinct = 0; NSMutableString* lst = [NSMutableString new];
       std::unordered_map<void*, bool> seen;
       for (auto& b : c.binds) {
-        if (!b.buf) { consts += b.bytes.size(); continue; }
-        void* key = (__bridge void*)b.buf;
+        if (b.cst) { consts += b.bytes.size(); continue; }
+        void* key = b.key;
         if (seen.count(key)) continue;
         seen[key] = true; distinct++;
-        unsigned long long sz = b.buf.length > b.off ? b.buf.length - b.off : 0; bound += sz;
+        unsigned long long sz = b.len > b.off ? b.len - b.off : 0; bound += sz;
         int id = ids.emplace(key, (int)ids.size()).first->second;
         [lst appendFormat:@"%s%d:%llu", lst.length ? "," : "", id, sz];
       }
@@ -273,11 +277,11 @@ extern "C" int metalrt_replay(int mode, int reps, int steps_per_cb, char* out, i
     id<MTLDevice> dev = MTLCreateSystemDefaultDevice(); id<MTLCommandQueue> q = [dev newCommandQueue];
     bool disp_swz = true; (void)disp_swz;
     // unique resources + bytes arena (ICB cannot setBytes)
-    std::vector<id<MTLBuffer>> res; { NSMutableSet* seen = [NSMutableSet set]; for (auto& c : cmds) for (auto& b : c.binds) if (b.buf && ![seen containsObject:b.buf]) { [seen addObject:b.buf]; res.push_back(b.buf); } }
-    size_t arena_len = 16; for (auto& c : cmds) for (auto& b : c.binds) if (!b.buf) arena_len += (b.bytes.size() + 15) & ~size_t(15);
+    std::vector<id<MTLBuffer>> res; { NSMutableSet* seen = [NSMutableSet set]; for (auto& c : cmds) for (auto& b : c.binds) if (!b.cst && ![seen containsObject:b.buf]) { [seen addObject:b.buf]; res.push_back(b.buf); } }
+    size_t arena_len = 16; for (auto& c : cmds) for (auto& b : c.binds) if (b.cst) arena_len += (b.bytes.size() + 15) & ~size_t(15);
     id<MTLBuffer> arena = [dev newBufferWithLength:arena_len options:MTLResourceStorageModeShared]; size_t ao = 0;
     std::vector<std::vector<NSUInteger>> byte_off(cmds.size());
-    for (size_t i = 0; i < cmds.size(); i++) for (auto& b : cmds[i].binds) if (!b.buf) { memcpy((char*)arena.contents + ao, b.bytes.data(), b.bytes.size()); byte_off[i].push_back(ao); ao += (b.bytes.size() + 15) & ~size_t(15); }
+    for (size_t i = 0; i < cmds.size(); i++) for (auto& b : cmds[i].binds) if (b.cst) { memcpy((char*)arena.contents + ao, b.bytes.data(), b.bytes.size()); byte_off[i].push_back(ao); ao += (b.bytes.size() + 15) & ~size_t(15); }
     id<MTLIndirectCommandBuffer> icb = nil; NSMapTable* icache = [NSMapTable strongToStrongObjectsMapTable];
     if (mode >= 2) {
       MTLIndirectCommandBufferDescriptor* idesc = [MTLIndirectCommandBufferDescriptor new];
@@ -288,7 +292,7 @@ extern "C" int metalrt_replay(int mode, int reps, int steps_per_cb, char* out, i
         Cmd& c = cmds[i]; id<MTLIndirectComputeCommand> ic = [icb indirectComputeCommandAtIndex:i];
         id<MTLComputePipelineState> ip = icb_pso(dev, c.pso, icache); if (!ip) return snprintf(out, n, "{\"error\":\"icb pso\"}");
         [ic setComputePipelineState:ip]; size_t bi = 0;
-        for (auto& b : c.binds) { if (b.buf) [ic setKernelBuffer:b.buf offset:b.off atIndex:b.idx]; else [ic setKernelBuffer:arena offset:byte_off[i][bi++] atIndex:b.idx]; }
+        for (auto& b : c.binds) { if (!b.cst) [ic setKernelBuffer:b.buf offset:b.off atIndex:b.idx]; else [ic setKernelBuffer:arena offset:byte_off[i][bi++] atIndex:b.idx]; }
         for (auto& t : c.tg) [ic setThreadgroupMemoryLength:t.second atIndex:t.first];
         if (c.threads) [ic concurrentDispatchThreads:c.grid threadsPerThreadgroup:c.tpg]; else [ic concurrentDispatchThreadgroups:c.grid threadsPerThreadgroup:c.tpg];
         if (mode == 3 || c.barrier) [ic setBarrier];
@@ -310,7 +314,7 @@ extern "C" int metalrt_replay(int mode, int reps, int steps_per_cb, char* out, i
           Cmd& c = cmds[i];
           if (mode == 1 && c.barrier && i) [en memoryBarrierWithScope:MTLBarrierScopeBuffers];
           [en setComputePipelineState:c.pso];
-          for (auto& b : c.binds) { if (b.buf) [en setBuffer:b.buf offset:b.off atIndex:b.idx]; else [en setBytes:b.bytes.data() length:b.bytes.size() atIndex:b.idx]; }
+          for (auto& b : c.binds) { if (!b.cst) [en setBuffer:b.buf offset:b.off atIndex:b.idx]; else [en setBytes:b.bytes.data() length:b.bytes.size() atIndex:b.idx]; }
           for (auto& t : c.tg) [en setThreadgroupMemoryLength:t.second atIndex:t.first];
           if (c.threads) [en dispatchThreads:c.grid threadsPerThreadgroup:c.tpg]; else [en dispatchThreadgroups:c.grid threadsPerThreadgroup:c.tpg];
         }
@@ -347,7 +351,7 @@ extern "C" int metalrt_profile(int topn, char* out, int n) {
         pass.sampleBufferAttachments[0].sampleBuffer = sb; pass.sampleBufferAttachments[0].startOfEncoderSampleIndex = 2 * i; pass.sampleBufferAttachments[0].endOfEncoderSampleIndex = 2 * i + 1;
         id<MTLComputeCommandEncoder> en = [cb computeCommandEncoderWithDescriptor:pass];
         [en setComputePipelineState:c.pso];
-        for (auto& b : c.binds) { if (b.buf) [en setBuffer:b.buf offset:b.off atIndex:b.idx]; else [en setBytes:b.bytes.data() length:b.bytes.size() atIndex:b.idx]; }
+        for (auto& b : c.binds) { if (!b.cst) [en setBuffer:b.buf offset:b.off atIndex:b.idx]; else [en setBytes:b.bytes.data() length:b.bytes.size() atIndex:b.idx]; }
         for (auto& t : c.tg) [en setThreadgroupMemoryLength:t.second atIndex:t.first];
         if (c.threads) [en dispatchThreads:c.grid threadsPerThreadgroup:c.tpg]; else [en dispatchThreadgroups:c.grid threadsPerThreadgroup:c.tpg];
         [en endEncoding];

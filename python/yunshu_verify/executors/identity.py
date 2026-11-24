@@ -30,7 +30,7 @@ from ..spec import Cell
 from . import Ctx, Fail, Outcome, register
 from . import _wire as w
 
-MODES = ("apc", "apc_split", "apc_media", "concurrent")
+MODES = ("apc", "apc_split", "apc_media", "apc_seeded", "concurrent")
 
 
 def facts(n: int) -> str:
@@ -226,21 +226,19 @@ def _apc_media(cell: Cell, ctx: Ctx) -> Outcome:
     a piece boundary, and the engine restores it only when that beats recomputing). One image and a long text after it: cold -> exact repeat
     (full hit) -> the same image and text with another question (partial hit) -> every tier cleared -> that question cold again; the repeat and the
     partial hit must equal the cold runs token for token and logprob for logprob, and the server's cached_tokens must show the hits. A model whose
-    card claims no prefix cache has nothing to restore: INCONCLUSIVE with that reason, never a vacuous pass. Video prompts need a video fixture
-    generator (none exists); ``media = "video"`` is refused at validation until one does."""
+    card claims no prefix cache has nothing to restore: INCONCLUSIVE with that reason, never a vacuous pass. Video prompts belong to the native-video
+    line (line-modv2-video adds media = "video" and its fixture)."""
     c = w.card(ctx)
     claims = bool(((c.get("yunshu") or {}).get("prefix_cache") or {}).get("supported"))
     mx = int(cell.params.get("max_tokens", 24))
     extra = w.thinking_off(c)
     nonce = str(ctx.vars.get("nonce", "x"))
-    image = media_png(nonce)
+    kind = "image"
+    part = {"type": "image_url", "image_url": {"url": media_png(nonce)}}
     text = f"[session {nonce}] {LONG_PREFIX}\n"
 
     def ask(question: str) -> w.Gen:
-        content = [
-            {"type": "image_url", "image_url": {"url": image}},
-            {"type": "text", "text": text + question},
-        ]
+        content = [part, {"type": "text", "text": text + question}]
         return w.chat(ctx, {"messages": [{"role": "user", "content": content}], "max_tokens": mx, "logprobs": True, "top_logprobs": 0, **extra})
 
     qa, qb = "Question: which ledger volume is on shelf 12?", "Question: which ledger volume is on shelf 40?"
@@ -252,30 +250,89 @@ def _apc_media(cell: Cell, ctx: Ctx) -> Outcome:
         cold2 = ask(qb)
     bad: list[str] = []
     if cold1.cached:
-        bad.append(f"the first request of a unique image reported cached_tokens {cold1.cached}, expected 0")
+        bad.append(f"the first request of a unique {kind} reported cached_tokens {cold1.cached}, expected 0")
     restored = cold2.cached if cold2 else 0
     if restored:
         cold2 = None  # a tier still served it: no cold reference
+    gap = f"{kind}_prefix_hit" in ((getattr(ctx, "model", None) or {}).get("known_gaps") or ())
+    gaps: list[str] = []  # a declared engine gap is INCONCLUSIVE (never green), not a new FAIL
     if claims:
         for label, g in (("repeat", hit1), ("partial", part2)):
-            if g.cached < 1:
-                bad.append(f"{label}: the card claims a prefix cache but cached_tokens is {g.cached} (the image prefix never hit)")
+            if g.cached < 1 and gap:
+                gaps.append(f"{label}: no hit (cached_tokens {g.cached}), a known gap of this model ({kind}_prefix_hit)")
+            elif g.cached < 1:
+                bad.append(f"{label}: the card claims a prefix cache but cached_tokens is {g.cached} (the {kind} prefix never hit)")
     delta = 0.0
-    pairs = [("image repeat vs cold", hit1, cold1)] + ([("image partial vs cold", part2, cold2)] if cold2 else [])
+    pairs = [(f"{kind} repeat vs cold", hit1, cold1)] + ([(f"{kind} partial vs cold", part2, cold2)] if cold2 else [])
     for label, a, b in pairs:
         p, d = same(a, b, label)
         bad += p
         delta = max(delta, d)
     if bad:
         raise Fail("; ".join(bad))
-    ev = {"claims_prefix_cache": claims, "cached_tokens": {"repeat": hit1.cached, "partial": part2.cached}, "tokens": len(cold1.tokens), "media": "image"}
+    ev = {"claims_prefix_cache": claims, "cached_tokens": {"repeat": hit1.cached, "partial": part2.cached}, "tokens": len(cold1.tokens), "media": kind}
     m = [{"name": "max_logprob_delta", "value": delta, "unit": "nat", "kind": "identity"}]
+    if gaps:
+        return Outcome("INCONCLUSIVE", gaps, m, ev)
     if not claims:
-        return Outcome("INCONCLUSIVE", ["the card claims no prefix cache for this model: an image prompt restores nothing, so hit == cold is not exercised"], m, ev)
+        return Outcome("INCONCLUSIVE", [f"the card claims no prefix cache for this model: a {kind} prompt restores nothing, so hit == cold is not exercised"], m, ev)
     if not cold2:
         why = f"the persistent tier restored {restored} tokens after the clear" if restored else "the cache clear reached no model"
-        return Outcome("INCONCLUSIVE", [f"image repeat == cold and the cache engaged, but the partial hit has no cold reference: {why}"], m, ev)
+        return Outcome("INCONCLUSIVE", [f"{kind} repeat == cold and the cache engaged, but the partial hit has no cold reference: {why}"], m, ev)
     return Outcome(evidence=ev, metrics=m)
+
+
+def _apc_seeded(cell: Cell, ctx: Ctx) -> Outcome:
+    """A seeded SAMPLED request is the same cold and from the prefix cache (VERIFY2 F22: the engine no longer bypasses the cache for a seed, so equality
+    rests on keyed sampling being a pure function of (logits, seed, position) and on a hit running the cold prefill's spans). Seed S cold -> seed S again
+    (prefix hit, ``cached_tokens > 0`` on a model that claims a cache) -> every tier cleared -> seed S cold: tokens and logprobs equal. Another seed must
+    give another text, or sampling was not exercised (INCONCLUSIVE, never a vacuous pass)."""
+    c = w.card(ctx)
+    claims = bool(((c.get("yunshu") or {}).get("prefix_cache") or {}).get("supported"))
+    mx = int(cell.params.get("max_tokens", 24))
+    seed = int(cell.params.get("seed", 7))
+    extra = {**w.thinking_off(c), "temperature": float(cell.params.get("temperature", 1.0)), "seed": seed}
+    prefix = f"[session {ctx.vars.get('nonce', 'x')} seeded] {LONG_PREFIX}\n"
+    prompt = prefix + "Question: write one sentence about shelf 12."
+    clearable = clear_all_tiers(ctx)
+    cold1 = gen(ctx, prompt, mx, extra)
+    hit = gen(ctx, prompt, mx, extra)
+    others = [gen(ctx, prompt, mx, {**extra, "seed": seed + k}) for k in (1, 2, 3)]  # a tiny checkpoint can repeat one token for a seed or two
+    prompt_b = prefix + "Question: write one sentence about shelf 40."
+    part = gen(ctx, prompt_b, mx, extra)  # a partial prefix hit: the shared prefix, another question
+    cold2 = cold_b = None
+    if clearable:
+        clear_all_tiers(ctx)
+        cold2 = gen(ctx, prompt, mx, extra)
+        clear_all_tiers(ctx)
+        cold_b = gen(ctx, prompt_b, mx, extra)
+    bad: list[str] = []
+    if cold1.cached:
+        bad.append(f"the first request of a unique prefix reported cached_tokens {cold1.cached}, expected 0")
+    if claims and hit.cached < 1:
+        bad.append(f"the card claims a prefix cache but the repeat reported cached_tokens {hit.cached}")
+    if claims and part.cached < 1:
+        bad.append(f"the card claims a prefix cache but the partial-prefix request reported cached_tokens {part.cached}")
+    delta = 0.0
+    pairs = [("seeded hit vs cold", hit, cold1)] + ([("seeded cold after clear vs first cold", cold2, cold1)] if cold2 and not cold2.cached else [])
+    if cold_b is not None and not cold_b.cached:
+        pairs.append(("seeded partial hit vs cold", part, cold_b))
+    for label, a_, b_ in pairs:
+        p_, d_ = same(a_, b_, label)
+        bad += p_
+        delta = max(delta, d_)
+    if bad:
+        raise Fail("; ".join(bad))
+    ev = {"claims_prefix_cache": claims, "cached_tokens": {"repeat": hit.cached, "partial": part.cached}, "tokens": len(cold1.tokens), "other_seed_differs": any(o.tokens != cold1.tokens for o in others)}
+    m = [{"name": "max_logprob_delta", "value": delta, "unit": "nat", "kind": "identity"}]
+    why = []
+    if all(o.tokens == cold1.tokens for o in others):
+        why.append(f"seeds {seed + 1}..{seed + 3} gave the same tokens as seed {seed}: sampling was not exercised")
+    if not claims:
+        why.append("the card claims no prefix cache: a repeat restores nothing, so hit == cold is not exercised")
+    if not cold2 or cold2.cached or not cold_b or cold_b.cached:
+        why.append("the clear left no cold reference for the second cold runs")
+    return Outcome("INCONCLUSIVE", why, m, ev) if why else Outcome(evidence=ev, metrics=m)
 
 
 def _apc_split(cell: Cell, ctx: Ctx) -> Outcome:
@@ -408,7 +465,7 @@ def _concurrent(cell: Cell, ctx: Ctx) -> Outcome:
 
 
 def run(cell: Cell, ctx: Ctx) -> Outcome | None:
-    return {"apc": _apc, "apc_split": _apc_split, "apc_media": _apc_media, "concurrent": _concurrent}[
+    return {"apc": _apc, "apc_split": _apc_split, "apc_media": _apc_media, "apc_seeded": _apc_seeded, "concurrent": _concurrent}[
         cell.params["mode"]
     ](cell, ctx)
 

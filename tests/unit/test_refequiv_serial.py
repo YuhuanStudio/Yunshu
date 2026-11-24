@@ -56,7 +56,41 @@ def test_a_streamed_model_is_sized_by_its_pinned_plan_and_runs_serial():
     from yunshu_verify.session import catalog_entry
 
     mem, env = runner.streamed_footprint(catalog_entry("glm-5.3"))
-    assert env == {"YUNSHU_ESTREAM_RESIDENT": "0.3"} and mem == 110.0
+    assert env == {"YUNSHU_ESTREAM_RESIDENT": "0.3"} and mem == 60.0
     assert mem < catalog_entry("glm-5.3")["mem_gb"] and runner.serial_needed(mem)
     # a model with no pinned plan keeps its catalog reservation and gets no env
     assert runner.streamed_footprint({"mem_gb": 46}) == (46.0, {})
+
+
+def _line(name, barrier=1, binds=5, grid="2048,1,1"):
+    return f"{name}\t{grid}\t32,1,1\tT\t{barrier}\t{binds}\t0"
+
+
+def test_streamed_prefill_ignores_slot_fill_copies_but_not_a_changed_kernel():
+    from yunshu_verify.refequiv import trace_diff as td
+
+    base = td.parse_dump("\n".join([_line("a"), _line("b"), _line("c")]))
+    # the 11-24 GLM-5.3 A/A: one extra g1_copy, and the kernel after it inherits another binding table and barrier
+    cand = td.parse_dump("\n".join([_line("a"), _line("g1_copybfloat16bfloat16"), _line("b", barrier=0, binds=11), _line("c")]))
+    assert not td.diff_traces(base, cand)["equal"]
+    d = td.diff_streamed(base, cand, misses=(0, 1))
+    assert d["equal"] and d["ignored"] == {"base": 0, "cand": 1} and "slot-fill copies dropped" in td.describe(d, "prefill")
+    other = td.parse_dump("\n".join([_line("a"), _line("g1_copybfloat16bfloat16"), _line("b2"), _line("c")]))
+    assert not td.diff_streamed(base, other, misses=(0, 1))["equal"]
+    wider = td.parse_dump("\n".join([_line("a"), _line("b", grid="4096,1,1"), _line("c")]))
+    assert not td.diff_streamed(base, wider, misses=(0, 1))["equal"]
+    # the copies must be explained by arena loads: an added copy with no extra load, or no load data at all, is a difference
+    assert not td.diff_streamed(base, cand, misses=(0, 0))["equal"]
+    assert not td.diff_streamed(base, cand)["equal"]
+    two = td.parse_dump("\n".join([_line("a"), _line("g1_copybfloat16bfloat16"), _line("g1_copybfloat16bfloat16"), _line("b"), _line("c")]))
+    one = td.parse_dump("\n".join([_line("a"), _line("g1_copybfloat16bfloat16"), _line("b"), _line("c")]))
+    assert td.diff_streamed(one, two, misses=(5, 10))["equal"]  # one copy per load on both sides
+    assert not td.diff_streamed(one, two, misses=(5, 5))["equal"]  # a copy per layer added with the same loads
+    assert "NOT explained" in td.describe(td.diff_streamed(one, two, misses=(5, 5)), "prefill")
+
+
+def test_streams_reads_the_pinned_resident_share():
+    from yunshu_verify.refequiv import runner
+
+    assert runner._streams({"YUNSHU_ESTREAM_RESIDENT": "0.3"}, None)
+    assert not runner._streams({}, {"YUNSHU_ESTREAM_RESIDENT": "0"}, None)

@@ -1,6 +1,6 @@
 """One engine under the Metal dispatch interposer: capture a decode round and a prefill span, count hot calls, time host steps.
 
-Run as a script (``python worker.py ...``) with ``PYTHONPATH=<tree>/python`` and ``DYLD_INSERT_LIBRARIES=libmetalrt_trace5.dylib``;
+Run as a script (``python worker.py ...``) with ``PYTHONPATH=<tree>/python`` and ``DYLD_INSERT_LIBRARIES=libmetalrt_trace6.dylib``;
 it imports only the standard library and the tree's ``yunshu_engine`` (never ``yunshu_verify``: the base tree's copy of it is a
 different version). The refactor equivalence runner starts one worker per tree and drives both over stdin/stdout.
 
@@ -40,13 +40,18 @@ COUNT_STEPS = 4  # steps CAP_STEP.. whose Python calls are counted
 def load_lib():
     path = os.environ.get("DYLD_INSERT_LIBRARIES", "")
     if "metalrt_trace" not in path:
-        raise SystemExit("start with DYLD_INSERT_LIBRARIES=libmetalrt_trace5.dylib")
+        raise SystemExit("start with DYLD_INSERT_LIBRARIES=libmetalrt_trace6.dylib")
     cdll = ctypes.CDLL(path)
     if not hasattr(cdll, "metalrt_cap_dump"):
         raise SystemExit(
             f"{path} has no metalrt_cap_dump: build scripts/research/metalrt_trace.mm"
         )
     cdll.metalrt_cap_end.restype = ctypes.c_int
+    # a captured window must not hold references to the buffers it bound: a streamed prefill binds every expert read
+    # buffer, and retaining them kept the whole checkpoint alive (GLM-5.3 refequiv: 194-224 GB, killed)
+    if hasattr(cdll, "metalrt_cap_retain"):
+        cdll.metalrt_cap_retain.argtypes = [ctypes.c_int]
+        cdll.metalrt_cap_retain(0)
     cdll.metalrt_cap_dump.argtypes = [ctypes.c_char_p, ctypes.c_long]
     cdll.metalrt_cap_dump.restype = ctypes.c_long
     return cdll
@@ -104,6 +109,7 @@ class Probe:
         self.prefill_nth = 1  # the prefill step (counted from the capture request's first) whose dispatches are captured
         self.captured: dict[str, str] = {}
         self.counts: Counter = Counter()
+        self.miss_calls = lambda: 0  # expert-stream arena loads so far (set by run(); 0 for a resident model)
         self.host_us: list[float] = []
         self.wall_us: list[float] = []
 
@@ -149,12 +155,14 @@ class Probe:
 
     def _capture(self, name, fn, driver):
         self.mx.synchronize()
+        m0 = self.miss_calls()
         self.cdll.metalrt_cap_begin()
         try:
             out = fn(driver)
             self.mx.synchronize()
         finally:
             n = self.cdll.metalrt_cap_end()
+        self.captured[f"{name}_misses"] = str(self.miss_calls() - m0)  # arena loads inside the window: each one issues its slot-map copy
         self.captured[name] = dump(self.cdll)
         self.captured[f"{name}_bytes"] = dump_bytes(self.cdll)
         self.captured[f"{name}_cbs"] = dump_cbs(self.cdll)
@@ -245,6 +253,7 @@ async def run(args) -> int:
     tok = tokenizer_of(engine)
     probe = Probe(mx, cdll)
     probe.prefill_nth = args.prefill_nth
+    probe.miss_calls = lambda: sum(int(a.t.get("miss_calls", 0)) for a in (getattr(engine, "_estream_arenas", None) or []))
     probe.install()
 
     async def go(max_tokens: int, ctx: int) -> int:
@@ -302,6 +311,8 @@ async def run(args) -> int:
         "prefill_cbs": probe.captured.get("prefill_cbs", ""),
         "decode_cbs": probe.captured.get("decode_cbs", ""),
         "decode_counts": dict(probe.counts),
+        "prefill_misses": int(probe.captured.get("prefill_misses", 0)),
+        "decode_misses": int(probe.captured.get("decode_misses", 0)),
         "pid": os.getpid(),
         "peak_gb": round(mx.get_peak_memory() / 2**30, 2),
         "settings_rows": [

@@ -331,3 +331,39 @@ def test_new_features_work_on_the_real_traffic_paths():
                 f"new feature {fid!r} is {status!r} on {path!r}: a new optimization or capability must be engaged "
                 "on the paths real traffic takes (sampled and concurrent included), not only on a benchmark path"
             )
+
+
+# Real-run evidence (VERIFY2 F24, 11-24 audit): `ev` proves the wiring is in the code, `run` proves a real run engaged it: the newest PASS of
+# a verification cell covering feature:<f>@<column> (results store run id) or a gpuq job cited in the cell's why
+# (scripts/dev/path_matrix_evidence.py rebuilds the field). An engaged cell without `run` must be listed here with the reason it has none;
+# the list may only shrink, and a NEW engaged cell without evidence fails.
+UNPROVEN_ENGAGED = frozenset(
+    """
+budget_marker_strip@generic cancel@generic draft_vocab@batch draftlm_spec@generic empty_prompt_refusal@batch
+empty_prompt_refusal@generic expert_stream@generic finite_state_publish@batch finite_state_publish@generic
+gc_policy@batch gc_policy@generic gemma4_assistant_spec@generic generation_suppress_default@batch
+generation_suppress_default@generic grammar_dead_end_isolation@batch grammar_dead_end_isolation@generic
+grammar_prewarm@batch grammar_prewarm@generic guided_spec@generic idle_memory_return@generic jump_forward@generic
+kv_precision@generic lane_linear@batch ngram_spec@generic penalties_in_spec@generic pil_channels_last@generic
+ple_ssd_rows@batch ple_ssd_rows@generic qwen4_fused_hc@generic qwen4_gdn_fused@generic ragged_kv@batch
+sampled_spec@generic sdpa_chunk_pre_nax@generic spec_under_concurrency@batch special_token_text@batch
+special_token_text@generic split_invariant_prefill@batch weight_quant_on_load@generic wired_limit_generation@batch
+wired_limit_generation@generic
+""".split()
+)
+
+
+def test_engaged_cells_carry_a_real_run_or_are_listed_as_unproven():
+    bare = set()
+    for fid, path, cell in _cells():
+        if cell["s"] != "engaged":
+            continue
+        run = cell.get("run")
+        if run:
+            assert all(("run" in r and "cell" in r) or "job" in r for r in run), f"{fid}/{path}: run entries are {{run, cell, model, status}} or {{job}}"
+        else:
+            bare.add(f"{fid}@{path}")
+    new = sorted(bare - UNPROVEN_ENGAGED)
+    gone = sorted(UNPROVEN_ENGAGED - bare)
+    assert not new, f"engaged without real-run evidence (run the covering cell and rerun scripts/dev/path_matrix_evidence.py --write, or declare the cell partial): {new}"
+    assert not gone, f"UNPROVEN_ENGAGED entries that now have evidence or are no longer engaged (delete them): {gone}"

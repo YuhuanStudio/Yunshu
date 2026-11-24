@@ -1285,7 +1285,7 @@ expires = 2027-01-31
 [[exclude]]
 id = "feature:media_input@omni_speech"
 kind = "unimplemented-gap"
-reason = "the Qwen3-Omni entry has no dir in the catalog, so no served omni checkpoint exists for a cell"
+reason = "the image leg runs in cells on the served Qwen3-Omni row (vision_colour and vision_image_input_dialects PASS on qwen3-omni-30b-a3b-instruct-4bit, run 20261124-094437-31cf15e5-verify2-omni-vision, 11-24); the video and audio legs still have only probe runs (omni_video_probe, omni_golden), no manifest cell"
 owner = "line-verify2"
 expires = 2027-01-31
 

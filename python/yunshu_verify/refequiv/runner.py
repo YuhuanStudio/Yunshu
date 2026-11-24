@@ -27,7 +27,7 @@ from .. import hermetic
 from . import cost
 from . import trace_diff as td
 
-DYLIB = "/Volumes/P5Plus/yunshu-build/metalrt/libmetalrt_trace5.dylib"
+DYLIB = "/Volumes/P5Plus/yunshu-build/metalrt/libmetalrt_trace6.dylib"
 WORKER = Path(__file__).with_name("worker.py")
 MIN_REPS = 8  # the host-overhead decision floor (compare); cmd_refequiv refuses fewer at submit
 PROCESS_SPREAD = 0.10  # measured: a tree against itself, cand-base median -2.0 ms of 19 ms (slice2 dflash, 11-20)
@@ -154,14 +154,20 @@ def compare(
     cand_runs: list[dict],
     floor_us: float = 20.0,
     proc_runs: tuple[list[dict], list[dict]] | None = None,
+    streamed: bool = False,
 ) -> dict:
-    """The whole judgment from the two workers' ready records and their alternating timing runs (pure, unit-tested)."""
+    """The whole judgment from the two workers' ready records and their alternating timing runs (pure, unit-tested). ``streamed``: the
+    model's experts stream from the SSD, so its prefill trace is compared without the slot-fill copies (``td.diff_streamed``)."""
     traces = {}
     for what in ("decode", "prefill"):
-        traces[what] = td.diff_traces(
-            td.parse_dump(base_ready[f"{what}_trace"]),
-            td.parse_dump(cand_ready[f"{what}_trace"]),
-        )
+        diff = td.diff_streamed if (streamed and what == "prefill") else td.diff_traces
+        args = (td.parse_dump(base_ready[f"{what}_trace"]), td.parse_dump(cand_ready[f"{what}_trace"]))
+        if streamed and what == "prefill":
+            keys = ("prefill_misses",)
+            m = tuple(r.get(keys[0]) for r in (base_ready, cand_ready))
+            traces[what] = td.diff_streamed(*args, misses=None if None in m else m)  # type: ignore[arg-type]
+        else:
+            traces[what] = diff(*args)
     counts = td.count_diff(base_ready["decode_counts"], cand_ready["decode_counts"])
     b, c = rep_medians(base_runs), rep_medians(cand_runs)
     n = min(len(b), len(c))
@@ -240,12 +246,17 @@ RESIDENT_PAIR_MAX_GB = 96.0  # two resident workers must fit the M5's gpuq budge
 def streamed_footprint(entry: dict) -> tuple[float, dict]:
     """(gpuq reservation in GB, env both trees get) of a refequiv session. A model whose checkpoint does not fit the machine
     serves with streamed experts, and the engine's automatic plan then takes the whole memory budget (GLM-5.3: planned 107 GiB,
-    the worker was OOM-killed under the trace interposer, job peak 224 GB, 97 GB of swap): the catalog pins a modest resident
+    the interposer once retained every expert read buffer of the captured prefill: job peak 224 GB, 97 GB of swap, fixed by metalrt_cap_retain(0); the pin keeps the run's footprint modest anyway): the catalog pins a modest resident
     share (``refequiv_estream``) and a reservation sized to that plan (``mem_gb_refequiv``), the same on both trees. Other models:
     the catalog's ``mem_gb`` and no env."""
     mem = float(entry.get("mem_gb_refequiv") or entry.get("mem_gb", 60))
     share = entry.get("refequiv_estream")
     return mem, ({"YUNSHU_ESTREAM_RESIDENT": str(share)} if share else {})
+
+
+def _streams(*envs: dict | None) -> bool:
+    """True when either arm pins a resident expert share (the model streams its experts: its prefill trace has residency-dependent copies)."""
+    return any(float((e or {}).get("YUNSHU_ESTREAM_RESIDENT", 0) or 0) > 0 for e in envs)
 
 
 def serial_needed(mem_gb: float) -> bool:
@@ -305,6 +316,7 @@ def measure(
         ):  # ABAB: one rep each, alternating, so a drifting machine hits both arms alike
             base_runs.append(base.timing(steps))
             cand_runs.append(cand.timing(steps))
+            print(f"refequiv {mode} rep {len(base_runs)}/{reps}", flush=True)
         cand.quit()  # the control process takes its memory: two resident workers at a time, as before
         base2 = spawn(
             base_tree, model, mode, ctx, outdir / f"{mode}-base2.log", **kw(base_env)
@@ -316,7 +328,7 @@ def measure(
                 pb.append(base2.timing(steps))
         finally:
             base2.quit()
-        res = compare(base.ready, cand.ready, base_runs, cand_runs, proc_runs=(pa, pb))
+        res = compare(base.ready, cand.ready, base_runs, cand_runs, proc_runs=(pa, pb), streamed=_streams(base_env, cand_env))
     finally:
         base.quit()
         cand.quit()
@@ -352,7 +364,12 @@ def _measure_serial(
     ):
         w = spawn(tree, model, mode, ctx, outdir / f"{mode}-{name}.log", **kw(env))
         try:
-            runs[name] = [w.timing(steps) for _ in range(reps)]
+            runs[name] = []
+            for i in range(reps):
+                t = time.time()
+                runs[name].append(w.timing(steps))
+                # a streamed model's rep is a whole prefill from the SSD: say so, or gpuq reads a long silence as a stall
+                print(f"refequiv {mode} {name} rep {i + 1}/{reps}: {time.time() - t:.0f} s", flush=True)
             ready[name] = w.ready
         finally:
             w.quit()
@@ -362,6 +379,7 @@ def _measure_serial(
         runs["base"],
         runs["cand"],
         proc_runs=(runs["base"], runs["base2"]),
+        streamed=_streams(base_env, cand_env),
     )
     res.update(
         mode=mode, model=model, ctx=ctx, prefill_nth=prefill_nth, serial=True,
