@@ -24,6 +24,7 @@ from pydantic import BaseModel, model_validator
 from yunshu_engine import settings
 
 from ..auth_guard import check_permission as _check_permission
+from ..embedding_backend import engine_run_on_mlx
 from ._limits import require_text
 from .models import _check_model_access
 
@@ -656,9 +657,7 @@ async def _generate_embeddings(
     """
     # ── Explicit pooling override → engine.pool() (skips ANE/embed auto-detect) ──
     if pooling_type and hasattr(engine, "pool"):
-        from yunshu_engine.mlx_executor import run_on_mlx
-
-        vecs = await run_on_mlx(lambda: engine.pool(texts, pooling_type))
+        vecs = await engine_run_on_mlx(engine, lambda: engine.pool(texts, pooling_type))
         # pool() returns UN-normalized vectors, but embed() (the
         # auto-detect path) returns L2-normalized ones and the OpenAI/vLLM
         # contract is unit vectors. L2-normalize here so the override doesn't
@@ -704,10 +703,8 @@ async def _generate_embeddings(
 
     # ── Engine with embed() method (TextEmbedder.embed normalizes by default) ──
     if hasattr(engine, "embed"):
-        from yunshu_engine.mlx_executor import run_on_mlx
-
         # embed() is synchronous and does GPU work: run on the MLX thread
-        return await run_on_mlx(engine.embed, texts)
+        return await engine_run_on_mlx(engine, engine.embed, texts)
 
     # Fallback: pooled hidden states of the served language model (no dedicated embedder).
     tokenizer = getattr(engine, "_tokenizer", None)
@@ -716,6 +713,7 @@ async def _generate_embeddings(
         raise RuntimeError("Engine does not support embedding generation")
 
     from yunshu_engine.hidden_pooling import pooled_embeddings
-    from yunshu_engine.mlx_executor import run_on_mlx
 
-    return await run_on_mlx(lambda: pooled_embeddings(model, tokenizer, texts, "MEAN"))
+    return await engine_run_on_mlx(
+        engine, lambda: pooled_embeddings(model, tokenizer, texts, "MEAN")
+    )

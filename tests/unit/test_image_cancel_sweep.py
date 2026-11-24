@@ -21,9 +21,12 @@ def test_engine_pipelines_check_cancel_flag_per_step():
     ):
         src = inspect.getsource(getattr(ImageGenEngine, name))
         assert "cancel_flag=None" in src, f"{name} missing cancel_flag param"
-        assert "cancel_flag is not None and cancel_flag.is_set()" in src, (
-            f"{name} no per-step check"
+        # the per-step check lives in the one shared loop; the pipeline hands it the flag
+        assert "self._denoise(" in src and "cancel_flag=cancel_flag" in src, (
+            f"{name} does not pass cancel_flag to the denoise loop"
         )
+    loop = inspect.getsource(ImageGenEngine._denoise)
+    assert "cancel_flag is not None and cancel_flag.is_set()" in loop
 
 
 def test_engine_wrappers_thread_cancel_event():

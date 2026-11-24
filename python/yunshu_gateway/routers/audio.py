@@ -26,12 +26,25 @@ from yunshu_engine import settings
 from yunshu_engine.tts_engine import list_voices as _engine_list_voices
 
 from ..model_guards import wrong_modality_detail
+from ..streaming import run_with_disconnect_guard
 from ._limits import require_text
 
 if TYPE_CHECKING:
     from ..registry import EngineRegistry
 
 logger = logging.getLogger(__name__)
+
+
+async def _cancellable_engine_call(request: Request, call):
+    """Await ``call(cancel_event)`` (an engine coroutine taking ``cancel_event=``) and stop it when the
+    client disconnects: the engine drops it before the next chunk, or before it starts when it is still
+    queued behind other GPU work. A disconnect is a 499, not a 500."""
+    cancel = asyncio.Event()
+    out = await run_with_disconnect_guard(request, call(cancel), cancel_event=cancel)
+    if out is None:
+        raise HTTPException(status_code=499, detail="Client disconnected")
+    return out
+
 
 router = APIRouter(tags=["audio"])
 
@@ -181,6 +194,12 @@ def _transcode_wav(wav_bytes: bytes, fmt: str) -> tuple[bytes, str, bool]:
             "ffmpeg WAV→%s transcode failed; returning WAV", fmt, exc_info=True
         )
         return wav_bytes, _AUDIO_MIME["wav"], False
+
+
+async def _transcode_wav_off_loop(wav_bytes: bytes, fmt: str):
+    """``_transcode_wav`` in a worker thread: the ffmpeg call is a blocking subprocess (up to 30 s) that
+    froze every other request on the event loop while a speech response was being encoded."""
+    return await asyncio.to_thread(_transcode_wav, wav_bytes, fmt)
 
 
 def _resolve_loaded_model_id(manager, requested: str) -> str | None:
@@ -634,20 +653,24 @@ async def create_speech(request: Request) -> Response:
                 req.voice.lower(), f"A clear {req.voice} voice with natural intonation"
             )
 
-        wav_bytes = await tts_engine.synthesize(
-            text=req.input,
-            voice=req.voice,
-            speed=req.speed,
-            temperature=req.temperature,
-            instruct=instruct,
-            top_k=req.top_k,
-            top_p=req.top_p,
-            repetition_penalty=req.repetition_penalty,
-            max_tokens=req.max_tokens,
-            ref_audio=req.ref_audio,
-            ref_text=req.ref_text,
-            language=req.language,
-            seed=req.seed,
+        wav_bytes = await _cancellable_engine_call(
+            request,
+            lambda cancel: tts_engine.synthesize(
+                cancel_event=cancel,
+                text=req.input,
+                voice=req.voice,
+                speed=req.speed,
+                temperature=req.temperature,
+                instruct=instruct,
+                top_k=req.top_k,
+                top_p=req.top_p,
+                repetition_penalty=req.repetition_penalty,
+                max_tokens=req.max_tokens,
+                ref_audio=req.ref_audio,
+                ref_text=req.ref_text,
+                language=req.language,
+                seed=req.seed,
+            ),
         )
     except MemoryError:
         raise HTTPException(status_code=507, detail="Out of GPU memory") from None
@@ -660,7 +683,9 @@ async def create_speech(request: Request) -> Response:
         raise HTTPException(status_code=500, detail="Speech synthesis failed") from None
 
     # Transcode to the requested format (honest WAV fallback if ffmpeg absent).
-    payload, media_type, transcoded = _transcode_wav(wav_bytes, req.response_format)
+    payload, media_type, transcoded = await _transcode_wav_off_loop(
+        wav_bytes, req.response_format
+    )
     _ext = "wav" if not transcoded else req.response_format
     _headers = {"Content-Disposition": f"attachment; filename=speech.{_ext}"}
     if req.response_format not in ("wav", "pcm") and not transcoded:
@@ -944,12 +969,16 @@ async def create_transcription(
         if raw_suffix in _VIDEO_EXTENSIONS:
             asr_path = await _extract_audio_from_video(tmp_path)
 
-        result = await asr_engine.transcribe(
-            audio_path=asr_path,
-            language=language,
-            prompt=prompt,
-            temperature=temperature,
-            timestamp_granularities=timestamp_granularities,
+        result = await _cancellable_engine_call(
+            request,
+            lambda cancel: asr_engine.transcribe(
+                audio_path=asr_path,
+                language=language,
+                prompt=prompt,
+                temperature=temperature,
+                timestamp_granularities=timestamp_granularities,
+                cancel_event=cancel,
+            ),
         )
     except HTTPException:
         raise
@@ -1095,11 +1124,15 @@ async def create_translation(
         if raw_suffix in _VIDEO_EXTENSIONS:
             asr_path = await _extract_audio_from_video(tmp_path)
         # task="translate" → Whisper decodes into English regardless of source language.
-        result = await asr_engine.transcribe(
-            audio_path=asr_path,
-            prompt=prompt,
-            temperature=temperature,
-            task="translate",
+        result = await _cancellable_engine_call(
+            request,
+            lambda cancel: asr_engine.transcribe(
+                audio_path=asr_path,
+                prompt=prompt,
+                temperature=temperature,
+                task="translate",
+                cancel_event=cancel,
+            ),
         )
     except HTTPException:
         raise

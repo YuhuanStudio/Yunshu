@@ -111,6 +111,19 @@ class ModelType(Enum):
         auto()
     )  # backbone + trained decision head (Cloudflare Clef): /v1/decisions
 
+    @property
+    def needs_kv(self) -> bool:
+        """True when the model decodes autoregressively and so keeps a KV cache next to its weights
+        (the load-time memory check reserves ``kv_reserve_ratio`` of the weights for it). Forward-only
+        models (TTS / ASR decoders keep their own small state, embedding / rerank / classifier /
+        decision encoders) and denoisers (image, video) hold no persistent KV."""
+        return self in _KV_MODEL_TYPES
+
+
+_KV_MODEL_TYPES = frozenset(
+    {ModelType.LLM, ModelType.VLM, ModelType.STS, ModelType.OCR}
+)  # OCR is a VLM's autoregressive decode (OCREngine wraps an Engine)
+
 
 # mlx-lm's MODEL_REMAPPING lives in arch/formats/engine_kind.py; kept here as the name yunshu_gateway imports.
 _MODEL_TYPE_REMAP = engine_kind.MODEL_TYPE_REMAP
@@ -349,6 +362,20 @@ def _embedding_engine_class(model_path: str) -> Any:
     from .vl_embedding_engine import VLEmbeddingEngine
 
     return VLEmbeddingEngine
+
+
+def idle_state(engine: Any) -> str:
+    """Returns "idle", "active" or "unknown" for a resident engine (the ``ResidentModel`` probe). "unknown" (no
+    ``has_active_requests``, or it raised) is never treated as idle: a non-forced unload refuses it and the
+    LRU selector skips it, so an in-flight generation is never torn down."""
+    probe = getattr(engine, "has_active_requests", None) if engine is not None else None
+    if not callable(probe):
+        return "unknown"
+    try:
+        return "active" if probe() else "idle"
+    except Exception:  # noqa: BLE001 - cannot prove idle
+        logger.debug("has_active_requests check failed; assuming active", exc_info=True)
+        return "unknown"
 
 
 def find_loaded_vlm(entries, model_path: str) -> Any:
@@ -684,11 +711,7 @@ class ModelManager:
             # Check memory budget
             if self.max_memory_bytes is not None:
                 required = entry.estimated_bytes
-                kv_headroom = (
-                    0
-                    if entry.model_type in (ModelType.TTS, ModelType.ASR)
-                    else int(required * self.kv_reserve_ratio)
-                )
+                kv_headroom = self._kv_reserve_bytes(entry)
                 total_needed = required + kv_headroom
                 await self._ensure_memory_available(total_needed)
 
@@ -898,30 +921,19 @@ class ModelManager:
             logger.info("Skipping unload of '%s' — leased", model_id)
             return False
         if not force and entry.engine is not None:
-            # FAIL SAFE. Only LLM/VLM engines define has_active_requests;
-            # TTS/ASR/Image/STS/Video/OCR engines don't, so the old `try/except:
-            # debug` SWALLOWED the AttributeError and proceeded to unload — tearing
-            # down a model mid-generation (e.g. a long image/video gen) and null-
-            # dereferencing its now-None weights → crash. When we cannot PROVE the
-            # engine is idle, refuse a non-forced unload (TTL / memory-pressure /
-            # enforcer paths). Force unload (admin / shutdown) still proceeds.
-            _has_active = getattr(entry.engine, "has_active_requests", None)
-            if not callable(_has_active):
+            # FAIL SAFE: refuse a non-forced unload (TTL / memory-pressure / enforcer paths) of an engine
+            # that cannot prove it is idle, instead of tearing down a model mid-generation. Force
+            # unload (admin / shutdown) still proceeds.
+            state = idle_state(entry.engine)
+            if state == "unknown":
                 logger.warning(
-                    "Skipping non-forced unload of '%s' — engine type %s lacks "
-                    "has_active_requests, cannot prove it is idle.",
+                    "Skipping non-forced unload of '%s' — engine type %s cannot prove it is idle "
+                    "(no working has_active_requests).",
                     model_id,
                     type(entry.engine).__name__,
                 )
                 return False
-            try:
-                _active = _has_active()
-            except Exception:
-                logger.debug(
-                    "has_active_requests check failed; assuming active", exc_info=True
-                )
-                _active = True
-            if _active:
+            if state == "active":
                 logger.warning(
                     "Skipping unload of '%s' — it has active requests (would "
                     "crash an in-flight generation).",
@@ -1119,6 +1131,12 @@ class ModelManager:
                 )
             self._eviction_stats["budget_evictions"] += 1
 
+    def _kv_reserve_bytes(self, entry: ModelEntry) -> int:
+        """KV headroom the load-time check adds to the weights: zero for a model that keeps no KV."""
+        if not entry.model_type.needs_kv:
+            return 0
+        return int(entry.estimated_bytes * self.kv_reserve_ratio)
+
     def fit_check(self, model_id: str) -> dict:
         """Dry run of the load-time memory check (``load_model`` + ``_ensure_memory_available``).
 
@@ -1131,11 +1149,7 @@ class ModelManager:
         """
         entry = self._entries[model_id]
         required = int(entry.estimated_bytes)
-        kv = (
-            0
-            if entry.model_type in (ModelType.TTS, ModelType.ASR)
-            else int(required * self.kv_reserve_ratio)
-        )
+        kv = self._kv_reserve_bytes(entry)
         needed = required + kv
         with self._sync_lock:
             used = int(self._current_memory_bytes)
@@ -1180,15 +1194,12 @@ class ModelManager:
                 and not e.is_loading
                 and e.model_id != model_id
                 and not self._held(e)
-                and callable(getattr(e.engine, "has_active_requests", None))
             ),
             key=lambda e: e.last_access,
         )
         for v in victims:
-            try:
-                if v.engine.has_active_requests():
-                    continue
-            except Exception:  # noqa: BLE001 - cannot prove idle: the load would skip it
+            # cannot prove idle: the load would skip it
+            if idle_state(v.engine) != "idle":
                 continue
             evict.append(v.model_id)
             free += int(v.estimated_bytes)
@@ -1332,9 +1343,7 @@ class ModelManager:
         entry = self._entries.get(model_id)
         if entry is None:
             raise KeyError(model_id)
-        needed = entry.estimated_bytes
-        if entry.model_type not in (ModelType.TTS, ModelType.ASR):
-            needed += int(needed * self.kv_reserve_ratio)
+        needed = entry.estimated_bytes + self._kv_reserve_bytes(entry)
         memory = self._current_memory_bytes
         slots = sum(e.is_loaded for e in self._entries.values())
         excluded = {model_id}
@@ -1397,35 +1406,10 @@ class ModelManager:
             and e.model_id not in (excluded or ())
             and not self._held(e)
         ]
-        # Filter out engines with active requests.
-        # A victim is only "safe" if we can PROVE it is idle —
-        # i.e. its engine has a callable has_active_requests that returns False. This
-        # must agree with _unload_model_locked's fail-safe, which REFUSES a
-        # non-forced unload of any engine lacking has_active_requests (TTS/ASR/Image/
-        # STS/Video/OCR). The old code instead APPENDED such engines as valid victims:
-        # _ensure_memory_available / _ensure_model_slot_available then looped forever
-        # (nominate → unload refuses, frees nothing → condition unchanged → livelock
-        # holding self._lock → ModelManager-wide DoS). Exclude un-provable engines so
-        # the selector never nominates a victim the unloader will refuse.
-        safe_victims = []
-        for v in victims:
-            _has_active = (
-                getattr(v.engine, "has_active_requests", None)
-                if v.engine is not None
-                else None
-            )
-            if not callable(_has_active):
-                # Cannot prove idle → not a safe non-forced victim (would be refused).
-                continue
-            try:
-                if _has_active():
-                    continue
-            except Exception:
-                logger.debug(
-                    f"has_active_requests check failed for {v.model_id}", exc_info=True
-                )
-                continue  # cannot prove idle → skip (matches unload's assume-active)
-            safe_victims.append(v)
+        # A victim is only "safe" if we can PROVE it is idle, the same rule as _unload_model_locked's
+        # fail-safe; nominating one the unloader would refuse livelocks _ensure_memory_available while it
+        # holds self._lock.
+        safe_victims = [v for v in victims if idle_state(v.engine) == "idle"]
 
         if not safe_victims:
             # All loaded models have active requests — refuse to evict

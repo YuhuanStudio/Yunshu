@@ -54,6 +54,22 @@ async def run_on_mlx(fn, *args):
     )
 
 
+async def run_leased(acquire, release, fn, *args):
+    """``run_on_mlx`` while the owning engine counts the call as an in-flight request: ``acquire()`` runs
+    before the closure is queued, ``release(token)`` when the closure FINISHES (not when the awaiting task
+    is cancelled, which leaves a running closure behind), so an unload cannot tear the model down under it."""
+    import asyncio
+
+    token = acquire()
+    try:
+        cf = get_mlx_executor().submit(fn, *args)
+    except BaseException:
+        release(token)
+        raise
+    cf.add_done_callback(lambda _f: release(token))
+    return await asyncio.wrap_future(cf)
+
+
 def get_mlx_executor() -> ThreadPoolExecutor:
     """Get or create the global MLX executor (lazy singleton).
 

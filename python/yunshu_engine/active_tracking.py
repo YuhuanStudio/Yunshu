@@ -43,6 +43,14 @@ class ActiveRequestMixin:
         with self._active_lock:
             return self._active_count > 0
 
+    async def run_on_mlx(self, fn, *args):
+        """Run ``fn(*args)`` on the MLX thread as this engine's in-flight request (see ``run_leased``)."""
+        from .mlx_executor import run_leased
+
+        return await run_leased(
+            lambda: self._active_inc(), lambda _t: self._active_dec(), fn, *args
+        )
+
     def _active_inc(self) -> None:
         with self._active_lock:
             self._active_count += 1

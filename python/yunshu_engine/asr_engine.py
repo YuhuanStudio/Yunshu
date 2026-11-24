@@ -128,9 +128,12 @@ class ASREngine(ModalityEngine):
         self,
         audio_path: str,
         language: str | None = None,
+        cancel_event=None,
         **kwargs,
     ) -> dict[str, Any]:
-        """Transcribe audio file. Returns {text, language, segments, duration}."""
+        """Transcribe audio file. Returns {text, language, segments, duration}. ``cancel_event`` (a client
+        disconnect) or cancelling the awaiting task drops the transcription while it is still queued
+        behind other GPU work (one model call cannot be interrupted once it runs)."""
         if self._model is None:
             raise RuntimeError("Engine not started")
 
@@ -337,7 +340,9 @@ class ASREngine(ModalityEngine):
 
         model = self._model
 
-        def _transcribe_sync() -> dict:
+        def _transcribe_sync(cancel_flag) -> dict:
+            if cancel_flag.is_set():  # cancelled while queued: never start the model
+                raise asyncio.CancelledError("transcription cancelled")
             gen_kwargs = dict(kwargs)
             # A None temperature means "use the model's own default decoding".
             # For Whisper that's its temperature-FALLBACK schedule (a tuple 0.0,0.2,…,1.0
@@ -509,8 +514,9 @@ class ASREngine(ModalityEngine):
             }
 
         t0 = time.monotonic()
-        loop = asyncio.get_running_loop()
-        result = await loop.run_in_executor(self._executor, _transcribe_sync)
+        result = await self._run_cancellable(
+            lambda flag: lambda: _transcribe_sync(flag), cancel_event
+        )
         elapsed = time.monotonic() - t0
         with self._stats_lock:
             self._transcribe_count += 1

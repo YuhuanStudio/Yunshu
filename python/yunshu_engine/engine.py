@@ -830,6 +830,18 @@ class Engine(LoadMixin):
             )
             return self._lease_seq
 
+    async def run_on_mlx(self, fn, *args):
+        """Run ``fn(*args)`` on the MLX thread holding this engine's idle gate (see ``run_leased``): the way
+        the gateway does pooling / cache work on a served model without racing an unload."""
+        from .mlx_executor import run_leased
+
+        return await run_leased(
+            lambda: self._take_active_lease("mlx"),
+            lambda token: self._release_active_lease(token=token),
+            fn,
+            *args,
+        )
+
     def active_lease_holders(self) -> list[str]:
         """The requests holding the idle gate (what, seconds held), oldest first."""
         now = time.monotonic()

@@ -30,8 +30,10 @@ def test_variation_accepts_and_mirrors_cancel_event():
 def test_img2img_pipeline_checks_cancel_flag_per_step():
     src = inspect.getsource(ImageGenEngine._run_img2img_pipeline)
     assert "cancel_flag=None" in src
-    assert "cancel_flag is not None and cancel_flag.is_set()" in src
-    # the check sits inside the denoise loop (before the transformer forward)
-    i = src.index("for t in range(start_step, num_steps):")
-    j = src.index("self._transformer(", i)
-    assert "cancel_flag.is_set()" in src[i:j]
+    # the per-step check lives in the one shared denoise loop, which this pipeline calls
+    # with its flag and start step
+    assert "cancel_flag=cancel_flag" in src and "start_step=start_step" in src
+    loop = inspect.getsource(ImageGenEngine._denoise)
+    i = loop.index("for t in range(start_step, num_steps):")
+    j = loop.index("self._transformer(", i)
+    assert "cancel_flag.is_set()" in loop[i:j]

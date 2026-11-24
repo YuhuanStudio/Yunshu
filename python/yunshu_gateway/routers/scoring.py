@@ -16,7 +16,11 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, model_validator
 
 from ..auth_guard import check_permission as _check_permission
-from ..embedding_backend import fallback_embeddings, get_embeddings
+from ..embedding_backend import (
+    engine_run_on_mlx,
+    fallback_embeddings,
+    get_embeddings,
+)
 from ._limits import reject_overlong, require_text
 from .models import _check_model_access
 
@@ -880,9 +884,7 @@ async def _get_hidden_states(
         )
 
     if hasattr(engine, "pool"):
-        from yunshu_engine.mlx_executor import run_on_mlx
-
-        return await run_on_mlx(engine.pool, texts, pooling_type)
+        return await engine_run_on_mlx(engine, engine.pool, texts, pooling_type)
 
     # Fallback: raw hidden state extraction with pooling
     return await fallback_embeddings(engine, texts, pooling_type, normalize=False)

@@ -37,13 +37,23 @@ async def get_embeddings(
     if hasattr(engine, "embed"):
         import functools
 
-        from yunshu_engine.mlx_executor import run_on_mlx
-
-        return await run_on_mlx(
-            functools.partial(engine.embed, texts, normalize=normalize)
+        return await engine_run_on_mlx(
+            engine, functools.partial(engine.embed, texts, normalize=normalize)
         )
 
     return await fallback_embeddings(engine, texts, "MEAN", normalize=normalize)
+
+
+async def engine_run_on_mlx(engine, fn, *args):
+    """Run ``fn`` on the MLX thread through the owning engine, so its in-flight count covers the call and
+    an unload waits for it. An object that is not a resident engine (a test double, the ANE path) has no
+    gate to hold and goes to the bare executor."""
+    own = getattr(engine, "run_on_mlx", None)
+    if callable(own):
+        return await own(fn, *args)
+    from yunshu_engine.mlx_executor import run_on_mlx
+
+    return await run_on_mlx(fn, *args)
 
 
 def l2_normalize(v: list[float]) -> list[float]:
@@ -59,7 +69,6 @@ async def fallback_embeddings(
 ) -> list[list[float]]:
     """Pooled hidden states of the served language model (CLS / MEAN / LAST), optionally L2-normalised."""
     from yunshu_engine.hidden_pooling import pooled_embeddings
-    from yunshu_engine.mlx_executor import run_on_mlx
 
     tokenizer = getattr(engine, "_tokenizer", None)
     model = getattr(engine, "_model", None)
@@ -68,7 +77,8 @@ async def fallback_embeddings(
             "This model cannot produce embeddings; load an embedding model for /v1/score, /v1/rerank, /v1/pooling and /v1/classify"
         )
     try:
-        return await run_on_mlx(
+        return await engine_run_on_mlx(
+            engine,
             lambda: pooled_embeddings(
                 model, tokenizer, texts, pooling_type, normalize=normalize
             ),

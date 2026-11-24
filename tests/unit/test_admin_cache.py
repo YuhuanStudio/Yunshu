@@ -16,6 +16,7 @@ from fastapi import FastAPI  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from mlx_vlm.models.cache import ArraysCache, KVCache  # noqa: E402
 
+from yunshu_engine.active_tracking import ActiveRequestMixin  # noqa: E402
 from yunshu_engine.apc_manager import (  # noqa: E402
     ENTRY_HITS_MAX,
     SpillDiskStore,
@@ -161,7 +162,7 @@ def test_ssd_tier_is_listed_and_clear_drops_the_files(tmp_path):
 # ── routes ─────────────────────────────────────────────────────────────
 
 
-class _Engine:
+class _Engine(ActiveRequestMixin):
     def __init__(self, apc):
         self.apc = apc
         self.thread = None

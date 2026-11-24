@@ -208,9 +208,11 @@ class TTSEngine(ModalityEngine):
         speed: float = 1.0,
         temperature: float | None = None,
         instruct: str | None = None,
+        cancel_event=None,
         **kwargs,
     ) -> bytes:
-        """Synthesize speech from text, returns WAV bytes.
+        """Synthesize speech from text, returns WAV bytes. ``cancel_event`` (set on a client disconnect)
+        or cancelling the awaiting task stops the generation before the next audio chunk.
 
         Args:
             text: Text to synthesize
@@ -269,7 +271,9 @@ class TTSEngine(ModalityEngine):
             resolved, _ref_tmp = materialize_ref_audio(gen_kwargs["ref_audio"])
             gen_kwargs["ref_audio"] = resolved
 
-        def _synthesize_sync() -> bytes:
+        def _synthesize_sync(cancel_flag) -> bytes:
+            if cancel_flag.is_set():  # cancelled while queued: never start the model
+                raise asyncio.CancelledError("speech synthesis cancelled")
             if _seed is not None:
                 import mlx.core as _mx
 
@@ -278,6 +282,8 @@ class TTSEngine(ModalityEngine):
             sample_rate = getattr(model, "sample_rate", DEFAULT_SAMPLE_RATE)
             audio_chunks = []
             for result in results:
+                if cancel_flag.is_set():
+                    raise asyncio.CancelledError("speech synthesis cancelled")
                 audio_chunks.append(np.array(result.audio))
             if not audio_chunks:
                 raise RuntimeError("TTS model produced no audio output")
@@ -290,9 +296,10 @@ class TTSEngine(ModalityEngine):
             return audio_to_wav_bytes(audio, int(sample_rate))
 
         t0 = time.monotonic()
-        loop = asyncio.get_running_loop()
         try:
-            result = await loop.run_in_executor(self._executor, _synthesize_sync)
+            result = await self._run_cancellable(
+                lambda flag: lambda: _synthesize_sync(flag), cancel_event
+            )
         finally:
             if _ref_tmp is not None:
                 with contextlib.suppress(OSError):

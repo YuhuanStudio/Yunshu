@@ -41,3 +41,25 @@ def test_no_gateway_module_reaches_for_the_mlx_executor():
         if "get_mlx_executor" in p.read_text()
     ]
     assert not bad, bad
+
+
+def test_only_engine_less_gateway_code_uses_the_bare_executor():
+    """Work on a served model goes through the owning engine's run_on_mlx (its in-flight count covers the
+    call, so an unload cannot race it). The bare run_on_mlx stays only where no resident engine owns the work:
+    loading a model, the realtime Silero VAD, the cross-engine cache snapshot / idle-gated clear, and the
+    engine-less fallback of embedding_backend.engine_run_on_mlx."""
+    allowed = {
+        "embedding_backend.py",
+        "realtime/executor.py",
+        "routers/models.py",
+        "routers/yunshu/cache.py",
+    }
+    import re
+
+    bare = re.compile(r"mlx_executor import (?:\(\s*)?run_on_mlx")
+    bad = [
+        str(p.relative_to(GATEWAY))
+        for p in GATEWAY.rglob("*.py")
+        if bare.search(p.read_text()) and str(p.relative_to(GATEWAY)) not in allowed
+    ]
+    assert not bad, bad

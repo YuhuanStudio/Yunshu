@@ -13,10 +13,29 @@ from __future__ import annotations
 import asyncio
 import gc
 import logging
+import threading
+from typing import Protocol, runtime_checkable
 
 from .active_tracking import ActiveRequestMixin
 
 logger = logging.getLogger(__name__)
+
+
+@runtime_checkable
+class ResidentModel(Protocol):
+    """What the ModelManager needs from any engine it keeps resident: load, release, and an honest
+    "is a request in flight" probe (a non-forced unload and LRU eviction only act on an engine that
+    proves idle). ``Engine``, ``DecisionEngine`` and every ``ModalityEngine`` satisfy it; it is the
+    contract, not a base class (``ModalityEngine`` stays lifecycle only and never grows a ``run()``)."""
+
+    @property
+    def is_loaded(self) -> bool: ...
+
+    async def start(self) -> None: ...
+
+    async def stop(self) -> None: ...
+
+    def has_active_requests(self) -> bool: ...
 
 
 class ModalityEngine(ActiveRequestMixin):
@@ -58,6 +77,35 @@ class ModalityEngine(ActiveRequestMixin):
 
     async def _release_async(self) -> None:
         self._release()
+
+    async def _run_cancellable(self, make_sync, cancel_event=None):
+        """Run a sync closure on the executor so it can be abandoned: the one cancel contract of the
+        non-LLM engines. ``make_sync(cancel_flag)`` returns the 0-arg callable to run; the callable polls
+        ``cancel_flag.is_set()`` at its own quantum (a diffusion step, a TTS chunk) and raises
+        ``asyncio.CancelledError`` to stop. The flag is set when ``cancel_event`` (a client disconnect) is
+        set, early or late, and when the awaiting task itself is cancelled (executor work cannot be killed by
+        ``task.cancel``; a closure still queued behind other work is dropped before it starts)."""
+        _cancel = threading.Event()
+        if cancel_event is not None and cancel_event.is_set():
+            _cancel.set()
+
+        async def _watch():
+            while not _cancel.is_set():
+                if cancel_event.is_set():
+                    _cancel.set()
+                    return
+                await asyncio.sleep(0.02)
+
+        loop = asyncio.get_running_loop()
+        watcher = loop.create_task(_watch()) if cancel_event is not None else None
+        try:
+            return await loop.run_in_executor(self._executor, make_sync(_cancel))
+        except asyncio.CancelledError:
+            _cancel.set()
+            raise
+        finally:
+            if watcher is not None:
+                watcher.cancel()
 
     async def start(self) -> None:
         """Load the model (idempotent). A failed load releases whatever it had built."""

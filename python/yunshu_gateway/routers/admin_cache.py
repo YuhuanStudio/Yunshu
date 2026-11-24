@@ -19,8 +19,6 @@ from typing import TYPE_CHECKING, Any, Literal
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
-from yunshu_engine.mlx_executor import run_on_mlx
-
 from ..auth_guard import check_permission as _check_permission
 
 if TYPE_CHECKING:
@@ -96,7 +94,7 @@ async def clear_apc_tiers(
     for model_id, eng in targets:
         for tier in tiers:
             # On the MLX thread, like every other owner of those buffers.
-            res = await run_on_mlx(eng.apc_clear, tier)
+            res = await eng.run_on_mlx(eng.apc_clear, tier)
             if res is not None:
                 results.append({"model": model_id, **res})
     return {

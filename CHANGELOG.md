@@ -124,6 +124,7 @@ patch release collects them.
 
 ### Changed
 
+- The load-time memory check reserves KV headroom (25% of the weights) only for models that decode with a KV cache (LLM, VLM, speech-to-speech, OCR), read from one `ModelType.needs_kv` instead of a hard-coded TTS / ASR exemption in three places. Image, embedding, rerank, classifier and decision models were admitted with a reserve they never use; their fit check and the console impact preview now need 20% less. LLM numbers do not change.
 - Chat streaming with reasoning, tool calls and logprobs together sends a reasoning delta in the same chunk as its own token's logprobs (12 chunks instead of 13); content, logprobs, tool call and usage are unchanged. This is what the other streaming paths already did.
 - `yunshu eval` runs through the server's `/v1/evals` runner (one eval implementation): the CLI keeps the datasets and
   prompts and creates an eval with the new x-yunshu grader `yunshu.answer_match` (choice letter, last number, any-of

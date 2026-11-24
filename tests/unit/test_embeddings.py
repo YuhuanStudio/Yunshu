@@ -196,7 +196,7 @@ class TestEmbeddingGeneration:
 
     async def test_engine_with_embed_method(self):
         """Should use engine.embed() if available."""
-        engine = MagicMock()
+        engine = MagicMock(spec=["embed"])
         expected = [[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]]
         engine.embed.return_value = expected
 
@@ -212,7 +212,7 @@ class TestEmbeddingGeneration:
 
     async def test_empty_text_list(self):
         """Should handle empty input gracefully."""
-        engine = MagicMock()
+        engine = MagicMock(spec=["embed"])
         engine.embed.return_value = []
         result = await _generate_embeddings(engine, [])
         assert result == []

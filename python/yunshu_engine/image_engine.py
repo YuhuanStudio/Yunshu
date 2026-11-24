@@ -602,42 +602,6 @@ class ImageGenEngine(ModalityEngine):
         logger.info(f"Image variation: {elapsed:.2f}s, prompt='{gen_prompt[:50]}...'")
         return [png_bytes]
 
-    async def _run_cancellable(self, make_sync, cancel_event):
-        """Run a diffusion sync closure in the MLX executor while honoring
-        cancel_event. Covers controlnet/inpaint/depth-guided — without this, a client
-        disconnect there ran all `n` diffusions to completion, head-of-line-blocking the
-        serial executor. Mirror cancel_event into a thread-safe flag (executor work can't
-        be killed by task.cancel), spawn a watcher to propagate a LATE disconnect, and
-        pass the flag to the pipeline via make_sync.
-
-        make_sync(cancel_flag) must return the 0-arg sync callable that threads cancel_flag
-        into its denoise loop (which polls cancel_flag.is_set() per step)."""
-        _cancel = threading.Event()
-        if (
-            cancel_event is not None
-            and getattr(cancel_event, "is_set", None)
-            and cancel_event.is_set()
-        ):
-            _cancel.set()
-
-        async def _watch():
-            try:
-                while cancel_event is not None and not _cancel.is_set():
-                    if cancel_event.is_set():
-                        _cancel.set()
-                        return
-                    await asyncio.sleep(0.02)
-            except asyncio.CancelledError:
-                pass
-
-        loop = asyncio.get_running_loop()
-        _watcher = loop.create_task(_watch()) if cancel_event is not None else None
-        try:
-            return await loop.run_in_executor(self._executor, make_sync(_cancel))
-        finally:
-            if _watcher is not None:
-                _watcher.cancel()
-
     @tracks_active
     async def generate_controlled_image(
         self,
@@ -763,30 +727,7 @@ class ImageGenEngine(ModalityEngine):
 
                 sigmas = self._resolve_sigmas(num_inference_steps, width, height)
 
-                for t in range(num_inference_steps):
-                    # Check cancel before each expensive diffusion step (thread-safe)
-                    if _cancel.is_set():
-                        logger.info(
-                            "Image stream cancelled at step %d/%d",
-                            t + 1,
-                            num_inference_steps,
-                        )
-                        with contextlib.suppress(_queue_mod.Full):
-                            _thread_queue.put_nowait(None)
-                        return
-
-                    sigma_t = sigmas[t].reshape((1,))
-                    timestep = mx.ones_like(sigma_t) - sigma_t
-                    noise_pred = self._transformer(
-                        x=latents,
-                        timestep=timestep,
-                        sigmas=sigmas,
-                        cap_feats=cap_feats,
-                    )
-                    dt = sigmas[t + 1] - sigmas[t]
-                    latents = latents + noise_pred * dt
-                    mx.eval(latents)
-
+                def _preview(latents, t):
                     progress = (t + 1) / num_inference_steps
                     step_num = t + 1
 
@@ -810,7 +751,21 @@ class ImageGenEngine(ModalityEngine):
                         logger.warning(
                             "Image stream queue full — dropping preview chunk"
                         )
-                        continue
+
+                try:
+                    latents = self._denoise(
+                        latents,
+                        sigmas,
+                        cap_feats,
+                        num_inference_steps,
+                        cancel_flag=_cancel,
+                        on_step=_preview,
+                    )
+                except asyncio.CancelledError:
+                    logger.info("Image stream cancelled")
+                    with contextlib.suppress(_queue_mod.Full):
+                        _thread_queue.put_nowait(None)
+                    return
 
                 # Final decode
                 image = _decode(latents)
@@ -960,6 +915,48 @@ class ImageGenEngine(ModalityEngine):
         mx.eval(cap_feats)
         return cap_feats
 
+    def _denoise(
+        self,
+        latents,
+        sigmas,
+        cap_feats,
+        num_steps: int,
+        *,
+        start_step: int = 0,
+        cancel_flag=None,
+        after_step=None,
+        on_step=None,
+        **transformer_kwargs,
+    ):
+        """The one flow-matching Euler step loop shared by text-to-image, img2img, inpaint,
+        ControlNet and the preview stream (they differ only in the start latents, the
+        start step and these hooks). `cancel_flag` is checked before every step and raises
+        CancelledError (executor work cannot be killed by task.cancel; this flag is the
+        only way to stop it). `after_step(denoised, t)` may rewrite the advanced latents
+        (inpaint's RePaint composite). `on_step(latents, t)` runs after the step is
+        evaluated (stream previews). Extra kwargs go to the transformer (controlnet)."""
+        for t in range(start_step, num_steps):
+            if cancel_flag is not None and cancel_flag.is_set():
+                raise asyncio.CancelledError("image generation cancelled")
+            sigma_t = sigmas[t].reshape((1,))
+            timestep = mx.ones_like(sigma_t) - sigma_t
+            noise_pred = self._transformer(
+                x=latents,
+                timestep=timestep,
+                sigmas=sigmas,
+                cap_feats=cap_feats,
+                **transformer_kwargs,
+            )
+            # Euler step: x_{t+1} = x_t + (sigma_{t+1} - sigma_t) * noise
+            dt = sigmas[t + 1] - sigmas[t]
+            latents = latents + noise_pred * dt
+            if after_step is not None:
+                latents = after_step(latents, t)
+            mx.eval(latents)
+            if on_step is not None:
+                on_step(latents, t)
+        return latents
+
     def _run_pipeline(
         self,
         prompt,
@@ -988,28 +985,16 @@ class ImageGenEngine(ModalityEngine):
         sigmas = self._resolve_sigmas(num_steps, width, height)
 
         # 5. Denoising loop
-
-        for t in range(num_steps):
-            if cancel_flag is not None and cancel_flag.is_set():
-                raise asyncio.CancelledError("image generation cancelled")
-            sigma_t = sigmas[t].reshape((1,))
-            timestep = mx.ones_like(sigma_t) - sigma_t
-
-            noise_pred = self._transformer(
-                x=latents,
-                timestep=timestep,
-                sigmas=sigmas,
-                cap_feats=cap_feats,
-                controlnet=controlnet,
-                control_image=control_context,
-                control_scale=control_scale,
-            )
-
-            # Euler step: x_{t+1} = x_t + (sigma_{t+1} - sigma_t) * noise
-            dt = sigmas[t + 1] - sigmas[t]
-            latents = latents + noise_pred * dt
-            mx.eval(latents)
-            logger.debug(f"Step {t + 1}/{num_steps}: sigma={float(sigmas[t]):.4f}")
+        latents = self._denoise(
+            latents,
+            sigmas,
+            cap_feats,
+            num_steps,
+            cancel_flag=cancel_flag,
+            controlnet=controlnet,
+            control_image=control_context,
+            control_scale=control_scale,
+        )
 
         # 6. VAE decode (auto-tile for large images to reduce peak memory)
         if width * height > 1024 * 1024:
@@ -1147,29 +1132,14 @@ class ImageGenEngine(ModalityEngine):
         mx.eval(latents)
 
         # 6. Partial denoising loop (from start_step to num_steps)
-        for t in range(start_step, num_steps):
-            # Abort the in-flight diffusion on client disconnect instead of
-            # wasting the rest of the GPU work (executor work can't be killed by
-            # task.cancel; this thread-safe flag is the only way to stop it).
-            if cancel_flag is not None and cancel_flag.is_set():
-                raise asyncio.CancelledError("image generation cancelled")
-            sigma_t = sigmas[t].reshape((1,))
-            timestep = mx.ones_like(sigma_t) - sigma_t
-
-            noise_pred = self._transformer(
-                x=latents,
-                timestep=timestep,
-                sigmas=sigmas,
-                cap_feats=cap_feats,
-            )
-
-            # Euler step
-            dt = sigmas[t + 1] - sigmas[t]
-            latents = latents + noise_pred * dt
-            mx.eval(latents)
-            logger.debug(
-                f"img2img step {t + 1}/{num_steps}: sigma={float(sigmas[t]):.4f}"
-            )
+        latents = self._denoise(
+            latents,
+            sigmas,
+            cap_feats,
+            num_steps,
+            start_step=start_step,
+            cancel_flag=cancel_flag,
+        )
         # 7. VAE decode (auto-tile for large images)
         if width * height > 1024 * 1024:
             image = self._vae.decode_tiled(latents, tile_size_px=512, overlap_px=64)
@@ -1307,35 +1277,27 @@ class ImageGenEngine(ModalityEngine):
         cap_feats = self._encode_prompt(prompt)
 
         # 7. Masked denoising loop
-        for t in range(start_step, num_steps):
-            if cancel_flag is not None and cancel_flag.is_set():
-                raise asyncio.CancelledError("image generation cancelled")
-            sigma_t = sigmas[t].reshape((1,))
-            timestep = mx.ones_like(sigma_t) - sigma_t
-
-            noise_pred = self._transformer(
-                x=latents,
-                timestep=timestep,
-                sigmas=sigmas,
-                cap_feats=cap_feats,
-            )
-
-            # Euler step → latents now advanced to sigma_{t+1}
-            dt = sigmas[t + 1] - sigmas[t]
-            denoised = latents + noise_pred * dt
-
+        def _repaint(denoised, t):
             # RePaint composite: re-noise the KEPT region to the CURRENT step's noise
             # level (sigma_{t+1}) before blending, so the model's context is on-manifold
             # for the timestep it was told. The old code kept the previous latents for
-            # the kept region — which, since that region is never denoised, froze it at
-            # the CLEAN (sigma≈0) VAE encoding while the loop ran at high sigma → the
-            # kept context was off-distribution every step → boundary seams (worst at
-            # early high-sigma steps). At the final step sigma_{t+1}=0 so the kept region
-            # ends fully clean, matching the source exactly.
+            # the kept region (clean, sigma~0) while the loop ran at high sigma, which
+            # was off-distribution every step and left boundary seams (worst at the
+            # early high-sigma steps). At the final step sigma_{t+1}=0 so the kept
+            # region ends fully clean, matching the source exactly.
             sigma_next = sigmas[t + 1]
             known_at_sigma = (1 - sigma_next) * known_latents_4d + sigma_next * noise
-            latents = (1 - mask_4d) * known_at_sigma + mask_4d * denoised
-            mx.eval(latents)
+            return (1 - mask_4d) * known_at_sigma + mask_4d * denoised
+
+        latents = self._denoise(
+            latents,
+            sigmas,
+            cap_feats,
+            num_steps,
+            start_step=start_step,
+            cancel_flag=cancel_flag,
+            after_step=_repaint,
+        )
         # 8. VAE decode (auto-tile for large images)
         if width * height > 1024 * 1024:
             image = self._vae.decode_tiled(latents, tile_size_px=512, overlap_px=64)
