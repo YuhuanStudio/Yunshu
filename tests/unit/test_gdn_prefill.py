@@ -12,6 +12,18 @@ from yunshu_engine.blocks.gdn_window import GDNWindowRecurrence  # noqa: E402
 from yunshu_engine.kernels import gdn_prefill  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _no_stale_gdn_records(monkeypatch):
+    """A test that installs the split hooks over a FAKE ``_causal_conv1d_decode`` (monkeypatched) leaves the kernel's PatchSet holding the
+    fake as "the value to restore"; the next uninstall / restore_all in that worker puts the fake string-returning function back on the real
+    mlx_vlm class ('Invalid type str received in array initialization' in every later GatedDeltaNet decode). This fixture depends on
+    ``monkeypatch`` so it is torn down first: the records are restored while the fake is still the class value, then monkeypatch puts the real
+    one back."""
+    yield
+    gdn_prefill._PATCHES.restore()
+    gdn_prefill._STATE["installed"] = False
+
+
 @pytest.fixture
 def patched(monkeypatch):
     calls = []

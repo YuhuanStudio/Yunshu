@@ -45,6 +45,69 @@ def _tiny_fixture_models_are_silu(request, monkeypatch):
     monkeypatch.setattr(probe, "_gate_activation", lambda cfg: real(cfg) or "silu")
 
 
+def _fake_originals() -> dict[str, list[str]]:
+    """Registered PatchSets that still hold, as "the value to restore", a callable defined outside mlx / yunshu_engine (a test's fake
+    that was monkeypatched onto the class the kernel then patched over): module name -> ["Class.attr (fake from tests.x)", ...]."""
+    import sys
+
+    registry = sys.modules.get("yunshu_engine.kernels.install_registry")
+    out: dict[str, list[str]] = {}
+    if registry is None:
+        return out
+    for name, entry in registry._ENTRIES.items():
+        patches = entry.patches
+        for target, attr, old in list(getattr(patches, "_saved", ())):
+            owner = getattr(old, "__module__", None)
+            if callable(old) and isinstance(owner, str) and not owner.startswith(("mlx", "yunshu_engine", "builtins", "transformers")):
+                out.setdefault(name, []).append(f"{getattr(target, '__name__', target)}.{attr} (from {owner})")
+    return out
+
+
+@pytest.fixture(autouse=True)
+def _kernel_patchsets_restore_before_monkeypatch_undo(monkeypatch):
+    """Depends on ``monkeypatch`` so it is torn down FIRST: a kernel PatchSet that saved a monkeypatched fake as "the value to restore" is
+    uninstalled while the fake is still the class value (so the fake goes back), and monkeypatch then puts the real one back. The other order
+    leaves the fake on the real upstream class after the next uninstall / restore_all in the worker."""
+    yield
+    import sys
+
+    registry = sys.modules.get("yunshu_engine.kernels.install_registry")
+    if registry is None:
+        return
+    for name in list(_fake_originals()):
+        registry._ENTRIES[name].uninstall()
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_teardown(item, nextitem):
+    """After every fixture of a test is torn down, no kernel PatchSet may hold a TEST's fake as "the value to restore" (a test that monkeypatches
+    an upstream method with a fake and then installs a kernel over it, and ends without uninstalling, leaves the fake in the PatchSet: the
+    next uninstall / restore_all in the worker puts it back on the real upstream class: the dflash / qsa 'Invalid type str received in array
+    initialization' failures, and the attn_prefill sdpa leak before it). The leaking test fails by name and the PatchSet is restored so the next
+    test starts clean. Also: no fake ``_causal_conv1d_decode`` may stay on the real Qwen3.5 GatedDeltaNet class."""
+    import sys
+
+    result = yield
+    problems = []
+    fakes = _fake_originals()
+    if fakes:
+        registry = sys.modules["yunshu_engine.kernels.install_registry"]
+        for name in fakes:
+            try:
+                registry._ENTRIES[name].patches._saved.clear()  # the saved originals are fakes: dropping them is the only clean undo
+            except Exception as exc:
+                problems.append(f"{name}: could not drop leaked records: {exc}")
+        problems.append(f"{item.nodeid} left a kernel PatchSet holding a test fake as the value to restore: {fakes}")
+    mod = sys.modules.get("mlx_vlm.models.qwen3_5.language")
+    fn = getattr(getattr(mod, "Qwen3_5GatedDeltaNet", None), "_causal_conv1d_decode", None)
+    if fn is not None:
+        name = getattr(fn, "__module__", "") or ""
+        if not name.startswith(("mlx_vlm", "yunshu_engine")):
+            problems.append(f"{item.nodeid} left a fake _causal_conv1d_decode on Qwen3_5GatedDeltaNet ({name!r})")
+    assert not problems, "; ".join(problems)
+    return result
+
+
 @pytest.fixture
 def real_activation_probe():
     """Marker fixture: run with the probe as shipped (no SiLU default for fixtures)."""
