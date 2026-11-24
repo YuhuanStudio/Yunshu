@@ -74,6 +74,7 @@ from ..wire.request import (
     validate_logit_bias,
 )
 from ..x_yunshu import apply_keep_alive
+from ._api_common import record_metrics as _record_metrics
 
 if TYPE_CHECKING:
     from ..registry import EngineRegistry
@@ -211,23 +212,6 @@ async def _try_execute_mcp_tools(
 
 router = APIRouter(tags=["chat"])
 
-
-def _record_metrics(prompt_tokens: int, completion_tokens: int) -> None:
-    """Record token counts to metrics middleware.
-
-    Does NOT call ServerMetrics.record_request_complete — the engine
-    already records it (Engine) with the FULL detail (cached_tokens, prefill/generation durations,
-    model_id). The old duplicate call here (prompt/completion only, model_id="",
-    durations=0) DOUBLED total_requests/prompt/completion in the billing-feeding totals and
-    halved cache_efficiency_pct / throughput (doubled tokens, single-counted durations).
-    """
-    try:
-        from ..middleware.metrics import get_metrics
-
-        get_metrics().record_tokens(prompt_tokens, completion_tokens)
-        get_metrics().record_inference()
-    except Exception:
-        logger.debug("metrics recording failed", exc_info=True)
 
 
 def _apply_lora_adapter(engine, adapter_id: str | None) -> str | None:
@@ -747,25 +731,6 @@ def _is_safe_image_url(url: str) -> bool:
     return True
 
 
-def _extract_image_refs(messages: list[dict]) -> list[dict] | None:
-    """Extract lightweight image references from messages.
-
-    Returns raw image reference dicts (URLs or base64 data) without
-    downloading, so the scheduler and dedup layers can hash them.
-    """
-    refs = []
-    for msg in messages:
-        content = msg.get("content", "")
-        if isinstance(content, list):
-            for part in content:
-                if isinstance(part, dict) and part.get("type") in (
-                    "image_url",
-                    "image",
-                    "image_data",
-                ):
-                    refs.append(part)
-    return refs if refs else None
-
 
 def _has_audio(messages: list[dict]) -> bool:
     """Check if any message contains audio content."""
@@ -1054,90 +1019,6 @@ def _lp_bytes(entry: dict, decoded: str, tokenizer) -> list[int]:
             pass
     return list(decoded.encode("utf-8")) if decoded else []
 
-
-def _format_logprobs(
-    raw_logprobs: Any,
-    tokenizer: Any,
-    top_logprobs: int | None = None,
-) -> dict | None:
-    """Format logprobs from engine output into OpenAI Chat Completions format.
-
-    OpenAI returns logprobs as:
-    {"content": [{"token": "...", "logprob": -1.23, "top_logprobs": [{"token": "...", "logprob": -0.5}, ...]}]}
-    """
-    if raw_logprobs is None:
-        return None
-    # The engine-loop path can hand back a raw mx.array (not the per-token
-    # dict list this formatter expects). `not <multi-element array>` raises
-    # ValueError, so guard on type/length instead of truthiness, and skip
-    # non-list formats safely (no logprobs rather than a 500).
-    if not isinstance(raw_logprobs, (list, tuple)):
-        return None
-    if len(raw_logprobs) == 0:
-        return None
-
-    entries = []
-    if isinstance(raw_logprobs, (list, tuple)):
-        for lp in raw_logprobs:
-            if isinstance(lp, dict):
-                token_str = lp.get("token", "")
-                if not token_str and tokenizer and "token_id" in lp:
-                    try:
-                        token_str = tokenizer.decode([lp["token_id"]])
-                    except Exception:
-                        token_str = str(lp["token_id"])
-                # Decode top_logprobs with bytes field
-                raw_top = lp.get("top_logprobs", [])
-                if top_logprobs is not None and top_logprobs > 0:
-                    raw_top = raw_top[:top_logprobs]
-                decoded_top = []
-                for tlp in raw_top:
-                    if isinstance(tlp, dict):
-                        # Grammar masks can leave fewer than k possible tokens.
-                        # Impossible candidates are not JSON numeric values.
-                        if not math.isfinite(tlp.get("logprob", 0.0)):
-                            continue
-                        tlp_token = tlp.get("token", "")
-                        if not tlp_token and tokenizer and "token_id" in tlp:
-                            with contextlib.suppress(Exception):
-                                tlp_token = tokenizer.decode([tlp["token_id"]])
-                        decoded_top.append(
-                            {
-                                "token": tlp_token,
-                                "logprob": tlp.get("logprob", 0.0),
-                                "bytes": _lp_bytes(tlp, tlp_token, tokenizer),
-                            }
-                        )
-                    else:
-                        decoded_top.append(tlp)
-                entries.append(
-                    {
-                        **(
-                            {"token_id": lp["token_id"]}
-                            if settings.get_bool("YUNSHU_REPLAY_TOKEN_IDS")
-                            and "token_id" in lp
-                            else {}
-                        ),
-                        "token": token_str,
-                        "logprob": lp.get("logprob", 0.0),
-                        "bytes": _lp_bytes(lp, token_str, tokenizer),
-                        "top_logprobs": decoded_top,
-                    }
-                )
-            elif isinstance(lp, (int, float)) and not isinstance(lp, bool):
-                entries.append(
-                    {
-                        "token": "",
-                        "logprob": float(lp),
-                        "bytes": [],
-                        "top_logprobs": [],
-                    }
-                )
-
-    if not entries:
-        return None
-
-    return {"content": entries}
 
 
 def _per_choice_seed(user_seed: int | None, idx: int) -> int:
@@ -2407,45 +2288,6 @@ async def _stream_vlm_response(
                 )  # already incl. reasoning
 
 
-def _format_tool_call_chunk_multi(
-    completion_id: str,
-    model: str,
-    choice_index: int,
-    tc,
-    tc_index: int,
-    include_role: bool = False,
-) -> str:
-    """Format a tool_call as an OpenAI streaming chunk for a specific choice index."""
-    delta: dict[str, Any] = {}
-    if include_role:
-        delta["role"] = "assistant"
-    delta["content"] = None
-    delta["tool_calls"] = [
-        {
-            "index": tc_index,
-            "id": tc.id,
-            "type": "function",
-            "function": {
-                "name": tc.name,
-                "arguments": tc.arguments,
-            },
-        }
-    ]
-    chunk = {
-        "id": completion_id,
-        "object": "chat.completion.chunk",
-        "created": int(time.time()),
-        "model": model,
-        "choices": [
-            {
-                "index": choice_index,
-                "delta": delta,
-                "finish_reason": None,
-            }
-        ],
-    }
-    return f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
-
 
 def _format_tool_call_start_chunk(
     completion_id: str,
@@ -2595,7 +2437,7 @@ def _format_chat_logprobs(
             except Exception:
                 token_str = str(lp_entry["token_id"])
         raw_top = lp_entry.get("top_logprobs", [])
-        # Apply truncation consistent with _format_logprobs (non-streaming path)
+        # Apply truncation same as the non-streaming path
         if top_logprobs is not None and top_logprobs > 0:
             raw_top = raw_top[:top_logprobs]
         decoded_top = []

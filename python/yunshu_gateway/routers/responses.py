@@ -48,8 +48,8 @@ from ..usage_shapes import responses_usage
 from ..wire.errors import openai_error
 from ..wire.parsers.responses import parse as _parse_responses
 from ..wire.pipeline import OutputEvents
-from ..wire.rounds import Round, RoundMeta
 from ..wire.request import to_engine_kwargs
+from ..wire.rounds import Round, RoundMeta
 
 logger = logging.getLogger(__name__)
 
@@ -533,13 +533,13 @@ from ..wire.encoders.responses import (
     format_responses_text_done,
     to_sse,
 )
+from ._api_common import record_metrics as _record_metrics
 from .chat import (
     _format_chat_logprobs,
     _normalize_finish_reason,
     _normalized_logit_bias,
     _parse_response_format,
     _per_choice_seed,
-    _record_metrics,
 )
 from .tokenize import default_thinking_kwargs, prepared_messages
 
@@ -1507,15 +1507,6 @@ async def _prewarm_response(req: ResponsesRequest, request: Request):
 
     return StreamingResponse(gen(), media_type="text/event-stream")
 
-
-def _engine_templates_itself(engine) -> bool:
-    """Engine (every mlx-vlm model, the 27B included) applies its own chat template,
-    family adapter and native tool rendering to the message list. Handing it a string that
-    this router already templated wraps the whole ChatML transcript in a user message, and
-    the model then reads a chat log inside a user turn."""
-    from yunshu_engine.engine import Engine
-
-    return isinstance(engine, Engine)
 
 
 def _enforce_tool_choice(req: ResponsesRequest, calls: list[dict]) -> list[dict]:

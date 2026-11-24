@@ -34,6 +34,7 @@ from ..wire.errors import openai_error, openai_error_sse
 from ..wire.parsers.completions import parse as _parse_completions
 from ..wire.pipeline import OutputEvents
 from ..wire.request import to_engine_kwargs, validate_logit_bias
+from ._api_common import record_metrics as _record_metrics
 from .chat import (
     _apply_lora_adapter,
     _normalize_finish_reason,
@@ -121,21 +122,6 @@ def _normalize_prompts(prompt, tokenizer) -> list[str]:
         return out
     return [str(prompt)]
 
-
-def _record_metrics(prompt_tokens: int, completion_tokens: int) -> None:
-    """Record token counts to metrics middleware for completions.
-
-    Does NOT call ServerMetrics.record_request_complete — the engine
-    already records that with full detail; the old duplicate here doubled the
-    billing-feeding totals (see chat.py _record_metrics).
-    """
-    try:
-        from ..middleware.metrics import get_metrics
-
-        get_metrics().record_tokens(prompt_tokens, completion_tokens)
-        get_metrics().record_inference()
-    except Exception:
-        logger.debug("metrics recording failed", exc_info=True)
 
 
 class StreamOptions(BaseModel):

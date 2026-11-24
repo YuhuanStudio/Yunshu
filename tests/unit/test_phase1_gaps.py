@@ -203,15 +203,3 @@ class TestStreamFormattersStillWork:
 
         assert format_openai_done() == "data: [DONE]\n\n"
 
-    def test_non_stream_unchanged(self):
-        from yunshu_gateway.streaming import format_openai_non_stream
-
-        resp = format_openai_non_stream(
-            completion_id="chatcmpl-1",
-            model="test",
-            content="Hello",
-            prompt_tokens=5,
-            completion_tokens=1,
-        )
-        assert resp["choices"][0]["message"]["content"] == "Hello"
-        assert resp["usage"]["total_tokens"] == 6

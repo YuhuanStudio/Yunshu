@@ -17,9 +17,6 @@ from yunshu_gateway.wire.parsers.openai_messages import (
     ToolDefinition,
     ToolFunction,
 )
-from yunshu_gateway.streaming import (
-    format_openai_non_stream,
-)
 
 
 class TestInjectToolSystemPrompt:
@@ -134,87 +131,6 @@ class TestInjectToolSystemPrompt:
 # ── format_openai_non_stream with tool_calls ──
 
 
-class TestOpenAIResponseWithToolCalls:
-    def test_response_with_tool_calls(self):
-        resp = format_openai_non_stream(
-            completion_id="chatcmpl-123",
-            model="test",
-            content=None,
-            prompt_tokens=10,
-            completion_tokens=20,
-            finish_reason="stop",
-            tool_calls=[{"name": "get_weather", "arguments": '{"city": "SF"}'}],
-        )
-        assert resp["choices"][0]["finish_reason"] == "tool_calls"
-        tc = resp["choices"][0]["message"]["tool_calls"][0]
-        assert tc["type"] == "function"
-        assert tc["function"]["name"] == "get_weather"
-        assert tc["function"]["arguments"] == '{"city": "SF"}'
-        assert tc["id"].startswith("call_")
-
-    def test_response_without_tool_calls(self):
-        resp = format_openai_non_stream(
-            completion_id="chatcmpl-123",
-            model="test",
-            content="Hello!",
-            prompt_tokens=10,
-            completion_tokens=5,
-            finish_reason="stop",
-        )
-        assert resp["choices"][0]["finish_reason"] == "stop"
-        assert "tool_calls" not in resp["choices"][0]["message"]
-
-    def test_multiple_tool_calls(self):
-        resp = format_openai_non_stream(
-            completion_id="chatcmpl-123",
-            model="test",
-            content=None,
-            prompt_tokens=5,
-            completion_tokens=10,
-            tool_calls=[
-                {"name": "fn1", "arguments": '{"a": 1}'},
-                {"name": "fn2", "arguments": '{"b": 2}'},
-            ],
-        )
-        tcs = resp["choices"][0]["message"]["tool_calls"]
-        assert len(tcs) == 2
-        assert tcs[0]["function"]["name"] == "fn1"
-        assert tcs[1]["function"]["name"] == "fn2"
-        assert tcs[0]["id"] != tcs[1]["id"]
-
-    def test_tool_call_ids_format(self):
-        resp = format_openai_non_stream(
-            completion_id="chatcmpl-abc",
-            model="test",
-            content=None,
-            prompt_tokens=5,
-            completion_tokens=10,
-            tool_calls=[{"name": "fn", "arguments": "{}"}],
-        )
-        tc_id = resp["choices"][0]["message"]["tool_calls"][0]["id"]
-        assert tc_id.startswith("call_")
-
-    def test_content_null_with_tool_calls(self):
-        resp = format_openai_non_stream(
-            completion_id="chatcmpl-123",
-            model="test",
-            content=None,
-            prompt_tokens=5,
-            completion_tokens=10,
-            tool_calls=[{"name": "fn", "arguments": "{}"}],
-        )
-        assert resp["choices"][0]["message"]["content"] is None
-
-    def test_usage_correct(self):
-        resp = format_openai_non_stream(
-            completion_id="chatcmpl-123",
-            model="test",
-            content="hi",
-            prompt_tokens=100,
-            completion_tokens=50,
-            tool_calls=[{"name": "fn", "arguments": "{}"}],
-        )
-        assert resp["usage"]["total_tokens"] == 150
 
 
 # ── ChatCompletionRequest tool_choice parsing ──

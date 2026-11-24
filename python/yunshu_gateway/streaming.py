@@ -1,11 +1,10 @@
 # Upstream (inspired): vllm-project/vllm (Apache-2.0) tests/entrypoints/openai/responses/test_streaming_events.py @ 68088ed
-"""Yunshu Production Streaming — SSE keepalive, disconnect guard, thinking parser.
+"""Yunshu Production Streaming — SSE keepalive, disconnect guard.
 
 Production-grade streaming implementation:
 - _with_sse_keepalive (prevents client timeout during long prefill)
 - _run_with_disconnect_guard (cancels on client disconnect)
 - _safe_anext (prevents StopAsyncIteration through asyncio.Task)
-- ThinkingParser (separates reasoning from visible output)
 - mlx-lm's NaiveStreamingDetokenizer (correct incremental UTF-8)
 
 Key design decisions:
@@ -23,7 +22,6 @@ import json
 import logging
 import re
 import time
-import uuid
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -31,7 +29,6 @@ import anyio
 from starlette.responses import StreamingResponse
 
 from yunshu_engine import settings
-from yunshu_engine.tool_arguments import arguments_json
 
 from .middleware.disconnect import client_disconnected
 from .usage_shapes import openai_usage
@@ -265,193 +262,6 @@ async def run_with_disconnect_guard(
 
 # ── Thinking Parser ──
 
-
-class ThinkingParser:
-    """Separates thinking/reasoning content from visible output.
-
-    For models that use <think/>...</think/> tags (DeepSeek-R1, Qwen3, etc.),
-    this parser routes:
-    - Content inside <think/> → thinking field (not shown to user by default)
-    - Content outside → visible text field
-
-    Supports ALL common tag variants that models actually emit:
-      <think/>, <think >, <think\\>, <think\\n>, </think/>, </think >, etc.
-    Plus the most common format: plain <think...> and </think...> (without
-    self-closing slash), consistent with extract_thinking()'s regex pattern
-    ``<think\\s*/?\\s*>``.
-
-    Full streaming support.
-    """
-
-    # All known literal opening tag variants (models emit these interchangeably).
-    # The regex-based finder also handles the generic <think...> and </think...>.
-    THINK_STARTS = ("<think/>", "<think >", "<think\\>")
-    THINK_ENDS = ("</think/>", "</think >", "</think\\>")
-
-    # Regex patterns for generic tag matching — same grammar as extract_thinking().
-    _OPEN_RE = re.compile(r"<think\s*/?\s*>")
-    _CLOSE_RE = re.compile(r"</think\s*/?\s*>")
-
-    def __init__(self):
-        self.buffer = ""
-        self.in_thinking = False
-        self.thinking_text = ""
-        self.visible_text = ""
-
-    def _find_tag_start(self, buf: str) -> tuple[int, int]:
-        """Find the earliest opening think tag in buf.
-
-        Returns (position, tag_length) or (-1, 0) if not found.
-        Uses regex to support all variants including plain <think...>.
-        """
-        m = self._OPEN_RE.search(buf)
-        if m:
-            return m.start(), m.end() - m.start()
-        return -1, 0
-
-    def _find_tag_end(self, buf: str) -> tuple[int, int]:
-        """Find the earliest closing think tag in buf.
-
-        Returns (position, tag_length) or (-1, 0) if not found.
-        Uses regex to support all variants including plain </think...>.
-        """
-        m = self._CLOSE_RE.search(buf)
-        if m:
-            return m.start(), m.end() - m.start()
-        return -1, 0
-
-    # Maximum tag length for _retain_tail buffer retention.
-    # "</think/>" = 9 chars; "</think >" = 9; "</think\\>" = 9;
-    # The regex can match "<think\\n>" = 8; use 10 for safety.
-    _MAX_TAG_LEN = 10
-    _MAX_ACCUMULATOR_SIZE = 1 * 1024 * 1024  # 1 MB per accumulator
-
-    @staticmethod
-    def _is_partial_tag(tail: str, tag_prefix: str) -> bool:
-        """True when ``tail`` can still grow into ``<think\\s*/?\\s*>`` (or the closing form)."""
-        if len(tail) <= len(tag_prefix):
-            return tag_prefix.startswith(tail)
-        if not tail.startswith(tag_prefix):
-            return False
-        return re.fullmatch(r"\s*/?\s*", tail[len(tag_prefix) :]) is not None
-
-    def _retain_tail(self, buf: str) -> tuple[str, str]:
-        """Split buffer into safe-to-emit prefix and potential tag-tail suffix.
-
-        Only considers tags relevant to the current mode:
-        - When not in thinking: only opening tag prefixes (THINK_STARTS + ``<think``)
-        - When in thinking: only closing tag prefixes (THINK_ENDS + ``</think``)
-
-        This prevents unnecessary retention of irrelevant tag prefixes
-        (e.g. retaining ``</thi`` when not in thinking mode).
-        """
-        if not buf:
-            return "", ""
-        # Scan backwards from the end of the buffer to find the longest
-        # suffix that could be the start of a tag.  Everything before
-        # that suffix is safe to emit immediately.
-        tag_prefix = "</think" if self.in_thinking else "<think"
-        # The tag grammar is ``<think\s*/?\s*>``: a tail such as ``<think  `` (any
-        # amount of whitespace / a slash, not yet the ``>``) is a partial tag too,
-        # however the stream is chunked. A partial tag holds exactly one ``<``, at
-        # its start, so only the last ``<`` can begin one.
-        lt = buf.rfind("<")
-        if (
-            lt != -1
-            and len(buf) - lt <= 64
-            and self._is_partial_tag(buf[lt:], tag_prefix)
-        ):
-            return buf[:lt], buf[lt:]
-        for i in range(len(buf) - 1, max(-1, len(buf) - self._MAX_TAG_LEN - 1), -1):
-            tail = buf[i:]
-            # Check if tail could be a prefix of any relevant tag.
-            # The literal THINK_STARTS/THINK_ENDS cover specific variants,
-            # and tag_prefix covers the generic <think...> / </think...>.
-            # only `tag_prefix.startswith(tail)` (tail IS a partial tag
-            # prefix). The old `or tail.startswith(tag_prefix)` over-retained literal
-            # text that merely CONTAINS the prefix (e.g. "<thinker", "<think A>"),
-            # withholding it from the visible stream; complete tags at the tail are
-            # already covered by the THINK_STARTS/ENDS check below.
-            is_tag_prefix = tag_prefix.startswith(tail)
-            if not is_tag_prefix:
-                tags = self.THINK_ENDS if self.in_thinking else self.THINK_STARTS
-                for tag in tags:
-                    if tag.startswith(tail):
-                        is_tag_prefix = True
-                        break
-            if is_tag_prefix:
-                return buf[:i], tail
-        return buf, ""
-
-    def process_chunk(self, chunk: str) -> dict:
-        """Process a text chunk and return structured output."""
-        self.buffer += chunk
-        # Truncate unbounded accumulators to prevent memory growth
-        if len(self.thinking_text) > self._MAX_ACCUMULATOR_SIZE:
-            self.thinking_text = self.thinking_text[-self._MAX_ACCUMULATOR_SIZE // 2 :]
-        if len(self.visible_text) > self._MAX_ACCUMULATOR_SIZE:
-            self.visible_text = self.visible_text[-self._MAX_ACCUMULATOR_SIZE // 2 :]
-        visible_parts = []
-        thinking_parts = []
-
-        while self.buffer:
-            if self.in_thinking:
-                end_idx, end_len = self._find_tag_end(self.buffer)
-                if end_idx != -1:
-                    thinking_parts.append(self.buffer[:end_idx])
-                    self.thinking_text += self.buffer[:end_idx]
-                    self.buffer = self.buffer[end_idx + end_len :]
-                    self.in_thinking = False
-                else:
-                    emit, retain = self._retain_tail(self.buffer)
-                    if emit:
-                        thinking_parts.append(emit)
-                        self.thinking_text += emit
-                    self.buffer = retain
-                    break
-            else:
-                start_idx, start_len = self._find_tag_start(self.buffer)
-                if start_idx != -1:
-                    if start_idx > 0:
-                        visible_parts.append(self.buffer[:start_idx])
-                        self.visible_text += self.buffer[:start_idx]
-                    self.buffer = self.buffer[start_idx + start_len :]
-                    self.in_thinking = True
-                else:
-                    emit, retain = self._retain_tail(self.buffer)
-                    if emit:
-                        visible_parts.append(emit)
-                        self.visible_text += emit
-                    self.buffer = retain
-                    break
-
-        return {
-            "visible": "".join(visible_parts),
-            "thinking": "".join(thinking_parts),
-            "in_thinking": self.in_thinking,
-        }
-
-    def finalize(self) -> dict:
-        """Flush any remaining buffer."""
-        result = ""
-        if self.buffer:
-            if self.in_thinking:
-                self.thinking_text += self.buffer
-                result = self.buffer
-            else:
-                # Check for partial tag at the end — at stream end, any
-                # partial tag is just text, not a real tag marker.
-                emit, retain = self._retain_tail(self.buffer)
-                full_emit = emit + retain
-                if full_emit:
-                    self.visible_text += full_emit
-                    result = full_emit
-                self.buffer = ""
-        return {
-            "visible": result if not self.in_thinking else "",
-            "thinking": result if self.in_thinking else "",
-            "in_thinking": self.in_thinking,
-        }
 
 
 # ── Static Thinking Extraction (for complete outputs) ──
@@ -837,56 +647,6 @@ def format_openai_usage_chunk(
     }
     return f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
 
-
-def format_openai_non_stream(
-    completion_id: str,
-    model: str,
-    content: str,
-    prompt_tokens: int,
-    completion_tokens: int,
-    finish_reason: str = "stop",
-    thinking_content: str | None = None,
-    tool_calls: list[dict] | None = None,
-    logprobs: dict | None = None,
-) -> dict:
-    """Format a complete (non-streaming) OpenAI Chat Completion response."""
-    message = {"role": "assistant", "content": content}
-    if thinking_content:
-        message["reasoning_content"] = thinking_content
-    if tool_calls:
-        message["tool_calls"] = [
-            {
-                "id": f"call_{uuid.uuid4().hex[:24]}",
-                "type": "function",
-                "function": {
-                    "name": tc["name"],
-                    "arguments": arguments_json(tc.get("arguments", {})),
-                },
-            }
-            for i, tc in enumerate(tool_calls)
-        ]
-        finish_reason = "tool_calls"
-
-    choice: dict[str, Any] = {
-        "index": 0,
-        "message": message,
-        "finish_reason": finish_reason,
-    }
-    if logprobs:
-        choice["logprobs"] = logprobs
-
-    return {
-        "id": completion_id,
-        "object": "chat.completion",
-        "created": int(time.time()),
-        "model": model,
-        "choices": [choice],
-        "usage": {
-            "prompt_tokens": prompt_tokens,
-            "completion_tokens": completion_tokens,
-            "total_tokens": prompt_tokens + completion_tokens,
-        },
-    }
 
 
 # ── Anthropic SSE Formatter ──

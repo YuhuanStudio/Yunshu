@@ -6,7 +6,6 @@ from yunshu_gateway.streaming import (
     _KEEPALIVE_SENTINEL,
     _safe_anext,
     extract_thinking,
-    format_openai_non_stream,
 )
 
 
@@ -44,18 +43,6 @@ class TestExtractThinking:
         assert "mid" in content and "end" in content
 
 
-class TestFormatNonStreamWithTools:
-    def test_with_tool_calls(self):
-        result = format_openai_non_stream(
-            completion_id="test",
-            model="m",
-            content="",
-            prompt_tokens=10,
-            completion_tokens=5,
-            tool_calls=[{"name": "f", "arguments": '{"a":1}'}],
-        )
-        assert result["choices"][0]["finish_reason"] == "tool_calls"
-        assert len(result["choices"][0]["message"]["tool_calls"]) == 1
 
 
 class TestProcessMemoryEnforcer:

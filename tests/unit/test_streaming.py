@@ -9,11 +9,9 @@ from starlette.requests import ClientDisconnect
 from yunshu_gateway.streaming import (
     _KEEPALIVE_SENTINEL,
     ClosingStreamingResponse,
-    ThinkingParser,
     extract_thinking,
     format_openai_chunk,
     format_openai_done,
-    format_openai_non_stream,
 )
 from yunshu_gateway.wire.encoders.responses import (
     format_responses_completed,
@@ -56,79 +54,6 @@ async def test_stream_response_closes_generator_when_send_fails():
 # ── ThinkingParser ──
 
 
-class TestThinkingParser:
-    def test_plain_text_passes_through(self):
-        p = ThinkingParser()
-        result = p.process_chunk("Hello world")
-        assert result["visible"] == "Hello world"
-        assert result["thinking"] == ""
-        assert not result["in_thinking"]
-
-    def test_thinking_tag_splits_content(self):
-        p = ThinkingParser()
-        result = p.process_chunk("<think/>reasoning here</think/>visible output")
-        assert result["thinking"] == "reasoning here"
-        assert result["visible"] == "visible output"
-        assert not result["in_thinking"]
-
-    def test_thinking_across_chunks(self):
-        p = ThinkingParser()
-        r1 = p.process_chunk("<think/>first ")
-        assert r1["thinking"] == "first "
-        assert r1["visible"] == ""
-        assert r1["in_thinking"]
-
-        r2 = p.process_chunk("second</think/>done")
-        assert r2["thinking"] == "second"
-        assert r2["visible"] == "done"
-        assert not r2["in_thinking"]
-
-    def test_tag_split_across_chunks(self):
-        """When tag is split across chunks, partial tag is retained in buffer."""
-        p = ThinkingParser()
-        r1 = p.process_chunk("<thi")
-        # Partial tag is retained, not emitted
-        assert r1["visible"] == ""
-        assert p.buffer == "<thi"
-
-        r2 = p.process_chunk("nk/>inside")
-        assert r2["thinking"] == "inside"
-        assert r2["in_thinking"]
-
-    def test_end_tag_split(self):
-        p = ThinkingParser()
-        p.process_chunk("<think/>inside</thi")
-        # Buffer retains partial end tag
-        r = p.process_chunk("nk/>outside")
-        assert r["in_thinking"] is False
-        assert "outside" in r["visible"]
-
-    def test_finalize_preserves_thinking_state(self):
-        p = ThinkingParser()
-        p.process_chunk("<think/>still thinking")
-        assert p.in_thinking
-        # Buffer is fully drained by process_chunk, finalize reports state
-        result = p.finalize()
-        assert result["in_thinking"]  # still in thinking mode
-
-    def test_finalize_visible_done(self):
-        p = ThinkingParser()
-        p.process_chunk("some text")
-        # Buffer is fully drained, finalize reports no active thinking
-        result = p.finalize()
-        assert not result["in_thinking"]
-
-    def test_empty_input(self):
-        p = ThinkingParser()
-        result = p.process_chunk("")
-        assert result["visible"] == ""
-        assert result["thinking"] == ""
-
-    def test_multiple_think_blocks(self):
-        p = ThinkingParser()
-        r = p.process_chunk("<think/>first</think/>middle<think/>second</think/>end")
-        assert "middle" in r["visible"]
-        assert "end" in r["visible"]
 
 
 # ── OpenAI SSE Formatters ──
@@ -172,29 +97,7 @@ class TestOpenAIFormat:
     def test_done_signal(self):
         assert format_openai_done() == "data: [DONE]\n\n"
 
-    def test_non_stream_response(self):
-        resp = format_openai_non_stream(
-            completion_id="chatcmpl-123",
-            model="test-model",
-            content="Hello world",
-            prompt_tokens=10,
-            completion_tokens=5,
-        )
-        assert resp["id"] == "chatcmpl-123"
-        assert resp["object"] == "chat.completion"
-        assert resp["choices"][0]["message"]["content"] == "Hello world"
-        assert resp["usage"]["total_tokens"] == 15
 
-    def test_non_stream_with_thinking(self):
-        resp = format_openai_non_stream(
-            completion_id="chatcmpl-123",
-            model="test-model",
-            content="visible",
-            prompt_tokens=5,
-            completion_tokens=3,
-            thinking_content="reasoning",
-        )
-        assert resp["choices"][0]["message"]["reasoning_content"] == "reasoning"
 
     def test_unicode_content(self):
         chunk = format_openai_chunk(
@@ -266,36 +169,7 @@ class TestSentinel:
 class TestLogprobsFormatting:
     """Tests for logprobs in SSE formatters."""
 
-    def test_non_stream_with_logprobs(self):
-        lp = {
-            "content": [
-                {
-                    "token": "hello",
-                    "logprob": -0.5,
-                    "bytes": [104, 101],
-                    "top_logprobs": [],
-                }
-            ]
-        }
-        result = format_openai_non_stream(
-            completion_id="test-123",
-            model="test-model",
-            content="hello world",
-            prompt_tokens=5,
-            completion_tokens=2,
-            logprobs=lp,
-        )
-        assert result["choices"][0]["logprobs"] == lp
 
-    def test_non_stream_without_logprobs(self):
-        result = format_openai_non_stream(
-            completion_id="test-123",
-            model="test-model",
-            content="hello",
-            prompt_tokens=5,
-            completion_tokens=1,
-        )
-        assert "logprobs" not in result["choices"][0]
 
     def test_chunk_with_logprobs(self):
         lp = {

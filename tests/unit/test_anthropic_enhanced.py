@@ -9,7 +9,7 @@ Covers:
 - System as list[dict] support
 """
 
-from yunshu_gateway.routers.anthropic import AnthropicMessage, AnthropicMessagesRequest, _extract_cache_control_hints, _has_image_blocks, _try_parse_tool_call_delta
+from yunshu_gateway.routers.anthropic import AnthropicMessage, AnthropicMessagesRequest, _extract_cache_control_hints, _has_image_blocks
 from yunshu_gateway.wire.parsers.anthropic_messages import extract_text as _extract_text_from_content
 
 # ── Image block support ──
@@ -164,55 +164,6 @@ class TestCacheControlHints:
 # ── Streaming tool-use deltas ──
 
 
-class TestToolUseDeltas:
-    def test_parse_json_tool_call(self):
-        """Should detect JSON tool call with name and arguments."""
-        text = (
-            'Some text {"name": "get_weather", "arguments": {"city": "SF"}} more text'
-        )
-        calls = _try_parse_tool_call_delta(text)
-        assert calls is not None
-        assert len(calls) == 1
-        assert calls[0]["name"] == "get_weather"
-        assert '"city": "SF"' in calls[0]["arguments"]
-
-    def test_parse_xml_tool_call(self):
-        """Should detect XML-wrapped tool call."""
-        text = '<tool_call/>{"name": "calculate", "arguments": {"expression": "2+2"}}</tool_call/>'
-        calls = _try_parse_tool_call_delta(text)
-        assert calls is not None
-        assert len(calls) == 1
-        assert calls[0]["name"] == "calculate"
-
-    def test_no_tool_call_returns_none(self):
-        """Plain text should return None."""
-        text = "Just a normal response without any tool calls."
-        calls = _try_parse_tool_call_delta(text)
-        assert calls is None
-
-    def test_multiple_json_tool_calls(self):
-        """Should detect multiple JSON tool calls in text."""
-        text = (
-            '{"name": "get_weather", "arguments": {"city": "SF"}} '
-            '{"name": "get_weather", "arguments": {"city": "NYC"}}'
-        )
-        calls = _try_parse_tool_call_delta(text)
-        assert calls is not None
-        assert len(calls) == 2
-        assert calls[0]["name"] == "get_weather"
-        assert calls[1]["name"] == "get_weather"
-
-    def test_input_json_delta_format(self):
-        """Verify the format matches Anthropic's input_json_delta spec."""
-        text = '{"name": "search_web", "arguments": {"query": "test"}}'
-        calls = _try_parse_tool_call_delta(text)
-        assert calls is not None
-        # The 'arguments' value should be a JSON string for input_json_delta
-        call = calls[0]
-        assert "name" in call
-        assert "arguments" in call
-        # arguments should be a string (the raw JSON)
-        assert isinstance(call["arguments"], str)
 
 
 # ── stop_sequences ──

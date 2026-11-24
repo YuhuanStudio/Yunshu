@@ -304,7 +304,6 @@ class TestG711OutputEncoding:
     def test_ulaw_encode_roundtrips(self):
         import math
 
-        R = self._R()
         dec = audio_codec.ulaw_table()
         enc = audio_codec.ulaw_encode_lut()
         # encode→decode a 440Hz tone, expect G.711-grade SNR (~33-38 dB)
@@ -320,7 +319,6 @@ class TestG711OutputEncoding:
     def test_alaw_encode_roundtrips(self):
         import math
 
-        R = self._R()
         dec = audio_codec.alaw_table()
         enc = audio_codec.alaw_encode_lut()
         sig = [int(20000 * math.sin(2 * math.pi * 440 * i / 8000)) for i in range(4000)]

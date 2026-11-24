@@ -4710,7 +4710,7 @@
      "ev": [
       [
        "python/yunshu_gateway/routers/chat.py",
-       "_extract_image_refs"
+       "_has_images"
       ]
      ]
     },
@@ -4719,7 +4719,7 @@
      "ev": [
       [
        "python/yunshu_gateway/routers/chat.py",
-       "_extract_image_refs"
+       "_has_images"
       ]
      ],
      "tests": [
@@ -6429,10 +6429,6 @@
     [
      "python/yunshu_gateway/wire/encoders/responses.py",
      "function_call_arguments"
-    ],
-    [
-     "python/yunshu_gateway/routers/anthropic.py",
-     "_try_parse_tool_call_delta"
     ]
    ],
    "note": "Parsing is shared (yunshu_engine/tool_call_streamer.py) but each router re-implements the event emission: chat tool_calls deltas (3 helpers + a multi-choice variant), Responses function_call items and argument deltas, Messages tool_use blocks with input_json_delta.",
@@ -6456,22 +6452,10 @@
     [
      "python/yunshu_gateway/routers/anthropic.py",
      "def _anthropic_cache_usage"
-    ],
-    [
-     "python/yunshu_gateway/routers/chat.py",
-     "def _record_metrics"
-    ],
-    [
-     "python/yunshu_gateway/routers/anthropic.py",
-     "def _record_metrics"
-    ],
-    [
-     "python/yunshu_gateway/routers/completions.py",
-     "def _record_metrics"
     ]
    ],
-   "note": "Two shared shape builders cover OpenAI and Responses, Messages builds its own usage and cache split inline, and _record_metrics is copy-pasted verbatim in chat, anthropic and completions.",
-   "unify": "usage_shapes.py owns all three dialect shapes (add anthropic_usage) from one UsageFacts(prompt, completion, cached, creation, reasoning); one record_usage() replaces the three _record_metrics."
+   "note": "Two shared shape builders cover OpenAI and Responses, Messages builds its own usage and cache split inline (the one _record_metrics body lives in routers/_api_common.py).",
+   "unify": "usage_shapes.py owns all three dialect shapes (add anthropic_usage) from one UsageFacts(prompt, completion, cached, creation, reasoning)."
   },
   {
    "id": "sampling-resolution",
@@ -6596,10 +6580,6 @@
      "def extract_thinking"
     ],
     [
-     "python/yunshu_gateway/streaming.py",
-     "class ThinkingParser"
-    ],
-    [
      "python/yunshu_gateway/wire/parsers/anthropic_messages.py",
      "def split_thinking"
     ],
@@ -6612,7 +6592,7 @@
      "reasoning_content"
     ]
    ],
-   "note": "Text-level splitting (extract_thinking / ThinkingParser) and engine-state splitting (current_state) both exist; Messages, completions and chat each carry their own fallback and tag stripping, which is why a streamed delta can carry tag text (see the reasoning_output row).",
+   "note": "Text-level splitting (extract_thinking) and engine-state splitting (current_state) both exist; Messages, completions and chat each carry their own fallback and tag stripping, which is why a streamed delta can carry tag text (see the reasoning_output row).",
    "unify": "The engine always labels reasoning pieces (state machine); one ReasoningSplitter used by every dialect, text parsing only for engines that cannot label."
   },
   {

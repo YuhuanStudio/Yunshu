@@ -744,8 +744,6 @@ class TestG711Decode:
 
     def test_ulaw_decode_silence(self):
         """μ-law value 0xFF (silence) should decode to ~0."""
-        ws = MagicMock()
-        session = RealtimeSession(ws, registry())
         result = audio_codec.decode_g711_ulaw(bytes([0xFF, 0xFF]))
         import struct
 
@@ -756,8 +754,6 @@ class TestG711Decode:
 
     def test_alaw_decode_silence(self):
         """A-law value 0xD5 (silence) should decode to ~0."""
-        ws = MagicMock()
-        session = RealtimeSession(ws, registry())
         result = audio_codec.decode_g711_alaw(bytes([0xD5, 0xD5]))
         import struct
 
@@ -767,15 +763,11 @@ class TestG711Decode:
 
     def test_ulaw_decode_produces_pcm16(self):
         """μ-law decode should produce 2 bytes per input byte (16-bit PCM)."""
-        ws = MagicMock()
-        session = RealtimeSession(ws, registry())
         result = audio_codec.decode_g711_ulaw(bytes(range(256)))
         assert len(result) == 512  # 256 * 2
 
     def test_alaw_decode_produces_pcm16(self):
         """A-law decode should produce 2 bytes per input byte (16-bit PCM)."""
-        ws = MagicMock()
-        session = RealtimeSession(ws, registry())
         result = audio_codec.decode_g711_alaw(bytes(range(256)))
         assert len(result) == 512
 

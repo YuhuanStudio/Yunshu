@@ -1,14 +1,17 @@
-"""Helpers the OpenAI / Anthropic file-shaped routers (files, batches, containers) share: the error body in either
-dialect, the can_infer check, ISO timestamps, cursor paging and the bounded integer query parameter."""
+"""Helpers the OpenAI / Anthropic routers share: the error body in either dialect, the can_infer check, ISO
+timestamps, cursor paging, the bounded integer query parameter and the per-request token metrics."""
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime
 
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from ..auth_guard import check_permission as _check_permission
+
+logger = logging.getLogger(__name__)
 
 
 def is_anthropic(request: Request) -> bool:
@@ -93,3 +96,20 @@ def int_param(
             request, 400, f"'{name}' must be between {lo} and {hi}", param=name
         )
     return v
+
+
+def record_metrics(prompt_tokens: int, completion_tokens: int) -> None:
+    """Record token counts to the metrics middleware.
+
+    Does NOT call ServerMetrics.record_request_complete: the engine already records it with the full detail
+    (cached_tokens, prefill / generation durations, model_id). A duplicate call here (prompt / completion only,
+    model_id="", durations 0) doubled total_requests and the token totals that feed billing and halved
+    cache_efficiency_pct / throughput.
+    """
+    try:
+        from ..middleware.metrics import get_metrics
+
+        get_metrics().record_tokens(prompt_tokens, completion_tokens)
+        get_metrics().record_inference()
+    except Exception:
+        logger.debug("metrics recording failed", exc_info=True)

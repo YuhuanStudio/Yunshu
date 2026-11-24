@@ -71,6 +71,7 @@ from ..wire.parsers.anthropic_messages import (
 from ..wire.pipeline import OutputEvents
 from ..wire.request import RequestError, to_engine_kwargs
 from ..wire.rounds import Round, RoundMeta
+from ._api_common import record_metrics as _record_metrics
 from .chat import _apply_lora_adapter, _release_lora_adapter
 
 router = APIRouter(tags=["anthropic"])
@@ -109,16 +110,6 @@ def _enforce_anthropic_tool_choice(tool_calls, tool_choice):
         out = out[:1]
     return out
 
-
-def _record_metrics(prompt_tokens: int, completion_tokens: int) -> None:
-    """Record token counts to the metrics middleware."""
-    try:
-        from ..middleware.metrics import get_metrics
-
-        get_metrics().record_tokens(prompt_tokens, completion_tokens)
-        get_metrics().record_inference()
-    except Exception:
-        logger.debug("metrics recording failed", exc_info=True)
 
 
 # ── Request / Response schemas ──
@@ -520,47 +511,6 @@ _TOOL_CALL_XML_RE = re.compile(
     re.DOTALL,
 )
 
-
-def _try_parse_tool_call_delta(text: str) -> list[dict] | None:
-    """Try to parse partial or complete tool-call JSON from streaming text.
-
-    Returns a list of {"name": str, "arguments": str} dicts if a tool call
-    is detected, or None if the text doesn't contain a recognisable tool call.
-    """
-    # Fast rejection: skip regex entirely if no tool-call trigger chars present
-    if "<" not in text and "{" not in text:
-        return None
-    # Try XML-wrapped tool calls first
-    for m in _TOOL_CALL_XML_RE.finditer(text):
-        inner = m.group(1).strip()
-        try:
-            data = json.loads(inner)
-            if "name" in data:
-                return [
-                    {
-                        "name": data["name"],
-                        "arguments": json.dumps(data.get("arguments", {})),
-                    }
-                ]
-        except json.JSONDecodeError:
-            pass
-
-    # Try bare JSON — find the opening brace after name and parse from there.
-    # Use json.JSONDecoder.raw_decode for robust parsing that correctly
-    # handles nested braces inside string values (avoids false termination
-    # on literal '}' characters within JSON string values).
-    calls: list[dict] = []
-    for m in _TOOL_CALL_JSON_RE.finditer(text):
-        name = m.group(1)
-        rest = text[m.end() :]
-        try:
-            decoder = json.JSONDecoder()
-            obj, end_idx = decoder.raw_decode(rest)
-            args_str = rest[:end_idx]
-            calls.append({"name": name, "arguments": args_str})
-        except json.JSONDecodeError:
-            pass
-    return calls or None
 
 
 def _forced_by_grammar(tc) -> bool:

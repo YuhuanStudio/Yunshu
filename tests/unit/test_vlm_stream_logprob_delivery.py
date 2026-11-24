@@ -130,17 +130,15 @@ def test_runner_bridge_keeps_logprobs_when_detokenizer_has_no_text():
     assert [o.logprobs for o in records] == [[_lp(n)] for n in range(3)]
 
 
-@pytest.mark.parametrize("streaming", [False, True])
-def test_masked_top_candidates_do_not_emit_nonfinite_json(streaming):
-    from yunshu_gateway.routers.chat import _format_chat_logprobs, _format_logprobs
+def test_masked_top_candidates_do_not_emit_nonfinite_json():
+    from yunshu_gateway.routers.chat import _format_chat_logprobs
 
     raw = [_lp(1)]
     raw[0]["top_logprobs"] += [
         {"token": "masked", "logprob": float("-inf")},
         {"token": "invalid", "logprob": float("nan")},
     ]
-    formatter = _format_chat_logprobs if streaming else _format_logprobs
-    formatted = formatter(raw, tokenizer=None, top_logprobs=20)
+    formatted = _format_chat_logprobs(raw, tokenizer=None, top_logprobs=20)
     json.dumps(formatted, allow_nan=False)
     assert formatted["content"][0]["logprob"] == raw[0]["logprob"]
     assert formatted["content"][0]["top_logprobs"] == [
