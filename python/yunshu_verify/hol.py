@@ -212,6 +212,10 @@ def worker(out: Path, models_dir: str | None = None, log_dir: Path | None = None
         ids = {kind: by_name[session.resolve_model_dir(session.catalog_entry(mid), dirs).name] for kind, mid in MODEL_IDS.items()}
         chat = by_name[primary.name]
         wav = wav_30s()
+        for name in dict.fromkeys(ids.values()):  # a multi-model server serves only what was loaded: load each interferer's model first (the tts request got 503 "not loaded")
+            r = c.post("/v1/models/load", json={"model": name}, timeout=900)
+            if r.status_code != 200:
+                raise RuntimeError(f"POST /v1/models/load {name} -> {r.status_code}: {r.text[:200]}")
         for kind in INTERFERERS:  # warm: the first request of each engine loads it, and a load is not what is being measured
             interfere(c, kind, ids, wav)
         res = {"chat_model": chat, "steps": STEPS, "image_step": image_step_times(c, ids), "baseline": [run_scenario(c, chat, None, ids, wav)], "scenarios": {}}

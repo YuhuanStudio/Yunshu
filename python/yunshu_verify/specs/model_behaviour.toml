@@ -153,6 +153,18 @@ est_s = 16
 mode = "apc"
 max_tokens = 24
 
+[cell.apc_isolation]
+tiers = ["merge", "release", "bringup"]
+covers = ["feature:apc_prefix_cache@batch", "feature:apc_prefix_cache@generic", "feature:apc_prefix_cache@text"]
+level = "L1"
+kind = "identity"
+target = ["server"]
+requires = ["chat"]
+cost = 1  # structural (F20): same system + tools with different user turns, and a changed tool order, never cross-contaminate; a tiny checkpoint runs it
+est_s = 40
+mode = "apc_isolation"
+max_tokens = 24
+
 [cell.apc_split_sweep]
 tiers = ["merge", "release", "bringup"]
 covers = ["feature:apc_prefix_cache@batch", "feature:apc_prefix_cache@generic", "feature:apc_prefix_cache@text"]

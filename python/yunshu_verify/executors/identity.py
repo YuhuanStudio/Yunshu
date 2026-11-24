@@ -6,6 +6,10 @@ repeat and the partial hit must equal the cold runs token for token. Engagement 
 ``cached_tokens`` (0 on a cold request; above 0 on a hit when the card claims a prefix cache, and 0 again when it
 claims none), so a cache that silently never hits cannot pass.
 
+``mode = "apc_isolation"`` (F20): requests that share a system prompt and a tools block but differ in the user turn, and the same
+user turn under a changed tool order, never see each other's cache: every answer served after the cache is warm must equal that
+request's own cold answer, and a changed tool order must not be answered from the old order's entry.
+
 ``mode = "concurrent"``: ``n`` different requests run one after another, then all at once; every answer must be
 identical to its solo answer (the cache is cleared before each pass so both start cold). ``stagger_s`` starts request i
 after i * stagger_s seconds (a row joins a decode already running); ``ramp`` gives request i ``max_tokens + i * ramp`` tokens (rows
@@ -30,7 +34,7 @@ from ..spec import Cell
 from . import Ctx, Fail, Outcome, register
 from . import _wire as w
 
-MODES = ("apc", "apc_split", "apc_media", "apc_seeded", "concurrent")
+MODES = ("apc", "apc_split", "apc_media", "apc_seeded", "apc_isolation", "concurrent")
 
 
 def facts(n: int) -> str:
@@ -243,6 +247,76 @@ def media_mp4(nonce: str) -> str:
         }
     )
     return "data:video/mp4;base64," + base64.b64encode(raw).decode()
+
+
+def _tool(name: str) -> dict:
+    return {
+        "type": "function",
+        "function": {
+            "name": name,
+            "description": f"Look up the {name} of a ledger volume.",
+            "parameters": {
+                "type": "object",
+                "properties": {"shelf": {"type": "integer"}},
+                "required": ["shelf"],
+            },
+        },
+    }
+
+
+def _apc_isolation(cell: Cell, ctx: Ctx) -> Outcome:
+    c = w.card(ctx)
+    claims = bool(((c.get("yunshu") or {}).get("prefix_cache") or {}).get("supported"))
+    mx = int(cell.params.get("max_tokens", 24))
+    extra = w.thinking_off(c)
+    system = f"[session {ctx.vars.get('nonce', 'x')}] {LONG_PREFIX}\nAnswer in one short sentence."
+    tools = [_tool("owner"), _tool("title"), _tool("year")]
+    users = [f"Without any tool: which ledger volume is on shelf {n}?" for n in (12, 40, 77)]
+
+    def ask(user: str, tl: list[dict]) -> w.Gen:
+        return w.chat(
+            ctx,
+            {
+                "messages": w.messages(user, system),
+                "tools": tl,
+                "tool_choice": "none",
+                "max_tokens": mx,
+                "logprobs": True,
+                "top_logprobs": 0,
+                **extra,
+            },
+        )
+
+    reordered = list(reversed(tools))
+    cases = [(f"user{i}", u, tools) for i, u in enumerate(users)] + [("tool_order", users[0], reordered)]
+    clearable = clear_all_tiers(ctx)
+    cold: dict[str, w.Gen] = {}
+    for name, user, tl in cases:  # each reference starts with every tier empty
+        clear_all_tiers(ctx)
+        cold[name] = ask(user, tl)
+    clear_all_tiers(ctx)
+    bad: list[str] = []
+    delta = 0.0
+    cached: dict[str, int] = {}
+    warm_order = [("user0", users[0], tools), ("user1", users[1], tools), ("user2", users[2], tools), ("tool_order", users[0], reordered), ("user0", users[0], tools)]
+    for i, (name, user, tl) in enumerate(warm_order):
+        g = ask(user, tl)
+        key = name if i < len(warm_order) - 1 else "user0_again"
+        cached[key] = g.cached
+        p, d = same(g, cold[name], f"{key} warm vs its own cold")
+        bad += p
+        delta = max(delta, d)
+        if claims and key in ("user1", "user2", "user0_again") and g.cached < 1:
+            bad.append(f"{key}: the card claims a prefix cache but cached_tokens is {g.cached}")
+        if not claims and g.cached:
+            bad.append(f"{key}: the card claims no prefix cache but cached_tokens is {g.cached}")
+    if bad:
+        raise Fail("; ".join(bad))
+    ev = {"claims_prefix_cache": claims, "cached_tokens": cached, "tokens": len(cold["user0"].tokens)}
+    m = [{"name": "max_logprob_delta", "value": delta, "unit": "nat", "kind": "identity"}]
+    if not clearable:
+        return Outcome("INCONCLUSIVE", ["answers equal, but no cache could be cleared, so the cold references may have been warm"], m, ev)
+    return Outcome(evidence=ev, metrics=m)
 
 
 def _apc_media(cell: Cell, ctx: Ctx) -> Outcome:
@@ -578,6 +652,7 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
         "apc_split": _apc_split,
         "apc_media": _apc_media,
         "apc_seeded": _apc_seeded,
+        "apc_isolation": _apc_isolation,
         "concurrent": _concurrent,
     }[cell.params["mode"]](cell, ctx)
 
