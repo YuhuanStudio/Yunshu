@@ -83,6 +83,7 @@ patch release collects them.
 
 ### Added
 
+- The model contract has an `embeddings` key: vector size, pooling, normalisation, the `dimensions` option (truncate, then renormalise) and the accepted encoding formats.
 - The hourly daily-verification tick runs the reference-clone sync (`refsync.sh`) and `vendor-check` once a week and writes `<results>/daily/upstream-<day>.md` (CPU and network only, no new LaunchAgent).
 - `yunshu model starters` lists the checkpoints that passed the real-server receipt (load, chat, stream, tools) with their memory need and whether they fit this Mac; a test ties every entry to a passing row in MODEL_SUPPORT.md.
 - The model contract (`yunshu.contract` on `/v1/models`) also states the context policy (overflow is a 400, `max_tokens` is clamped, no silent truncation), the seed contract and the admission semantics (queue limit, 429 / 503 with `Retry-After`, deadline header), each pinned to the code that applies it.

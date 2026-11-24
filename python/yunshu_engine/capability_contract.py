@@ -53,6 +53,21 @@ def _cache_tiers(card: Any) -> list[dict]:
     return tiers
 
 
+def _embeddings(card: Any) -> dict:
+    """What ``/v1/embeddings`` returns for this model: vector size, pooling, normalisation and the request options."""
+    emb = card.embeddings or {}
+    supported = card.kind == "embedding"
+    return {
+        "supported": supported,
+        "dimensions": emb.get("dimensions") if supported else None,
+        "pooling": emb.get("pooling") if supported else None,
+        "normalized": bool(emb.get("normalized")) if supported else False,
+        # `dimensions` shortens the vector (Matryoshka) and the router renormalises it to unit length
+        "dimensions_option": "truncate_then_renormalize" if supported else None,
+        "encoding_formats": ["float", "base64"] if supported else [],
+    }
+
+
 def build_contract(card: Any) -> dict:
     """The contract object served under ``yunshu.contract`` for ``card``."""
     text = card.kind in _TEXT_KINDS
@@ -84,6 +99,7 @@ def build_contract(card: Any) -> dict:
             },
         },
         "logprobs": dict(card.logprobs),
+        "embeddings": _embeddings(card),
         "media": {
             "input": [m for m in card.input_modalities if m != "text"],
             "output": [m for m in card.output_modalities if m != "text"],

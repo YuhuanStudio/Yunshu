@@ -281,6 +281,32 @@ def _fake_world(monkeypatch, active=20 * GB, cache=2 * GB):
         "process_footprint",
         lambda: {"footprint": 22 * GB, "footprint_peak": None},
     )
+    # Process-global stores that other tests in the same worker leave bytes in: the ledger attributes them, so an
+    # exact owner sum is only hermetic when both read zero here.
+    import sys
+    import types
+
+    from yunshu_engine.blocks import window_store
+
+    monkeypatch.setattr(window_store, "resident_bytes", lambda: 0)
+    monkeypatch.setitem(
+        sys.modules,
+        "yunshu_engine.kernels.buffer_cache",
+        types.SimpleNamespace(restore_buffer_bytes=lambda: 0),
+    )
+
+
+def test_ledger_exact_sum_ignores_leftover_global_store_bytes(monkeypatch):
+    """The flake: another test's window-store / restore-buffer bytes leaked into 'other' (off by ~126 KB)."""
+    from yunshu_engine.blocks import window_store
+
+    _fake_world(monkeypatch)
+    monkeypatch.setattr(memory_ledger, "measured_weight_bytes", lambda e: None)
+    monkeypatch.setattr(window_store, "resident_bytes", lambda: 129024)  # a leaked store, as a loaded worker has
+    led = memory_ledger.collect(_manager(_entry("big", _Eng({}), est=14 * GB)), None)
+    by = {(o["kind"], o["id"]): o for o in led["owners"]}
+    assert by[("apc_draft_window", None)]["bytes"] == 129024  # the ledger does attribute it (correct)
+    assert sum(o["bytes"] or 0 for o in led["owners"] if o["kind"] != "mlx_cache") == 20 * GB
 
 
 def test_ledger_owners_sum_and_unknowns_are_null(monkeypatch):

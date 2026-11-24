@@ -182,6 +182,7 @@ Anthropic `{"type": "error", ...}`, Ollama `{"error": "..."}`):
 | `tools` | `supported`, `mode` (`template` when the chat template renders tools, else `prompt` injection), `parallel`, `tool_choice` values |
 | `structured_output` | `json_object`, `json_schema.engines` (`in-house`, plus `llguidance` for schemas outside the in-house subset), `regex`, `choice`, `grammar` (Lark via llguidance) |
 | `logprobs`, `reasoning` | support, `max_top_logprobs`, effort levels |
+| `embeddings` | `supported` (embedding models only), native `dimensions`, `pooling`, `normalized`, `dimensions_option` (`truncate_then_renormalize`) and `encoding_formats` |
 | `media` | accepted input and produced output modalities beyond text |
 | `speculative` | `mode` (`mtp`, `dflash2`, `none`) and `lossless` |
 | `cache_tiers` | `ram` (`kv_prefix` or `apc`) and `ssd` when that tier is enabled |

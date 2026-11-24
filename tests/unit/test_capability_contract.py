@@ -140,3 +140,25 @@ def test_contract_states_context_seed_and_admission_policy(tmp_path, monkeypatch
     with pytest.raises(ValueError, match="exceeds max context window"):
         token_budget.plan(100, 100, 10)
     assert token_budget.plan(100, 90, 50).max_tokens_granted == 10
+
+
+def test_embeddings_contract_states_vector_shape_and_options(tmp_path_factory):
+    """F28: an embedding model declares size, pooling, normalisation and options; a chat model declares none."""
+    import json
+
+    tmp_path = tmp_path_factory.mktemp("cards")  # the card reads the path for its kind: no "embeddings" in the test name
+    d = tmp_path / "Qwen3-Embedding-0.6B"
+    (d / "1_Pooling").mkdir(parents=True)
+    (d / "config.json").write_text(
+        json.dumps({"architectures": ["Qwen3ForCausalLM"], "model_type": "qwen3", "hidden_size": 1024,
+                    "max_position_embeddings": 32768, "num_hidden_layers": 2, "vocab_size": 100})
+    )  # fmt: skip
+    (d / "1_Pooling" / "config.json").write_text(json.dumps({"pooling_mode_lasttoken": True}))
+    (d / "model.safetensors").write_bytes(b"")
+    emb = build_model_card(d)
+    assert emb.kind == "embedding"
+    e = emb.contract["embeddings"]
+    assert e == {"supported": True, "dimensions": 1024, "pooling": "last", "normalized": True,
+                 "dimensions_option": "truncate_then_renormalize", "encoding_formats": ["float", "base64"]}  # fmt: skip
+    chat = build_model_card(_write_model(tmp_path, "m", TEXT_CFG)).contract["embeddings"]
+    assert chat == {"supported": False, "dimensions": None, "pooling": None, "normalized": False, "dimensions_option": None, "encoding_formats": []}, chat  # fmt: skip
