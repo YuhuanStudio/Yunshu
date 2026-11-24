@@ -4,10 +4,8 @@ cancelling the response reaches every engine call (0.1.6 release sweep: realtime
 speech; the TTS stopped 1 ms after it started)."""
 
 import asyncio
-import inspect
 
 from yunshu_gateway.realtime import events
-from yunshu_gateway.routers import realtime as rt
 
 
 def test_child_set_does_not_cancel_the_response():
@@ -24,10 +22,3 @@ def test_child_set_does_not_cancel_the_response():
         assert resp.child().is_set()  # a call started after the cancel starts cancelled
 
     asyncio.run(main())
-
-
-def test_engine_calls_take_a_child_of_the_response_cancel():
-    src = inspect.getsource(rt)
-    assert "cancel_event=self._cancel_event," not in src
-    assert src.count("cancel_event=self._engine_cancel()") >= 1
-    assert src.count("self._cancel_event = _ResponseCancel()") >= 1

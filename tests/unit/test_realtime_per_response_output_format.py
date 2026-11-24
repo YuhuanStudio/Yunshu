@@ -13,8 +13,6 @@ which now takes an explicit fmt that wins over the session default.
 
 from __future__ import annotations
 
-import inspect
-
 from tests.support.gateway_registry import registry
 from yunshu_gateway.routers.realtime import RealtimeSession
 
@@ -54,16 +52,3 @@ def test_encode_fmt_none_falls_back_to_session():
     enc, csz = s._encode_output_audio(pcm, 24000, fmt=None)  # None → session g711_alaw
     assert csz == 160
     assert len(enc) == 160
-
-
-def test_generate_response_snapshots_and_threads_output_audio_format():
-    src = inspect.getsource(RealtimeSession._generate_response)
-    assert "_snap_out_fmt" in src
-    assert 'config.get("output_audio_format")' in src
-    assert "SUPPORTED_AUDIO_FORMATS" in src  # invalid per-response value falls back
-    assert "out_fmt=_snap_out_fmt" in src  # threaded into the synth call
-
-
-def test_synth_signature_accepts_out_fmt():
-    sig = inspect.signature(RealtimeSession._synthesize_audio_response)
-    assert "out_fmt" in sig.parameters

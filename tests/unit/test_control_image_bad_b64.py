@@ -59,16 +59,3 @@ def test_malformed_control_image_returns_400(_client_with_image_engine):
     )
     assert resp.status_code == 400, f"got {resp.status_code}: {resp.text}"
     assert "control_image" in resp.text.lower() or "base64" in resp.text.lower()
-
-
-def test_source_guards_control_image_decode():
-    import inspect
-
-    from yunshu_gateway.routers import images
-
-    src = (
-        inspect.getsource(images.generate_image_endpoint)
-        if hasattr(images, "generate_image_endpoint")
-        else inspect.getsource(images)
-    )
-    assert "Invalid base64 control_image data" in src

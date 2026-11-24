@@ -10,11 +10,11 @@ lift so its estimate matches what generation actually prompts.
 
 from __future__ import annotations
 
-import inspect
+from fastapi.testclient import TestClient
 
-from yunshu_gateway.routers import (
-    anthropic as A,  # noqa: N812  # intentional short module alias
-)
+from tests.support.engine_stub import loaded_engine
+from tests.support.gateway_registry import set_engine
+from yunshu_gateway.main import create_app
 
 
 def _merge_system_like_w1033(top_system, msgs):
@@ -47,11 +47,44 @@ def test_no_system_messages_unchanged():
     assert survivors == [("user", "a"), ("assistant", "b")]
 
 
-def test_count_tokens_source_lifts_and_filters_system():
-    src = inspect.getsource(A.count_tokens)
-    code = "\n".join(ln.split("#", 1)[0] for ln in src.splitlines())
-    # collects in-message role="system" into the canonical system parts
-    assert 'getattr(_m, "role", None) == "system"' in code
-    assert '"\\n\\n".join(_sys_parts)' in code
-    # and drops them from the converted messages so the wrapper isn't counted twice
-    assert 'm for m in converted_msgs if m.get("role") != "system"' in code
+class _Tok:
+    """Every system turn the template renders costs a 4-token wrapper, so an unlifted system message counts more."""
+
+    chat_template = "x"
+    bos_token = None
+
+    def apply_chat_template(self, messages, tokenize=False, **kw):
+        return " ".join(
+            ("<s> " * 4 if m["role"] == "system" else "") + str(m["content"])
+            for m in messages
+        )
+
+    def encode(self, text, add_special_tokens=True):
+        return text.split()
+
+
+def _count(monkeypatch, **body):
+    monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
+    engine = loaded_engine("claude-3")
+    engine._tokenizer = _Tok()
+    monkeypatch.setattr(engine, "_default_enable_thinking", lambda *a, **k: False)
+    set_engine(engine)
+    try:
+        r = TestClient(create_app(), raise_server_exceptions=False).post(
+            "/v1/messages/count_tokens", json={"model": "claude-3", **body}
+        )
+        assert r.status_code == 200, r.text
+        return r.json()["input_tokens"]
+    finally:
+        set_engine(None)
+
+
+def test_count_tokens_lifts_system_messages_like_generation(monkeypatch):
+    user = {"role": "user", "content": "hi"}
+    top = _count(monkeypatch, system="S0 S1", messages=[user])
+    lifted = _count(
+        monkeypatch, system="S0", messages=[{"role": "system", "content": "S1"}, user]
+    )
+    assert (
+        lifted == top
+    )  # one merged system block, not a second wrapper for the in-message one

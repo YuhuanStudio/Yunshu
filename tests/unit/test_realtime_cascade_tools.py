@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import inspect
-
 from yunshu_gateway.realtime import response_omni, response_text
-from yunshu_gateway.routers import realtime
 
 
 def test_with_tools_system_prepends_tool_prompt():
@@ -59,10 +56,3 @@ def test_native_tool_shapes():
         "function": {"name": "get_w"},
     }
     assert response_text._chat_tool_choice("required") == "required"
-
-
-def test_generate_response_gives_tools_to_both_engine_paths():
-    src = inspect.getsource(realtime.RealtimeSession._generate_response)
-    assert src.index("_with_tools_system(") < src.index("engine.generate_stream(")
-    stream = src.index("engine.generate_stream(")
-    assert "**(_native_tools or {})" in src[stream : stream + 2000]

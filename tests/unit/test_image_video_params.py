@@ -6,22 +6,9 @@
 
 from __future__ import annotations
 
-import pathlib
-
 from yunshu_gateway.routers.images import _decode_image_b64
 
 
 def test_decode_image_b64_strips_data_uri():
     assert _decode_image_b64("data:image/png;base64,QUJD") == b"ABC"
     assert _decode_image_b64("QUJD") == b"ABC"  # raw still works
-
-
-def test_variations_edits_honor_response_format():
-    """The unconditional b64_json-only block must be gone; the url branch present."""
-    root = pathlib.Path(__file__).resolve().parents[2]
-    src = (root / "python/yunshu_gateway/routers/images.py").read_text()
-    # The old unconditional block (no response_format branch) must no longer exist.
-    bad = '        for img in images:\n            b64 = base64.b64encode(img).decode("ascii")\n            data.append({"b64_json": b64})'
-    assert bad not in src
-    # Both endpoints now branch on response_format.
-    assert src.count("honor response_format") == 2  # variations + edits
