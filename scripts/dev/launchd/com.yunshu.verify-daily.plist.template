@@ -23,18 +23,18 @@
         <key>PYTHONPATH</key>
         <string>@REPO@/python</string>
         <key>GPUQ_DIR</key>
-        <string>/Volumes/P5Plus/yunshu-gpuq</string>
+        <string>@GPUQ_DIR@</string>
         <key>YUNSHU_VERIFY_RESULTS</key>
-        <string>/Volumes/P5Plus/yunshu-build/verify-results</string>
+        <string>@RESULTS@</string>
     </dict>
     <key>StartInterval</key>
     <integer>3600</integer>
     <key>RunAtLoad</key>
     <true/>
     <key>StandardOutPath</key>
-    <string>/Volumes/P5Plus/yunshu-build/verify-results/daily.log</string>
+    <string>@RESULTS@/daily.log</string>
     <key>StandardErrorPath</key>
-    <string>/Volumes/P5Plus/yunshu-build/verify-results/daily.log</string>
+    <string>@RESULTS@/daily.log</string>
     <key>ProcessType</key>
     <string>Background</string>
 </dict>

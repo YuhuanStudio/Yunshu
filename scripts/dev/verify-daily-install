@@ -1,4 +1,4 @@
 #!/bin/bash
 # Install or remove the daily scoreboard LaunchAgent (com.yunshu.verify-daily, hourly + at load; idle-admitted p-1 A/A runs of 27B and Flash-Next).
-# Same flags as verify-nightly-install (dry run by default; --apply; --uninstall). Log: /Volumes/P5Plus/yunshu-build/verify-results/daily.log.
+# Same flags as verify-nightly-install (dry run by default; --apply; --uninstall). Log: <results>/daily.log (paths from python/yunshu_verify/paths.py).
 VERIFY_LAUNCHD_LABEL=com.yunshu.verify-daily exec "$(cd "$(dirname "$0")" && pwd)/verify-nightly-install" "$@"
