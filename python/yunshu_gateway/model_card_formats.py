@@ -175,12 +175,12 @@ def _description(card: ModelCard) -> str:
 
 
 def _or_parameters(card: ModelCard) -> list[str]:
-    from yunshu_engine.model_card import _OPENROUTER_ALIASES
+    from yunshu_engine.model_card import OPENROUTER_ALIASES
 
     out: list[str] = []
     for p in card.supported_parameters:
         out.append(p)
-        out.extend(_OPENROUTER_ALIASES.get(p, []))
+        out.extend(OPENROUTER_ALIASES.get(p, []))
     return list(dict.fromkeys(out))
 
 

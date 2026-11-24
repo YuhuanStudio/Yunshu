@@ -381,7 +381,9 @@ def test_local_inventory_lists_unregistered_models_with_card_facts(env, monkeypa
     (partial / "model.safetensors.index.json").write_text(
         json.dumps({"weight_map": {"a": "gone.safetensors"}})
     )
-    monkeypatch.setattr("yunshu_cli.model.scan_hf_cache", lambda: [])
+    monkeypatch.setattr(
+        "yunshu_engine.model_discovery.scan_hf_cache", lambda *a, **k: []
+    )
     monkeypatch.setattr(am, "_inv_cache", None)
     monkeypatch.setattr(
         am,
@@ -411,15 +413,19 @@ def test_local_inventory_lists_unregistered_models_with_card_facts(env, monkeypa
 def test_local_inventory_scan_is_cached_between_polls(env, monkeypatch):
     client, _, _, tmp = env
     _model(tmp / "models", "org/a", {"model_type": "qwen3"})
-    monkeypatch.setattr("yunshu_cli.model.scan_hf_cache", lambda: [])
+    monkeypatch.setattr(
+        "yunshu_engine.model_discovery.scan_hf_cache", lambda *a, **k: []
+    )
     monkeypatch.setattr(am, "_inv_cache", None)
     calls = []
     real = am._scan_disk
 
-    import yunshu_cli.model as cm
+    import yunshu_engine.model_discovery as cm
 
     orig = cm.scan_models_dir
-    monkeypatch.setattr(cm, "scan_models_dir", lambda b: calls.append(1) or orig(b))
+    monkeypatch.setattr(
+        cm, "scan_models_dir", lambda b, **k: calls.append(1) or orig(b, **k)
+    )
     client.get("/v1/yunshu/models/local")
     client.get("/v1/yunshu/models/local")
     assert len(calls) == 1
@@ -643,7 +649,9 @@ def test_local_inventory_lists_a_model_served_from_an_explicit_path(env, monkeyp
     ext = _model(
         tmp / "elsewhere", "my-model", {"model_type": "qwen3"}, weights=b"w" * 128
     )
-    monkeypatch.setattr("yunshu_cli.model.scan_hf_cache", lambda: [])
+    monkeypatch.setattr(
+        "yunshu_engine.model_discovery.scan_hf_cache", lambda *a, **k: []
+    )
     monkeypatch.setattr(am, "_inv_cache", None)
     monkeypatch.setattr(
         am,
@@ -686,7 +694,9 @@ def test_completed_download_reconciles_aggregate_hub_progress(env):
 def test_local_inventory_lists_single_text_engine_explicit_path(env, monkeypatch):
     client, _, _, tmp = env
     ext = _model(tmp / "external", "text", {"model_type": "qwen2"}, weights=b"w" * 128)
-    monkeypatch.setattr("yunshu_cli.model.scan_hf_cache", lambda: [])
+    monkeypatch.setattr(
+        "yunshu_engine.model_discovery.scan_hf_cache", lambda *a, **k: []
+    )
     monkeypatch.setattr(am, "_inv_cache", None)
     monkeypatch.setattr(
         am, "get_engine", lambda: SimpleNamespace(model_name=str(ext), is_loaded=True)

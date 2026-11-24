@@ -107,6 +107,14 @@ NAME_RULES_UNSUPPORTED: tuple[tuple[tuple[str, ...], str], ...] = (
     (("video", "text_to_video", "image_to_video", "wan2.", "ltx"), "VIDEO"),
 )
 
+# Text retrieval checkpoints (Qwen3-Embedding / -Reranker) load through the LLM engine and serve pooled vectors / scores;
+# only the repo name says so. Order matters: "reranker" wins over "embedding".
+RETRIEVAL_NAME_HINTS: tuple[tuple[str, str], ...] = (
+    ("reranker", "reranker"),
+    ("embedding", "embedding"),
+)
+
+
 TABLE: dict[str, Any] = {
     "MODEL_TYPE_REMAP": MODEL_TYPE_REMAP,
     "VISION_TYPES": VISION_TYPES,
@@ -123,6 +131,7 @@ TABLE: dict[str, Any] = {
     "VIDEO_NAME_HINTS": VIDEO_NAME_HINTS,
     "NAME_RULES_NO_CONFIG": NAME_RULES_NO_CONFIG,
     "NAME_RULES_UNSUPPORTED": NAME_RULES_UNSUPPORTED,
+    "RETRIEVAL_NAME_HINTS": RETRIEVAL_NAME_HINTS,
 }
 
 
@@ -224,4 +233,22 @@ def is_ocr(model_type: str, name_lower: str, architectures: Any) -> bool:
         "ocr" in model_type
         or "ocr" in name_lower
         or any("ocr" in arch.lower() for arch in architectures)
+    )
+
+
+def retrieval_kind_from_path(path: str) -> str | None:
+    """ "reranker" / "embedding" when the (lower-cased) model path names a retrieval checkpoint."""
+    lowered = path.lower()
+    for hint, kind in RETRIEVAL_NAME_HINTS:
+        if hint in lowered:
+            return kind
+    return None
+
+
+def is_omni_config(config: dict) -> bool:
+    """A thinker with an audio tower, or an "omni" model_type: speech in / out beside text and vision."""
+    thinker = config.get("thinker_config")
+    return bool(
+        (isinstance(thinker, dict) and thinker.get("audio_config"))
+        or "omni" in str(config.get("model_type", "")).lower()
     )

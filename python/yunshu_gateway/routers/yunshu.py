@@ -556,7 +556,7 @@ async def register_local(req: RegisterLocalRequest, request: Request) -> dict:
     import json
     from pathlib import Path
 
-    from yunshu_cli.model import weights_complete
+    from yunshu_engine.model_discovery import weights_complete
 
     from ..ollama_models import manager_for, model_link, registered_entry
 

@@ -17,6 +17,7 @@ from rich.console import Console
 from rich.table import Table
 from rich.tree import Tree
 
+from yunshu_engine import model_discovery as discovery
 from yunshu_engine import paths
 
 from ._output import auth_headers, emit, fail, is_json
@@ -32,13 +33,7 @@ def _get_models_dir() -> Path:
 
 def _detect_model_type(model_path: Path) -> str:
     """The server's own detection, so the CLI and the gateway agree."""
-    from yunshu_engine.model_manager import _detect_model_type as detect
-
-    try:
-        return detect(str(model_path)).name
-    except Exception:  # noqa: BLE001 - listing must not fail on one odd folder
-        logger.debug("type detection failed for %s", model_path, exc_info=True)
-        return "UNKNOWN"
+    return discovery.model_type_name(model_path)
 
 
 def _format_size(size_bytes: float) -> str:
@@ -50,87 +45,19 @@ def _format_size(size_bytes: float) -> str:
     return f"{size_bytes:.1f} PB"
 
 
-def _is_model_dir(path: Path) -> bool:
-    return (
-        (path / "config.json").exists()
-        or (path / "model_index.json").exists()
-        or any(path.glob("*.safetensors"))
-    )
-
-
-def _dir_size(path: Path) -> int:
-    return sum(f.stat().st_size for f in path.rglob("*") if f.is_file())
+_dir_size = discovery.dir_size
+_is_model_dir = discovery.is_model_dir
+weights_complete = discovery.weights_complete
 
 
 def scan_models_dir(base: Path, *, detect_types: bool = True) -> list[dict]:
-    """Model folders directly under ``base`` or one level down (``org/name``),
-    the same layout the server's multi-model discovery reads."""
-    found: list[Path] = []
-    if base.is_dir():
-        for sub in sorted(base.iterdir()):
-            if not sub.is_dir() or sub.name.startswith("."):
-                continue
-            if _is_model_dir(sub):
-                found.append(sub)
-                continue
-            found.extend(
-                c
-                for c in sorted(sub.iterdir())
-                if c.is_dir() and not c.name.startswith(".") and _is_model_dir(c)
-            )
-    return [
-        {
-            "name": str(p.relative_to(base)),
-            "path": str(p),
-            "type": _detect_model_type(p) if detect_types else "UNKNOWN",
-            "size": _dir_size(p),
-            "source": "models-dir",
-        }
-        for p in found
-    ]
+    return discovery.scan_models_dir(
+        base, detect_types=detect_types, detect=_detect_model_type
+    )
 
 
 def scan_hf_cache() -> list[dict]:
-    """Model repos in the Hugging Face cache that have a config and weights
-    (anything `yunshu serve -m <repo id>` can load without downloading)."""
-    from yunshu_engine.model_discovery import hf_cache_snapshots
-
-    return [
-        {
-            "name": repo_id,
-            "path": str(snapshot),
-            "type": _detect_model_type(snapshot),
-            "size": size,
-            "source": "hf-cache",
-        }
-        for repo_id, snapshot, size in hf_cache_snapshots()
-    ]
-
-
-def weights_complete(path: Path) -> tuple[bool, str]:
-    """Is the model folder a finished download? Returns (complete, reason)."""
-    if not path.is_dir():
-        return False, "missing"
-    if (path / "model_index.json").exists():
-        return True, "diffusers pipeline"
-    if not (path / "config.json").exists():
-        return False, "no config.json"
-    partial = path / ".cache" / "huggingface" / "download"
-    if partial.is_dir() and any(partial.rglob("*.incomplete")):
-        return False, "interrupted download"
-    index = path / "model.safetensors.index.json"
-    if index.exists():
-        try:
-            shards = set(json.loads(index.read_text())["weight_map"].values())
-        except (OSError, ValueError, KeyError):
-            return False, "unreadable model.safetensors.index.json"
-        missing = sorted(s for s in shards if not (path / s).exists())
-        if missing:
-            return False, f"{len(missing)} weight shard(s) missing"
-        return True, "complete"
-    if any(path.glob("*.safetensors")):
-        return True, "complete"
-    return False, "no *.safetensors weights"
+    return discovery.scan_hf_cache(detect=_detect_model_type)
 
 
 @model_app.command("list")

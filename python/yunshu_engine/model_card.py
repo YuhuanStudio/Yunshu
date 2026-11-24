@@ -24,6 +24,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .arch.formats import engine_kind
+
 logger = logging.getLogger(__name__)
 
 # The model's output limit (Qwen3.8 card Best Practices: 262,144 thinking / 131,072 answer);
@@ -80,7 +82,7 @@ TEXT_PARAMETERS = [
     "guided_json",
 ]
 # OpenRouter-only spellings of the same features.
-_OPENROUTER_ALIASES = {
+OPENROUTER_ALIASES = {
     "response_format": ["structured_outputs"],
     "reasoning_effort": ["reasoning", "include_reasoning"],
 }
@@ -478,17 +480,9 @@ def _kind_for(model_path: Path, config: dict, model_type_name: str | None) -> st
     # Text retrieval models (Qwen3-Embedding / -Reranker) load through the LLM engine and
     # serve pooled vectors / scores; the engine's detector already keys the VL variants off
     # the name, so the card does the same for the text ones.
-    lowered = str(model_path).lower()
     if kind in ("chat", "vlm"):
-        if "reranker" in lowered:
-            kind = "reranker"
-        elif "embedding" in lowered:
-            kind = "embedding"
-    thinker = config.get("thinker_config")
-    if kind in ("chat", "vlm") and (
-        (isinstance(thinker, dict) and thinker.get("audio_config"))
-        or "omni" in str(config.get("model_type", "")).lower()
-    ):
+        kind = engine_kind.retrieval_kind_from_path(str(model_path)) or kind
+    if kind in ("chat", "vlm") and engine_kind.is_omni_config(config):
         kind = "omni"
     if kind == "vlm" and not _has_vision(config):
         kind = "chat"  # served by the VLM engine, but the checkpoint has no vision tower: no image input to claim

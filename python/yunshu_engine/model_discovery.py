@@ -52,6 +52,103 @@ def detect_model_type(model_path: Path) -> ModelType:
     return type_map.get(detected, "llm")
 
 
+def model_type_name(model_path: Path) -> str:
+    """The server's own detection as a ModelType name ("LLM", "VLM", ...), "UNKNOWN" when it fails on an odd folder."""
+    from .model_manager import _detect_model_type
+
+    try:
+        return _detect_model_type(str(model_path)).name
+    except Exception:  # noqa: BLE001 - listing must not fail on one odd folder
+        logger.debug("type detection failed for %s", model_path, exc_info=True)
+        return "UNKNOWN"
+
+
+def is_model_dir(path: Path) -> bool:
+    return (
+        (path / "config.json").exists()
+        or (path / "model_index.json").exists()
+        or any(path.glob("*.safetensors"))
+    )
+
+
+def dir_size(path: Path) -> int:
+    return sum(f.stat().st_size for f in path.rglob("*") if f.is_file())
+
+
+def scan_models_dir(
+    base: Path, *, detect_types: bool = True, detect=None
+) -> list[dict]:
+    """Model folders directly under ``base`` or one level down (``org/name``), the layout multi-model discovery reads.
+
+    ``detect`` (path -> type name) is the type probe; default ``model_type_name``."""
+    detect = detect or model_type_name
+    found: list[Path] = []
+    if base.is_dir():
+        for sub in sorted(base.iterdir()):
+            if not sub.is_dir() or sub.name.startswith("."):
+                continue
+            if is_model_dir(sub):
+                found.append(sub)
+                continue
+            found.extend(
+                c
+                for c in sorted(sub.iterdir())
+                if c.is_dir() and not c.name.startswith(".") and is_model_dir(c)
+            )
+    return [
+        {
+            "name": str(p.relative_to(base)),
+            "path": str(p),
+            "type": detect(p) if detect_types else "UNKNOWN",
+            "size": dir_size(p),
+            "source": "models-dir",
+        }
+        for p in found
+    ]
+
+
+def scan_hf_cache(detect=None) -> list[dict]:
+    """Model repos in the Hugging Face cache that have a config and weights (what ``yunshu serve -m <repo id>``
+    loads without downloading)."""
+    detect = detect or model_type_name
+    return [
+        {
+            "name": repo_id,
+            "path": str(snapshot),
+            "type": detect(snapshot),
+            "size": size,
+            "source": "hf-cache",
+        }
+        for repo_id, snapshot, size in hf_cache_snapshots()
+    ]
+
+
+def weights_complete(path: Path) -> tuple[bool, str]:
+    """Is the model folder a finished download? Returns (complete, reason)."""
+    if not path.is_dir():
+        return False, "missing"
+    if (path / "model_index.json").exists():
+        return True, "diffusers pipeline"
+    if not (path / "config.json").exists():
+        return False, "no config.json"
+    partial = path / ".cache" / "huggingface" / "download"
+    if partial.is_dir() and any(partial.rglob("*.incomplete")):
+        return False, "interrupted download"
+    index = path / "model.safetensors.index.json"
+    if index.exists():
+        try:
+            shards = set(json.loads(index.read_text())["weight_map"].values())
+        except (OSError, ValueError, KeyError):
+            return False, "unreadable model.safetensors.index.json"
+        missing = sorted(s for s in shards if not (path / s).exists())
+        if missing:
+            return False, f"{len(missing)} weight shard(s) missing"
+        return True, "complete"
+    if any(path.glob("*.safetensors")):
+        return True, "complete"
+    return False, "no *.safetensors weights"
+
+
 def estimate_model_size(model_path: Path) -> int:
     total = 0
     for f in model_path.glob("*.safetensors"):

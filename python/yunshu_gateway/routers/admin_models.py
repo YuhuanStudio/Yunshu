@@ -56,7 +56,7 @@ def local_target(repo: str) -> Path:
 
 def _on_complete(job: dl.Job) -> None:
     """After the bytes land: prove the folder is a finished model, then register it."""
-    from yunshu_cli.model import weights_complete
+    from yunshu_engine.model_discovery import weights_complete
 
     if (
         job.patterns
@@ -109,7 +109,7 @@ async def start_download(body: DownloadRequest, request: Request) -> dict[str, A
     target = local_target(body.repo)
 
     if body.revision is None and not body.allow_patterns:
-        from yunshu_cli.model import weights_complete
+        from yunshu_engine.model_discovery import weights_complete
 
         if weights_complete(target)[0]:
             return _job_view(reg.record_present(body.repo, str(target)))
@@ -192,7 +192,7 @@ def _scan_disk(refresh: bool) -> list[dict]:
             and now - _inv_cache[0] < _INV_TTL_S
         ):
             return _inv_cache[2]
-    from yunshu_cli.model import scan_hf_cache, scan_models_dir
+    from yunshu_engine.model_discovery import scan_hf_cache, scan_models_dir
 
     rows = scan_models_dir(paths.models_dir()) + scan_hf_cache()
     with _inv_lock:
@@ -226,7 +226,7 @@ def _loaded_paths() -> dict[str, tuple[str, bool]]:
 
 
 def _describe(row: dict, loaded: dict[str, tuple[str, bool]]) -> dict[str, Any]:
-    from yunshu_cli.model import weights_complete
+    from yunshu_engine.model_discovery import weights_complete
     from yunshu_gateway.model_cards import _safe_card
 
     path = Path(row["path"])
@@ -263,7 +263,8 @@ async def local_models(
     _check_permission(request, "can_infer")
 
     def build() -> dict[str, Any]:
-        from yunshu_cli.model import _detect_model_type, _dir_size
+        from yunshu_engine.model_discovery import dir_size as _dir_size
+        from yunshu_engine.model_discovery import model_type_name as _detect_model_type
 
         rows = list(_scan_disk(refresh))
         loaded = _loaded_paths()
