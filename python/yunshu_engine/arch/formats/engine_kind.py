@@ -62,6 +62,51 @@ EMBEDDING_ENGINES: dict[str, tuple[str, str]] = {
     "embedding_gemma2": ("gemma_embedding_engine", "GemmaEmbeddingEngine"),
 }
 
+# --- modality classification (the kind names are ModelType member names; model_manager maps them) ----------------------
+
+# Architecture-name keywords (case-sensitive, as in the config) of diffusion / depth pipelines.
+DIFFUSION_ARCH_KEYWORDS: tuple[str, ...] = ("Transformer2D", "Lance", "DepthAnything")
+
+# Exact model_types per speech modality.
+ASR_TYPES: tuple[str, ...] = ("whisper", "qwen3_asr", "parakeet", "qwen2_audio")
+TTS_TYPES: tuple[str, ...] = ("qwen3_tts", "kokoro", "chatterbox")
+
+# Substring rules on a model_type, tried in this order: first match wins.
+TYPE_KEYWORD_RULES: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("tts", "voice", "speech_synthes"), "TTS"),
+    (("whisper", "asr", "speech_to_text"), "ASR"),
+    (
+        ("sts", "speech_to_speech", "deepfilter", "mossformer", "voice_conversion"),
+        "STS",
+    ),
+)
+
+# Video diffusion: config model_type is the TASK (ti2v / t2v / i2v), not an engine name.
+VIDEO_TYPE_KEYWORDS: tuple[str, ...] = ("video", "text_to_video", "image_to_video")
+VIDEO_TYPES: tuple[str, ...] = ("ti2v", "t2v", "i2v", "wan", "ltx", "ltxv")
+VIDEO_NAME_HINTS: tuple[str, ...] = ("wan2.", "-wan-", "ltx-video", "ltxvideo")
+
+# Directory-name rules (lower-cased name), first match wins. A checkpoint with no config.json:
+NAME_RULES_NO_CONFIG: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("vae",), "IMAGE_GEN"),
+    (("depth", "depth_anything"), "IMAGE_GEN"),
+    (("tts", "voice"), "TTS"),
+    (("asr", "whisper"), "ASR"),
+    (("vision", "vlm", "omni"), "VLM"),
+    (IMAGE_NAME_HINTS, "IMAGE_GEN"),
+    (("wan", "ltx", "video"), "VIDEO"),
+)
+# ... and a config whose model_type neither mlx-lm nor mlx-vlm knows:
+NAME_RULES_UNSUPPORTED: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("vae",), "IMAGE_GEN"),
+    (("depth", "depth_anything"), "IMAGE_GEN"),
+    (("tts", "voice"), "TTS"),
+    (("asr", "whisper"), "ASR"),
+    (("ocr",), "OCR"),
+    (("sts", "speech_to_speech"), "STS"),
+    (("video", "text_to_video", "image_to_video", "wan2.", "ltx"), "VIDEO"),
+)
+
 TABLE: dict[str, Any] = {
     "MODEL_TYPE_REMAP": MODEL_TYPE_REMAP,
     "VISION_TYPES": VISION_TYPES,
@@ -69,6 +114,15 @@ TABLE: dict[str, Any] = {
     "DIFFUSION_TYPES": DIFFUSION_TYPES,
     "IMAGE_NAME_HINTS": IMAGE_NAME_HINTS,
     "EMBEDDING_ENGINES": EMBEDDING_ENGINES,
+    "DIFFUSION_ARCH_KEYWORDS": DIFFUSION_ARCH_KEYWORDS,
+    "ASR_TYPES": ASR_TYPES,
+    "TTS_TYPES": TTS_TYPES,
+    "TYPE_KEYWORD_RULES": TYPE_KEYWORD_RULES,
+    "VIDEO_TYPE_KEYWORDS": VIDEO_TYPE_KEYWORDS,
+    "VIDEO_TYPES": VIDEO_TYPES,
+    "VIDEO_NAME_HINTS": VIDEO_NAME_HINTS,
+    "NAME_RULES_NO_CONFIG": NAME_RULES_NO_CONFIG,
+    "NAME_RULES_UNSUPPORTED": NAME_RULES_UNSUPPORTED,
 }
 
 
@@ -109,3 +163,65 @@ def embedding_engine(model_type: Any) -> tuple[str, str] | None:
 
 def is_embedding(model_type: Any) -> bool:
     return embedding_engine(model_type) is not None
+
+
+def kind_from_name(
+    name_lower: str, rules: tuple[tuple[tuple[str, ...], str], ...]
+) -> str | None:
+    """The first rule whose keyword occurs in the lower-cased directory name."""
+    for keywords, kind in rules:
+        if any(k in name_lower for k in keywords):
+            return kind
+    return None
+
+
+def kind_from_architectures(architectures: Any) -> str | None:
+    """Diffusion / depth pipelines by architecture class name (checked before the speech rules)."""
+    for arch in architectures:
+        if any(k in arch for k in DIFFUSION_ARCH_KEYWORDS):
+            return "IMAGE_GEN"
+    return None
+
+
+def speech_kind_from_architectures(architectures: Any) -> str | None:
+    """TTS / ASR by architecture-name keywords ("speech" + "text" forms, or a bare "tts")."""
+    for arch in architectures:
+        arch_lower = arch.lower()
+        if "speech" in arch_lower and "text" in arch_lower:
+            if "tts" in arch_lower or "synthes" in arch_lower:
+                return "TTS"
+            if (
+                "asr" in arch_lower
+                or "recogni" in arch_lower
+                or "whisper" in arch_lower
+            ):
+                return "ASR"
+        if "tts" in arch_lower:
+            return "TTS"
+    return None
+
+
+def kind_from_model_type(model_type: str) -> str | None:
+    """Speech / video kind from the (normalised) config model_type: exact names, then keyword rules, then video."""
+    if model_type in ASR_TYPES:
+        return "ASR"
+    if model_type in TTS_TYPES:
+        return "TTS"
+    for keywords, kind in TYPE_KEYWORD_RULES:
+        if any(k in model_type for k in keywords):
+            return kind
+    if any(k in model_type for k in VIDEO_TYPE_KEYWORDS) or model_type in VIDEO_TYPES:
+        return "VIDEO"
+    return None
+
+
+def is_video_name(name_lower: str) -> bool:
+    return any(k in name_lower for k in VIDEO_NAME_HINTS)
+
+
+def is_ocr(model_type: str, name_lower: str, architectures: Any) -> bool:
+    return (
+        "ocr" in model_type
+        or "ocr" in name_lower
+        or any("ocr" in arch.lower() for arch in architectures)
+    )

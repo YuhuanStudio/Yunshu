@@ -156,23 +156,11 @@ def _detect_model_type(model_path: str) -> ModelType:
 
     config_path = p / "config.json"
     if not config_path.exists():
-        # No config — detect from directory name heuristics
-        name_lower = p.name.lower()
-        if "vae" in name_lower:
-            return ModelType.IMAGE_GEN
-        if "depth" in name_lower or "depth_anything" in name_lower:
-            return ModelType.IMAGE_GEN
-        if "tts" in name_lower or "voice" in name_lower:
-            return ModelType.TTS
-        if "asr" in name_lower or "whisper" in name_lower:
-            return ModelType.ASR
-        if "vision" in name_lower or "vlm" in name_lower or "omni" in name_lower:
-            return ModelType.VLM
-        if engine_kind.is_image_name(name_lower):
-            return ModelType.IMAGE_GEN
-        if any(k in name_lower for k in ("wan", "ltx", "video")):
-            return ModelType.VIDEO
-        return ModelType.LLM
+        # No config: the directory name decides (ordered rules in engine_kind)
+        kind = engine_kind.kind_from_name(
+            p.name.lower(), engine_kind.NAME_RULES_NO_CONFIG
+        )
+        return ModelType[kind] if kind else ModelType.LLM
 
     try:
         with open(config_path) as f:
@@ -250,56 +238,16 @@ def _detect_model_type(model_path: str) -> ModelType:
         return ModelType.IMAGE_GEN
     if engine_kind.is_assistant_vlm(model_type):
         return ModelType.VLM
-    for arch in architectures:
-        if any(k in arch for k in ("Transformer2D", "Lance", "DepthAnything")):
-            return ModelType.IMAGE_GEN
+    if engine_kind.kind_from_architectures(architectures):
+        return ModelType.IMAGE_GEN
 
-    # Check for ASR/TTS by architecture keywords
-    for arch in architectures:
-        arch_lower = arch.lower()
-        if "speech" in arch_lower and "text" in arch_lower:
-            if "tts" in arch_lower or "synthes" in arch_lower:
-                return ModelType.TTS
-            if (
-                "asr" in arch_lower
-                or "recogni" in arch_lower
-                or "whisper" in arch_lower
-            ):
-                return ModelType.ASR
-        if "tts" in arch_lower:
-            return ModelType.TTS
-
-    # Check model_type for known ASR/TTS types
-    if model_type in ("whisper", "qwen3_asr", "parakeet", "qwen2_audio"):
-        return ModelType.ASR
-    if model_type in ("qwen3_tts", "kokoro", "chatterbox"):
-        return ModelType.TTS
-
-    # Keyword-based ASR/TTS/STS fallback
-    if any(k in model_type for k in ("tts", "voice", "speech_synthes")):
-        return ModelType.TTS
-    if any(k in model_type for k in ("whisper", "asr", "speech_to_text")):
-        return ModelType.ASR
-    if any(
-        k in model_type
-        for k in (
-            "sts",
-            "speech_to_speech",
-            "deepfilter",
-            "mossformer",
-            "voice_conversion",
-        )
-    ):
-        return ModelType.STS
-    if any(
-        k in model_type for k in ("video", "text_to_video", "image_to_video")
-    ) or model_type in ("ti2v", "t2v", "i2v", "wan", "ltx", "ltxv"):
-        # Wan / LTX video diffusion: config model_type is the TASK (ti2v/t2v/i2v),
-        # not an engine name, and the dir name (Wan2.2-TI2V-5B) lacks the literal
-        # "video" — so match the task codes too. Video is not served; the model is
-        # recognised so loading it fails with a clear message.
-        return ModelType.VIDEO
-    if any(k in name_lower for k in ("wan2.", "-wan-", "ltx-video", "ltxvideo")):
+    # Speech by architecture keywords, then by model_type (exact names, keyword rules, video task codes)
+    kind = engine_kind.speech_kind_from_architectures(
+        architectures
+    ) or engine_kind.kind_from_model_type(model_type)
+    if kind:
+        return ModelType[kind]
+    if engine_kind.is_video_name(name_lower):
         return ModelType.VIDEO
 
     # OCR models (e.g. GLM-OCR) carry a vision_config, so they MUST be detected
@@ -307,11 +255,7 @@ def _detect_model_type(model_path: str) -> ModelType:
     # generic VLM and /v1/ocr falls back to VLM-chat, producing garbage output
     # (the model needs OCREngine's task-prompt + vision handling). Found in live
     # testing: GLM-OCR returned empty markdown fences.
-    if (
-        "ocr" in model_type
-        or "ocr" in name_lower
-        or any("ocr" in arch.lower() for arch in architectures)
-    ):
+    if engine_kind.is_ocr(model_type, name_lower, architectures):
         return ModelType.OCR
 
     # Try mlx-lm — if it can import the model_type, it's supported
@@ -346,27 +290,11 @@ def _detect_model_type(model_path: str) -> ModelType:
         return ModelType.VLM
 
     if not mlx_lm_supported and not mlx_vlm_supported:
-        # Neither mlx-lm nor mlx-vlm supports this model_type
-        # Check heuristics for ASR/TTS from directory name
-        name_lower = p.name.lower()
-        if "vae" in name_lower:
-            return ModelType.IMAGE_GEN
-        if "depth" in name_lower or "depth_anything" in name_lower:
-            return ModelType.IMAGE_GEN
-        if "tts" in name_lower or "voice" in name_lower:
-            return ModelType.TTS
-        if "asr" in name_lower or "whisper" in name_lower:
-            return ModelType.ASR
-        if "ocr" in name_lower:
-            return ModelType.OCR
-        if "sts" in name_lower or "speech_to_speech" in name_lower:
-            return ModelType.STS
-        if any(
-            k in name_lower
-            for k in ("video", "text_to_video", "image_to_video", "wan2.", "ltx")
-        ):
-            return ModelType.VIDEO
-        return ModelType.LLM
+        # Neither mlx-lm nor mlx-vlm supports this model_type: the directory name decides
+        kind = engine_kind.kind_from_name(
+            p.name.lower(), engine_kind.NAME_RULES_UNSUPPORTED
+        )
+        return ModelType[kind] if kind else ModelType.LLM
 
     # Supported by mlx-lm or mlx-vlm, no vision indicators → standard LLM
     return ModelType.LLM
