@@ -7,71 +7,29 @@ does, so that header picks the schema. One local store backs both.
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, JSONResponse
 
 from yunshu_engine.apc.disk_budget import is_enospc
 
 from ..auth_guard import actor as _actor
-from ..auth_guard import check_permission as _check_permission
 from ..files_store import FileStore, FileStoreError, get_store
 from ..ownership import may_access
+from ._api_common import (
+    auth,
+    error_response,
+    int_param,
+    is_anthropic,
+    iso,
+    paginate_ids,
+)
 
 router = APIRouter(tags=["files"])
 
 OPENAI_PURPOSES = ("assistants", "batch", "fine-tune", "vision", "user_data", "evals")
 _CHUNK = 1 << 20
-
-
-def is_anthropic(request: Request) -> bool:
-    return "anthropic-version" in request.headers
-
-
-def error_response(
-    request: Request,
-    status: int,
-    message: str,
-    code: str | None = None,
-    param: str | None = None,
-    anthropic: bool | None = None,
-) -> JSONResponse:
-    if is_anthropic(request) if anthropic is None else anthropic:
-        etype = {
-            400: "invalid_request_error",
-            401: "authentication_error",
-            403: "permission_error",
-            404: "not_found_error",
-            409: "invalid_request_error",
-            413: "request_too_large",
-        }.get(status, "api_error")
-        return JSONResponse(
-            {"type": "error", "error": {"type": etype, "message": message}},
-            status_code=status,
-        )
-    etype = "not_found_error" if status == 404 else "invalid_request_error"
-    if status >= 500:
-        etype = "server_error"
-    return JSONResponse(
-        {"error": {"message": message, "type": etype, "param": param, "code": code}},
-        status_code=status,
-    )
-
-
-def auth(request: Request, anthropic: bool | None = None) -> JSONResponse | None:
-    try:
-        _check_permission(request, "can_infer")
-    except HTTPException as exc:
-        return error_response(
-            request, exc.status_code, str(exc.detail), anthropic=anthropic
-        )
-    return None
-
-
-def iso(ts: int | float) -> str:
-    return datetime.fromtimestamp(ts, UTC).isoformat().replace("+00:00", "Z")
 
 
 def openai_file(m: dict[str, Any]) -> dict[str, Any]:
@@ -98,42 +56,6 @@ def anthropic_file(m: dict[str, Any]) -> dict[str, Any]:
         "created_at": iso(m["created_at"]),
         "downloadable": bool(m.get("downloadable")),
     }
-
-
-def paginate_ids(
-    items: list[dict], limit: int, after: str | None = None, before: str | None = None
-) -> tuple[list[dict], bool]:
-    """Cursor paging over an already ordered list. ``after`` = items following
-    the cursor in list order, ``before`` = items preceding it."""
-    ids = [x["id"] for x in items]
-    if after is not None:
-        if after not in ids:
-            return [], False
-        items = items[ids.index(after) + 1 :]
-    elif before is not None:
-        if before not in ids:
-            return [], False
-        items = items[: ids.index(before)]
-        page = items[-limit:]
-        return page, len(items) > limit
-    return items[:limit], len(items) > limit
-
-
-def _int_param(
-    request: Request, name: str, default: int, lo: int, hi: int
-) -> int | JSONResponse:
-    raw = request.query_params.get(name)
-    if raw is None:
-        return default
-    try:
-        v = int(raw)
-    except ValueError:
-        return error_response(request, 400, f"'{name}' must be an integer", param=name)
-    if not lo <= v <= hi:
-        return error_response(
-            request, 400, f"'{name}' must be between {lo} and {hi}", param=name
-        )
-    return v
 
 
 async def _read_upload(store: FileStore, upload: Any) -> bytes:
@@ -250,9 +172,9 @@ async def list_files(request: Request):
     anth = is_anthropic(request)
     store = get_store()
     if anth:
-        limit = _int_param(request, "limit", 20, 1, 1000)
+        limit = int_param(request, "limit", 20, 1, 1000)
     else:
-        limit = _int_param(request, "limit", 10000, 1, 10000)
+        limit = int_param(request, "limit", 10000, 1, 10000)
     if isinstance(limit, JSONResponse):
         return limit
     q = request.query_params

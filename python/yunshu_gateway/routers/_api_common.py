@@ -1,0 +1,95 @@
+"""Helpers the OpenAI / Anthropic file-shaped routers (files, batches, containers) share: the error body in either
+dialect, the can_infer check, ISO timestamps, cursor paging and the bounded integer query parameter."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+from fastapi import HTTPException, Request
+from fastapi.responses import JSONResponse
+
+from ..auth_guard import check_permission as _check_permission
+
+
+def is_anthropic(request: Request) -> bool:
+    return "anthropic-version" in request.headers
+
+
+def error_response(
+    request: Request,
+    status: int,
+    message: str,
+    code: str | None = None,
+    param: str | None = None,
+    anthropic: bool | None = None,
+) -> JSONResponse:
+    if is_anthropic(request) if anthropic is None else anthropic:
+        etype = {
+            400: "invalid_request_error",
+            401: "authentication_error",
+            403: "permission_error",
+            404: "not_found_error",
+            409: "invalid_request_error",
+            413: "request_too_large",
+        }.get(status, "api_error")
+        return JSONResponse(
+            {"type": "error", "error": {"type": etype, "message": message}},
+            status_code=status,
+        )
+    etype = "not_found_error" if status == 404 else "invalid_request_error"
+    if status >= 500:
+        etype = "server_error"
+    return JSONResponse(
+        {"error": {"message": message, "type": etype, "param": param, "code": code}},
+        status_code=status,
+    )
+
+
+def auth(request: Request, anthropic: bool | None = None) -> JSONResponse | None:
+    try:
+        _check_permission(request, "can_infer")
+    except HTTPException as exc:
+        return error_response(
+            request, exc.status_code, str(exc.detail), anthropic=anthropic
+        )
+    return None
+
+
+def iso(ts: int | float) -> str:
+    return datetime.fromtimestamp(ts, UTC).isoformat().replace("+00:00", "Z")
+
+
+def paginate_ids(
+    items: list[dict], limit: int, after: str | None = None, before: str | None = None
+) -> tuple[list[dict], bool]:
+    """Cursor paging over an already ordered list. ``after`` = items following
+    the cursor in list order, ``before`` = items preceding it."""
+    ids = [x["id"] for x in items]
+    if after is not None:
+        if after not in ids:
+            return [], False
+        items = items[ids.index(after) + 1 :]
+    elif before is not None:
+        if before not in ids:
+            return [], False
+        items = items[: ids.index(before)]
+        page = items[-limit:]
+        return page, len(items) > limit
+    return items[:limit], len(items) > limit
+
+
+def int_param(
+    request: Request, name: str, default: int, lo: int, hi: int
+) -> int | JSONResponse:
+    raw = request.query_params.get(name)
+    if raw is None:
+        return default
+    try:
+        v = int(raw)
+    except ValueError:
+        return error_response(request, 400, f"'{name}' must be an integer", param=name)
+    if not lo <= v <= hi:
+        return error_response(
+            request, 400, f"'{name}' must be between {lo} and {hi}", param=name
+        )
+    return v

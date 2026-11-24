@@ -27,7 +27,7 @@ from yunshu_engine import settings
 from ..anthropic_version import is_strict, validate_request_body
 from ..auth_guard import actor as _actor
 from ..files_store import FileStore, FileStoreError, get_store, new_id
-from .files import auth, error_response, iso, paginate_ids
+from ._api_common import auth, error_response, iso, paginate_ids
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["batches"])

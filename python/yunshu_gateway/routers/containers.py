@@ -33,7 +33,8 @@ from ..sandbox import (
 from ..sandbox import files as cfiles
 from ..sandbox.containers import MEMORY_LIMITS
 from ..sandbox.srt import host_allowed, parse_allowlist
-from .files import _int_param, _read_upload, auth, paginate_ids
+from ._api_common import auth, int_param, paginate_ids
+from .files import _read_upload
 
 router = APIRouter(tags=["containers"])
 
@@ -280,7 +281,7 @@ async def create_container(request: Request):
 async def list_containers(request: Request):
     if (r := gate(request)) is not None:
         return r
-    limit = _int_param(request, "limit", 20, 1, 100)
+    limit = int_param(request, "limit", 20, 1, 100)
     if isinstance(limit, JSONResponse):
         return limit
     q = request.query_params
@@ -291,7 +292,8 @@ async def list_containers(request: Request):
     items = [
         c
         for c in get_manager().list(PREFIX)
-        if may_access(c.owner, actor, admin) and (not q.get("name") or c.name == q["name"])
+        if may_access(c.owner, actor, admin)
+        and (not q.get("name") or c.name == q["name"])
     ]
     if order == "desc":
         items.reverse()
@@ -419,7 +421,7 @@ async def list_container_files(container_id: str, request: Request):
     c = _load(request, container_id)
     if isinstance(c, JSONResponse):
         return c
-    limit = _int_param(request, "limit", 20, 1, 100)
+    limit = int_param(request, "limit", 20, 1, 100)
     if isinstance(limit, JSONResponse):
         return limit
     order = request.query_params.get("order", "desc")

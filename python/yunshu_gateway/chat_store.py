@@ -82,6 +82,27 @@ class ChatCompletionStore:
             return []
         return sorted(p for p in self.root.glob("*.json") if "_" in p.name)
 
+    def records(self) -> list[dict]:
+        """Every readable stored record (``{"completion": ..., "messages": [...]}``), oldest first, for readers that
+        scan the whole store (evals' ``stored_completions`` source). A record deleted meanwhile is skipped."""
+        rows = []
+        for p in self._files():
+            if not re.fullmatch(
+                r"[0-9]+(-[0-9]+)?_chatcmpl-[A-Za-z0-9_-]{1,64}\.json", p.name
+            ):
+                continue
+            try:
+                rec = self._load(p)
+            except FileNotFoundError:
+                continue  # concurrent deletion or retention eviction
+            if (
+                isinstance(rec, dict)
+                and isinstance(rec.get("completion"), dict)
+                and isinstance(rec.get("messages"), list)
+            ):
+                rows.append(rec)
+        return rows
+
     def _path_of(self, cid: str) -> Path | None:
         if not _ID_RE.match(cid or ""):
             return None

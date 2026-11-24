@@ -155,29 +155,7 @@ def page(rows: list[dict], *, limit=20, order="asc", after=None) -> dict:
 
 
 def stored_completions() -> list[dict]:
-    """Read apiplanned fc28350d's atomic <created>_<chatcmpl-id>.json format.
+    """The stored chat completions (chat_store's atomic <created>_<chatcmpl-id>.json records)."""
+    from .chat_store import get_store as chat_store
 
-    No duplicate chat_store module: either branch can land first without an
-    add/add conflict. Atomic replacement makes each record a consistent snapshot.
-    """
-    root = settings.get("YUNSHU_CHAT_COMPLETIONS_DIR") or str(
-        Path.home() / ".yunshu" / "chat_completions"
-    )
-    rows = []
-    for path in sorted(Path(root).expanduser().glob("*.json")):
-        # <created>_<id>.json, or <created>-<store ns>_<id>.json (chat_store since 0.1.6)
-        if not re.fullmatch(
-            r"[0-9]+(-[0-9]+)?_chatcmpl-[A-Za-z0-9_-]{1,64}\.json", path.name
-        ):
-            continue
-        try:
-            rec = json.loads(path.read_text())
-        except FileNotFoundError:
-            continue  # concurrent deletion or retention eviction
-        if (
-            isinstance(rec, dict)
-            and isinstance(rec.get("completion"), dict)
-            and isinstance(rec.get("messages"), list)
-        ):
-            rows.append(rec)
-    return rows
+    return chat_store().records()
