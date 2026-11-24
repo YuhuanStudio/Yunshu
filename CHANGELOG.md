@@ -142,6 +142,21 @@ patch release collects them.
 - Realtime text responses no longer stream tool-call markup as `response.text.delta` / transcript deltas (the function_call items are unchanged and
   `response.text.done` carries the visible text), reasoning-state tokens no longer enter the text deltas or the stored transcript, and completion tokens are
   counted per visible token when the engine reports none. The session now lives in `yunshu_gateway/realtime/session.py` and builds its engine call and output with the shared pipeline.
+- Non-stream chat bodies (and Ollama `stream: false`) are the fold of the stream: one generation path per protocol. Visible differences:
+  the message text is no longer `.strip()`ped (the stream never was, and Ollama's server returns the concatenated stream
+  chunks untrimmed); `usage.completion_tokens` is the engine count (an empty reply reports 0, was a guessed 1); a
+  non-stream chat memory refusal carries `code: "oom"` like the stream's error; tool-call ids are unique per request
+  (`call_<20 hex><n>`, were `call_0`, `call_1` on streams); `timeout` bounds the gap between tokens (as on streams), not the whole call.
+- Non-stream `/v1/responses`, `/v1/messages` and `/v1/completions` bodies are the fold of their streams too. Visible differences:
+  text is no longer trimmed around tool calls and in Responses messages; a forced `tool_choice` is enforced by the grammar and the
+  tool-call streamer on both modes (the assistant prefill is gone); an `incomplete` Responses body carries `incomplete_details`;
+  Messages `tool_choice: "none"` strips call markup on the stream as well; engine failure text no longer appears on a non-stream 500
+  body. `/v1/completions`: `echo` with `logprobs` returns the prompt tokens' logprobs on every request (the non-stream body only did
+  when `prompt_logprobs` was also sent); with several prompts each choice keeps its own prompt; a client disconnect aborts the whole
+  request instead of returning the partial choices; a memory refusal is a typed `memory_error` on the stream too.
+  Anthropic `usage` objects (body and `message_delta`) list `output_tokens` last (`input_tokens`, `cache_creation_input_tokens`,
+  `cache_read_input_tokens`, `output_tokens`); same keys and values, only the JSON key order moved.
+
 - The load-time memory check reserves KV headroom (25% of the weights) only for models that decode with a KV cache (LLM, VLM, speech-to-speech, OCR), read from one `ModelType.needs_kv` instead of a hard-coded TTS / ASR exemption in three places. Image, embedding, rerank, classifier and decision models were admitted with a reserve they never use; their fit check and the console impact preview now need 20% less. LLM numbers do not change.
 - Chat streaming with reasoning, tool calls and logprobs together sends a reasoning delta in the same chunk as its own token's logprobs (12 chunks instead of 13); content, logprobs, tool call and usage are unchanged. This is what the other streaming paths already did.
 - `yunshu eval` runs through the server's `/v1/evals` runner (one eval implementation): the CLI keeps the datasets and

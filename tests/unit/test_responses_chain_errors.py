@@ -111,9 +111,9 @@ def test_cancelled_and_failed_parents_replay_input_but_no_assistant_turn(monkeyp
 
 
 def test_client_supplied_history_is_only_normalised_to_the_shape_the_model_produced():
-    """_coalesce_assistant_turns also runs on client `input`: plain valid histories pass
+    """coalesce_assistant_turns also runs on client `input`: plain valid histories pass
     unchanged, only the model's own parallel-tool-call output shape is merged."""
-    from yunshu_gateway.routers.responses import _coalesce_assistant_turns as co
+    from yunshu_gateway.wire.parsers.responses_messages import coalesce_assistant_turns as co
 
     plain = [
         {"role": "user", "content": "hi"},

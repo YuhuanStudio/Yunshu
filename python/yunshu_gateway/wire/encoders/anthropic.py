@@ -30,6 +30,7 @@ FINISH_REASON_MAP = {
     "memory_exceeded": "max_tokens",
 }
 
+
 def map_stop_reason(
     finish_reason: str | None,
     matched_stop: str | None = None,
@@ -347,3 +348,80 @@ class AnthropicEncoder:
     @staticmethod
     def message_stop() -> dict:
         return {"type": "message_stop"}
+
+
+class AnthropicBody:
+    """The non-stream message: the :class:`AnthropicEncoder` event stream folded (what an SDK's
+    stream accumulator does).
+
+    ``add`` every event; ``message(...)`` is the Messages response. ``thinking_placeholder`` adds the
+    empty thinking block a request that injected a reasoning instruction expects when the model
+    stayed silent; ``logprobs`` (already formatted) ride on the first text block."""
+
+    def __init__(self, *, thinking_placeholder: bool = False):
+        self._placeholder = thinking_placeholder
+        self._blocks: dict[int, dict] = {}
+        self._json: dict[int, str] = {}
+        self.stop_reason: str | None = None
+        self.stop_sequence: str | None = None
+        self.usage: dict[str, Any] = {}
+        self.logprobs: list[dict] | None = None
+
+    def add(self, event: dict) -> None:
+        kind = event.get("type")
+        if kind == "content_block_start":
+            index = event["index"]
+            self._blocks[index] = dict(event["content_block"])
+            self._json[index] = ""
+        elif kind == "content_block_delta":
+            index, delta = event["index"], event["delta"]
+            block = self._blocks.get(index)
+            if block is None:
+                return
+            dtype = delta.get("type")
+            if dtype == "text_delta":
+                block["text"] = block.get("text", "") + delta["text"]
+            elif dtype == "thinking_delta":
+                block["thinking"] = block.get("thinking", "") + delta["thinking"]
+            elif dtype == "input_json_delta":
+                self._json[index] += delta["partial_json"]
+        elif kind == "message_delta":
+            self.stop_reason = event["delta"].get("stop_reason")
+            self.stop_sequence = event["delta"].get("stop_sequence")
+            self.usage = event.get("usage") or {}
+
+    def content(self) -> list[dict]:
+        out: list[dict] = []
+        for index in sorted(self._blocks):
+            block = dict(self._blocks[index])
+            if block.get("type") == "tool_use":
+                try:
+                    block["input"] = json.loads(self._json[index] or "{}")
+                except (json.JSONDecodeError, TypeError):
+                    block["input"] = {}
+            out.append(block)
+        if any(b["type"] == "tool_use" for b in out):
+            # per the Anthropic spec an empty text block is omitted when tool_use is present
+            out = [
+                b for b in out if b["type"] != "text" or (b.get("text") or "").strip()
+            ]
+        if self._placeholder and not any(b["type"] == "thinking" for b in out):
+            out.insert(0, {"type": "thinking", "thinking": "", "signature": ""})
+        if self.logprobs:
+            for b in out:
+                if b["type"] == "text":
+                    b["logprobs"] = self.logprobs
+                    break
+        return out
+
+    def message(self, *, message_id: str, model: str) -> dict:
+        return {
+            "id": message_id,
+            "type": "message",
+            "role": "assistant",
+            "content": self.content(),
+            "model": model,
+            "stop_reason": self.stop_reason,
+            "stop_sequence": self.stop_sequence,
+            "usage": self.usage,
+        }

@@ -7,10 +7,10 @@ import json
 import httpx
 import pytest
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.testclient import TestClient
 
 from tests.support.gateway_registry import registry
+from yunshu_gateway.routers import chat as chat_mod
 from yunshu_gateway.routers import ollama
 
 
@@ -22,104 +22,6 @@ def _upstream() -> tuple[FastAPI, list[dict]]:
     @app.get("/v1/models")
     async def models():
         return {"data": [{"id": "demo-4bit", "created": 1700000000}]}
-
-    @app.post("/v1/chat/completions")
-    async def chat(request: Request):
-        body = await request.json()
-        seen.append(body)
-        if body["model"] == "boom":
-            return JSONResponse(
-                status_code=400,
-                content={"error": {"message": "bad request here", "type": "x"}},
-            )
-        usage = {"prompt_tokens": 7, "completion_tokens": 3, "total_tokens": 10}
-        if body.get("tools"):
-            call = {
-                "id": "call_1",
-                "type": "function",
-                "function": {"name": "get_weather", "arguments": '{"city": "Paris"}'},
-            }
-            if body["stream"]:
-
-                async def sse_tools():
-                    d = {
-                        "tool_calls": [
-                            {
-                                "index": 0,
-                                "id": "call_1",
-                                **{"function": call["function"]},
-                            }
-                        ]
-                    }
-                    yield "data: " + json.dumps({"choices": [{"delta": d}]}) + "\n\n"
-                    yield (
-                        "data: "
-                        + json.dumps(
-                            {
-                                "choices": [
-                                    {"delta": {}, "finish_reason": "tool_calls"}
-                                ],
-                                "usage": usage,
-                            }
-                        )
-                        + "\n\n"
-                    )
-                    yield "data: [DONE]\n\n"
-
-                return StreamingResponse(sse_tools(), media_type="text/event-stream")
-            return {
-                "choices": [
-                    {
-                        "message": {
-                            "role": "assistant",
-                            "content": None,
-                            "tool_calls": [call],
-                        },
-                        "finish_reason": "tool_calls",
-                    }
-                ],
-                "usage": usage,
-            }
-        if body["stream"]:
-
-            async def sse():
-                for piece in ("Hel", "lo"):
-                    yield (
-                        "data: "
-                        + json.dumps({"choices": [{"delta": {"content": piece}}]})
-                        + "\n\n"
-                    )
-                yield (
-                    "data: "
-                    + json.dumps({"choices": [{"delta": {"reasoning_content": "hmm"}}]})
-                    + "\n\n"
-                )
-                yield (
-                    "data: "
-                    + json.dumps(
-                        {
-                            "choices": [{"delta": {}, "finish_reason": "length"}],
-                            "usage": usage,
-                        }
-                    )
-                    + "\n\n"
-                )
-                yield "data: [DONE]\n\n"
-
-            return StreamingResponse(sse(), media_type="text/event-stream")
-        return {
-            "choices": [
-                {
-                    "message": {
-                        "role": "assistant",
-                        "content": "Hello",
-                        "reasoning_content": "hmm",
-                    },
-                    "finish_reason": "stop",
-                }
-            ],
-            "usage": usage,
-        }
 
     @app.post("/v1/embeddings")
     async def emb(request: Request):
@@ -145,17 +47,37 @@ def client(monkeypatch):
 
     monkeypatch.setattr(ollama, "_client", fake_client)
 
-    async def fake_chat(chat_req, request):
-        """The chat route, as the scripted upstream answers it."""
-        async with fake_client(request) as c:
-            r = await c.post(
-                "/v1/chat/completions", json=chat_req.model_dump(exclude_unset=True)
-            )
-        if chat_req.stream and r.status_code == 200:
-            return StreamingResponse(iter([r.text]), media_type="text/event-stream")
-        return JSONResponse(status_code=r.status_code, content=r.json())
+    async def fake_round(chat_req, request):
+        """The chat round (stream): the scripted engine through the real pipeline and encoder."""
+        from fastapi import HTTPException
 
-    monkeypatch.setattr(ollama, "create_chat_completion", fake_chat)
+        from tests.support.stream_scenarios import _Engine, _o
+        from yunshu_gateway.routers import chat
+
+        seen.append(chat_req.model_dump(exclude_unset=True))
+        if chat_req.model == "boom":
+            raise HTTPException(400, "bad request here")
+        if chat_req.tools:
+            call = '<tool_call>{"name":"get_weather","arguments":{"city":"Paris"}}</tool_call>'
+            outputs = [_o(call, n=1), _o("", n=3, finish="stop", prompt_tokens=7)]
+        else:
+            outputs = [
+                _o("Hel", n=1, prompt_tokens=7),
+                _o("lo", n=2, prompt_tokens=7),
+                _o("hmm", state="reasoning", n=3, prompt_tokens=7),
+                _o(
+                    "",
+                    n=3,
+                    finish="length" if chat_req.stream else "stop",
+                    prompt_tokens=7,
+                ),
+            ]
+        return chat._open_chat_stream(
+            _Engine(outputs), [], chat_req, "chatcmpl-0123456789abcdef"
+        )
+
+    monkeypatch.setattr(chat_mod, "_record_metrics", lambda *a, **k: None)
+    monkeypatch.setattr(ollama, "chat_round", fake_round)
     app = FastAPI()
     app.state.registry = registry()
     app.include_router(ollama.router)

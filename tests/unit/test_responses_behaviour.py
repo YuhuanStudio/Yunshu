@@ -33,18 +33,24 @@ def served(monkeypatch):
     engine._yunshu_tool_formats = (INJECTED_JSON, JSON_MESSAGE)
     state = {"text": "hello", "gate": None, "seen_cancel": None}
 
-    async def _generate(prompt=None, **kw):
+    async def _generate_stream(messages=None, prompt=None, **kw):
+        # the non-stream body is the fold of this stream
+        from tests.support.engine_stub import chunk
+
         if state["gate"] is not None:
             while not state["gate"]["open"]:
                 await asyncio.sleep(0.01)
-        return {
-            "text": state["text"],
-            "finish_reason": "stop",
-            "prompt_tokens": 3,
-            "completion_tokens": 4,
-        }
+        t = state["text"]
+        yield chunk(
+            text=t,
+            new_text=t,
+            prompt_tokens=3,
+            completion_tokens=4,
+            finished=True,
+            finish_reason="stop",
+        )
 
-    monkeypatch.setattr(engine, "generate", _generate)
+    monkeypatch.setattr(engine, "generate_stream", _generate_stream)
     set_engine(engine)
     yield state
     set_engine(None)
@@ -78,8 +84,8 @@ def test_stream_function_call_item_carries_status(served, monkeypatch):
     import json
 
     from tests.support.engine_stub import chunk
-    from yunshu_gateway.main import create_app
     from tests.support.gateway_registry import registry
+    from yunshu_gateway.main import create_app
 
     engine = registry().get_engine()
 
@@ -137,23 +143,27 @@ def test_cancelled_background_response_is_never_stored_as_completed(served):
 
 
 def _flaky_generate(monkeypatch, fail_on):
-    """Replace the served engine's generate: call numbers in ``fail_on`` raise, the rest answer 'ok N'."""
+    """Replace the served engine's stream: call numbers in ``fail_on`` raise, the rest answer 'ok N'."""
+    from tests.support.engine_stub import chunk
     from tests.support.gateway_registry import registry
 
     engine, calls = registry().get_engine(), []
 
-    async def generate(prompt=None, **kw):
+    async def generate(messages=None, prompt=None, **kw):
         calls.append(1)
         if len(calls) in fail_on:
             raise RuntimeError("transient mid-generation failure")
-        return {
-            "text": f"ok {len(calls)}",
-            "finish_reason": "stop",
-            "prompt_tokens": 3,
-            "completion_tokens": 2,
-        }
+        t = f"ok {len(calls)}"
+        yield chunk(
+            text=t,
+            new_text=t,
+            prompt_tokens=3,
+            completion_tokens=2,
+            finished=True,
+            finish_reason="stop",
+        )
 
-    monkeypatch.setattr(engine, "generate", generate)
+    monkeypatch.setattr(engine, "generate_stream", generate)
     return calls
 
 

@@ -13,29 +13,29 @@ import pytest
 
 from yunshu_engine.request import RequestOutput
 
-# ── 1. _normalize_finish_reason edge cases ──
+# ── 1. normalize_finish_reason edge cases ──
 
 
 class TestNormalizeFinishReasonEdgeCases:
-    """Extended edge cases for _normalize_finish_reason beyond basic mapping."""
+    """Extended edge cases for normalize_finish_reason beyond basic mapping."""
 
     def test_whitespace_only_string(self):
         """Whitespace-only strings should map to 'stop' (falsy check)."""
-        from yunshu_gateway.routers.chat import _normalize_finish_reason
+        from yunshu_gateway.wire.encoders.chat import normalize_finish_reason
 
         # "   " is truthy but not in valid set or internal map → default "stop"
-        assert _normalize_finish_reason("   ") == "stop"
+        assert normalize_finish_reason("   ") == "stop"
 
     def test_case_sensitive_unknown(self):
         """Unknown reasons are case-sensitive: 'Stop' != 'stop'."""
-        from yunshu_gateway.routers.chat import _normalize_finish_reason
+        from yunshu_gateway.wire.encoders.chat import normalize_finish_reason
 
-        assert _normalize_finish_reason("Stop") == "stop"  # unknown -> default
-        assert _normalize_finish_reason("LENGTH") == "stop"  # unknown -> default
+        assert normalize_finish_reason("Stop") == "stop"  # unknown -> default
+        assert normalize_finish_reason("LENGTH") == "stop"  # unknown -> default
 
     def test_all_internal_reasons(self):
         """Verify every entry in _INTERNAL_MAP is correct."""
-        from yunshu_gateway.routers.chat import _normalize_finish_reason
+        from yunshu_gateway.wire.encoders.chat import normalize_finish_reason
 
         expected = {
             "abort": "stop",
@@ -46,38 +46,38 @@ class TestNormalizeFinishReasonEdgeCases:
             "memory_exceeded": "length",
         }
         for internal, expected_openai in expected.items():
-            assert _normalize_finish_reason(internal) == expected_openai, (
-                f"Expected {internal} -> {expected_openai}, got {_normalize_finish_reason(internal)}"
+            assert normalize_finish_reason(internal) == expected_openai, (
+                f"Expected {internal} -> {expected_openai}, got {normalize_finish_reason(internal)}"
             )
 
     def test_stable_return_values(self):
-        """Calling _normalize_finish_reason multiple times returns the same value."""
-        from yunshu_gateway.routers.chat import _normalize_finish_reason
+        """Calling normalize_finish_reason multiple times returns the same value."""
+        from yunshu_gateway.wire.encoders.chat import normalize_finish_reason
 
         for reason in ["stop", None, "", "timeout", "cancel", "unknown"]:
-            first = _normalize_finish_reason(reason)
-            second = _normalize_finish_reason(reason)
+            first = normalize_finish_reason(reason)
+            second = normalize_finish_reason(reason)
             assert first == second, (
                 f"Inconsistent results for {reason!r}: {first} vs {second}"
             )
 
     def test_reason_with_surrounding_whitespace(self):
         """Reasons with surrounding whitespace should NOT match valid reasons."""
-        from yunshu_gateway.routers.chat import _normalize_finish_reason
+        from yunshu_gateway.wire.encoders.chat import normalize_finish_reason
 
-        assert _normalize_finish_reason(" stop ") == "stop"
+        assert normalize_finish_reason(" stop ") == "stop"
 
     def test_content_filter_passthrough(self):
         """content_filter is a valid OpenAI finish reason."""
-        from yunshu_gateway.routers.chat import _normalize_finish_reason
+        from yunshu_gateway.wire.encoders.chat import normalize_finish_reason
 
-        assert _normalize_finish_reason("content_filter") == "content_filter"
+        assert normalize_finish_reason("content_filter") == "content_filter"
 
     def test_tool_calls_passthrough(self):
         """tool_calls is a valid OpenAI finish reason."""
-        from yunshu_gateway.routers.chat import _normalize_finish_reason
+        from yunshu_gateway.wire.encoders.chat import normalize_finish_reason
 
-        assert _normalize_finish_reason("tool_calls") == "tool_calls"
+        assert normalize_finish_reason("tool_calls") == "tool_calls"
 
 
 # ── 2. GenerationOutput field correctness ──
@@ -311,34 +311,46 @@ class TestAnthropicMapStopReason:
     """Test Anthropic stop_reason mapping edge cases."""
 
     def test_stop_maps_to_end_turn(self):
-        from yunshu_gateway.wire.encoders.anthropic import map_stop_reason as _map_stop_reason
+        from yunshu_gateway.wire.encoders.anthropic import (
+            map_stop_reason as _map_stop_reason,
+        )
 
         assert _map_stop_reason("stop") == "end_turn"
 
     def test_length_maps_to_max_tokens(self):
-        from yunshu_gateway.wire.encoders.anthropic import map_stop_reason as _map_stop_reason
+        from yunshu_gateway.wire.encoders.anthropic import (
+            map_stop_reason as _map_stop_reason,
+        )
 
         assert _map_stop_reason("length") == "max_tokens"
 
     def test_tool_calls_maps_to_tool_use(self):
-        from yunshu_gateway.wire.encoders.anthropic import map_stop_reason as _map_stop_reason
+        from yunshu_gateway.wire.encoders.anthropic import (
+            map_stop_reason as _map_stop_reason,
+        )
 
         assert _map_stop_reason("tool_calls") == "tool_use"
 
     def test_matched_stop_sequence(self):
-        from yunshu_gateway.wire.encoders.anthropic import map_stop_reason as _map_stop_reason
+        from yunshu_gateway.wire.encoders.anthropic import (
+            map_stop_reason as _map_stop_reason,
+        )
 
         assert _map_stop_reason(None, matched_stop="\n\n") == "stop_sequence"
 
     def test_has_tool_calls_overrides(self):
-        from yunshu_gateway.wire.encoders.anthropic import map_stop_reason as _map_stop_reason
+        from yunshu_gateway.wire.encoders.anthropic import (
+            map_stop_reason as _map_stop_reason,
+        )
 
         assert _map_stop_reason("stop", has_tool_calls=True) == "tool_use"
         assert _map_stop_reason("length", has_tool_calls=True) == "tool_use"
 
     def test_matched_stop_overrides_has_tool_calls(self):
         """When both matched_stop and has_tool_calls, tool_use wins."""
-        from yunshu_gateway.wire.encoders.anthropic import map_stop_reason as _map_stop_reason
+        from yunshu_gateway.wire.encoders.anthropic import (
+            map_stop_reason as _map_stop_reason,
+        )
 
         # has_tool_calls is checked first
         assert (
@@ -347,19 +359,25 @@ class TestAnthropicMapStopReason:
         )
 
     def test_unknown_falls_to_end_turn(self):
-        from yunshu_gateway.wire.encoders.anthropic import map_stop_reason as _map_stop_reason
+        from yunshu_gateway.wire.encoders.anthropic import (
+            map_stop_reason as _map_stop_reason,
+        )
 
         assert _map_stop_reason("unknown") == "end_turn"
 
     def test_none_no_match_returns_end_turn(self):
-        from yunshu_gateway.wire.encoders.anthropic import map_stop_reason as _map_stop_reason
+        from yunshu_gateway.wire.encoders.anthropic import (
+            map_stop_reason as _map_stop_reason,
+        )
 
         assert _map_stop_reason(None) == "end_turn"
 
     def test_internal_timeout_maps_to_max_tokens(self):
         """A timeout / memory-guard cut is "max_tokens" (the chat route says "length"): a
         truncated answer must not look finished."""
-        from yunshu_gateway.wire.encoders.anthropic import map_stop_reason as _map_stop_reason
+        from yunshu_gateway.wire.encoders.anthropic import (
+            map_stop_reason as _map_stop_reason,
+        )
 
         assert _map_stop_reason("timeout") == "max_tokens"
         assert _map_stop_reason("memory_limit") == "max_tokens"

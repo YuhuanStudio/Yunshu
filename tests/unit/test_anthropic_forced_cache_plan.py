@@ -1,4 +1,5 @@
-"""Forced-tool assistant prefill must also appear in the cache diagnostic render."""
+"""A forced tool_choice adds no prefill (the stream's streamer enforces it): the cache diagnostic render
+matches the generated messages exactly."""
 
 import pytest
 from fastapi.responses import JSONResponse
@@ -23,8 +24,7 @@ def test_forced_tool_plan_matches_generated_messages(monkeypatch, choice, prefil
         plan = req._prompt_cache_plan
         assert plan["markers"]
         assert strip_markers(plan["messages"], plan["markers"]) == messages
-        assert messages[-1]["role"] == "assistant"
-        assert messages[-1]["content"].endswith("<tool_call>\n")
+        assert not str(messages[-1]["content"]).endswith("<tool_call>\n")
         seen.append(messages)
         return JSONResponse({"ok": True})
 

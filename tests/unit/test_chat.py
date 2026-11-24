@@ -15,11 +15,8 @@ import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from yunshu_gateway.routers.chat import (
-    ChatCompletionRequest,
-    _normalize_finish_reason,
-    _validate_sampling_params,
-)
+from yunshu_gateway.routers.chat import ChatCompletionRequest, _validate_sampling_params
+from yunshu_gateway.wire.encoders.chat import normalize_finish_reason
 from yunshu_gateway.wire.parsers.openai_messages import ChatMessage, extract_messages
 
 
@@ -276,29 +273,29 @@ class TestSamplingParamsValidation:
 
 
 class TestNormalizeFinishReason:
-    """_normalize_finish_reason edge cases."""
+    """normalize_finish_reason edge cases."""
 
     def test_none_returns_stop(self):
-        assert _normalize_finish_reason(None) == "stop"
+        assert normalize_finish_reason(None) == "stop"
 
     def test_empty_returns_stop(self):
-        assert _normalize_finish_reason("") == "stop"
+        assert normalize_finish_reason("") == "stop"
 
     def test_valid_reasons_passthrough(self):
-        assert _normalize_finish_reason("stop") == "stop"
-        assert _normalize_finish_reason("length") == "length"
-        assert _normalize_finish_reason("tool_calls") == "tool_calls"
-        assert _normalize_finish_reason("content_filter") == "content_filter"
+        assert normalize_finish_reason("stop") == "stop"
+        assert normalize_finish_reason("length") == "length"
+        assert normalize_finish_reason("tool_calls") == "tool_calls"
+        assert normalize_finish_reason("content_filter") == "content_filter"
 
     def test_internal_reasons_mapped(self):
-        assert _normalize_finish_reason("abort") == "stop"
-        assert _normalize_finish_reason("cancel") == "stop"
+        assert normalize_finish_reason("abort") == "stop"
+        assert normalize_finish_reason("cancel") == "stop"
         # timeout truncates → "length" (was "stop", which masked truncation).
-        assert _normalize_finish_reason("timeout") == "length"
-        assert _normalize_finish_reason("memory_limit") == "length"
+        assert normalize_finish_reason("timeout") == "length"
+        assert normalize_finish_reason("memory_limit") == "length"
 
     def test_unknown_returns_stop(self):
-        assert _normalize_finish_reason("something_unknown") == "stop"
+        assert normalize_finish_reason("something_unknown") == "stop"
 
 
 class TestExtractMessages:

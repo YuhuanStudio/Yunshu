@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
 import json
 
 import httpx
@@ -206,7 +207,7 @@ def test_compaction_item_in_input(env):
         },
     )
     assert r.status_code == 200
-    msgs = resp_mod._convert_to_messages(inner.calls[0])
+    msgs = convert_to_messages(inner.calls[0])
     assert [m["role"] for m in msgs] == ["user", "user", "user"]
     assert (
         msgs[1]["content"]
@@ -224,7 +225,7 @@ def test_compaction_round_trip_through_endpoint(env):
         "/v1/responses",
         json={"model": "m", "input": [*out, _u("q3")]},
     )
-    msgs = resp_mod._convert_to_messages(inner.calls[0])
+    msgs = convert_to_messages(inner.calls[0])
     assert [m["content"] for m in msgs][:2] == ["q1", "q2"]
     assert msgs[2]["content"].startswith("Summary of the earlier conversation:\n")
     assert SUMMARY in msgs[2]["content"] and msgs[3]["content"] == "q3"
@@ -257,7 +258,7 @@ def test_auto_compaction_over_threshold(env, monkeypatch):
     assert len(summaries) == 1
     seen = inner.calls[0]
     assert seen.context_management is None
-    msgs = resp_mod._convert_to_messages(seen)
+    msgs = convert_to_messages(seen)
     assert [m["content"] for m in msgs][:2] == ["first", "second"]
     assert msgs[2]["content"].startswith("Summary of the earlier conversation:")
     assert len(msgs) == 3
@@ -272,7 +273,7 @@ def test_auto_compaction_below_threshold(env, monkeypatch):
     )
     assert [o["type"] for o in r.json()["output"]] == ["message"]
     assert summaries == []
-    assert resp_mod._convert_to_messages(inner.calls[0])[0]["content"] == "hi"
+    assert convert_to_messages(inner.calls[0])[0]["content"] == "hi"
 
 
 def test_auto_compaction_stream_and_conversation(env, monkeypatch):
@@ -307,7 +308,7 @@ def test_auto_compaction_stream_and_conversation(env, monkeypatch):
     client.post(
         "/v1/responses", json={"model": "m", "input": "next", "conversation": cid}
     )
-    msgs = resp_mod._convert_to_messages(inner.calls[-1])
+    msgs = convert_to_messages(inner.calls[-1])
     assert msgs[0]["content"].startswith("Summary of the earlier conversation:")
     assert [m["content"] for m in msgs][-2:] == ["done", "next"] or msgs[-1][
         "content"

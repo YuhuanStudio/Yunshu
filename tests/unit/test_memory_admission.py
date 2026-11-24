@@ -412,16 +412,6 @@ def test_a_held_reply_cache_stays_when_the_request_fits_without_it_or_follows_it
     assert r.held_decode_bytes() == 2 * GIB  # the follow-up claims it instead
 
 
-def test_chat_reports_the_refusal_reason():
-    from yunshu_gateway.routers import chat
-
-    exc = ma.MemoryAdmissionError("needs 20.00 GiB")
-    assert "needs 20.00 GiB" in chat._memory_error_message(exc)
-    assert chat._memory_error_code(exc) == "memory_limit"
-    assert chat._memory_error_message(MemoryError()) == "Out of GPU memory"
-    assert chat._memory_error_code(MemoryError()) == "oom"
-
-
 def test_refusal_probe_judges_the_answer():
     import importlib.util
     import sys

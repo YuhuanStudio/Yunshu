@@ -11,7 +11,7 @@ import asyncio
 import json
 from unittest.mock import patch
 
-from tests.support.engine_stub import result
+from tests.support.engine_stub import result, stream_of_generate
 from tests.support.gateway_registry import registry
 from yunshu_engine.engine import Engine
 from yunshu_gateway.routers.chat import ChatCompletionRequest, create_chat_completion
@@ -54,12 +54,18 @@ def _mock_request():
     return r
 
 
+def _engine():
+    eng = _NameMismatchEngine()
+    eng.generate_stream = stream_of_generate(eng)
+    return eng
+
+
 def _run(model_name):
     req = ChatCompletionRequest(
         model=model_name, messages=[ChatMessage(role="user", content="hi")]
     )
     with (
-        patch.object(registry(), "engine", _NameMismatchEngine()),
+        patch.object(registry(), "engine", _engine()),
         patch.object(registry(), "model_manager", None),
         patch("yunshu_gateway.routers.chat.validate_context_window", return_value=None),
     ):

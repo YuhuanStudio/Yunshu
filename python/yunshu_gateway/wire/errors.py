@@ -71,6 +71,26 @@ def classify(exc: BaseException) -> ErrorInfo:
     return ErrorInfo(500, "Internal server error", kind="internal")
 
 
+def public_failure(exc: BaseException) -> BaseException:
+    """``exc`` as a non-stream body may show it: the engine's own failure text is shown on a stream
+    (an error event) but never echoed on a 500 body, so an engine failure without a code is an internal error."""
+    from ..error_envelope import EngineStreamError
+
+    if isinstance(exc, EngineStreamError) and exc.code is None:
+        return RuntimeError("engine failure")
+    return exc
+
+
+def engine_refusal(message: str) -> Exception:
+    """The exception an engine error event becomes: a memory refusal keeps its memory error type, any
+    other failure is an engine stream error (never a clean "stop")."""
+    from yunshu_engine.memory_admission import memory_limit_error
+
+    from ..error_envelope import EngineStreamError
+
+    return memory_limit_error(message) or EngineStreamError(message)
+
+
 # HTTP status -> google.rpc.Code name, as the Gemini API reports it in ``error.status``
 GOOGLE_STATUS = {
     400: "INVALID_ARGUMENT",

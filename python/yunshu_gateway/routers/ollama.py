@@ -25,8 +25,9 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from yunshu_engine.version import yunshu_version
 
-from ..wire.chat_chunks import events_from_chat_sse, parse_arguments
-from .chat import ChatCompletionRequest, create_chat_completion
+from ..wire.errors import public_failure
+from ..wire.fold import canonical, fold, parse_arguments
+from .chat import ChatCompletionRequest, chat_round
 
 if TYPE_CHECKING:
     from ..registry import EngineRegistry
@@ -217,19 +218,6 @@ def _to_openai_messages(messages: list[dict]) -> list[dict]:
     return out
 
 
-def _tool_calls_out(tcs: list[dict] | None) -> list[dict]:
-    res = []
-    for tc in tcs or []:
-        fn = tc.get("function", {})
-        try:
-            raw = fn.get("arguments")
-            args = raw if isinstance(raw, dict) else json.loads(raw or "{}")
-        except Exception:
-            args = {}
-        res.append({"function": {"name": fn.get("name"), "arguments": args}})
-    return res
-
-
 def _done_reason(fr: str | None) -> str:
     return {"length": "length", "stop": "stop", "tool_calls": "stop"}.get(
         fr or "stop", fr or "stop"
@@ -334,46 +322,51 @@ async def _run_chat(request: Request, body: dict, *, generate: bool):
         chat_req = ChatCompletionRequest(**oa)
     except ValueError as exc:
         raise OllamaError(400, str(exc)) from exc
-    resp = await create_chat_completion(chat_req, request)
-    status = getattr(resp, "status_code", 200)
+    # One generation path: the non-stream body is the fold of the stream's events.
+    rnd = await chat_round(chat_req, request)
     if not stream:
-        body = resp if isinstance(resp, dict) else json.loads(bytes(resp.body))
-        if status != 200:
-            raise _err_from(json.dumps(body), status)
-        j = body
-        ch = j["choices"][0]
-        msg = ch["message"]
+        events = canonical(rnd.events, rnd.encoder)
+        try:
+            done = await fold(events)
+        except Exception as exc:
+            raise public_failure(exc) from exc
+        finally:
+            await events.aclose()
+            await rnd.aclose()
         extra = {
-            "done_reason": _done_reason(ch.get("finish_reason")),
-            **_timing(t0, j.get("usage"), None, j.get("x_yunshu")),
+            "done_reason": _done_reason(done.finish),
+            **_timing(t0, done.usage, None, None),
         }
         return JSONResponse(
             shape(
-                msg.get("content") or "",
-                msg.get("reasoning_content") or "",
-                _tool_calls_out(msg.get("tool_calls")),
+                done.text,
+                done.reasoning,
+                [
+                    {
+                        "function": {
+                            "name": c["name"],
+                            "arguments": parse_arguments(c["arguments"]),
+                        }
+                    }
+                    for c in done.tool_calls
+                ],
                 True,
                 extra,
             )
         )
 
-    # Streaming: a refusal before the first chunk is an error status, not an empty stream.
-    if not hasattr(resp, "body_iterator"):
-        raise _err_from(bytes(resp.body).decode(errors="replace"), status)
+    # Streaming: a refusal before the first chunk raised above (an error status, not an empty stream).
 
     async def gen() -> AsyncIterator[bytes]:
         usage = None
-        xy = None
         finish = None
         t_first = None
         tcs: list[dict] = []
-        events = events_from_chat_sse(resp.body_iterator)
+        events = canonical(rnd.events, rnd.encoder)
         try:
             async for ev in events:
                 if ev.kind == "usage":
                     usage = ev.output
-                elif ev.kind == "timing":
-                    xy = ev.output
                 elif ev.kind == "tool_call":
                     tcs.append(
                         {
@@ -399,18 +392,18 @@ async def _run_chat(request: Request, body: dict, *, generate: bool):
                     )
             extra = {
                 "done_reason": _done_reason(finish),
-                **_timing(t0, usage, t_first, xy),
+                **_timing(t0, usage, t_first, None),
             }
             yield _ndjson(shape("", "", tcs, True, extra))
         except Exception as e:  # noqa: BLE001
             # The chat stream failed after its headers: Ollama's terminal error is a
             # {"error": ...} line, never a "done" line that reads as a clean finish.
-            yield _ndjson({"error": str(e) or "generation failed"})
+            from ..wire.errors import ollama_error
+
+            yield _ndjson({"error": ollama_error(e)[1]})
         finally:
             await events.aclose()
-            aclose = getattr(resp.body_iterator, "aclose", None)
-            if aclose is not None:
-                await aclose()
+            await rnd.aclose()
 
     return StreamingResponse(gen(), media_type="application/x-ndjson")
 

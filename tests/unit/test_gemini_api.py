@@ -15,17 +15,28 @@ from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
-from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
 
+from tests.support.stream_scenarios import scripted_chat_round
 from yunshu_gateway.routers import gemini
 from yunshu_gateway.wire.parsers.gemini import GeminiRequestError, to_chat_body
 
 FIX = Path(__file__).parent.parent / "fixtures"
 GOLDEN = FIX / "stream_golden_gemini.json"
 CHAT = json.loads((FIX / "stream_golden.json").read_text())
+_NAMES = {k.split("/", 1)[1] for k in CHAT if k.startswith("chat/")}
+
+
+@pytest.fixture(autouse=True)
+def _no_metrics(monkeypatch):
+    from yunshu_gateway.routers import chat
+
+    monkeypatch.setattr(chat, "_record_metrics", lambda *a, **k: None)
+
+
 SCENARIOS = sorted(k.split("/", 1)[1] for k in CHAT if k.startswith("chat/"))
 _ID = re.compile(r'"responseId": ?"[0-9a-f]{22}"')
+_CALL = re.compile(r'"id": ?"call_[0-9a-f]{20}([0-9a-f]+)"')
 
 BODY = {"contents": [{"role": "user", "parts": [{"text": "hi"}]}]}
 
@@ -34,17 +45,11 @@ BODY = {"contents": [{"role": "user", "parts": [{"text": "hi"}]}]}
 def _client(monkeypatch):
     seen: list = []
 
-    async def chat(req, request):
+    def pick(req):
         seen.append(req)
-        frames = (
-            CHAT[f"chat/{req.model}"]
-            if f"chat/{req.model}" in CHAT
-            else CHAT["chat/text"]
-        )
-        body = "".join(f for f in frames if f.startswith(("data:", "event:")))
-        return StreamingResponse(iter([body]), media_type="text/event-stream")
+        return req.model if req.model in _NAMES else "text"
 
-    monkeypatch.setattr(gemini, "create_chat_completion", chat)
+    monkeypatch.setattr(gemini, "chat_round", scripted_chat_round(pick))
     app = FastAPI()
     app.include_router(gemini.router)
     c = TestClient(app)
@@ -161,7 +166,7 @@ def test_gemini_sse_equals_golden(client, scenario):
         f"/v1beta/models/{scenario}:streamGenerateContent?alt=sse", json=BODY
     )
     assert r.status_code == 200
-    got = _ID.sub('"responseId": "ID"', r.text)
+    got = _CALL.sub(r'"id": "call_\1"', _ID.sub('"responseId": "ID"', r.text))
     if os.environ.get("YUNSHU_REGEN_STREAM_GOLDEN"):
         g = _golden()
         g[scenario] = got
@@ -216,9 +221,16 @@ def test_non_stream_is_the_fold_of_the_stream(client):
             for p in c["candidates"][0]["content"]["parts"]
             if "functionCall" in p
         ]
-        assert [
-            p for p in n["candidates"][0]["content"]["parts"] if "functionCall" in p
-        ] == calls
+        # ids are minted per request
+        def _no_id(parts):
+            return [
+                {"functionCall": {k: v for k, v in p["functionCall"].items() if k != "id"}}
+                for p in parts
+            ]
+
+        assert _no_id(
+            [p for p in n["candidates"][0]["content"]["parts"] if "functionCall" in p]
+        ) == _no_id(calls)
         assert (
             n["candidates"][0]["finishReason"] == s[-1]["candidates"][0]["finishReason"]
         )
@@ -269,16 +281,13 @@ def test_engine_error_mid_stream_is_an_error_object(client):
     assert r.status_code == 500 and r.json()["error"]["status"] == "INTERNAL"
 
 
-def test_refusal_response_from_the_chat_route_is_mapped(client, monkeypatch):
-    from fastapi.responses import JSONResponse
+def test_refusal_from_the_chat_round_is_mapped(client, monkeypatch):
+    from fastapi import HTTPException
 
     async def refuse(req, request):
-        return JSONResponse(
-            {"error": {"message": "slow down", "type": "rate_limit_error"}},
-            status_code=429,
-        )
+        raise HTTPException(429, "slow down")
 
-    monkeypatch.setattr(gemini, "create_chat_completion", refuse)
+    monkeypatch.setattr(gemini, "chat_round", refuse)
     r = client.post("/v1beta/models/m:generateContent", json=BODY)
     assert r.status_code == 429 and r.json()["error"]["status"] == "RESOURCE_EXHAUSTED"
     assert r.headers["retry-after"] == "1"

@@ -10,7 +10,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from tests.support.engine_stub import loaded_engine
+from tests.support.engine_stub import loaded_engine, stream_of_generate
 from tests.support.gateway_registry import fake_request, registry
 from yunshu_gateway import streaming
 from yunshu_gateway.routers import chat
@@ -146,6 +146,7 @@ async def test_vlm_non_stream_does_not_re_encode_when_engine_reports_prompt_toke
         }
 
     engine.generate = generate
+    engine.generate_stream = stream_of_generate(engine)
     monkeypatch.setattr(registry(), "engine", engine)
     monkeypatch.setattr(registry(), "model_manager", None)
     req = chat.ChatCompletionRequest(
@@ -184,6 +185,7 @@ async def test_vlm_prompt_logprobs_round_trip(monkeypatch):
         }
 
     engine.generate = generate
+    engine.generate_stream = stream_of_generate(engine)
     monkeypatch.setattr(registry(), "engine", engine)
     monkeypatch.setattr(registry(), "model_manager", None)
     req = chat.ChatCompletionRequest(

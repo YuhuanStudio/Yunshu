@@ -1,5 +1,6 @@
 """SDK computer actions and incremental citation contracts (CPU only)."""
 
+from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
 import asyncio
 import json
 
@@ -362,7 +363,7 @@ def test_computer_sdk_testclient_roundtrip(stream, monkeypatch):
     seen = []
 
     async def inner(q, request):
-        seen.extend(r._convert_to_messages(q))
+        seen.extend(convert_to_messages(q))
         item = {
             "type": "function_call",
             "name": "computer",

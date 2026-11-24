@@ -1,6 +1,6 @@
-"""Byte golden of the Ollama /api/chat and /api/generate NDJSON, driven by the recorded chat SSE.
+"""Byte golden of the Ollama /api/chat and /api/generate NDJSON, driven by the chat scenarios' scripted engine.
 
-The upstream is the chat router's own recorded stream (fixtures/stream_golden.json, chat/*), served in-process, so this pins what Ollama clients see for every chat scenario. Timestamps and timings are
+Each scenario of test_stream_golden.py (chat/*) runs through the real chat round (``chat_round`` with the scripted engine), so this pins what Ollama clients see for every chat scenario. Timestamps and timings are
 normalised. Regenerate only on an intended wire change: YUNSHU_REGEN_STREAM_GOLDEN=1.
 """
 
@@ -16,6 +16,7 @@ from types import SimpleNamespace
 import pytest
 
 from tests.support.gateway_registry import registry
+from tests.support.stream_scenarios import scripted_chat_round
 
 FIX = Path(__file__).parent.parent / "fixtures"
 GOLDEN = FIX / "stream_golden_ollama.json"
@@ -44,24 +45,13 @@ class _Request:
         request_id = None
 
 
-def _chat_route(frames: list[str]):
-    """The chat route's recorded stream, as create_chat_completion answers a stream request."""
-    from fastapi.responses import StreamingResponse
-
-    body = "".join(f for f in frames if f.startswith("data:") or f.startswith("event:"))
-
-    async def create_chat_completion(chat_req, request):
-        assert chat_req.stream
-        return StreamingResponse(iter([body]), media_type="text/event-stream")
-
-    return create_chat_completion
-
-
 def _run(scenario: str, generate: bool, monkeypatch) -> list[str]:
-    from yunshu_gateway.routers import ollama
+    from yunshu_gateway.routers import chat, ollama
 
-    frames = CHAT[f"chat/{scenario}"]
-    monkeypatch.setattr(ollama, "create_chat_completion", _chat_route(frames))
+    monkeypatch.setattr(chat, "_record_metrics", lambda *a, **k: None)
+    monkeypatch.setattr(
+        ollama, "chat_round", scripted_chat_round(lambda _req: scenario)
+    )
     monkeypatch.setattr(ollama, "_native_model_id", lambda _r, m: m)
     body = {"model": "m", "stream": True}
     body.update(

@@ -1083,8 +1083,12 @@ def test_dict_result_with_stop_string_reports_stop_sequence(monkeypatch):
         def __getattr__(self, name):
             raise AttributeError(name)
 
+    from tests.support.engine_stub import stream_of_generate
+
     monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
-    set_engine(FakeVLM())
+    fake = FakeVLM()
+    fake.generate_stream = stream_of_generate(fake)
+    set_engine(fake)
     try:
         r = _client().post(
             "/v1/messages",

@@ -3,9 +3,25 @@
 import json
 
 
+def _format_choice_chunk(
+    completion_id, model, index, delta_content, finish_reason, include_role=False
+):
+    from yunshu_gateway.wire.encoders.chat import choice_chunk, to_sse
+
+    return to_sse(
+        choice_chunk(
+            completion_id,
+            model,
+            delta_content,
+            finish_reason,
+            include_role=include_role,
+            choice_index=index,
+        )
+    )
+
+
 class TestFormatChoiceChunk:
     def test_basic_chunk(self):
-        from yunshu_gateway.routers.chat import _format_choice_chunk
 
         result = _format_choice_chunk(
             completion_id="chatcmpl-test",
@@ -21,7 +37,6 @@ class TestFormatChoiceChunk:
         assert parsed["choices"][0]["finish_reason"] is None
 
     def test_chunk_with_role(self):
-        from yunshu_gateway.routers.chat import _format_choice_chunk
 
         result = _format_choice_chunk(
             completion_id="chatcmpl-test",
@@ -36,7 +51,6 @@ class TestFormatChoiceChunk:
         assert parsed["choices"][0]["index"] == 1
 
     def test_chunk_with_finish(self):
-        from yunshu_gateway.routers.chat import _format_choice_chunk
 
         result = _format_choice_chunk(
             completion_id="chatcmpl-test",
@@ -50,7 +64,6 @@ class TestFormatChoiceChunk:
         assert parsed["choices"][0]["index"] == 2
 
     def test_multiple_indices(self):
-        from yunshu_gateway.routers.chat import _format_choice_chunk
 
         chunks = []
         for i in range(3):

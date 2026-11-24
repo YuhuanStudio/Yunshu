@@ -2,8 +2,8 @@
 
 import json
 
+from yunshu_gateway.wire.fold import parse_arguments
 from yunshu_gateway.wire.parsers.openai_messages import ToolCallFunction
-from yunshu_gateway.routers.ollama import _tool_calls_out
 
 
 def test_chat_request_accepts_dict_arguments():
@@ -17,11 +17,9 @@ def test_chat_request_string_arguments_unchanged():
 
 
 def test_ollama_output_keeps_dict_arguments():
-    out = _tool_calls_out([{"function": {"name": "add", "arguments": {"a": 2}}}])
-    assert out[0]["function"]["arguments"] == {"a": 2}
+    assert parse_arguments({"a": 2}) == {"a": 2}
 
 
 def test_ollama_output_decodes_string_once():
     inner = json.dumps({"s": '{"x": 1}'})
-    out = _tool_calls_out([{"function": {"name": "f", "arguments": inner}}])
-    assert out[0]["function"]["arguments"] == {"s": '{"x": 1}'}
+    assert parse_arguments(inner) == {"s": '{"x": 1}'}

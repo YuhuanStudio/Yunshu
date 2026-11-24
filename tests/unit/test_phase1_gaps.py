@@ -73,15 +73,9 @@ class TestStreamOptionsFormat:
         assert data["usage"]["completion_tokens_details"]["reasoning_tokens"] == 30
 
     def test_completion_usage_chunk_reasoning_not_double_counted(self):
-        from yunshu_gateway.streaming import format_openai_completion_usage_chunk
+        from yunshu_gateway.wire.encoders.completions import to_sse, usage_chunk
 
-        chunk = format_openai_completion_usage_chunk(
-            completion_id="cmpl-r",
-            model="thinking-model",
-            prompt_tokens=10,
-            completion_tokens=100,
-            reasoning_tokens=30,
-        )
+        chunk = to_sse(usage_chunk("cmpl-r", "thinking-model", 10, 100, 30))
         data = json.loads(chunk[len("data: ") :])
         assert data["usage"]["completion_tokens"] == 100
         assert data["usage"]["total_tokens"] == 110

@@ -123,7 +123,7 @@ class TestResponsesToolConversation:
     mangled into an empty user message; function_call was dropped from chaining."""
 
     def test_function_call_output_item_accepted_and_mapped(self):
-        from yunshu_gateway.routers.responses import _convert_to_messages
+        from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
 
         req = ResponsesRequest(
             model="m",
@@ -142,7 +142,7 @@ class TestResponsesToolConversation:
                 },
             ],
         )
-        msgs = _convert_to_messages(req)
+        msgs = convert_to_messages(req)
         assert msgs[0] == {"role": "user", "content": "weather in SF?"}
         assert msgs[1]["role"] == "assistant"
         assert msgs[1]["tool_calls"][0]["id"] == "call_1"
@@ -158,20 +158,20 @@ class TestResponsesToolConversation:
             ResponsesRequest(model="m", input=[{"type": "message", "role": "user"}])
 
     def test_plain_string_input_unchanged(self):
-        from yunshu_gateway.routers.responses import _convert_to_messages
+        from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
 
         req = ResponsesRequest(model="m", input="hi")
-        assert _convert_to_messages(req) == [{"role": "user", "content": "hi"}]
+        assert convert_to_messages(req) == [{"role": "user", "content": "hi"}]
 
 
 class TestResponsesMultimodalOrder:
-    """_extract_input_text must preserve document order (text/image)
+    """extract_input_text must preserve document order (text/image)
     and unwrap a nested image_url dict."""
 
     def test_text_image_text_order_preserved(self):
-        from yunshu_gateway.routers.responses import _extract_input_text
+        from yunshu_gateway.wire.parsers.responses_messages import extract_input_text
 
-        r = _extract_input_text(
+        r = extract_input_text(
             [
                 {"type": "input_text", "text": "A"},
                 {"type": "input_image", "image_url": "data:image/png;base64,xxx"},
@@ -182,9 +182,9 @@ class TestResponsesMultimodalOrder:
         assert r[0]["text"] == "A" and r[2]["text"] == "B"
 
     def test_nested_image_url_dict_unwrapped(self):
-        from yunshu_gateway.routers.responses import _extract_input_text
+        from yunshu_gateway.wire.parsers.responses_messages import extract_input_text
 
-        r = _extract_input_text(
+        r = extract_input_text(
             [
                 {
                     "type": "input_image",
@@ -195,6 +195,6 @@ class TestResponsesMultimodalOrder:
         assert r[0]["image_url"]["url"] == "data:image/png;base64,yyy"
 
     def test_text_only_returns_string(self):
-        from yunshu_gateway.routers.responses import _extract_input_text
+        from yunshu_gateway.wire.parsers.responses_messages import extract_input_text
 
-        assert _extract_input_text([{"type": "input_text", "text": "hello"}]) == "hello"
+        assert extract_input_text([{"type": "input_text", "text": "hello"}]) == "hello"

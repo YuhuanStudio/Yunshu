@@ -132,10 +132,12 @@ class TestWave47AnthropicCacheCreation:
         assert max(0, 100 - 0) == 100
         assert max(0, 50 - 60) == 0
 
-    def test_response_includes_cache_fields(self):
-        import inspect
+    def test_response_includes_cache_fields(self, monkeypatch):
+        from tests.support.wire_harness import Script, install
 
-        from yunshu_gateway.routers.anthropic import _non_stream
-
-        src = inspect.getsource(_non_stream)
-        assert "cache_creation_input_tokens" in src and "cached_tokens" in src
+        client, _ = install(monkeypatch, Script(cached_tokens=4))
+        body = client.post(
+            "/v1/messages",
+            json={"model": "m", "max_tokens": 20, "messages": [{"role": "user", "content": "hi"}]},
+        ).json()
+        assert {"cache_creation_input_tokens", "cache_read_input_tokens"} <= set(body["usage"])

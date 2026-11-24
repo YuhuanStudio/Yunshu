@@ -67,6 +67,14 @@ class TestChatCompletionsMemoryError:
 # ── 2. Anthropic returns 507 on MemoryError ──
 
 
+def _raising(exc):
+    async def stream(**kwargs):
+        raise exc
+        yield  # an async generator
+
+    return stream
+
+
 class TestAnthropicMemoryError:
     """Test that Anthropic /messages returns overloaded_error on MemoryError."""
 
@@ -80,9 +88,7 @@ class TestAnthropicMemoryError:
         )
 
         mock_engine = MagicMock()
-        mock_engine.generate = AsyncMock(
-            side_effect=MemoryError("Insufficient GPU memory")
-        )
+        mock_engine.generate_stream = _raising(MemoryError("Insufficient GPU memory"))
 
         req = AnthropicMessagesRequest(
             model="claude-3",
@@ -115,7 +121,7 @@ class TestAnthropicMemoryError:
         )
 
         mock_engine = MagicMock()
-        mock_engine.generate = AsyncMock(side_effect=RuntimeError("Internal failure"))
+        mock_engine.generate_stream = _raising(RuntimeError("Internal failure"))
 
         req = AnthropicMessagesRequest(
             model="claude-3",

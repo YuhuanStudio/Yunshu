@@ -16,7 +16,7 @@
   "status": 200
  },
  "chat/memory_error/json": {
-  "body": "{\"error\":{\"message\":\"Out of GPU memory\",\"type\":\"memory_error\"}}",
+  "body": "{\"error\":{\"message\":\"Out of GPU memory\",\"type\":\"memory_error\",\"code\":\"oom\"}}",
   "status": 507
  },
  "chat/memory_error/stream": {

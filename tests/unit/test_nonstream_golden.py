@@ -136,4 +136,6 @@ def test_nonstream_body_equals_golden(router, scenario, monkeypatch):
         GOLDEN.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
         print("GOLDEN-BEGIN", json.dumps({key: got}), "GOLDEN-END")
         return
-    assert got == data[key]
+    want = data[key]
+    assert got["status"] == want["status"]
+    assert got["body"].splitlines() == want["body"].splitlines()

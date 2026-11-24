@@ -18,23 +18,29 @@ genai = pytest.importorskip("google.genai")
 
 import uvicorn  # noqa: E402
 from fastapi import FastAPI  # noqa: E402
-from fastapi.responses import StreamingResponse  # noqa: E402
 
+from tests.support.stream_scenarios import scripted_chat_round
 from yunshu_gateway.routers import gemini  # noqa: E402
 
 CHAT = json.loads(
     (Path(__file__).parent.parent / "fixtures" / "stream_golden.json").read_text()
 )
+_NAMES = {k.split("/", 1)[1] for k in CHAT if k.startswith("chat/")}
+
+
+@pytest.fixture(autouse=True)
+def _no_metrics(monkeypatch):
+    from yunshu_gateway.routers import chat
+
+    monkeypatch.setattr(chat, "_record_metrics", lambda *a, **k: None)
 
 
 @pytest.fixture(name="server")
 def _server(monkeypatch):
-    async def chat(req, request):
-        frames = CHAT.get(f"chat/{req.model}") or CHAT["chat/text"]
-        body = "".join(f for f in frames if f.startswith(("data:", "event:")))
-        return StreamingResponse(iter([body]), media_type="text/event-stream")
+    def pick(req):
+        return req.model if req.model in _NAMES else "text"
 
-    monkeypatch.setattr(gemini, "create_chat_completion", chat)
+    monkeypatch.setattr(gemini, "chat_round", scripted_chat_round(pick))
     app = FastAPI()
     app.include_router(gemini.router)
     with socket.socket() as s:

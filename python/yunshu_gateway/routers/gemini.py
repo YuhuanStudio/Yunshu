@@ -16,12 +16,11 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from ..wire.chat_chunks import events_from_chat_sse
 from ..wire.encoders import gemini as enc
 from ..wire.errors import ErrorInfo, classify, google_error
-from ..wire.fold import fold
+from ..wire.fold import canonical, fold
 from ..wire.parsers.gemini import GeminiRequestError, to_chat_body
-from .chat import ChatCompletionRequest, create_chat_completion
+from .chat import ChatCompletionRequest, chat_round
 
 logger = logging.getLogger(__name__)
 
@@ -50,28 +49,13 @@ async def _json_body(request: Request) -> dict:
 
 
 async def _chat(body: dict, request: Request):
-    """The chat route's own response for ``body`` (an OpenAI chat body)."""
+    """The prepared chat round for ``body`` (an OpenAI chat body): same permission check, quota slot,
+    model routing, prefix cache and constrained decoding as the chat route."""
     try:
         req = ChatCompletionRequest(**body)
     except ValueError as exc:
         raise GeminiRequestError(str(exc)) from exc
-    return await create_chat_completion(req, request)
-
-
-def _refusal(resp: Any) -> ErrorInfo | None:
-    """An error the chat route returned as a response instead of raising."""
-    status = getattr(resp, "status_code", 200)
-    if status == 200 and hasattr(resp, "body_iterator"):
-        return None
-    if status == 200:
-        return None
-    try:
-        j = json.loads(bytes(resp.body))
-    except Exception:
-        j = {}
-    err = j.get("error", j) if isinstance(j, dict) else {}
-    msg = err.get("message") if isinstance(err, dict) else None
-    return ErrorInfo(status, msg or "request failed", status in (429, 503))
+    return await chat_round(req, request)
 
 
 @router.post("/models/{target:path}")
@@ -94,15 +78,14 @@ async def post_model_action(target: str, request: Request):
         if opts.candidate_count != 1:
             raise GeminiRequestError("candidateCount other than 1 is not supported.")
         # non-stream is the fold of the stream: one path through the chat route
-        resp = await _chat(chat_body, request)
-        if (info := _refusal(resp)) is not None:
-            return _error(info)
-        events = events_from_chat_sse(resp.body_iterator)
+        rnd = await _chat(chat_body, request)
+        events = canonical(rnd.events, rnd.encoder)
         if not stream:
             try:
                 done = await fold(events)
             finally:
                 await events.aclose()
+                await rnd.aclose()
             return JSONResponse(
                 enc.body(done, model, include_thoughts=opts.include_thoughts)
             )
@@ -111,7 +94,7 @@ async def post_model_action(target: str, request: Request):
             model,
             opts.include_thoughts,
             sse=request.query_params.get("alt") == "sse",
-            source=resp.body_iterator,
+            rnd=rnd,
         )
     except GeminiRequestError as exc:
         return _error(ErrorInfo(400, str(exc)))
@@ -123,7 +106,7 @@ async def post_model_action(target: str, request: Request):
 
 
 def _stream_response(
-    events, model: str, include_thoughts: bool, *, sse: bool, source
+    events, model: str, include_thoughts: bool, *, sse: bool, rnd
 ) -> StreamingResponse:
     async def gen() -> AsyncIterator[bytes]:
         first = True
@@ -150,9 +133,7 @@ def _stream_response(
                 yield b"[]" if first else b"]"
         finally:
             await events.aclose()
-            aclose = getattr(source, "aclose", None)
-            if aclose is not None:
-                await aclose()
+            await rnd.aclose()
 
     return StreamingResponse(
         gen(), media_type="text/event-stream" if sse else "application/json"

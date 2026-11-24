@@ -17,7 +17,7 @@ no-BOS path exactly.
 
 from __future__ import annotations
 
-from yunshu_gateway.routers.completions import _format_logprobs
+from tests.support.completion_fold import fold_logprobs
 
 
 class _Tok:
@@ -53,7 +53,7 @@ def test_bos_model_collapses_phantom_and_nulls_first_real_token():
         {"token_id": 2, "logprob": -0.8},
         {"token_id": 3, "logprob": -0.2},
     ]
-    out = _format_logprobs(
+    out = fold_logprobs(
         _State(pl, _COMPLETION), _Tok(), top_logprobs=0, echo=True, prompt=_PROMPT
     )
     assert out["tokens"] == _EXPECT_TOKENS, out["tokens"]
@@ -70,7 +70,7 @@ def test_no_bos_model_unchanged_parity():
         {"token_id": 2, "logprob": -0.8},
         {"token_id": 3, "logprob": -0.2},
     ]
-    out = _format_logprobs(
+    out = fold_logprobs(
         _State(pl, _COMPLETION), _Tok(), top_logprobs=0, echo=True, prompt=_PROMPT
     )
     assert out["tokens"] == _EXPECT_TOKENS
@@ -98,7 +98,7 @@ def test_bos_collapse_suppresses_first_token_top_logprobs():
         },
         {"token_id": 3, "logprob": -0.2},
     ]
-    out = _format_logprobs(
+    out = fold_logprobs(
         _State(pl, _COMPLETION), _Tok(), top_logprobs=2, echo=True, prompt=_PROMPT
     )
     # first real token "Hello": null logprob + empty alternatives

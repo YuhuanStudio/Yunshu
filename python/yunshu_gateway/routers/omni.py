@@ -35,8 +35,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from yunshu_engine import settings
-from yunshu_gateway.x_yunshu import CACHE_STORE_HEADER, cache_store_off
 from yunshu_engine.paths import confine_local_media
+from yunshu_gateway.x_yunshu import CACHE_STORE_HEADER, cache_store_off
 
 if TYPE_CHECKING:
     from ..registry import EngineRegistry

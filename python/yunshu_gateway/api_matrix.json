@@ -1864,7 +1864,7 @@
      "ev": [
       [
        "python/yunshu_gateway/routers/chat.py",
-       "_enforce_tool_choice"
+       "forced_tool_name=("
       ]
      ],
      "probe": "tool_choice_forced"
@@ -1874,7 +1874,7 @@
      "ev": [
       [
        "python/yunshu_gateway/routers/chat.py",
-       "_enforce_tool_choice"
+       "forced_tool_name=("
       ]
      ],
      "probe": "tool_choice_forced"
@@ -1914,7 +1914,7 @@
      "ev": [
       [
        "python/yunshu_gateway/routers/anthropic.py",
-       "_enforce_anthropic_tool_choice"
+       "forced_tool_name=_forced_name"
       ]
      ],
      "probe": "tool_choice_forced"
@@ -1924,7 +1924,7 @@
      "ev": [
       [
        "python/yunshu_gateway/routers/anthropic.py",
-       "_enforce_anthropic_tool_choice"
+       "forced_tool_name=_forced_name"
       ]
      ],
      "probe": "tool_choice_forced"
@@ -2911,7 +2911,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/chat.py",
+       "python/yunshu_gateway/wire/encoders/chat.py",
        "reasoning_content"
       ]
      ],
@@ -2921,7 +2921,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/chat.py",
+       "python/yunshu_gateway/wire/encoders/chat.py",
        "reasoning_content"
       ]
      ],
@@ -4866,7 +4866,7 @@
      "owner": "unassigned",
      "ev": [
       [
-       "python/yunshu_gateway/routers/responses.py",
+       "python/yunshu_gateway/wire/parsers/gemini.py",
        "input_audio"
       ]
      ],
@@ -4885,7 +4885,7 @@
      "owner": "unassigned",
      "ev": [
       [
-       "python/yunshu_gateway/routers/responses.py",
+       "python/yunshu_gateway/wire/parsers/gemini.py",
        "input_audio"
       ]
      ],
@@ -4904,7 +4904,7 @@
      "owner": "unassigned",
      "ev": [
       [
-       "python/yunshu_gateway/routers/responses.py",
+       "python/yunshu_gateway/wire/parsers/gemini.py",
        "input_audio"
       ]
      ]
@@ -5045,8 +5045,8 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/responses.py",
-       "_input_file_text"
+       "python/yunshu_gateway/wire/parsers/responses_messages.py",
+       "input_file_text"
       ]
      ],
      "tests": [
@@ -5064,8 +5064,8 @@
      "owner": "unassigned",
      "ev": [
       [
-       "python/yunshu_gateway/routers/responses.py",
-       "_input_file_text"
+       "python/yunshu_gateway/wire/parsers/responses_messages.py",
+       "input_file_text"
       ]
      ]
     },
@@ -5077,8 +5077,8 @@
      "owner": "unassigned",
      "ev": [
       [
-       "python/yunshu_gateway/routers/responses.py",
-       "_input_file_text"
+       "python/yunshu_gateway/wire/parsers/responses_messages.py",
+       "input_file_text"
       ]
      ]
     },
@@ -6423,8 +6423,8 @@
    "id": "tool-call-streaming",
    "impls": [
     [
-     "python/yunshu_gateway/routers/chat.py",
-     "_format_tool_call_start_chunk"
+     "python/yunshu_gateway/wire/encoders/chat.py",
+     "def tool_start_chunk"
     ],
     [
      "python/yunshu_gateway/wire/encoders/responses.py",
@@ -6557,8 +6557,8 @@
    "id": "stop-and-finish-mapping",
    "impls": [
     [
-     "python/yunshu_gateway/routers/chat.py",
-     "def _normalize_finish_reason"
+     "python/yunshu_gateway/wire/encoders/chat.py",
+     "def normalize_finish_reason"
     ],
     [
      "python/yunshu_gateway/wire/encoders/anthropic.py",
@@ -6584,11 +6584,7 @@
      "def split_thinking"
     ],
     [
-     "python/yunshu_gateway/routers/completions.py",
-     "def _untag_reasoning"
-    ],
-    [
-     "python/yunshu_gateway/routers/chat.py",
+     "python/yunshu_gateway/wire/encoders/chat.py",
      "reasoning_content"
     ]
    ],
@@ -6600,7 +6596,7 @@
    "impls": [
     [
      "python/yunshu_gateway/routers/chat.py",
-     "def _enforce_tool_choice"
+     "forced_tool_name=("
     ],
     [
      "python/yunshu_gateway/routers/responses.py",
@@ -6608,14 +6604,14 @@
     ],
     [
      "python/yunshu_gateway/routers/anthropic.py",
-     "def _enforce_anthropic_tool_choice"
+     "forced_tool_name=_forced_name"
     ],
     [
      "python/yunshu_gateway/routers/chat.py",
      "def _tool_choice_prefill"
     ]
    ],
-   "note": "Same rule (auto / none / required / named, parallel off) written three times after the call is parsed, plus the forced-choice prefill helper only chat owns.",
+   "note": "Same rule (auto / none / required / named, parallel off) written in three places (chat and Anthropic as ToolCallStreamer arguments, Responses after the call is parsed; every non-stream body is the fold of its stream), plus the forced-choice prefill helper only chat owns.",
    "unify": "enforce_tool_choice(calls, ToolChoice, parallel) in one module; dialect parsers normalize tool_choice into ToolChoice first."
   },
   {
@@ -6626,8 +6622,8 @@
      "def extract_messages"
     ],
     [
-     "python/yunshu_gateway/routers/responses.py",
-     "def _convert_to_messages"
+     "python/yunshu_gateway/wire/parsers/responses_messages.py",
+     "def convert_to_messages"
     ],
     [
      "python/yunshu_gateway/wire/parsers/anthropic_messages.py",

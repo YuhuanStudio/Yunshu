@@ -82,10 +82,10 @@ def test_sentencepiece_byte_token():
 
 
 def test_lp_bytes_prefers_engine_provided():
-    from yunshu_gateway.routers.chat import _lp_bytes
+    from yunshu_gateway.wire.encoders.chat import lp_bytes
 
     # engine already put correct raw bytes on the entry → use them as-is.
     entry = {"token": "�", "token_id": 1, "bytes": [0xE8, 0x81]}
-    assert _lp_bytes(entry, "�", None) == [0xE8, 0x81]
+    assert lp_bytes(entry, "�", None) == [0xE8, 0x81]
     # no engine bytes, no tokenizer → fall back to the decoded string's utf-8.
-    assert _lp_bytes({"token": "hi"}, "hi", None) == [104, 105]
+    assert lp_bytes({"token": "hi"}, "hi", None) == [104, 105]

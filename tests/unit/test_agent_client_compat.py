@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
 import asyncio
+
 import base64
 import io
 import json
 from types import SimpleNamespace
 
 import pytest
+
+from tests.support.engine_stub import stream_of_generate
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
@@ -232,6 +236,7 @@ def test_custom_route_does_not_drop_tool(monkeypatch):
         )
 
     monkeypatch.setattr(engine, "generate", chat)
+    monkeypatch.setattr(engine, "generate_stream", stream_of_generate(engine))
     set_engine(engine)
     try:
         with TestClient(create_app(), raise_server_exceptions=False) as client:
@@ -769,7 +774,7 @@ def test_search_call_json_arguments_validate_as_response_input():
             }
         ],
     )
-    message = r._convert_to_messages(q)[0]
+    message = convert_to_messages(q)[0]
     assert json.loads(message["tool_calls"][0]["function"]["arguments"]) == {
         "query": "files"
     }
@@ -1256,7 +1261,7 @@ def test_function_output_content_array_preserves_images():
             }
         ],
     )
-    message = r._convert_to_messages(q)[0]
+    message = convert_to_messages(q)[0]
     assert message["content"][1]["type"] == "image_url"
     assert message["tool_call_id"] == "call_image"
 
@@ -1347,6 +1352,7 @@ def test_vlm_download_input_error_returns_400(monkeypatch):
         raise ValueError("SSRF blocked: private video URL")
 
     monkeypatch.setattr(engine, "generate", generate)
+    monkeypatch.setattr(engine, "generate_stream", stream_of_generate(engine))
     monkeypatch.setattr(registry(), "engine", engine)
     monkeypatch.setattr(registry(), "model_manager", None)
     monkeypatch.setattr(chat, "_apply_token_budget", lambda *a: None)

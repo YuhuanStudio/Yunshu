@@ -6,9 +6,8 @@ import uuid
 from collections.abc import AsyncIterable, AsyncIterator
 from typing import Any
 
-from ..chat_chunks import parse_arguments
 from ..events import Event
-from ..fold import Completion
+from ..fold import Completion, parse_arguments
 
 # canonical (OpenAI) finish reason -> Gemini FinishReason
 FINISH_REASONS = {

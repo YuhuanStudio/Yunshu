@@ -261,7 +261,8 @@ async def _tool_generate(
         max_tokens = 512
     max_tokens = min(max_tokens, MCP_MAX_TOKENS)
     from ..sampling_defaults import fill_sampling, model_path_for
-    from ..wire.parsers.sampled import SAMPLING_KEYS, parse as parse_sampled
+    from ..wire.parsers.sampled import SAMPLING_KEYS
+    from ..wire.parsers.sampled import parse as parse_sampled
     from ..wire.request import to_engine_kwargs
 
     _smp: dict[str, Any] = {f: args.get(f) for f in SAMPLING_KEYS}

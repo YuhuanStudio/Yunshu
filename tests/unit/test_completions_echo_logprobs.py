@@ -5,14 +5,14 @@ for the prompt tokens too (the first prompt token's token_logprobs[0]=null, no p
 context) — perplexity/eval clients rely on exactly this.
 
 Fix: when echo+logprobs (single prompt), force the prompt_logprobs forward (the machinery
-already exists) and _format_logprobs PREPENDS the prompt tokens, reconstructing each
+already exists) and fold_logprobs PREPENDS the prompt tokens, reconstructing each
 token's string from its own token_id (no re-tokenization → robust to a leading BOS), with
 the completion tokens continuing from the end of the echoed prompt.
 """
 
 from __future__ import annotations
 
-from yunshu_gateway.routers.completions import _format_logprobs
+from tests.support.completion_fold import fold_logprobs
 
 
 class _Tok:
@@ -33,7 +33,7 @@ def test_echo_prepends_prompt_token_logprobs():
             {"token_id": 2, "logprob": -1.0},
         ],
     )
-    out = _format_logprobs(state, _Tok(), top_logprobs=0, echo=True, prompt="abc")
+    out = fold_logprobs(state, _Tok(), top_logprobs=0, echo=True, prompt="abc")
     # prompt tokens prepended, then the completion token
     assert out["tokens"] == ["a", "b", "c", "X"]
     # first prompt token has a NULL logprob (no preceding context)
@@ -48,7 +48,7 @@ def test_no_echo_unchanged_completion_only():
         logprobs=[{"token_id": 10, "logprob": -0.3, "top_logprobs": []}],
         prompt_logprobs=[None, {"token_id": 1, "logprob": -0.5}],
     )
-    out = _format_logprobs(state, _Tok(), top_logprobs=0, echo=False, prompt="abc")
+    out = fold_logprobs(state, _Tok(), top_logprobs=0, echo=False, prompt="abc")
     # echo off → prompt tokens NOT prepended; just the completion token at offset 0
     assert out["tokens"] == ["X"]
     assert out["token_logprobs"] == [-0.3]
@@ -59,7 +59,7 @@ def test_echo_without_prompt_logprobs_falls_back_to_offset_shift():
     # if the engine didn't compute prompt_logprobs, echo still shifts completion offset
     # by len(prompt) (legacy behavior preserved, no crash)
     state = dict(logprobs=[{"token_id": 10, "logprob": -0.3, "top_logprobs": []}])
-    out = _format_logprobs(state, _Tok(), top_logprobs=0, echo=True, prompt="abc")
+    out = fold_logprobs(state, _Tok(), top_logprobs=0, echo=True, prompt="abc")
     assert out["tokens"] == ["X"]
     assert out["text_offset"] == [3]  # shifted past the (absent-token) prompt
 
@@ -79,7 +79,7 @@ def test_vlm_runner_dict_result_yields_logprobs():
             }
         ],
     }
-    out = _format_logprobs(state, _Tok(), top_logprobs=2, echo=False, prompt="abc")
+    out = fold_logprobs(state, _Tok(), top_logprobs=2, echo=False, prompt="abc")
     assert out["tokens"] == ["X"]
     assert out["token_logprobs"] == [-0.3]
     assert out["top_logprobs"] == [{"X": -0.3, "Y": -1.2}]

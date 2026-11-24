@@ -8,7 +8,6 @@ import json
 
 import pytest
 from fastapi import FastAPI
-from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 from tests.support.gateway_registry import registry
@@ -40,19 +39,23 @@ def _client(store, monkeypatch):
         # the real route's first act, so the scope check is the one /v1/chat/completions makes
         check_permission(request, "can_infer")
         calls.append(req.model)
-        return JSONResponse(
-            {
-                "choices": [
-                    {
-                        "message": {"role": "assistant", "content": "ok"},
-                        "finish_reason": "stop",
-                    }
-                ],
-                "usage": {"prompt_tokens": 1, "completion_tokens": 1},
-            }
+        from tests.support.stream_scenarios import _Engine, _o
+        from yunshu_gateway.routers import chat as chat_mod
+
+        monkeypatch.setattr(chat_mod, "_record_metrics", lambda *a, **k: None)
+        return chat_mod._open_chat_stream(
+            _Engine(
+                [
+                    _o("ok", n=1, prompt_tokens=1),
+                    _o("", n=1, finish="stop", prompt_tokens=1),
+                ]
+            ),
+            [],
+            req,
+            "chatcmpl-0123456789abcdef",
         )
 
-    monkeypatch.setattr(ollama, "create_chat_completion", chat)
+    monkeypatch.setattr(ollama, "chat_round", chat)
     app = FastAPI()
     app.state.registry = registry()
     app.add_middleware(AuthMiddleware)

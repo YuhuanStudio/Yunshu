@@ -263,7 +263,6 @@ async def run_with_disconnect_guard(
 # ── Thinking Parser ──
 
 
-
 # ── Static Thinking Extraction (for complete outputs) ──
 
 _THINKING_PATTERN = re.compile(r"<think\s*/?\s*>(.*?)</think\s*/?\s*>", re.DOTALL)
@@ -553,68 +552,6 @@ def format_openai_done() -> str:
     return "data: [DONE]\n\n"
 
 
-def format_openai_completion_chunk(
-    completion_id: str,
-    model: str,
-    text: str,
-    finish_reason: str | None = None,
-    logprobs: dict | None = None,
-    choice_index: int = 0,
-) -> str:
-    """Format a single SSE chunk in OpenAI Text Completions format.
-
-    OpenAI /v1/completions streaming uses choices[].text (not choices[].delta).
-    The object type is "text_completion" (not "chat.completion.chunk").
-    """
-    choice: dict[str, Any] = {
-        "index": choice_index,
-        "text": text,
-        "finish_reason": finish_reason,
-    }
-    if logprobs:
-        choice["logprobs"] = logprobs
-
-    chunk = {
-        "id": completion_id,
-        "object": "text_completion",
-        "created": int(time.time()),
-        "model": model,
-        "choices": [choice],
-    }
-    return f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
-
-
-def format_openai_completion_usage_chunk(
-    completion_id: str,
-    model: str,
-    prompt_tokens: int,
-    completion_tokens: int,
-    reasoning_tokens: int = 0,
-    cached_tokens: int = 0,
-) -> str:
-    """Format final SSE chunk with usage stats for Text Completions endpoint.
-
-    Same as format_openai_usage_chunk but uses "text_completion" object type.
-
-    ``completion_tokens`` MUST already include reasoning tokens (the engine's
-    n_tok counts every generated token); ``reasoning_tokens`` is the detail
-    SUBSET, per OpenAI semantics — do NOT add it to the totals or reasoning is
-    double-counted.
-    """
-    usage = openai_usage(
-        prompt_tokens, completion_tokens, reasoning_tokens, cached_tokens
-    )
-    chunk = {
-        "id": completion_id,
-        "object": "text_completion",
-        "created": int(time.time()),
-        "model": model,
-        "choices": [],
-        "usage": usage,
-    }
-    return f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
-
-
 def format_openai_usage_chunk(
     completion_id: str,
     model: str,
@@ -646,7 +583,6 @@ def format_openai_usage_chunk(
         "usage": usage,
     }
     return f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
-
 
 
 # ── Anthropic SSE Formatter ──

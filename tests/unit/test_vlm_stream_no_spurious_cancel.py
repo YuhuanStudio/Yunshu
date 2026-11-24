@@ -19,6 +19,8 @@ def _engine(finish_delay: float):
     eng = Engine.__new__(Engine)
     eng._model = object()
     eng._model_path = "org/m"
+    eng._num_requests_processed = 0
+    eng._total_reasoning_tokens = 0
     eng._executor = concurrent.futures.ThreadPoolExecutor(1)
     eng._active_count = 0
     eng._active_count_lock = threading.Lock()

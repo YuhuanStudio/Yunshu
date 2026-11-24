@@ -10,17 +10,22 @@ TenantManager stack — out of scope for the single-consumer refocus.)
 
 from __future__ import annotations
 
-import inspect
 
 
-def test_completions_dedups_prompt_tokens_by_index():
-    from yunshu_gateway.routers import completions
+def test_completions_bills_each_prompt_once_and_every_choice(monkeypatch):
+    from tests.support.wire_harness import Script, install
 
-    src = inspect.getsource(completions)
-    assert "_prompt_tokens_by_pi" in src
-    assert "sum(_prompt_tokens_by_pi.values())" in src
-    # the fragile stride form is gone
-    assert "results[i * _per_prompt][1]" not in src
+    client, _eng = install(monkeypatch, Script())
+    r = client.post(
+        "/v1/completions",
+        json={"model": "m", "prompt": ["a b", "c d e"], "n": 2, "max_tokens": 8},
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert len(body["choices"]) == 4
+    # the scripted engine reports 7 prompt tokens per prompt: two prompts, not four choices
+    assert body["usage"]["prompt_tokens"] == 14
+    assert body["usage"]["completion_tokens"] == 12
 
 
 def test_dedup_logic_survives_partial_failure():

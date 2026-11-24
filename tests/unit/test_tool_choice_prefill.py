@@ -19,7 +19,6 @@ from yunshu_engine.tool_call_streamer import ToolCallStreamer
 from yunshu_engine.tool_format import fallback_formats, parse_tool_output
 from yunshu_gateway.routers.chat import (
     _append_tool_prefill,
-    _enforce_tool_choice,
     _tool_choice_prefill,
 )
 from yunshu_gateway.wire.parsers.openai_messages import ToolChoiceFunction
@@ -92,7 +91,7 @@ def _parse_with_prefill(prefill: str, model_completion: str, tool_choice):
     CONTINUATION (model_completion); prepend the prefill, parse, enforce."""
     raw_text = prefill + model_completion
     raw_calls, _content = parse_tool_output(raw_text, FORMATS)
-    calls = _enforce_tool_choice(raw_calls, tool_choice, True)
+    calls = raw_calls  # the tool streamer enforces tool_choice (tests/unit/test_tool_streamer_tool_choice.py)
     return raw_text, raw_calls, calls
 
 

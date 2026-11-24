@@ -31,6 +31,23 @@ from yunshu_engine.thinking_budget import (
 # ═══════════════════════════════════════════════════════════════
 
 
+def _format_choice_chunk(
+    completion_id, model, index, delta_content, finish_reason, include_role=False
+):
+    from yunshu_gateway.wire.encoders.chat import choice_chunk, to_sse
+
+    return to_sse(
+        choice_chunk(
+            completion_id,
+            model,
+            delta_content,
+            finish_reason,
+            include_role=include_role,
+            choice_index=index,
+        )
+    )
+
+
 class TestStreamingCancellation:
     """Verify that mid-generation cancellation cleans up all resources."""
 
@@ -247,7 +264,6 @@ class TestNPlusOneIsolation:
 
     def test_format_choice_chunk_index(self):
         """Each choice chunk must have the correct index."""
-        from yunshu_gateway.routers.chat import _format_choice_chunk
 
         for idx in range(5):
             chunk = _format_choice_chunk(
@@ -273,7 +289,6 @@ class TestNPlusOneIsolation:
 
     def test_per_choice_finish_reason(self):
         """Each choice must have its own finish_reason."""
-        from yunshu_gateway.routers.chat import _format_choice_chunk
 
         # Choice 0: length limit
         c0 = _format_choice_chunk("id", "model", 0, "", "length")
@@ -310,7 +325,6 @@ class TestNPlusOneIsolation:
 
     def test_cancel_stops_remaining_choices(self):
         """When cancel event fires, remaining choices get finish_reason='stop'."""
-        from yunshu_gateway.routers.chat import _format_choice_chunk
 
         n = 5
         cancelled_after = 2
@@ -770,25 +784,33 @@ class TestAnthropicStreamingFormat:
 
     def test_stop_reason_map_end_turn(self):
         """Default finish maps to end_turn."""
-        from yunshu_gateway.wire.encoders.anthropic import map_stop_reason as _map_stop_reason
+        from yunshu_gateway.wire.encoders.anthropic import (
+            map_stop_reason as _map_stop_reason,
+        )
 
         assert _map_stop_reason("stop") == "end_turn"
 
     def test_stop_reason_map_stop_sequence(self):
         """matched_stop maps to stop_sequence."""
-        from yunshu_gateway.wire.encoders.anthropic import map_stop_reason as _map_stop_reason
+        from yunshu_gateway.wire.encoders.anthropic import (
+            map_stop_reason as _map_stop_reason,
+        )
 
         assert _map_stop_reason(None, matched_stop="<end>") == "stop_sequence"
 
     def test_stop_reason_map_tool_use(self):
         """has_tool_calls=True maps to tool_use."""
-        from yunshu_gateway.wire.encoders.anthropic import map_stop_reason as _map_stop_reason
+        from yunshu_gateway.wire.encoders.anthropic import (
+            map_stop_reason as _map_stop_reason,
+        )
 
         assert _map_stop_reason("stop", has_tool_calls=True) == "tool_use"
 
     def test_stop_reason_map_max_tokens(self):
         """'length' finish_reason maps to max_tokens."""
-        from yunshu_gateway.wire.encoders.anthropic import map_stop_reason as _map_stop_reason
+        from yunshu_gateway.wire.encoders.anthropic import (
+            map_stop_reason as _map_stop_reason,
+        )
 
         assert _map_stop_reason("length") == "max_tokens"
 

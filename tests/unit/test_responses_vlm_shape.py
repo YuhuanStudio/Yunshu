@@ -138,7 +138,7 @@ def test_streaming_emits_response_events(monkeypatch):
 
 def test_vlm_bridge_preserves_computer_roundtrip_metadata(monkeypatch):
     from yunshu_gateway.routers import chat
-    from yunshu_gateway.routers.responses import _convert_to_messages
+    from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
 
     seen = []
 
@@ -184,7 +184,7 @@ def test_vlm_bridge_preserves_computer_roundtrip_metadata(monkeypatch):
             },
         ],
     )
-    messages = _convert_to_messages(req)
+    messages = convert_to_messages(req)
     response = asyncio.run(
         _vlm_to_responses(req, messages, _fake_request(), None, messages)
     )
@@ -207,7 +207,7 @@ def test_computer_screenshot_sdk_reaches_vlm_bridge(monkeypatch):
     from openai import OpenAI
 
     from yunshu_gateway.routers import chat
-    from yunshu_gateway.routers.responses import _convert_to_messages
+    from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
 
     async def fake(chat_req, messages, request, json_schema=None):
         assert chat_req.messages[-1].tool_call_id == "call_screen"
@@ -230,7 +230,7 @@ def test_computer_screenshot_sdk_reaches_vlm_bridge(monkeypatch):
 
     @app.post("/v1/responses")
     async def route(req: ResponsesRequest, request: Request):
-        messages = _convert_to_messages(req)
+        messages = convert_to_messages(req)
         return await _vlm_to_responses(req, messages, request, None, messages)
 
     with TestClient(app) as client:

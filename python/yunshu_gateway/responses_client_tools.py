@@ -14,6 +14,7 @@ from fastapi import HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from . import stored_responses
+from .wire.parsers.responses_messages import convert_to_messages
 
 SHELL_SCHEMA = {
     "type": "object",
@@ -295,8 +296,6 @@ def call_item(item, d):
 
 
 async def create_client_tools(req, request, inner):
-    from .routers import responses as r
-
     if req.stream and req.n > 1:
         raise HTTPException(
             400, "n>1 is not supported with stream=True for the Responses API"
@@ -432,7 +431,7 @@ async def create_client_tools(req, request, inner):
             }
         ]
         body["_input_messages"] = [
-            m for m in r._convert_to_messages(req) if m.get("role") != "system"
+            m for m in convert_to_messages(req) if m.get("role") != "system"
         ]
     else:
         tools = [t for d in defs.values() if (t := as_function(d)) is not None]
@@ -515,7 +514,7 @@ def finish_body(body, req, request):
 
     body["_loaded_tools"] = getattr(req, "_loaded_client_tools", {})
     body["_input_messages"] = [
-        m for m in r._convert_to_messages(req) if m.get("role") != "system"
+        m for m in convert_to_messages(req) if m.get("role") != "system"
     ]
     if isinstance(req.input, list):
         raw_items = []
@@ -523,7 +522,7 @@ def finish_body(body, req, request):
             if item.type in ("message", ""):
                 if item.role in ("system", "developer"):
                     continue
-                messages = r._convert_to_messages(
+                messages = convert_to_messages(
                     req.model_copy(update={"input": [item], "instructions": None})
                 )
                 for message in messages:

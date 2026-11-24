@@ -177,7 +177,7 @@ def test_every_generation_entry_resolves():
     root = Path(__file__).resolve().parents[2] / "python/yunshu_gateway/routers"
     for fn, name in (
         ("chat.py", "create_chat_completion"),
-        ("chat.py", "_create_chat_completion"),
+        ("chat.py", "_chat_front"),
         ("completions.py", "create_completion"),
         ("responses.py", "_prepare_response"),
         ("anthropic.py", "_begin"),

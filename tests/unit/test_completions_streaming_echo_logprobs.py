@@ -5,17 +5,29 @@ The non-streaming /v1/completions path prepends the prompt tokens' logprobs when
 , but the streaming path emitted the echoed prompt as a bare text chunk with NO
 logprobs and never requested prompt_logprobs — so an identical request returned prompt-token
 logprobs non-streaming but not streaming. computes prompt_logprobs up front and emits
-them in the echo chunk through the SAME shared helper (_format_prompt_logprob_entries) the
+them in the echo chunk through the SAME shared helper (format_prompt_logprob_entries) the
 non-streaming path uses, so the prepend + BOS-collapse logic can't drift between
 the two paths.
 """
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import json
 
+from tests.support.completion_fold import fold_logprobs
 from tests.support.wire_harness import Script, install
-from yunshu_gateway.routers.completions import _format_prompt_logprob_entries
+from yunshu_gateway.routers.completions import (
+    CompletionRequest,
+    _open_completion_stream,
+)
+from yunshu_gateway.wire.encoders.completions import (
+    CompletionsEncoder,
+    format_prompt_logprob_entries,
+)
+from yunshu_gateway.wire.events import Event
+from yunshu_gateway.wire.parsers.completions import parse
 
 
 class _Tok:
@@ -31,7 +43,7 @@ _PROMPT = "Hello world!"  # Hello(5) " world"(6) "!"(1)
 def test_helper_no_bos_first_token_null():
     # no-BOS (Qwen): prompt_logprobs=[None, e2, e3]; position 0 IS the first real token.
     pl = [None, {"token_id": 2, "logprob": -0.8}, {"token_id": 3, "logprob": -0.2}]
-    out = _format_prompt_logprob_entries(pl, _Tok(), 0, _PROMPT)
+    out = format_prompt_logprob_entries(pl, _Tok(), 0, _PROMPT)
     assert [e["token"] for e in out] == ["Hello", " world", "!"]
     assert [e["logprob"] for e in out] == [None, -0.8, -0.2]
 
@@ -48,19 +60,94 @@ def test_helper_bos_collapses_phantom():
         {"token_id": 2, "logprob": -0.8},
         {"token_id": 3, "logprob": -0.2},
     ]
-    out = _format_prompt_logprob_entries(pl, _Tok(), 0, _PROMPT)
+    out = format_prompt_logprob_entries(pl, _Tok(), 0, _PROMPT)
     assert [e["token"] for e in out] == ["Hello", " world", "!"]
     assert [e["logprob"] for e in out] == [None, -0.8, -0.2]
     assert "" not in [e["token"] for e in out]
 
 
 def test_helper_empty_on_unusable_input():
-    assert _format_prompt_logprob_entries(None, _Tok(), 0, _PROMPT) == []
-    assert _format_prompt_logprob_entries([], _Tok(), 0, _PROMPT) == []
-    assert _format_prompt_logprob_entries("nope", _Tok(), 0, _PROMPT) == []
+    assert format_prompt_logprob_entries(None, _Tok(), 0, _PROMPT) == []
+    assert format_prompt_logprob_entries([], _Tok(), 0, _PROMPT) == []
+    assert format_prompt_logprob_entries("nope", _Tok(), 0, _PROMPT) == []
     # a single-token prompt ([None]) is valid: one entry covering the whole prompt, null logprob
-    out = _format_prompt_logprob_entries([None], _Tok(), 0, _PROMPT)
+    out = format_prompt_logprob_entries([None], _Tok(), 0, _PROMPT)
     assert out == [{"token": _PROMPT, "logprob": None, "top_logprobs": {}}]
+
+
+def test_streaming_echo_chunk_carries_prompt_logprobs_from_the_first_output():
+    pl = [None, {"token_id": 2, "logprob": -0.8}, {"token_id": 3, "logprob": -0.2}]
+    enc = CompletionsEncoder(
+        completion_id="c",
+        model="m",
+        prompt=_PROMPT,
+        echo=True,
+        logprobs=1,
+        echo_prompt_logprobs=True,
+        tokenizer=_Tok(),
+    )
+    assert enc.opening() == []  # the echo waits for the prompt logprobs
+    (chunk,) = enc.feed(Event("start", output=SimpleNamespace(prompt_logprobs=pl)))
+    ch = chunk["choices"][0]
+    assert ch["text"] == _PROMPT
+    assert ch["logprobs"]["tokens"] == ["Hello", " world", "!"]
+    assert ch["logprobs"]["text_offset"] == [0, 5, 11]
+
+
+def test_echo_without_logprobs_opens_with_the_bare_prompt():
+    enc = CompletionsEncoder(completion_id="c", model="m", prompt="hi", echo=True)
+    (chunk,) = enc.opening()
+    assert chunk["choices"][0]["text"] == "hi"
+    assert "logprobs" not in chunk["choices"][0]
+    assert enc.feed(Event("start", output=SimpleNamespace(prompt_logprobs=None))) == []
+
+
+def test_the_round_asks_the_engine_for_prompt_logprobs_when_echo_wants_them():
+    seen = {}
+
+    class _Eng:
+        _tokenizer = None
+
+        def generate_stream(self, **kw):
+            seen.update(kw)
+
+            async def _s():
+                return
+                yield
+
+            return _s()
+
+    req = CompletionRequest(
+        model="m",
+        prompt="abc",
+        echo=True,
+        logprobs=2,
+        temperature=0,
+        top_p=1,
+        top_k=0,
+        min_p=0,
+        repetition_penalty=1,
+        frequency_penalty=0,
+        presence_penalty=0,
+    )
+    _open_completion_stream(
+        _Eng(),
+        "abc",
+        req,
+        parse(req),
+        "cmpl-x",
+        index=0,
+        seed_index=0,
+        cancel_event=None,
+        lora_adapter=None,
+    )
+    assert seen["prompt_logprobs"] == 2
+
+
+def test_nonstream_body_is_the_fold_of_the_same_echo_chunk():
+    pl = [None, {"token_id": 2, "logprob": -0.8}, {"token_id": 3, "logprob": -0.2}]
+    out = fold_logprobs({"prompt_logprobs": pl}, _Tok(), 0, echo=True, prompt=_PROMPT)
+    assert out["tokens"][:3] == ["Hello", " world", "!"]
 
 
 PL = [None, {"token_id": 2, "logprob": -0.8}, {"token_id": 3, "logprob": -0.2}]

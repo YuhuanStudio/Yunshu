@@ -93,7 +93,7 @@ def test_nullable_number_terminates_but_nested_does_not():
 
 
 def test_completions_passes_sampling_params_all_paths(monkeypatch):
-    # min_tokens/ignore_eos/suppress_tokens reach the engine on both engine calls (non-stream and stream)
+    # min_tokens/ignore_eos/suppress_tokens reach the engine in both modes (the non-stream body folds the stream)
     from tests.support.wire_harness import Script, install
 
     client, eng = install(monkeypatch, Script())
@@ -112,6 +112,6 @@ def test_completions_passes_sampling_params_all_paths(monkeypatch):
         )
         assert r.status_code == 200
         call = eng.calls[-1]
-        assert call["kind"] == ("generate_stream" if stream else "generate")
+        assert call["kind"] == "generate_stream"
         assert call["min_tokens"] == 3 and call["ignore_eos"] is True
         assert call["suppress_tokens"] == [5]

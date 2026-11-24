@@ -944,7 +944,6 @@ class Engine(LoadMixin):
             ):
                 async for out in stream:
                     if out.error:
-                        self._num_requests_processed += 1
                         if str(out.error).startswith("Streaming timeout"):
                             return timed_out
                         refusal = memory_limit_error(str(out.error))
@@ -970,16 +969,13 @@ class Engine(LoadMixin):
         except TimeoutError:
             if not deadline.expired():
                 raise
-            self._num_requests_processed += 1
             logger.warning(
                 "VLM non-streaming generate timed out after %ss",
                 params.get("timeout_seconds"),
             )
             return timed_out
-        self._num_requests_processed += 1
         if finish == "cancel":
             raise asyncio.CancelledError()
-        self._total_reasoning_tokens += thinking
         if reasoning:
             parts = ["<think>", *reasoning, "</think>", *parts]
         return {
@@ -1040,8 +1036,16 @@ class Engine(LoadMixin):
                 else None,
             )
         ) as stream:
-            async for out in stream:
-                yield out
+            # Every request counts exactly once, however it ends (finished, error,
+            # cancel, client gone); generate() and the gateway folds both read this.
+            thinking = 0
+            try:
+                async for out in stream:
+                    thinking = max(thinking, out.reasoning_tokens or 0)
+                    yield out
+            finally:
+                self._num_requests_processed += 1
+                self._total_reasoning_tokens += thinking
 
     async def _generate_stream_impl(
         self,

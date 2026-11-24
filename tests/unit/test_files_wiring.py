@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages, extract_input_text
 import base64
 
 import pytest
@@ -96,7 +97,7 @@ def test_anthropic_unknown_file_id_is_a_404(store):
 
 def test_input_file_text_is_inlined():
     data = "data:text/plain;base64," + base64.b64encode(b"alpha beta").decode()
-    out = responses._extract_input_text(
+    out = extract_input_text(
         [
             {"type": "input_text", "text": "summarize"},
             {"type": "input_file", "filename": "n.txt", "file_data": data},
@@ -104,7 +105,7 @@ def test_input_file_text_is_inlined():
     )
     assert "summarize" in out and "[file: n.txt]" in out and "alpha beta" in out
     pdf = "data:application/pdf;base64," + base64.b64encode(b"%PDF").decode()
-    note = responses._extract_input_text(
+    note = extract_input_text(
         [{"type": "input_file", "filename": "a.pdf", "file_data": pdf}]
     )
     assert "a.pdf" in note and "cannot be read" in note
@@ -115,7 +116,7 @@ def test_responses_input_file_id_is_resolved(store, monkeypatch):
     seen = {}
 
     async def fake_inner(req, request):
-        seen["messages"] = responses._convert_to_messages(req)
+        seen["messages"] = convert_to_messages(req)
         from fastapi.responses import JSONResponse
 
         return JSONResponse(

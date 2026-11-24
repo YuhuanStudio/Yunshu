@@ -23,7 +23,8 @@ from tests.support.server_tools_responses_helpers import (
 )
 from yunshu_gateway import stored_responses
 from yunshu_gateway.routers import responses
-from yunshu_gateway.routers.responses import ResponsesRequest, _convert_to_messages
+from yunshu_gateway.routers.responses import ResponsesRequest
+from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
 from yunshu_gateway.server_tools import responses_loop, search
 from yunshu_gateway.server_tools.responses_loop import (
     annotations_for,
@@ -612,7 +613,7 @@ def test_real_codex_body_validates():
         req = ResponsesRequest(**b)
         assert req.store is False and req.include == ["reasoning.encrypted_content"]
         assert req.client_metadata and req.prompt_cache_key
-        msgs = _convert_to_messages(req)
+        msgs = convert_to_messages(req)
         assert msgs and msgs[0]["role"] == "system"
         assert all(m["role"] in ("system", "user", "assistant", "tool") for m in msgs)
         n += 1
@@ -681,7 +682,7 @@ def test_unknown_input_items_do_not_422_and_convert():
         {"type": "item_reference", "id": "msg_9"},
     ]
     req = ResponsesRequest(model="m", input=items)
-    msgs = _convert_to_messages(req)
+    msgs = convert_to_messages(req)
     roles = [m["role"] for m in msgs]
     assert (
         roles

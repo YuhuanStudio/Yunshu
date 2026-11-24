@@ -20,7 +20,10 @@ import time
 import urllib.request
 
 NORM = [
-    (re.compile(r"(chatcmpl|resp|msg|rs|fc|call|toolu)[-_][0-9A-Za-z]{8,}"), r"\1-ID"),
+    (
+        re.compile(r"(chatcmpl|cmpl|resp|msg|rs|fc|call|toolu)[-_][0-9A-Za-z]{8,}"),
+        r"\1-ID",
+    ),
     (
         re.compile(r'"(created|failed|completed|incomplete)(_at)?": ?\d+(\.\d+)?'),
         r'"\1": 0',
@@ -31,7 +34,10 @@ NORM = [
         ),
         r'"\1": 0',
     ),
+    # pre-wire/ tool-call ids were the index ("call_0"); they are unique per request now (CHANGELOG)
+    (re.compile(r"\bcall_[0-9]{1,3}\b"), "call-ID"),
     (re.compile(r'"request_id": ?"[^"]*"'), '"request_id": "R"'),
+    (re.compile(r'"responseId": ?"[0-9a-f]{22}"'), '"responseId": "R"'),
     (re.compile(r'"created_at": ?"[^"]+"'), '"created_at": "T"'),
     # per-phase timings of the x_yunshu block: names change with the engine, values never repeat
     (
@@ -209,6 +215,407 @@ for q in ("Say hello in five words.", "What is 17*23? Answer with just the numbe
     )
 
 
+# non-stream bodies, the legacy completions API and Gemini: every protocol, both modes
+_Q = "Count from 1 to 8 separated by commas."
+_WEATHER = "Use the tool to get the weather in Paris."
+_FN = {
+    "type": "function",
+    "function": {"name": "get_weather", "parameters": TOOL["input_schema"]},
+}
+for _stream in (False,):
+    CASES.append(
+        (
+            "chat",
+            "/v1/chat/completions",
+            {
+                "messages": [{"role": "user", "content": _Q}],
+                "max_tokens": 48,
+                "temperature": 0,
+            },
+        )
+    )
+    CASES.append(
+        (
+            "chat",
+            "/v1/chat/completions",
+            {
+                "messages": [{"role": "user", "content": "Count 1 to 20."}],
+                "max_tokens": 40,
+                "temperature": 0,
+                "stop": ["7"],
+            },
+        )
+    )
+    CASES.append(
+        (
+            "chat",
+            "/v1/chat/completions",
+            {
+                "messages": [{"role": "user", "content": _WEATHER}],
+                "max_tokens": 96,
+                "temperature": 0,
+                "tools": [_FN],
+            },
+        )
+    )
+    CASES.append(
+        (
+            "chat",
+            "/v1/chat/completions",
+            {
+                "messages": [{"role": "user", "content": _Q}],
+                "max_tokens": 24,
+                "temperature": 0,
+                "logprobs": True,
+                "top_logprobs": 2,
+            },
+        )
+    )
+    CASES.append(
+        (
+            "chat",
+            "/v1/chat/completions",
+            {
+                "messages": [{"role": "user", "content": _Q}],
+                "max_tokens": 24,
+                "temperature": 0,
+                "logprobs": True,
+                "top_logprobs": 2,
+                "stream": True,
+            },
+        )
+    )
+    CASES.append(
+        (
+            "chat",
+            "/v1/chat/completions",
+            {
+                "messages": [{"role": "user", "content": _Q}],
+                "max_tokens": 24,
+                "temperature": 0,
+                "n": 2,
+            },
+        )
+    )
+    CASES.append(
+        (
+            "responses",
+            "/v1/responses",
+            {"input": _Q, "max_output_tokens": 48, "temperature": 0},
+        )
+    )
+    CASES.append(
+        (
+            "responses",
+            "/v1/responses",
+            {
+                "input": _WEATHER,
+                "max_output_tokens": 96,
+                "temperature": 0,
+                "tools": [
+                    {
+                        "type": "function",
+                        "name": "get_weather",
+                        "parameters": TOOL["input_schema"],
+                    }
+                ],
+            },
+        )
+    )
+    CASES.append(
+        (
+            "anthropic",
+            "/v1/messages",
+            {
+                "messages": [{"role": "user", "content": _Q}],
+                "max_tokens": 48,
+                "temperature": 0,
+            },
+        )
+    )
+    CASES.append(
+        (
+            "anthropic",
+            "/v1/messages",
+            {
+                "messages": [{"role": "user", "content": "Count 1 to 20."}],
+                "max_tokens": 40,
+                "temperature": 0,
+                "stop_sequences": ["7"],
+            },
+        )
+    )
+    CASES.append(
+        (
+            "anthropic",
+            "/v1/messages",
+            {
+                "messages": [{"role": "user", "content": _WEATHER}],
+                "max_tokens": 96,
+                "temperature": 0,
+                "tools": [TOOL],
+            },
+        )
+    )
+    CASES.append(
+        (
+            "completions",
+            "/v1/completions",
+            {"prompt": "The capital of France is", "max_tokens": 16, "temperature": 0},
+        )
+    )
+    CASES.append(
+        (
+            "completions",
+            "/v1/completions",
+            {
+                "prompt": "The capital of France is",
+                "max_tokens": 16,
+                "temperature": 0,
+                "stream": True,
+                "stream_options": {"include_usage": True},
+            },
+        )
+    )
+    CASES.append(
+        (
+            "completions",
+            "/v1/completions",
+            {
+                "prompt": "The capital of France is",
+                "max_tokens": 8,
+                "temperature": 0,
+                "logprobs": 2,
+            },
+        )
+    )
+    CASES.append(
+        (
+            "ollama",
+            "/api/chat",
+            {
+                "messages": [{"role": "user", "content": _Q}],
+                "options": {"temperature": 0, "num_predict": 48},
+                "stream": False,
+            },
+        )
+    )
+    CASES.append(
+        (
+            "ollama",
+            "/api/generate",
+            {
+                "prompt": _Q,
+                "options": {"temperature": 0, "num_predict": 48},
+                "stream": False,
+            },
+        )
+    )
+    CASES.append(
+        (
+            "ollama",
+            "/api/chat",
+            {
+                "messages": [{"role": "user", "content": _WEATHER}],
+                "options": {"temperature": 0, "num_predict": 96},
+                "stream": False,
+                "tools": [_FN],
+            },
+        )
+    )
+    CASES.append(
+        (
+            "ollama",
+            "/api/chat",
+            {
+                "messages": [{"role": "user", "content": _WEATHER}],
+                "options": {"temperature": 0, "num_predict": 96},
+                "stream": True,
+                "tools": [_FN],
+            },
+        )
+    )
+    _gem = {
+        "contents": [{"role": "user", "parts": [{"text": _Q}]}],
+        "generationConfig": {"temperature": 0, "maxOutputTokens": 48},
+    }
+    CASES.append(("gemini", "/v1beta/models/{model}:generateContent", _gem))
+    CASES.append(
+        ("gemini", "/v1beta/models/{model}:streamGenerateContent?alt=sse", _gem)
+    )
+    CASES.append(
+        (
+            "gemini",
+            "/v1beta/models/{model}:generateContent",
+            {
+                **_gem,
+                "tools": [
+                    {
+                        "functionDeclarations": [
+                            {"name": "get_weather", "parameters": TOOL["input_schema"]}
+                        ]
+                    }
+                ],
+                "contents": [{"role": "user", "parts": [{"text": _WEATHER}]}],
+            },
+        )
+    )
+
+
+# Responses + Anthropic: both modes, n>1, forced / none tool_choice, length-incomplete
+_RT = [{"type": "function", "name": "get_weather", "parameters": TOOL["input_schema"]}]
+for _st in (False, True):
+    _sx = {"stream": True} if _st else {}
+    CASES.append(
+        (
+            "responses",
+            "/v1/responses",
+            {"input": _Q, "max_output_tokens": 6, "temperature": 0, **_sx},
+        )
+    )
+    CASES.append(
+        (
+            "anthropic",
+            "/v1/messages",
+            {
+                "messages": [{"role": "user", "content": _Q}],
+                "max_tokens": 6,
+                "temperature": 0,
+                **_sx,
+            },
+        )
+    )
+    CASES.append(
+        (
+            "responses",
+            "/v1/responses",
+            {
+                "input": _WEATHER,
+                "max_output_tokens": 96,
+                "temperature": 0,
+                "tools": _RT,
+                "tool_choice": "none",
+                **_sx,
+            },
+        )
+    )
+    CASES.append(
+        (
+            "anthropic",
+            "/v1/messages",
+            {
+                "messages": [{"role": "user", "content": _WEATHER}],
+                "max_tokens": 96,
+                "temperature": 0,
+                "tools": [TOOL],
+                "tool_choice": {"type": "none"},
+                **_sx,
+            },
+        )
+    )
+    CASES.append(
+        (
+            "responses",
+            "/v1/responses",
+            {
+                "input": _WEATHER,
+                "max_output_tokens": 96,
+                "temperature": 0,
+                "tools": _RT,
+                "tool_choice": "required",
+                **_sx,
+            },
+        )
+    )
+    CASES.append(
+        (
+            "responses",
+            "/v1/responses",
+            {
+                "input": _WEATHER,
+                "max_output_tokens": 96,
+                "temperature": 0,
+                "tools": _RT,
+                "tool_choice": {"type": "function", "name": "get_weather"},
+                **_sx,
+            },
+        )
+    )
+    CASES.append(
+        (
+            "anthropic",
+            "/v1/messages",
+            {
+                "messages": [{"role": "user", "content": _WEATHER}],
+                "max_tokens": 96,
+                "temperature": 0,
+                "tools": [TOOL],
+                "tool_choice": {"type": "any"},
+                **_sx,
+            },
+        )
+    )
+    CASES.append(
+        (
+            "anthropic",
+            "/v1/messages",
+            {
+                "messages": [{"role": "user", "content": _WEATHER}],
+                "max_tokens": 96,
+                "temperature": 0,
+                "tools": [TOOL],
+                "tool_choice": {"type": "tool", "name": "get_weather"},
+                **_sx,
+            },
+        )
+    )
+CASES.append(
+    (
+        "responses",
+        "/v1/responses",
+        {"input": _Q, "max_output_tokens": 24, "temperature": 0.7, "seed": 5, "n": 2},
+    )
+)
+CASES.append(
+    (
+        "responses",
+        "/v1/responses",
+        {
+            "input": _Q,
+            "max_output_tokens": 24,
+            "temperature": 0,
+            "top_logprobs": 2,
+            "include": ["message.output_text.logprobs"],
+        },
+    )
+)
+
+
+# legacy completions: echo, echo + logprobs, n, best_of, several prompts, stop, stream n=2
+_CP = "The capital of France is"
+for _body in (
+    {"echo": True},
+    {"echo": True, "logprobs": 2},
+    {"echo": True, "logprobs": 2, "stream": True},
+    {"n": 2, "temperature": 0.7, "seed": 3},
+    {"n": 2, "temperature": 0.7, "seed": 3, "stream": True},
+    {"best_of": 3, "temperature": 0.7, "seed": 3},
+    {"best_of": 3, "temperature": 0.7, "seed": 3, "logprobs": 1},
+    {"prompt": ["The capital of France is", "2+2="]},
+    {"stop": ["."]},
+    {"stop": ["."], "stream": True},
+    {"max_tokens": 0},
+    {"logprobs": 3, "stream": True},
+):
+    CASES.append(
+        (
+            "completions",
+            "/v1/completions",
+            {"prompt": _CP, "max_tokens": 12, "temperature": 0, **_body},
+        )
+    )
+
+
 def serve(pydir, model, port):
     env = dict(os.environ, PYTHONPATH=pydir, YUNSHU_MODEL=model)
     p = subprocess.Popen(
@@ -244,9 +651,9 @@ def serve(pydir, model, port):
 
 
 def collect(port, model, api, path, body):
-    body = dict(body, model=model)
+    body = body if api == "gemini" else dict(body, model=model)
     req = urllib.request.Request(
-        f"http://127.0.0.1:{port}{path}",
+        f"http://127.0.0.1:{port}{path.format(model=model)}",
         json.dumps(body).encode(),
         {"Content-Type": "application/json", "anthropic-version": "2023-06-01"},
     )
@@ -268,27 +675,63 @@ def run_tree(pydir, model, port):
             p.kill()
 
 
+def canon(raw):
+    """Key-order-insensitive form: every JSON object (a whole body, or each SSE data: line) re-dumped sorted."""
+
+    def one(t):
+        try:
+            return json.dumps(json.loads(t), sort_keys=True)
+        except Exception:
+            return t
+
+    out = []
+    for ln in raw.split("\n"):
+        if ln.startswith("data:"):
+            out.append("data: " + one(ln[5:].strip()))
+        else:
+            out.append(one(ln) if ln.startswith("{") else ln)
+    return "\n".join(out)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True)
     ap.add_argument("--base", required=True)
     ap.add_argument("--cand", required=True)
     ap.add_argument("--port", type=int, default=18995)
+    ap.add_argument("--dump", help="directory for the raw (normalised) base/cand bytes of every cell")
+    ap.add_argument("--apis", help="comma list: only the cells of these protocols")
     a = ap.parse_args()
+    if a.apis:
+        CASES[:] = [c for c in CASES if c[0] in a.apis.split(",")]
     base = run_tree(a.base, a.model, a.port)
     cand = run_tree(a.cand, a.model, a.port)
     bad = 0
-    for c, x, y in zip(CASES, base, cand):
+    if a.dump:
+        os.makedirs(a.dump, exist_ok=True)
+        for n, (x, y) in enumerate(zip(base, cand)):
+            for tag, t in (("base", x), ("cand", y)):
+                with open(os.path.join(a.dump, f"{n:03d}.{tag}.txt"), "w") as f:
+                    f.write(t)
+    for n, (c, x, y) in enumerate(zip(CASES, base, cand)):
         done = (
             ("[DONE]" in y)
             or ("message_stop" in y)
             or ("response.completed" in y)
             or ('"done": true' in y)
+            or (
+                "[DONE]" not in y
+                and y.lstrip().startswith("{")
+                and '"error"' not in y[:40]
+            )
+            or ("data:" in y and "responseId" in y and "finishReason" in y)
         )
         ok = x == y and done and x
+        order_only = not ok and done and x and canon(x) == canon(y)
         bad += not ok
         print(
-            ("EQUAL " if ok else "DIFF  "),
+            ("EQUAL " if ok else "ORDER " if order_only else "DIFF  "),
+            n,
             c[0],
             json.dumps(c[2])[:90],
             len(x),
@@ -310,4 +753,5 @@ def main():
     sys.exit(1 if bad else 0)
 
 
-main()
+if __name__ == "__main__":
+    main()

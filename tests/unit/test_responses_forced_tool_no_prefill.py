@@ -1,4 +1,5 @@
-"""Named Responses tools must leave JSON arguments for the model to generate."""
+"""A forced Responses tool_choice is enforced by the stream's tool-call grammar and ToolCallStreamer:
+the non-stream body is the fold of that stream, so no assistant prefill is added to the prompt."""
 
 import json
 
@@ -11,7 +12,7 @@ from yunshu_engine.tool_format import INJECTED_JSON, JSON_MESSAGE
 
 
 @pytest.mark.parametrize("choice", ["required", {"type": "function", "name": "shell"}])
-def test_forced_response_prefills_only_opening_marker(monkeypatch, choice):
+def test_forced_response_adds_no_prefill(monkeypatch, choice):
     monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
     engine = loaded_engine("forced-response-test")
     # Generation is replaced below; this fixture tests prompt construction only.
@@ -22,12 +23,14 @@ def test_forced_response_prefills_only_opening_marker(monkeypatch, choice):
 
     async def generate(messages=None, prompt=None, **kwargs):
         messages = messages or prompt
-        # A prefill into {name, arguments:{ led Qwen to immediately close {}.
-        # Match the proven Chat/Anthropic opening-marker contract instead.
-        assert messages[-1] == {"role": "assistant", "content": "<tool_call>\n"}
+        assert messages[-1]["role"] != "assistant"
         assert "shell" in messages[0]["content"]
         seen.append(messages)
-        text = json.dumps({"name": "shell", "arguments": arguments}) + "</tool_call>"
+        text = (
+            "<tool_call>\n"
+            + json.dumps({"name": "shell", "arguments": arguments})
+            + "</tool_call>"
+        )
         return result(
             text=text,
             new_text=text,

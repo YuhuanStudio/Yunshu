@@ -65,7 +65,8 @@ def test_chat_turn_one_has_no_history():
 
 
 def test_responses_reasoning_item_in_history_is_echoed():
-    from yunshu_gateway.routers.responses import ResponsesRequest, _convert_to_messages
+    from yunshu_gateway.routers.responses import ResponsesRequest
+    from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
 
     req = ResponsesRequest(
         model="m",
@@ -76,11 +77,12 @@ def test_responses_reasoning_item_in_history_is_echoed():
             {"type": "message", "role": "user", "content": "q2"},
         ],
     )
-    assert dtp.chat_echoes_reasoning(_convert_to_messages(req)) is True
+    assert dtp.chat_echoes_reasoning(convert_to_messages(req)) is True
 
 
 def test_responses_history_without_reasoning_is_not_echoed():
-    from yunshu_gateway.routers.responses import ResponsesRequest, _convert_to_messages
+    from yunshu_gateway.routers.responses import ResponsesRequest
+    from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
 
     req = ResponsesRequest(
         model="m",
@@ -90,7 +92,7 @@ def test_responses_history_without_reasoning_is_not_echoed():
             {"type": "message", "role": "user", "content": "q2"},
         ],
     )
-    assert dtp.chat_echoes_reasoning(_convert_to_messages(req)) is False
+    assert dtp.chat_echoes_reasoning(convert_to_messages(req)) is False
 
 
 # anthropic messages -------------------------------------------------------

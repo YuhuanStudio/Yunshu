@@ -11,20 +11,17 @@ fix ranks on the COMPLETION only (entries whose text_offset >= the prompt's char
 
 from __future__ import annotations
 
-import inspect
+from yunshu_gateway.wire.encoders.completions import CompletionBody
 
-from yunshu_gateway.routers import completions
+
+def _body(lp, prompt_len):
+    body = CompletionBody(prompt_len=prompt_len)
+    body.add({"choices": [{"text": "x", "finish_reason": None, "logprobs": lp}]})
+    return body
 
 
 def _avg_completion_only(lp, prompt_len, echo):
-    """Faithful mirror of completions.py _avg_logprob ranking logic."""
-    probs = lp["token_logprobs"]
-    if echo and isinstance(lp.get("text_offset"), list):
-        offs = lp["text_offset"]
-        if len(offs) == len(probs):
-            probs = [p for p, o in zip(probs, offs, strict=False) if o >= prompt_len]
-    valid = [p for p in probs if p is not None]
-    return sum(valid) / len(valid) if valid else float("-inf")
+    return _body(lp, prompt_len if echo else 0).average_logprob()
 
 
 def test_completion_only_ranking_picks_the_better_short_completion():
@@ -50,15 +47,10 @@ def test_old_polluted_ranking_would_have_picked_the_worse_candidate():
 
 
 def test_no_echo_unchanged():
-    # Without echo there is no prompt prepend → ranking is over all (completion) entries.
+    # Without echo there is no prompt prepend: ranking is over all (completion) entries.
     lp = {"token_logprobs": [-0.5, -0.5], "text_offset": [0, 3]}
     assert _avg_completion_only(lp, 0, echo=False) == -0.5
 
 
-def test_production_avg_logprob_slices_by_text_offset():
-    src = inspect.getsource(completions)
-    code = "\n".join(ln.split("#", 1)[0] for ln in src.splitlines())
-    # the fix: echo ranking slices completion entries by text_offset vs prompt len
-    assert "o >= _plen" in code
-    assert 'lp.get("text_offset")' in code
-    assert "isinstance(_prompts[0], str)" in code
+def test_a_candidate_without_logprobs_ranks_last():
+    assert CompletionBody().average_logprob() == float("-inf")

@@ -28,19 +28,23 @@ from yunshu_engine.output_limits import (
 from yunshu_engine.tracing import get_inference_tracer, get_structured_logger
 
 from ..continuous_usage import update_usage, with_continuous_usage
+from ..error_envelope import server_error_body
 from ..request_common import RequestCommon
 from ..usage_shapes import openai_usage
-from ..wire.errors import openai_error, openai_error_sse
+from ..wire.encoders.completions import (
+    CompletionBody,
+    CompletionsEncoder,
+    completion_body,
+    to_sse,
+    usage_chunk,
+)
+from ..wire.errors import engine_refusal, openai_error, openai_error_sse, public_failure
 from ..wire.parsers.completions import parse as _parse_completions
 from ..wire.pipeline import OutputEvents
 from ..wire.request import to_engine_kwargs, validate_logit_bias
+from ..wire.rounds import Round, RoundMeta
 from ._api_common import record_metrics as _record_metrics
-from .chat import (
-    _apply_lora_adapter,
-    _normalize_finish_reason,
-    _parse_response_format,
-    _release_lora_adapter,
-)
+from .chat import _apply_lora_adapter, _parse_response_format, _release_lora_adapter
 
 logger = logging.getLogger(__name__)
 
@@ -49,8 +53,6 @@ import contextlib
 from ..auth_guard import check_permission as _check_permission
 from ..streaming import (
     ClosingStreamingResponse,
-    format_openai_completion_chunk,
-    format_openai_completion_usage_chunk,
     format_openai_done,
     run_with_disconnect_guard,
     validate_context_window,
@@ -121,7 +123,6 @@ def _normalize_prompts(prompt, tokenizer) -> list[str]:
             out.append(" ".join(str(t) for t in inner))
         return out
     return [str(prompt)]
-
 
 
 class StreamOptions(BaseModel):
@@ -311,16 +312,6 @@ class CompletionRequest(RequestCommon):
         if self.seed is not None and (self.seed < -(2**63) or self.seed >= 2**63):
             raise ValueError("seed: must be within the 64-bit signed integer range")
         return self
-
-
-def _untag_reasoning(text: str, reasoning_tokens: int) -> str:
-    """The VLM engine's non-stream text wraps reasoning in <think>..</think> for routers that
-    split it (chat); /v1/completions has no reasoning field, and its stream delivers the same
-    reasoning text with the tags never shown. Drop the tags so both agree."""
-    if reasoning_tokens and text.startswith("<think>"):
-        head, sep, tail = text[len("<think>") :].partition("</think>")
-        return head + tail if sep else head
-    return text
 
 
 @router.post("/completions", response_model=None)
@@ -546,267 +537,218 @@ async def create_completion(req: CompletionRequest, request: Request):
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
-    # Non-streaming
+    # Non-streaming: the fold of the same rounds the stream runs
     loaded_adapter = _apply_lora_adapter(engine, req.lora_adapter)
+    try:
+        return await _completion_non_stream(
+            engine,
+            _prompts,
+            req,
+            creq,
+            completion_id,
+            request,
+            trace_id,
+            loaded_adapter,
+        )
+    finally:
+        _release_lora_adapter(engine, loaded_adapter)
 
-    # Register with request tracker for cancellation support in non-streaming path
-    _ns_tracker = None
-    _ns_gen = None
-    _ns_cancel_event = None
+
+def _open_completion_stream(
+    engine,
+    prompt: str,
+    req: CompletionRequest,
+    creq,
+    completion_id: str,
+    *,
+    index: int,
+    seed_index: int,
+    cancel_event,
+    lora_adapter: str | None,
+    select_logprobs: bool = False,
+    on_output=None,
+) -> Round:
+    """A prepared completion stream of one choice: the pipeline events and the ``CompletionsEncoder``.
+
+    ``select_logprobs`` computes logprobs the client did not ask for (best_of scores its candidates on
+    them); the caller strips them from the body. The caller owns the tracker entry and the metrics."""
+    echo_lp = bool(req.echo and req.logprobs > 0)
+    top = req.top_logprobs if req.top_logprobs is not None else req.logprobs
+    enc = CompletionsEncoder(
+        completion_id=completion_id,
+        model=req.model,
+        prompt=prompt,
+        echo=req.echo,
+        logprobs=max(req.logprobs, int(select_logprobs)),
+        top_logprobs=top,
+        echo_prompt_logprobs=echo_lp,
+        tokenizer=getattr(engine, "_tokenizer", None),
+        choice_index=index,
+    )
+    # the echoed prompt's tokens carry their logprobs; a stream has no prompt_logprobs field
+    plp = None if req.stream else req.prompt_logprobs
+    if echo_lp:
+        plp = max(plp or 0, req.logprobs)
+    kwargs = to_engine_kwargs(
+        creq,
+        raw_prompt=True,  # a /v1/completions string is not a chat turn: no template
+        prompt_logprobs=plp,
+        seed=_per_choice_seed(req.seed, seed_index),
+        cancel_event=cancel_event,
+        lora_adapter=lora_adapter,
+    )
+    if select_logprobs:
+        kwargs["logprobs"] = True
+    events = OutputEvents(
+        engine.generate_stream(prompt=prompt, **kwargs),
+        on_error=engine_refusal,
+        on_output=on_output,
+    )
+    return Round(
+        events=events,
+        encoder=enc,
+        meta=RoundMeta(req.model, completion_id, cancel_event),
+    )
+
+
+async def _fold_completion(rnd: Round, body: CompletionBody) -> None:
+    """Drive one choice's round to its end, folding the encoder's chunks into ``body``."""
+    enc, events = rnd.encoder, rnd.events
+    try:
+        for chunk in enc.opening():
+            body.add(chunk)
+        async for ev in events:
+            out = ev.output
+            if getattr(out, "prompt_logprobs", None) is not None:
+                body.prompt_logprobs = out.prompt_logprobs
+            for chunk in enc.feed(ev, events.state):
+                body.add(chunk)
+        for chunk in enc.finish(events.state):
+            body.add(chunk)
+        body.usage = (
+            enc.prompt_tokens,
+            enc.completion_tokens,
+            enc.reasoning_tokens,
+            enc.cached_tokens,
+        )
+    finally:
+        await rnd.aclose()
+
+
+async def _completion_non_stream(
+    engine,
+    prompts: list[str],
+    req: CompletionRequest,
+    creq,
+    completion_id: str,
+    request: Request,
+    trace_id: str,
+    loaded_adapter: str | None,
+) -> JSONResponse:
+    """The non-stream body is the fold of the stream: every (prompt, candidate) runs the round the stream
+    runs, one after the other (one MLX thread), and its chunks accumulate; a failed choice is skipped and
+    the request fails only when every choice failed."""
+    tracer = get_inference_tracer()
+    slog = get_structured_logger()
+    tracker = None
+    cancel_evt = None
     try:
         from yunshu_engine.request_tracker import get_request_tracker
 
-        _ns_tracker = get_request_tracker()
-        _ns_gen = _ns_tracker.register(completion_id, req.model)
-        _ns_cancel_event = _ns_gen.cancel_event
+        tracker = get_request_tracker()
+        cancel_evt = tracker.register(completion_id, req.model).cancel_event
     except Exception:
-        _ns_tracker = None
-
+        tracker = None
     try:
-        # prompt_logprobs is a per-request property (same prompt → same
-        # for all n choices), so capture it in an outer holder instead of
-        # threading it through the best_of/multi-prompt result tuple machinery.
-        _prompt_lp_holder: dict = {}
-
-        async def _gen_one(idx: int, _prompt: str):
-            # when best_of > n, the server must score candidates to
-            # return the best — so force the engine to compute logprobs internally even if
-            # the client didn't request them in the response (else _avg_logprob got -inf
-            # for every candidate → best_of degenerated to "keep the first", wasting the
-            # extra generations). The forced lp is stripped from the response below.
-            _need_sel = req.best_of is not None and req.best_of > max(req.n, 1)
-            _want_lp = (req.logprobs > 0) or _need_sel
-            state = await engine.generate(
-                prompt=_prompt,
-                **to_engine_kwargs(
-                    creq,
-                    raw_prompt=True,  # a /v1/completions string is not a chat turn: no template
-                    seed=_per_choice_seed(req.seed, idx),
-                    logprobs=_want_lp,
-                    cancel_event=_ns_cancel_event,
-                    lora_adapter=loaded_adapter,
-                ),
-            )
-            if state.get("prompt_logprobs") is not None:
-                _prompt_lp_holder["v"] = state["prompt_logprobs"]
-            text = state.get("text", "")
-            pt = state.get("prompt_tokens", 0)
-            ct = state.get("completion_tokens", 0)
-            fr = _normalize_finish_reason(state.get("finish_reason", "stop"))
-            rt = state.get("reasoning_tokens", 0)
-            text = _untag_reasoning(text, rt)
-            lp = None
-            # gate on _want_lp, not req.logprobs>0, so the
-            # legacy (non-batched) branch ALSO populates logprobs when best_of needs
-            # them to score candidates (matches the batched branch at line ~456).
-            # Without this, best_of on a legacy engine left every candidate's lp=None
-            # → _avg_logprob returned -inf for all → best_of degenerated to "keep the
-            # first n". The strip-back at line ~610 removes them when the client didn't ask.
-            if _want_lp:
-                lp = _format_logprobs(
-                    state,
-                    getattr(engine, "_tokenizer", None),
-                    req.top_logprobs if req.top_logprobs is not None else req.logprobs,
-                    echo=req.echo,
-                    prompt=_prompt,
-                )
-
-            if req.echo:
-                text = _prompt + text
-            # OpenAI's `suffix` is fill-in-the-middle CONTEXT (the text AFTER the
-            # insertion point) used only to condition generation — it is NEVER returned in
-            # choices[].text. The old code appended it to the output, corrupting the
-            # completion (glued the user's suffix onto the end) AND the model never saw it as
-            # context. This engine has no FIM template, so drop it rather than corrupt the
-            # output. (Implement real FIM here if/when a FIM-capable model path is added.)
-            _cached = state.get("cached_tokens", 0)
-            # Stop-sequence overcount correction
-            if req.stop and fr == "stop":
-                _raw = text
-                if req.echo and _prompt:
-                    _raw = text[len(_prompt) :]
-                # do NOT strip req.suffix from _raw. The
-                # suffix is never appended to `text` (this engine has no FIM
-                # template), so chopping len(req.suffix) chars here truncated the
-                # ACTUAL completion before the stop search → recomputed
-                # completion_tokens (ct) undercounted (a billing bug; output text
-                # at the return is `text` and was unaffected).
-                for _seq in req.stop:
-                    if _seq and _seq in _raw:
-                        _corrected = _raw[: _raw.find(_seq)]
-                        _tok = getattr(engine, "_tokenizer", None)
-                        if _tok:
-                            try:
-                                _cc = len(_tok.encode(_corrected))
-                                if _cc < ct:
-                                    ct = _cc
-                            except Exception:
-                                pass
-                        break
-            return idx, pt, ct, fr, rt, lp, text, _cached
-
         n = max(req.n, 1)
-        # best_of: generate more completions than returned, keep best by logprob
-        # OpenAI semantics: total choices = len(prompts) * n, with best_of
-        # operating per-prompt. For multi-prompt requests we disallow best_of
-        # to avoid ambiguity (matches OpenAI server-side behavior).
-        if req.best_of is not None and len(_prompts) > 1:
+        # best_of operates per prompt; with several prompts it would be ambiguous (OpenAI refuses too)
+        if req.best_of is not None and len(prompts) > 1:
             raise HTTPException(
                 status_code=400,
                 detail="best_of is not supported with multi-prompt requests",
             )
-        _per_prompt = max(req.best_of, n) if req.best_of is not None else n
-        # Flat list of (prompt_idx, prompt_str, choice_local_idx) tuples.
-        _tasks: list[tuple[int, str, int]] = []
-        for _pi, _p in enumerate(_prompts):
-            for _ci in range(_per_prompt):
-                _tasks.append((_pi, _p, _ci))
-        # Sequential execution — single-threaded MLX executor.
-        results = []
-        _choice_errors: list[Exception] = []
-        for _gi, (_pi, _p, _ci) in enumerate(_tasks):
-            try:
-                # wrap each generation in the disconnect guard so a client that
-                # drops mid-request actually SETS _ns_cancel_event and the engine decode loop
-                # stops — chat.py had this (run_with_disconnect_guard) but completions only
-                # registered the cancel_event and never polled is_disconnected(), so a
-                # disconnect ran to max_tokens / the 300s timeout, head-of-line-blocking the
-                # serial executor. None return == disconnected → stop.
-                _r = await run_with_disconnect_guard(
-                    request, _gen_one(_gi, _p), cancel_event=_ns_cancel_event
-                )
-                if _r is None:
-                    logger.info(
-                        "Completions: client disconnected mid-generation; aborting"
-                    )
-                    break
-                # Tag result with prompt_idx for grouping post-hoc.
-                results.append((_pi, _ci, _r))
-            except Exception as exc:
-                # was `except BaseException` which swallowed
-                # CancelledError/KeyboardInterrupt/SystemExit. Client
-                # disconnect → CancelledError → silently logged as "choice
-                # failed" → server kept generating. Use Exception so
-                # cancellation propagates.
-                logger.error(f"Choice generation failed: {exc}", exc_info=exc)
-                _choice_errors.append(exc)
-        # Sort by (prompt_idx, choice_local_idx) to match OpenAI choice ordering.
-        results.sort(key=lambda x: (x[0], x[1]))
-        # capture one prompt_tokens per DISTINCT prompt index BEFORE collapsing away
-        # the (_pi, _ci) tag. The old prompt_tokens sum sampled results[i*_per_prompt] by
-        # arithmetic stride, which breaks when a partial generation failure removes a result
-        # (the stride no longer lands on each prompt's first choice → the wrong prompts are
-        # summed → wrong billed prompt_tokens). _r[1] is pt in the inner tuple.
-        _prompt_tokens_by_pi: dict[int, int] = {}
-        for _pi_r, _ci_r, _r_r in results:
-            if _pi_r not in _prompt_tokens_by_pi:
-                _prompt_tokens_by_pi[_pi_r] = _r_r[1]
-        # Reduce to (idx, pt, ct, fr, rt, lp, text, _cached) with global idx.
-        results = [(gi, *r[2][1:]) for gi, r in enumerate(results)]
+        per_prompt = max(req.best_of, n) if req.best_of is not None else n
+        # best_of > n scores the candidates on their logprobs even if the client asked for none
+        select = req.best_of is not None and req.best_of > n
+        tasks = [
+            (pi, p, ci) for pi, p in enumerate(prompts) for ci in range(per_prompt)
+        ]
 
-        if not results and _choice_errors:
+        async def _all():
+            done: list[tuple[int, int, CompletionBody]] = []
+            errors: list[Exception] = []
+            for gi, (pi, p, ci) in enumerate(tasks):
+                body = CompletionBody(index=gi, prompt_len=len(p) if req.echo else 0)
+                rnd = _open_completion_stream(
+                    engine,
+                    p,
+                    req,
+                    creq,
+                    completion_id,
+                    index=gi,
+                    seed_index=gi,
+                    cancel_event=cancel_evt,
+                    lora_adapter=loaded_adapter,
+                    select_logprobs=select,
+                )
+                try:
+                    await _fold_completion(rnd, body)
+                except Exception as exc:  # a CancelledError (disconnect) propagates
+                    logger.error(f"Choice generation failed: {exc}", exc_info=exc)
+                    errors.append(exc)
+                    continue
+                done.append((pi, ci, body))
+            return done, errors
+
+        got = await run_with_disconnect_guard(request, _all(), cancel_event=cancel_evt)
+        if got is None:
+            logger.info("Completions: client disconnected mid-generation; aborting")
+            return JSONResponse(status_code=500, content=server_error_body())
+        results, errors = got
+        if not results and errors:
             # every choice failed: the last failure answers (a memory refusal is a 507 / 400)
-            raise _choice_errors[-1]
+            raise errors[-1]
         if not results:
             raise HTTPException(
                 status_code=500, detail="All choices failed to generate"
             )
-
-        # OpenAI bills ALL best_of generations, not just the
-        # returned n. Capture the full completion/reasoning totals BEFORE best_of
-        # truncation (the old code summed AFTER truncating → under-billed the discarded
-        # candidates' tokens, which were really generated).
-        total_completion_tokens = sum(r[2] for r in results)
-        total_reasoning_tokens = sum(r[4] for r in results)
-
-        # best_of: select top n results by average log probability per token
-        if req.best_of is not None and len(results) > n:
-
-            def _avg_logprob(r):
-                """Compute average log probability for a result tuple."""
-                _, pt, ct, fr, rt, lp, text, _cached = r
-                if lp and "token_logprobs" in lp:
-                    probs = lp["token_logprobs"]
-                    # with echo, token_logprobs has the PROMPT tokens'
-                    # logprobs PREPENDED. best_of must rank on the COMPLETION
-                    # ONLY — the prompt forward is identical across all candidates, so
-                    # averaging the (constant) prompt logprobs in divides them by each
-                    # candidate's (prompt+completion) length, diluting more for longer
-                    # completions and FLIPPING the ranking (a worse, longer completion
-                    # can win). With echo the completion entries are exactly those whose
-                    # text_offset >= the prompt's char length (the boundary set in
-                    # _format_logprobs); slice them off before averaging. Guard on a
-                    # str prompt (echo logprobs require string prompts) + aligned lists.
-                    if (
-                        req.echo
-                        and isinstance(lp.get("text_offset"), list)
-                        and _prompts
-                        and isinstance(_prompts[0], str)
-                    ):
-                        _offs = lp["text_offset"]
-                        _plen = len(_prompts[0])
-                        if len(_offs) == len(probs):
-                            probs = [
-                                p
-                                for p, o in zip(probs, _offs, strict=True)
-                                if o >= _plen
-                            ]
-                    # Filter out None values (some tokens may have null logprobs)
-                    valid_probs = [p for p in probs if p is not None]
-                    if valid_probs:
-                        return sum(valid_probs) / len(valid_probs)
-                return float("-inf")  # no logprobs -> lowest priority
-
-            results.sort(key=_avg_logprob, reverse=True)
-            results = results[:n]
-            # Re-index choices after best_of selection
-            results = [(i, *r[1:]) for i, r in enumerate(results)]
-            # Strip the internally-forced selection logprobs when the client didn't ask
-            # for them (we forced logprobs on only to score best_of candidates).
+        results.sort(key=lambda r: (r[0], r[1]))
+        # one prompt_tokens per DISTINCT prompt that produced a result (n choices share the prompt)
+        prompt_tokens_by_prompt: dict[int, int] = {}
+        for pi, _ci, b in results:
+            prompt_tokens_by_prompt.setdefault(pi, b.usage[0])
+        bodies = [b for _pi, _ci, b in results]
+        # OpenAI bills ALL best_of generations, not just the returned n
+        total_completion_tokens = sum(b.usage[1] for b in bodies)
+        total_reasoning_tokens = sum(b.usage[2] for b in bodies)
+        max_cached_tokens = max(b.usage[3] for b in bodies)
+        if req.best_of is not None and len(bodies) > n:
+            # keep the n best by average completion logprob (stable: ties keep generation order)
+            bodies.sort(key=lambda b: b.average_logprob(), reverse=True)
+            bodies = bodies[:n]
             if req.logprobs <= 0:
-                results = [
-                    (r[0], r[1], r[2], r[3], r[4], None, r[6], r[7]) for r in results
-                ]
-
-        # For multi-prompt requests, each unique prompt's tokens are counted
-        # once (n choices share the same prompt). For single-prompt, this is
-        # equivalent to results[0][1]. Use _per_prompt to coalesce duplicates.
-        if len(_prompts) > 1 and _per_prompt > 0:
-            # sum one prompt_tokens per distinct prompt that actually produced a
-            # result (failure-robust), not arithmetic stride. best_of is forbidden with
-            # multi-prompt (rejected above), so _prompt_tokens_by_pi is complete here.
-            prompt_tokens = sum(_prompt_tokens_by_pi.values())
+                for b in bodies:
+                    b.drop_logprobs()
+        if len(prompts) > 1:
+            prompt_tokens = sum(prompt_tokens_by_prompt.values())
         else:
-            prompt_tokens = results[0][1]
-        max_cached_tokens = max(r[7] for r in results) if results else 0
-        max_finish_reason = results[0][3]
-
-        choices = []
-        # only emit prompt_logprobs for a SINGLE-prompt request. The
-        # holder is overwritten per generation, so for a multi-prompt request it
-        # holds only the LAST prompt's logprobs — attaching that to every choice
-        # (including other prompts' choices) is WRONG. Omit rather than mislead;
-        # per-prompt prompt_logprobs for batched prompts is a future enhancement.
-        _plp = _prompt_lp_holder.get("v") if len(_prompts) == 1 else None
-        for idx, _pt, _ct, fr, _rt, lp, text, _cached in results:
-            choices.append(
-                {
-                    "index": idx,
-                    "text": text,
-                    "finish_reason": fr,
-                    **({"logprobs": lp} if lp else {}),
-                    **({"prompt_logprobs": _plp} if _plp is not None else {}),
-                }
+            prompt_tokens = bodies[0].usage[0]
+        # prompt_logprobs is a per-request property: only a single-prompt request carries it
+        plp = None
+        if len(prompts) == 1 and req.prompt_logprobs is not None:
+            plp = next(
+                (b.prompt_logprobs for b in bodies if b.prompt_logprobs is not None),
+                None,
             )
+        choices = [b.choice(i, prompt_logprobs=plp) for i, b in enumerate(bodies)]
 
-        # End tracing
         tracer.end_span(trace_id, "prefill")
         tracer.end_trace(
             trace_id,
             result={
                 "prompt_tokens": prompt_tokens,
                 "completion_tokens": total_completion_tokens,
-                "finish_reason": max_finish_reason,
+                "finish_reason": choices[0]["finish_reason"],
             },
         )
         slog.info(
@@ -816,39 +758,24 @@ async def create_completion(req: CompletionRequest, request: Request):
             prompt_tokens=prompt_tokens,
             completion_tokens=total_completion_tokens,
         )
-
-        # Record metrics for completions endpoint
-        # total_completion_tokens (engine count) already includes reasoning.
+        # total_completion_tokens (engine count) already includes reasoning
         _record_metrics(prompt_tokens, total_completion_tokens)
-
-        # total_completion_tokens (engine count) already includes reasoning.
         usage = openai_usage(
             prompt_tokens,
             total_completion_tokens,
             total_reasoning_tokens,
             max_cached_tokens,
         )
-
-        return JSONResponse(
-            {
-                "id": completion_id,
-                "object": "text_completion",
-                "created": int(time.time()),
-                "model": req.model,
-                "choices": choices,
-                "usage": usage,
-            }
-        )
+        return JSONResponse(completion_body(completion_id, req.model, choices, usage))
     except Exception as e:
         if not isinstance(e, MemoryError):
             logger.error(f"Completions generation error: {e}", exc_info=True)
-        status, body = openai_error(e)
+        status, body = openai_error(public_failure(e))
         return JSONResponse(status_code=status, content=body)
     finally:
-        _release_lora_adapter(engine, loaded_adapter)
-        if _ns_tracker is not None:
+        if tracker is not None:
             with contextlib.suppress(Exception):
-                _ns_tracker.unregister(completion_id)
+                tracker.unregister(completion_id)
 
 
 @with_continuous_usage
@@ -869,25 +796,6 @@ async def _stream_completion(
     n = max(req.n, 1)
 
     async def _stream_choice(choice_idx: int):
-        nonlocal prompt_tok, cached_tok
-        # Per-choice text offset tracker for logprobs text_offset field.
-        # When echo=True, the prompt text is emitted first, so the completion
-        # text offsets must account for the prompt length.
-        _choice_text_offset = len(prompt) if req.echo else 0
-        # echo+logprobs: the echoed prompt carries its tokens' logprobs, the same shared formatter the
-        # non-streaming path uses (BOS collapse / null first token cannot drift). They arrive with the
-        # first engine output, so the echo chunk waits for it.
-        _echo_pending = bool(req.echo)
-        _echo_wants_lp = bool(req.echo and req.logprobs and req.logprobs > 0)
-        if req.echo and not _echo_wants_lp:
-            _echo_pending = False
-            yield format_openai_completion_chunk(
-                completion_id=completion_id,
-                model=req.model,
-                text=prompt,
-                choice_index=choice_idx,
-            )
-
         def _fold(st):
             nonlocal prompt_tok, cached_tok
             prompt_tok = st.prompt_tokens or prompt_tok
@@ -904,97 +812,32 @@ async def _stream_completion(
                 cached_tok,
             )
 
-        _tok = getattr(engine, "_tokenizer", None)
-        events = OutputEvents(
-            engine.generate_stream(
-                prompt=prompt,
-                **to_engine_kwargs(
-                    creq,
-                    raw_prompt=True,  # a /v1/completions string is not a chat turn: no template
-                    prompt_logprobs=req.logprobs if _echo_wants_lp else None,
-                    seed=_per_choice_seed(req.seed, choice_idx),
-                    cancel_event=_comp_cancel_evt,
-                    lora_adapter=loaded_adapter,
-                ),
-            ),
+        rnd = _open_completion_stream(
+            engine,
+            prompt,
+            req,
+            creq,
+            completion_id,
+            index=choice_idx,
+            seed_index=choice_idx,
+            cancel_event=_comp_cancel_evt,
+            lora_adapter=loaded_adapter,
             on_output=_fold,
         )
-        async for ev in events:
-            if ev.kind == "start":
-                if _echo_pending:
-                    _echo_pending = False
-                    _echo_lp = None
-                    if _echo_wants_lp:
-                        with contextlib.suppress(Exception):
-                            _entries = _format_prompt_logprob_entries(
-                                ev.output.prompt_logprobs,
-                                getattr(engine, "_tokenizer", None),
-                                req.top_logprobs
-                                if req.top_logprobs is not None
-                                else req.logprobs,
-                                prompt,
-                            )
-                            if _entries:
-                                _po = 0
-                                _toks, _lps, _tops, _offs = [], [], [], []
-                                for _ent in _entries:
-                                    _toks.append(_ent["token"])
-                                    _lps.append(_ent["logprob"])
-                                    _tops.append(_ent["top_logprobs"])
-                                    _offs.append(_po)
-                                    _po += len(_ent["token"])
-                                _echo_lp = {
-                                    "tokens": _toks,
-                                    "token_logprobs": _lps,
-                                    "top_logprobs": _tops,
-                                    "text_offset": _offs,
-                                }
-                    yield format_openai_completion_chunk(
-                        completion_id=completion_id,
-                        model=req.model,
-                        text=prompt,
-                        logprobs=_echo_lp,
-                        choice_index=choice_idx,
-                    )
-                continue
-            # reasoning-state tokens are ordinary completion text on this legacy surface
-            _chunk_lp = None
-            if (
-                req.logprobs
-                and ev.output is not None
-                and hasattr(ev.output, "logprobs")
-            ):
-                _chunk_lp, _choice_text_offset = _format_streaming_logprobs(
-                    ev.logprobs,
-                    text_offset_start=_choice_text_offset,
-                    top_logprobs=req.top_logprobs
-                    if req.top_logprobs is not None
-                    else req.logprobs,
-                    tokenizer=_tok,
-                )
-            yield format_openai_completion_chunk(
-                completion_id=completion_id,
-                model=req.model,
-                text=ev.text,
-                finish_reason=None,  # intermediate: always None
-                choice_index=choice_idx,
-                logprobs=_chunk_lp,
-            )
-        choice_finish_reason = events.state.finish_reason
-        completion_tok_per_choice[choice_idx] = events.state.completion_tokens
-        _fold(events.state)  # the stop-count correction ran after the last output
-
-        # do NOT emit req.suffix as a completion chunk — `suffix` is FIM context,
-        # never part of the returned text (see the non-streaming path).
-
-        # Emit final chunk with finish_reason for this choice (even if zero tokens)
-        yield format_openai_completion_chunk(
-            completion_id=completion_id,
-            model=req.model,
-            text="",
-            finish_reason=_normalize_finish_reason(choice_finish_reason),
-            choice_index=choice_idx,
-        )
+        enc, events = rnd.encoder, rnd.events
+        try:
+            for chunk in enc.opening():
+                yield to_sse(chunk)
+            async for ev in events:
+                for chunk in enc.feed(ev, events.state):
+                    yield to_sse(chunk)
+            _fold(events.state)  # the stop-count correction ran after the last output
+            # do NOT emit req.suffix as a completion chunk: `suffix` is FIM context, never part of
+            # the returned text. Every choice ends with its finish chunk (even with zero tokens).
+            for chunk in enc.finish(events.state):
+                yield to_sse(chunk)
+        finally:
+            await rnd.aclose()
 
     async def _token_source():
         nonlocal _done_emitted, metrics_recorded
@@ -1011,13 +854,15 @@ async def _stream_completion(
                 if completion_tok_per_choice
                 else completion_tok
             )
-            yield format_openai_completion_usage_chunk(
-                completion_id=completion_id,
-                model=req.model,
-                prompt_tokens=prompt_tok,
-                completion_tokens=_total_completion,
-                reasoning_tokens=_total_reasoning,
-                cached_tokens=cached_tok,
+            yield to_sse(
+                usage_chunk(
+                    completion_id,
+                    req.model,
+                    prompt_tok,
+                    _total_completion,
+                    _total_reasoning,
+                    cached_tok,
+                )
             )
 
         # Record metrics for completions streaming path
@@ -1025,9 +870,6 @@ async def _stream_completion(
             sum(completion_tok_per_choice.values())
             if completion_tok_per_choice
             else completion_tok
-        )
-        _total_reasoning = (
-            sum(reasoning_tok_per_choice.values()) if reasoning_tok_per_choice else 0
         )
         if prompt_tok > 0 or _total_completion > 0:
             _record_metrics(prompt_tok, _total_completion)  # already incl. reasoning
@@ -1126,246 +968,3 @@ async def _stream_completion(
             if prompt_tok > 0 or _total > 0:
                 with contextlib.suppress(Exception):
                     _record_metrics(prompt_tok, _total)  # already incl. reasoning
-
-
-_ECHO_LP_UNSET = object()  # sentinel: echo prompt-logprobs not yet computed
-
-
-def _format_prompt_logprob_entries(
-    prompt_lp, tokenizer, top_logprobs: int, prompt: str
-) -> list[dict]:
-    """Shared prompt-token logprob formatter for echo=true. Used by BOTH the
-    non-streaming _format_logprobs prepend AND the streaming echo chunk, so the prepend
-    + BOS-collapse logic lives in ONE place (no stream↔non-stream drift — the streaming
-    path previously emitted the echoed prompt with NO logprobs at all, an asymmetry with the
-    non-streaming path that does return them).
-
-    `prompt_lp` is the engine's list aligned to input_ids:
-    [None, {token_id, logprob, top_logprobs?}, ...] (see _compute_prompt_logprobs_sync).
-    Returns a list of {token, logprob, top_logprobs} entries aligned to the USER prompt tokens
-    (the leading BOS slot collapsed for Llama/Gemma/Mistral; the first prompt token's logprob
-    is null — no preceding context). Empty list when prompt_lp is not a usable list. The caller
-    computes text_offset by walking token lengths.
-    """
-    if not (
-        isinstance(prompt_lp, (list, tuple))
-        and len(prompt_lp) >= 1
-        and tokenizer is not None
-    ):
-        return []
-    _tail = []
-    for _e in prompt_lp[1:]:
-        _tid = _e.get("token_id") if isinstance(_e, dict) else None
-        try:
-            _tail.append(tokenizer.decode([_tid]) if _tid is not None else "")
-        except Exception:
-            _tail.append("")
-    _head = prompt[: max(0, len(prompt) - sum(len(s) for s in _tail))]
-    # When _head=="" the tail tokens already cover the whole prompt → position 0 contributed
-    # no visible text → it is a prepended BOS (Llama/Gemma/Mistral). Collapse it: list only the
-    # real tokens and null the first real token's logprob. No-BOS models (Qwen) keep
-    # _head=first token, so this branch is skipped and behaviour is unchanged.
-    _bos_collapse = (
-        _head == "" and len(prompt_lp) >= 2 and not isinstance(prompt_lp[0], dict)
-    )
-    if _bos_collapse:
-        _src = list(prompt_lp[1:])
-        _ptoks = list(_tail)
-    else:
-        _src = list(prompt_lp)
-        _ptoks = [_head] + _tail
-    _out: list[dict] = []
-    for _i, _e in enumerate(_src):
-        _tok = _ptoks[_i] if _i < len(_ptoks) else ""
-        if isinstance(_e, dict) and not (_bos_collapse and _i == 0):
-            _lpv = _e.get("logprob", 0.0)
-            _top = {}
-            for _t in (
-                (_e.get("top_logprobs") or [])[:top_logprobs] if top_logprobs else []
-            ):
-                _ttid = _t.get("token_id")
-                if _ttid is not None:
-                    with contextlib.suppress(Exception):
-                        _top[tokenizer.decode([_ttid])] = _t.get("logprob", 0.0)
-        else:
-            _lpv = None  # first prompt token (or BOS slot): no preceding context → null
-            _top = {}
-        _out.append({"token": _tok, "logprob": _lpv, "top_logprobs": _top})
-    return _out
-
-
-def _format_logprobs(
-    state, tokenizer, top_logprobs: int, echo: bool = False, prompt: str = ""
-) -> dict | None:
-    """Format logprobs from request state into OpenAI Completions format.
-
-    OpenAI Completions API returns logprobs as a flat structure:
-      {
-        "tokens": ["tok1", "tok2", ...],
-        "token_logprobs": [-0.5, -1.2, ...],
-        "top_logprobs": [{"tok_a": -0.5, "tok_b": -1.0}, ...],  # Dict[str, float], NOT chat-style
-        "text_offset": [0, 3, ...]
-      }
-
-    Note: top_logprobs entries are Dict[str, float] (token -> logprob),
-    NOT the Chat Completions format with token/logprob/bytes keys.
-
-    Args:
-        state: The generation result dict (its ``logprobs`` / ``prompt_logprobs`` keys).
-        tokenizer: Tokenizer for decoding token IDs.
-        top_logprobs: Maximum number of top logprobs to return per token.
-        echo: Whether echo mode is enabled (shifts text_offset by prompt length).
-        prompt: The prompt text, used for text_offset shift when echo=True.
-    """
-    raw_logprobs = state.get("logprobs")
-    # Guard on type/length, not truthiness: the engine-loop/legacy paths can hand
-    # back a raw mx.array, and `not <multi-element array>` raises ValueError.
-    # Non-list formats → no logprobs rather than a 500.
-    if not isinstance(raw_logprobs, (list, tuple)) or len(raw_logprobs) == 0:
-        return None
-
-    token_logprobs = []
-    text_offsets = []
-    _offset = len(prompt) if echo else 0
-    # when echo=true, PREPEND the prompt tokens' logprobs (one entry per
-    # prompt token, first=null; BOS slot collapsed for Llama/Gemma/Mistral) via the shared
-    # helper below — the same helper feeds the streaming echo chunk so the two paths can't drift.
-    _prompt_lp = state.get("prompt_logprobs") if echo else None
-    # prompt-token logprob formatting (prepend + BOS-collapse) lives in
-    # the shared _format_prompt_logprob_entries so the streaming echo path reuses it (no drift).
-    _pentries = _format_prompt_logprob_entries(
-        _prompt_lp, tokenizer, top_logprobs, prompt
-    )
-    if _pentries:
-        _poffset = 0
-        for _ent in _pentries:
-            token_logprobs.append(_ent)
-            text_offsets.append(_poffset)
-            _poffset += len(_ent["token"])
-        # Completion tokens continue from the END of the echoed prompt so they stay aligned
-        # with `prompt + completion`, regardless of any tiny token-length rounding above.
-        _offset = len(prompt)
-    if isinstance(raw_logprobs, (list, tuple)):
-        for lp_entry in raw_logprobs:
-            if isinstance(lp_entry, dict):
-                token_str = lp_entry.get("token", "")
-                if not token_str and tokenizer and "token_id" in lp_entry:
-                    try:
-                        token_str = tokenizer.decode([lp_entry["token_id"]])
-                    except Exception:
-                        logger.debug("tokenizer decode failed", exc_info=True)
-                top_lps = lp_entry.get("top_logprobs", [])
-                # OpenAI Completions API: top_logprobs is List[Dict[str, float]]
-                # Each dict maps token string -> logprob float value.
-                decoded_top = {}
-                for tlp in top_lps[:top_logprobs] if top_logprobs else []:
-                    tlp_token = tlp.get("token", "")
-                    if not tlp_token and tokenizer and "token_id" in tlp:
-                        with contextlib.suppress(Exception):
-                            tlp_token = tokenizer.decode([tlp["token_id"]])
-                    if tlp_token:
-                        decoded_top[tlp_token] = tlp.get("logprob", 0.0)
-                token_logprobs.append(
-                    {
-                        "token": token_str,
-                        "logprob": lp_entry.get("logprob", 0.0),
-                        "top_logprobs": decoded_top,
-                    }
-                )
-                text_offsets.append(_offset)
-                _offset += len(token_str)
-            elif isinstance(lp_entry, (int, float)) and not isinstance(lp_entry, bool):
-                # bool ⊂ int → True/False would become 1.0/0.0.
-                token_logprobs.append(
-                    {
-                        "token": "",
-                        "logprob": float(lp_entry),
-                        "top_logprobs": {},
-                    }
-                )
-                text_offsets.append(_offset)
-
-    if not token_logprobs:
-        return None
-
-    return {
-        "tokens": [e["token"] for e in token_logprobs],
-        "token_logprobs": [e["logprob"] for e in token_logprobs],
-        "top_logprobs": [e["top_logprobs"] for e in token_logprobs],
-        "text_offset": text_offsets,
-    }
-
-
-def _format_streaming_logprobs(
-    logprobs_list: list[dict],
-    *,
-    text_offset_start: int = 0,
-    top_logprobs: int | None = None,
-    tokenizer: object | None = None,
-) -> tuple[dict | None, int]:
-    """Format per-token logprobs from streaming GenerationOutput into OpenAI Completions format.
-
-    In streaming mode, each GenerationOutput has at most 1 logprob entry.
-    Returns (logprobs_dict, new_text_offset) where new_text_offset is the
-    running offset to pass into the next call.
-
-    Per the OpenAI Completions API, logprobs must include ``text_offset``
-    (character offset of each token in the output text).
-
-    OpenAI Completions top_logprobs format: Dict[str, float] per token,
-    NOT the Chat Completions style with token/logprob/bytes keys.
-    """
-    if not isinstance(logprobs_list, (list, tuple)) or len(logprobs_list) == 0:
-        return None, text_offset_start
-    entries = []
-    offsets = []
-    _offset = text_offset_start
-    # When top_logprobs is not specified, include all available top logprobs.
-    # Use a large default to avoid truncation (engine already limits this).
-    _max_top = top_logprobs if top_logprobs is not None else 999
-    for lp_entry in logprobs_list:
-        if not isinstance(lp_entry, dict):
-            continue
-        token_str = lp_entry.get("token", "")
-        if not token_str and "token_id" in lp_entry:
-            if tokenizer is not None:
-                try:
-                    token_str = tokenizer.decode([lp_entry["token_id"]])
-                except Exception:
-                    token_str = str(lp_entry["token_id"])
-            else:
-                token_str = str(lp_entry["token_id"])
-        top_lps = lp_entry.get("top_logprobs", [])
-        # OpenAI Completions API: top_logprobs is Dict[str, float]
-        decoded_top = {}
-        for tlp in top_lps[:_max_top]:
-            if not isinstance(tlp, dict):
-                continue
-            tlp_token = tlp.get("token", "")
-            if not tlp_token and "token_id" in tlp:
-                if tokenizer is not None:
-                    try:
-                        tlp_token = tokenizer.decode([tlp["token_id"]])
-                    except Exception:
-                        tlp_token = str(tlp["token_id"])
-                else:
-                    tlp_token = str(tlp["token_id"])
-            if tlp_token:
-                decoded_top[tlp_token] = tlp.get("logprob", 0.0)
-        entries.append(
-            {
-                "token": token_str,
-                "logprob": lp_entry.get("logprob", 0.0),
-                "top_logprobs": decoded_top,
-            }
-        )
-        offsets.append(_offset)
-        _offset += len(token_str)
-    if not entries:
-        return None, text_offset_start
-    return {
-        "tokens": [e["token"] for e in entries],
-        "token_logprobs": [e["logprob"] for e in entries],
-        "top_logprobs": [e["top_logprobs"] for e in entries],
-        "text_offset": offsets,
-    }, _offset

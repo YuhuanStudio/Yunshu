@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
 from yunshu_gateway.reasoning_token import (
     reasoning_text_of,
     seal_reasoning,
@@ -76,7 +77,7 @@ def test_reasoning_items_ride_on_the_next_assistant_turn():
             {"type": "function_call_output", "call_id": "c1", "output": "a.txt"},
         ]
     )
-    msgs = responses._convert_to_messages(req)
+    msgs = convert_to_messages(req)
     assert [m["role"] for m in msgs] == ["user", "assistant", "tool"]
     assert msgs[1]["reasoning_content"] == "I should run ls"
     assert msgs[1]["tool_calls"][0]["function"]["name"] == "exec_command"
@@ -99,7 +100,7 @@ def test_reasoning_before_an_assistant_message():
             {"type": "message", "role": "user", "content": "next"},
         ]
     )
-    msgs = responses._convert_to_messages(req)
+    msgs = convert_to_messages(req)
     assert [m["role"] for m in msgs] == ["user", "assistant", "user"]
     assert msgs[1]["reasoning_content"] == "thought" and msgs[1]["content"] == "a"
 

@@ -6,10 +6,7 @@ import pytest
 
 from yunshu_engine.engine import Engine
 from yunshu_engine.tool_arguments import coerce_tool_arguments, tool_schemas
-from yunshu_gateway.routers.anthropic import (
-    AnthropicMessage,
-    _enforce_anthropic_tool_choice,
-)
+from yunshu_gateway.routers.anthropic import AnthropicMessage
 from yunshu_gateway.wire.parsers.anthropic_messages import (
     convert_messages as _convert_anthropic_messages,
 )
@@ -84,11 +81,51 @@ def test_anthropic_null_input_is_no_arguments():
 
 
 @pytest.mark.parametrize("choice", ["none", {"type": "none"}])
-def test_anthropic_none_enforcement(choice):
-    assert (
-        _enforce_anthropic_tool_choice([{"name": "ping", "arguments": "{}"}], choice)
-        == []
-    )
+def test_anthropic_none_enforcement(monkeypatch, choice):
+    """tool_choice none: the stream's streamer strips the call markup and drops the call (the non-stream
+    body is the fold of that stream), so no tool_use block and the text stays clean."""
+    import json
+
+    from fastapi.testclient import TestClient
+
+    from tests.support.engine_stub import loaded_engine, result
+    from tests.support.gateway_registry import set_engine
+    from yunshu_engine.tool_format import INJECTED_JSON, JSON_MESSAGE
+    from yunshu_gateway.main import create_app
+
+    monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
+    engine = loaded_engine("none-test")
+    engine._yunshu_tool_formats = (INJECTED_JSON, JSON_MESSAGE)
+    call = json.dumps({"name": "ping", "arguments": {}})
+
+    async def generate(messages=None, prompt=None, **kwargs):
+        return result(
+            text=f"ok <tool_call>\n{call}\n</tool_call>",
+            prompt_tokens=5,
+            completion_tokens=9,
+        )
+
+    monkeypatch.setattr(engine, "generate", generate)
+    set_engine(engine)
+    try:
+        with TestClient(create_app(), raise_server_exceptions=False) as client:
+            r = client.post(
+                "/v1/messages",
+                json={
+                    "model": engine.model_name,
+                    "max_tokens": 32,
+                    "messages": [{"role": "user", "content": "hi"}],
+                    "tool_choice": choice,
+                    "tools": [{"name": "ping", "input_schema": {"type": "object"}}],
+                },
+            )
+    finally:
+        set_engine(None)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert [b["type"] for b in body["content"]] == ["text"]
+    assert "tool_call" not in body["content"][0]["text"]
+    assert body["stop_reason"] == "end_turn"
 
 
 @pytest.mark.parametrize("wire", ["openai", "anthropic"])

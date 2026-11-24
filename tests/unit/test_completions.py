@@ -233,6 +233,7 @@ def test_vlm_prompt_logprobs_round_trip(monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
+    from tests.support.engine_stub import stream_of_generate
     from yunshu_gateway import capability_gate
     from yunshu_gateway.routers import completions
 
@@ -251,6 +252,7 @@ def test_vlm_prompt_logprobs_round_trip(monkeypatch):
     engine = SimpleNamespace(
         is_loaded=True, model_name="m", generate=generate, _tokenizer=None
     )
+    engine.generate_stream = stream_of_generate(engine)
     monkeypatch.setattr(registry(), "engine", engine)
     monkeypatch.setattr(capability_gate, "enforce_completion", lambda _r, _: None)
     app = FastAPI()

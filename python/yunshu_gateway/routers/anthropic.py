@@ -15,6 +15,7 @@ Supports:
 import json
 import logging
 import re
+import threading
 import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -34,9 +35,8 @@ import os
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from yunshu_engine.output_limits import check_effort
-from yunshu_engine.tool_arguments import coerce_tool_calls
 from yunshu_engine.tool_call_streamer import ToolCallStreamer
-from yunshu_engine.tool_format import parse_tool_output, tool_formats
+from yunshu_engine.tool_format import tool_formats
 
 from ..anthropic_context_edit import (
     ContextEditError,
@@ -54,13 +54,12 @@ from ..streaming import (
     run_with_disconnect_guard,
     with_sse_keepalive,
 )
-from ..usage_shapes import clamp_detail
 from ..wire.encoders.anthropic import (
+    AnthropicBody,
     AnthropicEncoder,
-    map_stop_reason,
 )
 from ..wire.encoders.anthropic import to_sse as anthropic_sse
-from ..wire.errors import anthropic_error
+from ..wire.errors import anthropic_error, public_failure
 from ..wire.parsers.anthropic import parse as _parse_anthropic
 from ..wire.parsers.anthropic import thinking_switches
 from ..wire.parsers.anthropic_messages import (
@@ -80,36 +79,6 @@ router = APIRouter(tags=["anthropic"])
 # ── Anthropic stop_reason mapping ──
 # Internal: "stop", "length", "tool_calls"
 # Anthropic: "end_turn", "max_tokens", "stop_sequence", "tool_use"
-
-
-def _enforce_anthropic_tool_choice(tool_calls, tool_choice):
-    """Filter parsed tool calls to honor Anthropic tool_choice post-generation.
-
-    The OpenAI chat router runs _enforce_tool_choice on every path, but Anthropic only added
-    an advisory system-prompt line and then emitted EVERY parsed tool_use as-is. So a forced
-    {"type":"tool","name":X} that the model ignored (calling Y, or emitting multiple calls)
-    surfaced the wrong/extra calls and a tool_use stop_reason. Mirror the chat enforcement:
-    for a forced tool, drop calls whose name != the forced name; honor
-    disable_parallel_tool_use by capping to one call."""
-    if tool_choice == "none" or (
-        isinstance(tool_choice, dict) and tool_choice.get("type") == "none"
-    ):
-        return [] if tool_calls else tool_calls
-    if not tool_calls or not isinstance(tool_choice, dict):
-        return tool_calls
-
-    def _name(t):
-        return getattr(t, "name", None) if not isinstance(t, dict) else t.get("name")
-
-    out = tool_calls
-    if tool_choice.get("type") == "tool":
-        _forced = tool_choice.get("name")
-        if _forced:
-            out = [t for t in out if _name(t) == _forced]
-    if tool_choice.get("disable_parallel_tool_use") and len(out) > 1:
-        out = out[:1]
-    return out
-
 
 
 # ── Request / Response schemas ──
@@ -510,7 +479,6 @@ _TOOL_CALL_XML_RE = re.compile(
     r"<tool_call\s*/?\s*>\s*(.*?)\s*</tool_call\s*/?\s*>",
     re.DOTALL,
 )
-
 
 
 def _forced_by_grammar(tc) -> bool:
@@ -1629,39 +1597,6 @@ async def _create_message(
             headers={"Cache-Control": "no-cache"},
         )
 
-    # Structurally FORCE a required/named tool_choice via an assistant prefill (non-stream
-    # only — the stream path keeps its ToolCallStreamer forced-name). Anthropic's forced
-    # enforcement here is otherwise PROMPT-ONLY (advisory: the regex/DFA grammar was
-    # reverted for premature-EOS), so the model could still answer with prose. The prefill
-    # commits the assistant turn to a tool call (continue_final_message); it's prepended
-    # back before parsing in the non-stream handlers.
-    req._tool_prefill = ""
-    if (
-        not getattr(req, "_suppress_tools", False)
-        and req.tools
-        and not (
-            getattr(req, "_native_active", False)
-            and _forced_by_grammar(req.tool_choice)
-        )
-    ):
-        _tc = req.tool_choice
-        _tc_type = _tc.get("type") if isinstance(_tc, dict) else _tc
-        # Force only the OPENING marker — the model then emits a complete, parseable
-        # <tool_call>{…}</tool_call>. (A deeper prefill into the arguments left the markup
-        # unclosed/unparseable.) The tool name is steered by the system prompt above and,
-        # for the named case, _enforce_anthropic_tool_choice drops any wrong-named call.
-        if _tc_type in ("any", "tool"):
-            req._tool_prefill = "<tool_call>\n"
-        if req._tool_prefill:
-            from .chat import _append_tool_prefill
-
-            messages = _append_tool_prefill(messages, req._tool_prefill, engine)
-            # Diagnostic rendering must include the same assistant continuation.
-            # Keep the marked source intact so cache boundaries still map exactly.
-            _plan["messages"] = _append_tool_prefill(
-                _plan["messages"], getattr(req, "_tool_prefill", "")
-            )
-
     # Non-streaming: register with request tracker for cancellation support
     message_id = f"msg_{uuid.uuid4().hex[:24]}"
     _ns_tracker = None
@@ -1686,6 +1621,7 @@ async def _create_message(
             lora_adapter=loaded_adapter,
             kv_cache_breakpoints=_kv_cache_breakpoints,
             request=request,
+            message_id=message_id,
         )
     finally:
         _release_lora_adapter(engine, loaded_adapter)
@@ -1743,194 +1679,90 @@ async def _non_stream(
     lora_adapter=None,
     kv_cache_breakpoints=None,
     request=None,
+    message_id=None,
 ):
-    """Non-streaming response."""
+    """Non-streaming response: the fold of the stream (the same round the stream runs, its events
+    accumulated into one message)."""
     from fastapi.responses import JSONResponse
 
-    message_id = f"msg_{uuid.uuid4().hex[:24]}"
-    creq = _canonical(
-        req,
+    message_id = message_id or f"msg_{uuid.uuid4().hex[:24]}"
+    rnd = _open_stream(
         engine,
-        stop=stop,
-        lora_adapter=lora_adapter,
-        kv_cache_breakpoints=kv_cache_breakpoints,
+        messages,
+        req,
+        stop,
+        None,
+        lora_adapter,
+        kv_cache_breakpoints,
+        message_id=message_id,
+        cancel_event=cancel_event or threading.Event(),
     )
+    enc, events = rnd.encoder, rnd.events
+    body = AnthropicBody(
+        thinking_placeholder=bool(getattr(req, "_thinking_prompt_injected", False))
+    )
+    logprobs: list = []
+
+    async def _fold() -> bool:
+        last = None
+        async for ev in events:
+            out = ev.output
+            if out is not None and out is not last:
+                last = out
+                lp = getattr(out, "logprobs", None)
+                if req.logprobs and isinstance(lp, (list, tuple)):
+                    logprobs.extend(lp)
+            for d in enc.feed(ev, events.state):
+                body.add(d)
+        for d in enc.finish(events.state):
+            body.add(d)
+        return True
+
     try:
-        _gen_coro = engine.generate(
-            prompt=messages,
-            **to_engine_kwargs(creq, cancel_event=cancel_event),
-        )
-        # disconnect guard: a vanished client stops the generation.
         if request is not None:
-            result = await run_with_disconnect_guard(
-                request, _gen_coro, cancel_event=cancel_event
+            # disconnect guard: a vanished client stops the generation.
+            done = await run_with_disconnect_guard(
+                request, _fold(), cancel_event=cancel_event
             )
-            if result is None:
+            if not done:
                 raise HTTPException(status_code=499, detail="Client disconnected")
         else:
-            result = await _gen_coro
+            await _fold()
     except HTTPException:
         raise  # let the disconnect (499) propagate, not become a 500
     except Exception as e:
         if not isinstance(e, MemoryError):
             logger.error(f"Anthropic generation error: {e}", exc_info=True)
-        status, body = anthropic_error(e)
-        return JSONResponse(status_code=status, content=body)
+        status, err = anthropic_error(public_failure(e))
+        return JSONResponse(status_code=status, content=err)
+    finally:
+        await rnd.aclose()
 
-    # Engine.generate returns a dict.
-    def _g(name, default=0):
-        v = result.get(name)
-        return default if v is None else v
-
-    prompt_toks = _g("prompt_tokens", 0)
-    completion_toks = _g("completion_tokens", 0)
-    text = _g("text", "")
-    finish_reason = _g("finish_reason", None)
-    cached_toks = _g("cached_tokens", 0) or 0
-    # completion_toks already includes reasoning (subset, not addend) — don't
-    # re-add it (double-count). Matches the chat endpoint + the batched path above.
-    _record_metrics(prompt_toks, completion_toks)
-    content = []
-    visible_text = text
-    # ALWAYS separate reasoning from the visible text. Native-thinking models
-    # (Qwen3/DeepSeek-R1/GLM-Z1) emit CoT by DEFAULT, independent of the request's
-    # thinking config — so gating extract_thinking on enable_thinking leaked the raw
-    # <think>…</think> + the entire CoT into the visible text block whenever the client
-    # didn't pass thinking={type:enabled}. chat.py/responses.py route reasoning
-    # unconditionally; Anthropic was the lone outlier. extract_thinking is a no-op when
-    # there are no think tags, so non-thinking models are unaffected.
-    from ..streaming import extract_thinking
-
-    thinking_text, visible_text = extract_thinking(text, req.model)
-    # A thinking block is returned when there IS reasoning or thinking was requested (the Anthropic
-    # placeholder for an injected-but-silent reasoning).
-    if thinking_text or getattr(req, "_thinking_prompt_injected", False):
-        content.append({"type": "thinking", "thinking": thinking_text, "signature": ""})
-    text_block: dict = {"type": "text", "text": visible_text}
-
-    # The engine trims a stop string itself and reports which one fired (RequestOutput.matched_stop).
-    matched_stop = _g("matched_stop", None)
-
-    # Include logprobs in the text content block if requested
-    if req.logprobs:
-        _result_lp = _g("logprobs", None)
-        if _result_lp:
-            formatted_lp = _format_anthropic_logprobs(_result_lp)
-            if formatted_lp:
-                text_block["logprobs"] = formatted_lp
-
-    content.append(text_block)
-
-    # Extract tool calls from model output if tools were provided
-    _suppress_tool_extraction = getattr(req, "_suppress_tools", False)
-    has_tool_calls = False
-    if _suppress_tool_extraction and req.tools:
-        # tool_choice="none" suppresses tool_use emission, but the model may still
-        # emit tool-call markup — keep it out of the visible text.
-        text_block["text"] = parse_tool_output(
-            visible_text, tool_formats(engine), req.tools
-        )[1]
-    if req.tools and not _suppress_tool_extraction:
-        # Prepend the forced-tool prefill (if any) so the markup is complete for the
-        # parser — the model only generated the continuation after it.
-        _parse_text = getattr(req, "_tool_prefill", "") + visible_text
-        tool_calls, cleaned = parse_tool_output(
-            _parse_text, tool_formats(engine), req.tools
-        )
-        # enforce a forced/none-parallel tool_choice post-generation (parity with
-        # chat's _enforce_tool_choice) — drop wrong-named / surplus calls.
-        tool_calls = _enforce_anthropic_tool_choice(tool_calls, req.tool_choice)
-        tool_calls = coerce_tool_calls(tool_calls, req.tools)
-        if tool_calls:
-            has_tool_calls = True
-            # Replace the text block with the markup-free text
-            text_block["text"] = cleaned
-            # Per Anthropic spec: omit empty text blocks when tool_use is present
-            if not cleaned.strip():
-                content.remove(text_block)
-            for tc in tool_calls:
-                tool_id = f"toolu_{uuid.uuid4().hex[:24]}"
-                try:
-                    inp = (
-                        json.loads(tc["arguments"])
-                        if isinstance(tc["arguments"], str)
-                        else tc["arguments"]
-                    )
-                except (json.JSONDecodeError, TypeError):
-                    inp = {}
-                content.append(
-                    {
-                        "type": "tool_use",
-                        "id": tool_id,
-                        "name": tc["name"],
-                        "input": inp,
-                    }
-                )
-
-    stop_reason = map_stop_reason(
-        finish_reason, matched_stop, has_tool_calls=has_tool_calls
-    )
-
-    # completion_toks already includes reasoning tokens (reasoning_tokens is the
-    # detail subset, not an addend) — same fix as chat.py.
-    _reasoning_tok = _g("reasoning_tokens", 0) or 0
-    if _reasoning_tok == 0 and thinking_text:
-        # a model whose reasoning the engine did not count: derive the detail (a subset of the
-        # completion tokens, never an addend) from the extracted text
-        try:
-            _tok = getattr(engine, "_tokenizer", None) or getattr(
-                engine, "tokenizer", None
-            )
-            if _tok is not None and hasattr(_tok, "encode"):
-                _reasoning_tok = len(_tok.encode(thinking_text))
-        except Exception:
-            logger.debug("failed to count thinking tokens", exc_info=True)
-    _total_output = completion_toks
-    _lg_cache_tok = getattr(engine, "_tokenizer", None) or getattr(
-        engine, "tokenizer", None
-    )
-    _lg_input, _lg_creation, _lg_read = _anthropic_cache_usage(
-        prompt_toks,
-        cached_toks,
-        _cacheable_prefix_token_count(
-            getattr(req, "_anthropic_orig_system", req.system),
-            kv_cache_breakpoints,
-            _lg_cache_tok,
-            getattr(req, "_prompt_cache_plan", None),
-        ),
-    )
-    _usage: dict[str, Any] = {
-        "input_tokens": _lg_input,
-        "output_tokens": _total_output,
-        "cache_creation_input_tokens": _lg_creation,
-        "cache_read_input_tokens": _lg_read,
-    }
-    if _reasoning_tok > 0:
-        _usage["output_tokens_details"] = {
-            "reasoning_tokens": clamp_detail(_reasoning_tok, _total_output)
-        }
-
-    return JSONResponse(
-        {
-            "id": message_id,
-            "type": "message",
-            "role": "assistant",
-            "content": content,
-            "model": req.model,
-            "stop_reason": stop_reason,
-            "stop_sequence": matched_stop,
-            "usage": _usage,
-        }
-    )
+    # output tokens already include reasoning (a subset detail): record them once
+    _record_metrics(enc.input_tokens, enc.output_tokens)
+    body.logprobs = _format_anthropic_logprobs(logprobs)
+    return JSONResponse(body.message(message_id=message_id, model=req.model))
 
 
 def _open_stream(
-    engine, messages, req, stop, temp_files, lora_adapter, kv_cache_breakpoints
+    engine,
+    messages,
+    req,
+    stop,
+    temp_files,
+    lora_adapter,
+    kv_cache_breakpoints,
+    *,
+    message_id=None,
+    cancel_event=None,
 ) -> Round:
     """A prepared streaming round: the pipeline events and the encoder of one message, the
     request registered with the tracker (cancel support). ``close()`` releases the LoRA adapter,
-    the tracker entry and the staged files, and records metrics."""
-    message_id = f"msg_{uuid.uuid4().hex[:24]}"
+    the tracker entry and the staged files, and records metrics.
+
+    With ``cancel_event`` the caller owns the tracker entry, adapter, staged files and metrics
+    (the non-stream body folds this round): ``close()`` releases none of them."""
+    message_id = message_id or f"msg_{uuid.uuid4().hex[:24]}"
     creq = _canonical(
         req,
         engine,
@@ -1939,15 +1771,11 @@ def _open_stream(
         kv_cache_breakpoints=kv_cache_breakpoints,
     )
     # tool_choice="none" sets _suppress_tools (see above): the model is told not to
-    # call tools and its prompt is emptied of them, so streaming must NOT extract
-    # tool_use blocks either — otherwise stray tool-call markup becomes a tool_use
-    # block + stop_reason="tool_use", which "none" forbids (non-streaming already
-    # honors this via _suppress_tool_extraction).
-    has_tools = (
-        req.tools is not None
-        and len(req.tools) > 0
-        and not getattr(req, "_suppress_tools", False)
-    )
+    # call tools and its prompt is emptied of them, so no tool_use block may come out of it
+    # (stray tool-call markup would become one + stop_reason="tool_use", which "none" forbids):
+    # the streamer still strips the markup from the visible text, and drops the calls.
+    suppress = bool(getattr(req, "_suppress_tools", False))
+    has_tools = req.tools is not None and len(req.tools) > 0
     # thread the forced tool name + parallel cap so streaming enforces tool_choice
     # like the non-streaming path (parity with chat's ToolCallStreamer wiring).
     _tc = req.tool_choice if isinstance(req.tool_choice, dict) else None
@@ -1965,14 +1793,18 @@ def _open_stream(
     )
     # Register with request tracker for cancellation support
     _anth_tracker = None
-    try:
-        from yunshu_engine.request_tracker import get_request_tracker
+    if cancel_event is None:
+        try:
+            from yunshu_engine.request_tracker import get_request_tracker
 
-        _anth_tracker = get_request_tracker()
-        _anth_gen = _anth_tracker.register(message_id, req.model)
-    except Exception:
-        _anth_gen = None
-    cancel_event = _anth_gen.cancel_event if _anth_gen else None
+            _anth_tracker = get_request_tracker()
+            _anth_gen = _anth_tracker.register(message_id, req.model)
+        except Exception:
+            _anth_gen = None
+        cancel_event = _anth_gen.cancel_event if _anth_gen else None
+        caller_owns = False
+    else:
+        caller_owns = True
 
     def _split(inp_tokens: int, cached_toks: int) -> tuple[int, int, int]:
         """The shared faithful accounting (input + creation + read == prompt) with the REAL
@@ -1989,17 +1821,19 @@ def _open_stream(
             ),
         )
 
-    enc = AnthropicEncoder(
-        message_id=message_id, model=req.model, cache_split=_split
-    )
+    enc = AnthropicEncoder(message_id=message_id, model=req.model, cache_split=_split)
     events = OutputEvents(
         engine.generate_stream(
             prompt=messages, **to_engine_kwargs(creq, cancel_event=cancel_event)
         ),
         tool_streamer=_tool_streamer if has_tools else None,
+        want_logprobs=bool(req.logprobs),
+        drop_tool_calls=suppress,
     )
 
     def _close() -> None:
+        if caller_owns:
+            return
         _release_lora_adapter(engine, lora_adapter)
         if _anth_tracker is not None:
             try:

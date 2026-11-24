@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from fastapi import FastAPI
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from yunshu_gateway.middleware.auth import AuthMiddleware
@@ -31,9 +30,9 @@ def _client(store, monkeypatch):
 
     async def chat(req, request):
         reached.append(req.model)
-        return JSONResponse({"error": {"message": "stop here"}}, status_code=418)
+        raise HTTPException(418, "stop here")
 
-    monkeypatch.setattr(gemini, "create_chat_completion", chat)
+    monkeypatch.setattr(gemini, "chat_round", chat)
     app = FastAPI()
     app.add_middleware(AuthMiddleware)
     app.include_router(gemini.router)

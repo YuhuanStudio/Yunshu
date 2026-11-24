@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
 import json
 
 import pytest
@@ -109,7 +110,7 @@ def test_prepended_and_appended_once(env):
     assert len(inner.calls) == 1
     seen = inner.calls[0]
     assert seen.conversation is None and seen.context_management is None
-    msgs = resp_mod._convert_to_messages(seen)
+    msgs = convert_to_messages(seen)
     assert [m["content"] for m in msgs] == ["earlier question", "next"]
     assert _texts(client, cid) == [
         ("user", "earlier question"),
@@ -121,7 +122,7 @@ def test_prepended_and_appended_once(env):
         "/v1/responses",
         json={"model": "m", "input": "more", "conversation": {"id": cid}},
     )
-    msgs = resp_mod._convert_to_messages(inner.calls[1])
+    msgs = convert_to_messages(inner.calls[1])
     assert [m["content"] for m in msgs] == [
         "earlier question",
         "next",
@@ -174,7 +175,7 @@ def test_function_call_items_round_trip(env):
     client.post(
         "/v1/responses", json={"model": "m", "input": "and?", "conversation": cid}
     )
-    msgs = resp_mod._convert_to_messages(inner.calls[0])
+    msgs = convert_to_messages(inner.calls[0])
     assert msgs[0]["tool_calls"][0]["function"]["name"] == "f"
     assert msgs[1] == {"role": "tool", "tool_call_id": "c1", "content": "42"}
     assert msgs[2]["content"] == "and?"

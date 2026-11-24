@@ -9,11 +9,6 @@ reasoning unconditionally (extract_thinking is a no-op without think tags).
 
 from __future__ import annotations
 
-import inspect
-
-from yunshu_gateway.routers import (
-    anthropic as A,  # noqa: N812  # intentional short module alias
-)
 from yunshu_gateway.streaming import extract_thinking
 
 
@@ -24,13 +19,15 @@ def test_extract_thinking_separates_cot_premise():
     assert "<think>" not in visible and visible.strip() == "the answer"
 
 
-def test_nonstream_extract_thinking_not_gated_on_enable_thinking():
-    # the non-stream extract_thinking call may not be gated by an `if enable_thinking:` guard
-    # immediately before it.
-    src = inspect.getsource(A)
-    for call in ("extract_thinking(text, req.model)",):
-        i = src.index(call)
-        window = src[max(0, i - 160) : i]
-        assert "if enable_thinking:" not in window, (
-            f"thinking extraction still gated before {call!r}"
-        )
+def test_nonstream_reasoning_split_not_gated_on_enable_thinking(monkeypatch):
+    # the non-stream body is the fold of the stream: reasoning is routed by the engine's state,
+    # never by the request's thinking switch
+    from tests.support.wire_harness import Script, install
+
+    client, _ = install(monkeypatch, Script(pieces=[("why", "reasoning"), ("answer", "normal")]))
+    r = client.post(
+        "/v1/messages",
+        json={"model": "m", "max_tokens": 50, "messages": [{"role": "user", "content": "hi"}]},
+    )
+    blocks = r.json()["content"]
+    assert [b["type"] for b in blocks] == ["thinking", "text"], blocks

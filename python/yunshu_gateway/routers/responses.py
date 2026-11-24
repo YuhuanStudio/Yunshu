@@ -45,7 +45,7 @@ from ..error_envelope import EngineStreamError
 from ..memory_refusal import openai_prompt_too_long
 from ..request_common import RequestCommon
 from ..usage_shapes import responses_usage
-from ..wire.errors import openai_error
+from ..wire.errors import openai_error, public_failure
 from ..wire.parsers.responses import parse as _parse_responses
 from ..wire.pipeline import OutputEvents
 from ..wire.request import to_engine_kwargs
@@ -71,12 +71,16 @@ def _forced_by_grammar(req) -> bool:
     return forced
 
 
+class _ForcedCallMissingError(EngineStreamError):
+    """A forced tool_choice produced no call: fails the response, never one choice among several."""
+
+
 def _require_forced_call(req, tool_calls, finish_reason) -> None:
     """A forced tool_choice (required / a named function) is a guarantee: a response with no call
     is an error that says so, never an empty message item (the guard of REL item 1)."""
     if tool_calls or not req.tools or not _forced_by_grammar(req):
         return
-    raise EngineStreamError(
+    raise _ForcedCallMissingError(
         "tool_choice requires a function call but the model produced none "
         f"(finish_reason={finish_reason or 'stop'}); the output was reasoning or text only"
     )
@@ -168,6 +172,7 @@ def _public_stored(payload: dict) -> dict:
 
 import asyncio
 import contextlib
+import threading
 
 # A cut-short generation (token limit, the request's timeout, the memory guard) is
 # "incomplete", never "completed".
@@ -195,8 +200,8 @@ async def _vlm_to_responses(req, messages, request, logit_bias, own_input_messag
     family entirely). See."""
     import json as _json
 
-    from .chat import ChatCompletionRequest, _handle_vlm_chat
     from ..wire.parsers.openai_messages import ChatMessage, ToolDefinition, ToolFunction
+    from .chat import ChatCompletionRequest, _handle_vlm_chat
 
     chat_response_format = req.response_format or None
     chat_messages = [
@@ -518,7 +523,9 @@ from ..server_tools.responses_loop import (
     input_item_to_messages,
 )
 from ..streaming import ClosingStreamingResponse, run_with_disconnect_guard
+from ..wire.encoders.chat import format_chat_logprobs
 from ..wire.encoders.responses import (
+    ResponsesBody,
     ResponsesEncoder,
     format_responses_completed,
     format_responses_content_part_added,
@@ -531,12 +538,15 @@ from ..wire.encoders.responses import (
     format_responses_output_item_done,
     format_responses_text_delta,
     format_responses_text_done,
+    responses_body,
     to_sse,
+)
+from ..wire.parsers.responses_messages import (
+    coalesce_assistant_turns,
+    convert_to_messages,
 )
 from ._api_common import record_metrics as _record_metrics
 from .chat import (
-    _format_chat_logprobs,
-    _normalize_finish_reason,
     _normalized_logit_bias,
     _parse_response_format,
     _per_choice_seed,
@@ -566,7 +576,7 @@ class ResponseInputText(BaseModel):
 
     # Every other Responses input item (reasoning, custom_tool_call, web_search_call, mcp_call,
     # mcp_list_tools, mcp_approval_request/response, compaction, item_reference, ...) keeps its
-    # own fields; _convert_to_messages decides what the model sees.
+    # own fields; convert_to_messages decides what the model sees.
     model_config = ConfigDict(extra="allow")
 
     @model_validator(mode="after")
@@ -865,250 +875,6 @@ class ResponsesRequest(RequestCommon):
         if self.metadata is not None and len(self.metadata) > 16:
             raise ValueError("metadata: maximum 16 key-value pairs")
         return self
-
-
-def _input_file_text(block: dict) -> str:
-    """Text of an ``input_file`` part: a text file's content inline, else a note the model can act on."""
-    import base64 as _b64
-
-    name = block.get("filename") or "file"
-    data = block.get("file_data")
-    if isinstance(data, str) and data:
-        mime = "text/plain"
-        payload = data
-        if data.startswith("data:"):
-            head, _, payload = data.partition(",")
-            mime = head[5:].split(";")[0] or "text/plain"
-        try:
-            raw = _b64.b64decode(payload)
-        except Exception:
-            return ""
-        if mime.startswith("text/") or mime in (
-            "application/json",
-            "application/xml",
-            "application/x-yaml",
-        ):
-            return f"[file: {name}]\n{raw.decode('utf-8', errors='replace')}"
-        return f"[file: {name} ({mime}) cannot be read as text by this model]"
-    return ""
-
-
-def _extract_input_text(content) -> str | list:
-    """Flatten OpenAI Responses content blocks to text.
-
-    Responses API content blocks look like:
-      [{"type": "input_text", "text": "Hi"}, {"type": "input_image", "image_url":...}]
-    The OpenAI chat protocol downstream expects either a string or a
-    list of {type, text/image_url} blocks. Previously the handler kept
-    the raw list-of-dicts and the model literally saw the stringified
-    Python dict (BUG-1 from agent deep verify).
-    """
-    if isinstance(content, str):
-        return content
-    if not isinstance(content, list):
-        return str(content)
-    # build the multimodal list in DOCUMENT ORDER (append text AND media
-    # as encountered). The old code appended media then insert(0, text) for every
-    # text part — moving ALL text ahead of media AND reversing text order, so
-    # "[text A, image, text B]" became "[B, A, image]". Position of text relative
-    # to an image is semantically meaningful for VLMs (and chat/completions
-    # preserves it), so the scrambled layout caused wrong grounding + cross-endpoint
-    # divergence.
-    text_parts: list[str] = []
-    multimodal: list[dict] = []
-    has_media = False
-    for block in content:
-        if not isinstance(block, dict):
-            s = str(block)
-            text_parts.append(s)
-            multimodal.append({"type": "text", "text": s})
-            continue
-        btype = block.get("type", "")
-        if btype in ("input_text", "text", "output_text"):
-            t = block.get("text", "")
-            if t:
-                text_parts.append(t)
-                part = {"type": "text", "text": t}
-                if block.get("prompt_cache_breakpoint"):
-                    part["prompt_cache_breakpoint"] = block["prompt_cache_breakpoint"]
-                multimodal.append(part)
-        elif btype == "input_image":
-            has_media = True
-            # Unwrap a nested {"url": ...} (clients reusing the chat shape) — a raw
-            # dict would crash _extract_images' url.startswith or be dropped.
-            iu = block.get("image_url")
-            url = iu.get("url") if isinstance(iu, dict) else iu
-            url = url or block.get("url")
-            multimodal.append({"type": "image_url", "image_url": {"url": url}})
-        elif btype == "input_file":
-            txt = _input_file_text(block)
-            if txt:
-                text_parts.append(txt)
-                multimodal.append({"type": "text", "text": txt})
-        elif btype == "input_audio":
-            has_media = True
-            multimodal.append(
-                {"type": "input_audio", "input_audio": block.get("input_audio", block)}
-            )
-    if has_media or any(p.get("prompt_cache_breakpoint") for p in multimodal):
-        return multimodal
-    return "\n".join(text_parts)
-
-
-def _coalesce_assistant_turns(
-    messages: list[dict], *, drop_trailing_empty: bool = False
-) -> list[dict]:
-    """Rebuild one assistant turn from the Responses items one response generated.
-
-    A response with parallel tool calls is output as [reasoning, message(text=""),
-    function_call, function_call ...]; replayed item by item that becomes a blank assistant
-    turn plus one assistant turn per call, whereas the model generated ONE turn. The chat
-    template then renders a history the model never produced (and the prefix cache diverges
-    at the previous turn on every tool loop). Here an empty-text assistant message is dropped
-    (its reasoning moves to the following assistant message) and a tool-call-only assistant
-    message joins the assistant message right before it. A trailing empty message is kept
-    unless ``drop_trailing_empty`` (a chain replay is always followed by the new input)."""
-    out: list[dict] = []
-    carry: str | None = None
-    last = len(messages) - 1
-    for i, m in enumerate(messages):
-        if m.get("role") != "assistant":
-            out.append(m)
-            continue
-        if carry:
-            rc = m.get("reasoning_content")
-            m = {**m, "reasoning_content": f"{carry}\n{rc}" if rc else carry}
-            carry = None
-        tool_calls = m.get("tool_calls")
-        if not tool_calls and m.get("content") == "":
-            nxt = messages[i + 1] if i < last else None
-            if nxt is not None and nxt.get("role") == "assistant":
-                carry = m.get("reasoning_content")
-                continue
-            if (nxt is not None or drop_trailing_empty) and not m.get(
-                "reasoning_content"
-            ):
-                continue
-        prev = out[-1] if out else None
-        if (
-            tool_calls
-            and m.get("content") == ""
-            and prev is not None
-            and prev.get("role") == "assistant"
-        ):
-            merged = {
-                **prev,
-                "tool_calls": [*(prev.get("tool_calls") or []), *tool_calls],
-            }
-            if m.get("reasoning_content"):
-                rc = prev.get("reasoning_content")
-                merged["reasoning_content"] = (
-                    f"{rc}\n{m['reasoning_content']}" if rc else m["reasoning_content"]
-                )
-            out[-1] = merged
-            continue
-        out.append(m)
-    return out
-
-
-def _convert_to_messages(req: ResponsesRequest) -> list[dict]:
-    """Convert Responses API input to OpenAI chat messages."""
-    messages: list[dict[str, Any]] = []
-    pending_reasoning: list[str] = []
-
-    def _take_reasoning(msg: dict) -> dict:
-        # Reasoning items the client sent back ride on the next assistant turn.
-        if pending_reasoning and msg.get("role") == "assistant":
-            msg["reasoning_content"] = "\n".join(pending_reasoning)
-            pending_reasoning.clear()
-        return msg
-
-    if req.instructions:
-        messages.append({"role": "system", "content": req.instructions})
-
-    if isinstance(req.input, str):
-        messages.append({"role": "user", "content": req.input})
-    elif isinstance(req.input, list):
-        for item in req.input:
-            # Accept both dicts and pydantic ResponseInputText models.
-            _get = (
-                item.get
-                if isinstance(item, dict)
-                else (lambda k, d=None: getattr(item, k, d))
-            )
-            itype = _get("type", "message")
-            if itype == "reasoning":
-                txt = reasoning_text_of(
-                    item.model_dump() if hasattr(item, "model_dump") else dict(item)
-                )
-                if txt:
-                    pending_reasoning.append(txt)
-                continue
-            if itype not in ("message", "", "function_call", "function_call_output"):
-                # web_search_call / mcp_call / custom tool calls become a tool-call pair; reasoning,
-                # mcp_list_tools, approvals, compaction, item_reference ... are skipped.
-                converted = input_item_to_messages(
-                    item.model_dump() if hasattr(item, "model_dump") else dict(item)
-                )
-                messages.extend(_take_reasoning(m) for m in converted)
-                continue
-            # Tool-conversation items: feed a prior tool call + its result back so
-            # multi-turn agent loops work. Previously these had no role/content and
-            # became empty "user" messages (the call_id/output were dropped).
-            if itype == "function_call_output":
-                _out = _get("output", "")
-                messages.append(
-                    {
-                        "role": "tool",
-                        "tool_call_id": _get("call_id", "") or "",
-                        "content": _out
-                        if isinstance(_out, str)
-                        else _extract_input_text(_out)
-                        if isinstance(_out, list)
-                        and any(
-                            isinstance(p, dict)
-                            and p.get("type")
-                            in (
-                                "input_text",
-                                "input_image",
-                                "input_file",
-                                "input_audio",
-                            )
-                            for p in _out
-                        )
-                        else json.dumps(_out, ensure_ascii=False),
-                    }
-                )
-                continue
-            if itype == "function_call":
-                messages.append(
-                    _take_reasoning(
-                        {
-                            "role": "assistant",
-                            "content": "",
-                            "tool_calls": [
-                                {
-                                    "id": _get("call_id", "") or _get("id", "") or "",
-                                    "type": "function",
-                                    "function": {
-                                        "name": _get("name", "") or "",
-                                        "arguments": _get("arguments", "") or "{}",
-                                    },
-                                }
-                            ],
-                        }
-                    )
-                )
-                continue
-            role = _get("role", "user") or "user"
-            if role == "developer":
-                role = "system"
-            content = _get("content", "")
-            messages.append(
-                _take_reasoning({"role": role, "content": _extract_input_text(content)})
-            )
-
-    return _coalesce_assistant_turns(messages)
 
 
 class _DetachedRequest:
@@ -1508,7 +1274,6 @@ async def _prewarm_response(req: ResponsesRequest, request: Request):
     return StreamingResponse(gen(), media_type="text/event-stream")
 
 
-
 def _enforce_tool_choice(req: ResponsesRequest, calls: list[dict]) -> list[dict]:
     """The tool_choice / parallel_tool_calls / max_tool_calls contract on a finished call list
     (chat's ``_enforce_tool_choice``): a named function keeps only its own calls,
@@ -1651,7 +1416,7 @@ def _apply_previous_response_chain(req, messages: list[dict], request) -> list[d
                 "previous_response_chain_too_long",
                 "previous_response_id",
             )
-    chain = _coalesce_assistant_turns(chain, drop_trailing_empty=True)
+    chain = coalesce_assistant_turns(chain, drop_trailing_empty=True)
     if chain:
         # Inject chain after any system message but before the new user input
         if messages and messages[0].get("role") == "system":
@@ -1671,7 +1436,6 @@ class _PreparedResponse:
     loaded_adapter: Any
     own_input_messages: Any
     logit_bias: Any
-    resp_tool_prefill: str
     tok: Any
     slog: Any
     trace_id: Any
@@ -1685,7 +1449,7 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
 
     from ..sampling_defaults import resolve_sampling
 
-    set_request_echo(chat_echoes_reasoning(_convert_to_messages(req)))
+    set_request_echo(chat_echoes_reasoning(convert_to_messages(req)))
 
     resolve_sampling(registry, req)
     _check_permission(request, "can_infer")
@@ -1779,7 +1543,7 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
     if _fn_tools != req.tools:
         # The engine sees named functions; the outward custom schema is preserved.
         req = req.model_copy(update={"tools": _fn_tools})
-    messages = _convert_to_messages(req)
+    messages = convert_to_messages(req)
     # Snapshot THIS hop's own input before previous_response_id chaining mutates
     # `messages` (MED). Storing the post-chain `messages` as
     # `_input_messages` made multi-hop chains replay older turns twice (the
@@ -1960,7 +1724,7 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
     # A streamed media turn on the VLM engine takes the token-streaming path below: the
     # engine reads the media from the message list. The bridge buffers the whole answer
     # (first output only after the last token), so it keeps the rest.
-    if has_media and not (req.stream and isinstance(engine, Engine)):
+    if has_media and not isinstance(engine, Engine):
         # previously this returned `_handle_vlm_chat(...)` verbatim — a
         # Chat-Completions object (object="chat.completion", choices[].message) for
         # non-stream and chat.completion.chunk SSE events for stream. That breaks
@@ -1977,10 +1741,9 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
         )
 
     # Inject tool definitions
-    _resp_tool_prefill = ""  # prepended back onto the output before tool extraction
     if req.tools:
-        from .chat import _inject_tool_system_prompt
         from ..wire.parsers.openai_messages import ToolDefinition, ToolFunction
+        from .chat import _inject_tool_system_prompt
 
         tools = [
             ToolDefinition(
@@ -2008,25 +1771,6 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
                 parallel_tool_calls=req.parallel_tool_calls,
                 engine=engine,
             )
-        # Structurally FORCE a required/named tool_choice via an assistant prefill — the
-        # advisory injection alone lets the model emit plain text (so "required"/named
-        # couldn't be honored). Non-stream only: the streaming path uses
-        # ToolCallStreamer(forced_tool_name), and a shared prefill would leave its parser
-        # without the opening marker. The prefill is prepended back before extraction.
-        if not req.stream and not getattr(req, "_native_tools", None):
-            _tc = req.tool_choice
-            if _tc == "required":
-                _resp_tool_prefill = "<tool_call>\n"
-            elif isinstance(_tc, dict) and _tc.get("name"):
-                # Keep the JSON object complete for the model to generate, as
-                # on Chat/Anthropic. A half-open arguments object encourages an
-                # immediate empty closure; the injected prompt steers the name
-                # and _enforce_tool_choice filters it after parsing.
-                _resp_tool_prefill = "<tool_call>\n"
-            if _resp_tool_prefill:
-                from .chat import _append_tool_prefill
-
-                messages = _append_tool_prefill(messages, _resp_tool_prefill, engine)
 
     # Background mode pre-allocates the id (so the queued response returned to the
     # client and the polled/cancellable generation share one id). Consume it once.
@@ -2051,7 +1795,6 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
         loaded_adapter=loaded_adapter,
         own_input_messages=_own_input_messages,
         logit_bias=_logit_bias,
-        resp_tool_prefill=_resp_tool_prefill,
         tok=_tok,
         slog=slog,
         trace_id=trace_id,
@@ -2069,7 +1812,6 @@ async def create_response(req: ResponsesRequest, request: Request):
     response_id, json_schema = prepared.response_id, prepared.json_schema
     loaded_adapter = prepared.loaded_adapter
     _own_input_messages = prepared.own_input_messages
-    _logit_bias, _resp_tool_prefill = prepared.logit_bias, prepared.resp_tool_prefill
     _tok, slog = prepared.tok, prepared.slog
     trace_id, tracer = prepared.trace_id, prepared.tracer
     from .chat import _release_lora_adapter
@@ -2111,190 +1853,54 @@ async def create_response(req: ResponsesRequest, request: Request):
     except Exception:
         _ns_tracker = None
 
-    creq = _parse_responses(
-        req, engine, json_schema=json_schema, logit_bias=_logit_bias
-    )
     # Non-streaming: LoRA is released in the finally block below.
     try:
-        # ── n>1 support: generate n responses sequentially ──
-        # Single GPU cannot parallelize multiple generations; they run
-        # sequentially.  Each choice gets its own message output item.
-        all_output_items: list[dict] = []
-        total_pt = 0
-        total_ct = 0
-        total_reasoning_tokens = 0
-        max_cached_tokens = 0
-        last_finish_reason = "stop"
-        # per-choice failure isolation. chat.py and completions.py both wrap each
-        # choice so a transient mid-generation MemoryError/TimeoutError/RuntimeError on one
-        # choice returns the OTHER (already-generated, billed) choices instead of 500/507-ing
-        # the whole request; responses.py was the lone outlier (the deferred "reindent risk"
-        # item). The engine call is the only statement that raises these, so it's wrapped;
-        # only an all-choices-failed request re-raises (handled after the loop).
-        _choice_errors: list[Exception] = []
+        # The body is the fold of the stream: each of the ``n`` choices runs the round the stream
+        # runs (one after the other: a single GPU does not parallelize them) and its events
+        # accumulate. A choice whose generation fails is skipped, the others are returned;
+        # only an all-failed request fails.
+        bodies = [
+            ResponsesBody(index=i, multi=req.n > 1, want_logprobs=bool(req.logprobs))
+            for i in range(req.n)
+        ]
+        errors: list[Exception] = []
 
-        for choice_idx in range(req.n):
-            state = None
-
-            try:
-                state = await run_with_disconnect_guard(
+        async def _all() -> bool:
+            for i in range(req.n):
+                sub = req.model_copy(update={"seed": _per_choice_seed(req.seed, i)})
+                rnd = _open_response_stream(
+                    engine,
+                    sub,
+                    messages,
+                    response_id,
+                    json_schema,
+                    loaded_adapter,
                     request,
-                    engine.generate(
-                        prompt=messages,
-                        **to_engine_kwargs(
-                            creq,
-                            seed=_per_choice_seed(req.seed, choice_idx),
-                            cancel_event=_ns_cancel_event,
-                            lora_adapter=loaded_adapter,
-                        ),
-                    ),
-                    cancel_event=_ns_cancel_event,
+                    _own_input_messages,
+                    cancel_event=_ns_cancel_event or threading.Event(),
                 )
-            except HTTPException:
-                raise  # client-disconnect (499) etc. propagate, not a per-choice failure
-            except Exception as _choice_exc:  # isolate this choice's failure
-                logger.warning(
-                    "responses n>1: choice %d failed (%s); skipping",
-                    choice_idx,
-                    _choice_exc,
-                )
-                _choice_errors.append(_choice_exc)
-                continue
-            if state is None:
-                raise HTTPException(status_code=499, detail="Client disconnected")
-
-            text = state.get("text") or ""
-            pt = state.get("prompt_tokens") or 0
-            ct = state.get("completion_tokens") or 0
-            finish_reason = _normalize_finish_reason(state.get("finish_reason"))
-            _reasoning_tokens = state.get("reasoning_tokens") or 0
-            _cached_tokens = state.get("cached_tokens") or 0
-
-            # Extract thinking content for reasoning models
-            from ..streaming import extract_thinking
-
-            _thinking, text = (
-                ("", text)
-                if getattr(req, "_custom_raw_input", False)
-                else extract_thinking(text, req.model)
-            )
-            if _thinking and _reasoning_tokens == 0:
-                # cap at ct. output_tokens (= total_ct) already
-                # INCLUDES reasoning (reasoning is reported as a subset detail), so
-                # re-encoding the decoded thinking substring — which often yields MORE
-                # tokens than the original slice — could make reasoning_tokens exceed
-                # output_tokens, violating reasoning ≤ output. Matches chat.py's min(...,ct).
-                _reasoning_tokens = (
-                    min(len(engine._tokenizer.encode(_thinking)), ct)
-                    if hasattr(engine, "_tokenizer") and engine._tokenizer
-                    else 0
-                )
-
-            # Accumulate usage across all choices
-            total_pt = pt  # prompt tokens are the same for every choice
-            total_ct += ct
-            total_reasoning_tokens += _reasoning_tokens
-            max_cached_tokens = max(max_cached_tokens, _cached_tokens)
-            last_finish_reason = finish_reason
-
-            # Extract tool calls for this choice
-            tool_calls = None
-            if req.tools:
-                from yunshu_engine.tool_format import parse_tool_output, tool_formats
-
-                # Prepend the forced-tool prefill (if any) so the markup is complete for
-                # the parser — the model only generated the continuation after it.
-                _parse_text = (
-                    (_resp_tool_prefill + text) if _resp_tool_prefill else text
-                )
-                tool_calls, _clean = parse_tool_output(
-                    _parse_text, tool_formats(engine), req.tools
-                )
-                if tool_calls:
-                    text = _clean
-                    tool_calls = _enforce_tool_choice(req, tool_calls)
-                if tool_calls:
-                    finish_reason = "tool_calls"
-
-            # Build output item for this choice
-            text_part: dict[str, Any] = {
-                "type": "output_text",
-                "text": text
-                if getattr(req, "_custom_raw_input", False)
-                else text.strip(),
-                "annotations": [],
-            }
-            # Include logprobs if requested
-            # Responses API logprobs format: flat list of {"token", "logprob", "top_logprobs"}
-            # NOT the Chat Completions {"content": [...]} wrapper.
-            if req.logprobs:
-                _result_lp = state.get("logprobs")
-                if isinstance(_result_lp, (list, tuple)) and len(_result_lp) > 0:
-                    _chat_lp = _format_chat_logprobs(
-                        _result_lp, top_logprobs=req.top_logprobs
+                try:
+                    await _fold_response_choice(rnd, bodies[i], _tok)
+                except _ForcedCallMissingError:
+                    raise
+                except Exception as choice_exc:  # isolate this choice's failure
+                    logger.warning(
+                        "responses n>1: choice %d failed (%s); skipping", i, choice_exc
                     )
-                    if _chat_lp:
-                        # Unwrap from Chat Completions {"content": [...]} to flat list
-                        text_part["logprobs"] = _chat_lp.get("content", [])
-            content_parts = [text_part]
-            # reasoning is a SEPARATE output item (OpenAI Responses spec:
-            # type=reasoning, rs_ id) PRECEDING the message — matching the streaming path
-            # — not nested as a message content part. A client iterating response.output
-            # now finds a proper reasoning item (the official SDK shape).
-            if _thinking:
-                _reasoning_item = {
-                    "type": "reasoning",
-                    "id": f"rs-{uuid.uuid4().hex[:24]}",
-                    "summary": [{"type": "summary_text", "text": _thinking}],
-                    **_seal_extra(req, _thinking),
-                    "status": "completed",
-                }
-                if req.n > 1:
-                    _reasoning_item["index"] = choice_idx
-                all_output_items.append(_reasoning_item)
-            _require_forced_call(req, tool_calls, finish_reason)
-            choice_item = {
-                "type": "message",
-                "id": f"msg-{uuid.uuid4().hex[:24]}",
-                "role": "assistant",
-                "content": content_parts,
-                "status": "completed",
-            }
-            # For n>1, include a choice_index so clients can distinguish
-            if req.n > 1:
-                choice_item["index"] = choice_idx
+                    errors.append(choice_exc)
+            return True
 
-            if not (tool_calls and not content_parts[0]["text"]):
-                all_output_items.append(choice_item)
-
-            if tool_calls:
-                for tc in tool_calls:
-                    all_output_items.append(
-                        {
-                            "type": "function_call",
-                            "id": f"fc-{uuid.uuid4().hex[:24]}",
-                            "call_id": f"call_{uuid.uuid4().hex[:8]}",
-                            "name": tc["name"],
-                            "arguments": tc["arguments"],
-                            # parity with the streaming path's function_call item
-                            # (responses.py ~1465), which includes status — a non-stream
-                            # client reconstructing output items shouldn't see a shape that
-                            # differs from the streamed one by a missing field.
-                            "status": "completed",
-                        }
-                    )
-
-        # if EVERY choice failed (none produced an output item), re-raise the
-        # last error so the outer 507 (MemoryError) / 500 handler responds — don't return a
-        # 200 with empty output. A partial success (some choices made it) returns normally.
-        if not all_output_items and _choice_errors:
-            raise _choice_errors[-1]
-
-        # total_ct (engine count) already includes reasoning — don't re-add
-        # (non-streaming path; the streaming metrics below count non-reasoning
-        # so they correctly add reasoning).
+        done = await run_with_disconnect_guard(
+            request, _all(), cancel_event=_ns_cancel_event
+        )
+        if not done:
+            raise HTTPException(status_code=499, detail="Client disconnected")
+        finished = [b for b in bodies if b.done]
+        if not finished and errors:
+            raise errors[-1]
+        total_pt = max((b.usage[0] for b in finished), default=0)
+        total_ct = sum(b.usage[1] for b in finished)
         _record_metrics(total_pt, total_ct)
-        # End tracing
         tracer.end_trace(
             trace_id,
             result={
@@ -2311,69 +1917,29 @@ async def create_response(req: ResponsesRequest, request: Request):
             completion_tokens=total_ct,
             choices=req.n,
         )
-
-        # length OR an interrupted/cancelled/aborted/errored generation → "incomplete";
-        # only a normal stop/eos/tool_calls/None is "completed" (mirrors streaming path).
-        # a POST /v1/responses/{id}/cancel sets _ns_cancel_event, but the engine
-        # reports finish_reason="stop" on cancel (not a distinct reason), so the map below
-        # never matched → a CANCELLED background response was stored + polled as "completed".
-        # The cancel_event is the authoritative signal; check it FIRST. This propagates the
-        # streaming-path fix to the non-stream/background path (the cancel_response
-        # docstring promises cancelled→incomplete; the non-stream path never delivered it).
-        if _ns_cancel_event is not None and _ns_cancel_event.is_set():
-            _response_status = (
-                "cancelled"  # the Response status the spec names for a cancel
-            )
-        else:
-            _response_status = (
-                "incomplete"
-                if last_finish_reason
-                in (
-                    *_TRUNCATED_FINISH,
-                    "cancel",
-                    "cancelled",
-                    "abort",
-                    "aborted",
-                    "error",
-                    "content_filter",
-                )
-                else "completed"
-            )
-
-        _response_payload = {
-            "id": response_id,
-            "object": "response",
-            **_config_echo(req),
-            "created_at": int(time.time()),
-            "completed_at": int(time.time()),
-            "model": req.model,
-            "status": _response_status,
-            "output": all_output_items,
-            "metadata": req.metadata,
-            # total_ct (engine count) already includes reasoning tokens.
-            "usage": responses_usage(
-                total_pt, total_ct, total_reasoning_tokens, max_cached_tokens
-            ),
-        }
+        # A POST /v1/responses/{id}/cancel sets the cancel event; the encoder reports the cut
+        # as incomplete, the Response status a cancel names is "cancelled".
+        status = (
+            "cancelled"
+            if _ns_cancel_event is not None and _ns_cancel_event.is_set()
+            else finished[-1].status
+        )
+        _response_payload = responses_body(
+            response_id=response_id,
+            model=req.model,
+            echo=_config_echo(req),
+            metadata=req.metadata,
+            bodies=finished,
+            status=status,
+        )
         # Persist when the client requested storage so it can be retrieved
         # via GET /v1/responses/{id}. Stash the raw input messages and the
         # predecessor id so previous_response_id chaining can rebuild the
         # full conversation when the client follows up.
         if req.store:
-            # a cancel can land while we were awaiting a model load — the
-            # request is already in_progress in the store but not yet registered with
-            # the request_tracker (registration happens AFTER get_engine_for_model's
-            # await), so tracker.cancel found no entry and the cancel handler persisted
-            # status="cancelled" directly (the branch). Our _ns_cancel_event was
-            # never set (no tracker entry to signal), so the status map above resolved
-            # "completed" — which would CLOBBER that cancel marker, and the client (who
-            # already received a cancelled envelope) would then GET "completed" with full
-            # output and the GPU work ran to completion. Honor a cancel that landed in
-            # this pre-registration window: re-read and do NOT overwrite a terminal
-            # "cancelled". No await between this read and the store → atomic, so the
-            # marker can't slip in afterward. (The registered-path cancel goes through
-            # _ns_cancel_event → "incomplete" above and never persists "cancelled", so
-            # this is scoped strictly to the unregistered-window clobber.)
+            # A cancel can land while a model loads: the request is in_progress in the store but
+            # not yet registered with the tracker, so the cancel handler persisted "cancelled"
+            # directly and our cancel event never fired. Do not overwrite that terminal marker.
             _prior = stored_responses.get_stored_response(response_id)
             if _prior is not None and _prior.get("status") == "cancelled":
                 return JSONResponse(_public_stored(_prior))
@@ -2388,13 +1954,40 @@ async def create_response(req: ResponsesRequest, request: Request):
     except Exception as e:
         if not isinstance(e, MemoryError):
             logger.error(f"Responses API generation error: {e}", exc_info=True)
-        status, body = openai_error(e)
+        status, body = openai_error(
+            e if isinstance(e, _ForcedCallMissingError) else public_failure(e)
+        )
         return JSONResponse(status_code=status, content=body)
     finally:
         _release_lora_adapter(engine, loaded_adapter)
         if _ns_tracker is not None:
             with contextlib.suppress(Exception):
                 _ns_tracker.unregister(response_id)
+
+
+async def _fold_response_choice(rnd: Round, body: ResponsesBody, tok) -> None:
+    """Drive one choice's round to its end, folding the encoder's events into ``body``."""
+    enc, events = rnd.encoder, rnd.events
+    try:
+        async for ev in events:
+            for event in enc.feed(ev, events.state):
+                body.add(event)
+        for event in enc.finish(events.state):
+            body.add(event)
+        reasoning = enc.reasoning_tokens
+        if enc.thinking and reasoning == 0 and tok is not None:
+            # a model whose reasoning markup the engine does not count: the detail is derived from
+            # the reasoning text, a subset of the completion tokens
+            with contextlib.suppress(Exception):
+                reasoning = min(len(tok.encode(enc.thinking)), enc.completion_tokens)
+        body.usage = (
+            enc.prompt_tokens,
+            enc.completion_tokens,
+            reasoning,
+            enc.cached_tokens,
+        )
+    finally:
+        await rnd.aclose()
 
 
 def _open_response_stream(
@@ -2406,11 +1999,16 @@ def _open_response_stream(
     loaded_adapter=None,
     request=None,
     own_input_messages=None,
+    *,
+    cancel_event=None,
 ) -> Round:
     """A prepared streaming Responses round: the pipeline events and the encoder of one response, the
     request registered with the tracker. ``complete()`` stores the response and records metrics after
     ``encoder.finish``; ``close()`` releases the LoRA adapter and the tracker entry (and records the
-    metrics when ``complete`` never ran)."""
+    metrics when ``complete`` never ran).
+
+    With ``cancel_event`` the caller owns the request's tracker entry, adapter and metrics (a
+    non-stream response folds one round per choice): ``close()`` releases none of them."""
     from .chat import _release_lora_adapter
 
     _logit_bias = _normalized_logit_bias(req)
@@ -2423,16 +2021,19 @@ def _open_response_stream(
     _stream_id = response_id
     _tracker = None
     _tracker_gen = None
-    try:
-        from yunshu_engine.request_tracker import get_request_tracker
+    if cancel_event is None:
+        try:
+            from yunshu_engine.request_tracker import get_request_tracker
 
-        _tracker = get_request_tracker()
-        _tracker_gen = _tracker.register(_stream_id, req.model or "")
-    except Exception:
-        _tracker = None
+            _tracker = get_request_tracker()
+            _tracker_gen = _tracker.register(_stream_id, req.model or "")
+        except Exception:
+            _tracker = None
 
-    _cancel_evt = _tracker_gen.cancel_event if _tracker_gen is not None else None
-    _honor_stored_cancel(response_id, _tracker_gen)
+        _cancel_evt = _tracker_gen.cancel_event if _tracker_gen is not None else None
+        _honor_stored_cancel(response_id, _tracker_gen)
+    else:
+        _cancel_evt = cancel_event
 
     # hold back tool-call markup from response.output_text.delta: streamed tokens go through a
     # ToolCallStreamer (as on chat) so the delta stream stays clean; the encoder keeps the RAW text
@@ -2479,7 +2080,7 @@ def _open_response_stream(
     def _logprobs_of(ev):
         if not req.logprobs:
             return None
-        _flp = _format_chat_logprobs(
+        _flp = format_chat_logprobs(
             ev.logprobs, tokenizer=_tok, top_logprobs=req.top_logprobs
         )
         return _flp.get("content", []) if _flp else None
@@ -2557,6 +2158,8 @@ def _open_response_stream(
         _done["recorded"] = True
 
     def _close() -> None:
+        if cancel_event is not None:
+            return
         if _tracker is not None:
             with contextlib.suppress(Exception):
                 _tracker.unregister(_stream_id)
@@ -3118,14 +2721,14 @@ async def count_input_tokens(request: Request):
         req = req.model_copy(update={"tools": fn_tools})
     try:
         messages = _apply_previous_response_chain(
-            req, _convert_to_messages(req), request
+            req, convert_to_messages(req), request
         )
     except ContextError as exc:
         return error_json(exc)
     native = None
     if req.tools:
-        from .chat import _vlm_renders_tools
         from ..wire.parsers.openai_messages import ToolDefinition, ToolFunction
+        from .chat import _vlm_renders_tools
 
         defs = [
             ToolDefinition(

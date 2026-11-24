@@ -3,7 +3,7 @@
 OpenAI (required / named) and Anthropic (any / tool) both promise a tool call. Found by the M3
 sweep: a small model answered a forced choice with prose when only auto was guided; auto is now
 unguided and a forced choice always guided. Usage reports what the client sent (the server's own prefill is not
-counted), and /v1/completions text agrees between stream and non-stream.
+counted).
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 from yunshu_engine import tool_call_grammar as tcg
 from yunshu_gateway import usage_shapes
-from yunshu_gateway.routers import anthropic, completions
+from yunshu_gateway.routers import anthropic
 from yunshu_gateway.routers.chat import _append_tool_prefill
 from yunshu_gateway.wire.request import native_tool_kwargs
 
@@ -82,11 +82,3 @@ def test_usage_excludes_server_prefill():
     finally:
         usage_shapes._PREFILL_TOKENS.reset(ctx_token)
     assert usage_shapes.openai_usage(10, 5)["prompt_tokens"] == 10
-
-
-def test_completions_untag_reasoning():
-    f = completions._untag_reasoning
-    assert f("<think>why</think>answer", 3) == "whyanswer"
-    assert f("<think>cut off", 3) == "cut off"
-    assert f("<think>literal</think>x", 0) == "<think>literal</think>x"
-    assert f("plain", 3) == "plain"

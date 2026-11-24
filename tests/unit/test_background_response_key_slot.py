@@ -39,6 +39,9 @@ def setup(tmp_path, monkeypatch):
         }
 
     monkeypatch.setattr(engine, "generate", _generate)
+    from tests.support.engine_stub import stream_of_generate
+
+    engine.generate_stream = stream_of_generate(engine)
     set_engine(engine)
     yield store, gate
     set_engine(None)

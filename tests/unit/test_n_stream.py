@@ -96,24 +96,38 @@ def test_completions_stream_n2(server):
 def test_vlm_stream_n3_interleaves_by_index(monkeypatch):
     import asyncio
 
+    from yunshu_engine.request import RequestOutput
     from yunshu_gateway.routers import chat
     from yunshu_gateway.routers.chat import ChatCompletionRequest
     from yunshu_gateway.wire.parsers.openai_messages import StreamOptions
-    from yunshu_gateway.streaming import format_openai_chunk, format_openai_usage_chunk
 
+    monkeypatch.setattr(chat, "_record_metrics", lambda *args: None)
     seeds = []
 
-    async def one(vlm, messages, req, cid, request, **kw):
-        seeds.append((cid, req.seed, req.n))
-        for k in range(2):
-            await asyncio.sleep(0.01)
-            yield format_openai_chunk(
-                completion_id=cid, model="m", delta_content=f"{cid[-1]}{k}"
-            ).encode()
-        yield format_openai_usage_chunk(cid, "m", 5, 2).encode()
-        yield b"data: [DONE]\n\n"
+    class Engine:
+        _tokenizer = None
 
-    monkeypatch.setattr(chat, "_stream_vlm_response", one)
+        async def generate_stream(self, **kw):
+            seed = kw["seed"]
+            seeds.append(seed)
+            tag = str(seed - 10)
+            for k in range(2):
+                await asyncio.sleep(0.01)
+                yield RequestOutput(
+                    request_id="t",
+                    new_text=f"{tag}{k}",
+                    prompt_tokens=5,
+                    completion_tokens=k + 1,
+                )
+            yield RequestOutput(
+                request_id="t",
+                new_text="",
+                finish_reason="stop",
+                finished=True,
+                prompt_tokens=5,
+                completion_tokens=2,
+            )
+
     req = ChatCompletionRequest(
         model="m",
         n=3,
@@ -127,7 +141,7 @@ def test_vlm_stream_n3_interleaves_by_index(monkeypatch):
         return [
             f
             async for f in chat._stream_vlm_response_multi(
-                None, [], req, "chatcmpl-x", None
+                Engine(), [], req, "chatcmpl-x", None
             )
         ]
 
@@ -136,8 +150,7 @@ def test_vlm_stream_n3_interleaves_by_index(monkeypatch):
     content = [e for e in ev if e["choices"]]
     assert all(e["id"] == "chatcmpl-x" for e in ev)
     assert _by_index(content, "chat") == {0: "0001", 1: "1011", 2: "2021"}
-    assert sorted(i for _, s, n in seeds for i in [s]) == [10, 11, 12]
-    assert all(n == 1 for *_, n in seeds)
+    assert sorted(seeds) == [10, 11, 12]
     usage = [e for e in ev if e.get("usage")]
     assert len(usage) == 1
     assert usage[0]["usage"]["prompt_tokens"] == 5

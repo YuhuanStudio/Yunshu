@@ -70,7 +70,7 @@ def test_prefill_resumes_at_absolute_chunk_end():
 
 def test_openai_block_marker_preserved_without_altering_input():
     from yunshu_engine.prompt_caching import openai_plan, strip_markers
-    from yunshu_gateway.routers.responses import _extract_input_text
+    from yunshu_gateway.wire.parsers.responses_messages import extract_input_text
 
     source = [
         {
@@ -80,7 +80,7 @@ def test_openai_block_marker_preserved_without_altering_input():
         },
         {"type": "input_text", "text": "variable"},
     ]
-    converted = _extract_input_text(source)
+    converted = extract_input_text(source)
     assert isinstance(converted, list)
     messages = [{"role": "user", "content": converted}]
     plan = openai_plan(messages, {"mode": "explicit"})

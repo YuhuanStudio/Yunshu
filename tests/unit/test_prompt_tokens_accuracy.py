@@ -156,37 +156,37 @@ class TestRequestStatusFinishReason:
         assert RequestStatus.is_finished(RequestStatus.FINISHED_TIMEOUT)
 
 
-# ── 8. _normalize_finish_reason ──
+# ── 8. normalize_finish_reason ──
 
 
 class TestNormalizeFinishReason:
-    """Verify _normalize_finish_reason maps all internal reasons correctly."""
+    """Verify normalize_finish_reason maps all internal reasons correctly."""
 
     def test_valid_openai_reasons_passthrough(self):
-        from yunshu_gateway.routers.chat import _normalize_finish_reason
+        from yunshu_gateway.wire.encoders.chat import normalize_finish_reason
 
-        assert _normalize_finish_reason("stop") == "stop"
-        assert _normalize_finish_reason("length") == "length"
-        assert _normalize_finish_reason("tool_calls") == "tool_calls"
-        assert _normalize_finish_reason("content_filter") == "content_filter"
+        assert normalize_finish_reason("stop") == "stop"
+        assert normalize_finish_reason("length") == "length"
+        assert normalize_finish_reason("tool_calls") == "tool_calls"
+        assert normalize_finish_reason("content_filter") == "content_filter"
 
     def test_none_returns_stop(self):
-        from yunshu_gateway.routers.chat import _normalize_finish_reason
+        from yunshu_gateway.wire.encoders.chat import normalize_finish_reason
 
-        assert _normalize_finish_reason(None) == "stop"
-        assert _normalize_finish_reason("") == "stop"
+        assert normalize_finish_reason(None) == "stop"
+        assert normalize_finish_reason("") == "stop"
 
     def test_internal_reasons_mapped(self):
-        from yunshu_gateway.routers.chat import _normalize_finish_reason
+        from yunshu_gateway.wire.encoders.chat import normalize_finish_reason
 
-        assert _normalize_finish_reason("abort") == "stop"
-        assert _normalize_finish_reason("cancel") == "stop"
-        assert _normalize_finish_reason("error") == "stop"
-        assert _normalize_finish_reason("timeout") == "length"  # truncation signal
-        assert _normalize_finish_reason("memory_limit") == "length"
-        assert _normalize_finish_reason("memory_exceeded") == "length"
+        assert normalize_finish_reason("abort") == "stop"
+        assert normalize_finish_reason("cancel") == "stop"
+        assert normalize_finish_reason("error") == "stop"
+        assert normalize_finish_reason("timeout") == "length"  # truncation signal
+        assert normalize_finish_reason("memory_limit") == "length"
+        assert normalize_finish_reason("memory_exceeded") == "length"
 
     def test_unknown_reason_defaults_to_stop(self):
-        from yunshu_gateway.routers.chat import _normalize_finish_reason
+        from yunshu_gateway.wire.encoders.chat import normalize_finish_reason
 
-        assert _normalize_finish_reason("unknown_reason") == "stop"
+        assert normalize_finish_reason("unknown_reason") == "stop"

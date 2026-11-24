@@ -4290,7 +4290,7 @@ expires = 2027-01-31
 [[exclude]]
 id = "apicell:completions_legacy/completions/nonstream"
 kind = "unimplemented-gap"
-reason = "audit 2026-11-16: echo is tested only on the _format_logprobs helper, not through the route; suffix, best_of and token-id prompts have no test; prompt_logprobs is the only route-level assertion"
+reason = "audit 2026-11-16: echo is tested only on the encoder helpers, not through the route; suffix, best_of and token-id prompts have no test; prompt_logprobs is the only route-level assertion"
 owner = "line-verify2"
 expires = 2027-01-31
 

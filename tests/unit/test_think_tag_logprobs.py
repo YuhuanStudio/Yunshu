@@ -93,7 +93,7 @@ def test_the_tag_entry_carries_its_real_token_string_and_the_api_count_matches(
     monkeypatch,
 ):
     """sum(len(logprobs)) == the generated tokens, and the tag's entry names the token ("<think>") with its top_logprobs, as any other token."""
-    from yunshu_gateway.routers.completions import _format_logprobs
+    from tests.support.completion_fold import fold_logprobs
 
     tokens = [10, 5, 13, 7, 2]
     ev = _events(monkeypatch, tokens, max_tokens=16)
@@ -109,7 +109,7 @@ def test_the_tag_entry_carries_its_real_token_string_and_the_api_count_matches(
                 }
             )
     tok = SimpleNamespace(decode=lambda ids: PIECES[ids[0]])
-    out = _format_logprobs({"logprobs": entries}, tok, top_logprobs=1)
+    out = fold_logprobs({"logprobs": entries}, tok, top_logprobs=1)
     assert out["tokens"] == ["<think>", "a", "</think>", "b", ""]
     assert len(out["token_logprobs"]) == len(tokens)  # == usage.completion_tokens
     assert out["top_logprobs"][0] == {"<think>": entries[0]["logprob"]}

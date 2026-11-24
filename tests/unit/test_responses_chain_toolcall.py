@@ -19,7 +19,8 @@ import inspect
 from yunshu_gateway.routers import (
     responses as R,  # noqa: N812  # intentional short module alias
 )
-from yunshu_gateway.routers.responses import ResponsesRequest, _convert_to_messages
+from yunshu_gateway.routers.responses import ResponsesRequest
+from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
 
 
 def _snapshot(messages):
@@ -42,7 +43,7 @@ def test_tool_loop_input_keeps_assistant_toolcall_anchor():
             {"type": "function_call_output", "call_id": "c1", "output": "sunny"},
         ],
     )
-    messages = _convert_to_messages(req)
+    messages = convert_to_messages(req)
     snap = _snapshot(messages)
     roles = [m["role"] for m in snap]
     # system/instructions stripped from the replay snapshot
@@ -69,7 +70,7 @@ def test_plain_multiturn_assistant_text_preserved():
             {"role": "user", "content": "how are you"},
         ],
     )
-    snap = _snapshot(_convert_to_messages(req))
+    snap = _snapshot(convert_to_messages(req))
     assert [m["role"] for m in snap] == ["user", "assistant", "user"]
     assert snap[1]["content"] == "hello"  # the assistant turn is NOT dropped
 

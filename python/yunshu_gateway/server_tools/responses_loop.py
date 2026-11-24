@@ -240,7 +240,7 @@ def input_item_to_messages(item: dict, texts: dict | None = None) -> list[dict]:
             **{k: screenshot[k] for k in ("image_url", "file_id") if screenshot.get(k)},
         }
         from ..file_refs import FileRefError, resolve_file_block
-        from ..routers.responses import _extract_input_text
+        from ..wire.parsers.responses_messages import extract_input_text
 
         try:
             image = resolve_file_block(image)
@@ -250,7 +250,7 @@ def input_item_to_messages(item: dict, texts: dict | None = None) -> list[dict]:
             raise HTTPException(
                 400, "computer_screenshot requires image_url or file_id"
             )
-        content = _extract_input_text([image])
+        content = extract_input_text([image])
         return [
             {
                 "role": "tool",
@@ -362,9 +362,9 @@ def input_item_to_messages(item: dict, texts: dict | None = None) -> list[dict]:
             item = {**item, "output": item.get("tools", [])}
         output = item.get("output") or ""
         if ty == "custom_tool_call_output" and isinstance(output, list):
-            from ..routers.responses import _extract_input_text
+            from ..wire.parsers.responses_messages import extract_input_text
 
-            output = _extract_input_text(output)
+            output = extract_input_text(output)
         else:
             output = _json_text(output)
         return [
@@ -1715,11 +1715,12 @@ def _persist(req, request, run: _Run):
     if not req.store or run.final is None:
         return
     from .. import stored_responses
-    from ..routers.responses import _convert_to_messages, _resolve_owner
+    from ..routers.responses import _resolve_owner
+    from ..wire.parsers.responses_messages import convert_to_messages
 
     payload = dict(run.final)
     payload["_input_messages"] = [
-        m for m in _convert_to_messages(req) if m.get("role") != "system"
+        m for m in convert_to_messages(req) if m.get("role") != "system"
     ]
     payload["_owner"] = _resolve_owner(request)
     payload["_server_tool_texts"] = dict(run.tool_texts)

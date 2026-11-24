@@ -37,7 +37,6 @@ KNOWN = {
     ("registry.py", "attr", "engine._running"),
     ("routers/chat.py", "attr", "engine._format_prompt"),
     ("routers/embeddings.py", "attr", "engine._get_hidden_size"),
-    ("routers/responses.py", "attr", "engine._tokenizer"),
     ("routers/tokenize.py", "attr", "Engine._normalize_vlm_tool_calls"),
     ("routers/tokenize.py", "attr", "eng._template_messages"),
 }

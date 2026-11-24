@@ -7,6 +7,7 @@ differed from what was generated and KV-cached."""
 
 from __future__ import annotations
 
+from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
 import jinja2
 import pytest
 
@@ -56,7 +57,7 @@ def test_stateless_replay_is_one_assistant_turn():
         model="m",
         input=[{"role": "user", "content": "go"}, *GENERATED, *_outputs()],
     )
-    msgs = resp_mod._convert_to_messages(req)
+    msgs = convert_to_messages(req)
     assert [m["role"] for m in msgs] == ["user", "assistant", "tool", "tool"]
     assert [tc["id"] for tc in msgs[1]["tool_calls"]] == ["a", "b"]
     assert _TEMPLATE.render(messages=msgs) == EXPECTED
@@ -76,7 +77,7 @@ def test_chain_replay_is_one_assistant_turn(monkeypatch):
         model="m", input=_outputs(), previous_response_id="r1"
     )
     msgs = resp_mod._apply_previous_response_chain(
-        req, resp_mod._convert_to_messages(req), None
+        req, convert_to_messages(req), None
     )
     assert _TEMPLATE.render(messages=msgs) == EXPECTED
 
@@ -115,7 +116,7 @@ def test_stateless_and_chain_replay_render_identically(monkeypatch):
     ],
 )
 def test_ordinary_turns_unchanged(items, roles):
-    msgs = resp_mod._convert_to_messages(
+    msgs = convert_to_messages(
         resp_mod.ResponsesRequest(model="m", input=items)
     )
     assert [m["role"] for m in msgs] == roles

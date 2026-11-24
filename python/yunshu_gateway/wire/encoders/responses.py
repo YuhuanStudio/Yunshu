@@ -849,3 +849,93 @@ class ResponsesEncoder:
                 )
             )
         return out
+
+
+class ResponsesBody:
+    """The non-stream body of one choice: its event stream folded (what an SDK's stream accumulator does).
+
+    ``add`` every event the :class:`ResponsesEncoder` produced for the choice; the terminal
+    ``response.completed`` / ``response.incomplete`` payload carries the output items and the status,
+    and the text deltas carry the logprobs (a message item holds none)."""
+
+    def __init__(
+        self, *, index: int = 0, multi: bool = False, want_logprobs: bool = False
+    ):
+        self.index = index
+        self.multi = multi
+        self._want_lp = want_logprobs
+        self.output: list[dict] = []
+        self.status = "completed"
+        self.incomplete_details: dict | None = None
+        self.usage: tuple[int, int, int, int] = (0, 0, 0, 0)
+        self._lp: list[Any] = []
+        self.done = False
+
+    def add(self, event: dict) -> None:
+        kind = event.get("type")
+        if kind == "response.output_text.delta":
+            self._lp.extend(event.get("logprobs") or [])
+        elif kind in ("response.completed", "response.incomplete"):
+            resp = event["response"]
+            self.output = resp.get("output") or []
+            self.status = resp.get("status") or self.status
+            self.incomplete_details = resp.get("incomplete_details")
+            self.done = True
+
+    @property
+    def reasoning(self) -> str:
+        for item in self.output:
+            if item.get("type") == "reasoning":
+                return "".join(p.get("text", "") for p in item.get("summary") or [])
+        return ""
+
+    def items(self) -> list[dict]:
+        """The output items; with ``n>1`` the reasoning and message items carry their choice ``index``."""
+        out: list[dict] = []
+        for item in self.output:
+            item = dict(item)
+            if item.get("type") == "message":
+                if self._want_lp and self._lp:
+                    part = dict(item["content"][0])
+                    part["logprobs"] = self._lp
+                    item["content"] = [part, *item["content"][1:]]
+                if self.multi:
+                    item["index"] = self.index
+            elif item.get("type") == "reasoning" and self.multi:
+                item["index"] = self.index
+            out.append(item)
+        return out
+
+
+def responses_body(
+    *,
+    response_id: str,
+    model: str,
+    echo: dict,
+    metadata: Any,
+    bodies: list[ResponsesBody],
+    status: str,
+) -> dict:
+    """The non-stream Response object: the folded choices, their usage summed (the prompt counts once)."""
+    prompt = max((b.usage[0] for b in bodies), default=0)
+    completion = sum(b.usage[1] for b in bodies)
+    reasoning = sum(b.usage[2] for b in bodies)
+    cached = max((b.usage[3] for b in bodies), default=0)
+    now = int(time.time())
+    body: dict[str, Any] = {
+        "id": response_id,
+        "object": "response",
+        **echo,
+        "created_at": now,
+        "completed_at": now,
+        "model": model,
+        "status": status,
+        "output": [item for b in bodies for item in b.items()],
+        "metadata": metadata,
+        "usage": responses_usage(prompt, completion, reasoning, cached),
+    }
+    if status == "incomplete":
+        last = bodies[-1].incomplete_details if bodies else None
+        if last:
+            body["incomplete_details"] = last
+    return body

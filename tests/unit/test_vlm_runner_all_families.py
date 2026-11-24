@@ -171,7 +171,7 @@ def test_gateway_rejects_lora_for_vlm():
 
     from yunshu_gateway.routers import chat
 
-    src = inspect.getsource(chat._handle_vlm_chat)
+    src = inspect.getsource(chat._prepare_vlm_chat)
     assert "is not supported for multimodal" in src
     assert "status_code=400" in src
     import re
