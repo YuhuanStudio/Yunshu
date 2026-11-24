@@ -175,6 +175,18 @@ def make_wav_header(
 # ── WAV inspection ────────────────────────────────────────────────────────────
 
 
+def wav_data_extent(
+    declared: int, available: int, riff_size: int, file_size: int
+) -> int:
+    """Bytes of audio in a ``data`` chunk. A streamed WAV (``make_wav_header(streaming=True)``, ffmpeg pipes) declares
+    0 or 0xFFFFFFFF: the audio is whatever follows. A declared size past the end of the file is a truncated file."""
+    if declared == 0xFFFFFFFF or declared > available:
+        return available
+    if declared == 0 and available > 0 and file_size > riff_size + 8:
+        return available  # RIFF size says "empty", the file says otherwise
+    return declared
+
+
 def wav_audio_duration_s(audio_path: str) -> float | None:
     """Return the audio duration (seconds) by walking WAV chunks.
 
@@ -191,6 +203,13 @@ def wav_audio_duration_s(audio_path: str) -> float | None:
     sr = None
     channels = 1
     bits_per_sample = 16
+    riff_size = int.from_bytes(head[4:8], "little")
+    try:
+        import os
+
+        file_size = os.path.getsize(audio_path)
+    except OSError:
+        return None
     off = 12
     # We may need to read more than the first 4 KB if the data chunk is
     # earlier than that; but to get sr we usually only need the fmt chunk
@@ -203,7 +222,9 @@ def wav_audio_duration_s(audio_path: str) -> float | None:
             sr = int.from_bytes(head[off + 12 : off + 16], "little")
             bits_per_sample = int.from_bytes(head[off + 22 : off + 24], "little") or 16
         elif chunk_id == b"data":
-            data_size = chunk_sz
+            data_size = wav_data_extent(
+                chunk_sz, file_size - (off + 8), riff_size, file_size
+            )
             if sr and sr > 0:
                 bytes_per_sample = max(1, bits_per_sample // 8)
                 return data_size / (bytes_per_sample * channels) / sr

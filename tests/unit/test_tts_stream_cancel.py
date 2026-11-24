@@ -93,3 +93,12 @@ async def test_barge_in_stops_the_thread_while_the_consumer_is_not_reading():
     assert first < 40
     await agen.aclose()
     eng._executor.shutdown(wait=True)
+
+
+@pytest.mark.asyncio
+async def test_a_stream_that_produces_no_audio_is_an_error_not_a_clean_end():
+    eng = _engine(_Model(n=0))
+    chunks = [c async for c in eng.synthesize_stream("hi")]
+    assert (
+        chunks and chunks[-1]["is_final"] and "no audio" in chunks[-1].get("error", "")
+    )

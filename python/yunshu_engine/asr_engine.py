@@ -12,7 +12,11 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 from .active_tracking import tracks_active
-from .audio_wav import decoded_audio_duration_s, wav_audio_duration_s
+from .audio_wav import (
+    decoded_audio_duration_s,
+    wav_audio_duration_s,
+    wav_data_extent,
+)
 from .modality_engine import ModalityEngine
 from .types import EngineConfig
 
@@ -188,8 +192,13 @@ class ASREngine(ModalityEngine):
                                 or 16
                             )
                         elif chunk_id == b"data":
-                            data_size = chunk_sz
-                            pcm = _audio_raw[_off + 8 : _off + 8 + chunk_sz]
+                            data_size = wav_data_extent(
+                                chunk_sz,
+                                len(_audio_raw) - (_off + 8),
+                                int.from_bytes(_audio_raw[4:8], "little"),
+                                len(_audio_raw),
+                            )
+                            pcm = _audio_raw[_off + 8 : _off + 8 + data_size]
                             if file_sr and file_sr > 0:
                                 # bytes-per-frame = bytes/sample × channels (was
                                 # hardcoded /2 mono → stereo/24-bit were off by an

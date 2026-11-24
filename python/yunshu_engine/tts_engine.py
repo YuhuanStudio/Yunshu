@@ -418,6 +418,7 @@ class TTSEngine(ModalityEngine):
                     else model.generate
                 )
                 _first_chunk = True
+                _produced = False
                 # cancelled while queued behind other work: never start the model
                 gen_iter = iter(()) if _cancelled() else iter(gen_fn(**gen_kwargs))
                 while True:
@@ -428,6 +429,7 @@ class TTSEngine(ModalityEngine):
                     result = next(gen_iter, None)
                     if result is None:
                         break
+                    _produced = True
                     audio = np.array(result.audio).flatten()
                     if speed != 1.0 and "speed" not in gen_kwargs:
                         audio = _resample_for_speed(audio, speed)
@@ -484,6 +486,9 @@ class TTSEngine(ModalityEngine):
                                     raise RuntimeError(
                                         "TTS stream aborted: client not reading"
                                     ) from None
+                if not _produced and not _cancelled():
+                    # synthesize() raises here: a stream must not end "successfully" with no audio at all
+                    raise RuntimeError("TTS model produced no audio output")
                 # Send is_final sentinel — drain one item if full so the client
                 # always receives the completion marker and doesn't hang.
                 _put_terminal({"audio": b"", "text": "", "is_final": True})

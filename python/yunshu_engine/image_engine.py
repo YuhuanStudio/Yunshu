@@ -28,6 +28,7 @@ import gc
 import io
 import json
 import logging
+import secrets
 import threading
 import time
 from pathlib import Path
@@ -74,6 +75,12 @@ from .diffusion_features import (
 from .diffusion_features import (
     resolve_lora_file as _df_resolve_lora_file,
 )
+
+
+def _seed_or_random(seed: int | None) -> int:
+    """The caller's seed (0 included), else a fresh random one: an unseeded request must not return the same image
+    every time (the gateway routes pass their own; direct callers such as the MCP tool did not)."""
+    return seed if seed is not None else secrets.randbits(31)
 
 
 def _compute_sigmas(
@@ -405,7 +412,7 @@ class ImageGenEngine(ModalityEngine):
                     width=width,
                     height=height,
                     num_steps=num_inference_steps,
-                    seed=seed if seed is not None else 42,
+                    seed=_seed_or_random(seed),
                 )
             finally:
                 if _applied:
@@ -545,7 +552,7 @@ class ImageGenEngine(ModalityEngine):
                     width=width,
                     height=height,
                     num_steps=num_inference_steps,
-                    seed=seed if seed is not None else 42,
+                    seed=_seed_or_random(seed),
                     denoise_strength=denoise_strength,
                     cancel_flag=_cancel,
                 )
@@ -645,7 +652,7 @@ class ImageGenEngine(ModalityEngine):
                     width=width,
                     height=height,
                     num_steps=num_inference_steps,
-                    seed=seed if seed is not None else 42,
+                    seed=_seed_or_random(seed),
                     controlnet_path=controlnet_path,
                     cancel_flag=cancel_flag,
                 )
@@ -741,7 +748,7 @@ class ImageGenEngine(ModalityEngine):
                     # `seed or 42` treats seed=0 as falsy → 42, so the
                     # streaming path produced a DIFFERENT image than the non-streaming
                     # path (which uses `seed` directly) for seed=0. Honor 0.
-                    key=mx.random.key(seed if seed is not None else 42),
+                    key=mx.random.key(_seed_or_random(seed)),
                 ).astype(mx.float16)
 
                 sigmas = self._resolve_sigmas(num_inference_steps, width, height)
@@ -1433,7 +1440,7 @@ class ImageGenEngine(ModalityEngine):
                         width=width,
                         height=height,
                         num_steps=num_inference_steps,
-                        seed=seed if seed is not None else 42,
+                        seed=_seed_or_random(seed),
                         denoise_strength=denoise_strength,
                         cancel_flag=cancel_flag,
                     )

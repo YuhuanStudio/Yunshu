@@ -61,7 +61,10 @@ def test_get_hidden_size_precedence():
         )
     )
     assert E._get_hidden_size(SimpleNamespace(_model=nested)) == 640
-    assert E._get_hidden_size(SimpleNamespace(_model=SimpleNamespace())) == 768
+    with pytest.raises(
+        RuntimeError, match="hidden size"
+    ):  # unresolvable: no made-up 768
+        E._get_hidden_size(SimpleNamespace(_model=SimpleNamespace()))
 
 
 def test_get_backbone_prefers_language_model_then_model_then_transformer():

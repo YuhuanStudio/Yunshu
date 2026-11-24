@@ -133,7 +133,10 @@ class TestTextEmbedderHiddenSize:
     def test_hidden_size_no_config(self):
         engine = TextEmbedder(None, None, "fake")
         engine._model = object()  # no config
-        assert engine._get_hidden_size() == 768  # default fallback
+        with pytest.raises(
+            RuntimeError, match="hidden size"
+        ):  # no made-up default dimension
+            engine._get_hidden_size()
 
 
 class TestExtractHiddenStates:

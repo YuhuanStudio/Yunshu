@@ -280,8 +280,10 @@ class TextEmbedder:
             layer = self._model.layers[0]
             if hasattr(layer, "mlp") and hasattr(layer.mlp, "fc1"):
                 return cast(int, layer.mlp.fc1.weight.shape[1])
-        # Default fallback for common models
-        return 768
+        # no guess: an empty input's zero vector of a made-up size would be a silently wrong-dimension embedding
+        raise RuntimeError(
+            f"cannot determine the hidden size of {getattr(self, 'model_name', '?')} (no config.hidden_size / d_model / n_embd / embed_dim)"
+        )
 
     def _get_backbone(self):
         """Resolve the transformer backbone (before LM head projection).
