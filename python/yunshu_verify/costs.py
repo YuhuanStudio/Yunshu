@@ -43,6 +43,10 @@ CAUSES = (
         re.compile(r"MemoryError|out of memory|OOM|Insufficient Memory|kIOGPU"),
     ),
     ("cancelled by owner", re.compile(r"cancelled")),
+    (
+        "host not quiet (foreign CPU holders)",
+        re.compile(r"% foreign, holders|holders: "),
+    ),
 )
 
 
@@ -62,16 +66,25 @@ def model_of(label: str, model_ids: list[str]) -> str:
 
 
 def _cause(log_dir: Path, job: dict) -> str:
+    """The reason a job failed. gpuq's own closing lines are dropped first (they never name a cause and made the last lines of every log
+    look alike); a job whose output matches no known cause still carries the last line it printed, never a bare return code."""
     p = log_dir / f"{job['id']}.log"
     try:
-        tail = p.read_text(errors="replace")[-6000:]
+        text = p.read_text(errors="replace")[-12000:]
     except OSError:
         return "no log"
+    lines = [
+        ln for ln in text.splitlines() if ln.strip() and not ln.startswith("gpuq:")
+    ]
+    tail = "\n".join(lines[-80:])
     for name, rx in CAUSES:
         if rx.search(tail):
             return name
     exc = re.findall(r"^([A-Za-z_.]*(?:Error|Exception|Exit)\b[^\n]{0,50})", tail, re.M)
-    return exc[-1] if exc else f"rc={job.get('rc')} (no cause printed)"
+    if exc:
+        return exc[-1]
+    last = lines[-1].strip()[:90] if lines else "empty log"
+    return f"rc={job.get('rc')}, last output: {last}"
 
 
 def load_jobs(gpuq_dir: Path, day: str) -> list[dict]:

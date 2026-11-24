@@ -19,6 +19,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify import runner, serverlaunch, session, target  # noqa: E402
 from yunshu_verify.spec import Cell, parse_cell  # noqa: E402
 
+READY_S = 240.0  # an upper bound for a hang only: wait_ready returns the moment /health/ready answers and fails at once when the process exits or reports a load error, so a loaded host (full M3 run) is waited out, not failed after a fixed 20 s
+
 SERVER = textwrap.dedent(
     """
     import json, sys, time
@@ -115,7 +117,7 @@ def test_server_becomes_ready_serves_requests_and_is_killed_on_stop(script):
     srv = make_server(script, delay=0.5)
     try:
         assert (
-            srv.wait_ready(timeout=20) >= 0.4
+            srv.wait_ready(timeout=READY_S) >= 0.4
         )  # not ready before the stand-in's delay
         assert srv.model_id == "stand-in"
         assert srv.client().get("/ping").json() == {"ok": True}
@@ -134,7 +136,7 @@ def test_server_that_exits_reports_its_log_tail(tmp_path):
         with pytest.raises(
             RuntimeError, match=r"(?s)exited rc=3.*model load failed: boom"
         ):
-            srv.wait_ready(timeout=20)
+            srv.wait_ready(timeout=READY_S)
     finally:
         srv.stop()
 
@@ -146,7 +148,7 @@ def test_a_model_that_failed_to_load_fails_at_once_with_the_reason(script):
     try:
         t0 = time.monotonic()
         with pytest.raises(target.LoadFailedError, match="ModuleNotFoundError"):
-            srv.wait_ready(timeout=30)
+            srv.wait_ready(timeout=READY_S)
         assert time.monotonic() - t0 < 10
     finally:
         srv.stop()
@@ -159,7 +161,7 @@ def test_a_model_path_that_cannot_be_served_fails_at_once_too(script):
     try:
         t0 = time.monotonic()
         with pytest.raises(target.LoadFailedError, match="cannot be served"):
-            srv.wait_ready(timeout=30)
+            srv.wait_ready(timeout=READY_S)
         assert time.monotonic() - t0 < 10
     finally:
         srv.stop()
@@ -168,7 +170,10 @@ def test_a_model_path_that_cannot_be_served_fails_at_once_too(script):
 def test_server_that_never_becomes_ready_times_out_and_is_still_killed(script):
     srv = make_server(script, delay=60)
     try:
-        with pytest.raises(RuntimeError, match="not ready after"):
+        with pytest.raises(
+            RuntimeError,
+            match=r"not ready after 1s \(last: /health/ready answered .*ready.*false",
+        ):
             srv.wait_ready(timeout=1)
     finally:
         srv.stop()
@@ -192,7 +197,7 @@ def test_a_server_that_loses_a_bind_race_moves_to_the_next_port(script, tmp_path
         t.free_port = lambda skip=frozenset(): next(ports, None) or real(skip | {first})
         srv = make_server(script)
         try:
-            assert srv.wait_ready(timeout=20) >= 0
+            assert srv.wait_ready(timeout=READY_S) >= 0
             assert srv.port != first and srv.port in serverlaunch.PORTS
         finally:
             srv.stop()
@@ -426,7 +431,7 @@ def test_ready_answer_of_another_servers_port_is_not_our_readiness(
         monkeypatch.setattr(target, "free_port", same_first)
         loser = make_server(script, delay=0.5, log=tmp_path / "l.log")
         try:
-            elapsed = loser.wait_ready(timeout=30)
+            elapsed = loser.wait_ready(timeout=READY_S)
             assert loser.port != winner.port, "the loser must move to its own port"
             assert (
                 elapsed >= 0.4

@@ -19,7 +19,7 @@ import uuid
 from pathlib import Path
 from typing import Any, cast
 
-from . import paths, runner
+from . import REPO_ROOT, diag, paths, runner
 from .executors import Ctx, Outcome
 from .runner import Emit
 from .sources.models import load_catalog
@@ -300,10 +300,12 @@ def run_model(
                     else ""
                 )
             emit({**base, "status": "running", "load_s": round(load_s, 2)})
+            rec = diag.Recorder()
             ctx = Ctx(
-                client=srv.client(),
+                client=rec.attach(srv.client()),
                 model=entry,
                 items=items,
+                notes=rec.notes,
                 vars={
                     "model": srv.model_id,
                     "nonce": uuid.uuid4().hex[:12],
@@ -320,6 +322,14 @@ def run_model(
                 run_id=run_id,
                 session_id=sid,
                 model=entry["id"],
+            )
+            diag.flush(
+                rec,
+                None,
+                run_id=run_id,
+                source="session",
+                model=entry["id"],
+                tree=REPO_ROOT,
             )
             emit({**base, "status": "done", "load_s": round(load_s, 2)})
         except Exception as exc:

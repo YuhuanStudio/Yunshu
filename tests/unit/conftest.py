@@ -133,7 +133,9 @@ def pytest_runtest_teardown(item, nextitem):
             )
     leaked = _gateway_leaks(item)
     if leaked:
-        problems.append(f"{item.nodeid} left gateway module attributes replaced (use monkeypatch): {', '.join(leaked)}")
+        problems.append(
+            f"{item.nodeid} left gateway module attributes replaced (use monkeypatch): {', '.join(leaked)}"
+        )
     assert not problems, "; ".join(problems)
     return result
 
@@ -143,6 +145,26 @@ _MODULE_CACHES = (
     ("yunshu_gateway.stored_responses", "_response_store"),
     ("yunshu_gateway.memory_ledger", "_weight_cache"),
 )
+
+
+@pytest.fixture(autouse=True)
+def _quiet_host_memory(request, monkeypatch):
+    """The verify runner samples the host's swap before every cell and stops the session as INFRA on a swapping host. A unit test that runs a
+    session through a fake server must not depend on the machine's memory state (a shared M3 swapping 9 GB turned 14 spec-stage tests and a
+    session test INFRA in full runs while they passed alone). ``sample()`` answers a quiet host unless a test passes its own ``run`` or is
+    marked ``real_hostmem`` (the two tests that read the real sysctl / vm_stat)."""
+    if request.node.get_closest_marker("real_hostmem"):
+        return
+    from yunshu_verify import hostmem
+
+    real = hostmem.sample
+
+    def quiet(run=None):
+        if run is not None:
+            return real(run)
+        return {"t": 0.0, "swap_gb": 0.0, "avail_gb": 64.0, "swapouts": 0}
+
+    monkeypatch.setattr(hostmem, "sample", quiet)
 
 
 @pytest.fixture(autouse=True)
@@ -583,7 +605,11 @@ def pytest_collection_modifyitems(config, items):
         else:
             item.add_marker(pytest.mark.fullcmp_quick)
         base = f"{name}::{item.originalname}"
-        if not machine and (is_e2e or base in _NEEDS_BENCH_MACHINE) and os.path.isfile(CENSUS):
+        if (
+            not machine
+            and (is_e2e or base in _NEEDS_BENCH_MACHINE)
+            and os.path.isfile(CENSUS)
+        ):
             item.add_marker(pytest.mark.usefixtures("_bench_pins_missing"))
         elif not machine and (is_e2e or base in _NEEDS_BENCH_MACHINE):
             item.add_marker(
@@ -898,7 +924,11 @@ def _gateway_baseline():
                 continue
             _GATEWAY_BASELINE[name] = {
                 "__module__": mod,
-                **{k: v for k, v in vars(mod).items() if isinstance(v, (types.FunctionType, type))},
+                **{
+                    k: v
+                    for k, v in vars(mod).items()
+                    if isinstance(v, (types.FunctionType, type))
+                },
             }
 
 
@@ -921,20 +951,33 @@ def _gateway_leaks(item) -> list[str]:
     return leaked
 
 
-_SKIP_BUDGET_FILE = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "skip_budget.txt")
+_SKIP_BUDGET_FILE = _os.path.join(
+    _os.path.dirname(_os.path.abspath(__file__)), "skip_budget.txt"
+)
 _FULL_SUITE_MIN_TESTS = 15000  # a run that collected fewer tests is a selection (a file, -k, m3fast), not the gate
 
 
-def skip_budget_verdict(ran: int, skipped: int, has_mlx: bool, budget: int) -> tuple[str | None, bool]:
+def skip_budget_verdict(
+    ran: int, skipped: int, has_mlx: bool, budget: int
+) -> tuple[str | None, bool]:
     """(message, fail) of the full-suite skip budget; a selection (fewer than ``_FULL_SUITE_MIN_TESTS`` tests) is never judged."""
     if ran < _FULL_SUITE_MIN_TESTS:
         return None, False
     if not has_mlx:
-        return f"SKIP BUDGET: this host has no MLX, {skipped} tests skipped: NOT a valid gate run (use the M3)", False
+        return (
+            f"SKIP BUDGET: this host has no MLX, {skipped} tests skipped: NOT a valid gate run (use the M3)",
+            False,
+        )
     if skipped > budget:
-        return f"SKIP BUDGET EXCEEDED: {skipped} skipped, budget {budget} (tests/unit/skip_budget.txt)", True
+        return (
+            f"SKIP BUDGET EXCEEDED: {skipped} skipped, budget {budget} (tests/unit/skip_budget.txt)",
+            True,
+        )
     if skipped < budget:
-        return f"skip budget: {skipped} skipped, budget {budget}: lower tests/unit/skip_budget.txt", False
+        return (
+            f"skip budget: {skipped} skipped, budget {budget}: lower tests/unit/skip_budget.txt",
+            False,
+        )
     return None, False
 
 
@@ -948,10 +991,18 @@ def pytest_sessionfinish(session, exitstatus):
     if reporter is None:
         return
     stats = reporter.stats
-    ran = sum(len(stats.get(k, [])) for k in ("passed", "failed", "skipped", "error", "xfailed", "xpassed"))
+    ran = sum(
+        len(stats.get(k, []))
+        for k in ("passed", "failed", "skipped", "error", "xfailed", "xpassed")
+    )
     with open(_SKIP_BUDGET_FILE) as f:
         budget = int(f.read().split()[0])
-    message, fail = skip_budget_verdict(ran, len(stats.get("skipped", [])), importlib.util.find_spec("mlx") is not None, budget)
+    message, fail = skip_budget_verdict(
+        ran,
+        len(stats.get("skipped", [])),
+        importlib.util.find_spec("mlx") is not None,
+        budget,
+    )
     if message:
         reporter.write_line(message, red=fail)
     if fail and session.exitstatus == 0:

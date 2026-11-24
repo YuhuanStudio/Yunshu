@@ -141,19 +141,27 @@ def test_a_gated_mlp_with_a_gelu_activation_is_geglu_not_swiglu():
     assert mlp_kind(_dense(), {"hidden_act": "swish"}, 0).kind == "swiglu_dense"
 
 
-def test_a_config_that_names_no_activation_fails_closed_never_swiglu(real_activation_probe):
+def test_a_config_that_names_no_activation_fails_closed_never_swiglu(
+    real_activation_probe,
+):
     # mlx-lm's gemma3_text args carry no hidden_activation while its MLP hard-codes a tanh GELU: the old default (SiLU) bound the
     # SwiGLU block to a GeGLU module and changed every token
     got = mlp_kind(_dense(), {}, 0)
     assert got.kind == "other" and "activation unknown" in (got.unsupported or "")
 
 
-def test_text_config_fills_the_activation_from_the_checkpoint_config(real_activation_probe):
+def test_text_config_fills_the_activation_from_the_checkpoint_config(
+    real_activation_probe,
+):
     from yunshu_engine.arch import plan_build
 
-    lm = SimpleNamespace(args=SimpleNamespace(hidden_size=8))  # an args class without the activation field
+    lm = SimpleNamespace(
+        args=SimpleNamespace(hidden_size=8)
+    )  # an args class without the activation field
     assert plan_build.text_config(lm).get("hidden_activation") is None
-    plan_build.register_checkpoint_config({"text_config": {"hidden_activation": "gelu_pytorch_tanh"}}, lm)
+    plan_build.register_checkpoint_config(
+        {"text_config": {"hidden_activation": "gelu_pytorch_tanh"}}, lm
+    )
     assert plan_build.text_config(lm)["hidden_activation"] == "gelu_pytorch_tanh"
     assert mlp_kind(_dense(), plan_build.text_config(lm), 0).kind == "geglu_dense"
     # the args class's own value wins
@@ -162,10 +170,36 @@ def test_text_config_fills_the_activation_from_the_checkpoint_config(real_activa
     assert plan_build.text_config(lm2)["hidden_act"] == "silu"
 
 
-def test_a_wrapper_only_args_class_still_reads_the_checkpoint_config(real_activation_probe):
+def test_a_wrapper_only_args_class_still_reads_the_checkpoint_config(
+    real_activation_probe,
+):
     from yunshu_engine.arch import plan_build
 
     lm = SimpleNamespace(args=SimpleNamespace(vocab_size=10))  # no decoder keys at all
     assert plan_build.text_config(lm) == {}
-    plan_build.register_checkpoint_config({"text_config": {"hidden_size": 8, "hidden_act": "silu"}}, lm)
+    plan_build.register_checkpoint_config(
+        {"text_config": {"hidden_size": 8, "hidden_act": "silu"}}, lm
+    )
     assert plan_build.text_config(lm)["hidden_act"] == "silu"
+
+
+def test_a_registered_config_never_reaches_another_model_that_reuses_the_id(
+    real_activation_probe,
+):
+    """A model that cannot be weakly referenced (a SimpleNamespace) kept its registry entry keyed by id(); once it was freed a later object got
+    the same id and read a stranger's checkpoint config (full M3 run: 'assert {hidden_activation: gelu_pytorch_tanh} == {}'). The reuse is
+    forged here: the entry of model A sits under B's id."""
+    from yunshu_engine.arch import plan_build
+
+    a = SimpleNamespace(args=SimpleNamespace(vocab_size=10))
+    b = SimpleNamespace(args=SimpleNamespace(vocab_size=10))
+    plan_build.register_checkpoint_config(
+        {"hidden_activation": "gelu_pytorch_tanh", "hidden_size": 8}, a
+    )
+    plan_build._CHECKPOINT_CONFIGS[id(b)] = plan_build._CHECKPOINT_CONFIGS[id(a)]
+    try:
+        assert plan_build.text_config(b) == {}
+        assert plan_build.text_config(a)["hidden_activation"] == "gelu_pytorch_tanh"
+    finally:
+        plan_build._CHECKPOINT_CONFIGS.pop(id(a), None)
+        plan_build._CHECKPOINT_CONFIGS.pop(id(b), None)

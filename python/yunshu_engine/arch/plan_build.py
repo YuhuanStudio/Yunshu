@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import weakref
 from dataclasses import replace
 from typing import Any
 
@@ -23,7 +24,9 @@ def _as_dict(cfg: Any) -> dict:
         return {}
 
 
-_CHECKPOINT_CONFIGS: dict[int, dict] = {}
+_CHECKPOINT_CONFIGS: dict[
+    int, tuple[Any, dict]
+] = {}  # id(model) -> (the model or a weak reference to it, text config)
 # keys an mlx-lm / mlx-vlm args class may drop that the probes must read from the checkpoint's own config.json
 _CHECKPOINT_KEYS = ("hidden_activation", "hidden_act")
 
@@ -32,16 +35,30 @@ def register_checkpoint_config(config: dict, *models: Any) -> None:
     """Remember the checkpoint's config.json (text part) for ``models``: ``text_config`` fills the keys in
     ``_CHECKPOINT_KEYS`` from it when the loaded args class has no such field (mlx-lm's gemma3_text args carry no
     ``hidden_activation`` while its MLP hard-codes the tanh GELU the config names)."""
-    import weakref
-
-    text = config.get("text_config") if isinstance(config.get("text_config"), dict) else config
+    text = (
+        config.get("text_config")
+        if isinstance(config.get("text_config"), dict)
+        else config
+    )
     for model in models:
         if model is None:
             continue
         key = id(model)
-        _CHECKPOINT_CONFIGS[key] = text
-        with contextlib.suppress(TypeError):  # a model that cannot be weakly referenced keeps its entry
+        holder: Any = model  # a model that cannot be weakly referenced is held by its entry (never matched by a reused id)
+        with contextlib.suppress(TypeError):
+            holder = weakref.ref(model)
             weakref.finalize(model, _CHECKPOINT_CONFIGS.pop, key, None)
+        _CHECKPOINT_CONFIGS[key] = (holder, text)
+
+
+def _checkpoint_of(lm: Any) -> dict | None:
+    """The registered config of THIS model: an entry whose object is gone (an id the allocator handed to a new object) is not a match."""
+    entry = _CHECKPOINT_CONFIGS.get(id(lm))
+    if entry is None:
+        return None
+    holder, text = entry
+    owner = holder() if isinstance(holder, weakref.ReferenceType) else holder
+    return text if owner is lm else None
 
 
 def text_config(lm: Any, cfg: Any = None) -> dict:
@@ -61,14 +78,14 @@ def text_config(lm: Any, cfg: Any = None) -> dict:
         if inner is not None and "hidden_size" not in found:
             found = _as_dict(inner)
         if "hidden_size" in found or cfg is not None:
-            checkpoint = _CHECKPOINT_CONFIGS.get(id(lm))
+            checkpoint = _checkpoint_of(lm)
             if checkpoint:
                 for key in _CHECKPOINT_KEYS:
                     if not found.get(key) and checkpoint.get(key):
                         found = {**found, key: checkpoint[key]}
             return found
     # no candidate carries the decoder's keys (a wrapper-only args class): the checkpoint's own text config, never a silent {}
-    checkpoint = _CHECKPOINT_CONFIGS.get(id(lm))
+    checkpoint = _checkpoint_of(lm)
     return dict(checkpoint) if checkpoint else {}
 
 

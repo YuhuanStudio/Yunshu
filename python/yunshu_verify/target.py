@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import re
 import shutil
@@ -326,6 +327,7 @@ class Server:
         # the readiness probes are the session's own: with a token served, /v1/models needs it too
         headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
         t0 = time.monotonic()
+        last = "no answer from /health/ready yet"  # what the wait was waiting on, named when it gives up
         while time.monotonic() - t0 < timeout:
             if self.proc.poll() is not None:
                 if len(self._lost) < 3 and "address already in use" in self.tail(20):
@@ -341,6 +343,7 @@ class Server:
                 ready = httpx.get(
                     self.url + "/health/ready", timeout=3, trust_env=False
                 ).json()
+                last = f"/health/ready answered {json.dumps(ready)[:200]}"
                 if not ready.get("ready") and re.search(
                     r"\w+Error\b|load failed|cannot be served",
                     str(ready.get("reason") or ""),
@@ -369,11 +372,11 @@ class Server:
                         return time.monotonic() - t0
             except LoadFailedError:
                 raise
-            except Exception:
-                pass
+            except Exception as exc:
+                last = f"/health/ready probe failed: {type(exc).__name__}: {exc}"[:200]
             time.sleep(POLL_S)
         raise RuntimeError(
-            f"server not ready after {timeout:.0f}s; log tail:\n{self.tail()}"
+            f"server not ready after {timeout:.0f}s (last: {last}); log tail:\n{self.tail()}"
         )
 
     def _owns_port(self) -> bool:

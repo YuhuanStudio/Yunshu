@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-from . import REPO_ROOT, ab, paths, queue, report, runner, target, tokensize
+from . import REPO_ROOT, ab, diag, paths, queue, report, runner, target, tokensize
 from . import coverage as cov
 from .abplan import (  # noqa: F401  (re-exported: tests and callers use abrun.<name>)
     _OFF_VALUES,
@@ -400,8 +400,14 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=Server) -
                     json.dumps(data), encoding="utf-8"
                 )
 
+            rec = diag.Recorder(
+                {
+                    "ab_sink": sink,
+                    "round_profile_mode": arm.get("round_profile_mode", "gaps"),
+                }
+            )
             ctx = Ctx(
-                client=srv.client(),
+                client=rec.attach(srv.client()),
                 model=entry,
                 vars={
                     "model": srv.model_id,
@@ -409,10 +415,7 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=Server) -
                     "server_log": str(srv.log),
                     "model_dir": str(srv.model_dir),
                 },
-                notes={
-                    "ab_sink": sink,
-                    "round_profile_mode": arm.get("round_profile_mode", "gaps"),
-                },
+                notes=rec.notes,
             )
             runner.execute(
                 plain,
@@ -422,6 +425,15 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=Server) -
                 session_id=sid,
                 model=entry["id"],
                 variant=f"{name}.r{rnd}",
+            )
+            diag.flush(
+                rec,
+                None,
+                run_id=run_id,
+                source="ab",
+                arm=name,
+                model=entry["id"],
+                tree=Path(arm["tree"]),
             )
             text = srv.log.read_text(errors="replace")
             matches = {
@@ -989,7 +1001,7 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
         settings["cells"] = ",".join(cells)
         return refcache.key(
             model_identity=abkld.checkpoint_identity(self.model_dir),
-            main_sha=self.base.commit,
+            main_sha=refcache.tree_id(self.base.path) or self.base.commit,  # by serving tree: a docs-only commit is a hit
             device=refcache.device_class(),
             prompt_set_sha=hashlib.sha256(params.encode()).hexdigest(),
             settings=settings,
@@ -1328,7 +1340,12 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
             if d:
                 store.db.commit()
                 digest.publish(store.root, d)  # nothing lands unread
-        except (OSError, ValueError, KeyError) as exc:
+            from . import trend
+
+            trend.report_regressions(
+                store.root, REPO_ROOT
+            )  # the history follows every verdict; a new REGRESSION flag wakes the lead
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
             self.log(f"results store: the normalized record was not written ({exc})")
         extra = {
             "label": self.a.label,

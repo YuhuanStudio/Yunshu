@@ -59,6 +59,23 @@ def test_windows_keep_running_after_the_sliding_window_wrapped():
     )
 
 
+def test_the_sliding_model_does_not_depend_on_the_process_rng(monkeypatch):
+    """Another test's leftover thread advances the global RNG state between the seed and the draws: the model (embedding and blocks) must
+    come out the same."""
+    a = SlidingLM()
+    seed = mx.random.seed
+
+    def raced(s):
+        seed(s)
+        mx.random.normal((5,))  # what a racing thread does right after the seed
+
+    monkeypatch.setattr(mx.random, "seed", raced)
+    b = SlidingLM()
+    assert mx.array_equal(a.embed.weight, b.embed.weight).item()
+    assert mx.array_equal(a.blocks[0].qkv.weight, b.blocks[0].qkv.weight).item()
+    assert mx.array_equal(a.blocks[1].ff.weight, b.blocks[1].ff.weight).item()
+
+
 def test_rejected_windows_leave_the_rotating_cache_as_plain_decode_does():
     lm = SlidingLM()
     ids = prompt(12)
@@ -88,7 +105,13 @@ def test_sliding_lm_weights_do_not_depend_on_the_process_wide_rng():
     from mlx.utils import tree_flatten
 
     a = SlidingLM()
-    mx.random.uniform(shape=(7,))  # whatever else draws from the global state between two constructions
+    mx.random.uniform(
+        shape=(7,)
+    )  # whatever else draws from the global state between two constructions
     b = SlidingLM()
-    for (na, pa), (nb, pb) in zip(tree_flatten(a.blocks[0].parameters()), tree_flatten(b.blocks[0].parameters()), strict=True):
+    for (na, pa), (nb, pb) in zip(
+        tree_flatten(a.blocks[0].parameters()),
+        tree_flatten(b.blocks[0].parameters()),
+        strict=True,
+    ):
         assert na == nb and bool(mx.all(pa == pb)), na

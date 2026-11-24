@@ -63,7 +63,11 @@ class SlidingLM(TinyLM):
         # full-suite failure: a different model, so a reply where no draft was ever rejected). Re-draw every weight from explicit keys.
         from mlx.utils import tree_flatten
 
-        flat = [(i, n, p) for i, b in enumerate(self.blocks) for n, p in tree_flatten(b.parameters())]
+        flat = [
+            (i, n, p)
+            for i, b in enumerate(self.blocks)
+            for n, p in tree_flatten(b.parameters())
+        ]
         keys = mx.random.split(mx.random.key(1000 + seed), len(flat))
         for k, (i, n, p) in zip(keys, flat, strict=True):
             bound = p.shape[-1] ** -0.5
@@ -72,6 +76,10 @@ class SlidingLM(TinyLM):
             for part in path:
                 target = getattr(target, part)
             setattr(target, leaf, mx.random.uniform(-bound, bound, p.shape, key=k))
+        w = self.embed.weight  # the tied embedding is a draw from the global RNG too (a racing thread changed it)
+        self.embed.weight = mx.random.normal(
+            w.shape, key=mx.random.key(2000 + seed)
+        ) * (w.shape[-1] ** -0.5)
         mx.eval(self.parameters())
 
     def make_cache(self):

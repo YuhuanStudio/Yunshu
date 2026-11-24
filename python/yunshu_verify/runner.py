@@ -179,6 +179,9 @@ def run_cell(cell: Cell, ctx: Ctx) -> tuple[Outcome, float]:
         if cell.kind in PROCESS_SWAP_KINDS and ctx.client is not None
         else None
     )
+    ctx.notes["current_cell"] = (
+        cell.id
+    )  # diag.Recorder tags the engine numbers of this cell's requests
     try:
         with heartbeat(ctx, cell.id):
             out = executors.executor(cell.kind)(cell, ctx) or Outcome()

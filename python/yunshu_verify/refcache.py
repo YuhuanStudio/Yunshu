@@ -92,6 +92,38 @@ def runtime_id(python: str | None = None) -> str:
     return _RUNTIME_CACHE[py]
 
 
+TREE_PATHS = (
+    "python/yunshu_engine",
+    "python/yunshu_kv",
+    "python/yunshu_verify",
+    "uv.lock",
+    "pyproject.toml",
+)
+
+
+def tree_id(tree: str | Path) -> str | None:
+    """Identity of what a clean checkout serves and measures with: the git hashes of the engine, kv and verify sources and the lock files.
+    Two commits that differ only in docs, tests or scripts share it, so a base measured on one is a hit for the other; None for a dirty or
+    non-git tree or one that lacks a path (the caller then keys by commit)."""
+
+    def git(*a: str) -> str | None:
+        r = subprocess.run(["git", "-C", str(tree), *a], capture_output=True, text=True)
+        return r.stdout.strip() if r.returncode == 0 else None
+
+    if (
+        not Path(tree).is_dir()
+        or git("status", "--porcelain", "--untracked-files=no") != ""
+    ):
+        return None
+    parts = []
+    for p in TREE_PATHS:
+        h = git("rev-parse", f"HEAD:{p}")
+        if not h:
+            return None
+        parts.append(f"{p}={h}")
+    return "tree:" + hashlib.sha256("\n".join(parts).encode()).hexdigest()[:20]
+
+
 def key(
     *,
     model_identity: str,

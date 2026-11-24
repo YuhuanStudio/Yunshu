@@ -942,6 +942,7 @@ def test_known_gap_cell_is_a_strict_expected_failure(monkeypatch):
 # ── M27: host swap guard ─────────────────────────────────────────────────────────────────────────
 
 
+@pytest.mark.real_hostmem
 def test_hostmem_parses_the_real_formats():
     from yunshu_verify import hostmem
 
@@ -1168,6 +1169,7 @@ def test_declp_point_short_of_its_length_is_not_run_never_a_pass():
     ]  # a point neither arm measured is not an agreement
 
 
+@pytest.mark.real_hostmem
 def test_stale_swap_on_an_idle_host_is_recorded_not_a_stop_but_active_swapping_is():
     from yunshu_verify import hostmem
 
