@@ -5,7 +5,7 @@ covers = ["setting:YUNSHU_APC_DISK=*", "feature:apc_prefix_cache@batch"]
 level = "L1"
 kind = "restart_case"
 target = ["server"]
-requires = ["settings_host"]
+requires = ["restart_host"]
 tiers = ["merge", "release", "bringup"]
 est_s = 120
 env = {VERIFY_OWN_SERVER = "1"}
@@ -26,7 +26,7 @@ covers = ["feature:apc_prefix_cache@batch"]
 level = "L1"
 kind = "restart_case"
 target = ["server"]
-requires = ["settings_host"]
+requires = ["restart_host"]
 tiers = ["merge", "release", "bringup"]
 est_s = 120
 env = {VERIFY_OWN_SERVER = "1"}
@@ -45,7 +45,7 @@ covers = ["feature:apc_prefix_cache@batch"]
 level = "L1"
 kind = "restart_case"
 target = ["server"]
-requires = ["settings_host"]
+requires = ["restart_host"]
 tiers = ["merge", "release", "bringup"]
 est_s = 300
 env = {VERIFY_OWN_SERVER = "1"}

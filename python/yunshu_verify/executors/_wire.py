@@ -193,6 +193,7 @@ def timed_stream(
     first = last = None
     tokens: list[str] = []
     text: list[str] = []
+    stamps: list[tuple[float, int]] = []  # (monotonic arrival time, tokens so far) of every chunk that carried tokens
     usage: dict = {}
     xobj = None
     with client.stream("POST", "/v1/chat/completions", json=body) as r:
@@ -212,6 +213,7 @@ def timed_stream(
                 if got or (ch.get("delta") or {}).get("content"):
                     last = time.monotonic()
                     first = first or last
+                    stamps.append((last, len(tokens) + len(got)))
                 tokens += got
                 text.append((ch.get("delta") or {}).get("content") or "")
     if first is None or last is None:
@@ -221,6 +223,8 @@ def timed_stream(
     )
     return {
         "ttft_s": first - t0,
+        "t0": t0,
+        "stamps": stamps,
         "decode_tps": dec,
         "tokens": tokens,
         "text": "".join(text),

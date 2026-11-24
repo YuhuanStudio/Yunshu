@@ -23,7 +23,7 @@ engine = "VLM"
 family = "qwen3_5"
 devices = ["m5"]
 dir = "Jundot/Qwen3.8-27B-oQ4e-mtp"
-traits = ["chat", "vision", "video", "parallel_tools", "mtp_weights", "image_apc", "dflash", "nax_prefill", "apc_host"]  # mtp_weights: the head is in the checkpoint (YUNSHU_DRAFT=mtp forces it); mtp_head is for entries whose DEFAULT drafting is the head
+traits = ["chat", "vision", "video", "parallel_tools", "mtp_weights", "image_apc", "dflash", "nax_prefill", "apc_host", "restart_host"]  # mtp_weights: the head is in the checkpoint (YUNSHU_DRAFT=mtp forces it); mtp_head is for entries whose DEFAULT drafting is the head
 nightly = true
 mem_gb = 46  # measured verify-job peak 42.8 GB against the size-formula reservation 27; ceil(peak + 3)
 note = "first fully tuned model; MTP head and DFlash2 drafter"
@@ -87,7 +87,7 @@ engine = "VLM"
 family = "qwen3_5"
 devices = ["m3", "m5"]
 dir = "Qwen3.5-0.8B-MLX-bf16"
-traits = ["chat", "vision", "settings_host", "multi_host", "image_apc", "apc_host"]  # multi_host: serves the multi-model session cells (with the 3B as the second model); settings_host: the model the per-setting engagement cells restart (small, loads in seconds)
+traits = ["chat", "vision", "settings_host", "restart_host", "multi_host", "image_apc", "apc_host"]  # multi_host: serves the multi-model session cells (with the 3B as the second model); settings_host: the model the per-setting engagement cells restart (small, loads in seconds)
 mem_gb_long = 36  # measured peak 30.7 GB at 128K (ab long-speed, 2026-11-16) plus margin
 
 [[model]]
@@ -144,7 +144,7 @@ engine = "VLM"
 family = "gemma4"
 devices = ["m5"]
 dir = "gemma-4-e4b-it-bf16"
-traits = ["chat", "vision", "gemma4_assistant", "settings_host", "generic_host"]  # settings_host: the generic-layer host of the per-setting engagement cells (F24)  # config.json carries a vision_config (Gemma4ForConditionalGeneration): images are served, so the !vision cells do not apply
+traits = ["chat", "vision", "gemma4_assistant", "settings_host", "restart_host", "generic_host"]  # settings_host: the generic-layer host of the per-setting engagement cells (F24)  # config.json carries a vision_config (Gemma4ForConditionalGeneration): images are served, so the !vision cells do not apply
 
 [[model]]
 id = "gemma-4-e2b-it-4bit"
@@ -215,7 +215,7 @@ engine = "VLM"
 family = "qwen4_exp"
 devices = ["m5"]
 dir = "Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp"
-traits = ["chat", "vision", "parallel_tools", "ple_prepare", "flash_next", "expert_stream", "wired_big", "apc_host"]
+traits = ["chat", "vision", "parallel_tools", "ple_prepare", "flash_next", "expert_stream", "wired_big", "apc_host", "restart_host"]
 nightly = true
 note = "default Flash-Next checkpoint (77 GB, PLE read from SSD); oQ3e / oQ4e are supported alternatives"
 

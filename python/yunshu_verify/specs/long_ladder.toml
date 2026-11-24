@@ -18,3 +18,16 @@ rungs = [65536, 131072, 262144, 524288, 1048576]
 # (0 = no rung is judged); the 27B failed at 262144 (it recalls at 131072 on every run). Yunshu answers the same wrong family as stock.
 # Qwen3.5-2B: stock was wrong at 65536, 131072 and 262144 (it answers the shelf number; gpuq 1123-023823-00-rel10-stock-recall-2b), ceiling 0.
 recall_ceiling = {"qwen3.8-flash-next-oq2.5e-mtp" = 0, "qwen3.8-27b-oq4e-mtp" = 131072, "qwen3.5-2b-mlx-bf16" = 0}
+
+# The 262K repeat alone on a fresh server (b41): the cold request and its repeat at the model's native window with nothing retained from smaller rungs.
+[cell.long_repeat_262k]
+covers = ["feature:idle_memory_return@batch"]
+level = "L2"
+kind = "long_ladder"
+target = ["server"]
+requires = ["chat"]
+tiers = ["release", "bringup"]
+timing = true
+est_s = 900
+rungs = [262144]
+recall_ceiling = {"qwen3.8-flash-next-oq2.5e-mtp" = 0, "qwen3.8-27b-oq4e-mtp" = 131072, "qwen3.5-2b-mlx-bf16" = 0}

@@ -15,7 +15,10 @@ number honest:
 ``mode = "ttft"``: for each size in ``tokens`` (a token target: the notes are fitted to it with the served model's own count,
 ``/v1/messages/count_tokens``, and the size is labelled with the measured count, ``32k``), cold TTFT then warm TTFT. The older
 ``facts`` form (a number of reference facts) is kept for the cells that name it. ``mode = "decode"``: decode tokens/s of one long generation. ``mode = "concurrent"``: ``n`` streams at once,
-total tokens per second of wall time next to the solo rate.
+total tokens per second of wall time next to the solo rate. ``mode = "interleave"``: prefill against decode under concurrent load
+(``decoders`` long generations run; a short probe request, then a ``long_tokens`` cold prompt arrive while they decode; a
+fair-split phase ends one of ``n`` equal streams early): the probe's TTFT and the long prompt's TTFT against their solo values,
+the longest silence of any decoding stream while the long prompt prefills, and each remaining stream's rate before and after a peer ends.
 
     [cell.speed_ttft]
     kind = "speed"
@@ -39,7 +42,7 @@ from . import Ctx, Fail, Outcome, register
 from . import _wire as w
 from .identity import facts, notes_text
 
-MODES = ("ttft", "decode", "concurrent", "followup")
+MODES = ("ttft", "decode", "concurrent", "followup", "interleave")
 DEFAULT_NOISE = 0.10
 COUNT_PROMPT = "Count upward from 1, writing each number followed by a space, and keep counting without stopping."
 
@@ -431,6 +434,156 @@ def _concurrent(cell: Cell, ctx: Ctx) -> Outcome:
     )
 
 
+long_reply_prompt = "Write a very long, detailed story, at least five thousand words, about a journey across a continent. Describe every day of it. Do not stop early."
+
+
+def _rate(stamps: list[tuple[float, int]], a: float, b: float) -> float | None:
+    """Tokens per second a stream delivered between monotonic times ``a`` and ``b`` (None: no sample on both sides)."""
+    if b <= a:
+        return None
+    before = [x for x in stamps if x[0] <= a]
+    after = [x for x in stamps if x[0] >= b]
+    if not before or not after:
+        return None
+    (ta, na), (tb, nb) = before[-1], after[0]
+    return (nb - na) / (tb - ta) if tb > ta else None
+
+
+def _max_gap(stamps: list[tuple[float, int]], a: float, b: float) -> float:
+    """The longest silence of a stream that overlaps the window [a, b]."""
+    ts = [x[0] for x in stamps]
+    gaps = [y - x for x, y in zip(ts, ts[1:], strict=False) if y > a and x < b]
+    return max(gaps, default=0.0)
+
+
+def _interleave(cell: Cell, ctx: Ctx) -> Outcome:
+    """Prefill interleaving under decode load: no new request waits behind a whole decode, a long prefill does not freeze the
+    decoding streams, and the streams share the decode speed evenly and recover it when a peer ends."""
+    p = cell.params
+    nd, dtok = int(p.get("decoders", 7)), int(p.get("decode_tokens", 600))
+    long_t, probe_t = int(p.get("long_tokens", 16384)), int(p.get("probe_tokens", 256))
+    m, client = ctx.vars["model"], ctx.client
+    count = _counter(ctx)
+    long_text = sized_notes(count, {"tokens": [long_t]})[0][2]
+    probe_text = sized_notes(count, {"tokens": [probe_t]})[0][2]
+
+    def nonce(text: str) -> str:
+        return f"[session {uuid.uuid4().hex[:12]}] {text}"
+
+    w.timed_stream(client, m, COUNT_PROMPT, 16)  # warm-up, discarded
+    solo_probe = statistics.median(
+        w.timed_stream(client, m, nonce(probe_text), 8)["ttft_s"] for _ in range(3)
+    )
+    solo_long = w.timed_stream(client, m, nonce(long_text), 8)["ttft_s"]
+    metrics = [
+        metric("probe_ttft_solo_s", [solo_probe], "s", 0.0, probe_t),
+        metric("long_ttft_solo_s", [solo_long], "s", 0.0, long_t),
+    ]
+    evidence: dict = {"decoders": nd, "decode_tokens": dtok}
+    bad: list[str] = []
+    notes: list[str] = []
+    settle = float(p.get("settle_s", 3.0))
+    with cf.ThreadPoolExecutor(max_workers=nd + 4) as pool:
+        t_start = time.monotonic()
+        dec = [
+            pool.submit(w.timed_stream, client, m, nonce(long_reply_prompt), dtok)
+            for _ in range(nd)
+        ]
+        time.sleep(settle)
+        probes = []
+        for _ in range(3):
+            probes.append(w.timed_stream(client, m, nonce(probe_text), 8)["ttft_s"])
+        t_long = time.monotonic()
+        long_r = pool.submit(w.timed_stream, client, m, nonce(long_text), 8).result()
+        t_long_first = long_r["t0"] + long_r["ttft_s"]
+        done = [f.result() for f in dec]
+    loaded_probe = statistics.median(probes)
+    metrics += [
+        metric("probe_ttft_loaded_s", probes, "s", noise(probes), probe_t),
+        metric("probe_ttft_ratio", [loaded_probe / solo_probe], "x", 0.0),
+        metric("long_ttft_loaded_s", [long_r["ttft_s"]], "s", 0.0, long_t),
+        metric("long_ttft_ratio", [long_r["ttft_s"] / solo_long], "x", 0.0),
+    ]
+    still = [d for d in done if d["stamps"] and d["stamps"][-1][0] > t_long_first]
+    if len(still) < nd:
+        notes.append(
+            f"{nd - len(still)} of {nd} decoders ended before the long prompt's first token (raise decode_tokens): the gap is not measured on them"
+        )
+    if still:
+        gaps = [_max_gap(d["stamps"], t_long, t_long_first) for d in still]
+        before = [_rate(d["stamps"], t_start + settle, t_long) for d in still]
+        during = [_rate(d["stamps"], t_long, t_long_first) for d in still]
+        metrics.append(metric("decoder_max_gap_during_long_prefill_s", [max(gaps)], "s", 0.0))
+        for name, vals in (("decoder_tps_before_long", before), ("decoder_tps_during_long", during)):
+            got = [v for v in vals if v is not None]
+            if got:
+                metrics.append(metric(name, got, "tok/s", noise(got)))
+    evidence["probe_ttft_loaded_s"] = [round(x, 3) for x in probes]
+    for key, limit_name in (("probe_ttft_ratio", "max_probe_ttft_ratio"), ("decoder_max_gap_during_long_prefill_s", "max_gap_s")):
+        limit = p.get(limit_name)
+        value = next((r["value"] for r in metrics if r["name"] == key), None)
+        if limit is not None and value is not None and value > float(limit):
+            bad.append(f"{key} {value} is above {limit_name} {limit}")
+    # fair split and recovery: n equal streams, one of them ends early
+    n_fair, short_n = int(p.get("fair_streams", 8)), int(p.get("fair_short_tokens", 80))
+    ftok = int(p.get("fair_tokens", 300))
+    with cf.ThreadPoolExecutor(max_workers=n_fair) as pool:
+        futs = [
+            pool.submit(
+                w.timed_stream, client, m, nonce(long_reply_prompt), short_n if i == 0 else ftok
+            )
+            for i in range(n_fair)
+        ]
+        fair = [f.result() for f in futs]
+    ends = fair[0]["stamps"][-1][0]
+    rest = fair[1:]
+    spreads = [r["decode_tps"] for r in rest]
+    span = float(p.get("recovery_window_s", 3.0))
+    pre = [_rate(r["stamps"], ends - span, ends) for r in rest]
+    post = [_rate(r["stamps"], ends, ends + span) for r in rest]
+    pre_ok = [x for x in pre if x is not None]
+    post_ok = [x for x in post if x is not None]
+    if pre_ok and post_ok:
+        gain = statistics.mean(post_ok) / statistics.mean(pre_ok)
+        metrics += [
+            metric("fair_tps_before_peer_ends", pre_ok, "tok/s", noise(pre_ok)),
+            metric("fair_tps_after_peer_ends", post_ok, "tok/s", noise(post_ok)),
+            metric("fair_recovery_ratio", [gain], "x", 0.0),
+        ]
+    else:
+        notes.append("fair phase: the surviving streams ended inside the recovery window (raise fair_tokens)")
+    if spreads:
+        metrics.append(metric("fair_per_stream_tps", spreads, "tok/s", noise(spreads)))
+        metrics.append(metric("fair_min_over_median", [min(spreads) / statistics.median(spreads)], "x", 0.0))
+    hol = int(p.get("hol_long_tokens", 0))
+    if hol:
+        # head-of-line: a long cold prompt is prefilling when several short prompts arrive together
+        hol_text = sized_notes(count, {"tokens": [hol]})[0][2]
+        short_text = sized_notes(count, {"tokens": [int(p.get("hol_short_tokens", 1024))]})[0][2]
+        n_short = int(p.get("hol_shorts", 7))
+        with cf.ThreadPoolExecutor(max_workers=n_short + 1) as pool:
+            long_f = pool.submit(w.timed_stream, client, m, nonce(hol_text), 8)
+            time.sleep(float(p.get("hol_delay_s", 5.0)))
+            t_in = time.monotonic()
+            shorts = [pool.submit(w.timed_stream, client, m, nonce(short_text), 8) for _ in range(n_short)]
+            waits = [f.result()["ttft_s"] for f in shorts]
+            long_r2 = long_f.result()
+        t_long_end = long_r2["t0"] + long_r2["ttft_s"]
+        metrics += [
+            metric("hol_short_ttft_max_s", [max(waits)], "s", 0.0),
+            metric("hol_short_ttft_median_s", waits, "s", noise(waits)),
+            metric("hol_long_ttft_s", [long_r2["ttft_s"]], "s", 0.0, hol),
+        ]
+        evidence["hol_shorts_arrived_before_long_first_token"] = t_in < t_long_end
+        evidence["hol_short_ttft_s"] = sorted(round(x, 2) for x in waits)
+        limit = p.get("max_hol_short_ttft_s")
+        if limit is not None and max(waits) > float(limit):
+            bad.append(f"hol_short_ttft_max_s {max(waits):.2f} is above max_hol_short_ttft_s {limit}")
+    if bad:
+        raise Fail("; ".join(bad))
+    return Outcome(metrics=metrics, evidence={**evidence, "notes": notes})
+
+
 def _verdict(
     bad: list[str],
     noisy: list[str],
@@ -458,6 +611,7 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
         "decode": _decode,
         "concurrent": _concurrent,
         "followup": _followup,
+        "interleave": _interleave,
     }[cell.params["mode"]](cell, ctx)
 
 

@@ -78,7 +78,15 @@ MODEL_ONLY |= {
     if c.kind in ("modality", "chat_contract", "memory_ladder")
 }
 # long context (64K-1M rungs), the mixed-load soak and the tool session need a real engine's memory, cache and recall
-MODEL_ONLY |= {"long_ladder_64k_1m", "soak_mixed", "agent_session_read"}
+MODEL_ONLY |= {
+    "long_ladder_64k_1m",
+    "long_repeat_262k",
+    "soak_mixed",
+    "agent_session_read",
+    "speed_interleave",
+    "speed_interleave_128k",
+    "speed_followup_turn2",
+}
 # the client SDK opens a real websocket to the served port, which a TestClient does not have (tests/unit/test_ws_transport.py drives it over a real socket)
 MODEL_ONLY.add("stream_client_chat")
 # the scripted engine cannot emit a forced or serial tool call, nor the SDK tool / schema / logprob answers: a model session does

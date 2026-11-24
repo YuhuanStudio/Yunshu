@@ -58,3 +58,63 @@ mode = "concurrent"
 n = 8
 max_tokens = 128
 min_tokens = 96
+
+# Prefill against decode under load (MODV2 b41): 7 long generations run; a short probe, then a long cold prompt, arrive. Reports the probe's and the long
+# prompt's TTFT against solo, the longest silence of any decoding stream while the long prompt prefills, and the fair split plus recovery when a peer of 8
+# equal streams ends. Release and bringup only (a 16K cold prefill under 7 decoders is a minute on the 27B).
+[cell.speed_interleave]
+covers = ["route:POST /v1/chat/completions"]
+level = "L2"
+kind = "speed"
+target = ["server"]
+requires = ["chat"]
+tiers = ["release", "bringup"]
+est_s = 400
+timing = true
+mode = "interleave"
+decoders = 7
+decode_tokens = 1600
+long_tokens = 16384
+probe_tokens = 256
+hol_long_tokens = 32768
+# guards from the 27B run 2026-11-25 (probe ratio 1.5, longest silence 1.1-1.5 s, shorts under a 32K prefill 8.2 s max): about 2x the measured value
+max_probe_ttft_ratio = 3.0
+max_gap_s = 4.0
+max_hol_short_ttft_s = 16.0
+
+# The same under a 128K cold prefill (the head-of-line case: 7 short prompts arrive while it prefills); release only, a cold 128K prefill is minutes
+[cell.speed_interleave_128k]
+covers = ["route:POST /v1/chat/completions"]
+level = "L2"
+kind = "speed"
+target = ["server"]
+requires = ["chat"]
+tiers = ["release", "bringup"]
+est_s = 900
+timing = true
+mode = "interleave"
+decoders = 1
+decode_tokens = 200
+long_tokens = 4096
+probe_tokens = 256
+fair_streams = 2
+fair_tokens = 100
+fair_short_tokens = 60
+hol_long_tokens = 131072
+max_hol_short_ttft_s = 16.0  # 8.2 s measured on the 27B (7 shorts of 1K under a 128K cold prefill; the 11-04 run waited 207-243 s)
+
+# Turn 2 of a conversation after the user has "thought" for 12 s (the next-turn rehearsal's idle time): the follow-up must hit the cache the reply left.
+[cell.speed_followup_turn2]
+covers = ["route:POST /v1/chat/completions"]
+level = "L2"
+kind = "speed"
+target = ["server"]
+requires = ["chat"]
+tiers = ["release", "bringup"]
+est_s = 400
+timing = true
+mode = "followup"
+tokens = [32768]
+think_s = 12
+reps = 3
+max_noise = 1.0

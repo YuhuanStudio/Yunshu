@@ -326,7 +326,17 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
         warm = stream(ctx, body, timeout)
         verdict_warm = verdict(warm)
         if verdict_warm != "ok":
-            bad.append(f"rung {rung}: repeat request {verdict_warm}")
+            shown = json.dumps(warm["err"]) if warm["err"] is not None else warm["text"]
+            log_tail, _ = ml.read_log(ctx) if hasattr(ml, "read_log") else ("", 0)
+            row["repeat_refusal"] = {
+                "error": shown[:600],
+                "server_log": [
+                    ln[:300]
+                    for ln in log_tail.splitlines()
+                    if re.search(r"admission|held|holder|refus|memory", ln, re.I)
+                ][-30:],
+            }
+            bad.append(f"rung {rung}: repeat request {verdict_warm}: {shown[:200]}")
             evidence["rungs"][rung] = row
             if warm["status"] is None:
                 stop = True
