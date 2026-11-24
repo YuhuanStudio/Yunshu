@@ -24,6 +24,8 @@ import tarfile
 import tomllib
 from html import escape
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = "wheels.json"
@@ -395,7 +397,7 @@ def main() -> None:
     ap.add_argument("cmd", choices=["build", "yunshu", "check"])
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument(
-        "--work", type=Path, default=Path("/Volumes/P5Plus/yunshu-build/pkg")
+        "--work", type=Path, default=host.BUILD_ROOT / "pkg"
     )
     ap.add_argument("--only", action="append", default=None)
     a = ap.parse_args()

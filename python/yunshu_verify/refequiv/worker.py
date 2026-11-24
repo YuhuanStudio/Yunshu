@@ -126,8 +126,8 @@ class Probe:
         self.prefill_nth = 1  # the prefill step (counted from the capture request's first) whose dispatches are captured
         self.captured: dict[str, str] = {}
         self.counts: Counter = Counter()
-        self.miss_calls = lambda: (
-            0
+        self.miss_calls = (
+            lambda: 0
         )  # expert-stream loads that issue copies so far: arena loads + staged stacks with a missing expert (set by run(); 0 for a resident model)
         self.stack_misses = lambda: 0
         self.host_us: list[float] = []
@@ -292,9 +292,12 @@ async def run(args) -> int:
     except (ImportError, AttributeError):
         pass
     probe.stack_misses = lambda: stack_misses[0]
-    probe.miss_calls = lambda: stack_misses[0] + sum(
-        int(a.t.get("miss_calls", 0))
-        for a in (getattr(engine, "_estream_arenas", None) or [])
+    probe.miss_calls = lambda: (
+        stack_misses[0]
+        + sum(
+            int(a.t.get("miss_calls", 0))
+            for a in (getattr(engine, "_estream_arenas", None) or [])
+        )
     )
     probe.install()
 

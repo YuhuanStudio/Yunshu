@@ -1001,7 +1001,8 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
         settings["cells"] = ",".join(cells)
         return refcache.key(
             model_identity=abkld.checkpoint_identity(self.model_dir),
-            main_sha=refcache.tree_id(self.base.path) or self.base.commit,  # by serving tree: a docs-only commit is a hit
+            main_sha=refcache.tree_id(self.base.path)
+            or self.base.commit,  # by serving tree: a docs-only commit is a hit
             device=refcache.device_class(),
             prompt_set_sha=hashlib.sha256(params.encode()).hexdigest(),
             settings=settings,

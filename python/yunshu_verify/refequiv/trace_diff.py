@@ -111,11 +111,15 @@ def diff_streamed(
         if misses is not None:
             res["misses"] = {"base": misses[0], "cand": misses[1]}
     elif misses is None:
-        res["copies_explained"] = None  # an old worker record without the load count and no control: nothing proves the copies
+        res["copies_explained"] = (
+            None  # an old worker record without the load count and no control: nothing proves the copies
+        )
         ok = False
     else:
         mb, mc = misses
-        ok = cb * mc == cc * mb and (mb > 0 or cb == 0) and (mc > 0 or cc == 0)  # a copy with no load behind it is never explained
+        ok = (
+            cb * mc == cc * mb and (mb > 0 or cb == 0) and (mc > 0 or cc == 0)
+        )  # a copy with no load behind it is never explained
         res["copies_explained"] = ok
         res["misses"] = {"base": mb, "cand": mc}
     if not ok:
@@ -124,13 +128,19 @@ def diff_streamed(
 
 
 def describe(d: dict, label: str) -> str:
-    if d.get("copies_explained") is False or (d.get("ignored") and d.get("copies_explained") is None):
+    if d.get("copies_explained") is False or (
+        d.get("ignored") and d.get("copies_explained") is None
+    ):
         if d.get("copies_allowed"):
             return f"{label}: g1_copy count {d['ignored']['cand']} is outside what two processes of the base tree did {d['copies_allowed']}: a copy was added or removed"
         return f"{label}: slot-fill copies NOT explained by arena loads (copies {d.get('ignored')}, loads {d.get('misses')}): a copy was added or removed"
     if d["equal"]:
         ign = d.get("ignored")
-        extra = f" (streamed prefill: slot-fill copies dropped, base {ign['base']} cand {ign['cand']}, arena loads {d.get('misses')})" if ign else ""
+        extra = (
+            f" (streamed prefill: slot-fill copies dropped, base {ign['base']} cand {ign['cand']}, arena loads {d.get('misses')})"
+            if ign
+            else ""
+        )
         return f"{label}: identical, {d['count_base']} dispatches{extra}"
     parts = [
         f"{label}: DIFFERENT, {d['count_base']} base vs {d['count_cand']} cand dispatches, first difference at #{d['first_index']}"

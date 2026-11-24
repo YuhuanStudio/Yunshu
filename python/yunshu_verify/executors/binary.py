@@ -89,7 +89,9 @@ def validate(gen, where: str) -> None:
             isinstance(cols, list)
             and 1 <= len(cols) <= 8
             and all(
-                isinstance(c, list) and len(c) == 3 and all(isinstance(v, int) and 0 <= v <= 255 for v in c)
+                isinstance(c, list)
+                and len(c) == 3
+                and all(isinstance(v, int) and 0 <= v <= 255 for v in c)
                 for c in cols
             )
         ):
@@ -101,7 +103,9 @@ def validate(gen, where: str) -> None:
         for side in ("width", "height"):
             v = gen.get(side, 256)
             if not (isinstance(v, int) and not isinstance(v, bool) and 64 <= v <= 1024):
-                raise ValueError(f"{where}: gen.{side} must be an integer in [64, 1024]")
+                raise ValueError(
+                    f"{where}: gen.{side} must be an integer in [64, 1024]"
+                )
     elif gen["kind"] == "bytes":
         h = gen.get("hex")
         if not isinstance(h, str) or len(h) % 2 or len(h) // 2 > MAX_BYTES:
@@ -141,7 +145,13 @@ def build(gen: dict) -> bytes:
     return bytes.fromhex(gen["hex"])
 
 
-def _mp4(colours: list[tuple[int, int, int]], seconds: float, fps: int, width: int, height: int) -> bytes:
+def _mp4(
+    colours: list[tuple[int, int, int]],
+    seconds: float,
+    fps: int,
+    width: int,
+    height: int,
+) -> bytes:
     """A silent MP4 (mp4v) whose whole frame shows each colour in turn for ``seconds``: a clip whose content the
     answer to "which colours, in what order" depends on."""
     import tempfile
@@ -152,7 +162,9 @@ def _mp4(colours: list[tuple[int, int, int]], seconds: float, fps: int, width: i
 
     with tempfile.TemporaryDirectory(prefix="verify-mp4-") as d:
         out = Path(d) / "c.mp4"
-        w = cv2.VideoWriter(str(out), cv2.VideoWriter_fourcc(*"mp4v"), float(fps), (width, height))
+        w = cv2.VideoWriter(
+            str(out), cv2.VideoWriter_fourcc(*"mp4v"), float(fps), (width, height)
+        )
         if not w.isOpened():
             raise RuntimeError("OpenCV cannot write an mp4v video here")
         for r, g, b in colours:

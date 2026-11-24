@@ -59,7 +59,9 @@ def wait_until(
     t0 = time.monotonic()
     while time.monotonic() - t0 < timeout:
         if proc is not None and proc.poll() is not None:
-            raise ServerNotReadyError(f"{what} exited rc={proc.returncode} during startup")
+            raise ServerNotReadyError(
+                f"{what} exited rc={proc.returncode} during startup"
+            )
         try:
             if check():
                 return time.monotonic() - t0

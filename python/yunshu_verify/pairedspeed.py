@@ -1276,7 +1276,9 @@ def run_pairs(
         if w.name in run.failed:
             row = {**row, "verdict": "invalid", "why": run.failed[w.name]}
             if w.name in run.na:
-                row["na"] = True  # not applicable to this model: listed, never INCONCLUSIVE
+                row["na"] = (
+                    True  # not applicable to this model: listed, never INCONCLUSIVE
+                )
         row["stopped"] = run.stopped.get(w.name, "")
         wb, wc = run.wall[w.name]["base"], run.wall[w.name]["cand"]
         if wb and wc:

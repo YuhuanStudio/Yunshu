@@ -21,7 +21,7 @@ extracted letter for ``letter``); no reply text is stored.
     [cell.quality_mmlu_pro]
     kind = "quality_eval"
     scoring = "letter"
-    dataset = {name = "mmlu_pro", paths = ["/Volumes/P5Plus/datasets/mmlu_pro/mmlu_pro_test.jsonl", "reference/omlx/omlx/eval/data/mmlu_pro_test.jsonl"], items = 100}
+    dataset = {name = "mmlu_pro", paths = ["{datasets}/mmlu_pro/mmlu_pro_test.jsonl", "reference/omlx/omlx/eval/data/mmlu_pro_test.jsonl"], items = 100}
     threshold = {min_accuracy = 0.75, source = "measurement 2026-10-03: ..."}
 """
 
@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from .. import REPO_ROOT
+from .. import paths as host_paths
 from ..spec import Cell
 from . import Ctx, Outcome, register
 from . import _wire as w
@@ -135,7 +136,7 @@ def _find(paths: list[str]) -> Path:
     """The first readable file of ``paths``; relative paths are tried in this tree, then in the main checkout."""
     tried = []
     for raw in paths:
-        p = Path(raw)
+        p = Path(raw.replace("{datasets}", str(host_paths.DATASETS)))
         cands = [p] if p.is_absolute() else [REPO_ROOT / p, _main_checkout() / p]
         for c in cands:
             tried.append(str(c))

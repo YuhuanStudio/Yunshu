@@ -8,11 +8,13 @@ import json
 import runpy
 import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 
-ART = Path("/Volumes/P5Plus/yunshu-build/codex/m3compat2")
+ART = host.CODEX_DIR / "m3compat2"
 ROOT = Path(__file__).resolve().parents[2]
-MODEL = "/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp"
-DRAFT = "/Volumes/P5Plus/models/incoai/Qwen3.8-27B-DFlash2"
+MODEL = host.FLAGSHIP_MODEL
+DRAFT = host.FLAGSHIP_DRAFT
 
 
 def server(args):
@@ -125,7 +127,7 @@ def arm(args):
         ]
         kw["env"].update(
             TMPDIR=str(ART / "scratch"),
-            UV_CACHE_DIR="/Volumes/P5Plus/yunshu-test-cache/uv",
+            UV_CACHE_DIR=str(host.TEST_CACHE / "uv"),
         )
         return original_popen(cmd, **kw)
 

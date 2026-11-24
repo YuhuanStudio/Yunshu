@@ -11,9 +11,11 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 
-BUILD = "/Volumes/P5Plus/yunshu-build"
-MODEL_ROOTS = ("/Volumes/P5Plus/models", "/Volumes/Micron/models")
+BUILD = str(host.BUILD_ROOT)
+MODEL_ROOTS = host.MODEL_ROOTS
 # The M3 is the user's laptop: only these small correctness checkpoints may be copied
 # there (user 2026-10-06: "不要傳一堆模型 也不要污染我的筆電與空間"). Anything else fails
 # the job before any transfer; extend this list deliberately, never per job.
@@ -136,9 +138,9 @@ def user_idle_s(env, run=subprocess.run):
 
 def config(env):
     return (
-        env.get("M3_HOST", "yuhuan@192.168.50.55"),
+        env.get("M3_HOST", host.M3_HOST),
         env.get("M3_KEY", str(Path.home() / ".ssh/yunshu_m3")),
-        env.get("M3_REPO", "/Users/yuhuan/Documents/YuhuanStudio/Yunshu"),
+        env.get("M3_REPO", host.M3_REPO),
     )
 
 

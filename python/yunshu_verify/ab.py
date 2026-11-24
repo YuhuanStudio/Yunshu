@@ -616,7 +616,9 @@ def spec_cell_gate(
             [f"spec-off arm drafted {drafted} tokens (must be 0)"] if drafted else []
         ), nums
     if not drafted or not accepted:
-        if tiny:  # a random head accepts nothing: reported, never a failure of the tiny tier
+        if (
+            tiny
+        ):  # a random head accepts nothing: reported, never a failure of the tiny tier
             return [], {**nums, "not_applicable": tiny_no_accept_reason}
         return [
             f"the drafter was engaged but never drafted/accepted in this cell (drafted {drafted}, accepted {accepted}): spec on == spec off compared plain rows"

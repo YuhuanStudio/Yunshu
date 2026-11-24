@@ -29,9 +29,11 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 
-CODEX = Path("/Volumes/P5Plus/yunshu-build/codex")
-JOBS = Path("/Volumes/P5Plus/yunshu-gpuq/jobs")
+CODEX = host.CODEX_DIR
+JOBS = Path(host.GPUQ_DIR_DEFAULT) / "jobs"
 STAMP_RE = re.compile(r"<!-- auto:stamp (\d+) -->")
 READY_RE = re.compile(r"READY TO MERGE\s+([0-9a-f]{7,40})")
 SKIP_BRANCHES = {"main"}

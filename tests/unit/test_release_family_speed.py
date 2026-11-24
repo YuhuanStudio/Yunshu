@@ -72,5 +72,7 @@ def test_gate_has_flashnext_and_generic_speed_rows():
     assert '"flashnext|M_FLASHNEXT|' in gate and '"gemma4-e2b|M_GEMMA_E2B|' in gate
     assert re.search(r"flashnext\) family_speed \$label \$mpath identity stock", gate)
     assert re.search(r"gemma4-e2b\) family_speed \$label \$mpath stock", gate)
-    assert "Flash-Next-oQ2.5e-mtp" in gate and "gemma-4-e2b" in gate
+    paths = (REPO / "python/yunshu_verify/paths.py").read_text()
+    assert "$YVP_M_FLASHNEXT" in gate and "$YVP_M_GEMMA_E2B" in gate
+    assert "Flash-Next-oQ2.5e-mtp" in paths and "gemma-4-e2b" in paths
     assert "check_stock_speed.py" in gate

@@ -1,4 +1,4 @@
-# Tiny Flash-Next, PLE tables stored as 8-bit (Q4R-2), built by `python -m yunshu_verify.tinyckpt build flashnext_pleq8` onto /Volumes/Micron/models/tiny/flashnext_pleq8. T1 cost 0 and 1 cells only.
+# Tiny Flash-Next, PLE tables stored as 8-bit (Q4R-2), built by `python -m yunshu_verify.tinyckpt build flashnext_pleq8` onto <secondary models dir>/tiny/flashnext_pleq8. T1 cost 0 and 1 cells only.
 [[model]]
 id = "tiny-flashnext_pleq8"
 name = "tiny Flash-Next, PLE tables stored as 8-bit (Q4R-2) (random weights, 8 layers)"

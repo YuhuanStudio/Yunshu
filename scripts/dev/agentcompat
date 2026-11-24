@@ -1,3 +1,4 @@
 #!/bin/sh
 # One fail-closed verdict for the latest agent CLIs + SDK shapes against this commit (docs/guides/AGENT_COMPAT.md).
-exec "${AGENTCOMPAT_PYTHON:-/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python}" "$(dirname "$0")/../research/agent_compat/agentcompat.py" "$@"
+eval "$(python3 "$(cd "$(dirname "$0")" && pwd)/../../python/yunshu_verify/paths.py" --sh)"   # machine paths: one source, python/yunshu_verify/paths.py
+exec "${AGENTCOMPAT_PYTHON:-$YVP_PYTHON}" "$(dirname "$0")/../research/agent_compat/agentcompat.py" "$@"

@@ -54,7 +54,9 @@ def validate(cell: Cell) -> None:
         and all(isinstance(c, str) and re.fullmatch(r"M\d", c) for c in p["chips"])
     ):
         raise ValueError('chips is a non-empty list like ["M3"]')
-    if "settle_s" in p and not (isinstance(p["settle_s"], (int, float)) and 0 < p["settle_s"] <= 600):
+    if "settle_s" in p and not (
+        isinstance(p["settle_s"], (int, float)) and 0 < p["settle_s"] <= 600
+    ):
         raise ValueError("settle_s is a number of seconds in (0, 600]")
     if not all(isinstance(r.get("expect_status", 200), int) for r in p["request"]):
         raise ValueError("expect_status is an integer")
@@ -126,7 +128,9 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
                     if line.startswith("data:"):
                         break  # first token out: the connection closes with the block
                 else:
-                    raise Fail(f"{r['method']} {r['path']}: the stream ended before a data line")
+                    raise Fail(
+                        f"{r['method']} {r['path']}: the stream ended before a data line"
+                    )
             return
         resp = ctx.client.request(r["method"], r["path"], **kw)
         if resp.status_code != int(r.get("expect_status", 200)):

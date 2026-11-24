@@ -29,8 +29,8 @@ SOAK_MINUTES=${SOAK_MINUTES:-30}
 MMLU_BASELINE=${MMLU_BASELINE:-249}        # 27B MMLU-Pro 300 b8, 2026-09-29 (ragged default)
 MMLU_TOLERANCE=${MMLU_TOLERANCE:-3}
 # families that only the Flash-Next / generic layers serve: speed rows against stock mlx-vlm (checkpoints may be overridden)
-M_FLASHNEXT=${M_FLASHNEXT:-/Volumes/Micron/models/Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp}
-M_GEMMA_E2B=${M_GEMMA_E2B:-/Volumes/P5Plus/models/gemma-4-e2b-it-4bit}
+M_FLASHNEXT=${M_FLASHNEXT:-$YVP_M_FLASHNEXT}
+M_GEMMA_E2B=${M_GEMMA_E2B:-$YVP_M_GEMMA_E2B}
 
 mkdir -p $OUT $GATE_ROOT
 OUT=${OUT:A}

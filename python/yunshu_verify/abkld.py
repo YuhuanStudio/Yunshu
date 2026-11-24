@@ -2,7 +2,7 @@
 
 Teacher-forced KL divergence of the base and the candidate against a reference arm: the base source tree with dense fp32 attention
 (``scripts/kldcap``, hooks installed in the served engine of whatever tree its PYTHONPATH names). Capture is one gpuq job per arm
-(the reference in shards), cached under ``/Volumes/Micron/yunshu-kld-cache`` by the engine's source key, the model identity, the arm's
+(the reference in shards), cached under ``paths.KLD_CACHE`` by the engine's source key, the model identity, the arm's
 environment and the corpus, so the base and the reference run once per main commit. The verdict (``kldcap.stage.evaluate``) needs both
 arms inside the measured noise of the reference and fails closed on an incomplete window or a reference that never engaged.
 
@@ -73,7 +73,7 @@ def arms_of(runner, decode: bool) -> tuple[dict, dict, str, int]:
     _, corpus, kstage = _kld_modules()
     steps = STEPS if decode else 0
     manifest = corpus.load_manifest()
-    corpus.load_texts()  # fails closed when the text under /Volumes/P5Plus is missing or altered
+    corpus.load_texts()  # fails closed when the text on the datasets volume is missing or altered
     ident = checkpoint_identity(runner.model_dir)
     base_env = dict(runner.env, **runner.base_env)
     cand_env = dict(runner.env, **runner.cand_env)

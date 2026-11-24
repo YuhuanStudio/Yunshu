@@ -193,7 +193,9 @@ def timed_stream(
     first = last = None
     tokens: list[str] = []
     text: list[str] = []
-    stamps: list[tuple[float, int]] = []  # (monotonic arrival time, tokens so far) of every chunk that carried tokens
+    stamps: list[
+        tuple[float, int]
+    ] = []  # (monotonic arrival time, tokens so far) of every chunk that carried tokens
     usage: dict = {}
     xobj = None
     with client.stream("POST", "/v1/chat/completions", json=body) as r:

@@ -14,10 +14,13 @@ import re
 import shlex
 import subprocess
 import time
+import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 
 REPO = Path(__file__).resolve().parents[2]
-RELEASE_ROOT = Path("/Volumes/P5Plus/yunshu-build/release-check")
+RELEASE_ROOT = host.BUILD_ROOT / "release-check"
 REUSABLE = ("gate", "m3sweep", "agentcompat")
 # Paths that cannot change what the gate / M3 sweep / agentcompat exercise: prose and the unit
 # tests (ci-local reruns those on every commit). User 2026-11-10: a docs edit after a passing
@@ -155,7 +158,7 @@ def main(argv=None):
     sha = subprocess.check_output(
         ["git", "-C", str(REPO), "rev-parse", a.ref + "^{commit}"], text=True
     ).strip()
-    out = a.out or Path("/Volumes/P5Plus/yunshu-build/release-check") / sha
+    out = a.out or host.BUILD_ROOT / "release-check" / sha
     tree = out / "src"
     commands = plan(
         sha, tree, out, f"{a.label_prefix}-{time.time_ns()}", priority=a.priority
@@ -243,8 +246,8 @@ def main(argv=None):
             os.environ,
             GPUQ_OWNER=os.environ.get("GPUQ_OWNER", a.label_prefix),
             VERIFY_LABEL_PREFIX=a.label_prefix,
-            GPUQ_DIR=os.environ.get("GPUQ_DIR", "/Volumes/P5Plus/yunshu-gpuq"),
-            YV_GPUQ="/Users/yuhuan/Documents/YuhuanStudio/Yunshu/scripts/dev/gpuq",
+            GPUQ_DIR=os.environ.get("GPUQ_DIR", host.GPUQ_DIR_DEFAULT),
+            YV_GPUQ=str(Path(host.MAIN_CHECKOUT) / "scripts/dev/gpuq"),
             YV_ROOT=str(out / "verify"),
             YUNSHU_VERIFY_RESULTS=str(out / "verify"),
         )

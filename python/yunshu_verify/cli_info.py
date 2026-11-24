@@ -116,7 +116,13 @@ def cmd_refactor_parity(a) -> int:
     from . import refactor_parity as rp
 
     try:
-        missing, n = rp.check(a.base, a.cand, Path(a.parity), REPO_ROOT, symbols=getattr(a, "symbols", False))
+        missing, n = rp.check(
+            a.base,
+            a.cand,
+            Path(a.parity),
+            REPO_ROOT,
+            symbols=getattr(a, "symbols", False),
+        )
     except rp.ParityError as exc:
         print(f"refactor-parity: {exc}", file=sys.stderr)
         return 2

@@ -16,7 +16,10 @@ import re
 import signal
 import subprocess
 import time
+import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 
 _PY = re.compile(r"(^|/)python[\d.]*$")
 _ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
@@ -24,7 +27,7 @@ _ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _OUTPUT_FLAG = re.compile(
     r"out|log|save|dump|report|csv|jsonl|tee|cache", re.IGNORECASE
 )
-_MODEL_ROOTS = ("/Volumes/P5Plus/models/", "/Volumes/Micron/models/")
+_MODEL_ROOTS = tuple(r + "/" for r in host.MODEL_ROOTS)
 
 
 def _split_env(cmd: list[str]) -> tuple[dict[str, str], list[str]]:

@@ -5,7 +5,8 @@
 # local work: a repo with local changes or a non-fast-forward branch is reported, not touched.
 # Writes $ROOT/REFSYNC.md (repo, head, date, behind-before, state) and $ROOT/logs/refsync-<repo>.log.
 set -u
-ROOT=${REFSYNC_ROOT:-/Volumes/Micron/yunshu-reference}
+eval "$(python3 "$(cd "$(dirname "$0")" && pwd)/../../python/yunshu_verify/paths.py" --sh)"   # machine paths: one source, python/yunshu_verify/paths.py
+ROOT=$YVP_REFERENCE_ROOT
 LIST="$(cd "$(dirname "$0")" && pwd)/refsync_repos.txt"
 mkdir -p "$ROOT/logs"
 out="$ROOT/REFSYNC.md.tmp"

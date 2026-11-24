@@ -277,8 +277,12 @@ def _gen(m) -> str:
             names = [n.strip() for n in arg.split(",") if n.strip()]
             unknown = [n for n in names if n not in binary.COLOURS]
             if unknown or not names:
-                raise ValueError(f"mp4_uri colours must be among {sorted(binary.COLOURS)}, got {arg!r}")
-            raw = binary.build({"kind": "mp4", "colours": [list(binary.COLOURS[n]) for n in names]})
+                raise ValueError(
+                    f"mp4_uri colours must be among {sorted(binary.COLOURS)}, got {arg!r}"
+                )
+            raw = binary.build(
+                {"kind": "mp4", "colours": [list(binary.COLOURS[n]) for n in names]}
+            )
             _GEN_CACHE[key] = "data:video/mp4;base64," + base64.b64encode(raw).decode()
         elif (
             kind == "speech_pcm_b64"

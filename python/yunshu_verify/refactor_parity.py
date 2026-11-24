@@ -36,7 +36,9 @@ def load_rows(text: str) -> list[tuple[list[str], list[str]]]:
     for n, ln in enumerate(lines[1:], 2):
         cells = ln.split("\t")
         if len(cells) < 4:
-            raise ParityError(f"PARITY.tsv line {n}: {len(cells)} cells, want 4 (path, mechanism, destination, evidence)")
+            raise ParityError(
+                f"PARITY.tsv line {n}: {len(cells)} cells, want 4 (path, mechanism, destination, evidence)"
+            )
         rows.append((cells[0].split(), [c.strip() for c in cells[:4]]))
     return rows
 
@@ -55,7 +57,11 @@ def uncovered(removed: list[str], rows: list[tuple[list[str], list[str]]]) -> li
             continue
         # a whole-file row also covers the file's symbols
         file_part = path.split("::", 1)[0]
-        if not any(matches(p, path) or matches(p, file_part) for pats, _ in complete for p in pats):
+        if not any(
+            matches(p, path) or matches(p, file_part)
+            for pats, _ in complete
+            for p in pats
+        ):
             out.append(path)
     return out
 
@@ -67,8 +73,23 @@ def symbols(source: str) -> dict[str, str]:
 
     def fp(node) -> str:
         if isinstance(node, ast.ClassDef):
-            return ast.dump(ast.Module(body=[n for n in node.body if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))], type_ignores=[]))
-        return ast.dump(node.args) + "|" + "".join(ast.dump(n) for n in node.body) + "|" + "".join(ast.dump(d) for d in node.decorator_list)
+            return ast.dump(
+                ast.Module(
+                    body=[
+                        n
+                        for n in node.body
+                        if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+                    ],
+                    type_ignores=[],
+                )
+            )
+        return (
+            ast.dump(node.args)
+            + "|"
+            + "".join(ast.dump(n) for n in node.body)
+            + "|"
+            + "".join(ast.dump(d) for d in node.decorator_list)
+        )
 
     def visit(body, prefix):
         for n in body:
@@ -82,20 +103,33 @@ def symbols(source: str) -> dict[str, str]:
 
 
 def _show(repo: Path, ref: str, path: str) -> str | None:
-    r = subprocess.run(["git", "show", f"{ref}:{path}"], cwd=repo, capture_output=True, text=True)
+    r = subprocess.run(
+        ["git", "show", f"{ref}:{path}"], cwd=repo, capture_output=True, text=True
+    )
     return r.stdout if r.returncode == 0 else None
 
 
 def removed_symbols(base: str, cand: str, repo: Path) -> list[str]:
     """``path::qualname`` of every symbol the diff removes from a python file that still exists (moved / renamed bodies excluded)."""
-    mb = subprocess.run(["git", "merge-base", base, cand], cwd=repo, capture_output=True, text=True)
+    mb = subprocess.run(
+        ["git", "merge-base", base, cand], cwd=repo, capture_output=True, text=True
+    )
     if mb.returncode != 0:
-        raise ParityError(f"git merge-base {base} {cand} failed: {mb.stderr.strip()[:200]}")
+        raise ParityError(
+            f"git merge-base {base} {cand} failed: {mb.stderr.strip()[:200]}"
+        )
     root = mb.stdout.strip()
-    r = subprocess.run(["git", "diff", "--name-status", "-M", f"{root}", cand], cwd=repo, capture_output=True, text=True)
+    r = subprocess.run(
+        ["git", "diff", "--name-status", "-M", f"{root}", cand],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+    )
     if r.returncode != 0:
         raise ParityError(f"git diff {root} {cand} failed: {r.stderr.strip()[:200]}")
-    pairs: list[tuple[str | None, str]] = []  # (old path or None, new path) of changed python files that exist in cand
+    pairs: list[
+        tuple[str | None, str]
+    ] = []  # (old path or None, new path) of changed python files that exist in cand
     for ln in r.stdout.splitlines():
         parts = ln.split("\t")
         st = parts[0][0]
@@ -136,14 +170,20 @@ def removed_paths(base: str, cand: str, repo: Path) -> list[str]:
     """Paths deleted between two refs (renames are moves, not deletions)."""
     r = subprocess.run(
         ["git", "diff", "--name-status", "-M", "--diff-filter=D", f"{base}...{cand}"],
-        cwd=repo, capture_output=True, text=True,
+        cwd=repo,
+        capture_output=True,
+        text=True,
     )
     if r.returncode != 0:
         raise ParityError(f"git diff {base}...{cand} failed: {r.stderr.strip()[:200]}")
-    return [ln.split("\t", 1)[1] for ln in r.stdout.splitlines() if ln.startswith("D\t")]
+    return [
+        ln.split("\t", 1)[1] for ln in r.stdout.splitlines() if ln.startswith("D\t")
+    ]
 
 
-def check(base: str, cand: str, parity_file: Path, repo: Path, symbols: bool = False) -> tuple[list[str], int]:
+def check(
+    base: str, cand: str, parity_file: Path, repo: Path, symbols: bool = False
+) -> tuple[list[str], int]:
     if not parity_file.is_file():
         raise ParityError(f"parity file not found: {parity_file}")
     rows = load_rows(parity_file.read_text(encoding="utf-8"))

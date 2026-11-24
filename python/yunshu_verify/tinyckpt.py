@@ -22,9 +22,9 @@ import sys
 from pathlib import Path
 from typing import Any, cast
 
-TINY_ROOT = Path(
-    "/Volumes/Micron/models/tiny"
-)  # `tiny://<arch>` resolves to TINY_ROOT/<arch>
+from . import paths
+
+TINY_ROOT = paths.TINY_ROOT  # `tiny://<arch>` resolves to TINY_ROOT/<arch>
 SEED = 20261117
 MTP_PREFIXES = ("mtp.", "language_model.mtp.")
 
@@ -32,7 +32,7 @@ MTP_PREFIXES = ("mtp.", "language_model.mtp.")
 # stay (the fused kernels gate on them: head_dim 256, 12 query heads per key head, the GDN head dims).
 PROFILES: dict[str, dict] = {
     "flashnext": {
-        "source": "/Volumes/Micron/models/Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp",
+        "source": str(paths.MODELS_SECONDARY) + "/Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp",
         "drafter": "qwen4",
         "mtp_prefix": "mtp.",
         "logit_gain": 40.0,
@@ -46,7 +46,7 @@ PROFILES: dict[str, dict] = {
     },
     # the same Flash-Next architecture with no PLE layer (an empty ``ple_layer_ids``, a Qwen4 that dropped the n-gram embedding)
     "flashnext_nople": {
-        "source": "/Volumes/Micron/models/Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp",
+        "source": str(paths.MODELS_SECONDARY) + "/Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp",
         "drafter": "qwen4",
         "mtp_prefix": "mtp.",
         "logit_gain": 40.0,
@@ -63,7 +63,7 @@ PROFILES: dict[str, dict] = {
     # Qwen3.8-27B: dense, 3 GDN : 1 full attention, real hidden width 5120 (the packed kernels gate on the real head dims). 8 layers keep two
     # full-attention layers; the MTP head is one decoder layer stored as ``language_model.mtp.*``.
     "generic": {  # the generic dense text path (mlx-lm Qwen2 class, tied head); 4 layers are enough, the head is the final norm's gain
-        "source": "/Volumes/P5Plus/models/Qwen2.5-3B-Instruct-4bit",
+        "source": str(paths.MODELS_PRIMARY) + "/Qwen2.5-3B-Instruct-4bit",
         "builder": "text",
         "logit_gain": 40.0,
         "gain_via": "final_norm",
@@ -79,7 +79,7 @@ PROFILES: dict[str, dict] = {
         },
     },
     "qwen3dense": {  # the generic dense text path with QK-norm (mlx-lm Qwen3 class: q_norm / k_norm, no qkv bias): the Qwen2.5-3B shapes under the qwen3 model type
-        "source": "/Volumes/P5Plus/models/Qwen2.5-3B-Instruct-4bit",
+        "source": str(paths.MODELS_PRIMARY) + "/Qwen2.5-3B-Instruct-4bit",
         "builder": "text",
         "logit_gain": 40.0,
         "gain_via": "final_norm",
@@ -92,7 +92,7 @@ PROFILES: dict[str, dict] = {
         },
     },
     "gemma4": {  # Gemma-4 E4B bf16: per-layer-input embeddings, sliding/full layers, shared-KV tail, vision and audio towers shrunk
-        "source": "/Volumes/P5Plus/models/gemma-4-e4b-it-bf16",
+        "source": str(paths.MODELS_PRIMARY) + "/gemma-4-e4b-it-bf16",
         "vision": {"num_hidden_layers": 2},
         "audio": {"num_hidden_layers": 2},
         "logit_gain": 40.0,
@@ -102,7 +102,7 @@ PROFILES: dict[str, dict] = {
     # GLM-5.3 Flash (glm5_next): KDA linear layers + DSA sparse layers, hyper-connections, dense first layers, routed + shared experts. The MTP head
     # has no checkpoint-key-compatible class in mlx-vlm, so the tiny has none (its rows draft with nothing): spec-off structure only.
     "glm5": {
-        "source": "/Volumes/P5Plus/models/Jundot/GLM-5.3-Flash-oQ2e-mtp",
+        "source": str(paths.MODELS_PRIMARY) + "/Jundot/GLM-5.3-Flash-oQ2e-mtp",
         "builder": "header",
         "ignore": ("language_model.mtp.",),
         "vision": {"depth": 2},
@@ -117,7 +117,7 @@ PROFILES: dict[str, dict] = {
     # DeepSeek-V4 Flash (flat config): compressed/indexed attention by `compress_ratios`, hash-routed first layers (`tid2eid`), mxfp8 attention.
     # Same MTP/DSpark note as glm5.
     "dsv4": {
-        "source": "/Volumes/P5Plus/models/DeepSeek-V4-Flash-0731-oQ2e-mtp",
+        "source": str(paths.MODELS_PRIMARY) + "/DeepSeek-V4-Flash-0731-oQ2e-mtp",
         "builder": "header",
         "lm_head_key": "lm_head",
         "ignore": ("mtp.",),
@@ -130,7 +130,7 @@ PROFILES: dict[str, dict] = {
         },
     },
     "qwen35": {
-        "source": "/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp",
+        "source": str(paths.MODELS_PRIMARY) + "/Jundot/Qwen3.8-27B-oQ4e-mtp",
         "drafter": "qwen3_5",
         "mtp_prefix": "language_model.mtp.",
         "logit_gain": 40.0,

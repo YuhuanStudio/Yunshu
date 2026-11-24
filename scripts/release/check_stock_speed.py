@@ -39,10 +39,12 @@ from gpuq_contention import (  # noqa: E402
     wait_for_quiet,
     was_contended,
 )
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 
 STOCK_PY = os.environ.get(
     "STOCK_MLXVLM_PY",
-    "/Volumes/P5Plus/yunshu-build/competitors/venvs/mlx-vlm-0.7.11/bin/python",
+    str(host.COMPETITORS / "venvs/mlx-vlm-0.7.11/bin/python"),
 )
 
 

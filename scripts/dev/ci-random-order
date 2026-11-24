@@ -6,9 +6,10 @@
 # pytest-randomly is installed outside the lockfile into YUNSHU_RANDOM_TOOLS (uv pip install --no-deps --target).
 # Heavy CPU: run it through gpuq (gpuq run --label ci-random-order -- scripts/dev/ci-random-order).
 set -u
+eval "$(python3 "$(cd "$(dirname "$0")" && pwd)/../../python/yunshu_verify/paths.py" --sh)"   # machine paths: one source, python/yunshu_verify/paths.py
 SEED="${1:-$(date +%Y%m%d)}"
-TOOLS="${YUNSHU_RANDOM_TOOLS:-/Volumes/P5Plus/yunshu-build/periph-pytools}"
-PY="${YUNSHU_PY:-/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python}"
+TOOLS="${YUNSHU_RANDOM_TOOLS:-$YVP_PERIPH_TOOLS}"
+PY="${YUNSHU_PY:-$YVP_PYTHON}"
 [ -d "$TOOLS/pytest_randomly" ] || { echo "ci-random-order: no pytest-randomly in $TOOLS"; exit 2; }
 echo "ci-random-order: seed $SEED"
 PYTHONPATH="python:$TOOLS" "$PY" -m pytest tests/unit -q --tb=short -p no:cacheprovider -p randomly \

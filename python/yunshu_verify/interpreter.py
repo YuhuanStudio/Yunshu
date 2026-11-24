@@ -13,7 +13,15 @@ from collections.abc import Callable
 from pathlib import Path
 
 probe = "import mlx_vlm, mlx_lm"  # CPU only: importing the packages touches no GPU
-submitting = ("ab", "refequiv", "session", "run", "nightly", "cold-ab", "gate")  # the commands that put GPU jobs on the queue
+submitting = (
+    "ab",
+    "refequiv",
+    "session",
+    "run",
+    "nightly",
+    "cold-ab",
+    "gate",
+)  # the commands that put GPU jobs on the queue
 
 
 def main_checkout_python(cwd: Path | None = None) -> str | None:
@@ -36,7 +44,10 @@ def problem(python: str | None = None, run: Callable = subprocess.run) -> str | 
     py = python or sys.executable
     try:
         res = run([py, "-c", probe], capture_output=True, text=True, timeout=120)
-        ok, err = res.returncode == 0, (res.stderr or "").strip().splitlines()[-1:] or [""]
+        ok, err = (
+            res.returncode == 0,
+            (res.stderr or "").strip().splitlines()[-1:] or [""],
+        )
     except (OSError, subprocess.SubprocessError) as exc:
         ok, err = False, [str(exc)]
     if ok:
@@ -53,7 +64,9 @@ def problem(python: str | None = None, run: Callable = subprocess.run) -> str | 
 check_enabled = True  # the unit-test conftest turns the check off for tests that run the CLI on a CPU-only box
 
 
-def require(command: str, python: str | None = None, run: Callable = subprocess.run) -> int:
+def require(
+    command: str, python: str | None = None, run: Callable = subprocess.run
+) -> int:
     """0 when ``command`` does not submit or the interpreter is fine; else 2 after printing the refusal."""
     if not check_enabled or command not in submitting:
         return 0

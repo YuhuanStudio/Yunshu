@@ -3,7 +3,7 @@
 
 CPU only (reads finished jsonl files; no MLX, no servers). Reusable for every run:
 
-    python3 scripts/dev/fullcmp_report.py --raw /Volumes/Micron/yunshu-fullcmp/real-1104 \
+    python3 scripts/dev/fullcmp_report.py --raw <fullcmp raw dir> \
         --manifest <run>/manifest.jsonl --out <dir>
 
 Writes <out>/fullcmp_rows.json (one row per engine x cell x phase, medians over reps, with every rep kept)

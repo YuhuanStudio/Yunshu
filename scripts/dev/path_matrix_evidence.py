@@ -19,6 +19,8 @@ import re
 import sqlite3
 import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python"))
@@ -108,8 +110,8 @@ def cited_jobs(why: str, jobs: dict[str, str]) -> list[dict]:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--write", action="store_true")
-    ap.add_argument("--store", default="/Volumes/P5Plus/yunshu-build/verify-results")
-    ap.add_argument("--gpuq", default="/Volumes/P5Plus/yunshu-gpuq")
+    ap.add_argument("--store", default=str(host.RESULTS))
+    ap.add_argument("--gpuq", default=host.GPUQ_DIR_DEFAULT)
     a = ap.parse_args(argv)
     d = json.loads(MATRIX.read_text())
     cover = covering_cells()

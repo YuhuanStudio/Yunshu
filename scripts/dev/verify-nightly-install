@@ -6,13 +6,14 @@
 #   scripts/dev/verify-nightly-install --uninstall [--apply]   the same for removal (unload and delete the plist)
 #
 # The plist is scripts/dev/launchd/com.yunshu.verify-nightly.plist.template with @REPO@ set to this checkout. Nothing
-# is copied or loaded without --apply. The log is /Volumes/P5Plus/yunshu-build/verify-results/nightly.log (the external disk
+# is copied or loaded without --apply. The log is <verify results>/nightly.log (the external disk
 # must be mounted at 02:30, or launchd cannot open the log and the job does not start).
 set -euo pipefail
 
 LABEL="${VERIFY_LAUNCHD_LABEL:-com.yunshu.verify-nightly}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
+eval "$(python3 "$REPO/python/yunshu_verify/paths.py" --sh)"   # machine paths: one source, python/yunshu_verify/paths.py
 TEMPLATE="$HERE/launchd/$LABEL.plist.template"
 AGENTS="$HOME/Library/LaunchAgents"
 DEST="$AGENTS/$LABEL.plist"
@@ -33,7 +34,7 @@ render() {
     # the repo path goes into XML text: escape the characters XML treats specially
     local repo_xml
     repo_xml=$(printf '%s' "$REPO" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g')
-    sed "s|@REPO@|$repo_xml|g" "$TEMPLATE"
+    sed -e "s|@REPO@|$repo_xml|g" -e "s|@GPUQ_DIR@|$YVP_GPUQ_DIR|g" -e "s|@RESULTS@|$YVP_RESULTS|g" "$TEMPLATE"
 }
 
 tmp="$(mktemp "${TMPDIR:-/tmp}/$LABEL.XXXXXX")"

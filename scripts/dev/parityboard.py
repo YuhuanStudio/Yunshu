@@ -15,7 +15,10 @@ import math
 import re
 import statistics
 from collections import defaultdict
+import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 
 ENGINES = (
     "yunshu-new",
@@ -771,10 +774,10 @@ def markdown(board):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument(
-        "--runs", type=Path, default=Path("/Volumes/P5Plus/yunshu-build/verify/runs")
+        "--runs", type=Path, default=host.BUILD_ROOT / "verify/runs"
     )
     ap.add_argument(
-        "--jobs", type=Path, default=Path("/Volumes/P5Plus/yunshu-gpuq/jobs")
+        "--jobs", type=Path, default=Path(host.GPUQ_DIR_DEFAULT) / "jobs"
     )
     ap.add_argument(
         "--out",
@@ -783,17 +786,17 @@ def main():
     )
     ap.add_argument("--model", action="append")
     ap.add_argument(
-        "--capmatrix", type=Path, default=Path("/Volumes/P5Plus/yunshu-build/capmatrix")
+        "--capmatrix", type=Path, default=host.BUILD_ROOT / "capmatrix"
     )
     ap.add_argument(
         "--paired",
         type=Path,
-        default=Path("/Volumes/P5Plus/yunshu-test-cache/paired-eval"),
+        default=host.TEST_CACHE / "paired-eval",
     )
     ap.add_argument(
         "--agentbench",
         type=Path,
-        default=Path("/Volumes/P5Plus/yunshu-build/agentbench/runs"),
+        default=host.BUILD_ROOT / "agentbench/runs",
     )
     args = ap.parse_args()
     board = build(

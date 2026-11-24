@@ -30,6 +30,8 @@ fi
 for v in $(env | sed -n 's/^\(GPUQ_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$v"; done
 REF="${1:-HEAD}"
 SRC="$(cd "$(dirname "$0")/../.." && pwd)"
+eval "$(python3 "$SRC/python/yunshu_verify/paths.py" --sh)"   # machine paths: one source, python/yunshu_verify/paths.py
+VOLROOT="$(dirname "$YVP_BUILD_ROOT")"   # the volume the sandbox hides, as on the CI runner
 SHA="$(git -C "$SRC" rev-parse "$REF")"
 # Short path on purpose: AF_UNIX socket paths cap at 104 bytes on macOS and the runner's TMPDIR is short.
 # YUNSHU_CI_ROOT moves the ~8 GB checkout + venv off the system disk (an external SSD; it must not be
@@ -69,7 +71,7 @@ PROFILE="$WORK/ci.sb"
 cat > "$PROFILE" <<EOF
 (version 1)
 (allow default)
-(deny file-read* file-write* (subpath "/Volumes/P5Plus"))
+(deny file-read* file-write* (subpath "$VOLROOT"))
 (deny file-read* file-write* (subpath "$SRC"))
 ; setuid binaries (ps) cannot exec inside any sandbox profile; the runner has them, so run them unsandboxed.
 (allow process-exec* (with no-sandbox) (literal "/bin/ps"))
@@ -82,7 +84,7 @@ mkdir -p "$CIHOME/tmp" "$CIHOME/shim"
 # Python 3.13's Path.exists() raises on EPERM. Report ENOENT for the denied roots, as on the runner.
 cat > "$CIHOME/shim/sitecustomize.py" <<PYEOF
 import os, sys
-_deny = ("/Volumes/P5Plus", "$SRC")
+_deny = ("$VOLROOT", "$SRC")
 _stat, _lstat = os.stat, os.lstat
 def _wrap(fn):
     def inner(path, *a, **k):
@@ -99,7 +101,7 @@ if sys.version_info >= (3, 13):
     os.stat, os.lstat = _wrap(_stat), _wrap(_lstat)
 PYEOF
 # The sandboxed suite writes its output inside $WORK: if the caller redirected stdout to a denied
-# path (e.g. a log on /Volumes/P5Plus), every write would fail and pytest would exit 120 silently.
+# path (e.g. a log on the build volume), every write would fail and pytest would exit 120 silently.
 # The plain and the paravirtual suite are independent, so they run at the same time with their own
 # HOME and TMPDIR; the paravirtual pass exercises runner capability
 # fallbacks even on a physical Apple GPU (tests that pin physical hardware keep their override).
@@ -113,7 +115,7 @@ cp -R "$CIHOME" "$PVHOME"
 plain_env() { sandbox-exec -f "$PROFILE" env -u YV_PY -u YV_ROOT -u YUNSHU_MAIN -u VIRTUAL_ENV PYTHONPATH="$CIHOME/shim" TMPDIR="$CIHOME/tmp" HOME="$CIHOME" "$@"; }
 para_env() { sandbox-exec -f "$PROFILE" env -u YV_PY -u YV_ROOT -u YUNSHU_MAIN -u VIRTUAL_ENV PYTHONPATH="$PVHOME/shim:$WORK" TMPDIR="$PVHOME/tmp" HOME="$PVHOME" "$@"; }
 # failed tests are saved one JSON each (scripts/dev/pytest_failsave.py); kept outside the checkout a passing run deletes
-save_failures() { [ -d "$WORK/test-failures" ] && mkdir -p "/Volumes/P5Plus/yunshu-build/ci-failures/$SHA" && cp -R "$WORK/test-failures/." "/Volumes/P5Plus/yunshu-build/ci-failures/$SHA/" && echo "ci-local: failed-test reports in /Volumes/P5Plus/yunshu-build/ci-failures/$SHA"; }
+save_failures() { [ -d "$WORK/test-failures" ] && mkdir -p "$YVP_BUILD_ROOT/ci-failures/$SHA" && cp -R "$WORK/test-failures/." "$YVP_BUILD_ROOT/ci-failures/$SHA/" && echo "ci-local: failed-test reports in $YVP_BUILD_ROOT/ci-failures/$SHA"; }
 set +e
 plain_env YUNSHU_FAIL_LOG_DIR="$WORK/test-failures" "$WORK/.venv/bin/python" -m pytest tests/unit -q --tb=short -p scripts.dev.pytest_failsave -p no:cacheprovider --timeout=600 --timeout-method=thread ${CI_PYTEST_ARGS:-} -n "$W" --dist loadfile -m "not serial and not fullcmp_e2e" --durations=25 > "$WORK/pytest.log" 2>&1 &
 plain=$!
@@ -167,7 +169,7 @@ WHEEL="$(ls dist/yunshu-*.whl)"
 # The pinned MLX main (pyproject [tool.uv.sources]) is not on PyPI, so the wheel cannot install from the index today:
 # the smoke installs it with mlx / mlx-metal overridden to the one wheel every machine uses (YUNSHU_CI_MLX_WHEEL, default
 # the MLXMAIN_DEPLOY.md path). The PyPI gap is reported separately and stays a WARN until MLX publishes >= 0.32.5.dev0.
-MLX_WHEEL="${YUNSHU_CI_MLX_WHEEL:-/Volumes/P5Plus/yunshu-build/mlxmain-wheels/mlx-0.32.5.dev20261119+14dc9c673-cp314-cp314-macosx_27_0_arm64.whl}"
+MLX_WHEEL="${YUNSHU_CI_MLX_WHEEL:-$YVP_MLXMAIN_WHEELS/mlx-0.32.5.dev20261119+14dc9c673-cp314-cp314-macosx_27_0_arm64.whl}"
 if uv pip compile -q --python 3.14 --no-header -o /dev/null "$WHEEL" >/dev/null 2>&1; then
   echo "ci-local: PyPI-resolvable: yes"
 else

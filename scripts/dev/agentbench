@@ -27,21 +27,23 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 
 MAIN = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 GPUQ = os.environ.get("YV_GPUQ", str(HERE / "gpuq"))
 AGENTIC = MAIN / "scripts/research/agentic"
 BUILD = Path(
-    os.environ.get("AGENTBENCH_ROOT", "/Volumes/P5Plus/yunshu-build/agentbench")
+    os.environ.get("AGENTBENCH_ROOT", str(host.BUILD_ROOT / "agentbench"))
 )
-CHECKPOINT = "/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp"
+CHECKPOINT = host.FLAGSHIP_MODEL
 PY = next(
     (
         str(c)
         for c in (
             MAIN / ".venv/bin/python",
-            Path("/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python"),
+            Path(host.PYTHON),
         )
         if c.exists()
     ),
@@ -50,7 +52,7 @@ PY = next(
 AGENTS = ("claude", "codex", "opencode")
 # the last full run (2026-09-30, 27B oQ4e-mtp, default config); the main checkout keeps the data
 BASELINE_GLOBS = [
-    "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/docs/research/runs/2026-09-30-agentic/prod*/yunshu-default-*.jsonl"
+    str(Path(host.MAIN_CHECKOUT) / "docs/research/runs/2026-09-30-agentic/prod*/yunshu-default-*.jsonl")
 ]
 RUN_TIMEOUT_MIN = 20  # per agent run, as in the baseline
 JOB_TIMEOUT_MIN = 28  # server start + one run (<= RUN_TIMEOUT_MIN) + grading

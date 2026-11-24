@@ -513,13 +513,21 @@ def _interleave(cell: Cell, ctx: Ctx) -> Outcome:
         gaps = [_max_gap(d["stamps"], t_long, t_long_first) for d in still]
         before = [_rate(d["stamps"], t_start + settle, t_long) for d in still]
         during = [_rate(d["stamps"], t_long, t_long_first) for d in still]
-        metrics.append(metric("decoder_max_gap_during_long_prefill_s", [max(gaps)], "s", 0.0))
-        for name, vals in (("decoder_tps_before_long", before), ("decoder_tps_during_long", during)):
+        metrics.append(
+            metric("decoder_max_gap_during_long_prefill_s", [max(gaps)], "s", 0.0)
+        )
+        for name, vals in (
+            ("decoder_tps_before_long", before),
+            ("decoder_tps_during_long", during),
+        ):
             got = [v for v in vals if v is not None]
             if got:
                 metrics.append(metric(name, got, "tok/s", noise(got)))
     evidence["probe_ttft_loaded_s"] = [round(x, 3) for x in probes]
-    for key, limit_name in (("probe_ttft_ratio", "max_probe_ttft_ratio"), ("decoder_max_gap_during_long_prefill_s", "max_gap_s")):
+    for key, limit_name in (
+        ("probe_ttft_ratio", "max_probe_ttft_ratio"),
+        ("decoder_max_gap_during_long_prefill_s", "max_gap_s"),
+    ):
         limit = p.get(limit_name)
         value = next((r["value"] for r in metrics if r["name"] == key), None)
         if limit is not None and value is not None and value > float(limit):
@@ -530,7 +538,11 @@ def _interleave(cell: Cell, ctx: Ctx) -> Outcome:
     with cf.ThreadPoolExecutor(max_workers=n_fair) as pool:
         futs = [
             pool.submit(
-                w.timed_stream, client, m, nonce(long_reply_prompt), short_n if i == 0 else ftok
+                w.timed_stream,
+                client,
+                m,
+                nonce(long_reply_prompt),
+                short_n if i == 0 else ftok,
             )
             for i in range(n_fair)
         ]
@@ -551,21 +563,35 @@ def _interleave(cell: Cell, ctx: Ctx) -> Outcome:
             metric("fair_recovery_ratio", [gain], "x", 0.0),
         ]
     else:
-        notes.append("fair phase: the surviving streams ended inside the recovery window (raise fair_tokens)")
+        notes.append(
+            "fair phase: the surviving streams ended inside the recovery window (raise fair_tokens)"
+        )
     if spreads:
         metrics.append(metric("fair_per_stream_tps", spreads, "tok/s", noise(spreads)))
-        metrics.append(metric("fair_min_over_median", [min(spreads) / statistics.median(spreads)], "x", 0.0))
+        metrics.append(
+            metric(
+                "fair_min_over_median",
+                [min(spreads) / statistics.median(spreads)],
+                "x",
+                0.0,
+            )
+        )
     hol = int(p.get("hol_long_tokens", 0))
     if hol:
         # head-of-line: a long cold prompt is prefilling when several short prompts arrive together
         hol_text = sized_notes(count, {"tokens": [hol]})[0][2]
-        short_text = sized_notes(count, {"tokens": [int(p.get("hol_short_tokens", 1024))]})[0][2]
+        short_text = sized_notes(
+            count, {"tokens": [int(p.get("hol_short_tokens", 1024))]}
+        )[0][2]
         n_short = int(p.get("hol_shorts", 7))
         with cf.ThreadPoolExecutor(max_workers=n_short + 1) as pool:
             long_f = pool.submit(w.timed_stream, client, m, nonce(hol_text), 8)
             time.sleep(float(p.get("hol_delay_s", 5.0)))
             t_in = time.monotonic()
-            shorts = [pool.submit(w.timed_stream, client, m, nonce(short_text), 8) for _ in range(n_short)]
+            shorts = [
+                pool.submit(w.timed_stream, client, m, nonce(short_text), 8)
+                for _ in range(n_short)
+            ]
             waits = [f.result()["ttft_s"] for f in shorts]
             long_r2 = long_f.result()
         t_long_end = long_r2["t0"] + long_r2["ttft_s"]
@@ -578,7 +604,9 @@ def _interleave(cell: Cell, ctx: Ctx) -> Outcome:
         evidence["hol_short_ttft_s"] = sorted(round(x, 2) for x in waits)
         limit = p.get("max_hol_short_ttft_s")
         if limit is not None and max(waits) > float(limit):
-            bad.append(f"hol_short_ttft_max_s {max(waits):.2f} is above max_hol_short_ttft_s {limit}")
+            bad.append(
+                f"hol_short_ttft_max_s {max(waits):.2f} is above max_hol_short_ttft_s {limit}"
+            )
     if bad:
         raise Fail("; ".join(bad))
     return Outcome(metrics=metrics, evidence={**evidence, "notes": notes})

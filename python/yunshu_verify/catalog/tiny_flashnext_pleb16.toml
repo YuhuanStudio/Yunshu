@@ -1,4 +1,4 @@
-# Tiny Flash-Next, bf16 PLE tables (Q4R-2), built by `python -m yunshu_verify.tinyckpt build flashnext_pleb16` onto /Volumes/Micron/models/tiny/flashnext_pleb16. T1 cost 0 and 1 cells only.
+# Tiny Flash-Next, bf16 PLE tables (Q4R-2), built by `python -m yunshu_verify.tinyckpt build flashnext_pleb16` onto <secondary models dir>/tiny/flashnext_pleb16. T1 cost 0 and 1 cells only.
 [[model]]
 id = "tiny-flashnext_pleb16"
 name = "tiny Flash-Next, bf16 PLE tables (Q4R-2) (random weights, 8 layers)"

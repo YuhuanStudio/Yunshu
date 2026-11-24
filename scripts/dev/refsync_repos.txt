@@ -1,4 +1,4 @@
-# Reference source repositories, full git clones under $REFSYNC_ROOT (default /Volumes/Micron/yunshu-reference;
+# Reference source repositories, full git clones under $REFSYNC_ROOT (default from python/yunshu_verify/paths.py;
 # the repo's reference/ is a symlink to it). name url -- read source here, never only a binary.
 # Competitors and engine upstreams:
 TensorFold   https://github.com/ashhart/TensorFold

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end check of the GPU queue daemon on a scratch queue directory (never the live one).
 
-    python scripts/dev/gpuq_e2e.py --dir /Volumes/P5Plus/yunshu-build/gpuq-e2e-1
+    python scripts/dev/gpuq_e2e.py --dir <scratch dir>
 
 Starts a real daemon (the way ``gpuq submit`` does) against $GPUQ_DIR=<dir> with short knobs and drives it through the
 CLI with sleeping jobs, p-1 to p5: priority order, priority preemption (SIGSTOP / SIGCONT of a p-1 job), the serving

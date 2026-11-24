@@ -170,8 +170,12 @@ def compare(
         if streamed and what == "prefill":
             keys = ("prefill_misses",)
             m = tuple(r.get(keys[0]) for r in (base_ready, cand_ready))
-            ctl = td.parse_dump(control_ready["prefill_trace"]) if control_ready else None
-            traces[what] = td.diff_streamed(*args, misses=None if None in m else m, control=ctl)  # type: ignore[arg-type]
+            ctl = (
+                td.parse_dump(control_ready["prefill_trace"]) if control_ready else None
+            )
+            traces[what] = td.diff_streamed(
+                *args, misses=None if None in m else m, control=ctl
+            )  # type: ignore[arg-type]
         else:
             traces[what] = diff(*args)
     counts = td.count_diff(base_ready["decode_counts"], cand_ready["decode_counts"])

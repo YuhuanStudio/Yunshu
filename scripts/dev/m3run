@@ -22,9 +22,10 @@
 # Never for timing claims (no Neural Accelerators) and only for small models (36 GB machine).
 # The helper is the user's personal laptop: nothing is written outside its Yunshu checkout.
 set -euo pipefail
-HOST=${M3_HOST:-yuhuan@192.168.50.55}
+eval "$(python3 "$(cd "$(dirname "$0")" && pwd)/../../python/yunshu_verify/paths.py" --sh)"   # machine paths: one source, python/yunshu_verify/paths.py
+HOST=${M3_HOST:-$YVP_M3_HOST}
 KEY=${M3_KEY:-$HOME/.ssh/yunshu_m3}
-REPO=${M3_REPO:-/Users/yuhuan/Documents/YuhuanStudio/Yunshu}
+REPO=${M3_REPO:-$YVP_M3_REPO}
 SSH=(ssh -i "$KEY" -o BatchMode=yes -o ConnectTimeout=10 "$HOST")
 guard="$(dirname "$0")/m3run_guard.py"
 models=() rels=() lock=1 committed=0 stall=15 status=0
