@@ -337,16 +337,31 @@ def _merge_kernel():
     return kernel
 
 
-def _tile_partials(q_fused, keys, values, lengths, slots, scale, plan, t_tokens, nc):
+def _tile_partials(
+    q_fused, keys, values, lengths, slots, scale, plan, t_tokens, nc, scales=None
+):
     """The tile kernel's partial launch (``ragged_decode_attention``'s tile
     branch) on a work list ``plan`` = ``ra._work_list(...)``: returns PO, PM,
-    PL and the per-(row, token) first slot."""
+    PL and the per-(row, token) first slot. ``scales`` = (k_scales, v_scales) runs the int8 cache's
+    kernel on its codes (the same launch with the scale buffers added; ``kernels/int8_tile``)."""
     hkv, cap, d = int(keys.shape[1]), int(keys.shape[2]), int(keys.shape[3])
     h = int(q_fused.shape[2]) // 8 * hkv
     g = h // hkv
     work, wstart, nslot = plan
-    po, pm, pl, _vz = ra._kernel("tile")(
-        inputs=[q_fused, keys, values, lengths, slots, scale, work, wstart],
+    groups = hkv * int(work.size)
+    if scales is None:
+        kernel = ra._kernel("tile")
+        inputs = [q_fused, keys, values, lengths, slots, scale, work, wstart]
+        scratch = int(lengths.size) * hkv * 64 * d  # VZ: one zero-padded V step per (row, KV head)
+    else:
+        from yunshu_engine.kernels import int8_tile
+
+        kernel = int8_tile._kernel()
+        k_scales, v_scales = scales
+        inputs = [q_fused, keys, k_scales, values, v_scales, lengths, slots, scale, work, wstart]
+        scratch = groups * 2 * int8_tile.N_STEP * d
+    po, pm, pl, _scratch = kernel(
+        inputs=inputs,
         template=[
             ("D", d),
             ("G", g),
@@ -358,14 +373,13 @@ def _tile_partials(q_fused, keys, values, lengths, slots, scale, plan, t_tokens,
             ("NC", nc),
             ("WL", True),
         ],
-        grid=(256, hkv * int(work.size), 1),
+        grid=(256, groups, 1),
         threadgroup=(256, 1, 1),
         output_shapes=[
             (nslot * h * d,),
             (nslot * h,),
             (nslot * h,),
-            # VZ: one zero-padded V step per (row, KV head)
-            (int(lengths.size) * hkv * 64 * d,),
+            (scratch,),
         ],
         output_dtypes=[mx.float32, mx.float32, mx.float32, mx.bfloat16],
     )
@@ -496,6 +510,32 @@ def require_int8_kernels() -> None:
         )
 
 
+def _window_partials_and_merge(q_b, tail_k, tail_v, shared, rc, scale_arr, dims):
+    """The window chunk's partials over the per-row tail copy, then the merge with the shared-prefix partials ``shared``
+    (po, pm, pl, starts): the half of the tree attention both glue strategies (``tree_attention``, ``_tree_attention_fused``) run."""
+    h, w, d = dims
+    po_a, pm_a, pl_a, starts_a = shared
+    po_b, pm_b, pl_b, starts_b = _tile_partials(
+        q_b, tail_k, tail_v, rc.local_arr, rc.slots_b, scale_arr, rc.plan_b, 1, rc.ntail
+    )
+    (out,) = _merge_kernel()(
+        inputs=[po_a, pm_a, pl_a, po_b, pm_b, pl_b, starts_a, starts_b, rc.abs_lengths],
+        template=[
+            ("D", d),
+            ("H", h),
+            ("W", w),
+            ("NC", rc.nc_total),
+            ("CK", CK),
+            ("CS", rc.cstar),
+        ],
+        grid=(32, w * h, 1),
+        threadgroup=(32, 1, 1),
+        output_shapes=[(1, h, w, d)],
+        output_dtypes=[mx.bfloat16],
+    )
+    return cast(mx.array, out)
+
+
 def tree_attention(
     queries: mx.array,
     cache: Any,
@@ -535,7 +575,7 @@ def tree_attention(
     _, h, _, d = (int(s) for s in queries.shape)
     hkv = int(keys.shape[1])
     g = h // hkv
-    cstar, tail_start, ntail, m = rc.cstar, rc.tail_start, rc.ntail, rc.m
+    cstar, tail_start, m = rc.cstar, rc.tail_start, rc.m
     scale_arr = _scale_array(scale)
     if getattr(shape, "fast_glue", False) and w <= FUSED_ROWS:
         if q8:
@@ -643,33 +683,15 @@ def tree_attention(
     q_b = mx.pad(q_b, [(0, 0), (0, 0), (0, 7), (0, 0), (0, 0)]).reshape(
         w, hkv, 8 * g, d
     )
-    po_b, pm_b, pl_b, starts_b = _tile_partials(
+    return _window_partials_and_merge(
         mx.contiguous(q_b),
         tail_k,
         tail_v,
-        rc.local_arr,
-        rc.slots_b,
+        (po_a, pm_a, pl_a, starts_a),
+        rc,
         scale_arr,
-        rc.plan_b,
-        1,
-        ntail,
+        (h, w, d),
     )
-    (out,) = _merge_kernel()(
-        inputs=[po_a, pm_a, pl_a, po_b, pm_b, pl_b, starts_a, starts_b, rc.abs_lengths],
-        template=[
-            ("D", d),
-            ("H", h),
-            ("W", w),
-            ("NC", rc.nc_total),
-            ("CK", CK),
-            ("CS", cstar),
-        ],
-        grid=(32, w * h, 1),
-        threadgroup=(32, 1, 1),
-        output_shapes=[(1, h, w, d)],
-        output_dtypes=[mx.bfloat16],
-    )
-    return cast(mx.array, out)
 
 
 _SHARED: dict = {}
@@ -758,7 +780,7 @@ def _tree_attention_fused(
 
     h, hkv, d = dims
     w = shape.width
-    cstar, ntail, m = rc.cstar, rc.ntail, rc.m
+    cstar, m = rc.cstar, rc.m
     groups = -(-w // ra.TILE_TOKENS)
     q_a, q_b = tree_glue.fuse_queries(queries, hkv, groups)
     cap2 = _tree_tail_capacity(m + shape.max_depth + 1)
@@ -794,33 +816,9 @@ def _tree_attention_fused(
     else:
         po_a = pm_a = pl_a = _zeros((1,), mx.float32)
         starts_a = _zeros((w,), mx.int32)
-    po_b, pm_b, pl_b, starts_b = _tile_partials(
-        q_b,
-        tail_k,
-        tail_v,
-        rc.local_arr,
-        rc.slots_b,
-        scale_arr,
-        rc.plan_b,
-        1,
-        ntail,
+    return _window_partials_and_merge(
+        q_b, tail_k, tail_v, (po_a, pm_a, pl_a, starts_a), rc, scale_arr, (h, w, d)
     )
-    (out,) = _merge_kernel()(
-        inputs=[po_a, pm_a, pl_a, po_b, pm_b, pl_b, starts_a, starts_b, rc.abs_lengths],
-        template=[
-            ("D", d),
-            ("H", h),
-            ("W", w),
-            ("NC", rc.nc_total),
-            ("CK", CK),
-            ("CS", cstar),
-        ],
-        grid=(32, w * h, 1),
-        threadgroup=(32, 1, 1),
-        output_shapes=[(1, h, w, d)],
-        output_dtypes=[mx.bfloat16],
-    )
-    return out
 
 
 def supported(language_model: Any) -> bool:

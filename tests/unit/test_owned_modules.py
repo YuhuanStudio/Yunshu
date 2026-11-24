@@ -109,7 +109,7 @@ def test_no_strict_type_gate_on_a_model_class_remains():
     )
 
 
-def test_the_two_gdn_prework_gates_ask_for_the_base_class():
-    for rel in ("kernels/omlx/gdn_prework.py", "kernels/omlx_q4/gdn_prework.py"):
-        text = (ROOT / rel).read_text()
-        assert "base_class(type(module)) is not Qwen3_5GatedDeltaNet" in text, rel
+def test_the_gdn_prework_gate_asks_for_the_base_class():
+    # the Qwen3.5 (oMLX) tree is the only one with a decode gate on the model's own class; the Flash-Next tree selects by flavor
+    text = (ROOT / "kernels/omlx/gdn_prework.py").read_text()
+    assert re.search(r"base_class\(\s*type\(module\)\s*\)\s*is not Qwen3_5GatedDeltaNet", text)

@@ -13,9 +13,9 @@ def load_native_head(
 ) -> Any:
     """Strictly load the retained head, respecting mixed per-module quantization."""
     import mlx.core as mx
-    import mlx.nn as nn
 
     from yunshu_engine.arch.qwen4.family import qwen4_drafter_classes
+    from yunshu_engine.head_loading import load_quantized_head
 
     Qwen4ExpMTPConfig, Qwen4ExpMTPDraftModel = qwen4_drafter_classes()
 
@@ -54,9 +54,7 @@ def load_native_head(
             raise ValueError(f"Unsupported Qwen4 MTP quantization geometry: {path}")
         return {"bits": bits, "group_size": group_size, "mode": "affine"}
 
-    if any(key.endswith(".scales") for key in weights):
-        nn.quantize(drafter, class_predicate=predicate)
-    drafter.load_weights(list(weights.items()), strict=True)
+    load_quantized_head(drafter, weights, predicate, "Qwen4 MTP head")
     # Allow explicit 2/3/4-depth experiments; upstream otherwise ignores the
     # caller's block and always applies its own adaptive ceiling.
     drafter.prefer_requested_block_size = True

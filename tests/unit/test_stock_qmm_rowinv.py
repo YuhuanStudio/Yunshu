@@ -51,10 +51,6 @@ STOCK_CALLSITES: dict[str, tuple[int, str]] = {
         2,
         "fallback outside the lane envelope; see lane_linear eligibility",
     ),
-    "kernels/omlx/gdn_prework.py": (
-        1,
-        "B1/T1 decode fused-projection fallback: M=1 only",
-    ),
     "kernels/omlx_q4/gdn_prework.py": (
         2,
         "B1/T1 decode fallback (M=1) and prefill-side fallback",

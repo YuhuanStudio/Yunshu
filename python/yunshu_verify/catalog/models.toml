@@ -220,6 +220,17 @@ nightly = true
 note = "default Flash-Next checkpoint (77 GB, PLE read from SSD); oQ3e / oQ4e are supported alternatives"
 
 [[model]]
+id = "qwen3.5-35b-a3b-4bit"
+name = "Qwen3.5-35B-A3B-4bit"
+engine = "VLM"
+family = "qwen3_5_moe"
+devices = ["m5"]
+dir = "Qwen3.5-35B-A3B-4bit"
+traits = ["chat", "vision", "apc_host"]
+mem_gb = 30
+note = "Qwen3.5 MoE (256 routed experts, GDN hybrid): the real checkpoint for the routed-decode row; config.json keeps tie_word_embeddings at the top level only; the checkpoint carries no mtp.* tensors (no MTP drafter to measure)"
+
+[[model]]
 id = "deepseek-v4-flash"
 nightly_days = ["wed"]
 name = "DeepSeek-V4-Flash"

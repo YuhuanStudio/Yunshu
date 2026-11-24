@@ -169,7 +169,7 @@ def test_verify_qmm_no_route_is_counted(monkeypatch, variant):
 
 
 def test_qwen4_gdn_prework_fallback_is_counted():
-    from yunshu_engine.kernels.omlx import gdn_prework as prework
+    from yunshu_engine.kernels.omlx_q4 import gdn_prework as prework
 
     prework._note_qwen4_fallback(
         SimpleNamespace(), mx.zeros((1, 1, 2560), dtype=mx.bfloat16)

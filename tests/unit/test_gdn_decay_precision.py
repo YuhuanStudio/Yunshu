@@ -9,8 +9,8 @@ from pathlib import Path
 
 import mlx.core as mx
 
-from yunshu_engine.kernels.omlx import gdn_prework as prework
 from yunshu_engine.kernels.omlx import gdn_verify_fused as fused
+from yunshu_engine.kernels.omlx_q4 import gdn_prework as prework_q4
 
 ROOT = Path(__file__).resolve().parents[2] / "python" / "yunshu_engine"
 
@@ -29,9 +29,9 @@ def test_stock_decay_is_fp32_and_a_bf16_decay_would_lose_it():
 
 
 def test_prework_decay_outputs_and_scratch_are_float32():
-    src = prework._QWEN4_DECODE_SOURCE
+    src = prework_q4._QWEN4_DECODE_SOURCE
     assert "g_out[head] = metal::precise::exp(-(ea * float(sp)))" in src
-    text = (ROOT / "kernels" / "omlx" / "gdn_prework.py").read_text()
+    text = (ROOT / "kernels" / "omlx_q4" / "gdn_prework.py").read_text()
     # the decode prework returns g as float32 between qkv-dtype outputs and the bf16 beta
     assert re.search(r"qkv\.dtype,\s*\n\s*mx\.float32,\s*\n\s*qkv\.dtype,", text)
     assert "threadgroup float tg_g[1];" in text and "threadgroup float tg_g[S];" in text

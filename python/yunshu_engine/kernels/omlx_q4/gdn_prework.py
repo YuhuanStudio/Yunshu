@@ -38,7 +38,6 @@ import logging
 
 import mlx.core as mx
 import mlx.nn as nn
-from mlx_lm.models.gated_delta import normalize_qk
 
 from yunshu_engine.kernels import gdn_flavor
 from yunshu_engine.kernels.patching import PatchSet
@@ -66,7 +65,6 @@ _QWEN4_DECODE_KERNEL = None
 _QWEN4_NORM_GATE_KERNEL = None
 _QWEN4_DECODE_STEP_KERNEL = None
 _QWEN4_DECODE_ENGAGED_LOGGED = False
-_QWEN35_DECODE_ENGAGED_LOGGED = False
 _QWEN4_PREFILL_KERNELS = None
 _QWEN4_PREFILL_ENGAGED_LOGGED = False
 # Fixed on; tests clear these to reach the per-op reference paths.
@@ -1888,44 +1886,6 @@ def _qwen4_decode_dynamic_eligible(
     )
 
 
-def _qwen35_decode_eligible(module, inputs, mask, cache) -> bool:
-    """Check the fused kernel shape, precision and cache requirements."""
-    from mlx_vlm.models.cache import ArraysCache
-    from mlx_vlm.models.qwen3_5.language import Qwen3_5GatedDeltaNet
-
-    from yunshu_engine.blocks.owned import base_class
-
-    if (
-        base_class(type(module)) is not Qwen3_5GatedDeltaNet  # an owned subclass counts as the model's own class
-        or module.training
-        or not isinstance(inputs, mx.array)
-        or inputs.shape != (1, 1, module.hidden_size)
-        or inputs.dtype not in (mx.float16, mx.bfloat16)
-        or mx.default_device() != mx.gpu
-        or mask is not None
-        or type(cache) is not ArraysCache
-        or len(cache.cache) != 2
-        or cache.is_speculating
-        or cache.lengths is not None
-        or cache.left_padding is not None
-        or module.head_k_dim != 128
-        or module.head_v_dim != 128
-        or module.conv_kernel_size != 4
-        or module.conv1d.weight.shape != (module.conv_dim, 4, 1)
-        or module.conv1d.weight.dtype != inputs.dtype
-        or getattr(module.conv1d, "bias", None) is not None
-    ):
-        return False
-    return (
-        isinstance(cache[0], mx.array)
-        and cache[0].shape == (1, 3, module.conv_dim)
-        and cache[0].dtype == inputs.dtype
-        and isinstance(cache[1], mx.array)
-        and cache[1].shape == (1, module.num_v_heads, 128, 128)
-        and cache[1].dtype == mx.float32
-    )
-
-
 def _qwen4_l2_norm_sites():
     """Return the (verifier, layer) normalize functions of the loaded qwen4_exp.
 
@@ -1953,15 +1913,6 @@ def _qwen4_l2_norm_sites():
     )
 
 
-def _qwen35_normalize_qk(self, q, k):
-    return normalize_qk(q, k, inv_scale=k.shape[-1] ** -0.5, eps=1e-6)
-
-
-def _qwen35_verify_normalize_qk(layer, q, k):
-    del layer
-    return normalize_qk(q, k, inv_scale=k.shape[-1] ** -0.5, eps=1e-6)
-
-
 def apply_qwen35_gdn_prework_patch() -> bool:
     """Install fused prework at ordinary decode and speculative entry points."""
     global _PATCHED
@@ -1977,11 +1928,6 @@ def apply_qwen35_gdn_prework_patch() -> bool:
     cls = q35.Qwen3_5GatedDeltaNet
     original = cls.__call__
     original_verify = Qwen3_5BatchInvariantForward._gated_delta
-    scales = {
-        dtype: (mx.array(128**-1, dtype=dtype), mx.array(128**-0.5, dtype=dtype))
-        for dtype in (mx.float16, mx.bfloat16)
-    }
-
     def qwen4_decode(self, plan, inputs, cache):
         """The fused B1/T1 decode on a cached plan, bit-identical to the per-call
         path below: in-projection, one step launch (prework, recurrence and
@@ -2066,54 +2012,6 @@ def apply_qwen35_gdn_prework_patch() -> bool:
                 return _qwen4_batch_decode(self, plan, inputs, cache)
         if _qwen4_prefill_eligible(self, inputs, mask, cache):
             return _qwen4_prefill(self, inputs, cache)
-        if _qwen35_decode_eligible(self, inputs, mask, cache):
-            mixed_qkv = self.in_proj_qkv(inputs)
-            # The kernel reads projections, convolution weights and state as one dtype.
-            if mixed_qkv.dtype != inputs.dtype or mixed_qkv.shape != (
-                1,
-                1,
-                self.conv_dim,
-            ):
-                return original(self, inputs, mask=mask, cache=cache)
-            z = self.in_proj_z(inputs).reshape(1, 1, self.num_v_heads, self.head_v_dim)
-            b, a = self._project_gates(inputs)
-            q_scale, k_scale = scales[inputs.dtype]
-            q, k, v, conv_state = gdn_prework_fused(
-                mixed_qkv,
-                cache[0],
-                self.conv1d.weight,
-                q_scale,
-                k_scale,
-                self.num_k_heads,
-                self.num_v_heads,
-                self.head_k_dim,
-                self.head_v_dim,
-            )
-            # An ordinary ArraysCache has no speculative history to record.
-            # Compute both next states first, then commit them together;
-            # never retry stock code against a partially advanced cache.
-            out, state = q35.gated_delta_update(
-                q,
-                k,
-                v,
-                a,
-                b,
-                self.A_log,
-                self.dt_bias,
-                state=cache[1],
-                use_kernel=True,
-            )
-            out = self.norm(out, z)
-            result = self.out_proj(out.reshape(1, 1, -1))
-            cache[0], cache[1] = conv_state, state
-            cache.advance(1)
-            q35._qwen3_5_advance_lengths_info(cache, 1)
-            global _QWEN35_DECODE_ENGAGED_LOGGED
-            if not _QWEN35_DECODE_ENGAGED_LOGGED:
-                _QWEN35_DECODE_ENGAGED_LOGGED = True
-                logger.info("Qwen B1/T1 fused GDN prework engaged")
-            return result
-
         if not _qwen4_decode_dynamic_eligible(self, inputs, mask, cache, None, False):
             # masked (padded) and speculative-cache calls are other paths by design
             if (

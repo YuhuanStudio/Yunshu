@@ -14,7 +14,7 @@ GATED: dict[str, str] = {
     "kernels/omlx/verify_sdpa_split.py::apply_qwen35_verify_sdpa_split_patch": "A11: the row-exact flag is per family (kernels/scope.py: set_model_row_exact(family=) at load, read through the engine's family scope); test_family_scope",
     "kernels/omlx/verify_qmm.py::apply_verify_qmm_patch": "A7: acts only inside the armed window (is_row_exact_armed / _is_armed) the qwen35 / qwen4 speculative verify wrappers open around their own "
     "target forward; single MLX thread, so no other family forward runs inside it; outside the window orig_call (test_spec_verify_families)",
-    "kernels/omlx/gdn_prework.py::apply_qwen35_gdn_prework_patch": "A18: decode acts only on exact Qwen3_5GatedDeltaNet (type is, _qwen35_decode_eligible) or a Qwen4 plan, every other module "
+    "kernels/omlx/gdn_prework.py::apply_qwen35_gdn_prework_patch": "A18: decode acts only on exact Qwen3_5GatedDeltaNet (type is, _qwen35_decode_eligible), every other module "
     "falls through to the original; verify runs from a speculative forward (test_spec_verify_families); matrix + test_round_driver_flashnext_then_qwen35 show no cross-family change",
     "kernels/omlx/__init__.py::apply": "A9; arms the mlx_vlm speculative verify functions; the row-exact request is process state written only by constrained_spec: reachable only from a speculative forward, and only qwen35 / qwen4 declare a drafter (test_spec_verify_families)",
     "kernels/omlx/verify_qmm.py::_patch_verify_swiglu": "A8; also dormant (_is_armed never True in production): reachable only from a speculative forward, and only qwen35 / qwen4 declare a drafter (test_spec_verify_families)",
@@ -33,7 +33,6 @@ GATED: dict[str, str] = {
     "ane/ffn_program.py::allocate": "ANE program instance state",
     "arch/qwen35/dflash_tree.py::share_masks": "per-instance tree layer state",
     "kernels/_variant.py::load_variant": "loads a variant of yunshu's own module",
-    "kernels/omlx/gdn_prework.py::configure_qwen4_decode": "per-instance mark on Qwen4 GDN modules only",
     "kernels/omlx_q4/gdn_prework.py::configure_qwen4_decode": "per-instance mark on Qwen4 GDN modules only",
     "kernels/omlx/gdn_verify_fused.py::_commit_replay": "cache instance state",
     "kernels/omlx/gdn_verify_fused.py::record_block": "cache instance state",

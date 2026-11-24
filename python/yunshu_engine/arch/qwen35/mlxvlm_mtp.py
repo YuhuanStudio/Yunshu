@@ -131,11 +131,12 @@ def tie_word_embeddings(src_cfg: dict) -> bool:
 def _load_drafter_in_memory(model_path: str):
     """Instantiate mlx-vlm's Qwen MTP head from the existing target shards."""
     import mlx.core as mx
-    import mlx.nn as nn
     from mlx_vlm.speculative.drafters.qwen3_5_mtp.config import Qwen3_5MTPConfig
     from mlx_vlm.speculative.drafters.qwen3_5_mtp.qwen3_5_mtp import (
         Qwen3_5MTPDraftModel,
     )
+
+    from yunshu_engine.head_loading import load_quantized_head
 
     src_cfg = json.loads((Path(model_path) / "config.json").read_text())
     text_cfg = src_cfg.get("text_config") or {}
@@ -154,18 +155,20 @@ def _load_drafter_in_memory(model_path: str):
         weights = drafter.sanitize(_load_mtp_head_tensors(model_path, keep_prefix=True))
     else:
         weights = _load_mtp_head_tensors(model_path)
-    if any(key.endswith(".scales") for key in weights):
-        quant = src_cfg.get("mtplx_mtp_quantization") or src_cfg.get("quantization")
-        if not isinstance(quant, dict):
-            raise ValueError("Quantized MTP head has no quantization config")
-        nn.quantize(
-            drafter,
-            group_size=int(quant["group_size"]),
-            bits=int(quant["bits"]),
-            mode=quant.get("mode", "affine"),
-            class_predicate=lambda path, _module: f"{path}.scales" in weights,
-        )
-    drafter.load_weights(list(weights.items()), strict=True)
+    quant = src_cfg.get("mtplx_mtp_quantization") or src_cfg.get("quantization")
+    if any(key.endswith(".scales") for key in weights) and not isinstance(quant, dict):
+        raise ValueError("Quantized MTP head has no quantization config")
+
+    def geometry(path, _module):
+        if f"{path}.scales" not in weights:
+            return False
+        return {
+            "group_size": int(quant["group_size"]),
+            "bits": int(quant["bits"]),
+            "mode": quant.get("mode", "affine"),
+        }
+
+    load_quantized_head(drafter, weights, geometry, "Qwen MTP head")
     mx.eval(drafter.parameters())
     return drafter
 

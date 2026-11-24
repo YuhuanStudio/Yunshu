@@ -1,9 +1,8 @@
-"""L-B-7 (PU-2): the two ``apply_qwen35_gdn_prework_patch`` are two vendored oMLX snapshots, not one function twice.
+"""L-B-7 (PU-2): the two ``apply_qwen35_gdn_prework_patch`` are two vendored oMLX snapshots, each now family-specific.
 
-``kernels/omlx`` is the Qwen3.5 snapshot (feature toggles read from OMLX_* environment variables, the project's ``gdn_qk_eps``), ``kernels/omlx_q4`` the
-one the Flash-Next GDN layer runs on (fixed constants, mlx-lm's ``normalize_qk`` eps, Qwen4 prefill / decode / verify plans, 16-row verify windows).
-They differ in about 470 lines; this pins the divergence markers and a size floor so a convergence (one tree rebased onto the other) shows up as a
-failed test that asks for the merge, and both stay registered in vendor.json."""
+``kernels/omlx`` is the Qwen3.5 snapshot (the project's ``gdn_qk_eps``; its Qwen4 half is deleted), ``kernels/omlx_q4`` the one the Flash-Next GDN layer
+runs on (fixed constants, Qwen4 prefill / decode / verify plans, 16-row verify windows; its Qwen3.5 decode half is deleted). This pins the divergence
+markers and a size floor, and both stay registered in vendor.json."""
 
 import difflib
 import json
@@ -22,10 +21,7 @@ def test_the_two_trees_diverge_in_the_documented_ways():
         "from yunshu_engine.kernels import gdn_qk_eps" in A
         and "import gdn_qk_eps" not in B
     )
-    assert (
-        "from mlx_lm.models.gated_delta import normalize_qk" in B
-        and "import normalize_qk" not in A
-    )
+    assert "import normalize_qk" not in A and "import normalize_qk" not in B
     assert "_QWEN4_VERIFY_MAX_ROWS = 16" in B
     assert "_QWEN4_PREFILL_ENABLED = True" in B
 

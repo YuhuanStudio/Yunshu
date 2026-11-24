@@ -28,6 +28,7 @@ from typing import Any, cast
 
 import mlx.core as mx
 
+from ..head_loading import load_quantized_head
 from ..mtp_checkpoint import MTP_STAGE_KEY
 from .generic import _trimmable
 from .ngram import LAST_HIDDEN, NgramDrafter
@@ -151,8 +152,6 @@ class MtpHead:
     ) -> MtpHead:
         import importlib
 
-        import mlx.nn as nn
-        from mlx.utils import tree_flatten
 
         found = detect(model_path)
         if found is None:
@@ -204,17 +203,7 @@ class MtpHead:
                 "mode": mode,
             }
 
-        nn.quantize(model, class_predicate=predicate)
-        have = {
-            k for k, _ in cast(list[tuple[str, Any]], tree_flatten(model.parameters()))
-        }
-        missing = sorted(have - set(mapped))
-        extra = sorted(set(mapped) - have)
-        if missing or extra:
-            raise ValueError(
-                f"MTP head does not match the checkpoint: missing {missing[:6]}, unexpected {extra[:6]}"
-            )
-        model.load_weights(list(mapped.items()))
+        load_quantized_head(model, mapped, predicate, "MTP head")
         model.eval()
         mx.eval(model.parameters())
         model.bind(language_model)

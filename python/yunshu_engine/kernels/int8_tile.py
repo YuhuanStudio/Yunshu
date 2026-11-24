@@ -149,48 +149,9 @@ def tile_partials_q8(
 ):
     """``tree_verify._tile_partials`` on an int8 cache (codes [1, HKV, CAP, D], fp16 scales
     [1, HKV, CAP, D / 32]); returns PO, PM, PL and the per-(row, token) first slot."""
-    from . import ragged_attention as ra
-
-    hkv, cap, d = int(keys.shape[1]), int(keys.shape[2]), int(keys.shape[3])
-    h = int(q_fused.shape[2]) // 8 * hkv
-    g = h // hkv
-    work, wstart, nslot = plan
-    groups = hkv * int(work.size)
-    po, pm, pl, _scratch = _kernel()(
-        inputs=[
-            q_fused,
-            keys,
-            k_scales,
-            values,
-            v_scales,
-            lengths,
-            slots,
-            scale,
-            work,
-            wstart,
-        ],
-        template=[
-            ("D", d),
-            ("G", g),
-            ("T", t_tokens),
-            ("H", h),
-            ("HKV", hkv),
-            ("CAP", cap),
-            ("CK", ra.CHUNK),
-            ("NC", nc),
-            ("WL", True),
-        ],
-        grid=(256, groups, 1),
-        threadgroup=(256, 1, 1),
-        output_shapes=[
-            (nslot * h * d,),
-            (nslot * h,),
-            (nslot * h,),
-            (groups * 2 * N_STEP * d,),
-        ],
-        output_dtypes=[mx.float32, mx.float32, mx.float32, mx.bfloat16],
+    return _tree_verify()._tile_partials(
+        q_fused, keys, values, lengths, slots, scale, plan, t_tokens, nc, scales=(k_scales, v_scales)
     )
-    return po, pm, pl, wstart
 
 
 def tree_attention_fused_q8(

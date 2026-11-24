@@ -23,6 +23,7 @@ from typing import Any, cast
 
 import mlx.core as mx
 
+from yunshu_engine.head_loading import load_quantized_head
 from yunshu_engine.round_driver.ngram import NgramDrafter
 
 logger = logging.getLogger(__name__)
@@ -110,7 +111,6 @@ class DSparkHead:
     def load(
         cls, model_path: str, language_model: Any, room_bytes: int | None = None
     ) -> DSparkHead:
-        import mlx.nn as nn
         from mlx_vlm.speculative.drafters.deepseek_v4_dspark import (
             DeepseekV4DsparkDraftModel,
             ModelConfig,
@@ -157,19 +157,7 @@ class DSparkHead:
                 return False
             return table.get(path) or {k: v for k, v in default.items() if v}
 
-        nn.quantize(model, class_predicate=predicate)
-        from mlx.utils import tree_flatten
-
-        have = {
-            k for k, _ in cast(list[tuple[str, Any]], tree_flatten(model.parameters()))
-        }
-        missing = sorted(have - set(mapped))
-        extra = sorted(set(mapped) - have)
-        if missing or extra:
-            raise ValueError(
-                f"DSpark head does not match the checkpoint: missing {missing[:6]}, unexpected {extra[:6]}"
-            )
-        model.load_weights(list(mapped.items()))
+        load_quantized_head(model, mapped, predicate, "DSpark head")
         model.eval()
         mx.eval(model.parameters())
         lm = language_model

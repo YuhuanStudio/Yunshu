@@ -199,8 +199,8 @@ KERNEL_ALLOW: dict[str, tuple[int, str]] = {
         "OWN: the two apply_qwen35_* patch entry points (the kernel package's public names)",
     ),
     "yunshu_engine/kernels/omlx/gdn_prework.py": (
-        167,
-        "PATCH+OWN: Qwen3.5 / Qwen4 GDN prework (duplicated in omlx_q4: see test_path_census F14); +1 its install_registry.register row names the qwen35 uninstall",
+        18,
+        "PATCH+OWN: Qwen3.5 GDN prework (its Qwen4 half is deleted; the q4 tree is the Flash-Next one, see test_path_census F14); +1 its install_registry.register row names the qwen35 uninstall",
     ),
     "yunshu_engine/kernels/omlx/gdn_verify_fused.py": (
         4,
@@ -223,7 +223,7 @@ KERNEL_ALLOW: dict[str, tuple[int, str]] = {
         "PATCH: Qwen3.5 left-padded attention it splits; +1 its install_registry.register row names the qwen35 uninstall",
     ),
     "yunshu_engine/kernels/omlx_q4/gdn_prework.py": (
-        202,
+        194,
         "PATCH+OWN: the q4 copy of omlx/gdn_prework (census F14 tracks the duplication); +1 its install_registry.register row names the qwen35 uninstall",
     ),
     "yunshu_engine/kernels/preempt.py": (

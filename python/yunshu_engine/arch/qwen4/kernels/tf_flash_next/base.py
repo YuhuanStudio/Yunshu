@@ -44,14 +44,15 @@ inline float log1p_(float x) {
 inline float fsoftplus(float x) { return x > 20.0f ? x : log1p_(metal::exp(x)); }
 
 
-// Rank-k expert of a row inside one simdgroup: lane l holds logits l, l + 32, ...; rounds of (largest logit,
-// lowest id); returns the id picked in round k and, through ``picked``, the logits of rounds 0..k.
-template <int NE>
-inline int simd_topk(const device float* logits, int k, uint lane, thread float* picked) {
+// Rounds 0 .. rounds-1 of the top-k of a row inside one simdgroup: lane l holds logits l, l + 32, ...; each round takes
+// (largest logit, lowest id). ``picked[round]`` is the logit of each round, ``ids[round]`` (when IDS) its id; returns the
+// id of the last round.
+template <int NE, bool IDS>
+inline int simd_topk_rounds(const device float* logits, int rounds, uint lane, thread int* ids, thread float* picked) {
   float v[NE / 32];
   for (int j = 0; j < NE / 32; j++) v[j] = logits[j * 32 + int(lane)];
   int id = 0;
-  for (int round = 0; round <= k; round++) {
+  for (int round = 0; round < rounds; round++) {
     float best = -INFINITY;
     int bid = NE;
     for (int j = 0; j < NE / 32; j++) {
@@ -64,32 +65,21 @@ inline int simd_topk(const device float* logits, int k, uint lane, thread float*
       if (ob > best || (ob == best && oi < bid)) { best = ob; bid = oi; }
     }
     picked[round] = best;
+    if (IDS) ids[round] = bid;
     id = bid;
     if (int(lane) == bid % 32) v[bid / 32] = -INFINITY;
   }
   return id;
 }
-// simd_topk's rounds 0 .. TOPK-1 in one pass: ids[k] and logits picked[k] of each round
+// Rank-k expert of a row: the id picked in round k and, through ``picked``, the logits of rounds 0..k.
+template <int NE>
+inline int simd_topk(const device float* logits, int k, uint lane, thread float* picked) {
+  return simd_topk_rounds<NE, false>(logits, k + 1, lane, nullptr, picked);
+}
+// The rounds 0 .. TOPK-1 in one pass: ids[k] and logits picked[k] of each round
 template <int NE, int TOPK>
 inline void simd_topk_all(const device float* logits, uint lane, thread int* ids, thread float* picked) {
-  float v[NE / 32];
-  for (int j = 0; j < NE / 32; j++) v[j] = logits[j * 32 + int(lane)];
-  for (int round = 0; round < TOPK; round++) {
-    float best = -INFINITY;
-    int bid = NE;
-    for (int j = 0; j < NE / 32; j++) {
-      const int e = j * 32 + int(lane);
-      if (v[j] > best || (v[j] == best && e < bid)) { best = v[j]; bid = e; }
-    }
-    for (int off = 16; off > 0; off /= 2) {
-      const float ob = simd_shuffle_xor(best, off);
-      const int oi = simd_shuffle_xor(bid, off);
-      if (ob > best || (ob == best && oi < bid)) { best = ob; bid = oi; }
-    }
-    picked[round] = best;
-    ids[round] = bid;
-    if (int(lane) == bid % 32) v[bid / 32] = -INFINITY;
-  }
+  simd_topk_rounds<NE, true>(logits, TOPK, lane, ids, picked);
 }
 // MLX's 4-bit qmv inner loop (quantized.h): 16 inputs a lane, pre-divided by 1, 16, 256, 4096 so the masked
 // nibbles need no shift; w = scale * q + bias gives scale * dot(q, x) + bias * sum(x). As in MLX, each run of 4

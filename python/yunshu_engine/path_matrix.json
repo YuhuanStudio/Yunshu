@@ -2190,6 +2190,7 @@
     }
   ],
   "orphans": {
+    "python/yunshu_engine/kernels/omlx/module_cache.py": "the source the omlx_q4 tree loads as its own module (kernels/omlx_q4/module_cache.py, load_variant); no importer by name since the Qwen4 half of omlx/gdn_prework.py was deleted.",
     "python/yunshu_engine/arch/qwen35/dflash_draft.py": "Quantized DFlash context-KV fusion and the trained-selector greedy readout; unit tested, never installed (quantize_drafter does not call it). Wire or delete after an A/B; only scripts/research/{bench_dflash_precision,profile_dflash_draft}.py and its unit test use it, so it stays until that A/B is recorded.",
     "python/yunshu_engine/spec_prefill.py": "unwired, decision 2026-11-24 (F21): kept, not deleted (CLAUDE.md KEPT clause); attention-sparse prefill is LOSSY, so it would be a stable user option with a lossless default and its own APC arithmetic namespace; needs a line owner, tracked as POST row F21-specprefill in modv2/HANDOFF."
   },

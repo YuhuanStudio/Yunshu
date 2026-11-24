@@ -641,16 +641,16 @@ COPY_MIN = 40
 COPY_MIN_SMALL = 20
 COPIES: dict[tuple[str, str], tuple[int, str]] = {
     ("kernels/omlx/gdn_prework.py", "kernels/omlx_q4/gdn_prework.py"): (
-        596,
-        "TRACKED: the q4 variant is a copy of the q8 file with about 400 lines changed; dedupe through load_variant (MODV2, post-release)",
+        129,
+        "TRACKED: the two files' Metal prework source (_SOURCE, the Qwen3.5 RMS / Qwen4 L2 kernel) is one text twice (the q8 launcher renders gdn_qk_eps into it, the q4 one does not); the Qwen4 half of the q8 file and the Qwen3.5 half of the q4 file are deleted (PARITY.tsv)",
     ),
     ("arch/qwen35/dflash.py", "arch/qwen4/flashnext_dflash.py"): (
         57,
         "TRACKED: the Qwen3.5 and Flash-Next DFlash drafters share their draft-step scaffolding; F12 audit decides the shared helper",
     ),
     ("kernels/tensorfold/lane_widen.py", "kernels/tensorfold/lane_widen_m5.py"): (
-        49,
-        "TRACKED: the M5 variant of the lane widening kernel re-states the shared prologue; fold into one module with a device switch",
+        50,
+        "TRACKED: the M5 variant of the lane widening kernel re-states the shared prologue; fold into one module with a device switch (49 -> 50 with the gdn_prework half deletions: one prologue line that sat in 7 files, over the scan's 6-file cap, now sits in 6 and is counted; neither lane_widen file changed)",
     ),
     ("kernels/tensorfold/lane_m5.py", "kernels/tensorfold/lane_qmm.py"): (
         48,
