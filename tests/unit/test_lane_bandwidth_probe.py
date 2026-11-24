@@ -3,9 +3,10 @@
 import importlib.util
 import json
 import struct
-from pathlib import Path
 
-PROBE = Path(__file__).parents[2] / "scripts/research/probe_lane_bandwidth.py"
+from tests.unit.harness_path import harness_path
+
+PROBE = harness_path("probe_lane_bandwidth.py")
 spec = importlib.util.spec_from_file_location("bandwidth_probe", PROBE)
 probe = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(probe)

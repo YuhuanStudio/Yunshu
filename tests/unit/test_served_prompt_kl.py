@@ -1,12 +1,13 @@
 import importlib.util
 import math
-from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 SPEC = importlib.util.spec_from_file_location(
     "served_prompt_kl",
-    Path(__file__).resolve().parents[2] / "scripts/research/served_prompt_kl.py",
+    harness_path("served_prompt_kl.py"),
 )
 m = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(m)

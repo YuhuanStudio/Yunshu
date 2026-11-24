@@ -5,12 +5,13 @@ from __future__ import annotations
 import hashlib
 import json
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "research"))
+from tests.unit.harness_path import use_harness
+
+use_harness()
 import bench_engines as be  # noqa: E402
 import bench_snapshot as bs  # noqa: E402
 

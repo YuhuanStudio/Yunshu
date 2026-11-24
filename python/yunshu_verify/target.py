@@ -7,7 +7,6 @@ import os
 import re
 import shutil
 import signal
-import socket
 import subprocess
 import sys
 import tempfile
@@ -19,11 +18,7 @@ from typing import cast
 import httpx
 
 from . import REPO_ROOT, hermetic
-
-POLL_S = 1.0  # readiness poll interval, seconds
-PORTS = range(
-    18990, 18997
-)  # the range reserved for verification servers (sweeps look here for orphans)
+from .serverlaunch import POLL_S, free_port
 
 
 @contextlib.contextmanager
@@ -66,20 +61,6 @@ def inproc() -> Iterator[httpx.Client]:
                     os.environ.pop(k, None)
                 else:
                     os.environ[k] = v
-
-
-def free_port(skip: frozenset[int] = frozenset()) -> int:
-    for p in PORTS:
-        if p in skip:
-            continue
-        with socket.socket() as s:
-            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            try:
-                s.bind(("127.0.0.1", p))
-                return p
-            except OSError:
-                continue
-    raise RuntimeError(f"no free port in {PORTS.start}-{PORTS.stop - 1}")
 
 
 def listener_pids(port: int) -> set[int]:
@@ -131,21 +112,56 @@ class LoadFailedError(RuntimeError):
     """The server is up but reports that its model failed to load."""
 
 
-TREE_PACKAGES = (
-    "yunshu_engine",
-    "yunshu_gateway",
-    "yunshu_cli",
-    "yunshu_verify",
-)
+def tree_packages(root: Path, own: bool = False) -> tuple[str, ...]:
+    """The ``yunshu_*`` packages the tree under test ships (``python/yunshu_*/__init__.py``), read from the tree itself: a candidate that
+    deletes or adds a package changes the list, the verify tool's own copy of it never decides. ``yunshu_verify`` is the tool, not the
+    server: only this runner's own tree (``own``) is held to it."""
+    names = sorted(
+        d.name
+        for d in (root / "python").glob("yunshu_*")
+        if (d / "__init__.py").is_file() and (own or d.name != "yunshu_verify")
+    )
+    return tuple(names)
+
+
+def preflight_tree(tree: Path, python: str | None = None) -> None:
+    """CPU check at submit time, before any GPU job: every package of ``tree`` resolves inside ``tree`` for the interpreter that will
+    serve it (the same PYTHONPATH a server gets)."""
+    root = Path(tree)
+    env = {
+        **{
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith(hermetic.DROP_PREFIXES)
+        },
+        "PYTHONPATH": f"{root / 'python'}:{root}",
+    }
+    from .gpuq import InfraError
+
+    try:
+        assert_one_tree(env, root, tree_packages(root), python)
+    except RuntimeError as exc:
+        raise InfraError(f"tree preflight: {exc}") from exc
 
 
 def assert_one_tree(
     env: dict[str, str],
     tree: Path | None = None,
-    packages: tuple[str, ...] = TREE_PACKAGES,
+    packages: tuple[str, ...] | None = None,
     python: str | None = None,
 ) -> None:
     """Raise RuntimeError unless every yunshu package resolves, under ``env``, inside ``tree`` (default: this runner's own tree)."""
+    packages = (
+        packages
+        if packages is not None
+        else tree_packages((tree or REPO_ROOT).resolve(), own=tree is None)
+    )
+    if (
+        not packages and tree is None
+    ):  # this runner's own tree must ship the packages it serves
+        raise RuntimeError(
+            f"the server would not import one tree ({tree or REPO_ROOT}): the tree ships no yunshu_* package (python/yunshu_*/__init__.py)"
+        )
     code = f"import importlib.util as u;[print(n,(u.find_spec(n).origin or '') if u.find_spec(n) else '') for n in {packages!r}]"
     out = subprocess.run(
         [python or sys.executable, "-c", code],
@@ -257,12 +273,9 @@ class Server:
             # one tree only: the server imports exactly the tree this runner was started from, and fails closed otherwise
             root = Path(tree) if tree else REPO_ROOT
             self._proc_env["PYTHONPATH"] = f"{root / 'python'}:{root}"
-            # an arm's tree may predate yunshu_verify: only the packages the server imports are checked
+            # the packages are the tree's own (an arm's tree may predate or have dropped any of them)
             assert_one_tree(
-                self._proc_env,
-                root,
-                TREE_PACKAGES if tree is None else TREE_PACKAGES[:4],
-                python,
+                self._proc_env, root, tree_packages(root, own=tree is None), python
             )
         self.log.parent.mkdir(parents=True, exist_ok=True)
         self._launch()
@@ -329,7 +342,8 @@ class Server:
                     self.url + "/health/ready", timeout=3, trust_env=False
                 ).json()
                 if not ready.get("ready") and re.search(
-                    r"\w+Error\b", str(ready.get("reason") or "")
+                    r"\w+Error\b|load failed|cannot be served",
+                    str(ready.get("reason") or ""),
                 ):
                     # the model failed to load: waiting out the budget would only hide the cause (e.g. a missing dependency)
                     raise LoadFailedError(f"model load failed: {ready['reason']}")

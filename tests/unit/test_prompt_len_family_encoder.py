@@ -1,11 +1,12 @@
 """prompt_len counts a template-less checkpoint's prompt with its family's encoder (arch registry)."""
 
 import json
-import sys
 from pathlib import Path
 
+from tests.unit.harness_path import use_harness
+
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts" / "research"))
+use_harness()
 
 import prompt_len  # noqa: E402
 

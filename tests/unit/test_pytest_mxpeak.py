@@ -3,9 +3,10 @@
 import json
 import sys
 import types
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "research"))
+from tests.unit.harness_path import use_harness
+
+use_harness()
 import pytest_mxpeak as pm  # noqa: E402
 
 

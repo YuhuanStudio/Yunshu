@@ -13,7 +13,9 @@ import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
-DEFAULT_RESULTS = Path("/Volumes/P5Plus/yunshu-build/verify-results")
+from . import paths
+
+DEFAULT_RESULTS = paths.RESULTS
 DECISIVE = ("PASS", "FAIL")
 
 

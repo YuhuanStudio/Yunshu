@@ -2,13 +2,14 @@
 
 import copy
 import importlib.util
-from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 _spec = importlib.util.spec_from_file_location(
     "shape_evidence",
-    Path(__file__).parents[2] / "scripts/research/analyze_dflash_shape.py",
+    harness_path("analyze_dflash_shape.py"),
 )
 _module = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_module)

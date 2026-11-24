@@ -2,9 +2,11 @@ import importlib.util
 import json
 from pathlib import Path
 
+from tests.unit.harness_path import harness_path
+
 ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location(
-    "http_ttfb_ab", ROOT / "scripts/research/http_ttfb_ab.py"
+    "http_ttfb_ab", harness_path("http_ttfb_ab.py")
 )
 m = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(m)

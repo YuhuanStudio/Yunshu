@@ -51,14 +51,61 @@ def first_divergence(base: list[dict], cand: list[dict], rtol: float = 1e-3) -> 
     return {"ok": True, "n": len(base), "first": None}
 
 
+def layer_classes(root, depth: int = 4) -> set:
+    """The classes of the decoder layers of the model reachable from ``root``: the layer list (``layers`` of a module or of its ``model``)
+    of the first module that has one, found by walking object attributes a few levels."""
+    import mlx.nn as nn
+
+    seen, todo = set(), [(root, 0)]
+    while todo:
+        obj, d = todo.pop(0)
+        if id(obj) in seen or d > depth:
+            continue
+        seen.add(id(obj))
+        for holder in (obj, getattr(obj, "model", None)):
+            layers = getattr(holder, "layers", None) if holder is not None else None
+            if (
+                isinstance(layers, list)
+                and layers
+                and all(isinstance(x, nn.Module) for x in layers)
+            ):
+                return {type(x) for x in layers}
+        try:
+            children = list(vars(obj).values()) + (
+                list(obj.values()) if isinstance(obj, dict) else []
+            )
+        except TypeError:
+            continue
+        skip = (str, int, float, bool, bytes, type(None), dict, list, tuple, set)
+        todo += [
+            (c, d + 1)
+            for c in children
+            if isinstance(c, nn.Module) or not isinstance(c, skip)
+        ]  # an nn.Module is a dict too
+    return set()
+
+
 class LayerRecorder:
     def __init__(self, mx):
         self.mx, self.on, self.rows = mx, False, []
 
-    def install(self) -> int:
+    def install(self, root=None) -> int:
+        """Wrap the ``__call__`` of the decoder layer classes. With ``root`` (the engine or the model it holds) the classes are the ones of
+        the loaded model's own layer list, whatever they are called (mlx-lm's Qwen2 layer is ``TransformerBlock``, not ``*DecoderLayer``);
+        without it, or when none is found there, every ``*DecoderLayer`` subclass."""
         import mlx.nn as nn
 
-        seen, stack, n = set(), [nn.Module], 0
+        classes = layer_classes(root) if root is not None else set()
+        n = 0
+        for cls in classes:
+            if "__call__" in cls.__dict__ and not getattr(
+                cls.__call__, "_yv_wrapped", False
+            ):
+                self._wrap(cls)
+                n += 1
+        if classes:  # the model's own layer classes decide; the name-based sweep is only for a root without a layer list
+            return n
+        seen, stack = set(), [nn.Module]
         while stack:
             cls = stack.pop()
             for sub in cls.__subclasses__():
@@ -93,6 +140,7 @@ class LayerRecorder:
                 )
             return out
 
+        call._yv_wrapped = True  # type: ignore[attr-defined]
         cls.__call__ = call
 
 

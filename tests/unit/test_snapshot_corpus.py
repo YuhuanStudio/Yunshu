@@ -1,7 +1,8 @@
-import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/research"))
+from tests.unit.harness_path import use_harness
+
+use_harness()
 
 import bench_snapshot as bs  # noqa: E402
 import snapshot_corpus as sc  # noqa: E402

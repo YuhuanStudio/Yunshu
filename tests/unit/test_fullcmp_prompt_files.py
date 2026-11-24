@@ -16,12 +16,14 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path, use_harness
+
 from .host_paths import unreadable_reason
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts" / "research"))
+use_harness()
 SPEC = importlib.util.spec_from_file_location(
-    "fullcmp_run", ROOT / "scripts" / "research" / "fullcmp_run.py"
+    "fullcmp_run", harness_path() / "fullcmp_run.py"
 )
 run = importlib.util.module_from_spec(SPEC)
 sys.modules["fullcmp_run"] = run

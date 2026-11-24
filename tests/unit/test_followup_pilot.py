@@ -1,11 +1,10 @@
 """CPU unit tests for the follow-up pilot's pure helpers (no server, no GPU)."""
 
 import importlib.util
-from pathlib import Path
 
-_PATH = (
-    Path(__file__).resolve().parents[2] / "scripts" / "research" / "followup_pilot.py"
-)
+from tests.unit.harness_path import harness_path
+
+_PATH = harness_path() / "followup_pilot.py"
 _spec = importlib.util.spec_from_file_location("followup_pilot", _PATH)
 pilot = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pilot)

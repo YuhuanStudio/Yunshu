@@ -10,11 +10,11 @@ prose around it, and a plain request is unaffected).
 from __future__ import annotations
 
 import json
-from typing import Any, cast
 
 from ..spec import Cell
 from . import Ctx, Fail, Outcome, register
 from . import _wire as w
+from ._client import post_json
 
 MODES = ("usage", "n_choices", "json_mode")
 
@@ -25,12 +25,9 @@ def validate(cell: Cell) -> None:
 
 
 def _post(ctx: Ctx, body: dict) -> dict:
-    r = ctx.client.post(
-        w.CHAT, json={"model": ctx.vars["model"], "temperature": 0, **body}, timeout=600
+    return post_json(
+        ctx, w.CHAT, {"model": ctx.vars["model"], "temperature": 0, **body}, timeout=600
     )
-    if r.status_code != 200:
-        raise Fail(f"POST {w.CHAT} -> {r.status_code}: {r.text[:200]}")
-    return cast("dict[str, Any]", r.json())
 
 
 def _usage(cell: Cell, ctx: Ctx) -> Outcome:

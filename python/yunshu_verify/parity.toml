@@ -398,49 +398,9 @@ cells = ["capmatrix_meta"]
 note = "the same row, run by the matrix's own runner inside the model session"
 
 [[map]]
-legacy = "verify.verify_error_contract"
-cells = ["request_validation_chat", "error_contract_chat"]
-note = "missing messages, empty messages, bad role, negative max_tokens and n=0 are probes that must be 400/422 (stricter than any 4xx) with a JSON error object; a missing model and an unloaded model are error_contract_chat"
-
-[[map]]
-legacy = "verify.verify_core_endpoints"
-cells = ["model_and_introspection_routes", "completions_wire"]
-note = "model list shape (object list, every entry has an id and object model, the loaded model listed) and the text completion (object, non-empty text, finish reason, usage)"
-
-[[map]]
-legacy = "verify.verify_count_tokens"
-cells = ["anthropic_messages_wire", "sdk_anthropic_wire"]
-note = "count_tokens answers 200 with a positive count, equals the real usage.input_tokens of the same input, and a longer prompt counts strictly more"
-
-[[map]]
-legacy = "verify.verify_embeddings_dimensions"
-cells = ["embeddings_geometry"]
-note = "full dimension, dimensions=64 as an L2-normalized prefix, an oversize dimension is a 4xx or clamped, never a 500; run on two real embedders"
-
-[[map]]
 legacy = "verify.verify_scoring_endpoints"
 cells = ["embeddings_geometry", "embeddings_scoring", "rerank_relevance_order"]
 note = "embeddings (float and base64), score, classify and rerank on real small models through the served routes"
-
-[[map]]
-legacy = "verify.verify_asr_quality"
-cells = ["asr_spoken_chinese"]
-note = "the reference sentence is spoken by the OS voice instead of a stored clip; 4 of 5 content words, as before"
-
-[[map]]
-legacy = "verify.verify_usage_accounting"
-cells = ["usage_accounting"]
-note = "prompt_tokens equals the server's tokenizer count of the templated prompt, total = prompt + completion, repeats equal, streamed usage equals plain"
-
-[[map]]
-legacy = "verify.verify_n_choices"
-cells = ["n_choices_contract"]
-note = "n=3 indices, shared prompt counted once, completions summed, sampled choices differ, n=1 stays one"
-
-[[map]]
-legacy = "verify.verify_json_mode"
-cells = ["json_mode_object"]
-note = "json_object yields one JSON object with no prose; a plain request is unaffected"
 
 # ── bench/ and realmodel/ and the entries that run them (migration of the 2026-11-16 batch) ──
 
@@ -838,41 +798,6 @@ legacy = "route_checks.web_fetch_ssrf"
 cells = ["web_fetch_loopback_refused", "web_fetch_loopback_page_not_requested"]
 note = "the error block of a refused loopback fetch and the recording fake page: the page is never requested (upstream_saw count 0); the second cell is served-model, run pending"
 # verify_* gates migrated in the mechanical pass (2026-11-16): each row names what the cells assert and what is still missing.
-
-[[map]]
-legacy = "verify.verify_anthropic_messages"
-cells = ["anthropic_messages_wire", "capmatrix_anthropic", "sdk_anthropic_wire"]
-note = "envelope, usage, stop_reason, system, and stream message_start/message_stop with text deltas"
-
-[[map]]
-legacy = "verify.verify_anthropic_tools"
-cells = ["anthropic_tool_use_wire", "capmatrix_anthropic"]
-note = "tool_use block with a non-empty id, object input, the named city"
-
-[[map]]
-legacy = "verify.verify_concurrent"
-cells = ["solo_equals_concurrent"]
-note = "n concurrent requests equal their solo runs token for token (stricter than the old keyword check)"
-
-[[map]]
-legacy = "verify.verify_streaming_tool_calls"
-cells = ["tool_call_parse", "capmatrix_tools"]
-note = "streamed tool call: count, finish reason, ids, argument JSON against the schema, stream == plain"
-
-[[map]]
-legacy = "verify.verify_gateway_sampling"
-cells = ["capmatrix_core", "seed_differs"]
-note = "seed determinism and difference, stop sequence, max_tokens length"
-
-[[map]]
-legacy = "verify.verify_grammar_constraints"
-cells = ["grammar_choice_regex"]
-note = "guided_choice and guided_regex outputs lie in the choice set or fully match the pattern"
-
-[[map]]
-legacy = "verify.verify_sampling"
-cells = ["sampling_seed_determinism"]
-note = "temperature 0 reproduces, the same seed reproduces, a different seed differs"
 
 [[partial]]
 legacy = "verify.verify_responses_api"

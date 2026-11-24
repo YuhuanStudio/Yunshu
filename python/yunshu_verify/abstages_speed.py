@@ -1,0 +1,433 @@
+"""Speed, concurrency and round-profile stages of ``abrun.Runner`` (a mixin)."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+from typing import Any, cast
+
+from . import ab, queue
+from .abhost import StageHost
+from .abplan import RESIDENT_MAX_GB, SPEED_STALL_MIN, arm_plan, conc_streams
+
+
+class SpeedStages(StageHost):
+    def speed_stage(self, name: str) -> dict:
+        cells = list(ab.STAGES[name]["cells"])
+        tol = (
+            float(ab.STAGES[name].get("tol", self.tol))
+            if self.a.speed_tol is None
+            else self.tol
+        )
+        fail, infra = (
+            self.hard(cells, ("base", "cand"), timing=True)
+            if any(self.rounds_state[r]["timing"] for r in self.rounds_state)
+            else ([], [])
+        )
+        rejected = [r for st in self.rounds_state.values() for r in st["reasons"]]
+        usable = [r for r, st in self.rounds_state.items() if st["timing"] is not None]
+        if fail:
+            return self.stage_result(name, fail, [], {})
+        if len(usable) < 2:
+            return self.stage_result(
+                name,
+                [],
+                infra if not rejected else [],
+                {},
+                rejected or ["fewer than 2 usable rounds"],
+            )
+        metrics = [
+            e for e in self.events("metric", timing=True) if e["cell_id"] in cells
+        ]
+        series = ab.series_of(metrics, cells)
+        init_series = {
+            k: {
+                **v,
+                "base": [
+                    x
+                    for x, r in zip(v["base"], v["rounds"], strict=True)
+                    if r < self.rounds
+                ],
+                "cand": [
+                    x
+                    for x, r in zip(v["cand"], v["rounds"], strict=True)
+                    if r < self.rounds
+                ],
+            }
+            for k, v in series.items()
+        }
+        sp = ab.speed_compare(init_series, tol)
+        nums = {"cells": sp["cells"], "rounds": len(usable), "tol_pct": tol}
+        conf = None
+        if sp["regressions"] and not sp["missing"] and not self.over_budget():
+            sus = sorted({r["metric"] for r in sp["regressions"]})
+            cell_ids = sorted({series[k]["cell"] for k in sus})
+            first = self.next_round
+            for _ in range(ab.CONFIRM_ROUNDS):
+                rnd, self.next_round = self.next_round, self.next_round + 1
+                arms = arm_plan(
+                    [s for s in self.stages if s == name],
+                    rnd,
+                    spec_off=False,
+                    only_cells=cell_ids,
+                    capture=False,
+                )
+                self.run_round(rnd, arms, tag="c")
+            metrics = [
+                e for e in self.events("metric", timing=True) if e["cell_id"] in cells
+            ]
+            series2 = ab.series_of(metrics, cells)
+            if all(
+                sum(r >= first for r in series2[k]["rounds"]) == ab.CONFIRM_ROUNDS
+                for k in sus
+            ):
+                cf = ab.speed_compare(
+                    {k: series2[k] for k in sus}, tol, robust_keys=sus
+                )
+                keep = [r for r in sp["cells"] if r["metric"] not in set(sus)]
+                nums["cells"] = keep + cf["cells"]
+                conf = {
+                    "extra_rounds": ab.CONFIRM_ROUNDS,
+                    "cells": sus,
+                    "initial_regressions": sp["regressions"],
+                    "confirmed_verdict": "regression"
+                    if cf["regressions"]
+                    else "neutral",
+                }
+                nums["confirmation"] = conf
+                sp = {
+                    "regressions": cf["regressions"],
+                    "missing": cf["missing"],
+                    "cells": nums["cells"],
+                }
+                series = {**series, **series2}
+            else:
+                return self.stage_result(
+                    name,
+                    [],
+                    [],
+                    nums,
+                    [
+                        "the confirmation rounds were rejected or incomplete: "
+                        + "; ".join(
+                            r
+                            for st in self.rounds_state.values()
+                            for r in st["reasons"]
+                        )[:400]
+                    ],
+                )
+        fail = [
+            f"{r['metric']}: {r['base_median']} -> {r['cand_median']} ({r['delta_pct']:+.1f}%, limit {r['limit_pct']:.1f}%)"
+            for r in sp["regressions"]
+        ]
+        fail += [f"missing {m}" for m in sp["missing"]]
+        if not sp["cells"]:
+            fail.append("no comparable speed metrics")
+        if (
+            name in ab.GSPEC_STAGES
+        ):  # the spec-on arm must have drafted and accepted on the copy prompts
+            nums["spec"] = {
+                "cand": self.spec_check(cells, True, self.speed_counts, fail)
+            }
+        noisy = ab.noisy_cells(sp["cells"], series) if not fail else []
+        inc = [
+            f"{r['metric']}: noise +-{r['noise_pct']:.1f}% is above the {ab.NOISE_MAX_PCT:.1f}% bound (rounds {r['round_deltas_pct']}); not a verdict, rerun quiet"
+            for r in noisy
+        ]
+        if rejected and not inc:
+            inc = (
+                [r for r in rejected if "timing not trusted" in r][:1]
+                and [
+                    "some rounds were rejected as untrusted timing: "
+                    + "; ".join(rejected)[:300]
+                ]
+                if len(usable) < self.rounds
+                else []
+            )
+        return self.stage_result(name, fail, infra if not fail else [], nums, inc)
+
+    def cell_est_s(self, cell_id: str, overrides: dict) -> float:
+        """A cell's declared est_s, raised to the token-sized estimate for a ttft cell (its sizes come from ``--ctx`` or the spec)."""
+        from . import pairedspeed as ps
+
+        cell = self.cells[cell_id]
+        if cell.params.get("mode") != "ttft":
+            return cast("float", cell.est_s)
+        toks = (
+            (overrides.get(cell_id) or {}).get("tokens")
+            or cell.params.get("tokens")
+            or []
+        )
+        return cast(
+            "float",
+            max(
+                cell.est_s,
+                ps.ttft_cell_est_s(toks, int(cell.params.get("max_reps", 5))),
+            ),
+        )
+
+    def canary(self, tag: str) -> dict | None:
+        """M6: one machine-state canary (a short gpuq job); None when it did not produce a sample."""
+        from . import canary
+
+        argv = [
+            "env",
+            f"PYTHONPATH={self.queue_tree() / 'python'}",
+            sys.executable,
+            "-m",
+            "yunshu_verify.canary",
+            "--out",
+            "{out}",
+        ]
+        rec = self.submit_raw(
+            f"canary.{tag}",
+            argv,
+            timeout_min=4,
+            mem_gb=8,
+            out_name=f"canary.{tag}.jsonl",
+            quiet=True,
+            stall_min=3,
+        )
+        if not rec.get("complete") or rec.get("rc") != 0:
+            return None
+        rows = [
+            e
+            for e in queue.read_events_any(Path(rec["events"]))
+            if e.get("t") == "canary"
+        ]
+        return {m: rows[-1].get(m) for m in canary.METRICS} if rows else None
+
+    def stage_speed(self) -> dict:
+        """The paired speed stage between two canaries: a machine whose speed drifted over the stage cannot give a verdict (M6)."""
+        from . import canary
+
+        pre = self.canary("pre")
+        out = self.stage_speed_pairs()
+        post = self.canary("post")
+        ok, why = canary.in_band(pre, post)
+        out["numbers"]["canary"] = {"pre": pre, "post": post, "in_band": ok, "why": why}
+        if not ok and out["status"] in (
+            "PASS",
+            "FAIL",
+        ):  # a result already INFRA / INCONCLUSIVE keeps its own reason
+            return self.stage_result(
+                "speed",
+                [],
+                [],
+                out["numbers"],
+                [
+                    f"canary: {why}",
+                    *(f"(was {out['status']}) " + r for r in out["reasons"][:3]),
+                ],
+            )
+        return out
+
+    def stage_speed_pairs(self, stage: str = "speed") -> dict:
+        """TTFT and decode speed of base and candidate: both servers resident, interleaved single requests, engine-side numbers, an
+        adaptive stop on the bootstrap interval (``pairedspeed``). One gpuq job, at the idle-gated (quiet) timing priority."""
+        from . import pairedspeed as ps
+
+        conc = (
+            stage == "conc"
+        )  # the conc stage: warm simultaneous streams, not TTFT sizes
+        key = "conc.pairs" if conc else "speed.pairs"
+        tol = (
+            float(ab.STAGES[stage].get("tol", self.tol))
+            if self.a.speed_tol is None
+            else self.tol
+        )
+        sizes = (
+            [ps.CONC_SIZE] if conc else ps.ctx_sizes(self.a.ctx)
+        )  # token targets, fitted to the served tokenizer by the worker
+        loads = (
+            1 + 2 * (ps.RESIDENCIES - 1) if self.resident() else 4
+        )  # every residency restart loads both arms
+        plan = ps.plan_long(
+            sizes, self.resident()
+        )  # a 32K+ target: budget, chunk and timeout from the prefill cost, not the short-prompt constants
+        budget = (
+            float(self.a.budget_min) * 60
+            if self.a.budget_min
+            else (
+                plan.get("budget_s")
+                or (ps.BUDGET_S if self.resident() else ps.BUDGET_ALTERNATING_S)
+            )
+        )
+        spec: dict[str, Any] = {
+            "run_id": self.run_id,
+            "model_dir": str(self.model_dir),
+            "arms": [self.arm_spec({"name": n}) for n in ("base", "cand")],
+            "workloads": [
+                w.__dict__ | {}
+                for w in (
+                    ps.conc_workloads(streams=conc_streams(self.a))
+                    if conc
+                    else ps.default_workloads(
+                        sizes,
+                        bodies=sorted(ps.agent_bodies()),
+                        resident=self.resident(),
+                    )
+                )
+                if w.kind not in (getattr(self.a, "skip_ttft_prefill", None) or ())
+                and w.name not in (getattr(self.a, "drop_cells", None) or ())
+            ],
+            "bodies_dir": os.environ.get(ps.AGENT_BODIES_ENV) or None,
+            "tol_pct": tol,
+            "budget_s": budget,
+            "resident": self.resident(),
+            "log_dir": str(self.dir / "logs"),
+        }
+        if plan:
+            spec["chunk"] = plan["chunk"]
+        job_timeout_min = (
+            budget + ps.LOAD_S * loads + 2 * plan.get("block_s", 0)
+        ) / 60 + 10
+        spec["job_timeout_s"] = (
+            job_timeout_min * 60
+        )  # the worker ends itself before the queue's timeout (pairedspeed.set_deadline)
+        spec_file = self.dir / f"{key}.spec.json"
+        spec_file.write_text(json.dumps(spec, indent=1))
+        tree = self.queue_tree()
+        argv = [
+            "env",
+            f"PYTHONPATH={tree / 'python'}:{tree}",
+            sys.executable,
+            "-m",
+            "yunshu_verify",
+            "speed-pairs-worker",
+            "--spec",
+            str(spec_file),
+            "--events",
+            "{out}",
+        ]
+        mem = self.speed_mem_gb() * (2 if self.resident() else 1)
+        for attempt in range(
+            1 + ab.TIMING_RETRIES
+        ):  # a contended or paused job is not a timing measurement: rerun it
+            akey = key if attempt == 0 else f"{key}.r{attempt}"
+            rec = self.submit_raw(
+                akey,
+                argv,
+                timeout_min=job_timeout_min,
+                mem_gb=mem,
+                out_name=f"{akey}.events.jsonl",
+                quiet=True,
+                stall_min=SPEED_STALL_MIN,
+            )
+            self.gpu_s += float(rec.get("gpu_s") or 0)
+            if not (rec.get("contended") or rec.get("paused")) or self.over_budget():
+                break
+        rows = [
+            e
+            for e in queue.read_events_any(Path(rec["events"]))
+            if e.get("t") == "result"
+        ]
+        if not rec.get("complete") or not rows:
+            why = f"the paired speed job did not finish: {rec.get('tail') or rec.get('state')}"
+            part, lines = ps.rows_from_events(
+                queue.read_events_any(Path(rec["events"])),
+                [ps.Workload(**w) for w in spec["workloads"]],
+                tol,
+                spec.get("chunk", 1) if not self.resident() else 1,
+            )
+            if part:  # pairs were measured: report them (INCONCLUSIVE, never a verdict) instead of a bare INFRA
+                return self.stage_result(
+                    stage,
+                    [],
+                    [],
+                    {
+                        "pairs": part,
+                        "partial": True,
+                        "resident": self.resident(),
+                        "tol_pct": tol,
+                    },
+                    [why, *lines],
+                )
+            return self.stage_result(stage, [], [why], {})
+        res = rows[-1]
+        nums = {
+            "pairs": res["rows"],
+            "resident": res["resident"],
+            "tol_pct": tol,
+            "client_wall_is_secondary": True,
+        }
+        if not self.resident():
+            nums["excluded_cells"] = [
+                f"{k}: {ps.SWAP_EXCLUDED_WHY}" for k in ps.SWAP_EXCLUDED
+            ]
+        arm_settings = {
+            e["arm"]: e["settings"]
+            for e in queue.read_events_any(Path(rec["events"]))
+            if e.get("t") == "arm" and e.get("settings") is not None
+        }
+        if arm_settings:
+            nums["settings"] = (
+                arm_settings  # the non-default settings each arm's server reported running with
+            )
+        if res["verdict"] == "FAIL":
+            return self.stage_result(stage, res["why"], [], nums)
+        inc = list(res["why"])
+        if rec.get("contended") or rec.get("paused"):
+            inc.append("the job was CPU-contended or paused: timing not trusted")
+        return self.stage_result(stage, [], [], nums, inc)
+
+    def resident(self) -> bool:
+        """Both arms fit on the GPU together (twice the model's measured peak within the resident ceiling)."""
+        return 2 * self.speed_mem_gb() <= RESIDENT_MAX_GB
+
+    def speed_mem_gb(self) -> float:
+        from . import pairedspeed as ps
+
+        """The paired speed job runs short requests: it reserves the plain measured peak, not the 128K peak a memory_long stage of the same suite needs."""
+        return queue.mem_gb(
+            self.entry,
+            self.a.models_dir,
+            "speed_long" in self.stages
+            or "speed_ttft_long" in self.stages
+            or any(ps.is_long(s) for s in ps.ctx_sizes(self.a.ctx)),
+        )
+
+    def stage_gspec_speed(self) -> dict:
+        return self.known_spec_gap("gspec_speed") or self.speed_stage("gspec_speed")
+
+    def stage_speed_long(self) -> dict:
+        return self.speed_stage("speed_long")
+
+    def stage_speed_ttft_long(self) -> dict:
+        return self.speed_stage("speed_ttft_long")
+
+    def stage_conc(self) -> dict:
+        return self.stage_speed_pairs("conc")
+
+    def diagnostic(self, stage: str) -> None:
+        cell = ab.STAGES[stage]["cells"][0]
+        for i, mode in enumerate(("gaps", "stages")):
+            arms = [{"name": f"cand-{mode}", "cells": [cell]}]
+            self.run_round(100 + i, arms, tag="d")
+
+    def stage_round_profile(self) -> dict:
+        cell = "ab_round_profile"
+        fail, infra, nums = [], [], {"diagnostic_only": True, "candidate_only": True}
+        for i in (100, 101):
+            st = self.rounds_state.get(i)
+            evs = [
+                e
+                for e in ((st or {}).get("capture") or [])
+                if e["t"] == "cell" and e["cell_id"] == cell
+            ]
+            if not evs:
+                infra.append(f"{cell} has no result in round {i}")
+            for e in evs:
+                if e["status"] == "FAIL":
+                    fail.append(
+                        f"{e['arm']}: {'; '.join(e.get('reasons') or [])[:300]}"
+                    )
+                elif e["status"] != "PASS":
+                    infra.append(
+                        f"{e['arm']}: {e['status']} {'; '.join(e.get('reasons') or [])[:200]}"
+                    )
+                else:
+                    nums[e["arm"]] = e.get("probes_json")
+        return self.stage_result("round_profile", fail, infra, nums)

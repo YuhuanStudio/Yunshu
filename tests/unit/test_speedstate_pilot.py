@@ -7,10 +7,12 @@ import json
 import sys
 from pathlib import Path
 
+from tests.unit.harness_path import harness_path
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python"))
 spec = importlib.util.spec_from_file_location(
-    "speedstate_pilot", ROOT / "scripts/research/speedstate_pilot.py"
+    "speedstate_pilot", harness_path("speedstate_pilot.py")
 )
 pilot = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pilot)

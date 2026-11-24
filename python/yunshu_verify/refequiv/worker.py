@@ -37,6 +37,23 @@ CAP_STEP = 10  # the decode step (counted from the request's first) whose dispat
 COUNT_STEPS = 4  # steps CAP_STEP.. whose Python calls are counted
 
 
+def _load_layerdiff() -> Any:
+    """The worker runs as a plain script inside the tree under test (one tree: the tool's package is not importable there), and
+    layerdiff imports nothing but the standard library: load it by path."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "yv_layerdiff", Path(__file__).resolve().parents[1] / "layerdiff.py"
+    )
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["yv_layerdiff"] = (
+        mod  # a dataclass in it resolves its own module through sys.modules
+    )
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def load_lib():
     path = os.environ.get("DYLD_INSERT_LIBRARIES", "")
     if "metalrt_trace" not in path:
@@ -109,7 +126,9 @@ class Probe:
         self.prefill_nth = 1  # the prefill step (counted from the capture request's first) whose dispatches are captured
         self.captured: dict[str, str] = {}
         self.counts: Counter = Counter()
-        self.miss_calls = lambda: 0  # expert-stream arena loads so far (set by run(); 0 for a resident model)
+        self.miss_calls = lambda: (
+            0
+        )  # expert-stream arena loads so far (set by run(); 0 for a resident model)
         self.host_us: list[float] = []
         self.wall_us: list[float] = []
 
@@ -162,7 +181,9 @@ class Probe:
             self.mx.synchronize()
         finally:
             n = self.cdll.metalrt_cap_end()
-        self.captured[f"{name}_misses"] = str(self.miss_calls() - m0)  # arena loads inside the window: each one issues its slot-map copy
+        self.captured[f"{name}_misses"] = str(
+            self.miss_calls() - m0
+        )  # arena loads inside the window: each one issues its slot-map copy
         self.captured[name] = dump(self.cdll)
         self.captured[f"{name}_bytes"] = dump_bytes(self.cdll)
         self.captured[f"{name}_cbs"] = dump_cbs(self.cdll)
@@ -253,7 +274,10 @@ async def run(args) -> int:
     tok = tokenizer_of(engine)
     probe = Probe(mx, cdll)
     probe.prefill_nth = args.prefill_nth
-    probe.miss_calls = lambda: sum(int(a.t.get("miss_calls", 0)) for a in (getattr(engine, "_estream_arenas", None) or []))
+    probe.miss_calls = lambda: sum(
+        int(a.t.get("miss_calls", 0))
+        for a in (getattr(engine, "_estream_arenas", None) or [])
+    )
     probe.install()
 
     async def go(max_tokens: int, ctx: int) -> int:
@@ -276,10 +300,10 @@ async def run(args) -> int:
     if (
         args.layers_out
     ):  # M33: localize a divergence, on request only (zero cost otherwise)
-        from ..layerdiff import LayerRecorder
+        LayerRecorder = _load_layerdiff().LayerRecorder
 
         rec = LayerRecorder(mx)
-        rec.install()
+        rec.install(engine)
         rec.on = True
         await go(1, args.ctx)
         rec.on = False
@@ -287,7 +311,7 @@ async def run(args) -> int:
         print(json.dumps({"layers": len(rec.rows)}), flush=True)
         if not rec.rows:
             raise SystemExit(
-                "no decoder layer call was recorded: the engine does not run its layers through *DecoderLayer modules"
+                "no decoder layer call was recorded: no layer class of the loaded model (nor any *DecoderLayer) ran in the capture request"
             )
         return 0
     for mode in ("capture", "count"):

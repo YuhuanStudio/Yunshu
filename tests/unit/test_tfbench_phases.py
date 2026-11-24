@@ -1,12 +1,11 @@
 import importlib.util
 import io
-from pathlib import Path
 
 import pytest
 
-s = importlib.util.spec_from_file_location(
-    "tb", Path(__file__).parents[2] / "scripts/research/tfbench.py"
-)
+from tests.unit.harness_path import harness_path
+
+s = importlib.util.spec_from_file_location("tb", harness_path("tfbench.py"))
 m = importlib.util.module_from_spec(s)
 s.loader.exec_module(m)
 

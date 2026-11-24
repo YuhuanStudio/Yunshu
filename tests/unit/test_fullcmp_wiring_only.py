@@ -7,8 +7,10 @@ import json
 import sys
 from pathlib import Path
 
+from tests.unit.harness_path import use_harness
+
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts" / "research"))
+use_harness()
 sys.path.insert(0, str(ROOT / "python"))
 
 import fullcmp_audit as fa  # noqa: E402
@@ -20,9 +22,20 @@ from yunshu_verify.store import ResultStore, fullcmp  # noqa: E402
 
 
 def test_the_job_body_has_no_quiet_gate_only_when_wiring_only(monkeypatch):
-    cells = [{"engine": "tf-1.3.4", "id": "B1.core.tf-1.3.4.1K.c1.code.o512.single.th-off.none.greedy"}]
-    monkeypatch.setattr(fr, "cell_command", lambda c, rep, pin, label, profile=False: ["tfbench", c["id"]])
-    monkeypatch.setattr(fr, "raw_path", lambda e, i, rep: Path("/raw") / e / f"{i}.jsonl")
+    cells = [
+        {
+            "engine": "tf-1.3.4",
+            "id": "B1.core.tf-1.3.4.1K.c1.code.o512.single.th-off.none.greedy",
+        }
+    ]
+    monkeypatch.setattr(
+        fr,
+        "cell_command",
+        lambda c, rep, pin, label, profile=False: ["tfbench", c["id"]],
+    )
+    monkeypatch.setattr(
+        fr, "raw_path", lambda e, i, rep: Path("/raw") / e / f"{i}.jsonl"
+    )
     monkeypatch.setattr(fr, "WIRING_ONLY", False)
     assert "gate" in fr.job_script(cells, 0, {}, "lab")
     monkeypatch.setattr(fr, "WIRING_ONLY", True)
@@ -30,7 +43,16 @@ def test_the_job_body_has_no_quiet_gate_only_when_wiring_only(monkeypatch):
 
 
 def test_the_cell_env_carries_the_wiring_flag_only_when_asked(monkeypatch):
-    pin = {"python_executable": "/py", "launch": {"harness_env": {"TFB_YUNSHU_BIN": "b", "TFB_YUNSHU_SRC": "s", "PYTHONPATH": "p"}}}
+    pin = {
+        "python_executable": "/py",
+        "launch": {
+            "harness_env": {
+                "TFB_YUNSHU_BIN": "b",
+                "TFB_YUNSHU_SRC": "s",
+                "PYTHONPATH": "p",
+            }
+        },
+    }
     monkeypatch.setattr(fr, "WIRING_ONLY", False)
     assert "TFB_WIRING_ONLY=1" not in fr.cell_env("yunshu", pin, label="l")
     monkeypatch.setattr(fr, "WIRING_ONLY", True)
@@ -38,7 +60,9 @@ def test_the_cell_env_carries_the_wiring_flag_only_when_asked(monkeypatch):
 
 
 def test_wiring_only_needs_its_own_raw_root(tmp_path, capsys):
-    rc = fr.main(["--batch", "B1", "--manifest", str(tmp_path / "m.jsonl"), "--wiring-only"])
+    rc = fr.main(
+        ["--batch", "B1", "--manifest", str(tmp_path / "m.jsonl"), "--wiring-only"]
+    )
     assert rc == 2 and "--raw-root" in capsys.readouterr().err
     fr.WIRING_ONLY = False
 
@@ -63,4 +87,6 @@ def test_the_store_never_ingests_a_wiring_only_file(tmp_path):
     st = ResultStore(tmp_path / "store")
     c = fullcmp.ingest_root(st.db, tmp_path, gpuq_dir=tmp_path / "gq")
     assert c["wiring_only"] == 1 and c["files"] == 9 and c["incomplete"] == 0
-    assert st.db.execute("select count(*) from fullcmp_samples where engine='tf-1.3.4'").fetchone() == (0,)
+    assert st.db.execute(
+        "select count(*) from fullcmp_samples where engine='tf-1.3.4'"
+    ).fetchone() == (0,)

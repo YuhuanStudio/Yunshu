@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import importlib.util
-from pathlib import Path
+
+from tests.unit.harness_path import harness_path
 
 spec = importlib.util.spec_from_file_location(
     "rowgemv_probe",
-    Path(__file__).resolve().parents[2] / "scripts/research/rowgemv_probe.py",
+    harness_path("rowgemv_probe.py"),
 )
 probe = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(probe)

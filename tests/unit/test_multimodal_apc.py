@@ -2,11 +2,12 @@
 
 import importlib.util
 import sys
-from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[2] / "scripts/research/multimodal_apc.py"
+from tests.unit.harness_path import harness_path
+
+SCRIPT = harness_path("multimodal_apc.py")
 sys.path.insert(0, str(SCRIPT.parent))
 spec = importlib.util.spec_from_file_location("multimodal_apc", SCRIPT)
 p = importlib.util.module_from_spec(spec)

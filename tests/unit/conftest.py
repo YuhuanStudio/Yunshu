@@ -408,6 +408,18 @@ def _restore_prefill_kernel_switches():
 
 
 @pytest.fixture(autouse=True)
+def _restore_nax_prefill_switch():
+    """``nax_prefill._enabled`` is a process-global: a test (or a script it imports, test_nax_census once) that turns it on left every later
+    prefill in the worker on NAX, so cold / hit / solo / beside runs of other files compared different arithmetic."""
+    mod = _sys.modules.get("yunshu_engine.kernels.nax_prefill")
+    previous = mod._enabled if mod is not None else False
+    yield
+    mod = _sys.modules.get("yunshu_engine.kernels.nax_prefill")
+    if mod is not None and mod._enabled != previous:
+        mod._enabled = previous
+
+
+@pytest.fixture(autouse=True)
 def _family_scope_state_is_per_test():
     """Per-family kernel state (kernels/scope.py) written by one test (a load path inside a family scope) must not make the
     next test look like a multi-family process: with several families a switch is written to the family only, so a test
@@ -771,12 +783,12 @@ def _verify_server_ports_per_worker(request, monkeypatch):
         return
     import os
 
-    from yunshu_verify import target
+    from yunshu_verify import serverlaunch
 
     worker = os.environ.get("PYTEST_XDIST_WORKER", "gw0")
     n = int("".join(c for c in worker if c.isdigit()) or 0)
     base = 47000 + 100 * n
-    monkeypatch.setattr(target, "PORTS", range(base, base + 100))
+    monkeypatch.setattr(serverlaunch, "PORTS", range(base, base + 100))
 
 
 @pytest.fixture(autouse=True)

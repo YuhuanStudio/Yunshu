@@ -1,9 +1,10 @@
 """soak_mmlu_pro reads the dataset the gate passes (a pinned gate tree has no reference/)."""
 
 import importlib.util
-from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parents[2] / "scripts/research/soak_mmlu_pro.py"
+from tests.unit.harness_path import harness_path
+
+SCRIPT = harness_path("soak_mmlu_pro.py")
 
 
 def _load():

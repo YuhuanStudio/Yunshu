@@ -3,12 +3,13 @@
 import importlib.util
 import json
 import struct
-from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 spec = importlib.util.spec_from_file_location(
-    "bigmoe_census", Path(__file__).parents[2] / "scripts/research/bigmoe_census.py"
+    "bigmoe_census", harness_path("bigmoe_census.py")
 )
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)

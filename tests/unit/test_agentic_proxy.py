@@ -4,13 +4,12 @@ import http.client
 import json
 import sys
 import time
-from pathlib import Path
 
 import pytest
 
-sys.path.insert(
-    0, str(Path(__file__).resolve().parents[2] / "scripts" / "research" / "agentic")
-)
+from tests.unit.harness_path import harness_path
+
+sys.path.insert(0, str(harness_path() / "agentic"))
 from fake_server import Fake  # noqa: E402
 from proxy import RecordingProxy, Tracker, api_kind  # noqa: E402
 

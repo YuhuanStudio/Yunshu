@@ -6,18 +6,18 @@ Yunshu engine reported stages.decode_round.drafter / commit as MISSING.
 
 import importlib.util
 import logging
-import sys
 from pathlib import Path
 
+from tests.unit.harness_path import harness_path, use_harness
 from yunshu_engine.round_driver.stage_profile import RoundProfile
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 def _profile_module():
-    sys.path.insert(0, str(ROOT / "scripts" / "research"))
+    use_harness()
     spec = importlib.util.spec_from_file_location(
-        "fullcmp_profile_t", ROOT / "scripts/research/fullcmp_profile.py"
+        "fullcmp_profile_t", harness_path("fullcmp_profile.py")
     )
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

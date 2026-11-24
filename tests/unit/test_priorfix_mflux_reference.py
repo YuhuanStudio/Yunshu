@@ -5,15 +5,16 @@ import json
 import struct
 import sys
 from dataclasses import dataclass
-from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
 import numpy as np
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 
 def bridge():
-    path = Path(__file__).parents[2] / "scripts/research/priorfix_mflux_reference.py"
+    path = harness_path("priorfix_mflux_reference.py")
     spec = importlib.util.spec_from_file_location("mflux_reference_bridge", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

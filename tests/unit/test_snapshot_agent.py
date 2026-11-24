@@ -1,13 +1,13 @@
 """CPU-only checks for snapshot agent sampling and terminal evidence."""
 
 import json
-import sys
 import threading
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/research"))
+from tests.unit.harness_path import use_harness
+
+use_harness()
 from snapshot_agent import GreedyProxy, greedy_body, validate  # noqa: E402
 
 

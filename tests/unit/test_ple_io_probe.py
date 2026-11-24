@@ -3,11 +3,12 @@
 import importlib.util
 import json
 import os
-from pathlib import Path
 
 import numpy as np
 
-_PATH = Path(__file__).resolve().parents[2] / "scripts/research/ple_io_probe.py"
+from tests.unit.harness_path import harness_path
+
+_PATH = harness_path("ple_io_probe.py")
 _SPEC = importlib.util.spec_from_file_location("ple_io_probe", _PATH)
 probe = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(probe)

@@ -4,11 +4,12 @@ checkpoints in RAM and the MLX allocator's bounded reuse pool (~6 GiB on 128 GiB
 import importlib.util
 import io
 import urllib.request
-from pathlib import Path
+
+from tests.unit.harness_path import harness_path
 
 SPEC = importlib.util.spec_from_file_location(
     "process_memory",
-    Path(__file__).resolve().parents[2] / "scripts/research/process_memory.py",
+    harness_path("process_memory.py"),
 )
 pm = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(pm)

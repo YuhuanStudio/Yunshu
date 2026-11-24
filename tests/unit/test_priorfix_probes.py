@@ -3,9 +3,11 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 
 def probe():
-    path = Path(__file__).parents[2] / "scripts/research/priorfix_embedding_parity.py"
+    path = harness_path("priorfix_embedding_parity.py")
     spec = importlib.util.spec_from_file_location("priorfix_probe", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -33,7 +35,7 @@ def test_embedding_probe_fails_closed():
 
 
 def test_runtime_probe_cli_and_exact_rule():
-    path = Path(__file__).parents[2] / "scripts/research/priorfix_runtime_parity.py"
+    path = harness_path("priorfix_runtime_parity.py")
     spec = importlib.util.spec_from_file_location("priorfix_runtime_probe", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -51,7 +53,7 @@ def test_runtime_probe_cli_and_exact_rule():
 def test_embedding_probe_normalizes_every_real_fixture_before_loading(
     monkeypatch, tmp_path
 ):
-    monkeypatch.syspath_prepend(str(Path(__file__).parents[2] / "scripts/research"))
+    monkeypatch.syspath_prepend(str(harness_path()))
     from egemma2_cases import cases, make_media
 
     p = probe()
@@ -98,7 +100,7 @@ def test_qwen_official_ids_match_published_role_template():
 
 
 def test_fixed_input_reference_rejects_empty_and_keeps_ids_immutable():
-    path = Path(__file__).parents[2] / "scripts/research/priorfix_runtime_parity.py"
+    path = harness_path("priorfix_runtime_parity.py")
     spec = importlib.util.spec_from_file_location("runtime_probe", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -115,7 +117,7 @@ def test_fixed_input_reference_rejects_empty_and_keeps_ids_immutable():
 def test_runtime_exact_supports_mlx_bfloat16_and_packed_uint32():
     import mlx.core as mx
 
-    path = Path(__file__).parents[2] / "scripts/research/priorfix_runtime_parity.py"
+    path = harness_path("priorfix_runtime_parity.py")
     spec = importlib.util.spec_from_file_location("runtime_probe", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -125,7 +127,7 @@ def test_runtime_exact_supports_mlx_bfloat16_and_packed_uint32():
 
 
 def test_diffusion_timing_requires_three_interleaved_same_device_pairs():
-    path = Path(__file__).parents[2] / "scripts/research/priorfix_diffusion_timing.py"
+    path = harness_path("priorfix_diffusion_timing.py")
     spec = importlib.util.spec_from_file_location("timing_probe", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

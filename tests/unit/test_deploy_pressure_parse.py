@@ -2,11 +2,12 @@
 
 import importlib.util
 import sys
-from pathlib import Path
+
+from tests.unit.harness_path import harness_path
 
 
 def test_parse_vm():
-    scripts = Path(__file__).resolve().parents[2] / "scripts/research"
+    scripts = harness_path()
     sys.path.insert(0, str(scripts))
     try:
         spec = importlib.util.spec_from_file_location(

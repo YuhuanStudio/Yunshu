@@ -1,7 +1,8 @@
 import importlib.util
-import pathlib
 
-p = pathlib.Path(__file__).resolve().parents[2] / "scripts/research/gatelong_smoke.py"
+from tests.unit.harness_path import harness_path
+
+p = harness_path("gatelong_smoke.py")
 spec = importlib.util.spec_from_file_location("gatelong_smoke", p)
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)

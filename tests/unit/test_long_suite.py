@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "python"))
 
@@ -17,7 +19,7 @@ from yunshu_verify import ab  # noqa: E402
 @pytest.fixture(scope="module")
 def tfb():
     spec = importlib.util.spec_from_file_location(
-        "long_tfb", REPO / "scripts/research/tfbench.py"
+        "long_tfb", harness_path("tfbench.py")
     )
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)

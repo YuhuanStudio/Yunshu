@@ -8,20 +8,19 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
-import sys
 from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path, use_harness
+
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts" / "research"))
+use_harness()
 
 import fullcmp_audit as fa  # noqa: E402
 import fullcmp_run as fr  # noqa: E402
 
-_spec = importlib.util.spec_from_file_location(
-    "tfbench", ROOT / "scripts/research/tfbench.py"
-)
+_spec = importlib.util.spec_from_file_location("tfbench", harness_path("tfbench.py"))
 tfbench = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(tfbench)
 

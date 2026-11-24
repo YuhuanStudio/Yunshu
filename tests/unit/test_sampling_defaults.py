@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path
 from yunshu_gateway import sampling_defaults as sd
 from yunshu_gateway.routers.anthropic import AnthropicMessage, AnthropicMessagesRequest
 from yunshu_gateway.routers.chat import ChatCompletionRequest
@@ -199,7 +200,7 @@ def test_real_check_script_finds_sampling():
 
     spec = importlib.util.spec_from_file_location(
         "sampdef_real",
-        Path(__file__).resolve().parents[2] / "scripts/research/sampdef_real.py",
+        harness_path("sampdef_real.py"),
     )
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -463,7 +464,7 @@ def test_modes_check_script_finds_sampling():
 
     spec = importlib.util.spec_from_file_location(
         "sampdef_modes",
-        Path(__file__).resolve().parents[2] / "scripts/research/sampdef_modes.py",
+        harness_path("sampdef_modes.py"),
     )
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

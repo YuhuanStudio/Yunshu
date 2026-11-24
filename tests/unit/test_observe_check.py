@@ -10,9 +10,11 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location(
-    "observe_check", ROOT / "scripts/research/observe_check.py"
+    "observe_check", harness_path("observe_check.py")
 )
 oc = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(oc)

@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
+from tests.unit.harness_path import use_harness
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "research"))
+use_harness()
 import front_push_bench as fpb  # noqa: E402
 
 

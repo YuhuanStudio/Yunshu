@@ -238,6 +238,8 @@ def test_admit_carry_across_priorities_and_logs(q, monkeypatch, capsys, prio):
         q.time, "time", lambda: now[0]
     )  # jobs submitted at 1000 are not aged
     monkeypatch.setattr(q, "_patch_job", lambda *a, **k: None)
+    # this test is about the quiet carry; the p<0 idle-GPU admission (IDLE_ADMIT_S) has its own tests
+    monkeypatch.setattr(q, "idle_admit", lambda *a, **k: False)
     gate = q.ServingGate()
     gate.cpu = q.QuietGate()
     gate.cpu.sampler = FakeSampler(lambda t: 3.0)

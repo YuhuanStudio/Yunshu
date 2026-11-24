@@ -8,6 +8,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.unit.harness_path import harness_path
 from yunshu_gateway.routers import yunshu
 
 
@@ -275,11 +276,10 @@ def test_cancel_download_hook(tmp_path):
 
 def test_probe_cpu_schema():
     import importlib.util
-    from pathlib import Path
 
     spec = importlib.util.spec_from_file_location(
         "consolefeat_probe",
-        Path(__file__).parents[2] / "scripts/research/consolefeat_routes.py",
+        harness_path("consolefeat_routes.py"),
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -357,11 +357,10 @@ def test_single_engine_acquisition_marks(monkeypatch):
 
 def test_probe_retries_busy_port(monkeypatch):
     import importlib.util
-    from pathlib import Path
 
     spec = importlib.util.spec_from_file_location(
         "consolefeat_retry",
-        Path(__file__).parents[2] / "scripts/research/consolefeat_routes.py",
+        harness_path("consolefeat_routes.py"),
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

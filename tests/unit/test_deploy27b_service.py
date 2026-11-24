@@ -5,9 +5,11 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 spec = importlib.util.spec_from_file_location(
     "deploy_service",
-    Path(__file__).resolve().parents[2] / "scripts/research/deploy27b_service.py",
+    harness_path("deploy27b_service.py"),
 )
 service = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(service)
@@ -67,9 +69,7 @@ def test_owned_inactive_job_can_be_cleaned_up_without_signalling_a_pid():
 def test_plist_lives_off_the_noowners_volume():
     # launchd answers "Bootstrap failed: 5: Input/output error" for a plist on the
     # P5Plus (noowners) volume; the plist must be written to a private temp dir.
-    source = (
-        Path(__file__).resolve().parents[2] / "scripts/research/deploy27b_service.py"
-    ).read_text()
+    source = (harness_path("deploy27b_service.py")).read_text()
     assert 'tempfile.mkdtemp(prefix="deploy27b-plist-")' in source
     assert "Library/LaunchAgents" not in source
     assert "shutil.rmtree(plist_dir" in source

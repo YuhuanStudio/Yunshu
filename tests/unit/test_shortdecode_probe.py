@@ -1,11 +1,12 @@
 """CPU-only regression checks for short-context round attribution."""
 
 import importlib.util
-from pathlib import Path
 
 import pytest
 
-SOURCE = Path(__file__).resolve().parents[2] / "scripts/research/shortdecode_probe.py"
+from tests.unit.harness_path import harness_path
+
+SOURCE = harness_path("shortdecode_probe.py")
 spec = importlib.util.spec_from_file_location("shortdecode_probe", SOURCE)
 probe = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(probe)

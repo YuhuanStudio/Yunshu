@@ -6,11 +6,12 @@ parser are checked against the real modules they depend on.
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
+from tests.unit.harness_path import use_harness
+
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts" / "research"))
+use_harness()
 
 import fullcmp_sampler_ab as ab  # noqa: E402
 import fullcmp_telemetry as tm  # noqa: E402

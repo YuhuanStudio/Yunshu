@@ -6,8 +6,10 @@ import json
 import sys
 from pathlib import Path
 
+from tests.unit.harness_path import harness_path, use_harness
+
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts/research"))
+use_harness()
 
 import m3sweep_jobs as jobs  # noqa: E402
 
@@ -286,7 +288,7 @@ def test_route_registry_initializes_multi_only_helpers_in_fresh_process():
         ],
         env={
             **__import__("os").environ,
-            "PYTHONPATH": str(ROOT / "scripts/research") + ":" + str(ROOT / "python"),
+            "PYTHONPATH": str(harness_path()) + ":" + str(ROOT / "python"),
         },
         capture_output=True,
         text=True,

@@ -1,8 +1,9 @@
 import importlib.util
-from pathlib import Path
+
+from tests.unit.harness_path import harness_path
 
 s = importlib.util.spec_from_file_location(
-    "c", Path(__file__).parents[2] / "scripts/research/spec_identity_compare.py"
+    "c", harness_path("spec_identity_compare.py")
 )
 m = importlib.util.module_from_spec(s)
 s.loader.exec_module(m)

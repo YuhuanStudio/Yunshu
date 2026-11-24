@@ -1,14 +1,15 @@
 """Qwen4 profiling follows fused forward calls instead of dense-only leaves."""
 
 import importlib.util
-from pathlib import Path
 from types import SimpleNamespace
+
+from tests.unit.harness_path import harness_path
 
 
 def test_qwen4_wraps_actual_router_and_expert_kernels(monkeypatch):
     spec = importlib.util.spec_from_file_location(
         "profile_decode_qwen4",
-        Path(__file__).resolve().parents[2] / "scripts/research/profile_decode_ops.py",
+        harness_path("profile_decode_ops.py"),
     )
     probe = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(probe)

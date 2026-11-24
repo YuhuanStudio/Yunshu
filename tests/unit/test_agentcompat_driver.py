@@ -1,11 +1,10 @@
 """agentcompat driver helpers: every new census item must be named in AGENT_COMPAT.md; verdict is fail-closed."""
 
 import sys
-from pathlib import Path
 
-sys.path.insert(
-    0, str(Path(__file__).resolve().parents[2] / "scripts/research/agent_compat")
-)
+from tests.unit.harness_path import harness_path
+
+sys.path.insert(0, str(harness_path("agent_compat")))
 import agentcompat as ac  # noqa: E402
 import census_diff as cd  # noqa: E402
 

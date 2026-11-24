@@ -5,15 +5,16 @@ real-server run. launchctl is faked: nothing here can reach the operator's launc
 from __future__ import annotations
 
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.unit.harness_path import use_harness
+
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts/research"))
+use_harness()
 
 import route_checks as rc  # noqa: E402
 

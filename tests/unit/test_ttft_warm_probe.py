@@ -6,7 +6,9 @@ from pathlib import Path
 
 import pytest
 
-_PATH = Path(__file__).resolve().parents[2] / "scripts/research/ttft_warm_probe.py"
+from tests.unit.harness_path import harness_path
+
+_PATH = harness_path("ttft_warm_probe.py")
 _SPEC = importlib.util.spec_from_file_location("ttft_warm_probe", _PATH)
 probe = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(probe)

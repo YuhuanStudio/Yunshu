@@ -6,9 +6,12 @@ Run it against a server that is already listening: python scripts/dev/overflow_p
 
 import json
 import sys
-import time
 import urllib.error
 import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify.serverlaunch import wait_ready  # noqa: E402
 
 
 def post(base: str, path: str, body: dict) -> tuple[int, str]:
@@ -24,23 +27,10 @@ def post(base: str, path: str, body: dict) -> tuple[int, str]:
         return e.code, e.read().decode()
 
 
-def wait_ready(base: str, seconds: int = 900) -> None:
-    end = time.time() + seconds
-    while time.time() < end:
-        try:
-            with urllib.request.urlopen(base + "/health/ready", timeout=5) as r:
-                if r.status == 200:
-                    return
-        except (urllib.error.URLError, OSError):
-            pass
-        time.sleep(2)
-    raise SystemExit("server did not become ready")
-
-
 def main() -> None:
     port, model = sys.argv[1], sys.argv[2]
     base = f"http://127.0.0.1:{port}"
-    wait_ready(base)
+    wait_ready(base, timeout=900, poll=2)
     print("== ready", flush=True)
     long_text = "The quick brown fox jumps over the lazy dog. " * 20000
     cases = [

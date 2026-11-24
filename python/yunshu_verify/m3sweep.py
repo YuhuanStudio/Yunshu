@@ -23,10 +23,10 @@ import sys
 import time
 from pathlib import Path
 
-from . import REPO_ROOT
+from . import REPO_ROOT, paths
 
-MODELS = Path("/Volumes/P5Plus/models")
-BUILD = Path("/Volumes/P5Plus/yunshu-build/m3sweep")
+MODELS = paths.MODELS_PRIMARY
+BUILD = paths.M3SWEEP
 JOBS_PY = "scripts/research/m3sweep_jobs.py"
 M3RUN = "scripts/dev/m3run"
 RECORD = "VERIFY-M3SWEEP "

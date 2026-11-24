@@ -1,9 +1,11 @@
 import importlib.util
 from pathlib import Path
 
+from tests.unit.harness_path import harness_path
+
 
 def test_summarize():
-    p = Path(__file__).resolve().parents[2] / "scripts/research/lone_decode_bench.py"
+    p = harness_path("lone_decode_bench.py")
     spec = importlib.util.spec_from_file_location("lone_decode_bench", p)
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)

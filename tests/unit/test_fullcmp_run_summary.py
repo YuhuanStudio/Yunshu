@@ -7,13 +7,14 @@ Fake gpuq only: the wait is a stub, the job records are JSON files in a temp GPU
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import use_harness
+
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts" / "research"))
+use_harness()
 
 import fullcmp_run as frun  # noqa: E402
 

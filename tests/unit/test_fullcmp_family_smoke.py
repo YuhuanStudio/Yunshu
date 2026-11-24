@@ -6,9 +6,11 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location(
-    "fullcmp_manifest", ROOT / "scripts/research/fullcmp_manifest.py"
+    "fullcmp_manifest", harness_path("fullcmp_manifest.py")
 )
 fm = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(fm)

@@ -1,12 +1,13 @@
 import importlib.util
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 
 def probe():
-    path = Path(__file__).parents[2] / "scripts/research/gate015_turn2_reference.py"
+    path = harness_path("gate015_turn2_reference.py")
     spec = importlib.util.spec_from_file_location("gate015_reference", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

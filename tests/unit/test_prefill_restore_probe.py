@@ -1,9 +1,10 @@
 """The direct-capacity research arm preserves prefix bytes and cache ownership."""
 
 import importlib.util
-from pathlib import Path
 
 import pytest
+
+from tests.unit.harness_path import harness_path
 
 mx = pytest.importorskip("mlx.core")
 from mlx_vlm.apc_adapters import clone_cache_entry  # noqa: E402
@@ -11,7 +12,7 @@ from mlx_vlm.models.cache import KVCache  # noqa: E402
 
 spec = importlib.util.spec_from_file_location(
     "restore_probe",
-    Path(__file__).resolve().parents[2] / "scripts/research/probe_prefill_restore.py",
+    harness_path("probe_prefill_restore.py"),
 )
 probe = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(probe)
@@ -84,7 +85,7 @@ def test_async_restore_keeps_store_synchronous_and_native_restore_isolated():
 
     module_spec = importlib.util.spec_from_file_location(
         "async_restore",
-        Path(__file__).resolve().parents[2] / "scripts/research/async_restore.py",
+        harness_path("async_restore.py"),
     )
     module = importlib.util.module_from_spec(module_spec)
     module_spec.loader.exec_module(module)
@@ -133,7 +134,7 @@ def test_final_barrier_transform_preserves_publication_and_restores_sources(
     select_m5_sources(monkeypatch)
     module_spec = importlib.util.spec_from_file_location(
         "lane_final_barrier",
-        Path(__file__).resolve().parents[2] / "scripts/research/lane_final_barrier.py",
+        harness_path("lane_final_barrier.py"),
     )
     module = importlib.util.module_from_spec(module_spec)
     module_spec.loader.exec_module(module)
@@ -166,7 +167,7 @@ def test_paired32_keeps_decode_non4bit_and_coop_on_shipped_schedule(monkeypatch)
     select_m5_sources(monkeypatch)
     module_spec = importlib.util.spec_from_file_location(
         "lane_paired32",
-        Path(__file__).resolve().parents[2] / "scripts/research/lane_paired32.py",
+        harness_path("lane_paired32.py"),
     )
     module = importlib.util.module_from_spec(module_spec)
     module_spec.loader.exec_module(module)
@@ -203,7 +204,7 @@ def test_cow_restore_matches_adapter_and_isolates_both_directions(capacity):
 
     module_spec = importlib.util.spec_from_file_location(
         "cow_restore",
-        Path(__file__).resolve().parents[2] / "scripts/research/cow_restore.py",
+        harness_path("cow_restore.py"),
     )
     module = importlib.util.module_from_spec(module_spec)
     module_spec.loader.exec_module(module)

@@ -1,9 +1,10 @@
 import importlib.util
-from pathlib import Path
+
+from tests.unit.harness_path import harness_path
 
 spec = importlib.util.spec_from_file_location(
     "decode_step_ablate",
-    Path(__file__).parents[2] / "scripts/research/decode_step_ablate.py",
+    harness_path("decode_step_ablate.py"),
 )
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)

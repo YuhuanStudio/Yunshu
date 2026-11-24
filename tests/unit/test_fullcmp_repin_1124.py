@@ -4,10 +4,11 @@ mirror their predecessors, mlx-vlm 0.8.0 bumped in place. Launch flags were chec
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "research"))
+from tests.unit.harness_path import use_harness
+
+use_harness()
 import bench_engines as be  # noqa: E402
 import fullcmp_audit_manifest as fam  # noqa: E402
 import fullcmp_manifest as fm  # noqa: E402
@@ -46,9 +47,21 @@ def test_splash_171_runs_every_stream_of_the_cell_with_exact_cached_states():
 def test_splash_171_runs_with_the_neural_engine_ffn_split_off_and_150_does_not():
     """wiring smoke 2026-11-24: 1.7.1 exits at start in ane_ffn_set_up ('cannot retain a KV page of an unallocated extent'); the split is worth
     3.6% of a prefill layer, so --disable-ane is the launch. 1.5.0 keeps its launch."""
-    assert "--disable-ane" in be.build_launch("splash-1.7.1", 18990, "/tmp/h", {}, ctx_tokens=1024).cmd
-    assert "--disable-ane" not in be.build_launch("splash-1.5.0", 18990, "/tmp/h", {}, ctx_tokens=1024).cmd
-    assert _arg(be.build_launch("splash-1.7.1", 18990, "/tmp/h", {}, ctx_tokens=1024).cmd, "--max-context") == "1024"
+    assert (
+        "--disable-ane"
+        in be.build_launch("splash-1.7.1", 18990, "/tmp/h", {}, ctx_tokens=1024).cmd
+    )
+    assert (
+        "--disable-ane"
+        not in be.build_launch("splash-1.5.0", 18990, "/tmp/h", {}, ctx_tokens=1024).cmd
+    )
+    assert (
+        _arg(
+            be.build_launch("splash-1.7.1", 18990, "/tmp/h", {}, ctx_tokens=1024).cmd,
+            "--max-context",
+        )
+        == "1024"
+    )
 
 
 def test_splash_171_runs_its_lossless_configuration():
@@ -84,7 +97,9 @@ def test_tensorfold_134_turns_the_disk_prompt_cache_on_and_121_does_not():
     assert new[0] == be.TF_134_BIN and _arg(new, "--parallel") == "2"
     assert _arg(new, "--drafter") == be.DRAFTER
     # everything else is the predecessor's launch
-    strip = lambda c: [x for x in c if x not in ("--prompt-cache-disk",) and "tf-prompt-cache" not in x]  # noqa: E731
+    strip = lambda c: [
+        x for x in c if x not in ("--prompt-cache-disk",) and "tf-prompt-cache" not in x
+    ]  # noqa: E731
     assert strip(new)[1:] == old[1:]
 
 
@@ -95,7 +110,9 @@ def test_omlx_083_writes_the_version_3_settings_with_a8_off_and_dflash_on():
     doc = json.loads(launch.files[path])
     assert doc["version"] == 3
     (settings,) = doc["models"].values()
-    assert settings["dflash_enabled"] is True and settings["a8_prefill_enabled"] is False
+    assert (
+        settings["dflash_enabled"] is True and settings["a8_prefill_enabled"] is False
+    )
     assert settings["mtp_enabled"] is False
     assert launch.flags["a8_prefill_enabled"] is False
     # the 0.7.4.dev1 file is unchanged (version 2)
@@ -107,12 +124,18 @@ def test_omlx_083_writes_the_version_3_settings_with_a8_off_and_dflash_on():
 def test_llama_b12651_runs_the_dflash2_graph_with_the_dflash2_gguf_and_b12061_keeps_mtp():
     new, old = _launch("llama-cpp-b12651", 4).cmd, _launch("llama-cpp-b12061", 4).cmd
     assert new[0] == be.LLAMA_BIN_B12651 and _arg(new, "-np") == "4"
-    assert _arg(new, "--spec-type") == "draft-dflash2" and _arg(new, "-md") == be.DFLASH_GGUF
+    assert (
+        _arg(new, "--spec-type") == "draft-dflash2"
+        and _arg(new, "-md") == be.DFLASH_GGUF
+    )
     assert _arg(new, "--spec-draft-n-max") == "7"  # GGUF dflash.block_size 8
     assert _arg(old, "--spec-type") == "draft-mtp" and _arg(old, "-md") == be.GGUF_MTP
     assert _launch("llama-cpp-b12651").probe == "/props"
     assert be.launched_gguf_files("llama-cpp-b12651") == [be.GGUF, be.DFLASH_GGUF]
-    assert Path(be.DFLASH_GGUF).name in be.GGUF_SHA256 and Path(be.DFLASH_GGUF).name in be.GGUF_QUANT
+    assert (
+        Path(be.DFLASH_GGUF).name in be.GGUF_SHA256
+        and Path(be.DFLASH_GGUF).name in be.GGUF_QUANT
+    )
     assert be.ENGINES["llama-cpp-b12651"].expected_mode == "dflash"
 
 
@@ -126,10 +149,18 @@ def test_mlx_vlm_is_the_080_venv_with_dflash_and_apc():
 
 def test_every_repinned_engine_is_wired_in_the_harness_tables():
     for new in PRED:
-        assert new in be.ENGINES and new in be.MANIFEST_ENGINES and new in be.STATIC_VERSIONS
+        assert (
+            new in be.ENGINES
+            and new in be.MANIFEST_ENGINES
+            and new in be.STATIC_VERSIONS
+        )
         assert new in fm.ENGINES and new in fm.ENGINE_PERF
         assert new in fm.EXTRA_ENGINES and fm.CUT_MIRROR[new] == PRED[new]
-        assert new in fam.EXPECTED_MODE_PROBE and new in fam.WEIGHT_GROUP and new in fam.INSTALL
+        assert (
+            new in fam.EXPECTED_MODE_PROBE
+            and new in fam.WEIGHT_GROUP
+            and new in fam.INSTALL
+        )
         assert fam.WEIGHT_GROUP[new] == fam.WEIGHT_GROUP[PRED[new]]
         # a launched file exists check is by path only: the paths are on the Micron install root
         assert fam.INSTALL[new].startswith(fam.COMP2)
@@ -147,9 +178,18 @@ def test_the_detect_mode_of_each_repinned_engine_matches_its_predecessor():
     for eng, log in logs.items():
         assert be.detect_mode(eng, log) == be.ENGINES[eng].expected_mode, eng
     ll = "slot 0 | task 1 | draft acceptance = 0.75 (    3 accepted /     4 generated)"
-    assert be.detect_mode("llama-cpp-b12651", ll, '{"speculative.types":"draft-dflash2"}') == "dflash"
-    assert be.detect_mode("llama-cpp-b12651", ll, '{"speculative.types":"draft-mtp"}') is None
-    assert be.detect_mode("llama-cpp-b12651", "nothing drafted", '{"x":"draft-dflash2"}') is None
+    assert (
+        be.detect_mode("llama-cpp-b12651", ll, '{"speculative.types":"draft-dflash2"}')
+        == "dflash"
+    )
+    assert (
+        be.detect_mode("llama-cpp-b12651", ll, '{"speculative.types":"draft-mtp"}')
+        is None
+    )
+    assert (
+        be.detect_mode("llama-cpp-b12651", "nothing drafted", '{"x":"draft-dflash2"}')
+        is None
+    )
 
 
 def test_the_new_rows_equal_the_predecessor_rows_but_for_engine_and_version():
@@ -168,5 +208,11 @@ def test_the_method_text_states_every_splash_deviation_from_its_defaults():
     from yunshu_verify import publicdata
 
     m = publicdata.FULLCMP_METHOD
-    for need in ("--disable-ane", "3.6%", "bf16 activations", "every draft row verified", "int8 cached states"):
+    for need in (
+        "--disable-ane",
+        "3.6%",
+        "bf16 activations",
+        "every draft row verified",
+        "int8 cached states",
+    ):
         assert need in m, need

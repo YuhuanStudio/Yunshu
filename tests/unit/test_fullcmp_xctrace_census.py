@@ -7,12 +7,13 @@ elements carrying a pid). One test reads the real dev0 trace export of the e6774
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "research"))
+from tests.unit.harness_path import use_harness
+
+use_harness()
 import fullcmp_attribution as fa  # noqa: E402
 import fullcmp_profile as fp  # noqa: E402
 import fullcmp_xctrace as xt  # noqa: E402

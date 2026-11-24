@@ -3,12 +3,14 @@
 import importlib.util
 from pathlib import Path
 
+from tests.unit.harness_path import harness_path
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
 def load_probe():
     spec = importlib.util.spec_from_file_location(
-        "websearch_probe", ROOT / "scripts/research/websearch_probe.py"
+        "websearch_probe", harness_path("websearch_probe.py")
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -39,7 +41,7 @@ def test_probe_dependency_import_order_in_fresh_cpu_process():
     import subprocess
     import sys
 
-    script = ROOT / "scripts/research/websearch_probe.py"
+    script = harness_path("websearch_probe.py")
     code = "import sys; sys.path.insert(0, sys.argv[1]); import websearch_probe; deps = websearch_probe.load_dependencies(); assert len(deps) == 5"
     result = subprocess.run(
         [sys.executable, "-c", code, str(script.parent)], capture_output=True, text=True

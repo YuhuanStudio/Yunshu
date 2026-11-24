@@ -36,9 +36,11 @@ from typing import Any
 import httpx
 
 from ..spec import Cell
-from . import Ctx, Fail, Outcome, register
+from . import Ctx, Outcome, register
 from . import _wire as w
 from . import memory_ladder as ml
+from ._client import post_ok
+from ._ladder import model_window, plan_rungs
 from .identity import facts
 
 GIB = 1 << 30
@@ -78,21 +80,13 @@ def declared_window(ctx: Ctx, card: dict) -> tuple[int | None, str]:
     for key in ("effective", "length"):
         if isinstance(c.get(key), int) and c[key] > 0:
             return c[key], f"card context.{key}"
-    w0 = ml.model_window(ctx)
+    w0 = model_window(ctx)
     return (w0, "catalog or checkpoint config") if w0 else (None, "none declared")
 
 
 def plan(rungs: list[int], window: int | None, total_gib: float | None):
-    """(run, skipped): a rung above the declared window is N/A; on a machine under 48 GiB the ladder stops at 32K."""
-    run, skipped = [], []
-    for r in rungs:
-        if window is not None and r > window:
-            skipped.append((r, f"above the declared window of {window} tokens"))
-        elif total_gib is not None and total_gib < 48 and r > 32768:
-            skipped.append((r, f"above 32K on a {total_gib:.0f} GiB machine"))
-        else:
-            run.append(r)
-    return run, skipped
+    """(run, skipped): the rung itself must fit the declared window."""
+    return plan_rungs(rungs, window, total_gib)
 
 
 def prompt_budget(rung: int, decode: int) -> int:
@@ -115,7 +109,8 @@ def size_prompt(ctx: Ctx, nonce: str, budget: int) -> tuple[str, int, int]:
     for _ in range(SIZING_PASSES):
         shelf = max(1, 2 * n // 3)
         prompt = f"[session {nonce}] " + facts(n) + question(shelf)
-        r = ctx.client.post(
+        r = post_ok(
+            ctx,
             "/v1/messages/count_tokens",
             json={
                 "model": ctx.vars["model"],
@@ -123,10 +118,6 @@ def size_prompt(ctx: Ctx, nonce: str, budget: int) -> tuple[str, int, int]:
             },
             timeout=600,
         )
-        if r.status_code != 200:
-            raise Fail(
-                f"POST /v1/messages/count_tokens -> {r.status_code}: {r.text[:120]}"
-            )
         count = int(r.json()["input_tokens"])
         if count <= budget and count >= budget * 0.97:
             break

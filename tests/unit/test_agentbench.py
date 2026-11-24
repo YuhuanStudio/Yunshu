@@ -8,6 +8,8 @@ import json
 import sys
 from pathlib import Path
 
+from tests.unit.harness_path import use_harness
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -148,10 +150,9 @@ def test_repeat_jobs_tell_the_child_its_repeat_number(tmp_path):
 
 
 def test_child_repeat_start_numbers_its_runs():
-    import sys
     from types import SimpleNamespace
 
-    sys.path.insert(0, str(ROOT / "scripts/research/agentic"))
+    use_harness("agentic")
     import run_agentic
 
     assert list(
@@ -162,9 +163,8 @@ def test_child_repeat_start_numbers_its_runs():
 
 def test_budget_never_skips_a_jobs_first_run():
     # a one-task job with --budget-min 1 whose server start-up was paused past the budget ran nothing
-    import sys
 
-    sys.path.insert(0, str(ROOT / "scripts/research/agentic"))
+    use_harness("agentic")
     import run_agentic
 
     assert run_agentic.starts_another(0, 600.0, 1)

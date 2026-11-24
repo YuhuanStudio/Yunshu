@@ -1,13 +1,14 @@
 """CPU contracts for fail-closed lossless rejudgement."""
 
 import importlib.util
-from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 SPEC = importlib.util.spec_from_file_location(
     "kernelstudy_parity",
-    Path(__file__).parents[2] / "scripts/research/kernelstudy_parity.py",
+    harness_path("kernelstudy_parity.py"),
 )
 parity = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(parity)

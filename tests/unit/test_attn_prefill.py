@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import importlib.util
-from pathlib import Path
 
 import pytest
+
+from tests.unit.harness_path import harness_path
 
 mx = pytest.importorskip("mlx.core")
 from yunshu_engine.kernels import attn_prefill as ap  # noqa: E402
@@ -51,7 +52,7 @@ def test_header_swaps_exchange_layout_and_fixes_constants():
 def test_identity_script_dry_run(tmp_path, capsys):
     spec = importlib.util.spec_from_file_location(
         "ident",
-        Path(__file__).parents[2] / "scripts/research/prefillspeed_attn_identity.py",
+        harness_path("prefillspeed_attn_identity.py"),
     )
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
@@ -77,7 +78,9 @@ def test_short_attention_is_only_enabled_inside_prompt_scope(monkeypatch):
     monkeypatch.setitem(gdn_prefill._STATE, "enabled", True)
     args = ((1, 24, 1, 256), (1, 4, 32769, 256), mx.bfloat16, 0.0625)
     assert not ap.eligible(*args)
-    assert ap.eligible(*args, split=True)  # the entry passes the plan's split bit; the predicate reads no scope
+    assert ap.eligible(
+        *args, split=True
+    )  # the entry passes the plan's split bit; the predicate reads no scope
     with gdn_prefill.prefill_scope(True):
         assert not ap.eligible(*args)
     assert not ap.eligible(*args, split=False)

@@ -7,14 +7,15 @@ from __future__ import annotations
 
 import io
 import json
-import sys
 import types
 import urllib.error
 from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "research"))
+from tests.unit.harness_path import use_harness
+
+use_harness()
 import fullcmp_audit as fa  # noqa: E402
 import tfbench as tb  # noqa: E402
 

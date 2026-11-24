@@ -10,9 +10,11 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 
 def _load_tfbench():
-    script = Path(__file__).resolve().parents[2] / "scripts/research/tfbench.py"
+    script = harness_path("tfbench.py")
     spec = importlib.util.spec_from_file_location("venv_entry_tfbench", script)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

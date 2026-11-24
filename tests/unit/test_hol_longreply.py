@@ -1,8 +1,9 @@
 import importlib.util
-import pathlib
 import sys
 
-p = pathlib.Path(__file__).parents[2] / "scripts/research"
+from tests.unit.harness_path import harness_path
+
+p = harness_path()
 sys.path.insert(0, str(p))
 spec = importlib.util.spec_from_file_location("hol_longreply", p / "hol_longreply.py")
 h = importlib.util.module_from_spec(spec)

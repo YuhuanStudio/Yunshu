@@ -2,9 +2,10 @@ import json
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "research"))
+from tests.unit.harness_path import harness_path, use_harness
+
+use_harness()
 import hostpath_probe as hp  # noqa: E402
 
 
@@ -53,9 +54,7 @@ def test_stream_measures_and_fails_closed():
 
 
 def test_short_summary_medians():
-    sys.path.insert(
-        0, str(Path(__file__).resolve().parents[2] / "scripts" / "research")
-    )
+    sys.path.insert(0, str(harness_path()))
     import hostpath_short as hs
 
     rows = [

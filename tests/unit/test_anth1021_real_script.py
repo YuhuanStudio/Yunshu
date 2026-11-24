@@ -1,11 +1,12 @@
 """CPU check of scripts/research/anth1021_real.py helpers (no server, no model)."""
 
 import importlib.util
-import pathlib
 
 import pytest
 
-p = pathlib.Path(__file__).parents[2] / "scripts/research/anth1021_real.py"
+from tests.unit.harness_path import harness_path
+
+p = harness_path("anth1021_real.py")
 spec = importlib.util.spec_from_file_location("anth1021_real", p)
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)

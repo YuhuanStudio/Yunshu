@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-_PATH = (
-    Path(__file__).resolve().parents[2] / "scripts" / "research" / "nax_raw_check.py"
-)
+from tests.unit.harness_path import harness_path
+
+_PATH = harness_path() / "nax_raw_check.py"
 _spec = importlib.util.spec_from_file_location("nax_raw_check", _PATH)
 mod = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(mod)

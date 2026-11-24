@@ -4,11 +4,12 @@ CPU only: no server, no GPU, no model."""
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
+from tests.unit.harness_path import use_harness
+
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts" / "research"))
+use_harness()
 
 import bench_engines as be  # noqa: E402
 import fullcmp_audit_manifest as fam  # noqa: E402

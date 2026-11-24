@@ -1,11 +1,12 @@
 import importlib.util
-from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 
 def _mod():
-    p = Path(__file__).resolve().parents[2] / "scripts/research/turn2gap.py"
+    p = harness_path("turn2gap.py")
     s = importlib.util.spec_from_file_location("turn2gap", p)
     m = importlib.util.module_from_spec(s)
     s.loader.exec_module(m)
@@ -22,7 +23,7 @@ def test_parse_cases():
 def test_profile_summary():
     import json
 
-    p = Path(__file__).resolve().parents[2] / "scripts/research/turn2gap_prof.py"
+    p = harness_path("turn2gap_prof.py")
     s = importlib.util.spec_from_file_location("t2p", p)
     m = importlib.util.module_from_spec(s)
     s.loader.exec_module(m)

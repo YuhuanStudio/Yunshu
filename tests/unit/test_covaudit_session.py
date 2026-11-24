@@ -3,6 +3,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -202,7 +204,7 @@ def test_gate_runs_agent_sessions():
         "covaudit_conc.py",
         "covaudit_stock.py",
     ):
-        assert script in sh and (ROOT / "scripts/research" / script).exists()
+        assert script in sh and (harness_path() / script).exists()
 
 
 def test_wire_renderings_and_parsers():

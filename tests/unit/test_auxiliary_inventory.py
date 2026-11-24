@@ -5,9 +5,9 @@ import importlib.util
 import json
 from pathlib import Path
 
-SCRIPT = (
-    Path(__file__).parents[2] / "scripts/research/agentic/characterize_auxiliary.py"
-)
+from tests.unit.harness_path import harness_path
+
+SCRIPT = harness_path("agentic/characterize_auxiliary.py")
 spec = importlib.util.spec_from_file_location("auxiliary_inventory", SCRIPT)
 assert spec is not None and spec.loader is not None
 inventory_module = importlib.util.module_from_spec(spec)

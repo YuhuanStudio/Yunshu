@@ -5,10 +5,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import cast
 
 from . import (
     REPO_ROOT,
@@ -20,10 +20,12 @@ from . import (
     m3,
     manifest,
     nightly,
+    paths,
     queue,
     report,
     runner,
     session,
+    target,
 )
 from . import coverage as cov
 from .gpuq import Gpuq
@@ -132,11 +134,15 @@ def cmd_refactor_parity(a) -> int:
         print(f"refactor-parity: {exc}", file=sys.stderr)
         return 2
     if missing:
-        print(f"refactor-parity: {len(missing)} of {n} deleted path(s) have no PARITY row (mechanism, destination, evidence):")
+        print(
+            f"refactor-parity: {len(missing)} of {n} deleted path(s) have no PARITY row (mechanism, destination, evidence):"
+        )
         for p in missing:
             print(f"  {p}")
         return 1
-    print(f"refactor-parity: all {n} deleted path(s) between {a.base} and {a.cand} are covered by {a.parity}")
+    print(
+        f"refactor-parity: all {n} deleted path(s) between {a.base} and {a.cand} are covered by {a.parity}"
+    )
     return 0
 
 
@@ -589,6 +595,8 @@ def cmd_refequiv(a) -> int:
             abrun.resolve_arm("cand", a.cand, pin=True),
         )
         abrun.check_mlx_pins(base, cand)
+        for arm in (base, cand):
+            target.preflight_tree(arm.path, arm.python)  # CPU, before the GPU job
     except (
         abrun.InfraError
     ) as exc:  # a refusal at submit: a clean message and exit 2, like `ab`
@@ -627,12 +635,17 @@ def cmd_refequiv(a) -> int:
     for flag, env in (("--base-env", base_env), ("--cand-env", cand_env)):
         for k, v in env.items():
             argv += [flag, f"{k}={v}"]
+    if getattr(a, "no_base_cache", False):
+        argv.append("--no-base-cache")
     serial = serial_needed(entry_mem)
     if serial:  # two resident copies do not fit the job: one worker at a time, and the reservation is one copy
         argv.append("--serial")
     g = Gpuq()
+    g.gate = bool(
+        getattr(a, "gate", False)
+    )  # a merge / refactor gate leads its priority (gpuq --gate), ahead of measurement jobs
     jid = g.submit(refequiv_label(entry["id"], base.commit, cand.commit, tag), ["env", f"PYTHONPATH={tool_tree}/python", *argv], timeout_min=int(entry.get("refequiv_timeout_min") or 10 + 6 * len(modes) + (20 if serial else 0)),
-                   mem_gb=entry_mem * (1 if serial else 2), priority=a.priority, quiet=True)  # fmt: skip
+                   mem_gb=entry_mem * (1 if serial else 2), priority=a.priority, quiet=True, supersede=True)  # fmt: skip
     print(
         f"refequiv {base.commit[:8]} -> {cand.commit[:8]} on {entry['id']} ({','.join(modes)}): gpuq job {jid}"
     )
@@ -778,6 +791,93 @@ def _is_aa(a) -> bool:
         return False
 
 
+def cmd_train(a) -> int:
+    """One integration head for N READY branches and one impact-selected gate set; a failing train is bisected by prefix."""
+    from . import train
+
+    def gate(branches: list[str], tag: str) -> tuple[bool, train.Train]:
+        wt = paths.BUILD_ROOT / "wt" / f"train-{int(time.time())}-{tag}"
+        t = train.build(REPO_ROOT, a.base, branches, wt)
+        models, imp = train.gate_models(
+            train.changed(REPO_ROOT, a.base, t.head),
+            tuple(a.models) if a.models else train.GATE_MODELS,
+        )
+        print(
+            f"train {tag}: head {t.head[:9]} merged {t.merged} conflicted {t.conflicted}; gate: {imp.describe()}"
+        )
+        ok = not t.conflicted
+        if not a.dry_run:
+            for m in models:
+                ns = argparse.Namespace(
+                    base=a.base,
+                    cand=t.head,
+                    model=m,
+                    mode=None,
+                    reps=12,
+                    steps=24,
+                    priority=2,
+                    models_dir=a.models_dir,
+                    results=None,
+                    gate=True,
+                )
+                ok &= cmd_refequiv(ns) == 0
+        subprocess.run(
+            ["git", "-C", str(REPO_ROOT), "worktree", "remove", "--force", str(wt)],
+            capture_output=True,
+        )  # the head stays in the object db
+        return ok, t
+
+    ok, t = gate(a.branch, "all")
+    if not ok and not a.dry_run and not t.conflicted:
+        seen = {
+            tuple(a.branch): False
+        }  # the whole train already failed: never gate it twice
+
+        def passes(prefix: list[str]) -> bool:
+            if tuple(prefix) not in seen:
+                seen[tuple(prefix)] = gate(prefix, f"p{len(prefix)}")[0]
+            return seen[tuple(prefix)]
+
+        bad = train.culprit(a.branch, passes)
+        print(f"train: first failing branch: {bad}")
+    return 0 if ok else 1
+
+
+def cmd_impact(a) -> int:
+    from . import impact
+
+    imp = impact.classify(impact.changed_paths(a.base, a.cand))
+    print(imp.describe())
+    print(
+        json.dumps(
+            {
+                "everything": imp.everything,
+                "models": sorted(imp.models),
+                "needs_server_cells": imp.needs_server_cells,
+            }
+        )
+    )
+    return 0
+
+
+def _impact_skip(a) -> int | None:
+    """0: the change cannot affect this model, the run ends; -1: it cannot move the engine for it but needs the server cells, so the
+    suite runs without the refequiv gate; None: the gate runs (also whenever the impact is not understood)."""
+    from . import impact
+
+    try:
+        model_id = session.catalog_entry(a.model)["id"]
+    except Exception:  # noqa: BLE001 - an unknown model id means no narrowing
+        return None
+    imp = impact.classify(impact.changed_paths(a.base, a.cand))
+    if imp.affects(model_id):
+        return None
+    print(
+        f"yunshu-verify ab: impact: this change cannot affect {model_id} ({imp.describe()})"
+    )
+    return -1 if imp.needs_server_cells else 0
+
+
 def _refactor_gate(a) -> int | None:
     """Refactor equivalence first for a candidate that declares itself lossless / a refactor (``refactorgate``). None: go on with the
     (possibly shortened) suite; an int: the gate decided (a FAIL or an error ends the run)."""
@@ -799,6 +899,9 @@ def _refactor_gate(a) -> int | None:
             "yunshu-verify ab: refequiv gate skipped (the arms differ by environment, not only by code)"
         )
         return None
+    skip = _impact_skip(a)
+    if skip is not None:
+        return skip if skip != -1 else None
     ns = argparse.Namespace(
         base=a.base,
         cand=a.cand,
@@ -809,6 +912,7 @@ def _refactor_gate(a) -> int | None:
         priority=2,
         models_dir=a.models_dir,
         results=None,
+        gate=True,
     )
     rc = cmd_refequiv(ns)
     if rc:
@@ -1390,534 +1494,9 @@ def cmd_recalibrate_est(a) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="yunshu-verify", description=__doc__)
-    sub = ap.add_subparsers(dest="cmd", required=True)
-    c = sub.add_parser(
-        "coverage",
-        help="map every manifest item to a test or an exclusion; exit 1 on a problem",
-    )
-    c.add_argument("--json", action="store_true")
-    c.add_argument(
-        "--list",
-        metavar="STATUS",
-        choices=STATUS_ORDER,
-        help="list the items with this status",
-    )
-    c.add_argument(
-        "--init-baseline",
-        action="store_true",
-        help="create baseline.json (refused when it exists)",
-    )
-    c.add_argument(
-        "--shrink-baseline",
-        action="store_true",
-        help="drop baseline entries that are mapped or gone",
-    )
-    c.set_defaults(fn=cmd_coverage)
-    om = sub.add_parser(
-        "optmatrix",
-        help="the optimization engagement matrix: each path_matrix optimization on each path with its proof (served cell, unit test, or nothing)",
-    )
-    om.add_argument(
-        "--gaps",
-        action="store_true",
-        help="only the engaged optimizations no served cell proves",
-    )
-    om.add_argument("--strict", action="store_true", help="exit 1 when there is a gap")
-    om.set_defaults(fn=cmd_optmatrix)
-    tr = sub.add_parser(
-        "tiers",
-        help="cells per verification cost tier and the models that can run them",
-    )
-    tr.set_defaults(fn=cmd_tiers)
-    m = sub.add_parser(
-        "manifest", help="print every manifest item (id, source, detail)"
-    )
-    m.set_defaults(fn=cmd_manifest)
-    rp_ = sub.add_parser("refactor-parity", help="every path the diff deletes has a PARITY.tsv row (deletion keeps function)")
-    rp_.add_argument("--base", default="main", help="the base ref (default main); the diff is base...cand")
-    rp_.add_argument("--cand", default="HEAD")
-    rp_.add_argument("--parity", default="/Volumes/P5Plus/yunshu-build/lead/audit_1124/PARITY.tsv")
-    rp_.set_defaults(fn=cmd_refactor_parity)
-    s = sub.add_parser(
-        "migrate-status",
-        help="old tools' checks: how many the new system has taken over",
-    )
-    s.add_argument(
-        "--table", action="store_true", help="print the migration table row by row"
-    )
-    s.set_defaults(fn=cmd_migrate_status)
-    r = sub.add_parser(
-        "run",
-        help="run cells: the in-process ones, or a model's session on the helper Mac",
-    )
-    r.add_argument(
-        "--tier", choices=("quick", "merge", "release", "nightly", "bringup")
-    )
-    r.add_argument(
-        "--only", action="append", metavar="GLOB", help="cell id glob (repeatable)"
-    )
-    r.add_argument(
-        "--cost",
-        type=int,
-        choices=(0, 1, 2),
-        help="verification cost tier: only the cells whose declared cost is at most this (0 CPU in-process, 1 tiny checkpoint, 2 real model); a tiny:// model runs cost 1 at most anyway",
-    )
-    r.add_argument(
-        "--model",
-        metavar="ID",
-        help="catalog model id: run its server session instead of the in-process cells",
-    )
-    r.add_argument(
-        "--device",
-        choices=("m3",),
-        default="m3",
-        help="where the model session runs (the helper Mac)",
-    )
-    r.add_argument(
-        "--models-dir", help="local directory holding the checkpoint to sync"
-    )
-    r.add_argument(
-        "--no-lock",
-        action="store_true",
-        help="skip the helper's job lock (only while a CPU-only job holds it and nothing else uses the helper's GPU)",
-    )
-    r.add_argument(
-        "--results",
-        metavar="DIR",
-        help="result store root (default: YUNSHU_VERIFY_RESULTS or the P5Plus store)",
-    )
-    r.set_defaults(fn=cmd_run)
-    se = sub.add_parser(
-        "session",
-        help="serve one catalog model and run all of its cells (what m3run and gpuq invoke)",
-    )
-    se.add_argument("--model", required=True)
-    se.add_argument("--run-id", required=True)
-    se.add_argument(
-        "--tier", choices=("quick", "merge", "release", "nightly", "bringup")
-    )
-    se.add_argument("--only", action="append", metavar="GLOB")
-    se.add_argument(
-        "--cost",
-        type=int,
-        choices=(0, 1, 2),
-        help="verification cost tier: only the cells whose declared cost is at most this (0 CPU in-process, 1 tiny checkpoint, 2 real model); a tiny:// model runs cost 1 at most anyway",
-    )
-    se.add_argument("--models-dir")
-    se.add_argument(
-        "--events",
-        metavar="FILE",
-        help="append events to FILE (what a GPU-queue job does) instead of printing them",
-    )
-    se.add_argument(
-        "--skip-done",
-        action="store_true",
-        help="with --events: skip cells the file already has a result for (resume after a killed job)",
-    )
-    se.add_argument(
-        "--record-golden",
-        action="store_true",
-        help="golden cells record the golden of this model where none exists (that run is INCONCLUSIVE)",
-    )
-    se.set_defaults(fn=cmd_session)
-    g = sub.add_parser(
-        "gpu",
-        help="queue one model's session as one gpuq job, wait, and store the results",
-    )
-    g.add_argument("--model", required=True)
-    g.add_argument(
-        "--tier", choices=("quick", "merge", "release", "nightly", "bringup")
-    )
-    g.add_argument("--only", action="append", metavar="GLOB")
-    g.add_argument(
-        "--cost",
-        type=int,
-        choices=(0, 1, 2),
-        help="verification cost tier: only the cells whose declared cost is at most this (0 CPU in-process, 1 tiny checkpoint, 2 real model); a tiny:// model runs cost 1 at most anyway",
-    )
-    g.add_argument("--priority", type=int, default=3)
-    g.add_argument(
-        "--label",
-        help="gpuq job label prefix (the job is named <label>-<model>; gpuq refuses a duplicate active label), e.g. verify2-nightly",
-    )
-    g.add_argument(
-        "--timing",
-        action="store_true",
-        help="queue with --quiet; a contended job makes its timing cells INCONCLUSIVE",
-    )
-    g.add_argument("--models-dir")
-    g.add_argument("--results", metavar="DIR")
-    g.add_argument(
-        "--record-golden",
-        action="store_true",
-        help="golden cells record the golden of this model where none exists (that run is INCONCLUSIVE)",
-    )
-    g.add_argument(
-        "--no-snapshot",
-        action="store_true",
-        help="run the session from this checkout instead of a frozen copy of HEAD",
-    )
-    g.set_defaults(fn=cmd_gpu)
-    re_ = sub.add_parser(
-        "refequiv",
-        help="refactor equivalence: Metal dispatch trace + host overhead per round, base vs cand (decides whether speed pairs are needed)",
-    )
-    re_.add_argument("--base", required=True, help="git ref or checkout")
-    re_.add_argument(
-        "--cand", required=True, help="git ref or checkout (pinned to its commit)"
-    )
-    re_.add_argument("--model", required=True, help="catalog model id")
-    re_.add_argument(
-        "--mode",
-        action="append",
-        choices=("mtp", "dflash", "plain"),
-        help="default: mtp, plus dflash when the model has the trait",
-    )
-    re_.add_argument("--reps", type=int, default=12)
-    re_.add_argument("--steps", type=int, default=24)
-    re_.add_argument("--ctx", type=int, default=1024)
-    re_.add_argument(
-        "--prefill-nth",
-        type=int,
-        default=1,
-        help="capture the n-th prefill step (2+ with --ctx above one step: a chunk with a non-empty KV)",
-    )
-    re_.add_argument("--base-env", action="append", default=[], metavar="K=V")
-    re_.add_argument("--cand-env", action="append", default=[], metavar="K=V")
-    re_.add_argument("--priority", type=int, default=2)
-    re_.add_argument("--models-dir")
-    re_.add_argument("--results")
-    re_.set_defaults(fn=cmd_refequiv)
-    ni = sub.add_parser(
-        "nightly",
-        help="the nightly tier over the catalog's nightly models, idle-gated, inside a GPU budget",
-    )
-    ni.add_argument("--budget-min", type=float, default=120)
-    ni.add_argument("--priority", type=int, default=-1)
-    ni.add_argument("--dry-run", action="store_true")
-    ni.add_argument(
-        "--day",
-        choices=nightly.DAY_CHOICES,
-        default="all",
-        help="rotation: auto = today's weekday; a weekday = its models (untagged models run every night); all = every nightly model",
-    )
-    ni.add_argument(
-        "--report",
-        action="store_true",
-        help="compare each nightly model's latest run with the previous one; exit 1 on a PASS cell that now fails",
-    )
-    ni.add_argument("--models-dir")
-    ni.add_argument("--results", metavar="DIR")
-    ni.set_defaults(fn=cmd_nightly)
-    ca = sub.add_parser(
-        "cold-ab",
-        help="measure whether a session's prompt-cold TTFT equals a fresh process's first request (one gpuq job)",
-    )
-    ca.add_argument("--model", required=True)
-    ca.add_argument("--reps", type=int, default=3)
-    ca.add_argument("--priority", type=int, default=3)
-    ca.add_argument("--timeout-min", type=float, default=15)
-    ca.add_argument("--models-dir")
-    ca.add_argument("--results", metavar="DIR")
-    ca.set_defaults(fn=cmd_cold_ab)
-    cw = sub.add_parser("cold-ab-worker", help="the queue job of cold-ab")
-    cw.add_argument("--model", required=True)
-    cw.add_argument("--run-id", required=True)
-    cw.add_argument("--events", required=True)
-    cw.add_argument("--reps", type=int, default=3)
-    cw.add_argument("--models-dir")
-    cw.set_defaults(fn=cmd_cold_ab_worker)
-    ab_ = sub.add_parser(
-        "ab",
-        help="candidate against base: paired rounds, one load per arm per round, one verdict (replaces `yv ab`)",
-    )
-    ab_.add_argument(
-        "--base",
-        required=True,
-        help="git ref or checkout directory, or merge-base (the branch point of the candidate and main; the sha it picked is printed)",
-    )
-    ab_.add_argument("--cand", required=True, help="git ref or checkout directory")
-    ab_.add_argument(
-        "--model", required=True, help="catalog model id or checkpoint directory"
-    )
-    ab_.add_argument(
-        "--suite", help=f"{sorted(ab.SUITES)} or a comma list of {sorted(ab.STAGES)}"
-    )
-    ab_.add_argument("--quick", action="store_true", help="suite quick")
-    ab_.add_argument(
-        "--no-ref-cache",
-        action="store_true",
-        help="always run the base arm (default: its deterministic captures come from the reference cache when one exists for this checkpoint, base commit and device class)",
-    )
-    ab_.add_argument("--label", required=True, help="names the run directory")
-    ab_.add_argument(
-        "--env",
-        action="append",
-        default=[],
-        metavar="K=V",
-        help="server setting, both arms",
-    )
-    ab_.add_argument(
-        "--cand-env",
-        action="append",
-        default=[],
-        metavar="K=V",
-        help="server setting, candidate only",
-    )
-    ab_.add_argument(
-        "--base-env",
-        action="append",
-        default=[],
-        metavar="K=V",
-        help="server setting, base only",
-    )
-    ab_.add_argument(
-        "--reps",
-        type=int,
-        help="paired rounds of the timing stages (default 4, minimum 4: fewer cannot reach significance)",
-    )
-    ab_.add_argument(
-        "--speed-tol", type=float, help="percent regression tolerance (default 2)"
-    )
-    ab_.add_argument("--ctx", help="TTFT sizes in tokens, e.g. 1024,8192")
-    ab_.add_argument(
-        "--conc-streams",
-        help="conc stage: simultaneous stream counts, e.g. 1,2,4,8 (default 1,2)",
-    )
-    ab_.add_argument(
-        "--followup-drift-ok",
-        action="store_true",
-        help="turn-2 digests may differ between base and cand when the token counts are equal (the follow-up resumes from the reply's decode KV); spec on/off stays strict",
-    )
-    for flag, doc in (
-        (
-            "--input-change-ok",
-            "items whose prompt token count differs between base and cand (a deliberate tokenization change) are listed instead of failing identity",
-        ),
-        (
-            "--arith-change-ok",
-            "base != cand digests (a kernel change that alters arithmetic) are listed, and the run then REQUIRES kld_ref and kld_ref_decode to pass",
-        ),
-        (
-            "--spec-mode-change-ok",
-            "base and cand engage different speculative modes on purpose: cand spec on == off is checked strictly, base vs cand digests are skipped",
-        ),
-    ):
-        ab_.add_argument(flag, action="store_true", help=doc)
-    ab_.add_argument(
-        "--engaged",
-        action="append",
-        default=[],
-        metavar="SPEC",
-        help="smoke must see the candidate path: log:REGEX | spec:MODE",
-    )
-    ab_.add_argument(
-        "--mmlu-n",
-        type=int,
-        dest="mmlu_n",
-        help="quality: paired MMLU-Pro items (default 200; 300 for quality-think)",
-    )
-    ab_.add_argument(
-        "--quality-thinking",
-        action="store_true",
-        help="quality: thinking-mode MMLU-Pro with 16K-token replies",
-    )
-    ab_.add_argument(
-        "--probe-ms-tol",
-        type=float,
-        dest="probe_ms_tol",
-        help="probe: ms/round tolerance in percent (default 3)",
-    )
-    ab_.add_argument(
-        "--refactor",
-        action="store_true",
-        help="run refactor equivalence first (automatic for a candidate commit whose subject starts 'refactor' or that carries 'Lossless: yes')",
-    )
-    ab_.add_argument(
-        "--no-refequiv", action="store_true", help="skip the refactor equivalence gate"
-    )
-    ab_.add_argument(
-        "--allow-underpowered",
-        action="store_true",
-        help="run paired-speed cells the history says cannot reach significance instead of refusing the submit (M30)",
-    )
-    ab_.add_argument(
-        "--drop-underpowered",
-        action="store_true",
-        help="skip the paired-speed cells whose recorded MDE for this model is above the tolerance (M30)",
-    )
-    ab_.add_argument(
-        "--no-layerdiff",
-        action="store_true",
-        help="do not localize the first diverging layer after an identity FAIL (M33)",
-    )
-    ab_.add_argument(
-        "--no-spec-off",
-        action="store_true",
-        help="skip the candidate spec-off arm (spec on == off)",
-    )
-    ab_.add_argument(
-        "--base-not-ancestor-ok",
-        action="store_true",
-        help="run although the base has commits the candidate lacks",
-    )
-    ab_.add_argument("--priority", type=int, default=3)
-    ab_.add_argument(
-        "--budget-min",
-        type=float,
-        help="stop queueing rounds after this many GPU minutes (the verdict is then INCONCLUSIVE)",
-    )
-    ab_.add_argument(
-        "--detach",
-        action="store_true",
-        help="return at once; follow with ab-status / ab-wait",
-    )
-    ab_.add_argument("--models-dir")
-    ab_.add_argument("--results", metavar="DIR")
-    ab_.add_argument(
-        "--no-snapshot",
-        action="store_true",
-        help="run the harness from this checkout instead of a frozen copy of HEAD",
-    )
-    ab_.set_defaults(fn=cmd_ab)
-    aw = sub.add_parser("ab-worker", help="the queue job of one A/B round")
-    aw.add_argument("--spec", required=True)
-    aw.add_argument("--events", required=True)
-    aw.set_defaults(fn=cmd_ab_worker)
-    pw = sub.add_parser(
-        "speed-pairs-worker", help="the queue job of the paired speed stage of ab"
-    )
-    pw.add_argument("--spec", required=True)
-    pw.add_argument("--events", required=True)
-    pw.set_defaults(fn=cmd_speed_pairs_worker)
-    for name, fn_, doc in (
-        ("ab-status", cmd_ab_status, "state of an A/B run"),
-        (
-            "ab-wait",
-            cmd_ab_wait,
-            "block until an A/B run has a verdict (exit code = the verdict's)",
-        ),
-    ):
-        q = sub.add_parser(name, help=doc)
-        q.add_argument("run", help="run directory or name")
-        q.set_defaults(fn=fn_)
-    rp = sub.add_parser(
-        "ab-reprioritize", help="move a live A/B run's queued jobs to another priority"
-    )
-    rp.add_argument("run")
-    rp.add_argument("priority", type=int)
-    rp.set_defaults(fn=cmd_ab_reprioritize)
-    pf = sub.add_parser(
-        "preflight",
-        help="changed python modules without a unit test between two commits (CPU only; runs no tests)",
-    )
-    pf.add_argument("--base", required=True)
-    pf.add_argument("--cand", required=True)
-    pf.set_defaults(fn=cmd_preflight)
-    gt = sub.add_parser(
-        "gate",
-        help="release gate through gpuq with per-stage persistence (rerun skips stages that passed on this commit)",
-    )
-    gt.add_argument("--fresh", action="store_true", help="rerun every stage")
-    gt.add_argument(
-        "--stages",
-        default="install,serve-27b,families,agent-sessions,long,soak-mmlu,soak-realistic",
-    )
-    gt.add_argument("--priority", type=int, default=0)
-    gt.add_argument(
-        "--ref", help="verify this pinned commit instead of the current tree"
-    )
-    gt.add_argument(
-        "--label-prefix",
-        default=None,
-        help="gpuq job owner prefix (default: VERIFY_LABEL_PREFIX, GPUQ_OWNER, then infra)",
-    )
-    gt.add_argument("--root", help="isolated gate install/cache root")
-    gt.add_argument(
-        "--cell-timeout-min",
-        type=float,
-        help="hard timeout for gate.sh jobs (not the long suite); use measured runtimes",
-    )
-    gt.set_defaults(fn=cmd_gate)
-    pr = sub.add_parser(
-        "probe",
-        help="a candidate-only probe script as one gpuq job (console, toolparse, lane_bandwidth, qwen4_mtp, searchrank, telemetry, telemetry-tiny, client_compat)",
-    )
-    pr.add_argument(
-        "name",
-        choices=(
-            "console",
-            "toolparse",
-            "lane_bandwidth",
-            "qwen4_mtp",
-            "searchrank",
-            "telemetry",
-            "telemetry-tiny",
-            "client_compat",
-        ),
-    )
-    pr.add_argument("--cand", default="HEAD", help="git ref or checkout directory")
-    pr.add_argument(
-        "--model",
-        help="checkpoint directory (not needed for qwen4_mtp, telemetry-tiny, client_compat)",
-    )
-    pr.add_argument("--priority", type=int, default=3)
-    pr.add_argument("--results", metavar="DIR")
-    pr.set_defaults(fn=cmd_probe)
-    cp = sub.add_parser(
-        "compare",
-        help="one fullcmp competitor batch (B1, B2, B4) as ONE gpuq job running fullcmp_run.py --inline; PASS only when the audit and every planned record hold",
-    )
-    cp.add_argument("--batch", required=True, choices=("B1", "B2", "B4"))
-    cp.add_argument(
-        "--manifest", help="expected-cell manifest (default: the fullcmp-1103 manifest)"
-    )
-    cp.add_argument("--priority", type=int, default=1)
-    cp.add_argument("--results", metavar="DIR")
-    cp.set_defaults(fn=cmd_compare)
-    ms = sub.add_parser(
-        "m3sweep",
-        help="correctness sweep on the helper Mac: one m3run session per key of the committed ref (replaces scripts/dev/m3sweep)",
-    )
-    ms.add_argument(
-        "--commit",
-        default="HEAD",
-        help="the commit to sweep (a clean worktree of it runs on the helper)",
-    )
-    ms.add_argument(
-        "--only",
-        action="append",
-        help="plan key(s), comma list or repeated (default: all 14)",
-    )
-    ms.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="print each key's local argv and checkpoints; run nothing",
-    )
-    ms.add_argument("--results", metavar="DIR")
-    ms.set_defaults(fn=cmd_m3sweep)
-    ru = sub.add_parser("runs", help="recent runs and their verdicts")
-    ru.add_argument("--limit", type=int, default=10)
-    ru.add_argument("--results", metavar="DIR")
-    ru.set_defaults(fn=cmd_runs)
-    ri = sub.add_parser("reindex", help="rebuild the sqlite index from the event files")
-    ri.add_argument("--results", metavar="DIR")
-    ri.set_defaults(fn=cmd_reindex)
-    rc = sub.add_parser(
-        "recalibrate-est",
-        help="print each cell's declared est_s against the value recalibrated from stored runs; writes nothing",
-    )
-    rc.add_argument("--model", required=True)
-    rc.add_argument("--results", metavar="DIR")
-    rc.set_defaults(fn=cmd_recalibrate_est)
-    a = ap.parse_args(argv)
-    from .interpreter import require
+    from .cli_parser import main as _main
 
-    if require(a.cmd):  # the interpreter the queued jobs launch with must import the engine's dependencies
-        return 2
-    a.raw_argv = list(sys.argv[2:] if argv is None else argv[1:])
-    return cast("int", a.fn(a))
+    return _main(argv)
 
 
 if __name__ == "__main__":

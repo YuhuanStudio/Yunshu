@@ -7,7 +7,9 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/research"))
+from tests.unit.harness_path import use_harness
+
+use_harness()
 import probe_draft_readout as probe  # noqa: E402
 
 
@@ -94,7 +96,6 @@ def test_nonfinite_logits_fail_closed():
 def test_result_keeps_a_complete_record_after_gpuq_stamps_it(
     tmp_path, suffix, monkeypatch
 ):
-    import sys
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/dev"))
     from device_evidence import stamp_output

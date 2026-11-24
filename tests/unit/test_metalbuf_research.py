@@ -1,7 +1,8 @@
 import importlib.util
-import pathlib
 
-P = pathlib.Path(__file__).parents[2] / "scripts/research"
+from tests.unit.harness_path import harness_path
+
+P = harness_path()
 
 
 def load(name):

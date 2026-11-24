@@ -12,6 +12,7 @@ from anthropic.types.beta import BetaMessage
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.unit.harness_path import harness_path
 from yunshu_gateway import files_store
 from yunshu_gateway.routers import anthropic
 from yunshu_gateway.routers import files as files_router
@@ -489,7 +490,7 @@ def test_real_server_script_logic_against_scripted_model(real):
 
     spec = importlib.util.spec_from_file_location(
         "codeexec_real",
-        Path(__file__).resolve().parents[2] / "scripts/research/codeexec_real.py",
+        harness_path("codeexec_real.py"),
     )
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

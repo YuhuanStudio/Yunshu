@@ -3,13 +3,14 @@
 import importlib.util
 import io
 import json
-from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 SPEC = importlib.util.spec_from_file_location(
     "deploy_soak",
-    Path(__file__).resolve().parents[2] / "scripts/research/soak_realistic.py",
+    harness_path("soak_realistic.py"),
 )
 soak = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(soak)
@@ -89,7 +90,7 @@ def test_segment_pilot_uses_existing_lifecycle_and_always_stops_own_server(
 
     spec = importlib.util.spec_from_file_location(
         "deploy_segment",
-        Path(__file__).resolve().parents[2] / "scripts/research/deploy27b_segment.py",
+        harness_path("deploy27b_segment.py"),
     )
     segment = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(segment)

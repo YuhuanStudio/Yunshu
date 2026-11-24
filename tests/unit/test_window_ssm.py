@@ -1,15 +1,14 @@
 """window_ssm: a decode window through a Mamba2-style mixer and a routing gate equals the one-token calls bit for bit, and its cache transaction commits any accepted length."""
 
-import sys
-from pathlib import Path
-
 import mlx.core as mx
 import pytest
+
+from tests.unit.harness_path import use_harness
 
 pytestmark = pytest.mark.skipif(not mx.metal.is_available(), reason="needs Metal")
 pytest.importorskip("mlx_vlm.models.nemotron_h.language")
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "research"))
+use_harness()
 import gspec_tiny  # noqa: E402
 
 from yunshu_engine.kernels import window_rows, window_ssm  # noqa: E402

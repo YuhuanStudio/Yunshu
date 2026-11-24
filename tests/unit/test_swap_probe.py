@@ -1,13 +1,13 @@
 """CPU-only: swap_probe parsers, summary rule and one real sample of this process."""
 
 import os
-import sys
 import time
-from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/research"))
+from tests.unit.harness_path import use_harness
+
+use_harness()
 import swap_probe as sp
 
 FOOT = """\

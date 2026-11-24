@@ -1,9 +1,8 @@
 from __future__ import annotations
 
-import sys
-from pathlib import Path
+from tests.unit.harness_path import use_harness
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/research"))
+use_harness()
 import decisions_probe as dp  # noqa: E402
 
 

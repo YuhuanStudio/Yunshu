@@ -2,12 +2,12 @@
 
 import importlib.util
 import struct
-from pathlib import Path
 from unittest.mock import Mock
 
 import numpy as np
 import pytest
 
+from tests.unit.harness_path import harness_path
 from yunshu_engine.ane.native import NativeSession, mil
 
 
@@ -108,7 +108,7 @@ def test_failed_evaluation_retires_and_never_reads_output():
 
 
 def test_native_probe_parser_and_first_failure_contract():
-    path = Path(__file__).resolve().parents[2] / "scripts/research/anenative_probe.py"
+    path = harness_path("anenative_probe.py")
     spec = importlib.util.spec_from_file_location("anenative_probe", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -126,7 +126,7 @@ def test_run_repeats_validation():
 
 
 def test_micro_schema_and_economics():
-    path = Path(__file__).resolve().parents[2] / "scripts/research/anenative_micro.py"
+    path = harness_path("anenative_micro.py")
     spec = importlib.util.spec_from_file_location("anenative_micro", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -146,7 +146,7 @@ def test_micro_schema_and_economics():
 
 
 def test_concurrent_load_parser():
-    path = Path(__file__).resolve().parents[2] / "scripts/research/anenative_load.py"
+    path = harness_path("anenative_load.py")
     spec = importlib.util.spec_from_file_location("anenative_load", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -169,7 +169,7 @@ def test_concurrent_load_parser():
 def test_receipt_analysis_requires_complete_and_fits_known_cost(tmp_path, monkeypatch):
     import json
 
-    scripts = Path(__file__).resolve().parents[2] / "scripts/research"
+    scripts = harness_path()
     monkeypatch.syspath_prepend(str(scripts))
     import anenative_analyze as analysis
 
@@ -277,7 +277,7 @@ def test_alias_busy_and_ticket_failure_are_unavailable(monkeypatch):
 def test_economics_does_not_extrapolate_or_claim_negative_copy_savings(
     tmp_path, monkeypatch
 ):
-    scripts = Path(__file__).resolve().parents[2] / "scripts/research"
+    scripts = harness_path()
     monkeypatch.syspath_prepend(str(scripts))
     import anenative_analyze as analysis
 

@@ -4,9 +4,11 @@ import importlib.util
 import json
 from pathlib import Path
 
+from tests.unit.harness_path import harness_path
+
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location(
-    "pb2g_m3_check", ROOT / "scripts/research/pb2g_m3_check.py"
+    "pb2g_m3_check", harness_path("pb2g_m3_check.py")
 )
 chk = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(chk)

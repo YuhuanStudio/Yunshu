@@ -5,9 +5,11 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 
+from tests.unit.harness_path import harness_path
+
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location(
-    "fullcmp_manifest", ROOT / "scripts/research/fullcmp_manifest.py"
+    "fullcmp_manifest", harness_path("fullcmp_manifest.py")
 )
 fm = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(fm)
@@ -130,7 +132,13 @@ def test_unsupported_rows_come_from_census_flags_only():
         # measured refusal (wire-1108 B2): TensorFold 1.2.1 refuses image parts as launched
         or (
             r["engine"]
-            in ("tf-1.2.1", "tf-1.3.4", "tf-1.1.8", "llama-cpp-b12061", "llama-cpp-b12651")
+            in (
+                "tf-1.2.1",
+                "tf-1.3.4",
+                "tf-1.1.8",
+                "llama-cpp-b12061",
+                "llama-cpp-b12651",
+            )
             and r.get("media") != "none"
         )
         # restart cells of engines with no disk tier as launched (fullcmp_manifest.NO_DISK_TIER, evidence cited)

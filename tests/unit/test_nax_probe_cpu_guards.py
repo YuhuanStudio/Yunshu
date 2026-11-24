@@ -8,11 +8,13 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 ROOT = Path(__file__).parents[2]
 
 
 def test_dry_run_does_not_import_mlx(tmp_path):
-    probe = ROOT / "scripts/research/nax_prefill_probe.py"
+    probe = harness_path("nax_prefill_probe.py")
     code = (
         "import runpy, sys; "
         f"sys.argv = [{str(probe)!r}, '--mode', 'micro', '--tiny', "
@@ -29,7 +31,7 @@ def test_dry_run_does_not_import_mlx(tmp_path):
 
 def test_header_keeps_buffer_address_spaces_and_omits_builtin_utils():
     pytest.importorskip("mlx.core")
-    path = ROOT / "scripts/research/nax_qmm_tiles.py"
+    path = harness_path("nax_qmm_tiles.py")
     spec = importlib.util.spec_from_file_location("nax_qmm_header_probe", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -41,7 +43,7 @@ def test_header_keeps_buffer_address_spaces_and_omits_builtin_utils():
 
 
 def test_http_accepts_live_dispatch_marker_without_atexit():
-    path = ROOT / "scripts/research/nax_prefill_http.py"
+    path = harness_path("nax_prefill_http.py")
     spec = importlib.util.spec_from_file_location("nax_http_probe", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -53,7 +55,7 @@ def test_http_accepts_live_dispatch_marker_without_atexit():
 
 
 def test_quality_prompt_includes_the_separate_assistant_header():
-    path = ROOT / "scripts/research/nax_prefill_quality.py"
+    path = harness_path("nax_prefill_quality.py")
     spec = importlib.util.spec_from_file_location("nax_quality_probe", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

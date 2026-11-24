@@ -1,8 +1,8 @@
 import random
-import sys
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "research"))
+from tests.unit.harness_path import use_harness
+
+use_harness()
 
 
 def test_random_cases_have_valid_parents_and_reference_grows_by_rows():

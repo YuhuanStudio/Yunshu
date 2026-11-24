@@ -6,9 +6,11 @@ import importlib.util
 import socket
 from pathlib import Path
 
+from tests.unit.harness_path import harness_path
+
 ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location(
-    "uihonesty_run", ROOT / "scripts/research/uihonesty_run.py"
+    "uihonesty_run", harness_path("uihonesty_run.py")
 )
 mod = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(mod)

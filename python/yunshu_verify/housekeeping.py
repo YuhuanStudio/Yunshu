@@ -13,8 +13,10 @@ import sys
 import time
 from pathlib import Path
 
+from . import paths
+
 REPO = Path(__file__).resolve().parents[2]
-CENSUS_ROOT = "/Volumes/P5Plus/yunshu-build/snapshots"
+CENSUS_ROOT = str(paths.SNAPSHOTS)
 MIN_AGE_H = 48
 
 

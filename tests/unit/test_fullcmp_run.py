@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fullcmp_pin_io import stub_pin_io  # noqa: E402
 
@@ -48,7 +50,7 @@ def _never_reach_gpuq(monkeypatch):
 
 ROOT = Path(__file__).resolve().parents[2]
 _SPEC = importlib.util.spec_from_file_location(
-    "fullcmp_run", ROOT / "scripts" / "research" / "fullcmp_run.py"
+    "fullcmp_run", harness_path() / "fullcmp_run.py"
 )
 run = importlib.util.module_from_spec(_SPEC)
 sys.modules["fullcmp_run"] = run
@@ -342,7 +344,7 @@ def test_telemetry_dir_is_the_cell_file_root():
     import importlib.util as ilu
 
     spec = ilu.spec_from_file_location(
-        "fullcmp_audit_t", ROOT / "scripts" / "research" / "fullcmp_audit.py"
+        "fullcmp_audit_t", harness_path() / "fullcmp_audit.py"
     )
     audit = ilu.module_from_spec(spec)
     sys.modules["fullcmp_audit_t"] = audit
@@ -354,10 +356,8 @@ def test_telemetry_dir_is_the_cell_file_root():
     ][0]
     tdir = tdir.split("=", 1)[1]
     assert Path(tdir) == root
-    harness_path = (
-        Path(root) / "yunshu" / (raw.name[: -len(".jsonl")] + ".telemetry.jsonl")
-    )
-    assert harness_path == audit.telemetry_path(raw)
+    expected = Path(root) / "yunshu" / (raw.name[: -len(".jsonl")] + ".telemetry.jsonl")
+    assert expected == audit.telemetry_path(raw)
 
 
 def test_submit_argv_form():
@@ -944,9 +944,7 @@ def test_retry_job_is_a_new_wrapper_with_its_own_gate_log(retry_world):
 def test_a_failed_per_cell_quiet_snapshot_refuses_the_cell():
     import importlib.util as ilu
 
-    spec = ilu.spec_from_file_location(
-        "tfbench_q", ROOT / "scripts" / "research" / "tfbench.py"
-    )
+    spec = ilu.spec_from_file_location("tfbench_q", harness_path() / "tfbench.py")
     tb = ilu.module_from_spec(spec)
     sys.modules["tfbench_q"] = tb
     spec.loader.exec_module(tb)

@@ -3,12 +3,13 @@ fails; the e2e stand-in (conftest) is the only thing that supplies one. Syntheti
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+from tests.unit.harness_path import use_harness
+
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts" / "research"))
+use_harness()
 
 import fullcmp_audit as fa  # noqa: E402
 

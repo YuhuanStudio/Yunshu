@@ -1,8 +1,9 @@
 import importlib.util
-from pathlib import Path
+
+from tests.unit.harness_path import harness_path
 
 spec = importlib.util.spec_from_file_location(
-    "slice_stats", Path(__file__).parents[2] / "scripts/research/slice_stats.py"
+    "slice_stats", harness_path("slice_stats.py")
 )
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)

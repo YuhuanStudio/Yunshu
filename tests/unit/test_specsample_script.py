@@ -1,8 +1,9 @@
 import importlib.util
-from pathlib import Path
+
+from tests.unit.harness_path import harness_path
 
 spec = importlib.util.spec_from_file_location(
-    "specsample", Path(__file__).resolve().parents[2] / "scripts/research/specsample.py"
+    "specsample", harness_path("specsample.py")
 )
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)

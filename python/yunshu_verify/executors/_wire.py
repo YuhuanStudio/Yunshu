@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from typing import Any, cast
 
 from . import Ctx, Fail
+from ._client import post_json
 
 CHAT = "/v1/chat/completions"
 SPEC_ZERO = {"responses": 0, "missing": 0, "mode": None, "drafted": 0, "accepted": 0}
@@ -156,10 +157,7 @@ def chat(ctx: Ctx, body: dict, *, stream: bool = False) -> Gen:
 
 
 def post(ctx: Ctx, path: str, body: dict) -> dict:
-    r = ctx.client.post(path, json=body)
-    if r.status_code != 200:
-        raise Fail(f"POST {path} -> {r.status_code}: {r.text[:200]}")
-    return cast("dict[str, Any]", r.json())
+    return post_json(ctx, path, body)
 
 
 def thinking_off(c: dict) -> dict:

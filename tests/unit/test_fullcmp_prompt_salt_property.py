@@ -16,8 +16,10 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path, use_harness
+
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts" / "research"))
+use_harness()
 import fullcmp_manifest as fm  # noqa: E402
 
 HEAD = 40  # first characters of the content that must already diverge (the salt is inside them)
@@ -26,7 +28,7 @@ HEAD = 40  # first characters of the content that must already diverge (the salt
 @pytest.fixture(scope="module")
 def tb():
     spec = importlib.util.spec_from_file_location(
-        "tfbench_prop", ROOT / "scripts" / "research" / "tfbench.py"
+        "tfbench_prop", harness_path() / "tfbench.py"
     )
     mod = importlib.util.module_from_spec(spec)
     sys.modules["tfbench_prop"] = mod

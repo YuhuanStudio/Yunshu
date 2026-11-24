@@ -1,14 +1,15 @@
 """CPU-only scripted transport: tier and restart assertions precede costly runs."""
 
 import importlib.util
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 spec = importlib.util.spec_from_file_location(
     "ssd_probe",
-    Path(__file__).resolve().parents[2] / "scripts/research/ssd_ttft_probe.py",
+    harness_path("ssd_ttft_probe.py"),
 )
 probe = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(probe)

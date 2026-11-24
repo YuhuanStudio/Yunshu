@@ -1,6 +1,7 @@
 import json
 from types import SimpleNamespace
 
+from tests.unit.harness_path import use_harness
 from yunshu_gateway.serve_log import ServeLog
 
 
@@ -188,10 +189,8 @@ def test_bundle_route_shares_cli_builder(monkeypatch):
 
 def test_route_probe_on_cpu_fake_server(monkeypatch, tmp_path):
     """Exercise the exact probe's success and failure rules before any GPU job."""
-    import sys
     import time
     from concurrent.futures import ThreadPoolExecutor
-    from pathlib import Path
 
     from fastapi import FastAPI, Request
     from fastapi.testclient import TestClient
@@ -203,7 +202,7 @@ def test_route_probe_on_cpu_fake_server(monkeypatch, tmp_path):
     from yunshu_gateway.routers.yunshu import model_ops
     from yunshu_gateway.routers.yunshu.bundle import bundle_manifest
 
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/research"))
+    use_harness()
     import pytest
     from route_checks import Ctx, Fail, console_backend_gaps
 

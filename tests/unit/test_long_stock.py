@@ -1,14 +1,15 @@
 """long_stock.py helpers (CPU only): the request wrapper and needle scoring."""
 
 import importlib.util
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+from tests.unit.harness_path import harness_path, use_harness
+
 REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "scripts/research"))
+use_harness()
 spec = importlib.util.spec_from_file_location(
-    "long_stock", REPO / "scripts/research/long_stock.py"
+    "long_stock", harness_path("long_stock.py")
 )
 ls = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ls)

@@ -1,9 +1,10 @@
 import importlib.util
-from pathlib import Path
+
+from tests.unit.harness_path import harness_path
 
 spec = importlib.util.spec_from_file_location(
     "tail_lane_vs_nax",
-    Path(__file__).parents[2] / "scripts/research/tail_lane_vs_nax.py",
+    harness_path("tail_lane_vs_nax.py"),
 )
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)

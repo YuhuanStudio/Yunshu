@@ -16,10 +16,12 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import use_harness
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
-sys.path.insert(0, str(ROOT / "scripts" / "research"))
+use_harness()
 
 import bench_engines  # noqa: E402
 import fullcmp_audit_manifest as fam  # noqa: E402

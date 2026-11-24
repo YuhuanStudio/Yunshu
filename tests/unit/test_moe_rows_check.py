@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import importlib.util
-from pathlib import Path
 
 import numpy as np
 import pytest
 
-_PATH = (
-    Path(__file__).resolve().parents[2] / "scripts" / "research" / "moe_rows_check.py"
-)
+from tests.unit.harness_path import harness_path
+
+_PATH = harness_path() / "moe_rows_check.py"
 _spec = importlib.util.spec_from_file_location("moe_rows_check", _PATH)
 mod = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(mod)

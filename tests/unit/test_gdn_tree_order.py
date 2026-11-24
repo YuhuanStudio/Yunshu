@@ -2,10 +2,11 @@
 
 import importlib.util
 import itertools
-from pathlib import Path
+
+from tests.unit.harness_path import harness_path
 
 _spec = importlib.util.spec_from_file_location(
-    "gdn_tree_order", Path(__file__).parents[2] / "scripts/research/gdn_tree_order.py"
+    "gdn_tree_order", harness_path("gdn_tree_order.py")
 )
 _module = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_module)

@@ -2,10 +2,9 @@
 32768 context once produced ~76K-token prompts (numbered notes are several
 tokens each), turning the long-context parity check into hours of prefill."""
 
-import sys
-from pathlib import Path
+from tests.unit.harness_path import use_harness
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "research"))
+use_harness()
 
 from sweep_round_driver import filler_text  # noqa: E402
 

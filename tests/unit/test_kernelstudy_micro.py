@@ -5,9 +5,11 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 SPEC = importlib.util.spec_from_file_location(
     "kernelstudy_micro",
-    Path(__file__).parents[2] / "scripts/research/kernelstudy_micro.py",
+    harness_path("kernelstudy_micro.py"),
 )
 probe = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(probe)

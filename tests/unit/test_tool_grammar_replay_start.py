@@ -3,16 +3,15 @@
 from __future__ import annotations
 
 import importlib.util
-from pathlib import Path
 
 import pytest
+
+from tests.unit.harness_path import harness_path
 
 
 @pytest.fixture
 def replay():
-    path = (
-        Path(__file__).resolve().parents[2] / "scripts/research/tool_grammar_replay.py"
-    )
+    path = harness_path("tool_grammar_replay.py")
     spec = importlib.util.spec_from_file_location("tool_grammar_replay_test", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

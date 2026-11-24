@@ -2,12 +2,13 @@
 
 import importlib.util
 import sys
-from pathlib import Path
 from types import SimpleNamespace
+
+from tests.unit.harness_path import harness_path
 
 
 def test_agent_part_is_dispatched_and_server_closed(tmp_path, monkeypatch):
-    script = Path(__file__).resolve().parents[2] / "scripts/research/tfbench.py"
+    script = harness_path("tfbench.py")
     spec = importlib.util.spec_from_file_location("cspec_tfbench", script)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

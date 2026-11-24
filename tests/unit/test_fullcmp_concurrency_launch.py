@@ -7,13 +7,14 @@ mlx-serve --max-concurrent N, Kapitsa --slots N, llama.cpp -np N with the contex
 from __future__ import annotations
 
 import json
-import sys
 import types
 from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "research"))
+from tests.unit.harness_path import use_harness
+
+use_harness()
 import bench_engines as be  # noqa: E402
 import fullcmp_audit as fa  # noqa: E402
 import fullcmp_run as fr  # noqa: E402

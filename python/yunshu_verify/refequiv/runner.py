@@ -23,11 +23,12 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
-from .. import hermetic
-from . import cost
+from .. import hermetic, paths
+from . import basecache, cost
 from . import trace_diff as td
+from .basecache import BaseCache
 
-DYLIB = "/Volumes/P5Plus/yunshu-build/metalrt/libmetalrt_trace6.dylib"
+DYLIB = str(paths.METALRT / "libmetalrt_trace6.dylib")
 WORKER = Path(__file__).with_name("worker.py")
 MIN_REPS = 8  # the host-overhead decision floor (compare); cmd_refequiv refuses fewer at submit
 PROCESS_SPREAD = 0.10  # measured: a tree against itself, cand-base median -2.0 ms of 19 ms (slice2 dflash, 11-20)
@@ -161,7 +162,10 @@ def compare(
     traces = {}
     for what in ("decode", "prefill"):
         diff = td.diff_streamed if (streamed and what == "prefill") else td.diff_traces
-        args = (td.parse_dump(base_ready[f"{what}_trace"]), td.parse_dump(cand_ready[f"{what}_trace"]))
+        args = (
+            td.parse_dump(base_ready[f"{what}_trace"]),
+            td.parse_dump(cand_ready[f"{what}_trace"]),
+        )
         if streamed and what == "prefill":
             keys = ("prefill_misses",)
             m = tuple(r.get(keys[0]) for r in (base_ready, cand_ready))
@@ -243,6 +247,63 @@ def compare(
 RESIDENT_PAIR_MAX_GB = 96.0  # two resident workers must fit the M5's gpuq budget (about 101 GiB); a model above half of it runs serially
 
 
+def control_check(
+    res: dict,
+    base_ready: dict,
+    base2_ready: dict,
+    cand_ready: dict,
+    outdir: Path,
+    mode: str,
+    streamed: bool = False,
+) -> dict:
+    """The control process of the BASE tree must dispatch what the base process did. When it does not, the trace of ONE tree differs between two
+    processes (a nondeterministic dispatch: 11-24 the 27B dflash decode gave 1520 dispatches once and 1519 on the same commit later): a candidate
+    difference cannot then be told from that noise, so a trace FAIL becomes INCONCLUSIVE and the raw traces of all three workers are kept next to
+    the logs for the root cause."""
+    out: dict[str, Any] = {}
+    for what in ("decode", "prefill"):
+        a, b = (
+            td.parse_dump(base_ready[f"{what}_trace"]),
+            td.parse_dump(base2_ready[f"{what}_trace"]),
+        )
+        if (
+            streamed and what == "prefill"
+        ):  # the same judgment the candidate gets (slot-fill copies explained by arena loads)
+            m = tuple(r.get("prefill_misses") for r in (base_ready, base2_ready))
+            d = td.diff_streamed(a, b, misses=None if None in m else m)  # type: ignore[arg-type]
+        else:
+            d = td.diff_traces(a, b)
+        if not d["equal"]:
+            out[what] = {
+                k: d[k]
+                for k in (
+                    "count_base",
+                    "count_cand",
+                    "first_index",
+                    "first_base",
+                    "first_cand",
+                    "context",
+                    "why",
+                )
+                if k in d
+            }
+    res["control_trace"] = {"equal": not out, **out}
+    outdir.mkdir(parents=True, exist_ok=True)
+    for who, ready in (
+        ("base", base_ready),
+        ("base2", base2_ready),
+        ("cand", cand_ready),
+    ):
+        for what in ("decode", "prefill"):
+            (outdir / f"{mode}-{who}-{what}.trace").write_text(ready[f"{what}_trace"])
+    if out and res["status"] == "FAIL":
+        res["status"] = "INCONCLUSIVE"
+        res["inconclusive_reason"] = (
+            "the dispatch trace of the base tree differs between two of its own processes (nondeterministic): the candidate difference is not attributable"
+        )
+    return res
+
+
 def streamed_footprint(entry: dict) -> tuple[float, dict]:
     """(gpuq reservation in GB, env both trees get) of a refequiv session. A model whose checkpoint does not fit the machine
     serves with streamed experts, and the engine's automatic plan then takes the whole memory budget (GLM-5.3: planned 107 GiB,
@@ -256,7 +317,9 @@ def streamed_footprint(entry: dict) -> tuple[float, dict]:
 
 def _streams(*envs: dict | None) -> bool:
     """True when either arm pins a resident expert share (the model streams its experts: its prefill trace has residency-dependent copies)."""
-    return any(float((e or {}).get("YUNSHU_ESTREAM_RESIDENT", 0) or 0) > 0 for e in envs)
+    return any(
+        float((e or {}).get("YUNSHU_ESTREAM_RESIDENT", 0) or 0) > 0 for e in envs
+    )
 
 
 def serial_needed(mem_gb: float) -> bool:
@@ -278,8 +341,10 @@ def measure(
     cand_env: dict[str, str] | None = None,
     prefill_nth: int = 1,
     serial: bool = False,
+    base_cache: BaseCache | None = None,
 ) -> dict:
-    """``serial``: one worker resident at a time (base, then candidate, then the control copy of base), for a model whose footprint twice does
+    """``base_cache``: a stored base arm of the same tree / model / settings stands for the base and control workers (only the candidate
+    loads); it can only confirm: a verdict other than PASS against it re-runs the live measurement. ``serial``: one worker resident at a time (base, then candidate, then the control copy of base), for a model whose footprint twice does
     not fit the job's memory (Flash-Next: 11-23 the two resident workers swapped 190 GB and the job was stopped)."""
     outdir.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
@@ -294,10 +359,118 @@ def measure(
             **({"prefill_nth": prefill_nth} if prefill_nth != 1 else {}),
         }
 
+    ckey = (
+        basecache.key(
+            base_tree,
+            model,
+            mode,
+            ctx,
+            reps,
+            steps,
+            prefill_nth,
+            base_env,
+            DYLIB,
+            serial,
+        )
+        if base_cache is not None
+        else None
+    )
+    hit = base_cache.load(ckey) if base_cache is not None else None
+    if hit is not None:
+        cres = _measure_against_cached(
+            spawn,
+            kw,
+            hit,
+            cand_tree,
+            model,
+            mode,
+            ctx,
+            reps,
+            steps,
+            outdir,
+            cand_env,
+            base_tree,
+            base_env,
+            prefill_nth,
+            t0,
+        )
+        if cres["status"] == "PASS":
+            return cres
+        print(
+            f"refequiv {mode}: cached base gave {cres['status']}; re-running the base live",
+            flush=True,
+        )
+    res = _measure_live(
+        spawn,
+        kw,
+        serial,
+        base_tree,
+        cand_tree,
+        model,
+        mode,
+        ctx,
+        reps,
+        steps,
+        outdir,
+        t0,
+        base_env,
+        cand_env,
+        prefill_nth,
+        base_cache,
+        ckey,
+    )
+    if hit is not None:
+        res["base_cache"] = "fallback: cached base was not a PASS"
+    return res
+
+
+def _measure_against_cached(
+    spawn,
+    kw,
+    hit,
+    cand_tree,
+    model,
+    mode,
+    ctx,
+    reps,
+    steps,
+    outdir,
+    cand_env,
+    base_tree,
+    base_env,
+    prefill_nth,
+    t0,
+) -> dict:
+    cand = spawn(
+        cand_tree, model, mode, ctx, outdir / f"{mode}-cand.log", **kw(cand_env)
+    )
+    try:
+        cand_runs = []
+        for i in range(reps):
+            cand_runs.append(cand.timing(steps))
+            print(
+                f"refequiv {mode} cand rep {i + 1}/{reps} (base from cache)", flush=True
+            )
+        res = compare(
+            hit["ready"], cand.ready, hit["runs"], cand_runs,
+            proc_runs=(hit["proc_runs"][0], hit["proc_runs"][1]), streamed=_streams(base_env, cand_env),
+        )  # fmt: skip
+    finally:
+        cand.quit()
+    res.update(
+        mode=mode, model=model, ctx=ctx, prefill_nth=prefill_nth, base_cache="hit",
+        base_env=base_env or {}, cand_env=cand_env or {}, base_tree=base_tree, cand_tree=cand_tree,
+        wall_s=round(time.time() - t0, 1),
+        settings={"base": hit["ready"].get("settings", {}), "cand": cand.ready.get("settings", {})},
+    )  # fmt: skip
+    return res
+
+
+def _measure_live(spawn, kw, serial, base_tree, cand_tree, model, mode, ctx, reps, steps, outdir, t0, base_env, cand_env, prefill_nth, base_cache, ckey) -> dict:  # fmt: skip
     if serial:
         return _measure_serial(
             spawn, kw, base_tree, cand_tree, model, mode, ctx, reps, steps, outdir, t0,
-            base_env, cand_env, prefill_nth,
+            base_env, cand_env, prefill_nth, base_cache, ckey,
         )  # fmt: skip
     base = spawn(
         base_tree, model, mode, ctx, outdir / f"{mode}-base.log", **kw(base_env)
@@ -328,7 +501,25 @@ def measure(
                 pb.append(base2.timing(steps))
         finally:
             base2.quit()
-        res = compare(base.ready, cand.ready, base_runs, cand_runs, proc_runs=(pa, pb), streamed=_streams(base_env, cand_env))
+        res = compare(
+            base.ready,
+            cand.ready,
+            base_runs,
+            cand_runs,
+            proc_runs=(pa, pb),
+            streamed=_streams(base_env, cand_env),
+        )
+        control_check(
+            res,
+            base.ready,
+            base2.ready,
+            cand.ready,
+            outdir,
+            mode,
+            _streams(base_env, cand_env),
+        )
+        if base_cache is not None and res["status"] == "PASS":
+            base_cache.store(ckey, base.ready, base_runs, (pa, pb))
     finally:
         base.quit()
         cand.quit()
@@ -351,7 +542,7 @@ def measure(
 
 
 def _measure_serial(
-    spawn, kw, base_tree, cand_tree, model, mode, ctx, reps, steps, outdir, t0, base_env, cand_env, prefill_nth
+    spawn, kw, base_tree, cand_tree, model, mode, ctx, reps, steps, outdir, t0, base_env, cand_env, prefill_nth, base_cache=None, ckey=None
 ) -> dict:  # fmt: skip
     """The same measurement with one resident worker at a time. The arms are not interleaved, so a drifting machine is read through the
     control: base run twice (before and after the candidate) gives the process spread the comparison already subtracts."""
@@ -369,7 +560,10 @@ def _measure_serial(
                 t = time.time()
                 runs[name].append(w.timing(steps))
                 # a streamed model's rep is a whole prefill from the SSD: say so, or gpuq reads a long silence as a stall
-                print(f"refequiv {mode} {name} rep {i + 1}/{reps}: {time.time() - t:.0f} s", flush=True)
+                print(
+                    f"refequiv {mode} {name} rep {i + 1}/{reps}: {time.time() - t:.0f} s",
+                    flush=True,
+                )
             ready[name] = w.ready
         finally:
             w.quit()
@@ -381,6 +575,19 @@ def _measure_serial(
         proc_runs=(runs["base"], runs["base2"]),
         streamed=_streams(base_env, cand_env),
     )
+    control_check(
+        res,
+        ready["base"],
+        ready["base2"],
+        ready["cand"],
+        outdir,
+        mode,
+        _streams(base_env, cand_env),
+    )
+    if base_cache is not None and res["status"] == "PASS":
+        base_cache.store(
+            ckey, ready["base"], runs["base"], (runs["base"], runs["base2"])
+        )
     res.update(
         mode=mode, model=model, ctx=ctx, prefill_nth=prefill_nth, serial=True,
         base_env=base_env or {}, cand_env=cand_env or {}, base_tree=base_tree, cand_tree=cand_tree,
@@ -436,6 +643,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--serial", action="store_true", help="one worker resident at a time"
     )
+    ap.add_argument(
+        "--no-base-cache",
+        action="store_true",
+        help="measure the base live (default: a stored base of the same tree stands for it)",
+    )
     ap.add_argument("--base-env", action="append", default=[], metavar="K=V")
     ap.add_argument("--cand-env", action="append", default=[], metavar="K=V")
     a = ap.parse_args(argv)
@@ -457,6 +669,7 @@ def main(argv: list[str] | None = None) -> int:
             base_env=envs["base"],
             cand_env=envs["cand"],
             prefill_nth=a.prefill_nth,
+            base_cache=None if a.no_base_cache else BaseCache(),
             **({"serial": True} if a.serial else {}),
         )
         print(describe(r), flush=True)

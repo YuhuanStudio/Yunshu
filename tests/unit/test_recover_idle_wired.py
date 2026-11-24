@@ -1,9 +1,10 @@
 import importlib.util
-from pathlib import Path
+
+from tests.unit.harness_path import harness_path
 
 spec = importlib.util.spec_from_file_location(
     "recover_idle_wired",
-    Path(__file__).parents[2] / "scripts/research/recover_idle_wired.py",
+    harness_path("recover_idle_wired.py"),
 )
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)

@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path
 from yunshu_gateway.resident_activity import ResidentActivityMiddleware, atomic_json
 
 
@@ -130,7 +131,7 @@ def test_isolated_launchd_never_targets_product(tmp_path, monkeypatch):
 def test_resident_script_detects_gpuq_env(monkeypatch):
     import importlib.util
 
-    path = Path(__file__).resolve().parents[2] / "scripts/research/servedev_resident.py"
+    path = harness_path("servedev_resident.py")
     spec = importlib.util.spec_from_file_location("servedev_resident", path)
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)

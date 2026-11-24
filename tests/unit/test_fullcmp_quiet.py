@@ -13,9 +13,11 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 ROOT = Path(__file__).resolve().parents[2]
 _SPEC = importlib.util.spec_from_file_location(
-    "fullcmp_quiet", ROOT / "scripts" / "research" / "fullcmp_quiet.py"
+    "fullcmp_quiet", harness_path() / "fullcmp_quiet.py"
 )
 q = importlib.util.module_from_spec(_SPEC)
 sys.modules["fullcmp_quiet"] = q

@@ -14,6 +14,8 @@ from pathlib import Path
 
 import httpx
 
+from tests.unit.harness_path import harness_path
+
 ROOT = Path(__file__).resolve().parents[2]
 from .bound_listener import reserve_listener
 
@@ -38,7 +40,7 @@ def _start(drain: str, delay="0.2", n="15"):
     p = subprocess.Popen(
         [
             sys.executable,
-            str(ROOT / "scripts/research/scripted_server.py"),
+            str(harness_path("scripted_server.py")),
             str(port),
             delay,
             n,

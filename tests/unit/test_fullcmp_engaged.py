@@ -6,17 +6,18 @@ import copy
 import glob
 import json
 import re
-import sys
 from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path, use_harness
+
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts" / "research"))
+use_harness()
 
 import fullcmp_engaged as fe  # noqa: E402
 
-MERGED = ROOT / "scripts" / "research" / "fullcmp_engaged_evidence.json"
+MERGED = harness_path() / "fullcmp_engaged_evidence.json"
 READY_LINE = "Drafter ready; speculative decoding enabled.\n"
 REQ_LOG = "spec: request drafted\n"
 

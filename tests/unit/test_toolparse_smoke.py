@@ -9,8 +9,10 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 spec = importlib.util.spec_from_file_location(
-    "toolparse_smoke", Path(__file__).parents[2] / "scripts/research/toolparse_smoke.py"
+    "toolparse_smoke", harness_path("toolparse_smoke.py")
 )
 probe = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(probe)

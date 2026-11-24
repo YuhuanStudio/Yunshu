@@ -8,9 +8,11 @@ import random
 from pathlib import Path
 from types import SimpleNamespace
 
+from tests.unit.harness_path import harness_path
+
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location(
-    "profile_history", ROOT / "scripts/research/serving/profile_history.py"
+    "profile_history", harness_path("serving/profile_history.py")
 )
 ph = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ph)

@@ -2,11 +2,10 @@
 
 import importlib.util
 import sys
-from pathlib import Path
 
-SCRIPT = (
-    Path(__file__).resolve().parents[2] / "scripts" / "research" / "hwv2_m3_gemm.py"
-)
+from tests.unit.harness_path import harness_path
+
+SCRIPT = harness_path() / "hwv2_m3_gemm.py"
 
 
 def _load():

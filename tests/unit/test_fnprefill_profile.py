@@ -3,11 +3,12 @@
 import importlib.util
 import json
 import sys
-from pathlib import Path
 
 import pytest
 
-base = Path(__file__).resolve().parents[2] / "scripts/research"
+from tests.unit.harness_path import harness_path
+
+base = harness_path()
 sys.path.insert(0, str(base))
 spec = importlib.util.spec_from_file_location(
     "fnprefill_profile", base / "fnprefill_profile.py"

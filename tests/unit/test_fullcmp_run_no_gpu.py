@@ -18,8 +18,10 @@ import sys
 import textwrap
 from pathlib import Path
 
+from tests.unit.harness_path import harness_path
+
 ROOT = Path(__file__).resolve().parents[2]
-RESEARCH = ROOT / "scripts" / "research"
+RESEARCH = harness_path()
 
 # Modules the driver imports (top level or lazily) from scripts/research.
 MODULES = [

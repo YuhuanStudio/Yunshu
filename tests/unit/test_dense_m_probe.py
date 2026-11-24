@@ -1,11 +1,12 @@
 import importlib.util
 import json
 import struct
-from pathlib import Path
+
+from tests.unit.harness_path import harness_path
 
 SPEC = importlib.util.spec_from_file_location(
     "dense_m_probe",
-    Path(__file__).resolve().parents[2] / "scripts/research/dense_m_probe.py",
+    harness_path("dense_m_probe.py"),
 )
 probe = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(probe)

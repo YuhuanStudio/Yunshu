@@ -17,7 +17,9 @@ import time
 from pathlib import Path
 from typing import Any
 
-ROOT = Path("/Volumes/Micron/yunshu-kld-cache/ref")
+from . import paths
+
+ROOT = paths.KLD_CACHE / "ref"
 RECORD_NAME = "record.json"
 _UUID_LIKE = re.compile(r"[0-9a-f]{8}-?[0-9a-f]{4}")
 _NONCE_MARK = "[session "

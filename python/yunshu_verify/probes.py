@@ -28,6 +28,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import paths
+
 
 def read_rows(path: Path) -> list[dict]:
     rows: list[dict] = []
@@ -275,7 +277,7 @@ def build(name: str, tree: Path, model: str, work: Path) -> list[Job]:
                                  "--cache", str(work / "coreml-cache")], searchrank_valid, 4, 10, quiet=True, device="m5")]  # fmt: skip
     if name in ("telemetry", "telemetry-tiny"):
         tiny = name == "telemetry-tiny"
-        m = "/Volumes/P5Plus/models/Qwen3.5-0.8B-MLX-bf16" if tiny else model
+        m = str(paths.MODELS_PRIMARY / "Qwen3.5-0.8B-MLX-bf16") if tiny else model
         big = (not tiny) and sum(
             f.stat().st_size for f in Path(model).glob("*.safetensors")
         ) / 1e9 >= 20
@@ -286,7 +288,7 @@ def build(name: str, tree: Path, model: str, work: Path) -> list[Job]:
             ["git", "-C", str(tree), "rev-parse", "HEAD^{tree}"], text=True
         ).strip()
         return [
-            Job(m, [_py(), str(s / "client_compat_routes.py"), "--model", str(Path("/Volumes/P5Plus/models") / m), "--tree-sha", tree_sha, "--device", "m3", "--out", "{out}"],
+            Job(m, [_py(), str(s / "client_compat_routes.py"), "--model", str(paths.MODELS_PRIMARY / m), "--tree-sha", tree_sha, "--device", "m3", "--out", "{out}"],
                 client_routes_valid, 8, 35, 10, device="m3", extra={"tree_sha": tree_sha})
             for m in ("Qwen3.5-0.8B-MLX-bf16", "Qwen2.5-3B-Instruct-4bit")
         ]  # fmt: skip

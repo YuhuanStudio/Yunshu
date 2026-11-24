@@ -19,14 +19,14 @@ import uuid
 from pathlib import Path
 from typing import Any, cast
 
-from . import runner
+from . import paths, runner
 from .executors import Ctx, Outcome
 from .runner import Emit
 from .sources.models import load_catalog
 from .spec import Cell
 from .target import Server
 
-DEFAULT_MODEL_DIRS = ("/Volumes/P5Plus/models", "/Volumes/Micron/models")
+DEFAULT_MODEL_DIRS = (str(paths.MODELS_PRIMARY), str(paths.MODELS_SECONDARY))
 
 
 def catalog_entry(model_id: str) -> dict:

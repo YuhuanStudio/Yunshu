@@ -4,6 +4,8 @@ import ast
 import importlib.util
 from pathlib import Path
 
+from tests.unit.harness_path import harness_path
+
 ROOT = Path(__file__).parents[2]
 KERNELS = ROOT / "python/yunshu_engine/kernels/tensorfold"
 
@@ -60,7 +62,7 @@ def test_native_sources_match_the_bit_qualified_experiments():
         ("lane_direct8.py", "direct_bytes", [widen["BYTES"]])
     ]:
         spec = importlib.util.spec_from_file_location(
-            "qualified_source", ROOT / "scripts/research" / file
+            "qualified_source", harness_path() / file
         )
         experiment = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(experiment)

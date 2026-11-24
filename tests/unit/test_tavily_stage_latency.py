@@ -1,8 +1,9 @@
 import importlib.util
 import sys
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2] / "scripts/research"
+from tests.unit.harness_path import harness_path
+
+ROOT = harness_path()
 
 
 def load():

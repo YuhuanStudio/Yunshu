@@ -1,0 +1,74 @@
+"""serverlaunch.wait_ready / wait_until: the shared readiness wait of the verify tool and the standalone scripts."""
+
+import http.server
+import json
+import subprocess
+import sys
+import threading
+
+import pytest
+
+from yunshu_verify import serverlaunch
+
+
+def _serve(payload: dict | None, status: int = 200):
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(status)
+            self.end_headers()
+            if payload is not None:
+                self.wfile.write(json.dumps(payload).encode())
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, f"http://127.0.0.1:{srv.server_address[1]}"
+
+
+def test_ready_json_and_plain_bodies():
+    for payload in ({"ready": True}, None):
+        srv, base = _serve(payload)
+        try:
+            assert serverlaunch.wait_ready(base, timeout=5, poll=0.05) >= 0
+        finally:
+            srv.shutdown()
+
+
+def test_not_ready_body_times_out():
+    srv, base = _serve({"ready": False})
+    try:
+        with pytest.raises(serverlaunch.ServerNotReadyError, match="not ready"):
+            serverlaunch.wait_ready(base, timeout=0.3, poll=0.05)
+    finally:
+        srv.shutdown()
+
+
+def test_error_status_is_not_ready():
+    srv, base = _serve(None, status=503)
+    try:
+        with pytest.raises(serverlaunch.ServerNotReadyError):
+            serverlaunch.wait_ready(base, timeout=0.3, poll=0.05)
+    finally:
+        srv.shutdown()
+
+
+def test_process_exit_fails_fast():
+    p = subprocess.Popen([sys.executable, "-c", "raise SystemExit(3)"])
+    p.wait()
+    with pytest.raises(serverlaunch.ServerNotReadyError, match="rc=3"):
+        serverlaunch.wait_ready("http://127.0.0.1:1", p, timeout=30, poll=0.05)
+
+
+def test_wait_until_swallows_probe_errors_then_succeeds():
+    calls = []
+
+    def check():
+        calls.append(1)
+        if len(calls) < 3:
+            raise OSError("not yet")
+        return True
+
+    serverlaunch.wait_until(check, timeout=5, poll=0.01)
+    assert len(calls) == 3

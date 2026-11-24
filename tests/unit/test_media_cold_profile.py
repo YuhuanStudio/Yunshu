@@ -2,9 +2,11 @@ import importlib.util
 import sys
 from pathlib import Path
 
+from tests.unit.harness_path import harness_path
+
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location(
-    "media_cold_profile", ROOT / "scripts/research/media_cold_profile.py"
+    "media_cold_profile", harness_path("media_cold_profile.py")
 )
 prof = importlib.util.module_from_spec(spec)
 sys.modules["media_cold_profile"] = prof

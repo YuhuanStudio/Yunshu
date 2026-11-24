@@ -7,9 +7,11 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import use_harness
+
 ROOT = Path(__file__).parents[2]
 sys.path.insert(0, str(ROOT / "python"))
-sys.path.insert(0, str(ROOT / "scripts" / "research"))
+use_harness()
 
 from yunshu_verify import abrun  # noqa: E402
 from yunshu_verify.gpuq import InfraError  # noqa: E402

@@ -6,11 +6,12 @@ Before the fix, tfbench ran cold, warm and turn2 for every decode cell, so the s
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
+from tests.unit.harness_path import use_harness
+
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts" / "research"))
+use_harness()
 
 import fullcmp_manifest as fm  # noqa: E402
 import fullcmp_run as fr  # noqa: E402

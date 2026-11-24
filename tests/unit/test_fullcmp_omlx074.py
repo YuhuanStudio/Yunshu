@@ -9,12 +9,13 @@ from __future__ import annotations
 import hashlib
 import io
 import json
-import sys
 from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "research"))
+from tests.unit.harness_path import use_harness
+
+use_harness()
 import bench_engines as be  # noqa: E402
 import bench_guard  # noqa: E402
 import fullcmp_audit_manifest as fam  # noqa: E402

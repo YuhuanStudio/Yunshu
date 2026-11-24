@@ -16,7 +16,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
-from yunshu_verify import runner, session, target  # noqa: E402
+from yunshu_verify import runner, serverlaunch, session, target  # noqa: E402
 from yunshu_verify.spec import Cell, parse_cell  # noqa: E402
 
 SERVER = textwrap.dedent(
@@ -33,7 +33,7 @@ SERVER = textwrap.dedent(
             self.send_header("content-length", str(len(data))); self.end_headers(); self.wfile.write(data)
         def do_GET(self):
             ready = time.time() - started >= delay
-            if self.path == "/health/ready": self.reply(200 if ready else 503, {"ready": ready, **({"reason": "m: ModuleNotFoundError: No module named 'x'"} if delay == 99 else {})})
+            if self.path == "/health/ready": self.reply(200 if ready else 503, {"ready": ready, **({"reason": "m: ModuleNotFoundError: No module named 'x'"} if delay == 99 else {"reason": "'/m' cannot be served: no config.json"} if delay == 98 else {})})
             elif self.path == "/v1/models": self.reply(200, {"data": [{"id": "stand-in"}]})
             elif self.path == "/ping": self.reply(200, {"ok": True})
             else: self.reply(404, {"error": {"message": "nf"}})
@@ -152,6 +152,19 @@ def test_a_model_that_failed_to_load_fails_at_once_with_the_reason(script):
         srv.stop()
 
 
+def test_a_model_path_that_cannot_be_served_fails_at_once_too(script):
+    srv = make_server(
+        script, delay=98
+    )  # reason without an Error class name: the server's own "cannot be served"
+    try:
+        t0 = time.monotonic()
+        with pytest.raises(target.LoadFailedError, match="cannot be served"):
+            srv.wait_ready(timeout=30)
+        assert time.monotonic() - t0 < 10
+    finally:
+        srv.stop()
+
+
 def test_server_that_never_becomes_ready_times_out_and_is_still_killed(script):
     srv = make_server(script, delay=60)
     try:
@@ -180,7 +193,7 @@ def test_a_server_that_loses_a_bind_race_moves_to_the_next_port(script, tmp_path
         srv = make_server(script)
         try:
             assert srv.wait_ready(timeout=20) >= 0
-            assert srv.port != first and srv.port in target.PORTS
+            assert srv.port != first and srv.port in serverlaunch.PORTS
         finally:
             srv.stop()
     finally:
@@ -446,3 +459,26 @@ def test_an_exited_unreaped_child_is_not_a_leak_but_a_running_one_is():
     finally:
         long_.kill()
         long_.wait()
+
+
+def test_tree_packages_come_from_the_tree_under_test(tmp_path):
+    for n, init in (
+        ("yunshu_engine", True),
+        ("yunshu_gateway", True),
+        ("yunshu_kv", False),
+        ("yunshu_verify", True),
+        ("other", True),
+    ):
+        d = tmp_path / "python" / n
+        d.mkdir(parents=True)
+        if init:
+            (d / "__init__.py").write_text("")
+    assert target.tree_packages(tmp_path) == (
+        "yunshu_engine",
+        "yunshu_gateway",
+    )  # no yunshu_kv here: never demanded of this tree
+    assert target.tree_packages(tmp_path, own=True) == (
+        "yunshu_engine",
+        "yunshu_gateway",
+        "yunshu_verify",
+    )

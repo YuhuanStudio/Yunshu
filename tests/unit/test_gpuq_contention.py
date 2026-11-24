@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 REPO = Path(__file__).resolve().parents[2]
 DEV = REPO / "scripts/dev"
 sys.path.insert(0, str(DEV))
@@ -269,7 +271,7 @@ def test_tfbench_and_gate_rows_include_contention(tmp_path, monkeypatch):
     flag = tmp_path / "cpu.json"
     flag.write_text(json.dumps(dict(contended=True, events=[[0, 1e12]])))
     monkeypatch.setenv("GPUQ_CONTENTION_FILE", str(flag))
-    tf = load("tf_cpu_test", REPO / "scripts/research/tfbench.py")
+    tf = load("tf_cpu_test", harness_path("tfbench.py"))
     out = io.StringIO()
     tf.emit(out, kind="decode", tps=90)
     assert json.loads(out.getvalue())["contended"] is True

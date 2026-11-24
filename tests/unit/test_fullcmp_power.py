@@ -7,14 +7,15 @@ fullcmp_power). The child-process tests use a tiny fake shell script in tmp_path
 from __future__ import annotations
 
 import os
-import sys
 import time
 from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import use_harness
+
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts" / "research"))
+use_harness()
 
 import fullcmp_power as pw  # noqa: E402
 

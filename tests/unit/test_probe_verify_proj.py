@@ -1,9 +1,10 @@
 """CPU checks for the projection bandwidth probe's geometry and bookkeeping."""
 
 import importlib.util
-from pathlib import Path
 
-PROBE = Path(__file__).parents[2] / "scripts/research/probe_verify_proj.py"
+from tests.unit.harness_path import harness_path
+
+PROBE = harness_path("probe_verify_proj.py")
 spec = importlib.util.spec_from_file_location("probe_verify_proj", PROBE)
 probe = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(probe)

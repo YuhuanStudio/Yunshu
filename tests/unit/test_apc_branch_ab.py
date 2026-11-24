@@ -4,11 +4,13 @@ import importlib.util
 import pathlib
 import sys
 
+from tests.unit.harness_path import harness_path
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
 def _load():
-    path = ROOT / "scripts" / "research" / "apc_branch_ab.py"
+    path = harness_path() / "apc_branch_ab.py"
     sys.path.insert(0, str(path.parent))
     spec = importlib.util.spec_from_file_location("apc_branch_ab_under_test", path)
     mod = importlib.util.module_from_spec(spec)

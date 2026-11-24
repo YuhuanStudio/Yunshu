@@ -7,16 +7,17 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 pytest.importorskip("mlx.core")
 
 import importlib.util
-from pathlib import Path
 
 from tests.unit.arming_util import arm  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location(
     "lane_group_physical",
-    Path(__file__).parents[2] / "scripts/research/lane_group_physical.py",
+    harness_path("lane_group_physical.py"),
 )
 lg = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(lg)

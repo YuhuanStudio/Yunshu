@@ -1,11 +1,12 @@
 import importlib.util
 from pathlib import Path
 
+from tests.unit.harness_path import harness_path
 from yunshu_engine import settings
 
 REPO = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location(
-    "servedev_identity", REPO / "scripts/research/servedev_identity.py"
+    "servedev_identity", harness_path("servedev_identity.py")
 )
 si = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(si)
@@ -63,7 +64,7 @@ def test_prompts_are_deterministic_and_cover_both_contexts():
 
 def test_handshake503_judge():
     spec2 = importlib.util.spec_from_file_location(
-        "servedev_handshake503", REPO / "scripts/research/servedev_handshake503.py"
+        "servedev_handshake503", harness_path("servedev_handshake503.py")
     )
     hs = importlib.util.module_from_spec(spec2)
     spec2.loader.exec_module(hs)

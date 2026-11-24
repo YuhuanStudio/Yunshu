@@ -7,13 +7,14 @@ CPU only, fake census and fake digests. The real census lives in the run dir (ou
 from __future__ import annotations
 
 import hashlib
-import sys
 from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import use_harness
+
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts" / "research"))
+use_harness()
 
 import fullcmp_audit_manifest as fam  # noqa: E402
 

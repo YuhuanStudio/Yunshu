@@ -19,6 +19,8 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
+from . import paths
+
 K_MAD = 3.0
 MIN_HISTORY = 5
 
@@ -252,7 +254,7 @@ def main(argv: list[str] | None = None) -> int:
     h.add_argument(
         "--results",
         type=Path,
-        default=Path("/Volumes/P5Plus/yunshu-build/verify-results"),
+        default=paths.RESULTS,
     )
     h.add_argument("--min-n", type=int, default=MIN_HISTORY)
     h.add_argument(

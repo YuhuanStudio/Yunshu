@@ -4,11 +4,12 @@ hard-coded for every target)."""
 
 import importlib.util
 import json
-import sys
 from pathlib import Path
 
+from tests.unit.harness_path import harness_path, use_harness
+
 ROOT = Path(__file__).parents[2]
-sys.path.insert(0, str(ROOT / "scripts" / "research"))
+use_harness()
 
 
 def _model(root, hidden, nested=False):
@@ -23,12 +24,12 @@ def _model(root, hidden, nested=False):
 def test_anenative_gate1_drafter_is_model_matched(tmp_path, monkeypatch):
     """anenative_gate1 set YUNSHU_DRAFT to the 27B drafter for every target (g)."""
     spec = importlib.util.spec_from_file_location(
-        "tfbench_gate1", ROOT / "scripts/research/tfbench.py"
+        "tfbench_gate1", harness_path("tfbench.py")
     )
     tfbench = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(tfbench)
     spec = importlib.util.spec_from_file_location(
-        "anenative_gate1_t", ROOT / "scripts/research/anenative_gate1.py"
+        "anenative_gate1_t", harness_path("anenative_gate1.py")
     )
     gate1 = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(gate1)

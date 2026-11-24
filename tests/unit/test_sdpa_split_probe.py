@@ -1,9 +1,10 @@
 import importlib.util
-from pathlib import Path
+
+from tests.unit.harness_path import harness_path
 
 SPEC = importlib.util.spec_from_file_location(
     "sdpa_split_probe",
-    Path(__file__).resolve().parents[2] / "scripts/research/sdpa_split_probe.py",
+    harness_path("sdpa_split_probe.py"),
 )
 probe = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(probe)

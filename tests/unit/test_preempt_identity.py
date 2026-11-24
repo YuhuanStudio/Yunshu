@@ -1,8 +1,9 @@
 import importlib.util
-import pathlib
+
+from tests.unit.harness_path import harness_path
 
 spec = importlib.util.spec_from_file_location(
-    "pid", pathlib.Path(__file__).parents[2] / "scripts/research/preempt_identity.py"
+    "pid", harness_path("preempt_identity.py")
 )
 pid = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pid)

@@ -12,6 +12,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from .. import paths
+
 PINNED = ("mlx", "mlx-lm", "mlx-vlm", "mlx-metal", "mlx-audio")
 
 
@@ -144,7 +146,7 @@ def ingest_ab(db, v: dict, *, env: dict | None = None, env_source: str = "live")
     return n
 
 
-GPUQ_DIR_DEFAULT = "/Volumes/P5Plus/yunshu-gpuq"
+GPUQ_DIR_DEFAULT = paths.GPUQ_DIR_DEFAULT
 
 
 def ingest_jobs(

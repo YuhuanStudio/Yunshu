@@ -1,7 +1,8 @@
 import subprocess
-from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parents[2] / "scripts/research/conc_tree_job.sh"
+from tests.unit.harness_path import harness_path
+
+SCRIPT = harness_path("conc_tree_job.sh")
 
 
 def _run(*args):

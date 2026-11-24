@@ -1,9 +1,8 @@
 """scripts/research/model_family_check.py: the per-model judge fails closed (CPU only)."""
 
-import sys
-from pathlib import Path
+from tests.unit.harness_path import use_harness
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/research"))
+use_harness()
 
 import model_family_check as mf  # noqa: E402
 

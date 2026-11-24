@@ -1,11 +1,12 @@
 """CPU checks of the real-engine jump measurement driver (no engine, no browser)."""
 
 import importlib.util
-from pathlib import Path
+
+from tests.unit.harness_path import harness_path
 
 SPEC = importlib.util.spec_from_file_location(
     "brand_live_jump",
-    Path(__file__).resolve().parents[2] / "scripts" / "research" / "brand_live_jump.py",
+    harness_path() / "brand_live_jump.py",
 )
 mod = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(mod)

@@ -2,11 +2,12 @@
 
 import importlib.util
 import json
-import pathlib
 
 import pytest
 
-p = pathlib.Path(__file__).parents[2] / "scripts/research/defaultfix_real.py"
+from tests.unit.harness_path import harness_path
+
+p = harness_path("defaultfix_real.py")
 spec = importlib.util.spec_from_file_location("defaultfix_real", p)
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)

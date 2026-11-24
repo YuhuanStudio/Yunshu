@@ -1,13 +1,13 @@
 """The HWV-4 bisect plugin: shards partition the modules, and each module writes one record with its own peak."""
 
 import json
-import sys
 import types
-from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "research"))
+from tests.unit.harness_path import use_harness
+
+use_harness()
 import hwv_mem_plugin as p  # noqa: E402
 
 

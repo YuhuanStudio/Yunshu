@@ -2,9 +2,10 @@
 
 import importlib.util
 import sys
-from pathlib import Path
 
 import pytest
+
+from tests.unit.harness_path import harness_path
 
 mx = pytest.importorskip("mlx.core")
 
@@ -15,7 +16,7 @@ from mlx_vlm.models.cache import (  # noqa: E402
     PoolingCache,
 )
 
-SCRIPT = Path(__file__).parents[2] / "scripts/research/apc_restore_bits.py"
+SCRIPT = harness_path("apc_restore_bits.py")
 
 
 @pytest.fixture(autouse=True)

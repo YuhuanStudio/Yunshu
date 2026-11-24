@@ -1,11 +1,10 @@
 """The synthetic replay cases are valid for our request models (so a failure on the server is the server's)."""
 
 import sys
-from pathlib import Path
 
-sys.path.insert(
-    0, str(Path(__file__).resolve().parents[2] / "scripts/research/agent_compat")
-)
+from tests.unit.harness_path import harness_path
+
+sys.path.insert(0, str(harness_path("agent_compat")))
 import synthetic_requests as sr  # noqa: E402
 
 from yunshu_gateway.routers.anthropic import AnthropicMessagesRequest  # noqa: E402

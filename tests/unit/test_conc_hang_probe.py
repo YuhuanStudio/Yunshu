@@ -4,10 +4,12 @@ import importlib.util
 import sys
 from pathlib import Path
 
+from tests.unit.harness_path import harness_path
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python"))
 spec = importlib.util.spec_from_file_location(
-    "conc_hang_probe", ROOT / "scripts/research/conc_hang_probe.py"
+    "conc_hang_probe", harness_path("conc_hang_probe.py")
 )
 probe = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(probe)
@@ -25,5 +27,5 @@ def test_arguments_parse():
     import argparse
 
     assert isinstance(argparse.ArgumentParser(), argparse.ArgumentParser)
-    src = (ROOT / "scripts/research/conc_hang_probe.py").read_text()
+    src = (harness_path("conc_hang_probe.py")).read_text()
     compile(src, "conc_hang_probe.py", "exec")

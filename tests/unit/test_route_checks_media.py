@@ -9,7 +9,6 @@ import io
 import json
 import math
 import struct
-import sys
 import wave
 from pathlib import Path
 
@@ -17,8 +16,10 @@ import httpx
 import openai
 import pytest
 
+from tests.unit.harness_path import use_harness
+
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts/research"))
+use_harness()
 
 import route_checks as rc  # noqa: E402
 import route_checks_media as m  # noqa: E402

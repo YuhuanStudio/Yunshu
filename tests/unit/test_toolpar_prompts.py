@@ -1,10 +1,11 @@
 import importlib.util
 import json
-from pathlib import Path
+
+from tests.unit.harness_path import harness_path
 
 spec = importlib.util.spec_from_file_location(
     "toolpar_prompts",
-    Path(__file__).resolve().parents[2] / "scripts/research/toolpar_prompts.py",
+    harness_path("toolpar_prompts.py"),
 )
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)

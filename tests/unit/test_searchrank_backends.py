@@ -5,9 +5,11 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location(
-    "searchrank_backends", ROOT / "scripts/research/searchrank_backends.py"
+    "searchrank_backends", harness_path("searchrank_backends.py")
 )
 bench = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(bench)

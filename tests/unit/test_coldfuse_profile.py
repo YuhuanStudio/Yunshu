@@ -1,10 +1,11 @@
 """CPU-only attribution contracts (no MLX import)."""
 
 import importlib.util
-from pathlib import Path
 from types import SimpleNamespace
 
-PATH = Path(__file__).resolve().parents[2] / "scripts/research/coldfuse_profile.py"
+from tests.unit.harness_path import harness_path
+
+PATH = harness_path("coldfuse_profile.py")
 spec = importlib.util.spec_from_file_location("coldfuse_profile", PATH)
 profile = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(profile)

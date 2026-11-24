@@ -1,9 +1,8 @@
 import importlib.util
-import pathlib
 
-spec = importlib.util.spec_from_file_location(
-    "rr", pathlib.Path(__file__).parents[2] / "scripts/research/rehearsal_retry.py"
-)
+from tests.unit.harness_path import harness_path
+
+spec = importlib.util.spec_from_file_location("rr", harness_path("rehearsal_retry.py"))
 rr = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rr)
 

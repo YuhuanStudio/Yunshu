@@ -1,9 +1,10 @@
 import importlib.util
-from pathlib import Path
+
+from tests.unit.harness_path import harness_path
 
 spec = importlib.util.spec_from_file_location(
     "phase_probe",
-    Path(__file__).resolve().parents[2] / "scripts/research/phase_probe.py",
+    harness_path("phase_probe.py"),
 )
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)

@@ -15,6 +15,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.unit.harness_path import harness_path
 from yunshu_gateway import files_store
 from yunshu_gateway.routers import anthropic as anthropic_router
 from yunshu_gateway.routers import containers as containers_router
@@ -39,7 +40,7 @@ _DEV = Path(
 
 def load_script():
     spec = importlib.util.spec_from_file_location(
-        "codeexec2_real", ROOT / "scripts/research/codeexec2_real.py"
+        "codeexec2_real", harness_path("codeexec2_real.py")
     )
     mod = importlib.util.module_from_spec(spec)
     sys.modules["codeexec2_real"] = mod

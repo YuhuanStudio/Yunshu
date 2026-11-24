@@ -316,3 +316,108 @@ script = "scripts/bench/sweep_perf.py"
 kind = "command"
 where = "speed_ttft, speed_decode and memory_ladder"
 why = "the regression entry of sweep_perf"
+
+[[deleted]]
+name = "verify.verify_error_contract"
+script = "scripts/verify/verify_error_contract.py"
+kind = "command"
+where = "yunshu-verify gpu --model <a model with the traits> --only <cells>: cells request_validation_chat, error_contract_chat"
+why = "ported 11-24 (V2): every mapped cell has a PASS on a real model in the results store (parity.toml row removed with the script); its own server launcher and wait_ready copy go with it"
+
+[[deleted]]
+name = "verify.verify_core_endpoints"
+script = "scripts/verify/verify_core_endpoints.py"
+kind = "command"
+where = "yunshu-verify gpu --model <a model with the traits> --only <cells>: cells model_and_introspection_routes, completions_wire"
+why = "ported 11-24 (V2): every mapped cell has a PASS on a real model in the results store (parity.toml row removed with the script); its own server launcher and wait_ready copy go with it"
+
+[[deleted]]
+name = "verify.verify_count_tokens"
+script = "scripts/verify/verify_count_tokens.py"
+kind = "command"
+where = "yunshu-verify gpu --model <a model with the traits> --only <cells>: cells anthropic_messages_wire, sdk_anthropic_wire"
+why = "ported 11-24 (V2): every mapped cell has a PASS on a real model in the results store (parity.toml row removed with the script); its own server launcher and wait_ready copy go with it"
+
+[[deleted]]
+name = "verify.verify_embeddings_dimensions"
+script = "scripts/verify/verify_embeddings_dimensions.py"
+kind = "command"
+where = "yunshu-verify gpu --model <a model with the traits> --only <cells>: cells embeddings_geometry"
+why = "ported 11-24 (V2): every mapped cell has a PASS on a real model in the results store (parity.toml row removed with the script); its own server launcher and wait_ready copy go with it"
+
+[[deleted]]
+name = "verify.verify_asr_quality"
+script = "scripts/verify/verify_asr_quality.py"
+kind = "command"
+where = "yunshu-verify gpu --model <a model with the traits> --only <cells>: cells asr_spoken_chinese"
+why = "ported 11-24 (V2): every mapped cell has a PASS on a real model in the results store (parity.toml row removed with the script); its own server launcher and wait_ready copy go with it"
+
+[[deleted]]
+name = "verify.verify_usage_accounting"
+script = "scripts/verify/verify_usage_accounting.py"
+kind = "command"
+where = "yunshu-verify gpu --model <a model with the traits> --only <cells>: cells usage_accounting"
+why = "ported 11-24 (V2): every mapped cell has a PASS on a real model in the results store (parity.toml row removed with the script); its own server launcher and wait_ready copy go with it"
+
+[[deleted]]
+name = "verify.verify_n_choices"
+script = "scripts/verify/verify_n_choices.py"
+kind = "command"
+where = "yunshu-verify gpu --model <a model with the traits> --only <cells>: cells n_choices_contract"
+why = "ported 11-24 (V2): every mapped cell has a PASS on a real model in the results store (parity.toml row removed with the script); its own server launcher and wait_ready copy go with it"
+
+[[deleted]]
+name = "verify.verify_json_mode"
+script = "scripts/verify/verify_json_mode.py"
+kind = "command"
+where = "yunshu-verify gpu --model <a model with the traits> --only <cells>: cells json_mode_object"
+why = "ported 11-24 (V2): every mapped cell has a PASS on a real model in the results store (parity.toml row removed with the script); its own server launcher and wait_ready copy go with it"
+
+[[deleted]]
+name = "verify.verify_anthropic_messages"
+script = "scripts/verify/verify_anthropic_messages.py"
+kind = "command"
+where = "yunshu-verify gpu --model <a model with the traits> --only <cells>: cells anthropic_messages_wire, capmatrix_anthropic, sdk_anthropic_wire"
+why = "ported 11-24 (V2): every mapped cell has a PASS on a real model in the results store (parity.toml row removed with the script); its own server launcher and wait_ready copy go with it"
+
+[[deleted]]
+name = "verify.verify_anthropic_tools"
+script = "scripts/verify/verify_anthropic_tools.py"
+kind = "command"
+where = "yunshu-verify gpu --model <a model with the traits> --only <cells>: cells anthropic_tool_use_wire, capmatrix_anthropic"
+why = "ported 11-24 (V2): every mapped cell has a PASS on a real model in the results store (parity.toml row removed with the script); its own server launcher and wait_ready copy go with it"
+
+[[deleted]]
+name = "verify.verify_concurrent"
+script = "scripts/verify/verify_concurrent.py"
+kind = "command"
+where = "yunshu-verify gpu --model <a model with the traits> --only <cells>: cells solo_equals_concurrent"
+why = "ported 11-24 (V2): every mapped cell has a PASS on a real model in the results store (parity.toml row removed with the script); its own server launcher and wait_ready copy go with it"
+
+[[deleted]]
+name = "verify.verify_streaming_tool_calls"
+script = "scripts/verify/verify_streaming_tool_calls.py"
+kind = "command"
+where = "yunshu-verify gpu --model <a model with the traits> --only <cells>: cells tool_call_parse, capmatrix_tools"
+why = "ported 11-24 (V2): every mapped cell has a PASS on a real model in the results store (parity.toml row removed with the script); its own server launcher and wait_ready copy go with it"
+
+[[deleted]]
+name = "verify.verify_gateway_sampling"
+script = "scripts/verify/verify_gateway_sampling.py"
+kind = "command"
+where = "yunshu-verify gpu --model <a model with the traits> --only <cells>: cells capmatrix_core, seed_differs"
+why = "ported 11-24 (V2): every mapped cell has a PASS on a real model in the results store (parity.toml row removed with the script); its own server launcher and wait_ready copy go with it"
+
+[[deleted]]
+name = "verify.verify_grammar_constraints"
+script = "scripts/verify/verify_grammar_constraints.py"
+kind = "command"
+where = "yunshu-verify gpu --model <a model with the traits> --only <cells>: cells grammar_choice_regex"
+why = "ported 11-24 (V2): every mapped cell has a PASS on a real model in the results store (parity.toml row removed with the script); its own server launcher and wait_ready copy go with it"
+
+[[deleted]]
+name = "verify.verify_sampling"
+script = "scripts/verify/verify_sampling.py"
+kind = "command"
+where = "yunshu-verify gpu --model <a model with the traits> --only <cells>: cells sampling_seed_determinism"
+why = "ported 11-24 (V2): every mapped cell has a PASS on a real model in the results store (parity.toml row removed with the script); its own server launcher and wait_ready copy go with it"

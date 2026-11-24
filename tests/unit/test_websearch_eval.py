@@ -6,9 +6,11 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 
 def module():
-    path = Path(__file__).resolve().parents[2] / "scripts/research/websearch_eval.py"
+    path = harness_path("websearch_eval.py")
     spec = importlib.util.spec_from_file_location("websearch_eval", path)
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)

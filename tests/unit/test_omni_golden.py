@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import copy
-import sys
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/research"))
+from tests.unit.harness_path import use_harness
+
+use_harness()
 
 import omni_golden as og  # noqa: E402
 

@@ -10,6 +10,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.unit.harness_path import use_harness
 from yunshu_engine import settings
 from yunshu_gateway.routers import tavily
 from yunshu_gateway.server_tools.search import SearchResult
@@ -411,12 +412,10 @@ async def test_metasearch_rrf_deadline_and_health(tmp_path):
 
 
 def test_tavily_auth_bearer_body_and_errors(monkeypatch):
-    import sys
-    from pathlib import Path
 
     from yunshu_gateway.error_envelope import format_error_response
 
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/research"))
+    use_harness()
     from tavily_fixture import create_fixture
 
     monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "false")

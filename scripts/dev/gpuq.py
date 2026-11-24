@@ -99,6 +99,10 @@ FILLER_MAX_MIN = float(os.environ.get("GPUQ_FILLER_MAX_MIN", 30))
 BACKLOG_GRACE_S = float(os.environ.get("GPUQ_BACKLOG_GRACE_S", 90))
 # a long p<0 job also waits while any p>=0 M5 job was submitted within this window (owners active)
 BACKLOG_ACTIVE_S = float(os.environ.get("GPUQ_BACKLOG_ACTIVE_S", 900))
+# A p<0 job is admitted once the M5 has run nothing for this long, whatever the host is doing: the quiet-window and the "lines are active"
+# holds protect a TIMED job from contention, and an idle GPU has no timed job to protect (11-24: nine p-1 jobs sat in wait-slot, up to 29 h,
+# on an idle GPU while agents kept the host busy).
+IDLE_ADMIT_S = float(os.environ.get("GPUQ_IDLE_ADMIT_S", 600))
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gpuq_preflight  # noqa: E402
@@ -336,6 +340,8 @@ def _cpu_blocker(job: dict, gate: ServingGate):
     if gate.cpu is None or not requires_quiet(job):
         return None
     now = _now()
+    if idle_admit(_jobs(), job, now):
+        return None  # an idle GPU has no timed job to protect from host contention
     sample = gate.cpu.sample(now)
     blocked = gate.cpu.blocked(job, sample, now)
     cpu = sample["foreign_cpu_pct"]
@@ -462,10 +468,33 @@ def _hold_for_memory(jobs: list[dict], blockers: dict, winner, now: float):
     return winner
 
 
+def m5_idle_s(jobs: list[dict], now: float) -> float:
+    """Seconds the M5 lane has run nothing: 0 while any m5 job runs, else the time since the last one ended (inf: none ever ran)."""
+    if any(j.get("state") == "running" and _lane(j) == "m5" for j in jobs):
+        return 0.0
+    ended = [
+        j["ended"]
+        for j in jobs
+        if j.get("ended") and j.get("started") and _lane(j) == "m5"
+    ]
+    return now - max(ended) if ended else float("inf")
+
+
+def idle_admit(jobs: list[dict], job: dict, now: float) -> bool:
+    """True for a p<0 backlog job on an M5 that has been idle for IDLE_ADMIT_S: it skips the grace, the active-lines and the quiet holds."""
+    return (
+        job.get("priority", 0) < 0
+        and _lane(job) == "m5"
+        and m5_idle_s(jobs, now) >= IDLE_ADMIT_S
+    )
+
+
 def _backlog_grace_hold(jobs: list[dict], job: dict, now: float) -> bool:
     """True while a p<0 job must wait: the M5 lane was released less than BACKLOG_GRACE_S ago.
     Short jobs (bounded by the short timeout) are exempt: the short interleave runs them right after a release."""
     if job.get("priority", 0) >= 0 or _lane(job) != "m5" or not _long(job):
+        return False
+    if idle_admit(jobs, job, now):
         return False
     ended = [
         j["ended"]

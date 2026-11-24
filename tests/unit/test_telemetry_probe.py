@@ -1,13 +1,14 @@
 """Probe arguments/verdict CPU preflight before any 27B slot."""
 
 import importlib.util
-from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 
 def probe():
-    path = Path(__file__).resolve().parents[2] / "scripts/research/telemetry_probe.py"
+    path = harness_path("telemetry_probe.py")
     spec = importlib.util.spec_from_file_location("telemetry_probe", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -141,9 +142,7 @@ def test_probe_retains_closing_interval_after_fast_request(tmp_path, monkeypatch
 def test_no_model_diagnostic_extracts_nested_tables_and_dry_run(tmp_path):
     import struct
 
-    path = (
-        Path(__file__).resolve().parents[2] / "scripts/research/telemetry_channels.py"
-    )
+    path = harness_path("telemetry_channels.py")
     spec = importlib.util.spec_from_file_location("telemetry_channels", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

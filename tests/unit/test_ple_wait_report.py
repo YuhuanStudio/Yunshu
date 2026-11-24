@@ -1,9 +1,10 @@
 """ple_wait_report parses fn_ple lines into per-request spans and per-bucket wait summaries."""
 
 import importlib.util
-from pathlib import Path
 
-_PATH = Path(__file__).resolve().parents[2] / "scripts/research/ple_wait_report.py"
+from tests.unit.harness_path import harness_path
+
+_PATH = harness_path("ple_wait_report.py")
 _SPEC = importlib.util.spec_from_file_location("ple_wait_report", _PATH)
 rep = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(rep)

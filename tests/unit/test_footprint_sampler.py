@@ -3,6 +3,7 @@ import pathlib
 import sys
 import time
 
+from tests.unit.harness_path import harness_path
 from yunshu_engine import footprint_sampler as fs
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -34,7 +35,7 @@ def test_metric_lines_and_setting(monkeypatch):
 
 
 def test_memory_ab_reads_server_peak():
-    p = ROOT / "scripts/research/memory_ab.py"
+    p = harness_path("memory_ab.py")
     sys.path.insert(0, str(p.parent))
     spec = importlib.util.spec_from_file_location("mab", p)
     m = importlib.util.module_from_spec(spec)

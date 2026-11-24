@@ -190,7 +190,7 @@ def command_problem(cmd: str) -> str | None:
     known = set(
         re.findall(
             r'sub\.add_parser\(\s*"([\w-]+)"',
-            (PACKAGE_DIR / "cli.py").read_text(encoding="utf-8"),
+            (PACKAGE_DIR / "cli_parser.py").read_text(encoding="utf-8"),
         )
     )
     if parts[1] not in known:

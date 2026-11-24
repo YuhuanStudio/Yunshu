@@ -8,9 +8,11 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 pytest.importorskip("mlx.core")
 
-SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "research" / "nax_census.py"
+SCRIPT = harness_path() / "nax_census.py"
 
 
 def _load():
@@ -106,3 +108,14 @@ def test_per_layer_bits_override_the_default(tmp_path):
     )
     (row,) = m.census("toy", tmp_path)
     assert row["bits"] == [5] and row["eligible"] == 1
+
+
+def test_asking_for_a_route_leaves_the_process_nax_switch_alone():
+    """The census asks for routes as on an M5; the leaked switch made every later prefill in the worker use NAX
+    (test_round_driver_int8 and the APC hit == cold test failed only after this file in a worker)."""
+    from yunshu_engine.kernels import nax_prefill
+
+    m = _load()
+    before = nax_prefill._enabled
+    m.prefill_kernel(4, 64, 4096, 5120, 128)
+    assert nax_prefill._enabled == before

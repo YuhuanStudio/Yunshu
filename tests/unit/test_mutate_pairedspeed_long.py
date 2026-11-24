@@ -3,12 +3,14 @@
 import importlib.util
 from pathlib import Path
 
+from tests.unit.harness_path import harness_path
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
 def _load():
     spec = importlib.util.spec_from_file_location(
-        "mutate_pairedspeed_long", ROOT / "scripts/research/mutate_pairedspeed_long.py"
+        "mutate_pairedspeed_long", harness_path("mutate_pairedspeed_long.py")
     )
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)

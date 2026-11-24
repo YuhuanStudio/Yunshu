@@ -1,7 +1,8 @@
 import importlib.util
-from pathlib import Path
 
-_P = Path(__file__).resolve().parents[2] / "scripts/research/modm_plan_check.py"
+from tests.unit.harness_path import harness_path
+
+_P = harness_path("modm_plan_check.py")
 _spec = importlib.util.spec_from_file_location("modm_plan_check", _P)
 mod = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(mod)

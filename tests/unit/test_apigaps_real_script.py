@@ -1,13 +1,14 @@
 """CPU check of scripts/research/apigaps_real.py helpers (no server, no model)."""
 
 import importlib.util
-import pathlib
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-p = pathlib.Path(__file__).parents[2] / "scripts/research/apigaps_real.py"
+from tests.unit.harness_path import harness_path
+
+p = harness_path("apigaps_real.py")
 spec = importlib.util.spec_from_file_location("apigaps_real", p)
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)

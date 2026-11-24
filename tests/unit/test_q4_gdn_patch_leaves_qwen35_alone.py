@@ -7,9 +7,11 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 ROOT = Path(__file__).resolve().parents[2]
 CKPT = Path("/Volumes/Micron/models/tiny/qwen35")
-SCRIPT = ROOT / "scripts/research/q4_patch_shared_class_probe.py"
+SCRIPT = harness_path("q4_patch_shared_class_probe.py")
 
 
 def _metal() -> bool:

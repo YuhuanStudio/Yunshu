@@ -19,7 +19,11 @@ import uuid
 from ..spec import Cell
 from . import Ctx, Fail, Outcome, register
 from . import _wire as w
+from ._ladder import model_window
 from .identity import facts
+
+TOKENS_PER_FACT = 14  # the identity.facts notes (see the module docstring)
+REPLY_MARGIN = 256  # the question, the reply and the chat template
 
 
 def validate(cell: Cell) -> None:
@@ -34,6 +38,25 @@ def validate(cell: Cell) -> None:
         raise ValueError("items must be an integer between 1 and 32")
 
 
+def prompt_tokens(ctx: Ctx, body: str, n_facts: int) -> int:
+    """The served tokenizer's count of the context (its own notes count 14 tokens in Qwen's, about 23 in Gemma's); the 14-token estimate
+    when the server cannot count."""
+    try:
+        r = ctx.client.post(
+            "/v1/messages/count_tokens",
+            json={
+                "model": ctx.vars["model"],
+                "messages": [{"role": "user", "content": body}],
+            },
+            timeout=600,
+        )
+        if r.status_code == 200:
+            return int(r.json()["input_tokens"])
+    except Exception:  # noqa: BLE001 - the estimate below is the fallback, never a failure of the cell
+        pass
+    return n_facts * TOKENS_PER_FACT
+
+
 def shelves(n_facts: int, items: int) -> list[int]:
     """Shelf numbers spread evenly over 1..n_facts (the first and the last included)."""
     if items == 1:
@@ -46,14 +69,19 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     items = int(p.get("items", 4))
     extra = w.thinking_off(w.card(ctx))
     got: dict[str, dict[str, bool]] = {}
+    window = model_window(ctx)
     for n in p["facts"]:
         body = facts(n)
+        if window is not None and prompt_tokens(ctx, body, n) + REPLY_MARGIN > window:
+            continue  # never send a prompt over the model's own window (gemma-3-1b: 32K, 53K tokens sent -> HTTP 400 on the base arm)
         res = {}
         for s in shelves(n, items):
             prompt = f"[session {uuid.uuid4().hex[:12]}] {body}\nQuestion: which ledger volume is on shelf {s}? Answer with just the number."
             g = w.chat(ctx, {"messages": w.messages(prompt), "max_tokens": 24, **extra})
             res[f"shelf{s}"] = str(s * 7 + 3) in g.content
         got[f"ctx{n}"] = res
+    if not got:
+        return None  # every context is above the model's window: not applicable, not a failure
     sink = ctx.notes.get("ab_sink")
     if sink:
         sink(cell.id, got)

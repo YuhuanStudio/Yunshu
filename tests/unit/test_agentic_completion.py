@@ -2,14 +2,13 @@
 
 import importlib.util
 import json
-from pathlib import Path
 from types import SimpleNamespace
+
+from tests.unit.harness_path import harness_path
 
 
 def test_budget_expiry_writes_incomplete_and_fails(tmp_path, monkeypatch):
-    path = (
-        Path(__file__).resolve().parents[2] / "scripts/research/agentic/run_agentic.py"
-    )
+    path = harness_path("agentic/run_agentic.py")
     spec = importlib.util.spec_from_file_location("agentic_completion_test", path)
     runner = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(runner)

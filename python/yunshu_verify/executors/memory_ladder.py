@@ -33,7 +33,6 @@ from __future__ import annotations
 import json
 import re
 import time
-from pathlib import Path
 
 import httpx
 
@@ -41,6 +40,8 @@ from ..spec import Cell
 from . import Ctx, Fail, Outcome, register
 from . import _wire as w
 from ._heartbeat import read_log
+from ._ladder import model_window
+from ._ladder import plan_rungs as _plan_rungs
 from .identity import facts
 
 GIB = 1 << 30
@@ -77,37 +78,11 @@ def validate(cell: Cell) -> None:
             raise ValueError(f"{k} must be a number")
 
 
-def model_window(ctx: Ctx) -> int | None:
-    """The declared context window: the catalog's ``max_context``, else the checkpoint's config."""
-    entry = ctx.model or {}
-    if entry.get("max_context"):
-        return int(entry["max_context"])
-    d = ctx.vars.get("model_dir")
-    if not d:
-        return None
-    try:
-        cfg = json.loads((Path(d) / "config.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    for c in (cfg, cfg.get("text_config") or {}):
-        if c.get("max_position_embeddings"):
-            return int(c["max_position_embeddings"])
-    return None
-
-
 def plan_rungs(
     rungs: list[int], window: int | None, total_gib: float | None, max_tokens: int
 ):
-    """(run, skipped): a rung must fit the declared window, and a small machine stops at 32K."""
-    run, skipped = [], []
-    for r in rungs:
-        if window is not None and r + max_tokens + 64 > window:
-            skipped.append((r, f"above the declared window of {window} tokens"))
-        elif total_gib is not None and total_gib < 48 and r > 32768:
-            skipped.append((r, f"above 32K on a {total_gib:.0f} GiB machine"))
-        else:
-            run.append(r)
-    return run, skipped
+    """(run, skipped): the reply (``max_tokens``) and a template margin must fit the window too."""
+    return _plan_rungs(rungs, window, total_gib, reserve=max_tokens + 64)
 
 
 def estimate_gib(log: str) -> float | None:

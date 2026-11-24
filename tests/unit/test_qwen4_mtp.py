@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import mlx.core as mx
 import pytest
 
+from tests.unit.harness_path import harness_path
 from yunshu_engine.arch.formats.model_patches import sanitize_qwen4_checkpoint
 from yunshu_engine.arch.qwen4.mtp import configure_lane, load_native_head
 
@@ -111,9 +112,8 @@ def test_native_head_strict_load_and_hyper_state():
 
 def test_probe_cpu_dry_run(tmp_path):
     import importlib.util
-    from pathlib import Path
 
-    path = Path(__file__).resolve().parents[2] / "scripts/research/qwen4_mtp_probe.py"
+    path = harness_path("qwen4_mtp_probe.py")
     spec = importlib.util.spec_from_file_location("qwen4_probe", path)
     probe = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(probe)
@@ -189,11 +189,10 @@ def test_common_loader_sanitizes_target_once():
 
 def test_native_tiny_rounds_on_cpu(monkeypatch):
     import importlib.util
-    from pathlib import Path
 
     import mlx.core as mx
 
-    path = Path(__file__).resolve().parents[2] / "scripts/research/qwen4_mtp_probe.py"
+    path = harness_path("qwen4_mtp_probe.py")
     spec = importlib.util.spec_from_file_location("qwen4_native_cpu", path)
     probe = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(probe)

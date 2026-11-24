@@ -3,13 +3,12 @@ lines and the exit code follow the parts, and a part passes only on exit 0 with 
 for the subprocess path)."""
 
 import importlib.util
-from pathlib import Path
 
 import pytest
 
-SCRIPT = (
-    Path(__file__).resolve().parents[2] / "scripts" / "research" / "glm_gate_job.py"
-)
+from tests.unit.harness_path import harness_path
+
+SCRIPT = harness_path() / "glm_gate_job.py"
 
 
 def _load():

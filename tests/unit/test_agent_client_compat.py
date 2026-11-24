@@ -13,6 +13,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
+from tests.unit.harness_path import use_harness
 from yunshu_gateway.responses_client_tools import (
     call_item,
     create_client_tools,
@@ -930,10 +931,8 @@ def test_multimodal_responses_forward_raw_custom_grammar(monkeypatch):
 
 
 def test_client_route_probe_cpu_parser_and_verdict(monkeypatch, capsys):
-    import sys
-    from pathlib import Path
 
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/research"))
+    use_harness()
     import client_compat_routes as probe
 
     monkeypatch.setattr(probe.subprocess, "check_output", lambda *a, **kw: "tree123\n")
@@ -1418,10 +1417,8 @@ def test_text_completions_continuous_usage_on_real_stream_wrapper(monkeypatch):
 
 
 def test_shell_probe_uses_greedy_followup(monkeypatch):
-    import sys
-    from pathlib import Path
 
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/research"))
+    use_harness()
     import route_checks  # noqa: F401
     import route_checks_agent_compat as probe
 
@@ -1490,10 +1487,8 @@ def test_shell_probe_uses_greedy_followup(monkeypatch):
     ],
 )
 def test_probe_confirmation_uses_whole_words_in_answer_text(body, word, expected):
-    import sys
-    from pathlib import Path
 
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/research"))
+    use_harness()
     import route_checks  # noqa: F401
     import route_checks_agent_compat as probe
 

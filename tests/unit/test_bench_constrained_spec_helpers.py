@@ -5,11 +5,12 @@ import json
 import sys
 import threading
 import time
-from pathlib import Path
 
 import pytest
 
-_DIR = Path(__file__).resolve().parents[2] / "scripts/research"
+from tests.unit.harness_path import harness_path
+
+_DIR = harness_path()
 
 
 def _load():

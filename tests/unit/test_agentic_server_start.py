@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import importlib.util
-from pathlib import Path
 
 import pytest
+
+from tests.unit.harness_path import harness_path
 
 
 @pytest.fixture
 def servers(monkeypatch, tmp_path):
-    path = Path(__file__).resolve().parents[2] / "scripts/research/agentic/servers.py"
+    path = harness_path("agentic/servers.py")
     spec = importlib.util.spec_from_file_location("agentic_servers_test", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -155,7 +156,7 @@ def test_start_server_does_not_retry_other_failures(servers, monkeypatch, tmp_pa
 
 def test_server_home_can_be_isolated_by_job(monkeypatch, tmp_path):
     monkeypatch.setenv("AGENTIC_SERVER_HOME", str(tmp_path / "owned-home"))
-    path = Path(__file__).resolve().parents[2] / "scripts/research/agentic/servers.py"
+    path = harness_path("agentic/servers.py")
     spec = importlib.util.spec_from_file_location("isolated_agentic_servers", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

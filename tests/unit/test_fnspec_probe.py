@@ -1,11 +1,12 @@
 """CPU checks of the Flash-Next sampled-spec probe's verdict logic."""
 
 import importlib.util
-from pathlib import Path
 
 import pytest
 
-path = Path(__file__).resolve().parents[2] / "scripts/research/fnspec_probe.py"
+from tests.unit.harness_path import harness_path
+
+path = harness_path("fnspec_probe.py")
 spec = importlib.util.spec_from_file_location("fnspec_probe", path)
 probe = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(probe)

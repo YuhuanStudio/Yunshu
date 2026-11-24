@@ -27,7 +27,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
-from . import REPO_ROOT, runner
+from . import REPO_ROOT, paths, runner
 from .session import cfg_hash, group_by_env, model_dirs, resolve_model_dir
 from .spec import Cell
 from .target import load_timeout
@@ -47,7 +47,7 @@ ATTEMPTS = 2  # first run plus one resume
 TREE: Path | None = (
     None  # the frozen tree a queued session runs from (set by `snapshot_tree`); None: this checkout
 )
-SNAPSHOTS = Path("/Volumes/P5Plus/yunshu-build/snapshots")
+SNAPSHOTS = paths.SNAPSHOTS
 SNAPSHOT_KEEP_S = 3 * 86400
 
 

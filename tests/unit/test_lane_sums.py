@@ -4,13 +4,14 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 pytest.importorskip("mlx.core")
 import importlib.util
-from pathlib import Path
 
 _spec = importlib.util.spec_from_file_location(
     "lane_sums_bookkeeping",
-    Path(__file__).parents[2] / "scripts/research/lane_sums_bookkeeping.py",
+    harness_path("lane_sums_bookkeeping.py"),
 )
 sums = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(sums)

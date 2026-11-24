@@ -128,10 +128,14 @@ def prefill_kernel(bits: int, group: int, n: int, k: int, m: int) -> str:
     from yunshu_engine.blocks import linear
     from yunshu_engine.kernels import nax_prefill
 
-    nax_prefill._enabled = True
-    g = group // 2 if group == 128 else group
-    tiled = n % 32 == 0
-    return linear.prefill_route(m, k, n, bits, g, tiled).value
+    previous = nax_prefill._enabled
+    nax_prefill._enabled = True  # as on an M5; put back, or the next test in this process prefills through NAX
+    try:
+        g = group // 2 if group == 128 else group
+        tiled = n % 32 == 0
+        return linear.prefill_route(m, k, n, bits, g, tiled).value
+    finally:
+        nax_prefill._enabled = previous
 
 
 def census(name: str, model_dir: Path) -> list[dict]:

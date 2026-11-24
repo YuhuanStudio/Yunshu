@@ -1,12 +1,13 @@
 """A forward profile must not prune the final MLP from the lazy graph."""
 
 import importlib.util
-from pathlib import Path
 from types import SimpleNamespace
+
+from tests.unit.harness_path import harness_path
 
 
 def load_profile():
-    path = Path(__file__).parents[2] / "scripts/research/prefill_profile.py"
+    path = harness_path("prefill_profile.py")
     spec = importlib.util.spec_from_file_location("prefill_profile_probe", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

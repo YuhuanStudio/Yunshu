@@ -1,7 +1,8 @@
 import importlib.util
-from pathlib import Path
 
-_p = Path(__file__).resolve().parents[2] / "scripts/research/agentic/s5_report.py"
+from tests.unit.harness_path import harness_path
+
+_p = harness_path("agentic/s5_report.py")
 _s = importlib.util.spec_from_file_location("s5r", _p)
 m = importlib.util.module_from_spec(_s)
 _s.loader.exec_module(m)

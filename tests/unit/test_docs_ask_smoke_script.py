@@ -1,13 +1,14 @@
 """The live probe must reject missing sources/terminal records before loading MLX."""
 
 import importlib.util
-from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 SPEC = importlib.util.spec_from_file_location(
     "docs_ask_smoke",
-    Path(__file__).resolve().parents[2] / "scripts/research/docs_ask_smoke.py",
+    harness_path("docs_ask_smoke.py"),
 )
 assert SPEC and SPEC.loader
 SMOKE = importlib.util.module_from_spec(SPEC)

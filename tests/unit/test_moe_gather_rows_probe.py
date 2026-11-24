@@ -1,9 +1,10 @@
 import importlib.util
-from pathlib import Path
+
+from tests.unit.harness_path import harness_path
 
 SPEC = importlib.util.spec_from_file_location(
     "moe_gather_rows_probe",
-    Path(__file__).resolve().parents[2] / "scripts/research/moe_gather_rows_probe.py",
+    harness_path("moe_gather_rows_probe.py"),
 )
 probe = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(probe)

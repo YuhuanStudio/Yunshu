@@ -4,11 +4,10 @@ import socket
 import sys
 import threading
 import time
-from pathlib import Path
 
-sys.path.insert(
-    0, str(Path(__file__).resolve().parents[2] / "scripts/research/agent_compat")
-)
+from tests.unit.harness_path import harness_path
+
+sys.path.insert(0, str(harness_path("agent_compat")))
 import m3_serve  # noqa: E402
 
 

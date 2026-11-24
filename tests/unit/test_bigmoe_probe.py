@@ -4,10 +4,12 @@ import importlib.util
 import sys
 from pathlib import Path
 
+from tests.unit.harness_path import harness_path, use_harness
+
 ROOT = Path(__file__).parents[2]
-sys.path.insert(0, str(ROOT / "scripts/research"))
+use_harness()
 spec = importlib.util.spec_from_file_location(
-    "bigmoe_probe", ROOT / "scripts/research/bigmoe_probe.py"
+    "bigmoe_probe", harness_path("bigmoe_probe.py")
 )
 probe = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(probe)

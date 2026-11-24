@@ -26,6 +26,9 @@ from pathlib import Path
 import httpx
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "python"))
+from yunshu_verify.serverlaunch import wait_ready as _wait_ready  # noqa: E402
+
 PY = os.environ.get(
     "YUNSHU_SMOKE_SERVER_PY",
     str(ROOT / ".venv/bin/python"),
@@ -74,20 +77,6 @@ def start_server() -> subprocess.Popen:
     )
 
 
-def wait_ready(proc: subprocess.Popen, timeout: float = 150.0) -> None:
-    t0 = time.time()
-    while time.time() - t0 < timeout:
-        if proc.poll() is not None:
-            raise RuntimeError("server exited during startup")
-        try:
-            if httpx.get(f"{BASE}/health/ready", timeout=2).status_code == 200:
-                return
-        except Exception:
-            pass
-        time.sleep(1)
-    raise RuntimeError("server did not become ready")
-
-
 def long_prompt(n_words: int) -> str:
     return " ".join(f"word{i % 977}" for i in range(n_words))
 
@@ -95,7 +84,7 @@ def long_prompt(n_words: int) -> str:
 def main() -> int:
     proc = start_server()
     try:
-        wait_ready(proc)
+        _wait_ready(BASE, proc, timeout=150)
         run_checks()
     finally:
         os.kill(proc.pid, signal.SIGKILL)

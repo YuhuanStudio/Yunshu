@@ -1,10 +1,11 @@
 import importlib.util
 import json
-import pathlib
+
+from tests.unit.harness_path import harness_path
 
 spec = importlib.util.spec_from_file_location(
     "rec",
-    pathlib.Path(__file__).parents[2] / "scripts/research/rehearsal_engage_check.py",
+    harness_path("rehearsal_engage_check.py"),
 )
 rec = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rec)

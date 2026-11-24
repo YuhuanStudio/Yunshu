@@ -1,9 +1,10 @@
 import importlib.util
 import sys
-from pathlib import Path
+
+from tests.unit.harness_path import harness_path
 
 spec = importlib.util.spec_from_file_location(
-    "console_review", Path(__file__).parents[2] / "scripts/research/console_review.py"
+    "console_review", harness_path("console_review.py")
 )
 m = importlib.util.module_from_spec(spec)
 sys.modules["console_review"] = m

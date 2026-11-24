@@ -7,17 +7,14 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import time
 from pathlib import Path
 
-from . import REPO_ROOT
+from . import REPO_ROOT, paths
 
-MAIN_CHECKOUT = Path(
-    os.environ.get(
-        "VERIFY_MAIN_CHECKOUT", "/Users/yuhuan/Documents/YuhuanStudio/Yunshu"
-    )
-)
+MAIN_CHECKOUT = Path(paths.MAIN_CHECKOUT)
 
 
 def default_gpuq_bin(repo_root: Path = REPO_ROOT, main: Path = MAIN_CHECKOUT) -> str:
@@ -62,6 +59,15 @@ def gpuq_dir() -> Path:
     raise InfraError("GPUQ_DIR is not set")
 
 
+_SHA = re.compile(r"^[0-9a-f]{7,12}$")
+
+
+def supersede_key(label: str) -> str:
+    """A label without its commit shas (7-12 hex characters): the same gate of the same model on another head has the same key.
+    Config hashes (6 characters) stay in it, so a different configuration is a different gate."""
+    return "-".join(t for t in label.split("-") if not _SHA.match(t))
+
+
 class Gpuq:
     gate: bool  # set by the release gate; read with getattr in submit
 
@@ -87,7 +93,10 @@ class Gpuq:
         expect_complete: bool = False,
         cwd: Path | None = None,
         device: str = "",
+        supersede: bool = False,
     ) -> str:
+        """Queue one job. ``supersede``: a newer head replaces its own older gate, so after this job is queued every job
+        of the same line (cwd) and the same label up to the commit shas that has not started is cancelled."""
         cmd = [
             self.bin,
             "submit",
@@ -130,7 +139,29 @@ class Gpuq:
         ids = [ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
         if not ids:
             raise InfraError(f"gpuq submit printed no job id: {text[-300:]}")
-        return ids[-1].split()[-1]
+        jid = ids[-1].split()[-1]
+        if supersede:
+            for old in self.superseded_by(label, str(cwd) if cwd else os.getcwd(), jid):
+                self.cancel(old)
+        return jid
+
+    def superseded_by(self, label: str, cwd: str, new_id: str = "") -> list[str]:
+        """Ids of the queued, not yet started jobs that ``label`` (submitted from ``cwd``) replaces."""
+        key, out = supersede_key(label), []
+        for f in sorted(self.jobs_dir.glob("*.json")):
+            try:
+                d = json.loads(f.read_text())
+            except (OSError, ValueError):
+                continue
+            if d.get("id") == new_id or d.get("state") in TERMINAL or d.get("started"):
+                continue
+            if (
+                d.get("label") != label
+                and supersede_key(d.get("label", "")) == key
+                and d.get("cwd") == cwd
+            ):
+                out.append(d["id"])
+        return out
 
     def job(self, jid: str) -> Job:
         p = self.jobs_dir / f"{jid}.json"

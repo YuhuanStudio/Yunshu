@@ -1,11 +1,10 @@
 """tfbench's Yunshu source path fails closed instead of silently serving main (2026-11-10)."""
 
-import sys
-from pathlib import Path
-
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "research"))
+from tests.unit.harness_path import use_harness
+
+use_harness()
 try:
     from scripts.research import tfbench
 except ImportError:  # pragma: no cover - run from another root

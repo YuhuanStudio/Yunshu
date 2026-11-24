@@ -3,9 +3,10 @@
 import importlib.util
 import json
 import sys
-from pathlib import Path
 
-_p = Path(__file__).resolve().parents[2] / "scripts/research/agentic/agents.py"
+from tests.unit.harness_path import harness_path
+
+_p = harness_path("agentic/agents.py")
 _spec = importlib.util.spec_from_file_location("agentic_agents_srt", _p)
 agents = importlib.util.module_from_spec(_spec)
 sys.modules["agentic_agents_srt"] = agents

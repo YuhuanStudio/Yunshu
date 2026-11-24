@@ -8,9 +8,11 @@ import json
 import sys
 from pathlib import Path
 
+from tests.unit.harness_path import harness_path
+
 ROOT = Path(__file__).resolve().parents[2]
 _SPEC = importlib.util.spec_from_file_location(
-    "fullcmp_reps_round_t", ROOT / "scripts" / "research" / "fullcmp_reps.py"
+    "fullcmp_reps_round_t", harness_path() / "fullcmp_reps.py"
 )
 reps = importlib.util.module_from_spec(_SPEC)
 sys.modules["fullcmp_reps_round_t"] = reps

@@ -1,9 +1,10 @@
 import importlib.util
-from pathlib import Path
+
+from tests.unit.harness_path import harness_path
 
 
 def _load():
-    p = Path(__file__).resolve().parents[2] / "scripts/research/media_identity.py"
+    p = harness_path("media_identity.py")
     spec = importlib.util.spec_from_file_location("media_identity", p)
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
@@ -30,7 +31,7 @@ def test_long_image_and_multi_image_messages():
 def test_wide_compare_separates_near_ties_from_suspects():
     from importlib.util import module_from_spec, spec_from_file_location
 
-    p = Path(__file__).resolve().parents[2] / "scripts/research/media_wide_compare.py"
+    p = harness_path("media_wide_compare.py")
     spec = spec_from_file_location("media_wide_compare", p)
     m = module_from_spec(spec)
     spec.loader.exec_module(m)
@@ -58,7 +59,7 @@ def test_cli_accepts_every_flag_the_job_scripts_pass():
     import subprocess
     import sys
 
-    p = Path(__file__).resolve().parents[2] / "scripts/research/media_identity.py"
+    p = harness_path("media_identity.py")
     help_text = subprocess.run(
         [sys.executable, str(p), "--help"], capture_output=True, text=True, check=True
     ).stdout
@@ -81,7 +82,7 @@ def test_cli_accepts_every_flag_the_job_scripts_pass():
 def test_paired_stats_use_only_positions_with_the_same_context():
     from importlib.util import module_from_spec, spec_from_file_location
 
-    p = Path(__file__).resolve().parents[2] / "scripts/research/media_wide_compare.py"
+    p = harness_path("media_wide_compare.py")
     spec = spec_from_file_location("media_wide_compare2", p)
     m = module_from_spec(spec)
     spec.loader.exec_module(m)

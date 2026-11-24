@@ -1,12 +1,13 @@
 import importlib
 import json
-from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 
 def fake_bench(tmp_path, monkeypatch):
-    scripts = Path(__file__).resolve().parents[2] / "scripts/research"
+    scripts = harness_path()
     monkeypatch.syspath_prepend(str(scripts))
     module = importlib.import_module("bench_copy_width")
     killed = []

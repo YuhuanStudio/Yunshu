@@ -2,6 +2,8 @@
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 pytest.importorskip("mlx.core")
 from tests.unit.arming_util import arm  # noqa: E402
 from tests.unit.split_plans import NO_SPLIT
@@ -377,11 +379,8 @@ def test_lane_source_matches_main_qmm_abi():
 
 def test_parity_script_dry_run():
     import importlib.util
-    from pathlib import Path
 
-    path = (
-        Path(__file__).resolve().parents[2] / "scripts/research/mlxmain_lane_parity.py"
-    )
+    path = harness_path("mlxmain_lane_parity.py")
     spec = importlib.util.spec_from_file_location("mlxmain_lane_parity", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

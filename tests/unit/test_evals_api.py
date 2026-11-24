@@ -12,6 +12,7 @@ import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
+from tests.unit.harness_path import harness_path
 from yunshu_gateway import evals_runner, files_store
 from yunshu_gateway.evals_grading import similarity
 from yunshu_gateway.evals_store import EvalStore, get_store
@@ -356,11 +357,8 @@ def test_meteor_and_rouge_known_values():
 
 
 def test_real_server_probe_on_cpu_fake_route(env, monkeypatch):
-    from pathlib import Path
 
-    monkeypatch.syspath_prepend(
-        str(Path(__file__).resolve().parents[2] / "scripts" / "research")
-    )
+    monkeypatch.syspath_prepend(str(harness_path()))
     from evals_verify import parser, validate_result
     from route_checks import Ctx, evals_check
 

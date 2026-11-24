@@ -3,15 +3,14 @@
 import json
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 
 def test_dry_run():
-    script = (
-        Path(__file__).resolve().parents[2] / "scripts/research/restore_touch_probe.py"
-    )
+    script = harness_path("restore_touch_probe.py")
     result = subprocess.run(
         [sys.executable, str(script), "--dry-run"],
         check=True,
@@ -24,9 +23,7 @@ def test_dry_run():
 def test_rehearsal_identity_rejects_logprob_drift_or_missing_logprobs():
     import runpy
 
-    script = (
-        Path(__file__).resolve().parents[2] / "scripts/research/splitinv_rehearsal.py"
-    )
+    script = harness_path("splitinv_rehearsal.py")
     same = runpy.run_path(str(script))["same_output"]
     reference = {"toks": [1, 2], "lps": [-0.1, -0.2]}
     assert same(reference, reference)
@@ -39,9 +36,7 @@ def test_rehearsal_identity_rejects_logprob_drift_or_missing_logprobs():
 def test_rehearsal_can_accept_a_complete_short_eos_without_weakening_default():
     import runpy
 
-    script = (
-        Path(__file__).resolve().parents[2] / "scripts/research/splitinv_rehearsal.py"
-    )
+    script = harness_path("splitinv_rehearsal.py")
     check = runpy.run_path(str(script))["check_reply_len"]
     row = {"finish": "stop", "ct": 68}
     with pytest.raises(RuntimeError):

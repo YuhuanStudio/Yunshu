@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
 import httpx
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/research"))
+from tests.unit.harness_path import use_harness
+
+use_harness()
 import decisions_verify as dv  # noqa: E402
 
 from yunshu_engine.decision_engine import DecisionEngine, DecisionResult  # noqa: E402

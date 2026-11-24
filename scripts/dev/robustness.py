@@ -27,6 +27,9 @@ from pathlib import Path
 
 import httpx
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify.serverlaunch import ServerNotReadyError, wait_ready  # noqa: E402
+
 PORT_MAIN, PORT_FAIL, PORT_SHUT = 18991, 18992, 18993
 RESULTS: list[dict] = []
 LONG_REPS = 6000  # prompt size for the prefill-disconnect probe (~10 tokens each)
@@ -65,17 +68,11 @@ class Server:
         )
 
     def wait_ready(self, timeout=240.0) -> bool:
-        t0 = time.time()
-        while time.time() - t0 < timeout:
-            if self.proc.poll() is not None:
-                return False
-            try:
-                if httpx.get(self.base + "/health/ready", timeout=2).status_code == 200:
-                    return True
-            except httpx.HTTPError:
-                pass
-            time.sleep(0.5)
-        return False
+        try:
+            wait_ready(self.base, self.proc, timeout=timeout, poll=0.5)
+            return True
+        except ServerNotReadyError:
+            return False
 
     def wait_up(self, timeout=60.0) -> bool:
         t0 = time.time()

@@ -1,11 +1,12 @@
 """CPU checks of the expert bench's row generator."""
 
 import importlib.util
-from pathlib import Path
 
 import numpy as np
 
-base = Path(__file__).resolve().parents[2] / "scripts/research"
+from tests.unit.harness_path import harness_path
+
+base = harness_path()
 spec = importlib.util.spec_from_file_location(
     "fnprefill_expert_bench", base / "fnprefill_expert_bench.py"
 )

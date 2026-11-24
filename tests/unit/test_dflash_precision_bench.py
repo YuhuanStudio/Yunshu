@@ -1,15 +1,14 @@
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+
+from tests.unit.harness_path import harness_path
 
 
 @pytest.mark.parametrize("enabled", [False, True])
 @pytest.mark.parametrize("abort", [False, True])
 def test_conv_arm_engages_its_mode_and_restores_upstream(enabled, abort, monkeypatch):
-    monkeypatch.syspath_prepend(
-        str(Path(__file__).resolve().parents[2] / "scripts/research")
-    )
+    monkeypatch.syspath_prepend(str(harness_path()))
     from scripts.research.bench_dflash_precision import run_with_conv
 
     original, raw, compiled = object(), object(), object()

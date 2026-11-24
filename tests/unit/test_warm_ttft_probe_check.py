@@ -1,10 +1,11 @@
 import importlib.util
-import pathlib
 from types import SimpleNamespace
 
 import pytest
 
-_p = pathlib.Path(__file__).resolve().parents[2] / "scripts/research/warm_ttft_probe.py"
+from tests.unit.harness_path import harness_path
+
+_p = harness_path("warm_ttft_probe.py")
 _s = importlib.util.spec_from_file_location("warm_ttft_probe", _p)
 probe = importlib.util.module_from_spec(_s)
 _s.loader.exec_module(probe)

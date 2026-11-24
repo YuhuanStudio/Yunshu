@@ -1,9 +1,10 @@
 """ple_read_bench: imports without MLX and times a call (the real table is only opened in main)."""
 
 import importlib.util
-from pathlib import Path
 
-_PATH = Path(__file__).resolve().parents[2] / "scripts/research/ple_read_bench.py"
+from tests.unit.harness_path import harness_path
+
+_PATH = harness_path("ple_read_bench.py")
 _SPEC = importlib.util.spec_from_file_location("ple_read_bench", _PATH)
 bench = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(bench)

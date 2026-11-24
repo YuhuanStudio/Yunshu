@@ -1,13 +1,12 @@
 """CPU test of the warm-TTFT stage probe's parser and summary (no engine, no GPU)."""
 
 import importlib.util
-from pathlib import Path
 
 import pytest
 
-_PATH = (
-    Path(__file__).resolve().parents[2] / "scripts/research/mlxmain_warm1k_stages.py"
-)
+from tests.unit.harness_path import harness_path
+
+_PATH = harness_path("mlxmain_warm1k_stages.py")
 _spec = importlib.util.spec_from_file_location("mlxmain_warm1k_stages", _PATH)
 probe = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(probe)

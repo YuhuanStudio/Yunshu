@@ -8,10 +8,12 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 
 @pytest.fixture
 def bench():
-    path = Path(__file__).resolve().parents[2] / "scripts/research/anenative_tfbench.py"
+    path = harness_path("anenative_tfbench.py")
     spec = importlib.util.spec_from_file_location("anenative_tfbench", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -98,7 +100,7 @@ def test_rate_only_counts_decode_window_overlap(bench):
 
 
 def test_overlap_parser_and_fail_fast_slice_validation():
-    path = Path(__file__).resolve().parents[2] / "scripts/research/anenative_overlap.py"
+    path = harness_path("anenative_overlap.py")
     spec = importlib.util.spec_from_file_location("anenative_overlap", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -169,7 +171,7 @@ def test_coreml_plan_counts_nested_device_assignments():
 
 
 def test_handoff_parser_rejects_empty_or_unaligned_gpu_slice():
-    path = Path(__file__).resolve().parents[2] / "scripts/research/anenative_handoff.py"
+    path = harness_path("anenative_handoff.py")
     spec = importlib.util.spec_from_file_location("anenative_handoff", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -208,9 +210,7 @@ def test_fault_probe_parser_does_not_load_private_runtime():
 def test_grid_oracle_compares_bits_including_signed_zero():
     import numpy as np
 
-    path = (
-        Path(__file__).resolve().parents[2] / "scripts/research/anenative_grid_probe.py"
-    )
+    path = harness_path("anenative_grid_probe.py")
     spec = importlib.util.spec_from_file_location("anenative_grid_probe", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -253,7 +253,7 @@ def test_warm_interference_requires_equal_hot_cache_and_digest():
 def test_staging_relief_only_releases_unreachable_allocator_memory(monkeypatch):
     from unittest.mock import Mock
 
-    path = Path(__file__).resolve().parents[2] / "scripts/research/anenative_load.py"
+    path = harness_path("anenative_load.py")
     spec = importlib.util.spec_from_file_location("anenative_load_trim", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -337,7 +337,7 @@ def test_warm_summary_requires_live_load_and_complete_equal_arms(tmp_path):
 
 
 def test_tiled_handoff_grid_covers_partial_tiles_without_extra_groups():
-    path = Path(__file__).resolve().parents[2] / "scripts/research/anenative_handoff.py"
+    path = harness_path("anenative_handoff.py")
     spec = importlib.util.spec_from_file_location("anenative_handoff_grid", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

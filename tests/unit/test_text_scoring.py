@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import importlib.util
 import json
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.unit.harness_path import harness_path, use_harness
 from yunshu_engine.model_manager import ModelType, _detect_model_type
 from yunshu_engine.scoring_engine import (
     TextScoringEngine,
@@ -234,7 +234,7 @@ def test_unsupported_head_fails_before_mlx_work(tmp_path):
 
 
 def test_parity_probe_dry_run_and_failure_rule(tmp_path):
-    path = Path(__file__).parents[2] / "scripts/research/rerank_parity.py"
+    path = harness_path("rerank_parity.py")
     spec = importlib.util.spec_from_file_location("rerank_parity", path)
     probe = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(probe)
@@ -278,10 +278,9 @@ def test_vllm_score_aliases_and_raw_logits(head_client):
 
 
 def test_media_route_checks_against_fake_http(head_client):
-    import sys
     from types import SimpleNamespace
 
-    sys.path.insert(0, str(Path(__file__).parents[2] / "scripts/research"))
+    use_harness()
     import route_checks  # noqa: F401 - initializes the shared registry first
     from route_checks_media import _classify_head_served, _rerank_served
 
@@ -309,9 +308,8 @@ def test_entire_probe_on_fake_engine(tmp_path, monkeypatch):
     """Exercise argument-independent probe flow on CPU before any model is loaded."""
     import asyncio
     import math
-    import sys
 
-    sys.path.insert(0, str(Path(__file__).parents[2] / "scripts/research"))
+    use_harness()
     import rerank_parity
     import route_checks  # noqa: F401
 

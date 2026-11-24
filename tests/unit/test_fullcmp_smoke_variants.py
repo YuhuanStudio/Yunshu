@@ -10,14 +10,15 @@ from __future__ import annotations
 import hashlib
 import io
 import json
-import sys
 from collections import defaultdict
 from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import use_harness
+
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts" / "research"))
+use_harness()
 
 import fullcmp_manifest as fm  # noqa: E402
 import fullcmp_run as fr  # noqa: E402
@@ -68,7 +69,9 @@ def test_the_extra_engine_leaves_every_other_rows_bytes_unchanged():
     kept = [dict(r) for r in rows if r["engine"] not in fm.EXTRA_ENGINES]
     for r in kept:
         if r["engine"] == "mlx-vlm-server":
-            r["engine_version"] = "0.7.11"  # the 2026-11-24 in-place re-pin to 0.8.0 is the only change
+            r["engine_version"] = (
+                "0.7.11"  # the 2026-11-24 in-place re-pin to 0.8.0 is the only change
+            )
     data = b"".join(
         (json.dumps(r, sort_keys=True, ensure_ascii=False) + "\n").encode()
         for r in kept

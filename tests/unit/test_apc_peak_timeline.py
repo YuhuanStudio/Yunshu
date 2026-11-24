@@ -5,12 +5,14 @@ import pathlib
 import sys
 import time
 
+from tests.unit.harness_path import harness_path
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 GIB = 1 << 30
 
 
 def _load():
-    path = ROOT / "scripts" / "research" / "apc_peak_timeline.py"
+    path = harness_path() / "apc_peak_timeline.py"
     sys.path.insert(0, str(path.parent))
     spec = importlib.util.spec_from_file_location("apc_peak_timeline_under_test", path)
     mod = importlib.util.module_from_spec(spec)

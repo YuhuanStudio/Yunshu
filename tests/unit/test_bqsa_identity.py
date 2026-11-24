@@ -1,13 +1,14 @@
 """Identity probe rejects unmatched and divergent concurrent requests."""
 
 import importlib.util
-from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 spec = importlib.util.spec_from_file_location(
     "bqsa_identity",
-    Path(__file__).resolve().parents[2] / "scripts/research/bqsa_identity.py",
+    harness_path("bqsa_identity.py"),
 )
 assert spec and spec.loader
 probe = importlib.util.module_from_spec(spec)

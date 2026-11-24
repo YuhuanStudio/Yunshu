@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import importlib.util
-from pathlib import Path
 
 import pytest
+
+from tests.unit.harness_path import harness_path
 
 mx = pytest.importorskip("mlx.core")
 
 spec = importlib.util.spec_from_file_location(
     "generic_row_probe",
-    Path(__file__).resolve().parents[2] / "scripts/research/generic_row_probe.py",
+    harness_path("generic_row_probe.py"),
 )
 probe = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(probe)

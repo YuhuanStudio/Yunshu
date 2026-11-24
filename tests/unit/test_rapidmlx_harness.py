@@ -9,12 +9,14 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
 def load(name):
     spec = importlib.util.spec_from_file_location(
-        name, ROOT / "scripts/research/rapidmlx" / f"{name}.py"
+        name, harness_path("rapidmlx") / f"{name}.py"
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

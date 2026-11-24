@@ -6,11 +6,13 @@ import sys
 
 import pytest
 
+from tests.unit.harness_path import harness_path, use_harness
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
 def _load():
-    path = ROOT / "scripts" / "research" / "memory_ab.py"
+    path = harness_path() / "memory_ab.py"
     sys.path.insert(0, str(path.parent))
     spec = importlib.util.spec_from_file_location("memory_ab_under_test", path)
     mod = importlib.util.module_from_spec(spec)
@@ -72,7 +74,7 @@ def test_arm_env_is_per_arm(monkeypatch, tmp_path):
 
 
 def test_trim_ttft_summary_is_a_per_phase_median():
-    sys.path.insert(0, str(ROOT / "scripts" / "research"))
+    use_harness()
     import trim_ttft
 
     rows = [
@@ -87,7 +89,7 @@ def test_trim_ttft_summary_is_a_per_phase_median():
 def test_apc_clone_probe_parses_arguments():
     import pytest
 
-    sys.path.insert(0, str(ROOT / "scripts" / "research"))
+    use_harness()
     import apc_clone_probe
 
     with pytest.raises(SystemExit) as exc:
@@ -98,7 +100,7 @@ def test_apc_clone_probe_parses_arguments():
 def test_apc_restore_probe_parses_arguments():
     import pytest
 
-    sys.path.insert(0, str(ROOT / "scripts" / "research"))
+    use_harness()
     import apc_restore_probe
 
     with pytest.raises(SystemExit) as exc:
@@ -109,7 +111,7 @@ def test_apc_restore_probe_parses_arguments():
 def test_apc_restore_time_parses_arguments():
     import pytest
 
-    sys.path.insert(0, str(ROOT / "scripts" / "research"))
+    use_harness()
     import apc_restore_time
 
     with pytest.raises(SystemExit) as exc:

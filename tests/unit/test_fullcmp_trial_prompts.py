@@ -9,13 +9,15 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.fixture
 def tb(monkeypatch):
     spec = importlib.util.spec_from_file_location(
-        "tfbench_trials", ROOT / "scripts" / "research" / "tfbench.py"
+        "tfbench_trials", harness_path() / "tfbench.py"
     )
     mod = importlib.util.module_from_spec(spec)
     sys.modules["tfbench_trials"] = mod
@@ -59,7 +61,7 @@ CTX = 8192
 @pytest.fixture
 def real_tb(monkeypatch):
     spec = importlib.util.spec_from_file_location(
-        "tfbench_real", ROOT / "scripts" / "research" / "tfbench.py"
+        "tfbench_real", harness_path() / "tfbench.py"
     )
     mod = importlib.util.module_from_spec(spec)
     sys.modules["tfbench_real"] = mod

@@ -1,9 +1,10 @@
 import importlib.util
-from pathlib import Path
+
+from tests.unit.harness_path import harness_path
 
 spec = importlib.util.spec_from_file_location(
     "q4r_greedy_check",
-    Path(__file__).parents[2] / "scripts/research/q4r_greedy_check.py",
+    harness_path("q4r_greedy_check.py"),
 )
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)

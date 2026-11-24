@@ -5,11 +5,11 @@ import importlib.util
 import sys
 import time
 import types
-from pathlib import Path
 
 from tests.unit import conftest as cf
+from tests.unit.harness_path import harness_path
 
-DRIVER = Path(__file__).resolve().parents[2] / "scripts" / "research" / "fullcmp_run.py"
+DRIVER = harness_path() / "fullcmp_run.py"
 
 
 def _gc_scan():

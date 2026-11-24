@@ -1,9 +1,10 @@
 import importlib.util
-from pathlib import Path
+
+from tests.unit.harness_path import harness_path
 
 spec = importlib.util.spec_from_file_location(
     "lane_small_m_sweep",
-    Path(__file__).parents[2] / "scripts/research/lane_small_m_sweep.py",
+    harness_path("lane_small_m_sweep.py"),
 )
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)

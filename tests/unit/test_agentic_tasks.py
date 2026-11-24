@@ -3,13 +3,12 @@
 import json
 import os
 import sys
-from pathlib import Path
 
 import pytest
 
-sys.path.insert(
-    0, str(Path(__file__).resolve().parents[2] / "scripts" / "research" / "agentic")
-)
+from tests.unit.harness_path import harness_path
+
+sys.path.insert(0, str(harness_path() / "agentic"))
 import run_agentic  # noqa: E402
 import tasks as tasklib  # noqa: E402
 

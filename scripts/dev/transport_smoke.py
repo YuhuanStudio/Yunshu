@@ -27,6 +27,7 @@ import urllib.request
 
 sys.path.insert(0, "python")
 sys.path.insert(0, os.path.dirname(__file__))
+from yunshu_verify.serverlaunch import wait_ready, wait_until  # noqa: E402
 
 FAILS: list[str] = []
 
@@ -52,20 +53,6 @@ def kill9(p: subprocess.Popen) -> None:
     with contextlib.suppress(ProcessLookupError):
         os.killpg(p.pid, signal.SIGKILL)
     p.wait()
-
-
-def wait_ready(check_fn, proc, timeout=420):
-    t0 = time.time()
-    while time.time() - t0 < timeout:
-        if proc.poll() is not None:
-            raise RuntimeError("server exited")
-        try:
-            if check_fn():
-                return
-        except Exception:  # noqa: BLE001
-            pass
-        time.sleep(2)
-    raise TimeoutError("server not ready")
 
 
 async def stream_checks(ws_url: str, http_url: str, model: str, uds: str | None = None):
@@ -278,17 +265,11 @@ async def realtime_checks(base: str, model: str, audio: bool):
             FAILS.append("realtime: " + name)
 
 
-def http_ready(url):
-    return lambda: (
-        urllib.request.urlopen(url + "/health/ready", timeout=3).status == 200
-    )
-
-
 def mode_tcp(a):
     base = f"http://127.0.0.1:{a.port}"
     p = start_server(a.model, ["--port", str(a.port)])
     try:
-        wait_ready(http_ready(base), p)
+        wait_ready(base, p, timeout=420, poll=2)
         model = json.load(urllib.request.urlopen(base + "/v1/models"))["data"][0]["id"]
         print("model id:", model, flush=True)
         asyncio.run(stream_checks(f"ws://127.0.0.1:{a.port}/v1/stream", base, model))
@@ -323,7 +304,7 @@ def mode_uds(a):
             )
             return out.stdout == "200"
 
-        wait_ready(ready, p)
+        wait_until(ready, p, timeout=420, poll=2)
         out = sp.run(
             ["curl", "-s", "--unix-socket", sock, "http://localhost/v1/models"],
             capture_output=True,

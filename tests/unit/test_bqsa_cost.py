@@ -1,13 +1,12 @@
 """Timing cells require an overlapping window and real warm-prefix accounting."""
 
 import importlib.util
-from pathlib import Path
 
 import pytest
 
-spec = importlib.util.spec_from_file_location(
-    "bqsa_cost", Path(__file__).resolve().parents[2] / "scripts/research/bqsa_cost.py"
-)
+from tests.unit.harness_path import harness_path
+
+spec = importlib.util.spec_from_file_location("bqsa_cost", harness_path("bqsa_cost.py"))
 assert spec and spec.loader
 cost = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(cost)

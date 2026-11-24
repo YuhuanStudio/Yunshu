@@ -9,12 +9,13 @@ output, tok/cycle; key=value engines: each key anywhere on the line).
 from __future__ import annotations
 
 import re
-import sys
 from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "research"))
+from tests.unit.harness_path import use_harness
+
+use_harness()
 import fullcmp_engaged as fe  # noqa: E402
 
 # the real wire-1108rest Splash done line of the kind/tool-chat cell

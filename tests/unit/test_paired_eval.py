@@ -3,11 +3,12 @@
 import importlib.util
 import math
 import sys
-from pathlib import Path
 
 import pytest
 
-_p = Path(__file__).resolve().parents[2] / "scripts/research/accuracy/paired_eval.py"
+from tests.unit.harness_path import harness_path
+
+_p = harness_path("accuracy/paired_eval.py")
 _spec = importlib.util.spec_from_file_location("paired_eval", _p)
 pe = importlib.util.module_from_spec(_spec)
 sys.modules["paired_eval"] = pe

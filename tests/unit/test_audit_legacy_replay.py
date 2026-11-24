@@ -2,13 +2,14 @@
 
 import importlib.util
 import json
-from pathlib import Path
 
 import pytest
 
+from tests.unit.harness_path import harness_path
+
 _spec = importlib.util.spec_from_file_location(
     "legacy_audit",
-    Path(__file__).resolve().parents[2] / "scripts/research/audit_legacy_replay.py",
+    harness_path("audit_legacy_replay.py"),
 )
 replay = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(replay)

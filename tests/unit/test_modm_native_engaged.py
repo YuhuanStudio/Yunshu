@@ -1,7 +1,8 @@
 import importlib.util
-from pathlib import Path
 
-_P = Path(__file__).resolve().parents[2] / "scripts/research/modm_native_engaged.py"
+from tests.unit.harness_path import harness_path
+
+_P = harness_path("modm_native_engaged.py")
 _spec = importlib.util.spec_from_file_location("modm_native_engaged", _P)
 mod = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(mod)

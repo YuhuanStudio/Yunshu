@@ -1,11 +1,12 @@
 import importlib.util
 import sys
 import types
-from pathlib import Path
 
 import pytest
 
-RES = Path(__file__).parents[2] / "scripts/research"
+from tests.unit.harness_path import harness_path
+
+RES = harness_path()
 sys.path.insert(0, str(RES))
 
 

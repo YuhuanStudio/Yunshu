@@ -1,12 +1,11 @@
 import importlib.util
 import sys
-from pathlib import Path
+
+from tests.unit.harness_path import harness_path
 
 
 def test_only_server_launch_is_wrapped():
-    path = (
-        Path(__file__).resolve().parents[2] / "scripts/research/turn2prefill_profile.py"
-    )
+    path = harness_path("turn2prefill_profile.py")
     spec = importlib.util.spec_from_file_location("turn2profile", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -23,9 +22,7 @@ def test_only_server_launch_is_wrapped():
 
 
 def test_padding_preserves_aligned_lengths_and_covers_tail():
-    path = (
-        Path(__file__).resolve().parents[2] / "scripts/research/turn2prefill_matmul.py"
-    )
+    path = harness_path("turn2prefill_matmul.py")
     spec = importlib.util.spec_from_file_location("turn2matmul", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -36,9 +33,7 @@ def test_padding_preserves_aligned_lengths_and_covers_tail():
 def test_layer_spans_only_evaluate_active_prompt_components():
     from types import SimpleNamespace
 
-    path = (
-        Path(__file__).resolve().parents[2] / "scripts/research/turn2prefill_profile.py"
-    )
+    path = harness_path("turn2prefill_profile.py")
     spec = importlib.util.spec_from_file_location("turn2profile", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

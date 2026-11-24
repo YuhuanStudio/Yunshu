@@ -7,9 +7,10 @@ import os
 import sqlite3
 from pathlib import Path
 
+from .. import paths
 from .schema import EVENTS, JSON_COLUMNS, SCHEMA_VERSION, STATUSES, TABLES
 
-DEFAULT_ROOT = "/Volumes/P5Plus/yunshu-build/verify-results"
+DEFAULT_ROOT = str(paths.RESULTS)
 ROOT_ENV = "YUNSHU_VERIFY_RESULTS"
 
 

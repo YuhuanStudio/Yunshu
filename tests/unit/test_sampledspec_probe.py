@@ -3,7 +3,6 @@
 import json
 import subprocess
 import sys
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -12,6 +11,8 @@ from scripts.research.sampledspec_speed import (
     validate_row,
     verify_engagement,
 )
+
+from tests.unit.harness_path import harness_path
 
 
 def test_interleaved_order():
@@ -224,7 +225,7 @@ def test_each_sampled_candidate_cell_must_engage_the_keyed_tree():
 
 
 def test_dry_run_never_imports_mlx_or_starts_server(tmp_path):
-    path = Path(__file__).resolve().parents[2] / "scripts/research/sampledspec_speed.py"
+    path = harness_path("sampledspec_speed.py")
     result = subprocess.run(
         [
             sys.executable,

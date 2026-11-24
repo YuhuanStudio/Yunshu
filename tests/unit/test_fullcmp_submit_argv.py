@@ -14,6 +14,8 @@ from pathlib import Path
 import pytest
 from fullcmp_pin_io import stub_pin_io  # noqa: E402
 
+from tests.unit.harness_path import use_harness
+
 
 @pytest.fixture(autouse=True)
 def _pin_io(monkeypatch):
@@ -21,7 +23,7 @@ def _pin_io(monkeypatch):
 
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts" / "research"))
+use_harness()
 sys.path.insert(0, str(ROOT / "scripts" / "dev"))
 
 import bench_engines as be  # noqa: E402
