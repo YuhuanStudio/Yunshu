@@ -21,7 +21,7 @@ route matrix includes Files, Batches, Conversations, compaction and WebSocket de
 | POST | `/v1/evals` | [Local Evals](guides/EVALS.md): definitions, runs, cancellation and output items. |
 | POST | `/v1/realtime/client_secrets` | Ephemeral keys for the Realtime WebSocket; beta session routes are also served. Transcription-only configuration is echoed but not executed; transcription secrets cannot create model responses. |
 | POST | `/v1/completions` | Legacy text completion. |
-| POST | `/v1/responses` | Responses API (+ `GET/POST /v1/responses/{id}`, `/cancel`, `DELETE`). |
+| POST | `/v1/responses` | Responses API (+ `GET /v1/responses/{id}`, `POST /v1/responses/{id}/cancel`, `DELETE /v1/responses/{id}`). |
 | POST | `/v1/embeddings` | Text **and multimodal** embeddings — see [below](#post-v1embeddings-multimodal). |
 | GET | `/v1/models`, `/v1/models/{id}` | List / describe loaded models. |
 | POST | `/v1/audio/transcriptions`, `/v1/audio/translations` | ASR (Whisper / mlx-audio). |
@@ -145,7 +145,8 @@ load on the first image / audio request (about 0.3 / 0.6 GB more), the text towe
 |---|---|---|
 | POST | `/v1/score`, `/v1/pooling`, `/v1/classify` | Similarity / pooled embeddings / zero-shot classification (`classify` is embedding-cosine + softmax, not a trained classifier). |
 | POST | `/v1/ocr` | OCR (GLM-OCR via mlx-vlm). |
-| POST/GET | `/v1/mcp`, `/v1/mcp/sse`, `/v1/mcp/tools` | Model Context Protocol server + client surface. |
+| POST | `/v1/mcp` | Model Context Protocol server (JSON-RPC) + client surface. |
+| GET | `/v1/mcp/sse`, `/v1/mcp/tools` | MCP server-sent events and tool list. |
 
 ## Local model lifecycle and diagnostics
 
