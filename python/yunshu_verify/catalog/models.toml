@@ -144,7 +144,7 @@ engine = "VLM"
 family = "gemma4"
 devices = ["m5"]
 dir = "gemma-4-e4b-it-bf16"
-traits = ["chat", "vision", "gemma4_assistant"]  # config.json carries a vision_config (Gemma4ForConditionalGeneration): images are served, so the !vision cells do not apply
+traits = ["chat", "vision", "gemma4_assistant", "settings_host"]  # settings_host: the generic-layer host of the per-setting engagement cells (F24)  # config.json carries a vision_config (Gemma4ForConditionalGeneration): images are served, so the !vision cells do not apply
 
 [[model]]
 id = "gemma-4-e2b-it-4bit"
@@ -244,8 +244,8 @@ dir = "GLM-5.3-Flash-oQ2e-mtp"
 mem_gb = 115  # ~100 GiB checkpoint: big-model job reservation (--mem-gb 115)
 refequiv_estream = 0.3  # refequiv: pinned resident expert share on both trees (the automatic plan takes the whole budget: 107 GiB planned, OOM-killed under the trace interposer, 11-24)
 refequiv_timeout_min = 150  # every rep is a streamed prefill from the SSD (reads every routed expert): the default 36 min budget does not cover 3 workers x 8 reps
-mem_gb_refequiv = 60  # refequiv reservation: measured A/A peak 53.0 GB (job 1124-073801, 12 reps x 3 workers, serial, resident share 0.3, interposer without buffer retention), ceil(peak + 3)
-traits = ["chat", "vision", "parallel_tools"]
+mem_gb_refequiv = 57  # refequiv reservation: measured A/A peaks 53.0 / 53.6 / 54 GB (jobs 1124-073801, 092854, 182941; serial, resident share 0.3, interposer without buffer retention), ceil(peak + 3)
+traits = ["chat", "vision", "parallel_tools", "expert_stream", "wired_hold"]  # wired_hold: engaged_wired_limit_generation; expert_stream: the engaged_flash_next_wired_and_stream cell proves expert_stream@generic here
 nightly = true
 cand_env = ["YUNSHU_NGRAM_DEFAULT=1"]
 note = "generic layer via the glm5_next arch alias"

@@ -134,3 +134,23 @@ def test_chips_gate_the_cell_to_the_hardware_class(monkeypatch):
     )
     with pytest.raises(ValueError, match="chips"):
         engagement_case.validate(cell(counters=["x"], chips=["m3x"]))
+
+
+def test_expect_status_and_settle_s(monkeypatch):
+    class Refuses(Server):
+        def request(self, method, path, **kw):
+            super().request(method, path, **kw)
+            return Resp(400, {})
+
+    c = cell(counters=["x"])
+    c.params["request"][0]["expect_status"] = 400
+    assert engagement_case.run(c, Ctx(client=Refuses(["x"]), vars={"model": "m"})).evidence["counters"]["x"]["after"] == 1
+    c.params["request"][0].pop("expect_status")
+    with pytest.raises(Fail, match="-> 400"):  # the default stays 200
+        engagement_case.run(c, Ctx(client=Refuses(["x"]), vars={"model": "m"}))
+    slept = []
+    monkeypatch.setattr(engagement_case.time, "sleep", slept.append)
+    run(Server(["x"]), counters=["x"], settle_s=45)
+    assert slept == [45.0]
+    with pytest.raises(ValueError, match="settle_s"):
+        engagement_case.validate(cell(counters=["x"], settle_s=0))

@@ -67,6 +67,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     rp_.add_argument("--cand", default="HEAD")
     rp_.add_argument("--parity", default=str(paths.AUDIT_PARITY))
+    rp_.add_argument("--symbols", action="store_true", help="also require a row (path::qualname, or the whole file) for every function, class or method removed from a surviving python file; a body that reappears in the diff is a move")
     rp_.set_defaults(fn=C.cmd_refactor_parity)
     s = sub.add_parser(
         "migrate-status",

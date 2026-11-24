@@ -56,3 +56,53 @@ def test_deleted_paths_come_from_the_diff_and_renames_are_moves(tmp_path):
     assert rp.check("main", "cand", pf, tmp_path)[0] == []
     with pytest.raises(rp.ParityError, match="not found"):
         rp.check("main", "cand", tmp_path / "nope.tsv", tmp_path)
+
+
+def test_symbol_rows_cover_removed_functions_and_whole_file_rows_cover_symbols():
+    r = rows("python/a.py::Cls.*\tm\tw\te\npython/b.py::f\tm\tw\te\npython/c.py\tm\tw\te\n")
+    gone = ["python/a.py::Cls.x", "python/a.py::other", "python/b.py::f", "python/b.py::g", "python/c.py::h"]
+    assert rp.uncovered(gone, r) == ["python/a.py::other", "python/b.py::g"]
+
+
+def test_removed_symbols_ignore_moves_and_renames(tmp_path):
+    _git(tmp_path, "init", "-q", "-b", "main")
+    _git(tmp_path, "config", "user.email", "t@t")
+    _git(tmp_path, "config", "user.name", "t")
+    (tmp_path / "python").mkdir()
+    (tmp_path / "python/a.py").write_text(
+        "def keep(x):\n    return x + 1\n\ndef dead(x):\n    return x * 99\n\ndef moved(x):\n    return x - 7\n\n"
+        "def old_name(x):\n    return x ** 3\n\nclass C:\n    def m(self):\n        return 1\n    def n(self):\n        return 2\n"
+    )
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-q", "-m", "base")
+    _git(tmp_path, "checkout", "-q", "-b", "cand")
+    (tmp_path / "python/a.py").write_text(
+        "def keep(x):\n    return x + 1\n\ndef new_name(x):\n    return x ** 3\n\nclass C:\n    def m(self):\n        return 1\n"
+    )
+    (tmp_path / "python/b.py").write_text("def moved(x):\n    return x - 7\n")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-q", "-m", "cand")
+    assert rp.removed_symbols("main", "cand", tmp_path) == ["python/a.py::dead", "python/a.py::C.n"]
+    pf = tmp_path / "PARITY.tsv"
+    pf.write_text(HEAD + "python/a.py::dead\tm\tw\te\n")
+    missing, _ = rp.check("main", "cand", pf, tmp_path, symbols=True)
+    assert missing == ["python/a.py::C.n"]
+    assert rp.check("main", "cand", pf, tmp_path)[0] == []  # path level only: nothing deleted
+
+
+def test_cli_symbols_flag_reaches_check(tmp_path, monkeypatch):
+    from yunshu_verify import cli_parser
+
+    seen = {}
+
+    def fake(base, cand, pf, repo, symbols=False):
+        seen["symbols"] = symbols
+        return [], 0
+
+    monkeypatch.setattr(rp, "check", fake)
+    pf = tmp_path / "p.tsv"
+    pf.write_text(HEAD)
+    assert cli_parser.main(["refactor-parity", "--parity", str(pf), "--symbols"]) == 0
+    assert seen == {"symbols": True}
+    assert cli_parser.main(["refactor-parity", "--parity", str(pf)]) == 0
+    assert seen == {"symbols": False}

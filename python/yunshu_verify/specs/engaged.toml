@@ -79,7 +79,7 @@ request = [
 ]
 
 [cell.engaged_spec_under_concurrency]
-covers = ["feature:spec_under_concurrency@generic"]
+covers = ["feature:spec_under_concurrency@batch"]
 level = "L1"
 kind = "engagement_case"
 target = ["server"]
@@ -158,7 +158,7 @@ absolute = true
 request = [{method = "POST", path = "/v1/chat/completions", timeout = 900, json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8, temperature = 0, enable_thinking = false}}]
 
 [cell.engaged_generic_draft_rows]
-covers = ["feature:draft_family_coverage@generic"]
+covers = ["feature:draft_family_coverage@generic", "feature:gemma4_assistant_spec@generic"]
 level = "L1"
 kind = "engagement_case"
 target = ["server"]
@@ -301,3 +301,62 @@ est_s = 60
 counters = ["tree_drafts"]
 # a DFlash row verifies a tree-shaped draft window
 request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Count from one to thirty in words."}], max_tokens = 96, temperature = 0, enable_thinking = false}}]
+
+# F24: the @generic columns are proven on a generic-layer model (a packed Qwen3.5 run says nothing about the generic layer; path_matrix_evidence.py
+# only counts a PASS on a model of the column's family): Gemma-4 e4b carries settings_host beside the 0.8B, and its assistant drives the drafting cells.
+[cell.engaged_generic_spec_features]
+covers = ["feature:penalties_in_spec@generic", "feature:guided_spec@generic", "feature:sampled_spec@generic", "feature:jump_forward@generic"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["gemma4_assistant"]
+tiers = ["release", "bringup"]
+est_s = 120
+env = {YUNSHU_GEMMA4_ASSISTANT = "${models:gemma-4-E4B-it-assistant-bf16}", YUNSHU_JUMP_FORWARD = "1"}  # a generic layer without a head keeps a guide only with jump-forward on (batch_runner._driver_guide)
+counters = ["penalties_in_spec", "sampled_spec", "guided_spec", "jump_forward"]
+# the generic layer drafts a guided row only when it is sampled (keyed: a greedy guided row never drafts there, ngram_ok refuses a guide); its drafting rows (Gemma-4 assistant) carry a presence penalty, a JSON schema, and a sampled (temperature > 0) request
+request = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Count from one to twenty in words."}], max_tokens = 64, temperature = 0, presence_penalty = 1.0, enable_thinking = false, spec_decode = true}},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Give the capital of France as JSON."}], max_tokens = 64, temperature = 0.7, seed = 3, enable_thinking = false, spec_decode = true, response_format = {type = "json_schema", json_schema = {name = "capital", strict = true, schema = {type = "object", properties = {city = {type = "string"}}, required = ["city"], additionalProperties = false}}}}},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Count from one to thirty in words."}], max_tokens = 96, temperature = 0.7, seed = 7, enable_thinking = false, spec_decode = true}},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "What is the weather in Paris?"}], max_tokens = 96, temperature = 0, enable_thinking = false, spec_decode = true, tool_choice = "required", tools = [{type = "function", function = {name = "get_weather", description = "Weather of a city", parameters = {type = "object", properties = {city = {type = "string"}}, required = ["city"]}}}]}},
+]
+
+[cell.engaged_gc_policy]
+covers = ["feature:gc_policy@batch", "feature:gc_policy@generic"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]
+est_s = 20
+counters = ["gc_policy"]
+absolute = true
+# the default policy (defer) freezes the startup heap at load: counted once, before the cell starts
+request = [{method = "GET", path = "/v1/models"}]
+
+[cell.engaged_idle_memory_return]
+covers = ["feature:idle_memory_return@generic", "feature:idle_memory_return@batch"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["settings_host"]
+tiers = ["release", "bringup"]
+est_s = 60
+settle_s = 45
+counters = ["idle_memory_return"]
+# 30 s after the last request the allocator pool and the idle-only holders are released
+request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8, temperature = 0, enable_thinking = false}}]
+
+[cell.engaged_wired_limit_generation]
+covers = ["feature:wired_limit_generation@generic"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["wired_hold"]
+tiers = ["release", "bringup"]
+env = {YUNSHU_ESTREAM_RESIDENT = "0.5"}
+est_s = 300
+counters = ["wired_limit_generation"]
+# a model above half the working set generates under the raised wired limit (batch_runner._hold_wired_limit)
+request = [{method = "POST", path = "/v1/chat/completions", timeout = 900, json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 8, temperature = 0, enable_thinking = false}}]

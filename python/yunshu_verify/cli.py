@@ -125,11 +125,11 @@ def cmd_manifest(a) -> int:
 
 
 def cmd_refactor_parity(a) -> int:
-    """Every code or test path the diff base...cand deletes has a complete PARITY.tsv row (fail closed: exit 1 lists the uncovered paths)."""
+    """Every code or test path the diff base...cand deletes has a complete PARITY.tsv row (fail closed: exit 1 lists the uncovered paths); --symbols also checks removed functions, classes and methods (path::qualname rows)."""
     from . import refactor_parity as rp
 
     try:
-        missing, n = rp.check(a.base, a.cand, Path(a.parity), REPO_ROOT)
+        missing, n = rp.check(a.base, a.cand, Path(a.parity), REPO_ROOT, symbols=getattr(a, "symbols", False))
     except rp.ParityError as exc:
         print(f"refactor-parity: {exc}", file=sys.stderr)
         return 2

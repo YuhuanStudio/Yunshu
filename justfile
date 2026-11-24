@@ -26,9 +26,9 @@ build-python:
 
 test: test-unit
 
-# Parallel like scripts/dev/ci-local: one test file per xdist worker, then the serial-marked tests alone.
+# Parallel like scripts/dev/ci-local: work-stealing xdist workers (the M3 full-suite command), then the serial-marked tests alone.
 test-unit:
-    uv run pytest tests/ -q -n 8 --dist loadfile -m "not serial and not fullcmp_e2e"
+    uv run pytest tests/ -q -n 12 --dist worksteal -m "not serial and not fullcmp_e2e"
     uv run pytest tests/ -q -m serial
 
 test-integration:

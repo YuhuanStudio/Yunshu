@@ -11,7 +11,7 @@ removed optimization leaves its counter flat and fails the cell, naming the coun
     request = [{method = "POST", path = "/v1/chat/completions", json = {...}, headers = {...}}]
 
 ``chips = ["M1", "M2", "M3", "M4"]`` runs the cell only on those Apple chip generations (N/A elsewhere, the chip named): an optimization that
-exists for one hardware class (the pre-NAX chunked SDPA) is proved where it can engage. ``concurrent = true`` sends every request at once; ``absolute = true`` judges the counter's value (a counter bumped at load).
+exists for one hardware class (the pre-NAX chunked SDPA) is proved where it can engage. ``expect_status`` on a request is the status it must answer (default 200: a refusal path counts a 400); ``settle_s`` waits that long after the requests before the counters are read (an idle-time optimization); ``concurrent = true`` sends every request at once; ``absolute = true`` judges the counter's value (a counter bumped at load).
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from __future__ import annotations
 import concurrent.futures
 import re
 import subprocess
+import time
 
 from ..spec import Cell
 from . import Ctx, Fail, Outcome, register
@@ -53,6 +54,10 @@ def validate(cell: Cell) -> None:
         and all(isinstance(c, str) and re.fullmatch(r"M\d", c) for c in p["chips"])
     ):
         raise ValueError('chips is a non-empty list like ["M3"]')
+    if "settle_s" in p and not (isinstance(p["settle_s"], (int, float)) and 0 < p["settle_s"] <= 600):
+        raise ValueError("settle_s is a number of seconds in (0, 600]")
+    if not all(isinstance(r.get("expect_status", 200), int) for r in p["request"]):
+        raise ValueError("expect_status is an integer")
     for key in ("concurrent", "absolute"):
         if key in p and not isinstance(p[key], bool):
             raise ValueError(f"{key} is a boolean")
@@ -110,7 +115,7 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
         if "headers" in r:
             kw["headers"] = _sub(r["headers"], saved)
         resp = ctx.client.request(r["method"], r["path"], **kw)
-        if resp.status_code != 200:
+        if resp.status_code != int(r.get("expect_status", 200)):
             raise Fail(
                 f"{r['method']} {r['path']} -> {resp.status_code}: {resp.text[:200]}"
             )
@@ -122,6 +127,8 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     else:
         for r in p["request"]:
             send(r)
+    if p.get("settle_s"):
+        time.sleep(float(p["settle_s"]))
     after = counters(ctx)
     if p.get(
         "absolute"

@@ -11,7 +11,7 @@ A change is the committed diff against ``--base`` (default: the merge-base with 
   * tests that scan the repository (``rglob`` / ``os.walk`` / ``glob.glob``: guards) run whenever a Python file changed;
   * a change to conftest / pyproject / lock files, or a file nothing refers to that is not documentation, selects the FULL suite (stated).
 The parsed imports are cached per file (mtime, size) under the git directory, so a second query parses only what changed.
-Output is file paths relative to the repository root, one per line (``--list``), or a ready ``pytest -q -n 8`` command (``--run``)."""
+Output is file paths relative to the repository root, one per line (``--list``), or a ready ``pytest -q -n 12 --dist worksteal`` command (``--run``)."""
 
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ BARE_RE = re.compile(
 )  # a path without an extension
 CACHE_VERSION = 3  # bump when the parsed fields change: an old cache entry must not hide a new dependency kind
 PYTEST = (
-    "python -m pytest -q " + "-n 8"
+    "python -m pytest -q " + "-n 12 --dist worksteal"
 )  # the command m3run runs (the M5 never runs xdist: scripts/dev/m3run)
 
 

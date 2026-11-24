@@ -56,7 +56,7 @@ def test_a_streamed_model_is_sized_by_its_pinned_plan_and_runs_serial():
     from yunshu_verify.session import catalog_entry
 
     mem, env = runner.streamed_footprint(catalog_entry("glm-5.3"))
-    assert env == {"YUNSHU_ESTREAM_RESIDENT": "0.3"} and mem == 60.0
+    assert env == {"YUNSHU_ESTREAM_RESIDENT": "0.3"} and mem == 57.0
     assert mem < catalog_entry("glm-5.3")["mem_gb"] and runner.serial_needed(mem)
     # a model with no pinned plan keeps its catalog reservation and gets no env
     assert runner.streamed_footprint({"mem_gb": 46}) == (46.0, {})
@@ -126,6 +126,24 @@ def test_streamed_prefill_ignores_slot_fill_copies_but_not_a_changed_kernel():
     assert "NOT explained" in td.describe(
         td.diff_streamed(one, two, misses=(5, 5)), "prefill"
     )
+
+
+def test_streamed_copy_count_is_judged_against_two_processes_of_the_base_tree():
+    from yunshu_verify.refequiv import trace_diff as td
+
+    def trace(n_copies):
+        return td.parse_dump("\n".join([_line("a")] + [_line("g1_copybfloat16bfloat16")] * n_copies + [_line("b")]))
+
+    # the 11-24 GLM-5.3 A/A: 856 vs 859 copies with equal loads; the cand equals one of the two base processes
+    assert td.diff_streamed(trace(859), trace(856), misses=(42, 42), control=trace(856))["equal"]
+    assert td.diff_streamed(trace(856), trace(859), misses=(42, 42), control=trace(859))["equal"]
+    d = td.diff_streamed(trace(856), trace(950), misses=(42, 42), control=trace(859))  # a copy per layer added: outside both
+    assert not d["equal"] and d["copies_allowed"] == [856, 859] and "outside" in td.describe(d, "prefill")
+    # a different non-copy dispatch is still a difference whatever the copies
+    other = td.parse_dump("\n".join([_line("a"), _line("b2")]))
+    assert not td.diff_streamed(trace(856), other, control=trace(856))["equal"]
+    # no control (a base-cache hit): the per-load rule
+    assert not td.diff_streamed(trace(856), trace(859), misses=(42, 42))["equal"]
 
 
 def test_streams_reads_the_pinned_resident_share():

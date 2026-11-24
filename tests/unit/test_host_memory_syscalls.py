@@ -25,14 +25,20 @@ def test_available_bytes_matches_vm_stat():
             ).stdout
         )
 
-    # the same formula read a moment apart: the syscall value must fall between two vm_stat reads
-    # taken around it (plus slack for pages that move while vm_stat itself runs)
-    before = slow()
-    fast = memory_admission.available_bytes()
-    after = slow()
-    assert fast is not None and before is not None and after is not None
+    # the same formula read a moment apart: the syscall value must fall between two vm_stat reads taken around it (plus slack for pages
+    # that move while vm_stat itself runs). The M3 full run is parallel (-n 12) and the serial marker is not honoured there: other workers
+    # allocate 1+ GiB between the reads, so a read that misses is retried; the formula is wrong only if EVERY attempt misses.
     slack = 2**30
-    assert min(before, after) - slack <= fast <= max(before, after) + slack
+    misses = []
+    for _ in range(5):
+        before = slow()
+        fast = memory_admission.available_bytes()
+        after = slow()
+        assert fast is not None and before is not None and after is not None
+        if min(before, after) - slack <= fast <= max(before, after) + slack:
+            return
+        misses.append((before, fast, after))
+    raise AssertionError(f"available_bytes never fell between two vm_stat reads: {misses}")
 
 
 def test_read_host_does_not_spawn_a_process(monkeypatch):

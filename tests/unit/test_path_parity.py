@@ -338,7 +338,14 @@ def test_new_features_work_on_the_real_traffic_paths():
 # (scripts/dev/path_matrix_evidence.py rebuilds the field). An engaged cell without `run` must be listed here with the reason it has none;
 # the list may only shrink, and a NEW engaged cell without evidence fails.
 UNPROVEN_ENGAGED = frozenset(
-    ["budget_marker_strip@generic", "cancel@generic", "draft_vocab@batch", "draftlm_spec@generic", "empty_prompt_refusal@batch", "empty_prompt_refusal@generic", "expert_stream@generic", "finite_state_publish@batch", "finite_state_publish@generic", "gc_policy@batch", "gc_policy@generic", "gemma4_assistant_spec@generic", "generation_suppress_default@batch", "generation_suppress_default@generic", "grammar_dead_end_isolation@batch", "grammar_dead_end_isolation@generic", "grammar_prewarm@batch", "grammar_prewarm@generic", "guided_spec@generic", "idle_memory_return@generic", "jump_forward@generic", "kv_precision@generic", "lane_linear@batch", "ngram_spec@generic", "penalties_in_spec@generic", "pil_channels_last@generic", "ple_ssd_rows@batch", "ple_ssd_rows@generic", "qwen4_fused_hc@generic", "qwen4_gdn_fused@generic", "ragged_kv@batch", "sampled_spec@generic", "sdpa_chunk_pre_nax@generic", "spec_under_concurrency@batch", "special_token_text@batch", "special_token_text@generic", "split_invariant_prefill@batch", "weight_quant_on_load@generic", "wired_limit_generation@batch", "wired_limit_generation@generic"]
+    """
+draft_vocab@batch lane_linear@batch ragged_kv@batch wired_limit_generation@batch cancel@generic
+ple_ssd_rows@batch ple_ssd_rows@generic qwen4_fused_hc@generic grammar_prewarm@batch grammar_prewarm@generic
+special_token_text@batch special_token_text@generic empty_prompt_refusal@batch empty_prompt_refusal@generic finite_state_publish@batch
+finite_state_publish@generic generation_suppress_default@batch generation_suppress_default@generic grammar_dead_end_isolation@batch grammar_dead_end_isolation@generic
+sdpa_chunk_pre_nax@generic pil_channels_last@generic budget_marker_strip@generic qwen4_gdn_fused@generic ngram_spec@generic
+draftlm_spec@generic split_invariant_prefill@batch
+""".split()
 )
 
 

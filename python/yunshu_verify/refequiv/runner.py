@@ -156,6 +156,7 @@ def compare(
     floor_us: float = 20.0,
     proc_runs: tuple[list[dict], list[dict]] | None = None,
     streamed: bool = False,
+    control_ready: dict | None = None,
 ) -> dict:
     """The whole judgment from the two workers' ready records and their alternating timing runs (pure, unit-tested). ``streamed``: the
     model's experts stream from the SSD, so its prefill trace is compared without the slot-fill copies (``td.diff_streamed``)."""
@@ -169,7 +170,8 @@ def compare(
         if streamed and what == "prefill":
             keys = ("prefill_misses",)
             m = tuple(r.get(keys[0]) for r in (base_ready, cand_ready))
-            traces[what] = td.diff_streamed(*args, misses=None if None in m else m)  # type: ignore[arg-type]
+            ctl = td.parse_dump(control_ready["prefill_trace"]) if control_ready else None
+            traces[what] = td.diff_streamed(*args, misses=None if None in m else m, control=ctl)  # type: ignore[arg-type]
         else:
             traces[what] = diff(*args)
     counts = td.count_diff(base_ready["decode_counts"], cand_ready["decode_counts"])
@@ -508,6 +510,7 @@ def _measure_live(spawn, kw, serial, base_tree, cand_tree, model, mode, ctx, rep
             cand_runs,
             proc_runs=(pa, pb),
             streamed=_streams(base_env, cand_env),
+            control_ready=base2.ready,
         )
         control_check(
             res,
@@ -574,6 +577,7 @@ def _measure_serial(
         runs["cand"],
         proc_runs=(runs["base"], runs["base2"]),
         streamed=_streams(base_env, cand_env),
+        control_ready=ready["base2"],
     )
     control_check(
         res,

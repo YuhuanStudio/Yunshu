@@ -128,7 +128,8 @@ class Probe:
         self.counts: Counter = Counter()
         self.miss_calls = lambda: (
             0
-        )  # expert-stream arena loads so far (set by run(); 0 for a resident model)
+        )  # expert-stream loads that issue copies so far: arena loads + staged stacks with a missing expert (set by run(); 0 for a resident model)
+        self.stack_misses = lambda: 0
         self.host_us: list[float] = []
         self.wall_us: list[float] = []
 
@@ -174,7 +175,7 @@ class Probe:
 
     def _capture(self, name, fn, driver):
         self.mx.synchronize()
-        m0 = self.miss_calls()
+        m0, s0 = self.miss_calls(), self.stack_misses()
         self.cdll.metalrt_cap_begin()
         try:
             out = fn(driver)
@@ -183,7 +184,8 @@ class Probe:
             n = self.cdll.metalrt_cap_end()
         self.captured[f"{name}_misses"] = str(
             self.miss_calls() - m0
-        )  # arena loads inside the window: each one issues its slot-map copy
+        )  # arena loads + staged stacks with a missing expert inside the window: each issues copies
+        self.captured[f"{name}_stack_misses"] = str(self.stack_misses() - s0)
         self.captured[name] = dump(self.cdll)
         self.captured[f"{name}_bytes"] = dump_bytes(self.cdll)
         self.captured[f"{name}_cbs"] = dump_cbs(self.cdll)
@@ -274,7 +276,23 @@ async def run(args) -> int:
     tok = tokenizer_of(engine)
     probe = Probe(mx, cdll)
     probe.prefill_nth = args.prefill_nth
-    probe.miss_calls = lambda: sum(
+    stack_misses = [0]
+    try:  # tool-side, tree-agnostic: a prefill chunk that routes more experts than the slots builds a staged stack, and each stack with a
+        # missing expert copies the rows in (LayerArena.stack never bumps t["miss_calls"]: 11-24 GLM A/A saw 856 vs 859 copies with 0 loads)
+        from yunshu_engine import expert_stream as _es
+
+        _orig_stack = _es.LayerArena.stack
+
+        def _counting_stack(self, distinct, *a, **k):
+            if any(e not in self.slot_of for e in distinct):
+                stack_misses[0] += 1
+            return _orig_stack(self, distinct, *a, **k)
+
+        _es.LayerArena.stack = _counting_stack
+    except (ImportError, AttributeError):
+        pass
+    probe.stack_misses = lambda: stack_misses[0]
+    probe.miss_calls = lambda: stack_misses[0] + sum(
         int(a.t.get("miss_calls", 0))
         for a in (getattr(engine, "_estream_arenas", None) or [])
     )
@@ -337,6 +355,7 @@ async def run(args) -> int:
         "decode_counts": dict(probe.counts),
         "prefill_misses": int(probe.captured.get("prefill_misses", 0)),
         "decode_misses": int(probe.captured.get("decode_misses", 0)),
+        "prefill_stack_misses": int(probe.captured.get("prefill_stack_misses", 0)),
         "pid": os.getpid(),
         "peak_gb": round(mx.get_peak_memory() / 2**30, 2),
         "settings_rows": [

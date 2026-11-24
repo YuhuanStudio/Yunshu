@@ -77,44 +77,56 @@ def diff_traces(base: list[Dispatch], cand: list[Dispatch], context: int = 2) ->
     return res
 
 
-def diff_streamed(base: list[Dispatch], cand: list[Dispatch], misses: tuple[int, int] | None = None) -> dict:
-    """``diff_traces`` for a PREFILL under expert streaming. Which routed experts are resident when a layer runs (and so how many
-    slot-fill copies the prefill issues, and which binding table or barrier the kernel after one inherits) depends on read timing:
-    two runs of the SAME tree differ by a copy (11-24 GLM-5.3 A/A: 13885 vs 13886 dispatches, the extra one g1_copy). The copies
-    are dropped from both sides and the rest is compared on name, grid, threadgroup and kind in order; binding counts and barrier
-    flags are not compared at all in this mode (the dispatch after a copy inherits another encoder state). PROVISIONAL (one A/A sample):
-    a refactor that adds a copy per layer would pass; the follow-up is to count arena fills in the capture window and require
-    copy delta == fill delta. ``ignored`` reports what was dropped."""
+def diff_streamed(
+    base: list[Dispatch],
+    cand: list[Dispatch],
+    misses: tuple[int, int] | None = None,
+    control: list[Dispatch] | None = None,
+) -> dict:
+    """``diff_traces`` for a PREFILL under expert streaming. Two processes of the SAME tree differ in the number of ``g1_copy`` dispatches
+    (11-24 GLM-5.3 A/A twice: 856 vs 859, then 859 vs 856, with the arena loads and staged stacks EQUAL on both sides: the extra copies are
+    three ``g1_copy`` of a 261x128 slice, not slot fills, so no load counter explains them). The copies are dropped from both sides and the
+    rest is compared on name, grid, threadgroup and kind in order; binding counts and barrier flags are not compared in this mode (the
+    dispatch after a copy inherits another encoder state).
+
+    The copy COUNT is judged against what two processes of the base tree did: with ``control`` (the second base process) the candidate's
+    count must equal the base's or the control's (the observed binary variation; a refactor that adds a copy per layer, ~78 more, lands
+    outside both). Without a control (a base-cache hit) the old per-load rule applies: copies per arena load / staged stack equal on both
+    sides, and a copy with no load behind it is a difference. ``ignored`` reports what was dropped."""
+
+    def is_copy(d: Dispatch) -> bool:
+        return d.name.startswith("g1_copy")
 
     def keep(t: list[Dispatch]) -> list[Dispatch]:
-        return [
-            d._replace(barrier=0, binds=0)
-            for d in t
-            if not d.name.startswith("g1_copy")
-        ]
+        return [d._replace(barrier=0, binds=0) for d in t if not is_copy(d)]
 
     res = diff_traces(keep(base), keep(cand))
-    res["ignored"] = {
-        "base": sum(d.name.startswith("g1_copy") for d in base),
-        "cand": sum(d.name.startswith("g1_copy") for d in cand),
-    }
-    # the dropped copies must be explained by arena loads: copies per load is the same on both sides (an added copy per layer changes it)
-    cb, cc = res["ignored"]["base"], res["ignored"]["cand"]
-    if misses is None:
-        res["copies_explained"] = None  # an old worker record without the arena load count: nothing proves the copies
-        res["equal"] = False
+    cb, cc = sum(map(is_copy, base)), sum(map(is_copy, cand))
+    res["ignored"] = {"base": cb, "cand": cc}
+    if control is not None:
+        allowed = sorted({cb, sum(map(is_copy, control))})
+        res["copies_allowed"] = allowed
+        ok = cc in allowed
+        res["copies_explained"] = ok
+        if misses is not None:
+            res["misses"] = {"base": misses[0], "cand": misses[1]}
+    elif misses is None:
+        res["copies_explained"] = None  # an old worker record without the load count and no control: nothing proves the copies
+        ok = False
     else:
         mb, mc = misses
-        ok = cb * mc == cc * mb and (mb > 0 or cb == 0) and (mc > 0 or cc == 0)  # a copy with no arena load behind it is never explained
+        ok = cb * mc == cc * mb and (mb > 0 or cb == 0) and (mc > 0 or cc == 0)  # a copy with no load behind it is never explained
         res["copies_explained"] = ok
         res["misses"] = {"base": mb, "cand": mc}
-        if not ok:
-            res["equal"] = False
+    if not ok:
+        res["equal"] = False
     return res
 
 
 def describe(d: dict, label: str) -> str:
     if d.get("copies_explained") is False or (d.get("ignored") and d.get("copies_explained") is None):
+        if d.get("copies_allowed"):
+            return f"{label}: g1_copy count {d['ignored']['cand']} is outside what two processes of the base tree did {d['copies_allowed']}: a copy was added or removed"
         return f"{label}: slot-fill copies NOT explained by arena loads (copies {d.get('ignored')}, loads {d.get('misses')}): a copy was added or removed"
     if d["equal"]:
         ign = d.get("ignored")
