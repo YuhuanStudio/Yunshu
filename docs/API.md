@@ -19,7 +19,7 @@ route matrix includes Files, Batches, Conversations, compaction and WebSocket de
 | POST | `/v1/chat/completions` | Chat. Tool-calling, JSON-schema/grammar (`response_format`), streaming, `logprobs`. Plus extras: `top_n_sigma`, `min_p`, `xtc_probability`/`xtc_threshold`, `spec_decode`. |
 | GET/POST/DELETE | `/v1/chat/completions/{id}` | Retrieve, update metadata or delete a completion created with `store: true`; list at `GET /v1/chat/completions`, input messages at `GET /v1/chat/completions/{id}/messages`. |
 | POST | `/v1/evals` | [Local Evals](guides/EVALS.md): definitions, runs, cancellation and output items. |
-| POST | `/v1/realtime/client_secrets` | Ephemeral keys for the Realtime WebSocket; beta session routes are also served. Transcription-only configuration is echoed but not executed; transcription secrets cannot create model responses. |
+| POST | `/v1/realtime/client_secrets` | Ephemeral keys for the Realtime WebSocket; beta session routes are also served. `audio.input.transcription` (`{"model", "language"}`) is honoured: its `model` picks which loaded ASR engine transcribes committed audio (else the first one) and `language` is passed to engines that take a hint; native Omni realtime delivers the Thinker's transcript later as `conversation.item.input_audio_transcription.completed`. Transcription secrets (`?intent=transcription`) transcribe and never create model responses. |
 | POST | `/v1/completions` | Legacy text completion. |
 | POST | `/v1/responses` | Responses API (+ `GET /v1/responses/{id}`, `POST /v1/responses/{id}/cancel`, `DELETE /v1/responses/{id}`). |
 | POST | `/v1/embeddings` | Text **and multimodal** embeddings — see [below](#post-v1embeddings-multimodal). |
@@ -56,7 +56,8 @@ Streams Qwen3-Omni Thinker text + Talker audio as Server-Sent Events. Uses a ser
   "text": "Say hello in one sentence.",  // text turn / system instruction
   "speaker": "Ethan",                     // optional; unknown speaker → 400 with the valid list
   "image_path": "scene.png",              // optional image input: local path, data: URI, or http(s) URL
-  "audio_path": "question.wav"            // optional native speech-IN: local path, data: URI, or http(s) URL
+  "audio_path": "question.wav",           // optional native speech-IN: local path, data: URI, or http(s) URL
+  "video_path": "clip.mp4"                // optional video input (Qwen3-Omni), same forms
 }
 ```
 

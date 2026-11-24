@@ -329,7 +329,7 @@ async def test_omni_local_media_paths_are_confined(kind, tmp_path, monkeypatch):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("tools", [["x"], [{"name": 3}], "x"])
 async def test_mcp_connector_refuses_a_malformed_tool_list(tools):
-    from yunshu_gateway.server_tools.mcp_connector import McpConnection, McpError
+    from yunshu_engine.mcp_connection import McpConnection, McpError
 
     conn = McpConnection.__new__(McpConnection)
 

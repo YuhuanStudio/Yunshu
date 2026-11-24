@@ -47,11 +47,11 @@ Yunshu 提供 OpenAI Realtime 協定：一條長連線的 WebSocket（或 WebRTC
 | `tools`、`tool_choice` | 函式工具；`tool_choice` 為 `auto`、`none`、`required` 或指定函式。 | 支援 |
 | `max_output_tokens`（`max_response_output_tokens`） | 整數。 | 支援 |
 | `temperature` | 取樣溫度，預設 0.7。 | 支援 |
-| `audio.input.transcription` | 使用哪個 ASR 模型取決於目前載入的 ASR 引擎，這個欄位不會用來挑選。 | 接受但忽略 |
+| `audio.input.transcription` | `{"model", "language"}`。`model` 指定由哪個已載入的 ASR 引擎轉寫提交的音訊（未指定則用第一個已載入的）；`language` 會傳給支援語言提示的引擎。原生 Omni 即時會話由聽到音訊的 Thinker 寫出文字，轉寫以 `conversation.item.input_audio_transcription.completed`（或 `.failed`）送達。 | 支援 |
 | `top_p`、`top_k`、`min_p`、`repetition_penalty`、`frequency_penalty`、`presence_penalty`、`logit_bias`、`seed`、`enable_thinking` | Yunshu 的取樣擴充，會直接傳遞。 | 擴充 |
 | `tracing`、`include`、`type` | 忽略。 | 接受但忽略 |
 
-server VAD 的預設值為 `threshold` 0.5、`prefix_padding_ms` 300、`silence_duration_ms` 500，以及 120 ms 持續說話才算插話的門檻（`barge_in_min_ms`，GA session 中不會顯示）。可用 `YUNSHU_REALTIME_VAD_THRESHOLD`、`YUNSHU_REALTIME_PREFIX_PADDING_MS`、`YUNSHU_REALTIME_SILENCE_MS`、`YUNSHU_REALTIME_BARGE_IN_MS` 在伺服器端統一調整。`YUNSHU_REALTIME_VAD=silero` 會把預設的能量式偵測改為 Silero VAD（模型由 `YUNSHU_REALTIME_VAD_MODEL` 指定）。`turn_detection.type` 為 `semantic_vad` 時會以 `server_vad` 處理；`eagerness`、`create_response`、`interrupt_response` 會被忽略（偵測到回合結束後一律建立回應，說話會打斷正在播放的回應）。
+server VAD 的預設值為 `threshold` 0.5、`prefix_padding_ms` 300、`silence_duration_ms` 500，以及 120 ms 持續說話才算插話的門檻（`barge_in_min_ms`，GA session 中不會顯示）。可用 `YUNSHU_REALTIME_VAD_THRESHOLD`、`YUNSHU_REALTIME_PREFIX_PADDING_MS`、`YUNSHU_REALTIME_SILENCE_MS`、`YUNSHU_REALTIME_BARGE_IN_MS` 在伺服器端統一調整。`YUNSHU_REALTIME_VAD=silero` 會把預設的能量式偵測改為 Silero VAD（模型由 `YUNSHU_REALTIME_VAD_MODEL` 指定）。`turn_detection.type` 為 `semantic_vad` 時會以 `server_vad` 處理；`eagerness` 會被忽略。`create_response: false` 仍會提交並轉寫該回合但不回應，`interrupt_response: false` 則讓說話不再打斷正在播放的回應（兩者都會如實回顯，預設皆為 `true`）。
 
 某個欄位的值不合法（例如不認得的音訊格式）時會被默默略過並保留原值；`session.updated` 事件會顯示實際生效的 session。
 

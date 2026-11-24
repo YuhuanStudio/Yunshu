@@ -8,7 +8,8 @@ import time
 from pathlib import Path
 from typing import Any
 
-from yunshu_engine.model_manager import ModelType, _detect_model_type, model_kind
+from yunshu_engine.model_discovery import model_type_of
+from yunshu_engine.model_manager import ModelType, model_kind
 from yunshu_engine.request_tracker import get_request_tracker
 from yunshu_engine.units import put_gb
 
@@ -109,7 +110,7 @@ def _models() -> list[dict[str, Any]]:
                 "model": get_display_model_id() or getattr(engine, "model_name", None),
                 "unload_in_flight_policy": "unsupported",
                 "kind": model_kind(
-                    _detect_model_type(path)
+                    model_type_of(path)
                     if (path := getattr(engine, "_model_path", None))
                     else ModelType.LLM,
                     engine,

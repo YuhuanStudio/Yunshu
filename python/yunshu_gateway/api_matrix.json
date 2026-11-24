@@ -4298,7 +4298,7 @@
      ]
     }
    },
-   "module": "python/yunshu_gateway/server_tools/mcp_connector.py",
+   "module": "python/yunshu_engine/mcp_connection.py",
    "server_tool": "mcp"
   },
   "server_code_execution": {

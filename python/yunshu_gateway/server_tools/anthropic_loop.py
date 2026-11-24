@@ -31,9 +31,9 @@ from typing import Any
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from yunshu_engine import settings
+from yunshu_engine.mcp_connection import McpError
 
-from ..routers.responses import _is_admin
-from .mcp_connector import McpError
+from ..auth_guard import is_admin as _is_admin
 from .runtime import (
     CODE_BASH_DESC,
     CODE_BASH_SCHEMA,
@@ -233,7 +233,7 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
     s.rt = ServerToolRuntime(s.defs)
     s.rt.ptc_tools = ptc_tools
     if request is not None:
-        from ..routers.responses import _resolve_owner
+        from ..auth_guard import resolve_owner as _resolve_owner
 
         s.rt.owner = _resolve_owner(request)
         s.admin = _is_admin(request)

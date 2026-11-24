@@ -24,8 +24,8 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from yunshu_engine import settings
+from yunshu_engine.mcp_connection import McpConnection, McpError, McpTool
 
-from .mcp_connector import McpConnection, McpError, McpTool
 from .search import MAX_QUERY_LEN, SETUP_HINT, SearchError, SearchResult, run_search
 from .webfetch import FetchError, FetchResult, fetch_url
 

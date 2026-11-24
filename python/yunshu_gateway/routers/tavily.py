@@ -37,7 +37,10 @@ _caller_auth: ContextVar[dict[str, str] | None] = ContextVar(
 def _internal_headers() -> dict[str, str]:
     caller = _caller_auth.get()
     if caller:
-        return dict(caller)
+        # the outer request holds the key's concurrency slot: the nested call is admitted and accounted, not refused
+        from ..security.principal import INTERNAL_HEADER, INTERNAL_SECRET
+
+        return {**caller, INTERNAL_HEADER: INTERNAL_SECRET}
     token = settings.get("YUNSHU_AUTH_TOKEN")
     return {"Authorization": "Bearer " + token} if token else {}
 

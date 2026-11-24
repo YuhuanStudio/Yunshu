@@ -135,6 +135,35 @@ TABLE: dict[str, Any] = {
 }
 
 
+# ModelType.name -> the kind a model card reports (/v1/models, OpenRouter / Ollama / Anthropic views)
+CARD_KIND_FOR_TYPE: dict[str, str] = {
+    "LLM": "chat",
+    "VLM": "vlm",
+    "TTS": "tts",
+    "ASR": "asr",
+    "IMAGE_GEN": "image",
+    "OCR": "ocr",
+    "STS": "sts",
+    "VIDEO": "video",
+    "EMBEDDING": "embedding",
+    "RERANKER": "reranker",
+    "CLASSIFIER": "classifier",
+    "DECISION": "decision",
+}
+
+# ModelType.name -> the directory-scan label (model_discovery); a type with no row is "llm"
+DISCOVERY_KIND_FOR_TYPE: dict[str, str] = {
+    "LLM": "llm",
+    "VLM": "vlm",
+    "TTS": "audio_tts",
+    "ASR": "audio_stt",
+    "IMAGE_GEN": "image_gen",
+    "OCR": "ocr",
+    "STS": "sts",
+    "VIDEO": "video",
+}
+
+
 def remap(model_type: str) -> str:
     """The name mlx-lm / mlx-vlm import for ``model_type`` (itself when it is not remapped)."""
     return MODEL_TYPE_REMAP.get(model_type, model_type)

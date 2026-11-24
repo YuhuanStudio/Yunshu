@@ -184,6 +184,7 @@ curl -X DELETE http://localhost:8000/v1/requests/job-7             # cancel it
 | `thinker_max_new_tokens` | integer | 否 | 0 到 512。 |
 | `image_path` | string | 否 | 圖片輸入：伺服器上的檔案路徑、`data:` URI（base64）或 http(s) URL。 |
 | `audio_path` | string | 否 | 音訊輸入，形式同上。 |
+| `video_path` | string | 否 | 影片輸入（Qwen3-Omni），形式同上。 |
 
 內嵌與下載的媒體上限為 64 MiB（`413`）。回應為 `text/event-stream`：
 

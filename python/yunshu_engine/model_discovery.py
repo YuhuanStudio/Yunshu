@@ -33,31 +33,24 @@ class DiscoveredModel:
 
 def detect_model_type(model_path: Path) -> ModelType:
     """Detect model type using model_manager's dynamic detection."""
-    from .model_manager import ModelType as MT
+    from .arch.formats import engine_kind
+
+    return engine_kind.DISCOVERY_KIND_FOR_TYPE.get(
+        model_type_of(model_path).name, "llm"
+    )
+
+
+def model_type_of(model_path: str | Path):  # -> model_manager.ModelType
+    """The server's own detection as the ``ModelType`` enum (the one classification every caller shares)."""
     from .model_manager import _detect_model_type
 
-    detected = _detect_model_type(str(model_path))
-
-    # Map internal ModelType enum to string literal
-    type_map = {
-        MT.LLM: "llm",
-        MT.VLM: "vlm",
-        MT.TTS: "audio_tts",
-        MT.ASR: "audio_stt",
-        MT.IMAGE_GEN: "image_gen",
-        MT.OCR: "ocr",
-        MT.STS: "sts",
-        MT.VIDEO: "video",
-    }
-    return type_map.get(detected, "llm")
+    return _detect_model_type(str(model_path))
 
 
 def model_type_name(model_path: Path) -> str:
     """The server's own detection as a ModelType name ("LLM", "VLM", ...), "UNKNOWN" when it fails on an odd folder."""
-    from .model_manager import _detect_model_type
-
     try:
-        return _detect_model_type(str(model_path)).name
+        return model_type_of(model_path).name
     except Exception:  # noqa: BLE001 - listing must not fail on one odd folder
         logger.debug("type detection failed for %s", model_path, exc_info=True)
         return "UNKNOWN"

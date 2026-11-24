@@ -26,6 +26,7 @@ import logging
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
+from yunshu_common.token_compare import tokens_equal
 from yunshu_engine import settings
 from yunshu_gateway.error_envelope import ANTHROPIC_PATHS, format_error_response
 from yunshu_gateway.local_operator import local_console_route
@@ -40,7 +41,6 @@ from yunshu_gateway.security.principal import (
     AuthFailureError,
     QuotaExceededError,
 )
-from yunshu_common.token_compare import tokens_equal
 
 logger = logging.getLogger(__name__)
 

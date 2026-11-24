@@ -9,7 +9,7 @@ verification status per route: [API surface](API_SURFACE.md). Request shapes: [A
 | Capability | Route | Extra | Notes |
 |---|---|---|---|
 | Images, audio and video as chat input | `/v1/chat/completions`, `/v1/responses`, `/v1/messages` | none (mlx-vlm models) | media enters the prefix-cache key |
-| Qwen3-Omni speech-to-speech | `POST /v1/omni/speech/stream`, [example](../../examples/talk.py) | `omni` | text and audio out |
+| Qwen3-Omni speech-to-speech | `POST /v1/omni/speech/stream`, [example](../../examples/talk.py) | `omni` | text and audio out; optional `image_path`, `audio_path`, `video_path` input |
 | Realtime voice | `WS /v1/realtime` (`/realtime`) | `audio` | server VAD, barge-in, native omni speech or an ASR, LLM, TTS cascade; ephemeral keys via `POST /v1/realtime/client_secrets`; optional WebRTC (`yunshu[webrtc]`) |
 | Speech to text | `/v1/audio/transcriptions`, `/v1/audio/translations` | `audio` | translation needs a Whisper model |
 | Text to speech | `/v1/audio/speech`, `GET /v1/audio/voices` | `audio` | local voice enrollment from audio samples for reference-audio models |

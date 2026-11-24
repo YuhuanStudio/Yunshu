@@ -9,9 +9,10 @@ import httpx
 import pytest
 
 from tests.support.server_tools_helpers import FakeMcpHttp, FakeSearch
+from yunshu_engine import mcp_connection as mcp_connector
 from yunshu_engine import netguard
-from yunshu_gateway.server_tools import mcp_connector, search, webfetch
-from yunshu_gateway.server_tools.mcp_connector import McpConnection, McpError
+from yunshu_engine.mcp_connection import McpConnection, McpError
+from yunshu_gateway.server_tools import search, webfetch
 from yunshu_gateway.server_tools.runtime import ServerToolDef, ServerToolRuntime
 
 # ── SSRF guard ────────────────────────────────────────────────────────────────

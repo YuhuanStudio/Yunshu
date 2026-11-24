@@ -118,3 +118,62 @@ async def test_a_failed_tool_call_is_an_error_not_an_empty_result():
     assert (
         await conn._send_request("tools/list", {}) is None
     )  # discovery stays best-effort
+
+
+@pytest.mark.asyncio
+async def test_http_servers_use_the_one_connection_class(monkeypatch):
+    """The engine's HTTP transport is mcp_connection.McpConnection (private addresses allowed for configured servers)."""
+    from types import SimpleNamespace
+
+    from yunshu_engine import mcp_connection
+    from yunshu_engine.mcp_client import (
+        MCPCallError,
+        MCPServerConfig,
+        MCPServerConnection,
+    )
+
+    made = {}
+
+    class Fake:
+        def __init__(self, url, *, headers=None, allow_private=None, **kw):
+            made.update(url=url, headers=headers, allow_private=allow_private)
+            self.closed = False
+
+        async def connect(self):
+            pass
+
+        async def list_tools(self):
+            return [mcp_connection.McpTool("echo", "says it", {"type": "object"})]
+
+        async def call_tool(self, name, arguments):
+            if name == "boom":
+                raise mcp_connection.McpError("tool failed")
+            return SimpleNamespace(
+                raw={"content": [{"type": "text", "text": arguments["x"]}]}
+            )
+
+        async def close(self):
+            self.closed = True
+
+    monkeypatch.setattr(mcp_connection, "McpConnection", Fake)
+    conn = MCPServerConnection(
+        MCPServerConfig(
+            "h",
+            transport="streamable_http",
+            url="http://127.0.0.1:9/mcp",
+            headers={"X": "1"},
+        )
+    )
+    assert await conn.connect()
+    assert made == {
+        "url": "http://127.0.0.1:9/mcp",
+        "headers": {"X": "1"},
+        "allow_private": True,
+    }
+    assert [t.name for t in conn.tools] == ["echo"]
+    assert (await conn.call_tool("echo", {"x": "hi"}))["content"][0]["text"] == "hi"
+    with pytest.raises(MCPCallError, match="tool failed"):
+        await conn.call_tool("boom", {})
+    http = conn._http
+    await conn.disconnect()
+    assert http.closed and conn._http is None

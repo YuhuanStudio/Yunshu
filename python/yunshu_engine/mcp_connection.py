@@ -6,8 +6,9 @@ over streamable HTTP (a POST per JSON-RPC message; the reply is JSON or an SSE s
 ``Mcp-Session-Id`` is echoed) and falls back to the older HTTP+SSE transport (GET the stream, read
 the ``endpoint`` event, POST there, replies arrive on the stream). Every call has a timeout.
 
-This is separate from ``yunshu_engine.mcp_client`` (a startup-configured pool of stdio/HTTP servers
-for the engine's own tool use): connector servers are named by the API request itself.
+``yunshu_engine.mcp_client`` (the startup-configured pool of stdio / HTTP servers for the engine's own tool
+use) speaks HTTP through this same class; only its stdio transport lives there. Connector servers are named by
+the API request itself, so they are SSRF-pinned by default; configured servers set ``allow_private``.
 """
 
 from __future__ import annotations

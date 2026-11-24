@@ -14,7 +14,7 @@ Speech, ASR, TTS, image generation and OCR are supported capabilities, not the t
 | Capability | Route | Extra | Notes |
 |---|---|---|---|
 | Images, audio and video as chat input | `/v1/chat/completions`, `/v1/responses`, `/v1/messages` | none (mlx-vlm models) | media enters the prefix-cache key |
-| Qwen3-Omni speech to speech | `POST /v1/omni/speech/stream` | `omni` | text and audio out; `examples/talk.py` |
+| Qwen3-Omni speech to speech | `POST /v1/omni/speech/stream` | `omni` | text and audio out; optional `image_path`, `audio_path` and `video_path` input; `examples/talk.py` |
 | Realtime voice | `WS /v1/realtime` (and `/realtime`) | `audio` | server VAD, barge-in, native omni speech or an ASR, LLM, TTS cascade. See [Realtime](/docs/api/realtime) |
 | Speech to text | `/v1/audio/transcriptions`, `/v1/audio/translations` | `audio` | translation needs a Whisper model. See [Audio](/docs/api/audio) |
 | Text to speech | `/v1/audio/speech`, `GET /v1/audio/voices` | `audio` | local voice enrollment from audio samples for reference-audio models |

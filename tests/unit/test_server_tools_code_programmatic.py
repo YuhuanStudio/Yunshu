@@ -560,7 +560,7 @@ def test_drop_programmatic_calls_is_identity_without_them():
 
 
 def test_container_belongs_to_the_key_that_made_it(env, monkeypatch):
-    from yunshu_gateway.routers import responses as rr
+    from yunshu_gateway import auth_guard
     from yunshu_gateway.server_tools import anthropic_loop as al
 
     c, _ = env(
@@ -570,14 +570,14 @@ def test_container_belongs_to_the_key_that_made_it(env, monkeypatch):
             ([text("hi")], "end_turn"),
         ]
     )
-    monkeypatch.setattr(rr, "_resolve_owner", lambda r: "alice")
+    monkeypatch.setattr(auth_guard, "resolve_owner", lambda r: "alice")
     monkeypatch.setattr(al, "_is_admin", lambda r: False)
     m = c.post("/v1/messages", json=body(V["0120"])).json()
     cid = m["container"]["id"]
-    monkeypatch.setattr(rr, "_resolve_owner", lambda r: "bob")
+    monkeypatch.setattr(auth_guard, "resolve_owner", lambda r: "bob")
     r = c.post("/v1/messages", json=body(V["0120"], container=cid))
     assert r.status_code == 400 and "not found" in r.json()["error"]["message"]
-    monkeypatch.setattr(rr, "_resolve_owner", lambda r: "alice")
+    monkeypatch.setattr(auth_guard, "resolve_owner", lambda r: "alice")
     assert (
         c.post("/v1/messages", json=body(V["0120"], container=cid)).status_code == 200
     )

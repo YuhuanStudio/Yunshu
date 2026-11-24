@@ -32,22 +32,6 @@ logger = logging.getLogger(__name__)
 # also the cap applied when a request omits max_tokens (yunshu_engine.output_limits).
 from .output_limits import MODEL_MAX_OUTPUT_TOKENS as API_MAX_OUTPUT_TOKENS
 
-# card kind -> ModelType.name
-_KIND_FOR_TYPE = {
-    "LLM": "chat",
-    "VLM": "vlm",
-    "TTS": "tts",
-    "ASR": "asr",
-    "IMAGE_GEN": "image",
-    "OCR": "ocr",
-    "STS": "sts",
-    "VIDEO": "video",
-    "EMBEDDING": "embedding",
-    "RERANKER": "reranker",
-    "CLASSIFIER": "classifier",
-    "DECISION": "decision",
-}
-
 # Sampling / control parameters accepted by the chat routes (names are ChatRequest fields;
 # OpenRouter's ``supported_parameters`` uses the same vocabulary).
 TEXT_PARAMETERS = [
@@ -466,12 +450,12 @@ class ModelCard:
 def _kind_for(model_path: Path, config: dict, model_type_name: str | None) -> str:
     if model_type_name is None:
         try:
-            from .model_manager import _detect_model_type
+            from .model_discovery import model_type_of
 
-            model_type_name = _detect_model_type(str(model_path)).name
+            model_type_name = model_type_of(model_path).name
         except Exception:
             model_type_name = "LLM"
-    kind = _KIND_FOR_TYPE.get(model_type_name, "chat")
+    kind = engine_kind.CARD_KIND_FOR_TYPE.get(model_type_name, "chat")
     if (
         kind == "classifier"
         and config.get("num_labels", len(config.get("id2label", {})) or 2) == 1

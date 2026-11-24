@@ -70,6 +70,7 @@ class MCPServerConnection:
         self.tools: list[MCPTool] = []
         self._connected = False
         self._process: asyncio.subprocess.Process | None = None
+        self._http: Any = None  # the mcp_connection.McpConnection of an HTTP server
         # A single stdin/stdout pair is shared by every concurrent caller. Without
         # serialization, two coroutines interleave writes into stdin (corrupting the framed
         # JSON-RPC) and race readline() on stdout (one consumes the other's response → the
@@ -113,10 +114,38 @@ class MCPServerConnection:
             return False
 
     async def _connect_http(self) -> bool:
-        """Connect to an HTTP-based MCP server."""
-        self._connected = True
-        await self._initialize()
-        await self._discover_tools()
+        """Connect to an HTTP MCP server through the one protocol implementation (``mcp_connection``: streamable HTTP
+        with the legacy SSE fallback, session id, size and time limits). Servers named in the operator's own
+        configuration may be on this machine or the LAN, so private addresses are allowed."""
+        from .mcp_connection import McpConnection, McpError
+
+        if not self.config.url:
+            return False
+        conn = McpConnection(
+            self.config.url, headers=dict(self.config.headers or {}), allow_private=True
+        )
+        try:
+            await conn.connect()
+            self._http = conn
+            self._connected = True
+            for t in await conn.list_tools():
+                self.tools.append(
+                    MCPTool(
+                        name=t.name,
+                        description=t.description,
+                        input_schema=t.input_schema,
+                        server_id=self.config.server_id,
+                    )
+                )
+        except (McpError, OSError) as e:
+            logger.error(
+                "Failed to connect to MCP server %s: %s", self.config.server_id, e
+            )
+            await self.disconnect()
+            return False
+        logger.info(
+            "Discovered %d tools from %s", len(self.tools), self.config.server_id
+        )
         return True
 
     async def _initialize(self) -> None:
@@ -166,14 +195,18 @@ class MCPServerConnection:
             )
 
     async def call_tool(self, tool_name: str, arguments: dict) -> Any:
-        """Execute a tool call on this server."""
+        """Execute a tool call on this server; the JSON-RPC ``result``. A failure is an ``MCPCallError``."""
+        if self._http is not None:
+            from .mcp_connection import McpError
+
+            try:
+                return (await self._http.call_tool(tool_name, arguments)).raw
+            except McpError as e:
+                raise MCPCallError(
+                    f"MCP server {self.config.server_id}: {e.message}"
+                ) from e
         return await self._send_request(
-            "tools/call",
-            {
-                "name": tool_name,
-                "arguments": arguments,
-            },
-            strict=True,
+            "tools/call", {"name": tool_name, "arguments": arguments}, strict=True
         )
 
     def _failed(self, strict: bool, reason: str) -> None:
@@ -186,11 +219,9 @@ class MCPServerConnection:
     async def _send_request(
         self, method: str, params: dict, *, strict: bool = False
     ) -> Any:
-        """Send a JSON-RPC request to the MCP server."""
+        """Send a JSON-RPC request to a stdio server."""
         if self.config.transport == "stdio" and self._process:
             return await self._send_stdio(method, params, strict=strict)
-        elif self.config.transport in ("sse", "streamable_http"):
-            return await self._send_http(method, params, strict=strict)
         return self._failed(strict, "no connected transport")
 
     @classmethod
@@ -278,86 +309,10 @@ class MCPServerConnection:
                     return response.get("result")
         return self._failed(strict, "no response")
 
-    async def _send_http(
-        self, method: str, params: dict, *, strict: bool = False
-    ) -> Any:
-        """Send request via HTTP transport."""
-        import aiohttp
-
-        url = self.config.url
-        if not url:
-            return self._failed(strict, "no url configured")
-        req_id = self._next_request_id()
-        request = {
-            "jsonrpc": "2.0",
-            "id": req_id,
-            "method": method,
-            "params": params,
-        }
-        # The streamable-HTTP spec requires the client to accept both JSON and the
-        # event-stream content type; without it some servers refuse or always stream.
-        _headers = {
-            "Accept": "application/json, text/event-stream",
-            **(self.config.headers or {}),
-        }
-        try:
-            async with aiohttp.ClientSession() as session:
-                async with session.post(
-                    url,
-                    json=request,
-                    headers=_headers,
-                ) as resp:
-                    if resp.status == 200:
-                        # Streamable-HTTP / SSE MCP servers answer a POST with a
-                        # `text/event-stream` body (not plain JSON). `resp.json()` then
-                        # fails and the tool list silently stayed empty. Parse the
-                        # JSON-RPC response out of the event-stream `data:` lines.
-                        ctype = (resp.headers.get("Content-Type") or "").lower()
-                        if "text/event-stream" in ctype:
-                            import json as _json
-
-                            data = None
-                            for line in (await resp.text()).splitlines():
-                                line = line.strip()
-                                if not line.startswith("data:"):
-                                    continue
-                                try:
-                                    _msg = _json.loads(line[5:].strip())
-                                except Exception:
-                                    continue
-                                if isinstance(_msg, dict) and (
-                                    "result" in _msg or "error" in _msg
-                                ):
-                                    data = _msg
-                                    break
-                            if data is None:
-                                logger.error(
-                                    "MCP HTTP: no JSON-RPC response in event-stream reply"
-                                )
-                                return self._failed(
-                                    strict,
-                                    "no JSON-RPC response in the event-stream reply",
-                                )
-                        else:
-                            data = await resp.json()
-                        if "error" in data:
-                            err = data["error"]
-                            logger.error(
-                                f"MCP HTTP error: {err.get('code')} {err.get('message')}"
-                            )
-                            return self._failed(
-                                strict,
-                                f"JSON-RPC error {err.get('code')}: {err.get('message')}",
-                            )
-                        return data.get("result")
-        except MCPCallError:
-            raise
-        except Exception as e:
-            logger.error(f"HTTP MCP request failed: {e}", exc_info=True)
-            return self._failed(strict, f"HTTP request failed: {e}")
-        return self._failed(strict, "no response")
-
     async def disconnect(self) -> None:
+        http, self._http = self._http, None
+        if http is not None:
+            await http.close()
         if self._process:
             try:
                 self._process.terminate()

@@ -33,8 +33,8 @@ from fastapi import HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from yunshu_engine import settings
+from yunshu_engine.mcp_connection import McpError
 
-from .mcp_connector import McpError
 from .runtime import (
     CODE_INTERPRETER_DESC,
     CODE_INTERPRETER_SCHEMA,
@@ -555,9 +555,10 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
 
 def _setup_code(req, request, s: _Setup, specs: list[dict]) -> JSONResponse | None:
     """Gate code_interpreter / hosted shell and decide which container the request runs in."""
+    from ..auth_guard import is_admin as _is_admin
+    from ..auth_guard import resolve_owner as _resolve_owner
     from ..ownership import may_access
     from ..routers.containers import PREFIX, parse_options
-    from ..routers.responses import _is_admin, _resolve_owner
     from ..sandbox import (
         ContainerError,
         SandboxUnavailableError,

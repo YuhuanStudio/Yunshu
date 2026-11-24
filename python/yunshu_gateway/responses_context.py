@@ -644,7 +644,8 @@ def _patch_event(
 
 def _gate_conversation(request: Request, conv_id: str) -> None:
     """A conversation another infer key owns is not found (same rule as /v1/conversations)."""
-    from .routers.responses import _is_admin, _resolve_owner
+    from .auth_guard import is_admin as _is_admin
+    from .auth_guard import resolve_owner as _resolve_owner
 
     get_store().check_access(conv_id, _resolve_owner(request), _is_admin(request))
 

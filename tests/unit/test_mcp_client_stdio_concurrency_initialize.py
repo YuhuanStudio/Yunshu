@@ -31,11 +31,12 @@ def test_connection_constructs_lock():
 
 def test_connect_does_initialize_before_discover():
     stdio = inspect.getsource(MCPServerConnection._connect_stdio)
+    i = stdio.index("self._initialize()")
+    j = stdio.index("self._discover_tools()")
+    assert i < j, "initialize must run before tools/list discovery"
+    # HTTP servers go through mcp_connection.McpConnection, whose connect() does the handshake before list_tools
     http = inspect.getsource(MCPServerConnection._connect_http)
-    for src in (stdio, http):
-        i = src.index("self._initialize()")
-        j = src.index("self._discover_tools()")
-        assert i < j, "initialize must run before tools/list discovery"
+    assert http.index("conn.connect()") < http.index("conn.list_tools()")
     init = inspect.getsource(MCPServerConnection._initialize)
     assert '"initialize"' in init
     assert "notifications/initialized" in init

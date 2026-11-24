@@ -184,6 +184,7 @@ For models with a Talker (Qwen3-Omni), this route streams text and speech from o
 | `thinker_max_new_tokens` | integer | no | 0 to 512. |
 | `image_path` | string | no | Image input: a file path on the server, a `data:` URI (base64) or an http(s) URL. |
 | `audio_path` | string | no | Audio input, same forms. |
+| `video_path` | string | no | Video input (Qwen3-Omni), same forms. |
 
 Inline and downloaded media is capped at 64 MiB (`413`). The response is `text/event-stream`:
 

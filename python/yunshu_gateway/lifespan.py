@@ -170,9 +170,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
         _engine_mt = None
         try:
-            from yunshu_engine.model_manager import _detect_model_type
+            from yunshu_engine.model_discovery import model_type_of
 
-            _engine_mt = _detect_model_type(DEFAULT_MODEL)
+            _engine_mt = model_type_of(DEFAULT_MODEL)
         except Exception:
             logger.debug(
                 "model-type detection failed; defaulting to LLM", exc_info=True

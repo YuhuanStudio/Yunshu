@@ -3,7 +3,7 @@
 import logging
 import re
 
-from lxml import html
+from lxml import etree, html
 from prometheus_client import Counter
 
 from ..webfetch import html_to_text
@@ -25,6 +25,14 @@ _INVISIBLE = re.compile(
 def extract(body: str, url: str) -> tuple[str, str]:
     try:
         root = html.fromstring(body)
+    except (ValueError, TypeError, etree.LxmlError):
+        return "", ""  # fail closed: never run a fallback over unsanitized HTML
+    return _extract_root(root, url)
+
+
+def _extract_root(root, url: str) -> tuple[str, str]:
+    """Sanitize ``root`` in place (hidden content out) and extract its main content."""
+    try:
         hidden_selectors: list[str] = []
         for css in root.xpath("//style/text()"):
             for selectors, declarations in re.findall(r"([^{}]+)\{([^{}]+)\}", css):
@@ -66,7 +74,7 @@ def extract(body: str, url: str) -> tuple[str, str]:
                 else:
                     return "", ""
         safe = html.tostring(root, encoding="unicode")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, etree.LxmlError):
         return "", ""  # fail closed: never run a fallback over unsanitized HTML
     title, fallback = html_to_text(safe, url)
     try:
@@ -115,22 +123,22 @@ def clean_text(text: str) -> str:
 
 
 def extract_with_metadata(body: str, url: str) -> tuple[str, str, str | None]:
-    title, text = extract(body, url)
-    date = None
+    """Title, main text and the published date; the body is parsed once (the date is read before the
+    sanitizer removes the ``meta`` tags)."""
     try:
         root = html.fromstring(body)
-        values = root.xpath(
-            '//meta[@property="article:published_time"]/@content | //meta[@name="date"]/@content | //time/@datetime'
-        )
-        date = next(
-            (
-                v
-                for v in values
-                if len(v) <= 40
-                and re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:T[0-9:.+Z-]+)?", v)
-            ),
-            None,
-        )
-    except (ValueError, TypeError):
-        pass
+    except (ValueError, TypeError, etree.LxmlError):
+        return "", "", None
+    values = root.xpath(
+        '//meta[@property="article:published_time"]/@content | //meta[@name="date"]/@content | //time/@datetime'
+    )
+    date = next(
+        (
+            v
+            for v in values
+            if len(v) <= 40 and re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:T[0-9:.+Z-]+)?", v)
+        ),
+        None,
+    )
+    title, text = _extract_root(root, url)
     return title, text, date

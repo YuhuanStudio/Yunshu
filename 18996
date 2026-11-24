@@ -1,0 +1,1694 @@
+{
+ "/api/show": {
+  "capabilities": [
+   "completion",
+   "tools",
+   "vision",
+   "thinking"
+  ],
+  "details": {
+   "families": [
+    "qwen3_5_text"
+   ],
+   "family": "qwen3_5_text",
+   "format": "mlx",
+   "parameter_size": "0.9B",
+   "parent_model": "",
+   "quantization_level": ""
+  },
+  "model_info": {
+   "general.architecture": "qwen3_5_text",
+   "general.parameter_count": 852985920,
+   "qwen3_5_text.context_length": 262144,
+   "qwen3_5_text.embedding_length": 1024,
+   "yunshu.card": {
+    "api": {
+     "endpoints": [
+      "/v1/chat/completions",
+      "/v1/responses",
+      "/v1/messages",
+      "/v1/messages/count_tokens",
+      "/v1/completions",
+      "/v1/embeddings",
+      "/v1/tokenize",
+      "/v1/detokenize"
+     ],
+     "formats": [
+      "chat_completions",
+      "responses",
+      "messages",
+      "completions"
+     ],
+     "ollama": [
+      "/api/chat",
+      "/api/generate",
+      "/api/show",
+      "/api/embed"
+     ]
+    },
+    "architecture": "Qwen3_5ForConditionalGeneration",
+    "audio": null,
+    "capability_tags": [
+     "completion",
+     "chat",
+     "tools",
+     "tool_use",
+     "function_calling",
+     "vision",
+     "thinking",
+     "reasoning",
+     "structured_output"
+    ],
+    "context": {
+     "effective": 262144,
+     "length": 262144,
+     "native": 262144,
+     "rope_scaling": null,
+     "source": "text_config.max_position_embeddings"
+    },
+    "contract": {
+     "cache_tiers": [
+      {
+       "kind": "apc",
+       "tier": "ram"
+      },
+      {
+       "kind": "apc",
+       "tier": "ssd"
+      }
+     ],
+     "context": {
+      "length": 262144,
+      "max_output_tokens": 262144
+     },
+     "logprobs": {
+      "max_top_logprobs": 20,
+      "supported": true
+     },
+     "media": {
+      "input": [
+       "image",
+       "video"
+      ],
+      "output": []
+     },
+     "reasoning": {
+      "effort_levels": [],
+      "supported": true
+     },
+     "speculative": {
+      "lossless": true,
+      "mode": "mtp"
+     },
+     "structured_output": {
+      "choice": true,
+      "grammar": {
+       "engine": "llguidance",
+       "supported": true,
+       "syntax": "lark"
+      },
+      "json_object": true,
+      "json_schema": {
+       "engines": [
+        "in-house",
+        "llguidance"
+       ],
+       "supported": true
+      },
+      "regex": true
+     },
+     "tools": {
+      "mode": "template",
+      "parallel": true,
+      "supported": true,
+      "tool_choice": [
+       "auto",
+       "none",
+       "required",
+       "function"
+      ]
+     },
+     "unsupported_fields": "400"
+    },
+    "display_name": "Qwen3.5-0.8B-MLX-bf16",
+    "embeddings": {
+     "dimensions": 1024,
+     "normalized": true,
+     "pooling": null
+    },
+    "family": "qwen3_5_text",
+    "generation_defaults": {},
+    "id": "Qwen3.5-0.8B-MLX-bf16",
+    "image": null,
+    "input_modalities": [
+     "text",
+     "image",
+     "video"
+    ],
+    "kind": "vlm",
+    "logprobs": {
+     "max_top_logprobs": 20,
+     "supported": true
+    },
+    "max_output_tokens": 262144,
+    "memory": {
+     "estimated_bytes": 1706030684,
+     "weights_bytes": 1706030684
+    },
+    "output_modalities": [
+     "text"
+    ],
+    "parameters": 852985920,
+    "prefix_cache": {
+     "active": true,
+     "hybrid_checkpoints": true,
+     "kind": "apc",
+     "media_keyed": true,
+     "memory_max_bytes": 34359738368,
+     "reason": null,
+     "supported": true
+    },
+    "quantization": null,
+    "reasoning": {
+     "budget_field": "thinking_budget",
+     "default_effort": null,
+     "default_enabled": false,
+     "effort_field": null,
+     "effort_levels": [],
+     "output_field": "reasoning_content",
+     "supported": true,
+     "toggle": "enable_thinking"
+    },
+    "sampling_defaults": {
+     "default_mode": "non_thinking",
+     "non_thinking": {
+      "frequency_penalty": {
+       "source": "api_default",
+       "value": 0.0
+      },
+      "min_p": {
+       "source": "model_card",
+       "value": 0.0
+      },
+      "presence_penalty": {
+       "source": "model_card",
+       "value": 2.0
+      },
+      "repetition_penalty": {
+       "source": "model_card",
+       "value": 1.0
+      },
+      "temperature": {
+       "source": "model_card",
+       "value": 1.0
+      },
+      "top_k": {
+       "source": "model_card",
+       "value": 20
+      },
+      "top_p": {
+       "source": "model_card",
+       "value": 1.0
+      }
+     },
+     "policy": "model",
+     "profile": {
+      "names": [
+       "qwen3.5-2b",
+       "qwen3.5-0.8b"
+      ],
+      "read": "2026-10-24",
+      "source_url": "https://huggingface.co/Qwen/Qwen3.5-2B (same sets on Qwen3.5-0.8B)"
+     },
+     "thinking": {
+      "frequency_penalty": {
+       "source": "api_default",
+       "value": 0.0
+      },
+      "min_p": {
+       "source": "model_card",
+       "value": 0.0
+      },
+      "presence_penalty": {
+       "source": "model_card",
+       "value": 1.5
+      },
+      "repetition_penalty": {
+       "source": "model_card",
+       "value": 1.0
+      },
+      "temperature": {
+       "source": "model_card",
+       "value": 1.0
+      },
+      "top_k": {
+       "source": "model_card",
+       "value": 20
+      },
+      "top_p": {
+       "source": "model_card",
+       "value": 0.95
+      }
+     }
+    },
+    "speculative": {
+     "available": true,
+     "block_size": 6,
+     "drafter": null,
+     "lossless": true,
+     "method": "mtp",
+     "mtp_head": true,
+     "reason": "checkpoint MTP head"
+    },
+    "state": {
+     "error": null,
+     "loaded": true,
+     "loading": false,
+     "pinned": false,
+     "status": "loaded"
+    },
+    "structured_output": {
+     "choice": true,
+     "grammar": true,
+     "json_object": true,
+     "json_schema": true,
+     "regex": true
+    },
+    "supported_parameters": [
+     "max_tokens",
+     "max_completion_tokens",
+     "temperature",
+     "top_p",
+     "top_k",
+     "min_p",
+     "repetition_penalty",
+     "frequency_penalty",
+     "presence_penalty",
+     "logit_bias",
+     "seed",
+     "stop",
+     "n",
+     "stream",
+     "logprobs",
+     "top_logprobs",
+     "min_tokens",
+     "response_format",
+     "tools",
+     "tool_choice",
+     "parallel_tool_calls",
+     "enable_thinking",
+     "thinking_budget",
+     "chat_template_kwargs",
+     "guided_regex",
+     "guided_choice",
+     "guided_grammar",
+     "guided_json"
+    ],
+    "tools": {
+     "parallel": true,
+     "supported": true,
+     "tool_choice": [
+      "auto",
+      "none",
+      "required",
+      "function"
+     ]
+    }
+   }
+  },
+  "modelfile": "FROM Qwen3.5-0.8B-MLX-bf16\n",
+  "parameters": "",
+  "template": ""
+ },
+ "/api/tags": {
+  "models": [
+   {
+    "details": {
+     "families": [
+      "qwen3_5_text"
+     ],
+     "family": "qwen3_5_text",
+     "format": "mlx",
+     "parameter_size": "0.9B",
+     "parent_model": "",
+     "quantization_level": ""
+    },
+    "digest": "25b549b8c3e941ecaa22b85917d0758ebf3c5c6a9787444d445bee13166cb594",
+    "model": "Qwen3.5-0.8B-MLX-bf16",
+    "name": "Qwen3.5-0.8B-MLX-bf16",
+    "size": 1706030684
+   }
+  ]
+ },
+ "/v1/models": {
+  "data": [
+   {
+    "arch": "qwen3_5_text",
+    "architecture": {
+     "input_modalities": [
+      "text",
+      "image",
+      "video"
+     ],
+     "instruct_type": null,
+     "modality": "text+image+video->text",
+     "output_modalities": [
+      "text"
+     ],
+     "tokenizer": "qwen3_5_text"
+    },
+    "canonical_slug": "Qwen3.5-0.8B-MLX-bf16",
+    "capabilities": {
+     "batch": {
+      "supported": false
+     },
+     "citations": {
+      "supported": false
+     },
+     "code_execution": {
+      "supported": false
+     },
+     "context_management": {
+      "supported": true
+     },
+     "effort": {
+      "high": {
+       "supported": false
+      },
+      "low": {
+       "supported": false
+      },
+      "max": {
+       "supported": false
+      },
+      "medium": {
+       "supported": false
+      },
+      "supported": false,
+      "xhigh": {
+       "supported": false
+      }
+     },
+     "embedding": false,
+     "function_calling": true,
+     "image_input": {
+      "supported": true
+     },
+     "pdf_input": {
+      "supported": false
+     },
+     "reasoning": true,
+     "structured_outputs": {
+      "supported": true
+     },
+     "thinking": {
+      "supported": true,
+      "types": {
+       "adaptive": {
+        "supported": false
+       },
+       "enabled": {
+        "supported": true
+       }
+      }
+     },
+     "tools": true,
+     "trained_for_tool_use": true,
+     "vision": true
+    },
+    "compatibility_type": "mlx",
+    "context_length": 262144,
+    "default_parameters": {},
+    "description": "vlm, Qwen3_5ForConditionalGeneration, 0.9B params, 262144 ctx",
+    "display_name": "Qwen3.5-0.8B-MLX-bf16",
+    "id": "Qwen3.5-0.8B-MLX-bf16",
+    "max_context_length": 262144,
+    "max_input_tokens": 262144,
+    "max_model_len": 262144,
+    "max_tokens": 262144,
+    "model_type": "vlm",
+    "name": "Qwen3.5-0.8B-MLX-bf16",
+    "object": "model",
+    "owned_by": "yunshu",
+    "parent": null,
+    "pricing": {
+     "completion": "0",
+     "image": "0",
+     "prompt": "0",
+     "request": "0"
+    },
+    "publisher": "yunshu",
+    "quantization": null,
+    "root": "Qwen3.5-0.8B-MLX-bf16",
+    "state": "loaded",
+    "supported_parameters": [
+     "max_tokens",
+     "max_completion_tokens",
+     "temperature",
+     "top_p",
+     "top_k",
+     "min_p",
+     "repetition_penalty",
+     "frequency_penalty",
+     "presence_penalty",
+     "logit_bias",
+     "seed",
+     "stop",
+     "n",
+     "stream",
+     "logprobs",
+     "top_logprobs",
+     "min_tokens",
+     "response_format",
+     "structured_outputs",
+     "tools",
+     "tool_choice",
+     "parallel_tool_calls",
+     "enable_thinking",
+     "thinking_budget",
+     "chat_template_kwargs",
+     "guided_regex",
+     "guided_choice",
+     "guided_grammar",
+     "guided_json"
+    ],
+    "task": "generate",
+    "top_provider": {
+     "context_length": 262144,
+     "is_moderated": false,
+     "max_completion_tokens": 262144
+    },
+    "type": "model",
+    "yunshu": {
+     "api": {
+      "endpoints": [
+       "/v1/chat/completions",
+       "/v1/responses",
+       "/v1/messages",
+       "/v1/messages/count_tokens",
+       "/v1/completions",
+       "/v1/embeddings",
+       "/v1/tokenize",
+       "/v1/detokenize"
+      ],
+      "formats": [
+       "chat_completions",
+       "responses",
+       "messages",
+       "completions"
+      ],
+      "ollama": [
+       "/api/chat",
+       "/api/generate",
+       "/api/show",
+       "/api/embed"
+      ]
+     },
+     "architecture": "Qwen3_5ForConditionalGeneration",
+     "audio": null,
+     "capability_tags": [
+      "completion",
+      "chat",
+      "tools",
+      "tool_use",
+      "function_calling",
+      "vision",
+      "thinking",
+      "reasoning",
+      "structured_output"
+     ],
+     "context": {
+      "effective": 262144,
+      "length": 262144,
+      "native": 262144,
+      "rope_scaling": null,
+      "source": "text_config.max_position_embeddings"
+     },
+     "contract": {
+      "cache_tiers": [
+       {
+        "kind": "apc",
+        "tier": "ram"
+       },
+       {
+        "kind": "apc",
+        "tier": "ssd"
+       }
+      ],
+      "context": {
+       "length": 262144,
+       "max_output_tokens": 262144
+      },
+      "logprobs": {
+       "max_top_logprobs": 20,
+       "supported": true
+      },
+      "media": {
+       "input": [
+        "image",
+        "video"
+       ],
+       "output": []
+      },
+      "reasoning": {
+       "effort_levels": [],
+       "supported": true
+      },
+      "speculative": {
+       "lossless": true,
+       "mode": "mtp"
+      },
+      "structured_output": {
+       "choice": true,
+       "grammar": {
+        "engine": "llguidance",
+        "supported": true,
+        "syntax": "lark"
+       },
+       "json_object": true,
+       "json_schema": {
+        "engines": [
+         "in-house",
+         "llguidance"
+        ],
+        "supported": true
+       },
+       "regex": true
+      },
+      "tools": {
+       "mode": "template",
+       "parallel": true,
+       "supported": true,
+       "tool_choice": [
+        "auto",
+        "none",
+        "required",
+        "function"
+       ]
+      },
+      "unsupported_fields": "400"
+     },
+     "display_name": "Qwen3.5-0.8B-MLX-bf16",
+     "embeddings": {
+      "dimensions": 1024,
+      "normalized": true,
+      "pooling": null
+     },
+     "family": "qwen3_5_text",
+     "generation_defaults": {},
+     "id": "Qwen3.5-0.8B-MLX-bf16",
+     "image": null,
+     "input_modalities": [
+      "text",
+      "image",
+      "video"
+     ],
+     "kind": "vlm",
+     "logprobs": {
+      "max_top_logprobs": 20,
+      "supported": true
+     },
+     "max_output_tokens": 262144,
+     "memory": {
+      "estimated_bytes": 1706030684,
+      "weights_bytes": 1706030684
+     },
+     "output_modalities": [
+      "text"
+     ],
+     "parameters": 852985920,
+     "prefix_cache": {
+      "active": true,
+      "hybrid_checkpoints": true,
+      "kind": "apc",
+      "media_keyed": true,
+      "memory_max_bytes": 34359738368,
+      "reason": null,
+      "supported": true
+     },
+     "quantization": null,
+     "reasoning": {
+      "budget_field": "thinking_budget",
+      "default_effort": null,
+      "default_enabled": false,
+      "effort_field": null,
+      "effort_levels": [],
+      "output_field": "reasoning_content",
+      "supported": true,
+      "toggle": "enable_thinking"
+     },
+     "sampling_defaults": {
+      "default_mode": "non_thinking",
+      "non_thinking": {
+       "frequency_penalty": {
+        "source": "api_default",
+        "value": 0.0
+       },
+       "min_p": {
+        "source": "model_card",
+        "value": 0.0
+       },
+       "presence_penalty": {
+        "source": "model_card",
+        "value": 2.0
+       },
+       "repetition_penalty": {
+        "source": "model_card",
+        "value": 1.0
+       },
+       "temperature": {
+        "source": "model_card",
+        "value": 1.0
+       },
+       "top_k": {
+        "source": "model_card",
+        "value": 20
+       },
+       "top_p": {
+        "source": "model_card",
+        "value": 1.0
+       }
+      },
+      "policy": "model",
+      "profile": {
+       "names": [
+        "qwen3.5-2b",
+        "qwen3.5-0.8b"
+       ],
+       "read": "2026-10-24",
+       "source_url": "https://huggingface.co/Qwen/Qwen3.5-2B (same sets on Qwen3.5-0.8B)"
+      },
+      "thinking": {
+       "frequency_penalty": {
+        "source": "api_default",
+        "value": 0.0
+       },
+       "min_p": {
+        "source": "model_card",
+        "value": 0.0
+       },
+       "presence_penalty": {
+        "source": "model_card",
+        "value": 1.5
+       },
+       "repetition_penalty": {
+        "source": "model_card",
+        "value": 1.0
+       },
+       "temperature": {
+        "source": "model_card",
+        "value": 1.0
+       },
+       "top_k": {
+        "source": "model_card",
+        "value": 20
+       },
+       "top_p": {
+        "source": "model_card",
+        "value": 0.95
+       }
+      }
+     },
+     "server_tools": {
+      "mcp_connector": {
+       "available": true
+      },
+      "web_fetch": {
+       "available": true,
+       "private_addresses": false
+      },
+      "web_search": {
+       "available": true,
+       "provider": "metasearch"
+      }
+     },
+     "speculative": {
+      "available": true,
+      "block_size": 6,
+      "drafter": null,
+      "lossless": true,
+      "method": "mtp",
+      "mtp_head": true,
+      "reason": "checkpoint MTP head"
+     },
+     "state": {
+      "error": null,
+      "loaded": true,
+      "loading": false,
+      "pinned": false,
+      "status": "loaded"
+     },
+     "structured_output": {
+      "choice": true,
+      "grammar": true,
+      "json_object": true,
+      "json_schema": true,
+      "regex": true
+     },
+     "supported_parameters": [
+      "max_tokens",
+      "max_completion_tokens",
+      "temperature",
+      "top_p",
+      "top_k",
+      "min_p",
+      "repetition_penalty",
+      "frequency_penalty",
+      "presence_penalty",
+      "logit_bias",
+      "seed",
+      "stop",
+      "n",
+      "stream",
+      "logprobs",
+      "top_logprobs",
+      "min_tokens",
+      "response_format",
+      "tools",
+      "tool_choice",
+      "parallel_tool_calls",
+      "enable_thinking",
+      "thinking_budget",
+      "chat_template_kwargs",
+      "guided_regex",
+      "guided_choice",
+      "guided_grammar",
+      "guided_json"
+     ],
+     "tools": {
+      "parallel": true,
+      "supported": true,
+      "tool_choice": [
+       "auto",
+       "none",
+       "required",
+       "function"
+      ]
+     }
+    }
+   }
+  ],
+  "first_id": "Qwen3.5-0.8B-MLX-bf16",
+  "has_more": false,
+  "last_id": "Qwen3.5-0.8B-MLX-bf16",
+  "object": "list"
+ },
+ "/v1/models/{id}": {
+  "arch": "qwen3_5_text",
+  "architecture": {
+   "input_modalities": [
+    "text",
+    "image",
+    "video"
+   ],
+   "instruct_type": null,
+   "modality": "text+image+video->text",
+   "output_modalities": [
+    "text"
+   ],
+   "tokenizer": "qwen3_5_text"
+  },
+  "canonical_slug": "Qwen3.5-0.8B-MLX-bf16",
+  "capabilities": {
+   "batch": {
+    "supported": false
+   },
+   "citations": {
+    "supported": false
+   },
+   "code_execution": {
+    "supported": false
+   },
+   "context_management": {
+    "supported": true
+   },
+   "effort": {
+    "high": {
+     "supported": false
+    },
+    "low": {
+     "supported": false
+    },
+    "max": {
+     "supported": false
+    },
+    "medium": {
+     "supported": false
+    },
+    "supported": false,
+    "xhigh": {
+     "supported": false
+    }
+   },
+   "embedding": false,
+   "function_calling": true,
+   "image_input": {
+    "supported": true
+   },
+   "pdf_input": {
+    "supported": false
+   },
+   "reasoning": true,
+   "structured_outputs": {
+    "supported": true
+   },
+   "thinking": {
+    "supported": true,
+    "types": {
+     "adaptive": {
+      "supported": false
+     },
+     "enabled": {
+      "supported": true
+     }
+    }
+   },
+   "tools": true,
+   "trained_for_tool_use": true,
+   "vision": true
+  },
+  "compatibility_type": "mlx",
+  "context_length": 262144,
+  "default_parameters": {},
+  "description": "vlm, Qwen3_5ForConditionalGeneration, 0.9B params, 262144 ctx",
+  "display_name": "Qwen3.5-0.8B-MLX-bf16",
+  "id": "Qwen3.5-0.8B-MLX-bf16",
+  "max_context_length": 262144,
+  "max_input_tokens": 262144,
+  "max_model_len": 262144,
+  "max_tokens": 262144,
+  "model_type": "vlm",
+  "name": "Qwen3.5-0.8B-MLX-bf16",
+  "object": "model",
+  "owned_by": "yunshu",
+  "parent": null,
+  "pricing": {
+   "completion": "0",
+   "image": "0",
+   "prompt": "0",
+   "request": "0"
+  },
+  "publisher": "yunshu",
+  "quantization": null,
+  "root": "Qwen3.5-0.8B-MLX-bf16",
+  "state": "loaded",
+  "supported_parameters": [
+   "max_tokens",
+   "max_completion_tokens",
+   "temperature",
+   "top_p",
+   "top_k",
+   "min_p",
+   "repetition_penalty",
+   "frequency_penalty",
+   "presence_penalty",
+   "logit_bias",
+   "seed",
+   "stop",
+   "n",
+   "stream",
+   "logprobs",
+   "top_logprobs",
+   "min_tokens",
+   "response_format",
+   "structured_outputs",
+   "tools",
+   "tool_choice",
+   "parallel_tool_calls",
+   "enable_thinking",
+   "thinking_budget",
+   "chat_template_kwargs",
+   "guided_regex",
+   "guided_choice",
+   "guided_grammar",
+   "guided_json"
+  ],
+  "task": "generate",
+  "top_provider": {
+   "context_length": 262144,
+   "is_moderated": false,
+   "max_completion_tokens": 262144
+  },
+  "type": "model",
+  "yunshu": {
+   "api": {
+    "endpoints": [
+     "/v1/chat/completions",
+     "/v1/responses",
+     "/v1/messages",
+     "/v1/messages/count_tokens",
+     "/v1/completions",
+     "/v1/embeddings",
+     "/v1/tokenize",
+     "/v1/detokenize"
+    ],
+    "formats": [
+     "chat_completions",
+     "responses",
+     "messages",
+     "completions"
+    ],
+    "ollama": [
+     "/api/chat",
+     "/api/generate",
+     "/api/show",
+     "/api/embed"
+    ]
+   },
+   "architecture": "Qwen3_5ForConditionalGeneration",
+   "audio": null,
+   "capability_tags": [
+    "completion",
+    "chat",
+    "tools",
+    "tool_use",
+    "function_calling",
+    "vision",
+    "thinking",
+    "reasoning",
+    "structured_output"
+   ],
+   "context": {
+    "effective": 262144,
+    "length": 262144,
+    "native": 262144,
+    "rope_scaling": null,
+    "source": "text_config.max_position_embeddings"
+   },
+   "contract": {
+    "cache_tiers": [
+     {
+      "kind": "apc",
+      "tier": "ram"
+     },
+     {
+      "kind": "apc",
+      "tier": "ssd"
+     }
+    ],
+    "context": {
+     "length": 262144,
+     "max_output_tokens": 262144
+    },
+    "logprobs": {
+     "max_top_logprobs": 20,
+     "supported": true
+    },
+    "media": {
+     "input": [
+      "image",
+      "video"
+     ],
+     "output": []
+    },
+    "reasoning": {
+     "effort_levels": [],
+     "supported": true
+    },
+    "speculative": {
+     "lossless": true,
+     "mode": "mtp"
+    },
+    "structured_output": {
+     "choice": true,
+     "grammar": {
+      "engine": "llguidance",
+      "supported": true,
+      "syntax": "lark"
+     },
+     "json_object": true,
+     "json_schema": {
+      "engines": [
+       "in-house",
+       "llguidance"
+      ],
+      "supported": true
+     },
+     "regex": true
+    },
+    "tools": {
+     "mode": "template",
+     "parallel": true,
+     "supported": true,
+     "tool_choice": [
+      "auto",
+      "none",
+      "required",
+      "function"
+     ]
+    },
+    "unsupported_fields": "400"
+   },
+   "display_name": "Qwen3.5-0.8B-MLX-bf16",
+   "embeddings": {
+    "dimensions": 1024,
+    "normalized": true,
+    "pooling": null
+   },
+   "family": "qwen3_5_text",
+   "generation_defaults": {},
+   "id": "Qwen3.5-0.8B-MLX-bf16",
+   "image": null,
+   "input_modalities": [
+    "text",
+    "image",
+    "video"
+   ],
+   "kind": "vlm",
+   "logprobs": {
+    "max_top_logprobs": 20,
+    "supported": true
+   },
+   "max_output_tokens": 262144,
+   "memory": {
+    "estimated_bytes": 1706030684,
+    "weights_bytes": 1706030684
+   },
+   "output_modalities": [
+    "text"
+   ],
+   "parameters": 852985920,
+   "prefix_cache": {
+    "active": true,
+    "hybrid_checkpoints": true,
+    "kind": "apc",
+    "media_keyed": true,
+    "memory_max_bytes": 34359738368,
+    "reason": null,
+    "supported": true
+   },
+   "quantization": null,
+   "reasoning": {
+    "budget_field": "thinking_budget",
+    "default_effort": null,
+    "default_enabled": false,
+    "effort_field": null,
+    "effort_levels": [],
+    "output_field": "reasoning_content",
+    "supported": true,
+    "toggle": "enable_thinking"
+   },
+   "sampling_defaults": {
+    "default_mode": "non_thinking",
+    "non_thinking": {
+     "frequency_penalty": {
+      "source": "api_default",
+      "value": 0.0
+     },
+     "min_p": {
+      "source": "model_card",
+      "value": 0.0
+     },
+     "presence_penalty": {
+      "source": "model_card",
+      "value": 2.0
+     },
+     "repetition_penalty": {
+      "source": "model_card",
+      "value": 1.0
+     },
+     "temperature": {
+      "source": "model_card",
+      "value": 1.0
+     },
+     "top_k": {
+      "source": "model_card",
+      "value": 20
+     },
+     "top_p": {
+      "source": "model_card",
+      "value": 1.0
+     }
+    },
+    "policy": "model",
+    "profile": {
+     "names": [
+      "qwen3.5-2b",
+      "qwen3.5-0.8b"
+     ],
+     "read": "2026-10-24",
+     "source_url": "https://huggingface.co/Qwen/Qwen3.5-2B (same sets on Qwen3.5-0.8B)"
+    },
+    "thinking": {
+     "frequency_penalty": {
+      "source": "api_default",
+      "value": 0.0
+     },
+     "min_p": {
+      "source": "model_card",
+      "value": 0.0
+     },
+     "presence_penalty": {
+      "source": "model_card",
+      "value": 1.5
+     },
+     "repetition_penalty": {
+      "source": "model_card",
+      "value": 1.0
+     },
+     "temperature": {
+      "source": "model_card",
+      "value": 1.0
+     },
+     "top_k": {
+      "source": "model_card",
+      "value": 20
+     },
+     "top_p": {
+      "source": "model_card",
+      "value": 0.95
+     }
+    }
+   },
+   "server_tools": {
+    "mcp_connector": {
+     "available": true
+    },
+    "web_fetch": {
+     "available": true,
+     "private_addresses": false
+    },
+    "web_search": {
+     "available": true,
+     "provider": "metasearch"
+    }
+   },
+   "speculative": {
+    "available": true,
+    "block_size": 6,
+    "drafter": null,
+    "lossless": true,
+    "method": "mtp",
+    "mtp_head": true,
+    "reason": "checkpoint MTP head"
+   },
+   "state": {
+    "error": null,
+    "loaded": true,
+    "loading": false,
+    "pinned": false,
+    "status": "loaded"
+   },
+   "structured_output": {
+    "choice": true,
+    "grammar": true,
+    "json_object": true,
+    "json_schema": true,
+    "regex": true
+   },
+   "supported_parameters": [
+    "max_tokens",
+    "max_completion_tokens",
+    "temperature",
+    "top_p",
+    "top_k",
+    "min_p",
+    "repetition_penalty",
+    "frequency_penalty",
+    "presence_penalty",
+    "logit_bias",
+    "seed",
+    "stop",
+    "n",
+    "stream",
+    "logprobs",
+    "top_logprobs",
+    "min_tokens",
+    "response_format",
+    "tools",
+    "tool_choice",
+    "parallel_tool_calls",
+    "enable_thinking",
+    "thinking_budget",
+    "chat_template_kwargs",
+    "guided_regex",
+    "guided_choice",
+    "guided_grammar",
+    "guided_json"
+   ],
+   "tools": {
+    "parallel": true,
+    "supported": true,
+    "tool_choice": [
+     "auto",
+     "none",
+     "required",
+     "function"
+    ]
+   }
+  }
+ },
+ "anthropic /v1/models": {
+  "data": [
+   {
+    "arch": "qwen3_5_text",
+    "architecture": {
+     "input_modalities": [
+      "text",
+      "image",
+      "video"
+     ],
+     "instruct_type": null,
+     "modality": "text+image+video->text",
+     "output_modalities": [
+      "text"
+     ],
+     "tokenizer": "qwen3_5_text"
+    },
+    "canonical_slug": "Qwen3.5-0.8B-MLX-bf16",
+    "capabilities": {
+     "batch": {
+      "supported": false
+     },
+     "citations": {
+      "supported": false
+     },
+     "code_execution": {
+      "supported": false
+     },
+     "context_management": {
+      "supported": true
+     },
+     "effort": {
+      "high": {
+       "supported": false
+      },
+      "low": {
+       "supported": false
+      },
+      "max": {
+       "supported": false
+      },
+      "medium": {
+       "supported": false
+      },
+      "supported": false,
+      "xhigh": {
+       "supported": false
+      }
+     },
+     "embedding": false,
+     "function_calling": true,
+     "image_input": {
+      "supported": true
+     },
+     "pdf_input": {
+      "supported": false
+     },
+     "reasoning": true,
+     "structured_outputs": {
+      "supported": true
+     },
+     "thinking": {
+      "supported": true,
+      "types": {
+       "adaptive": {
+        "supported": false
+       },
+       "enabled": {
+        "supported": true
+       }
+      }
+     },
+     "tools": true,
+     "trained_for_tool_use": true,
+     "vision": true
+    },
+    "compatibility_type": "mlx",
+    "context_length": 262144,
+    "default_parameters": {},
+    "description": "vlm, Qwen3_5ForConditionalGeneration, 0.9B params, 262144 ctx",
+    "display_name": "Qwen3.5-0.8B-MLX-bf16",
+    "id": "Qwen3.5-0.8B-MLX-bf16",
+    "max_context_length": 262144,
+    "max_input_tokens": 262144,
+    "max_model_len": 262144,
+    "max_tokens": 262144,
+    "model_type": "vlm",
+    "name": "Qwen3.5-0.8B-MLX-bf16",
+    "object": "model",
+    "owned_by": "yunshu",
+    "parent": null,
+    "pricing": {
+     "completion": "0",
+     "image": "0",
+     "prompt": "0",
+     "request": "0"
+    },
+    "publisher": "yunshu",
+    "quantization": null,
+    "root": "Qwen3.5-0.8B-MLX-bf16",
+    "state": "loaded",
+    "supported_parameters": [
+     "max_tokens",
+     "max_completion_tokens",
+     "temperature",
+     "top_p",
+     "top_k",
+     "min_p",
+     "repetition_penalty",
+     "frequency_penalty",
+     "presence_penalty",
+     "logit_bias",
+     "seed",
+     "stop",
+     "n",
+     "stream",
+     "logprobs",
+     "top_logprobs",
+     "min_tokens",
+     "response_format",
+     "structured_outputs",
+     "tools",
+     "tool_choice",
+     "parallel_tool_calls",
+     "enable_thinking",
+     "thinking_budget",
+     "chat_template_kwargs",
+     "guided_regex",
+     "guided_choice",
+     "guided_grammar",
+     "guided_json"
+    ],
+    "task": "generate",
+    "top_provider": {
+     "context_length": 262144,
+     "is_moderated": false,
+     "max_completion_tokens": 262144
+    },
+    "type": "model",
+    "yunshu": {
+     "api": {
+      "endpoints": [
+       "/v1/chat/completions",
+       "/v1/responses",
+       "/v1/messages",
+       "/v1/messages/count_tokens",
+       "/v1/completions",
+       "/v1/embeddings",
+       "/v1/tokenize",
+       "/v1/detokenize"
+      ],
+      "formats": [
+       "chat_completions",
+       "responses",
+       "messages",
+       "completions"
+      ],
+      "ollama": [
+       "/api/chat",
+       "/api/generate",
+       "/api/show",
+       "/api/embed"
+      ]
+     },
+     "architecture": "Qwen3_5ForConditionalGeneration",
+     "audio": null,
+     "capability_tags": [
+      "completion",
+      "chat",
+      "tools",
+      "tool_use",
+      "function_calling",
+      "vision",
+      "thinking",
+      "reasoning",
+      "structured_output"
+     ],
+     "context": {
+      "effective": 262144,
+      "length": 262144,
+      "native": 262144,
+      "rope_scaling": null,
+      "source": "text_config.max_position_embeddings"
+     },
+     "contract": {
+      "cache_tiers": [
+       {
+        "kind": "apc",
+        "tier": "ram"
+       },
+       {
+        "kind": "apc",
+        "tier": "ssd"
+       }
+      ],
+      "context": {
+       "length": 262144,
+       "max_output_tokens": 262144
+      },
+      "logprobs": {
+       "max_top_logprobs": 20,
+       "supported": true
+      },
+      "media": {
+       "input": [
+        "image",
+        "video"
+       ],
+       "output": []
+      },
+      "reasoning": {
+       "effort_levels": [],
+       "supported": true
+      },
+      "speculative": {
+       "lossless": true,
+       "mode": "mtp"
+      },
+      "structured_output": {
+       "choice": true,
+       "grammar": {
+        "engine": "llguidance",
+        "supported": true,
+        "syntax": "lark"
+       },
+       "json_object": true,
+       "json_schema": {
+        "engines": [
+         "in-house",
+         "llguidance"
+        ],
+        "supported": true
+       },
+       "regex": true
+      },
+      "tools": {
+       "mode": "template",
+       "parallel": true,
+       "supported": true,
+       "tool_choice": [
+        "auto",
+        "none",
+        "required",
+        "function"
+       ]
+      },
+      "unsupported_fields": "400"
+     },
+     "display_name": "Qwen3.5-0.8B-MLX-bf16",
+     "embeddings": {
+      "dimensions": 1024,
+      "normalized": true,
+      "pooling": null
+     },
+     "family": "qwen3_5_text",
+     "generation_defaults": {},
+     "id": "Qwen3.5-0.8B-MLX-bf16",
+     "image": null,
+     "input_modalities": [
+      "text",
+      "image",
+      "video"
+     ],
+     "kind": "vlm",
+     "logprobs": {
+      "max_top_logprobs": 20,
+      "supported": true
+     },
+     "max_output_tokens": 262144,
+     "memory": {
+      "estimated_bytes": 1706030684,
+      "weights_bytes": 1706030684
+     },
+     "output_modalities": [
+      "text"
+     ],
+     "parameters": 852985920,
+     "prefix_cache": {
+      "active": true,
+      "hybrid_checkpoints": true,
+      "kind": "apc",
+      "media_keyed": true,
+      "memory_max_bytes": 34359738368,
+      "reason": null,
+      "supported": true
+     },
+     "quantization": null,
+     "reasoning": {
+      "budget_field": "thinking_budget",
+      "default_effort": null,
+      "default_enabled": false,
+      "effort_field": null,
+      "effort_levels": [],
+      "output_field": "reasoning_content",
+      "supported": true,
+      "toggle": "enable_thinking"
+     },
+     "sampling_defaults": {
+      "default_mode": "non_thinking",
+      "non_thinking": {
+       "frequency_penalty": {
+        "source": "api_default",
+        "value": 0.0
+       },
+       "min_p": {
+        "source": "model_card",
+        "value": 0.0
+       },
+       "presence_penalty": {
+        "source": "model_card",
+        "value": 2.0
+       },
+       "repetition_penalty": {
+        "source": "model_card",
+        "value": 1.0
+       },
+       "temperature": {
+        "source": "model_card",
+        "value": 1.0
+       },
+       "top_k": {
+        "source": "model_card",
+        "value": 20
+       },
+       "top_p": {
+        "source": "model_card",
+        "value": 1.0
+       }
+      },
+      "policy": "model",
+      "profile": {
+       "names": [
+        "qwen3.5-2b",
+        "qwen3.5-0.8b"
+       ],
+       "read": "2026-10-24",
+       "source_url": "https://huggingface.co/Qwen/Qwen3.5-2B (same sets on Qwen3.5-0.8B)"
+      },
+      "thinking": {
+       "frequency_penalty": {
+        "source": "api_default",
+        "value": 0.0
+       },
+       "min_p": {
+        "source": "model_card",
+        "value": 0.0
+       },
+       "presence_penalty": {
+        "source": "model_card",
+        "value": 1.5
+       },
+       "repetition_penalty": {
+        "source": "model_card",
+        "value": 1.0
+       },
+       "temperature": {
+        "source": "model_card",
+        "value": 1.0
+       },
+       "top_k": {
+        "source": "model_card",
+        "value": 20
+       },
+       "top_p": {
+        "source": "model_card",
+        "value": 0.95
+       }
+      }
+     },
+     "server_tools": {
+      "mcp_connector": {
+       "available": true
+      },
+      "web_fetch": {
+       "available": true,
+       "private_addresses": false
+      },
+      "web_search": {
+       "available": true,
+       "provider": "metasearch"
+      }
+     },
+     "speculative": {
+      "available": true,
+      "block_size": 6,
+      "drafter": null,
+      "lossless": true,
+      "method": "mtp",
+      "mtp_head": true,
+      "reason": "checkpoint MTP head"
+     },
+     "state": {
+      "error": null,
+      "loaded": true,
+      "loading": false,
+      "pinned": false,
+      "status": "loaded"
+     },
+     "structured_output": {
+      "choice": true,
+      "grammar": true,
+      "json_object": true,
+      "json_schema": true,
+      "regex": true
+     },
+     "supported_parameters": [
+      "max_tokens",
+      "max_completion_tokens",
+      "temperature",
+      "top_p",
+      "top_k",
+      "min_p",
+      "repetition_penalty",
+      "frequency_penalty",
+      "presence_penalty",
+      "logit_bias",
+      "seed",
+      "stop",
+      "n",
+      "stream",
+      "logprobs",
+      "top_logprobs",
+      "min_tokens",
+      "response_format",
+      "tools",
+      "tool_choice",
+      "parallel_tool_calls",
+      "enable_thinking",
+      "thinking_budget",
+      "chat_template_kwargs",
+      "guided_regex",
+      "guided_choice",
+      "guided_grammar",
+      "guided_json"
+     ],
+     "tools": {
+      "parallel": true,
+      "supported": true,
+      "tool_choice": [
+       "auto",
+       "none",
+       "required",
+       "function"
+      ]
+     }
+    }
+   }
+  ],
+  "first_id": "Qwen3.5-0.8B-MLX-bf16",
+  "has_more": false,
+  "last_id": "Qwen3.5-0.8B-MLX-bf16",
+  "object": "list"
+ }
+}

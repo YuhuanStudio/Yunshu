@@ -12,10 +12,11 @@ import httpx
 import pytest
 
 from tests.support.shared_network_policy import fake_dns  # noqa: F401,F811
+from yunshu_engine import mcp_connection as mcp_connector
 from yunshu_engine import netguard
+from yunshu_engine.mcp_connection import McpConnection, McpError
 from yunshu_engine.netguard import UrlNotAllowedError
-from yunshu_gateway.server_tools import mcp_connector, webfetch
-from yunshu_gateway.server_tools.mcp_connector import McpConnection, McpError
+from yunshu_gateway.server_tools import webfetch
 
 PUBLIC = "93.184.216.34"
 
