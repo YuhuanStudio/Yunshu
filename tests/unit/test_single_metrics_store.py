@@ -31,10 +31,11 @@ def test_router_token_counters_reach_metrics_once(router, monkeypatch) -> None:
     mod._record_metrics(10, 5)
     assert (m.prompt_tokens, m.completion_tokens) == (before[0] + 10, before[1] + 5)
     lines = _tokens_lines(m.to_prometheus())
-    assert lines == [
+    assert len(lines) == 2
+    assert set(lines) == {
         f'yunshu_tokens_total{{type="prompt"}} {before[0] + 10}',
         f'yunshu_tokens_total{{type="completion"}} {before[1] + 5}',
-    ]
+    }
 
 
 def test_tracing_holds_no_second_metrics_store() -> None:

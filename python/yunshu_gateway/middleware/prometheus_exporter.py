@@ -58,12 +58,11 @@ def _fmt_value(value) -> str:
 class _Counter:
     """Thread-safe labelled counter."""
 
-    __slots__ = ("_name", "_help", "_lock", "_values", "_offsets")
+    __slots__ = ("_name", "_help", "_lock", "_values", "_offsets", "MAX_LABEL_SERIES")
 
-    # Maximum number of distinct label combinations per counter.
-    MAX_LABEL_SERIES = 256
-
-    def __init__(self, name: str, help_text: str) -> None:
+    def __init__(self, name: str, help_text: str, max_series: int = 256) -> None:
+        # maximum number of distinct label combinations (oldest evicted past it)
+        self.MAX_LABEL_SERIES = max_series
         self._name = name
         self._help = help_text
         self._lock = Lock()
@@ -337,26 +336,84 @@ class _Histogram:
 # ---------------------------------------------------------------------------
 
 
+class _Summary:
+    """Labelled summary: the p50 / p99 of a bounded window of the latest samples plus the true sum and count
+    (immune to the window trimming, so PromQL rate() of _sum / _count stays correct)."""
+
+    __slots__ = ("_name", "_help", "_lock", "_samples", "_count", "_sum")
+
+    WINDOW = 1000  # samples kept per label set; trimmed to the newest half past it
+
+    def __init__(self, name: str, help_text: str) -> None:
+        self._name = name
+        self._help = help_text
+        self._lock = Lock()
+        self._samples: dict[str, list[float]] = defaultdict(list)
+        self._count: dict[str, int] = defaultdict(int)
+        self._sum: dict[str, float] = defaultdict(float)
+
+    def observe(self, label: str, value: float) -> None:
+        with self._lock:
+            samples = self._samples[label]
+            samples.append(value)
+            self._count[label] += 1
+            self._sum[label] += value
+            if len(samples) > self.WINDOW:
+                self._samples[label] = samples[-(self.WINDOW // 2) :]
+
+    def label_count(self) -> int:
+        with self._lock:
+            return len(self._count)
+
+    def has(self, label: str) -> bool:
+        with self._lock:
+            return label in self._count
+
+    def count(self, label: str) -> int:
+        with self._lock:
+            return self._count.get(label, 0)
+
+    def labels(self) -> list[str]:
+        with self._lock:
+            return list(self._count)
+
+    def format(self, label_name: str = "endpoint") -> str:
+        lines = [f"# HELP {self._name} {self._help}", f"# TYPE {self._name} summary"]
+        with self._lock:
+            snapshot = {k: sorted(v) for k, v in self._samples.items() if v}
+            counts, sums = dict(self._count), dict(self._sum)
+        for label, ordered in sorted(snapshot.items()):
+            n = len(ordered)
+            # nearest-rank percentile, clamped to the window
+            p50 = ordered[min(max(int(0.5 * n + 0.5) - 1, 0), n - 1)]
+            p99 = ordered[min(max(int(0.99 * n + 0.5) - 1, 0), n - 1)]
+            e = f'{label_name}="{_esc(label)}"'
+            lines.append(f'{self._name}{{{e},quantile="0.5"}} {p50:.4f}')
+            lines.append(f'{self._name}{{{e},quantile="0.99"}} {p99:.4f}')
+            lines.append(f"{self._name}_sum{{{e}}} {sums[label]:.4f}")
+            lines.append(f"{self._name}_count{{{e}}} {counts[label]}")
+        return "\n".join(lines)
+
+
 def _label_sort_key(key: frozenset[tuple[str, str]]) -> str:
     """Stable sort key for label sets."""
     return ",".join(f"{k}={v}" for k, v in sorted(key))
+
+
+def _esc(v: str) -> str:
+    """Escape a label value (the carriage return too: a raw \\r would corrupt the exposition line)."""
+    return (
+        v.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+    )
 
 
 def _format_labels(key: frozenset[tuple[str, str]]) -> str:
     """Serialise label set to Prometheus label string, e.g. {a="b",c="d"}."""
     if not key:
         return ""
-
-    def _esc(v: str) -> str:
-        # Also escape carriage return — a raw \r in a label value would
-        # corrupt the Prometheus exposition line.
-        return (
-            v.replace("\\", "\\\\")
-            .replace('"', '\\"')
-            .replace("\n", "\\n")
-            .replace("\r", "\\r")
-        )
-
     pairs = ",".join(f'{k}="{_esc(v)}"' for k, v in sorted(key))
     return f"{{{pairs}}}"
 
@@ -382,8 +439,27 @@ class PrometheusMetrics:
         self._counters: dict[str, _Counter] = {}
         self._gauges: dict[str, _Gauge] = {}
         self._histograms: dict[str, _Histogram] = {}
+        self._summaries: dict[str, _Summary] = {}
+        self._born = time.time()
 
         # --- Predefined metrics ---
+        # The cumulative HTTP / token / inference / error series (middleware/metrics.py records into them).
+        # A request series is kept per method, endpoint bucket and status: 4096 covers the 256 endpoint buckets.
+        self._counters["http_requests_total"] = _Counter(
+            "yunshu_http_requests_total", "Total requests", max_series=4096
+        )
+        self._counters["tokens_total"] = _Counter("yunshu_tokens_total", "Token counts")
+        for kind in ("prompt", "completion"):
+            self._counters["tokens_total"].set(0, {"type": kind})
+        self._counters["inferences_total"] = _Counter(
+            "yunshu_inferences_total", "Total inference operations"
+        )
+        self._counters["inferences_total"].set(0)
+        self._counters["errors_total"] = _Counter("yunshu_errors_total", "Total errors")
+        self._counters["errors_total"].set(0)
+        self._summaries["request_latency_seconds"] = _Summary(
+            "yunshu_request_latency_seconds", "Request latency"
+        )
         self._counters["request_total"] = _Counter(
             "yunshu_request_total",
             "Total HTTP requests processed",
@@ -620,6 +696,12 @@ class PrometheusMetrics:
 
     # --- Label cleanup (stale gauge fix) ---
 
+    def observe_summary(self, name: str, label: str, value: float) -> None:
+        self._summaries[name].observe(label, value)
+
+    def summary(self, name: str) -> _Summary:
+        return self._summaries[name]
+
     def clear_model_labels(self, model_id: str) -> None:
         """Remove all gauge label series for a given model_id.
 
@@ -647,6 +729,7 @@ class PrometheusMetrics:
             counters = list(self._counters.values())
             gauges = list(self._gauges.values())
             histograms = list(self._histograms.values())
+            summaries = list(self._summaries.values())
 
         # Counters first.
         for c in sorted(counters, key=lambda m: m._name):
@@ -658,7 +741,13 @@ class PrometheusMetrics:
         for h in sorted(histograms, key=lambda m: m._name):
             sections.append(h.format())
 
-        # Append an uptime gauge.
+        for sm in sorted(summaries, key=lambda m: m._name):
+            sections.append(sm.format())
+
+        # Append the uptime gauges.
+        sections.append("# HELP yunshu_uptime_seconds Server uptime in seconds")
+        sections.append("# TYPE yunshu_uptime_seconds gauge")
+        sections.append(f"yunshu_uptime_seconds {time.time() - self._born:.1f}")
         sections.append(
             "# HELP yunshu_exporter_uptime_seconds Prometheus exporter uptime"
         )

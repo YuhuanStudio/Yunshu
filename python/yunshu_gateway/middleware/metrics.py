@@ -15,8 +15,6 @@ Metrics:
 
 import logging
 import time
-from collections import defaultdict
-from dataclasses import dataclass, field
 from threading import Lock
 from typing import TYPE_CHECKING
 
@@ -28,6 +26,7 @@ from yunshu_engine import settings
 
 if TYPE_CHECKING:
     from ..registry import EngineRegistry
+    from .prometheus_exporter import PrometheusMetrics
 
 logger = logging.getLogger(__name__)
 
@@ -52,183 +51,106 @@ def _normalize_endpoint(path: str) -> str:
     return "/" + "/".join(parts[:_MAX_LABEL_SEGMENTS]) + "/{id}"
 
 
-def _esc_prom(v: str) -> str:
-    """Escape a Prometheus label value."""
-    # also escape \r — a bare carriage return corrupts parsing in strict
-    # OpenMetrics scrapers (only \\, " and \n were escaped before).
-    return (
-        v.replace("\\", "\\\\")
-        .replace('"', '\\"')
-        .replace("\n", "\\n")
-        .replace("\r", "\\r")
-    )
-
-
-@dataclass
 class _Metrics:
-    """Thread-safe metrics store."""
+    """The gateway's cumulative request / token / inference / error counters.
 
-    request_count: dict[str, int] = field(default_factory=lambda: defaultdict(int))
-    request_latency: dict[str, list[float]] = field(
-        default_factory=lambda: defaultdict(list)
-    )
-    # True total observation count and sum per endpoint (not affected by truncation).
-    latency_total_count: dict[str, int] = field(
-        default_factory=lambda: defaultdict(int)
-    )
-    latency_total_sum: dict[str, float] = field(
-        default_factory=lambda: defaultdict(float)
-    )
-    prompt_tokens: int = 0
-    completion_tokens: int = 0
-    inference_count: int = 0
-    error_count: int = 0
-    start_time: float = field(default_factory=time.time)
-    _lock: Lock = field(default_factory=Lock)
+    One store: the values live in a ``PrometheusMetrics`` (the process-wide one, or a private one for tests), so
+    ``/metrics`` renders them once with the rest of the exporter. This class owns what the exporter cannot: the
+    bound on distinct endpoint labels and the one place a finished request is recorded."""
+
+    def __init__(
+        self, store: PrometheusMetrics | None = None, *, shared: bool = False
+    ) -> None:
+        """``shared``: the process-wide exporter (resolved at each use, so a test reset of it is followed).
+        Otherwise a private store (``store``, or a fresh one): a test's counters stay its own."""
+        from .prometheus_exporter import PrometheusMetrics
+
+        self._store = None if shared else (store or PrometheusMetrics())
+        self._lock = Lock()
+
+    @property
+    def pm(self) -> PrometheusMetrics:
+        from .prometheus_exporter import get_prometheus_metrics
+
+        return self._store if self._store is not None else get_prometheus_metrics()
+
+    # Read views (tests, console): the totals the counters hold.
+    @property
+    def prompt_tokens(self) -> int:
+        return self.pm._counters["tokens_total"].get({"type": "prompt"})
+
+    @property
+    def completion_tokens(self) -> int:
+        return self.pm._counters["tokens_total"].get({"type": "completion"})
+
+    @property
+    def inference_count(self) -> int:
+        return self.pm._counters["inferences_total"].get()
+
+    @property
+    def error_count(self) -> int:
+        return self.pm._counters["errors_total"].get()
+
+    @property
+    def latency_total_count(self) -> dict[str, int]:
+        summary = self.pm.summary("request_latency_seconds")
+        return {label: summary.count(label) for label in summary.labels()}
 
     def record_request(
         self, endpoint: str, method: str, status: int, latency: float
-    ) -> None:
+    ) -> str:
+        pm = self.pm
+        summary = pm.summary("request_latency_seconds")
         with self._lock:
-            # bound distinct-endpoint cardinality. MetricsMiddleware is the
-            # OUTERMOST middleware (runs BEFORE auth rejects a request), and
-            # _normalize_endpoint passes short unknown paths (≤3 segments) through raw —
-            # so an unauthenticated attacker looping GET /a, /b, /c… would grow these
-            # per-endpoint dicts without limit → OOM. Once we hold _MAX_DISTINCT_ENDPOINTS
-            # distinct endpoints, bucket any NEW one under a single overflow label.
+            # Bound distinct-endpoint cardinality. MetricsMiddleware is the OUTERMOST middleware (it runs before
+            # auth rejects a request) and _normalize_endpoint passes short unknown paths (<= 3 segments) through
+            # raw, so an unauthenticated client looping GET /a, /b, /c ... would grow the per-endpoint series
+            # without limit. Once _MAX_DISTINCT_ENDPOINTS exist, any NEW endpoint is bucketed under one label.
             if (
-                endpoint not in self.latency_total_count
-                and len(self.latency_total_count) >= _MAX_DISTINCT_ENDPOINTS
+                not summary.has(endpoint)
+                and summary.label_count() >= _MAX_DISTINCT_ENDPOINTS
             ):
                 endpoint = "/{other}"
-            key = f"{method}:{endpoint}:{status}"
-            self.request_count[key] += 1
-            if status >= 400:
-                self.error_count += 1
-            self.request_latency[endpoint].append(latency)
-            # Track true totals (immune to truncation) for Prometheus summary.
-            self.latency_total_count[endpoint] += 1
-            self.latency_total_sum[endpoint] += latency
-            if len(self.request_latency[endpoint]) > 1000:
-                self.request_latency[endpoint] = self.request_latency[endpoint][-500:]
-        # return the (possibly /{other}-bucketed) endpoint so the caller can feed
-        # the SAME bounded label to the Prometheus exporter + aggregator. Previously those
-        # received the raw normalized path, so an endpoint flood (reachable on auth-disabled
-        # deployments) churned the exporter's 256-series cap → evicted series reset to 0 →
-        # spurious counter-resets corrupting rate(yunshu_request_total).
+            summary.observe(endpoint, latency)
+        pm.inc_counter(
+            "http_requests_total",
+            {"method": method, "endpoint": endpoint, "status": str(status)},
+        )
+        if status >= 400:
+            pm.inc_counter("errors_total")
+        # The exporter's own request series use the same bounded endpoint label, so an endpoint flood cannot
+        # churn their label-series cap and reset counters (spurious rate() resets).
+        pm.inc_counter(
+            "request_total",
+            {"method": method, "status": str(status), "endpoint": endpoint},
+        )
+        pm.observe_histogram(
+            "request_duration_seconds", latency, {"endpoint": endpoint}
+        )
         return endpoint
 
     def record_tokens(self, prompt: int, completion: int) -> None:
-        with self._lock:
-            self.prompt_tokens += prompt
-            self.completion_tokens += completion
-        # Forward to the rolling-window aggregator. The aggregator's
-        # request points carry no token counts (recorded at HTTP-middleware scope
-        # before generation), so without this its token throughput is a permanent
-        # 0. This path covers both streaming and non-streaming requests.
+        pm = self.pm
+        pm.inc_counter("tokens_total", {"type": "prompt"}, prompt)
+        pm.inc_counter("tokens_total", {"type": "completion"}, completion)
+        # The rolling-window aggregator's request points carry no token counts (they are recorded at
+        # HTTP-middleware scope, before generation), so its token throughput comes from here.
         try:
             from .metrics_aggregator import get_metrics_aggregator
 
             get_metrics_aggregator().record_tokens(prompt, completion)
         except Exception:
-            pass
-        # Feed the Prometheus exporter's completion-token counter. It was declared
-        # (yunshu_tokens_generated_total) but never incremented → always emitted 0.
+            logger.debug("metrics aggregator recording failed", exc_info=True)
         if completion:
-            try:
-                from .prometheus_exporter import get_prometheus_metrics
-
-                get_prometheus_metrics().inc_counter(
-                    "tokens_generated_total", None, completion
-                )
-            except Exception:
-                pass
+            pm.inc_counter("tokens_generated_total", None, completion)
 
     def record_inference(self) -> None:
-        with self._lock:
-            self.inference_count += 1
+        self.pm.inc_counter("inferences_total")
 
-    def to_prometheus(self, registry: EngineRegistry | None = None) -> str:
-        """Prometheus text; engine gauges come from ``registry`` (none without one)."""
+    def extra_lines(self, registry: EngineRegistry | None = None) -> list[str]:
+        """The gauges that are read from the machine and the engines at scrape time (GPU memory, footprint,
+        engine / model counts), not stored."""
         lines: list[str] = []
-
-        # Snapshot ALL mutable state under a single lock acquisition to
-        # guarantee a consistent view (no torn reads between sections).
-        with self._lock:
-            uptime = time.time() - self.start_time
-            req_counts = dict(self.request_count)
-            latency_snapshot = {
-                ep: list(lats) for ep, lats in self.request_latency.items()
-            }
-            latency_counts = dict(self.latency_total_count)
-            latency_sums = dict(self.latency_total_sum)
-            prompt_tok = self.prompt_tokens
-            completion_tok = self.completion_tokens
-            inf_count = self.inference_count
-            err_count = self.error_count
-
-        lines.append("# HELP yunshu_uptime_seconds Server uptime in seconds")
-        lines.append("# TYPE yunshu_uptime_seconds gauge")
-        lines.append(f"yunshu_uptime_seconds {uptime:.1f}")
-
-        lines.append("")
-        lines.append("# HELP yunshu_http_requests_total Total requests")
-        lines.append("# TYPE yunshu_http_requests_total counter")
-        for key, count in sorted(req_counts.items()):
-            parts = key.split(":", 2)
-            if len(parts) == 3:
-                lines.append(
-                    f'yunshu_http_requests_total{{method="{_esc_prom(parts[0])}",endpoint="{_esc_prom(parts[1])}",status="{_esc_prom(parts[2])}"}} {count}'
-                )
-
-        lines.append("")
-        lines.append("# HELP yunshu_request_latency_seconds Request latency")
-        lines.append("# TYPE yunshu_request_latency_seconds summary")
-        for endpoint, latencies in sorted(latency_snapshot.items()):
-            if latencies:
-                sorted_lat = sorted(latencies)
-                n = len(sorted_lat)
-                # Nearest-rank percentile: p-th percentile is at index
-                # ceil(p/100 * n) - 1, clamped to [0, n-1].
-                p50_idx = min(max(int(0.5 * n + 0.5) - 1, 0), n - 1)
-                p99_idx = min(max(int(0.99 * n + 0.5) - 1, 0), n - 1)
-                p50 = sorted_lat[p50_idx]
-                p99 = sorted_lat[p99_idx]
-                esc_ep = _esc_prom(endpoint)
-                # Use true total count and sum (immune to list truncation)
-                # so PromQL rate()/increase() compute correct values.
-                true_count = latency_counts.get(endpoint, n)
-                true_sum = latency_sums.get(endpoint, sum(latencies))
-                lines.append(
-                    f'yunshu_request_latency_seconds{{endpoint="{esc_ep}",quantile="0.5"}} {p50:.4f}'
-                )
-                lines.append(
-                    f'yunshu_request_latency_seconds{{endpoint="{esc_ep}",quantile="0.99"}} {p99:.4f}'
-                )
-                # Prometheus summary requires _sum and _count fields.
-                lines.append(
-                    f'yunshu_request_latency_seconds_sum{{endpoint="{esc_ep}"}} {true_sum:.4f}'
-                )
-                lines.append(
-                    f'yunshu_request_latency_seconds_count{{endpoint="{esc_ep}"}} {true_count}'
-                )
-
-        lines.append("")
-        lines.append("# HELP yunshu_tokens_total Token counts")
-        lines.append("# TYPE yunshu_tokens_total counter")
-        lines.append(f'yunshu_tokens_total{{type="prompt"}} {prompt_tok}')
-        lines.append(f'yunshu_tokens_total{{type="completion"}} {completion_tok}')
-
-        lines.append("")
-        lines.append("# HELP yunshu_inferences_total Total inference operations")
-        lines.append("# TYPE yunshu_inferences_total counter")
-        lines.append(f"yunshu_inferences_total {inf_count}")
-
-        lines.append("")
-        lines.append("# HELP yunshu_errors_total Total errors")
-        lines.append("# TYPE yunshu_errors_total counter")
-        lines.append(f"yunshu_errors_total {err_count}")
-
         # GPU memory gauges
         try:
             import mlx.core as mx
@@ -312,11 +234,15 @@ class _Metrics:
         except Exception:
             logger.debug("engine stats unavailable", exc_info=True)
 
-        return "\n".join(lines) + "\n"
+        return lines
+
+    def to_prometheus(self, registry: EngineRegistry | None = None) -> str:
+        """Prometheus text: the store's series and the scrape-time gauges."""
+        return self.pm.generate() + "\n".join(self.extra_lines(registry)) + "\n"
 
 
 # Module-level metrics singleton
-_metrics = _Metrics()
+_metrics = _Metrics(shared=True)
 
 
 def get_metrics() -> _Metrics:
@@ -459,58 +385,46 @@ class MetricsMiddleware:
 
     def _metrics_page(self, request: Request) -> Response:
         _check_metrics_auth(request)
-        parts = [_metrics.to_prometheus(request.app.state.registry)]
-        from yunshu_engine.telemetry.sampler import get as get_telemetry
-
-        host_telemetry = get_telemetry()
-        if host_telemetry is not None:
-            parts.append(host_telemetry.prometheus())
-        # Append Prometheus exporter gauges (engine-level metrics)
+        parts: list[str] = []
         try:
-            from .prometheus_exporter import get_prometheus_metrics
-
-            pm = get_prometheus_metrics()
-            # The prefix cache (APC) of the batch runner: this middleware serves
-            # /metrics before the router does, so it fills these itself.
+            # The prefix cache (APC), busy state and admission gauges of the engines: this middleware serves
+            # /metrics before the router does, so it fills them into the store itself.
             from ..routers.monitoring import (
                 _populate_apc_metrics,
                 _populate_busy_metrics,
                 _populate_memory_admission_metrics,
             )
 
-            _populate_apc_metrics(request.app.state.registry, pm)
-            _populate_busy_metrics(request.app.state.registry, pm)
-            _populate_memory_admission_metrics(request.app.state.registry, pm)
-            pm_text = pm.generate()
-            if pm_text:
-                parts.append(pm_text)
+            pm = _metrics.pm
+            registry = request.app.state.registry
+            _populate_apc_metrics(registry, pm)
+            _populate_busy_metrics(registry, pm)
+            _populate_memory_admission_metrics(registry, pm)
         except Exception:
             logger.debug("operation failed", exc_info=True)
+        parts.append(_metrics.to_prometheus(request.app.state.registry))
+        from yunshu_engine.telemetry.sampler import get as get_telemetry
+
+        host_telemetry = get_telemetry()
+        if host_telemetry is not None:
+            parts.append(host_telemetry.prometheus())
         return Response(
             content="\n".join(parts),
             media_type="text/plain; version=0.0.4; charset=utf-8",
         )
 
     def _record(self, method: str, path: str, status: int, latency: float) -> None:
-        # Normalize endpoint for label cardinality bounding — raw paths like
+        # Normalize the endpoint for label cardinality bounding: raw paths like
         # /v1/chat/completions/req-abc123 would create unbounded label series.
+        # record_request returns the bucketed endpoint (/{other} past the distinct-endpoint cap) so the
+        # aggregator uses the same bounded label.
         normalized_ep = _normalize_endpoint(path)
-
-        # use the bucketed endpoint (/{other} past the distinct-endpoint cap) for
-        # the exporter + aggregator too, so an endpoint flood can't churn their label-series
-        # caps and corrupt rate() with counter-resets.
         bucketed_ep = (
             _metrics.record_request(
-                endpoint=normalized_ep,
-                method=method,
-                status=status,
-                latency=latency,
+                endpoint=normalized_ep, method=method, status=status, latency=latency
             )
             or normalized_ep
         )
-
-        # Also record into the time-windowed aggregator and the
-        # Prometheus exporter for richer observability.
         try:
             from .metrics_aggregator import get_metrics_aggregator
 
@@ -522,25 +436,3 @@ class MetricsMiddleware:
             )
         except Exception:
             logger.debug("metrics aggregator recording failed", exc_info=True)
-
-        try:
-            from .prometheus_exporter import get_prometheus_metrics
-
-            pm = get_prometheus_metrics()
-            pm.inc_counter(
-                "request_total",
-                {
-                    "method": method,
-                    "status": str(status),
-                    "endpoint": bucketed_ep,
-                },
-            )
-            pm.observe_histogram(
-                "request_duration_seconds",
-                latency,
-                {
-                    "endpoint": bucketed_ep,
-                },
-            )
-        except Exception:
-            logger.debug("prometheus recording failed", exc_info=True)

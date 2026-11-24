@@ -4,7 +4,7 @@ the /{other}-bucketed one that _Metrics.record_request computes past its distinc
 cap. So an endpoint flood (reachable on auth-disabled deployments) churned the exporter's
 256-series cap → evicted series reset to 0 → spurious counter-resets corrupting
 rate(yunshu_request_total). record_request now RETURNS the bucketed endpoint and the
-middleware feeds it to the exporter + aggregator. Plus a LOW: _esc_prom now escapes \\r.
+middleware feeds it to the exporter + aggregator. Plus a LOW: the label escape now escapes \\r.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from __future__ import annotations
 from yunshu_gateway.middleware import (
     metrics as M,  # noqa: N812  # intentional short module alias
 )
+from yunshu_gateway.middleware.prometheus_exporter import _esc
 
 
 def test_record_request_returns_bucketed_endpoint():
@@ -36,7 +37,7 @@ def test_record_request_returns_bucketed_endpoint():
     )
 
 
-def test_esc_prom_escapes_carriage_return():
-    out = M._esc_prom('a\rb\nc"d\\e')
+def test_label_escape_escapes_carriage_return():
+    out = _esc('a\rb\nc"d\\e')
     assert "\r" not in out and "\\r" in out
     assert "\\n" in out and '\\"' in out and "\\\\" in out

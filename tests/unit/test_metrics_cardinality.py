@@ -19,8 +19,9 @@ def test_distinct_endpoint_cardinality_is_bounded():
     # into a single bucket once the cap is hit.
     assert len(m.latency_total_count) <= _MAX_DISTINCT_ENDPOINTS + 1
     assert "/{other}" in m.latency_total_count  # overflow bucket exists
-    # request_count keys are method:endpoint:status — also bounded (endpoint is capped).
-    assert len(m.request_count) <= (_MAX_DISTINCT_ENDPOINTS + 1) * 2  # generous bound
+    # request series are method, endpoint, status — also bounded (endpoint is capped).
+    series = [ln for ln in m.pm.generate().split("\n") if ln.startswith("yunshu_http_requests_total{")]
+    assert len(series) <= (_MAX_DISTINCT_ENDPOINTS + 1) * 2  # generous bound
 
 
 def test_known_endpoints_still_tracked_individually():
