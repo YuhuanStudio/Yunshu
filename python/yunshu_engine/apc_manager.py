@@ -48,6 +48,7 @@ from mlx_vlm.apc import APCManager, DiskBlockStore
 from mlx_vlm.apc import _sequence_hash as _upstream_sequence_hash
 from mlx_vlm.apc_coordinator import APCCoordinator
 
+from . import engagement as _engagement
 from . import hit_stages
 from .prompt_ids import (
     assistant_turn_starts,
@@ -2829,6 +2830,7 @@ class YunshuAPCManager(APCManager):
         n = len(token_ids)
         if self.prefill_alignment and n % self.prefill_alignment and not _any_length:
             return False
+        _engagement.count("finite_state_publish")  # the publish gate ran for this checkpoint
         if not recurrent_state_finite(prompt_cache):
             # A recurrent (GDN) state that overflowed to inf/nan in fp16 would poison every
             # request that restores it, forever: never publish it.

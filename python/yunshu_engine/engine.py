@@ -2924,6 +2924,10 @@ class Engine(LoadMixin):
         )
         if not suppress_tokens:  # the request's own list wins over the model's default
             suppress_tokens = self._generation_suppress_ids() or None
+            if suppress_tokens:
+                from . import engagement
+
+                engagement.count("generation_suppress_default")
         mask_kw = {
             "suppress": suppress_tokens,
             "min_tokens": min_tokens,

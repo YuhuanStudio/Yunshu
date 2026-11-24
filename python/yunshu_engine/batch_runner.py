@@ -31,6 +31,7 @@ from typing import Any
 import mlx.core as mx
 
 from . import engagement, fallbacks, hit_stages, settings
+from .constraint_eos import GrammarDeadEndError
 from .idle_memory import IdleMemory
 from .sampling_defaults import effective_temperature
 from .sampling_processors import (  # noqa: F401
@@ -1190,6 +1191,7 @@ class BatchRunner:
                 (job.driver or self.driver).remove(job)
                 del self._driver_jobs[key]
                 job.stats.finish_reason = "cancel" if cancelled else None
+                engagement.count("cancel")  # a client that disconnects (or stops reading) releases its row early
                 self._cleanup_step(
                     job, "observe_prefill", lambda job=job: self._observe_prefill(job)
                 )
@@ -1221,6 +1223,8 @@ class BatchRunner:
                 # this request; the other rows keep decoding (as in the batch path).
                 if id(job) not in faulted:
                     faulted.add(id(job))
+                    if isinstance(fault, GrammarDeadEndError):
+                        engagement.count("grammar_dead_end_isolation")
                     logger.warning(
                         "batch runner row failed (%s); other rows continue", fault
                     )
@@ -2001,6 +2005,7 @@ class BatchRunner:
                     j.priority < 0 for j in [*active, *self._pending, *pending]
                 )
             for job in cancelled_pending:
+                engagement.count("cancel")
                 job.stats.finish_reason = (
                     "cancel"
                     if job.cancel_event is not None and job.cancel_event.is_set()
@@ -2026,6 +2031,7 @@ class BatchRunner:
                 if job.abandoned or cancelled:
                     # Never prefill a request nobody is waiting for.
                     job.stats.finish_reason = "cancel" if cancelled else None
+                    engagement.count("cancel")
                     self._emit(job, _DONE)
                     pending.remove(job)
                     continue

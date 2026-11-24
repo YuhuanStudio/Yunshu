@@ -198,3 +198,29 @@ def test_each_request_gets_its_own_detokenizer_for_raw_tokenizer():
     proc = SimpleNamespace(tokenizer=tok)
     a, b = _ThinkerText(proc, stops=set()), _ThinkerText(proc, stops=set())
     assert a._detok is not b._detok
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("store", [True, False])
+async def test_cache_store_off_reaches_the_thinker_row_through_its_event(store):
+    pytest.importorskip("mlx.core")
+    eng = _engine()
+    events: list = []
+    run = eng._runner.iter_tokens
+
+    def spy(ids, cancel_event=None, **kw):
+        events.append(cancel_event)
+        return run(ids, cancel_event=cancel_event, **kw)
+
+    eng._runner.iter_tokens = spy
+    loop = asyncio.get_running_loop()
+
+    async def fake_run_in_executor(ex, fn, *a):
+        return fn(*a)
+
+    loop.run_in_executor = fake_run_in_executor  # type: ignore[method-assign]
+    gen = eng._iter_driver([{}], "spk", 8, threading.Event(), cache_store=store)
+    await gen.__anext__()
+    await gen.aclose()
+    await asyncio.sleep(0.3)
+    assert getattr(events[0], "cache_store", True) is store

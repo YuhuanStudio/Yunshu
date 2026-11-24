@@ -371,9 +371,11 @@ class OmniEngine:
         thinker_max_new_tokens: int | None = None,
         cancel: threading.Event | None = None,
         video_path: str | None = None,
+        cache_store: bool = True,
     ) -> AsyncIterator[OmniChunk]:
         """Stream Thinker text + Talker audio for one turn (concurrent turns are concurrent driver rows).
-        Setting ``cancel`` stops the generation before its next step.
+        Setting ``cancel`` stops the generation before its next step. ``cache_store=False`` (the
+        ``X-Yunshu-Cache-Store: off`` header): the Thinker row looks its prefix up and stores nothing.
 
         Yields OmniChunks: text fragments, then audio chunks, then a final
         ``done`` chunk with latency stats.
@@ -399,7 +401,9 @@ class OmniEngine:
         start = loop.time()
         first_audio: float | None = None
         audio_samples = 0
-        async for kind, data in self._iter_materialized(conv, spk, tmax, cancel):
+        async for kind, data in self._iter_materialized(
+            conv, spk, tmax, cancel, cache_store
+        ):
             now = loop.time() - start
             if kind == "text":
                 if data:
@@ -434,10 +438,11 @@ class OmniEngine:
         spk: str,
         tmax: int,
         cancel: threading.Event | None = None,
+        cache_store: bool = True,
     ):
         """Yield (kind, cpu_data): str text, float32 numpy audio. The Thinker is a round-driver row; the Talker and
         code2wav run on the MLX thread between decode rounds."""
-        async for item in self._iter_driver(conv, spk, tmax, cancel):
+        async for item in self._iter_driver(conv, spk, tmax, cancel, cache_store):
             yield item
 
     def _prepare_driver(self, conv: list[dict], with_tap: bool = True):
@@ -537,6 +542,7 @@ class OmniEngine:
         spk: str,
         tmax: int,
         cancel: threading.Event | None = None,
+        cache_store: bool = True,
     ):
         """The Thinker as a round-driver row, then the Talker + code2wav on the MLX thread (``omni_talker``)."""
         import mlx.core as mx
@@ -556,6 +562,8 @@ class OmniEngine:
         event = (
             threading.Event()
         )  # private: set on every exit so the row never decodes on for a gone consumer
+        if not cache_store:
+            event.cache_store = False  # type: ignore[attr-defined]  # the engines read it from the event (request_tracker does the same)
         queue: asyncio.Queue = asyncio.Queue()
 
         def _think() -> list[int]:

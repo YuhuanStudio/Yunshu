@@ -188,6 +188,21 @@ def test_native_mask_pads_model_vocab_with_forbidden_tokens(toy):
     assert bits[ids_of(toy, "a")[0]]
 
 
+def test_native_mask_with_tokenizer_wider_than_model_head(toy):
+    """gemma-3: 262145 tokenizer ids against 262144 logits; the matcher's buffer is one word wider than the model's
+    (modv2-int-g3card: json_schema probe 500, ValueError Invalid buffer size)."""
+    import numpy as np
+
+    c = ConstraintFactory.create("cfg", 'start: "abc"', toy)
+    model_vocab = ((len(toy) + 31) // 32 - 1) * 32  # one bitmask word narrower than the tokenizer
+    assert ids_of(toy, "a")[0] < model_vocab < len(toy)
+    guide = ConstraintGuide(ConstraintProcessor(c, toy), model_vocab)
+    mask = guide.mask()
+    assert mask.shape == (guide.words,) == (model_vocab // 32,)
+    bits = np.unpackbits(mask.view(np.uint8), bitorder="little")
+    assert bits[ids_of(toy, "a")[0]]
+
+
 @pytest.mark.parametrize("kind", ["cfg", "regex", "choice", "json_schema", "inhouse"])
 def test_guide_masks_are_exactly_the_existing_serial_processor(toy, kind):
     from yunshu_engine.json_schema import JsonSchemaConstraint

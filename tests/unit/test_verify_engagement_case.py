@@ -154,3 +154,43 @@ def test_expect_status_and_settle_s(monkeypatch):
     assert slept == [45.0]
     with pytest.raises(ValueError, match="settle_s"):
         engagement_case.validate(cell(counters=["x"], settle_s=0))
+
+
+def test_abort_reads_one_data_line_then_drops_the_stream_and_a_dead_stream_fails():
+    class Streamed:
+        status_code = 200
+
+        def __init__(self, lines):
+            self.lines, self.closed = lines, False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self.closed = True
+
+        def iter_lines(self):
+            return iter(self.lines)
+
+    class Aborting(Server):
+        def stream(self, method, path, **kw):
+            self.calls.append((path, "stream"))
+            self.last = Streamed(self.lines)
+            self.counts["cancel"] = self.counts.get("cancel", 0) + 1
+            return self.last
+
+    s = Aborting([])
+    s.lines = [": keepalive", 'data: {"x": 1}', 'data: {"x": 2}']
+    c = cell(counters=["cancel"])
+    c.params["request"] = [
+        {"method": "POST", "path": "/s", "json": {"stream": True}, "abort": True}
+    ]
+    out = engagement_case.run(c, Ctx(client=s, vars={}))
+    assert out.evidence["counters"]["cancel"] == {"before": 0, "after": 1}
+    assert s.last.closed and s.calls == [("/s", "stream")]
+    s.lines = [": keepalive"]
+    with pytest.raises(Fail, match="ended before a data line"):
+        engagement_case.run(c, Ctx(client=s, vars={}))
+    with pytest.raises(ValueError, match="abort is a boolean"):
+        c.params["request"][0]["abort"] = "yes"
+        engagement_case.validate(c)

@@ -82,7 +82,10 @@ def test_the_four_cells_exist_and_cover_their_items():
     assert CELLS["apc_media_hit"].covers == ("feature:apc_prefix_cache@image",)
     assert CELLS["cache_optout_text"].covers == ("feature:cache_store_opt_out@batch",)
     assert CELLS["cache_optout_media"].covers == ("feature:cache_store_opt_out@image",)
-    assert CELLS["budget_strip_text"].covers == ("feature:budget_marker_strip@batch",)
+    assert CELLS["budget_strip_text"].covers == (
+        "feature:budget_marker_strip@batch",
+        "feature:budget_marker_strip@generic",
+    )
     assert all(c.level == "L1" for c in CELLS.values())
 
 

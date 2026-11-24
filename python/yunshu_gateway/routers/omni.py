@@ -29,11 +29,12 @@ from contextlib import suppress
 from urllib.parse import urlparse
 
 import numpy as np
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from yunshu_engine import settings
+from yunshu_gateway.x_yunshu import CACHE_STORE_HEADER, cache_store_off
 from yunshu_engine.paths import confine_local_media
 
 logger = logging.getLogger(__name__)
@@ -255,7 +256,9 @@ def _pcm16_b64(wav_f32: np.ndarray) -> str:
 
 
 @router.post("/v1/omni/speech/stream")
-async def omni_speech_stream(req: OmniSpeechRequest) -> StreamingResponse:
+async def omni_speech_stream(
+    req: OmniSpeechRequest, request: Request
+) -> StreamingResponse:
     """Stream native Thinker text + Talker audio as SSE.
 
     Events: ``{"type":"text","delta":"..."}``, ``{"type":"audio","delta":"<b64 pcm16>","sr":24000}``,
@@ -306,6 +309,9 @@ async def omni_speech_stream(req: OmniSpeechRequest) -> StreamingResponse:
                 speaker=req.speaker,
                 thinker_max_new_tokens=req.thinker_max_new_tokens,
                 cancel=cancel,
+                cache_store=not cache_store_off(
+                    request.headers.get(CACHE_STORE_HEADER)
+                ),
             ):
                 if ch.kind == "text":
                     yield _sse({"type": "text", "delta": ch.data})

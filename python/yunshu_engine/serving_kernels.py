@@ -17,7 +17,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
-from . import settings
+from . import engagement, settings
 
 # Log records keep the logger name they had inside Engine.
 logger = logging.getLogger("yunshu_engine.engine")
@@ -116,6 +116,7 @@ def _route_own_forward(c: _Setup) -> None:
     label = c.hooks.install_split_prefill(c.lm)
     c.split_label = label
     if label:
+        engagement.count("split_invariant_prefill")
         c.kernels = {**(c.kernels or {}), "split_prefill": label}
 
 
@@ -227,6 +228,7 @@ def _route_verify_stack(c: _Setup) -> None:
     split_label = hooks.install_split_prefill(lm) if split_ready else None
     c.split_label = split_label
     if split_label:
+        engagement.count("split_invariant_prefill")
         kernels["split_prefill"] = split_label
         logger.info("Split-invariant prefill engaged: NAX/BQ32/GDN, alignment=64")
     if settings.get("YUNSHU_ANE_FFN_SPLIT") == "splash" and split_label:

@@ -110,3 +110,19 @@ def test_pcm16_b64_roundtrip_is_real_audio():
     # int16 quantization loses precision but the signal is preserved
     assert back.shape == wav.shape
     assert np.abs(back.mean() - wav.mean()) < 0.01
+
+
+def test_cache_store_header_reaches_the_engine_stream(monkeypatch):
+    seen: list = []
+
+    class Spy(_FakeOmni):
+        async def stream(self, *a, **k):
+            seen.append(k.get("cache_store"))
+            return
+            yield
+
+    monkeypatch.setattr(omni, "_get_omni_engine", lambda: Spy())
+    client = TestClient(_app())
+    for headers in ({}, {"X-Yunshu-Cache-Store": "off"}, {"X-Yunshu-Cache-Store": "on"}):
+        assert client.post("/v1/omni/speech/stream", json={"text": "hi"}, headers=headers).status_code == 200
+    assert seen == [True, False, True]

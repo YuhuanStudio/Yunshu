@@ -622,6 +622,7 @@ class RoundDriver:
             st = getattr(req.handle, "stats", None)
             if st is not None:
                 st.spec_mode = row.ngram.mode
+            engagement.count("draftlm_spec" if row.ngram.mode == "draft-lm" else "ngram_spec")
         if self.layer.name == "generic" and (draft or row.ngram is not None):
             engagement.count(
                 "draft_family_coverage"

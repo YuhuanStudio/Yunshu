@@ -156,6 +156,7 @@ class DFlashBatch(DecodeSet):
 
     def join(self, rows):
         for row in rows:
+            engagement.count("ragged_kv")  # the row's keys are per-row-length ragged KV (tree verify reads each row to its own length)
             if self.kv_format == "int8":
                 self._quantize_cache(row.cache)
             if not self.can_draft:

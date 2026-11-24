@@ -19,6 +19,14 @@
               "python/yunshu_engine/arch/qwen35/mtp.py",
               "_draft_vocab"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261124-215929-8b16c856-modv2-b40-f24-27bc-qwen3.8-27b-oq4e-mtp",
+              "cell": "engaged_batch_kv_and_draft_vocab",
+              "model": "qwen3.8-27b-oq4e-mtp",
+              "status": "PASS"
+            }
           ]
         },
         "generic": {
@@ -272,15 +280,15 @@
           ],
           "run": [
             {
-              "run": "20261122-224842-ae521f7e-rel9-gemma-gemma-4-e4b-it-bf16",
+              "run": "20261124-214752-b3b4f00f-modv2-b40-g3card-gemma-3-1b-it-4bit",
               "cell": "card_vs_measured",
-              "model": "gemma-4-e4b-it-bf16",
+              "model": "gemma-3-1b-it-4bit",
               "status": "PASS"
             },
             {
-              "run": "20261116-054434-3ce65beb-deepseek-v4-flash",
+              "run": "20261122-224842-ae521f7e-rel9-gemma-gemma-4-e4b-it-bf16",
               "cell": "card_vs_measured",
-              "model": "deepseek-v4-flash",
+              "model": "gemma-4-e4b-it-bf16",
               "status": "PASS"
             }
           ]
@@ -504,6 +512,14 @@
               "python/yunshu_engine/round_driver/batch.py",
               "ragged_attention"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261124-215929-8b16c856-modv2-b40-f24-27bc-qwen3.8-27b-oq4e-mtp",
+              "cell": "engaged_batch_kv_and_draft_vocab",
+              "model": "qwen3.8-27b-oq4e-mtp",
+              "status": "PASS"
+            }
           ]
         },
         "generic": {
@@ -680,13 +696,13 @@
           "why": "the driver restores and stores exact hybrid checkpoints for every request it serves (every request of every model)",
           "run": [
             {
-              "run": "20261124-155232-497290dc-modm-n4-qwen3.8-flash-next-oq2.5e-mtp",
+              "run": "20261124-211300-c12d675c-modv2-int2-fnb",
               "cell": "apc_hit_equals_cold",
               "model": "qwen3.8-flash-next-oq2.5e-mtp",
               "status": "PASS"
             },
             {
-              "run": "20261124-155232-497290dc-modm-n4-qwen3.8-flash-next-oq2.5e-mtp",
+              "run": "20261124-211300-c12d675c-modv2-int2-fnb",
               "cell": "apc_restore_p6",
               "model": "qwen3.8-flash-next-oq2.5e-mtp",
               "status": "PASS"
@@ -704,15 +720,15 @@
           ],
           "run": [
             {
-              "run": "20261124-150922-bd3e4aa3-modv2-aa-q3b",
+              "run": "20261124-211236-c12d675c-modv2-int2-g3",
               "cell": "apc_hit_equals_cold",
-              "model": "qwen2.5-3b-instruct-4bit",
+              "model": "gemma-3-1b-it-4bit",
               "status": "PASS"
             },
             {
-              "run": "20261124-143004-09cb1718-modv2-ad-g4",
+              "run": "20261124-211234-c12d675c-modv2-int2-q3b",
               "cell": "apc_hit_equals_cold",
-              "model": "gemma-4-e4b-it-bf16",
+              "model": "qwen2.5-3b-instruct-4bit",
               "status": "PASS"
             }
           ]
@@ -1037,6 +1053,14 @@
               "python/yunshu_engine/batch_runner.py",
               "cancel_event"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261124-215720-46b30d50-modv2-b40-f24-g4d-gemma-4-e4b-it-bf16",
+              "cell": "engaged_cancel_generic",
+              "model": "gemma-4-e4b-it-bf16",
+              "status": "PASS"
+            }
           ]
         }
       }
@@ -1178,6 +1202,14 @@
               "python/yunshu_engine/engine_load.py",
               "prewarm_for_engine(self)"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261124-215155-9419ab67-modv2-b40-f24-27b-qwen3.8-27b-oq4e-mtp",
+              "cell": "engaged_grammar_prewarm_batch",
+              "model": "qwen3.8-27b-oq4e-mtp",
+              "status": "PASS"
+            }
           ]
         },
         "generic": {
@@ -1187,6 +1219,14 @@
               "python/yunshu_engine/engine_load.py",
               "prewarm_for_engine(self)"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261124-215155-9419ab67-modv2-b40-f24-g4-gemma-4-e4b-it-bf16",
+              "cell": "engaged_grammar_prewarm_generic",
+              "model": "gemma-4-e4b-it-bf16",
+              "status": "PASS"
+            }
           ]
         }
       }
@@ -1254,6 +1294,14 @@
               "python/yunshu_engine/engine.py",
               "neutralize_special_text"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261124-215155-9419ab67-modv2-b40-f24-27b-qwen3.8-27b-oq4e-mtp",
+              "cell": "engaged_special_token_text_batch",
+              "model": "qwen3.8-27b-oq4e-mtp",
+              "status": "PASS"
+            }
           ]
         },
         "generic": {
@@ -1263,6 +1311,14 @@
               "python/yunshu_engine/engine.py",
               "neutralize_special_text"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261124-215155-9419ab67-modv2-b40-f24-g4-gemma-4-e4b-it-bf16",
+              "cell": "engaged_special_token_text_generic",
+              "model": "gemma-4-e4b-it-bf16",
+              "status": "PASS"
+            }
           ]
         }
       }
@@ -1272,22 +1328,12 @@
       "what": "A prompt that renders to zero tokens is refused (EmptyPromptError, HTTP 400 empty_prompt) before any generation state",
       "cells": {
         "batch": {
-          "s": "engaged",
-          "ev": [
-            [
-              "python/yunshu_engine/batch_runner.py",
-              "require_non_empty_prompt"
-            ]
-          ]
+          "s": "na",
+          "why": "A prompt that renders to zero tokens cannot be sent through the HTTP surface: the gateway refuses an empty prompt / message list before the engine (422 / 400), and every chat template of the served families adds role tokens; require_non_empty_prompt is defense in depth for engine API callers, proved by tests/unit/test_feature_engagement_counters.py::test_empty_prompt_refusal_is_counted and test_vlm_empty_prompt.py (decision 2026-11-25, MODV2 F24)"
         },
         "generic": {
-          "s": "engaged",
-          "ev": [
-            [
-              "python/yunshu_engine/batch_runner.py",
-              "require_non_empty_prompt"
-            ]
-          ]
+          "s": "na",
+          "why": "A prompt that renders to zero tokens cannot be sent through the HTTP surface: the gateway refuses an empty prompt / message list before the engine (422 / 400), and every chat template of the served families adds role tokens; require_non_empty_prompt is defense in depth for engine API callers, proved by tests/unit/test_feature_engagement_counters.py::test_empty_prompt_refusal_is_counted and test_vlm_empty_prompt.py (decision 2026-11-25, MODV2 F24)"
         }
       }
     },
@@ -1302,6 +1348,14 @@
               "python/yunshu_engine/round_driver/driver.py",
               "apc.store_checkpoint"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261124-215155-9419ab67-modv2-b40-f24-27b-qwen3.8-27b-oq4e-mtp",
+              "cell": "engaged_finite_state_publish_batch",
+              "model": "qwen3.8-27b-oq4e-mtp",
+              "status": "PASS"
+            }
           ]
         },
         "generic": {
@@ -1311,6 +1365,14 @@
               "python/yunshu_engine/apc_manager.py",
               "recurrent_state_finite"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261124-215155-9419ab67-modv2-b40-f24-g4-gemma-4-e4b-it-bf16",
+              "cell": "engaged_finite_state_publish_generic",
+              "model": "gemma-4-e4b-it-bf16",
+              "status": "PASS"
+            }
           ]
         }
       }
@@ -1588,15 +1650,15 @@
           ],
           "run": [
             {
-              "run": "20261123-043109-113a9281-qwen3.8-flash-next-oq2.5e-mtp",
+              "run": "20261124-215155-9419ab67-modv2-b40-f24-27b-qwen3.8-27b-oq4e-mtp",
               "cell": "budget_strip_text",
-              "model": "qwen3.8-flash-next-oq2.5e-mtp",
+              "model": "qwen3.8-27b-oq4e-mtp",
               "status": "PASS"
             },
             {
-              "run": "20261123-042106-113a9281-qwen3.8-27b-oq4e-mtp",
+              "run": "20261123-043109-113a9281-qwen3.8-flash-next-oq2.5e-mtp",
               "cell": "budget_strip_text",
-              "model": "qwen3.8-27b-oq4e-mtp",
+              "model": "qwen3.8-flash-next-oq2.5e-mtp",
               "status": "PASS"
             }
           ]
@@ -1608,6 +1670,20 @@
               "python/yunshu_engine/engine.py",
               "adapt_messages"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261124-215155-9419ab67-modv2-b40-f24-g4-gemma-4-e4b-it-bf16",
+              "cell": "budget_strip_text",
+              "model": "gemma-4-e4b-it-bf16",
+              "status": "PASS"
+            },
+            {
+              "run": "20261119-015838-fccdeaf7-gemma-4-e2b-it-4bit",
+              "cell": "budget_strip_text",
+              "model": "gemma-4-e2b-it-4bit",
+              "status": "PASS"
+            }
           ]
         }
       }
@@ -1679,6 +1755,14 @@
               "python/yunshu_engine/round_driver/driver.py",
               "_ngram_window"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261124-215155-9419ab67-modv2-b40-f24-g4-gemma-4-e4b-it-bf16",
+              "cell": "engaged_ngram_spec_generic",
+              "model": "gemma-4-e4b-it-bf16",
+              "status": "PASS"
+            }
           ]
         }
       }
@@ -1703,6 +1787,14 @@
               "python/yunshu_engine/round_driver/driver.py",
               "row_drafters"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261124-215155-9419ab67-modv2-b40-f24-q3b-qwen2.5-3b-instruct-4bit",
+              "cell": "engaged_draftlm_spec_generic",
+              "model": "qwen2.5-3b-instruct-4bit",
+              "status": "PASS"
+            }
           ]
         }
       }
@@ -1761,15 +1853,15 @@
           ],
           "run": [
             {
-              "run": "20261124-150922-bd3e4aa3-modv2-aa-q3b",
+              "run": "20261124-211236-c12d675c-modv2-int2-g3",
               "cell": "apc_hit_equals_cold",
-              "model": "qwen2.5-3b-instruct-4bit",
+              "model": "gemma-3-1b-it-4bit",
               "status": "PASS"
             },
             {
-              "run": "20261124-143004-09cb1718-modv2-ad-g4",
+              "run": "20261124-211234-c12d675c-modv2-int2-q3b",
               "cell": "apc_hit_equals_cold",
-              "model": "gemma-4-e4b-it-bf16",
+              "model": "qwen2.5-3b-instruct-4bit",
               "status": "PASS"
             }
           ]
@@ -1877,7 +1969,15 @@
               "def install_split_prefill"
             ]
           ],
-          "why": "Qwen3.5 packed layer; the Flash-Next side of this cell is the flashnext architecture column (missing)"
+          "why": "Qwen3.5 packed layer; the Flash-Next side of this cell is the flashnext architecture column (missing)",
+          "run": [
+            {
+              "run": "20261124-215155-9419ab67-modv2-b40-f24-27b-qwen3.8-27b-oq4e-mtp",
+              "cell": "engaged_split_invariant_prefill",
+              "model": "qwen3.8-27b-oq4e-mtp",
+              "status": "PASS"
+            }
+          ]
         },
         "generic": {
           "s": "na",
@@ -2267,7 +2367,7 @@
   },
   "gap_budget": 1,
   "gap_budget_reason": "2 -> 1 (MODV2 2026-11-24):  3 -> 2 (O23-6): draft_vocab@batch engaged with the measured exclusion draft-vocab-multi-row-mtp (multi-row use is neutral). Left: draft_family_coverage@generic (blocked on memory), split_invariant_prefill@generic (blocked on SPLIT). 2 -> 4 (NAX census 2026-11-19, lead request): nax_linear@batch and @generic are recorded gaps (Flash-Next dense conversion belongs to slice K; drafters, MTP head, vision tower and generic stock paths need a kernel trace or a conversion). 4 -> 2 (NAX trace 2026-11-19): nax_linear@batch and @generic are measured exclusions (stock MLX dispatches NAX at every prefill-size op); the Flash-Next column keeps one gap (narrow-N tails, slice K).",
-  "gap_budget_all": 76,
+  "gap_budget_all": 75,
   "gap_budget_all_reason": "counts every gap cell; shrinks to 0 (REFACTOR). 130 -> 103 (OMNI-4): the omni_speech column re-judged against the driver-row code: 43 -> 16 gap cells (9 engaged, 18 moved to na, 13 missing and 3 partial stay with updated reasons) 103 -> 111 (no code-only engaged claims): 8 omni_speech cells with no run evidence are partial until an Omni run shows their counter. 111 -> 110 (MODV2 2026-11-24): split_invariant_prefill@generic closed by deleting the generic split stack (measured warm TTFT cost). 110 -> 101 (MODV2 2026-11-24): the omni_speech partial cells proven by real Qwen3-Omni runs (7 engaged, 2 na by host); see the cells for the job labels. 101 -> 100 (MODV2 2026-11-24): Omni video input implemented and run on the real checkpoint (omni_speech media_input engaged). 100 -> 89 (MODV2 2026-11-24, re-checked against current-main runs): OCR cancel / prefix cache / gc / stride / kv engaged on the real GLM-OCR checkpoint (the OCR column wrongly said OCREngine bypasses the driver: it is a served Engine), image / video / Flash-Next weight_quant_on_load engaged, Flash-Next split_invariant_prefill engaged (hit == cold, max_logprob_delta 0.0), Flash-Next kv_precision refused at load and ragged_kv na. 89 -> 78 (MODV2 2026-11-24 audit slice): real VLM video input engaged (media_input@video, 1); 9 omni_speech cells moved to na because the speech routes have no such request field (logprobs, top_logprobs, thinking budget, grammar / jump-forward x4, one-token greedy, budget markers) and generation_suppress_default na (the checkpoint declares none); special_token_text implemented (partial until a real Omni run); cache_store_opt_out and next_turn_rehearsal stay missing as named POST rows. 78 -> 76 (MODV2 F7): the lane_layers feature (a dead fused add+norm route, never engaged in serving) deleted with its two gap cells.",
   "settings_categories": [
     "speculative",
@@ -4501,10 +4601,19 @@
         "why": "the speech routes (POST /v1/omni/speech/stream, the Realtime socket) take text / media / speaker / thinker_max_new_tokens and answer with text deltas + audio chunks; no grammar can be requested, so no row can dead-end on one"
       },
       "cache_store_opt_out": {
-        "s": "missing",
-        "why": "a speech route could take the X-Yunshu-Cache-Store opt-out (iter_tokens would need a cache_store argument the omni stream does not pass); not built: tracked as POST row F-omni-cache-store",
-        "owner": "refactor",
-        "impact": "low"
+        "s": "engaged",
+        "ev": [
+          [
+            "python/yunshu_engine/omni_engine.py",
+            "event.cache_store = False"
+          ],
+          [
+            "python/yunshu_gateway/routers/omni.py",
+            "cache_store=not cache_store_off("
+          ]
+        ],
+        "real_check": "gpuq modv2-b40-omni (engaged_omni_cache_store_opt_out, X-Yunshu-Cache-Store: off on POST /v1/omni/speech/stream, Qwen3-Omni-30B-A3B-Instruct-4bit: counter cache_store_opt_out rose)",
+        "why": "the speech route reads the header and OmniEngine.stream hands it to the Thinker row on its cancel event (the route the engines read it from for chat); lookups run, nothing is stored"
       },
       "sdpa_chunk_pre_nax": {
         "s": "na",

@@ -11,7 +11,7 @@ removed optimization leaves its counter flat and fails the cell, naming the coun
     request = [{method = "POST", path = "/v1/chat/completions", json = {...}, headers = {...}}]
 
 ``chips = ["M1", "M2", "M3", "M4"]`` runs the cell only on those Apple chip generations (N/A elsewhere, the chip named): an optimization that
-exists for one hardware class (the pre-NAX chunked SDPA) is proved where it can engage. ``expect_status`` on a request is the status it must answer (default 200: a refusal path counts a 400); ``settle_s`` waits that long after the requests before the counters are read (an idle-time optimization); ``concurrent = true`` sends every request at once; ``absolute = true`` judges the counter's value (a counter bumped at load).
+exists for one hardware class (the pre-NAX chunked SDPA) is proved where it can engage. ``expect_status`` on a request is the status it must answer (default 200: a refusal path counts a 400); ``settle_s`` waits that long after the requests before the counters are read (an idle-time optimization); ``abort = true`` on a streamed request (``stream = true`` in its json) reads the first data line and drops the connection (a client that disconnects: the cancel path), then the next request or the settle wait goes on; ``concurrent = true`` sends every request at once; ``absolute = true`` judges the counter's value (a counter bumped at load).
 """
 
 from __future__ import annotations
@@ -58,6 +58,8 @@ def validate(cell: Cell) -> None:
         raise ValueError("settle_s is a number of seconds in (0, 600]")
     if not all(isinstance(r.get("expect_status", 200), int) for r in p["request"]):
         raise ValueError("expect_status is an integer")
+    if not all(isinstance(r.get("abort", False), bool) for r in p["request"]):
+        raise ValueError("abort is a boolean")
     for key in ("concurrent", "absolute"):
         if key in p and not isinstance(p[key], bool):
             raise ValueError(f"{key} is a boolean")
@@ -114,6 +116,18 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
             kw["json"] = _sub(r["json"], saved)
         if "headers" in r:
             kw["headers"] = _sub(r["headers"], saved)
+        if r.get("abort"):
+            with ctx.client.stream(r["method"], r["path"], **kw) as streamed:
+                if streamed.status_code != int(r.get("expect_status", 200)):
+                    raise Fail(
+                        f"{r['method']} {r['path']} -> {streamed.status_code} (streamed, aborted)"
+                    )
+                for line in streamed.iter_lines():
+                    if line.startswith("data:"):
+                        break  # first token out: the connection closes with the block
+                else:
+                    raise Fail(f"{r['method']} {r['path']}: the stream ended before a data line")
+            return
         resp = ctx.client.request(r["method"], r["path"], **kw)
         if resp.status_code != int(r.get("expect_status", 200)):
             raise Fail(

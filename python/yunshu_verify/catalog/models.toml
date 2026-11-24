@@ -99,7 +99,7 @@ engine = "LLM"
 family = "qwen2"
 devices = ["m3", "m5"]
 dir = "Qwen2.5-3B-Instruct-4bit"
-traits = ["chat", "text_engine"]
+traits = ["chat", "text_engine", "draft_lm_host"]  # draft_lm_host: engaged_draftlm_spec_generic (its own 4-bit weights stand in as the draft model)
 note = "text-only mlx-lm fast path"
 
 [[model]]
@@ -144,7 +144,7 @@ engine = "VLM"
 family = "gemma4"
 devices = ["m5"]
 dir = "gemma-4-e4b-it-bf16"
-traits = ["chat", "vision", "gemma4_assistant", "settings_host"]  # settings_host: the generic-layer host of the per-setting engagement cells (F24)  # config.json carries a vision_config (Gemma4ForConditionalGeneration): images are served, so the !vision cells do not apply
+traits = ["chat", "vision", "gemma4_assistant", "settings_host", "generic_host"]  # settings_host: the generic-layer host of the per-setting engagement cells (F24)  # config.json carries a vision_config (Gemma4ForConditionalGeneration): images are served, so the !vision cells do not apply
 
 [[model]]
 id = "gemma-4-e2b-it-4bit"

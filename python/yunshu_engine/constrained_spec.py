@@ -295,7 +295,11 @@ class ConstraintGuide:
             if not c._done and not c._matcher.is_stopped():
                 # llguidance requires exactly its tokenizer width, while the
                 # model head can have padded vocabulary rows. Keep those zero.
-                lnp.fill_next_token_bitmask(c._matcher, out[None, : c._words], 0)
+                # The tokenizer can be wider than the model head (gemma-3: 262145 ids, 262144 logits), so
+                # the matcher fills a buffer of its own width and the model-width prefix is kept.
+                wide = np.zeros((1, max(c._words, self.words)), dtype=np.int32)
+                lnp.fill_next_token_bitmask(c._matcher, wide[:, : c._words], 0)
+                out[:] = wide[0, : self.words]
             if c._done or c._matcher.is_stopped() or c._matcher.is_accepting():
                 for tok in normalize_eos_ids(p._tokenizer):
                     out.view(np.uint32)[tok >> 5] |= np.uint32(1 << (tok & 31))

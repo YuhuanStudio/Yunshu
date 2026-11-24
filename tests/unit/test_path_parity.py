@@ -338,14 +338,17 @@ def test_new_features_work_on_the_real_traffic_paths():
 # the list may only shrink, and a NEW engaged cell without evidence fails.
 UNPROVEN_ENGAGED = frozenset(
     """
-draft_vocab@batch lane_linear@batch ragged_kv@batch wired_limit_generation@batch cancel@generic
-ple_ssd_rows@batch ple_ssd_rows@generic qwen4_fused_hc@generic grammar_prewarm@batch grammar_prewarm@generic
-special_token_text@batch special_token_text@generic empty_prompt_refusal@batch empty_prompt_refusal@generic finite_state_publish@batch
-finite_state_publish@generic generation_suppress_default@batch generation_suppress_default@generic grammar_dead_end_isolation@batch grammar_dead_end_isolation@generic
-sdpa_chunk_pre_nax@generic pil_channels_last@generic budget_marker_strip@generic qwen4_gdn_fused@generic ngram_spec@generic
-draftlm_spec@generic split_invariant_prefill@batch
+lane_linear@batch ple_ssd_rows@batch ple_ssd_rows@generic qwen4_fused_hc@generic sdpa_chunk_pre_nax@generic pil_channels_last@generic
+qwen4_gdn_fused@generic
+wired_limit_generation@batch generation_suppress_default@batch generation_suppress_default@generic grammar_dead_end_isolation@batch grammar_dead_end_isolation@generic
 """.split()
 )
+# MODV2 (the last five): no real run can engage them on this machine. wired_limit_generation@batch: no packed checkpoint is above half the
+# working set (Flash-Next, 77 GB on disk, is 46 GiB resident against 53.7 GiB; the same BatchRunner._hold_wired_limit is proved on the generic
+# layer by GLM-5.3). generation_suppress_default: no chat checkpoint on disk declares suppress_tokens in generation_config.json (whisper only).
+# grammar_dead_end_isolation: no real grammar dead-ends (byte-fallback vocabularies can spell any text); the isolation is proved by
+# test_vlm_runner_row_isolation.py / test_round_driver_generic.py with a stand-in grammar.
+
 
 
 def test_engaged_cells_carry_a_real_run_or_are_listed_as_unproven():

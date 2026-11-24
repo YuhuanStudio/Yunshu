@@ -432,6 +432,9 @@ def prewarm_llg_tokenizer(tokenizer: Any, model_vocab: int | None = None) -> boo
             from .grammar_constraint import _LlgConstraint
 
             llg_tokenizer(tokenizer, _LlgConstraint._vocab_width(tokenizer))
+            from . import engagement
+
+            engagement.count("grammar_prewarm")  # the table is built before any request needs it
         except Exception:  # noqa: BLE001 - a prewarm miss only costs the first request
             logger.debug("llguidance tokenizer prewarm failed", exc_info=True)
 

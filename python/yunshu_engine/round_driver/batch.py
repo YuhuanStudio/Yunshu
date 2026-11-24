@@ -32,6 +32,7 @@ from typing import Any, cast
 import mlx.core as mx
 import numpy as np
 
+from .. import engagement
 from ..blocks import attn_chain
 from ..blocks.kv import _scatter_rows, write_int8_rows
 from ..kernels import ragged_attention as ra
@@ -74,6 +75,7 @@ class Slots:
         return self.kv_format == "int8"
 
     def alloc(self) -> int:
+        engagement.count("ragged_kv")  # a row takes a slot of the ragged per-row-length KV (once per row)
         if not self.free:
             # doubling while buffers are small; one slot at a time once a
             # slot is large (every slot is as long as the longest row)

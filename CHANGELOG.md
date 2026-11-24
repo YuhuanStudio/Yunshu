@@ -180,6 +180,7 @@ patch release collects them.
 
 ### Fixed
 
+- A `response_format` JSON schema (and regex / choice / grammar) on Gemma 3 no longer answers HTTP 500 "Invalid buffer size": its tokenizer has one id more than the model head (262145 against 262144 logits) and the constraint mask is now built at the tokenizer width and cut to the head.
 - `/v1/responses` non-streaming `logprobs` were never returned (the engine result was read as an object); `tool_choice: "none"` no longer shows raw `<tool_call>` markup in the reply on chat streams or on Responses (stream and not); `n > 1` with `stream` on Responses is documented as a 400. A Gemini `?key=` is masked in the server's access log.
 - Gemma 3 (text) prefix cache works: its sliding-window layers used mlx-lm's own `RotatingKVCache`, which has no `meta_state`, so every checkpoint store failed (`cached_tokens` stayed 0); the text model now builds mlx-vlm's `RotatingKVCache` (repeat and partial hits verified, hit == cold). A cache class that cannot be snapshotted is refused at load (engagement counter `apc_not_admitted`, model card `prefix_cache.supported: false` with the reason) instead of failing every store.
 - Gemini `generateContent` / `streamGenerateContent` answer a memory refusal as 507 `RESOURCE_EXHAUSTED` and a too-long prompt as 400 `INVALID_ARGUMENT` (both were a generic 500 `INTERNAL`, because the folded chat stream's error code was dropped).

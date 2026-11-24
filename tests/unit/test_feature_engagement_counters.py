@@ -85,3 +85,25 @@ def test_int8_kv_rows_are_counted_per_row():
     ):  # the base join needs a full batch; the counter is taken before it
         g.GenericBatch.join(batch, rows)
     assert _count("kv_precision") == 2
+
+
+def test_ragged_kv_is_counted_per_row_slot():
+    from yunshu_engine.round_driver.batch import Slots
+
+    engagement.reset()
+    slots = Slots(2)
+    slots.alloc()
+    slots.alloc()
+    assert _count("ragged_kv") == 2
+
+
+def test_apc_publish_gate_is_counted_before_the_finite_check(monkeypatch):
+    from yunshu_engine import apc_manager
+
+    engagement.reset()
+    monkeypatch.setattr(apc_manager, "recurrent_state_finite", lambda cache: False)
+    m = apc_manager.YunshuAPCManager.__new__(apc_manager.YunshuAPCManager)
+    m.prefill_alignment = 0
+    m.stats = type("S", (), {"record_reject": lambda *a, **k: None})()
+    assert m.store_exact_cache([1, 2, 3], []) is False  # a non-finite state is refused, the gate ran
+    assert _count("finite_state_publish") == 1

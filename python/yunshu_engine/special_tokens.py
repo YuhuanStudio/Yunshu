@@ -172,4 +172,7 @@ def neutralize_special_text(messages: list[dict], tokenizer: Any) -> list[dict]:
     out = [_fix_message(m, pat) for m in messages]
     if all(a is b for a, b in zip(out, messages, strict=True)):
         return messages
+    from . import engagement
+
+    engagement.count("special_token_text")  # a special-token string in message text was defused
     return out

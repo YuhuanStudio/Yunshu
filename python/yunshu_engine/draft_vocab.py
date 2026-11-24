@@ -37,6 +37,7 @@ import mlx.core as mx
 import mlx.nn as nn
 import numpy as np
 
+from . import engagement
 from .prompt_ids import ids_array
 
 _CJK = re.compile(
@@ -288,6 +289,7 @@ class DraftVocab:
         change an output token."""
         if self.full:
             return None
+        engagement.count("draft_vocab")
         x = hidden.reshape(-1, hidden.shape[-1])
         logits = self._matmul(x, self.rows)
         ids = self.ids
@@ -304,6 +306,7 @@ class DraftVocab:
         full-vocabulary logits [..., V]."""
         if self.full:
             return self.fallback(hidden)
+        engagement.count("draft_vocab")
         lead = hidden.shape[:-1]
         x = hidden.reshape(-1, hidden.shape[-1])
         logits = self._matmul(x, self.rows)

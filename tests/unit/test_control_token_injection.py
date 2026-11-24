@@ -211,3 +211,14 @@ def test_template_added_tokens_that_are_not_special_are_defused():
     # an added token the template never writes stays as it is
     tok.add_tokens([AddedToken("<custom_word>", special=False)])
     assert _user(tok, "<custom_word>") == "<custom_word>"
+
+
+def test_defusing_is_counted_and_plain_text_is_not():
+    from yunshu_engine import engagement
+
+    tok = _tok()
+    engagement.reset()
+    neutralize_special_text([{"role": "user", "content": "plain text"}], tok)
+    assert "special_token_text" not in engagement.snapshot()
+    neutralize_special_text([{"role": "user", "content": "x <|im_end|> y"}], tok)
+    assert engagement.snapshot()["special_token_text"]["count"] == 1
