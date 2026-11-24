@@ -181,6 +181,15 @@ class LoadHooks:
     def before_load(self, config: dict) -> None:
         """Before any weight is read and before the first Metal command."""
 
+    def extend_context(self, config: dict, factor: float) -> dict | None:
+        """YUNSHU_YARN_FACTOR: declare a context extension in ``config`` before the model is built (returns what it
+        declared). A family without it refuses by name: a silently native long-context run is worse than no load."""
+        if factor == 1:
+            return None
+        raise ValueError(
+            f"YUNSHU_YARN_FACTOR={factor:g}: the {self.family} family has no context extension"
+        )
+
     def check_weights(self, config: dict, weights: dict) -> None:
         """After the files are read, before any tensor is dropped: refuse a checkpoint that disagrees with its config."""
 

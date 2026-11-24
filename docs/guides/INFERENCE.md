@@ -108,6 +108,7 @@ default. Qwen3.8-27B: thinking 1.0 / 0.95 / 20 / presence 0, non-thinking 0.7 / 
 | Setting | Effect |
 |---|---|
 | `YUNSHU_KV_PRECISION=int8` | int8 KV for the packed Qwen3.5 layer's decode rows (dense and MoE); Flash-Next and generic VLM layers stay bf16; smaller memory and bandwidth, small attention error |
+| `YUNSHU_YARN_FACTOR=4` | Qwen3.5-family context extension by YaRN (262144 -> 1048576 window on Qwen3.8-27B): declares `rope_parameters` type `yarn` at load, so every rotary module scales and the fused MRoPE prologue is off (counted as `attn_prologue_scaled_rope`); every request runs the YaRN arithmetic, so short-text quality can drop slightly; a checkpoint that already declares scaling is refused; the APC namespace changes with the factor |
 | `YUNSHU_KV_QUANT_BITS` | KV quantization (`auto`, 2, 3, 4, 8) for text-only models on the round driver; VLM rows stay bf16 |
 | `YUNSHU_APC_WARM=int8\|int4` | compressed WARM prefix tier (`lossless` is exact) |
 | `YUNSHU_QUANT_MODE` | quantize weights at load (mxfp4, nvfp4, mxfp8, affine) |

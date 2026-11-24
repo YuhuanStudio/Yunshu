@@ -29,6 +29,8 @@ from typing import Any, cast
 
 import mlx.core as mx
 
+from yunshu_engine import fallbacks
+
 logger = logging.getLogger(__name__)
 
 _HALF_SPLIT = "half_split"
@@ -175,7 +177,15 @@ def _threads(dim: int) -> int:
 def usable(at: Any, position_ids: Any, q_proj_output: Any, keys: Any) -> bool:
     """The attention has the fused structure (norms + fused-apply MRoPE + 3-D ids) and the kernel can run."""
     rope = getattr(at, "rotary_emb", None)
-    if rope is None or not getattr(rope, "fused_apply", False):
+    if rope is None:
+        return False
+    if not getattr(rope, "fused_apply", False):
+        if float(getattr(rope, "attention_scaling", 1.0)) != 1.0:
+            # a scaled rope (YaRN) keeps upstream's cos/sin path: the kernel carries no attention factor
+            fallbacks.record(
+                "attn_prologue_scaled_rope",
+                "attention prologue: scaled MRoPE (YaRN) runs upstream's cos/sin path, not the fused kernel",
+            )
         return False
     q_norm, k_norm = getattr(at, "q_norm", None), getattr(at, "k_norm", None)
     if q_norm is None or k_norm is None or not isinstance(position_ids, mx.array):

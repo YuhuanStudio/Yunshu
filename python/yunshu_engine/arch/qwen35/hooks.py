@@ -18,6 +18,26 @@ def _is_qwen35_attention(cls: type) -> bool:
 
 
 class Qwen35Hooks(SpecInstall, LoadHooks):
+    yarn: dict | None = None  # what extend_context declared (None: native rope)
+
+    def extend_context(self, config: dict, factor: float) -> dict | None:
+        from yunshu_engine.arch.qwen35 import yarn
+
+        info = yarn.extend_config(config, factor)
+        if info is not None:
+            self.yarn = info
+        return info
+
+    def after_load(self, model) -> None:
+        if self.yarn is not None:
+            from yunshu_engine.arch.qwen35 import yarn
+
+            yarn.check_loaded(model, self.yarn)
+
+    def fingerprint_extra(self) -> dict:
+        factor = float(settings.get("YUNSHU_YARN_FACTOR"))
+        return {} if factor == 1 else {"yarn_factor": factor}
+
     def exact_speculative_verifier(self) -> object:
         from mlx_vlm.models.qwen3_5 import language as q35
 

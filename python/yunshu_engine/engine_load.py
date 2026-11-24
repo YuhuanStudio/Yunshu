@@ -251,6 +251,15 @@ class LoadMixin:
         logger.info("Loaded model via mlx_vlm (vision=%s)", self._has_vision)
         self._finish_engine_load(model_path)
 
+    def _extend_context(self, hooks, config: dict) -> None:
+        """``YUNSHU_YARN_FACTOR``: the family declares the extension in the config the model is built from and in the
+        engine's own copy (the context limit the gateway reads); a family without one refuses to load."""
+        factor = float(settings.get("YUNSHU_YARN_FACTOR"))
+        if factor == 1:
+            return
+        hooks.extend_context(config, factor)
+        hooks.extend_context(self._config, factor)
+
     @staticmethod
     def _text_kv_format(model_path: Path) -> str:
         """KV precision of a text checkpoint's decode rows: lossless ``bf16`` by default; the lossy user options are
@@ -297,6 +306,10 @@ class LoadMixin:
                     f"YUNSHU_QUANT_CONFIG={qconfig!r} is not JSON or bits[,group_size]: refusing to serve "
                     "the checkpoint at a precision the operator did not ask for"
                 )
+        if float(settings.get("YUNSHU_YARN_FACTOR")) != 1:
+            raise RuntimeError(
+                "YUNSHU_YARN_FACTOR applies to Qwen3.5-family vision-language checkpoints; this checkpoint loads as a text model"
+            )
         registry.load_hooks(None).register_shared_providers()
         self._model = load_text_model(model_path, quantization)
         from .round_driver.lora import RowLoRABank
@@ -380,6 +393,7 @@ class LoadMixin:
 
         mlx_env.apply_ops_cap(hooks.max_ops_per_buffer)
         hooks.before_load(config)
+        self._extend_context(hooks, config)
 
         weight_files = [
             wf

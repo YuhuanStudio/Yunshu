@@ -430,6 +430,13 @@ def sparse_prefill(
         - Installs _OffsetAdjustedRoPE on attention layers
         - Call cleanup_rope(model) after generation to restore
     """
+    for _, module in model.named_modules():
+        scaled = getattr(getattr(module, "rotary_emb", None), "attention_scaling", 1.0)
+        if scaled != 1.0:
+            # manual_rope below builds plain base-frequency angles: under YaRN (YUNSHU_YARN_FACTOR) it would
+            # place the selected tokens at the wrong rotations
+            raise ValueError("sparse_prefill: a YaRN-scaled rope is not supported (manual_rope is unscaled)")
+
     if not isinstance(tokens, mx.array):
         tokens = mx.array(tokens)
 

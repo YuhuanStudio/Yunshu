@@ -120,6 +120,7 @@ def _add(
 # fmt: off
 # ── model ──────────────────────────────────────────────────────────────
 _add("YUNSHU_MODEL", "path", None, "Model path or Hugging Face id served in single-model mode; every requested model name maps to it.", "model")
+_add("YUNSHU_YARN_FACTOR", "float", 1.0, "Qwen3.5-family context extension by YaRN (quality option, read at model load). 1 serves the checkpoint's native rope; 4 declares rope_parameters type yarn with factor 4 over the checkpoint's native window (262144 -> 1048576 on Qwen3.8-27B), the same declaration the model card recommends, so every rotary module (target attention, MTP head) scales and the context limit grows to native x factor. Every request, long or short, then runs the YaRN arithmetic (Qwen documents a small loss on short text) and the fused MRoPE attention kernel is off (upstream's cos/sin path runs). A checkpoint that already declares rope scaling is refused; other families refuse by name. Recall at long lengths is measured per model, not guaranteed.", "model", minimum=1.0)
 _add("YUNSHU_MULTI_MODEL", "bool", False, "Multi-model mode: discover models under YUNSHU_MODELS_DIR and load them on demand. Ignored when YUNSHU_MODEL is set.", "model")
 _add("YUNSHU_MODELS_DIR", "path", None, "Directory of model folders for multi-model mode (each folder name is a model id). Unset: ~/.yunshu/models (also where `yunshu pull` downloads to).", "model")
 _add("YUNSHU_HF_CACHE_MODELS", "bool", True, "Multi-model mode: also offer models already in the Hugging Face cache (the models directory wins on name clashes). `yunshu serve -m org/name` uses a cached copy either way.", "model")
@@ -514,6 +515,7 @@ _RELOAD = frozenset(
         "YUNSHU_APC_DISK_DIR",
         "YUNSHU_APC_PERSIST",
         "YUNSHU_KV_PRECISION",
+        "YUNSHU_YARN_FACTOR",
         "YUNSHU_APC_DISK_GB",
         "YUNSHU_PREFILL_MATMUL",
         "YUNSHU_PREFILL_BUFFER_CACHE_GB",

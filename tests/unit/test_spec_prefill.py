@@ -192,3 +192,16 @@ class TestDefaults:
 
     def test_default_threshold(self):
         assert DEFAULT_THRESHOLD == 8192
+
+
+def test_sparse_prefill_refuses_a_yarn_scaled_rope():
+    from types import SimpleNamespace
+
+    import pytest
+
+    from yunshu_engine import spec_prefill
+
+    scaled = SimpleNamespace(rotary_emb=SimpleNamespace(attention_scaling=1.1386))
+    model = SimpleNamespace(named_modules=lambda: [("a", scaled)])
+    with pytest.raises(ValueError, match="YaRN"):
+        spec_prefill.sparse_prefill(model, [1, 2, 3], None, [])
