@@ -111,3 +111,100 @@ def test_starved_bypasses_line_hold(q):
 def test_no_backlog_no_change(q):
     jobs = stream()
     assert q._admit(jobs, q.ServingGate())["id"].startswith("s")
+
+
+# --- superseded starved jobs are cancelled, never admitted; under-declared memory is raised and flagged ---
+
+
+@pytest.fixture
+def sup(q, monkeypatch):
+    patched = []
+    monkeypatch.setattr(
+        q.gpuq_policy, "_patch_job", lambda path, **kw: patched.append((Path(path).stem, kw))
+    )
+    monkeypatch.setattr(q.gpuq_policy, "STALE_COMMITS", 60)
+    behind = {"n": 10}
+    monkeypatch.setattr(q.gpuq_policy, "commits_behind", lambda sha, now: behind["n"])
+    q.behind = behind
+    q.patched = patched
+    return q
+
+
+def snap(sha, line="line-x", **kw):
+    return {"cwd": f"/b/snapshots/{sha}", "env": {"GPUQ_OWNER": "line", "YV_LINE": line}, **kw}
+
+
+def test_stale_public_measurement_is_cancelled_not_admitted(sup):
+    sup.behind["n"] = 114
+    old = mk("pub", -1, wait=23 * H, label="ab-pub-live-27b-speed-speed.pairs", **snap("bff29802fba0"))
+    jobs = [*stream(), old]
+    assert sup._admit(jobs, sup.ServingGate())["id"].startswith("s")
+    assert old["cancel"] and old["cancel_reason"].startswith("superseded")
+    assert not old.get("starved_admit")
+    assert any(i == "pub" and kw.get("cancel") for i, kw in sup.patched)
+
+
+def test_fresh_tree_measurement_is_admitted(sup):
+    sup.behind["n"] = 20
+    old = mk("pub", -1, wait=5 * H, label="ab-pub-live-27b-speed-speed.pairs", **snap("bff29802fba0"))
+    assert sup._admit([*stream(), old], sup.ServingGate())["id"] == "pub"
+
+
+def test_stale_non_measurement_label_is_not_cancelled(sup):
+    sup.behind["n"] = 500
+    old = mk("kld", -1, wait=5 * H, label="recover-spec-tree-auto", **snap("aaaaaaaaaaaa"))
+    assert sup._admit([*stream(), old], sup.ServingGate())["id"] == "kld"
+
+
+def test_line_newer_head_cancels_starved_job(sup):
+    old = mk("gate-old", -1, wait=9 * H, label="ab-xyz-gate", **snap("111111111111"))
+    new = mk("gate-new", -1, wait=H, label="ab-xyz-gate", **snap("222222222222"))
+    jobs = [*stream(), old, new]
+    sup._admit(jobs, sup.ServingGate())
+    assert old["cancel"] and not new.get("cancel")
+
+
+def test_other_line_does_not_supersede(sup):
+    old = mk("o", -1, wait=9 * H, label="ab-xyz-gate", **snap("111111111111", line="a"))
+    new = mk("n", -1, wait=H, label="ab-xyz-gate", **snap("222222222222", line="b"))
+    sup._admit([*stream(), old, new], sup.ServingGate())
+    assert not old.get("cancel")
+
+
+def test_young_job_never_checked(sup):
+    sup.behind["n"] = 999
+    young = mk("y", -1, wait=H, label="ab-pub-speed", **snap("bff29802fba0"))
+    sup._admit([*stream(), young], sup.ServingGate())
+    assert not young.get("cancel")
+
+
+def test_higher_priorities_untouched(sup):
+    sup.behind["n"] = 999
+    hi = mk("hi", 1, wait=9 * H, label="ab-pub-speed", **snap("bff29802fba0"))
+    sup._admit([hi], sup.ServingGate())
+    assert not hi.get("cancel")
+
+
+def test_measured_peak_raises_need_for_same_label(q, monkeypatch):
+    done = mk("d", -1, state="done", started=NOW - 3000, ended=NOW - 100, peak_gb=84.7, mem_gb=70, label="ab-pub-live-27b-speed-speed.pairs")
+    nxt = mk("n", -1, mem_gb=70, label="ab-pub-live-27b-speed-speed.pairs")
+    monkeypatch.setattr(q.gpuq_policy, "_jobs", lambda: [done, nxt])
+    q.gpuq_policy._LEARNED.update(t=-1e18, kt=-1e18)
+    assert q.gpuq_policy._need_gb(nxt) == 84.7
+
+
+def test_digest_flags_underdeclared_memory(tmp_path):
+    sys.path.insert(0, str(DEV))
+    import gpuq_digest as d
+
+    jobs = tmp_path / "jobs"
+    jobs.mkdir()
+    import json
+
+    base = {"id": "j1", "label": "x-a", "state": "done", "rc": 0, "ended": 100.0, "started": 10.0, "peak_gb": 84.7, "mem_gb": 70.0}
+    (jobs / "j1.json").write_text(json.dumps(base))
+    (jobs / "j2.json").write_text(json.dumps({**base, "id": "j2", "peak_gb": 70.5}))
+    res = d.collect(tmp_path, 0.0, 1000.0)
+    flagged = {e["id"]: e["issues"] for e in res["problems"]}
+    assert "j2" not in flagged
+    assert "under-declared" in flagged["j1"][0] and ">= 88" in flagged["j1"][0]

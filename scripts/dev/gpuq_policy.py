@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import math
 import os
+import re
+import subprocess
 import threading
+from pathlib import Path
 
 from gpuq_contention import (
     busy_foreign_models,
@@ -263,6 +266,8 @@ def _backlog_grace_hold(jobs: list[dict], job: dict, now: float) -> bool:
 
 def _admit(jobs: list[dict], gate: ServingGate, preempt=False) -> dict | None:
     """Pick by priority/fairness before CPU admission; a quiet winner owns the slot."""
+    if not preempt:
+        reap_superseded(jobs, clock.now())
     pending = [
         j
         for j in jobs
@@ -366,6 +371,88 @@ def _is_aged(job: dict, now: float) -> bool:
 STARVE_S = float(os.environ.get("GPUQ_STARVE_S", 4 * 3600))
 STARVE_PRIORITY = int(os.environ.get("GPUQ_STARVE_PRIORITY", 2))
 STARVE_WINDOW_S = float(os.environ.get("GPUQ_STARVE_WINDOW_S", 6 * 3600))
+
+
+# A starved job is cancelled as superseded instead of admitted when its tree is no longer the one worth measuring:
+# its line later submitted the same gate on another tree (a newer head), or it is a speed / public measurement of a
+# commit more than STALE_COMMITS main commits behind (2026-11-25: the first starvation admission was an 11-24 public
+# measurement of a 114-commit-old tree; it ran 48 min at 84.7 GB and held ten merge gates behind wait-mem).
+STALE_COMMITS = int(os.environ.get("GPUQ_STALE_COMMITS", 60))
+_MEASURE = re.compile(r"(^|-)(speed|pub|perf\d*)(-|$)")
+_SHA_TOK = re.compile(r"^(?:[0-9a-f]{7,12}|t\d{5,})$")
+_BEHIND: dict = {}
+
+
+def _label_key(label: str) -> str:
+    return "-".join(t for t in (label or "").split("-") if not _SHA_TOK.match(t))
+
+
+def _tree_sha(job: dict) -> str:
+    p = Path(job.get("cwd") or "")
+    return p.name if p.parent.name == "snapshots" else ""
+
+
+def _line(job: dict) -> str:
+    env = job.get("env")
+    return (env.get("YV_LINE") or "") if isinstance(env, dict) else ""
+
+
+def commits_behind(sha: str, now: float) -> int | None:
+    """Main commits not in `sha` (cached 10 min); None when git cannot say."""
+    hit = _BEHIND.get(sha)
+    if hit and now - hit[0] < 600:
+        return hit[1]
+    n = None
+    try:
+        r = subprocess.run(
+            ["git", "-C", str(Path(__file__).resolve().parents[2]), "rev-list", "--count", f"{sha}..main"],
+            capture_output=True, text=True, timeout=20,
+        )
+        if r.returncode == 0:
+            n = int(r.stdout.strip())
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    _BEHIND[sha] = (now, n)
+    return n
+
+
+def superseded_reason(job: dict, jobs: list[dict], now: float) -> str | None:
+    line, sha, key = _line(job), _tree_sha(job), _label_key(job.get("label", ""))
+    if line:
+        for j in jobs:
+            if (
+                j is not job
+                and _line(j) == line
+                and j.get("state") != "cancelled"
+                and not j.get("cancel")
+                and float(j.get("submitted") or 0) > float(job.get("submitted") or 0)
+                and _label_key(j.get("label", "")) == key
+                and _tree_sha(j) != sha
+            ):
+                return f"line {line} submitted {j['id']} on a newer tree"
+    if sha and _MEASURE.search(job.get("label", "")):
+        n = commits_behind(sha, now)
+        if n is not None and n > STALE_COMMITS:
+            return f"measures {sha}, {n} main commits behind (> {STALE_COMMITS})"
+    return None
+
+
+def reap_superseded(jobs: list[dict], now: float) -> None:
+    """Cancel starving backlog jobs whose tree is superseded (they never earn the starvation admission)."""
+    for j in jobs:
+        if (
+            j.get("state") == "pending"
+            and not j.get("cancel")
+            and j.get("priority", 0) < 0
+            and now - j.get("submitted", now) >= STARVE_S
+        ):
+            why = superseded_reason(j, jobs, now)
+            if why:
+                j.update(cancel=True, cancel_reason="superseded: " + why)
+                _patch_job(
+                    paths.jobs / f"{j['id']}.json", cancel=True, cancel_reason=j["cancel_reason"]
+                )
+                _dlog("starved job superseded", job=j["id"], why=why)
 
 
 def starved_job(jobs: list[dict], pending: list[dict], now: float) -> dict | None:
@@ -666,6 +753,23 @@ def _family_peaks(now: float) -> dict[str, float]:
     return _LEARNED["peaks"]
 
 
+KEY_PEAK_WINDOW_S = 30 * 24 * 3600
+
+
+def _key_peaks(now: float) -> dict[str, float]:
+    """Largest peak per full label key (shas stripped) over KEY_PEAK_WINDOW_S: a declaration below what the same
+    measurement reached (70 GB declared, 84.7 reached) is raised to the measured value for wait-mem planning."""
+    if now - _LEARNED.get("kt", -1e18) > 30:
+        peaks: dict[str, float] = {}
+        for j in _jobs():
+            gb = float(j.get("peak_gb") or 0.0)
+            if gb and now - j.get("ended", j.get("started", 0.0)) < KEY_PEAK_WINDOW_S:
+                k = _label_key(j.get("label", ""))
+                peaks[k] = max(peaks.get(k, 0.0), gb)
+        _LEARNED.update(kt=now, kpeaks=peaks)
+    return _LEARNED.get("kpeaks", {})
+
+
 def _need_gb(job: dict) -> float:
     """Memory a job needs: its declaration, raised to the largest peak footprint a
     recent job from the same label family (the worker prefix) actually reached.
@@ -673,4 +777,9 @@ def _need_gb(job: dict) -> float:
     need = float(job.get("mem_gb", DEFAULT_MEM_GB))
     if need <= 0:
         return need
-    return max(need, _family_peaks(clock.now()).get(_family(job), 0.0))
+    now = clock.now()
+    return max(
+        need,
+        _family_peaks(now).get(_family(job), 0.0),
+        _key_peaks(now).get(_label_key(job.get("label", "")), 0.0),
+    )

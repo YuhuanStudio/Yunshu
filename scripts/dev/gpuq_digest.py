@@ -12,6 +12,7 @@ flagged and listed first, because they are the results nobody read:
 
 * a contended perf/quiet job (CPU timing is not trustworthy; rerun after contention);
 * a job that ended failed, lost, stalled, timeout or cancelled, or has an absent/nonzero rc;
+* a job whose measured peak footprint exceeded its declared mem_gb (wrong declarations break wait-mem planning);
 * an output that is missing/empty, or lacks a line containing ``complete`` when expect_complete is set.
   A directory counts as empty when it has no files; complete checking requires a file.
 
@@ -190,6 +191,12 @@ def collect(root: Path, since: float, until: float, label_prefix: str = "") -> d
         if j.get("contended") and (j.get("priority", 0) >= 0 or j.get("quiet")):
             issues.append(
                 "contended: CPU timing is not trustworthy; rerun after contention"
+            )
+        peak, declared = float(j.get("peak_gb") or 0), float(j.get("mem_gb") or 0)
+        if declared > 0 and peak > declared + 1:
+            issues.append(
+                "memory under-declared: peak %.1f GB > declared %.1f GB (wait-mem plans from the declaration; "
+                "raise the submitter's mem_gb to >= %d)" % (peak, declared, int(peak + 3.999))
             )
         issues.extend(output_issues(j))
         entry = {
