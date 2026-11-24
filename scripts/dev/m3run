@@ -76,7 +76,9 @@ sha=$(git -C "$top" stash create 2>/dev/null || true)   # HEAD + uncommitted tra
 job="$(date +%s)-$$-$RANDOM"
 ref="refs/m5/$name-$job"   # one ref per job: concurrent runs of one worktree shared refs/m5/<name>, so pushes collided on its lock and a finishing job deleted the ref of a queued one
 . "$(dirname "$0")/m3run_push.sh"
+t_start=$(date +%s)
 GIT_SSH_COMMAND="ssh -i $KEY -o BatchMode=yes" m3_push "$top" "$sha" "$ref" "ssh://$HOST$REPO"
+t_pushed=$(date +%s)
 
 i=0
 for m in "${models[@]+"${models[@]}"}"; do
@@ -124,6 +126,7 @@ run() {
   printf 'id=%s\nstate=running\nlock=%s\npid=%s\nstarted=%s\nwt=%s\nsha=%s\ncmd=%s\n' $job $lock "\$\$" "\$(date +%s)" $wtq $shaq $cmdq > "\$M3RUN_REC"
   trap 'rm -f -- "\$M3RUN_REC"' EXIT
   echo "m3run: running (job $job)" >&2
+  t_run0=\$(date +%s)
   # One worktree and one TMPDIR per job, removed when the job ends (the helper is the user's laptop: 11-17 its
   # disk filled with 123 kept worktrees, the pushed refs and per-run temp files).
   wt=.m3-wt/$(q1 "$name")-$job
@@ -165,8 +168,11 @@ run() {
   export HOME=$(q1 "$REPO")/.m3-home UV_CACHE_DIR=$(q1 "$REPO")/.uv-cache TMPDIR=\$jtmp M3_MODELS=$(q1 "$REPO")/.m3-home/models
   export GPUQ_DEVICE=m3 PYTHONUNBUFFERED=1
   export PATH=$(q1 "$REPO")/.venv/bin:\$PATH PYTHONPATH=\$PWD/python
+  t_cmd0=\$(date +%s)
   rc=0
   $(q "$@") || rc=\$?
+  t_cmd1=\$(date +%s)
+  echo "m3run: phases (remote): setup(worktree+env)=\$((t_cmd0 - t_run0))s command=\$((t_cmd1 - t_cmd0))s" >&2
   if [ -e "\$gonemark" ]; then echo "m3run: client gone while running (job $job); the job was killed by pid" >&2; exit 76; fi
   exit "\$rc"
 }
@@ -208,5 +214,7 @@ set -e
 rc=0
 for s in "${statuses[@]}"; do [ "$s" -eq 0 ] || rc=$s; done   # rightmost nonzero, as pipefail gave before
 # statuses[0] is the remote command's exit (ssh passes it through): pytest 4/5 means it ran nothing
+t_end=$(date +%s)
+echo "m3run: phases (local): push=$((t_pushed - t_start))s models+queue+remote=$((t_end - t_pushed))s total=$((t_end - t_start))s" >&2
 python3 "$guard" nothing-ran --rc "${statuses[0]}" --tail-file "$tailf" -- "$@"
 exit "$rc"

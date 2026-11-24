@@ -246,7 +246,15 @@ def _route_answers(mode: str) -> dict[str, object]:
 
 def test_admin_routes_answer_the_same_with_the_cli_blocked() -> None:
     pytest.importorskip("mlx_vlm")
-    free, blocked = _route_answers("free"), _route_answers("blocked")
+    # two independent child processes (each imports the whole gateway): run side by side, half the wall time
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_free, f_blocked = (
+            pool.submit(_route_answers, "free"),
+            pool.submit(_route_answers, "blocked"),
+        )
+        free, blocked = f_free.result(), f_blocked.result()
     assert len(free) >= 10, f"the probe reached only {len(free)} routes: it is not exercising the admin surface"
     broke = {p: ["yunshu_cli"] for p in free if free[p] != blocked.get(p)}
     _compare(broke, GATEWAY_ROUTES_NEEDING_CLI, "gateway routes -> cli")

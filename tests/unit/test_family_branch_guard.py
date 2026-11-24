@@ -13,6 +13,7 @@ is deleted (so the list always matches the code).
 from __future__ import annotations
 
 import ast
+import functools
 import importlib.util
 import re
 from collections import Counter
@@ -57,7 +58,8 @@ STEMS = re.compile(
 ALLOW: dict[str, tuple[int, str]] = {}
 
 
-def _known_stems() -> set[str]:
+@functools.cache
+def _known_stems_cached() -> frozenset[str]:
     from yunshu_engine.arch import registry
 
     stems = {t.lower() for e in registry.ENTRIES for t in registry.types_of(e)}
@@ -72,7 +74,28 @@ def _known_stems() -> set[str]:
                 for p in Path(d).iterdir()
                 if p.is_dir() and not p.name.startswith("_") and len(p.name) >= 6
             }
-    return stems
+    return frozenset(stems)
+
+
+def _known_stems() -> set[str]:
+    """The stems, computed once per process (the registry and the model directories do not change inside a run)."""
+    return set(_known_stems_cached())
+
+
+@functools.cache
+def _stem_rx(stems: frozenset[str]) -> re.Pattern[str] | None:
+    """One alternation for ``any(re.search(rf"(?<![a-z0-9]){re.escape(s)}", low) for s in stems)``: the per-name loop
+    over hundreds of stems recompiled through the re cache and was this module's cost."""
+    if not stems:
+        return None
+    return re.compile(
+        r"(?<![a-z0-9])(?:" + "|".join(re.escape(s) for s in sorted(stems)) + ")"
+    )
+
+
+def _stem_hit(low: str, stems: set[str] | frozenset[str]) -> bool:
+    rx = _stem_rx(frozenset(stems))
+    return bool(rx and rx.search(low))
 
 
 def _owned(rel: str) -> bool:
@@ -81,7 +104,13 @@ def _owned(rel: str) -> bool:
 
 
 def _scan(path: Path, stems: set[str]) -> Counter[str]:
-    tree = ast.parse(path.read_text())
+    return _scan_text(path.read_text(), frozenset(stems))
+
+
+@functools.cache
+def _scan_text(source: str, stems: frozenset[str]) -> Counter[str]:
+    """Parsed once per (source, stems): four tests scan the same files. Callers only read the Counter."""
+    tree = ast.parse(source)
     docs: set[int] = set()
     for node in ast.walk(tree):
         if isinstance(
@@ -115,9 +144,7 @@ def _scan(path: Path, stems: set[str]) -> Counter[str]:
             names.append(node.value)
         for n in names:
             low = n.lower().replace("-", "_").replace(".", "_")
-            if STEMS.search(n) or any(
-                re.search(rf"(?<![a-z0-9]){re.escape(s)}", low) for s in stems
-            ):
+            if STEMS.search(n) or _stem_hit(low, stems):
                 found[n] += 1
     return found
 
@@ -126,9 +153,7 @@ def _is_family_name(text: str, stems: set[str]) -> bool:
     if text in QUANT_METHOD_NAMES:
         return False
     low = text.lower().replace("-", "_").replace(".", "_")
-    return bool(STEMS.search(text)) or any(
-        re.search(rf"(?<![a-z0-9]){re.escape(s)}", low) for s in stems
-    )
+    return bool(STEMS.search(text)) or _stem_hit(low, stems)
 
 
 def _family_branches(source: str, stems: set[str]) -> list[int]:
@@ -236,32 +261,98 @@ def test_branch_check_mutants_are_caught() -> None:
 # Kinds of reason: PATCH = the kernel patches that upstream module/class (an import of mlx_vlm's family module is the
 # patch target, not a branch); OWN = a class or helper of ours that carries the family in its name; DATA = registry names.
 KERNEL_ALLOW: dict[str, tuple[int, str]] = {
-    "yunshu_engine/kernels/attn_prefill.py": (1, "PATCH: imports mlx_vlm.models.qwen3_5 whose attention it replaces"),
-    "yunshu_engine/kernels/batch_invariant.py": (3, "PATCH+OWN: mlx_vlm.models.qwen3_5 import and the Qwen3_5BatchInvariantForward class"),
-    "yunshu_engine/kernels/gdn_prefill.py": (1, "PATCH: the Qwen3.5 GDN prefill helper import from mlx_vlm (the forward moved to blocks/gdn_split.py in own6)"),
-    "yunshu_engine/kernels/gdn_qk_eps.py": (6, "PATCH: Qwen3_5GatedDeltaNet is the class whose q/k epsilon it patches"),
-    "yunshu_engine/kernels/hc_rows.py": (1, "PATCH: mlx_vlm.models.deepseek_v4 hyper-connection module"),
-    "yunshu_engine/kernels/lane_layers.py": (2, "PATCH+OWN: the Qwen3.5 speculative verifier import and the batch-invariant forward class"),
-    "yunshu_engine/kernels/lane_virtual.py": (7, "OWN: the Qwen4 exp batch-invariant forward class and its first-module lookup; its install_registry.register row names uninstall_qwen4"),
-    "yunshu_engine/kernels/omlx/__init__.py": (2, "OWN: the two apply_qwen35_* patch entry points (the kernel package's public names)"),
-    "yunshu_engine/kernels/omlx/gdn_prework.py": (172, "PATCH+OWN: Qwen3.5 / Qwen4 GDN prework (duplicated in omlx_q4: see test_path_census F14); the Qwen4 env toggles are data; +1 its install_registry.register row names the qwen35 uninstall"),
-    "yunshu_engine/kernels/omlx/gdn_verify_fused.py": (4, "PATCH: Qwen3_5RMSNormGated and its language module"),
-    "yunshu_engine/kernels/omlx/packed_linear.py": (6, "OWN: kernel names omlx_qwen35_packed_*; one module-name branch is listed in KERNEL_BRANCH_ALLOW"),
-    "yunshu_engine/kernels/omlx/verify_linear.py": (5, "PATCH+OWN: speculative verifier import and the batch-invariant forward class"),
-    "yunshu_engine/kernels/omlx/verify_qmm.py": (14, "PATCH+OWN: Qwen3_5BatchInvariantForward is the class the verify matmul binds into"),
-    "yunshu_engine/kernels/omlx/verify_sdpa_split.py": (4, "PATCH: Qwen3.5 left-padded attention it splits; +1 its install_registry.register row names the qwen35 uninstall"),
-    "yunshu_engine/kernels/omlx_q4/gdn_prework.py": (202, "PATCH+OWN: the q4 copy of omlx/gdn_prework (census F14 tracks the duplication); +1 its install_registry.register row names the qwen35 uninstall"),
-    "yunshu_engine/kernels/preempt.py": (7, "PATCH: Qwen3_5DecoderLayer is the layer whose forward it wraps for preemption; a family class import in a shared module: owner MODV2 moves it behind the adapter registry"),
-    "yunshu_engine/kernels/variants.py": (1, "DATA: a pin string naming arch/qwen4/kernels/qsa_sparse_prefill.py::ready"),
-    "yunshu_engine/blocks/catalog.py": (14, "DATA: the block catalog lists which families bind each block"),
+    "yunshu_engine/kernels/attn_prefill.py": (
+        1,
+        "PATCH: imports mlx_vlm.models.qwen3_5 whose attention it replaces",
+    ),
+    "yunshu_engine/kernels/batch_invariant.py": (
+        3,
+        "PATCH+OWN: mlx_vlm.models.qwen3_5 import and the Qwen3_5BatchInvariantForward class",
+    ),
+    "yunshu_engine/kernels/gdn_prefill.py": (
+        1,
+        "PATCH: the Qwen3.5 GDN prefill helper import from mlx_vlm (the forward moved to blocks/gdn_split.py in own6)",
+    ),
+    "yunshu_engine/kernels/gdn_qk_eps.py": (
+        6,
+        "PATCH: Qwen3_5GatedDeltaNet is the class whose q/k epsilon it patches",
+    ),
+    "yunshu_engine/kernels/hc_rows.py": (
+        1,
+        "PATCH: mlx_vlm.models.deepseek_v4 hyper-connection module",
+    ),
+    "yunshu_engine/kernels/lane_layers.py": (
+        2,
+        "PATCH+OWN: the Qwen3.5 speculative verifier import and the batch-invariant forward class",
+    ),
+    "yunshu_engine/kernels/lane_virtual.py": (
+        7,
+        "OWN: the Qwen4 exp batch-invariant forward class and its first-module lookup; its install_registry.register row names uninstall_qwen4",
+    ),
+    "yunshu_engine/kernels/omlx/__init__.py": (
+        2,
+        "OWN: the two apply_qwen35_* patch entry points (the kernel package's public names)",
+    ),
+    "yunshu_engine/kernels/omlx/gdn_prework.py": (
+        172,
+        "PATCH+OWN: Qwen3.5 / Qwen4 GDN prework (duplicated in omlx_q4: see test_path_census F14); the Qwen4 env toggles are data; +1 its install_registry.register row names the qwen35 uninstall",
+    ),
+    "yunshu_engine/kernels/omlx/gdn_verify_fused.py": (
+        4,
+        "PATCH: Qwen3_5RMSNormGated and its language module",
+    ),
+    "yunshu_engine/kernels/omlx/packed_linear.py": (
+        6,
+        "OWN: kernel names omlx_qwen35_packed_*; one module-name branch is listed in KERNEL_BRANCH_ALLOW",
+    ),
+    "yunshu_engine/kernels/omlx/verify_linear.py": (
+        5,
+        "PATCH+OWN: speculative verifier import and the batch-invariant forward class",
+    ),
+    "yunshu_engine/kernels/omlx/verify_qmm.py": (
+        14,
+        "PATCH+OWN: Qwen3_5BatchInvariantForward is the class the verify matmul binds into",
+    ),
+    "yunshu_engine/kernels/omlx/verify_sdpa_split.py": (
+        4,
+        "PATCH: Qwen3.5 left-padded attention it splits; +1 its install_registry.register row names the qwen35 uninstall",
+    ),
+    "yunshu_engine/kernels/omlx_q4/gdn_prework.py": (
+        202,
+        "PATCH+OWN: the q4 copy of omlx/gdn_prework (census F14 tracks the duplication); +1 its install_registry.register row names the qwen35 uninstall",
+    ),
+    "yunshu_engine/kernels/preempt.py": (
+        7,
+        "PATCH: Qwen3_5DecoderLayer is the layer whose forward it wraps for preemption; a family class import in a shared module: owner MODV2 moves it behind the adapter registry",
+    ),
+    "yunshu_engine/kernels/variants.py": (
+        1,
+        "DATA: a pin string naming arch/qwen4/kernels/qsa_sparse_prefill.py::ready",
+    ),
+    "yunshu_engine/blocks/catalog.py": (
+        14,
+        "DATA: the block catalog lists which families bind each block",
+    ),
     "yunshu_engine/blocks/gdn_window.py": (1, "PATCH: imports mlx_vlm.models.qwen3_5"),
-    "yunshu_engine/blocks/gdn_split.py": (3, "OWN: the owned split-prefill GDN body imports mlx_vlm.models.qwen3_5 language helpers (Qwen3.5 / Flash-Next share the GatedDeltaNet class)"),
-    "yunshu_engine/blocks/kv.py": (2, "PATCH+OWN: mlx_vlm.models.qwen3_5 import and the batch-invariant forward class"),
+    "yunshu_engine/blocks/gdn_split.py": (
+        3,
+        "OWN: the owned split-prefill GDN body imports mlx_vlm.models.qwen3_5 language helpers (Qwen3.5 / Flash-Next share the GatedDeltaNet class)",
+    ),
+    "yunshu_engine/blocks/kv.py": (
+        2,
+        "PATCH+OWN: mlx_vlm.models.qwen3_5 import and the batch-invariant forward class",
+    ),
 }
 # Family-name BRANCHES (comparison / startswith / match against a family string) in kernels/ and blocks/: file -> (lines, reason).
 KERNEL_BRANCH_ALLOW: dict[str, tuple[int, str]] = {
-    "yunshu_engine/kernels/omlx/gdn_prework.py": (5, "five OMLX_QWEN4_GDN_* environment toggles compared with '0': names of switches, not model branches"),
-    "yunshu_engine/kernels/omlx/packed_linear.py": (1, "a branch on the module path ('qwen3_5' / 'qwen35' in module) choosing the patch target: to move behind the layer's declared module"),
+    "yunshu_engine/kernels/omlx/gdn_prework.py": (
+        5,
+        "five OMLX_QWEN4_GDN_* environment toggles compared with '0': names of switches, not model branches",
+    ),
+    "yunshu_engine/kernels/omlx/packed_linear.py": (
+        1,
+        "a branch on the module path ('qwen3_5' / 'qwen35' in module) choosing the patch target: to move behind the layer's declared module",
+    ),
 }
 KERNEL_DIRS = ("yunshu_engine/kernels/", "yunshu_engine/blocks/")
 
@@ -281,8 +372,12 @@ def test_kernel_and_block_family_references_only_shrink() -> None:
     allowed = {k: v[0] for k, v in KERNEL_ALLOW.items()}
     new = {k: n for k, n in actual.items() if n > allowed.get(k, 0)}
     stale = {k: n for k, n in allowed.items() if actual.get(k, 0) < n}
-    assert not new, f"new family reference in kernels/ or blocks/ (ask the registry, or add a reasoned KERNEL_ALLOW entry): {new}"
-    assert not stale, f"KERNEL_ALLOW entries no longer in the code (delete or lower them): {stale}"
+    assert not new, (
+        f"new family reference in kernels/ or blocks/ (ask the registry, or add a reasoned KERNEL_ALLOW entry): {new}"
+    )
+    assert not stale, (
+        f"KERNEL_ALLOW entries no longer in the code (delete or lower them): {stale}"
+    )
 
 
 def test_kernel_and_block_family_branches_only_shrink() -> None:
@@ -304,10 +399,15 @@ def test_every_kernel_allow_entry_has_a_reason_of_a_known_kind() -> None:
     for table in (KERNEL_ALLOW, KERNEL_BRANCH_ALLOW):
         for k, (_, reason) in table.items():
             assert reason.strip(), k
-    assert all(r.split(":")[0].split("+")[0] in {"PATCH", "OWN", "DATA"} for _, r in KERNEL_ALLOW.values())
+    assert all(
+        r.split(":")[0].split("+")[0] in {"PATCH", "OWN", "DATA"}
+        for _, r in KERNEL_ALLOW.values()
+    )
 
 
 def test_a_new_family_class_in_a_kernel_would_be_caught(tmp_path) -> None:
     f = tmp_path / "k.py"
-    f.write_text("from mlx_vlm.models.qwen3_5.language import Qwen3_5DecoderLayer\nx = Qwen3_5DecoderLayer\n")
+    f.write_text(
+        "from mlx_vlm.models.qwen3_5.language import Qwen3_5DecoderLayer\nx = Qwen3_5DecoderLayer\n"
+    )
     assert sum(_scan(f, {"qwen3_5"}).values()) >= 2

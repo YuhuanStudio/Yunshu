@@ -28,7 +28,9 @@ def q(tmp_path, monkeypatch):
     return module
 
 
-def _adopt_with_clock(q, monkeypatch, *, grow, stall_s, steps=400):
+def _adopt_with_clock(q, monkeypatch, *, grow, stall_s, steps=40):
+    # 40 virtual 5 s polls = 200 s, over three 60 s stall windows, with the real adoption loop; 400 polls (2000 s) only
+    # repeated the same per-poll sampling (about 10 s of wall time for each of the two long tests).
     clock = [1000.0]
     sent = []
     log = q.LOGS / "j.log"

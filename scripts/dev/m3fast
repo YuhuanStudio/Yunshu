@@ -1,6 +1,6 @@
 #!/bin/bash
 # Pre-merge iteration lane: run only the test files the change can affect (static import graph, scripts/dev/test_impact.py) on the M3.
-# The full suite stays the merge gate:  scripts/dev/m3run --committed -- python -m pytest -q -n 8 tests/unit
+# The full suite stays the merge gate:  scripts/dev/m3run --committed -- bash scripts/dev/m3_nsweep.sh "-n 12 --dist worksteal"   (14-core M3 Max: 12 workers + worksteal ~190 s; -n 8 took ~260 s)
 #   scripts/dev/m3fast [--base REF] [--dry]      # --dry prints the selection and the command
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
