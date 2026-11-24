@@ -8,10 +8,10 @@ the next turn's prompt forgot the reply the user had just heard part of.
 from __future__ import annotations
 
 import asyncio
-from types import SimpleNamespace
 
 import pytest
 
+from tests.support.engine_outputs import engine_out
 from tests.support.shared_realtime_audio import _make_session
 from yunshu_gateway.realtime.conversation import ConversationItem
 
@@ -20,12 +20,10 @@ class _SlowLLM:
     """Streams two tokens, then waits (the consumer is cancelled while it waits)."""
 
     async def generate_stream(self, **kw):
-        yield SimpleNamespace(
-            token_text="Hello there, ", finish_reason=None, error=None
-        )
-        yield SimpleNamespace(token_text="friend", finish_reason=None, error=None)
+        yield engine_out(token_text="Hello there, ", finish_reason=None, error=None)
+        yield engine_out(token_text="friend", finish_reason=None, error=None)
         await asyncio.sleep(30)
-        yield SimpleNamespace(token_text="!", finish_reason="stop", error=None)
+        yield engine_out(token_text="!", finish_reason="stop", error=None)
 
 
 def _types(session):

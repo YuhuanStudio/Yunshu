@@ -340,6 +340,7 @@ async def ga_gaps(client, model: str, content: bool = False) -> None:
             response={
                 "conversation": "none",
                 "output_modalities": ["text"],
+                "temperature": 0,  # greedy: the 0.8B model at default sampling sometimes spells PINTAAPPLE
                 "input": [
                     {
                         "type": "message",

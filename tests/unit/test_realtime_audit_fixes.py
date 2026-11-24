@@ -11,11 +11,12 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from starlette.websockets import WebSocketDisconnect
 
-import yunshu_gateway.routers.realtime as rt
 from tests.support.gateway_registry import registry
 from yunshu_gateway.realtime import client_secrets as rs
+from yunshu_gateway.realtime import session as rt
 from yunshu_gateway.realtime import session_config, wire_ga
 from yunshu_gateway.realtime.webrtc import ChannelSocket, _AudioMessage
+from yunshu_gateway.routers import realtime as rt_router
 
 
 def _loud(ms: int, level: int = 16000) -> bytes:
@@ -240,7 +241,7 @@ async def test_binding_carries_key_model_and_kind(monkeypatch):
         registry(), "get_engine_for_model", AsyncMock(return_value=engine)
     )
     principal = SimpleNamespace(key_id="key_1")
-    b = await rt.resolve_binding(
+    b = await rt_router.resolve_binding(
         registry(),
         principal=principal,
         secret=None,
@@ -255,7 +256,7 @@ async def test_binding_carries_key_model_and_kind(monkeypatch):
     sec = rs.mint(
         {"model": "alias-model", "voice": "alloy"}, "realtime", 60, key_id="key_2"
     )
-    b2 = await rt.resolve_binding(
+    b2 = await rt_router.resolve_binding(
         registry(), principal=None, secret=sec, model=None, intent=None
     )
     s2, _ = _session()
@@ -274,8 +275,8 @@ async def test_binding_unknown_model_is_a_404(monkeypatch):
     monkeypatch.setattr(
         registry(), "get_engine_for_model", AsyncMock(side_effect=KeyError("m"))
     )
-    with pytest.raises(rt.SessionBindError) as exc:
-        await rt.resolve_binding(
+    with pytest.raises(rt_router.SessionBindError) as exc:
+        await rt_router.resolve_binding(
             registry(), principal=None, secret=None, model="nope", intent=None
         )
     assert exc.value.status == 404 and exc.value.error["code"] == "model_not_found"

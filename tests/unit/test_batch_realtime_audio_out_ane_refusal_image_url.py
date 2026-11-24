@@ -19,7 +19,7 @@ import math
 import struct
 
 from tests.support.gateway_registry import registry
-from yunshu_gateway.routers.realtime import RealtimeSession
+from yunshu_gateway.realtime.session import RealtimeSession
 
 
 def test_resample_converts_rate_streaming():

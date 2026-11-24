@@ -18,7 +18,7 @@ import pytest
 
 from tests.support.wire_clients import Clients
 from tests.support.wire_harness import Script, install
-from yunshu_gateway.routers import realtime as rt
+from yunshu_gateway.realtime import session as rt
 
 USER = [{"role": "user", "content": "hi"}]
 BOOM = "scripted engine failure"

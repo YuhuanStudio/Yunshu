@@ -14,9 +14,9 @@ from unittest.mock import AsyncMock, MagicMock
 import numpy as np
 import pytest
 
-import yunshu_gateway.routers.realtime as rt
 from tests.support.gateway_registry import registry
 from yunshu_gateway.realtime import conversation, response_omni
+from yunshu_gateway.realtime import session as rt
 from yunshu_gateway.routers import omni
 
 

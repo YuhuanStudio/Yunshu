@@ -50,6 +50,30 @@ SCENARIOS = {
     ],
     "error": [_out("par", None, completion_tokens=1), _out("", "error", error="boom")],
     "empty": [_out("", "stop")],
+    "think_inline": [
+        _out("<think>plan</think>", None, completion_tokens=3),
+        _out("Answer", "stop", completion_tokens=5),
+    ],
+    "reasoning_state": [
+        _out("plan", None, completion_tokens=1, state="reasoning"),
+        _out("Answer", "stop", completion_tokens=3),
+    ],
+    "no_engine_count": [_out("a"), _out("b", "stop")],
+    "tool_choice_none": [
+        _out(
+            '<tool_call>{"name": "get_weather", "arguments": {"city": "Paris"}}</tool_call>',
+            "stop",
+            completion_tokens=9,
+        )
+    ],
+    "tool_after_text": [
+        _out("Checking. ", None, completion_tokens=2),
+        _out(
+            '<tool_call>{"name": "get_weather", "arguments": {"city": "Rome"}}</tool_call>',
+            "stop",
+            completion_tokens=11,
+        ),
+    ],
 }
 TOOLS = [
     {
@@ -89,8 +113,10 @@ async def test_realtime_text_turn_equals_golden(name):
     s._initial_engine = _LLM(SCENARIOS[name])
     s._initial_model = s.session.model
     s.session.modalities = ["text"]
-    if name == "tool_call":
+    if name in ("tool_call", "tool_choice_none", "tool_after_text"):
         s.session.tools = TOOLS
+    if name == "tool_choice_none":
+        s.session.tool_choice = "none"
     s.conversation.add_item(
         ConversationItem(
             "item_user",

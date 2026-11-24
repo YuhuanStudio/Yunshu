@@ -10,7 +10,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from tests.support.gateway_registry import registry
 from yunshu_gateway.realtime import client_secrets as rs
-from yunshu_gateway.routers import realtime as realtime_mod
+from yunshu_gateway.routers import realtime as rt_router
 from yunshu_gateway.routers import realtime_secrets as secrets_router
 
 
@@ -21,7 +21,7 @@ def world(monkeypatch):
     app = FastAPI()
     app.state.registry = registry()
     app.include_router(secrets_router.router, prefix="/v1")
-    app.include_router(realtime_mod.router)
+    app.include_router(rt_router.router)
     tc = TestClient(app)
     sdk = openai.OpenAI(base_url="http://testserver/v1", api_key="x", http_client=tc)
     yield sdk, tc

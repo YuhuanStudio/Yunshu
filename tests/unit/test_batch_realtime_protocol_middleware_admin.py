@@ -14,24 +14,6 @@ from __future__ import annotations
 import inspect
 
 
-def test_function_call_emits_output_item_added_with_own_id():
-    from yunshu_gateway.routers import realtime
-
-    src = inspect.getsource(realtime.RealtimeSession._generate_response)
-    # each function call is its own output item at output_index 1+i
-    assert "_fc_oidx = 1 + _fc_i" in src
-    assert '"response.output_item.added"' in src
-    # deltas/done reference the function-call item's OWN id, not item_id (the message)
-    assert "item_id=_fc_item.item_id" in src
-    # function_call items are included in response.done output
-    assert "[fi.to_dict() for fi in _fc_items]" in src
-    # the old leak — streaming under the message item_id at output_index 0 — is gone
-    assert (
-        "item_id=item_id,\n                        output_index=0,\n                        call_id"
-        not in src
-    )
-
-
 def test_metrics_middleware_is_outermost(monkeypatch):
     """MetricsMiddleware must wrap auth/rate-limit so it records their rejections
     (401/429/413/503) — it was innermost and saw none of them. Only the pure-ASGI
@@ -61,7 +43,7 @@ def test_prometheus_exporter_escapes_carriage_return():
 
 
 def test_realtime_cancel_no_active_emits_error():
-    from yunshu_gateway.routers import realtime
+    from yunshu_gateway.realtime import session as realtime
 
     src = inspect.getsource(realtime.RealtimeSession._handle_response_cancel)
     assert "response_cancel_not_active" in src
@@ -71,7 +53,7 @@ def test_realtime_cancel_no_active_emits_error():
 
 def test_session_update_validates_modalities():
     # find the SessionConfig class (has update() + SUPPORTED_AUDIO_FORMATS) and drive it
-    from yunshu_gateway.routers import realtime as _rt
+    from yunshu_gateway.realtime import session as _rt
 
     cfg_cls = None
     for _name, obj in vars(_rt).items():

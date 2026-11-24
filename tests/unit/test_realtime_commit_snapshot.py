@@ -13,7 +13,7 @@ import struct
 from unittest.mock import AsyncMock, MagicMock
 
 from tests.support.gateway_registry import registry
-from yunshu_gateway.routers import realtime as rt
+from yunshu_gateway.realtime import session as rt
 
 
 def _pcm(ms, amp):

@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.support.engine_outputs import engine_out
 from tests.support.gateway_registry import registry
 from tests.support.shared_realtime_audio import _make_session
 from yunshu_gateway.realtime.conversation import ConversationItem
@@ -23,10 +24,10 @@ class _LLM:
         self.hang = hang
 
     async def generate_stream(self, **kw):
-        yield SimpleNamespace(token_text="Hello there", finish_reason=None, error=None)
+        yield engine_out(token_text="Hello there", finish_reason=None, error=None)
         if self.hang:
             await asyncio.sleep(30)
-        yield SimpleNamespace(token_text=".", finish_reason="stop", error=None)
+        yield engine_out(token_text=".", finish_reason="stop", error=None)
 
 
 class _StallingTTS:

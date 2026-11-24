@@ -16,7 +16,7 @@ import pytest
 
 from tests.support.gateway_registry import registry
 from yunshu_gateway.realtime import audio_codec
-from yunshu_gateway.routers.realtime import RealtimeSession
+from yunshu_gateway.realtime.session import RealtimeSession
 
 
 def _ref_lut(decode_table):

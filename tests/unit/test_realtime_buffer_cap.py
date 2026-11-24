@@ -11,7 +11,7 @@ import base64
 import types
 
 from tests.support.gateway_registry import registry
-from yunshu_gateway.routers.realtime import RealtimeSession
+from yunshu_gateway.realtime.session import RealtimeSession
 
 
 def _make_session(events):

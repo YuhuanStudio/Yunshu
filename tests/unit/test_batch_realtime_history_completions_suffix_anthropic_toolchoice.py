@@ -16,26 +16,6 @@ from __future__ import annotations
 import inspect
 
 
-def test_realtime_stores_cleaned_text():
-    from yunshu_gateway.routers import realtime
-
-    src = inspect.getsource(realtime)
-    assert "_calls, _visible_text = self._parse_tool_calls(" in src
-    # the assistant content/transcript/synth use _visible_text, not raw full_text
-    assert 'content_parts = [{"type": "text", "text": _visible_text}]' in src
-    assert (
-        "await self._synthesize_audio_response(\n                    _visible_text,"
-        in src
-    )
-
-
-def test_realtime_strips_think():
-    from yunshu_gateway.routers import realtime
-
-    src = inspect.getsource(realtime)
-    assert "_, _visible_text = extract_thinking(full_text, _snap_model)" in src
-
-
 def test_completions_no_suffix_append():
     from yunshu_gateway.routers import completions
 

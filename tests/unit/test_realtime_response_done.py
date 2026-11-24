@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 
 from tests.support.gateway_registry import registry
-from yunshu_gateway.routers.realtime import RealtimeSession
+from yunshu_gateway.realtime.session import RealtimeSession
 
 
 def _session_capturing(events):

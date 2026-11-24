@@ -75,7 +75,7 @@ def test_ephemeral_secrets_redacted(line):
 async def test_transcription_secret_cannot_generate():
     from unittest.mock import AsyncMock, MagicMock
 
-    from yunshu_gateway.routers.realtime import RealtimeSession
+    from yunshu_gateway.realtime.session import RealtimeSession
 
     session = RealtimeSession(MagicMock(), registry())
     session._secret_kind = "transcription"
@@ -113,7 +113,8 @@ def test_transcription_scope_is_applied_at_handshake(monkeypatch):
     from fastapi.testclient import TestClient
 
     from yunshu_gateway.realtime import client_secrets
-    from yunshu_gateway.routers import realtime
+    from yunshu_gateway.realtime import session as realtime
+    from yunshu_gateway.routers import realtime as rt_router
 
     monkeypatch.setenv("YUNSHU_AUTH_TOKEN", "owner-token")
     monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "false")
@@ -126,7 +127,7 @@ def test_transcription_scope_is_applied_at_handshake(monkeypatch):
     secret = client_secrets.mint({}, "transcription", 60)
     app = FastAPI()
     app.state.registry = registry()
-    app.include_router(realtime.router)
+    app.include_router(rt_router.router)
     try:
         with TestClient(app).websocket_connect(
             "/v1/realtime", headers={"authorization": f"Bearer {secret.value}"}

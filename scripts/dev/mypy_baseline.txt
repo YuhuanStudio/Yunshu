@@ -172,16 +172,16 @@
 2	python/yunshu_gateway/routers/mcp.py	index	Value of type "Collection[str]" is not indexable
 1	python/yunshu_gateway/routers/ollama.py	assignment	Incompatible types in assignment (expression has type "Any | None", variable has type "list[dict[Any, Any]]")
 1	python/yunshu_gateway/routers/ollama.py	no-any-return	Returning Any from function declared to return "list[dict[Any, Any]]"
-1	python/yunshu_gateway/routers/realtime.py	arg-type	Argument 2 to "_coerce_max_response_tokens" has incompatible type "object"; expected "int"
-1	python/yunshu_gateway/routers/realtime.py	assignment	Incompatible types in assignment (expression has type "Any | None", variable has type "bytes | bytearray")
-1	python/yunshu_gateway/routers/realtime.py	assignment	Incompatible types in assignment (expression has type "list[dict[Any, Any]]", target has type "str")
-1	python/yunshu_gateway/routers/realtime.py	assignment	Incompatible types in assignment (expression has type "ndarray[tuple[Any, ...], dtype[floating[Any]]]", variable has type "None")
-1	python/yunshu_gateway/routers/realtime.py	attr-defined	"Task[Any]" has no attribute "_item_id"
-1	python/yunshu_gateway/routers/realtime.py	attr-defined	"Task[Any]" has no attribute "_response_id"
-1	python/yunshu_gateway/routers/realtime.py	dict-item	Dict entry 2 has incompatible type "str": "list[dict[str, dict[str, Any | str] | Any | str]]"; expected "str": "str"
-1	python/yunshu_gateway/routers/realtime.py	no-any-return	Returning Any from function declared to return "bool"
-2	python/yunshu_gateway/routers/realtime.py	no-any-return	Returning Any from function declared to return "int"
-3	python/yunshu_gateway/routers/realtime.py	union-attr	Item "None" of "Any | dict[Any, Any] | None" has no attribute "get"
+1	python/yunshu_gateway/realtime/session.py	arg-type	Argument 2 to "_coerce_max_response_tokens" has incompatible type "object"; expected "int"
+1	python/yunshu_gateway/realtime/session.py	assignment	Incompatible types in assignment (expression has type "Any | None", variable has type "bytes | bytearray")
+1	python/yunshu_gateway/realtime/session.py	assignment	Incompatible types in assignment (expression has type "list[dict[Any, Any]]", target has type "str")
+1	python/yunshu_gateway/realtime/session.py	assignment	Incompatible types in assignment (expression has type "ndarray[tuple[Any, ...], dtype[floating[Any]]]", variable has type "None")
+1	python/yunshu_gateway/realtime/session.py	attr-defined	"Task[Any]" has no attribute "_item_id"
+1	python/yunshu_gateway/realtime/session.py	attr-defined	"Task[Any]" has no attribute "_response_id"
+1	python/yunshu_gateway/realtime/session.py	dict-item	Dict entry 2 has incompatible type "str": "list[dict[str, dict[str, Any | str] | Any | str]]"; expected "str": "str"
+1	python/yunshu_gateway/realtime/session.py	no-any-return	Returning Any from function declared to return "bool"
+2	python/yunshu_gateway/realtime/session.py	no-any-return	Returning Any from function declared to return "int"
+3	python/yunshu_gateway/realtime/session.py	union-attr	Item "None" of "Any | dict[Any, Any] | None" has no attribute "get"
 1	python/yunshu_gateway/routers/responses.py	arg-type	Argument 1 to "_format_chat_logprobs" has incompatible type "tuple[Any, ...] | list[Any]"; expected "list[dict[Any, Any]] | None"
 1	python/yunshu_gateway/routers/responses.py	assignment	Incompatible types in assignment (expression has type "dict[int, float] | None", variable has type "dict[str, float] | None")
 1	python/yunshu_gateway/routers/responses.py	assignment	Incompatible types in assignment (expression has type "int", target has type "Sequence[Collection[str]]")

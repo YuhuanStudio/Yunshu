@@ -8,7 +8,7 @@ Settings: the Thinker is greedy. mlx_vlm's ``generate_stream`` defaults
 temperature is passed explicitly as 0.0.
 
 Two-turn chats fold the history into ONE user turn through
-``yunshu_gateway.routers.realtime._messages_to_omni_prompt``, the same way
+``yunshu_gateway.realtime.session._messages_to_omni_prompt``, the same way
 production feeds omni. Single-turn prompts pass their raw text to
 ``OmniEngine.stream``.
 

@@ -19,9 +19,9 @@ import os
 
 import pytest
 
-import yunshu_gateway.routers.realtime as rt
 from tests.support.gateway_registry import registry
 from yunshu_gateway.realtime import conversation, session_config
+from yunshu_gateway.realtime import session as rt
 
 
 @pytest.mark.asyncio

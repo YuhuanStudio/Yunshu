@@ -12,8 +12,8 @@ from tests.support.gateway_registry import registry
 from tests.support.shared_realtime_audio import MockWebSocket, _make_session  # noqa: F401,F811
 from yunshu_gateway.realtime.conversation import Conversation, ConversationItem
 from yunshu_gateway.realtime.events import RealtimeEvent
+from yunshu_gateway.realtime.session import RealtimeSession
 from yunshu_gateway.realtime.session_config import SessionConfig
-from yunshu_gateway.routers.realtime import RealtimeSession
 
 # ── Mock WebSocket ──
 

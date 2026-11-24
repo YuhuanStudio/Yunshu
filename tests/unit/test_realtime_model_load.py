@@ -5,7 +5,8 @@ from unittest.mock import AsyncMock
 import pytest
 
 from tests.support.gateway_registry import registry
-from yunshu_gateway.routers import realtime
+from yunshu_gateway.realtime import session as realtime
+from yunshu_gateway.routers import realtime as rt_router
 
 
 @pytest.mark.asyncio
@@ -27,7 +28,7 @@ async def test_query_loads_before_session(monkeypatch, path):
     ws.headers = {}
     ws.query_params = {"model": "alias"}
     ws.scope = {"path": path, "subprotocols": []}
-    await realtime.realtime_endpoint(ws)
+    await rt_router.realtime_endpoint(ws)
     load.assert_awaited_once_with("alias")
 
 
@@ -52,7 +53,7 @@ async def test_query_failure_does_not_start_session(monkeypatch, error, code):
     ws.headers = {}
     ws.query_params = {"model": "missing"}
     ws.scope = {"path": "/v1/realtime", "subprotocols": []}
-    await realtime.realtime_endpoint(ws)
+    await rt_router.realtime_endpoint(ws)
     assert ws.send_json.call_args.args[0]["error"]["code"] == code
     run.assert_not_awaited()
     ws.close.assert_awaited_once()
@@ -77,5 +78,5 @@ async def test_single_model_name_is_advisory(monkeypatch):
     ws.headers = {}
     ws.query_params = {"model": "gpt-placeholder"}
     ws.scope = {"path": "/v1/realtime", "subprotocols": []}
-    await realtime.realtime_endpoint(ws)
+    await rt_router.realtime_endpoint(ws)
     load.assert_not_awaited()

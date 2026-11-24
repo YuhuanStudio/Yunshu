@@ -18,9 +18,11 @@ import pytest
 from fastapi import FastAPI
 
 from tests.support.bound_listener import reserve_listener
+from tests.support.engine_outputs import engine_out
 from tests.support.gateway_registry import registry
 from yunshu_engine import settings
-from yunshu_gateway.routers import realtime as rt
+from yunshu_gateway.realtime import session as rt
+from yunshu_gateway.routers import realtime as rt_router
 
 SCRIPT = (
     pathlib.Path(__file__).resolve().parents[2]
@@ -43,13 +45,13 @@ class FakeEngine:
             if cancel_event is not None and cancel_event.is_set():
                 return
             await asyncio.sleep(0.005)
-            yield SimpleNamespace(
+            yield engine_out(
                 token_text=words[i % len(words)] if n == len(words) else f"{i} ",
                 finish_reason=None,
                 prompt_tokens=7,
                 completion_tokens=i + 1,
             )
-        yield SimpleNamespace(
+        yield engine_out(
             token_text="", finish_reason="stop", prompt_tokens=7, completion_tokens=n
         )
 
@@ -82,7 +84,7 @@ def server(monkeypatch):
     monkeypatch.setattr(rt.RealtimeSession, "_synthesize_audio_response", fake_tts)
     app = FastAPI()
     app.state.registry = registry()
-    app.include_router(rt.router)
+    app.include_router(rt_router.router)
     listener = reserve_listener()
     port = listener.getsockname()[1]
     srv = uvicorn.Server(

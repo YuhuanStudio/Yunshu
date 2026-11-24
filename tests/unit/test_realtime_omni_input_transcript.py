@@ -8,8 +8,8 @@ import struct
 from unittest.mock import AsyncMock, MagicMock
 
 from tests.support.gateway_registry import registry
+from yunshu_gateway.realtime import session as rt
 from yunshu_gateway.routers import omni as omni_router
-from yunshu_gateway.routers import realtime as rt
 
 
 class _FakeOmni:

@@ -9,8 +9,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-import yunshu_gateway.routers.realtime as rt
 from tests.support.gateway_registry import registry
+from yunshu_gateway.realtime import session as rt
 
 
 def _loud_pcm24k(ms: int) -> bytes:

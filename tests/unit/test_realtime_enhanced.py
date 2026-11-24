@@ -19,8 +19,8 @@ from tests.support.gateway_registry import registry
 from yunshu_gateway.realtime import audio_codec
 from yunshu_gateway.realtime.conversation import ConversationItem
 from yunshu_gateway.realtime.events import RealtimeEvent
+from yunshu_gateway.realtime.session import RealtimeSession
 from yunshu_gateway.realtime.session_config import SessionConfig
-from yunshu_gateway.routers.realtime import RealtimeSession
 
 
 class TestVAD:

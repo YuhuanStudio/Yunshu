@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import inspect
 
-from yunshu_gateway.routers import realtime
+from yunshu_gateway.realtime import session as realtime
 
 
 def test_run_vad_silence_window_is_audio_bytes_not_wallclock():

@@ -11,12 +11,14 @@ from unittest.mock import AsyncMock
 import numpy as np
 import pytest
 
+from tests.support.engine_outputs import engine_out
 from tests.support.gateway_registry import registry
 from tests.support.shared_realtime_gaps import _session  # noqa: F401,F811
 from yunshu_engine import settings
 from yunshu_gateway.realtime import conversation, wire_ga
+from yunshu_gateway.realtime import session as rt
 from yunshu_gateway.realtime.dsp import NoiseReducer, supported
-from yunshu_gateway.routers import realtime as rt
+from yunshu_gateway.routers import realtime as rt_router
 
 
 def _types(sent):
@@ -355,10 +357,10 @@ class _FakeEngine:
     async def generate_stream(self, prompt=None, cancel_event=None, **kw):
         self.prompt = prompt
         for w in ("Hello", " there", "."):
-            yield SimpleNamespace(
+            yield engine_out(
                 token_text=w, finish_reason=None, prompt_tokens=7, completion_tokens=1
             )
-        yield SimpleNamespace(
+        yield engine_out(
             token_text="", finish_reason="stop", prompt_tokens=7, completion_tokens=3
         )
 
@@ -497,7 +499,7 @@ def test_intent_transcription_query_opens_transcription_only_session(monkeypatch
 
     app = FastAPI()
     app.state.registry = registry()
-    app.include_router(rt.router)
+    app.include_router(rt_router.router)
     seen = []
     orig = rt.RealtimeSession.__init__
 

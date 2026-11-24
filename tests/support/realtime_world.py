@@ -22,6 +22,16 @@ from tests.support.gateway_registry import registry
 from yunshu_gateway.routers import realtime as rt
 
 
+# the fields the output pipeline reads from every engine chunk
+_PIPELINE_FIELDS = dict(
+    error=None,
+    reasoning_tokens=0,
+    cached_tokens=0,
+    current_state=None,
+    logprobs=None,
+)
+
+
 class ScriptedEngine:
     """Replies with ``reply`` in ``pieces`` chunks; keeps each call's keyword arguments in ``calls``."""
 
@@ -67,6 +77,7 @@ class ScriptedEngine:
                 finish_reason=None,
                 prompt_tokens=7,
                 completion_tokens=i // step + 1,
+                **_PIPELINE_FIELDS,
             )
         if self.end_own_event and ev is not None:
             ev.set()
@@ -75,6 +86,7 @@ class ScriptedEngine:
             finish_reason="stop",
             prompt_tokens=7,
             completion_tokens=self.pieces,
+            **_PIPELINE_FIELDS,
         )
 
 

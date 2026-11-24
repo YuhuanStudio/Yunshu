@@ -535,7 +535,7 @@ def test_webrtc_preserves_transcription_secret_scope(monkeypatch):
 
     from yunshu_gateway.realtime import client_secrets
     from yunshu_gateway.realtime import webrtc as rtc
-    from yunshu_gateway.routers.realtime import RealtimeSession
+    from yunshu_gateway.realtime.session import RealtimeSession
 
     seen = []
 

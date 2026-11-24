@@ -14,7 +14,7 @@ which now takes an explicit fmt that wins over the session default.
 from __future__ import annotations
 
 from tests.support.gateway_registry import registry
-from yunshu_gateway.routers.realtime import RealtimeSession
+from yunshu_gateway.realtime.session import RealtimeSession
 
 
 class _WS:

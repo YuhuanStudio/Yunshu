@@ -4,8 +4,8 @@ from tests.support.gateway_registry import registry
 from yunshu_gateway.realtime import audio_codec
 from yunshu_gateway.realtime.conversation import Conversation, ConversationItem
 from yunshu_gateway.realtime.events import RealtimeEvent, _event
+from yunshu_gateway.realtime.session import RealtimeSession
 from yunshu_gateway.realtime.session_config import SessionConfig
-from yunshu_gateway.routers.realtime import RealtimeSession
 
 
 class TestSessionConfig:
@@ -297,7 +297,7 @@ class TestG711OutputEncoding:
     PCM16 mislabeled as 8kHz g711 → garbage. These verify the inverse-table encoders."""
 
     def _R(self):
-        from yunshu_gateway.routers.realtime import RealtimeSession
+        from yunshu_gateway.realtime.session import RealtimeSession
 
         return RealtimeSession
 

@@ -42,8 +42,8 @@ KNOWN = {
     ("routers/responses.py", "attr", "engine._tokenizer"),
     ("routers/tokenize.py", "attr", "Engine._normalize_vlm_tool_calls"),
     ("routers/tokenize.py", "attr", "eng._template_messages"),
-    ("routers/realtime.py", "attr", "executor._accepts_language"),
-    ("routers/realtime.py", "attr", "executor._run_on_mlx"),
+    ("realtime/session.py", "attr", "executor._accepts_language"),
+    ("realtime/session.py", "attr", "executor._run_on_mlx"),
 }
 
 

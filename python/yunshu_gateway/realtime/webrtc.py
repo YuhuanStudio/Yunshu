@@ -333,7 +333,7 @@ async def _create_call(
         if channel.label != "oai-events" or sockets:
             channel.close()
             return
-        from ..routers.realtime import RealtimeSession
+        from .session import RealtimeSession
 
         socket = ChannelSocket(channel, output)
         sockets.append(socket)

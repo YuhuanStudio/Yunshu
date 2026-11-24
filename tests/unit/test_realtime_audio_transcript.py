@@ -11,11 +11,11 @@ negotiated modalities.
 from __future__ import annotations
 
 import asyncio
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
+from tests.support.engine_outputs import engine_out
 from tests.support.gateway_registry import registry
-from yunshu_gateway.routers import realtime
+from yunshu_gateway.realtime import session as realtime
 
 
 class _Engine:
@@ -23,12 +23,10 @@ class _Engine:
 
     async def generate_stream(self, **kw):
         for piece in ("Hel", "lo"):
-            yield SimpleNamespace(
+            yield engine_out(
                 token_text=piece, error=None, finished=False, finish_reason=None
             )
-        yield SimpleNamespace(
-            token_text="", error=None, finished=True, finish_reason="stop"
-        )
+        yield engine_out(token_text="", error=None, finished=True, finish_reason="stop")
 
 
 def _events(modalities):
