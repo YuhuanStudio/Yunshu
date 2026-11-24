@@ -1,20 +1,15 @@
-"""the Realtime response.create per-response override path read the WRONG
-key (`max_output_tokens` instead of `max_response_output_tokens`) so every client cap
-was silently ignored, AND it skipped the str→int coercion SessionConfig.update applies —
-so a documented value like "inf" reached stream_chat(max_tokens=) and crashed the turn
-(mlx-lm compares the token counter against a str). The coercion is now a shared helper
-used by both paths; the key is fixed; per-response temperature is validated too."""
+"""Realtime response.create per-response overrides, through the real WebSocket route.
+
+The per-response cap is `max_response_output_tokens` (the session field's name), coerced the way
+session.update coerces it ("inf" must not reach the engine as a string); a non-numeric per-response
+temperature falls back to the session's instead of failing the turn."""
 
 from __future__ import annotations
 
-import inspect
-
+from tests.support.realtime_world import ScriptedEngine, realtime_world
 from yunshu_gateway.realtime.session_config import (
     SessionConfig,
     _coerce_max_response_tokens,
-)
-from yunshu_gateway.routers import (
-    realtime as RT,  # noqa: N812  # intentional short module alias
 )
 
 
@@ -39,25 +34,34 @@ def test_coerce_passthrough_int():
 def test_session_update_coerces_and_rejects():
     cfg = SessionConfig()
     base = cfg.max_response_output_tokens
-    # "inf" coerces (does not crash, does not skip)
     cfg.update({"max_response_output_tokens": "inf"})
     assert cfg.max_response_output_tokens == (1 << 20)
-    # garbage is skipped → value unchanged from the prior coerced state
     cfg.update({"max_response_output_tokens": "garbage"})
     assert cfg.max_response_output_tokens == (1 << 20)
-    # a real int sticks
     cfg.update({"max_response_output_tokens": 256})
     assert cfg.max_response_output_tokens == 256
-    assert base == 4096  # default sanity
+    assert base == 4096
 
 
-def test_response_create_reads_correct_key_and_validates_temp():
-    src = inspect.getsource(RT.RealtimeSession._generate_response)
-    # correct key (not the old max_output_tokens); ruff may split config.get(
-    # across lines, so check the key string itself and confirm the wrong key is absent.
-    assert '"max_response_output_tokens"' in src
-    assert '"max_output_tokens"' not in src
-    # routed through the shared coercion helper
-    assert "_coerce_max_response_tokens(" in src
-    # temperature validated with a float() guard + session fallback
-    assert "float(temperature)" in src
+def test_response_create_cap_reaches_the_engine(monkeypatch):
+    engine = ScriptedEngine()
+    with realtime_world(engine, monkeypatch) as sock:
+        sock.say("hi")
+        sock.respond(modalities=["text"], max_response_output_tokens=300)
+        sock.respond(modalities=["text"], max_response_output_tokens="inf")
+        sock.respond(modalities=["text"])
+    caps = [c["max_tokens"] for c in engine.calls]
+    # a per-response cap wins, "inf" is a number by the time the engine sees it, and no cap uses the session's
+    assert caps == [300, 1 << 20, 4096]
+    assert all(isinstance(c, int) for c in caps)
+
+
+def test_response_create_bad_temperature_falls_back_and_good_one_applies(monkeypatch):
+    engine = ScriptedEngine()
+    with realtime_world(engine, monkeypatch) as sock:
+        sock.say("hi")
+        events = sock.respond(modalities=["text"], temperature="high")
+        sock.respond(modalities=["text"], temperature=0.25)
+    assert events[-1]["response"]["status"] == "completed"
+    assert isinstance(engine.calls[0]["temperature"], float)
+    assert engine.calls[1]["temperature"] == 0.25

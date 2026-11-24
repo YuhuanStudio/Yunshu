@@ -1699,7 +1699,7 @@
      "tests": [
       [
        "tests/unit/test_completions_streaming_echo_logprobs.py",
-       "test_streaming_echo_branch_emits_prompt_logprobs_via_shared_helper"
+       "test_streaming_echo_chunk_carries_prompt_logprobs"
       ]
      ]
     }
@@ -6318,7 +6318,7 @@
      "tests": [
       [
        "tests/unit/test_count_tokens_and_models.py",
-       "test_count_tokens_adds_per_image_estimate"
+       "test_image_estimate_is_added_per_image"
       ]
      ]
     },

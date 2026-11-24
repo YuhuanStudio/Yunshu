@@ -1,20 +1,29 @@
-"""(MED): realtime never enforced tool_choice — a response.create with
-tool_choice="none" still parsed the model's text for tool calls and emitted function_call
-items, so a client asking for a plain-text turn got a tool call anyway. This is the realtime
-sibling of the anthropic / chat tool_choice enforcement, which realtime lacked.
-
-Fix: SessionConfig gains a tool_choice field (so session.update can set a session default),
-and _generate_response snapshots a per-response tool_choice (override → session) and skips
-tool-call parsing/emission when it is "none" (still stripping any stray markup, class).
-"auto"/"required"/named keep parsing — post-gen forcing of required/named isn't feasible here.
-"""
+"""Realtime honours tool_choice: with "none" a model reply that contains a tool call is a plain-text turn
+(no function_call item, no markup in the stored transcript); "auto" still emits the call. Driven through the
+real WebSocket route with a scripted engine."""
 
 from __future__ import annotations
 
-import inspect
-
+from tests.support.realtime_world import ScriptedEngine, realtime_world
 from yunshu_gateway.realtime.session_config import SessionConfig
-from yunshu_gateway.routers import realtime
+
+CALL = '<tool_call>\n{"name": "get_weather", "arguments": {"city": "Paris"}}\n</tool_call>'
+TOOLS = [
+    {
+        "type": "function",
+        "name": "get_weather",
+        "description": "weather",
+        "parameters": {"type": "object", "properties": {"city": {"type": "string"}}},
+    }
+]
+
+
+def _items(events, kind):
+    return [
+        e["item"]
+        for e in events
+        if e["type"] == "response.output_item.done" and e["item"]["type"] == kind
+    ]
 
 
 def test_session_default_tool_choice_is_auto():
@@ -34,24 +43,34 @@ def test_session_update_accepts_valid_tool_choice():
 def test_session_update_rejects_garbage_tool_choice():
     s = SessionConfig()
     s.update({"tool_choice": "none"})
-    # a non-string / non-dict (e.g. an int or a bogus string) must be dropped, not stored
     s.update({"tool_choice": 123})
-    assert s.tool_choice == "none"  # unchanged
+    assert s.tool_choice == "none"
     s.update({"tool_choice": "bogus"})
     assert s.tool_choice == "none"
 
 
-def test_generate_response_snapshots_and_gates_on_tool_choice():
-    src = inspect.getsource(realtime.RealtimeSession._generate_response)
-    # the per-response snapshot exists and falls back to the session default
-    # (ruff may split the config.get( call across lines, so check the variable
-    # assignment and the key independently)
-    assert "_snap_tool_choice = config.get(" in src
-    assert '"tool_choice"' in src
-    # markup is always stripped from the transcript; the calls themselves are
-    # kept only when tool_choice != "none"
-    snap = src.index("_snap_tool_choice")
-    parse = src.index("self._parse_tool_calls(", snap)
-    gate = src.index('_snap_tool_choice != "none" and _calls', parse)
-    keep = src.index("tool_calls = _calls", gate)
-    assert snap < parse < gate < keep
+def test_auto_emits_the_call(monkeypatch):
+    with realtime_world(ScriptedEngine(CALL), monkeypatch) as sock:
+        sock.say("weather in Paris?")
+        events = sock.respond(modalities=["text"], tools=TOOLS, tool_choice="auto")
+    calls = _items(events, "function_call")
+    assert [c["name"] for c in calls] == ["get_weather"]
+
+
+def test_none_per_response_emits_no_call(monkeypatch):
+    with realtime_world(ScriptedEngine(CALL), monkeypatch) as sock:
+        sock.say("weather in Paris?")
+        events = sock.respond(modalities=["text"], tools=TOOLS, tool_choice="none")
+    assert _items(events, "function_call") == []
+    assert events[-1]["response"]["status"] == "completed"
+    # the markup is stripped from what the message item says
+    assert "<tool_call>" not in str(_items(events, "message"))
+
+
+def test_none_as_the_session_default_applies_to_every_response(monkeypatch):
+    with realtime_world(ScriptedEngine(CALL), monkeypatch) as sock:
+        sock.send({"type": "session.update", "session": {"tool_choice": "none", "tools": TOOLS}})
+        sock.until("session.updated")
+        sock.say("weather in Paris?")
+        events = sock.respond(modalities=["text"])
+    assert _items(events, "function_call") == []

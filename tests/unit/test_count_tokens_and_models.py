@@ -1,35 +1,54 @@
-"""+ 879 (parallel hunt round).
+"""/v1/messages/count_tokens, through the real route with a scripted engine.
 
-(HIGH): Anthropic /v1/messages/count_tokens dropped image tokens — a text tokenizer
-renders an image_url block to ~0 tokens, but the real /messages path routes to the VLM
-engine and bills _estimate_image_tokens() per image, so count_tokens grossly undercounted
-(defeating client budgeting). Plus a MEDIUM: the chat-template fallback did
-str.join([m["content"] ...]) which TypeError'd (→500) when a content was a LIST (image
-message). Now: add 576 (== IMAGE_TOKEN_ESTIMATE == VLM default) per converted image, and
-coerce non-str content to text in the fallback.
-"""
+A text tokenizer renders an image block to ~0 tokens, but the real /messages path bills a VLM
+estimate per image, so count_tokens must add IMAGE_TOKEN_ESTIMATE per image or a client budgeting
+on it undercounts. The scripted engine's tokenizer has no chat template, so these requests also
+cover the plain-join fallback: list-valued (image / multimodal) content must be flattened to text
+there instead of failing with a 500."""
 
 from __future__ import annotations
 
-import inspect
+import base64
 
+from tests.support.wire_harness import Script, install
 from yunshu_engine.tokens import IMAGE_TOKEN_ESTIMATE
-from yunshu_gateway.routers import (
-    anthropic as A,  # noqa: N812  # intentional short module alias
-)
+
+PNG = base64.b64encode(
+    base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+    )
+).decode()
 
 
-def test_count_tokens_adds_per_image_estimate():
-    src = inspect.getsource(A.count_tokens)
-    # per-image token estimate is added to the returned count
-    assert "len(_ct_temp_files) * 576" in src
-    assert "len(tokens) + _img_tokens" in src
-    # 576 is the shared constant (VLM default + gateway budgeting), kept in sync
+def _image():
+    return {
+        "type": "image",
+        "source": {"type": "base64", "media_type": "image/png", "data": PNG},
+    }
+
+
+def _count(client, content):
+    r = client.post(
+        "/v1/messages/count_tokens",
+        json={"model": "m", "messages": [{"role": "user", "content": content}]},
+    )
+    assert r.status_code == 200, r.text
+    return r.json()["input_tokens"]
+
+
+def test_image_estimate_is_added_per_image(monkeypatch):
+    client, _ = install(monkeypatch, Script())
+    text = {"type": "text", "text": "one two three"}
+    base = _count(client, [text])
     assert IMAGE_TOKEN_ESTIMATE == 576
+    with_one = _count(client, [text, _image()])
+    with_two = _count(client, [text, _image(), _image()])
+    # an image adds the estimate (the stand-in tokenizer renders its placeholder as at most a few words)
+    assert IMAGE_TOKEN_ESTIMATE <= with_one - base < IMAGE_TOKEN_ESTIMATE + 10
+    assert IMAGE_TOKEN_ESTIMATE <= with_two - with_one < IMAGE_TOKEN_ESTIMATE + 10
 
 
-def test_count_tokens_fallback_coerces_list_content():
-    src = inspect.getsource(A.count_tokens)
-    # the fallback no longer does a raw str.join over possibly-list content
-    assert 'text_parts = [m["content"] for m in messages]' not in src
-    assert 'extract_text(m["content"])' in src
+def test_list_content_counts_instead_of_failing(monkeypatch):
+    client, _ = install(monkeypatch, Script())
+    n = _count(client, [{"type": "text", "text": "alpha beta"}, {"type": "text", "text": "gamma"}])
+    assert n >= 3

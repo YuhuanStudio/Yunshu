@@ -1,51 +1,40 @@
-"""(MED): a realtime response.create with conversation="none" (out-of-band) still
-appended its output to the persistent conversation.
-
-OpenAI Realtime out-of-band responses (conversation="none") deliver the generated output to
-the client but must NOT enter the default conversation — otherwise the NEXT normal turn's
-prompt (_build_messages iterates self.conversation.items) wrongly includes the side-query
-(e.g. a guardrail / classification call). _generate_response added both the assistant message
-and any function_call items unconditionally.
-
-Fix: snapshot _oob = config.get("conversation") == "none" and gate the conversation.add_item
-calls (and the conversation.item.created signal) on `not _oob`. The response output events
-(output_item.added/done, response.done) still fire so the client receives the response.
-"""
+"""A realtime response.create with conversation="none" (out-of-band) delivers its output to the client but
+never enters the default conversation: the next normal turn's prompt must not contain the side query.
+Driven through the real WebSocket route with a scripted engine."""
 
 from __future__ import annotations
 
-import inspect
-
-from yunshu_gateway.routers import realtime
+from tests.support.realtime_world import ScriptedEngine, realtime_world
 
 
-def test_generate_response_snapshots_out_of_band_flag():
-    src = inspect.getsource(realtime.RealtimeSession._generate_response)
-    assert '_oob = config.get("conversation") == "none"' in src
+def test_out_of_band_reply_is_not_in_the_next_turns_prompt(monkeypatch):
+    engine = ScriptedEngine(["SIDE-QUERY-ANSWER", "MAIN-ANSWER"])
+    with realtime_world(engine, monkeypatch) as sock:
+        sock.say("the real question")
+        sock.respond(modalities=["text"], conversation="none")
+        sock.respond(modalities=["text"])
+    assert "SIDE-QUERY-ANSWER" not in str(engine.calls[1]["prompt"])
+    assert "the real question" in str(engine.calls[1]["prompt"])
 
 
-def test_both_add_item_calls_are_gated_on_not_oob():
-    src = inspect.getsource(realtime.RealtimeSession._generate_response)
-    # strip comments so the assertions match real code lines only
-    code = "\n".join(ln.split("#", 1)[0] for ln in src.splitlines())
-    # both history writes (function_call item + assistant message) must be present...
-    assert code.count("self.conversation.add_item(") == 2, (
-        "expected exactly the 2 history writes"
-    )
-    # ...and each must be guarded by a `not _oob` check (source-guard, count >= 2)
-    assert code.count("if not _oob:") >= 2, (
-        "both add_item calls must be gated on `not _oob`"
-    )
-    # the conversation.item.created signal must sit inside the not-_oob block (no separate emit)
-    gate = src.index(
-        "if not _oob:\n                self.conversation.add_item(assistant_item)"
-    )
-    assert "conversation.item.created" in src[gate : gate + 400]
+def test_in_band_reply_is_in_the_next_turns_prompt(monkeypatch):
+    # the control: without conversation="none" the previous reply is history
+    engine = ScriptedEngine(["FIRST-ANSWER", "SECOND-ANSWER"])
+    with realtime_world(engine, monkeypatch) as sock:
+        sock.say("the real question")
+        sock.respond(modalities=["text"])
+        sock.respond(modalities=["text"])
+    assert "FIRST-ANSWER" in str(engine.calls[1]["prompt"])
 
 
-def test_out_of_band_still_emits_response_output_events():
-    # the fix must NOT suppress the client-facing output events — only the history writes.
-    src = inspect.getsource(realtime.RealtimeSession._generate_response)
-    assert "response.output_item.done" in src  # still emitted for the assistant item
-    # the function_call output_item.added streaming loop is unconditional (uses _fc_items)
-    assert "_fc_items.append(_fc_item)" in src
+def test_out_of_band_still_emits_response_output_events(monkeypatch):
+    engine = ScriptedEngine("SIDE")
+    with realtime_world(engine, monkeypatch) as sock:
+        sock.say("q")
+        events = sock.respond(modalities=["text"], conversation="none")
+    types = [e["type"] for e in events]
+    assert "response.output_item.done" in types
+    assert "".join(e["delta"] for e in events if e["type"] == "response.output_text.delta") == "SIDE"
+    assert events[-1]["response"]["status"] == "completed"
+    # but the assistant item is never announced as a conversation item
+    assert not [e for e in events if e["type"].startswith("conversation.item.")]

@@ -1,46 +1,39 @@
-"""the non-streaming disconnect guard (chat.py's run_with_disconnect_guard) was
-never propagated to completions / responses / anthropic. Those paths registered a
-cancel_event and passed it to the engine but never polled is_disconnected(), so a client
-that dropped mid-request ran to max_tokens / the 300s timeout, head-of-line-blocking every
-subsequent request on the serial max_workers=1 executor. Each non-streaming engine await is
-now wrapped so a disconnect SETS the cancel_event and the decode loop stops.
-"""
+"""A client that drops a non-streaming request stops the generation.
+
+The guard (chat.py's run_with_disconnect_guard) once covered only chat: completions, Responses and Messages
+registered a cancel event but never polled for the disconnect, so a dropped client ran to max_tokens and
+head-of-line-blocked the serial executor. Driven through the real routes: an ASGI client sends the request,
+then an ``http.disconnect`` while a slow scripted engine is still generating; the engine stream must stop early and the request must end long before the script would."""
 
 from __future__ import annotations
 
-import inspect
+import asyncio
+import time
+
+import pytest
+
+from tests.support.asgi_client import post_then_drop
+from tests.support.wire_harness import Script, install
+
+SLOW = Script(pieces=["w "] * 200, delay=0.05)  # 10 s if nothing stops it
+
+BODIES = {
+    "/v1/completions": {"model": "m", "prompt": "hi", "max_tokens": 200},
+    "/v1/responses": {"model": "m", "input": "hi", "max_output_tokens": 200},
+    "/v1/messages": {
+        "model": "m",
+        "max_tokens": 200,
+        "messages": [{"role": "user", "content": "hi"}],
+    },
+}
 
 
-def test_completions_nonstream_uses_disconnect_guard():
-    from yunshu_gateway.routers import completions
-
-    src = inspect.getsource(completions)
-    assert "run_with_disconnect_guard(\n                    request, _gen_one" in src
-    # None return == disconnected → stop the generation loop
-    assert "if _r is None:" in src
-
-
-def test_responses_nonstream_uses_disconnect_guard():
-    from yunshu_gateway.routers import responses
-
-    src = inspect.getsource(responses)
-    # the engine.generate await is wrapped
-    assert (
-        "run_with_disconnect_guard(\n                    request,\n                    engine.generate("
-        in src
-    )
-    # the disconnect (HTTPException 499) is re-raised, not swallowed by the broad except
-    assert "except HTTPException:\n        raise" in src
-
-
-def test_anthropic_nonstream_uses_disconnect_guard():
-    from yunshu_gateway.routers import anthropic
-
-    src = inspect.getsource(anthropic)
-    # the helper threads `request` and guards the engine coroutine
-    assert (
-        src.count("run_with_disconnect_guard(\n                request, _gen_coro") >= 1
-    )
-    # the helpers accept request and the call sites pass it
-    assert "request=request," in src
-    assert src.count("except HTTPException:\n        raise") >= 1
+@pytest.mark.parametrize("path", sorted(BODIES))
+def test_dropped_non_streaming_request_cancels_the_engine(monkeypatch, path):
+    client, eng = install(monkeypatch, SLOW)
+    t0 = time.monotonic()
+    elapsed = asyncio.run(post_then_drop(client.app, path, BODIES[path]))
+    assert elapsed < 5, f"{path} kept generating after the client dropped ({elapsed:.1f}s)"
+    # the guard sets the cancel event or cancels the engine await; either way the stream stops early
+    assert eng.cancelled + eng.stopped_early == 1, f"{path}: the engine ran to completion"
+    assert time.monotonic() - t0 < 8

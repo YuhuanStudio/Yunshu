@@ -15,7 +15,7 @@ patch release collects them.
 - Multi-turn follow-ups resume the previous reply's cache in place instead of copying it back
   (Qwen3.8-27B, 32K: follow-up TTFT 0.192 → 0.14 s), and an exact retry of a turn hits that turn's
   starting point (2.95 → 0.05 s). Output is bit-identical to a cold run; peak memory +0.35 GiB.
-- Dependencies move to mlx 0.32.4, mlx-vlm 0.7.12, mlx-audio 0.6.4 and transformers 5.22.2, with in-house
+- Dependencies move to the mlx dev pin (0.32.5.dev0 floor), mlx-vlm 0.8.1, mlx-audio 0.6.8 and transformers 5.24.1, with in-house
   fixes for two upstream changes (below). Speculation on and off stay token-identical.
 - Gemma and other non-Qwen models on the round driver decode each concurrent row on its own, so a
   concurrent request returns exactly what it would return alone.
@@ -37,7 +37,11 @@ patch release collects them.
 - **Breaking (no alias):** Python package moves for embedders: `yunshu_kv.{disk_budget,fingerprint,cache_gc}` -> `yunshu_engine.apc.*`; `yunshu_control.token_counter` -> `yunshu_engine.tokens`; `yunshu_control.audit_log` -> `yunshu_gateway.audit`; the `yunshu_kv` and `yunshu_control` packages are gone, as are the test-only paged/radix KV stack, `kv_optimizations`, `kv_quantization`, `model_optimizations`, `benchmark`, `context_window` (now `context_budget`) and the unused media `PreprocessorRegistry`. HTTP behaviour is unchanged.
 - **Breaking (no alias):** settings renamed: `YUNSHU_VLM_APC_*` -> `YUNSHU_APC_*` (DISK, DISK_DIR, DISK_ENCODING, DISK_GB, DISK_TIERS, DRAFT_WINDOW_GB, MEMORY_GB, PERSIST, RESERVE_GB, WARM, WARM_SHARE), `YUNSHU_VLM_DRAFT` -> `YUNSHU_DRAFT`, `YUNSHU_VLM_MAX_IMAGE_BYTES` / `YUNSHU_VLM_MAX_VIDEO_BYTES` / `YUNSHU_VLM_INSECURE_SSL` -> `YUNSHU_MEDIA_MAX_IMAGE_BYTES` / `YUNSHU_MEDIA_MAX_VIDEO_BYTES` / `YUNSHU_MEDIA_INSECURE_SSL`. The old names are ordinary unknown settings now (ignored, with a did-you-mean hint); rename them in your env and config files.
 - **Breaking (no alias):** shared-path labels no longer say "vlm": the engine log lines `VLM batch runner: ...` -> `Batch runner: ...`, `VLM runner: ...` -> `batch runner: ...`, `VLM engine loaded` -> `Engine loaded` (anything that greps the server log must follow); the settings category `vlm-runner` -> `engine` (shown in `yunshu config` and the console); the consumer thread name prefix `vlm-runner-consumer` -> `engine-consumer`. No Prometheus metric name contained "vlm", so no metric changed.
-- New dependency floor: mlx 0.32.4, mlx-vlm 0.7.12, mlx-audio 0.6.4, transformers 5.22.2. Outputs can
+- **Breaking (no alias):** engine modules and classes lose the "vlm" name: `vlm_engine` -> `engine`, `vlm_batch_runner` -> `batch_runner`, `vlm_load` -> `engine_load`, `VLMEngine` / `VLMBatchRunner` -> `Engine` / `BatchRunner`; the Qwen3.5 and Flash-Next modules move under `yunshu_engine.arch.qwen35` / `arch.qwen4`; `RoundDriver` requires `layer=` (a bare driver raises `TypeError`); the layer classes `PackedLayer`, `FlashNextLayer`, `GenericLayer`, `DenseLayer` are replaced by registry adapters (`build_layer` / `select_adapter`). Embedders that import these must follow.
+- **Breaking (no alias):** the gateway's `api_keys` module is split into `yunshu_gateway.security.{principal,quota,key_store}` and the `yunshu_gateway/engine` package is replaced by an `EngineRegistry` on `app.state.registry`. The key files `keys.json` / `keys-usage.json` and every HTTP route are unchanged.
+- **Breaking:** the `yv` verification tool is replaced by the `yunshu-verify` command (one manifest, one results store).
+- **Breaking (HTTP):** the models API reports `kind` (`llm`, `vlm`, `omni`, ...) instead of an engine class name.
+- New dependency floor: mlx 0.32.5.dev0 (a pinned MLX-main build; the release wheels pin the tested mlx-lm / mlx-vlm / mlx-audio), mlx-lm 0.32.2, mlx-vlm 0.8.1, mlx-audio 0.6.8, transformers 5.24.1; fastapi, anthropic and openai move to their latest. Outputs can
   differ numerically from 0.1.7 (teacher-forced KL divergence 0.00020 on Qwen3.8-27B); greedy reference
   outputs on 24 recorded cells are unchanged.
 - Generic-layer models (Gemma, Llama-style and other non-Qwen VLMs) lose some concurrent throughput in
@@ -126,7 +130,10 @@ patch release collects them.
   beta `input_audio_transcription`), the audio turn is transcribed in the background and reported as
   `conversation.item.input_audio_transcription.completed` / `.failed`; the next turn's history carries the transcript.
   The user item is emitted too.
-
+- `yunshu-verify gpu --device auto|m5|m3` runs a check on the M3 helper when every model is on its allowlist and no selected cell makes a timing, memory, golden, identity or quality claim (it falls back to the M5 and prints why); `yunshu-verify costs` reports GPU minutes per gate kind, model and phase with failure causes and queue wait; `yunshu-verify recalibrate-est --model ID` lists the cells whose stored time estimate the recorded runs would change.
+- Realtime sessions: `session.update` is validated against an allow-list, malformed or binary frames and failing handlers no longer end a session, `response.cancel` by id works, GA `turn_detection` `create_response` / `interrupt_response` are honoured, WebRTC calls get the same key, model and quota checks as the WebSocket, the WebSocket key subprotocol works on `/v1/responses` and `/v1/stream`, and the live-secret limit is per key.
+- Per-request LoRA keeps working on block-bound layers (the adapter written at request time is seen by the dense decode and the blocks); a served check on Qwen2.5-3B with a rank-8 adapter equals the pre-block build and differs from the base model.
+- Diffusion / PEFT LoRA accept quantized layers, so a 4-bit Z-Image transformer takes adapters.
 ### Changed
 
 - The load-time memory check reserves KV headroom (25% of the weights) only for models that decode with a KV cache (LLM, VLM, speech-to-speech, OCR), read from one `ModelType.needs_kv` instead of a hard-coded TTS / ASR exemption in three places. Image, embedding, rerank, classifier and decision models were admitted with a reserve they never use; their fit check and the console impact preview now need 20% less. LLM numbers do not change.
@@ -183,7 +190,11 @@ patch release collects them.
   are unchanged (19/19 real-server requests identical to the old build).
 - Model discovery (`scan_models_dir`, `scan_hf_cache`, ...) lives in `yunshu_engine.model_discovery`; the gateway no
   longer imports the CLI package.
-
+- Z-Image keeps its transformer 4-bit at run time (resident 15.3 -> 6.5 GB, 4.3 -> 3.25 s per image; PSNR 40-55 dB against the dequantized build).
+- Unloading the last resident model restores every upstream class that was patched for serving (a Qwen3.5-2B unload / reload cycle three times gives identical greedy output each time).
+- The Omni Thinker turn and `transcribe()` wait for their driver row on the event loop instead of holding a gateway thread per turn, and the Talker yields between frames, so concurrent speech requests and cancels interleave with driver decode; Omni golden text ids, wav hashes and chunk sizes are unchanged on Qwen3-Omni-30B-A3B. The ASR voice-activity gate decodes with mlx-audio's own reader: MP3 and FLAC now pass it, and streamed or truncated WAV headers are repaired first.
+- Qwen3.5's `qwen35_yarn_rope` and `qwen35_dual_chunk` patches no longer claim to be applied: they only set flags nothing read. Long-context YaRN is a separate line; do not rely on either name.
+- `/metrics` stores each cumulative series once (all 71 metric families and their names are unchanged); the three per-route request recorders are one.
 ### Fixed
 
 - GLM-OCR and other mRoPE vision models on the generic layer no longer fail on an image prompt longer than the prefill chunk (a 2048 px page, 5334 prompt tokens: "shape mismatch (3,5334) into (3,2048)"): the position index of the whole prompt is built once and sliced per chunk.
@@ -301,7 +312,13 @@ patch release collects them.
 - A held reply cache is freed when its release timer is pending, so a 262K request on Qwen3.8-27B is admitted instead
   of refused; cache clear stops generations parked for adoption.
 - Omni speech streams: a consumer cancel or disconnect stops the Thinker row and the Talker; text streams per token.
-
+- Streamed or truncated WAV data chunks (size 0, 0xFFFFFFFF or longer than the file) no longer give a 0 s or hours-long duration: Yunshu's own streaming WAV header made ASR return an empty transcript without running the model. A TTS stream that produces no audio returns an error chunk like `synthesize()`; image generation without a seed draws a new one (MCP `generate_image` returned the same picture every call); the text embedder refuses an unknown hidden size instead of guessing 768.
+- Tools: an Anthropic stream error carries its marker, the MCP stdio client no longer deadlocks, leaks a child or lets a long line through, `tools/call` cancels on disconnect, MCP tool-name collisions are resolved, a per-container disk quota applies, stateless code execution runs in parallel, `web_fetch` opens only URLs that appeared in the conversation, Tavily calls run under the caller's key, and process-tree kills are safe against recycled PIDs.
+- JSON-schema validation of a long VLM stream sees the whole text; live background responses are not evicted, and a cancelled or 4xx background run is stored as failed with its real error; a failed `n > 1` choice fails the request instead of returning fewer choices; realtime validates `response.input` before admitting the key, and a failed `response.created` settles the slot without billing the previous response again.
+- Prefix cache: a fresh store of a TTL-expired prefix clears its tombstone and a file waiting for deferred unlink is revived on re-store; head status is the exact head tokens, not any checkpoint of that length; a restored checkpoint belongs to the generation that restored it; a failing deferred store no longer loses the rest; a refused warm cache retracts its lookup hit. Reply-cache reuse compares tokens, not only a length (an unrelated prompt could be cut at a stale reply length and prefilled off the cold chunk grid), and clearing the RAM tier no longer lets a held decode cache resurrect the entry.
+- A restored GLM-OCR row kept no mRoPE state (the suffix restarted at position 0, so a hit differed from cold after the 4th character); a media prompt longer than one prefill chunk no longer fails on mRoPE VLMs on the generic layer (GLM-OCR at 2048 px, Qwen-VL families). Flash-Next with `YUNSHU_KV_PRECISION=int8` fails the load naming the setting instead of warning.
+- A plain-KV VLM never took the prefix cache (a 1205-token repeat cached 0, now 1212), and expert streaming no longer breaks Qwen3-Omni loading (the Talker's routed experts share layer numbers with the Thinker).
+- Gemma-3 ran SiLU on its GeGLU MLP and windowed its global layers: the block plan now reads the checkpoint's config, and a dense MLP binding that is not bit-equal to the model's own module is refused at load (counted as `plan_bind_refused`). GLM-5.3 routed-split prefix hits equal a cold prefill (MLA projections padded to the 256-row tile inside a split prefill).
 ### Security
 
 - A credential sent in a URL query (`?key=` on Gemini paths) is masked in the uvicorn access log.

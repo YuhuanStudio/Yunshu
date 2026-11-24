@@ -12,16 +12,14 @@ the two paths.
 
 from __future__ import annotations
 
-import inspect
+import json
 
-from yunshu_gateway.routers import (
-    completions as C,  # noqa: N812  # intentional short module alias
-)
+from tests.support.wire_harness import Script, install
 from yunshu_gateway.routers.completions import _format_prompt_logprob_entries
 
 
 class _Tok:
-    _M = {1: "Hello", 2: " world", 3: "!"}
+    _M = {1: "Hello", 2: " world", 3: "!", 10: "ok"}
 
     def decode(self, ids):
         return "".join(self._M.get(i, "") for i in ids)
@@ -65,19 +63,75 @@ def test_helper_empty_on_unusable_input():
     assert out == [{"token": _PROMPT, "logprob": None, "top_logprobs": {}}]
 
 
-def test_streaming_echo_branch_emits_prompt_logprobs_via_shared_helper():
-    src = inspect.getsource(C._stream_completion)
-    helper = src.index("_format_prompt_logprob_entries")
-    # the prompt logprobs come from the engine's first output, requested with prompt_logprobs=...
-    assert "prompt_logprobs=req.logprobs if _echo_wants_lp" in src
-    assert "output.prompt_logprobs" in src[helper - 200 : helper + 200]
-    chunk = src.index("format_openai_completion_chunk", helper)
-    assert "logprobs=_echo_lp" in src[chunk : chunk + 400], (
-        "echo chunk must carry the logprobs"
+PL = [None, {"token_id": 2, "logprob": -0.8}, {"token_id": 3, "logprob": -0.2}]
+
+
+def _serve(monkeypatch):
+    """The scripted engine behind the real app, answering prompt_logprobs the way Engine does when asked."""
+    client, eng = install(monkeypatch, Script(pieces=["ok"]))
+    eng._tokenizer = _Tok()
+    stream, whole = eng.generate_stream, eng.generate
+
+    async def generate_stream(**kw):
+        first = True
+        async for o in stream(**kw):
+            if first and kw.get("prompt_logprobs") is not None:
+                o.prompt_logprobs = PL
+            first = False
+            yield o
+
+    async def generate(**kw):
+        out = await whole(**kw)
+        if kw.get("logprobs") or kw.get("prompt_logprobs") is not None:
+            out["prompt_logprobs"] = PL
+            out["logprobs"] = [{"token_id": 10, "logprob": -0.3, "top_logprobs": []}]
+        return out
+
+    monkeypatch.setattr(eng, "generate_stream", generate_stream)
+    monkeypatch.setattr(eng, "generate", generate)
+    return client, eng
+
+
+def _echo_logprobs(chunk):
+    return chunk["choices"][0].get("logprobs")
+
+
+def test_streaming_echo_chunk_carries_prompt_logprobs(monkeypatch):
+    client, eng = _serve(monkeypatch)
+    r = client.post(
+        "/v1/completions",
+        json={"model": "m", "prompt": _PROMPT, "stream": True, "echo": True, "logprobs": 1},
     )
+    objs = [json.loads(b[6:]) for b in r.text.split("\n\n") if b.startswith("data: {")]
+    echo = objs[0]
+    assert echo["choices"][0]["text"] == _PROMPT
+    lp = _echo_logprobs(echo)
+    assert lp["tokens"] == ["Hello", " world", "!"]
+    assert lp["token_logprobs"] == [None, -0.8, -0.2]
+    assert lp["text_offset"] == [0, 5, 11]
+    # the engine was asked for them (logprobs=N is N prompt logprobs)
+    assert eng.calls[-1]["prompt_logprobs"] == 1
 
 
-def test_nonstream_format_logprobs_uses_same_helper():
-    # parity guard: the non-streaming path delegates to the same helper (no duplicated logic)
-    src = inspect.getsource(C._format_logprobs)
-    assert "_format_prompt_logprob_entries" in src
+def test_streaming_echo_without_logprobs_asks_for_none(monkeypatch):
+    client, eng = _serve(monkeypatch)
+    r = client.post(
+        "/v1/completions", json={"model": "m", "prompt": _PROMPT, "stream": True, "echo": True}
+    )
+    objs = [json.loads(b[6:]) for b in r.text.split("\n\n") if b.startswith("data: {")]
+    assert objs[0]["choices"][0]["text"] == _PROMPT
+    assert not _echo_logprobs(objs[0])
+    assert eng.calls[-1].get("prompt_logprobs") is None
+
+
+def test_stream_and_non_stream_echo_logprobs_agree(monkeypatch):
+    client, _ = _serve(monkeypatch)
+    body = {"model": "m", "prompt": _PROMPT, "echo": True, "logprobs": 1}
+    whole = client.post("/v1/completions", json=body).json()["choices"][0]["logprobs"]
+    r = client.post("/v1/completions", json={**body, "stream": True})
+    objs = [json.loads(b[6:]) for b in r.text.split("\n\n") if b.startswith("data: {")]
+    streamed = _echo_logprobs(objs[0])
+    n = len(streamed["tokens"])
+    assert whole["tokens"][:n] == streamed["tokens"]
+    assert whole["token_logprobs"][:n] == streamed["token_logprobs"]
+    assert whole["text_offset"][:n] == streamed["text_offset"]
