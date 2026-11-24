@@ -238,7 +238,7 @@ def test_starved_backlog_job_ages_one_step(q, monkeypatch):
         id="deep",
         state="pending",
         priority=-3,
-        submitted=now - 10 * q.gpuq_policy.AGE_S,
+        submitted=now - 3 * q.gpuq_policy.AGE_S,
         env={},
     )
     fresh = dict(id="fresh", state="pending", priority=0, submitted=now - 5, env={})
@@ -291,9 +291,10 @@ def test_aged_running_backlog_job_is_not_preempted(q, monkeypatch):
 
 def test_priority_caps_demote_secondary_labels(q):
     (q.paths.root / "priority_caps.json").write_text('{"bigmoe-": -2, "mm-": -9}')
-    job(q, "a", label="bigmoe-quality", state="pending", priority=0, submitted=1)
-    job(q, "b", label="wide4-timing", state="pending", priority=0, submitted=2)
-    job(q, "c", label="mm-smoke", state="pending", priority=-9, submitted=3)
+    t0 = time.time() - 60  # young: a job past STARVE_S would earn a starvation admission
+    job(q, "a", label="bigmoe-quality", state="pending", priority=0, submitted=t0 + 1)
+    job(q, "b", label="wide4-timing", state="pending", priority=0, submitted=t0 + 2)
+    job(q, "c", label="mm-smoke", state="pending", priority=-9, submitted=t0 + 3)
     jobs = {j["id"]: j for j in q._jobs()}
     assert jobs["a"]["priority"] == -2 and jobs["a"]["priority_requested"] == 0
     assert jobs["b"]["priority"] == 0 and "priority_requested" not in jobs["b"]

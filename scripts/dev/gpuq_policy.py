@@ -273,12 +273,17 @@ def _admit(jobs: list[dict], gate: ServingGate, preempt=False) -> dict | None:
     blocker = _preempt_blocker if preempt else _blocker
     blockers = {j["id"]: blocker(j, gate, cpu=False) for j in pending}
     now = clock.now()
+    starved = None if preempt else starved_job(jobs, pending, now)
     winner = _pick(
         jobs,
         lambda j: (
             j["id"] in blockers
             and blockers[j["id"]] is None
-            and (preempt or not _backlog_grace_hold(jobs, j, now))
+            and (
+                preempt
+                or j is starved
+                or not _backlog_grace_hold(jobs, j, now)
+            )
         ),
         interleave=not preempt,
     )
@@ -350,6 +355,39 @@ def _is_aged(job: dict, now: float) -> bool:
         and job.get("priority", 0) >= 0
         and now - job.get("submitted", now) >= AGE_S
     )
+
+
+# Starvation admission. A backlog job (p < 0) is lifted to p0 by aging at most, and the backlog grace hold
+# keeps it out while any p>=0 job was submitted in the last BACKLOG_ACTIVE_S, so a never-idle queue parked a p-1
+# job for 23 h (2026-11-25). A p<0 job that has waited STARVE_S gets ONE admission per lane per STARVE_WINDOW_S
+# (counted from the last starved job's start or end, read from the job files, so a daemon restart keeps it) at
+# priority STARVE_PRIORITY, exempt from the grace and line-hold filters. It never preempts (preemption reads the
+# raw priority) and the oldest starved job goes first. Env: GPUQ_STARVE_S, GPUQ_STARVE_PRIORITY, GPUQ_STARVE_WINDOW_S.
+STARVE_S = float(os.environ.get("GPUQ_STARVE_S", 4 * 3600))
+STARVE_PRIORITY = int(os.environ.get("GPUQ_STARVE_PRIORITY", 2))
+STARVE_WINDOW_S = float(os.environ.get("GPUQ_STARVE_WINDOW_S", 6 * 3600))
+
+
+def starved_job(jobs: list[dict], pending: list[dict], now: float) -> dict | None:
+    """The one pending backlog job that earns a starvation admission now, or None."""
+    cands = [
+        j
+        for j in pending
+        if j.get("priority", 0) < 0
+        and j.get("state") == "pending"
+        and not j.get("cancel")
+        and now - j.get("submitted", now) >= STARVE_S
+    ]
+    if not cands:
+        return None
+    job = min(cands, key=lambda j: j["submitted"])
+    lane = _lane(job)
+    for j in jobs:
+        if j.get("starved_admit") and _lane(j) == lane:
+            last = max(float(j.get("started") or 0), float(j.get("ended") or 0))
+            if j.get("state") == "running" or now - last < STARVE_WINDOW_S:
+                return None
+    return job
 
 
 def _eff_priority(
@@ -440,8 +478,15 @@ def _pick(jobs: list[dict], eligible=None, interleave=False) -> dict | None:
     if not pending:
         return None
     wt = _waiting_top(pending)
-    top = max(_eff_priority(j, now, wt) for j in pending)
-    pending = [j for j in pending if _eff_priority(j, now, wt) == top]
+    starved = starved_job(jobs, pending, now)
+
+    def eff(j):
+        if j is starved:
+            return max(_eff_priority(j, now, wt), STARVE_PRIORITY)
+        return _eff_priority(j, now, wt)
+
+    top = max(eff(j) for j in pending)
+    pending = [j for j in pending if eff(j) == top]
     # Turns are per device: an owner's M3 correctness jobs must not push its M5 jobs
     # back (2026-10-06: main's M3 sweeps starved main's yv long run for an hour).
     last: dict[tuple[str, str], float] = {}
@@ -460,6 +505,7 @@ def _pick(jobs: list[dict], eligible=None, interleave=False) -> dict | None:
             not j.get(
                 "gate"
             ),  # --gate: a verdict job never waits behind a same-priority backlog
+            j is not starved,
             not _is_aged(j, now),
             j["submitted"] if _is_aged(j, now) else 0.0,
             not _is_short(j),
@@ -467,6 +513,8 @@ def _pick(jobs: list[dict], eligible=None, interleave=False) -> dict | None:
             j["submitted"],
         ),
     )
+    if winner is starved:
+        winner["starved_admit"] = True
     if interleave:
         every = [j for j in jobs if j["state"] == "pending" and not j.get("cancel")]
         if eligible is not None:
@@ -503,6 +551,9 @@ def _hold_filter(jobs: list[dict], pending: list[dict], now: float) -> list[dict
     gates and higher-priority work do not. After HOLD_MAX_S of tenure a waiting line takes over."""
     held = _holder(jobs, now)
     if held is None:
+        return pending
+    starved = starved_job(jobs, pending, now)
+    if starved is not None:
         return pending
     owner, tenure, idle, last_prio = held
     if tenure >= HOLD_MAX_S:
