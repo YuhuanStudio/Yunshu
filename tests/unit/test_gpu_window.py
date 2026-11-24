@@ -194,3 +194,15 @@ def test_boundary_drop_prints_its_reason(monkeypatch, caplog):
         "GPU window dropped (boundary prefill)" in r.getMessage()
         for r in caplog.records
     )
+
+
+def test_a_new_request_rearms_a_window_that_already_reported(monkeypatch):
+    # the round_profile suite sends one decode per context size to ONE profiling server: the 2300-fact cell had no timeline evidence
+    # because the window stayed "done" after the 70-fact cell
+    monkeypatch.setitem(gpu_window._STATE, "marks", None)
+    monkeypatch.setitem(gpu_window._STATE, "done", True)
+    monkeypatch.setitem(gpu_window._STATE, "n", 123)
+    gpu_window.boundary("request_end")
+    assert gpu_window._STATE["done"] is True  # not a join: stays done
+    gpu_window.boundary("join")
+    assert gpu_window._STATE["done"] is False and gpu_window._STATE["n"] == 0

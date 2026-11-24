@@ -62,3 +62,42 @@ def test_forced_drafter_for_another_target_fails_before_loading(tmp_path, monkey
     right = _drafter(tmp_path / "Right-DFlash")
     monkeypatch.setenv("YUNSHU_DRAFT", str(right))
     assert _choose(tmp_path, monkeypatch).drafter == str(right)
+
+
+FLASH_NEXT = {
+    "model_type": "qwen4_exp",
+    "text_config": {"num_hidden_layers": 64, "hidden_size": 5120},
+}
+
+
+def test_flash_next_takes_the_mtp_head_even_with_a_drafter_on_disk(tmp_path, monkeypatch):
+    # triage-fn-mtp-vs-dflash3-258c14457298: MTP is ~25-34% faster than DFlash2 on Flash-Next
+    _drafter(tmp_path / "incoai" / "Qwen3.8-Flash-Next-DFlash2")
+    monkeypatch.setattr("yunshu_engine.model_discovery.hf_cache_snapshots", lambda: [])
+    c = spec_select.choose(FLASH_NEXT, spec_family=True, mtp_capable=True, models_dir=tmp_path)
+    assert (c.kind, c.drafter) == ("mtp", None) and "triage-fn-mtp-vs-dflash3" in c.reason
+
+
+def test_a_model_type_without_a_measurement_takes_the_mtp_head_not_the_drafter(tmp_path, monkeypatch):
+    _drafter(tmp_path / "x-DFlash2")
+    monkeypatch.setattr("yunshu_engine.model_discovery.hf_cache_snapshots", lambda: [])
+    unmeasured = {"model_type": "some_new_family", "text_config": {"num_hidden_layers": 64, "hidden_size": 5120}}
+    c = spec_select.choose(unmeasured, spec_family=True, mtp_capable=True, models_dir=tmp_path)
+    assert c.kind == "mtp" and "no measured" in c.reason
+    # without an MTP head an unmeasured drafter beats plain decode
+    c = spec_select.choose(unmeasured, spec_family=True, mtp_capable=False, models_dir=tmp_path)
+    assert c.kind == "dflash"
+
+
+def test_every_measured_entry_cites_its_run():
+    from yunshu_engine.arch import qwen4, qwen35
+
+    for table in (qwen35.MEASURED_DRAFT, qwen4.MEASURED_DRAFT):
+        for model_type, (kind, evidence) in table.items():
+            assert kind in ("mtp", "dflash") and "-" in evidence and len(evidence) > 20, model_type
+
+
+def test_qwen3_5_automatic_drafter_cites_the_27b_triage(tmp_path, monkeypatch):
+    _drafter(tmp_path / "incoai" / "Qwen3.8-27B-DFlash2")
+    c = _choose(tmp_path, monkeypatch)
+    assert c.kind == "dflash" and "triage-27b-dflash-explicit-vs-mtp-050b46e62df9" in c.reason

@@ -1,10 +1,10 @@
 """Which speculative path a Qwen3.5-family model will use.
 
 Order: ``YUNSHU_DRAFT`` (a drafter directory, or ``mtp`` to force the
-checkpoint's MTP head, or ``off``), else a DFlash2 drafter found on disk that
-matches the target's shape (models dir or Hugging Face cache; measured faster
-than MTP on Qwen3.8-27B and lossless), else the checkpoint's MTP head when it
-has one (``YUNSHU_MTP``), else plain decode.
+checkpoint's MTP head, or ``off``), else the automatic choice declared by the serving arch (``MEASURED_DRAFT``): a per-model-type table whose every entry cites the
+same-commit A/B run that decided it (DFlash2 drafter found on disk that matches the target's shape, models dir or Hugging Face cache, or the
+checkpoint's MTP head). A model type with no measured entry takes the checkpoint's MTP head (``YUNSHU_MTP``); a drafter on disk is never
+assumed faster. Plain decode when neither exists.
 """
 
 from __future__ import annotations
@@ -13,11 +13,15 @@ import json
 import logging
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 
 from . import settings
 
 logger = logging.getLogger(__name__)
 
+# The automatic choice per model type is declared by the arch that serves it (``MEASURED_DRAFT[model_type] = (choice, run)`` in
+# the arch package, read through ``arch.registry.declaration``). A drafter on disk is used automatically only where an entry says "dflash".
+# Add an entry only with a same-commit A/B (``yunshu-verify ab --cand-env YUNSHU_DRAFT=mtp`` with both arms on one commit) and cite its run id.
 FORCE_MTP = ("mtp", "force-mtp")
 FORCE_OFF = ("off", "none")
 
@@ -120,9 +124,39 @@ def choose(
         if mismatch:
             raise ValueError(f"YUNSHU_DRAFT={override} {mismatch}")
         return SpecChoice("dflash", str(override), "YUNSHU_DRAFT")
+    model_type = target_config.get("model_type") or _text_config(target_config).get(
+        "model_type"
+    )
+    from .arch import registry
+
+    measured = cast(
+        "tuple[str, str] | None",
+        registry.declaration("MEASURED_DRAFT", str(model_type)),
+    )
+    mtp_ok = mtp_capable and settings.get_bool("YUNSHU_MTP")
+    if measured is not None and measured[0] == "mtp" and mtp_ok:
+        return SpecChoice("mtp", None, f"checkpoint MTP head (measured: {measured[1]})")
+    if measured is None and mtp_ok:
+        return SpecChoice(
+            "mtp",
+            None,
+            f"checkpoint MTP head (no measured drafter choice for model type {model_type!r})",
+        )
     found = find_dflash_drafter(target_config, models_dir)
     if found:
-        return SpecChoice("dflash", found, "DFlash2 drafter found on disk", True)
-    if mtp_capable and settings.get_bool("YUNSHU_MTP"):
+        if measured is not None and measured[0] == "dflash":
+            return SpecChoice(
+                "dflash",
+                found,
+                f"DFlash2 drafter found on disk (measured: {measured[1]})",
+                True,
+            )
+        return SpecChoice(
+            "dflash",
+            found,
+            "DFlash2 drafter found on disk (the checkpoint has no usable MTP head)",
+            True,
+        )
+    if mtp_ok:
         return SpecChoice("mtp", None, "checkpoint MTP head")
     return SpecChoice("none", None, "no drafter and no MTP head")

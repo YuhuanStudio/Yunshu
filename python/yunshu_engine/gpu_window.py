@@ -99,6 +99,11 @@ def boundary(name: str) -> None:
     contaminated. The window is discarded without tables and a fresh one opens at the next tick."""
     if _STATE["marks"] is not None:
         _drop(_STATE["lib"], f"boundary {name}")
+    if name == "join" and _STATE["done"]:
+        # a profiling server (interposer loaded) measures one steady window per request: the round_profile suite sends one decode per
+        # context size, and a window that stayed "done" after the first request left every later cell without timeline evidence
+        _STATE["done"] = False
+        _STATE["n"] = 0
 
 
 def _drop(lib, reason: str) -> None:

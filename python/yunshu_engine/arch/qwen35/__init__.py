@@ -40,6 +40,14 @@ APC_CAPACITY: tuple[ApcCapacity, ...] = (
 
 from ..manifest import Block as B
 
+# model_type -> (automatic speculative choice, the same-commit A/B run that measured it); read by spec_select.
+MEASURED_DRAFT: dict[str, tuple[str, str]] = {
+    "qwen3_5": (
+        "dflash",
+        "triage-27b-dflash-explicit-vs-mtp-050b46e62df9 (qwen3.8-27b-oq4e-mtp, 32 pairs each): decode prose 78.1 (DFlash2) vs 55.25 (MTP) tok/s, code 96.0 vs 63.15, zh 52.65 vs 48.9; cold TTFT 1K 984.6 vs 974.9 ms, 8K 7666.8 vs 7592.95 ms (-1%, same)",
+    ),
+}
+
 BLOCKS: dict[B, Support] = {
     B.LANE_MATMUL: yes("blocks/linear.py LaneLinear, tensorfold lane_qmm"),
     B.FUSED_SWIGLU_XSUM: yes("omlx verify kernels"),

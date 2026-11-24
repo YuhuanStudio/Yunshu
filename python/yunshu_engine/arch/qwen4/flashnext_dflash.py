@@ -194,9 +194,14 @@ class FlashNextDFlash(DFlashBatch):
         return {id(r)}
 
     def _step_rows(self, driver, rows) -> list[Event]:
+        from yunshu_engine import gpu_window
         from yunshu_engine.arch.qwen35.tree_verify import TreeShape
         from yunshu_engine.round_driver.contracts import Item, PerRow
 
+        prof = self.prof  # the round profile / GPU window hooks the Qwen3.5 batch has (round_profile suite evidence)
+        if not prof.on:
+            gpu_window.tick(capture_kernels=False)  # timeline-only mode must never replay kernels on live cache buffers
+        prof.begin()
         t_start = time.perf_counter()
         rooms = []
         forced = {}
@@ -224,6 +229,8 @@ class FlashNextDFlash(DFlashBatch):
                 rooms.append(min(self._budget(r).choose(room), room, self.positions))
         nodes = fair_nodes(rooms, budget=flashnext.PACK_ROWS, turn=self.turn)
         self.turn += 1
+        prof.mark("plan")
+        gpu_window.mark("dflash.plan")  # the GPU window charges idle time to the host segment named after its opening mark
         live = [b for b, n in enumerate(nodes) if n and b not in forced]
         copies = {b: c for b, c in copies.items() if b in live}
         chains: dict[int, mx.array] = {}
@@ -240,6 +247,8 @@ class FlashNextDFlash(DFlashBatch):
             )
             for j, b in enumerate(fresh):
                 ready[b] = self._chain(hs[j : j + 1], pend[j : j + 1], rows[b])
+        prof.mark("draft", *[c for c in ready.values() if c is not None])
+        gpu_window.mark("dflash.prebuild")
         for b in live:
             chains[b] = (
                 mx.array(copies[b][: nodes[b]], dtype=mx.int32)
@@ -263,6 +272,8 @@ class FlashNextDFlash(DFlashBatch):
         )
         committed_rows: set[int] = set()
         events: list[Event] = []
+        prof.mark("verify", *[res[0][0] for res in results])
+        gpu_window.mark("dflash.verify")
         try:
             packed = flashnext.logits(
                 self.lm, mx.concatenate([res[0][0] for res in results], axis=0)
@@ -322,6 +333,7 @@ class FlashNextDFlash(DFlashBatch):
                 draws.append((targets, lp, None))
             mx.async_eval(*[d[0] for d in draws])
             walked = self._queue_next(rows, windows, results, draws, nodes)
+            gpu_window.mark("dflash.readback")
             for b, (r, w, res, (target, lp, extra)) in enumerate(
                 zip(rows, windows, results, draws, strict=True)
             ):
@@ -404,10 +416,15 @@ class FlashNextDFlash(DFlashBatch):
                     self.abort_window(r)
             raise
         gone = [r for r in rows if r.finished]
+        gpu_window.mark("dflash.tree_commit")
+        prof.mark("commit", *self.arrays())
+        prof.end([id(r) for r in rows], None)
         for r in gone:
+            prof.finish(id(r))
             self.stats.pop(id(r), None)
         driver.rows = [r for r in driver.rows if not r.finished]
         driver._release(gone)
         mx.async_eval(*self.arrays(), *self.prebuilt.values())
         driver.steps += 1
+        gpu_window.mark("dflash.return")
         return events

@@ -645,8 +645,8 @@ COPIES: dict[tuple[str, str], tuple[int, str]] = {
         "TRACKED: the two files' Metal prework source (_SOURCE, the Qwen3.5 RMS / Qwen4 L2 kernel) is one text twice (the q8 launcher renders gdn_qk_eps into it, the q4 one does not); the Qwen4 half of the q8 file and the Qwen3.5 half of the q4 file are deleted (PARITY.tsv)",
     ),
     ("arch/qwen35/dflash.py", "arch/qwen4/flashnext_dflash.py"): (
-        57,
-        "TRACKED: the Qwen3.5 and Flash-Next DFlash drafters share their draft-step scaffolding; F12 audit decides the shared helper",
+        63,
+        "TRACKED: the Qwen3.5 and Flash-Next DFlash drafters share their draft-step scaffolding; F12 audit decides the shared helper (57 -> 63: the Flash-Next step names its host segments in the GPU window / round profile with the Qwen3.5 batch's own mark lines, 3158b590c)",
     ),
     ("kernels/tensorfold/lane_widen.py", "kernels/tensorfold/lane_widen_m5.py"): (
         50,

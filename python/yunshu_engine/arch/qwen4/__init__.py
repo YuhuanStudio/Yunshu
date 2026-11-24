@@ -41,6 +41,15 @@ _PENDING = (
     "same structure, not yet adopted: wire the shared block (arch_blocks outlier)"
 )
 
+# model_type -> (automatic speculative choice, the same-commit A/B run that measured it); read by spec_select.
+MEASURED_DRAFT: dict[str, tuple[str, str]] = dict.fromkeys(
+    QWEN4_MODEL_TYPES,
+    (
+        "mtp",
+        "triage-fn-mtp-vs-dflash3-258c14457298: Flash-Next decode prose 58.1 (DFlash2) vs 76.6 (MTP) tok/s, code 65.1 vs 82.75, zh 55.9 vs 76.55",
+    ),
+)
+
 BLOCKS: dict[B, Support] = {
     B.LANE_MATMUL: no(_PENDING),
     B.FUSED_SWIGLU_XSUM: no(_PENDING),
