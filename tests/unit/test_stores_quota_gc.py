@@ -19,14 +19,14 @@ def _store(tmp_path, total=0):
 
 def test_failed_meta_write_leaves_no_orphan_blob(tmp_path, monkeypatch):
     s = _store(tmp_path)
-    real = fs._atomic_write
+    real = fs.atomic_write
 
     def flaky(path, data):
         if path.parent.name == "meta":
             raise OSError("disk full")
         real(path, data)
 
-    monkeypatch.setattr(fs, "_atomic_write", flaky)
+    monkeypatch.setattr(fs, "atomic_write", flaky)
     with pytest.raises(OSError):
         s.put(b"hello", "a.txt")
     assert list((s.root / "blobs").iterdir()) == []
@@ -85,7 +85,7 @@ def test_conversation_failed_save_leaves_no_tmp(tmp_path, monkeypatch):
     def boom(_fd):
         raise OSError("io")
 
-    monkeypatch.setattr(cs.os, "fsync", boom)
+    monkeypatch.setattr(os, "fsync", boom)
     with pytest.raises(OSError):
         s.update_metadata(rec["id"], {"a": "b"})
     assert [p.name for p in (tmp_path / "c").iterdir() if p.name.endswith(".tmp")] == []

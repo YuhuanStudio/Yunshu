@@ -42,7 +42,7 @@ def server_error_sse(message: str = "Internal server error") -> bytes:
 
 
 # Paths served by the Anthropic router (exact match — don't overmatch /admin/.../messages).
-_ANTHROPIC_PATHS = frozenset(
+ANTHROPIC_PATHS = frozenset(
     {
         "/v1/messages",
         "/messages",
@@ -102,7 +102,7 @@ def format_error_response(
         )
 
     is_429 = status_code == 429
-    if path in _ANTHROPIC_PATHS:
+    if path in ANTHROPIC_PATHS:
         a_type = error_type or _anthropic_type(status_code)
         return JSONResponse(
             status_code=status_code,

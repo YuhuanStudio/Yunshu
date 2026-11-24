@@ -8,16 +8,17 @@ from fastapi.testclient import TestClient
 def test_a_refused_clear_names_and_logs_the_lease_holders(monkeypatch, caplog):
     from yunshu_engine import mlx_executor
     from yunshu_gateway.routers import monitoring, yunshu
+    from yunshu_gateway.routers.yunshu import cache as yunshu_cache
 
     monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
-    monkeypatch.setattr(yunshu, "_CLEAR_SETTLE_S", 0.0)
+    monkeypatch.setattr(yunshu_cache, "_CLEAR_SETTLE_S", 0.0)
     engine = SimpleNamespace(
         has_active_requests=lambda: True,
         active_lease_holders=lambda: ["stream req-7 12.5s"],
     )
     monkeypatch.setattr(monitoring, "_collect_engines", lambda *_: [("m", engine)])
-    monkeypatch.setattr(yunshu, "get_model_manager", lambda: None, raising=False)
-    monkeypatch.setattr(yunshu, "get_engine", lambda: None, raising=False)
+    monkeypatch.setattr(yunshu_cache, "get_model_manager", lambda: None, raising=False)
+    monkeypatch.setattr(yunshu_cache, "get_engine", lambda: None, raising=False)
     monkeypatch.setattr(
         mlx_executor,
         "get_mlx_executor",
@@ -39,9 +40,10 @@ def test_a_clear_stops_a_generation_parked_for_adoption_instead_of_refusing(
 
     from yunshu_engine import mlx_executor, orphan_adoption
     from yunshu_gateway.routers import monitoring, yunshu
+    from yunshu_gateway.routers.yunshu import cache as yunshu_cache
 
     monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
-    monkeypatch.setattr(yunshu, "_CLEAR_SETTLE_S", 2.0)
+    monkeypatch.setattr(yunshu_cache, "_CLEAR_SETTLE_S", 2.0)
     cancel = threading.Event()
     engine = SimpleNamespace(
         # the parked generation holds the lease until its cancel arrives (FN release run 20261122-212248: 55 s, 409)
@@ -49,8 +51,8 @@ def test_a_clear_stops_a_generation_parked_for_adoption_instead_of_refusing(
         active_lease_holders=lambda: ["stream req-7 55.1s"],
     )
     monkeypatch.setattr(monitoring, "_collect_engines", lambda *_: [("m", engine)])
-    monkeypatch.setattr(yunshu, "get_model_manager", lambda: None, raising=False)
-    monkeypatch.setattr(yunshu, "get_engine", lambda: None, raising=False)
+    monkeypatch.setattr(yunshu_cache, "get_model_manager", lambda: None, raising=False)
+    monkeypatch.setattr(yunshu_cache, "get_engine", lambda: None, raising=False)
 
     monkeypatch.setattr(mlx_executor, "get_mlx_executor", lambda: None)
     app = FastAPI()

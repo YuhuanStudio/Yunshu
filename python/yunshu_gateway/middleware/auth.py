@@ -21,35 +21,20 @@ it holds the admin scope, so one infer key cannot touch another key's objects.
 """
 
 import contextlib
-import ipaddress
 import logging
-import threading
-import time
-from collections import deque
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from yunshu_engine import settings
 from yunshu_gateway import api_keys
-from yunshu_gateway.error_envelope import format_error_response
+from yunshu_gateway.error_envelope import ANTHROPIC_PATHS, format_error_response
 from yunshu_gateway.local_operator import local_console_route
+from yunshu_gateway.middleware import auth_lockout as lockout
+from yunshu_gateway.middleware.body import BODY_KEY, replay_receive
 from yunshu_gateway.token_compare import tokens_equal
 
 logger = logging.getLogger(__name__)
-
-
-# Paths served by the Anthropic router — must use Anthropic error format.
-# Use exact matching, not endswith, to avoid overmatching paths like
-# /api/v1/admin/messages that merely end in '/messages'.
-_ANTHROPIC_PATHS = frozenset(
-    {
-        "/v1/messages",
-        "/messages",
-        "/v1/messages/count_tokens",
-        "/messages/count_tokens",
-    }
-)
 
 
 class _ErrorFormatter:
@@ -84,7 +69,7 @@ class _ErrorFormatter:
                 },
                 headers=headers,
             )
-        if path in _ANTHROPIC_PATHS:
+        if path in ANTHROPIC_PATHS:
             # Map per Anthropic's error-type contract — 429 → rate_limit_error.
             error_type = {
                 401: "authentication_error",
@@ -123,68 +108,13 @@ def _owner_identity() -> str:
     return settings.get("YUNSHU_ACTOR_IDENTITY") or "owner"
 
 
-# Failed-auth backoff: a client address that presents a WRONG credential _FAIL_LIMIT times within
-# _FAIL_WINDOW_S gets 429 + Retry-After on further wrong credentials until the oldest failure ages
-# out. Only presented-but-wrong credentials count (a missing header is not a guess) and a correct
-# credential is always admitted and resets that client's counter, so a stale key on one machine
-# cannot lock the owner out. Loopback clients are exempt. The peer address is used; X-Forwarded-For
-# (its last entry, appended by the proxy) only when the peer is listed in YUNSHU_TRUSTED_PROXIES.
-_FAIL_LIMIT = 20
-_FAIL_WINDOW_S = 60.0
-_FAIL_MAX_CLIENTS = 4096
-_failures: dict[str, deque] = {}
-_failures_lock = threading.Lock()
-
-
-def _client_ip(request: Request) -> str | None:
-    """The peer IP, or None for loopback and non-IP peers (Unix socket, in-process): never throttled."""
-    client = getattr(request, "client", None)
-    host = client.host if client else ""
-    if host and host in settings.get("YUNSHU_TRUSTED_PROXIES"):
-        forwarded = request.headers.get("x-forwarded-for", "")
-        if forwarded.strip():
-            host = forwarded.split(",")[-1].strip()
-    try:
-        return None if ipaddress.ip_address(host).is_loopback else host
-    except ValueError:
-        return None
-
-
-def _auth_succeeded(request: Request) -> None:
-    """A correct credential clears this client's failure count."""
-    ip = _client_ip(request)
-    if ip is not None:
-        with _failures_lock:
-            _failures.pop(ip, None)
-
-
-def _auth_blocked(request: Request) -> int | None:
-    """Seconds to wait when this client has failed authentication too often, else None."""
-    ip = _client_ip(request)
-    if ip is None:
-        return None
-    now = time.monotonic()
-    with _failures_lock:
-        q = _failures.get(ip)
-        if q is None:
-            return None
-        while q and now - q[0] > _FAIL_WINDOW_S:
-            q.popleft()
-        if not q:
-            del _failures[ip]
-            return None
-        if len(q) >= _FAIL_LIMIT:
-            return int(_FAIL_WINDOW_S - (now - q[0])) + 1
-    return None
-
-
 def _auth_failed(
     request: Request, message: str, status: int = 401, *, count: bool = True
 ) -> Response:
     """A wrong credential: 429 once the client is over the limit, else count it and answer 401.
 
     ``count=False`` (no credential presented at all) answers 401 without counting or throttling."""
-    if count and (wait := _auth_blocked(request)) is not None:
+    if count and (wait := lockout.blocked(request)) is not None:
         return format_error_response(
             request.url.path,
             "Too many failed authentication attempts",
@@ -193,24 +123,8 @@ def _auth_failed(
             retry_after=wait,
         )
     if count:
-        _record_failure(request)
+        lockout.record_failure(request)
     return _ErrorFormatter.auth_error(request, message, status)
-
-
-def _record_failure(request: Request) -> None:
-    """Count one wrong credential from this client (loopback and non-IP peers are never counted)."""
-    ip = _client_ip(request)
-    if ip is not None:
-        now = time.monotonic()
-        with _failures_lock:
-            if len(_failures) >= _FAIL_MAX_CLIENTS and ip not in _failures:
-                for k in [
-                    k for k, q in _failures.items() if now - q[-1] > _FAIL_WINDOW_S
-                ]:
-                    del _failures[k]
-                if len(_failures) >= _FAIL_MAX_CLIENTS:  # all recent: drop the oldest
-                    del _failures[next(iter(_failures))]
-            _failures.setdefault(ip, deque(maxlen=_FAIL_LIMIT)).append(now)
 
 
 def _stamp_identity(request: Request, principal=None) -> None:
@@ -227,16 +141,6 @@ def _stamp_identity(request: Request, principal=None) -> None:
         from yunshu_engine.request_tracker import current_actor
 
         current_actor.set(actor)
-
-
-def _replay_body(body: bytes, receive):
-    """A ``receive`` that hands the already-read request body on once, then defers to ``receive``."""
-    pending = [{"type": "http.request", "body": body, "more_body": False}]
-
-    async def replay():
-        return pending.pop(0) if pending else await receive()
-
-    return replay
 
 
 class AuthMiddleware:
@@ -284,7 +188,8 @@ class AuthMiddleware:
             return
         body = getattr(request, "_body", None)
         if body is not None:  # read while looking for a body-borne api_key: replay it
-            receive = _replay_body(body, receive)
+            scope[BODY_KEY] = body
+            receive = replay_receive(body, receive)
 
         if key_id is None:
             await self.app(scope, receive, send)
@@ -369,14 +274,14 @@ class AuthMiddleware:
             from ..realtime_secrets import lookup
 
             if lookup(token) is not None:
-                _auth_succeeded(request)
+                lockout.succeeded(request)
                 _stamp_identity(request)
                 return None, None
 
         # Static token auth (constant-time comparison). The single consumer
         # authenticates with the one configured bearer token.
         if auth_token and token and tokens_equal(token, auth_token):
-            _auth_succeeded(request)
+            lockout.succeeded(request)
             with contextlib.suppress(Exception):
                 request.state.principal = api_keys.ADMIN_TOKEN
             _stamp_identity(request)
@@ -412,7 +317,7 @@ class AuthMiddleware:
                     ),
                     None,
                 )
-            _auth_succeeded(request)
+            lockout.succeeded(request)
             request.state.principal = principal
             request.state.api_key_id = principal.key_id
             _stamp_identity(request, principal)

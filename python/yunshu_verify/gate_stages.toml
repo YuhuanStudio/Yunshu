@@ -1,0 +1,63 @@
+# The release gate's stage vocabulary, read by scripts/release/gate.sh (through gate_stages.py) and python/yunshu_verify/gate.py.
+#   runner = "both"    a gate.sh stage that `yunshu-verify gate` also runs and records on its own
+#   runner = "sh"      gate.sh only (it loads a real launchd agent / needs the operator)
+#   runner = "verify"  `yunshu-verify gate` only (its own gpuq jobs, judged from their verdict)
+# timeout_min / mem_gb / stall_min are the per-stage job limits of `yunshu-verify gate`.
+# [alias] names expand to several stages; default is the `yunshu-verify gate` stage order (fail fast: cheap, flaky stages first).
+
+default = ["install", "serve-27b", "families", "agent-sessions", "long", "soak-mmlu", "soak-realistic"]
+
+[alias]
+soak = ["soak-mmlu", "soak-realistic"]
+
+[stage.install]
+runner = "both"
+prefix = "install."
+timeout_min = 25
+mem_gb = 8
+stall_min = 15
+
+[stage.serve-27b]
+runner = "both"
+prefix = "serve-27b."
+timeout_min = 45
+mem_gb = 65
+stall_min = 20
+
+[stage.families]
+runner = "both"
+prefix = "families."  # flashnext + gemma4-e2b add in-process and stock speed rows
+timeout_min = 90
+mem_gb = 65
+stall_min = 20
+
+[stage.soak-mmlu]
+runner = "both"
+prefix = "soak.mmlu"
+timeout_min = 90
+mem_gb = 65
+stall_min = 20
+
+[stage.soak-realistic]
+runner = "both"
+prefix = "soak.realistic"
+timeout_min = 60
+mem_gb = 65
+stall_min = 20
+
+[stage.agent-sessions]
+runner = "both"
+prefix = "agent."
+timeout_min = 90
+mem_gb = 65
+stall_min = 20
+
+[stage.service]
+runner = "sh"
+
+[stage.long]
+runner = "verify"
+prefix = "long."
+timeout_min = 0
+mem_gb = 0
+stall_min = 0

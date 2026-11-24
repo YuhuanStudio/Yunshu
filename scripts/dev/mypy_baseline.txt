@@ -197,8 +197,8 @@
 1	python/yunshu_gateway/routers/scoring.py	arg-type	Argument 1 to "append" of "list" has incompatible type "str | dict[Any, Any]"; expected "str"
 1	python/yunshu_gateway/routers/scoring.py	list-item	List item 0 has incompatible type "str | dict[Any, Any]"; expected "str"
 1	python/yunshu_gateway/routers/tokenize.py	arg-type	Argument 2 to "_encode" has incompatible type "str | None"; expected "str"
-1	python/yunshu_gateway/routers/yunshu.py	arg-type	Argument 1 to "get_engine" of "ModelManager" has incompatible type "str | None"; expected "str"
-1	python/yunshu_gateway/routers/yunshu.py	arg-type	Argument 1 to "set_keep_alive" of "ModelManager" has incompatible type "str | None"; expected "str"
+1	python/yunshu_gateway/routers/yunshu/model_ops.py	arg-type	Argument 1 to "get_engine" of "ModelManager" has incompatible type "str | None"; expected "str"
+1	python/yunshu_gateway/routers/yunshu/model_ops.py	arg-type	Argument 1 to "set_keep_alive" of "ModelManager" has incompatible type "str | None"; expected "str"
 2	python/yunshu_gateway/server_tools/anthropic_loop.py	attr-defined	"object" has no attribute "append"
 1	python/yunshu_gateway/server_tools/anthropic_loop.py	operator	Unsupported operand types for + ("object" and "int")
 1	python/yunshu_gateway/server_tools/anthropic_loop.py	union-attr	Item "None" of "FetchResult | None" has no attribute "media_type"

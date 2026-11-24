@@ -194,7 +194,7 @@ def input_item_to_messages(item: dict, texts: dict | None = None) -> list[dict]:
             "type": "input_image",
             **{k: screenshot[k] for k in ("image_url", "file_id") if screenshot.get(k)},
         }
-        from ..files_store import FileRefError, resolve_file_block
+        from ..file_refs import FileRefError, resolve_file_block
         from ..routers.responses import _extract_input_text
 
         try:

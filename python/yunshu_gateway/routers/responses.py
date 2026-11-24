@@ -140,20 +140,6 @@ def _delete_stored_response(response_id: str) -> bool:
         return _response_store.pop(response_id, None) is not None
 
 
-def _resolve_owner(request) -> str:
-    """Resolve the calling actor for response-store ownership.
-
-    Mirrors the actor resolution every other per-handle router uses
-    so stored responses can be ownership-gated on retrieval/cancel.
-    """
-    try:
-        from yunshu_gateway.audit import resolve_actor
-
-        return resolve_actor(request) or ""
-    except Exception:
-        return ""
-
-
 def _file_access(request):
     """Context manager: file references in this request resolve only to files the caller may see."""
     from ..files_store import file_access
@@ -578,6 +564,7 @@ async def _vlm_to_responses(req, messages, request, logit_bias, own_input_messag
 
 from ..auth_guard import check_permission as _check_permission
 from ..auth_guard import is_admin as _is_admin
+from ..auth_guard import resolve_owner as _resolve_owner
 from ..reasoning_token import reasoning_text_of, seal_reasoning
 from ..server_tools.responses_loop import (
     create_with_server_tools_responses,
@@ -1775,9 +1762,9 @@ async def create_response(req: ResponsesRequest, request: Request):
     _check_permission(request, "can_infer")
     # every file_id this request resolves (inputs, computer screenshots, tool loops) is
     # limited to what the caller may see; the context is per request task
-    from ..files_store import _ACCESS
+    from ..files_store import ACCESS
 
-    _ACCESS.set((_resolve_owner(request), _is_admin(request)))
+    ACCESS.set((_resolve_owner(request), _is_admin(request)))
     from ..capability_gate import enforce_responses
 
     enforce_responses(req)
@@ -1795,7 +1782,7 @@ async def create_response(req: ResponsesRequest, request: Request):
 
     RESPONSES_ECHO.set(_config_echo(req))
     if isinstance(req.input, list):
-        from ..files_store import FileRefError, has_file_refs, resolve_file_refs
+        from ..file_refs import FileRefError, has_file_refs, resolve_file_refs
 
         _raw_items = [
             i.model_dump() if hasattr(i, "model_dump") else i for i in req.input

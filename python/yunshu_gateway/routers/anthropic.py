@@ -1801,7 +1801,7 @@ async def _create_message(
 
     enforce_anthropic(req)
     from ..anthropic_client_tools import fill_client_tool_schemas
-    from ..files_store import FileRefError, has_file_refs, resolve_file_refs
+    from ..file_refs import FileRefError, has_file_refs, resolve_file_refs
 
     # bash_* / text_editor_* / memory_* are declared by type only; the model needs their schema.
     fill_client_tool_schemas(req.tools)
@@ -3156,7 +3156,7 @@ async def count_tokens(req: AnthropicCountTokensRequest, request: Request):
         )
     from ..anthropic_client_tools import fill_client_tool_schemas
     from ..anthropic_documents import has_documents, prepare_documents
-    from ..files_store import has_file_refs, resolve_file_refs
+    from ..file_refs import has_file_refs, resolve_file_refs
 
     if has_file_refs([m.content for m in req.messages]):
         from .responses import _file_access

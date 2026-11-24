@@ -81,7 +81,7 @@ def test_every_site_name_is_a_path_matrix_feature_and_has_a_counter_call():
 def test_the_status_route_reports_the_counters():
     import asyncio
 
-    from yunshu_gateway.routers import yunshu as ys
+    from yunshu_gateway.routers.yunshu import status as ys
 
     engagement.count("one_token_greedy")
     src = Path(ys.__file__).read_text()

@@ -109,6 +109,7 @@ family_speed(){  # $1 label, $2 model dir, then: identity (server vs in-process 
 }
 need_bin(){ [ -x $1 ] && return 0; rec $2 FAIL "$1 missing: run STAGE=install first"; return 1; }
 
+STAGE=$($PY $ROOT/scripts/release/gate_stages.py "$STAGE") || exit 2   # the stage table python/yunshu_verify/gate_stages.toml is the one vocabulary
 log "gate: stages=$STAGE out=$OUT"
 port_free || { rec gate.port FAIL "something already answers on $URL"; STAGE=; }
 

@@ -32,20 +32,14 @@ metrics_router = APIRouter(tags=["metrics"])
 def _is_loopback_request(request: Request) -> bool:
     """True for a direct loopback client: no proxy header, and a loopback ``Host`` (a
     DNS-rebinding page connects from 127.0.0.1 too, but names its own host)."""
-    import ipaddress
-
-    from ..middleware.host_guard import is_loopback_host
+    from ..net.loopback import is_loopback_host, is_loopback_peer
 
     if any(h in request.headers for h in ("x-forwarded-for", "forwarded", "x-real-ip")):
         return False
     host = request.headers.get("host")
     if host and not is_loopback_host(host):
         return False
-    client = request.client.host if request.client else ""
-    try:
-        return ipaddress.ip_address(client).is_loopback
-    except ValueError:
-        return client == "localhost"
+    return is_loopback_peer(request.client.host if request.client else "")
 
 
 def _check_permission(request: Request) -> None:

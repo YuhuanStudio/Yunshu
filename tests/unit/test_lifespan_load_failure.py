@@ -10,6 +10,7 @@ import asyncio
 import pytest
 
 import yunshu_engine.model_manager as model_manager
+import yunshu_gateway.lifespan as gw_lifespan
 import yunshu_gateway.main as gw_main
 
 
@@ -20,7 +21,7 @@ def test_lifespan_survives_model_load_failure(monkeypatch, failure):
             await asyncio.sleep(10)
         raise RuntimeError("weights missing")
 
-    monkeypatch.setattr(gw_main, "DEFAULT_MODEL", "/nonexistent/model")
+    monkeypatch.setattr(gw_lifespan, "DEFAULT_MODEL", "/nonexistent/model")
     monkeypatch.setattr(model_manager, "instantiate_engine", fake_instantiate)
     monkeypatch.setattr(
         model_manager, "_detect_model_type", lambda path: None, raising=False
@@ -28,7 +29,7 @@ def test_lifespan_survives_model_load_failure(monkeypatch, failure):
     monkeypatch.setenv("YUNSHU_STARTUP_TIMEOUT", "0.05")
 
     async def run():
-        async with gw_main.lifespan(gw_main.app):
+        async with gw_lifespan.lifespan(gw_main.app):
             pass
 
     asyncio.run(run())

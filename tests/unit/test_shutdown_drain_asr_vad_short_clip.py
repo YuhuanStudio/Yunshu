@@ -14,13 +14,32 @@ from __future__ import annotations
 import inspect
 
 
-def test_shutdown_polls_live_counter():
-    from yunshu_gateway import main
+def test_shutdown_waits_for_live_counter(monkeypatch):
+    """A request in flight at shutdown holds the drain until it ends or the timeout passes."""
+    import asyncio
+    import time
 
-    src = inspect.getsource(main)
-    # the one-shot event wait (the actual await call) is gone; a live-counter poll loop is used
-    assert "await asyncio.wait_for(_drain_event.wait()" not in src
-    assert "while _active_requests > 0 and time.monotonic() < _drain_deadline:" in src
+    from yunshu_gateway import lifespan as lf
+    from yunshu_gateway.guards import active
+    from yunshu_gateway.main import app
+
+    monkeypatch.setattr(lf, "DEFAULT_MODEL", None)
+    monkeypatch.setattr(lf, "get_engine", lambda: None)  # never stop another test's engine
+    monkeypatch.setattr(lf, "get_model_manager", lambda: None)
+    monkeypatch.setenv("YUNSHU_OMNI_PRELOAD", "0")
+    monkeypatch.setenv("YUNSHU_DRAIN_TIMEOUT", "0.4")
+    seen = {}
+
+    async def run():
+        async with lf.lifespan(app):
+            active.enter()
+            active.drained.set()  # the count touched 0 earlier: a one-shot event stays set
+            seen["t0"] = time.monotonic()
+        seen["waited"] = time.monotonic() - seen["t0"]
+
+    asyncio.run(run())
+    assert seen["waited"] >= 0.35
+    assert active.count == 0
 
 
 def test_vad_energy_fallback_in_source():

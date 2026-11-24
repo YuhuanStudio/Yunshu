@@ -27,62 +27,15 @@ preflight and still runs the route. Two checks close both:
 from __future__ import annotations
 
 import ipaddress
-import re
-import socket
 from typing import Any
 from urllib.parse import urlsplit
 
 from yunshu_engine import settings
 from yunshu_gateway.error_envelope import format_error_response
+from yunshu_gateway.net.loopback import _split_host, is_local_host, is_loopback_host
 
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 _LOOPBACK_BINDS = frozenset({"127.0.0.1", "localhost", "::1", "[::1]"})
-
-
-def _split_host(value: str) -> str:
-    """The host part of a ``Host`` header / URL netloc: lower case, no port, no brackets."""
-    value = value.strip().lower()
-    if value.startswith("["):
-        return value[1 : value.find("]")] if "]" in value else value[1:]
-    return value.rsplit(":", 1)[0] if value.count(":") == 1 else value
-
-
-_LEGACY_IPV4 = re.compile(r"^(?:0x[0-9a-f]+|[0-9]+)(?:\.(?:0x[0-9a-f]+|[0-9]+)){0,3}$")
-
-
-def _ip_of(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
-    """An IP literal, including the short IPv4 forms browsers and ``inet_aton`` accept (``127.1``)."""
-    try:
-        return ipaddress.ip_address(host)
-    except ValueError:
-        pass
-    if _LEGACY_IPV4.match(host):
-        try:
-            return ipaddress.IPv4Address(socket.inet_aton(host))
-        except (OSError, ValueError):
-            return None
-    return None
-
-
-def is_loopback_host(value: str) -> bool:
-    """``localhost`` (also ``localhost.`` and ``*.localhost``) or a loopback IP literal."""
-    host = _split_host(value).rstrip(".")
-    if host == "localhost" or host.endswith(".localhost"):
-        return True
-    ip = _ip_of(host)
-    if ip is None:
-        return False
-    if ip.version == 6 and ip.ipv4_mapped is not None:
-        ip = ip.ipv4_mapped
-    return ip.is_loopback
-
-
-def is_local_host(value: str) -> bool:
-    """A loopback host, or the unspecified address (``0.0.0.0``, ``[::]``) that reaches this machine."""
-    if is_loopback_host(value):
-        return True
-    ip = _ip_of(_split_host(value).rstrip("."))
-    return ip is not None and ip.is_unspecified
 
 
 def _server_is_loopback_socket(scope: dict) -> bool:

@@ -36,25 +36,25 @@ def _status_interval(payload: Any) -> float:
 
 
 async def _status(request: Any) -> Any:
-    from .yunshu import status
+    from .yunshu.status import status
 
     return await status(request)
 
 
 async def _host(request: Any) -> Any:
-    from .yunshu import host
+    from .yunshu.status import host
 
     return await host(request)
 
 
 async def _memory(request: Any) -> Any:
-    from .yunshu import memory_ledger
+    from .yunshu.status import memory_ledger
 
     return await memory_ledger(request)
 
 
 async def _requests(request: Any) -> Any:
-    from .yunshu import recent_requests
+    from .yunshu.status import recent_requests
 
     return await recent_requests(
         request, limit=512, model=None, since=None, after_seq=None

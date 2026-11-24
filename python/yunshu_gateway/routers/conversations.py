@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 
 from yunshu_engine.apc.disk_budget import is_enospc
 
+from ..auth_guard import actor, resolve_owner
 from ..auth_guard import check_permission as _check_permission
 from ..conversations_store import (
     MAX_CREATE_ITEMS,
@@ -93,28 +94,19 @@ def _int_param(request: Request, name: str, default: int, lo: int, hi: int) -> i
 
 async def _gate(request: Request, conversation_id: str) -> None:
     """A conversation another infer key owns reads as not found."""
-    from .responses import _is_admin, _resolve_owner
-
-    await _io(
-        get_store().check_access,
-        conversation_id,
-        _resolve_owner(request),
-        _is_admin(request),
-    )
+    await _io(get_store().check_access, conversation_id, *actor(request))
 
 
 @router.post("/conversations")
 async def create_conversation(request: Request):
     _check_permission(request, "can_infer")
     try:
-        from .responses import _resolve_owner
-
         body = await _body(request)
         return await _io(
             get_store().create,
             body.get("items"),
             body.get("metadata"),
-            _resolve_owner(request),
+            resolve_owner(request),
         )
     except ConversationError as exc:
         return _err(exc)

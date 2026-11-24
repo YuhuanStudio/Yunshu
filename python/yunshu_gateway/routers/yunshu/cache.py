@@ -1,0 +1,136 @@
+"""APC cache view and console clear."""
+
+from __future__ import annotations
+
+import logging
+
+from fastapi import APIRouter, HTTPException, Request
+
+from ...auth_guard import check_permission as _check_permission
+from ...console_contracts import CacheClear, CacheView
+from ...engine import get_engine, get_model_manager
+
+router = APIRouter(tags=["yunshu"])
+
+logger = logging.getLogger(__name__)
+
+# How long a console cache clear waits for a just-finished request's lease before it answers 409.
+_CLEAR_SETTLE_S = 2.0
+
+
+async def _cache_data() -> dict:
+    import asyncio
+
+    from yunshu_engine.mlx_executor import get_mlx_executor
+
+    from ..monitoring import _collect_engines
+
+    def collect() -> dict:
+        entries: list[dict] = []
+        events: list[dict] = []
+        models: list[str] = []
+        for model, engine in _collect_engines(get_engine(), get_model_manager()):
+            apc = getattr(engine, "_apc_backend", None)
+            fn = getattr(apc, "console_snapshot", None)
+            if callable(fn):
+                snap = fn()
+                models.append(model)
+                entries.extend({"model": model, **row} for row in snap["entries"])
+                events.extend({"model": model, **row} for row in snap["events"])
+        return {
+            "object": "yunshu.cache",
+            "data": entries,
+            "count": len(entries),
+            "events": sorted(events, key=lambda row: row["t"], reverse=True)[:512],
+            "event_capacity": 512,
+            "models": models,
+            "scope": "apc",
+        }
+
+    return await asyncio.get_running_loop().run_in_executor(get_mlx_executor(), collect)
+
+
+@router.get("/yunshu/cache", response_model=CacheView)
+async def cache_entries(request: Request) -> dict:
+    """APC entries and bounded lifecycle events; no prompt tokens are exposed."""
+    _check_permission(request, "can_manage_models")
+    return await _cache_data()
+
+
+@router.post("/yunshu/cache/clear", response_model=CacheClear)
+async def clear_cache(request: Request) -> dict:
+    """Clear idle loaded models' resident APC; persistent SSD files remain usable."""
+    import asyncio
+
+    from yunshu_engine.mlx_executor import get_mlx_executor
+
+    from ..monitoring import _collect_engines
+
+    _check_permission(request, "can_manage_models")
+    engines = list(_collect_engines(get_engine(), get_model_manager()))
+    from yunshu_engine.request_tracker import current_request_id
+
+    request_id = current_request_id.get()
+
+    def busy(engine) -> bool:
+        active = getattr(engine, "has_active_requests", None)
+        return not callable(active) or bool(active())
+
+    async def settle() -> None:
+        # A finished request releases its lease when its worker exits, a few loop ticks after the
+        # response is sent, so a clear sent right after it must wait for that, not answer 409.
+        loop = asyncio.get_running_loop()
+        # a generation parked for a retry to adopt (up to its 120 s window) has no client: a clear is the owner's
+        # decision to wipe state, so stop those instead of answering 409 for as long as they decode
+        from yunshu_engine.orphan_adoption import get_registry
+
+        get_registry().cancel_all()
+        deadline = loop.time() + _CLEAR_SETTLE_S
+        while any(busy(engine) for _, engine in engines) and loop.time() < deadline:
+            await asyncio.sleep(0.05)
+
+    def clear():
+        # Recheck on the same executor as generation before touching the pool.
+        for model, engine in engines:
+            if busy(engine):
+                holders = getattr(engine, "active_lease_holders", lambda: [])()
+                logger.warning(
+                    "cache clear refused: %s not idle, held by %s", model, holders
+                )
+                raise HTTPException(
+                    409,
+                    f"Model {model} cannot be proven idle"
+                    + (f" (held by: {'; '.join(holders)})" if holders else ""),
+                )
+        cleared = []
+        for model, engine in engines:
+            apc = getattr(engine, "_apc_backend", None)
+            # the finished reply held for its follow-up is stored by an idle timer after the request: drop it
+            # first, or it refills the cache right after this clear
+            discard = getattr(
+                getattr(engine, "_batch_runner", None), "discard_held_decode", None
+            )
+            if callable(discard):
+                discard()
+            if apc is not None:
+                # Warm inflight work must settle before removal, otherwise it can
+                # repopulate the resident cache after a successful clear.
+                warm = getattr(apc, "warm", None)
+                if warm is not None:
+                    warm.clear()
+                observation = getattr(apc, "observation", None)
+                if observation is not None:
+                    observation.request_id = request_id
+                apc.clear()
+                if observation is not None:
+                    observation.request_id = None
+                cleared.append(model)
+        return {
+            "object": "yunshu.cache.clear",
+            "models": cleared,
+            "scope": "resident_apc",
+            "persistent_cleared": False,
+        }
+
+    await settle()
+    return await asyncio.get_running_loop().run_in_executor(get_mlx_executor(), clear)

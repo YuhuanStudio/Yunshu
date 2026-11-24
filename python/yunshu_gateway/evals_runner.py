@@ -23,7 +23,7 @@ from .conversations_store import ConversationError
 from .evals_answer_match import answer_match
 from .evals_grading import lexical, lookup, render
 from .evals_store import EvalStore, get_store, new_id, stored_completions
-from .files_store import text_of
+from .file_refs import text_of
 
 _tasks: dict[str, asyncio.Task] = {}
 _cpu_pool: ThreadPoolExecutor | None = None
@@ -240,6 +240,117 @@ def add_usage(rec: dict, model: str, payload: dict):
         entry[k] += v
 
 
+async def sample_from_model(
+    client, rec: dict, ds: dict, context: dict, sample: dict
+) -> None:
+    """Run the data source's model on the row and fill ``context["sample"]`` and ``sample``."""
+    im = ds["input_messages"]
+    params = ds.get("sampling_params") or {}
+    messages = (
+        render(im["template"], context)
+        if im["type"] == "template"
+        else lookup(im["item_reference"], context)
+    )
+    payload = await completion(client, ds["model"], messages, params)
+    add_usage(rec, ds["model"], payload)
+    choice = payload["choices"][0]
+    context["sample"] = {
+        "output_text": choice["message"].get("content") or "",
+        "output": [choice["message"]],
+        "tool_calls": choice["message"].get("tool_calls") or [],
+    }
+    sample.update(
+        input=sample_inputs(messages),
+        output=context["sample"]["output"],
+        usage=usage_of(payload),
+        finish_reason=choice.get("finish_reason") or "stop",
+    )
+
+
+def sample_from_row(context: dict, sample: dict) -> None:
+    """A row that already carries its sample: copy it into the output item."""
+    sample.update(
+        {
+            k: context["sample"][k]
+            for k in ("model", "usage", "input", "finish_reason")
+            if k in context["sample"]
+        }
+    )
+    sample["output"] = context["sample"].get("output") or [
+        {"role": "assistant", "content": context["sample"].get("output_text", "")}
+    ]
+
+
+async def grade_with_model(client, rec: dict, criterion: dict, context: dict) -> dict:
+    """One label_model / score_model criterion graded by a model through the served API."""
+    kind = criterion["type"]
+    g = render(criterion, context)
+    prop = (
+        {"type": "string", "enum": g["labels"]}
+        if kind == "label_model"
+        else {
+            "type": "number",
+            "minimum": g.get("range", [0, 1])[0],
+            "maximum": g.get("range", [0, 1])[1],
+        }
+    )
+    key = "label" if kind == "label_model" else "score"
+    schema = dict(
+        type="object",
+        properties={key: prop},
+        required=[key],
+        additionalProperties=False,
+    )
+    prompts = [
+        *g["input"],
+        {
+            "role": "system",
+            "content": f"Return a JSON object with {key} matching this schema: {json.dumps(schema)}",
+        },
+    ]
+    payload = await completion(
+        client,
+        g["model"],
+        prompts,
+        g.get("sampling_params") or {"temperature": 0, "max_completion_tokens": 128},
+        schema,
+    )
+    add_usage(rec, g["model"], payload)
+    value = json.loads(payload["choices"][0]["message"]["content"])
+    Draft202012Validator(schema).validate(value)
+    score = (
+        float(value[key] in g["passing_labels"])
+        if kind == "label_model"
+        else float(value[key])
+    )
+    if not math.isfinite(score):
+        raise ValueError("Grader returned a non-finite score")
+    return dict(
+        name=g["name"],
+        type=kind,
+        score=score,
+        passed=score >= g.get("pass_threshold", 1),
+        sample=value,
+    )
+
+
+def record_item(rec: dict, item: dict) -> None:
+    """Append one output item and update the run's counts and per-criterion tallies."""
+    rec["_outputs"].append(item)
+    counts = rec["result_counts"]
+    counts["total"] += 1
+    counts[
+        {"pass": "passed", "fail": "failed", "error": "errored"}[item["status"]]
+    ] += 1
+    for result in item["results"]:
+        summary = next(
+            s
+            for s in rec["per_testing_criteria_results"]
+            if s["testing_criteria"] == result["name"]
+        )
+        summary["passed" if result["passed"] else "failed"] += 1
+
+
 async def process(store: EvalStore, rid: str, app, headers: dict):
     cpu_cancel = Event()
     try:
@@ -255,7 +366,6 @@ async def process(store: EvalStore, rid: str, app, headers: dict):
             for index, row in enumerate(rec["_rows"]):
                 ds = rec["data_source"]
                 context = {"item": row["item"], "sample": row.get("sample") or {}}
-                messages = []
                 params = ds.get("sampling_params") or {}
                 sample = dict(
                     error=None,
@@ -283,42 +393,9 @@ async def process(store: EvalStore, rid: str, app, headers: dict):
                 )
                 try:
                     if ds["type"] == "completions" and ds.get("model"):
-                        im = ds["input_messages"]
-                        messages = (
-                            render(im["template"], context)
-                            if im["type"] == "template"
-                            else lookup(im["item_reference"], context)
-                        )
-                        payload = await completion(
-                            client, ds["model"], messages, params
-                        )
-                        add_usage(rec, ds["model"], payload)
-                        choice = payload["choices"][0]
-                        context["sample"] = {
-                            "output_text": choice["message"].get("content") or "",
-                            "output": [choice["message"]],
-                            "tool_calls": choice["message"].get("tool_calls") or [],
-                        }
-                        sample.update(
-                            input=sample_inputs(messages),
-                            output=context["sample"]["output"],
-                            usage=usage_of(payload),
-                            finish_reason=choice.get("finish_reason") or "stop",
-                        )
+                        await sample_from_model(client, rec, ds, context, sample)
                     else:
-                        sample.update(
-                            {
-                                k: context["sample"][k]
-                                for k in ("model", "usage", "input", "finish_reason")
-                                if k in context["sample"]
-                            }
-                        )
-                        sample["output"] = context["sample"].get("output") or [
-                            {
-                                "role": "assistant",
-                                "content": context["sample"].get("output_text", ""),
-                            }
-                        ]
+                        sample_from_row(context, sample)
                     for criterion in rec["_criteria"]:
                         kind = criterion["type"]
                         if kind in ("string_check", "text_similarity"):
@@ -326,56 +403,8 @@ async def process(store: EvalStore, rid: str, app, headers: dict):
                         elif kind == "yunshu.answer_match":
                             result = await answer_match(criterion, context, cpu_cancel)
                         else:
-                            g = render(criterion, context)
-                            prop = (
-                                {"type": "string", "enum": g["labels"]}
-                                if kind == "label_model"
-                                else {
-                                    "type": "number",
-                                    "minimum": g.get("range", [0, 1])[0],
-                                    "maximum": g.get("range", [0, 1])[1],
-                                }
-                            )
-                            key = "label" if kind == "label_model" else "score"
-                            schema = dict(
-                                type="object",
-                                properties={key: prop},
-                                required=[key],
-                                additionalProperties=False,
-                            )
-                            prompts = [
-                                *g["input"],
-                                {
-                                    "role": "system",
-                                    "content": f"Return a JSON object with {key} matching this schema: {json.dumps(schema)}",
-                                },
-                            ]
-                            payload = await completion(
-                                client,
-                                g["model"],
-                                prompts,
-                                g.get("sampling_params")
-                                or {"temperature": 0, "max_completion_tokens": 128},
-                                schema,
-                            )
-                            add_usage(rec, g["model"], payload)
-                            value = json.loads(
-                                payload["choices"][0]["message"]["content"]
-                            )
-                            Draft202012Validator(schema).validate(value)
-                            score = (
-                                float(value[key] in g["passing_labels"])
-                                if kind == "label_model"
-                                else float(value[key])
-                            )
-                            if not math.isfinite(score):
-                                raise ValueError("Grader returned a non-finite score")
-                            result = dict(
-                                name=g["name"],
-                                type=kind,
-                                score=score,
-                                passed=score >= g.get("pass_threshold", 1),
-                                sample=value,
+                            result = await grade_with_model(
+                                client, rec, criterion, context
                             )
                         item["results"].append(result)
                     item["status"] = (
@@ -386,21 +415,7 @@ async def process(store: EvalStore, rid: str, app, headers: dict):
                     sample["error"] = dict(
                         code="evaluation_error", message=str(exc)[:1000]
                     )
-                rec["_outputs"].append(item)
-                counts = rec["result_counts"]
-                counts["total"] += 1
-                counts[
-                    {"pass": "passed", "fail": "failed", "error": "errored"}[
-                        item["status"]
-                    ]
-                ] += 1
-                for result in item["results"]:
-                    summary = next(
-                        s
-                        for s in rec["per_testing_criteria_results"]
-                        if s["testing_criteria"] == result["name"]
-                    )
-                    summary["passed" if result["passed"] else "failed"] += 1
+                record_item(rec, item)
                 store.save_progress(rec)
                 await asyncio.sleep(0.01)
         store.change(rid, status="completed")

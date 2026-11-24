@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import copy
 import json
-import os
 import re
 import secrets
 import threading
@@ -22,57 +21,22 @@ from typing import Any, cast
 
 from yunshu_engine import settings
 
+from .stores._jsonstore import (
+    StoreError,
+    atomic_write_json,
+)
+from .stores._jsonstore import check_metadata as _check_metadata
+
 _ID_RE = re.compile(r"^chatcmpl-[A-Za-z0-9_-]{1,64}$")
 _lock = threading.RLock()
 
-MAX_METADATA_KEYS = 16
 
-
-class ChatStoreError(Exception):
-    def __init__(
-        self,
-        status: int,
-        message: str,
-        code: str | None = None,
-        param: str | None = None,
-    ):
-        super().__init__(message)
-        self.status = status
-        self.message = message
-        self.code = code
-        self.param = param
+class ChatStoreError(StoreError):
+    pass
 
 
 def check_metadata(metadata: Any) -> dict[str, str]:
-    if metadata is None:
-        return {}
-    if not isinstance(metadata, dict):
-        raise ChatStoreError(
-            400, "metadata must be an object of strings", "invalid_type", "metadata"
-        )
-    if len(metadata) > MAX_METADATA_KEYS:
-        raise ChatStoreError(
-            400,
-            f"metadata can have at most {MAX_METADATA_KEYS} keys",
-            "metadata_too_large",
-            "metadata",
-        )
-    for k, v in metadata.items():
-        if not isinstance(k, str) or not isinstance(v, str):
-            raise ChatStoreError(
-                400,
-                "metadata keys and values must be strings",
-                "invalid_type",
-                "metadata",
-            )
-        if len(k) > 64 or len(v) > 512:
-            raise ChatStoreError(
-                400,
-                "metadata keys are at most 64 and values at most 512 characters",
-                "metadata_too_large",
-                "metadata",
-            )
-    return dict(metadata)
+    return _check_metadata(metadata, ChatStoreError)
 
 
 def _not_found(cid: str) -> ChatStoreError:
@@ -130,12 +94,7 @@ class ChatCompletionStore:
         return cast(dict, json.loads(p.read_text()))
 
     def _write(self, p: Path, rec: dict) -> None:
-        tmp = p.with_name(p.name + f".{secrets.token_hex(4)}.tmp")
-        try:
-            tmp.write_text(json.dumps(rec, ensure_ascii=False))
-            os.replace(tmp, p)
-        finally:
-            tmp.unlink(missing_ok=True)
+        atomic_write_json(p, rec)
 
     # -- operations --
     def save(

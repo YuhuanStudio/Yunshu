@@ -15,9 +15,9 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from yunshu_engine.apc.disk_budget import is_enospc
 
+from ..auth_guard import actor as _actor
 from ..auth_guard import check_permission as _check_permission
 from ..files_store import FileStore, FileStoreError, get_store, visible_to
-from .responses import _is_admin, _resolve_owner
 
 router = APIRouter(tags=["files"])
 
@@ -67,12 +67,6 @@ def auth(request: Request, anthropic: bool | None = None) -> JSONResponse | None
             request, exc.status_code, str(exc.detail), anthropic=anthropic
         )
     return None
-
-
-def _actor(request: Request) -> tuple[str, bool]:
-    """(actor, may-see-everything): the static token, auth-disabled mode and admin-scope keys
-    see all files; an infer key sees its own."""
-    return _resolve_owner(request), _is_admin(request)
 
 
 def iso(ts: int | float) -> str:

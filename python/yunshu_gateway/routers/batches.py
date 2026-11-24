@@ -25,6 +25,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from yunshu_engine import settings
 
 from ..anthropic_version import is_strict, validate_request_body
+from ..auth_guard import actor as _actor
 from ..files_store import FileStore, FileStoreError, get_store, new_id
 from .files import auth, error_response, iso, paginate_ids
 
@@ -355,12 +356,6 @@ def _submitter(request: Request) -> str | None:
     if principal is None:
         return None
     return cast("str | None", principal.key_id or principal.name)
-
-
-def _actor(request) -> tuple[str, bool]:
-    from .responses import _is_admin, _resolve_owner
-
-    return _resolve_owner(request), _is_admin(request)
 
 
 def _owner(request) -> str:

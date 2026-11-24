@@ -11,20 +11,8 @@ the embeddings per-input length cap (_MAX_INPUT_TEXT_LENGTH) was checked only fo
 
 from __future__ import annotations
 
-import inspect
-
 import pydantic
 import pytest
-
-
-def test_byte_count_on_any_no_content_length():
-    from yunshu_gateway import main
-
-    src = inspect.getsource(main)
-    # the byte-count branch fires on ANY missing Content-Length (not only chunked)
-    assert "total > max_request_size" in src
-    assert "if content_length is not None:" in src
-    assert 'if transfer_encoding == "chunked" and content_length is None:' not in src
 
 
 def test_list_str_length_cap_enforced():

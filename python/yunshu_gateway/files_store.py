@@ -18,10 +18,8 @@ traversal is impossible. All writes are atomic (temp file + ``os.replace``).
 
 from __future__ import annotations
 
-import base64
 import contextlib
 import contextvars
-import copy
 import json
 import mimetypes
 import os
@@ -34,6 +32,8 @@ from typing import Any
 
 from yunshu_engine import settings
 
+from .stores._jsonstore import StoreError, atomic_write
+
 _ID_RE = re.compile(r"^(file|batch|msgbatch)[_-][0-9a-f]{24}$")
 _lock = threading.RLock()
 
@@ -45,7 +45,7 @@ def visible_to(meta: dict[str, Any], actor: str, admin: bool) -> bool:
 
 
 # (actor, admin) of the request resolving file references; None = no per-caller check
-_ACCESS: contextvars.ContextVar[tuple[str, bool] | None] = contextvars.ContextVar(
+ACCESS: contextvars.ContextVar[tuple[str, bool] | None] = contextvars.ContextVar(
     "yunshu_file_access", default=None
 )
 
@@ -54,21 +54,15 @@ _ACCESS: contextvars.ContextVar[tuple[str, bool] | None] = contextvars.ContextVa
 def file_access(actor: str, admin: bool):
     """Within the block, ``resolve_file_refs`` / ``resolve_file_block`` only see files the
     caller owns (or all, for an admin)."""
-    token = _ACCESS.set((actor, admin))
+    token = ACCESS.set((actor, admin))
     try:
         yield
     finally:
-        _ACCESS.reset(token)
+        ACCESS.reset(token)
 
 
-class FileStoreError(Exception):
+class FileStoreError(StoreError):
     """Store-level error carrying an HTTP status."""
-
-    def __init__(self, status: int, message: str, code: str | None = None):
-        super().__init__(message)
-        self.status = status
-        self.message = message
-        self.code = code
 
 
 class FileNotFound(FileStoreError):  # noqa: N818
@@ -121,19 +115,6 @@ def guess_mime(
         if filename.lower().endswith((".jsonl", ".ndjson")):
             return "application/x-jsonl"
     return "application/octet-stream"
-
-
-def _atomic_write(path: Path, data: bytes) -> None:
-    tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
-    try:
-        with open(tmp, "wb") as fh:
-            fh.write(data)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp, path)
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
 
 
 # Files younger than this are never garbage-collected: a put() writes the blob and then
@@ -263,9 +244,9 @@ class FileStore:
                         f"File store is full (limit {self.max_total_bytes} bytes)",
                         "storage_quota_exceeded",
                     )
-            _atomic_write(self._blob(fid), data)
+            atomic_write(self._blob(fid), data)
             try:
-                _atomic_write(self._meta(fid), json.dumps(meta).encode())
+                atomic_write(self._meta(fid), json.dumps(meta).encode())
             except BaseException:
                 self._blob(fid).unlink(missing_ok=True)
                 raise
@@ -334,7 +315,7 @@ class FileStore:
 
     def save_batch(self, rec: dict[str, Any]) -> None:
         with _lock:
-            _atomic_write(self._bpath(rec["id"]), json.dumps(rec).encode())
+            atomic_write(self._bpath(rec["id"]), json.dumps(rec).encode())
 
     def load_batch(self, bid: str) -> dict[str, Any] | None:
         try:
@@ -418,172 +399,3 @@ def get_store() -> FileStore:
 def reset_store() -> None:
     global _store
     _store = None
-
-
-# ---------------------------------------------------------------------------
-# Helpers for the chat / messages / responses routers
-# ---------------------------------------------------------------------------
-
-
-class FileRefError(FileStoreError):
-    """A request references a file that is missing or unusable."""
-
-
-def _store_or_error(file_id: str) -> tuple[FileStore, dict[str, Any]]:
-    store = get_store()
-    try:
-        access = _ACCESS.get()
-        if access is not None:
-            return store, store.get_meta_for(file_id, *access)
-        return store, store.get_meta(file_id)
-    except FileNotFound:
-        raise FileRefError(
-            404, f"File not found: '{file_id}'", "file_not_found"
-        ) from None
-
-
-def read_file_bytes(file_id: str) -> bytes:
-    try:
-        access = _ACCESS.get()
-        if access is not None:
-            get_store().get_meta_for(file_id, *access)
-        return get_store().read(file_id)
-    except FileNotFound:
-        raise FileRefError(
-            404, f"File not found: '{file_id}'", "file_not_found"
-        ) from None
-
-
-def file_mime(file_id: str) -> str:
-    _, meta = _store_or_error(file_id)
-    return meta.get("mime_type") or guess_mime(meta.get("filename"))
-
-
-def text_of(file_id: str) -> str:
-    """Decode a stored file as text (utf-8, undecodable bytes replaced)."""
-    return read_file_bytes(file_id).decode("utf-8", errors="replace")
-
-
-def _data_url(file_id: str) -> str:
-    data = read_file_bytes(file_id)
-    b64 = base64.b64encode(data).decode()
-    return f"data:{file_mime(file_id)};base64,{b64}"
-
-
-def resolve_file_block(block: dict[str, Any]) -> dict[str, Any]:
-    """Return ``block`` with any stored-file reference inlined; other blocks
-    are returned unchanged. Handles:
-
-    * Anthropic ``{"type": "image"|"document", "source": {"type": "file", "file_id"}}``
-      -> base64 source (text/* documents become a ``text`` source).
-    * OpenAI Responses ``input_file`` / ``input_image`` with ``file_id``
-      -> ``file_data`` / ``image_url`` data URL.
-    * Chat Completions ``{"type": "file", "file": {"file_id"}}`` -> ``file_data``.
-    * ``image_url`` whose url is a stored file id -> data URL.
-    """
-    if not isinstance(block, dict):
-        return block
-    t = block.get("type")
-    src = block.get("source")
-    if (
-        t in ("image", "document")
-        and isinstance(src, dict)
-        and src.get("type") == "file"
-    ):
-        fid = src.get("file_id")
-        mime = file_mime(fid)
-        data = read_file_bytes(fid)
-        new = {k: v for k, v in block.items() if k != "source"}
-        if t == "document" and mime.startswith("text/"):
-            new["source"] = {
-                "type": "text",
-                "media_type": "text/plain",
-                "data": data.decode("utf-8", errors="replace"),
-            }
-        else:
-            new["source"] = {
-                "type": "base64",
-                "media_type": mime,
-                "data": base64.b64encode(data).decode(),
-            }
-        return new
-    if t == "input_file" and block.get("file_id"):
-        fid = block["file_id"]
-        _, meta = _store_or_error(fid)
-        new = {k: v for k, v in block.items() if k != "file_id"}
-        new["filename"] = block.get("filename") or meta.get("filename")
-        new["file_data"] = _data_url(fid)
-        return new
-    if (
-        t == "file"
-        and isinstance(block.get("file"), dict)
-        and block["file"].get("file_id")
-    ):
-        f = dict(block["file"])
-        fid = f.pop("file_id")
-        _, meta = _store_or_error(fid)
-        f.setdefault("filename", meta.get("filename"))
-        f["file_data"] = _data_url(fid)
-        return {**block, "file": f}
-    if t == "input_image" and block.get("file_id"):
-        new = {k: v for k, v in block.items() if k != "file_id"}
-        new["image_url"] = _data_url(block["file_id"])
-        return new
-    if t == "image_url":
-        iu = block.get("image_url")
-        url = iu.get("url") if isinstance(iu, dict) else iu
-        if isinstance(url, str) and valid_id(normalize_id(url)):
-            data_url = _data_url(url)
-            return {
-                **block,
-                "image_url": {**iu, "url": data_url}
-                if isinstance(iu, dict)
-                else data_url,
-            }
-    return block
-
-
-def resolve_file_refs(obj: Any) -> Any:
-    """Deep-copy ``obj`` (a messages/input structure) resolving every file block."""
-    if isinstance(obj, list):
-        return [resolve_file_refs(x) for x in obj]
-    if isinstance(obj, dict):
-        resolved = resolve_file_block(obj)
-        if resolved is not obj:
-            return resolved
-        return {k: resolve_file_refs(v) for k, v in obj.items()}
-    return copy.copy(obj)
-
-
-def has_file_refs(obj: Any) -> bool:
-    if isinstance(obj, list):
-        return any(has_file_refs(x) for x in obj)
-    if isinstance(obj, dict):
-        if resolve_needed(obj):
-            return True
-        return any(has_file_refs(v) for v in obj.values())
-    return False
-
-
-def resolve_needed(block: dict[str, Any]) -> bool:
-    t = block.get("type")
-    src = block.get("source")
-    if (
-        t in ("image", "document")
-        and isinstance(src, dict)
-        and src.get("type") == "file"
-    ):
-        return True
-    if t in ("input_file", "input_image") and block.get("file_id"):
-        return True
-    if (
-        t == "file"
-        and isinstance(block.get("file"), dict)
-        and block["file"].get("file_id")
-    ):
-        return True
-    if t == "image_url":
-        iu = block.get("image_url")
-        url = iu.get("url") if isinstance(iu, dict) else iu
-        return isinstance(url, str) and valid_id(normalize_id(url))
-    return False

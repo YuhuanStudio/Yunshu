@@ -1,0 +1,255 @@
+"""Gateway guards: request-size limit, active-request counting, profile-capture and shutdown gates."""
+
+import asyncio
+import logging
+
+from fastapi.responses import JSONResponse
+
+from .error_envelope import ANTHROPIC_PATHS
+from .health import ServerState
+from .middleware.body import BodyTooLarge, ClientDisconnected, read_body
+
+logger = logging.getLogger(__name__)
+
+
+class ActiveRequests:
+    """Count of in-flight inference requests; shutdown drains it and the sleep guard reads it."""
+
+    def __init__(self) -> None:
+        self.count = 0
+        self.drained: asyncio.Event | None = None
+
+    def reset(self) -> None:
+        self.count = 0
+        self.drained = asyncio.Event()
+
+    def _gauge(self) -> None:
+        try:
+            from .middleware.prometheus_exporter import get_prometheus_metrics
+
+            get_prometheus_metrics().set_gauge(
+                "gateway_active_requests", float(self.count)
+            )
+        except Exception:
+            pass
+
+    def enter(self) -> None:
+        self.count += 1
+        self._gauge()
+
+    def leave(self) -> None:
+        self.count -= 1
+        self._gauge()
+        if self.count == 0 and self.drained is not None:
+            self.drained.set()
+
+
+active = ActiveRequests()
+
+INFERENCE_PATHS = (
+    "/v1/chat/completions",
+    "/v1/completions",
+    "/v1/embeddings",
+    "/v1/messages",
+    "/v1/responses",
+    "/v1/audio/speech",
+    "/v1/audio/transcriptions",
+    "/v1/images/generations",
+    "/v1/images/edits",
+    "/v1/images/variations",
+    # these ALSO hit an engine but were missing from the active-request
+    # counter the sleep guard relies on (sleep could tear the model out from under
+    # an in-flight one). The sleep guard now ALSO consults engine.has_active_requests
+    # as the source of truth, but keep this list complete so the counter is accurate.
+    "/v1/score",
+    "/v1/rerank",
+    "/v1/pooling",
+    "/v1/classify",
+    "/v1/ocr",
+    "/v1/audio/translations",
+    "/v1/audio/speech/stream",
+)
+
+
+def _bad_content_length(path: str, content_length: str) -> JSONResponse:
+    # Fail closed: a malformed / negative Content-Length cannot be bounded.
+    msg = f"Invalid Content-Length header: {content_length!r}"
+    if path.startswith("/tavily/"):
+        return JSONResponse(status_code=400, content={"detail": {"error": msg}})
+    if path in ANTHROPIC_PATHS:
+        return JSONResponse(
+            status_code=400,
+            content={
+                "type": "error",
+                "error": {"type": "invalid_request_error", "message": msg},
+            },
+        )
+    return JSONResponse(
+        status_code=400,
+        content={
+            "error": {
+                "message": msg,
+                "type": "invalid_request_error",
+                "code": "invalid_content_length",
+            }
+        },
+    )
+
+
+def _too_large(path: str, size: int | str, max_size: int) -> JSONResponse:
+    if path.startswith("/tavily/"):
+        return JSONResponse(
+            status_code=413, content={"detail": {"error": "Request body too large"}}
+        )
+    msg = f"Request body too large: {size} bytes (max {max_size})"
+    if path in ANTHROPIC_PATHS:
+        return JSONResponse(
+            status_code=413,
+            content={
+                "type": "error",
+                "error": {"type": "invalid_request_error", "message": msg},
+            },
+        )
+    return JSONResponse(
+        status_code=413,
+        content={
+            "error": {
+                "message": msg,
+                "type": "invalid_request_error",
+                "code": "request_too_large",
+            }
+        },
+    )
+
+
+def _shutdown_response(path: str) -> JSONResponse:
+    if path in ANTHROPIC_PATHS:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "type": "error",
+                "error": {
+                    "type": "overloaded_error",
+                    "message": "Server is shutting down",
+                },
+            },
+            headers={"Retry-After": "5"},
+        )
+    return JSONResponse(
+        status_code=503,
+        content={
+            "error": {
+                "message": "Server is shutting down",
+                "type": "server_error",
+                "code": "shutdown_in_progress",
+            }
+        },
+        headers={"Retry-After": "5"},
+    )
+
+
+class GatewayGuardsMiddleware:
+    """Request-size limit, active-request counting, profile-capture and shutdown guards.
+
+    Pure ASGI, in that order from the outside in. These were four ``@app.middleware("http")``
+    functions; each BaseHTTPMiddleware layer re-pipes every streamed chunk through a memory
+    stream and a task hop (~15 us per chunk and layer), which this one layer does not.
+    """
+
+    def __init__(self, app, max_request_size: int):
+        self.app = app
+        self.max_request_size = max_request_size
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        path = scope["path"]
+        content_length = None
+        for key, value in scope["headers"]:
+            if key == b"content-length":
+                content_length = value.decode("latin-1")
+                break
+        if content_length is not None:
+            if not (content_length.isascii() and content_length.isdigit()):
+                await _bad_content_length(path, content_length)(scope, receive, send)
+                return
+            if int(content_length) > self.max_request_size:
+                await _too_large(path, content_length, self.max_request_size)(
+                    scope, receive, send
+                )
+                return
+        else:
+            # Any request WITHOUT a Content-Length header (chunked transfer-encoding, HTTP/2
+            # DATA frames, or a body with no declared length) must be byte-counted from the
+            # stream: the header check above cannot bound it. A request WITH Content-Length
+            # is bounded by the server to the declared length.
+            try:
+                _, receive = await read_body(
+                    scope, receive, max_size=self.max_request_size
+                )
+            except BodyTooLarge as big:
+                await _too_large(path, big.size, self.max_request_size)(
+                    scope, receive, send
+                )
+                return
+            except ClientDisconnected:
+                return
+
+        await self._tracked(scope, receive, send, path)
+
+    async def _tracked(self, scope, receive, send, path):
+        if path not in INFERENCE_PATHS:
+            await self._gated(scope, receive, send, path)
+            return
+        active.enter()
+        counted = True
+
+        def release() -> None:
+            # Released when the response STARTS (not when its body finishes).
+            nonlocal counted
+            if not counted:
+                return
+            counted = False
+            active.leave()
+
+        async def counting_send(message):
+            if message["type"] == "http.response.start":
+                release()
+            await send(message)
+
+        try:
+            await self._gated(scope, receive, counting_send, path)
+        finally:
+            release()
+
+    async def _gated(self, scope, receive, send, path):
+        if path in INFERENCE_PATHS:
+            try:
+                from .routers.profiling import is_profile_capture_active
+
+                if is_profile_capture_active():
+                    await JSONResponse(
+                        status_code=503,
+                        content={
+                            "error": {
+                                "message": "Metal capture active — inference is serialized during profiling.",
+                                "type": "server_error",
+                                "code": "profile_capture_active",
+                            }
+                        },
+                        headers={"Retry-After": "5"},
+                    )(scope, receive, send)
+                    return
+            except ImportError:
+                pass
+        # Reads state from app.state (set by lifespan) instead of module globals,
+        # because Starlette 1.0+ TestClient may not trigger lifespan for non-context usage.
+        state = getattr(scope["app"].state, "server_state", ServerState.RUNNING)
+        # Allow health/metrics even during shutdown
+        if state != ServerState.RUNNING and not path.startswith(
+            ("/health", "/metrics")
+        ):
+            await _shutdown_response(path)(scope, receive, send)
+            return
+        await self.app(scope, receive, send)

@@ -13,7 +13,7 @@ import logging
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from .body_replay import replay_receive
+from .body import ClientDisconnected, read_body
 
 logger = logging.getLogger(__name__)
 
@@ -58,14 +58,17 @@ class ResponseCacheMiddleware:
             return
 
         # Read request body to compute hash
-        body = await request.body()
+        try:
+            body, receive = await read_body(scope, receive)
+        except ClientDisconnected:
+            return
         try:
             body_json = json.loads(body)
             stream = body_json.get("stream", False)
             if stream:
                 # Must provide the cached body back to downstream via a
                 # synthetic receive — the original receive was consumed.
-                await self.app(scope, replay_receive(body, receive), send)
+                await self.app(scope, receive, send)
                 return
 
             # namespace the cache by the caller's
@@ -80,7 +83,7 @@ class ResponseCacheMiddleware:
             # conversations) can change meaning without the body changing (file expiry
             # or deletion, store edits), and a HIT would skip the route's validation.
             if any(m in body for m in _STATEFUL_MARKERS):
-                await self.app(scope, replay_receive(body, receive), send)
+                await self.app(scope, receive, send)
                 return
             # The engine generation (which loaded model instance serves the request) is
             # part of the key so an unload / reload / swap never serves old output.
@@ -102,7 +105,7 @@ class ResponseCacheMiddleware:
             temperature = body_json.get("temperature", 1.0)
             seed = body_json.get("seed")
             if temperature > 0 and seed is None:
-                await self.app(scope, replay_receive(body, receive), send)
+                await self.app(scope, receive, send)
                 return
 
             # cache.get() is async (uses asyncio.Lock internally)
@@ -114,13 +117,13 @@ class ResponseCacheMiddleware:
                 return
         except Exception:
             logger.debug("cache lookup failed", exc_info=True)
-            await self.app(scope, replay_receive(body, receive), send)
+            await self.app(scope, receive, send)
             return
 
         # Cache miss — capture response.
         # Provide the cached body via synthetic receive so downstream
         # handlers don't get an empty body from the consumed receive.
-        _replay_receive = replay_receive(body, receive)
+        _replay_receive = receive
 
         response_started = False
         status_code = 200

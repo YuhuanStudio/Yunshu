@@ -76,6 +76,8 @@ MODEL_ONLY |= {
 }
 # long context (64K-1M rungs), the mixed-load soak and the tool session need a real engine's memory, cache and recall
 MODEL_ONLY |= {"long_ladder_64k_1m", "soak_mixed", "agent_session_read"}
+# the client SDK opens a real websocket to the served port, which a TestClient does not have (tests/unit/test_ws_transport.py drives it over a real socket)
+MODEL_ONLY.add("stream_client_chat")
 # the scripted engine cannot emit a forced or serial tool call, nor the SDK tool / schema / logprob answers: a model session does
 MODEL_ONLY |= {"chat_serial_tool_call", "sdk_openai_tools_schema"}
 # the scripted engine honours neither min_tokens nor prompt_logprobs; the real engine is checked by these cells on a model

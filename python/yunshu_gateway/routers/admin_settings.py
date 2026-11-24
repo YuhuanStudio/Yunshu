@@ -396,9 +396,9 @@ def _restart_hint() -> dict:
 
 
 def _uptime_s() -> float:
-    from .. import main as _main
+    from ..lifespan import uptime_seconds
 
-    return round(time.monotonic() - _main._startup_time, 1)
+    return round(uptime_seconds(), 1)
 
 
 @router.get("/yunshu/service")
@@ -431,9 +431,9 @@ _restart_tasks: set[asyncio.Task] = set()
 
 
 def _active_requests() -> int:
-    from .. import main as _main
+    from ..guards import active
 
-    return int(_main._active_requests)
+    return int(active.count)
 
 
 async def _drain_then_kickstart(timeout: float) -> None:

@@ -16,15 +16,12 @@ from starlette.responses import JSONResponse
 
 from yunshu_engine import settings
 
+from .stores._jsonstore import atomic_write_json
 from .x_yunshu import TRACKED_PATHS
 
 
 def atomic_json(path: Path, value: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(value))
-    tmp.chmod(0o600)
-    tmp.replace(path)
+    atomic_write_json(path, value, private=True, ensure_ascii=True)
 
 
 class ResidentActivityMiddleware:

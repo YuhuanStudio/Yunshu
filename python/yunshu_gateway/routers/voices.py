@@ -15,6 +15,7 @@ from fastapi import APIRouter, HTTPException, Request
 from starlette.datastructures import UploadFile
 
 from ..auth_guard import check_permission as _check_permission
+from ..auth_guard import resolve_owner
 from ..files_store import FileStoreError, get_store
 
 router = APIRouter(tags=["audio"])
@@ -72,9 +73,9 @@ async def recording(value):
 
 def _meta(store, fid):
     """File metadata as the calling request may see it (files_store.file_access)."""
-    from ..files_store import _ACCESS
+    from ..files_store import ACCESS
 
-    access = _ACCESS.get()
+    access = ACCESS.get()
     return store.get_meta_for(fid, *access) if access else store.get_meta(fid)
 
 
@@ -135,9 +136,7 @@ def public(record):
 
 
 def _owner(request) -> str:
-    from .responses import _resolve_owner
-
-    return _resolve_owner(request)
+    return resolve_owner(request)
 
 
 @router.post("/audio/voice_consents")

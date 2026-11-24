@@ -1,0 +1,168 @@
+"""Health, readiness, liveness and version routes, plus the shutdown state machine they report."""
+
+from __future__ import annotations
+
+import logging
+import subprocess
+import time
+from functools import lru_cache
+
+from fastapi import APIRouter, Request
+
+from yunshu_engine.version import yunshu_version
+
+from .engine import get_engine, get_model_manager
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter()
+
+
+# Shutdown state machine (RUNNING -> REQUESTED -> SHUTTING_DOWN); the lifespan sets ``app.state.server_state``.
+class ServerState:
+    RUNNING = "running"
+    REQUESTED = "shutdown_requested"
+    SHUTTING_DOWN = "shutting_down"
+
+
+@lru_cache(maxsize=1)
+def total_uma_bytes() -> int:
+    """hw.memsize, read once (no sysctl per request); 0 when it cannot be read."""
+    try:
+        return int(
+            subprocess.run(
+                ["sysctl", "-n", "hw.memsize"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            ).stdout.strip()
+        )
+    except Exception:
+        return 0
+
+
+@router.get("/health")
+async def health(request: Request) -> dict:
+    # SECURITY: /health is in PUBLIC_PATHS (auth never runs), so it must NOT
+    # leak internal state to an unauthenticated caller. It previously returned full
+    # engine.get_stats() (loaded model IDs, queue depth), model_manager + memory_
+    # enforcer memory figures, server-metrics snapshot, and MCP/registry internals —
+    # reconnaissance for any anonymous probe. Reduce to a minimal liveness payload
+    # (status + engine-loaded bool + server_state + uptime). The rich detail is
+    # available, properly gated, via the authenticated /api/v1/monitoring/* router.
+    from .engine import get_engine, get_model_manager
+
+    engine = get_engine()
+    _loaded = bool(getattr(engine, "is_loaded", False)) if engine else False
+    if not _loaded:
+        # Multi-model mode has no global engine — report loaded when the model
+        # manager holds any loaded model (mirrors /health/ready), else /health
+        # reported loaded=false despite serving models.
+        try:
+            _mgr = get_model_manager()
+            if _mgr is not None and any(
+                getattr(e, "is_loaded", False) for e in _mgr.list_entries()
+            ):
+                _loaded = True
+        except Exception:
+            pass
+    started = getattr(request.app.state, "startup_time", 0.0)
+    result = {
+        "status": "ok",
+        "engine": {"loaded": _loaded},
+        "server_state": getattr(request.app.state, "server_state", ServerState.RUNNING),
+        "uptime_seconds": round(time.monotonic() - started, 1) if started > 0 else 0,
+    }
+    return result
+
+
+@router.get("/health/ready")
+async def readiness(request: Request) -> dict:
+    """Readiness probe — is the server ready to accept traffic?"""
+    engine = get_engine()
+    manager = get_model_manager()
+
+    # Use app.state for server state (reliable across TestClient
+    # instances that may not trigger lifespan in Starlette 1.0+)
+    current_state = getattr(request.app.state, "server_state", ServerState.RUNNING)
+
+    checks = {}
+    ready = True
+
+    # Check if shutting down (check BEFORE other checks so we
+    # report not-ready immediately during shutdown drain)
+    checks["not_shutting_down"] = current_state == ServerState.RUNNING
+    if current_state != ServerState.RUNNING:
+        ready = False
+
+    # Check if at least one model is loaded
+    has_loaded_model = False
+    registered = 0
+    try:
+        if manager is not None:
+            for entry in manager.list_entries():
+                registered += 1
+                if getattr(entry, "is_loaded", False):
+                    has_loaded_model = True
+        elif engine and getattr(engine, "is_loaded", False):
+            has_loaded_model = True
+    except Exception:
+        logger.debug("model_loaded check failed", exc_info=True)
+        has_loaded_model = False
+
+    checks["model_loaded"] = has_loaded_model
+    # Multi-model mode loads on demand (chat, responses, messages, ... load the model a request
+    # names): a server with registered models and nothing loaded yet is ready to serve. It
+    # answered 503 until the first request, so a service manager waiting for readiness never
+    # saw it come up.
+    on_demand = manager is not None and registered > 0
+    if on_demand:
+        checks["models_registered"] = registered
+    if not has_loaded_model and not on_demand:
+        ready = False
+
+    # Check GPU memory available (uses cached UMA size)
+    try:
+        import mlx.core as mx
+
+        active = mx.get_active_memory()
+        total_uma = total_uma_bytes()
+        if total_uma > 0:
+            mem_pct = active / total_uma
+            checks["gpu_memory_ok"] = mem_pct < 0.95
+            if mem_pct >= 0.95:
+                ready = False
+        else:
+            checks["gpu_memory_ok"] = True
+    except Exception:
+        logger.debug("gpu memory check failed in readiness probe", exc_info=True)
+        checks["gpu_memory_ok"] = True
+
+    # K8s / load-balancer readiness probes key off the HTTP STATUS CODE,
+    # not the JSON body. Returning a plain dict made FastAPI emit 200 even when
+    # ready=False (no model loaded / GPU ≥95% / draining), so the LB kept routing
+    # traffic to a dead/OOM/shutting-down node. Return 503 when not ready.
+    from fastapi.responses import JSONResponse as _JSONResponse
+
+    content: dict = {"ready": ready, "checks": checks}
+    load_error = getattr(request.app.state, "load_error", None)
+    if not ready and not has_loaded_model and load_error:
+        content["reason"] = load_error
+    return _JSONResponse(status_code=200 if ready else 503, content=content)
+
+
+@router.get("/health/live")
+async def liveness(request: Request) -> dict:
+    """Liveness probe — is the server alive?"""
+    current_state = getattr(request.app.state, "server_state", ServerState.RUNNING)
+    return {"alive": True, "state": current_state}
+
+
+@router.get("/version")
+async def version() -> dict:
+    """Server version info."""
+    return {
+        "version": yunshu_version(),
+        "service": "yunshu",
+        "description": "Local LLM / VLM inference engine for Apple Silicon",
+    }

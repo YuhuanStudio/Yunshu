@@ -82,6 +82,13 @@ def _it(id_: str, src: str, detail: str = "") -> Item:
     return Item(f"legacy:{id_}", "legacy", src, detail)
 
 
+def _gate_stage_names() -> list[str]:
+    import tomllib
+
+    table = tomllib.loads(read("python/yunshu_verify/gate_stages.toml"))
+    return [n for n, s in table["stage"].items() if s["runner"] in ("both", "verify")]
+
+
 def extract() -> list[Item]:
     items: list[Item] = []
     checks, _ = route_checks()
@@ -104,7 +111,7 @@ def extract() -> list[Item]:
             "res",
         ]:
             items.append(_it(f"gate.{n.name}", "scripts/release/gate_checks.py"))
-    for k in _dict_keys(parse("python/yunshu_verify/gate.py"), "GATE_STAGES"):
+    for k in _gate_stage_names():
         items.append(
             _it(f"gate.stage.{k}", "python/yunshu_verify/gate.py", "release gate stage")
         )

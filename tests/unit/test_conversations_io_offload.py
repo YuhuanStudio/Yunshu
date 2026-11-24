@@ -34,7 +34,7 @@ def test_slow_fsync_does_not_block_event_loop(app, monkeypatch):
         time.sleep(0.4)
         real_fsync(fd)
 
-    monkeypatch.setattr(cs.os, "fsync", slow_fsync)
+    monkeypatch.setattr(os, "fsync", slow_fsync)
 
     async def main():
         ticks = 0

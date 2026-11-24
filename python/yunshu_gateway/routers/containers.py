@@ -20,6 +20,7 @@ from fastapi.responses import JSONResponse
 
 from yunshu_engine import settings
 
+from ..auth_guard import actor as _actor
 from ..files_store import FileStoreError, get_store
 from ..sandbox import (
     Container,
@@ -57,12 +58,6 @@ def _err(
         {"error": {"message": message, "type": et, "param": param, "code": code}},
         status_code=status,
     )
-
-
-def _actor(request: Request) -> tuple[str, bool]:
-    from .responses import _is_admin, _resolve_owner
-
-    return _resolve_owner(request), _is_admin(request)
 
 
 def gate(request: Request) -> JSONResponse | None:

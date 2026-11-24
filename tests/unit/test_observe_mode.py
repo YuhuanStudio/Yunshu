@@ -104,7 +104,7 @@ def test_serve_flag_registered():
 
 
 def test_status_reports_observe(monkeypatch):
-    from yunshu_gateway.routers import yunshu as yr
+    from yunshu_gateway.routers.yunshu import snapshot as yr
 
     assert yr._observe_on() is False
     monkeypatch.setenv("YUNSHU_OBSERVE", "1")

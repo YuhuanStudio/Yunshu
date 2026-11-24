@@ -4,17 +4,7 @@ from __future__ import annotations
 
 from fastapi import Request
 
-
-def _is_loopback_host(host: str | None) -> bool:
-    import ipaddress
-
-    h = (host or "").strip().strip("[]").lower()
-    if h == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(h.split("%")[0]).is_loopback
-    except ValueError:
-        return False
+from .net.loopback import is_loopback_peer
 
 
 def local_operator(request: Request) -> bool:
@@ -26,23 +16,23 @@ def local_operator(request: Request) -> bool:
     from urllib.parse import urlsplit
 
     client = getattr(request, "client", None)
-    if client is None or not _is_loopback_host(client.host):
+    if client is None or not is_loopback_peer(client.host):
         return False
     headers = request.headers
     xff = headers.get("x-forwarded-for")
-    if xff and not all(_is_loopback_host(h) for h in xff.split(",")):
+    if xff and not all(is_loopback_peer(h) for h in xff.split(",")):
         return False
     real = headers.get("x-real-ip")
-    if headers.get("forwarded") or (real and not _is_loopback_host(real)):
+    if headers.get("forwarded") or (real and not is_loopback_peer(real)):
         return False
     host = headers.get("host", "")
     if host:
         name = host.rsplit(":", 1)[0] if not host.endswith("]") else host
-        if not _is_loopback_host(name):
+        if not is_loopback_peer(name):
             return False
     origin = headers.get("origin")
     if origin and origin != "null":
-        if not _is_loopback_host(urlsplit(origin).hostname):
+        if not is_loopback_peer(urlsplit(origin).hostname):
             return False
     elif origin == "null":
         return False

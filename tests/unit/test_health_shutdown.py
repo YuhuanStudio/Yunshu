@@ -13,10 +13,9 @@ class TestHealthChecks:
     def _setup(self):
         import yunshu_gateway.main as _main
         from yunshu_gateway.engine import set_engine
+        from yunshu_gateway.guards import active
 
-        _main._shutting_down = False
-        _main._active_requests = 0
-        _main._server_state = _main.ServerState.RUNNING
+        active.reset()
 
         self._engine = loaded_engine("test-model")
         set_engine(self._engine)
@@ -121,9 +120,9 @@ class TestRequestTracking:
         assert request_id.startswith("req_")
 
     def test_active_requests_tracking(self):
-        import yunshu_gateway.main as _main
+        from yunshu_gateway.guards import active
 
-        _main._active_requests = 0
+        active.reset()
 
         from yunshu_gateway.main import create_app
 
@@ -131,4 +130,4 @@ class TestRequestTracking:
         client = TestClient(app)
 
         client.get("/health")
-        assert _main._active_requests == 0
+        assert active.count == 0

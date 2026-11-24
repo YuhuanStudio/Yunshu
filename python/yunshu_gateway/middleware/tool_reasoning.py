@@ -12,6 +12,8 @@ import hashlib
 import json
 from collections import OrderedDict
 
+from .body import BODY_KEY, ClientDisconnected, read_body, replay_receive
+
 # A chat body can only carry tool history if one of these literal keys/values is present
 # (a JSON escape could spell them differently, so an escape forces the full parse).
 _TOOL_MARKERS = (b'"tools"', b'"tool_calls"', b'"tool_use"')
@@ -159,15 +161,11 @@ class ToolReasoningMiddleware:
             or scope.get("path") not in ("/v1/chat/completions", "/v1/messages")
         ):
             return await self.app(scope, receive, send)
-        chunks = []
-        while True:
-            event = await receive()
-            if event["type"] != "http.request":
-                return
-            chunks.append(event.get("body", b""))
-            if not event.get("more_body"):
-                break
-        raw = b"".join(chunks)
+        wire_receive = receive
+        try:
+            raw, receive = await read_body(scope, receive)
+        except ClientDisconnected:
+            return
         try:
             if not _may_carry_tools(raw):
                 raise ValueError("tool-free request")
@@ -213,15 +211,6 @@ class ToolReasoningMiddleware:
             )
         except (ValueError, TypeError, AttributeError):
             body = None
-        consumed = False
-
-        async def replay():
-            nonlocal consumed
-            if not consumed:
-                consumed = True
-                return {"type": "http.request", "body": raw, "more_body": False}
-            return await receive()
-
         # Observing bytes must never delay or change the streamed response. A bounded
         # capture keeps failures/cancelled streams out and avoids unbounded buffering.
         response = bytearray()
@@ -242,7 +231,8 @@ class ToolReasoningMiddleware:
                     self._remember_response(body, bytes(response), caller)
             await send(event)
 
-        await self.app(scope, replay, observe)
+        scope[BODY_KEY] = raw
+        await self.app(scope, replay_receive(raw, wire_receive), observe)
 
     def _remember_response(self, body, raw, caller):
         try:

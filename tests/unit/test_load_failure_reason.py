@@ -2,7 +2,8 @@
 
 from fastapi.testclient import TestClient
 
-from yunshu_gateway.main import create_app, describe_load_error
+from yunshu_gateway.lifespan import describe_load_error
+from yunshu_gateway.main import create_app
 
 
 def test_describe_missing_path():

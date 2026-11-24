@@ -15,19 +15,10 @@ import threading
 import time
 from collections import OrderedDict
 
-from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.requests import Request
+from starlette.datastructures import Headers
 from starlette.responses import Response
 
 from yunshu_engine import settings
-
-# Paths served by the Anthropic router — must use Anthropic error format
-_ANTHROPIC_PATHS = (
-    "/v1/messages",
-    "/messages",
-    "/v1/messages/count_tokens",
-    "/messages/count_tokens",
-)
 
 
 class _TokenBucket:
@@ -122,7 +113,7 @@ class _LRUBucketCache:
         return key in self._buckets
 
 
-class RateLimitMiddleware(BaseHTTPMiddleware):
+class RateLimitMiddleware:
     """Per-IP rate limiting.
 
     Memory-safe: LRU eviction prevents unbounded bucket growth from unique-IP
@@ -157,7 +148,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
     )
 
     def __init__(self, app, rpm: int | None = None):
-        super().__init__(app)
+        self.app = app
         rpm = rpm or settings.get("YUNSHU_RATE_LIMIT_RPM") or 120
         self._rpm = rpm
         self._bucket_cache = _LRUBucketCache(
@@ -169,28 +160,34 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         # Trusted proxies for X-Forwarded-For validation
         self._trusted_proxies: set[str] = set(settings.get("YUNSHU_TRUSTED_PROXIES"))
 
-    async def dispatch(self, request: Request, call_next):
-        if request.url.path in self.PUBLIC_PATHS:
-            return await call_next(request)
-        if any(request.url.path.startswith(p) for p in self.PUBLIC_PREFIXES):
-            return await call_next(request)
-
-        # CORS preflight (OPTIONS) must pass through without rate limiting —
-        # browsers send OPTIONS without Authorization headers, and the inner
-        # CORSMiddleware needs to respond first.
-        if request.method == "OPTIONS":
-            return await call_next(request)
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        path = scope["path"]
+        headers = Headers(scope=scope)
+        if (
+            path in self.PUBLIC_PATHS
+            or any(path.startswith(p) for p in self.PUBLIC_PREFIXES)
+            # CORS preflight (OPTIONS) must pass through without rate limiting:
+            # browsers send OPTIONS without Authorization headers, and the inner
+            # CORSMiddleware needs to respond first.
+            or scope["method"] == "OPTIONS"
+        ):
+            await self.app(scope, receive, send)
+            return
 
         # Apply rate limiting to WebSocket upgrade requests as well
-        is_websocket = request.headers.get("upgrade", "").lower() == "websocket"
+        is_websocket = headers.get("upgrade", "").lower() == "websocket"
 
         # Per-IP rate limiting (LRU + TTL safe).
         # Security: only trust X-Forwarded-For when the direct client is a
         # configured trusted proxy. This prevents header spoofing attacks.
-        direct_ip = request.client.host if request.client else "unknown"
+        client = scope.get("client")
+        direct_ip = client[0] if client else "unknown"
         client_ip = direct_ip
         if self._trusted_proxies and direct_ip in self._trusted_proxies:
-            forwarded = request.headers.get("x-forwarded-for")
+            forwarded = headers.get("x-forwarded-for")
             if forwarded:
                 # Take the LAST entry (appended by the trusted proxy), not
                 # the first (which could be spoofed by the client).
@@ -200,20 +197,30 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if not bucket.consume():
             retry_after = int(60 / max(self._rpm, 1)) + 1
             if is_websocket:
-                return Response(status_code=429, content="Rate limit exceeded")
-            # Path-aware envelope (OpenAI / Anthropic / JSON-RPC for /v1/mcp).
-            from ..error_envelope import format_error_response
+                response: Response = Response(
+                    status_code=429, content="Rate limit exceeded"
+                )
+            else:
+                # Path-aware envelope (OpenAI / Anthropic / JSON-RPC for /v1/mcp).
+                from ..error_envelope import format_error_response
 
-            return format_error_response(
-                request.url.path,
-                "Rate limit exceeded",
-                429,
-                retry_after=retry_after,
-            )
+                response = format_error_response(
+                    path,
+                    "Rate limit exceeded",
+                    429,
+                    retry_after=retry_after,
+                )
+            await response(scope, receive, send)
+            return
 
-        response = await call_next(request)
-        # Refund the IP-level bucket on auth failure so failed-auth attempts
-        # don't let an unauthenticated client exhaust a victim IP's quota.
-        if response.status_code in (401, 403):
-            bucket.refund()
-        return response
+        async def send_wrapper(message):
+            # Refund the IP-level bucket on auth failure so failed-auth attempts
+            # don't let an unauthenticated client exhaust a victim IP's quota.
+            if message["type"] == "http.response.start" and message["status"] in (
+                401,
+                403,
+            ):
+                bucket.refund()
+            await send(message)
+
+        await self.app(scope, receive, send_wrapper)

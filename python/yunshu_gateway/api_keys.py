@@ -19,7 +19,6 @@ import atexit
 import contextlib
 import hashlib
 import json
-import os
 import secrets
 import threading
 import time
@@ -28,6 +27,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+from .stores._jsonstore import atomic_write_json
 
 SCOPES = ("infer", "admin")
 QUOTA_FIELDS = ("requests_per_day", "tokens_per_day", "max_concurrent")
@@ -218,16 +219,7 @@ class KeyStore:
             st.prune(int(time.time() // BUCKET_S))
 
     def _write_private(self, path: Path, payload: dict) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex[:8]}.tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        try:
-            with os.fdopen(fd, "w") as f:
-                json.dump(payload, f, indent=1)
-            os.replace(tmp, path)
-        finally:
-            with contextlib.suppress(OSError):
-                os.unlink(tmp)
+        atomic_write_json(path, payload, private=True, ensure_ascii=True, indent=1)
 
     def _save_keys(self) -> None:
         self._write_private(

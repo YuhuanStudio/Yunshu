@@ -4,7 +4,7 @@ import pytest
 from fastapi import FastAPI
 from starlette.testclient import TestClient
 
-from yunshu_gateway.middleware import auth as auth_mod
+from yunshu_gateway.middleware import auth_lockout as lockout
 from yunshu_gateway.middleware.auth import AuthMiddleware
 
 
@@ -12,9 +12,9 @@ from yunshu_gateway.middleware.auth import AuthMiddleware
 def _env(monkeypatch):
     monkeypatch.setenv("YUNSHU_AUTH_TOKEN", "tok")
     monkeypatch.delenv("YUNSHU_AUTH_DISABLED", raising=False)
-    auth_mod._failures.clear()
+    lockout.failures.clear()
     yield
-    auth_mod._failures.clear()
+    lockout.failures.clear()
 
 
 def _client(peer):
@@ -36,7 +36,7 @@ def _client(peer):
 def test_repeated_failures_get_429_with_retry_after():
     c = _client("203.0.113.9")
     bad = {"Authorization": "Bearer nope"}
-    for _ in range(auth_mod._FAIL_LIMIT):
+    for _ in range(lockout._FAIL_LIMIT):
         assert c.get("/v1/ping", headers=bad).status_code == 401
     r = c.get("/v1/ping", headers=bad)
     assert r.status_code == 429
@@ -55,9 +55,9 @@ def test_repeated_failures_get_429_with_retry_after():
 
 def test_missing_header_is_not_a_guess():
     c = _client("203.0.113.9")
-    for _ in range(auth_mod._FAIL_LIMIT + 5):
+    for _ in range(lockout._FAIL_LIMIT + 5):
         assert c.get("/v1/ping").status_code == 401
-    assert not auth_mod._failures
+    assert not lockout.failures
     assert c.get("/v1/ping", headers={"Authorization": "Bearer tok"}).status_code == 200
 
 
@@ -65,7 +65,7 @@ def test_trusted_proxy_uses_forwarded_client(monkeypatch):
     monkeypatch.setenv("YUNSHU_TRUSTED_PROXIES", "203.0.113.1")
     c = _client("203.0.113.1")
     bad = {"Authorization": "Bearer nope", "X-Forwarded-For": "198.51.100.7"}
-    for _ in range(auth_mod._FAIL_LIMIT):
+    for _ in range(lockout._FAIL_LIMIT):
         assert c.get("/v1/ping", headers=bad).status_code == 401
     assert c.get("/v1/ping", headers=bad).status_code == 429
     # another client behind the same proxy has its own bucket
@@ -74,26 +74,26 @@ def test_trusted_proxy_uses_forwarded_client(monkeypatch):
     # an untrusted peer cannot pick its bucket with a forged header
     monkeypatch.setenv("YUNSHU_TRUSTED_PROXIES", "")
     forged = {"Authorization": "Bearer nope", "X-Forwarded-For": "198.51.100.9"}
-    for _ in range(auth_mod._FAIL_LIMIT):
+    for _ in range(lockout._FAIL_LIMIT):
         c.get("/v1/ping", headers=forged)
-    assert "198.51.100.9" not in auth_mod._failures
-    assert "203.0.113.1" in auth_mod._failures
+    assert "198.51.100.9" not in lockout.failures
+    assert "203.0.113.1" in lockout.failures
 
 
 def test_failures_age_out(monkeypatch):
     c = _client("203.0.113.9")
     bad = {"Authorization": "Bearer nope"}
-    for _ in range(auth_mod._FAIL_LIMIT):
+    for _ in range(lockout._FAIL_LIMIT):
         c.get("/v1/ping", headers=bad)
     assert c.get("/v1/ping", headers=bad).status_code == 429
-    for q in auth_mod._failures.values():
+    for q in lockout.failures.values():
         q.clear()
-        q.append(auth_mod.time.monotonic() - auth_mod._FAIL_WINDOW_S - 1)
+        q.append(lockout.time.monotonic() - lockout._FAIL_WINDOW_S - 1)
     assert c.get("/v1/ping", headers={"Authorization": "Bearer tok"}).status_code == 200
 
 
 def test_loopback_is_never_throttled():
     c = _client("127.0.0.1")
-    for _ in range(auth_mod._FAIL_LIMIT + 5):
+    for _ in range(lockout._FAIL_LIMIT + 5):
         assert c.get("/v1/ping").status_code == 401
     assert c.get("/v1/ping", headers={"Authorization": "Bearer tok"}).status_code == 200

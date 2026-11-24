@@ -101,6 +101,21 @@ def check_permission(request: Request, permission: str) -> None:
 _ADMIN_ROLES = ("admin", "system", "owner")
 
 
+def resolve_owner(request) -> str:
+    """The calling actor for ownership of stored objects (``owner`` or ``key:<id>``); empty when unknown."""
+    try:
+        from yunshu_gateway.audit import resolve_actor
+
+        return resolve_actor(request) or ""
+    except Exception:
+        return ""
+
+
+def actor(request) -> tuple[str, bool]:
+    """(owner, may-see-everything) for the per-handle routers: files, batches, containers, conversations."""
+    return resolve_owner(request), is_admin(request)
+
+
 def is_admin(request) -> bool:
     """The one admin rule: auth disabled; else an admin-scope principal; else, with no token and no stored keys
     (the one local user), the middleware's role stamp (``owner`` on every admitted request there is); else the

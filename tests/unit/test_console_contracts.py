@@ -155,11 +155,12 @@ def test_spec_aggregate_depths_allow_unknown_acceptance_rate():
 
 def test_the_console_routes_publish_these_models():
     """The routes the console reads declare these contracts as their response model."""
-    from yunshu_gateway.routers.yunshu import router
+    from yunshu_gateway.routers.yunshu import bundle, cache, model_ops, status
 
     declared = {
         route.path: route.response_model
-        for route in router.routes
+        for part in (status, model_ops, cache, bundle)
+        for route in part.router.routes
         if getattr(route, "response_model", None) is not None
     }
     assert declared["/yunshu/requests/history"] is cc.HistoryPage

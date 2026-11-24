@@ -9,7 +9,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from yunshu_gateway import files_store
+from yunshu_gateway import file_refs, files_store
 from yunshu_gateway.routers import files as files_router
 
 
@@ -237,20 +237,20 @@ def test_helpers(store_dir):
     txt = store.put("héllo".encode(), "n.txt", "user_data", "text/plain")["id"]
     png = store.put(b"\x89PNG\r\n\x1a\n0000", "i.png", "vision")["id"]
     pdf = store.put(b"%PDF-1.4 x", "d.pdf", "user_data")["id"]
-    assert files_store.read_file_bytes(txt) == "héllo".encode()
-    assert files_store.text_of(txt) == "héllo"
-    assert files_store.file_mime(pdf) == "application/pdf"
+    assert file_refs.read_file_bytes(txt) == "héllo".encode()
+    assert file_refs.text_of(txt) == "héllo"
+    assert file_refs.file_mime(pdf) == "application/pdf"
     assert files_store.guess_mime("x.md") == "text/markdown"
     assert files_store.guess_mime(None, b"GIF89a....") == "image/gif"
     assert (
         files_store.guess_mime("a.bin", None, "application/octet-stream")
         == "application/octet-stream"
     )
-    with pytest.raises(files_store.FileRefError) as ei:
-        files_store.read_file_bytes("file_" + "0" * 24)
+    with pytest.raises(file_refs.FileRefError) as ei:
+        file_refs.read_file_bytes("file_" + "0" * 24)
     assert ei.value.status == 404
 
-    doc = files_store.resolve_file_block(
+    doc = file_refs.resolve_file_block(
         {"type": "document", "title": "T", "source": {"type": "file", "file_id": txt}}
     )
     assert doc["title"] == "T" and doc["source"] == {
@@ -258,7 +258,7 @@ def test_helpers(store_dir):
         "media_type": "text/plain",
         "data": "héllo",
     }
-    pdfb = files_store.resolve_file_block(
+    pdfb = file_refs.resolve_file_block(
         {"type": "document", "source": {"type": "file", "file_id": pdf}}
     )
     assert (
@@ -266,29 +266,29 @@ def test_helpers(store_dir):
         and pdfb["source"]["media_type"] == "application/pdf"
     )
     assert base64.b64decode(pdfb["source"]["data"]) == b"%PDF-1.4 x"
-    img = files_store.resolve_file_block(
+    img = file_refs.resolve_file_block(
         {"type": "image", "source": {"type": "file", "file_id": png}}
     )
     assert img["source"]["media_type"] == "image/png"
 
-    inp = files_store.resolve_file_block({"type": "input_file", "file_id": txt})
+    inp = file_refs.resolve_file_block({"type": "input_file", "file_id": txt})
     assert inp["filename"] == "n.txt" and inp["file_data"].startswith(
         "data:text/plain;base64,"
     )
     assert "file_id" not in inp
-    ii = files_store.resolve_file_block({"type": "input_image", "file_id": png})
+    ii = file_refs.resolve_file_block({"type": "input_image", "file_id": png})
     assert ii["image_url"].startswith("data:image/png;base64,")
-    cc = files_store.resolve_file_block({"type": "file", "file": {"file_id": pdf}})
+    cc = file_refs.resolve_file_block({"type": "file", "file": {"file_id": pdf}})
     assert cc["file"]["file_data"].startswith("data:application/pdf;base64,")
-    iu = files_store.resolve_file_block(
+    iu = file_refs.resolve_file_block(
         {"type": "image_url", "image_url": {"url": png}}
     )
     assert iu["image_url"]["url"].startswith("data:image/png;base64,")
     # ordinary blocks and https urls pass through untouched
     plain = {"type": "image_url", "image_url": {"url": "https://x/y.png"}}
-    assert files_store.resolve_file_block(plain) is plain
+    assert file_refs.resolve_file_block(plain) is plain
     # openai-style "file-" spelling of the id resolves too
-    assert files_store.read_file_bytes("file-" + txt[5:]) == "héllo".encode()
+    assert file_refs.read_file_bytes("file-" + txt[5:]) == "héllo".encode()
 
     msgs = [
         {
@@ -299,12 +299,12 @@ def test_helpers(store_dir):
             ],
         }
     ]
-    assert files_store.has_file_refs(msgs)
-    out = files_store.resolve_file_refs(msgs)
+    assert file_refs.has_file_refs(msgs)
+    out = file_refs.resolve_file_refs(msgs)
     assert out[0]["content"][1]["source"]["type"] == "text"
     assert msgs[0]["content"][1]["source"]["type"] == "file"  # input untouched
-    assert not files_store.has_file_refs(out)
-    with pytest.raises(files_store.FileRefError):
-        files_store.resolve_file_block(
+    assert not file_refs.has_file_refs(out)
+    with pytest.raises(file_refs.FileRefError):
+        file_refs.resolve_file_block(
             {"type": "input_file", "file_id": "file_" + "1" * 24}
         )

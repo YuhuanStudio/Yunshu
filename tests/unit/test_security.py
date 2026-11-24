@@ -180,11 +180,11 @@ def test_metrics_wrong_tokens_share_the_auth_backoff(monkeypatch):
     """/metrics answers before AuthMiddleware runs; a wrong token there must count and throttle like everywhere else."""
     from fastapi import HTTPException
 
-    from yunshu_gateway.middleware import auth as auth_mod
+    from yunshu_gateway.middleware import auth_lockout as lockout
     from yunshu_gateway.middleware.metrics import _check_metrics_auth
 
     monkeypatch.setenv("YUNSHU_AUTH_TOKEN", "right-token-123456")
-    auth_mod._failures.clear()
+    lockout.failures.clear()
     peer = types.SimpleNamespace(host="203.0.113.7")
 
     def req(token):
@@ -192,7 +192,7 @@ def test_metrics_wrong_tokens_share_the_auth_backoff(monkeypatch):
         r.client = peer
         return r
 
-    for _ in range(auth_mod._FAIL_LIMIT):
+    for _ in range(lockout._FAIL_LIMIT):
         with pytest.raises(HTTPException) as e:
             _check_metrics_auth(req("wrong"))
         assert e.value.status_code == 401
@@ -202,5 +202,5 @@ def test_metrics_wrong_tokens_share_the_auth_backoff(monkeypatch):
     _check_metrics_auth(
         req("right-token-123456")
     )  # a correct token always passes and resets
-    assert "203.0.113.7" not in auth_mod._failures
-    auth_mod._failures.clear()
+    assert "203.0.113.7" not in lockout.failures
+    lockout.failures.clear()

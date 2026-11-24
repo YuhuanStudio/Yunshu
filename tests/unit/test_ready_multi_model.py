@@ -9,16 +9,17 @@ import types
 import pytest
 from fastapi.testclient import TestClient
 
+from yunshu_gateway import health
 from yunshu_gateway import main as gm
 
 
 def _client(monkeypatch, entries):
     mgr = types.SimpleNamespace(list_entries=lambda: entries)
-    monkeypatch.setattr(gm, "get_model_manager", lambda: mgr)
-    monkeypatch.setattr(gm, "get_engine", lambda: None)
+    monkeypatch.setattr(health, "get_model_manager", lambda: mgr)
+    monkeypatch.setattr(health, "get_engine", lambda: None)
     app = gm.create_app()
     app.state.server_state = (
-        gm.ServerState.RUNNING
+        health.ServerState.RUNNING
     )  # other tests leave the module state draining
     return TestClient(app)
 

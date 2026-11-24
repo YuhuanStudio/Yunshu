@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from yunshu_gateway import x_yunshu
-from yunshu_gateway.routers import yunshu as yr
+from yunshu_gateway.routers.yunshu import snapshot as yr
 
 
 def test_decode_row_has_tokens_per_second():

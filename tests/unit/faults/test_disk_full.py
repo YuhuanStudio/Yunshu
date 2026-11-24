@@ -79,7 +79,7 @@ def test_file_upload_on_a_full_disk_speaks_anthropic_when_asked(client, monkeypa
 def test_conversation_write_on_a_full_disk_is_507_and_keeps_nothing(
     client, tmp_path, monkeypatch
 ):
-    monkeypatch.setattr(conversations_store.os, "fsync", _enospc)
+    monkeypatch.setattr(os, "fsync", _enospc)
     r = client.post("/v1/conversations", json={"metadata": {"a": "b"}})
     assert r.status_code == 507
     err = r.json()["error"]
@@ -93,10 +93,10 @@ def test_conversation_survives_a_failed_item_append(client, tmp_path, monkeypatc
     ok = client.post(f"/v1/conversations/{conv['id']}/items", json={"items": [item]})
     assert ok.status_code == 200
     real = os.fsync
-    monkeypatch.setattr(conversations_store.os, "fsync", _enospc)
+    monkeypatch.setattr(os, "fsync", _enospc)
     r = client.post(f"/v1/conversations/{conv['id']}/items", json={"items": [item]})
     assert r.status_code == 507
-    monkeypatch.setattr(conversations_store.os, "fsync", real)
+    monkeypatch.setattr(os, "fsync", real)
     # the earlier item is intact and no temp file is left behind
     items = client.get(f"/v1/conversations/{conv['id']}/items").json()["data"]
     assert len(items) == 1

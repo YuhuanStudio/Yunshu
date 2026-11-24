@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
-import os
 import re
-import secrets
 import threading
 import time
 from pathlib import Path
@@ -15,13 +13,11 @@ from typing import cast
 from yunshu_engine import settings
 
 from .conversations_store import ConversationError, check_metadata
+from .stores._jsonstore import atomic_write_json
+from .stores._jsonstore import new_id as new_id
 
 _lock = threading.RLock()
 _ID = re.compile(r"^(eval|evalrun)_[0-9a-f]{24}$")
-
-
-def new_id(prefix: str) -> str:
-    return f"{prefix}_{secrets.token_hex(12)}"
 
 
 class EvalStore:
@@ -46,15 +42,7 @@ class EvalStore:
         with _lock:
             self.root.mkdir(parents=True, exist_ok=True)
             path = self.path(rec["id"])
-            tmp = path.with_name(path.name + f".{secrets.token_hex(4)}.tmp")
-            try:
-                with tmp.open("w") as f:
-                    json.dump(rec, f, ensure_ascii=False, allow_nan=False)
-                    f.flush()
-                    os.fsync(f.fileno())
-                os.replace(tmp, path)
-            finally:
-                tmp.unlink(missing_ok=True)
+            atomic_write_json(path, rec, allow_nan=False)
         return copy.deepcopy(rec)
 
     def change(self, id: str, **changes) -> dict:

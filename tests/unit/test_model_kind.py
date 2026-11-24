@@ -41,7 +41,7 @@ def test_model_kind_follows_capabilities(model_type, engine, kind):
 
 
 def test_single_model_row_has_kind_and_no_class_name(monkeypatch):
-    from yunshu_gateway.routers import yunshu
+    from yunshu_gateway.routers.yunshu import snapshot as yunshu
 
     engine = SomethingElse()
     engine.model_name = "m"

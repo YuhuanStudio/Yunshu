@@ -15,6 +15,7 @@ import os
 import socket
 import subprocess
 import time
+import tomllib
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
@@ -95,32 +96,20 @@ def checkpoint_identity(model: object) -> str:
 
 
 # stage -> (check-row prefix, timeout min, mem GB, stall min)
-GATE_STAGES: dict[str, tuple[str, float, int, int]] = {
-    "install": ("install.", 25, 8, 15),
-    "serve-27b": ("serve-27b.", 45, 65, 20),
-    "families": (
-        "families.",
-        90,
-        65,
-        20,
-    ),  # flashnext + gemma4-e2b add in-process and stock speed rows
-    "soak-mmlu": ("soak.mmlu", 90, 65, 20),
-    "soak-realistic": ("soak.realistic", 60, 65, 20),
-    "agent-sessions": ("agent.", 90, 65, 20),
-    # not a gate.sh stage: `yunshu-verify ab --suite long-gate` (its own gpuq jobs), judged from its verdict
-    "long": ("long.", 0, 0, 0),
-}
-# Fail fast: the cheap stages that break most often run first, the two 20-30 min soaks last
-# (2026-11-10: agent-sessions, 7 min, failed release 0.1.7 after 1 h 47 min of soaks before it).
-DEFAULT_STAGES = [
-    "install",
-    "serve-27b",
-    "families",
-    "agent-sessions",
-    "long",
-    "soak-mmlu",
-    "soak-realistic",
-]
+def _load_stage_table() -> tuple[dict[str, tuple[str, float, int, int]], list[str]]:
+    with open(Path(__file__).with_name("gate_stages.toml"), "rb") as fh:
+        table = tomllib.load(fh)
+    stages = {
+        name: (s["prefix"], s["timeout_min"], s["mem_gb"], s["stall_min"])
+        for name, s in table["stage"].items()
+        if s["runner"] in ("both", "verify")
+    }
+    return stages, list(table["default"])
+
+
+# prefix of a stage's check rows, timeout (min), memory (GB), stall (min): python/yunshu_verify/gate_stages.toml, the one
+# stage table gate.sh reads too. "long" is not a gate.sh stage: `yunshu-verify ab --suite long-gate` (its own gpuq jobs).
+GATE_STAGES, DEFAULT_STAGES = _load_stage_table()
 LONG_SUITE = "long-gate"  # identity + APC + concurrent sub-agents at 32K-128K; speed is per line, not a release blocker
 
 

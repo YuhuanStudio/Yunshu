@@ -71,6 +71,7 @@ MODULES = (
     "needle",
     "quality_eval",
     "ws_case",
+    "stream_client_case",
     "long_ladder",
     "soak",
     "agent_session",

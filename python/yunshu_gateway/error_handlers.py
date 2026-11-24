@@ -1,0 +1,299 @@
+"""Exception handlers of the gateway app: OpenAI-shaped errors, Anthropic-shaped on /v1/messages."""
+
+from __future__ import annotations
+
+import logging
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from yunshu_engine.context_budget import ContextBudgetError, EmptyPromptError
+
+from .error_envelope import ANTHROPIC_PATHS
+from .error_hints import add_hint
+
+logger = logging.getLogger(__name__)
+
+
+def install_error_handlers(app: FastAPI) -> None:
+    # ── Custom exception handlers for consistent error formats ──
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error_handler(request: Request, exc: RequestValidationError):
+        """Return OpenAI-format errors for validation failures.
+
+        Anthropic endpoints (/v1/messages, /messages) get Anthropic format instead.
+        """
+        errors = exc.errors()
+        first_loc = [str(x) for x in (errors[0].get("loc", []) if errors else [])]
+        if first_loc and first_loc[0] == "body":
+            first_loc = first_loc[1:]
+        param = ".".join(first_loc) or None
+        messages = []
+        for err in errors:
+            loc = ".".join(str(x) for x in err.get("loc", []))
+            msg = err.get("msg", "Invalid request")
+            messages.append(f"{loc}: {msg}" if loc else msg)
+        detail = "; ".join(messages)
+
+        # Anthropic endpoints: return Anthropic error format
+        path = request.url.path
+        if path in ANTHROPIC_PATHS:
+            return JSONResponse(
+                status_code=400,
+                content={
+                    "type": "error",
+                    "error": {
+                        "type": "invalid_request_error",
+                        "message": detail,
+                    },
+                },
+            )
+
+        # Default: OpenAI error format
+        return JSONResponse(
+            status_code=400,
+            content={
+                "error": add_hint(
+                    {
+                        "message": detail,
+                        "type": "invalid_request_error",
+                        "param": param,
+                        "code": "validation_error",
+                    },
+                    400,
+                    getattr(request.state, "request_id", None),
+                )
+            },
+        )
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error_handler(request: Request, exc: StarletteHTTPException):
+        """Ensure all HTTP errors follow the correct format for the endpoint."""
+        path = request.url.path
+        if path.startswith("/tavily/"):
+            message = (
+                exc.detail.get("error", "Internal Server Error")
+                if isinstance(exc.detail, dict)
+                else str(exc.detail)
+            )
+            return JSONResponse(
+                status_code=exc.status_code,
+                content={"detail": {"error": message}},
+                headers=exc.headers,
+            )
+
+        # Anthropic endpoints: return Anthropic error format
+        if path in ANTHROPIC_PATHS:
+            error_type = {
+                401: "authentication_error",
+                403: "permission_error",
+                404: "not_found_error",
+                413: "request_too_large",
+                429: "rate_limit_error",
+                500: "api_error",
+                503: "overloaded_error",
+                529: "overloaded_error",
+            }.get(exc.status_code, "invalid_request_error")
+            return JSONResponse(
+                status_code=exc.status_code,
+                content={
+                    "type": "error",
+                    "error": {
+                        "type": error_type,
+                        "message": str(exc.detail),
+                    },
+                },
+            )
+
+        # Default: OpenAI error format with code field
+        error_type = (
+            "invalid_request_error" if exc.status_code < 500 else "server_error"
+        )
+        _code_map = {
+            400: "bad_request",
+            401: "authentication_required",
+            403: "permission_denied",
+            404: "model_not_found",
+            409: "conflict",
+            413: "request_too_large",
+            429: "rate_limit_exceeded",
+            500: "internal_server_error",
+            503: "service_unavailable",
+        }
+        error_code = _code_map.get(exc.status_code)
+        if exc.status_code == 404 and str(exc.detail) == "Not Found":
+            error_code = "not_found"  # unknown route, not an unknown model
+        if exc.status_code == 400 and "exceeds max context window" in str(exc.detail):
+            error_code = "context_length_exceeded"
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={
+                "error": add_hint(
+                    {
+                        "message": str(exc.detail),
+                        "type": error_type,
+                        "param": None,
+                        "code": error_code,
+                    },
+                    exc.status_code,
+                    getattr(request.state, "request_id", None),
+                )
+            },
+            headers=getattr(exc, "headers", None),
+        )
+
+    from yunshu_engine.context_budget import ContextBudgetError
+
+    @app.exception_handler(ContextBudgetError)
+    async def context_budget_handler(request: Request, exc: ContextBudgetError):
+        """The system messages plus the latest user turn do not fit: a client error."""
+        if request.url.path in ANTHROPIC_PATHS:
+            content = {
+                "type": "error",
+                "error": {"type": "invalid_request_error", "message": str(exc)},
+            }
+        else:
+            content = {
+                "error": {
+                    "message": str(exc),
+                    "type": "invalid_request_error",
+                    "param": "messages",
+                    "code": "context_length_exceeded",
+                }
+            }
+        return JSONResponse(status_code=400, content=content)
+
+    from yunshu_engine.context_budget import EmptyPromptError
+
+    @app.exception_handler(EmptyPromptError)
+    async def empty_prompt_handler(request: Request, exc: EmptyPromptError):
+        """The request renders to zero prompt tokens: a client error, not a server fault."""
+        message = str(exc)
+        if request.url.path in ANTHROPIC_PATHS:
+            content = {
+                "type": "error",
+                "error": {"type": "invalid_request_error", "message": message},
+            }
+        else:
+            content = {
+                "error": {
+                    "message": message,
+                    "type": "invalid_request_error",
+                    "param": "messages",
+                    "code": "empty_prompt",
+                }
+            }
+        return JSONResponse(status_code=400, content=content)
+
+    @app.exception_handler(Exception)
+    async def global_exception_handler(request: Request, exc: Exception):
+        """Catch-all for unhandled exceptions — prevents stack trace leakage.
+
+        Logs full traceback server-side, returns generic 500 to client.
+        Handles MemoryError, RuntimeError, and any other unexpected exception.
+        """
+        import traceback
+
+        from yunshu_engine.apc.disk_budget import is_enospc
+        from yunshu_engine.exceptions import is_resource_count_failure
+
+        if is_resource_count_failure(exc):
+            # the Metal live-buffer maximum is held for the life of the process: say so
+            logger.error(
+                "Metal live-buffer limit on %s %s: %s",
+                request.method,
+                request.url.path,
+                exc,
+            )
+            msg = (
+                "The GPU live-buffer limit was reached; restart the server to clear it"
+            )
+            body = {
+                "message": msg,
+                "type": "server_error",
+                "param": None,
+                "code": "gpu_resource_limit",
+            }
+            if request.url.path in ANTHROPIC_PATHS:
+                return JSONResponse(
+                    status_code=507,
+                    content={
+                        "type": "error",
+                        "error": {"type": "api_error", "message": msg},
+                    },
+                )
+            return JSONResponse(
+                status_code=507,
+                content={
+                    "error": add_hint(
+                        body, 507, getattr(request.state, "request_id", None)
+                    )
+                },
+            )
+        if is_enospc(exc):
+            # a store ran out of disk: tell the client what to do, keep the details in the log
+            logger.error(
+                "Disk full on %s %s: %s", request.method, request.url.path, exc
+            )
+            msg = "The server's disk is full; free space and retry"
+            if request.url.path in ANTHROPIC_PATHS:
+                return JSONResponse(
+                    status_code=507,
+                    content={
+                        "type": "error",
+                        "error": {"type": "api_error", "message": msg},
+                    },
+                )
+            return JSONResponse(
+                status_code=507,
+                content={
+                    "error": add_hint(
+                        {
+                            "message": msg,
+                            "type": "server_error",
+                            "param": None,
+                            "code": "insufficient_storage",
+                        },
+                        507,
+                        getattr(request.state, "request_id", None),
+                    )
+                },
+            )
+        logger.error(
+            "Unhandled exception on %s %s: %s\n%s",
+            request.method,
+            request.url.path,
+            exc,
+            traceback.format_exc(),
+        )
+        path = request.url.path
+        # Anthropic endpoints: return Anthropic error format
+        if path in ANTHROPIC_PATHS:
+            return JSONResponse(
+                status_code=500,
+                content={
+                    "type": "error",
+                    "error": {
+                        "type": "api_error",
+                        "message": "Internal server error",
+                    },
+                },
+            )
+        return JSONResponse(
+            status_code=500,
+            content={
+                "error": add_hint(
+                    {
+                        "message": "Internal server error",
+                        "type": "server_error",
+                        "param": None,
+                        "code": "internal_error",
+                    },
+                    500,
+                    getattr(request.state, "request_id", None),
+                )
+            },
+        )

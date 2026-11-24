@@ -53,7 +53,7 @@ def test_status_memory(monkeypatch):
     import sys
     import types
 
-    from yunshu_gateway.routers import yunshu
+    from yunshu_gateway.routers.yunshu import snapshot as yunshu
 
     mx = types.ModuleType("mlx.core")
     mx.get_active_memory = lambda: 64 * GIB

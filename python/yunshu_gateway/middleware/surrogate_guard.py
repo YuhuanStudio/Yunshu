@@ -15,7 +15,7 @@ import re
 from typing import Any
 
 from ..error_envelope import format_error_response
-from .body_replay import replay_receive
+from .body import ClientDisconnected, read_body
 
 _ESCAPE = re.compile(rb"\\u[dD][89a-fA-F]")
 _LONE = re.compile("[\ud800-\udfff]")
@@ -62,15 +62,10 @@ class SurrogateGuardMiddleware:
         headers = dict(scope.get("headers", []))
         if b"json" not in headers.get(b"content-type", b""):
             return await self.app(scope, receive, send)
-        chunks = []
-        while True:
-            event = await receive()
-            if event["type"] != "http.request":
-                return
-            chunks.append(event.get("body", b""))
-            if not event.get("more_body"):
-                break
-        raw = b"".join(chunks)
+        try:
+            raw, receive = await read_body(scope, receive)
+        except ClientDisconnected:
+            return
         field = lone_surrogate_field(raw)
         if field:
             response = format_error_response(
@@ -82,4 +77,4 @@ class SurrogateGuardMiddleware:
                 error_type="invalid_request_error",
             )
             return await response(scope, receive, send)
-        await self.app(scope, replay_receive(raw, receive), send)
+        await self.app(scope, receive, send)

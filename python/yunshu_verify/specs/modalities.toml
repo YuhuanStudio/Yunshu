@@ -187,6 +187,18 @@ step = [
   {close = true, expect = [{json = "closed", eq = true}]},
 ]
 
+[cell.stream_client_chat]
+covers = ["route:WS /v1/stream"]
+level = "L1"
+kind = "stream_client_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["merge", "release", "bringup"]
+est_s = 90
+requests = [
+  {id = "client-chat-1", api = "chat.completions", body = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 16, temperature = 0}, within = 120, expect = [{json = "session.limits.max_inflight", gte = 1}, {json = "types", contains = "done"}, {json = "done.reason", in = ["completed", "max_tokens"]}, {json = "text", matches = "\\S"}]},
+]
+
 # ── image generation (modality mode image): PNG decode, size, non-blank, seed determinism, prompt steering ──
 
 [cell.image_http_png]

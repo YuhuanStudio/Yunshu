@@ -5,7 +5,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from yunshu_gateway import api_keys, files_store
+from yunshu_gateway import api_keys, file_refs, files_store
 from yunshu_gateway.middleware.auth import AuthMiddleware
 from yunshu_gateway.routers import conversations as conv_router
 from yunshu_gateway.routers import files as files_router
@@ -79,15 +79,15 @@ def test_file_references_in_a_request_respect_ownership(env):
     fid = _upload(env[0], env[1]["a"])
     block = {"type": "input_file", "file_id": fid}
     with files_store.file_access("key:other", False):
-        with pytest.raises(files_store.FileRefError):
-            files_store.resolve_file_refs([block])
+        with pytest.raises(file_refs.FileRefError):
+            file_refs.resolve_file_refs([block])
     owner = files_store.get_store().get_meta(fid)["owner"]
     with files_store.file_access(owner, False):
-        assert "file_data" in files_store.resolve_file_refs([block])[0]
+        assert "file_data" in file_refs.resolve_file_refs([block])[0]
     with files_store.file_access("key:other", True):  # admin
-        assert "file_data" in files_store.resolve_file_refs([block])[0]
+        assert "file_data" in file_refs.resolve_file_refs([block])[0]
     assert (
-        "file_data" in files_store.resolve_file_refs([block])[0]
+        "file_data" in file_refs.resolve_file_refs([block])[0]
     )  # no request context
 
 
@@ -257,15 +257,15 @@ def test_computer_screenshot_file_id_respects_ownership(fstore):
         "call_id": "c1",
         "output": {"type": "computer_screenshot", "file_id": meta["id"]},
     }
-    token = files_store._ACCESS.set(("key:B", False))
+    token = files_store.ACCESS.set(("key:B", False))
     try:
         with pytest.raises(HTTPException) as exc:
             input_item_to_messages(item)
         assert exc.value.status_code == 404
-        files_store._ACCESS.set(("key:A", False))
+        files_store.ACCESS.set(("key:A", False))
         assert input_item_to_messages(item)[0]["role"] == "tool"
     finally:
-        files_store._ACCESS.reset(token)
+        files_store.ACCESS.reset(token)
 
 
 def test_responses_request_sets_the_file_access_of_its_caller(env, monkeypatch):
@@ -279,7 +279,7 @@ def test_responses_request_sets_the_file_access_of_its_caller(env, monkeypatch):
     seen = []
 
     def spy(req):
-        seen.append(files_store._ACCESS.get())
+        seen.append(files_store.ACCESS.get())
         raise HTTPException(418, "stop")
 
     monkeypatch.setattr("yunshu_gateway.capability_gate.enforce_responses", spy)

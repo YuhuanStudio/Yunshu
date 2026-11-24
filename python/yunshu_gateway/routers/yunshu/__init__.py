@@ -1,0 +1,20 @@
+"""Yunshu-native console and operator endpoints (beyond the OpenAI / Anthropic / Ollama specs).
+
+status.py    GET /yunshu/status, /requests/recent, /history, /memory, /host, /requests/history, /spec-decode
+config.py    GET /yunshu/config (effective settings and where each value came from; secrets masked)
+requests.py  GET /requests, GET|DELETE /requests/{id}
+model_ops.py POST /yunshu/warmup, models register / cancel, GET models/impact
+cache.py     GET /yunshu/cache, POST /yunshu/cache/clear
+bundle.py    GET /yunshu/bundle, /yunshu/bundle/manifest
+
+Access follows the inference endpoints: open on a default local server, gated by
+``YUNSHU_AUTH_TOKEN`` when one is set.
+"""
+
+from fastapi import APIRouter
+
+from . import bundle, cache, config, model_ops, requests, status
+
+router = APIRouter(tags=["yunshu"])
+for _part in (status, config, requests, model_ops, cache, bundle):
+    router.include_router(_part.router)

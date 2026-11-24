@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import copy
 import json
-import os
 import re
 import secrets
 import threading
@@ -28,11 +27,17 @@ from typing import Any
 
 from yunshu_engine import settings
 
+from .stores._jsonstore import (
+    StoreError,
+    atomic_write_json,
+)
+from .stores._jsonstore import check_metadata as _check_metadata
+from .stores._jsonstore import new_id as _new_id
+
 _ID_RE = re.compile(r"^conv_[0-9a-f]{24}$")
 _lock = threading.RLock()
 
 MAX_CREATE_ITEMS = 20
-MAX_METADATA_KEYS = 16
 
 _ITEM_PREFIX = {
     "message": "msg",
@@ -50,21 +55,8 @@ _ITEM_PREFIX = {
 }
 
 
-class ConversationError(Exception):
+class ConversationError(StoreError):
     """Store-level error carrying an HTTP status and OpenAI error code."""
-
-    def __init__(
-        self,
-        status: int,
-        message: str,
-        code: str | None = None,
-        param: str | None = None,
-    ):
-        super().__init__(message)
-        self.status = status
-        self.message = message
-        self.code = code
-        self.param = param
 
 
 class ConversationNotFound(ConversationError):  # noqa: N818
@@ -82,7 +74,7 @@ class ItemNotFound(ConversationError):  # noqa: N818
 
 
 def new_id() -> str:
-    return f"conv_{secrets.token_hex(12)}"
+    return _new_id("conv")
 
 
 def valid_id(value: Any) -> bool:
@@ -94,35 +86,7 @@ def item_id_for(kind: str) -> str:
 
 
 def check_metadata(metadata: Any) -> dict[str, str]:
-    if metadata is None:
-        return {}
-    if not isinstance(metadata, dict):
-        raise ConversationError(
-            400, "metadata must be an object of strings", "invalid_type", "metadata"
-        )
-    if len(metadata) > MAX_METADATA_KEYS:
-        raise ConversationError(
-            400,
-            f"metadata can have at most {MAX_METADATA_KEYS} keys",
-            "metadata_too_large",
-            "metadata",
-        )
-    for k, v in metadata.items():
-        if not isinstance(k, str) or not isinstance(v, str):
-            raise ConversationError(
-                400,
-                "metadata keys and values must be strings",
-                "invalid_type",
-                "metadata",
-            )
-        if len(k) > 64 or len(v) > 512:
-            raise ConversationError(
-                400,
-                "metadata keys are at most 64 and values at most 512 characters",
-                "metadata_too_large",
-                "metadata",
-            )
-    return dict(metadata)
+    return _check_metadata(metadata, ConversationError)
 
 
 def _norm_content(content: Any, role: str) -> list[dict]:
@@ -211,17 +175,7 @@ class ConversationStore:
             raise ConversationNotFound(conv_id) from None
 
     def _save(self, rec: dict) -> None:
-        path = self._path(rec["id"])
-        tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
-        try:
-            with open(tmp, "w", encoding="utf-8") as fh:
-                json.dump(rec, fh, ensure_ascii=False)
-                fh.flush()
-                os.fsync(fh.fileno())
-            os.replace(tmp, path)
-        except BaseException:
-            tmp.unlink(missing_ok=True)
-            raise
+        atomic_write_json(self._path(rec["id"]), rec)
 
     @staticmethod
     def public(rec: dict) -> dict:
