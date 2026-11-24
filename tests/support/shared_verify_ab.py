@@ -12,7 +12,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
-from yunshu_verify import abrun  # noqa: E402
+from yunshu_verify import abrun, queue  # noqa: E402
 
 MODEL = "qwen3.5-9b-mlx-4bit"
 
@@ -310,6 +310,9 @@ def run_ab(tmp_path, repo, monkeypatch, script, gq_kw=None, **kw):
         tmp_path, repo, base=str(r), **kw
     )  # both arms the same checkout: the fake decides what each arm "measured"
     monkeypatch.setattr(abrun, "resolve_model_dir", lambda entry, dirs: tmp_path)
+    monkeypatch.setattr(
+        queue, "resolve_model_dir", lambda entry, dirs: tmp_path
+    )  # the gpuq memory reservation of an entry with no catalog mem_gb weighs its checkpoint: a host without the 7B must not fail the test
     gq = FakeGq(script, **(gq_kw or {}))
     monkeypatch.setattr(
         abrun.Runner, "canary", lambda self, tag: {"matmul_ms": 2.5, "copy_gbps": 480.0}

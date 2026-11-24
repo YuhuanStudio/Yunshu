@@ -1982,3 +1982,19 @@ def test_ab_smoke_and_identity_run_on_a_tiny_checkpoint():
     by = {c.id: c for c in cov.load_specs()}
     assert by["ab_smoke"].cost == 1 and by["ab_identity"].cost == 1
     assert by["apc_hit_equals_cold"].cost == 1
+
+
+def test_spec_stage_needs_no_checkpoint_on_the_host(tmp_path, repo, monkeypatch):
+    """The M3 helper has no Qwen2.5-7B: the run must not look the checkpoint up (the gpuq memory reservation of an entry with no catalog
+    mem_gb weighed it and a missing directory made exit 2)."""
+    from yunshu_verify import session
+
+    monkeypatch.delenv("M3_MODELS", raising=False)
+    monkeypatch.setattr(session, "DEFAULT_MODEL_DIRS", ())
+    code, v, gq, _ = spec_run(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {**BASE_SCRIPT, "mode": {"cand": "ngram", "base": "off"}},
+    )
+    assert code == 0, v.get("infra_error")
