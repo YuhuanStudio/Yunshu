@@ -303,3 +303,14 @@ def test_client_gone_subcommand_treats_unknown_pids_as_not_gone():
 def test_running_orphan_exit_code_is_distinct_from_every_other_m3run_exit():
     others = {0, 2, 4, 5, g.STALL_EXIT, 75}
     assert g.CLIENT_GONE_EXIT not in others
+
+
+def test_render_status_shows_the_head_each_job_tests():
+    text = (
+        "now=1000\n"
+        "## run\nid=run\nstate=running\nlock=1\npid=42\nstarted=700\nwt=/a/wt\nsha=abc123def\ncmd=x\nalive=1\n"
+        "## q\nid=q\nstate=queued\nlock=1\npid=50\nqueued=900\nwt=/b\nsha=fedcba987\ncmd=y\nalive=1\n"
+    )
+    report = g.render_status(text)
+    assert "worktree: /a/wt  head abc123def" in report
+    assert "worktree: /b  head fedcba987" in report

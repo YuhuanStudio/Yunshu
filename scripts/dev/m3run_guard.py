@@ -220,6 +220,11 @@ def _age(seconds: int) -> str:
     return f"{seconds // 3600}h{seconds % 3600 // 60:02d}m"
 
 
+def _head(job: Job) -> str:
+    sha = job.fields.get("sha")
+    return f"  head {sha}" if sha else ""
+
+
 def _cmd(job: Job) -> str:
     text = job.fields.get("cmd", "?")
     return text if len(text) <= CMD_CHARS else text[: CMD_CHARS - 3] + "..."
@@ -244,7 +249,7 @@ def render_status(text: str) -> str:
         started = job.number("started")
         age = _age(now - started) if started is not None else "?"
         out.append(f"lock: held by pid {job.fields.get('pid', '?')}, running {age}")
-        out.append(f"  worktree: {job.fields.get('wt', '?')}")
+        out.append(f"  worktree: {job.fields.get('wt', '?')}{_head(job)}")
         out.append(f"  command: {_cmd(job)}")
     out.append(f"queued: {len(queued)}")
     for i, job in enumerate(queued, 1):
@@ -253,7 +258,7 @@ def render_status(text: str) -> str:
         orphan = client_gone(job.number("client"), job.number("ppid"))
         tag = "  ORPHAN: client gone, it abandons itself on its next lock attempt" if orphan else ""
         out.append(
-            f"  {i}. waiting {waited}  worktree: {job.fields.get('wt', '?')}{tag}"
+            f"  {i}. waiting {waited}  worktree: {job.fields.get('wt', '?')}{_head(job)}{tag}"
         )
         out.append(f"     command: {_cmd(job)}")
     if nolock:

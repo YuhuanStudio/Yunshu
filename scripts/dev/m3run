@@ -90,6 +90,8 @@ done
 recq=$(q1 "$REPO/.m3-home/m3run-jobs/$job")
 acqq=$(q1 "$REPO/.m3-home/tmp/$job.acq")   # marker the remote child creates only once it holds the lock
 wtq=$(q1 "$REPO/.m3-wt/$name")
+superq=$(q1 "$REPO/.m3-home/tmp/$job.super")   # written by a newer submission of the same worktree and command
+shaq=$(q1 "$(printf %.9s "$sha")")   # the head this job tests, shown by --status
 cmdq=$(q1 "$(q "$@")")
 remote=$(cat <<EOF
 set -e
@@ -99,8 +101,18 @@ mkdir -p .m3-home/models .m3-home/tmp .uv-cache .m3-wt .m3-home/m3run-jobs
 client=\$PPID   # the sshd session that spawned this shell; if it dies this shell is reparented (see client_gone)
 export M3RUN_TOP=\$\$ M3RUN_CLIENT=\$client   # the queued shell's pid and client, read by the running-job watcher
 export M3RUN_REC=$recq
-printf 'id=%s\nstate=queued\nlock=%s\npid=%s\nclient=%s\nqueued=%s\nwt=%s\ncmd=%s\n' $job $lock "\$\$" "\$client" "\$(date +%s)" $wtq $cmdq > "\$M3RUN_REC"
-trap 'rm -f -- "\$M3RUN_REC" $acqq' EXIT
+printf 'id=%s\nstate=queued\nlock=%s\npid=%s\nclient=%s\nqueued=%s\nwt=%s\nsha=%s\ncmd=%s\n' $job $lock "\$\$" "\$client" "\$(date +%s)" $wtq $shaq $cmdq > "\$M3RUN_REC"
+trap 'rm -f -- "\$M3RUN_REC" $acqq $superq; git update-ref -d $(q1 "$ref") 2>/dev/null' EXIT
+# A newer submission replaces this worktree's older identical command that is still queued (not started): mark each such record
+# superseded; its queued shell sees the marker on its next lock attempt and exits. A running job is never touched.
+if [ $lock = 1 ]; then
+  wtv=$wtq cmdv=$cmdq
+  for f in .m3-home/m3run-jobs/*; do
+    [ -f "\$f" ] && [ "\$(basename "\$f")" != $job ] || continue
+    grep -qx 'state=queued' "\$f" && grep -qxF "wt=\$wtv" "\$f" && grep -qxF "cmd=\$cmdv" "\$f" || continue
+    echo $job > ".m3-home/tmp/\$(basename "\$f").super"
+  done
+fi
 # mirror of m3run_guard.client_gone: the ppid changed (reparented, pid 1 when the session died) or is no longer the
 # recorded client
 client_gone() {
@@ -109,7 +121,7 @@ client_gone() {
   [ -n "\$cur" ] && { [ "\$cur" -le 1 ] || [ "\$cur" != "\$client" ]; }
 }
 run() {
-  printf 'id=%s\nstate=running\nlock=%s\npid=%s\nstarted=%s\nwt=%s\ncmd=%s\n' $job $lock "\$\$" "\$(date +%s)" $wtq $cmdq > "\$M3RUN_REC"
+  printf 'id=%s\nstate=running\nlock=%s\npid=%s\nstarted=%s\nwt=%s\nsha=%s\ncmd=%s\n' $job $lock "\$\$" "\$(date +%s)" $wtq $shaq $cmdq > "\$M3RUN_REC"
   trap 'rm -f -- "\$M3RUN_REC"' EXIT
   echo "m3run: running (job $job)" >&2
   # One worktree and one TMPDIR per job, removed when the job ends (the helper is the user's laptop: 11-17 its
@@ -163,6 +175,7 @@ if [ $lock = 1 ]; then
   # lockf -t exits 75 without running the command on timeout, so the marker tells a run from a timeout
   while :; do
     if client_gone; then echo "m3run: client gone while queued (job $job); abandoning it" >&2; exit 75; fi
+    if [ -e $superq ]; then echo "m3run: superseded by \$(cat $superq) (job $job)" >&2; exit 77; fi
     rc=0
     /usr/bin/lockf -k -t 5 .m3-home/m3run.lock /bin/bash -c "\$(declare -f run); : > $acqq; run" || rc=\$?
     if [ -e $acqq ] || [ "\$rc" -ne 75 ]; then exit "\$rc"; fi   # 75 = timed out; anything else is not a wait
