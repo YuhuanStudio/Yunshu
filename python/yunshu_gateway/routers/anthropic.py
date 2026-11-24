@@ -56,6 +56,7 @@ from ..streaming import (
     with_sse_keepalive,
 )
 from ..usage_shapes import clamp_detail
+from ..wire.pipeline import OutputEvents
 from .chat import _apply_lora_adapter, _release_lora_adapter
 
 router = APIRouter(tags=["anthropic"])
@@ -2654,12 +2655,10 @@ async def _stream_anthropic(
     _tc_args_streamed = False  # did we already emit input_json_delta chunks for the
     # current tool block? (avoid re-emitting full args)
     _has_tool_calls = False  # persists across blocks (unlike tool_use_block_started)
-    accumulated_text = ""  # for tool-call detection
     matched_stop: str | None = None
     _stream_stop_hit = False
     _streaming_finish_reason: str | None = None
     reasoning_tok: int = 0  # reasoning tokens emitted as thinking_delta
-    _token_boundaries: list[int] = []  # cumulative text length after each output token
 
     # Register with request tracker for cancellation support
     _anth_tracker = None
@@ -2720,268 +2719,198 @@ async def _stream_anthropic(
     # only when the first reasoning token arrives, avoiding empty thinking
     # blocks when the model decides not to think.
 
-    # The engine's own cumulative completion count: tokens the stream shows no text for (a
-    # reasoning tag) are in it, so a stream and a non-stream reply of one request agree.
-    _engine_completion = [0]
-    _engine_reasoning = [0]
-
     async def _token_source():
         nonlocal input_tokens, output_tokens, block_index, cached_tokens
         nonlocal thinking_block_started, text_block_started, tool_use_block_started
-        nonlocal \
-            accumulated_text, \
-            matched_stop, \
-            _message_start_emitted, \
-            _streaming_finish_reason, \
-            reasoning_tok
-        nonlocal _has_tool_calls, _stream_stop_hit
-        # these were assigned inside _token_source WITHOUT a
-        # nonlocal, so they shadowed the enclosing scope's copies (which stayed 0). The
-        # *_started flags ARE nonlocal, so the error/MemoryError handlers in the outer
-        # scope correctly saw a block was open but emitted content_block_stop with
-        # index 0 — closing the wrong/already-closed block and orphaning the real one
-        # (e.g. thinking at 0 + text at 1 → handler closed 0, left 1 open). Declaring
-        # them nonlocal makes the handlers read the real open-block indices.
+        nonlocal matched_stop, _message_start_emitted, _streaming_finish_reason
+        nonlocal reasoning_tok, _has_tool_calls, _stream_stop_hit
+        # the open-block indices are read by the error handlers in the enclosing scope: they must
+        # be nonlocal here, or the handlers close block 0 instead of the real open block
         nonlocal _thinking_block_idx, _text_block_idx, _tool_block_idx
 
-        async for output in engine.generate_stream(
-            **_native_kw(req),
-            prompt=messages,
-            max_tokens=req.max_tokens,
-            temperature=req.temperature,
-            top_p=req.top_p,
-            top_k=req.top_k,
-            min_p=req.min_p,
-            repetition_penalty=req.repetition_penalty,
-            frequency_penalty=req.frequency_penalty,
-            presence_penalty=req.presence_penalty,
-            min_tokens=req.min_tokens,
-            ignore_eos=req.ignore_eos,
-            suppress_tokens=req.suppress_tokens,
-            logit_bias=_logit_bias,
-            stop=stop,
-            seed=req.seed,
-            enable_thinking=enable_thinking,
-            thinking_budget=budget_tokens,
-            reasoning_effort=_effective_effort(req),
-            stop_token_ids=req.stop_token_ids,
-            spec_decode=req.spec_decode,
-            xtc_probability=req.xtc_probability,
-            xtc_threshold=req.xtc_threshold,
-            priority=req.priority,
-            json_schema=_resolve_json_schema(req),
-            logprobs=req.logprobs,
-            top_logprobs=req.top_logprobs,
-            logits_processors=req.logits_processors,
-            cancel_event=_anth_gen.cancel_event if _anth_gen else None,
-            timeout_seconds=req.timeout,
-            lora_adapter=lora_adapter,
-            kv_cache_breakpoints=kv_cache_breakpoints,
-            **_cache_kw(req, engine),
-        ):
-            if getattr(output, "error", None):
-                raise EngineStreamError(str(output.error))
-            if (
-                hasattr(output, "prompt_tokens")
-                and output.prompt_tokens
-                and not input_tokens
-            ):
-                input_tokens = output.prompt_tokens
-            if hasattr(output, "cached_tokens") and output.cached_tokens:
-                cached_tokens = max(cached_tokens, output.cached_tokens)
-            _engine_completion[0] = max(
-                _engine_completion[0], getattr(output, "completion_tokens", 0) or 0
-            )
-            _engine_reasoning[0] = max(
-                _engine_reasoning[0], getattr(output, "reasoning_tokens", 0) or 0
+        def _sse(event: str, data: dict) -> str:
+            return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+
+        def _stop_block(index: int) -> str:
+            return _sse(
+                "content_block_stop", {"type": "content_block_stop", "index": index}
             )
 
-            # Capture finish_reason from the last streaming output.
-            # Use finish_reason whenever it's set (not just when finished=True)
-            # because some engines set finish_reason without the finished flag.
-            if hasattr(output, "finish_reason") and output.finish_reason is not None:
-                _streaming_finish_reason = output.finish_reason
-                if getattr(output, "stopped_by_stop_sequence", False) and stop:
-                    _stream_stop_hit = True
+        def _open_text() -> str | None:
+            nonlocal text_block_started, _text_block_idx
+            if text_block_started:
+                return None
+            text_block_started = True
+            _text_block_idx = block_index
+            return _sse(
+                "content_block_start",
+                {
+                    "type": "content_block_start",
+                    "index": block_index,
+                    "content_block": {"type": "text", "text": ""},
+                },
+            )
 
-            # Emit message_start on first output with prompt_tokens
-            # (deferred from the initial yield for accurate cache tokens).
-            # NOTE: Do NOT eagerly open the thinking block here — only
-            # open it when the first reasoning token actually arrives.
-            if not _message_start_emitted:
+        def _tool_use_events(tool_call):
+            """A complete tool call: close any open text block, then one tool_use block."""
+            nonlocal block_index, text_block_started, tool_use_block_started
+            nonlocal _tool_block_idx, _has_tool_calls
+            if text_block_started:
+                yield _stop_block(block_index)
+                block_index += 1
+                text_block_started = False
+            tool_use_block_started = True
+            _tool_block_idx = block_index
+            _has_tool_calls = True
+            yield _sse(
+                "content_block_start",
+                {
+                    "type": "content_block_start",
+                    "index": block_index,
+                    "content_block": {
+                        "type": "tool_use",
+                        "id": f"toolu_{uuid.uuid4().hex[:24]}",
+                        "name": tool_call.name,
+                        "input": {},
+                    },
+                },
+            )
+            args = tool_call.arguments or "{}"
+            for i in range(0, len(args), _TOOL_ARG_CHUNK):
+                yield _sse(
+                    "content_block_delta",
+                    {
+                        "type": "content_block_delta",
+                        "index": block_index,
+                        "delta": {
+                            "type": "input_json_delta",
+                            "partial_json": args[i : i + _TOOL_ARG_CHUNK],
+                        },
+                    },
+                )
+            yield _stop_block(block_index)
+            block_index += 1
+            tool_use_block_started = False
+
+        events = OutputEvents(
+            engine.generate_stream(
+                **_native_kw(req),
+                prompt=messages,
+                max_tokens=req.max_tokens,
+                temperature=req.temperature,
+                top_p=req.top_p,
+                top_k=req.top_k,
+                min_p=req.min_p,
+                repetition_penalty=req.repetition_penalty,
+                frequency_penalty=req.frequency_penalty,
+                presence_penalty=req.presence_penalty,
+                min_tokens=req.min_tokens,
+                ignore_eos=req.ignore_eos,
+                suppress_tokens=req.suppress_tokens,
+                logit_bias=_logit_bias,
+                stop=stop,
+                seed=req.seed,
+                enable_thinking=enable_thinking,
+                thinking_budget=budget_tokens,
+                reasoning_effort=_effective_effort(req),
+                stop_token_ids=req.stop_token_ids,
+                spec_decode=req.spec_decode,
+                xtc_probability=req.xtc_probability,
+                xtc_threshold=req.xtc_threshold,
+                priority=req.priority,
+                json_schema=_resolve_json_schema(req),
+                logprobs=req.logprobs,
+                top_logprobs=req.top_logprobs,
+                logits_processors=req.logits_processors,
+                cancel_event=_anth_gen.cancel_event if _anth_gen else None,
+                timeout_seconds=req.timeout,
+                lora_adapter=lora_adapter,
+                kv_cache_breakpoints=kv_cache_breakpoints,
+                **_cache_kw(req, engine),
+            ),
+            tool_streamer=_tool_streamer if has_tools else None,
+            scan_stop=stop or None,
+        )
+        async for ev in events:
+            st = events.state
+            output_tokens = st.stream_tokens
+            reasoning_tok = st.stream_reasoning
+            matched_stop = st.matched_stop
+            input_tokens = input_tokens or st.prompt_tokens
+            cached_tokens = st.cached_tokens
+            _streaming_finish_reason = st.finish_reason
+            _stream_stop_hit = bool(st.stopped_by_stop_sequence and stop)
+            if ev.kind == "start":
+                # deferred until the first engine output, for accurate cache token counts
                 _message_start_emitted = True
                 yield _emit_message_start(input_tokens, cached_tokens)
-
-            # Use engine's current_state (token-level tracking) when available,
-            # fall back to ThinkingParser for engines that don't set current_state
-            _is_reasoning = getattr(output, "current_state", None) == "reasoning"
-            _token_text = output.token_text
-
-            if _is_reasoning and _token_text:  # route on _is_reasoning alone
-                # Thinking content via token-level state
+            elif ev.kind == "reasoning":
+                if not ev.text:
+                    continue
                 if not thinking_block_started:
-                    yield f"event: content_block_start\ndata: {json.dumps({'type': 'content_block_start', 'index': block_index, 'content_block': {'type': 'thinking', 'thinking': '', 'signature': ''}})}\n\n"
+                    yield _sse(
+                        "content_block_start",
+                        {
+                            "type": "content_block_start",
+                            "index": block_index,
+                            "content_block": {
+                                "type": "thinking",
+                                "thinking": "",
+                                "signature": "",
+                            },
+                        },
+                    )
                     _thinking_block_idx = block_index
                     thinking_block_started = True
-                output_tokens += 1
-                reasoning_tok += 1
-                # Use engine's authoritative count when available
-                if hasattr(output, "reasoning_tokens") and output.reasoning_tokens:
-                    reasoning_tok = max(reasoning_tok, output.reasoning_tokens)
-                    output_tokens = max(
-                        output_tokens,
-                        reasoning_tok + (output_tokens - reasoning_tok),
-                    )
-                yield f"event: content_block_delta\ndata: {json.dumps({'type': 'content_block_delta', 'index': block_index, 'delta': {'type': 'thinking_delta', 'thinking': _token_text}})}\n\n"
-            elif _token_text and not _is_reasoning:
-                # Visible text content (skip reasoning tokens when thinking is disabled)
+                yield _sse(
+                    "content_block_delta",
+                    {
+                        "type": "content_block_delta",
+                        "index": block_index,
+                        "delta": {"type": "thinking_delta", "thinking": ev.text},
+                    },
+                )
+            elif ev.kind in ("text", "token") and not ev.flushed:
+                if not ev.raw:
+                    continue
+                # visible text closes the reasoning block (even a token the streamer buffers)
                 if thinking_block_started and not text_block_started:
-                    yield f"event: content_block_stop\ndata: {json.dumps({'type': 'content_block_stop', 'index': block_index})}\n\n"
+                    yield _stop_block(block_index)
                     block_index += 1
                     thinking_block_started = False
-                # Once a stop sequence was already matched, suppress all further text
-                if matched_stop:
+                if ev.kind == "token" or ev.suppressed:
                     continue
-                if has_tools and _tool_streamer:
-                    # Route through ToolCallStreamer for incremental detection.
-                    # Only confirmed text is emitted; buffered tokens are held
-                    # until the streamer can determine if they form a tool call tag.
-                    output_tokens += 1
-                    for _tc_out in _tool_streamer.process_token(_token_text):
-                        if _tc_out.text:
-                            if not text_block_started:
-                                text_block_started = True
-                                _text_block_idx = block_index
-                                yield f"event: content_block_start\ndata: {json.dumps({'type': 'content_block_start', 'index': block_index, 'content_block': {'type': 'text', 'text': ''}})}\n\n"
-                            _prev_len = len(accumulated_text)
-                            accumulated_text += _tc_out.text
-                            if len(accumulated_text) > _MAX_STREAMING_TEXT_BUFFER:
-                                logger.error(
-                                    "Anthropic streaming text exceeded 1MB — truncating"
-                                )
-                                accumulated_text = accumulated_text[-_TRUNCATE_KEEP:]
-                            _token_boundaries.append(len(accumulated_text))
-                            _stop_hit = False
-                            if stop:
-                                for seq in stop:
-                                    if seq in accumulated_text:
-                                        accumulated_text = accumulated_text[
-                                            : accumulated_text.find(seq)
-                                        ]
-                                        matched_stop = seq
-                                        _stop_hit = True
-                                        break
-                            if _stop_hit:
-                                _safe_end = len(accumulated_text)
-                                _tokens_to_trim = 0
-                                for _bi in range(len(_token_boundaries) - 1, -1, -1):
-                                    if _token_boundaries[_bi] > _safe_end:
-                                        _tokens_to_trim += 1
-                                    else:
-                                        break
-                                _safe_len = len(accumulated_text) - _prev_len
-                                if _tokens_to_trim == 0 and _safe_len == 0:
-                                    _tokens_to_trim = 1
-                                output_tokens = max(0, output_tokens - _tokens_to_trim)
-                                if _safe_len > 0:
-                                    yield f"event: content_block_delta\ndata: {json.dumps({'type': 'content_block_delta', 'index': block_index, 'delta': {'type': 'text_delta', 'text': _tc_out.text[:_safe_len]}})}\n\n"
-                            else:
-                                yield f"event: content_block_delta\ndata: {json.dumps({'type': 'content_block_delta', 'index': block_index, 'delta': {'type': 'text_delta', 'text': _tc_out.text}})}\n\n"
-                        elif _tc_out.tool_call:
-                            if text_block_started:
-                                yield f"event: content_block_stop\ndata: {json.dumps({'type': 'content_block_stop', 'index': block_index})}\n\n"
-                                block_index += 1
-                                text_block_started = False
-                            tool_use_block_started = True
-                            _tool_block_idx = block_index
-                            _has_tool_calls = True
-                            _tool_id = f"toolu_{uuid.uuid4().hex[:24]}"
-                            yield f"event: content_block_start\ndata: {json.dumps({'type': 'content_block_start', 'index': block_index, 'content_block': {'type': 'tool_use', 'id': _tool_id, 'name': _tc_out.tool_call.name, 'input': {}}})}\n\n"
-                            _args_str = _tc_out.tool_call.arguments or "{}"
-                            for _ci in range(0, len(_args_str), _TOOL_ARG_CHUNK):
-                                yield f"event: content_block_delta\ndata: {json.dumps({'type': 'content_block_delta', 'index': block_index, 'delta': {'type': 'input_json_delta', 'partial_json': _args_str[_ci : _ci + _TOOL_ARG_CHUNK]}})}\n\n"
-                            yield f"event: content_block_stop\ndata: {json.dumps({'type': 'content_block_stop', 'index': block_index})}\n\n"
-                            block_index += 1
-                            tool_use_block_started = False
-                            # do NOT break: a single token can carry multiple complete
-                            # <tool_call>…</tool_call> blocks; breaking after the first
-                            # would drop every subsequent parallel call in this token.
-                else:
-                    # No tool streamer — emit text directly
-                    if not text_block_started:
-                        text_block_started = True
-                        _text_block_idx = block_index
-                        yield f"event: content_block_start\ndata: {json.dumps({'type': 'content_block_start', 'index': block_index, 'content_block': {'type': 'text', 'text': ''}})}\n\n"
-                    output_tokens += 1
-                    _prev_len = len(accumulated_text)
-                    accumulated_text += _token_text
-                    if len(accumulated_text) > _MAX_STREAMING_TEXT_BUFFER:
-                        logger.error(
-                            "Anthropic streaming text exceeded 1MB — truncating"
-                        )
-                        accumulated_text = accumulated_text[-_TRUNCATE_KEEP:]
-                    _token_boundaries.append(len(accumulated_text))
-
-                    _stop_matched_this_token = False
-                    if stop:
-                        for seq in stop:
-                            if seq in accumulated_text:
-                                accumulated_text = accumulated_text[
-                                    : accumulated_text.find(seq)
-                                ]
-                                matched_stop = seq
-                                _stop_matched_this_token = True
-                                break
-
-                    if _stop_matched_this_token:
-                        _safe_end = len(accumulated_text)
-                        _tokens_to_trim = 0
-                        for _bi in range(len(_token_boundaries) - 1, -1, -1):
-                            if _token_boundaries[_bi] > _safe_end:
-                                _tokens_to_trim += 1
-                            else:
-                                break
-                        _safe_len = len(accumulated_text) - _prev_len
-                        if _tokens_to_trim == 0 and _safe_len == 0:
-                            _tokens_to_trim = 1
-                        output_tokens = max(0, output_tokens - _tokens_to_trim)
-                        if _safe_len > 0:
-                            _safe_delta = _token_text[:_safe_len]
-                            yield f"event: content_block_delta\ndata: {json.dumps({'type': 'content_block_delta', 'index': block_index, 'delta': {'type': 'text_delta', 'text': _safe_delta}})}\n\n"
-                    else:
-                        yield f"event: content_block_delta\ndata: {json.dumps({'type': 'content_block_delta', 'index': block_index, 'delta': {'type': 'text_delta', 'text': _token_text}})}\n\n"
-
-        # Flush any remaining buffered content from the ToolCallStreamer.
-        # This MUST run after the streaming loop, whatever produced the tokens.
-        # In BUFFER_ALL mode (Mistral [TOOL_CALLS], Qwen, GLM block-form) and
-        # for tool calls truncated at max_tokens, the streamer HOLDS the whole tool-call
-        # buffer during process_token (yields nothing) and only parses + emits the calls
-        # at flush(). Kept outside the token loop so every buffered tool call is emitted
-        # and stop_reason reflects it.
-        if has_tools and _tool_streamer:
-            for _tc_out in _tool_streamer.flush():
-                if _tc_out.text:
-                    if not text_block_started:
-                        text_block_started = True
-                        _text_block_idx = block_index
-                        yield f"event: content_block_start\ndata: {json.dumps({'type': 'content_block_start', 'index': block_index, 'content_block': {'type': 'text', 'text': ''}})}\n\n"
-                    yield f"event: content_block_delta\ndata: {json.dumps({'type': 'content_block_delta', 'index': block_index, 'delta': {'type': 'text_delta', 'text': _tc_out.text}})}\n\n"
-                elif _tc_out.tool_call:
-                    if text_block_started:
-                        yield f"event: content_block_stop\ndata: {json.dumps({'type': 'content_block_stop', 'index': block_index})}\n\n"
-                        block_index += 1
-                        text_block_started = False
-                    tool_use_block_started = True
-                    _tool_block_idx = block_index
-                    _has_tool_calls = True
-                    _tool_id = f"toolu_{uuid.uuid4().hex[:24]}"
-                    yield f"event: content_block_start\ndata: {json.dumps({'type': 'content_block_start', 'index': block_index, 'content_block': {'type': 'tool_use', 'id': _tool_id, 'name': _tc_out.tool_call.name, 'input': {}}})}\n\n"
-                    _args_str = _tc_out.tool_call.arguments or "{}"
-                    for _ci in range(0, len(_args_str), _TOOL_ARG_CHUNK):
-                        yield f"event: content_block_delta\ndata: {json.dumps({'type': 'content_block_delta', 'index': block_index, 'delta': {'type': 'input_json_delta', 'partial_json': _args_str[_ci : _ci + _TOOL_ARG_CHUNK]}})}\n\n"
-                    yield f"event: content_block_stop\ndata: {json.dumps({'type': 'content_block_stop', 'index': block_index})}\n\n"
-                    block_index += 1
-                    tool_use_block_started = False
+                opened = _open_text()
+                if opened:
+                    yield opened
+                if ev.text:
+                    yield _sse(
+                        "content_block_delta",
+                        {
+                            "type": "content_block_delta",
+                            "index": block_index,
+                            "delta": {"type": "text_delta", "text": ev.text},
+                        },
+                    )
+            elif ev.kind == "text":  # released by the end-of-stream flush
+                opened = _open_text()
+                if opened:
+                    yield opened
+                yield _sse(
+                    "content_block_delta",
+                    {
+                        "type": "content_block_delta",
+                        "index": block_index,
+                        "delta": {"type": "text_delta", "text": ev.text},
+                    },
+                )
+            elif ev.kind == "tool_call":
+                for chunk in _tool_use_events(ev.tool):
+                    yield chunk
+        st = events.state
+        output_tokens = st.stream_tokens
+        reasoning_tok = st.stream_reasoning
+        matched_stop = st.matched_stop
 
         # If message_start was never emitted (engine produced zero outputs or
         # only outputs without prompt_tokens), emit it now with whatever we have.
@@ -3041,8 +2970,8 @@ async def _stream_anthropic(
             ),
         )
         if not matched_stop:  # a trimmed stop sequence keeps its own count
-            output_tokens = max(output_tokens, _engine_completion[0])
-        reasoning_tok = max(reasoning_tok, _engine_reasoning[0])
+            output_tokens = max(output_tokens, events.state.engine_completion)
+        reasoning_tok = max(reasoning_tok, events.state.reasoning_tokens)
         _delta_usage: dict = {
             "input_tokens": _d_input,
             "cache_creation_input_tokens": _d_creation,

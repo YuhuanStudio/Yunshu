@@ -34,6 +34,7 @@ from ..error_envelope import EngineStreamError, server_error_body, server_error_
 from ..memory_refusal import openai_prompt_too_long
 from ..request_common import RequestCommon
 from ..usage_shapes import openai_usage
+from ..wire.pipeline import OutputEvents
 from .chat import (
     _apply_lora_adapter,
     _normalize_finish_reason,
@@ -930,8 +931,6 @@ async def _stream_completion(
 
     async def _stream_choice(choice_idx: int):
         nonlocal prompt_tok, cached_tok
-        choice_finish_reason = None
-        _choice_streamed_text = ""  # track emitted text for stop-sequence correction
         # Per-choice text offset tracker for logprobs text_offset field.
         # When echo=True, the prompt text is emitted first, so the completion
         # text offsets must account for the prompt length.
@@ -950,120 +949,14 @@ async def _stream_completion(
                 choice_index=choice_idx,
             )
 
-        async for output in engine.generate_stream(
-            prompt_logprobs=req.logprobs if _echo_wants_lp else None,
-            raw_prompt=True,  # a /v1/completions string is not a chat turn: no template
-            prompt=prompt,
-            max_tokens=req.effective_max_tokens(),
-            temperature=req.temperature,
-            top_p=req.top_p,
-            top_k=req.top_k,
-            min_p=req.min_p,
-            top_n_sigma=req.top_n_sigma,
-            repetition_penalty=req.repetition_penalty,
-            frequency_penalty=req.frequency_penalty,
-            presence_penalty=req.presence_penalty,
-            logit_bias=req.logit_bias,
-            stop=req.stop,
-            seed=_per_choice_seed(req.seed, choice_idx),
-            enable_thinking=req.enable_thinking,
-            thinking_budget=req.thinking_budget,
-            reasoning_effort=req.reasoning_effort,
-            stop_token_ids=req.stop_token_ids,
-            xtc_probability=req.xtc_probability,
-            xtc_threshold=req.xtc_threshold,
-            spec_decode=req.spec_decode,
-            json_schema=json_schema,
-            priority=req.priority,
-            logprobs=req.logprobs > 0,
-            # Fall back to `logprobs` (the alt-count) when top_logprobs is unset
-            # — matches non-streaming (line 397). See the batched-path note above.
-            top_logprobs=(
-                req.top_logprobs if req.top_logprobs is not None else req.logprobs
-            ),
-            logits_processors=req.logits_processors,
-            cancel_event=_comp_cancel_evt,
-            timeout_seconds=req.timeout,
-            lora_adapter=loaded_adapter,
-            # parity — see the non-streaming branch.
-            min_tokens=req.min_tokens,
-            ignore_eos=req.ignore_eos,
-            suppress_tokens=req.suppress_tokens,
-        ):
-            if getattr(output, "error", None):
-                raise EngineStreamError(str(output.error))
-            if _echo_pending:
-                _echo_pending = False
-                _echo_lp = None
-                if _echo_wants_lp:
-                    with contextlib.suppress(Exception):
-                        _entries = _format_prompt_logprob_entries(
-                            output.prompt_logprobs,
-                            getattr(engine, "_tokenizer", None),
-                            req.top_logprobs
-                            if req.top_logprobs is not None
-                            else req.logprobs,
-                            prompt,
-                        )
-                        if _entries:
-                            _po = 0
-                            _toks, _lps, _tops, _offs = [], [], [], []
-                            for _ent in _entries:
-                                _toks.append(_ent["token"])
-                                _lps.append(_ent["logprob"])
-                                _tops.append(_ent["top_logprobs"])
-                                _offs.append(_po)
-                                _po += len(_ent["token"])
-                            _echo_lp = {
-                                "tokens": _toks,
-                                "token_logprobs": _lps,
-                                "top_logprobs": _tops,
-                                "text_offset": _offs,
-                            }
-                yield format_openai_completion_chunk(
-                    completion_id=completion_id,
-                    model=req.model,
-                    text=prompt,
-                    logprobs=_echo_lp,
-                    choice_index=choice_idx,
-                )
-            if hasattr(output, "prompt_tokens") and output.prompt_tokens:
-                prompt_tok = output.prompt_tokens
-            if (
-                hasattr(output, "completion_tokens")
-                and output.completion_tokens is not None
-                and output.completion_tokens > 0
-            ):
-                completion_tok_per_choice[choice_idx] = output.completion_tokens
-            elif (
-                output.token_text
-                and getattr(output, "current_state", None) != "reasoning"
-            ):
-                # Only count non-reasoning tokens toward completion_tok
-                completion_tok_per_choice[choice_idx] = (
-                    completion_tok_per_choice.get(choice_idx, 0) + 1
-                )
-            # Track reasoning + cached tokens (the batched branch does this; the
-            # legacy branch omitted both → reasoning_tokens detail always 0 and
-            # cached_tokens never reported for engine-loop streaming completions).
-            _choice_reasoning = getattr(output, "reasoning_tokens", 0)
+        def _fold(st):
+            nonlocal prompt_tok, cached_tok
+            prompt_tok = st.prompt_tokens or prompt_tok
+            completion_tok_per_choice[choice_idx] = st.completion_tokens
             reasoning_tok_per_choice[choice_idx] = max(
-                reasoning_tok_per_choice.get(choice_idx, 0), _choice_reasoning
+                reasoning_tok_per_choice.get(choice_idx, 0), st.reasoning_tokens
             )
-            if getattr(output, "cached_tokens", 0):
-                cached_tok = max(cached_tok, output.cached_tokens)
-            if output.finish_reason is not None:
-                choice_finish_reason = output.finish_reason
-            _chunk_lp = None
-            if req.logprobs and hasattr(output, "logprobs"):
-                _chunk_lp, _choice_text_offset = _format_streaming_logprobs(
-                    output.logprobs,
-                    text_offset_start=_choice_text_offset,
-                    top_logprobs=req.top_logprobs
-                    if req.top_logprobs is not None
-                    else req.logprobs,
-                    tokenizer=getattr(engine, "_tokenizer", None),
-                )
+            cached_tok = max(cached_tok, st.cached_tokens)
             update_usage(
                 req,
                 prompt_tok,
@@ -1071,43 +964,116 @@ async def _stream_completion(
                 sum(reasoning_tok_per_choice.values()),
                 cached_tok,
             )
-            # Track emitted text for stop-sequence overcount correction
-            if output.token_text:
-                _choice_streamed_text += output.token_text
-            if len(_choice_streamed_text) > _MAX_STREAMING_TEXT_BUFFER:
-                logger.error("Choice streaming text buffer exceeded 1MB — truncating")
-                _choice_streamed_text = _choice_streamed_text[-_TRUNCATE_KEEP:]
-            # Detect stop-sequence overcount on final output
+
+        _tok = getattr(engine, "_tokenizer", None)
+        events = OutputEvents(
+            engine.generate_stream(
+                prompt_logprobs=req.logprobs if _echo_wants_lp else None,
+                raw_prompt=True,  # a /v1/completions string is not a chat turn: no template
+                prompt=prompt,
+                max_tokens=req.effective_max_tokens(),
+                temperature=req.temperature,
+                top_p=req.top_p,
+                top_k=req.top_k,
+                min_p=req.min_p,
+                top_n_sigma=req.top_n_sigma,
+                repetition_penalty=req.repetition_penalty,
+                frequency_penalty=req.frequency_penalty,
+                presence_penalty=req.presence_penalty,
+                logit_bias=req.logit_bias,
+                stop=req.stop,
+                seed=_per_choice_seed(req.seed, choice_idx),
+                enable_thinking=req.enable_thinking,
+                thinking_budget=req.thinking_budget,
+                reasoning_effort=req.reasoning_effort,
+                stop_token_ids=req.stop_token_ids,
+                xtc_probability=req.xtc_probability,
+                xtc_threshold=req.xtc_threshold,
+                spec_decode=req.spec_decode,
+                json_schema=json_schema,
+                priority=req.priority,
+                logprobs=req.logprobs > 0,
+                # Fall back to `logprobs` (the alt-count) when top_logprobs is unset
+                # — matches non-streaming (line 397). See the batched-path note above.
+                top_logprobs=(
+                    req.top_logprobs if req.top_logprobs is not None else req.logprobs
+                ),
+                logits_processors=req.logits_processors,
+                cancel_event=_comp_cancel_evt,
+                timeout_seconds=req.timeout,
+                lora_adapter=loaded_adapter,
+                # parity — see the non-streaming branch.
+                min_tokens=req.min_tokens,
+                ignore_eos=req.ignore_eos,
+                suppress_tokens=req.suppress_tokens,
+            ),
+            count_tokens=(lambda t: len(_tok.encode(t))) if _tok else None,
+            stop=req.stop,
+            on_output=_fold,
+        )
+        async for ev in events:
+            if ev.kind == "start":
+                if _echo_pending:
+                    _echo_pending = False
+                    _echo_lp = None
+                    if _echo_wants_lp:
+                        with contextlib.suppress(Exception):
+                            _entries = _format_prompt_logprob_entries(
+                                ev.output.prompt_logprobs,
+                                getattr(engine, "_tokenizer", None),
+                                req.top_logprobs
+                                if req.top_logprobs is not None
+                                else req.logprobs,
+                                prompt,
+                            )
+                            if _entries:
+                                _po = 0
+                                _toks, _lps, _tops, _offs = [], [], [], []
+                                for _ent in _entries:
+                                    _toks.append(_ent["token"])
+                                    _lps.append(_ent["logprob"])
+                                    _tops.append(_ent["top_logprobs"])
+                                    _offs.append(_po)
+                                    _po += len(_ent["token"])
+                                _echo_lp = {
+                                    "tokens": _toks,
+                                    "token_logprobs": _lps,
+                                    "top_logprobs": _tops,
+                                    "text_offset": _offs,
+                                }
+                    yield format_openai_completion_chunk(
+                        completion_id=completion_id,
+                        model=req.model,
+                        text=prompt,
+                        logprobs=_echo_lp,
+                        choice_index=choice_idx,
+                    )
+                continue
+            # reasoning-state tokens are ordinary completion text on this legacy surface
+            _chunk_lp = None
             if (
-                req.stop
-                and choice_finish_reason == "stop"
-                and getattr(output, "finished", False)
+                req.logprobs
+                and ev.output is not None
+                and hasattr(ev.output, "logprobs")
             ):
-                for _seq in req.stop:
-                    if _seq and _seq in _choice_streamed_text:
-                        _idx = _choice_streamed_text.find(_seq)
-                        _choice_streamed_text = _choice_streamed_text[:_idx]
-                        _tok = getattr(engine, "_tokenizer", None)
-                        if _tok:
-                            try:
-                                _correct_count = len(_tok.encode(_choice_streamed_text))
-                                if _correct_count < completion_tok_per_choice.get(
-                                    choice_idx, 0
-                                ):
-                                    completion_tok_per_choice[choice_idx] = (
-                                        _correct_count
-                                    )
-                            except Exception:
-                                pass
-                        break
+                _chunk_lp, _choice_text_offset = _format_streaming_logprobs(
+                    ev.logprobs,
+                    text_offset_start=_choice_text_offset,
+                    top_logprobs=req.top_logprobs
+                    if req.top_logprobs is not None
+                    else req.logprobs,
+                    tokenizer=_tok,
+                )
             yield format_openai_completion_chunk(
                 completion_id=completion_id,
                 model=req.model,
-                text=output.token_text,
+                text=ev.text,
                 finish_reason=None,  # intermediate: always None
                 choice_index=choice_idx,
                 logprobs=_chunk_lp,
             )
+        choice_finish_reason = events.state.finish_reason
+        completion_tok_per_choice[choice_idx] = events.state.completion_tokens
 
         # do NOT emit req.suffix as a completion chunk — `suffix` is FIM context,
         # never part of the returned text (see the non-streaming path).

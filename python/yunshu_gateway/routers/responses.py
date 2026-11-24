@@ -46,6 +46,7 @@ from ..error_envelope import EngineStreamError, server_error_body
 from ..memory_refusal import openai_prompt_too_long
 from ..request_common import RequestCommon
 from ..usage_shapes import responses_usage
+from ..wire.pipeline import OutputEvents
 
 logger = logging.getLogger(__name__)
 
@@ -2796,152 +2797,135 @@ async def _stream_response(
                 )
                 _content_part_added = True
 
-            def _emit_token(token_text, is_reasoning, lp=None):
-                """Shared per-token emission (both the batched and non-batched loops): lazily
-                opens the reasoning/message items and yields the correct delta at the right
-                output_index. On the reasoning→text transition, closes the reasoning item."""
+            def _emit_reasoning(token_text):
+                """Lazily open the reasoning item and yield its delta (output_index 0)."""
                 if not token_text:
                     return
-                if is_reasoning:
-                    for _ev in _ensure_reasoning_item():
-                        yield _ev
-                    yield (
-                        "event: response.reasoning_summary_text.delta\ndata: "
-                        + json.dumps(
-                            {
-                                "type": "response.reasoning_summary_text.delta",
-                                "item_id": _rs_id,
-                                "output_index": 0,
-                                "summary_index": 0,
-                                "delta": token_text,
-                                "sequence_number": _next_seq(),
-                            }
-                        )
-                        + "\n\n"
+                yield from _ensure_reasoning_item()
+                yield (
+                    "event: response.reasoning_summary_text.delta\ndata: "
+                    + json.dumps(
+                        {
+                            "type": "response.reasoning_summary_text.delta",
+                            "item_id": _rs_id,
+                            "output_index": 0,
+                            "summary_index": 0,
+                            "delta": token_text,
+                            "sequence_number": _next_seq(),
+                        }
                     )
+                    + "\n\n"
+                )
+
+            def _emit_text(token_text, lp=None, *, streamed=False):
+                """Yield a visible-text delta, closing the reasoning item first. A streamed
+                piece (released by the tool streamer) holds leading whitespace back until real
+                text opens the message item, so a reply that is only a call never opens one;
+                logprobs are dropped on that path (the text no longer aligns with its token)."""
+                if not token_text:
+                    return
+                if streamed:
+                    if not _output_item_added and not token_text.strip():
+                        _lead_ws.append(token_text)
+                        return
+                    for _ev in _ensure_msg_item():
+                        yield _ev
+                    yield format_responses_text_delta(
+                        delta="".join(_lead_ws) + token_text,
+                        item_id=msg_id,
+                        output_index=_msg_idx,
+                        content_index=0,
+                        logprobs=None,
+                        seq=_next_seq(),
+                    )
+                    _lead_ws.clear()
                 else:
+                    for _ev in _ensure_msg_item():
+                        yield _ev
+                    yield format_responses_text_delta(
+                        delta=token_text,
+                        item_id=msg_id,
+                        output_index=_msg_idx,
+                        content_index=0,
+                        logprobs=lp,
+                        seq=_next_seq(),
+                    )
+
+            _tok = getattr(engine, "_tokenizer", None)
+
+            def _sync(st):
+                nonlocal \
+                    prompt_tok, \
+                    completion_tok, \
+                    reasoning_tok, \
+                    cached_tok, \
+                    accumulated_text, \
+                    accumulated_thinking
+                prompt_tok = st.prompt_tokens or prompt_tok
+                completion_tok = st.completion_tokens
+                reasoning_tok = st.reasoning_tokens or reasoning_tok
+                cached_tok = st.cached_tokens
+                accumulated_text = st.text
+                accumulated_thinking = st.thinking
+
+            events = OutputEvents(
+                engine.generate_stream(
+                    **_native_kw(req),
+                    **_cache_kw(req, engine),
+                    prompt=messages,
+                    max_tokens=req.max_output_tokens,
+                    temperature=req.temperature,
+                    top_p=req.top_p,
+                    top_k=req.top_k,
+                    seed=req.seed,
+                    enable_thinking=req.enable_thinking,
+                    thinking_budget=req.thinking_budget,
+                    reasoning_effort=req.reasoning_effort,
+                    repetition_penalty=req.repetition_penalty,
+                    frequency_penalty=req.frequency_penalty,
+                    presence_penalty=req.presence_penalty,
+                    min_tokens=req.min_tokens,
+                    ignore_eos=req.ignore_eos,
+                    suppress_tokens=req.suppress_tokens,
+                    logit_bias=_logit_bias,
+                    min_p=req.min_p,
+                    top_n_sigma=req.top_n_sigma,
+                    json_schema=json_schema,
+                    stop=req.stop,
+                    stop_token_ids=req.stop_token_ids,
+                    spec_decode=req.spec_decode,
+                    xtc_probability=req.xtc_probability,
+                    xtc_threshold=req.xtc_threshold,
+                    priority=req.priority,
+                    logprobs=req.logprobs,
+                    top_logprobs=req.top_logprobs,
+                    logits_processors=req.logits_processors,
+                    cancel_event=_cancel_evt,
+                    timeout_seconds=req.timeout,
+                    lora_adapter=loaded_adapter,
+                ),
+                tool_streamer=_resp_tool_streamer,
+                count_tokens=(lambda t: len(_tok.encode(t))) if _tok else None,
+                stop=req.stop,
+            )
+            async for ev in events:
+                _sync(events.state)
+                if ev.kind == "reasoning":
+                    for _ev in _emit_reasoning(ev.text):
+                        yield _ev
+                elif ev.kind == "token":
+                    # visible text closes the reasoning item, even when the streamer holds it
                     for _ev in _close_reasoning_part():
                         yield _ev
-                    if _resp_tool_streamer is not None:
-                        # feed through the streamer; emit ONLY the clean-text chunks as
-                        # deltas, holding back any tool-call markup (surfaced as function_call
-                        # items at end-of-stream). logprobs are dropped on this path since the
-                        # emitted text no longer aligns 1:1 with the source token. The message
-                        # item opens with the first visible text: leading whitespace waits, so
-                        # a reply that is only a call never opens one.
-                        for _so in _resp_tool_streamer.process_token(token_text):
-                            if not _so.text:
-                                continue
-                            if not _output_item_added and not _so.text.strip():
-                                _lead_ws.append(_so.text)
-                                continue
-                            for _ev in _ensure_msg_item():
-                                yield _ev
-                            yield format_responses_text_delta(
-                                delta="".join(_lead_ws) + _so.text,
-                                item_id=msg_id,
-                                output_index=_msg_idx,
-                                content_index=0,
-                                logprobs=None,
-                                seq=_next_seq(),
-                            )
-                            _lead_ws.clear()
-                    else:
-                        for _ev in _ensure_msg_item():
-                            yield _ev
-                        yield format_responses_text_delta(
-                            delta=token_text,
-                            item_id=msg_id,
-                            output_index=_msg_idx,
-                            content_index=0,
-                            logprobs=lp,
-                            seq=_next_seq(),
-                        )
-
-            async for output in engine.generate_stream(
-                **_native_kw(req),
-                **_cache_kw(req, engine),
-                prompt=messages,
-                max_tokens=req.max_output_tokens,
-                temperature=req.temperature,
-                top_p=req.top_p,
-                top_k=req.top_k,
-                seed=req.seed,
-                enable_thinking=req.enable_thinking,
-                thinking_budget=req.thinking_budget,
-                reasoning_effort=req.reasoning_effort,
-                repetition_penalty=req.repetition_penalty,
-                frequency_penalty=req.frequency_penalty,
-                presence_penalty=req.presence_penalty,
-                min_tokens=req.min_tokens,
-                ignore_eos=req.ignore_eos,
-                suppress_tokens=req.suppress_tokens,
-                logit_bias=_logit_bias,
-                min_p=req.min_p,
-                top_n_sigma=req.top_n_sigma,
-                json_schema=json_schema,
-                stop=req.stop,
-                stop_token_ids=req.stop_token_ids,
-                spec_decode=req.spec_decode,
-                xtc_probability=req.xtc_probability,
-                xtc_threshold=req.xtc_threshold,
-                priority=req.priority,
-                logprobs=req.logprobs,
-                top_logprobs=req.top_logprobs,
-                logits_processors=req.logits_processors,
-                cancel_event=_cancel_evt,
-                timeout_seconds=req.timeout,
-                lora_adapter=loaded_adapter,
-            ):
-                if getattr(output, "error", None):
-                    raise EngineStreamError(str(output.error))
-                if hasattr(output, "prompt_tokens") and output.prompt_tokens:
-                    prompt_tok = output.prompt_tokens
-                if hasattr(output, "reasoning_tokens") and output.reasoning_tokens:
-                    reasoning_tok = output.reasoning_tokens
-                if hasattr(output, "cached_tokens") and output.cached_tokens:
-                    cached_tok = max(cached_tok, output.cached_tokens)
-                token_text = getattr(output, "token_text", "")
-                _is_reasoning = getattr(output, "current_state", None) == "reasoning"
-                if hasattr(output, "completion_tokens") and output.completion_tokens:
-                    completion_tok = max(completion_tok, output.completion_tokens)
-                elif token_text and not _is_reasoning:
-                    completion_tok += 1
-                if token_text:
-                    if _is_reasoning:
-                        accumulated_thinking += token_text
-                    else:
-                        accumulated_text += token_text
-                if len(accumulated_text) > _MAX_STREAMING_TEXT_BUFFER:
-                    logger.error("Responses streaming text exceeded 1MB — truncating")
-                    accumulated_text = accumulated_text[-_TRUNCATE_KEEP:]
-                if getattr(output, "finish_reason", None) is not None:
-                    last_finish_reason = output.finish_reason
-
-                # ── Per-token emission via the shared lazy-item helper ──
-                if token_text:
-                    _delta_lp2 = None
-                    if req.logprobs and not _is_reasoning:
-                        _flp2 = _format_chat_logprobs(
-                            getattr(output, "logprobs", None),
-                            tokenizer=getattr(engine, "_tokenizer", None),
-                            top_logprobs=req.top_logprobs,
-                        )
-                        _delta_lp2 = _flp2.get("content", []) if _flp2 else None
-                    for _ev in _emit_token(token_text, _is_reasoning, _delta_lp2):
-                        yield _ev
-
-            # flush any text the tool streamer was holding back (a partial markup
-            # prefix that turned out to be plain text) before the message item is finalized.
-            if _resp_tool_streamer is not None:
-                for _so in _resp_tool_streamer.flush():
-                    if _so.text:
+                elif ev.kind == "text" and ev.flushed:
+                    # text the streamer held back that turned out to be plain text
+                    if ev.text:
                         for _ev in _close_reasoning_part():
                             yield _ev
                         for _ev in _ensure_msg_item():
                             yield _ev
                         yield format_responses_text_delta(
-                            delta="".join(_lead_ws) + _so.text,
+                            delta="".join(_lead_ws) + ev.text,
                             item_id=msg_id,
                             output_index=_msg_idx,
                             content_index=0,
@@ -2949,6 +2933,21 @@ async def _stream_response(
                             seq=_next_seq(),
                         )
                         _lead_ws.clear()
+                elif ev.kind == "text":
+                    if not ev.text:
+                        continue
+                    for _ev in _close_reasoning_part():
+                        yield _ev
+                    lp = None
+                    if req.logprobs and not ev.via_tool:
+                        _flp = _format_chat_logprobs(
+                            ev.logprobs, tokenizer=_tok, top_logprobs=req.top_logprobs
+                        )
+                        lp = _flp.get("content", []) if _flp else None
+                    for _ev in _emit_text(ev.text, lp, streamed=ev.via_tool):
+                        yield _ev
+            _sync(events.state)
+            last_finish_reason = events.state.finish_reason
 
             # Close the reasoning item if it never saw a following text token (all-reasoning
             # response, or the stream ended mid-reasoning) — otherwise it's unterminated. Then
@@ -2956,24 +2955,6 @@ async def _stream_response(
             # message at output_index 1).
             for _ev in _close_reasoning_part():
                 yield _ev
-
-            # ── Stop-sequence overcount correction ──
-            # The engine counts tokens up to and including the stop sequence, but
-            # OpenAI API convention excludes stop tokens from completion_tok.
-            if req.stop and last_finish_reason == "stop":
-                for _stop_seq in req.stop:
-                    if _stop_seq and _stop_seq in accumulated_text:
-                        _idx = accumulated_text.find(_stop_seq)
-                        accumulated_text = accumulated_text[:_idx]
-                        _tok = getattr(engine, "_tokenizer", None)
-                        if _tok:
-                            try:
-                                _correct_count = len(_tok.encode(accumulated_text))
-                                if _correct_count < completion_tok:
-                                    completion_tok = _correct_count
-                            except Exception:
-                                pass
-                        break
 
             # ── Check for tool calls in the accumulated text (before closing lifecycles) ──
             tool_calls = None

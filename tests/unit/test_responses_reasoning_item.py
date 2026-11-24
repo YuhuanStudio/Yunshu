@@ -9,13 +9,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import inspect
 import json
 import types
 
-from yunshu_gateway.routers import (
-    responses as R,  # noqa: N812  # intentional short module alias
-)
 from yunshu_gateway.routers.responses import ResponsesRequest, _vlm_to_responses
 
 
@@ -106,11 +102,60 @@ def test_no_reasoning_message_at_index_0(monkeypatch):
     assert added[0]["output_index"] == 0
 
 
+def _stream_events(outputs, *, tools=False):
+    import asyncio
+    import json
+
+    from yunshu_engine.request import RequestOutput
+    from yunshu_gateway.routers import responses
+
+    class _Engine:
+        _tokenizer = None
+        tokenizer = None
+
+        async def generate_stream(self, **kwargs):
+            for kw in outputs:
+                yield RequestOutput(request_id="t", prompt_tokens=3, **kw)
+
+    responses._record_metrics = lambda *a, **k: None
+    req = responses.ResponsesRequest(
+        model="m",
+        input="q",
+        stream=True,
+        tools=[{"type": "function", "name": "f", "parameters": {"type": "object"}}]
+        if tools
+        else None,
+    )
+
+    async def collect():
+        return [
+            c.decode() if isinstance(c, bytes) else c
+            async for c in responses._stream_response(
+                _Engine(), req, [], "resp-x", None
+            )
+        ]
+
+    events = []
+    for chunk in asyncio.run(collect()):
+        for block in chunk.split("\n\n"):
+            if block.startswith("event: "):
+                head, data = block.split("\ndata: ", 1)
+                events.append((head[7:], json.loads(data)))
+    return events
+
+
 def test_main_streaming_path_uses_lazy_reasoning_item():
-    # the main text streaming generator must use the lazy separate-item helpers
-    src = inspect.getsource(R)
-    assert "_ensure_reasoning_item" in src
-    assert "_ensure_msg_item" in src
-    assert "_emit_token" in src
-    # message close + final_output keyed on _msg_idx / separate reasoning item
-    assert "output_index=_msg_idx" in src
+    """Reasoning is its own output item at index 0; the message opens lazily at index 1."""
+    events = _stream_events(
+        [
+            dict(new_text="hm", current_state="reasoning", completion_tokens=1),
+            dict(new_text="ok", completion_tokens=2),
+            dict(finish_reason="stop", finished=True, completion_tokens=2),
+        ]
+    )
+    added = [
+        (e["output_index"], e["item"]["type"])
+        for k, e in events
+        if k == "response.output_item.added"
+    ]
+    assert added == [(0, "reasoning"), (1, "message")]

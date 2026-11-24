@@ -34,10 +34,3 @@ def test_nonstream_extract_thinking_not_gated_on_enable_thinking():
         assert "if enable_thinking:" not in window, (
             f"thinking extraction still gated before {call!r}"
         )
-
-
-def test_streaming_routes_on_is_reasoning_alone():
-    src = inspect.getsource(A)
-    # the streaming reasoning routing drops the enable_thinking gate
-    assert "if enable_thinking and _is_reasoning and _token_text:" not in src
-    assert src.count("if _is_reasoning and _token_text:") >= 1

@@ -10,21 +10,66 @@ function_call items at end-of-stream.
 
 from __future__ import annotations
 
-import inspect
-
 from yunshu_engine.tool_call_streamer import ToolCallStreamer
 
 
-def test_responses_streaming_routes_text_through_tool_streamer():
+def _stream_events(outputs, *, tools=False):
+    import asyncio
+    import json
+
+    from yunshu_engine.request import RequestOutput
     from yunshu_gateway.routers import responses
 
-    src = inspect.getsource(responses)
-    # the streaming generator builds a ToolCallStreamer when tools are active
-    assert "_resp_tool_streamer = ToolCallStreamer(" in src
-    assert 'req.tools and req.tool_choice != "none"' in src
-    # text deltas are gated on the streamer's clean-text chunks, not raw tokens
-    assert "_resp_tool_streamer.process_token(token_text)" in src
-    assert "_resp_tool_streamer.flush()" in src
+    class _Engine:
+        _tokenizer = None
+        tokenizer = None
+
+        async def generate_stream(self, **kwargs):
+            for kw in outputs:
+                yield RequestOutput(request_id="t", prompt_tokens=3, **kw)
+
+    responses._record_metrics = lambda *a, **k: None
+    req = responses.ResponsesRequest(
+        model="m",
+        input="q",
+        stream=True,
+        tools=[{"type": "function", "name": "f", "parameters": {"type": "object"}}]
+        if tools
+        else None,
+    )
+
+    async def collect():
+        return [
+            c.decode() if isinstance(c, bytes) else c
+            async for c in responses._stream_response(
+                _Engine(), req, [], "resp-x", None
+            )
+        ]
+
+    events = []
+    for chunk in asyncio.run(collect()):
+        for block in chunk.split("\n\n"):
+            if block.startswith("event: "):
+                head, data = block.split("\ndata: ", 1)
+                events.append((head[7:], json.loads(data)))
+    return events
+
+
+def test_responses_streaming_routes_text_through_tool_streamer():
+    """Tool-call markup never reaches response.output_text.delta; the call is its own item."""
+    call = '<tool_call>{"name": "f", "arguments": {"x": 1}}</tool_call>'
+    events = _stream_events(
+        [
+            dict(new_text="Sure. <tool_", completion_tokens=1),
+            dict(new_text=call[len("<tool_") :], completion_tokens=2),
+            dict(finish_reason="stop", finished=True, completion_tokens=2),
+        ],
+        tools=True,
+    )
+    deltas = "".join(e["delta"] for k, e in events if k == "response.output_text.delta")
+    assert deltas == "Sure. "
+    types = [e["item"]["type"] for k, e in events if k == "response.output_item.added"]
+    assert "function_call" in types
 
 
 def test_tool_streamer_holds_back_markup_from_text():

@@ -1,41 +1,77 @@
 """Gateway SSE must emit a tool_call_start (id+name) for a single-shot tool_call.
 
-An earlier fix handled the STREAMER half of GLM streaming tool calls, but an adversarial
-self-review found the GATEWAY half still dropped them: for GLM-4.x the name is bare text so the
-streamer never emits a `tool_call_start`, producing a single complete `out.tool_call`. The chat
-SSE `out.tool_call` branch emitted only an arguments delta — with NO id and NO function.name —
-so an OpenAI-compatible streaming client (which keys the first delta per tool-call index on
-id+name) couldn't use the call and dropped it. That fix's test only checked the streamer level,
-so it passed while end-to-end SSE was still broken.
-
-Fix: track `tc_start_emitted`; in the `out.tool_call` branch, synthesize the start
-chunk (id+name) before the args delta when no start was emitted.
+For GLM-4.x the name is bare text, so the streamer never emits a `tool_call_start`, only one
+complete `tool_call`. The chat SSE must synthesize the start chunk (id + function.name) before the
+arguments delta: an OpenAI-compatible streaming client keys the first delta of a tool-call index
+on id + name and drops a call without them.
 """
 
 from __future__ import annotations
 
-import inspect
+import asyncio
+import json
+from types import SimpleNamespace
 
+from yunshu_engine.request import RequestOutput
 from yunshu_gateway.routers import chat
 
 
-def test_start_chunk_synthesized_for_single_shot_tool_call():
-    src = inspect.getsource(chat)
-    code = "\n".join(ln.split("#", 1)[0] for ln in src.splitlines())
-    # the tracker flag exists and is initialized
-    assert "tc_start_emitted = False" in code
-    # the out.tool_call branch synthesizes the start chunk when none was emitted
-    assert "if not tc_start_emitted:" in code
-    # it carries the complete call's id + name (not just arguments)
-    assert "tc_id=out.tool_call.id" in code
-    assert "tc_name=out.tool_call.name" in code
-    # the flag is set when a real tool_call_start IS emitted (so we don't double-send)
-    assert "tc_start_emitted = True" in code
+class _OneShotStreamer:
+    """Streams nothing until flush, then one complete call (no start event)."""
+
+    def __init__(self, *a, **k):
+        pass
+
+    def process_token(self, text):
+        return []
+
+    def flush(self):
+        call = SimpleNamespace(id="call_1", name="f", arguments='{"x": 1}')
+        return [
+            SimpleNamespace(
+                text="", tool_call_start=None, tool_call_args_delta=None, tool_call=call
+            )
+        ]
 
 
-def test_start_synthesis_precedes_args_in_source_order():
-    """The start chunk must be yielded BEFORE the args-delta in the out.tool_call branch."""
-    src = inspect.getsource(chat)
-    start_idx = src.index("if not tc_start_emitted:")
-    args_idx = src.index("if not tc_args_streamed:", start_idx)
-    assert start_idx < args_idx
+class _Engine:
+    _tokenizer = None
+
+    async def generate_stream(self, **kwargs):
+        yield RequestOutput(
+            request_id="t", new_text="x", prompt_tokens=1, completion_tokens=1
+        )
+        yield RequestOutput(
+            request_id="t",
+            finish_reason="stop",
+            finished=True,
+            prompt_tokens=1,
+            completion_tokens=1,
+        )
+
+
+def test_start_chunk_synthesized_before_args_for_single_shot_tool_call(monkeypatch):
+    monkeypatch.setattr(chat, "ToolCallStreamer", _OneShotStreamer)
+    monkeypatch.setattr(chat, "_record_metrics", lambda *a: None)
+    req = chat.ChatCompletionRequest(
+        model="m",
+        messages=[{"role": "user", "content": "q"}],
+        stream=True,
+        tools=[{"type": "function", "function": {"name": "f", "parameters": {}}}],
+    )
+
+    async def collect():
+        return [
+            c.decode()
+            async for c in chat._stream_vlm_response(_Engine(), [], req, "cid", None)
+        ]
+
+    deltas = []
+    for chunk in asyncio.run(collect()):
+        if chunk.startswith("data: {"):
+            for ch in json.loads(chunk[6:]).get("choices", []):
+                deltas.append(ch["delta"])
+    calls = [c for d in deltas for c in d.get("tool_calls", [])]
+    assert calls[0]["id"] == "call_1" and calls[0]["function"]["name"] == "f"
+    assert "arguments" not in calls[0]["function"] or not calls[0]["function"]["arguments"]
+    assert calls[1]["function"]["arguments"] == '{"x": 1}'

@@ -57,6 +57,7 @@ from ..streaming import (
     with_sse_keepalive,
 )
 from ..usage_shapes import openai_usage
+from ..wire.pipeline import OutputEvents
 from ..x_yunshu import apply_keep_alive
 
 logger = logging.getLogger(__name__)
@@ -2478,77 +2479,73 @@ async def _stream_vlm_response(
             vlm_reasoning_tok, \
             metrics_recorded
         first_chunk = True
-        vlm_cached_tok = 0
-        vlm_last_finish_reason = None
-        _vlm_streamed_text = ""  # track emitted text for stop-sequence correction
         tool_call_index = 0
         has_emitted_tool_call = False
         tc_args_streamed = False
         tc_start_emitted = False
 
-        def _tool_chunks(outputs):
+        def _tool_event_chunks(ev):
             nonlocal \
                 first_chunk, \
                 tool_call_index, \
                 has_emitted_tool_call, \
                 tc_args_streamed, \
                 tc_start_emitted
-            for out in outputs:
-                if out.text:
-                    yield format_openai_chunk(
-                        completion_id=completion_id,
-                        model=req.model,
-                        delta_content=out.text,
-                        include_role=first_chunk,
-                    )
-                    first_chunk = False
-                elif out.tool_call_start:
+            if ev.kind == "text":
+                yield format_openai_chunk(
+                    completion_id=completion_id,
+                    model=req.model,
+                    delta_content=ev.text,
+                    include_role=first_chunk,
+                )
+                first_chunk = False
+            elif ev.kind == "tool_start":
+                yield _format_tool_call_start_chunk(
+                    completion_id,
+                    req.model,
+                    tc_index=tool_call_index,
+                    tc_id=ev.tool.id,
+                    tc_name=ev.tool.name,
+                    include_role=first_chunk,
+                )
+                first_chunk = False
+                tc_args_streamed = False
+                tc_start_emitted = True
+            elif ev.kind == "tool_args":
+                yield _format_tool_call_args_delta_chunk(
+                    completion_id,
+                    req.model,
+                    tc_index=tool_call_index,
+                    args_delta=ev.text,
+                )
+                tc_args_streamed = True
+            elif ev.kind == "tool_call":
+                if not tc_start_emitted:
+                    # a single-shot call (GLM: the name is bare text, so the streamer never
+                    # emits a start): the client keys the first delta of a tool-call index on
+                    # id + name, so send them before the arguments
                     yield _format_tool_call_start_chunk(
                         completion_id,
                         req.model,
                         tc_index=tool_call_index,
-                        tc_id=out.tool_call_start.id,
-                        tc_name=out.tool_call_start.name,
+                        tc_id=ev.tool.id,
+                        tc_name=ev.tool.name,
                         include_role=first_chunk,
                     )
                     first_chunk = False
-                    tc_args_streamed = False
-                    tc_start_emitted = True
-                elif out.tool_call_args_delta:
-                    yield _format_tool_call_args_delta_chunk(
-                        completion_id,
-                        req.model,
-                        tc_index=tool_call_index,
-                        args_delta=out.tool_call_args_delta,
-                    )
-                    tc_args_streamed = True
-                elif out.tool_call:
-                    if not tc_start_emitted:
-                        # a single-shot call (GLM: the name is bare text, so the streamer never
-                        # emits a start): the client keys the first delta of a tool-call index on
-                        # id + name, so send them before the arguments
-                        yield _format_tool_call_start_chunk(
+                if not tc_args_streamed:
+                    args = (ev.tool.arguments or "").strip()
+                    if args:
+                        yield _format_tool_call_args_delta_chunk(
                             completion_id,
                             req.model,
                             tc_index=tool_call_index,
-                            tc_id=out.tool_call.id,
-                            tc_name=out.tool_call.name,
-                            include_role=first_chunk,
+                            args_delta=args,
                         )
-                        first_chunk = False
-                    if not tc_args_streamed:
-                        args = (out.tool_call.arguments or "").strip()
-                        if args:
-                            yield _format_tool_call_args_delta_chunk(
-                                completion_id,
-                                req.model,
-                                tc_index=tool_call_index,
-                                args_delta=args,
-                            )
-                    has_emitted_tool_call = True
-                    tool_call_index += 1
-                    tc_args_streamed = False
-                    tc_start_emitted = False
+                has_emitted_tool_call = True
+                tool_call_index += 1
+                tc_args_streamed = False
+                tc_start_emitted = False
 
         include_usage = (
             req.stream_options is not None and req.stream_options.include_usage
@@ -2595,148 +2592,96 @@ async def _stream_vlm_response(
             stream_kwargs["parallel_tool_calls"] = req.parallel_tool_calls
         if req.lora_adapter:
             stream_kwargs["lora_adapter"] = req.lora_adapter
+
+        def _sync_usage(st):
+            nonlocal vlm_prompt_tok, vlm_completion_tok, vlm_reasoning_tok
+            vlm_prompt_tok = st.prompt_tokens or vlm_prompt_tok
+            vlm_completion_tok = st.completion_tokens
+            vlm_reasoning_tok = st.reasoning_tokens or vlm_reasoning_tok
+            update_usage(
+                req,
+                vlm_prompt_tok,
+                vlm_completion_tok,
+                vlm_reasoning_tok,
+                st.cached_tokens,
+            )
+
+        def _refusal(message: str) -> Exception:
+            # an engine failure is an error event, never a clean "stop"
+            from yunshu_engine.memory_admission import memory_limit_error
+
+            return memory_limit_error(message) or EngineStreamError(message)
+
+        _tok = getattr(engine, "_tokenizer", None)
         async with contextlib.aclosing(
             engine.generate_stream(**stream_kwargs)
         ) as stream:
-            async for output in stream:
-                if getattr(output, "error", None):
-                    # an engine failure is an error event, never a clean "stop"
-                    from yunshu_engine.memory_admission import memory_limit_error
-
-                    refusal = memory_limit_error(str(output.error))
-                    if refusal is not None:
-                        raise refusal
-                    raise EngineStreamError(str(output.error))
-                if (
-                    hasattr(output, "completion_tokens")
-                    and output.completion_tokens is not None
-                    and output.completion_tokens > 0
-                ):
-                    vlm_completion_tok = output.completion_tokens
-                elif (
-                    hasattr(output, "token_text")
-                    and output.token_text
-                    and getattr(output, "current_state", None) != "reasoning"
-                ):
-                    # Only count non-reasoning tokens toward completion_tok
-                    vlm_completion_tok += 1
-                if hasattr(output, "reasoning_tokens") and output.reasoning_tokens:
-                    vlm_reasoning_tok = output.reasoning_tokens
-                if hasattr(output, "cached_tokens") and output.cached_tokens:
-                    vlm_cached_tok = max(vlm_cached_tok, output.cached_tokens)
-                if hasattr(output, "prompt_tokens") and output.prompt_tokens:
-                    vlm_prompt_tok = output.prompt_tokens
-                if output.finish_reason is not None:
-                    vlm_last_finish_reason = output.finish_reason
-                # Track emitted text for stop-sequence correction
-                update_usage(
-                    req,
-                    vlm_prompt_tok,
-                    vlm_completion_tok,
-                    vlm_reasoning_tok,
-                    vlm_cached_tok,
-                )
-                _vlm_token_text = output.token_text or ""
-                if (
-                    _vlm_token_text
-                    and getattr(output, "current_state", None) != "reasoning"
-                ):
-                    _vlm_streamed_text = _append_streamed_text(
-                        _vlm_streamed_text,
-                        _vlm_token_text,
-                        keep_all=json_schema is not None,
-                    )
-                # Detect stop-sequence overcount on final output
-                if (
-                    req.stop
-                    and vlm_last_finish_reason == "stop"
-                    and getattr(output, "finished", False)
-                ):
-                    for _seq in req.stop:
-                        if _seq and _seq in _vlm_streamed_text:
-                            _idx = _vlm_streamed_text.find(_seq)
-                            _vlm_streamed_text = _vlm_streamed_text[:_idx]
-                            _tok = getattr(engine, "_tokenizer", None)
-                            if _tok:
-                                try:
-                                    _correct_count = len(
-                                        _tok.encode(_vlm_streamed_text)
-                                    )
-                                    if _correct_count < vlm_completion_tok:
-                                        vlm_completion_tok = _correct_count
-                                except Exception:
-                                    pass
-                            break
-                # Route thinking content based on engine's current_state
-                _is_reasoning = getattr(output, "current_state", None) == "reasoning"
-                update_usage(
-                    req,
-                    vlm_prompt_tok,
-                    vlm_completion_tok,
-                    vlm_reasoning_tok,
-                    vlm_cached_tok,
-                )
-                _vlm_token_text = output.token_text or ""
-                _vlm_is_final = output.finish_reason is not None
-                _chunk_lp = (
-                    _format_chat_logprobs(
-                        output.logprobs,
-                        tokenizer=getattr(engine, "_tokenizer", None),
-                        top_logprobs=req.top_logprobs,
-                    )
-                    if req.logprobs and getattr(output, "logprobs", None)
-                    else None
-                )
-                if tool_streamer is not None and _chunk_lp:
-                    # The parser can buffer a token or emit several tool deltas.
-                    # Send its target report once, independently of those deltas.
+            events = OutputEvents(
+                stream,
+                tool_streamer=tool_streamer,
+                want_logprobs=bool(req.logprobs),
+                keep_all_text=json_schema is not None,
+                on_error=_refusal,
+                count_tokens=(lambda t: len(_tok.encode(t))) if _tok else None,
+                stop=req.stop,
+                on_output=_sync_usage,
+            )
+            async for ev in events:
+                if ev.kind in ("start", "token"):
+                    continue
+                if ev.kind == "logprobs":
                     yield format_openai_chunk(
                         completion_id=completion_id,
                         model=req.model,
                         delta_content="",
                         include_role=first_chunk,
-                        logprobs=_chunk_lp,
+                        logprobs=_format_chat_logprobs(
+                            ev.logprobs,
+                            tokenizer=_tok,
+                            top_logprobs=req.top_logprobs,
+                        ),
                     )
                     first_chunk = False
-                    _chunk_lp = None
-                    if not _vlm_token_text:
-                        continue
-                if _is_reasoning:
-                    if _vlm_token_text or not _vlm_is_final or _chunk_lp:
+                    continue
+                if ev.kind.startswith("tool_") or ev.via_tool:
+                    for chunk in _tool_event_chunks(ev):
+                        yield chunk
+                    continue
+                chunk_lp = (
+                    _format_chat_logprobs(
+                        ev.logprobs, tokenizer=_tok, top_logprobs=req.top_logprobs
+                    )
+                    if req.logprobs and ev.logprobs
+                    else None
+                )
+                if ev.kind == "reasoning":
+                    if ev.text or not ev.final or chunk_lp:
                         yield format_openai_chunk(
                             completion_id=completion_id,
                             model=req.model,
                             delta_content="",
-                            thinking_content=_vlm_token_text,
+                            thinking_content=ev.text,
                             finish_reason=None,
                             include_role=first_chunk,
-                            logprobs=_chunk_lp,
+                            logprobs=chunk_lp,
                         )
                         first_chunk = False
-                elif tool_streamer is not None and _vlm_token_text:
-                    for chunk in _tool_chunks(
-                        tool_streamer.process_token(_vlm_token_text)
-                    ):
-                        yield chunk
-                else:
-                    if _vlm_token_text or not _vlm_is_final or _chunk_lp:
-                        yield format_openai_chunk(
-                            completion_id=completion_id,
-                            model=req.model,
-                            delta_content=_vlm_token_text,
-                            finish_reason=None,  # intermediate: always None
-                            include_role=first_chunk,
-                            logprobs=_chunk_lp,
-                        )
-                        first_chunk = False
+                elif ev.text or not ev.final or chunk_lp:
+                    yield format_openai_chunk(
+                        completion_id=completion_id,
+                        model=req.model,
+                        delta_content=ev.text,
+                        finish_reason=None,  # intermediate: always None
+                        include_role=first_chunk,
+                        logprobs=chunk_lp,
+                    )
+                    first_chunk = False
+        st = events.state
+        _sync_usage(st)
+        vlm_cached_tok = st.cached_tokens
+        vlm_last_finish_reason = st.finish_reason
+        _vlm_streamed_text = st.text
 
-        if tool_streamer is not None:
-            for chunk in _tool_chunks(tool_streamer.flush()):
-                yield chunk
-
-        # Final chunk with finish_reason
-        # If no tokens were emitted (first_chunk is still True), this is also
-        # the first chunk and must include role=assistant per OpenAI spec.
         if json_schema is not None and vlm_last_finish_reason == "stop":
             validation_error = _vlm_json_output_error(_vlm_streamed_text, json_schema)
             if validation_error:

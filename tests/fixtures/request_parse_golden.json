@@ -1,0 +1,687 @@
+{
+ "anthropic/effort": {
+  "ignore_eos": false,
+  "logprobs": false,
+  "max_tokens": 10,
+  "messages": [
+   {
+    "content": "q",
+    "role": "user"
+   }
+  ],
+  "min_tokens": 0,
+  "model": "m",
+  "output_config": {
+   "effort": "high"
+  },
+  "priority": 0,
+  "spec_decode": false,
+  "stream": false,
+  "xtc_probability": 0.0,
+  "xtc_threshold": 0.0
+ },
+ "anthropic/minimal": {
+  "ignore_eos": false,
+  "logprobs": false,
+  "max_tokens": 10,
+  "messages": [
+   {
+    "content": "q",
+    "role": "user"
+   }
+  ],
+  "min_tokens": 0,
+  "model": "m",
+  "priority": 0,
+  "spec_decode": false,
+  "stream": false,
+  "xtc_probability": 0.0,
+  "xtc_threshold": 0.0
+ },
+ "anthropic/nulls": {
+  "ignore_eos": false,
+  "logprobs": false,
+  "max_tokens": 10,
+  "messages": [
+   {
+    "content": "q",
+    "role": "user"
+   }
+  ],
+  "min_tokens": 0,
+  "model": "m",
+  "priority": 0,
+  "spec_decode": false,
+  "stream": false,
+  "xtc_probability": 0.0,
+  "xtc_threshold": 0.0
+ },
+ "anthropic/sampling": {
+  "ignore_eos": false,
+  "logprobs": false,
+  "max_tokens": 10,
+  "messages": [
+   {
+    "content": "q",
+    "role": "user"
+   }
+  ],
+  "min_tokens": 0,
+  "model": "m",
+  "priority": 0,
+  "spec_decode": false,
+  "stop_sequences": [
+   "x"
+  ],
+  "stream": false,
+  "system": "s",
+  "temperature": 0.5,
+  "top_k": 20,
+  "xtc_probability": 0.0,
+  "xtc_threshold": 0.0
+ },
+ "anthropic/thinking": {
+  "ignore_eos": false,
+  "logprobs": false,
+  "max_tokens": 4000,
+  "messages": [
+   {
+    "content": "q",
+    "role": "user"
+   }
+  ],
+  "min_tokens": 0,
+  "model": "m",
+  "priority": 0,
+  "spec_decode": false,
+  "stream": false,
+  "thinking": {
+   "budget_tokens": 1024,
+   "type": "enabled"
+  },
+  "xtc_probability": 0.0,
+  "xtc_threshold": 0.0
+ },
+ "anthropic/tools": {
+  "ignore_eos": false,
+  "logprobs": false,
+  "max_tokens": 10,
+  "messages": [
+   {
+    "content": "q",
+    "role": "user"
+   }
+  ],
+  "min_tokens": 0,
+  "model": "m",
+  "priority": 0,
+  "spec_decode": false,
+  "stream": false,
+  "tool_choice": {
+   "name": "f",
+   "type": "tool"
+  },
+  "tools": [
+   {
+    "description": "d",
+    "input_schema": {
+     "type": "object"
+    },
+    "name": "f"
+   }
+  ],
+  "xtc_probability": 0.0,
+  "xtc_threshold": 0.0
+ },
+ "chat/effort": {
+  "ignore_eos": false,
+  "logprobs": false,
+  "max_tokens": 262144,
+  "messages": [
+   {
+    "content": "s",
+    "role": "system"
+   },
+   {
+    "content": "q",
+    "role": "user"
+   }
+  ],
+  "min_tokens": 0,
+  "model": "m",
+  "n": 1,
+  "parallel_tool_calls": true,
+  "priority": 0,
+  "reasoning_effort": "high",
+  "spec_decode": false,
+  "stream": false,
+  "top_n_sigma": 0.0,
+  "xtc_probability": 0.0,
+  "xtc_threshold": 0.0
+ },
+ "chat/minimal": {
+  "ignore_eos": false,
+  "logprobs": false,
+  "max_tokens": 262144,
+  "messages": [
+   {
+    "content": "s",
+    "role": "system"
+   },
+   {
+    "content": "q",
+    "role": "user"
+   }
+  ],
+  "min_tokens": 0,
+  "model": "m",
+  "n": 1,
+  "parallel_tool_calls": true,
+  "priority": 0,
+  "spec_decode": false,
+  "stream": false,
+  "top_n_sigma": 0.0,
+  "xtc_probability": 0.0,
+  "xtc_threshold": 0.0
+ },
+ "chat/nulls": {
+  "ignore_eos": false,
+  "logprobs": false,
+  "max_tokens": 262144,
+  "messages": [
+   {
+    "content": "s",
+    "role": "system"
+   },
+   {
+    "content": "q",
+    "role": "user"
+   }
+  ],
+  "min_tokens": 0,
+  "model": "m",
+  "n": 1,
+  "parallel_tool_calls": true,
+  "priority": 0,
+  "spec_decode": false,
+  "stream": false,
+  "top_n_sigma": 0.0,
+  "xtc_probability": 0.0,
+  "xtc_threshold": 0.0
+ },
+ "chat/sampling": {
+  "frequency_penalty": 0.1,
+  "ignore_eos": false,
+  "logprobs": false,
+  "max_completion_tokens": 50,
+  "max_tokens": 9,
+  "messages": [
+   {
+    "content": "s",
+    "role": "system"
+   },
+   {
+    "content": "q",
+    "role": "user"
+   }
+  ],
+  "min_tokens": 0,
+  "model": "m",
+  "n": 1,
+  "parallel_tool_calls": true,
+  "priority": 0,
+  "seed": 7,
+  "spec_decode": false,
+  "stream": false,
+  "temperature": 0.2,
+  "top_k": 40,
+  "top_n_sigma": 0.0,
+  "top_p": 0.9,
+  "xtc_probability": 0.0,
+  "xtc_threshold": 0.0
+ },
+ "chat/schema": {
+  "ignore_eos": false,
+  "logprobs": false,
+  "max_tokens": 262144,
+  "messages": [
+   {
+    "content": "s",
+    "role": "system"
+   },
+   {
+    "content": "q",
+    "role": "user"
+   }
+  ],
+  "min_tokens": 0,
+  "model": "m",
+  "n": 1,
+  "parallel_tool_calls": true,
+  "priority": 0,
+  "response_format": {
+   "json_schema": {
+    "name": "n",
+    "schema": {
+     "properties": {
+      "a": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "a"
+     ],
+     "type": "object"
+    }
+   },
+   "type": "json_schema"
+  },
+  "spec_decode": false,
+  "stream": false,
+  "top_n_sigma": 0.0,
+  "xtc_probability": 0.0,
+  "xtc_threshold": 0.0
+ },
+ "chat/stop_str": {
+  "ignore_eos": false,
+  "logprobs": false,
+  "max_tokens": 262144,
+  "messages": [
+   {
+    "content": "s",
+    "role": "system"
+   },
+   {
+    "content": "q",
+    "role": "user"
+   }
+  ],
+  "min_tokens": 0,
+  "model": "m",
+  "n": 1,
+  "parallel_tool_calls": true,
+  "priority": 0,
+  "spec_decode": false,
+  "stop": [
+   "END"
+  ],
+  "stream": false,
+  "top_n_sigma": 0.0,
+  "xtc_probability": 0.0,
+  "xtc_threshold": 0.0
+ },
+ "chat/stream_usage": {
+  "ignore_eos": false,
+  "logprobs": true,
+  "max_tokens": 262144,
+  "messages": [
+   {
+    "content": "s",
+    "role": "system"
+   },
+   {
+    "content": "q",
+    "role": "user"
+   }
+  ],
+  "min_tokens": 0,
+  "model": "m",
+  "n": 1,
+  "parallel_tool_calls": true,
+  "priority": 0,
+  "spec_decode": false,
+  "stream": true,
+  "stream_options": {
+   "continuous_usage_stats": false,
+   "include_usage": true
+  },
+  "top_logprobs": 3,
+  "top_n_sigma": 0.0,
+  "xtc_probability": 0.0,
+  "xtc_threshold": 0.0
+ },
+ "chat/template_kwargs": {
+  "chat_template_kwargs": {
+   "enable_thinking": false
+  },
+  "enable_thinking": false,
+  "ignore_eos": false,
+  "logprobs": false,
+  "max_tokens": 262144,
+  "messages": [
+   {
+    "content": "s",
+    "role": "system"
+   },
+   {
+    "content": "q",
+    "role": "user"
+   }
+  ],
+  "min_tokens": 0,
+  "model": "m",
+  "n": 1,
+  "parallel_tool_calls": true,
+  "priority": 0,
+  "spec_decode": false,
+  "stream": false,
+  "top_n_sigma": 0.0,
+  "xtc_probability": 0.0,
+  "xtc_threshold": 0.0
+ },
+ "chat/tools": {
+  "ignore_eos": false,
+  "logprobs": false,
+  "max_tokens": 262144,
+  "messages": [
+   {
+    "content": "s",
+    "role": "system"
+   },
+   {
+    "content": "q",
+    "role": "user"
+   }
+  ],
+  "min_tokens": 0,
+  "model": "m",
+  "n": 1,
+  "parallel_tool_calls": false,
+  "priority": 0,
+  "spec_decode": false,
+  "stream": false,
+  "tool_choice": {
+   "function": {
+    "name": "f"
+   },
+   "type": "function"
+  },
+  "tools": [
+   {
+    "function": {
+     "name": "f",
+     "parameters": {
+      "properties": {
+       "x": {
+        "type": "integer"
+       }
+      },
+      "type": "object"
+     }
+    },
+    "type": "function"
+   }
+  ],
+  "top_n_sigma": 0.0,
+  "xtc_probability": 0.0,
+  "xtc_threshold": 0.0
+ },
+ "completions/minimal": {
+  "echo": false,
+  "ignore_eos": false,
+  "logprobs": 0,
+  "max_tokens": 16,
+  "min_tokens": 0,
+  "model": "m",
+  "n": 1,
+  "priority": 0,
+  "prompt": "q",
+  "spec_decode": false,
+  "stream": false,
+  "top_n_sigma": 0.0,
+  "xtc_probability": 0.0,
+  "xtc_threshold": 0.0
+ },
+ "completions/nulls": {
+  "echo": false,
+  "ignore_eos": false,
+  "logprobs": 0,
+  "max_tokens": 16,
+  "min_tokens": 0,
+  "model": "m",
+  "n": 1,
+  "priority": 0,
+  "prompt": "q",
+  "spec_decode": false,
+  "stream": false,
+  "top_n_sigma": 0.0,
+  "xtc_probability": 0.0,
+  "xtc_threshold": 0.0
+ },
+ "completions/sampling": {
+  "echo": true,
+  "ignore_eos": false,
+  "logprobs": 2,
+  "max_tokens": 5,
+  "min_tokens": 0,
+  "model": "m",
+  "n": 2,
+  "priority": 0,
+  "prompt": "q",
+  "spec_decode": false,
+  "stop": [
+   "a",
+   "b"
+  ],
+  "stream": false,
+  "temperature": 0.0,
+  "top_n_sigma": 0.0,
+  "xtc_probability": 0.0,
+  "xtc_threshold": 0.0
+ },
+ "completions/token_prompt": {
+  "echo": false,
+  "ignore_eos": false,
+  "logprobs": 0,
+  "max_tokens": 16,
+  "min_tokens": 0,
+  "model": "m",
+  "n": 1,
+  "priority": 0,
+  "prompt": [
+   1,
+   2,
+   3
+  ],
+  "spec_decode": false,
+  "stream": false,
+  "top_n_sigma": 0.0,
+  "xtc_probability": 0.0,
+  "xtc_threshold": 0.0
+ },
+ "responses/items": {
+  "background": false,
+  "ignore_eos": false,
+  "input": [
+   {
+    "content": [
+     {
+      "text": "q",
+      "type": "input_text"
+     }
+    ],
+    "role": "user",
+    "type": "message"
+   }
+  ],
+  "instructions": "be brief",
+  "logprobs": false,
+  "max_output_tokens": 262144,
+  "min_tokens": 0,
+  "model": "m",
+  "n": 1,
+  "parallel_tool_calls": true,
+  "priority": 0,
+  "spec_decode": false,
+  "store": true,
+  "stream": false,
+  "top_n_sigma": 0.0,
+  "xtc_probability": 0.0,
+  "xtc_threshold": 0.0
+ },
+ "responses/minimal": {
+  "background": false,
+  "ignore_eos": false,
+  "input": "q",
+  "logprobs": false,
+  "max_output_tokens": 262144,
+  "min_tokens": 0,
+  "model": "m",
+  "n": 1,
+  "parallel_tool_calls": true,
+  "priority": 0,
+  "spec_decode": false,
+  "store": true,
+  "stream": false,
+  "top_n_sigma": 0.0,
+  "xtc_probability": 0.0,
+  "xtc_threshold": 0.0
+ },
+ "responses/nulls": {
+  "background": false,
+  "ignore_eos": false,
+  "input": "q",
+  "logprobs": false,
+  "max_output_tokens": 262144,
+  "min_tokens": 0,
+  "model": "m",
+  "n": 1,
+  "parallel_tool_calls": true,
+  "priority": 0,
+  "spec_decode": false,
+  "store": true,
+  "stream": false,
+  "top_n_sigma": 0.0,
+  "xtc_probability": 0.0,
+  "xtc_threshold": 0.0
+ },
+ "responses/reasoning": {
+  "background": false,
+  "ignore_eos": false,
+  "input": "q",
+  "logprobs": false,
+  "max_output_tokens": 262144,
+  "min_tokens": 0,
+  "model": "m",
+  "n": 1,
+  "parallel_tool_calls": true,
+  "priority": 0,
+  "reasoning": {
+   "effort": "low"
+  },
+  "reasoning_effort": "low",
+  "spec_decode": false,
+  "store": true,
+  "stream": false,
+  "top_n_sigma": 0.0,
+  "xtc_probability": 0.0,
+  "xtc_threshold": 0.0
+ },
+ "responses/sampling": {
+  "background": false,
+  "ignore_eos": false,
+  "input": "q",
+  "logprobs": false,
+  "max_output_tokens": 40,
+  "min_tokens": 0,
+  "model": "m",
+  "n": 1,
+  "parallel_tool_calls": true,
+  "priority": 0,
+  "seed": 3,
+  "spec_decode": false,
+  "store": true,
+  "stream": false,
+  "temperature": 0.3,
+  "top_n_sigma": 0.0,
+  "top_p": 0.8,
+  "xtc_probability": 0.0,
+  "xtc_threshold": 0.0
+ },
+ "responses/text_format": {
+  "background": false,
+  "ignore_eos": false,
+  "input": "q",
+  "logprobs": false,
+  "max_output_tokens": 262144,
+  "min_tokens": 0,
+  "model": "m",
+  "n": 1,
+  "parallel_tool_calls": true,
+  "priority": 0,
+  "response_format": {
+   "json_schema": {
+    "name": "n",
+    "schema": {
+     "properties": {
+      "a": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "a"
+     ],
+     "type": "object"
+    },
+    "strict": false
+   },
+   "type": "json_schema"
+  },
+  "spec_decode": false,
+  "store": true,
+  "stream": false,
+  "text": {
+   "format": {
+    "name": "n",
+    "schema": {
+     "properties": {
+      "a": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "a"
+     ],
+     "type": "object"
+    },
+    "type": "json_schema"
+   }
+  },
+  "top_n_sigma": 0.0,
+  "xtc_probability": 0.0,
+  "xtc_threshold": 0.0
+ },
+ "responses/tools": {
+  "background": false,
+  "ignore_eos": false,
+  "input": "q",
+  "logprobs": false,
+  "max_output_tokens": 262144,
+  "min_tokens": 0,
+  "model": "m",
+  "n": 1,
+  "parallel_tool_calls": false,
+  "priority": 0,
+  "spec_decode": false,
+  "store": true,
+  "stream": false,
+  "tool_choice": "required",
+  "tools": [
+   {
+    "name": "f",
+    "parameters": {
+     "properties": {
+      "x": {
+       "type": "integer"
+      }
+     },
+     "type": "object"
+    },
+    "type": "function"
+   }
+  ],
+  "top_n_sigma": 0.0,
+  "xtc_probability": 0.0,
+  "xtc_threshold": 0.0
+ }
+}
