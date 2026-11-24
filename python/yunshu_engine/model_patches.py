@@ -2,7 +2,7 @@
 
 Model families sometimes need runtime patches for:
 1. Tokenizer behavior (special token handling, chat template fixes)
-2. Attention optimization (Qwen 3.5 YARN/RoPE scaling)
+2. Attention optimization (Qwen 3.5 MTP head detection; YaRN / dual-chunk are not applied here, see arch/formats/model_patches)
 3. Cache format adjustments (DeepSeek MLA cache layout)
 
 These patches are applied at model load time and are reversible. The patch functions and the name hints that pick

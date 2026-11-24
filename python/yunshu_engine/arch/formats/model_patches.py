@@ -58,24 +58,11 @@ def _apply_qwen35_patches(model: Any, tokenizer: Any) -> list[str]:
     if config is None:
         return patches
 
-    # Patch 1: YARN RoPE scaling for extended context
-    rope_scaling = getattr(config, "rope_scaling", None)
-    if rope_scaling and isinstance(rope_scaling, dict):
-        scaling_type = rope_scaling.get("type") or rope_scaling.get("rope_type") or ""
-        if scaling_type.lower() in ("yarn", "longrope"):
-            model._yunshu_yarn_enabled = True
-            model._yunshu_yarn_params = rope_scaling
-            patches.append("qwen35_yarn_rope")
+    # YaRN / dual-chunk: NOT patched here. The flags this function used to set (``_yunshu_yarn_enabled``, ``_yunshu_dual_chunk``) were read
+    # by nothing, so claiming "qwen35_yarn_rope" applied was false. Real YaRN is the ctx1m line's work (harvest: archive/ctx1m-yarn,
+    # ``yarn_rope.py`` request-scoped rotary swap); until it exists no patch name says so.
 
-    # Patch 2: Dual chunk attention optimization
-    # Qwen 3.5 uses dual chunk attention for long sequences
-    max_position = getattr(config, "max_position_embeddings", 0)
-    if max_position > 32768:
-        model._yunshu_dual_chunk = True
-        model._yunshu_dual_chunk_threshold = 32768
-        patches.append("qwen35_dual_chunk")
-
-    # Patch 3: MTP (Multi-Token Prediction) head detection
+    # Patch 1: MTP (Multi-Token Prediction) head detection
     # Qwen 3.5 models may have MTP heads for speculative decoding
     if hasattr(model, "model") and hasattr(model.model, "layers"):
         num_layers = (
