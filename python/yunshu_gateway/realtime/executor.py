@@ -8,7 +8,7 @@ import logging
 logger = logging.getLogger(__name__)
 
 
-def _accepts_language(fn) -> bool:
+def accepts_language(fn) -> bool:
     try:
         params = inspect.signature(fn).parameters
     except (TypeError, ValueError):
@@ -18,7 +18,7 @@ def _accepts_language(fn) -> bool:
     )
 
 
-async def _run_on_mlx(fn, *args):
+async def run_on_mlx(fn, *args):
     """Run ``fn`` on the engine's single MLX executor thread (all MLX work is serialized
     there); where MLX is not installed there is nothing to serialize against."""
     try:

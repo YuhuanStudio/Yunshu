@@ -55,6 +55,22 @@ _VOICE_ALIASES = {
 }
 
 
+def speaker_names() -> list[str]:
+    """The Talker speakers every Omni checkpoint carries (lowercased, sorted)."""
+    return sorted(_OMNI_SPEAKERS)
+
+
+def voice_alias_names() -> list[str]:
+    """The OpenAI-style voice names that map onto a Talker speaker (sorted)."""
+    return sorted(_VOICE_ALIASES)
+
+
+def is_valid_speaker(value: str) -> bool:
+    """Whether ``value`` names a Talker speaker or one of its voice aliases (case-insensitive)."""
+    v = str(value).strip().lower()
+    return v in _OMNI_SPEAKERS or v in _VOICE_ALIASES
+
+
 def _resolve_speaker(
     requested: str | None,
     default: str,

@@ -109,7 +109,7 @@ def test_invalid_values_ignored(model_dir):
 
 def test_resolve_is_idempotent_and_reads_are_cached(model_dir, monkeypatch):
     d = model_dir(QWEN)
-    sd._CACHE.clear()
+    sd.CACHE.clear()
     reads = []
     orig = Path.read_text
     monkeypatch.setattr(

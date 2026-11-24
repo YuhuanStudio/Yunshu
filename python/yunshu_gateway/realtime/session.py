@@ -2657,7 +2657,7 @@ class RealtimeSession:
         if vad._silero_vad_enabled():
             # Silero's first call downloads/loads the model and every feed runs MLX evals:
             # both belong on the engine's single MLX thread, not on the event loop.
-            _silero_prob = await executor._run_on_mlx(
+            _silero_prob = await executor.run_on_mlx(
                 self._silero_speech_prob, audio_chunk
             )
         else:
@@ -2919,7 +2919,7 @@ class RealtimeSession:
                     if entry.is_loaded and hasattr(entry.engine, "transcribe"):
                         asr_found = True
                         _kw = {}
-                        if _tr.get("language") and executor._accepts_language(
+                        if _tr.get("language") and executor.accepts_language(
                             entry.engine.transcribe
                         ):
                             _kw["language"] = _tr["language"]

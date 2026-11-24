@@ -130,6 +130,11 @@ _KV_MODEL_TYPES = frozenset(
 _MODEL_TYPE_REMAP = engine_kind.MODEL_TYPE_REMAP
 
 
+def canonical_model_type(kind: str) -> str:
+    """``kind`` (a config ``model_type``, lowercased with ``_``) under the name mlx-lm loads it as."""
+    return _MODEL_TYPE_REMAP.get(kind, kind)
+
+
 def model_kind(model_type: ModelType, engine: Any = None) -> str:
     """A model's kind from its capabilities, never from a class name: "llm", "vlm", "omni", or the lower-cased
     ModelType name for the other modalities ("tts", "asr", "ocr", "image_gen", ...). A loaded text engine's own

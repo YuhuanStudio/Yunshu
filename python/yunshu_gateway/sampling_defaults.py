@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from yunshu_engine.sampling_defaults import (  # noqa: F401
-    _CACHE,
-    _GC_KEYS,
+    CACHE,
+    GC_KEYS,
     API_DEFAULTS,
     default_mode,
     defaults_by_mode,
@@ -102,7 +102,7 @@ def resolve_sampling(
     registry: EngineRegistry, req: Any, model: str | None = None
 ) -> None:
     """Fill every sampling field of a request model that the request left out (``None``)."""
-    fields = [f for f in _GC_KEYS if hasattr(req, f)]
+    fields = [f for f in GC_KEYS if hasattr(req, f)]
     values = {f: getattr(req, f) for f in fields}
     if all(v is not None for v in values.values()):
         _publish(

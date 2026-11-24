@@ -27,7 +27,7 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 # request field -> generation_config key
-_GC_KEYS = {
+GC_KEYS = {
     "temperature": "temperature",
     "top_p": "top_p",
     "top_k": "top_k",
@@ -57,7 +57,7 @@ _RANGES = {
     "frequency_penalty": (-2.0, 2.0),
 }
 
-_CACHE: dict[str, tuple[tuple[float, int], dict[str, float | int]]] = {}
+CACHE: dict[str, tuple[tuple[float, int], dict[str, float | int]]] = {}
 _LOCK = threading.Lock()
 
 
@@ -84,14 +84,14 @@ def read_generation_config(model_path: str | Path | None) -> dict[str, float | i
     ver = (st.st_mtime, st.st_size)
     key = str(fp)
     with _LOCK:
-        hit = _CACHE.get(key)
+        hit = CACHE.get(key)
         if hit is not None and hit[0] == ver:
             return dict(hit[1])
     out: dict[str, float | int] = {}
     try:
         g = json.loads(fp.read_text())
         if isinstance(g, dict):
-            for field, gk in _GC_KEYS.items():
+            for field, gk in GC_KEYS.items():
                 if gk in g:
                     v = _valid(field, g[gk])
                     if v is not None:
@@ -107,7 +107,7 @@ def read_generation_config(model_path: str | Path | None) -> dict[str, float | i
     except Exception:
         logger.warning("unreadable generation_config.json at %s", fp, exc_info=True)
     with _LOCK:
-        _CACHE[key] = (ver, out)
+        CACHE[key] = (ver, out)
     return dict(out)
 
 
@@ -244,7 +244,7 @@ def effective_defaults(
     m = mode or default_mode(model_path)
     rec = (prof or {}).get(m, {}) if prof else {}
     out: dict[str, dict[str, Any]] = {}
-    for f in _GC_KEYS:
+    for f in GC_KEYS:
         if f in rec:
             out[f] = {"value": rec[f], "source": "model_card"}
         elif f in gc:

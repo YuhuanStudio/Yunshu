@@ -189,6 +189,12 @@ def _available_from_vm_stat() -> int | None:
     return parse_vm_stat(out)
 
 
+def total_memory_bytes() -> int:
+    """Installed RAM in bytes (``hw.memsize``); 0 when it cannot be read."""
+    raw = _sysctl_bytes("hw.memsize", 8)
+    return int.from_bytes(raw, "little") if raw else 0
+
+
 def read_host() -> HostMemory | None:
     """Live host memory, or None when it cannot be read (callers then admit as before)."""
     try:

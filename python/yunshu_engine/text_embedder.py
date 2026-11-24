@@ -256,6 +256,10 @@ class TextEmbedder:
             pass
         return hidden
 
+    def hidden_size(self) -> int:
+        """The model's embedding width (raises when the checkpoint declares none)."""
+        return self._get_hidden_size()
+
     def _get_hidden_size(self) -> int:
         """Get the model's hidden dimension size."""
         if hasattr(self._model, "config"):

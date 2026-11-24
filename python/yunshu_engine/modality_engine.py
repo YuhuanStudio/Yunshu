@@ -58,6 +58,21 @@ class ModalityEngine(ActiveRequestMixin):
         self._executor = get_mlx_executor()
 
     @property
+    def is_running(self) -> bool:
+        """Whether ``start`` ran and ``stop`` has not."""
+        return bool(self._running)
+
+    @property
+    def is_embedding_only(self) -> bool:
+        """Whether this checkpoint only serves embeddings (read once from its files)."""
+        cached = self.__dict__.get("_embedding_only")
+        if not isinstance(cached, bool):
+            from .checkpoint_kind import is_embedding_checkpoint
+
+            cached = self._embedding_only = is_embedding_checkpoint(self._model_path)
+        return cached
+
+    @property
     def model_name(self) -> str:
         return self._model_path.rstrip("/").rsplit("/", 1)[-1]
 

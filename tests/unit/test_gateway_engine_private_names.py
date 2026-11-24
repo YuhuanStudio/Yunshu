@@ -33,8 +33,6 @@ KNOWN = {
         "import",
         "yunshu_engine.model_manager._MODEL_TYPE_REMAP",
     ),
-    ("sampling_defaults.py", "import", "yunshu_engine.sampling_defaults._CACHE"),
-    ("sampling_defaults.py", "import", "yunshu_engine.sampling_defaults._GC_KEYS"),
     ("model_guards.py", "attr", "engine._embedding_only"),
     ("registry.py", "attr", "engine._running"),
     ("routers/chat.py", "attr", "engine._format_prompt"),
@@ -42,8 +40,6 @@ KNOWN = {
     ("routers/responses.py", "attr", "engine._tokenizer"),
     ("routers/tokenize.py", "attr", "Engine._normalize_vlm_tool_calls"),
     ("routers/tokenize.py", "attr", "eng._template_messages"),
-    ("realtime/session.py", "attr", "executor._accepts_language"),
-    ("realtime/session.py", "attr", "executor._run_on_mlx"),
 }
 
 

@@ -3836,6 +3836,12 @@ class Engine(LoadMixin):
         return vlm_messages
 
     @staticmethod
+    def normalize_tool_calls(tool_calls: list) -> list:
+        """Tool-call argument JSON strings as dicts (what the chat template iterates); public form of
+        ``_normalize_vlm_tool_calls``."""
+        return Engine._normalize_vlm_tool_calls(tool_calls)
+
+    @staticmethod
     def _normalize_vlm_tool_calls(tool_calls: list) -> list:
         """Convert tool-call argument JSON strings to dicts so templates that
         iterate argument keys (GLM-4V etc.) don't raise on a string."""
@@ -4050,6 +4056,28 @@ class Engine(LoadMixin):
     def hf_model(self) -> Any:
         """The loaded language-model object (None before load)."""
         return getattr(self, "_model", None)
+
+    @property
+    def is_running(self) -> bool:
+        """Whether ``start`` ran and ``stop`` has not."""
+        return bool(self._running)
+
+    @property
+    def is_embedding_only(self) -> bool:
+        """Whether this checkpoint only serves embeddings (read once from its files)."""
+        cached = self.__dict__.get("_embedding_only")
+        if not isinstance(cached, bool):
+            from .checkpoint_kind import is_embedding_checkpoint
+
+            cached = self._embedding_only = is_embedding_checkpoint(self._model_path)
+        return cached
+
+    def count_prompt_tokens(self, messages: list[dict]) -> int:
+        """Tokens of ``messages`` rendered through the chat template (0 before the tokenizer loads)."""
+        tok = self.tokenizer
+        if tok is None:
+            return 0
+        return len(tok.encode(self._format_prompt(messages)))
 
     def template_messages(self, messages: list[dict]) -> list[dict]:
         """Public form of ``_template_messages`` (routers must not read the private one)."""
