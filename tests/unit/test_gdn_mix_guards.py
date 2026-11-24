@@ -6,6 +6,7 @@ row counts listed in their parametrize decorators. A threshold that moves outsid
 certification covers it; ``reorder`` width 1 is certified with the general kernel by test_gdn_tree_order (widths 1..8)."""
 
 import ast
+import contextlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -37,6 +38,20 @@ def _parametrized(test_file: str, arg: str) -> list[int]:
     raise AssertionError(f"{arg} not parametrized in {test_file}")
 
 
+def _module_constants(path) -> dict:
+    """Module-level literal assignments by value (formatting of the source does not matter)."""
+    out = {}
+    for node in ast.parse(path.read_text()).body:
+        if (
+            isinstance(node, ast.Assign)
+            and len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name)
+        ):
+            with contextlib.suppress(ValueError):
+                out[node.targets[0].id] = ast.literal_eval(node.value)
+    return out
+
+
 def test_the_fused_conv_threshold_is_the_certified_minimum():
     eligible = _served_source("conv_eligible", SPLIT)
     body = _served_source("SplitPrefillGDN", SPLIT)
@@ -46,8 +61,8 @@ def test_the_fused_conv_threshold_is_the_certified_minimum():
         and "inputs.dtype == mx.bfloat16" in eligible
         and "update_window(0, mixed_qkv[:, S - 3:], 3)" in body
     )
-    consts = SPLIT.read_text()
-    assert "CONV_MIN_ROWS = 3" in consts and "CONV_KERNEL = 4" in consts
+    consts = _module_constants(SPLIT)
+    assert consts["CONV_MIN_ROWS"] == 3 and consts["CONV_KERNEL"] == 4
     rows = _parametrized("test_gdn_conv_fused.py", "rows")
     assert min(rows) == 3 and {3, 4, 5, 64, 2048} <= set(rows)
 
@@ -55,7 +70,7 @@ def test_the_fused_conv_threshold_is_the_certified_minimum():
 def test_the_fused_norm_guard_is_the_certified_head_dim():
     src = _served_source("normalize_qk", SPLIT)
     assert "q.shape[-1] == k.shape[-1] == NORM_HEAD_DIM" in src
-    assert "NORM_HEAD_DIM = 128" in SPLIT.read_text()
+    assert _module_constants(SPLIT)["NORM_HEAD_DIM"] == 128
     tokens = _parametrized("test_coldfuse_norm_scale.py", "tokens")
     assert {1, 128, 2048} <= set(tokens)
 
@@ -66,7 +81,10 @@ def test_the_owned_body_routes_to_the_fused_kernels():
     assert "gdn_prefill.fused_conv_silu(state, mixed_qkv, self.conv1d.weight)" in body
     assert "return super().__call__(inputs, mask=mask, cache=cache, **kwargs)" in body
     norm = _served_source("normalize_qk", SPLIT)
-    assert "fused_norm_scale(q, inverse=True)" in norm and "fused_norm_scale(k, inverse=False)" in norm
+    assert (
+        "fused_norm_scale(q, inverse=True)" in norm
+        and "fused_norm_scale(k, inverse=False)" in norm
+    )
     assert "return self._normalize_qk(q, k)" in norm
     for name in ("fused_conv_silu", "fused_norm_scale"):
         assert "mx.fast.metal_kernel(" in _served_source(name), name
