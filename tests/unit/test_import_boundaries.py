@@ -111,7 +111,6 @@ ENGINE_TO_GATEWAY: dict[str, list[str]] = {
 # gateway -> cli: shrinks to zero as GA9 lands.
 GATEWAY_TO_CLI: dict[str, list[str]] = {
     "yunshu_gateway.log_ring": ["yunshu_cli"],
-    "yunshu_gateway.routers.admin_models": ["yunshu_cli"],
     "yunshu_gateway.routers.admin_settings": ["yunshu_cli"],
     "yunshu_gateway.routers.yunshu": ["yunshu_cli"],
 }
@@ -198,7 +197,6 @@ def test_the_probe_sees_a_lazy_import_inside_a_function(tmp_path) -> None:
 # survives (log_ring scrubs inside a guard) is not a break and is not listed.
 GATEWAY_ROUTES_NEEDING_CLI: dict[str, list[str]] = {
     "/v1/yunshu/bundle": ["yunshu_cli"],  # yunshu_cli.bundle.build
-    "/v1/yunshu/models/local": ["yunshu_cli"],  # yunshu_cli.model.scan_models_dir / scan_hf_cache
 }
 
 ROUTE_PROBE = r"""
