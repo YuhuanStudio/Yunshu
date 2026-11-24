@@ -4,31 +4,31 @@ import mlx.core as mx
 import numpy as np
 import pytest
 
-from yunshu_engine.image_engine import VAE, VAEDecoder, VAEEncoder, _cosine_ramp
+from yunshu_engine.zimage_vae import VAE, VAEDecoder, VAEEncoder, cosine_ramp
 
 
 class TestCosineRamp:
     def test_ramp_shape(self):
-        ramp = _cosine_ramp(8)
+        ramp = cosine_ramp(8)
         assert ramp.shape == (8,)
 
     def test_ramp_monotonic(self):
-        ramp = _cosine_ramp(16)
+        ramp = cosine_ramp(16)
         # Should be monotonically increasing from ~0 to ~1
         for i in range(1, len(ramp)):
             assert ramp[i] >= ramp[i - 1] - 1e-6
 
     def test_ramp_bounds(self):
-        ramp = _cosine_ramp(32)
+        ramp = cosine_ramp(32)
         assert ramp[0] < 0.05  # Starts near 0
         assert ramp[-1] > 0.95  # Ends near 1
 
     def test_ramp_empty(self):
-        ramp = _cosine_ramp(0)
+        ramp = cosine_ramp(0)
         assert len(ramp) == 0
 
     def test_ramp_single(self):
-        ramp = _cosine_ramp(1)
+        ramp = cosine_ramp(1)
         assert len(ramp) == 1
         assert 0.0 <= ramp[0] <= 1.0
 

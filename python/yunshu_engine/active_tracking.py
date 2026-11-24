@@ -29,35 +29,27 @@ import threading
 
 class ActiveRequestMixin:
     """Mix in to give an engine a thread-safe in-flight request counter and the
-    ``has_active_requests()`` the ModelManager probes. State is created lazily so
-    no ``__init__`` cooperation is required from the engine."""
+    ``has_active_requests()`` the ModelManager probes. The state is created in
+    ``__new__`` so it exists however the instance was built (``__init__`` need not
+    cooperate, ``Cls.__new__(Cls)`` in a test is fine)."""
 
-    def _ensure_active_state(self) -> None:
-        # Double-checked lazy init. The first-time race is benign (two threads may
-        # both create the lock); guard with a module-level lock to be exact.
-        if not hasattr(self, "_active_count"):
-            with _INIT_LOCK:
-                if not hasattr(self, "_active_count"):
-                    self._active_lock = threading.Lock()
-                    self._active_count = 0
+    def __new__(cls, *args, **kwargs):
+        self = super().__new__(cls)
+        self._active_lock = threading.Lock()
+        self._active_count = 0
+        return self
 
     def has_active_requests(self) -> bool:
-        self._ensure_active_state()
         with self._active_lock:
             return self._active_count > 0
 
     def _active_inc(self) -> None:
-        self._ensure_active_state()
         with self._active_lock:
             self._active_count += 1
 
     def _active_dec(self) -> None:
-        self._ensure_active_state()
         with self._active_lock:
             self._active_count = max(0, self._active_count - 1)
-
-
-_INIT_LOCK = threading.Lock()
 
 
 def tracks_active(method):

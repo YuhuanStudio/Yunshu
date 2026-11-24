@@ -4,6 +4,7 @@ namespaces its states, and the doctor line."""
 from __future__ import annotations
 
 import importlib
+import shutil
 from pathlib import Path
 
 from yunshu_engine import paths
@@ -45,7 +46,7 @@ def _free_gib(monkeypatch, gib):
 
     usage = collections.namedtuple("usage", "total used free")
     monkeypatch.setattr(
-        doctor.shutil, "disk_usage", lambda _p: usage(1 << 50, 0, int(gib * 1024**3))
+        shutil, "disk_usage", lambda _p: usage(1 << 50, 0, int(gib * 1024**3))
     )
 
 

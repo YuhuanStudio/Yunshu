@@ -167,22 +167,16 @@ def test_launch_dry_run_prints_the_config(monkeypatch):
 
     from yunshu_cli.integrations import launch_app
 
-    class Resp:
-        def __init__(self, data, status=200):
-            self._d, self.status_code = data, status
-
-        def json(self):
-            return self._d
-
-        def raise_for_status(self):
-            pass
-
-    def fake_get(url, **kw):
+    def fake_get(method, url, **kw):
         if url.endswith("/health"):
-            return Resp({"status": "ok"})
-        return Resp({"data": [ITEM]})
+            return httpx.Response(
+                200, json={"status": "ok"}, request=httpx.Request(method, url)
+            )
+        return httpx.Response(
+            200, json={"data": [ITEM]}, request=httpx.Request(method, url)
+        )
 
-    monkeypatch.setattr(httpx, "get", fake_get)
+    monkeypatch.setattr(httpx, "get", lambda url, **kw: fake_get("GET", url, **kw))
     runner = CliRunner()
     for tool, needle in (
         ("claude", "CLAUDE_CODE_MAX_CONTEXT_TOKENS=262144"),

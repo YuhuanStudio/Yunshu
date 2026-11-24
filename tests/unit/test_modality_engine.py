@@ -1,0 +1,141 @@
+"""ModalityEngine: every non-LLM engine shares one start/stop that releases memory."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+
+import pytest
+
+from yunshu_engine import mlx_executor
+from yunshu_engine.gemma_embedding_engine import GemmaEmbeddingEngine
+from yunshu_engine.image_engine import ImageGenEngine
+from yunshu_engine.modality_engine import ModalityEngine
+from yunshu_engine.ocr_engine import OCREngine
+from yunshu_engine.scoring_engine import TextScoringEngine
+from yunshu_engine.vl_embedding_engine import VLEmbeddingEngine
+
+
+@pytest.fixture
+def cache_clears(monkeypatch):
+    calls = []
+    monkeypatch.setattr(mlx_executor, "sync_and_clear_cache", lambda: calls.append(1))
+    return calls
+
+
+class _Fake(ModalityEngine):
+    def __init__(self, fail=False):
+        super().__init__("/models/fake/")
+        self.model = None
+        self.fail = fail
+        self.releases = 0
+
+    @property
+    def is_loaded(self):
+        return self.model is not None
+
+    def _load_sync(self):
+        self.model = object()
+        if self.fail:
+            raise RuntimeError("weights missing")
+
+    def _release(self):
+        self.releases += 1
+        self.model = None
+
+
+def test_start_loads_once_and_stop_releases_then_clears_the_cache(cache_clears):
+    async def go():
+        e = _Fake()
+        await e.start()
+        await e.start()
+        assert e.is_loaded and e._running and e.model_name == "fake"
+        await e.stop()
+        await e.stop()  # idempotent
+        return e
+
+    e = asyncio.run(go())
+    assert not e.is_loaded and e.releases == 1 and len(cache_clears) == 1
+
+
+def test_failed_load_releases_the_partial_load(cache_clears):
+    e = _Fake(fail=True)
+    with pytest.raises(RuntimeError, match="weights missing"):
+        asyncio.run(e.start())
+    assert not e.is_loaded and not e._running and e.releases == 1
+    assert len(cache_clears) == 1
+
+
+def test_active_state_exists_however_the_engine_was_built():
+    bare = _Fake.__new__(_Fake)
+    assert bare.has_active_requests() is False
+    bare._active_inc()
+    assert bare.has_active_requests() is True
+    assert _Fake().has_active_requests() is False  # no shared counter between instances
+
+
+def _scoring(tmp_path):
+    (tmp_path / "config.json").write_text(
+        json.dumps({"model_type": "qwen3", "architectures": ["Qwen3ForCausalLM"]})
+    )
+    return TextScoringEngine(str(tmp_path))
+
+
+ENGINES = {
+    "image": (lambda p: ImageGenEngine("/m/z"), "_transformer"),
+    "vl_embedding": (lambda p: VLEmbeddingEngine("/m/vl"), "_model"),
+    "gemma": (lambda p: GemmaEmbeddingEngine("/m/g"), "_gemma"),
+    "scoring": (_scoring, "_model"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(ENGINES))
+def test_stop_releases_resident_state_on_every_engine(name, tmp_path, cache_clears):
+    make, attr = ENGINES[name]
+    eng = make(tmp_path)
+    setattr(eng, attr, object())
+    eng._running = True
+    assert eng.is_loaded
+    asyncio.run(eng.stop())
+    assert not eng.is_loaded
+    assert getattr(eng, attr) is None
+    assert len(cache_clears) == 1, "stop() must return the Metal buffer pool"
+
+
+def test_audio_engines_use_the_shared_lifecycle(cache_clears):
+    from yunshu_engine.asr_engine import ASREngine
+    from yunshu_engine.tts_engine import TTSEngine
+
+    for cls in (TTSEngine, ASREngine):
+        eng = cls("/m/x")
+        assert isinstance(eng, ModalityEngine)
+        eng._model = object()
+        eng._running = True
+        asyncio.run(eng.stop())
+        assert not eng.is_loaded
+    assert len(cache_clears) == 2
+
+
+def test_ocr_stop_releases_an_owned_engine_and_keeps_a_shared_one(cache_clears):
+    class _Vlm:
+        is_loaded = True
+        _model = object()
+
+        def __init__(self):
+            self.stopped = False
+
+        async def stop(self):
+            self.stopped = True
+
+    shared = _Vlm()
+    eng = OCREngine("/m/ocr", shared_vlm=shared)
+    asyncio.run(eng.start())
+    assert eng.is_loaded
+    asyncio.run(eng.stop())
+    assert not shared.stopped and not eng.is_loaded and len(cache_clears) == 1
+
+    owned = _Vlm()
+    eng2 = OCREngine("/m/ocr")
+    eng2._vlm, eng2._owns_vlm, eng2._running = owned, True, True
+    asyncio.run(eng2.stop())
+    assert owned.stopped and len(cache_clears) == 2

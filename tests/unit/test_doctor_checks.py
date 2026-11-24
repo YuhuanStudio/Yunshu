@@ -8,6 +8,7 @@ import json
 from yunshu_cli import cache as cache_cli
 
 doctor = importlib.import_module("yunshu_cli.doctor")
+doctor_system = importlib.import_module("yunshu_cli.doctor.system")
 
 
 def _by_name(checks):
@@ -35,8 +36,8 @@ def test_version_guard_ok_and_missing_packages_are_not_version_failures():
 
 
 def test_minimums_come_from_the_dependency_metadata():
-    mins = doctor.min_versions()
-    assert set(mins) <= set(doctor.CHECKED_PACKAGES)
+    mins = doctor_system.min_versions()
+    assert set(mins) <= set(doctor_system.CHECKED_PACKAGES)
     assert {"mlx", "mlx-lm", "llguidance", "transformers"} <= set(mins)
     assert tuple(map(int, mins["mlx-lm"].split("."))) >= (0, 32, 0)
 
@@ -59,7 +60,7 @@ def test_fallback_minimums_mirror_pyproject():
         for spec in r.specifier:
             if spec.operator == ">=":
                 floors[r.name] = spec.version
-    for name, minimum in doctor.MIN_VERSIONS.items():
+    for name, minimum in doctor_system.MIN_VERSIONS.items():
         assert floors[name] == minimum, name
 
 

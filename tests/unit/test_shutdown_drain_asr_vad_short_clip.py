@@ -24,9 +24,9 @@ def test_shutdown_polls_live_counter():
 
 
 def test_vad_energy_fallback_in_source():
-    from yunshu_engine import audio_engine
+    from yunshu_engine import asr_engine
 
-    src = inspect.getsource(audio_engine.ASREngine.transcribe)
+    src = inspect.getsource(asr_engine.ASREngine.transcribe)
     assert "vad_result.energy > self._vad.threshold" in src
 
 

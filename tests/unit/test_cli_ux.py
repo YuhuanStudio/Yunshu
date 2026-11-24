@@ -8,6 +8,7 @@ import pytest
 from typer.testing import CliRunner
 
 from yunshu_cli import app
+from yunshu_engine import model_discovery as discovery
 from yunshu_engine import settings
 
 runner = CliRunner()
@@ -21,8 +22,8 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.delenv("YUNSHU_MODELS_DIR", raising=False)
     monkeypatch.delenv("YUNSHU_MODEL", raising=False)
     monkeypatch.delenv("YUNSHU_GATEWAY_URL", raising=False)
-    monkeypatch.setattr(model, "scan_hf_cache", lambda: [])
-    monkeypatch.setattr(model, "_detect_model_type", lambda p: "LLM")
+    monkeypatch.setattr(discovery, "scan_hf_cache", lambda: [])
+    monkeypatch.setattr(discovery, "model_type_name", lambda p: "LLM")
     yield
     settings.clear_overrides()
 
@@ -277,7 +278,7 @@ def test_doctor_no_metal_with_downloaded_model(tmp_path, monkeypatch):
     monkeypatch.setattr(doctor, "check_platform", lambda: [])
     monkeypatch.setattr(doctor, "check_mlx", lambda: pytest.fail("Metal probe ran"))
     monkeypatch.setattr(
-        model, "_detect_model_type", lambda p: pytest.fail("model type probe ran")
+        discovery, "model_type_name", lambda p: pytest.fail("model type probe ran")
     )
     r = runner.invoke(
         app, ["--json", "doctor", "--no-metal", "-m", str(p), "--port", "18999"]

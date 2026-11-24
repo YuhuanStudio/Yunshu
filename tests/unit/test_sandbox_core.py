@@ -9,7 +9,8 @@ import pytest
 
 from yunshu_engine.paths import private_media_path, private_media_paths
 from yunshu_gateway.sandbox import containers as cont
-from yunshu_gateway.sandbox.executor import CodeExecutor, ExecResult, model_text
+from yunshu_gateway.sandbox.executor import CodeExecutor
+from yunshu_gateway.sandbox.result import ExecResult, model_text
 from yunshu_gateway.sandbox.srt import (
     DENY_READ_ROOTS,
     PRIVATE_RANGES,

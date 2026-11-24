@@ -34,6 +34,8 @@ from typing import Any
 
 import httpx
 
+from yunshu_common.stats import LOCAL_HOSTS, finite_number, percentile
+
 from .store import HistoryStore
 
 logger = logging.getLogger(__name__)
@@ -64,31 +66,15 @@ FIELDS = (
     "die_c",
 )
 GIB = 1024**3
-LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]"}
-
-
-def percentile(values: list[float], q: float) -> float | None:
-    if not values:
-        return None
-    v = sorted(values)
-    k = (len(v) - 1) * q
-    lo, hi = math.floor(k), math.ceil(k)
-    return v[lo] + (v[hi] - v[lo]) * (k - lo)
-
-
-def _num(v: Any) -> float | None:
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
-        return None
-    return float(v)
 
 
 def memory_gib(memory: dict, name: str) -> float | None:
     """Binary GB of ``active`` / ``cache`` / ``peak`` from /status: exact bytes when the engine
     sends them, else its decimal ``*_gb`` converted once."""
-    b = _num(memory.get(f"{name}_bytes"))
+    b = finite_number(memory.get(f"{name}_bytes"))
     if b is not None:
         return round(b / GIB, 3)
-    g = _num(memory.get(f"{name}_gb"))
+    g = finite_number(memory.get(f"{name}_gb"))
     return None if g is None else round(g * 1e9 / GIB, 3)
 
 
@@ -99,23 +85,23 @@ def row_from_status(status: dict, window: list[dict]) -> dict[str, float | None]
     row["active_gb"] = memory_gib(memory, "active")
     row["cache_gb"] = memory_gib(memory, "cache")
     row["peak_gb"] = memory_gib(memory, "peak")
-    row["pressure"] = _num(memory.get("pressure"))
+    row["pressure"] = finite_number(memory.get("pressure"))
     reqs = status.get("requests") or {}
-    row["requests_active"] = _num(reqs.get("active"))
-    row["queued"] = _num(reqs.get("queued"))
+    row["requests_active"] = finite_number(reqs.get("active"))
+    row["queued"] = finite_number(reqs.get("queued"))
     items = reqs.get("items") or []
-    live = _num((status.get("throughput") or {}).get("live_decode_tps"))
+    live = finite_number((status.get("throughput") or {}).get("live_decode_tps"))
     decode = [
         v
         for i in items
         if i.get("phase") == "decode"
-        and (v := _num(i.get("tokens_per_second"))) is not None
+        and (v := finite_number(i.get("tokens_per_second"))) is not None
     ]
     prefill = [
         v
         for i in items
         if i.get("phase") == "prefill"
-        and (v := _num(i.get("tokens_per_second"))) is not None
+        and (v := finite_number(i.get("tokens_per_second"))) is not None
     ]
     # One rule for idle: while the engine answers, the aggregate rate is 0 when nothing is decoding
     # (or prefilling), a measurement, never "unknown". A gap means the engine did not answer.
@@ -123,18 +109,18 @@ def row_from_status(status: dict, window: list[dict]) -> dict[str, float | None]
         live if live is not None else (round(sum(decode), 1) if decode else 0.0)
     )
     row["prefill_tps"] = round(sum(prefill), 1) if prefill else 0.0
-    ttfts = [t for e in window if (t := _num(e.get("ttft_ms"))) is not None]
+    ttfts = [t for e in window if (t := finite_number(e.get("ttft_ms"))) is not None]
     row["ttft_p50_ms"] = percentile(ttfts, 0.5)
     row["ttft_p95_ms"] = percentile(ttfts, 0.95)
     if window:
         row["prompt_tokens_per_s"] = round(
-            sum(_num(e.get("prompt_tokens")) or 0 for e in window) / 60, 2
+            sum(finite_number(e.get("prompt_tokens")) or 0 for e in window) / 60, 2
         )
         row["completion_tokens_per_s"] = round(
-            sum(_num(e.get("completion_tokens")) or 0 for e in window) / 60, 2
+            sum(finite_number(e.get("completion_tokens")) or 0 for e in window) / 60, 2
         )
         row["cached_tokens_per_s"] = round(
-            sum(_num(e.get("cached_tokens")) or 0 for e in window) / 60, 2
+            sum(finite_number(e.get("cached_tokens")) or 0 for e in window) / 60, 2
         )
     return row
 
@@ -147,11 +133,11 @@ def telemetry_fields(host: dict) -> dict[str, float | None]:
         t.get("temperature") or {},
     )
     return {
-        "gpu_w": _num(watts.get("gpu")),
-        "package_w": _num(watts.get("package")),
-        "gpu_mhz": _num(gpu.get("frequency_mhz")),
-        "gpu_active": _num(gpu.get("active_ratio")),
-        "die_c": _num(temp.get("die_max_c")),
+        "gpu_w": finite_number(watts.get("gpu")),
+        "package_w": finite_number(watts.get("package")),
+        "gpu_mhz": finite_number(gpu.get("frequency_mhz")),
+        "gpu_active": finite_number(gpu.get("active_ratio")),
+        "die_c": finite_number(temp.get("die_max_c")),
     }
 
 
@@ -302,7 +288,7 @@ class Poller:
             )
 
     def _reachable(self, now: float, status: dict) -> None:
-        uptime = _num(status.get("uptime_s"))
+        uptime = finite_number(status.get("uptime_s"))
         pid = status.get("pid") if isinstance(status.get("pid"), int) else None
         restarted = (
             self._uptime is not None
@@ -486,7 +472,7 @@ class DeploymentWatch:
         completed = [
             r
             for r in requests
-            if _num(r.get("status")) is not None and not r.get("cancelled")
+            if finite_number(r.get("status")) is not None and not r.get("cancelled")
         ]
         rate = (
             sum(r["status"] >= 400 for r in completed) / len(completed)

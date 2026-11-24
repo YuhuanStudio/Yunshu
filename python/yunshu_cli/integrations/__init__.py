@@ -22,6 +22,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
+from .._client import Gateway
 from .._output import auth_headers
 from .agent_config import (
     ModelInfo,
@@ -390,27 +391,6 @@ INTEGRATIONS: dict[str, Integration] = {
 }
 
 
-def _resolve_model(url: str) -> str | None:
-    import httpx
-
-    try:
-        resp = httpx.get(f"{url}/v1/models", headers=auth_headers(), timeout=5)
-        if resp.status_code == 200:
-            models = resp.json().get("data", [])
-            for m in models:
-                mid = m.get("id", "")
-                if any(
-                    k in mid.lower()
-                    for k in ("qwen", "llama", "gemma", "mistral", "phi", "deepseek")
-                ):
-                    return mid
-            if models:
-                return models[0].get("id")
-    except Exception:
-        logger.debug("failed to resolve model from server", exc_info=True)
-    return None
-
-
 def _fetch_info(url: str, model: str) -> ModelInfo:
     """The served model's facts (window, output limit, effort levels, vision, web search)."""
     import httpx
@@ -534,7 +514,7 @@ def launch_tool(
         raise typer.Exit(1) from None
 
     # Resolve model
-    resolved_model = model or _resolve_model(url)
+    resolved_model = model or Gateway(url).default_model()
     if not resolved_model:
         console.print("[red]No model available.[/]")
         raise typer.Exit(1)

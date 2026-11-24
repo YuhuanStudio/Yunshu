@@ -112,7 +112,13 @@ def parse_allowlist(value: str | None) -> list[str]:
 
 
 def host_allowed(host: str, patterns: list[str]) -> bool:
-    """Is ``host`` (a name or ``*.name`` pattern, optional ``:port``) covered by one of ``patterns``?"""
+    """Is ``host`` (a name or ``*.name`` pattern, optional ``:port``) covered by one of ``patterns``?
+
+    The sandbox network allowlist uses srt's own syntax: an exact name, or ``*.name`` for subdomains,
+    each optionally pinned to a port. That differs on purpose from ``netguard.domain_matches`` (Anthropic
+    web_fetch domain filters): there a bare ``example.com`` already covers its subdomains, no
+    wildcard or port exists, and an entry with a path matches by host only.
+    """
     h = host.strip().lower()
     if not h:
         return False

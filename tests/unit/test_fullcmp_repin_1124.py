@@ -69,7 +69,7 @@ def test_the_splash_171_per_request_line_is_matched_by_its_acceptance_evidence()
     line = "05:45:39 Done \u00b7 request 1 \u00b7 input 15 \u00b7 cached 0 \u00b7 output 10 \u00b7 TTFT 0.0s \u00b7 119.8 tok/s \u00b7 4.5 tok/cycle"
     m = re.search(pat, line)
     assert m and m.group("tpc") == "4.5" and m.group("prompt") == "15"
-    assert re.search(fem.ADD["splash-1.5.0"][0]["pattern_or_path"], line.replace("request 1 \u00b7 ", "")) 
+    assert re.search(fem.ADD["splash-1.5.0"][0]["pattern_or_path"], line.replace("request 1 \u00b7 ", ""))
 
 
 def test_the_concurrency_flag_of_every_repinned_engine_is_declared():

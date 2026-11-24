@@ -3,7 +3,7 @@
 The console probes a candidate list (the configured engine URL plus 127.0.0.1 ports) with
 ``GET /health`` every couple of seconds, asynchronously and with a short timeout, so one console can
 stay open while engines start and stop on other ports. ``YUNSHU_CONSOLE_DISCOVER_PORTS=all`` (the
-default) takes the ports from every TCP socket listening on this Mac (``lsof``, refreshed every
+default) takes the ports from every TCP socket listening on this Mac (psutil, refreshed every
 ``PORT_REFRESH_S``); a port that answered as something else is not probed again for ``NON_ENGINE_RECHECK_S``.
 An explicit list (``8000,18990-18999``) probes exactly those ports.
 
@@ -23,7 +23,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-import subprocess
 import time
 from collections.abc import Callable
 from typing import Any
@@ -38,44 +37,51 @@ PORT_REFRESH_S = 10.0
 NON_ENGINE_RECHECK_S = 60.0
 
 
-def _run(cmd: list[str]) -> str:
-    try:
-        return subprocess.run(
-            cmd, capture_output=True, text=True, timeout=5, check=False
-        ).stdout
-    except (OSError, subprocess.SubprocessError):
-        return ""
-
-
 SERVER_PORTS: set[int] = (
     set()
 )  # ports a `yunshu serve` process itself listens on (last refresh)
 
 
+def listeners() -> list[tuple[int, int, str]]:
+    """(port, pid, command line) of every TCP socket the current user's processes listen on."""
+    import os
+
+    import psutil
+
+    me = os.getuid()
+    out: list[tuple[int, int, str]] = []
+    for proc in psutil.process_iter():
+        try:
+            if proc.uids().real != me:
+                continue
+            ports = [
+                c.laddr.port
+                for c in proc.net_connections(kind="tcp")
+                if c.status == psutil.CONN_LISTEN and c.laddr
+            ]
+            if not ports:
+                continue
+            command = " ".join(proc.cmdline())
+        except (psutil.Error, OSError):
+            continue
+        out.extend((port, proc.pid, command) for port in ports)
+    return out
+
+
 def listening_ports() -> list[int]:
-    """TCP ports listening on this machine (lsof; the current user's processes), without the ports of
+    """TCP ports listening on this machine (the current user's processes), without the ports of
     console processes: a console proxies /health, so it would look like the engine behind it.
     Also records in ``SERVER_PORTS`` which ports belong to a ``yunshu serve`` process, so a proxy in
     front of an engine (same start time) can be told apart from the engine."""
     ports: dict[int, int] = {}
-    pid = 0
-    for line in _run(["lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-Fpn"]).splitlines():
-        if line.startswith("p"):
-            pid = int(line[1:]) if line[1:].isdigit() else 0
-        elif m := re.match(r"^n.*:(\d+)$", line):
-            ports.setdefault(int(m.group(1)), pid)
-    pids = sorted({p for p in ports.values() if p})
     consoles: set[int] = set()
     servers: set[int] = set()
-    if pids:
-        for line in _run(
-            ["ps", "-o", "pid=,command=", "-p", ",".join(map(str, pids))]
-        ).splitlines():
-            pid_s, _, command = line.strip().partition(" ")
-            if "yunshu_console" in command or " console " in f"{command} ":
-                consoles.add(int(pid_s))
-            elif re.search(r"yunshu serve\b|yunshu_gateway", command):
-                servers.add(int(pid_s))
+    for port, pid, command in listeners():
+        ports.setdefault(port, pid)
+        if "yunshu_console" in command or " console " in f"{command} ":
+            consoles.add(pid)
+        elif re.search(r"yunshu serve\b|yunshu_gateway", command):
+            servers.add(pid)
     SERVER_PORTS.clear()
     SERVER_PORTS.update(p for p, owner in ports.items() if owner in servers)
     return sorted(

@@ -13,13 +13,13 @@ def _interactive() -> bool:
 
 
 def select_model() -> str:
-    from .model import (
-        _get_models_dir,
-        pull,
+    from yunshu_engine.model_discovery import (
         scan_hf_cache,
         scan_models_dir,
         weights_complete,
     )
+
+    from .model import _get_models_dir, pull
 
     models = scan_models_dir(_get_models_dir()) + scan_hf_cache()
     models = list(

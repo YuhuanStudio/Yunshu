@@ -9,12 +9,12 @@ exit non-zero on failure. They talk to a running `yunshu serve` (start it first)
 from __future__ import annotations
 
 import base64
-import contextlib
 from pathlib import Path
 
 import typer
 
-from ._output import auth_headers, console, emit, fail
+from ._client import Gateway, GatewayError
+from ._output import console, emit, fail
 
 _URL = typer.Option(
     "http://localhost:8000",
@@ -26,34 +26,23 @@ _URL = typer.Option(
 _MODEL = typer.Option("local", "--model", "-m", help="Model name (single-model: any).")
 
 
-def _post(url: str, path: str, *, json=None, files=None, data=None, timeout=300):
-    """POST to the server; fail() cleanly on connection error / non-2xx."""
-    import httpx
-
+def _call(verb: str, url: str, path: str, **kw):
+    """One request through the CLI's gateway client; fail() cleanly on connection error / non-2xx."""
     try:
-        resp = httpx.post(
-            f"{url}{path}",
-            json=json,
-            files=files,
-            data=data,
-            headers=auth_headers(),
-            timeout=timeout,
-        )
-    except (httpx.ConnectError, httpx.ConnectTimeout):
-        fail(f"Cannot connect to {url} — start the server with `yunshu serve`.", code=2)
-    except Exception as e:  # noqa: BLE001
-        fail(f"Request failed: {e}", code=1)
-    if resp.status_code >= 300:
-        detail = resp.text[:500]
-        with contextlib.suppress(Exception):
-            body = resp.json()
-            detail = body.get("error", {}).get("message") or body.get("detail", detail)
-        fail(
-            f"Server error {resp.status_code}: {detail}",
-            code=1,
-            status=resp.status_code,
-        )
-    return resp
+        return Gateway(url).send(verb, path, **kw)
+    except GatewayError as e:
+        if e.connect:
+            fail(
+                f"Cannot connect to {url} — start the server with `yunshu serve`.",
+                code=2,
+            )
+        if not e.status:
+            fail(f"Request failed: {e.detail}", code=1)
+        fail(f"Server error {e.status}: {e.detail}", code=1, status=e.status)
+
+
+def _post(url: str, path: str, *, json=None, files=None, data=None, timeout=300):
+    return _call("POST", url, path, json=json, files=files, data=data, timeout=timeout)
 
 
 def _body(resp) -> dict:
@@ -94,22 +83,7 @@ def _write(out: Path, content: bytes) -> None:
 
 
 def _get(url: str, path: str, *, timeout=30):
-    """GET from the server; fail() cleanly on connection error / non-2xx."""
-    import httpx
-
-    try:
-        resp = httpx.get(f"{url}{path}", headers=auth_headers(), timeout=timeout)
-    except (httpx.ConnectError, httpx.ConnectTimeout):
-        fail(f"Cannot connect to {url} — start the server with `yunshu serve`.", code=2)
-    except Exception as e:  # noqa: BLE001
-        fail(f"Request failed: {e}", code=1)
-    if resp.status_code >= 300:
-        fail(
-            f"Server error {resp.status_code}: {resp.text[:300]}",
-            code=1,
-            status=resp.status_code,
-        )
-    return resp
+    return _call("GET", url, path, timeout=timeout)
 
 
 def _b64file(p: Path) -> str:

@@ -13,7 +13,6 @@ import stat as stat_mod
 import sys
 import time
 import uuid
-from dataclasses import dataclass, field
 from pathlib import Path
 
 from yunshu_engine import settings
@@ -21,6 +20,7 @@ from yunshu_engine import settings
 from . import files as cfiles
 from .containers import MEMORY_LIMITS, Container, ContainerManager, get_manager
 from .repl import ReplError, ReplOutcome, get_pool
+from .result import ExecResult, clip, model_text
 from .srt import SrtInfo, build_settings, find_srt, host_allowed, parse_allowlist
 from .supervisor import run_supervised
 
@@ -37,51 +37,6 @@ INSTALL_HINT = (
 
 class SandboxUnavailableError(RuntimeError):
     """srt is missing or cannot run; the request must fail (never run unsandboxed)."""
-
-
-@dataclass
-class ExecResult:
-    ok: bool = True
-    error_code: str | None = None  # Anthropic error_code vocabulary
-    stdout: str = ""
-    stderr: str = ""
-    return_code: int = 0
-    files: list[dict] = field(default_factory=list)  # [{"file_id", "filename"}]
-    data: dict = field(default_factory=dict)  # text-editor result fields
-    text: str = ""  # what the model reads
-    elapsed: float = 0.0
-    notes: list[str] = field(default_factory=list)
-    calls: list[dict] = field(
-        default_factory=list
-    )  # python: tool calls the cell is waiting on
-    changed: list = field(
-        default_factory=list
-    )  # python: files created or modified (files.Entry)
-    state_lost: bool = (
-        False  # python: the process was replaced, earlier variables are gone
-    )
-
-
-def _clip(b: bytes, truncated: bool) -> str:
-    s = b.decode("utf-8", errors="replace")
-    return s + ("\n[output truncated]" if truncated else "")
-
-
-def model_text(r: ExecResult) -> str:
-    if not r.ok:
-        return f"Error: {r.error_code}" + (f" ({r.text})" if r.text else "")
-    parts = [f"exit code: {r.return_code}"]
-    if r.state_lost:
-        parts.append(
-            "note: the Python process was restarted; variables from earlier calls are gone"
-        )
-    if r.stdout:
-        parts.append("stdout:\n" + r.stdout)
-    if r.stderr:
-        parts.append("stderr:\n" + r.stderr)
-    if r.files:
-        parts.append("files saved: " + ", ".join(f["filename"] for f in r.files))
-    return "\n".join(parts)
 
 
 def _srt_tmp() -> str:
@@ -216,8 +171,8 @@ class CodeExecutor:
             finally:
                 shutil.rmtree(out_dir, ignore_errors=True)
         res = ExecResult(
-            stdout=_clip(r.stdout, r.stdout_truncated),
-            stderr=_clip(r.stderr, r.stderr_truncated),
+            stdout=clip(r.stdout, r.stdout_truncated),
+            stderr=clip(r.stderr, r.stderr_truncated),
             return_code=r.return_code,
             files=files,
             elapsed=time.monotonic() - t0,

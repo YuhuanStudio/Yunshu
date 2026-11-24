@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import yunshu_gateway.engine as eng_mod
-from yunshu_engine.audio_engine import ASREngine
+from yunshu_engine.asr_engine import ASREngine
 from yunshu_gateway.main import create_app
 from yunshu_gateway.routers import audio as A  # noqa: N812
 

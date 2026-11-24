@@ -1,4 +1,4 @@
-"""Benchmark CLI: HTTP failures are not completions; per-request TPOT is per row."""
+"""Benchmark CLI: HTTP failures are not completions."""
 
 from __future__ import annotations
 
@@ -29,9 +29,3 @@ def test_throughput_http_errors_are_not_completed(monkeypatch):
         benchmark.bench_throughput(
             url="http://x", model=None, concurrency=2, num_requests=4, max_tokens=8
         )
-
-
-def test_per_request_tpot_divides_by_rows():
-    # 4 rows x 10 tokens each in 1s: each row sees 0.1s/token
-    assert benchmark._per_request_tpot(1.0, 40, 4) == pytest.approx(0.1)
-    assert benchmark._per_request_tpot(1.0, 0, 4) == 0

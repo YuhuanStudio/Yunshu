@@ -31,9 +31,6 @@ router = APIRouter(tags=["mcp"])
 
 # ── Safety limits ──
 
-# Maximum time to wait for an external tool handler (seconds).
-_TOOL_CALL_TIMEOUT = 30
-
 # Maximum size of a single tool result text (bytes). Larger results are truncated.
 _MAX_TOOL_RESULT_BYTES = 1_000_000  # 1 MB
 
@@ -58,13 +55,11 @@ class MCPTool:
         name: Tool identifier (unique within the server).
         description: Human-readable description of what the tool does.
         input_schema: JSON Schema dict describing the tool's input parameters.
-        handler: Optional async callable that takes (arguments: dict) -> str.
     """
 
     name: str
     description: str
     input_schema: dict = field(default_factory=dict)
-    handler: Any = None  # async callable: (arguments: dict) -> str
 
     def to_dict(self) -> dict:
         """Serialize to MCP tool definition format."""
@@ -92,24 +87,6 @@ class MCPServerConfig:
     server_name: str = "yunshu"
     version: str = field(default_factory=yunshu_version)
     tools: list[MCPTool] = field(default_factory=list)
-
-
-def register_mcp_tools(tools: list[MCPTool]) -> None:
-    """Register additional tools into the global MCP tool registry.
-
-    Tools registered here are included in the built-in tools/list
-    response alongside the default generate/synthesize/generate_image tools.
-
-    Args:
-        tools: List of MCPTool instances to register.
-    """
-    for tool in tools:
-        _extra_tools_registry[tool.name] = tool
-        logger.info("Registered MCP tool: %s", tool.name)
-
-
-# Global registry for dynamically registered tools
-_extra_tools_registry: dict[str, MCPTool] = {}
 
 
 # ── JSON-RPC 2.0 ──
@@ -232,10 +209,6 @@ async def _handle_tools_list(params: dict | None, req_id: int | str | None) -> d
         },
     ]
 
-    # Append dynamically registered tools from the global registry
-    for _tool in _extra_tools_registry.values():
-        tools.append(_tool.to_dict())
-
     return _rpc_response({"tools": tools}, req_id)
 
 
@@ -253,62 +226,6 @@ async def _handle_tools_call(params: dict | None, req_id: int | str | None) -> d
         return await _tool_synthesize_speech(arguments, req_id)
     elif tool_name == "generate_image":
         return await _tool_generate_image(arguments, req_id)
-    elif tool_name in _extra_tools_registry:
-        tool = _extra_tools_registry[tool_name]
-        if tool.handler is not None:
-            try:
-                result_text = await asyncio.wait_for(
-                    tool.handler(arguments),
-                    timeout=_TOOL_CALL_TIMEOUT,
-                )
-                return _rpc_response(
-                    {
-                        "content": [
-                            {
-                                "type": "text",
-                                "text": _truncate_tool_result(str(result_text)),
-                            },
-                        ],
-                        "isError": False,
-                    },
-                    req_id,
-                )
-            except TimeoutError:
-                return _rpc_response(
-                    {
-                        "content": [
-                            {
-                                "type": "text",
-                                "text": f"Tool '{tool_name}' timed out after {_TOOL_CALL_TIMEOUT}s",
-                            },
-                        ],
-                        "isError": True,
-                    },
-                    req_id,
-                )
-            except Exception as e:
-                return _rpc_response(
-                    {
-                        "content": [
-                            {"type": "text", "text": f"Tool execution error: {e}"},
-                        ],
-                        "isError": True,
-                    },
-                    req_id,
-                )
-        else:
-            return _rpc_response(
-                {
-                    "content": [
-                        {
-                            "type": "text",
-                            "text": f"Tool '{tool_name}' has no handler registered. Define a handler when registering the tool.",
-                        },
-                    ],
-                    "isError": True,
-                },
-                req_id,
-            )
     else:
         return _rpc_error(
             JSONRPCError.METHOD_NOT_FOUND, f"Unknown tool: {tool_name}", req_id
@@ -437,7 +354,7 @@ async def _tool_synthesize_speech(args: dict, req_id: int | str | None) -> dict:
         )
 
     try:
-        from yunshu_engine.audio_engine import TTSEngine
+        from yunshu_engine.tts_engine import TTSEngine
 
         tts_engine = None
         for entry in manager.list_entries():
@@ -980,7 +897,6 @@ async def mcp_sse_endpoint(request: Request):
     from ..auth_guard import check_permission as _check_permission
 
     _check_permission(request, "can_infer")
-    import asyncio
 
     async def _event_stream():
         # Send initial connection event

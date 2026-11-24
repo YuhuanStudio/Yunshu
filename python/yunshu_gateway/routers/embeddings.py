@@ -15,7 +15,6 @@ OpenAI API contract. Matryoshka dimension truncation is supported via the
 
 import logging
 import math
-from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -25,6 +24,7 @@ from yunshu_engine import settings
 
 from ..auth_guard import check_permission as _check_permission
 from ..engine import get_engine, get_model_manager
+from ._limits import require_text
 from .models import _check_model_access
 
 logger = logging.getLogger(__name__)
@@ -75,8 +75,7 @@ class EmbeddingRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_request(self):
-        if not self.model or not self.model.strip():
-            raise ValueError("model: field is required and cannot be empty")
+        require_text("model", self.model)
         if self.messages is not None:
             if self.input is not None:
                 raise ValueError("pass either input or messages, not both")
@@ -715,7 +714,7 @@ async def _generate_embeddings(
         # embed() is synchronous and does GPU work — run on MLX executor thread
         return await loop.run_in_executor(get_mlx_executor(), engine.embed, texts)
 
-    # Fallback: use the model's tokenizer + forward pass for last hidden state
+    # Fallback: pooled hidden states of the served language model (no dedicated embedder).
     tokenizer = getattr(engine, "_tokenizer", None)
     model = getattr(engine, "_model", None)
     if tokenizer is None or model is None:
@@ -723,104 +722,10 @@ async def _generate_embeddings(
 
     import asyncio
 
-    import mlx.core as mx
-
+    from yunshu_engine.hidden_pooling import pooled_embeddings
     from yunshu_engine.mlx_executor import get_mlx_executor
 
     loop = asyncio.get_running_loop()
-
-    def _generate_all():
-        embeddings = []
-        # Resolve the transformer backbone (before LM head projection).
-        # MLX models vary: Qwen3.5 uses language_model.model, standard
-        # HF uses model, some use transformer, etc.
-        backbone = None
-        for path in [
-            lambda m: (
-                getattr(m, "language_model", None)
-                and getattr(m.language_model, "model", None)
-            ),
-            lambda m: getattr(m, "model", None),
-            lambda m: getattr(m, "transformer", None),
-        ]:
-            candidate = path(model)
-            if candidate is not None and callable(candidate):
-                backbone = candidate
-                break
-
-        for text in texts:
-            tokens = tokenizer.encode(text)
-            if not tokens:
-                embeddings.append([0.0] * 768)
-                continue
-
-            input_ids = mx.array([tokens])
-
-            if backbone is not None:
-                # Initialize KV caches for each layer if backbone needs them.
-                # Use the model's make_cache() if available (handles hybrid
-                # architectures like Qwen3.5 with both KVCache and ArraysCache).
-                # make_cache() may be on the backbone, the LanguageModel, or
-                # the top-level model (qwen3_5.Model → language_model → model).
-                caches = None
-                _lm = getattr(model, "language_model", None)
-                for _obj in [backbone, _lm, model]:
-                    if _obj is not None and hasattr(_obj, "make_cache"):
-                        try:
-                            caches = _obj.make_cache()
-                            if caches:
-                                break
-                        except Exception:
-                            caches = None
-
-                try:
-                    if caches:
-                        hidden = backbone(input_ids, cache=caches)
-                    else:
-                        hidden = backbone(input_ids)
-                except TypeError:
-                    # backbone doesn't accept cache args
-                    hidden = backbone(input_ids)
-            else:
-                output = model(input_ids)
-                hidden = _extract_hidden(output)
-
-            # Mean pooling over sequence dimension
-            pooled = mx.mean(hidden, axis=1).squeeze(0)
-
-            # L2 normalize (OpenAI API contract)
-            norm = mx.sqrt(mx.sum(pooled * pooled) + 1e-12)
-            pooled = pooled / norm
-
-            embeddings.append(pooled.tolist())
-        return embeddings
-
-    return await loop.run_in_executor(get_mlx_executor(), _generate_all)
-
-
-def _extract_hidden(output) -> Any:
-    """Extract hidden states from various model output formats."""
-    import mlx.core as mx
-
-    if isinstance(output, mx.array):
-        return output
-    if isinstance(output, (tuple, list)):
-        return output[0]
-    if hasattr(output, "last_hidden_state"):
-        return output.last_hidden_state
-    if hasattr(output, "hidden_states") and output.hidden_states:
-        return output.hidden_states[-1]
-    if hasattr(output, "logits"):
-        # For causal LMs, the logits tensor IS the last layer output (before
-        # softmax).  This is a reasonable approximation for models that don't
-        # expose explicit hidden states, but it is not optimal — the logits
-        # have been projected through the vocabulary head which distorts the
-        # embedding space.
-        logger.warning(
-            "Using logits as embedding — model may not produce optimal embeddings. "
-            "Consider using a model with explicit hidden state outputs."
-        )
-        return output.logits
-    raise ValueError(
-        "Model output has no hidden states or logits — cannot generate embeddings"
+    return await loop.run_in_executor(
+        get_mlx_executor(), lambda: pooled_embeddings(model, tokenizer, texts, "MEAN")
     )

@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, model_validator
 
 from ..auth_guard import check_permission as _check_permission
+from ._limits import reject_overlong, require_text
 from .models import _check_model_access
 
 logger = logging.getLogger(__name__)
@@ -38,12 +39,7 @@ _MAX_INPUT_TEXTS = 2048  # elements per scoring list input
 def _reject_overlong_texts(field: str, texts: list[str]) -> None:
     """Raise (→ 422) if any text exceeds the per-text char cap. Count caps are enforced
     by each validator (some lists, like score's, broadcast)."""
-    for i, t in enumerate(texts):
-        if isinstance(t, str) and len(t) > _MAX_INPUT_TEXT_LENGTH:
-            raise ValueError(
-                f"{field}: item at index {i} exceeds {_MAX_INPUT_TEXT_LENGTH} characters "
-                f"({len(t)}). Split or truncate the input."
-            )
+    reject_overlong(field, texts, _MAX_INPUT_TEXT_LENGTH)
 
 
 # ── Request models ───────────────────────────────────────────────────────────
@@ -57,8 +53,7 @@ class PoolingRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_request(self):
-        if not self.model or not self.model.strip():
-            raise ValueError("model: field is required and cannot be empty")
+        require_text("model", self.model)
         if self.pooling_type.upper() not in _VALID_POOLING_TYPES:
             raise ValueError(
                 f"pooling_type: must be one of {', '.join(sorted(_VALID_POOLING_TYPES))}, got '{self.pooling_type}'"
@@ -135,8 +130,7 @@ class ScoreRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_request(self):
-        if not self.model or not self.model.strip():
-            raise ValueError("model: field is required and cannot be empty")
+        require_text("model", self.model)
         if self.scoring_type not in _VALID_SCORING_TYPES:
             raise ValueError(
                 f"scoring_type: must be one of {', '.join(sorted(_VALID_SCORING_TYPES))}, got '{self.scoring_type}'"
@@ -217,8 +211,7 @@ class RerankRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_request(self):
-        if not self.model or not self.model.strip():
-            raise ValueError("model: field is required and cannot be empty")
+        require_text("model", self.model)
         _validate_rerank_item("query", 0, self.query)
         if not self.documents:
             raise ValueError("documents: field is required and cannot be empty")
@@ -263,8 +256,7 @@ class ClassifyRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_request(self):
-        if not self.model or not self.model.strip():
-            raise ValueError("model: field is required and cannot be empty")
+        require_text("model", self.model)
         inputs = self.input if isinstance(self.input, list) else [self.input]
         if not inputs or any(not t.strip() for t in inputs):
             raise ValueError("input: field is required and cannot be empty")
@@ -945,18 +937,10 @@ async def _fallback_embeddings(
     pooling_type: str,
     normalize: bool = False,
 ) -> list[list[float]]:
-    """Fallback embedding extraction using raw model forward pass.
-
-    Args:
-        engine: Engine with _tokenizer and _model attributes.
-        texts: Input strings.
-        pooling_type: "CLS", "MEAN", or "LAST".
-        normalize: If True, L2-normalize the output vectors.
-    """
+    """Pooled hidden states of the served language model (CLS / MEAN / LAST), optionally L2-normalised."""
     import asyncio
 
-    import mlx.core as mx
-
+    from yunshu_engine.hidden_pooling import pooled_embeddings
     from yunshu_engine.mlx_executor import get_mlx_executor
 
     tokenizer = getattr(engine, "_tokenizer", None)
@@ -965,92 +949,14 @@ async def _fallback_embeddings(
         raise ValueError(
             "This model cannot produce embeddings; load an embedding model for /v1/score, /v1/rerank, /v1/pooling and /v1/classify"
         )
-
     loop = asyncio.get_running_loop()
-
-    def _compute_all():
-        results = []
-        for text in texts:
-            tokens = tokenizer.encode(text)
-            if not tokens:
-                results.append([])
-                continue
-
-            input_ids = mx.array([tokens])
-
-            # resolve the TRUE hidden-state backbone (mirrors the engine's
-            # _get_backbone). For mlx-vlm models, model.language_model is a LanguageModel
-            # that applies lm_head → returns vocab-space LOGITS, not hidden states; its
-            # inner `.model` is the real text backbone. The old resolution returned the
-            # wrapper (or even `model.model`) and pooled LOGITS silently → wrong-dimensioned,
-            # semantically meaningless embeddings (the logits→backbone bug, never
-            # propagated into this scoring fallback sibling). Descend to language_model.model
-            # first, then the standard model.model / body / transformer / backbone.
-            backbone = None
-            _lm = getattr(model, "language_model", None)
-            if _lm is not None:
-                _inner = getattr(_lm, "model", None)
-                if _inner is not None and callable(_inner):
-                    backbone = _inner
-            if backbone is None:
-                for _attr in ("model", "body", "transformer", "backbone"):
-                    _cand = getattr(model, _attr, None)
-                    if _cand is not None and callable(_cand):
-                        backbone = _cand
-                        break
-            try:
-                out = backbone(input_ids) if backbone is not None else model(input_ids)
-            except TypeError:
-                out = model(input_ids)
-
-            # Extract hidden states (handles mx.array, tuple, LanguageModelOutput,
-            # and — last resort — CausalLM logits).
-            if isinstance(out, mx.array):
-                hidden = out
-            elif isinstance(out, (tuple, list)):
-                hidden = out[0]
-            elif hasattr(out, "last_hidden_state"):
-                hidden = out.last_hidden_state
-            elif hasattr(out, "hidden_states") and out.hidden_states:
-                hidden = out.hidden_states[-1]
-            elif hasattr(out, "logits"):
-                # the backbone resolution above should prevent reaching here.
-                # Pooling vocab-space logits yields a meaningless embedding — warn loudly
-                # (was SILENT) so a mis-resolved model surfaces instead of returning a
-                # confidently-wrong vector.
-                logger.warning(
-                    "embedding fallback got logits (no hidden-state backbone for %s) — "
-                    "pooled vector is approximate/meaningless",
-                    type(model).__name__,
-                )
-                hidden = out.logits
-            else:
-                hidden = out
-
-            # Pooling
-            if pooling_type == "CLS":
-                pooled = hidden[:, 0, :]
-            elif pooling_type == "LAST":
-                pooled = hidden[:, -1, :]
-            else:  # MEAN
-                pooled = mx.mean(hidden, axis=1)
-
-            if normalize:
-                # L2 normalize
-                pooled_flat = pooled.reshape(-1)
-                norm = mx.sqrt(mx.sum(pooled_flat * pooled_flat) + 1e-12)
-                pooled = pooled / norm
-
-            pooled_list = pooled.tolist()
-            results.append(
-                pooled_list[0]
-                if isinstance(pooled_list, list) and len(pooled_list) == 1
-                else pooled_list
-            )
-        return results
-
     try:
-        return await loop.run_in_executor(get_mlx_executor(), _compute_all)
+        return await loop.run_in_executor(
+            get_mlx_executor(),
+            lambda: pooled_embeddings(
+                model, tokenizer, texts, pooling_type, normalize=normalize
+            ),
+        )
     except (AttributeError, TypeError):
         # e.g. hybrid / linear-attention backbones that need a decode cache to run.
         raise ValueError(

@@ -11,8 +11,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
-import resource
 import signal
+import sys
 import time
 from dataclasses import dataclass, field
 
@@ -34,15 +34,34 @@ class RunResult:
     notes: list[str] = field(default_factory=list)
 
 
-def _limits(cpu_s: int, fsize: int, nofile: int):
-    def apply() -> None:
-        resource.setrlimit(resource.RLIMIT_CPU, (cpu_s, cpu_s + 5))
-        resource.setrlimit(resource.RLIMIT_FSIZE, (fsize, fsize))
-        _, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
-        n = min(nofile, hard) if hard != resource.RLIM_INFINITY else nofile
-        resource.setrlimit(resource.RLIMIT_NOFILE, (n, hard))
+# The child sets its own rlimits and execs the real command. A ``preexec_fn`` would run Python code in the
+# forked child of a process that holds MLX / Metal threads, which can deadlock the child (and with it the
+# parent's event loop, blocked on the exec-status pipe); this launcher forks and execs in C only.
+_LAUNCH = (
+    "import os, resource, sys\n"
+    "cpu, fsize, nofile = map(int, sys.argv[1:4])\n"
+    "resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu + 5))\n"
+    "resource.setrlimit(resource.RLIMIT_FSIZE, (fsize, fsize))\n"
+    "hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]\n"
+    "n = nofile if hard == resource.RLIM_INFINITY else min(nofile, hard)\n"
+    "resource.setrlimit(resource.RLIMIT_NOFILE, (n, hard))\n"
+    "os.execvp(sys.argv[4], sys.argv[4:])\n"
+)
 
-    return apply
+
+def with_rlimits(argv: list[str], cpu_s: int, fsize: int, nofile: int) -> list[str]:
+    """``argv`` run under CPU-time, file-size and open-file limits (inherited through the exec)."""
+    return [
+        sys.executable,
+        "-I",
+        "-S",
+        "-c",
+        _LAUNCH,
+        str(cpu_s),
+        str(fsize),
+        str(nofile),
+        *argv,
+    ]
 
 
 def _tree(pid: int) -> list[psutil.Process]:
@@ -98,14 +117,13 @@ async def run_supervised(
     res = RunResult()
     t0 = time.monotonic()
     proc = await asyncio.create_subprocess_exec(
-        *argv,
+        *with_rlimits(argv, max(1, int(timeout)), max_file, 1024),
         env=env,
         cwd=cwd,
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
         start_new_session=True,
-        preexec_fn=_limits(max(1, int(timeout)), max_file, 1024),  # noqa: PLW1509
     )
     pid = proc.pid
     got = {"total": 0}

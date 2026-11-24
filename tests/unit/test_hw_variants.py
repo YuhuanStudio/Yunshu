@@ -194,7 +194,7 @@ READS = re.compile(
 # shrink-only: every file below only DEFINES or CALLS a thin wrapper over DeviceCaps (or reads an unrelated "device_name"); a new reader fails the test,
 # a removed one must leave this table.
 ALLOW = {
-    "yunshu_cli/doctor.py": "hardware report (device name text)",
+    "yunshu_cli/doctor/system.py": "hardware report (device name text)",
     "yunshu_cli/integrations/agent_config.py": "unrelated device_name key",
     "yunshu_engine/apc_storage.py": "storage device name, not the GPU",
     "yunshu_engine/kernels/omlx/__init__.py": "is_nax_available: the wrapper over DeviceCaps.nax",

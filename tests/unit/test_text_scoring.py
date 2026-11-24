@@ -106,14 +106,12 @@ def test_rejected_executor_submission_does_not_leave_engine_busy(
 ):
     import asyncio
 
-    from yunshu_engine import mlx_executor
-
     class Rejected:
         def submit(self, *args):
             raise RuntimeError("executor shut down")
 
     _, engine = head_client
-    monkeypatch.setattr(mlx_executor, "get_mlx_executor", lambda: Rejected())
+    monkeypatch.setattr(engine, "_executor", Rejected())
     with pytest.raises(RuntimeError, match="shut down"):
         asyncio.run(engine._run(lambda: None))
     assert not engine.has_active_requests()
@@ -331,7 +329,7 @@ def test_entire_probe_on_fake_engine(tmp_path, monkeypatch):
     reference.write_text(json.dumps({"scores": scores, "complete": True}))
 
     async def start(self):
-        self._loaded = True
+        self._model = object()
 
     async def score(self, pairs, instruction=None, use_activation=True):
         out = [scores[rerank_parity.PAIRS.index((a, b))] for a, b in pairs]

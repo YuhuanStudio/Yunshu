@@ -25,269 +25,32 @@ import asyncio
 import base64
 import contextlib
 import gc
-import glob
 import io
 import json
 import logging
-import math
 import threading
 import time
 from pathlib import Path
 from typing import Any
 
 import mlx.core as mx
-import mlx.nn as nn
 import numpy as np
 
 from . import settings
 from .types import EngineConfig
+from .zimage_model import TextEncoder, ZImageTransformer
+from .zimage_vae import VAE, VAEDecoder, VAEEncoder
+from .zimage_weights import (
+    dequantize_weights,
+    load_component_weights,
+    load_weights_into,
+    quantize_model,
+    remap_text_encoder_weights,
+    remap_transformer_weights,
+    remap_vae_weights,
+)
 
 logger = logging.getLogger(__name__)
-
-
-# ═══════════════════════════════════════════════════════════════════════════════
-# Building blocks — MLX-native
-# ═══════════════════════════════════════════════════════════════════════════════
-
-
-class _RotaryEmbedding:
-    """Precomputed RoPE for text encoder (Qwen3-style, rotate_half).
-
-    Not an nn.Module — inv_freq is computed, not a learned parameter.
-    """
-
-    def __init__(self, dim: int, base: float = 1000000.0):
-        self.inv_freq = 1.0 / (base ** (mx.arange(0, dim, 2, dtype=mx.float32) / dim))
-
-    def __call__(
-        self, x: mx.array, position_ids: mx.array
-    ) -> tuple[mx.array, mx.array]:
-        seq_len = position_ids.shape[-1]
-        freqs = mx.outer(mx.arange(seq_len, dtype=mx.float32), self.inv_freq)
-        emb = mx.concatenate([freqs, freqs], axis=-1)
-        cos = mx.cos(emb)[None, :, :]
-        sin = mx.sin(emb)[None, :, :]
-        return cos.astype(x.dtype), sin.astype(x.dtype)
-
-
-class _TextMLP(nn.Module):
-    """SwiGLU MLP for text encoder (gate * up → down)."""
-
-    def __init__(self, hidden_size: int, intermediate_size: int):
-        super().__init__()
-        self.gate_proj = nn.Linear(hidden_size, intermediate_size, bias=False)
-        self.up_proj = nn.Linear(hidden_size, intermediate_size, bias=False)
-        self.down_proj = nn.Linear(intermediate_size, hidden_size, bias=False)
-
-    def __call__(self, x: mx.array) -> mx.array:
-        return self.down_proj(nn.silu(self.gate_proj(x)) * self.up_proj(x))
-
-
-class _TextAttention(nn.Module):
-    """GQA attention for text encoder with QK norm and RoPE."""
-
-    def __init__(
-        self, hidden_size: int, num_heads: int, num_kv_heads: int, head_dim: int
-    ):
-        super().__init__()
-        self.num_heads = num_heads
-        self.num_kv_heads = num_kv_heads
-        self.head_dim = head_dim
-        self.num_kv_groups = num_heads // num_kv_heads
-        self.scale = head_dim**-0.5
-
-        self.q_proj = nn.Linear(hidden_size, num_heads * head_dim, bias=False)
-        self.k_proj = nn.Linear(hidden_size, num_kv_heads * head_dim, bias=False)
-        self.v_proj = nn.Linear(hidden_size, num_kv_heads * head_dim, bias=False)
-        self.o_proj = nn.Linear(num_heads * head_dim, hidden_size, bias=False)
-        self.q_norm = nn.RMSNorm(head_dim)
-        self.k_norm = nn.RMSNorm(head_dim)
-
-    def __call__(
-        self, x: mx.array, mask: mx.array | None, pos_emb: tuple | None
-    ) -> mx.array:
-        B, S, _ = x.shape
-        q = self.q_proj(x).reshape(B, S, self.num_heads, self.head_dim)
-        k = self.k_proj(x).reshape(B, S, self.num_kv_heads, self.head_dim)
-        v = self.v_proj(x).reshape(B, S, self.num_kv_heads, self.head_dim)
-        q = self.q_norm(q)
-        k = self.k_norm(k)
-        if pos_emb is not None:
-            q, k = self._apply_rope(q, k, *pos_emb)
-        if self.num_kv_groups > 1:
-            k = mx.repeat(k, self.num_kv_groups, axis=2)
-            v = mx.repeat(v, self.num_kv_groups, axis=2)
-        q = q.transpose(0, 2, 1, 3)
-        k = k.transpose(0, 2, 1, 3)
-        v = v.transpose(0, 2, 1, 3)
-        out = mx.fast.scaled_dot_product_attention(q, k, v, scale=self.scale, mask=mask)
-        out = out.transpose(0, 2, 1, 3).reshape(B, S, -1)
-        return self.o_proj(out)
-
-    @staticmethod
-    def _apply_rope(q, k, cos, sin):
-        cos = mx.expand_dims(cos, axis=2)
-        sin = mx.expand_dims(sin, axis=2)
-
-        def rotate_half(x):
-            d = x.shape[-1] // 2
-            return mx.concatenate([-x[..., d:], x[..., :d]], axis=-1)
-
-        return (q * cos) + (rotate_half(q) * sin), (k * cos) + (rotate_half(k) * sin)
-
-
-class _TextEncoderLayer(nn.Module):
-    """Transformer block for text encoder (pre-norm, GQA, SwiGLU)."""
-
-    def __init__(
-        self, hidden_size, num_heads, num_kv_heads, intermediate_size, head_dim, eps
-    ):
-        super().__init__()
-        self.input_layernorm = nn.RMSNorm(hidden_size, eps=eps)
-        self.post_attention_layernorm = nn.RMSNorm(hidden_size, eps=eps)
-        self.self_attn = _TextAttention(hidden_size, num_heads, num_kv_heads, head_dim)
-        self.mlp = _TextMLP(hidden_size, intermediate_size)
-
-    def __call__(self, x, mask, pos_emb):
-        r = x
-        x = r + self.self_attn(self.input_layernorm(x), mask, pos_emb)
-        r = x
-        x = r + self.mlp(self.post_attention_layernorm(x))
-        return x
-
-
-class TextEncoder(nn.Module):
-    """Qwen3-based text encoder for Z-Image.
-
-    Returns second-to-last hidden state.
-    """
-
-    def __init__(
-        self,
-        vocab_size=151936,
-        hidden_size=2560,
-        num_layers=36,
-        num_heads=32,
-        num_kv_heads=8,
-        intermediate_size=9728,
-        head_dim=128,
-        rope_theta=1000000.0,
-        eps=1e-6,
-    ):
-        super().__init__()
-        self.embed_tokens = nn.Embedding(vocab_size, hidden_size)
-        self.layers = [
-            _TextEncoderLayer(
-                hidden_size, num_heads, num_kv_heads, intermediate_size, head_dim, eps
-            )
-            for _ in range(num_layers)
-        ]
-        self.norm = nn.RMSNorm(hidden_size, eps=eps)
-        self.rotary_emb = _RotaryEmbedding(dim=head_dim, base=rope_theta)
-
-    def __call__(
-        self, input_ids: mx.array, attention_mask: mx.array | None = None
-    ) -> mx.array:
-        B, S = input_ids.shape
-        h = self.embed_tokens(input_ids).astype(mx.float32)
-        pos_ids = mx.broadcast_to(mx.arange(S, dtype=mx.int32)[None, :], (B, S))
-        pos_emb = self.rotary_emb(h, pos_ids)
-        causal = self._causal_mask(S, h.dtype)
-        if attention_mask is not None:
-            pad = mx.where(
-                attention_mask[:, None, None, :] == 1,
-                mx.zeros((B, 1, 1, S), dtype=h.dtype),
-                mx.full((B, 1, 1, S), float("-inf"), dtype=h.dtype),
-            )
-            causal = causal + pad
-        all_hidden = [h]
-        for layer in self.layers:
-            h = layer(h, causal, pos_emb)
-            all_hidden.append(h)
-        # Return second-to-last layer output
-        return all_hidden[-2]
-
-    @staticmethod
-    def _causal_mask(seq_len, dtype):
-        idx = mx.arange(seq_len, dtype=mx.int32)
-        mask = idx[:, None] >= idx[None, :]
-        return mx.where(
-            mask,
-            mx.zeros((seq_len, seq_len), dtype=dtype),
-            mx.full((seq_len, seq_len), float("-inf"), dtype=dtype),
-        )[None, None, :, :]
-
-
-# ── Transformer components ──
-
-
-class _SwiGLUFFN(nn.Module):
-    """SwiGLU feed-forward for transformer blocks (w1*silu*w3 → w2)."""
-
-    def __init__(self, dim: int, hidden_dim: int):
-        super().__init__()
-        self.w1 = nn.Linear(dim, hidden_dim, bias=False)
-        self.w2 = nn.Linear(hidden_dim, dim, bias=False)
-        self.w3 = nn.Linear(dim, hidden_dim, bias=False)
-
-    def __call__(self, x):
-        return self.w2(nn.silu(self.w1(x)) * self.w3(x))
-
-
-class _DiTAttention(nn.Module):
-    """Multi-head attention with QK norm and 3D RoPE for DiT."""
-
-    def __init__(self, dim, n_heads, qk_norm=True, eps=1e-5):
-        super().__init__()
-        self.n_heads = n_heads
-        self.head_dim = dim // n_heads
-        self.scale = self.head_dim**-0.5
-        self.to_q = nn.Linear(dim, dim, bias=False)
-        self.to_k = nn.Linear(dim, dim, bias=False)
-        self.to_v = nn.Linear(dim, dim, bias=False)
-        self.to_out = nn.Linear(dim, dim, bias=False)  # Was [nn.Linear], now flat
-        if qk_norm:
-            self.norm_q = nn.RMSNorm(self.head_dim, eps=eps)
-            self.norm_k = nn.RMSNorm(self.head_dim, eps=eps)
-        else:
-            self.norm_q = None
-            self.norm_k = None
-
-    def __call__(self, x, mask=None, freqs_cis=None):
-        B, S, _ = x.shape
-        q = self.to_q(x).reshape(B, S, self.n_heads, self.head_dim)
-        k = self.to_k(x).reshape(B, S, self.n_heads, self.head_dim)
-        v = self.to_v(x).reshape(B, S, self.n_heads, self.head_dim)
-        if self.norm_q is not None:
-            q = self.norm_q(q)
-            k = self.norm_k(k)
-        if freqs_cis is not None:
-            q = self._apply_rotary(q, freqs_cis)
-            k = self._apply_rotary(k, freqs_cis)
-        q = q.transpose(0, 2, 1, 3)
-        k = k.transpose(0, 2, 1, 3)
-        v = v.transpose(0, 2, 1, 3)
-        attn_mask = None
-        if mask is not None:
-            attn_mask = mx.where(
-                mask[:, None, None, :], mx.array(0.0), mx.array(float("-inf"))
-            )
-        out = mx.fast.scaled_dot_product_attention(
-            q, k, v, scale=self.scale, mask=attn_mask
-        )
-        out = out.transpose(0, 2, 1, 3).reshape(B, S, -1)
-        return self.to_out(out)
-
-    @staticmethod
-    def _apply_rotary(x, freqs_cis):
-        B, S, H, D = x.shape
-        x = x.reshape(B, S, H, D // 2, 2)
-        fc = mx.expand_dims(mx.expand_dims(freqs_cis, 0), 2)
-        xr, xi = x[..., 0], x[..., 1]
-        cr, ci = fc[..., 0], fc[..., 1]
-        out = mx.stack([xr * cr - xi * ci, xr * ci + xi * cr], axis=-1)
-        return out.reshape(B, S, H, D)
-
 
 # Model-agnostic diffusion feature machinery lives in the middle layer; this
 # module keeps only the thin Z-Image adapter (module resolution, key remap,
@@ -310,1085 +73,6 @@ from .diffusion_features import (
 from .diffusion_features import (
     resolve_lora_file as _df_resolve_lora_file,
 )
-
-
-class _TransformerBlock(nn.Module):
-    """Main DiT block with adaLN modulation."""
-
-    def __init__(self, dim, n_heads, eps=1e-5, qk_norm=True):
-        super().__init__()
-        self.attention = _DiTAttention(dim, n_heads, qk_norm, eps)
-        self.feed_forward = _SwiGLUFFN(dim, int(dim / 3 * 8))
-        self.attention_norm1 = nn.RMSNorm(dim, eps=eps)
-        self.attention_norm2 = nn.RMSNorm(dim, eps=eps)
-        self.ffn_norm1 = nn.RMSNorm(dim, eps=eps)
-        self.ffn_norm2 = nn.RMSNorm(dim, eps=eps)
-        self.adaLN_modulation = nn.Linear(min(dim, 256), 4 * dim, bias=True)
-
-    def __call__(self, x, attn_mask, freqs_cis, t_emb):
-        mod = mx.expand_dims(self.adaLN_modulation(t_emb), axis=1)
-        s_msa, g_msa, s_mlp, g_mlp = mx.split(mod, 4, axis=2)
-        s_msa = 1.0 + s_msa
-        s_mlp = 1.0 + s_mlp
-        g_msa = mx.tanh(g_msa)
-        g_mlp = mx.tanh(g_mlp)
-        x = x + g_msa * self.attention_norm2(
-            self.attention(self.attention_norm1(x) * s_msa, attn_mask, freqs_cis)
-        )
-        x = x + g_mlp * self.ffn_norm2(self.feed_forward(self.ffn_norm1(x) * s_mlp))
-        return x
-
-
-class _ContextBlock(nn.Module):
-    """Context refiner block (no adaLN, no timestep conditioning)."""
-
-    def __init__(self, dim, n_heads, eps=1e-5, qk_norm=True):
-        super().__init__()
-        self.attention = _DiTAttention(dim, n_heads, qk_norm, eps)
-        self.feed_forward = _SwiGLUFFN(dim, int(dim / 3 * 8))
-        self.attention_norm1 = nn.RMSNorm(dim, eps=eps)
-        self.attention_norm2 = nn.RMSNorm(dim, eps=eps)
-        self.ffn_norm1 = nn.RMSNorm(dim, eps=eps)
-        self.ffn_norm2 = nn.RMSNorm(dim, eps=eps)
-
-    def __call__(self, x, attn_mask, freqs_cis):
-        x = x + self.attention_norm2(
-            self.attention(self.attention_norm1(x), attn_mask, freqs_cis)
-        )
-        x = x + self.ffn_norm2(self.feed_forward(self.ffn_norm1(x)))
-        return x
-
-
-class _TimestepEmbedder(nn.Module):
-    """Sinusoidal timestep embedding → MLP."""
-
-    def __init__(self, out_size: int, mid_size: int = 1024, freq_size: int = 256):
-        super().__init__()
-        self.freq_size = freq_size
-        self.linear1 = nn.Linear(freq_size, mid_size, bias=True)
-        self.linear2 = nn.Linear(mid_size, out_size, bias=True)
-
-    def __call__(self, t: mx.array) -> mx.array:
-        t_freq = self._sinusoidal(t, self.freq_size)
-        return self.linear2(nn.silu(self.linear1(t_freq)))
-
-    @staticmethod
-    def _sinusoidal(t: mx.array, dim: int, max_period: float = 10000.0) -> mx.array:
-        half = dim // 2
-        freqs = mx.exp(
-            -math.log(max_period) * mx.arange(0, half, dtype=mx.float32) / half
-        )
-        args = t[:, None].astype(mx.float32) * freqs[None]
-        emb = mx.concatenate([mx.cos(args), mx.sin(args)], axis=-1)
-        if dim % 2:
-            emb = mx.concatenate([emb, mx.zeros_like(emb[:, :1])], axis=-1)
-        return emb
-
-
-class _FinalLayer(nn.Module):
-    """adaLN-modulated final projection layer."""
-
-    def __init__(self, hidden_size: int, out_channels: int):
-        super().__init__()
-        self.norm = nn.LayerNorm(hidden_size, eps=1e-6, affine=False)
-        self.linear = nn.Linear(hidden_size, out_channels, bias=True)
-        self.adaLN_modulation = nn.Linear(min(hidden_size, 256), hidden_size, bias=True)
-
-    def __call__(self, x, c):
-        scale = 1.0 + self.adaLN_modulation(nn.silu(c))
-        scale = mx.expand_dims(scale, axis=1)
-        x = self.norm(x) * scale
-        return self.linear(x)
-
-
-class _RopeEmbedder:
-    """3D RoPE precomputed frequencies for spatial + temporal positions."""
-
-    def __init__(self, theta=256.0, axes_dims=None, axes_lens=None):
-        axes_dims = axes_dims or [32, 48, 48]
-        axes_lens = axes_lens or [1536, 512, 512]
-        self.axes_dims = axes_dims
-        self.freqs_cis = []
-        for d, e in zip(axes_dims, axes_lens, strict=False):
-            freqs = 1.0 / (theta ** (mx.arange(0, d, 2, dtype=mx.float32) / d))
-            t = mx.arange(e, dtype=mx.float32)
-            f = mx.outer(t, freqs)
-            self.freqs_cis.append(mx.stack([mx.cos(f), mx.sin(f)], axis=-1))
-
-    def __call__(self, ids: mx.array) -> mx.array:
-        result = []
-        for i in range(len(self.axes_dims)):
-            idx = ids[:, i].astype(mx.int32)
-            result.append(self.freqs_cis[i][idx])
-        return mx.concatenate(result, axis=1)
-
-
-class ZImageTransformer(nn.Module):
-    """Full Z-Image DiT transformer with noise/context refiners."""
-
-    def __init__(
-        self,
-        patch_size=2,
-        f_patch_size=1,
-        in_channels=16,
-        dim=3840,
-        n_layers=30,
-        n_refiner_layers=2,
-        n_heads=30,
-        norm_eps=1e-5,
-        qk_norm=True,
-        cap_feat_dim=2560,
-        rope_theta=256.0,
-        t_scale=1000.0,
-        axes_dims=None,
-        axes_lens=None,
-    ):
-        super().__init__()
-        axes_dims = axes_dims or [32, 48, 48]
-        axes_lens = axes_lens or [1536, 512, 512]
-        self.in_channels = in_channels
-        self.out_channels = in_channels
-        self.patch_size = patch_size
-        self.f_patch_size = f_patch_size
-        self.dim = dim
-        self.n_heads = n_heads
-        self.t_scale = t_scale
-
-        key = f"{patch_size}-{f_patch_size}"
-        embed_dim = f_patch_size * patch_size * patch_size * in_channels
-        self._embed_key = key
-        # Store as direct attribute with the key name (e.g., all_x_embedder_2_1)
-        # so MLX load_weights can find them by name pattern "all_x_embedder.2-1.*"
-        self.all_x_embedder = nn.Linear(embed_dim, dim, bias=True)
-        self.all_final_layer = _FinalLayer(dim, embed_dim)
-
-        self.t_embedder = _TimestepEmbedder(out_size=min(dim, 256), mid_size=1024)
-
-        # Use named sub-modules instead of list for MLX weight loading
-        class _CapEmbedder(nn.Module):
-            def __init__(self, feat_dim, dim, eps):
-                super().__init__()
-                self.norm = nn.RMSNorm(feat_dim, eps=eps)
-                self.proj = nn.Linear(feat_dim, dim, bias=True)
-
-        self.cap_embedder = _CapEmbedder(cap_feat_dim, dim, norm_eps)
-        self.x_pad_token = mx.zeros((1, dim))
-        self.cap_pad_token = mx.zeros((1, dim))
-
-        self.noise_refiner = [
-            _TransformerBlock(dim, n_heads, norm_eps, qk_norm)
-            for _ in range(n_refiner_layers)
-        ]
-        self.context_refiner = [
-            _ContextBlock(dim, n_heads, norm_eps, qk_norm)
-            for _ in range(n_refiner_layers)
-        ]
-        self.layers = [
-            _TransformerBlock(dim, n_heads, norm_eps, qk_norm) for _ in range(n_layers)
-        ]
-        self.rope_embedder = _RopeEmbedder(
-            theta=rope_theta, axes_dims=axes_dims, axes_lens=axes_lens
-        )
-
-    def __call__(
-        self,
-        x,
-        timestep,
-        sigmas,
-        cap_feats,
-        controlnet=None,
-        control_image=None,
-        control_scale=1.0,
-    ):
-        # Time embedding
-        if not isinstance(timestep, mx.array):
-            if isinstance(timestep, int):
-                sigma_t = sigmas[timestep].reshape((1,))
-                timestep = mx.ones_like(sigma_t) - sigma_t
-            else:
-                timestep = mx.array(timestep, dtype=mx.float32)
-        if timestep.ndim == 0:
-            timestep = timestep.reshape((1,))
-        t_emb = self.t_embedder(timestep.astype(mx.float32) * self.t_scale)
-
-        # Patchify
-        x_emb, cap_emb, x_size, x_pos, cap_pos, x_pad, cap_pad = self._patchify(
-            x, cap_feats
-        )
-
-        # Image embedding
-        x_emb = self.all_x_embedder(x_emb)
-        x_emb = mx.where(x_pad[:, None], self.x_pad_token, x_emb)
-        x_freqs = self.rope_embedder(x_pos)
-        x_mask = mx.ones((1, x_emb.shape[0]), dtype=mx.bool_)
-        x_emb = mx.expand_dims(x_emb, axis=0)
-
-        # ControlNet refiner stage — runs on the PRE-noise_refiner x_emb: embed
-        # the 33-ch control context (patchified like the image → 132), run the 2
-        # control_noise_refiner blocks → refiner_hints
-        # (added into the main noise_refiner below) + the processed control_context.
-        refiner_hints = layer_hints = mapping = control_context = None
-        if controlnet is not None and control_image is not None:
-            c_img, _, _, _, _, c_pad, _ = self._patchify(control_image, cap_feats)
-            c_emb = controlnet.control_x_embedder(c_img)
-            c_emb = mx.where(c_pad[:, None], self.x_pad_token, c_emb)
-            c_emb = mx.expand_dims(c_emb, axis=0)
-            refiner_hints, control_context = controlnet.forward_refiner(
-                c_emb, x_emb, x_freqs, x_mask, t_emb
-            )
-            mapping = controlnet.control_layers_mapping
-
-        # Noise refiner (+ controlnet refiner hints)
-        for j, layer in enumerate(self.noise_refiner):
-            x_emb = layer(x_emb, x_mask, x_freqs, t_emb)
-            if refiner_hints is not None and j < len(refiner_hints):
-                x_emb = x_emb + refiner_hints[j] * control_scale
-
-        # Caption embedding
-        cap_emb = self.cap_embedder.proj(self.cap_embedder.norm(cap_emb))
-        cap_emb = mx.where(cap_pad[:, None], self.cap_pad_token, cap_emb)
-        cap_freqs = self.rope_embedder(cap_pos)
-        cap_mask = mx.ones((1, cap_emb.shape[0]), dtype=mx.bool_)
-        cap_emb = mx.expand_dims(cap_emb, axis=0)
-
-        # Context refiner
-        for layer in self.context_refiner:
-            cap_emb = layer(cap_emb, cap_mask, cap_freqs)
-
-        # Unify and main layers
-        x_len = x_emb.shape[1]
-        unified = mx.concatenate([x_emb, cap_emb], axis=1)
-        unified_freqs = mx.concatenate([x_freqs, cap_freqs], axis=0)
-        unified_mask = mx.ones((1, unified.shape[1]), dtype=mx.bool_)
-
-        # ControlNet layer hints (computed once over the pre-loop unified)
-        if control_context is not None:
-            layer_hints = controlnet.forward_layers(
-                control_context, unified, cap_emb, unified_freqs, unified_mask, t_emb
-            )
-
-        for i, layer in enumerate(self.layers):
-            unified = layer(unified, unified_mask, unified_freqs, t_emb)
-            if layer_hints is not None and i in mapping:
-                unified = unified + layer_hints[mapping[i]] * control_scale
-
-        # Final layer and unpatchify
-        unified = self.all_final_layer(unified, t_emb)
-        output = self._unpatchify(unified[0, :x_len], x_size)
-        return -output
-
-    def _patchify(self, image, cap_feats):
-        pH = pW = self.patch_size
-        pF = self.f_patch_size
-
-        # Caption padding to multiple of 32
-        cap_len = cap_feats.shape[0]
-        cap_pad_len = (-cap_len) % 32
-        cap_pos = self._coord_grid((cap_len + cap_pad_len, 1, 1), (1, 0, 0)).reshape(
-            -1, 3
-        )
-        cap_pad_mask = mx.concatenate(
-            [
-                mx.zeros((cap_len,), dtype=mx.bool_),
-                mx.ones((cap_pad_len,), dtype=mx.bool_),
-            ]
-        )
-        if cap_pad_len > 0:
-            cap_padded = mx.concatenate(
-                [cap_feats, mx.repeat(cap_feats[-1:], cap_pad_len, axis=0)], axis=0
-            )
-        else:
-            cap_padded = cap_feats
-
-        # Image patchification
-        C, F, H, W = image.shape
-        image_size = (F, H, W)
-        Ft, Ht, Wt = F // pF, H // pH, W // pW
-        img = image.reshape(C, Ft, pF, Ht, pH, Wt, pW)
-        img = img.transpose(1, 3, 5, 2, 4, 6, 0)
-        img = img.reshape(Ft * Ht * Wt, pF * pH * pW * C)
-
-        # Image padding to multiple of 32
-        img_len = img.shape[0]
-        img_pad_len = (-img_len) % 32
-        img_pos = self._coord_grid(
-            (Ft, Ht, Wt), (cap_len + cap_pad_len + 1, 0, 0)
-        ).reshape(-1, 3)
-        if img_pad_len > 0:
-            img_pos = mx.concatenate(
-                [img_pos, mx.zeros((img_pad_len, 3), dtype=mx.int32)], axis=0
-            )
-            img = mx.concatenate(
-                [img, mx.repeat(img[-1:], img_pad_len, axis=0)], axis=0
-            )
-        img_pad_mask = mx.concatenate(
-            [
-                mx.zeros((img_len,), dtype=mx.bool_),
-                mx.ones((img_pad_len,), dtype=mx.bool_),
-            ]
-        )
-
-        return img, cap_padded, image_size, img_pos, cap_pos, img_pad_mask, cap_pad_mask
-
-    def _unpatchify(self, x, size):
-        pH = pW = self.patch_size
-        pF = self.f_patch_size
-        F, H, W = size
-        ori_len = (F // pF) * (H // pH) * (W // pW)
-        x = x[:ori_len].reshape(
-            F // pF, H // pH, W // pW, pF, pH, pW, self.out_channels
-        )
-        x = x.transpose(6, 0, 3, 1, 4, 2, 5)
-        return x.reshape(self.out_channels, F, H, W)
-
-    @staticmethod
-    def _coord_grid(size, start=None):
-        start = start or tuple(0 for _ in size)
-        axes = [
-            mx.arange(x0, x0 + span, dtype=mx.int32)
-            for x0, span in zip(start, size, strict=False)
-        ]
-        grids = mx.meshgrid(*axes, indexing="ij")
-        return mx.stack(grids, axis=-1)
-
-
-# ── VAE Decoder ──
-
-
-class _ResnetBlock2D(nn.Module):
-    """ResNet block: GroupNorm → SiLU → Conv → GroupNorm → SiLU → Conv + shortcut."""
-
-    def __init__(self, in_ch, out_ch, use_conv_shortcut=False):
-        super().__init__()
-        self.norm1 = nn.GroupNorm(
-            32, in_ch, eps=1e-6, affine=True, pytorch_compatible=True
-        )
-        self.conv1 = nn.Conv2d(in_ch, out_ch, kernel_size=3, stride=1, padding=1)
-        self.norm2 = nn.GroupNorm(
-            32, out_ch, eps=1e-6, affine=True, pytorch_compatible=True
-        )
-        self.conv2 = nn.Conv2d(out_ch, out_ch, kernel_size=3, stride=1, padding=1)
-        if use_conv_shortcut or in_ch != out_ch:
-            self.conv_shortcut = nn.Conv2d(in_ch, out_ch, kernel_size=1, stride=1)
-        else:
-            self.conv_shortcut = None
-
-    def __call__(self, x):
-        # x is (B, C, H, W) in NCHW
-        x_nhwc = x.transpose(0, 2, 3, 1)
-        h = self.norm1(x_nhwc)
-        h = nn.silu(h)
-        h = self.conv1(h)
-        h = self.norm2(h)
-        h = nn.silu(h)
-        h = self.conv2(h)
-        shortcut = x_nhwc
-        if self.conv_shortcut is not None:
-            shortcut = self.conv_shortcut(x_nhwc)
-        return (shortcut + h).transpose(0, 3, 1, 2)
-
-
-class _VAEAttention(nn.Module):
-    """Self-attention in VAE mid-block."""
-
-    def __init__(self, channels=512):
-        super().__init__()
-        self.group_norm = nn.GroupNorm(
-            32, channels, eps=1e-6, affine=True, pytorch_compatible=True
-        )
-        self.to_q = nn.Linear(channels, channels)
-        self.to_k = nn.Linear(channels, channels)
-        self.to_v = nn.Linear(channels, channels)
-        self.to_out = nn.Linear(channels, channels)
-
-    def __call__(self, x):
-        # x: (B, C, H, W)
-        xw = x.transpose(0, 2, 3, 1)
-        B, H, W, C = xw.shape
-        h = self.group_norm(xw)
-        q = self.to_q(h).reshape(B, H * W, 1, C).transpose(0, 2, 1, 3)
-        k = self.to_k(h).reshape(B, H * W, 1, C).transpose(0, 2, 1, 3)
-        v = self.to_v(h).reshape(B, H * W, 1, C).transpose(0, 2, 1, 3)
-        scale = 1.0 / mx.sqrt(mx.array(C, dtype=mx.float32))
-        out = mx.fast.scaled_dot_product_attention(q, k, v, scale=scale)
-        out = out.transpose(0, 2, 1, 3).reshape(B, H, W, C)
-        out = self.to_out(out)
-        return (xw + out).transpose(0, 3, 1, 2)
-
-
-class _UpSampler(nn.Module):
-    """Nearest-neighbor 2x upsample + conv."""
-
-    def __init__(self, in_channels, out_channels):
-        super().__init__()
-        self.conv = nn.Conv2d(
-            in_channels, out_channels, kernel_size=3, stride=1, padding=1
-        )
-
-    def __call__(self, x):
-        xw = x.transpose(0, 2, 3, 1)
-        B, H, W, C = xw.shape
-        xw = mx.broadcast_to(xw[:, :, None, :, None, :], (B, H, 2, W, 2, C))
-        xw = xw.reshape(B, H * 2, W * 2, C)
-        out = self.conv(xw)
-        return out.transpose(0, 3, 1, 2)
-
-
-class _UpDecoderBlock(nn.Module):
-    def __init__(self, in_ch, out_ch, num_layers=3, add_upsample=True):
-        super().__init__()
-        self.resnets = []
-        for i in range(num_layers):
-            use_sc = (i == 0) and (in_ch != out_ch)
-            self.resnets.append(
-                _ResnetBlock2D(
-                    in_ch if i == 0 else out_ch, out_ch, use_conv_shortcut=use_sc
-                )
-            )
-        # Must be named "upsamplers" as list to match safetensors key structure
-        self.upsamplers = [_UpSampler(out_ch, out_ch)] if add_upsample else None
-
-    def __call__(self, x):
-        for resnet in self.resnets:
-            x = resnet(x)
-        if self.upsamplers is not None:
-            for upsampler in self.upsamplers:
-                x = upsampler(x)
-        return x
-
-
-class _UNetMidBlock(nn.Module):
-    def __init__(self, channels=512):
-        super().__init__()
-        self.attentions = [_VAEAttention(channels)]
-        self.resnets = [
-            _ResnetBlock2D(channels, channels),
-            _ResnetBlock2D(channels, channels),
-        ]
-
-    def __call__(self, x):
-        x = self.resnets[0](x)
-        x = self.attentions[0](x)
-        x = self.resnets[1](x)
-        return x
-
-
-class VAEDecoder(nn.Module):
-    """Z-Image VAE decoder: ConvIn → MidBlock → 4 UpBlocks → ConvOut."""
-
-    def __init__(self):
-        super().__init__()
-        self.conv_in = nn.Conv2d(16, 512, kernel_size=3, stride=1, padding=1)
-        self.mid_block = _UNetMidBlock(512)
-        self.up_blocks = [
-            _UpDecoderBlock(512, 512, 3, add_upsample=True),
-            _UpDecoderBlock(512, 512, 3, add_upsample=True),
-            _UpDecoderBlock(512, 256, 3, add_upsample=True),
-            _UpDecoderBlock(256, 128, 3, add_upsample=False),
-        ]
-        self.conv_norm_out = nn.GroupNorm(
-            32, 128, eps=1e-6, affine=True, pytorch_compatible=True
-        )
-        self.conv_out = nn.Conv2d(128, 3, kernel_size=3, stride=1, padding=1)
-
-    def __call__(self, latents):
-        # latents: (B, 16, H, W) in NCHW — conv weights are already OIHW
-        h = self.conv_in(latents.transpose(0, 2, 3, 1)).transpose(0, 3, 1, 2)
-        h = self.mid_block(h)
-        for block in self.up_blocks:
-            h = block(h)
-        h = self.conv_norm_out(h.transpose(0, 2, 3, 1))
-        h = nn.silu(h)
-        h = self.conv_out(h)
-        return h.transpose(0, 3, 1, 2)
-
-
-def _cosine_ramp(n: int) -> np.ndarray:
-    """Cosine blending ramp for tiled VAE overlap regions."""
-    if n <= 0:
-        return np.zeros((0,), dtype=np.float32)
-    t = np.linspace(0.0, 1.0, num=n, dtype=np.float32)
-    return 0.5 - 0.5 * np.cos(t * np.pi)
-
-
-class VAE:
-    """VAE wrapper with scaling constants and optional encoder."""
-
-    scaling_factor = 0.3611
-    shift_factor = 0.1159
-
-    def __init__(self, decoder: VAEDecoder, encoder: VAEEncoder | None = None):
-        self.decoder = decoder
-        self.encoder = encoder
-
-    def decode(self, latents: mx.array) -> mx.array:
-        # latents shape: (C, F, H, W) or (C, H, W)
-        # Squeeze the F dimension if present
-        if latents.ndim == 4:
-            # (C, F, H, W) → (C, H, W)
-            latents = latents[:, 0, :, :]
-        elif latents.ndim == 5:
-            # (B, C, F, H, W) → (B, C, H, W)
-            latents = latents[:, :, 0, :, :]
-        scaled = (latents / self.scaling_factor) + self.shift_factor
-        # Add batch dim: (C, H, W) → (1, C, H, W)
-        if scaled.ndim == 3:
-            scaled = mx.expand_dims(scaled, axis=0)
-        decoded = self.decoder(scaled)
-        return decoded
-
-    def encode(self, image: mx.array) -> mx.array:
-        """Encode image to latent space using the VAE encoder.
-
-        Args:
-            image: (1, 3, H, W) float image in [-1, 1].
-
-        Returns:
-            latents: (16, H/8, W/8) scaled latent representation.
-        """
-        if self.encoder is None:
-            raise RuntimeError("VAE encoder not loaded")
-        mean, logvar = self.encoder(image)
-        # Sample from the posterior: z = mean + std * noise
-        std = mx.exp(0.5 * logvar)
-        noise = mx.random.normal(shape=mean.shape, dtype=mean.dtype)
-        z = mean + std * noise
-        # Scale latents: (scaling_factor * (z - shift_factor))
-        z = self.scaling_factor * (z - self.shift_factor)
-        # Remove batch dim → (16, H/8, W/8)
-        return z[0]
-
-    def encode_deterministic(self, image: mx.array) -> mx.array:
-        """Encode image to latents deterministically (use mean only, no sampling).
-
-        Args:
-            image: (1, 3, H, W) float image in [-1, 1].
-
-        Returns:
-            latents: (16, H/8, W/8) scaled latent representation.
-        """
-        if self.encoder is None:
-            raise RuntimeError("VAE encoder not loaded")
-        mean, _logvar = self.encoder(image)
-        z = self.scaling_factor * (mean - self.shift_factor)
-        return z[0]
-
-    def decode_tiled(
-        self,
-        latents: mx.array,
-        tile_size_px: int = 512,
-        overlap_px: int = 64,
-    ) -> mx.array:
-        """Decode latents in tiles to reduce peak memory for large images.
-
-        Splits the latent spatial grid into overlapping tiles, decodes each
-        tile independently, then blends the outputs with cosine weighting in
-        the overlap regions.
-
-        Args:
-            latents: (C, F, H, W) or (C, H, W) latent tensor.
-            tile_size_px: Maximum output pixel dimension per tile.
-            overlap_px: Overlap in output pixels between adjacent tiles.
-
-        Returns:
-            (1, 3, H_out, W_out) decoded image.
-        """
-        # Normalize to (C, F, H_lat, W_lat)
-        if latents.ndim == 3:
-            latents = latents[:, np.newaxis, :, :]
-        C, F, H_lat, W_lat = latents.shape
-        scale = 8
-        H_out = H_lat * scale
-        W_out = W_lat * scale
-
-        tile_lat_h = max(1, tile_size_px // scale)
-        tile_lat_w = max(1, tile_size_px // scale)
-        ov_lat_h = max(0, min(overlap_px // scale, tile_lat_h - 1))
-        ov_lat_w = max(0, min(overlap_px // scale, tile_lat_w - 1))
-
-        # If the image fits in one tile, just decode normally
-        if H_lat <= tile_lat_h and W_lat <= tile_lat_w:
-            return self.decode(latents)
-
-        stride_h = max(1, tile_lat_h - ov_lat_h)
-        stride_w = max(1, tile_lat_w - ov_lat_w)
-
-        ramp_h = _cosine_ramp(overlap_px)
-        ramp_w = _cosine_ramp(overlap_px)
-
-        out_np = np.zeros((H_out, W_out, 3), dtype=np.float32)
-        count_np = np.zeros((H_out, W_out, 1), dtype=np.float32)
-
-        for y_lat in range(0, H_lat, stride_h):
-            y_lat_end = min(y_lat + tile_lat_h, H_lat)
-            for x_lat in range(0, W_lat, stride_w):
-                x_lat_end = min(x_lat + tile_lat_w, W_lat)
-
-                # Skip sliver tiles
-                if (y_lat > 0 and (y_lat_end - y_lat) <= ov_lat_h) or (
-                    x_lat > 0 and (x_lat_end - x_lat) <= ov_lat_w
-                ):
-                    continue
-
-                tile_lat = latents[:, :, y_lat:y_lat_end, x_lat:x_lat_end]
-                decoded_tile = self.decode(tile_lat)
-                tile_np = np.array(decoded_tile.astype(mx.float32))[0].transpose(
-                    1, 2, 0
-                )
-
-                y_out = y_lat * scale
-                x_out = x_lat * scale
-                y_out_end = y_lat_end * scale
-                x_out_end = x_lat_end * scale
-
-                eff_h = min(y_out_end - y_out, tile_np.shape[0], H_out - y_out)
-                eff_w = min(x_out_end - x_out, tile_np.shape[1], W_out - x_out)
-                tile_np = tile_np[:eff_h, :eff_w, :]
-
-                ov_h_out = max(0, min(overlap_px, eff_h - 1))
-                ov_w_out = max(0, min(overlap_px, eff_w - 1))
-
-                wh = np.ones((eff_h,), dtype=np.float32)
-                ww = np.ones((eff_w,), dtype=np.float32)
-
-                if ov_h_out > 0:
-                    if y_lat > 0:
-                        wh[:ov_h_out] = ramp_h[:ov_h_out]
-                    if y_lat_end < H_lat:
-                        wh[-ov_h_out:] = 1.0 - ramp_h[:ov_h_out]
-                if ov_w_out > 0:
-                    if x_lat > 0:
-                        ww[:ov_w_out] = ramp_w[:ov_w_out]
-                    if x_lat_end < W_lat:
-                        ww[-ov_w_out:] = 1.0 - ramp_w[:ov_w_out]
-
-                w2d = wh[:, None] * ww[None, :]
-                out_np[y_out : y_out + eff_h, x_out : x_out + eff_w, :] += (
-                    tile_np * w2d[:, :, None]
-                )
-                count_np[y_out : y_out + eff_h, x_out : x_out + eff_w, :] += w2d[
-                    :, :, None
-                ]
-
-        out_np = out_np / np.clip(count_np, 1e-6, None)
-        out_chw = out_np.transpose(2, 0, 1)
-        return mx.array(out_chw[None, ...])
-
-    def encode_tiled(
-        self,
-        image: mx.array,
-        tile_size_px: int = 512,
-        overlap_px: int = 64,
-    ) -> mx.array:
-        """Encode image in tiles to reduce peak memory.
-
-        Args:
-            image: (1, 3, H, W) float image in [-1, 1].
-            tile_size_px: Maximum input pixel dimension per tile.
-            overlap_px: Overlap in input pixels between adjacent tiles.
-
-        Returns:
-            (16, H/8, W/8) scaled latent representation.
-        """
-        if self.encoder is None:
-            raise RuntimeError("VAE encoder not loaded")
-
-        B, C_in, H, W = image.shape
-        scale = 8
-        H_lat = (H + scale - 1) // scale
-        W_lat = (W + scale - 1) // scale
-
-        tile_lat_h = max(1, tile_size_px // scale)
-        tile_lat_w = max(1, tile_size_px // scale)
-        ov_lat_h = max(0, min(overlap_px // scale, tile_lat_h - 1))
-        ov_lat_w = max(0, min(overlap_px // scale, tile_lat_w - 1))
-
-        if tile_size_px >= H and tile_size_px >= W:
-            return self.encode_deterministic(image)
-
-        stride_h = max(1, tile_lat_h - ov_lat_h)
-        stride_w = max(1, tile_lat_w - ov_lat_w)
-
-        ramp_h = _cosine_ramp(ov_lat_h)
-        ramp_w = _cosine_ramp(ov_lat_w)
-
-        out_np = np.zeros((H_lat, W_lat, 16), dtype=np.float32)
-        count_np = np.zeros((H_lat, W_lat, 1), dtype=np.float32)
-
-        for y_lat in range(0, H_lat, stride_h):
-            y_lat_end = min(y_lat + tile_lat_h, H_lat)
-            for x_lat in range(0, W_lat, stride_w):
-                x_lat_end = min(x_lat + tile_lat_w, W_lat)
-
-                if (y_lat > 0 and (y_lat_end - y_lat) <= ov_lat_h) or (
-                    x_lat > 0 and (x_lat_end - x_lat) <= ov_lat_w
-                ):
-                    continue
-
-                y_in = y_lat * scale
-                x_in = x_lat * scale
-                y_in_end = min(y_lat_end * scale, H)
-                x_in_end = min(x_lat_end * scale, W)
-
-                tile_img = image[:, :, y_in:y_in_end, x_in:x_in_end]
-                mean, _logvar = self.encoder(tile_img)
-                z = self.scaling_factor * (mean - self.shift_factor)
-                enc_np = np.array(z.astype(mx.float32))[0].transpose(1, 2, 0)
-
-                eff_h = min(y_lat_end - y_lat, enc_np.shape[0], H_lat - y_lat)
-                eff_w = min(x_lat_end - x_lat, enc_np.shape[1], W_lat - x_lat)
-                enc_np = enc_np[:eff_h, :eff_w, :]
-
-                ov_h = max(0, min(ov_lat_h, eff_h - 1))
-                ov_w = max(0, min(ov_lat_w, eff_w - 1))
-
-                wh = np.ones((eff_h,), dtype=np.float32)
-                ww = np.ones((eff_w,), dtype=np.float32)
-
-                if ov_h > 0:
-                    if y_lat > 0:
-                        wh[:ov_h] = ramp_h[:ov_h]
-                    if y_lat_end < H_lat:
-                        wh[-ov_h:] = 1.0 - ramp_h[:ov_h]
-                if ov_w > 0:
-                    if x_lat > 0:
-                        ww[:ov_w] = ramp_w[:ov_w]
-                    if x_lat_end < W_lat:
-                        ww[-ov_w:] = 1.0 - ramp_w[:ov_w]
-
-                w2d = wh[:, None] * ww[None, :]
-                out_np[y_lat : y_lat + eff_h, x_lat : x_lat + eff_w, :] += (
-                    enc_np * w2d[:, :, None]
-                )
-                count_np[y_lat : y_lat + eff_h, x_lat : x_lat + eff_w, :] += w2d[
-                    :, :, None
-                ]
-
-        out_np = out_np / np.clip(count_np, 1e-6, None)
-        out_chw = out_np.transpose(2, 0, 1)
-        return mx.array(out_chw)
-
-
-# ── VAE Encoder ──
-
-
-class _DownSampler(nn.Module):
-    """Strided 2x downsampler: pad + Conv2d(stride=2)."""
-
-    def __init__(self, channels: int):
-        super().__init__()
-        self.conv = nn.Conv2d(channels, channels, kernel_size=3, stride=2, padding=0)
-
-    def __call__(self, x):
-        x = mx.pad(x, ((0, 0), (0, 0), (0, 1), (0, 1)))
-        xw = x.transpose(0, 2, 3, 1)
-        out = self.conv(xw)
-        return out.transpose(0, 3, 1, 2)
-
-
-class _DownEncoderBlock(nn.Module):
-    def __init__(
-        self, in_ch: int, out_ch: int, num_layers: int = 2, add_downsample: bool = True
-    ):
-        super().__init__()
-        self.resnets = []
-        for i in range(num_layers):
-            use_sc = (i == 0) and (in_ch != out_ch)
-            self.resnets.append(
-                _ResnetBlock2D(
-                    in_ch if i == 0 else out_ch,
-                    out_ch,
-                    use_conv_shortcut=use_sc,
-                )
-            )
-        self.downsamplers = [_DownSampler(out_ch)] if add_downsample else None
-
-    def __call__(self, x):
-        for resnet in self.resnets:
-            x = resnet(x)
-        if self.downsamplers is not None:
-            for ds in self.downsamplers:
-                x = ds(x)
-        return x
-
-
-class VAEEncoder(nn.Module):
-    """Z-Image VAE encoder: ConvIn → 4 DownBlocks → MidBlock → ConvOut.
-
-    Outputs 32 channels (2 × 16 latent), split into mean and logvar for
-    the KL posterior.  8x spatial downsample (3 stride-2 convs).
-    """
-
-    def __init__(self):
-        super().__init__()
-        self.conv_in = nn.Conv2d(3, 128, kernel_size=3, stride=1, padding=1)
-        self.down_blocks = [
-            _DownEncoderBlock(128, 128, 2, add_downsample=True),
-            _DownEncoderBlock(128, 256, 2, add_downsample=True),
-            _DownEncoderBlock(256, 512, 2, add_downsample=True),
-            _DownEncoderBlock(512, 512, 2, add_downsample=False),
-        ]
-        self.mid_block = _UNetMidBlock(512)
-        self.conv_norm_out = nn.GroupNorm(
-            32, 512, eps=1e-6, affine=True, pytorch_compatible=True
-        )
-        self.conv_out = nn.Conv2d(512, 32, kernel_size=3, stride=1, padding=1)
-
-    def __call__(self, x: mx.array) -> tuple[mx.array, mx.array]:
-        """Encode image → (mean, logvar) in latent space.
-
-        Args:
-            x: (B, 3, H, W) float image in [-1, 1].
-
-        Returns:
-            mean: (B, 16, H/8, W/8)
-            logvar: (B, 16, H/8, W/8)
-        """
-        x = x.transpose(0, 2, 3, 1)
-        h = self.conv_in(x).transpose(0, 3, 1, 2)
-        for block in self.down_blocks:
-            h = block(h)
-        h = self.mid_block(h)
-        h = self.conv_norm_out(h.transpose(0, 2, 3, 1))
-        h = nn.silu(h)
-        h = self.conv_out(h).transpose(0, 3, 1, 2)
-        # Split 32-ch output into mean + logvar (each 16 ch)
-        mean, logvar = mx.split(h, 2, axis=1)
-        return mean, logvar
-
-
-# ═══════════════════════════════════════════════════════════════════════════════
-# Weight loading — maps safetensors keys to our nn.Module structure
-# ═══════════════════════════════════════════════════════════════════════════════
-
-
-def _load_component_weights(model_path: Path, subdir: str) -> dict:
-    """Load all safetensors from a subdirectory into a flat dict."""
-    weights: dict[str, Any] = {}
-    for f in sorted(glob.glob(str(model_path / subdir / "*.safetensors"))):
-        weights.update(mx.load(f))
-    return weights
-
-
-def _dequantize_weights(
-    pairs: list[tuple[str, mx.array]], group_size: int = 64, bits: int = 4
-) -> list[tuple[str, mx.array]]:
-    """Dequantize any quantized weight triplets (weight+scales+biases) to float16.
-
-    Takes a list of (key, value) pairs. For any .weight key that is uint32
-    (quantized), finds the corresponding .scales and .biases, dequantizes,
-    and returns only float16 weights (drops .scales/.biases keys).
-    """
-    # Index by key for fast lookup
-    by_key = {}
-    for k, v in pairs:
-        by_key[k] = v
-
-    result = []
-    processed = set()
-    for k, v in pairs:
-        if k in processed:
-            continue
-        if k.endswith(".scales") or k.endswith(".biases"):
-            processed.add(k)
-            continue
-        if k.endswith(".weight") and v.dtype == mx.uint32:
-            # Found quantized weight — dequantize
-            prefix = k[: -len(".weight")]
-            scales = by_key.get(f"{prefix}.scales")
-            biases = by_key.get(f"{prefix}.biases")
-            if scales is not None:
-                deq = mx.dequantize(v, scales, biases, group_size, bits)
-                bias_key = f"{prefix}.bias"
-                bias_val = by_key.get(bias_key)
-                result.append((k, deq.astype(mx.float16)))
-                if bias_val is not None:
-                    result.append((bias_key, bias_val))
-                processed.add(k)
-                processed.add(f"{prefix}.scales")
-                processed.add(f"{prefix}.biases")
-                if bias_val is not None:
-                    processed.add(bias_key)
-                continue
-        # Regular (non-quantized) weight — pass through
-        result.append((k, v))
-
-    return result
-
-
-def _load_weights_into(
-    model: nn.Module, weight_pairs: list[tuple[str, mx.array]]
-) -> None:
-    """Load weight pairs into a model by building nested dict and calling update().
-
-    Works around MLX tree_unflatten recursion limit for large models.
-    """
-    tree = _build_nested_dict(weight_pairs)
-    model.update(tree, strict=False)
-    mx.eval(model.parameters())
-
-
-def _build_nested_dict(pairs: list[tuple[str, mx.array]]) -> dict:
-    """Build a nested dict from flat (key, value) pairs.
-
-    Handles list-indexed keys (e.g., "layers.0." → list[0]).
-    """
-    root: dict = {}
-    for key, val in pairs:
-        parts = key.split(".")
-        d = root
-        for _i, part in enumerate(parts[:-1]):
-            next_d = d.get(part)
-            if next_d is None:
-                next_d = {}
-                d[part] = next_d
-            d = next_d
-        d[parts[-1]] = val
-
-    # Convert dict-indexed lists to actual lists
-    _convert_to_lists(root)
-    return root
-
-
-def _convert_to_lists(d: dict) -> None:
-    """Recursively convert dict keys that are all numeric strings to lists."""
-    for key, val in list(d.items()):
-        if isinstance(val, dict):
-            # Check if all keys are numeric (list indices)
-            if val and all(k.isdigit() for k in val):
-                indices = sorted((int(k), k) for k in val)
-                lst = [None] * (indices[-1][0] + 1)
-                for idx, str_idx in indices:
-                    item = val[str_idx]
-                    if isinstance(item, dict):
-                        _convert_to_lists(item)
-                    lst[idx] = item
-                d[key] = lst
-            else:
-                _convert_to_lists(val)
-
-
-def _remap_text_encoder_weights(raw: dict) -> list[tuple[str, mx.array]]:
-    """Remap text encoder weights: 'model.X' → 'X'."""
-    pairs = []
-    for key, val in raw.items():
-        new_key = key
-        if key.startswith("model."):
-            new_key = key[len("model.") :]
-        pairs.append((new_key, val))
-    return pairs
-
-
-def _remap_transformer_weights(raw: dict) -> list[tuple[str, mx.array]]:
-    """Remap transformer weights.
-
-    Key differences from safetensors → our model:
-    - t_embedder.mlp.{0,2} → t_embedder.linear{1,2}
-    - cap_embedder.{0,1} stays same
-    - all_final_layer.2-1.adaLN_modulation.{1 → 0} (index shift)
-    - all_x_embedder.2-1.* → all_x_embedder.*
-    - all_final_layer.2-1.* → all_final_layer.*
-    - x_pad_token / cap_pad_token — skipped (handled separately)
-    """
-    pairs = []
-    for key, val in raw.items():
-        # Skip pad tokens — handled separately after load
-        if key.startswith("x_pad_token") or key.startswith("cap_pad_token"):
-            continue
-        new_key = key
-        # Timestep embedder: mlp indices → linear indices
-        if key.startswith("t_embedder.mlp.0."):
-            new_key = key.replace("t_embedder.mlp.0.", "t_embedder.linear1.")
-        elif key.startswith("t_embedder.mlp.2."):
-            new_key = key.replace("t_embedder.mlp.2.", "t_embedder.linear2.")
-        # Cap embedder: list indices → named modules
-        elif key.startswith("cap_embedder.0."):
-            new_key = key.replace("cap_embedder.0.", "cap_embedder.norm.")
-        elif key.startswith("cap_embedder.1."):
-            new_key = key.replace("cap_embedder.1.", "cap_embedder.proj.")
-        # Flatten to_out.0.* → to_out.*
-        elif ".to_out.0." in key:
-            new_key = key.replace(".to_out.0.", ".to_out.")
-        # Flatten adaLN_modulation.0.* → adaLN_modulation.*
-        elif ".adaLN_modulation.0." in key:
-            new_key = key.replace(".adaLN_modulation.0.", ".adaLN_modulation.")
-        # Flatten all_x_embedder.2-1.* → all_x_embedder.*
-        elif key.startswith("all_x_embedder.2-1."):
-            new_key = key.replace("all_x_embedder.2-1.", "all_x_embedder.")
-        # Flatten all_final_layer.2-1.* → all_final_layer.*
-        elif key.startswith("all_final_layer.2-1."):
-            new_key = key.replace("all_final_layer.2-1.", "all_final_layer.")
-            # adaLN index .1. → flatten (model has flat nn.Linear, not list)
-            if ".adaLN_modulation.1." in new_key:
-                new_key = new_key.replace(".adaLN_modulation.1.", ".adaLN_modulation.")
-        pairs.append((new_key, val))
-    return pairs
-
-
-def _remap_vae_weights(
-    raw: dict, component: str = "decoder"
-) -> list[tuple[str, mx.array]]:
-    """Remap VAE weights for decoder or encoder.
-
-    VAE safetensors weights are in PyTorch OIHW format: (out, in, kH, kW)
-    MLX Conv2d expects OHWI format: (out, kH, kW, in)
-    So conv weights need transpose: (0, 2, 3, 1)
-    """
-    result = []
-    prefix = f"{component}."
-    for key, val in raw.items():
-        if not key.startswith(prefix):
-            continue
-        local_key = key[len(prefix) :]
-        # Flatten to_out.0.* → to_out.*
-        if ".to_out.0." in local_key:
-            local_key = local_key.replace(".to_out.0.", ".to_out.")
-        # Transpose conv weights from OIHW → OHWI (MLX format)
-        is_conv_weight = (
-            local_key.endswith(".weight")
-            and val.ndim == 4
-            and (
-                ".conv" in local_key
-                or local_key.startswith("conv_")
-                or local_key.startswith("conv.")
-                or "/conv" in local_key
-            )
-        )
-        if is_conv_weight:
-            val = val.transpose(0, 2, 3, 1)
-        result.append((local_key, val))
-
-    return result
-
-
-def _quantize_model(model, quant_config: dict, weight_keys: set[str] | None = None):
-    """Apply 4-bit quantization to compatible layers.
-
-    Only quantizes layers that have corresponding .scales keys in the weight file.
-    """
-    group_size = quant_config.get("group_size", 64)
-    bits = quant_config.get("bits", 4)
-
-    def predicate(path, module):
-        if not hasattr(module, "to_quantized"):
-            return False
-        # Skip norm layers and embeddings
-        if isinstance(module, (nn.RMSNorm, nn.LayerNorm, nn.Embedding)):
-            return False
-        # Skip if weight size not divisible by group_size
-        if hasattr(module, "weight") and module.weight.size % group_size != 0:
-            return False
-        # Only quantize if .scales exists for this key in the weight file
-        if weight_keys is not None:
-            return f"{path}.scales" in weight_keys
-        return True
-
-    nn.quantize(model, group_size=group_size, bits=bits, class_predicate=predicate)
-
-
-# ═══════════════════════════════════════════════════════════════════════════════
-# Scheduler — Linear flow-matching with mu-shift
-# ═══════════════════════════════════════════════════════════════════════════════
 
 
 def _compute_sigmas(
@@ -1427,10 +111,11 @@ def _compute_sigmas(
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
-from .active_tracking import ActiveRequestMixin, tracks_active, tracks_active_gen
+from .active_tracking import tracks_active, tracks_active_gen
+from .modality_engine import ModalityEngine
 
 
-class ImageGenEngine(ActiveRequestMixin):
+class ImageGenEngine(ModalityEngine):
     """MLX-native image generation engine.
 
     Pipeline stages (all MLX-native):
@@ -1441,40 +126,26 @@ class ImageGenEngine(ActiveRequestMixin):
     5. VAE decode → pixel image
     """
 
+    _zimage_controlnet = None  # cached ControlNet, built on first controlled request
+
     def __init__(self, model_path: str, config: EngineConfig | None = None) -> None:
-        self._model_path = model_path
+        super().__init__(model_path)
         self._text_encoder: TextEncoder | None = None
         self._transformer: ZImageTransformer | None = None
         self._vae: VAE | None = None
         self._tokenizer = None
         self._tf_config: dict = {}
-        self._running = False
-        from .mlx_executor import get_mlx_executor
 
-        self._executor = get_mlx_executor()
+        # 'euler' swaps in DiffusionScheduler's Karras-spaced sigmas (SNR-mapped to the flow-matching
+        # range, see _resolve_sigmas); '' keeps the pipeline's own schedule. Any other value is refused
+        # by the settings registry (the other samplers are not implemented).
+        from .diffusion_infra import SchedulerType
 
-        # Diffusion scheduler + pipeline registry
-        from .diffusion_infra import DiffusionScheduler, SchedulerType
-
-        self._diffusion_scheduler_type: SchedulerType | None = None
-        scheduler_env = settings.get("YUNSHU_DIFFUSION_SCHEDULER")
-        if scheduler_env:
-            scheduler_map = {s.value: s for s in SchedulerType}
-            if scheduler_env in scheduler_map:
-                self._diffusion_scheduler_type = scheduler_map[scheduler_env]
-                logger.info(
-                    f"DiffusionScheduler override: {self._diffusion_scheduler_type.value}"
-                )
-            else:
-                logger.warning(
-                    f"Unknown YUNSHU_DIFFUSION_SCHEDULER={scheduler_env!r}, "
-                    f"expected one of {list(scheduler_map.keys())}"
-                )
-        # Default scheduler instance (always available, used only when env var is set)
-        self._diffusion_scheduler = DiffusionScheduler()
-        from .image_pipeline import PipelineType
-
-        self._pipeline_type = PipelineType
+        self._diffusion_scheduler_type: SchedulerType | None = (
+            SchedulerType.EULER
+            if settings.get("YUNSHU_DIFFUSION_SCHEDULER") == "euler"
+            else None
+        )
 
         self._original_modules: dict[
             str, object
@@ -1482,19 +153,11 @@ class ImageGenEngine(ActiveRequestMixin):
         self._lora_lock = threading.Lock()
 
     @property
-    def model_name(self) -> str:
-        return (
-            self._model_path.rsplit("/", 1)[-1]
-            if "/" in self._model_path
-            else self._model_path
-        )
-
-    @property
     def is_loaded(self) -> bool:
         return self._transformer is not None
 
-    def load(self) -> None:
-        """Load all pipeline components."""
+    def _load_sync(self) -> None:
+        """Load all pipeline components (on the MLX executor)."""
         model_path = Path(self._model_path)
 
         # Lance/Wan-style flat layouts (model.safetensors + vae.safetensors +
@@ -1542,15 +205,15 @@ class ImageGenEngine(ActiveRequestMixin):
             rope_theta=te_config.get("rope_theta", 1000000.0),
             eps=te_config.get("rms_norm_eps", 1e-6),
         )
-        te_weights = _load_component_weights(model_path, "text_encoder")
+        te_weights = load_component_weights(model_path, "text_encoder")
         te_quant = te_config.get("quantization", {})
         if te_quant:
-            _quantize_model(
+            quantize_model(
                 text_encoder,
                 te_quant,
-                set(dict(_remap_text_encoder_weights(te_weights)).keys()),
+                set(dict(remap_text_encoder_weights(te_weights)).keys()),
             )
-        text_encoder.load_weights(_remap_text_encoder_weights(te_weights), strict=False)
+        text_encoder.load_weights(remap_text_encoder_weights(te_weights), strict=False)
         mx.eval(text_encoder.parameters())
         text_encoder.eval()
         self._text_encoder = text_encoder
@@ -1574,11 +237,11 @@ class ImageGenEngine(ActiveRequestMixin):
             axes_dims=tf_config.get("axes_dims"),
             axes_lens=tf_config.get("axes_lens"),
         )
-        tf_weights = _load_component_weights(model_path, "transformer")
-        remapped = _remap_transformer_weights(tf_weights)
+        tf_weights = load_component_weights(model_path, "transformer")
+        remapped = remap_transformer_weights(tf_weights)
         # Dequantize quantized weights to float16 (avoids QuantizedLinear list issues)
-        tf_pairs = _dequantize_weights(remapped)
-        _load_weights_into(transformer, tf_pairs)
+        tf_pairs = dequantize_weights(remapped)
+        load_weights_into(transformer, tf_pairs)
         # Handle pad tokens
         for token_name in ("x_pad_token", "cap_pad_token"):
             if token_name in tf_weights:
@@ -1598,13 +261,13 @@ class ImageGenEngine(ActiveRequestMixin):
         # 3. VAE Decoder + Encoder (no quantization per quantize_config.json)
         logger.info("Loading VAE decoder + encoder...")
         vae_decoder = VAEDecoder()
-        vae_weights = _load_component_weights(model_path, "vae")
-        _load_weights_into(vae_decoder, _remap_vae_weights(vae_weights, "decoder"))
+        vae_weights = load_component_weights(model_path, "vae")
+        load_weights_into(vae_decoder, remap_vae_weights(vae_weights, "decoder"))
         vae_decoder.eval()
 
         # Load VAE encoder (present in Z-Image safetensors as encoder.* keys)
         vae_encoder = VAEEncoder()
-        _load_weights_into(vae_encoder, _remap_vae_weights(vae_weights, "encoder"))
+        load_weights_into(vae_encoder, remap_vae_weights(vae_weights, "encoder"))
         vae_encoder.eval()
 
         self._vae = VAE(vae_decoder, vae_encoder)
@@ -1625,43 +288,15 @@ class ImageGenEngine(ActiveRequestMixin):
 
         logger.info("Image gen pipeline fully loaded")
 
-    async def start(self) -> None:
-        if self._transformer is not None:
-            self._running = True
-            return
-        loop = asyncio.get_running_loop()
-        try:
-            await loop.run_in_executor(self._executor, self.load)
-        except Exception:
-            # load() failed partway — release any partially-loaded GPU
-            # components so they don't leak, then re-raise.
-            self._running = False
-            await self.stop()
-            raise
-        self._running = True
-
-    async def stop(self) -> None:
-        """Stop and release resources.
-
-        Idempotent: safe to call multiple times.
-        """
-        if not self._running and self._transformer is None:
-            return
+    def _release(self) -> None:
         self._text_encoder = None
         self._transformer = None
         self._vae = None
         self._tokenizer = None
-        self._running = False
         # Cached ControlNet weights are bound to the (now-cleared) transformer's dim;
         # drop them too or they leak GPU memory and a reload would return a stale
         # controlnet built for the previous model.
         self._zimage_controlnet = None
-
-        gc.collect()
-        loop = asyncio.get_running_loop()
-        from .mlx_executor import sync_and_clear_cache
-
-        await loop.run_in_executor(self._executor, sync_and_clear_cache)
 
     def resolve_model_id(self, model_id: str) -> bool:
         return model_id in {
@@ -2897,7 +1532,7 @@ class ImageGenEngine(ActiveRequestMixin):
                     break
                 # Apply to attention projections (standard LoRA targets).
                 # The Z-Image DiT names them to_q/to_k/to_v/to_out (see
-                # _DiTAttention) — the old set {q_proj,v_proj,qkv} matched NOTHING
+                # DiTAttention) — the old set {q_proj,v_proj,qkv} matched NOTHING
                 # in self._transformer (those live only in the separate text
                 # encoder), so a PEFT-format image LoRA directory loaded as a
                 # silent 0-layer no-op that still returned success. Include both
@@ -3044,7 +1679,7 @@ class ImageGenEngine(ActiveRequestMixin):
         Fun-Controlnet-Union .safetensors in models/."""
         import os
 
-        cn = getattr(self, "_zimage_controlnet", None)
+        cn = self._zimage_controlnet
         if cn is not None:
             return cn
         if path is None:
@@ -3158,7 +1793,7 @@ class ImageGenEngine(ActiveRequestMixin):
 
         CRITICAL: the attention output projection is named
         `attention.to_out.0` in the ComfyUI/Flux/Z-Image reference (a Sequential
-        whose [0] is the Linear), but our _DiTAttention.to_out is a FLAT nn.Linear
+        whose [0] is the Linear), but our DiTAttention.to_out is a FLAT nn.Linear
         (see line 236, "Was [nn.Linear], now flat"). Without collapsing `.to_out.0`
         the remapped path stayed `...attention.to_out.0`, and _resolve_lora_module
         treated the trailing `0` as a list index → getattr(linear, "0") → None →

@@ -16,6 +16,7 @@ import pytest
 from typer.testing import CliRunner
 
 from yunshu_cli import app, model, service
+from yunshu_engine import model_discovery as discovery
 from yunshu_engine import paths, settings
 
 runner = CliRunner()
@@ -88,11 +89,11 @@ def test_models_dir_default_and_setting(home, monkeypatch):
 
 
 def test_complete_single_and_sharded(tmp_path):
-    assert model.weights_complete(_model(tmp_path / "a")) == (True, "complete")
+    assert discovery.weights_complete(_model(tmp_path / "a")) == (True, "complete")
     b = _model(tmp_path / "b", shards=3, index=True)
-    assert model.weights_complete(b)[0]
+    assert discovery.weights_complete(b)[0]
     (b / "model-00001-of-00003.safetensors").unlink()
-    assert model.weights_complete(b) == (False, "1 weight shard(s) missing")
+    assert discovery.weights_complete(b) == (False, "1 weight shard(s) missing")
 
 
 def test_incomplete_download_marker(tmp_path):
@@ -100,13 +101,13 @@ def test_incomplete_download_marker(tmp_path):
     part = a / ".cache" / "huggingface" / "download"
     part.mkdir(parents=True)
     (part / "x.safetensors.incomplete").write_bytes(b"")
-    assert model.weights_complete(a) == (False, "interrupted download")
+    assert discovery.weights_complete(a) == (False, "interrupted download")
 
 
 def test_missing_and_configless(tmp_path):
-    assert model.weights_complete(tmp_path / "nope") == (False, "missing")
+    assert discovery.weights_complete(tmp_path / "nope") == (False, "missing")
     (tmp_path / "w").mkdir()
-    assert model.weights_complete(tmp_path / "w") == (False, "no config.json")
+    assert discovery.weights_complete(tmp_path / "w") == (False, "no config.json")
 
 
 # ── pull ──────────────────────────────────────────────────────────────────
@@ -145,7 +146,7 @@ def test_pull_refuses_when_in_hf_cache(home, monkeypatch):
     monkeypatch.setattr(huggingface_hub, "snapshot_download", _no_download)
     snap = _model(home / "snap")
     monkeypatch.setattr(
-        model, "scan_hf_cache", lambda: [{"name": "org/m", "path": str(snap)}]
+        discovery, "scan_hf_cache", lambda: [{"name": "org/m", "path": str(snap)}]
     )
     r = runner.invoke(app, ["pull", "org/m"])
     assert r.exit_code == 0
@@ -165,7 +166,7 @@ def test_pull_downloads_into_org_name_and_resumes(home, monkeypatch):
         (target / "model.safetensors").write_bytes(b"\0")
 
     monkeypatch.setattr(huggingface_hub, "snapshot_download", fake)
-    monkeypatch.setattr(model, "scan_hf_cache", list)
+    monkeypatch.setattr(discovery, "scan_hf_cache", list)
     # A half-finished download (no weights yet) is resumed, not refused.
     partial = home / ".yunshu" / "models" / "org" / "m"
     partial.mkdir(parents=True)

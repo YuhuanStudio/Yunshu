@@ -19,7 +19,7 @@ def test_idle_engine_reports_no_active_requests(cls):
 @pytest.mark.asyncio
 async def test_embed_counts_as_active_while_running():
     eng = VLEmbeddingEngine("/models/x")
-    eng._loaded = True
+    eng._model = object()
     seen = []
 
     class _Model:

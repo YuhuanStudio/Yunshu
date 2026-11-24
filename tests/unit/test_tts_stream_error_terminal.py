@@ -1,7 +1,7 @@
 """(MED): a mid-synthesis failure in /v1/audio/speech streaming silently truncated
 the SSE stream with NO terminal error/done event.
 
-audio_engine.synthesize_stream enqueued a bare None on exception; its drain loop did
+tts_engine.synthesize_stream enqueued a bare None on exception; its drain loop did
 `if chunk is None: break` and ended WITHOUT yielding an is_final marker, so the route's
 is_final/[DONE] block never ran → the client got a truncated audio stream indistinguishable
 from a successful short clip (worst when the LAST segment errored → no done/[DONE] at all).
@@ -16,12 +16,12 @@ from __future__ import annotations
 
 import inspect
 
-from yunshu_engine import audio_engine
+from yunshu_engine import tts_engine
 from yunshu_gateway.routers import audio as audio_router
 
 
 def test_engine_enqueues_error_chunk_not_bare_none():
-    src = inspect.getsource(audio_engine.TTSEngine.synthesize_stream)
+    src = inspect.getsource(tts_engine.TTSEngine.synthesize_stream)
     # strip comments so we match real code, not the explanatory prose
     code = "\n".join(ln.split("#", 1)[0] for ln in src.splitlines())
     # the except path must build an error-tagged terminal chunk and NOT enqueue a bare None

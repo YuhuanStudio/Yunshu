@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from yunshu_engine import audio_engine
+from yunshu_engine import asr_engine
 from yunshu_engine.vad import EnergyVAD
 
 
@@ -30,7 +30,7 @@ class _Model:
 
 
 def _engine(model):
-    eng = audio_engine.ASREngine.__new__(audio_engine.ASREngine)
+    eng = asr_engine.ASREngine.__new__(asr_engine.ASREngine)
     eng._model = model
     eng._vad = EnergyVAD()
     eng._executor = ThreadPoolExecutor(max_workers=1)

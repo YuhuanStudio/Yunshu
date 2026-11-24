@@ -3,7 +3,7 @@ from __future__ import annotations
 """Shared engine types.
 
 EngineConfig and RequestPhase are used by multiple engine modules
-(engine, audio_engine, image_engine, model_manager).
+(engine, tts_engine, asr_engine, image_engine, model_manager).
 """
 
 from dataclasses import dataclass

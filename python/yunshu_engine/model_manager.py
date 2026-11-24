@@ -381,13 +381,13 @@ async def instantiate_engine(
     EMBEDDING / RERANKER / OCR / LLM) is built with the right engine
     class — not just the few the single-model startup used to special-case."""
     if model_type == ModelType.TTS:
-        from .audio_engine import TTSEngine
+        from .tts_engine import TTSEngine
 
         engine: Any = TTSEngine(model_path, config)
         await engine.start()
         return engine
     if model_type == ModelType.ASR:
-        from .audio_engine import ASREngine
+        from .asr_engine import ASREngine
 
         engine = ASREngine(model_path, config)
         await engine.start()

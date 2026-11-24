@@ -8,8 +8,9 @@ Nothing here ever runs a command outside srt.
 
 from . import files
 from .containers import Container, ContainerError, ContainerManager, get_manager
-from .executor import CodeExecutor, ExecResult, SandboxUnavailableError, get_executor
+from .executor import CodeExecutor, SandboxUnavailableError, get_executor
 from .repl import ReplError, ReplOutcome, ReplSession, get_pool
+from .result import ExecResult
 from .srt import SrtInfo, build_settings, find_srt
 from .supervisor import RunResult, run_supervised
 

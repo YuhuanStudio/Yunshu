@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from yunshu_cli import model as cli_model
+from yunshu_engine import model_discovery as discovery
 
 
 def checkpoint(path):
@@ -17,8 +18,8 @@ def checkpoint(path):
 
 def setup_inventory(monkeypatch, base, cached=()):
     monkeypatch.setattr(cli_model, "_get_models_dir", lambda: base)
-    monkeypatch.setattr(cli_model, "scan_hf_cache", lambda: list(cached))
-    monkeypatch.setattr(cli_model, "_detect_model_type", lambda _: "LLM")
+    monkeypatch.setattr(discovery, "scan_hf_cache", lambda: list(cached))
+    monkeypatch.setattr(discovery, "model_type_name", lambda _: "LLM")
 
 
 def test_info_accepts_exact_hf_repo_id(monkeypatch, tmp_path):

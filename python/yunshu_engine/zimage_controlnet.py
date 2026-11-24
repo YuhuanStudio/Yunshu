@@ -21,7 +21,7 @@ import mlx.core as mx
 import mlx.nn as nn
 
 # Reuse the main DiT's building blocks (one-way import; image_engine lazy-imports us).
-from .image_engine import _DiTAttention, _SwiGLUFFN
+from .zimage_model import DiTAttention, SwiGLUFFN
 
 
 class _ControlBlock(nn.Module):
@@ -37,8 +37,8 @@ class _ControlBlock(nn.Module):
         has_before: bool = False,
     ):
         super().__init__()
-        self.attention = _DiTAttention(dim, n_heads, qk_norm, eps)
-        self.feed_forward = _SwiGLUFFN(dim, int(dim / 3 * 8))
+        self.attention = DiTAttention(dim, n_heads, qk_norm, eps)
+        self.feed_forward = SwiGLUFFN(dim, int(dim / 3 * 8))
         self.attention_norm1 = nn.RMSNorm(dim, eps=eps)
         self.attention_norm2 = nn.RMSNorm(dim, eps=eps)
         self.ffn_norm1 = nn.RMSNorm(dim, eps=eps)

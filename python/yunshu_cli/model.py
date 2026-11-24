@@ -31,11 +31,6 @@ def _get_models_dir() -> Path:
     return paths.models_dir()
 
 
-def _detect_model_type(model_path: Path) -> str:
-    """The server's own detection, so the CLI and the gateway agree."""
-    return discovery.model_type_name(model_path)
-
-
 def _format_size(size_bytes: float) -> str:
     """Format bytes to human-readable size."""
     for unit in ("B", "KB", "MB", "GB", "TB"):
@@ -43,21 +38,6 @@ def _format_size(size_bytes: float) -> str:
             return f"{size_bytes:.1f} {unit}"
         size_bytes /= 1024
     return f"{size_bytes:.1f} PB"
-
-
-_dir_size = discovery.dir_size
-_is_model_dir = discovery.is_model_dir
-weights_complete = discovery.weights_complete
-
-
-def scan_models_dir(base: Path, *, detect_types: bool = True) -> list[dict]:
-    return discovery.scan_models_dir(
-        base, detect_types=detect_types, detect=_detect_model_type
-    )
-
-
-def scan_hf_cache() -> list[dict]:
-    return discovery.scan_hf_cache(detect=_detect_model_type)
 
 
 @model_app.command("list")
@@ -115,7 +95,9 @@ def list_models(
         return
 
     base = Path(models_dir).expanduser() if models_dir else _get_models_dir()
-    models = scan_models_dir(base) + (scan_hf_cache() if hf_cache else [])
+    models = discovery.scan_models_dir(base) + (
+        discovery.scan_hf_cache() if hf_cache else []
+    )
 
     if is_json():
         emit({"models": models, "models_dir": str(base)})
@@ -142,7 +124,7 @@ def list_models(
 
 
 def _hf_cached_snapshot(repo_id: str) -> Path | None:
-    for m in scan_hf_cache():
+    for m in discovery.scan_hf_cache():
         if m["name"] == repo_id:
             return Path(m["path"])
     return None
@@ -189,7 +171,7 @@ def pull(
     # Let the Hub resolve explicit revisions; unchanged blobs are still reused.
     if not force and revision is None:
         for candidate in (target, base / parts[1]):
-            if weights_complete(candidate)[0]:
+            if discovery.weights_complete(candidate)[0]:
                 emit(
                     {"status": "present", "path": str(candidate), "repo_id": repo_id},
                     human=lambda c=candidate: console.print(
@@ -224,10 +206,10 @@ def pull(
             f"Download of {repo_id} failed: {e}. Run the same command again to resume.",
             code=1,
         )
-    done, reason = weights_complete(target)
+    done, reason = discovery.weights_complete(target)
     if not done:
         fail(f"Download finished but the model looks incomplete: {reason}.", code=1)
-    model_type = _detect_model_type(target)
+    model_type = discovery.model_type_name(target)
     emit(
         {
             "status": "downloaded",
@@ -250,13 +232,13 @@ model_app.command("download", hidden=True)(pull)
 def resolve_info_model(model: str) -> Path:
     """Resolve the same local inventory shown by list, refusing ambiguous names."""
     direct = Path(model).expanduser()
-    if direct.is_dir() and _is_model_dir(direct):
+    if direct.is_dir() and discovery.is_model_dir(direct):
         return direct
     base = _get_models_dir()
     exact = base / model
-    if exact.is_dir() and _is_model_dir(exact):
+    if exact.is_dir() and discovery.is_model_dir(exact):
         return exact
-    models = scan_models_dir(base) + scan_hf_cache()
+    models = discovery.scan_models_dir(base) + discovery.scan_hf_cache()
     # Full org/name IDs take precedence over fuzzy matches.
     matches = [m for m in models if m["name"] == model]
     if not matches:
@@ -284,7 +266,7 @@ def model_info(
     model_path = resolve_info_model(model)
 
     config_path = model_path / "config.json"
-    model_type = _detect_model_type(model_path)
+    model_type = discovery.model_type_name(model_path)
     total_size = sum(f.stat().st_size for f in model_path.rglob("*") if f.is_file())
     num_files = sum(1 for f in model_path.rglob("*") if f.is_file())
     safetensors_files = list(model_path.rglob("*.safetensors"))
@@ -493,7 +475,7 @@ def remove_model(
 
     base = _get_models_dir().resolve()
     # Deletion uses exact inventory names only, never fuzzy resolution or arbitrary paths.
-    matches = [m for m in scan_models_dir(base) if m["name"] == model]
+    matches = [m for m in discovery.scan_models_dir(base) if m["name"] == model]
     if not matches:
         fail(f"No downloaded model named {model!r}. Run `yunshu models list`.", code=2)
     target = Path(matches[0]["path"])

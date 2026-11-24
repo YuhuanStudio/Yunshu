@@ -80,6 +80,80 @@ def _is_omni_model(model: str | None) -> bool:
     return "omni" in model.lower()
 
 
+_LIBRARY_ENV = frozenset(
+    {
+        "HF_ENDPOINT",
+        "HTTP_PROXY",
+        "http_proxy",
+        "HTTPS_PROXY",
+        "https_proxy",
+        "NO_PROXY",
+        "no_proxy",
+    }
+)
+
+
+def _flag_overrides(
+    *,
+    model: str | None,
+    models_dir: str | None,
+    config: str | None,
+    uds: str | None,
+    set_: list[str],
+    flags: dict[str, object],
+) -> dict[str, object]:
+    """The CLI flags and ``--set KEY=VALUE`` items as setting overrides (flags left unset are absent)."""
+    from ._output import fail
+
+    overrides: dict[str, object] = {}
+    if config:
+        overrides["YUNSHU_CONFIG"] = os.path.abspath(os.path.expanduser(config))
+    for key, value in (
+        ("YUNSHU_MODEL", model),
+        ("YUNSHU_MODELS_DIR", models_dir),
+        ("YUNSHU_MULTI_MODEL", True if models_dir else None),
+        ("YUNSHU_UDS", os.path.abspath(os.path.expanduser(uds)) if uds else None),
+        *flags.items(),
+    ):
+        if value is not None:
+            overrides[key] = value
+    for item in set_:
+        key, sep, value = item.partition("=")
+        name = settings._normalize_key(key)
+        if not sep or name not in settings.REGISTRY:
+            close = settings.close_matches(name)
+            hint = f" (did you mean {', '.join(close)}?)" if close else ""
+            fail(f"--set {item!r}: unknown setting{hint}", code=2)
+        overrides[name] = value
+    return overrides
+
+
+def _child_env(
+    overrides: dict[str, object],
+    host: str,
+    http_proxy: str | None,
+    https_proxy: str | None,
+    no_proxy: str | None,
+) -> dict[str, str]:
+    """The environment of every process this command starts (worker / reload processes, the console):
+    the current one plus the overrides as ``YUNSHU_*`` variables, the real bind address, the HF endpoint
+    and the proxies."""
+    env = os.environ.copy()
+    env.update({k: settings._to_text(v) for k, v in overrides.items()})
+    env["YUNSHU_HOST"] = host  # reload / worker processes see the real bind address too
+    hf = settings.get("YUNSHU_HF_ENDPOINT")
+    if hf:
+        env["HF_ENDPOINT"] = hf
+    for names, value in (
+        (("HTTP_PROXY", "http_proxy"), http_proxy),
+        (("HTTPS_PROXY", "https_proxy"), https_proxy),
+        (("NO_PROXY", "no_proxy"), no_proxy),
+    ):
+        if value:
+            env.update(dict.fromkeys(names, value))
+    return env
+
+
 @serve_app.callback(invoke_without_command=True)
 def serve(
     model_ref: str | None = typer.Argument(
@@ -235,37 +309,27 @@ def serve(
 
     # Flags and --set become highest-precedence settings. They are also
     # exported so worker/reload subprocesses see them.
-    overrides: dict[str, object] = {}
-    if config:
-        overrides["YUNSHU_CONFIG"] = os.path.abspath(os.path.expanduser(config))
-    for key, value in (
-        ("YUNSHU_MODEL", model),
-        ("YUNSHU_MODELS_DIR", models_dir),
-        ("YUNSHU_MULTI_MODEL", True if models_dir else None),
-        ("YUNSHU_MAX_MEMORY_GB", max_memory),
-        ("YUNSHU_AUTH_TOKEN", auth_token),
-        ("YUNSHU_MCP_CONFIG", mcp_config),
-        ("YUNSHU_HF_ENDPOINT", hf_endpoint),
-        ("YUNSHU_STARTUP_TIMEOUT", startup_timeout),
-        ("YUNSHU_SLOW_REQUEST_THRESHOLD", slow_request_threshold),
-        ("YUNSHU_DRAIN_TIMEOUT", drain_timeout),
-        ("YUNSHU_KEEP_ALIVE_TIMEOUT", keep_alive_timeout),
-        ("YUNSHU_MAX_REQUEST_SIZE", max_request_size),
-        ("YUNSHU_UDS", os.path.abspath(os.path.expanduser(uds)) if uds else None),
-        ("YUNSHU_OBSERVE", True if observe else None),
-        ("YUNSHU_CONSOLE", False if no_console else None),
-        ("YUNSHU_CONSOLE_PORT", console_port),
-    ):
-        if value is not None:
-            overrides[key] = value
-    for item in set_:
-        key, sep, value = item.partition("=")
-        name = settings._normalize_key(key)
-        if not sep or name not in settings.REGISTRY:
-            close = settings.close_matches(name)
-            hint = f" (did you mean {', '.join(close)}?)" if close else ""
-            fail(f"--set {item!r}: unknown setting{hint}", code=2)
-        overrides[name] = value
+    overrides = _flag_overrides(
+        model=model,
+        models_dir=models_dir,
+        config=config,
+        uds=uds,
+        set_=set_,
+        flags=dict(
+            YUNSHU_MAX_MEMORY_GB=max_memory,
+            YUNSHU_AUTH_TOKEN=auth_token,
+            YUNSHU_MCP_CONFIG=mcp_config,
+            YUNSHU_HF_ENDPOINT=hf_endpoint,
+            YUNSHU_STARTUP_TIMEOUT=startup_timeout,
+            YUNSHU_SLOW_REQUEST_THRESHOLD=slow_request_threshold,
+            YUNSHU_DRAIN_TIMEOUT=drain_timeout,
+            YUNSHU_KEEP_ALIVE_TIMEOUT=keep_alive_timeout,
+            YUNSHU_MAX_REQUEST_SIZE=max_request_size,
+            YUNSHU_OBSERVE=True if observe else None,
+            YUNSHU_CONSOLE=False if no_console else None,
+            YUNSHU_CONSOLE_PORT=console_port,
+        ),
+    )
     for key, override in overrides.items():
         settings.set_override(key, override)
     try:
@@ -292,21 +356,7 @@ def serve(
                 code=2,
             )
 
-    env = os.environ.copy()
-    env.update({k: settings._to_text(v) for k, v in overrides.items()})
-    env["YUNSHU_HOST"] = host  # reload / worker processes see the real bind address too
-    hf = settings.get("YUNSHU_HF_ENDPOINT")
-    if hf:
-        env["HF_ENDPOINT"] = hf
-    if http_proxy:
-        env["HTTP_PROXY"] = http_proxy
-        env["http_proxy"] = http_proxy
-    if https_proxy:
-        env["HTTPS_PROXY"] = https_proxy
-        env["https_proxy"] = https_proxy
-    if no_proxy:
-        env["NO_PROXY"] = no_proxy
-        env["no_proxy"] = no_proxy
+    env = _child_env(overrides, host, http_proxy, https_proxy, no_proxy)
 
     effective_model = settings.get("YUNSHU_MODEL")
     effective_dir = settings.get("YUNSHU_MODELS_DIR")
@@ -362,7 +412,7 @@ def serve(
         host=host,
         port=port,
         mcp_config=settings.get("YUNSHU_MCP_CONFIG"),
-        hf_endpoint=hf,
+        hf_endpoint=settings.get("YUNSHU_HF_ENDPOINT"),
         has_proxy=bool(http_proxy or https_proxy),
         voice_on=voice_on,
     )
@@ -373,13 +423,22 @@ def serve(
             "Run [bold]python examples/talk.py[/] to talk to it.[/]"
         )
 
-    # Override os.environ for the child process
-    os.environ.update(env)
+    # This process reads its settings from the overrides set above. The libraries that read the
+    # environment (huggingface_hub, httpx proxies) get their variables here; the YUNSHU_* overrides go
+    # to os.environ only when uvicorn will start worker / reload processes that import settings afresh.
+    os.environ.update(
+        {
+            k: v
+            for k, v in env.items()
+            if k in _LIBRARY_ENV
+            or ((reload or workers > 1) and k.startswith("YUNSHU_"))
+        }
+    )
 
     # The console is its own light process: started next to the engine, never inside it.
     # If it dies the engine is unaffected; the service runs it as a separate job instead.
     if not uds and not settings.get("YUNSHU_UDS"):
-        _start_console_sibling(host, port)
+        _start_console_sibling(host, port, env)
 
     # Warn if reload=True with workers>1 (uvicorn ignores workers in reload mode)
     if reload and workers > 1:
@@ -444,7 +503,7 @@ def graceful_shutdown_timeout(drain_timeout: float) -> int:
     return max(0, math.ceil(float(drain_timeout)))
 
 
-def _start_console_sibling(host: str, port: int) -> None:
+def _start_console_sibling(host: str, port: int, env: dict[str, str]) -> None:
     """Start ``yunshu console`` for this engine unless it is off or already running."""
     if not settings.get("YUNSHU_CONSOLE"):
         return
@@ -478,7 +537,7 @@ def _start_console_sibling(host: str, port: int) -> None:
         "warning",
     ]
     try:
-        child = subprocess.Popen(args, stdin=subprocess.DEVNULL)
+        child = subprocess.Popen(args, stdin=subprocess.DEVNULL, env=env)
     except OSError as exc:
         console.print(f"[yellow]Warning:[/] could not start the console process: {exc}")
         return

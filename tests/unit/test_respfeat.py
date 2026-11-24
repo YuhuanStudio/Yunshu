@@ -211,9 +211,7 @@ def test_voice_enrollment_sdk_and_speech_reference(monkeypatch, tmp_path):
         for metadata in get_store().list():
             TypeAdapter(FileObject).validate_python(openai_file(metadata))
         request = TTSRequest(model="local", input="Hello", voice={"id": voice.id})
-        engine = SimpleNamespace(
-            _model=SimpleNamespace(generate=lambda text, ref_audio: None)
-        )
+        engine = _tts(SimpleNamespace(generate=lambda text, ref_audio: None))
         resolved = voices.resolve_voice(request, engine)
         from pathlib import Path
 
@@ -221,7 +219,7 @@ def test_voice_enrollment_sdk_and_speech_reference(monkeypatch, tmp_path):
         with pytest.raises(HTTPException, match="cannot clone"):
             voices.resolve_voice(
                 request,
-                SimpleNamespace(_model=SimpleNamespace(generate=lambda text: None)),
+                _tts(SimpleNamespace(generate=lambda text: None)),
             )
         bad = http.post(
             "/v1/audio/voices",
@@ -464,9 +462,7 @@ def test_qwen_clone_requires_base_and_transcript(monkeypatch, tmp_path):
     )
     request = TTSRequest(model="local", input="Hello", voice={"id": voice["id"]})
     config = SimpleNamespace(model_type="qwen3_tts", tts_model_type="base")
-    engine = SimpleNamespace(
-        _model=SimpleNamespace(config=config, generate=lambda text, ref_audio: None)
-    )
+    engine = _tts(SimpleNamespace(config=config, generate=lambda text, ref_audio: None))
     with pytest.raises(HTTPException, match="requires ref_text"):
         voices.resolve_voice(request, engine)
     resolved = voices.resolve_voice(
@@ -476,6 +472,14 @@ def test_qwen_clone_requires_base_and_transcript(monkeypatch, tmp_path):
     config.tts_model_type = "custom_voice"
     with pytest.raises(HTTPException, match="ignore reference"):
         voices.resolve_voice(request, engine)
+
+
+def _tts(model):
+    from yunshu_engine.tts_engine import TTSEngine
+
+    engine = TTSEngine("/models/tts")
+    engine._model = model
+    return engine
 
 
 def test_computer_screenshot_file_and_missing_id(monkeypatch, tmp_path):

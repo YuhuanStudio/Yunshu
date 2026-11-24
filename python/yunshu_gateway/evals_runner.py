@@ -20,6 +20,7 @@ import httpx
 from jsonschema import Draft202012Validator
 
 from .conversations_store import ConversationError
+from .evals_answer_match import answer_match
 from .evals_grading import lexical, lookup, render
 from .evals_store import EvalStore, get_store, new_id, stored_completions
 from .files_store import text_of
@@ -322,6 +323,8 @@ async def process(store: EvalStore, rid: str, app, headers: dict):
                         kind = criterion["type"]
                         if kind in ("string_check", "text_similarity"):
                             result = await cpu_grade(criterion, context, cpu_cancel)
+                        elif kind == "yunshu.answer_match":
+                            result = await answer_match(criterion, context, cpu_cancel)
                         else:
                             g = render(criterion, context)
                             prop = (

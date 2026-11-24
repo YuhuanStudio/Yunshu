@@ -4,6 +4,7 @@ import httpx
 import pytest
 
 from yunshu_engine import log_rotation, netguard
+from yunshu_engine import model_discovery as discovery
 from yunshu_gateway.main import create_app
 
 
@@ -99,7 +100,7 @@ def test_pull_rejects_traversal_before_disk_access(monkeypatch, repo_id):
     from yunshu_cli import model
 
     monkeypatch.setattr(
-        model, "weights_complete", lambda p: pytest.fail("unsafe disk access")
+        discovery, "weights_complete", lambda p: pytest.fail("unsafe disk access")
     )
     with pytest.raises(__import__("typer").Exit) as exc:
         model.pull(repo_id, "/unused", None, False)

@@ -1,0 +1,145 @@
+"""``yunshu eval`` is a client of /v1/evals: scores follow the server's grader over the shipped items."""
+
+from __future__ import annotations
+
+import re
+
+import httpx
+import pytest
+import typer
+from fastapi import FastAPI, Request
+from fastapi.testclient import TestClient
+
+from yunshu_cli import eval as cli_eval
+from yunshu_gateway import evals_runner, files_store
+from yunshu_gateway.routers import evals, files
+
+
+def _answers() -> dict[str, str]:
+    """prompt first line -> the correct reply, from the shipped datasets."""
+    out = {}
+    for name, bench in cli_eval.BENCHMARKS.items():
+        for item in cli_eval._load_jsonl(bench.data_file):
+            if name == "mmlu":
+                out[bench.prompt(item)] = f"The answer is {item['answer']}."
+            elif name == "hellaswag":
+                out[bench.prompt(item)] = item["label"]
+            elif name == "gsm8k":
+                out[bench.prompt(item)] = f"So the total is {item['answer']}."
+            elif name == "truthfulqa":
+                out[bench.prompt(item)] = item["best_answer"]
+            elif name == "humaneval":
+                out[bench.prompt(item)] = (
+                    "```python\n" + item["canonical_solution"] + "```"
+                )
+    return out
+
+
+@pytest.fixture
+def served(tmp_path, monkeypatch):
+    monkeypatch.setenv("YUNSHU_EVALS_DIR", str(tmp_path / "evals"))
+    monkeypatch.setenv("YUNSHU_FILES_DIR", str(tmp_path / "files"))
+    monkeypatch.setenv("YUNSHU_CODE_EXECUTION_ROOT", str(tmp_path / "cx"))
+    monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
+    files_store.reset_store()
+    answers = _answers()
+    mode = {"wrong": False}
+
+    app = FastAPI()
+    app.include_router(evals.router, prefix="/v1")
+    app.include_router(files.router, prefix="/v1")
+
+    @app.get("/v1/models")
+    async def models():
+        return {"data": [{"id": "qwen-test"}]}
+
+    @app.post("/v1/chat/completions")
+    async def chat(request: Request):
+        prompt = (await request.json())["messages"][-1]["content"]
+        text = "zzz" if mode["wrong"] else answers[prompt]
+        return dict(
+            choices=[
+                dict(message=dict(role="assistant", content=text), finish_reason="stop")
+            ],
+            usage=dict(prompt_tokens=1, completion_tokens=1, total_tokens=2),
+        )
+
+    with TestClient(app) as client:
+
+        def verb(method):
+            def call(url, json=None, headers=None, timeout=None):
+                return client.request(method, url.removeprefix("http://gw"), json=json)
+
+            return call
+
+        for name in ("get", "post", "delete"):
+            monkeypatch.setattr(httpx, name, verb(name.upper()))
+        yield mode
+    evals_runner  # noqa: B018  (module kept imported: the runner stops with the app)
+    files_store.reset_store()
+
+
+GW = cli_eval.Gateway("http://gw")
+
+
+def _score(name):
+    bench = cli_eval.BENCHMARKS[name]
+    return cli_eval.run_benchmark(
+        GW, bench, "qwen-test", cli_eval._load_jsonl(bench.data_file)
+    )
+
+
+@pytest.mark.parametrize("name", ["mmlu", "hellaswag", "gsm8k", "truthfulqa"])
+def test_a_model_that_answers_every_item_right_scores_one(served, name):
+    r = _score(name)
+    assert r.total_questions == len(
+        cli_eval._load_jsonl(cli_eval.BENCHMARKS[name].data_file)
+    )
+    assert r.accuracy == 1.0 and r.errored == 0
+
+
+def test_wrong_replies_score_zero_and_categories_follow_the_item_field(served):
+    served["wrong"] = True
+    r = _score("mmlu")
+    assert r.accuracy == 0.0 and r.errored == 0
+    assert set(r.category_scores) == {
+        i["subject"] for i in cli_eval._load_jsonl("mmlu.jsonl")
+    }
+
+
+def test_humaneval_runs_the_items_tests_in_the_sandbox(served):
+    from yunshu_gateway.sandbox.srt import find_srt
+
+    info = find_srt()
+    if info is None or info.problem:
+        pytest.skip("srt is not available")
+    assert _score("humaneval").accuracy == 1.0
+    served["wrong"] = True
+    assert _score("humaneval").accuracy == 0.0
+
+
+def test_the_eval_is_deleted_after_the_run_and_unreachable_servers_fail_closed(
+    served, monkeypatch
+):
+    _score("mmlu")
+    assert httpx.get("http://gw/v1/evals").json()["data"] == []
+    for name in ("get", "post", "delete"):
+        monkeypatch.setattr(
+            httpx,
+            name,
+            lambda *a, **k: (_ for _ in ()).throw(httpx.ConnectError("down")),
+        )
+    with pytest.raises(typer.Exit):
+        _score("mmlu")
+
+
+def test_mmlu_prompt_is_the_one_the_old_cli_sent():
+    item = {"question": "Q?", "choices": ["a", "b", "c", "d"]}
+    assert (
+        cli_eval.BENCHMARKS["mmlu"].prompt(item)
+        == "Q?\n\nA. a\nB. b\nC. c\nD. d\n\nAnswer with the letter only."
+    )
+    assert re.fullmatch(
+        r"Solve this step by step:\n\nx",
+        cli_eval.BENCHMARKS["gsm8k"].prompt({"question": "x"}),
+    )

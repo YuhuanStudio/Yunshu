@@ -208,31 +208,14 @@ async def create_voice(request: Request):
 def resolve_voice(req, engine):
     if not isinstance(req.voice, dict):
         return req
-    import inspect
-
     record = get_record(req.voice["id"], "voice_")
     get_record(record["_consent"], "cons_")
-    model = getattr(engine, "_model", None)
-    if model is None:
+    if not engine.is_loaded:
         raise HTTPException(503, "TTS model is not loaded")
-    if "ref_audio" not in inspect.signature(model.generate).parameters:
-        raise HTTPException(
-            400,
-            "This TTS model cannot clone voices; choose a model with ref_audio support or a built-in voice",
-        )
     ref_text = req.ref_text or record.get("_ref_text")
-    config = getattr(model, "config", None)
-    if getattr(config, "model_type", None) == "qwen3_tts":
-        if getattr(config, "tts_model_type", "base") != "base":
-            raise HTTPException(
-                400,
-                "Qwen3-TTS CustomVoice/VoiceDesign ignore reference cloning; choose a Base model",
-            )
-        if not ref_text:
-            raise HTTPException(
-                400,
-                "Qwen3-TTS Base requires ref_text; provide the sample transcript at enrollment or in the speech request",
-            )
+    blocker = engine.clone_blocker(ref_text)
+    if blocker:
+        raise HTTPException(400, blocker)
     if req.ref_audio:
         raise HTTPException(400, "Custom voice and ref_audio cannot be combined")
     path = str(get_store().blob_path(record["_recording"]))

@@ -232,3 +232,40 @@ def test_derived_loader_mixed_precision_quantized_multishard(tmp_path):
     (tmp_path / "model-00002.safetensors").unlink()
     with pytest.raises(ValueError):
         _load_derived(tmp_path)
+
+
+def test_one_tower_per_dtype_policy(tmp_path, monkeypatch):
+    """bfloat16 and quantized checkpoints load the published port; only explicit float32 builds the inline tower."""
+    import json
+
+    import yunshu_engine.embedding_gemma2_loader as loader
+
+    (tmp_path / "config.json").write_text(
+        json.dumps({"model_type": "embedding_gemma2", "text_config": {}})
+    )
+    (tmp_path / "model.safetensors").write_bytes(b"")
+    published = []
+
+    class _Upstream:
+        class language_model:  # noqa: N801 - attribute stand-in
+            @staticmethod
+            def parameters():
+                return {}
+
+        vision_tower = embed_vision = audio_tower = embed_audio = None
+
+    monkeypatch.setattr(
+        loader,
+        "load_published_model",
+        lambda p, lazy=False: published.append(p) or _Upstream,
+    )
+    built = []
+    monkeypatch.setattr(
+        eg, "_build", lambda: built.append(1) or (lambda tc: object(), object)
+    )
+    monkeypatch.setattr(eg.EmbeddingGemma2, "_strict_load", lambda *a, **k: None)
+    eg.EmbeddingGemma2(str(tmp_path))  # bfloat16 default
+    assert published and not built
+    published.clear()
+    eg.EmbeddingGemma2(str(tmp_path), dtype="float32")
+    assert not published and built

@@ -36,13 +36,14 @@ import base64
 import contextlib
 import json
 import logging
-import math
 import re
 import sqlite3
 import threading
 import time
 from pathlib import Path
 from typing import Any
+
+from yunshu_common.stats import finite_number
 
 logger = logging.getLogger(__name__)
 
@@ -85,16 +86,10 @@ _INT = {
 _LABEL = re.compile(r"^[A-Za-z0-9._:/+\- ]{1,96}$")
 
 
-def _num(v: Any) -> float | None:
-    if isinstance(v, bool) or not isinstance(v, (int, float)):
-        return None
-    return float(v) if math.isfinite(v) else None
-
-
 def request_row(entry: dict) -> dict[str, Any] | None:
     """The whitelisted, typed row for one finished request; None without a usable id and time."""
     rid = entry.get("request_id")
-    t = _num(entry.get("t"))
+    t = finite_number(entry.get("t"))
     if not isinstance(rid, str) or not _LABEL.fullmatch(rid) or t is None:
         return None
     out: dict[str, Any] = {}
@@ -114,10 +109,10 @@ def request_row(entry: dict) -> dict[str, Any] | None:
         elif col in _TEXT:
             out[col] = v if isinstance(v, str) and _LABEL.fullmatch(v) else None
         elif col in _INT:
-            n = _num(v) if not isinstance(v, bool) else float(v)
+            n = finite_number(v) if not isinstance(v, bool) else float(v)
             out[col] = None if n is None else int(n)
         else:
-            out[col] = _num(v)
+            out[col] = finite_number(v)
     out["request_id"], out["t"] = rid, t
     return out
 
@@ -229,7 +224,7 @@ class HistoryStore:
                 db.executemany(
                     f"INSERT OR REPLACE INTO m1 (t, {names}) VALUES (?, {marks})",
                     [
-                        (int(t), *[_num(row.get(f)) for f in self.fields])
+                        (int(t), *[finite_number(row.get(f)) for f in self.fields])
                         for t, row in samples
                     ],
                 )
@@ -404,7 +399,7 @@ class HistoryStore:
         downs: list[float] = []
         for (detail,) in rows:
             try:
-                v = _num((json.loads(detail) if detail else {}).get("down_s"))
+                v = finite_number((json.loads(detail) if detail else {}).get("down_s"))
             except (ValueError, AttributeError):
                 v = None
             # a restart is seconds to a few minutes; longer gaps are the engine being stopped, not restarting
@@ -430,7 +425,7 @@ class HistoryStore:
                 if (
                     not isinstance(value, list)
                     or len(value) != 2
-                    or _num(value[0]) is None
+                    or finite_number(value[0]) is None
                     or not isinstance(value[1], str)
                 ):
                     raise ValueError

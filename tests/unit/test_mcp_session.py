@@ -1,17 +1,13 @@
-"""Tests for the MCP data model and tool registration.
+"""Tests for the MCP data model.
 
 - MCPTool dataclass
 - MCPServerConfig dataclass
-- register_mcp_tools global registry
 """
 
-import pytest
 
 from yunshu_gateway.routers.mcp import (
     MCPServerConfig,
     MCPTool,
-    _extra_tools_registry,
-    register_mcp_tools,
 )
 
 # ── MCPTool ──
@@ -63,57 +59,3 @@ class TestMCPServerConfig:
         cfg = MCPServerConfig(server_name="custom", version="1.0", tools=tools)
         assert cfg.server_name == "custom"
         assert len(cfg.tools) == 1
-
-
-# ── register_mcp_tools (global registry) ──
-
-
-class TestRegisterMCPTools:
-    @pytest.fixture(autouse=True)
-    def _clean_registry(self):
-        """Clear extra tools registry before each test."""
-        saved = dict(_extra_tools_registry)
-        _extra_tools_registry.clear()
-        yield
-        _extra_tools_registry.clear()
-        _extra_tools_registry.update(saved)
-
-    def test_register_single_tool(self):
-        register_mcp_tools(
-            [
-                MCPTool(
-                    name="weather",
-                    description="Get weather",
-                    input_schema={
-                        "type": "object",
-                        "properties": {"city": {"type": "string"}},
-                        "required": ["city"],
-                    },
-                ),
-            ]
-        )
-        assert "weather" in _extra_tools_registry
-
-    def test_register_multiple_tools(self):
-        register_mcp_tools(
-            [
-                MCPTool(name="t1", description="Tool 1"),
-                MCPTool(name="t2", description="Tool 2"),
-            ]
-        )
-        assert "t1" in _extra_tools_registry
-        assert "t2" in _extra_tools_registry
-
-    @pytest.mark.asyncio
-    async def test_registered_tool_appears_in_list(self):
-        register_mcp_tools(
-            [
-                MCPTool(name="search", description="Search the web"),
-            ]
-        )
-
-        from yunshu_gateway.routers.mcp import _handle_tools_list
-
-        result = await _handle_tools_list(None, 1)
-        tool_names = [t["name"] for t in result["result"]["tools"]]
-        assert "search" in tool_names

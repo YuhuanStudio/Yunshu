@@ -239,5 +239,5 @@ async def test_rerank_multimodal_rejected_on_cosine_fallback(monkeypatch):
 @pytest.mark.asyncio
 async def test_empty_embed_does_not_call_processor():
     engine = VLEmbeddingEngine("Qwen3-VL-Embedding-2B-4bit")
-    engine._loaded = True
+    engine._model = object()
     assert await engine.embed([]) == []

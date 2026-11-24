@@ -19,34 +19,15 @@ import time
 from pathlib import Path
 
 from yunshu_engine import log_rotation, paths, settings
+from yunshu_engine.log_rotation import scrub_line
 
-MAX_LINE = 300
 MAX_ERRORS = 100
 _ERROR_LINE = re.compile(
     r"\b(ERROR|CRITICAL|WARNING|Traceback|Exception|Error:)\b|\b[45]\d\d\b "
 )
 _TRACE_ID = re.compile(r"\breq_[0-9a-f]{8,}\b|\b[0-9a-f]{32}\b")
-# Fragments of user content that error messages quote.
-_PAYLOAD = [
-    re.compile(r"input_value=.*?(?=,\s*input_type=|\)\s*$|$)"),
-    re.compile(
-        r"""(['"]?(?:content|text|prompt|input|arguments)['"]?\s*[:=]\s*)(['"]).*?\2"""
-    ),
-    re.compile(
-        r"""(['"]?(?:content|text|prompt|input|messages)['"]?\s*[:=]\s*)[\[{].*"""
-    ),
-]
 # Settings that hold structured credentials the generic redaction cannot see into.
 _OPAQUE = {"YUNSHU_MCP_SERVERS", "YUNSHU_MCP_CONFIG"}
-
-
-def scrub_line(line: str, limit: int = MAX_LINE) -> str:
-    """One log line made safe to share: secrets redacted, payload fragments removed, cut."""
-    line = log_rotation.redact(line.rstrip("\n"))
-    line = _PAYLOAD[0].sub("input_value=[OMITTED]", line)
-    for pat in _PAYLOAD[1:]:
-        line = pat.sub(lambda m: f"{m.group(1)}[OMITTED]", line)
-    return line[:limit]
 
 
 def _read_lines(path: Path) -> list[str]:

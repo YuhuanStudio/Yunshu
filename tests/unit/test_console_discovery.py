@@ -429,16 +429,27 @@ def test_one_engine_behind_a_proxy_is_listed_once_preferring_the_server_port(eng
 def test_listening_ports_drops_consoles_and_marks_servers(monkeypatch):
     from yunshu_console import discovery as disc
 
-    def fake_run(cmd):
-        if cmd[0] == "lsof":
-            return "p10\nf3\nn127.0.0.1:8100\np20\nf4\nn*:18990\np30\nf5\nn*:5000\n"
-        return (
-            "10 /x/python -m yunshu_console --engine auto --port 8100\n"
-            "20 /x/python /x/bin/yunshu serve -m /m --port 18990\n"
-            "30 /usr/bin/someserver\n"
-        )
-
-    monkeypatch.setattr(disc, "_run", fake_run)
+    monkeypatch.setattr(
+        disc,
+        "listeners",
+        lambda: [
+            (8100, 10, "/x/python -m yunshu_console --engine auto --port 8100"),
+            (18990, 20, "/x/python /x/bin/yunshu serve -m /m --port 18990"),
+            (5000, 30, "/usr/bin/someserver"),
+        ],
+    )
     assert disc.listening_ports() == [5000, 18990]
     assert {18990} == disc.SERVER_PORTS
     disc.SERVER_PORTS.clear()
+
+
+def test_listeners_sees_a_real_listening_socket():
+    import socket
+
+    from yunshu_console import discovery as disc
+
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        sock.listen()
+        port = sock.getsockname()[1]
+        assert port in disc.listening_ports()

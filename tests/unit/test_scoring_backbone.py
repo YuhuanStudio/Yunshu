@@ -8,11 +8,9 @@ _get_backbone, and warns loudly if it ever still gets logits."""
 from __future__ import annotations
 
 import asyncio
-import inspect
 
 import mlx.core as mx
 
-from yunshu_gateway.routers import scoring
 from yunshu_gateway.routers.scoring import _fallback_embeddings
 
 _HIDDEN_DIM = 8
@@ -76,13 +74,21 @@ def test_standard_model_backbone_still_resolves():
     assert len(out[0]) == _HIDDEN_DIM
 
 
-def test_logits_branch_warns_not_silent():
-    src = inspect.getsource(scoring)
-    # descends to language_model.model
-    assert "_lm.model" not in src or "getattr(_lm" in src  # resolution present
-    assert 'getattr(model, "language_model"' in src
-    # the logits fallback warns loudly now (was silent)
-    # ruff normalises quotes to double
-    i = src.index('hasattr(out, "logits")')
-    window = src[i : i + 400]
-    assert "logger.warning" in window
+def test_logits_branch_warns_not_silent(caplog):
+    import types
+
+    import mlx.core as mx
+
+    from yunshu_engine.hidden_pooling import pooled_embeddings
+
+    class _Tok:
+        def encode(self, text):
+            return [1, 2]
+
+    def model(ids):  # no backbone, output carries logits only
+        return types.SimpleNamespace(logits=mx.ones((1, 2, 3)))
+
+    with caplog.at_level("WARNING", logger="yunshu_engine.hidden_pooling"):
+        vec = pooled_embeddings(model, _Tok(), ["ab"])
+    assert len(vec[0]) == 3
+    assert any("logits" in r.message for r in caplog.records)

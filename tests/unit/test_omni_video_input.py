@@ -28,9 +28,9 @@ def test_the_route_model_takes_a_video_and_writes_a_data_uri_as_mp4():
 
 
 def test_a_video_path_is_read_into_frames_before_the_processor(monkeypatch):
+    import mlx_vlm.utils as vu
     import numpy as np
 
-    import mlx_vlm.utils as vu
     from yunshu_engine import omni_engine
 
     frames = np.zeros((4, 3, 16, 16), dtype=np.uint8)

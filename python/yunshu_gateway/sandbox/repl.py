@@ -23,7 +23,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .supervisor import _limits, _tree_rss, kill_tree
+from .supervisor import _tree_rss, kill_tree, with_rlimits
 
 logger = logging.getLogger("yunshu.sandbox")
 
@@ -118,7 +118,7 @@ class ReplSession:
         out_dir = c.out / "repl"
         out_dir.mkdir(mode=0o700, exist_ok=True)
         self.proc = await asyncio.create_subprocess_exec(
-            *argv,
+            *with_rlimits(argv, 3600, 256 * 1024 * 1024, 1024),
             env=self.ex.env(c, out_dir),
             cwd=str(c.work),
             stdin=asyncio.subprocess.PIPE,
@@ -126,7 +126,6 @@ class ReplSession:
             stderr=asyncio.subprocess.PIPE,
             limit=32 * 1024 * 1024,
             start_new_session=True,
-            preexec_fn=_limits(3600, 256 * 1024 * 1024, 1024),  # noqa: PLW1509
         )
         self.queue = asyncio.Queue()
         self.stderr_tail = b""
@@ -437,18 +436,16 @@ class ReplPool:
             self.drop(cid)
 
 
-_pool = ReplPool()
+_pool: ReplPool | None = None
 
 
 def get_pool() -> ReplPool:
+    """The process-wide pool, created on first use; creating it hooks container deletion and exit."""
+    global _pool
+    if _pool is None:
+        from .containers import on_delete
+
+        _pool = ReplPool()
+        on_delete(_pool.drop)
+        atexit.register(_pool.drop_all)
     return _pool
-
-
-def _install_hooks() -> None:
-    from .containers import on_delete
-
-    on_delete(_pool.drop)
-    atexit.register(_pool.drop_all)
-
-
-_install_hooks()

@@ -31,21 +31,20 @@ def status(
     ),
 ):
     """Show Yunshu server status."""
-    import httpx
+    from ._client import Gateway, GatewayError
+    from ._output import emit, fail, is_json
 
-    from ._output import auth_headers, emit, fail, is_json
-
-    _hdr = auth_headers()
+    gw = Gateway(url)
 
     # Health
     engine_loaded = False
     try:
-        resp = httpx.get(f"{url}/health", timeout=5)
-        healthy = resp.status_code == 200
-        if healthy:
-            engine_loaded = bool(resp.json().get("engine", {}).get("loaded"))
-    except (httpx.HTTPError, ValueError):
+        body = gw.health()
+    except GatewayError:
         fail(f"Cannot connect to {url} — start the server with `yunshu serve`.", code=2)
+    healthy = body is not None
+    if body is not None:
+        engine_loaded = bool((body.get("engine") or {}).get("loaded"))
 
     status_color = "green" if healthy else "red"
     status_text = "Healthy" if healthy else "Unhealthy"
@@ -53,27 +52,21 @@ def status(
     # System stats
     sys_data = {}
     try:
-        resp = httpx.get(f"{url}/debug/system", headers=_hdr, timeout=5)
-        if resp.status_code == 200:
-            sys_data = resp.json()
+        sys_data = gw.get("/debug/system", timeout=5)
     except Exception:
         logger.debug("failed to fetch system stats", exc_info=True)
 
     # Engine stats
     eng_data = {}
     try:
-        resp = httpx.get(f"{url}/debug/engine", headers=_hdr, timeout=5)
-        if resp.status_code == 200:
-            eng_data = resp.json()
+        eng_data = gw.get("/debug/engine", timeout=5)
     except Exception:
         logger.debug("failed to fetch engine stats", exc_info=True)
 
     # Models
     models_data = []
     try:
-        resp = httpx.get(f"{url}/v1/models", headers=_hdr, timeout=5)
-        if resp.status_code == 200:
-            models_data = resp.json().get("data", [])
+        models_data = gw.models()
     except Exception:
         logger.debug("failed to fetch models", exc_info=True)
 

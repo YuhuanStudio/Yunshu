@@ -17,7 +17,8 @@ from yunshu_gateway.routers import anthropic
 from yunshu_gateway.routers import files as files_router
 from yunshu_gateway.sandbox import containers as cont
 from yunshu_gateway.sandbox import executor as exmod
-from yunshu_gateway.sandbox.executor import CodeExecutor, ExecResult
+from yunshu_gateway.sandbox.executor import CodeExecutor
+from yunshu_gateway.sandbox.result import ExecResult
 from yunshu_gateway.sandbox.srt import SrtInfo, find_srt
 from yunshu_gateway.server_tools.anthropic_loop import normalize_history
 

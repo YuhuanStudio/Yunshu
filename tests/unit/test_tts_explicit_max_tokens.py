@@ -16,7 +16,7 @@ from unittest.mock import MagicMock
 import numpy as np
 import pytest
 
-from yunshu_engine.audio_engine import TTSEngine
+from yunshu_engine.tts_engine import TTSEngine
 
 
 def _engine(tmp_path, generate, cfg=None):

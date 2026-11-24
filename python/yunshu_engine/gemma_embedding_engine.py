@@ -25,23 +25,18 @@ class GemmaEmbeddingEngine(VLEmbeddingEngine):
         self.is_reranker = False
         self._gemma: Any = None
 
-    async def start(self) -> None:
-        if self._loaded:
-            return
+    @property
+    def is_loaded(self) -> bool:
+        return self._gemma is not None
 
-        def _load():
-            from .embedding_gemma2 import EmbeddingGemma2
+    def _load_sync(self) -> None:
+        from .embedding_gemma2 import EmbeddingGemma2
 
-            return EmbeddingGemma2(self._model_path)
-
-        loop = asyncio.get_running_loop()
-        self._gemma = await loop.run_in_executor(self._executor, _load)
-        self._loaded = True
+        self._gemma = EmbeddingGemma2(self._model_path)
         logger.info("GemmaEmbeddingEngine ready: %s", self.model_name)
 
-    async def stop(self) -> None:
+    def _release(self) -> None:
         self._gemma = None
-        self._loaded = False
 
     @property
     def tasks(self) -> list[str]:
@@ -62,7 +57,7 @@ class GemmaEmbeddingEngine(VLEmbeddingEngine):
         """Unit vectors (native 768) and the total token count. Items: str or
         {"text"?, "image"?, "audio"?, "video"?, "task"?, "instruction"?}; a per-item
         task / instruction overrides the request's."""
-        if not self._loaded:
+        if not self.is_loaded:
             raise RuntimeError("Engine not started")
 
         def _run():

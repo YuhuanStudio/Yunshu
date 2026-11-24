@@ -57,3 +57,24 @@ def test_snr_conversion_is_monotone_in_karras_sigma():
     body = [float(x) for x in sig.tolist()][:-1]
     # first (highest-noise) step is the largest sigma and below 1
     assert body[0] == max(body) < 1.0
+
+
+def test_a_scheduler_that_is_not_implemented_is_refused_naming_the_setting(monkeypatch):
+    import pytest
+
+    from yunshu_engine import settings
+
+    for value in ("ddim", "dpm_plus_plus", "euler_ancestral", "lms", "nonsense"):
+        monkeypatch.setenv("YUNSHU_DIFFUSION_SCHEDULER", value)
+        with pytest.raises(Exception, match="YUNSHU_DIFFUSION_SCHEDULER"):
+            settings.get("YUNSHU_DIFFUSION_SCHEDULER")
+        with pytest.raises(Exception, match="YUNSHU_DIFFUSION_SCHEDULER"):
+            ImageGenEngine("/models/z")
+
+
+def test_euler_value_runs_the_snr_matched_schedule(monkeypatch):
+    monkeypatch.setenv("YUNSHU_DIFFUSION_SCHEDULER", "euler")
+    eng = ImageGenEngine("/models/z")
+    assert eng._diffusion_scheduler_type is SchedulerType.EULER
+    monkeypatch.setenv("YUNSHU_DIFFUSION_SCHEDULER", "")
+    assert ImageGenEngine("/models/z")._diffusion_scheduler_type is None

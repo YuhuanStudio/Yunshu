@@ -29,10 +29,11 @@ def _resolve_task_prompt(task: str | None) -> str:
     return _TASK_PROMPTS.get(task.lower().strip(), _TASK_PROMPTS["text"])
 
 
-from .active_tracking import ActiveRequestMixin, tracks_active
+from .active_tracking import tracks_active
+from .modality_engine import ModalityEngine
 
 
-class OCREngine(ActiveRequestMixin):
+class OCREngine(ModalityEngine):
     """OCR engine using GLM-OCR models via mlx-vlm.
 
     Owns an ``Engine`` for the same checkpoint and generates every OCR call
@@ -45,60 +46,30 @@ class OCREngine(ActiveRequestMixin):
         """``shared_vlm``: an already-loaded Engine for the same checkpoint (the
         model manager passes one when it serves that checkpoint as a VLM). The OCR
         engine then reuses it and never loads a second copy of the weights."""
-        self._model_path = model_path
+        super().__init__(model_path)
         self._shared_vlm = shared_vlm
         self._owns_vlm = False
-        self._vlm = None
-        self._model = None
-        self._processor = None
-        self._tokenizer = None
-        self._running = False
-        self._executor = None
-
-    @property
-    def model_name(self) -> str:
-        return self._model_path.rsplit("/", 1)[-1] if self._model_path else ""
+        self._vlm: Any = None
+        self._model = None  # the Engine's mlx-vlm model (config / vision_config reads)
 
     @property
     def is_loaded(self) -> bool:
         return self._vlm is not None and self._vlm.is_loaded
 
-    def load(self) -> None:
-        """Load the OCR model via mlx-vlm."""
-        try:
-            # Eagerly import GLM-OCR processing so its AutoProcessor patch is
-            # installed before vlm_load resolves the processor. Without this,
-            # GlmOcrProcessor falls back to a plain TokenizersBackend with no
-            # image_processor, and pixel_values silently never reach the model
-            # (model then emits an empty "```markdown\n\n```" wrapper).
-            with contextlib.suppress(Exception):
-                import mlx_vlm.models.glm_ocr.processing  # noqa: F401
-            from mlx_vlm import load as vlm_load
-
-            self._model, self._processor = vlm_load(self._model_path)
-            self._tokenizer = (
-                self._processor.tokenizer
-                if hasattr(self._processor, "tokenizer")
-                else self._processor
-            )
-        except Exception as e:
-            logger.warning(f"OCR model load failed: {e}")
-            self._model = None
-            self._processor = None
-
     @staticmethod
     def _import_glm_ocr_processing() -> None:
         # Eagerly import GLM-OCR processing so its AutoProcessor patch is
-        # installed before the VLM processor is resolved (see load()).
+        # installed before the VLM processor is resolved: without it GlmOcrProcessor
+        # falls back to a plain TokenizersBackend with no image_processor, pixel_values
+        # silently never reach the model and it emits an empty "```markdown```" wrapper.
         with contextlib.suppress(Exception):
             import mlx_vlm.models.glm_ocr.processing  # noqa: F401
 
-    async def start(self) -> None:
-        """Start the OCR engine: load the checkpoint into an Engine."""
+    async def _load_async(self) -> None:
+        """Load the checkpoint into an ``Engine`` (or reuse the shared one). A failed
+        Engine start raises: the manager must not register a dead OCR engine."""
         from .engine import Engine
-        from .mlx_executor import get_mlx_executor
 
-        self._executor = get_mlx_executor()
         loop = asyncio.get_running_loop()
         await loop.run_in_executor(self._executor, self._import_glm_ocr_processing)
         shared = self._shared_vlm
@@ -109,53 +80,18 @@ class OCREngine(ActiveRequestMixin):
             vlm = shared
         else:
             vlm = Engine(self._model_path)
-            try:
-                await vlm.start()
-                self._owns_vlm = True
-            except Exception as e:
-                logger.warning(f"OCR model load failed: {e}")
-                vlm = None
+            self._owns_vlm = True
+            self._vlm = vlm  # a failed start is released through stop()
+            await vlm.start()
         self._vlm = vlm
-        if self._vlm is not None:
-            # the engine's model/processor refs point at the Engine's (no second load)
-            self._model = getattr(vlm, "_model", None)
-            self._processor = getattr(vlm, "_processor", None)
-            self._tokenizer = getattr(vlm, "_tokenizer", None)
-            self._running = True
-        else:
-            logger.error("OCR engine failed to load model %s", self._model_path)
+        self._model = vlm._model
 
-    async def stop(self) -> None:
-        """Stop and release model.
-
-        previously this only nulled the refs and never released the MLX
-        Metal/wired buffer pool — unlike every other engine (TTS/ASR/Image/VLM/
-        Video all gc + sync_and_clear_cache on the executor). A heavy GLM-OCR
-        model's Metal memory therefore lingered after unload, a real 36GB OOM
-        risk. Now mirror the standard release path.
-        """
-        import gc
-
+    async def _release_async(self) -> None:
         vlm, self._vlm = self._vlm, None
         if vlm is not None and self._owns_vlm:
             await vlm.stop()
         self._owns_vlm = False
         self._model = None
-        self._processor = None
-        self._tokenizer = None
-        self._running = False
-        gc.collect()
-        executor = getattr(self, "_executor", None)
-        if executor is not None:
-            try:
-                from .mlx_executor import sync_and_clear_cache
-
-                loop = asyncio.get_running_loop()
-                await loop.run_in_executor(executor, sync_and_clear_cache)
-            except Exception:
-                logger.debug(
-                    "OCR sync_and_clear_cache during stop failed", exc_info=True
-                )
 
     def _model_config(self) -> Any:
         """The loaded model's config: the mlx-vlm model object's config, else the

@@ -1,0 +1,11 @@
+{
+  "_source": "Qwen3-Reranker model card (https://huggingface.co/Qwen/Qwen3-Reranker-0.6B): chat-template recipe with a yes/no answer token gap",
+  "qwen3": {
+    "default_instruction": "Given a web search query, retrieve relevant passages that answer the query",
+    "prefix": "<|im_start|>system\nJudge whether the Document meets the requirements based on the Query and the Instruct provided. Note that the answer can only be \"yes\" or \"no\".<|im_end|>\n<|im_start|>user\n",
+    "suffix": "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+    "positive_token": "yes",
+    "negative_token": "no",
+    "max_length": 8192
+  }
+}

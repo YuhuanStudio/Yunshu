@@ -114,6 +114,16 @@ patch release collects them.
 - Generic-layer decode windows take row-invariant kernels (`kernels/hc_rows.py`, `kernels/window_rows.py`, `kernels/window_ssm.py`), installed whenever the generic layer runs, with no setting.
 
 ### Changed
+
+- `yunshu eval` runs through the server's `/v1/evals` runner (one eval implementation): the CLI keeps the datasets and
+  prompts and creates an eval with the new x-yunshu grader `yunshu.answer_match` (choice letter, last number, any-of
+  strings, or Python tests run in the code sandbox). HumanEval is now graded by running the item's tests (it compared
+  the reply with the reference solution text before) and its sample items carry tests; a question the server could not
+  answer is reported as errored and fails the command instead of counting as wrong. `yunshu bench inference` (a direct
+  mlx_lm run, a second serving path) is removed; `bench latency` / `throughput` measure the served engine.
+- `YUNSHU_DIFFUSION_SCHEDULER` accepts only `''` and `euler` (the two schedules that run); `ddim`, `dpm_plus_plus`,
+  `euler_ancestral` and `lms` were accepted and ignored, they are now refused at startup.
+- Embedding, reranker and scoring engines release the Metal buffer cache and collect garbage on unload (they only dropped their model references before); every non-LLM engine shares one start / stop.
 - Qwen3-Omni speech now runs its Thinker as a row on the round driver: concurrent voice turns run as concurrent rows (the old single-flight lock and the separate generate_stream path are deleted), and the omni engine reuses the served engine's weights instead of loading its own copy. Text and audio match the old path except one exact bf16 logit tie.
 
 - Concurrent requests on generic-layer models (Gemma 4 first) share each projection's weight read: 8 concurrent

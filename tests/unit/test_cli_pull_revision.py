@@ -3,6 +3,7 @@
 import pytest
 
 from yunshu_cli import model as cli_model
+from yunshu_engine import model_discovery as discovery
 
 
 @pytest.mark.parametrize("revision", ["release-tag", "a" * 40])
@@ -18,10 +19,10 @@ def test_explicit_revision_reaches_hub_even_when_model_is_present(
     (target / "config.json").write_text("{}")
     (target / "model.safetensors").write_bytes(b"existing weights")
     monkeypatch.setattr(
-        cli_model, "scan_hf_cache", lambda: [{"name": "org/model", "path": str(target)}]
+        discovery, "scan_hf_cache", lambda: [{"name": "org/model", "path": str(target)}]
     )
     monkeypatch.setattr(cli_model, "is_json", lambda: True)
-    monkeypatch.setattr(cli_model, "_detect_model_type", lambda _: "LLM")
+    monkeypatch.setattr(discovery, "model_type_name", lambda _: "LLM")
     emitted, calls = [], []
     monkeypatch.setattr(cli_model, "emit", lambda data, **kwargs: emitted.append(data))
     monkeypatch.setattr(
@@ -32,7 +33,7 @@ def test_explicit_revision_reaches_hub_even_when_model_is_present(
         target.rename(base / "cached")
         cached = base / "cached"
         monkeypatch.setattr(
-            cli_model,
+            discovery,
             "scan_hf_cache",
             lambda: [{"name": "org/model", "path": str(cached)}],
         )

@@ -8,13 +8,8 @@ from unittest.mock import MagicMock
 import mlx.core as mx
 import pytest
 
-from yunshu_engine.image_engine import (
-    ImageGenEngine,
-    _compute_sigmas,
-    _FinalLayer,
-    _RopeEmbedder,
-    _TimestepEmbedder,
-)
+from yunshu_engine.image_engine import ImageGenEngine, _compute_sigmas
+from yunshu_engine.zimage_model import _FinalLayer, _RopeEmbedder, _TimestepEmbedder
 
 
 class TestImageGenEngineInit:

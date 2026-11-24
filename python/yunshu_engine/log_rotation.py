@@ -157,3 +157,25 @@ def start_background(log: Path, every_s: float = 600.0) -> threading.Thread:
     t = threading.Thread(target=loop, name="yunshu-log-rotate", daemon=True)
     t.start()
     return t
+
+
+MAX_LINE = 300
+# Fragments of user content that error messages quote.
+_PAYLOAD = [
+    re.compile(r"input_value=.*?(?=,\s*input_type=|\)\s*$|$)"),
+    re.compile(
+        r"""(['"]?(?:content|text|prompt|input|arguments)['"]?\s*[:=]\s*)(['"]).*?\2"""
+    ),
+    re.compile(
+        r"""(['"]?(?:content|text|prompt|input|messages)['"]?\s*[:=]\s*)[\[{].*"""
+    ),
+]
+
+
+def scrub_line(line: str, limit: int = MAX_LINE) -> str:
+    """One log line made safe to share: secrets redacted, payload fragments removed, cut."""
+    line = redact(line.rstrip("\n"))
+    line = _PAYLOAD[0].sub("input_value=[OMITTED]", line)
+    for pat in _PAYLOAD[1:]:
+        line = pat.sub(lambda m: f"{m.group(1)}[OMITTED]", line)
+    return line[:limit]

@@ -110,7 +110,6 @@ ENGINE_TO_GATEWAY: dict[str, list[str]] = {
 }
 # gateway -> cli: shrinks to zero as GA9 lands.
 GATEWAY_TO_CLI: dict[str, list[str]] = {
-    "yunshu_gateway.log_ring": ["yunshu_cli"],
     "yunshu_gateway.routers.admin_settings": ["yunshu_cli"],
     "yunshu_gateway.routers.yunshu": ["yunshu_cli"],
 }

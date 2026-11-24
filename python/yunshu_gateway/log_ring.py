@@ -40,7 +40,7 @@ def level_no(name: str | None) -> int:
 
 
 def _scrub(text: str) -> str:
-    from yunshu_cli.bundle import scrub_line
+    from yunshu_engine.log_rotation import scrub_line
 
     return scrub_line(text, MAX_MESSAGE)
 

@@ -54,7 +54,7 @@ async def main() -> int:
         print(f"SKIP: audio models not available ({TTS}, {ASR})")
         return 0
 
-    from yunshu_engine.audio_engine import TTSEngine
+    from yunshu_engine.tts_engine import TTSEngine
     from yunshu_engine.types import EngineConfig
 
     # ── synthesize all phrases (TTS loaded, then freed) ──────────────────────

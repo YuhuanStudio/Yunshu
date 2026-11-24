@@ -139,11 +139,13 @@ def test_start_loads_through_engine_not_mlx_vlm_load(monkeypatch):
         async def start(self):
             self.started = True
 
-    def _no_stock_load(self):
+    import mlx_vlm
+
+    def _no_stock_load(*a, **k):
         raise AssertionError("OCREngine must not call mlx_vlm.load itself")
 
     monkeypatch.setattr(vlm_mod, "Engine", _RecordingVLM)
-    monkeypatch.setattr(OCREngine, "load", _no_stock_load)
+    monkeypatch.setattr(mlx_vlm, "load", _no_stock_load)
     monkeypatch.setattr(
         ocr_mod.OCREngine, "_import_glm_ocr_processing", staticmethod(lambda: None)
     )
@@ -182,7 +184,8 @@ def test_start_failure_leaves_engine_unloaded(monkeypatch):
         OCREngine, "_import_glm_ocr_processing", staticmethod(lambda: None)
     )
     engine = OCREngine("/models/GLM-OCR-bf16")
-    asyncio.run(engine.start())
+    with pytest.raises(RuntimeError, match="weights missing"):
+        asyncio.run(engine.start())
     assert engine.is_loaded is False
     assert engine.get_stats()["running"] is False
 

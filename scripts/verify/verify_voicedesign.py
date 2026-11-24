@@ -37,7 +37,7 @@ async def main() -> int:
         return 0
     import numpy as np
 
-    from yunshu_engine.audio_engine import TTSEngine
+    from yunshu_engine.tts_engine import TTSEngine
     from yunshu_engine.types import EngineConfig
 
     eng = TTSEngine(MODEL, EngineConfig())

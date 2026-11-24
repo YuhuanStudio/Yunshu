@@ -12,11 +12,11 @@ import inspect
 
 import numpy as np
 
-from yunshu_engine import audio_engine
+from yunshu_engine import asr_engine
 
 
 def test_transcribe_has_explicit_24bit_branch():
-    src = inspect.getsource(audio_engine.ASREngine.transcribe)
+    src = inspect.getsource(asr_engine.ASREngine.transcribe)
     assert "bits_per_sample == 24" in src
     assert "8388608.0" in src  # 2^23 scale
 

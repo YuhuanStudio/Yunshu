@@ -18,6 +18,7 @@ from pydantic import TypeAdapter, ValidationError
 from .. import evals_runner
 from ..auth_guard import check_permission as _check_permission
 from ..conversations_store import ConversationError, check_metadata
+from ..evals_answer_match import validate as validate_answer_match
 from ..evals_grading import METRICS
 from ..evals_store import get_store, new_id, page, public
 from ..files_store import FileStoreError
@@ -64,6 +65,24 @@ def sdk_body(body: dict, sdk_type) -> dict:
         invalid(str(exc), "body")
 
 
+def without_extensions(body: dict) -> dict:
+    """``body`` with each x-yunshu grader swapped for a spec-valid stub, so the OpenAI SDK schema check
+    covers the rest of the request; the extension's own fields are validated by ``validate_eval``."""
+    criteria = body.get("testing_criteria")
+    if not isinstance(criteria, list):
+        return body
+    stub = dict(type="string_check", name="", input="", reference="", operation="eq")
+    return {
+        **body,
+        "testing_criteria": [
+            {**stub, "name": g.get("name", "")}
+            if isinstance(g, dict) and g.get("type") == "yunshu.answer_match"
+            else g
+            for g in criteria
+        ],
+    }
+
+
 def validate_eval(body: dict):
     config = body.get("data_source_config")
     if not isinstance(config, dict) or config.get("type") not in (
@@ -92,15 +111,19 @@ def validate_eval(body: dict):
             "text_similarity",
             "score_model",
             "label_model",
+            "yunshu.answer_match",
         ):
             invalid(
-                "Supported graders: string_check, text_similarity, score_model, label_model"
+                "Supported graders: string_check, text_similarity, score_model, label_model, "
+                "yunshu.answer_match (x-yunshu extension)"
             )
         if not isinstance(g.get("name"), str) or not g["name"] or g["name"] in names:
             invalid("Grader names must be nonempty and unique")
         names.add(g["name"])
         kind = g["type"]
-        if kind in ("string_check", "text_similarity"):
+        if kind == "yunshu.answer_match":
+            validate_answer_match(g, invalid)
+        elif kind in ("string_check", "text_similarity"):
             if not all(isinstance(g.get(k), str) for k in ("input", "reference")):
                 invalid("Lexical graders require string input and reference")
             if kind == "string_check" and g.get("operation") not in (
@@ -173,7 +196,8 @@ def query(request: Request, default="asc") -> dict:
 @router.post("/evals")
 @endpoint
 async def create_eval(request: Request):
-    body = sdk_body(await _body(request), EvalCreateParams)
+    body = await _body(request)
+    sdk_body(without_extensions(body), EvalCreateParams)
     validate_eval(body)
     return await _io(
         get_store().create_eval,

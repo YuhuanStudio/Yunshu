@@ -85,30 +85,27 @@ def diagnose_server(
     ),
 ):
     """Check a running Yunshu server's health and stats."""
-    import httpx
+    from ._client import Gateway, GatewayError
+    from ._output import emit, fail, is_json
 
-    from ._output import auth_headers, emit, fail, is_json
-
+    gw = Gateway(url)
     info: dict = {"url": url, "healthy": False, "engine": {}, "models": []}
     try:
-        resp = httpx.get(f"{url}/health", timeout=5)
-        if resp.status_code == 200:
-            data = resp.json()
-            info["healthy"] = True
-            info["status"] = data.get("status")
-            info["engine"] = data.get("engine", {})
-    except httpx.ConnectError:
-        fail(
-            f"Cannot connect to {url} — is the server running? Try `yunshu serve`.",
-            code=2,
-        )
-    except Exception as e:  # noqa: BLE001
-        fail(f"Error: {e}", code=1)
+        data = gw.health()
+    except GatewayError as e:
+        if e.connect:
+            fail(
+                f"Cannot connect to {url} — is the server running? Try `yunshu serve`.",
+                code=2,
+            )
+        fail(f"Error: {e.detail}", code=1)
+    if data is not None:
+        info["healthy"] = True
+        info["status"] = data.get("status")
+        info["engine"] = data.get("engine", {})
 
     with contextlib.suppress(Exception):
-        resp = httpx.get(f"{url}/v1/models", headers=auth_headers(), timeout=5)
-        if resp.status_code == 200:
-            info["models"] = [m.get("id") for m in resp.json().get("data", [])]
+        info["models"] = [m.get("id") for m in gw.models()]
 
     if is_json():
         emit(info)

@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from yunshu_engine import audio_engine
+from yunshu_engine import tts_engine
 
 
 class _Model:
@@ -33,7 +33,7 @@ class _Model:
 
 
 def _engine(model):
-    eng = audio_engine.TTSEngine.__new__(audio_engine.TTSEngine)
+    eng = tts_engine.TTSEngine.__new__(tts_engine.TTSEngine)
     eng._model = model
     eng._executor = ThreadPoolExecutor(max_workers=1)
     eng._stats_lock = threading.Lock()

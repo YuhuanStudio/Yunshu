@@ -1,7 +1,7 @@
 """Tests for the audio engine module.
 
 Covers:
-- WAV encoding helpers (_audio_to_wav_bytes, _pcm_to_wav, make_wav_header)
+- WAV encoding helpers (audio_to_wav_bytes, pcm_to_wav, make_wav_header)
 - list_voices() fallback
 - TTSEngine (lifecycle, synthesize with mock, list_voices)
 - ASREngine (lifecycle, transcribe with mock)
@@ -12,21 +12,19 @@ import asyncio
 import os
 import struct
 import tempfile
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
 
-from yunshu_engine.audio_engine import (
-    DEFAULT_VOICES,
-    ASREngine,
-    TTSEngine,
-    _audio_to_wav_bytes,
-    _pcm_to_wav,
-    _wav_chunk_size,
-    list_voices,
+from yunshu_engine.asr_engine import ASREngine
+from yunshu_engine.audio_wav import (
+    audio_to_wav_bytes,
     make_wav_header,
+    pcm_to_wav,
+    wav_chunk_size,
 )
+from yunshu_engine.tts_engine import DEFAULT_VOICES, TTSEngine, list_voices
 
 # ── WAV helpers ──
 
@@ -35,7 +33,7 @@ class TestWavHelpers:
     def test_pcm_to_wav_header_structure(self):
         """WAV output should start with RIFF header."""
         pcm = np.zeros(100, dtype=np.int16)
-        wav = _pcm_to_wav(pcm)
+        wav = pcm_to_wav(pcm)
         assert wav[:4] == b"RIFF"
         assert wav[8:12] == b"WAVE"
         assert wav[12:16] == b"fmt "
@@ -44,7 +42,7 @@ class TestWavHelpers:
     def test_pcm_to_wav_correct_size(self):
         """WAV data size should match PCM bytes + 44 byte header."""
         pcm = np.zeros(100, dtype=np.int16)
-        wav = _pcm_to_wav(pcm, sample_rate=22050)
+        wav = pcm_to_wav(pcm, sample_rate=22050)
         # 100 samples * 2 bytes/sample = 200 data bytes
         # Total = 44 header + 200 data = 244
         assert len(wav) == 244
@@ -52,7 +50,7 @@ class TestWavHelpers:
     def test_audio_to_wav_bytes_float_input(self):
         """Float audio array should be clipped and converted to 16-bit PCM."""
         audio = np.array([0.0, 0.5, -0.5, 1.0, -1.0], dtype=np.float32)
-        wav = _audio_to_wav_bytes(audio)
+        wav = audio_to_wav_bytes(audio)
         assert wav[:4] == b"RIFF"
         # Check data chunk size
         data_size = struct.unpack_from("<I", wav, 40)[0]
@@ -61,7 +59,7 @@ class TestWavHelpers:
     def test_audio_to_wav_bytes_clipping(self):
         """Values > 1.0 should be clipped."""
         audio = np.array([2.0, -2.0], dtype=np.float32)
-        wav = _audio_to_wav_bytes(audio)
+        wav = audio_to_wav_bytes(audio)
         data_size = struct.unpack_from("<I", wav, 40)[0]
         assert data_size == 2 * 2
 
@@ -92,7 +90,7 @@ class TestWavHelpers:
     def test_pcm_roundtrip(self):
         """PCM data should survive WAV encode -> parse roundtrip."""
         original = np.array([0, 100, -100, 32767, -32768], dtype=np.int16)
-        wav = _pcm_to_wav(original)
+        wav = pcm_to_wav(original)
         # Skip 44 byte header, read back PCM
         pcm_bytes = wav[44:]
         recovered = np.frombuffer(pcm_bytes, dtype=np.int16)
@@ -102,20 +100,20 @@ class TestWavHelpers:
         """Producing a WAV from data exceeding 4 GB should raise ValueError."""
         # data_size > 0xFFFFFFFF - 36 => overflow
         huge_data_size = 0xFFFFFFFF  # 4,294,967,295 bytes of PCM
-        # Instead of allocating that much memory, test _wav_chunk_size directly
+        # Instead of allocating that much memory, test wav_chunk_size directly
         with pytest.raises(ValueError, match="exceeds 4 GB limit"):
-            _wav_chunk_size(huge_data_size)
+            wav_chunk_size(huge_data_size)
 
     def test_wav_chunk_size_normal(self):
         """Normal sizes should compute without error."""
-        assert _wav_chunk_size(0) == 36
-        assert _wav_chunk_size(200) == 236
-        assert _wav_chunk_size(0xFFFFFFFF - 36) == 0xFFFFFFFF  # max allowed
+        assert wav_chunk_size(0) == 36
+        assert wav_chunk_size(200) == 236
+        assert wav_chunk_size(0xFFFFFFFF - 36) == 0xFFFFFFFF  # max allowed
 
     def test_wav_chunk_size_overflow(self):
         """One byte over the max should raise."""
         with pytest.raises(ValueError):
-            _wav_chunk_size(0xFFFFFFFF - 35)  # 36 + this = 0x100000000
+            wav_chunk_size(0xFFFFFFFF - 35)  # 36 + this = 0x100000000
 
     def test_make_wav_header_streaming_mode(self):
         """Streaming mode should write data_size=0 in both RIFF and data fields."""
@@ -139,36 +137,18 @@ class TestWavHelpers:
 
 
 class TestListVoices:
-    def test_returns_default_voices_without_manager(self):
-        """Without a model manager, should return DEFAULT_VOICES."""
+    def test_returns_default_voices_without_engines(self):
         voices = list_voices()
-        assert isinstance(voices, list)
-        assert all(isinstance(v, str) for v in voices)
-        # Should at least contain the defaults
-        for v in DEFAULT_VOICES:
-            assert v in voices
+        assert voices == list(DEFAULT_VOICES)
 
     def test_returns_list_not_reference(self):
         """Should return a new list, not the mutable DEFAULT_VOICES."""
-        v1 = list_voices()
-        v2 = list_voices()
-        assert v1 is not v2
+        assert list_voices() is not list_voices()
 
-    def test_returns_loaded_tts_engine_voices(self):
-        """Loaded TTS engines should define the advertised voice catalogue."""
-        from yunshu_gateway import engine as gateway_engine
-
-        old_manager = gateway_engine._model_manager
+    def test_first_engine_with_a_catalogue_defines_it(self):
         mock_engine = MagicMock()
         mock_engine.list_voices.return_value = ["voice_a", "voice_b"]
-        mock_entry = MagicMock(engine=mock_engine)
-        mock_manager = MagicMock()
-        mock_manager._entries = {"tts-model": mock_entry}
-        gateway_engine._model_manager = mock_manager
-        try:
-            assert list_voices() == ["voice_a", "voice_b"]
-        finally:
-            gateway_engine._model_manager = old_manager
+        assert list_voices([None, mock_engine]) == ["voice_a", "voice_b"]
 
 
 # ── TTSEngine ──
@@ -233,7 +213,7 @@ class TestASREngine:
 
         # Create a WAV at 48kHz — different from the default 16kHz
         pcm = np.zeros(4800, dtype=np.int16)
-        wav_bytes = _pcm_to_wav(pcm, sample_rate=48000)
+        wav_bytes = pcm_to_wav(pcm, sample_rate=48000)
         with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
             tmp.write(wav_bytes)
             tmp_path = tmp.name
@@ -294,49 +274,6 @@ class TestSubtitleSegmentKeys:
 
         out = _format_srt([{"start": 2.0, "end": 4.0, "text": "x"}])
         assert "00:00:02,000 --> 00:00:04,000" in out
-
-
-# ── Module-level convenience functions ──
-
-
-class TestModuleLevelTranscribe:
-    @pytest.mark.asyncio
-    async def test_file_not_found(self):
-        """transcribe() should raise FileNotFoundError for missing files."""
-        from yunshu_engine.audio_engine import transcribe
-
-        with pytest.raises(FileNotFoundError, match="Audio file not found"):
-            await transcribe("/nonexistent/path/audio.wav")
-
-    @pytest.mark.asyncio
-    async def test_fallback_raises_without_backend(self):
-        """without mlx-audio or a loaded engine, transcribe must RAISE
-        (was: returned an empty transcript as a fake success)."""
-        from yunshu_engine.audio_engine import transcribe
-
-        # Create a temp WAV file
-        pcm = np.zeros(1000, dtype=np.int16)
-        wav = _pcm_to_wav(pcm, 16000)
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
-            tmp.write(wav)
-            tmp_path = tmp.name
-
-        try:
-            with patch(
-                "yunshu_engine.audio_engine._find_asr_engine", return_value=None
-            ):
-                with patch.dict(
-                    "sys.modules",
-                    {
-                        "mlx_audio": None,
-                        "mlx_audio.stt": None,
-                        "mlx_audio.stt.utils": None,
-                    },
-                ):
-                    with pytest.raises(RuntimeError):
-                        await transcribe(tmp_path, language="en")
-        finally:
-            os.unlink(tmp_path)
 
 
 class TestTTSVoiceDesign:
@@ -426,28 +363,3 @@ class TestTTSVoiceDesign:
             loop.close()
 
         assert received["instruct"] == "chelsie"
-
-
-class TestModuleLevelSynthesize:
-    @pytest.mark.asyncio
-    async def test_empty_text_returns_silence(self):
-        """Empty text input should produce a valid WAV with silence."""
-        from yunshu_engine.audio_engine import synthesize
-
-        result = await synthesize("")
-        assert result[:4] == b"RIFF"
-        assert result[8:12] == b"WAVE"
-
-    @pytest.mark.asyncio
-    async def test_fallback_raises_without_backend(self):
-        """without engine or mlx-audio, synthesize must RAISE
-        (was: returned a slab of silence as a fake success)."""
-        from yunshu_engine.audio_engine import synthesize
-
-        with patch("yunshu_engine.audio_engine._find_tts_engine", return_value=None):
-            with patch.dict(
-                "sys.modules",
-                {"mlx_audio": None, "mlx_audio.tts": None, "mlx_audio.tts.utils": None},
-            ):
-                with pytest.raises(RuntimeError):
-                    await synthesize("Hello world")

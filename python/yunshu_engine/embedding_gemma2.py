@@ -11,6 +11,12 @@ the Hugging Face ``transformers`` implementation (Apache-2.0).
 Loading is strict: a model parameter without a checkpoint tensor raises. The vision / audio towers
 load lazily from the same safetensors file on the first image / audio / video request.
 Run in bfloat16 or float32; float16 overflows (model card).
+
+Two text towers, one per dtype policy: bfloat16 and every quantized checkpoint (what is served) run mlx-vlm's
+published port (``embedding_gemma2_loader``); the tower written here runs only an explicit ``dtype="float32"``,
+the full-precision reference of the parity scripts. Same-text cosine between them, measured on the real
+checkpoint (svc-gemma-towers): inline fp32 vs published bf16 >= 0.9998 over five texts; vs the 4-bit checkpoint
+0.945-0.989 (quantization, the same as bf16 vs 4-bit).
 """
 
 from __future__ import annotations

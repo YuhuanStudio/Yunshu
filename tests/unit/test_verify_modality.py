@@ -295,7 +295,7 @@ def test_one_tree_check_catches_a_foreign_tree(monkeypatch):
 
 
 def test_kokoro_voice_aliases_and_unknown_voice(tmp_path):
-    from yunshu_engine.audio_engine import TTSEngine
+    from yunshu_engine.tts_engine import TTSEngine
 
     voices = tmp_path / "voices"
     voices.mkdir()

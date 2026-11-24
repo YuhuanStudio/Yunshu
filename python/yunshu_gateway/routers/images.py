@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field, model_validator
 from ..engine import get_model_manager
 from ..model_guards import wrong_modality_detail
 from ..streaming import run_with_disconnect_guard  # non-streaming cancel
+from ._limits import require_text
 
 logger = logging.getLogger(__name__)
 
@@ -151,8 +152,7 @@ class ImageGenerateRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_request(self):
-        if not self.prompt or not self.prompt.strip():
-            raise ValueError("prompt: field is required and cannot be empty")
+        require_text("prompt", self.prompt)
         if self.response_format not in ("b64_json", "url"):
             raise ValueError(
                 f"response_format: must be 'b64_json' or 'url', got '{self.response_format}'"
@@ -460,8 +460,7 @@ class ImageVariationsRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_request(self):
-        if not self.image or not self.image.strip():
-            raise ValueError("image: field is required and cannot be empty")
+        require_text("image", self.image)
         if self.response_format not in ("b64_json", "url"):
             raise ValueError(
                 f"response_format: must be 'b64_json' or 'url', got '{self.response_format}'"
@@ -654,10 +653,8 @@ class ImageEditsRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_request(self):
-        if not self.image or not self.image.strip():
-            raise ValueError("image: field is required and cannot be empty")
-        if not self.prompt or not self.prompt.strip():
-            raise ValueError("prompt: field is required and cannot be empty")
+        require_text("image", self.image)
+        require_text("prompt", self.prompt)
         if self.response_format not in ("b64_json", "url"):
             raise ValueError(
                 f"response_format: must be 'b64_json' or 'url', got '{self.response_format}'"

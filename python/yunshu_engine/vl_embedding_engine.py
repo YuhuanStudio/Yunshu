@@ -33,7 +33,8 @@ import asyncio
 import logging
 from typing import Any
 
-from .active_tracking import ActiveRequestMixin, tracks_active
+from .active_tracking import tracks_active
+from .modality_engine import ModalityEngine
 
 logger = logging.getLogger(__name__)
 
@@ -53,64 +54,43 @@ def _normalize_item(item: Any) -> dict:
     )
 
 
-class VLEmbeddingEngine(ActiveRequestMixin):
+class VLEmbeddingEngine(ModalityEngine):
     """Multimodal embedding / reranking engine for Qwen3-VL retrieval models."""
 
     def __init__(self, model_path: str, config: Any | None = None) -> None:
-        self._model_path = model_path
+        super().__init__(model_path)
         self._config = config
         self._model: Any = None
         self._processor: Any = None
-        self._loaded = False
         # Embedder vs reranker: the two share the Qwen3VLForConditionalGeneration
         # architecture and an identical config, so structure can't tell them apart
         # — key off the model name (the mlx-community repos name them explicitly).
         self.is_reranker = "reranker" in model_path.lower()
-        from .mlx_executor import get_mlx_executor
-
-        self._executor = get_mlx_executor()
 
     @property
     def is_loaded(self) -> bool:
-        return self._loaded
+        return self._model is not None
 
-    @property
-    def model_name(self) -> str:
-        return (
-            self._model_path.rsplit("/", 1)[-1]
-            if "/" in self._model_path
-            else self._model_path
-        )
+    def _load_sync(self) -> None:
+        """Load the model + custom processor (on the Metal-owning executor thread)."""
+        from mlx_embeddings import load
 
-    async def start(self) -> None:
-        """Load the model + custom processor on the Metal-owning executor thread."""
-        if self._loaded:
-            return
-
-        def _load():
-            from mlx_embeddings import load
-
-            return load(self._model_path)
-
-        loop = asyncio.get_running_loop()
-        self._model, self._processor = await loop.run_in_executor(self._executor, _load)
+        self._model, self._processor = load(self._model_path)
         # The high-level embed/rerank dispatch needs the custom Qwen3-VL processor.
         if not hasattr(self._processor, "prepare_model_inputs"):
             raise RuntimeError(
                 f"{self.model_name}: loaded processor lacks the Qwen3-VL "
                 "prepare_model_inputs hook — not a Qwen3-VL embedding/reranker model."
             )
-        self._loaded = True
         logger.info(
             "VLEmbeddingEngine ready: %s (%s)",
             self.model_name,
             "reranker" if self.is_reranker else "embedder",
         )
 
-    async def stop(self) -> None:
+    def _release(self) -> None:
         self._model = None
         self._processor = None
-        self._loaded = False
 
     @tracks_active
     async def embed(
@@ -122,7 +102,7 @@ class VLEmbeddingEngine(ActiveRequestMixin):
         ``instruction`` (if given) is applied to any item that doesn't carry its own.
         Returns one L2-normalized vector per input.
         """
-        if not self._loaded:
+        if not self.is_loaded:
             raise RuntimeError("Engine not started")
         if not inputs:
             return []
@@ -156,7 +136,7 @@ class VLEmbeddingEngine(ActiveRequestMixin):
         query/documents: ``str`` or ``{"text"?, "image"?}`` dicts. Returns one
         relevance score in [0,1] per document (higher = more relevant).
         """
-        if not self._loaded:
+        if not self.is_loaded:
             raise RuntimeError("Engine not started")
         if not documents:
             return []

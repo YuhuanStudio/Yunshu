@@ -10,12 +10,12 @@ from __future__ import annotations
 
 import inspect
 
-from yunshu_engine import audio_engine
+from yunshu_engine import asr_engine
 from yunshu_gateway.routers import audio as audio_router
 
 
 def test_engine_drops_none_temperature():
-    src = inspect.getsource(audio_engine.ASREngine.transcribe)
+    src = inspect.getsource(asr_engine.ASREngine.transcribe)
     # the None-temperature is popped so the model uses its own default
     assert 'if gen_kwargs.get("temperature") is None:' in src
     assert 'gen_kwargs.pop("temperature", None)' in src

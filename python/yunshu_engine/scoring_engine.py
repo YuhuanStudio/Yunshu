@@ -12,11 +12,16 @@ import math
 from pathlib import Path
 from typing import Any
 
-DEFAULT_INSTRUCTION = (
-    "Given a web search query, retrieve relevant passages that answer the query"
+from .modality_engine import ModalityEngine
+
+# Cross-encoder families (prompt recipe, answer tokens, length cap) are data: data/scoring_families.json.
+_FAMILIES: dict = json.loads(
+    (Path(__file__).parent / "data" / "scoring_families.json").read_text()
 )
-QWEN_PREFIX = '<|im_start|>system\nJudge whether the Document meets the requirements based on the Query and the Instruct provided. Note that the answer can only be "yes" or "no".<|im_end|>\n<|im_start|>user\n'
-QWEN_SUFFIX = "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+
+
+def scoring_family(kind: str) -> dict:
+    return _FAMILIES[kind]
 
 
 def sigmoid(x: float) -> float:
@@ -38,12 +43,13 @@ def qwen_input_ids(
     tokenizer, query: str, document: str, instruction=None, max_length=8192
 ):
     """Model-card recipe: truncate the body, always preserve system and answer suffix."""
-    prefix = tokenizer.encode(QWEN_PREFIX, add_special_tokens=False)
-    suffix = tokenizer.encode(QWEN_SUFFIX, add_special_tokens=False)
+    fam = scoring_family("qwen3")
+    prefix = tokenizer.encode(fam["prefix"], add_special_tokens=False)
+    suffix = tokenizer.encode(fam["suffix"], add_special_tokens=False)
     budget = max_length - len(prefix) - len(suffix)
     if budget <= 0:
         raise ValueError("Context too short for the reranker template")
-    body = f"<Instruct>: {DEFAULT_INSTRUCTION if instruction is None else instruction}\n<Query>: {query}\n<Document>: {document}"
+    body = f"<Instruct>: {fam["default_instruction"] if instruction is None else instruction}\n<Query>: {query}\n<Document>: {document}"
     ids = tokenizer(body, truncation=True, max_length=budget)["input_ids"]
     return prefix + ids + suffix
 
@@ -51,7 +57,7 @@ def qwen_input_ids(
 def scoring_max_length(config: dict, tokenizer_max_length=None) -> int:
     limit = int(config["max_position_embeddings"])
     if config.get("model_type") == "qwen3":
-        return min(8192, limit)
+        return min(scoring_family("qwen3")["max_length"], limit)
     if config.get("model_type") in ("roberta", "xlm-roberta"):
         limit -= int(config.get("pad_token_id", 1)) + 1
     return (
@@ -115,9 +121,9 @@ def load_sequence_classifier(path: str, config: dict):
     return _ClassifierLogits(model)
 
 
-class TextScoringEngine:
+class TextScoringEngine(ModalityEngine):
     def __init__(self, model_path: str, config: Any = None):
-        self._model_path = model_path
+        super().__init__(model_path)
         self._config = json.loads((Path(model_path) / "config.json").read_text())
         self.kind = scoring_kind(self._config, model_path)
         self.num_labels = int(
@@ -127,32 +133,21 @@ class TextScoringEngine:
         self.is_classifier = self.kind == "head"
         self.supports_multimodal = False
         self._model = self._tokenizer = None
-        self._loaded = False
-        self._active = 0
 
     @property
     def is_loaded(self):
-        return self._loaded
-
-    @property
-    def model_name(self):
-        return Path(self._model_path).name
-
-    def has_active_requests(self):
-        return self._active > 0
+        return self._model is not None
 
     async def _run(self, fn):
-        from .mlx_executor import get_mlx_executor
-
-        self._active += 1
+        self._active_inc()
         try:
-            future = asyncio.get_running_loop().run_in_executor(get_mlx_executor(), fn)
+            future = asyncio.get_running_loop().run_in_executor(self._executor, fn)
         except BaseException:
-            self._active -= 1
+            self._active_dec()
             raise
 
         def completed(done):
-            self._active -= 1
+            self._active_dec()
             if not done.cancelled():
                 done.exception()  # retrieve exceptions even when the HTTP waiter was cancelled
 
@@ -160,31 +155,22 @@ class TextScoringEngine:
         # Cancellation ends the HTTP wait, but the queued/running Metal work remains active.
         return await asyncio.shield(future)
 
-    async def start(self):
-        def load():
-            from transformers import AutoTokenizer
+    def _load_sync(self):
+        from transformers import AutoTokenizer
 
-            if self.kind == "qwen3":
-                from mlx_lm import load as load_lm
+        if self.kind == "qwen3":
+            from mlx_lm import load as load_lm
 
-                model, _ = load_lm(self._model_path)
-            elif self.kind == "head":
-                model = load_sequence_classifier(self._model_path, self._config)
-            else:
-                raise ValueError("Not a supported scoring checkpoint")
-            tokenizer = AutoTokenizer.from_pretrained(self._model_path)
-            return model, tokenizer
+            model, _ = load_lm(self._model_path)
+        elif self.kind == "head":
+            model = load_sequence_classifier(self._model_path, self._config)
+        else:
+            raise ValueError("Not a supported scoring checkpoint")
+        self._tokenizer = AutoTokenizer.from_pretrained(self._model_path)
+        self._model = model
 
-        if not self._loaded:
-            self._model, self._tokenizer = await self._run(load)
-            self._loaded = True
-
-    async def stop(self):
-        def clear():
-            self._model = self._tokenizer = None
-            self._loaded = False
-
-        await self._run(clear)
+    def _release(self):
+        self._model = self._tokenizer = None
 
     def _encode_head(self, first, second=None):
         limit = scoring_max_length(self._config, self._tokenizer.model_max_length)
@@ -216,7 +202,7 @@ class TextScoringEngine:
     def _head_logits(self, first, second=None):
         import mlx.core as mx
 
-        if not self._loaded:
+        if not self.is_loaded:
             raise RuntimeError("Engine not started")
         encoded = self._encode_head(first, second)
         inputs = {
@@ -241,7 +227,7 @@ class TextScoringEngine:
         def score():
             import mlx.core as mx
 
-            if not self._loaded:
+            if not self.is_loaded:
                 raise RuntimeError("Engine not started")
             scores = []
             for a, b in pairs:
@@ -257,8 +243,9 @@ class TextScoringEngine:
                         scoring_max_length(self._config),
                     )
                     logits = self._model(mx.array([ids]))[0, -1].astype(mx.float32)
-                    yes = self._tokenizer.convert_tokens_to_ids("yes")
-                    no = self._tokenizer.convert_tokens_to_ids("no")
+                    fam = scoring_family(self.kind)
+                    yes = self._tokenizer.convert_tokens_to_ids(fam["positive_token"])
+                    no = self._tokenizer.convert_tokens_to_ids(fam["negative_token"])
                     gap = logits[yes] - logits[no]
                     mx.eval(gap)
                     value = float(gap.item())

@@ -12,6 +12,7 @@ from rich.markdown import Markdown
 from rich.panel import Panel
 from rich.text import Text
 
+from ._client import Gateway, GatewayError, pick_model
 from ._output import auth_headers
 
 console = Console()
@@ -48,38 +49,17 @@ def chat(
             "Interactive chat needs a terminal. For JSON use `yunshu --json complete --help`.",
             code=2,
         )
-    import httpx
 
-    # Resolve model
     resolved_model = model
     if not resolved_model:
         try:
-            resp = httpx.get(f"{url}/v1/models", headers=auth_headers(), timeout=5)
-            if resp.status_code == 200:
-                models = resp.json().get("data", [])
-                # Prefer LLM models
-                for m in models:
-                    mid = m.get("id", "")
-                    if any(
-                        k in mid.lower()
-                        for k in (
-                            "qwen",
-                            "llama",
-                            "gemma",
-                            "mistral",
-                            "phi",
-                            "deepseek",
-                        )
-                    ):
-                        resolved_model = mid
-                        break
-                if not resolved_model and models:
-                    resolved_model = models[0].get("id")
-        except httpx.ConnectError:
-            console.print(
-                "[red]Cannot connect to server.[/] Start with: [bold]yunshu serve[/]"
-            )
-            raise typer.Exit(1) from None
+            resolved_model = pick_model(Gateway(url).models())
+        except GatewayError as exc:
+            if exc.status == 0:
+                console.print(
+                    "[red]Cannot connect to server.[/] Start with: [bold]yunshu serve[/]"
+                )
+                raise typer.Exit(1) from None
 
     if not resolved_model:
         console.print(

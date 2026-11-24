@@ -10,7 +10,7 @@ from typer.testing import CliRunner
 from yunshu_cli import bundle, diagnose
 
 doctor = importlib.import_module("yunshu_cli.doctor")
-from yunshu_engine import paths, settings
+from yunshu_engine import log_rotation, paths, settings
 
 PROMPT = "my secret diary entry about the merger"
 
@@ -33,7 +33,7 @@ def test_recent_errors_have_trace_ids_and_no_prompt_or_secret(tmp_path):
     blob = json.dumps(out)
     assert PROMPT not in blob and "leakedtoken123456" not in blob
     assert "req_0123456789abcdef" in out["trace_ids"]
-    assert all(len(line) <= bundle.MAX_LINE for line in out["lines"])
+    assert all(len(line) <= log_rotation.MAX_LINE for line in out["lines"])
     assert not any("INFO ok" in line for line in out["lines"])
 
 

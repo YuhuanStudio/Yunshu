@@ -22,10 +22,11 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field, model_validator
 
 from yunshu_engine import settings
-from yunshu_engine.audio_engine import list_voices as _list_tts_voices
+from yunshu_engine.tts_engine import list_voices as _engine_list_voices
 
 from ..engine import get_model_manager
 from ..model_guards import wrong_modality_detail
+from ._limits import require_text
 
 logger = logging.getLogger(__name__)
 
@@ -195,6 +196,17 @@ def _resolve_loaded_model_id(manager, requested: str) -> str | None:
         if entry.model_id == requested or entry.model_id.lower() == requested_lower:
             return entry.model_id
     return None
+
+
+def _list_tts_voices() -> list[str]:
+    """Voice catalogue of the loaded TTS engines (single-model engine first)."""
+    from ..engine import get_engine, get_model_manager
+
+    engines: list = [get_engine()]
+    manager = get_model_manager()
+    if manager is not None:
+        engines += [e.engine for e in manager.list_entries() if e.is_loaded]
+    return _engine_list_voices(engines)
 
 
 def _select_audio_engine(manager, model: str, engine_cls):
@@ -405,10 +417,8 @@ class TTSRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_request(self):
-        if not self.model or not self.model.strip():
-            raise ValueError("model: field is required and cannot be empty")
-        if not self.input or not self.input.strip():
-            raise ValueError("input: field is required and cannot be empty")
+        require_text("model", self.model)
+        require_text("input", self.input)
         # OpenAI TTS API limits input to 4096 chars; allow some slack for legitimate use
         if len(self.input) > 32768:
             raise ValueError(f"input: maximum 32768 characters, got {len(self.input)}")
@@ -563,7 +573,7 @@ async def create_speech(request: Request) -> Response:
 
     # Find the TTS engine — the single-model global engine, or the loaded one whose
     # model_id matches (handles manager=None in single-model mode).
-    from yunshu_engine.audio_engine import TTSEngine
+    from yunshu_engine.tts_engine import TTSEngine
 
     tts_engine = _select_audio_engine(manager, req.model, TTSEngine)
 
@@ -578,7 +588,7 @@ async def create_speech(request: Request) -> Response:
                 detail=f"TTS model '{req.model}' not found.",
             ) from None
 
-    from yunshu_engine.audio_engine import TTSEngine
+    from yunshu_engine.tts_engine import TTSEngine
 
     if not isinstance(tts_engine, TTSEngine):
         # re-select by model_id (was: first loaded TTSEngine, wrong-model
@@ -678,11 +688,8 @@ async def stream_speech(req: TTSRequest, request: Request):
 
     _enforce_no_auto_load(manager, req.model)
 
-    from yunshu_engine.audio_engine import (
-        DEFAULT_SAMPLE_RATE,
-        TTSEngine,
-        make_wav_header,
-    )
+    from yunshu_engine.audio_wav import DEFAULT_SAMPLE_RATE, make_wav_header
+    from yunshu_engine.tts_engine import TTSEngine
 
     # match by model_id (was: first loaded TTSEngine, ignoring req.model —
     # a `dia` stream could be served by `kokoro`, defeating the per-model rate).
@@ -832,10 +839,6 @@ async def stream_speech(req: TTSRequest, request: Request):
 # ── ASR (Speech-to-Text / Transcriptions) ──
 
 
-class TranscriptionResponse(BaseModel):
-    text: str
-
-
 @router.post("/audio/transcriptions")
 async def create_transcription(
     request: Request,
@@ -889,7 +892,7 @@ async def create_transcription(
 
     # Find ASR engine — match by model_id (was: first loaded ASREngine,
     # ignoring `model` → a request for whisper served by qwen3-asr when both loaded).
-    from yunshu_engine.audio_engine import ASREngine
+    from yunshu_engine.asr_engine import ASREngine
 
     asr_engine = _select_audio_engine(manager, model, ASREngine)
 
@@ -1043,7 +1046,7 @@ async def create_translation(
     manager = get_model_manager()
     _enforce_no_auto_load(manager, model)
 
-    from yunshu_engine.audio_engine import ASREngine
+    from yunshu_engine.asr_engine import ASREngine
 
     asr_engine = _select_audio_engine(manager, model, ASREngine)
     if asr_engine is None and manager is not None:

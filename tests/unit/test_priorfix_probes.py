@@ -67,7 +67,7 @@ def test_embedding_probe_normalizes_every_real_fixture_before_loading(
 def test_qwen_official_ids_match_published_role_template():
     from jinja2 import Template
 
-    from yunshu_engine.scoring_engine import DEFAULT_INSTRUCTION, qwen_input_ids
+    from yunshu_engine.scoring_engine import qwen_input_ids, scoring_family
 
     template = Template(
         (
@@ -83,7 +83,7 @@ def test_qwen_official_ids_match_published_role_template():
             return {"input_ids": self.encode(text)[: kwargs["max_length"]]}
 
     messages = [
-        {"role": "system", "content": DEFAULT_INSTRUCTION},
+        {"role": "system", "content": scoring_family("qwen3")["default_instruction"]},
         {"role": "query", "content": "capital of France"},
         {"role": "document", "content": "Paris is the capital."},
     ]
