@@ -21,7 +21,7 @@ from typing import Any
 import mlx.core as mx
 
 from yunshu_engine.blocks import attn_chain
-from yunshu_engine.kernels import gdn_flavor
+from yunshu_engine.kernels import gdn_flavor, install_registry
 from yunshu_engine.kernels.patching import PatchSet
 
 _PATCHES = PatchSet()
@@ -143,3 +143,6 @@ def uninstall() -> None:
     """Put back the forward class's own attention methods."""
     _PATCHES.restore()
     ORIGINAL.clear()
+
+
+install_registry.register("arch.qwen4.kernels.qwen4_attn_epilogue", uninstall, patches=_PATCHES)

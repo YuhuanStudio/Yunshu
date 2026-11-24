@@ -21,6 +21,8 @@ import functools
 from dataclasses import dataclass
 from typing import Any
 
+from yunshu_engine.kernels import install_registry
+
 from .patching import PatchSet
 
 _PATCHES = PatchSet()
@@ -109,3 +111,6 @@ def supported() -> bool:
     except Exception:
         return False
     return bool(getattr(Qwen3_5DecoderLayer.__call__, "_yunshu_preempt", False))
+
+
+install_registry.register("kernels.preempt", uninstall, patches=_PATCHES)

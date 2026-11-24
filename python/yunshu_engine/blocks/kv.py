@@ -21,6 +21,8 @@ from typing import Any
 
 import mlx.core as mx
 
+from yunshu_engine.kernels import install_registry
+
 from ..kernels import scope
 from ..kernels.patching import PatchSet
 from ..kernels.ragged_attention import (
@@ -537,3 +539,6 @@ def uninstall() -> None:
     _STATE["installed"] = False
     _STATE["patched"] = set()
     _STATE["verified"] = set()
+
+
+install_registry.register("blocks.kv", uninstall, patches=_PATCHES)

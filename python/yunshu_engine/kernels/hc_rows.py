@@ -15,6 +15,8 @@ from typing import Any
 
 import mlx.core as mx
 
+from yunshu_engine.kernels import install_registry
+
 from .patching import PatchSet
 
 _PATCHES = PatchSet()
@@ -69,3 +71,6 @@ def uninstall() -> None:
     """Put back ``HyperConnection.apply_branch``."""
     _PATCHES.restore()
     _DONE["installed"] = False
+
+
+install_registry.register("kernels.hc_rows", uninstall, patches=_PATCHES)

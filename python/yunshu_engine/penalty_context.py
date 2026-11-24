@@ -9,6 +9,8 @@ context is the whole prompt either way: hit == miss.
 
 from __future__ import annotations
 
+from yunshu_engine.kernels import install_registry
+
 from .kernels.patching import PatchSet
 
 _STATE = {"installed": False}
@@ -52,3 +54,6 @@ def uninstall() -> None:
     """Put back the prefill batch's own ``__init__``."""
     _PATCHES.restore()
     _STATE["installed"] = False
+
+
+install_registry.register("penalty_context", uninstall, patches=_PATCHES)

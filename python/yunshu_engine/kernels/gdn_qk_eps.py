@@ -16,6 +16,8 @@ from functools import cache
 
 import mlx.core as mx
 
+from yunshu_engine.kernels import install_registry
+
 from .patching import PatchSet
 
 _PATCHES = PatchSet()
@@ -147,3 +149,6 @@ def uninstall_lossless_default() -> None:
     """Put back the upstream q/k normalization."""
     _PATCHES.restore()
     qk_norm_kind.cache_clear()
+
+
+install_registry.register("kernels.gdn_qk_eps", uninstall_lossless_default, patches=_PATCHES)

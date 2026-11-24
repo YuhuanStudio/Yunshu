@@ -32,7 +32,7 @@ from typing import Any, cast
 
 import mlx.core as mx
 
-from yunshu_engine.kernels import gpu_probe
+from yunshu_engine.kernels import gpu_probe, install_registry
 from yunshu_engine.kernels.patching import PatchSet
 
 logger = logging.getLogger(__name__)
@@ -168,3 +168,6 @@ def uninstall() -> None:
     """Put back the speculative verify entry points ``apply`` armed."""
     _PATCHES.restore()
     _STATE["applied"] = {}
+
+
+install_registry.register("kernels.omlx", uninstall, patches=_PATCHES)

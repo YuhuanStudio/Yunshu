@@ -46,6 +46,7 @@ import mlx.core as mx
 from yunshu_engine.kernels.omlx.verify_qmm import is_row_exact_armed
 from yunshu_engine.kernels import gpu_probe, scope
 from yunshu_engine.kernels.patching import PatchSet
+from yunshu_engine.kernels import install_registry
 
 logger = logging.getLogger(__name__)
 
@@ -782,3 +783,6 @@ def uninstall_qwen35_verify_sdpa_split_patch() -> None:
     global _PATCHED
     _PATCHES.restore()
     _PATCHED = False
+
+
+install_registry.register("kernels.omlx.verify_sdpa_split", uninstall_qwen35_verify_sdpa_split_patch, patches=_PATCHES)

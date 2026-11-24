@@ -30,6 +30,8 @@ from typing import Any, cast
 
 import mlx.core as mx
 
+from yunshu_engine.kernels import install_registry
+
 from .. import engagement
 from . import gpu_probe
 from .patching import PatchSet
@@ -232,3 +234,6 @@ def uninstall() -> None:
     """Put back every SDPA binding ``install`` replaced (the stock functions run again)."""
     _PATCHES.restore()
     _STATE["installed"] = False
+
+
+install_registry.register("kernels.sdpa_chunk", uninstall, patches=_PATCHES)

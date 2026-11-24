@@ -21,6 +21,8 @@ from typing import Any
 
 import mlx.core as mx
 
+from yunshu_engine.kernels import install_registry
+
 from ..blocks.linear import LaneLinear
 from . import arming, gdn_prefill
 from .patching import PatchSet
@@ -296,3 +298,6 @@ def install_qwen4() -> bool:
 def uninstall_qwen4() -> None:
     """Put back the Qwen4 verifier's own ``_linears``."""
     _PATCHES.restore()
+
+
+install_registry.register("kernels.lane_virtual", uninstall_qwen4, patches=_PATCHES)

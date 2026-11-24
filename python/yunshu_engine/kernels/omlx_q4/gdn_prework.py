@@ -42,6 +42,7 @@ from mlx_lm.models.gated_delta import normalize_qk
 
 from yunshu_engine.kernels import gdn_flavor
 from yunshu_engine.kernels.patching import PatchSet
+from yunshu_engine.kernels import install_registry
 from yunshu_engine.kernels.omlx_q4 import gdn_verify_fused
 from yunshu_engine.kernels.omlx_q4.module_cache import cached_per_module
 from yunshu_engine.kernels.omlx_q4.verify_qmm import (
@@ -2345,3 +2346,6 @@ def uninstall_qwen35_gdn_prework_patch() -> None:
     global _PATCHED
     _PATCHES.restore()
     _PATCHED = False
+
+
+install_registry.register("kernels.omlx_q4.gdn_prework", uninstall_qwen35_gdn_prework_patch, patches=_PATCHES)

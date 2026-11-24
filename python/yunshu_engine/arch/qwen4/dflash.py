@@ -6,6 +6,7 @@ from __future__ import annotations
 from contextvars import ContextVar
 from typing import Any
 
+from yunshu_engine.kernels import install_registry
 from yunshu_engine.kernels.patching import PatchSet
 
 _PATCHES = PatchSet()
@@ -162,3 +163,6 @@ def install(lm: Any) -> None:
 def uninstall() -> None:
     """Put back the Qwen4 decoder layer and language model call paths."""
     _PATCHES.restore()
+
+
+install_registry.register("arch.qwen4.dflash", uninstall, patches=_PATCHES)

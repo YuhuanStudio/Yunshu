@@ -31,6 +31,8 @@ from typing import Any
 import mlx.core as mx
 import mlx.nn as nn
 
+from yunshu_engine.kernels import install_registry
+
 from . import scope
 from .patching import PatchSet
 
@@ -367,3 +369,6 @@ def uninstall() -> None:
     """Put back every upstream attribute ``install`` replaced (the next install re-wraps)."""
     _PATCHES.restore()
     _STATE["installed"] = False
+
+
+install_registry.register("kernels.batch_invariant", uninstall, patches=_PATCHES)

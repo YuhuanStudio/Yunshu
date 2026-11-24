@@ -413,6 +413,7 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/blocks/catalog.py": "other",  # block catalog data (structure, invariance, status)
     "yunshu_engine/blocks/owned.py": "other",  # in-place owned-module class swap (infrastructure, no arithmetic)
     "yunshu_engine/kernels/patching.py": "other",  # PatchSet: scoped monkeypatching with restore (infrastructure)
+    "yunshu_engine/kernels/install_registry.py": "other",  # install order + restore_all over every PatchSet module (infrastructure)
     "yunshu_engine/blocks/window_store.py": "other",  # DFlash drafter-window LRU + disk store (infrastructure; moved from arch/qwen35)
     "yunshu_engine/kernels/_variant.py": "other",
     "yunshu_engine/kernels/gdn_replay.py": "2 gdn",

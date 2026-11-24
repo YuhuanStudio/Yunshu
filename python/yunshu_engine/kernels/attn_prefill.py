@@ -31,6 +31,8 @@ from typing import Any, cast
 
 import mlx.core as mx
 
+from yunshu_engine.kernels import install_registry
+
 from . import gdn_prefill, scope
 from .patching import PatchSet
 
@@ -361,3 +363,6 @@ def uninstall() -> None:
     """Put back the Qwen3.5 module's own attention function."""
     _PATCHES.restore()
     _STATE["installed"] = False
+
+
+install_registry.register("kernels.attn_prefill", uninstall, patches=_PATCHES)

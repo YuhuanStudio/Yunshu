@@ -36,6 +36,7 @@ import mlx.core as mx
 import mlx.nn as nn
 
 from yunshu_engine.kernels.patching import PatchSet
+from yunshu_engine.kernels import install_registry
 
 logger = logging.getLogger(__name__)
 
@@ -847,3 +848,6 @@ def apply(verifier_cls) -> bool:
 def uninstall() -> None:
     """Put back the verifier's own ``_linears``."""
     _PATCHES.restore()
+
+
+install_registry.register("kernels.omlx.packed_linear", uninstall, patches=_PATCHES)

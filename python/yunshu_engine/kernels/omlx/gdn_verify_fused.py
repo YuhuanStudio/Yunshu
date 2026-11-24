@@ -31,6 +31,7 @@ from __future__ import annotations
 import logging
 
 from yunshu_engine.kernels.patching import PatchSet
+from yunshu_engine.kernels import install_registry
 from functools import cache
 from typing import Any, cast
 
@@ -671,3 +672,6 @@ def uninstall_arrays_cache_replay_patch() -> None:
     global _PATCHED
     _PATCHES.restore()
     _PATCHED = False
+
+
+install_registry.register("kernels.omlx.gdn_verify_fused", uninstall_arrays_cache_replay_patch, patches=_PATCHES)

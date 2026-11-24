@@ -29,6 +29,8 @@ import textwrap
 from pathlib import Path
 from typing import Any
 
+from yunshu_engine.kernels import install_registry
+
 from .kernels.patching import PatchSet
 
 logger = logging.getLogger(__name__)
@@ -192,3 +194,6 @@ def install_tts() -> dict[str, bool]:
 def uninstall() -> None:
     """Put back every mlx-audio symbol the patches replaced."""
     _PATCHES.restore()
+
+
+install_registry.register("audio_patches", uninstall, patches=_PATCHES)

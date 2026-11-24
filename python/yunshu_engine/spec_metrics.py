@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from yunshu_engine.kernels import install_registry
+
 from .kernels.patching import PatchSet
 
 _active: Any = None
@@ -133,3 +135,6 @@ def uninstall() -> None:
     global _original
     _PATCHES.restore()
     _original = None
+
+
+install_registry.register("spec_metrics", uninstall, patches=_PATCHES)

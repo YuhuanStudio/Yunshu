@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import logging
 
+from yunshu_engine.kernels import install_registry
+
 from .kernels.patching import PatchSet
 
 logger = logging.getLogger(__name__)
@@ -92,3 +94,6 @@ def install() -> list[str]:
 def uninstall() -> None:
     """Put back both processor modules' own helpers."""
     _PATCHES.restore()
+
+
+install_registry.register("image_processor_fixes", uninstall, patches=_PATCHES)

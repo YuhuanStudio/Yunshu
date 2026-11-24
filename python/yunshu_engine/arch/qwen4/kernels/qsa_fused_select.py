@@ -372,6 +372,7 @@ def select_from_projected(self, qk, cache, position_ids):
     )
 
 
+from yunshu_engine.kernels import install_registry
 from yunshu_engine.kernels.patching import PatchSet
 
 _PATCHES = PatchSet()
@@ -397,3 +398,6 @@ def install() -> None:
 def uninstall() -> None:
     """Put back the indexer's own ``select_from_projected``."""
     _PATCHES.restore()
+
+
+install_registry.register("arch.qwen4.kernels.qsa_fused_select", uninstall, patches=_PATCHES)

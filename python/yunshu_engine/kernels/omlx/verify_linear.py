@@ -8,6 +8,7 @@ import mlx.nn as nn
 from mlx_vlm.speculative.ops import linear as verify_linear
 
 from yunshu_engine.kernels.patching import PatchSet
+from yunshu_engine.kernels import install_registry
 from yunshu_engine.kernels.omlx import (
     packed_linear,
     verify_qmm,
@@ -92,3 +93,6 @@ def uninstall() -> None:
     """Put back the verify helpers (and the packed-linear verifier method) ``apply`` replaced."""
     packed_linear.uninstall()
     _PATCHES.restore()
+
+
+install_registry.register("kernels.omlx.verify_linear", uninstall, patches=_PATCHES)

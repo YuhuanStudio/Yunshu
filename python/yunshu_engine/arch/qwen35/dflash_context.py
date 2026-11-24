@@ -34,6 +34,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from yunshu_engine.kernels import install_registry
 from yunshu_engine.kernels.patching import PatchSet
 
 _STATE: dict = {"installed": False}
@@ -271,3 +272,6 @@ def uninstall() -> None:
 
 
 __all__ = ["context_window", "install", "uninstall"]
+
+
+install_registry.register("arch.qwen35.dflash_context", uninstall, patches=_PATCHES)

@@ -74,6 +74,7 @@ import threading
 from typing import Any, cast
 
 from yunshu_engine.kernels.patching import PatchSet
+from yunshu_engine.kernels import install_registry
 
 logger = logging.getLogger(__name__)
 
@@ -1627,3 +1628,6 @@ def uninstall_verify_qmm_patch() -> None:
     global _QL_PATCHED
     _PATCHES.restore()
     _QL_PATCHED = False
+
+
+install_registry.register("kernels.omlx.verify_qmm", uninstall_verify_qmm_patch, patches=_PATCHES)

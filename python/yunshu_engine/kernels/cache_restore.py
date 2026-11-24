@@ -8,6 +8,8 @@ upstream's detached snapshot contract.
 
 from typing import Any
 
+from yunshu_engine.kernels import install_registry
+
 from .patching import PatchSet
 
 _PATCHES = PatchSet()
@@ -130,3 +132,6 @@ def install() -> None:
 def uninstall() -> None:
     """Put back mlx-vlm's own ``clone_cache_entry``."""
     _PATCHES.restore()
+
+
+install_registry.register("kernels.cache_restore", uninstall, patches=_PATCHES)

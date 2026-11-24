@@ -16,6 +16,13 @@ _MISSING = object()
 
 
 _STASH = "__yunshu_patch_old__"
+_SEQ = 0
+
+
+def _next_seq() -> int:
+    global _SEQ
+    _SEQ += 1
+    return _SEQ
 
 
 class PatchSet:
@@ -25,6 +32,9 @@ class PatchSet:
 
     def __init__(self) -> None:
         self._saved: list[tuple[Any, str, Any]] = []
+        self.last_seq = 0  # global order of the latest setattr (install_registry restores newest first)
+
+    next_seq = staticmethod(_next_seq)
 
     @staticmethod
     def _is_instance(obj: Any) -> bool:
@@ -58,6 +68,7 @@ class PatchSet:
                 stash[token] = old
                 old = token
         self._saved.append((target, name, old))
+        self.last_seq = _next_seq()
         setattr(obj, name, value)  # noqa: B010
 
     def restore(self) -> None:

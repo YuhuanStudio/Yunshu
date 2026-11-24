@@ -27,6 +27,7 @@ from typing import Any
 import mlx.core as mx
 import mlx.nn as nn
 
+from . import install_registry
 from .window_rows import _STATE as _WINDOW
 from .window_rows import MAX_ROWS
 
@@ -138,6 +139,7 @@ def _can_record(cache: Any) -> bool:
 def _patch(cls: type, make: Any) -> None:
     if cls not in _SSM["patched"]:
         _SSM["patched"][cls] = cls.__call__
+        install_registry.touched("kernels.window_ssm")
         cls.__call__ = make(cls.__call__)  # type: ignore[method-assign]
 
 
@@ -185,3 +187,11 @@ def uninstall() -> None:
     for cls, call in _SSM["patched"].items():
         cls.__call__ = call
     _SSM["patched"] = {}
+
+
+install_registry.register(
+    "kernels.window_ssm",
+    uninstall,
+    requires=("kernels.window_rows",),
+    active=lambda: bool(_SSM["patched"]),
+)

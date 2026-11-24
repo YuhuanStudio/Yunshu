@@ -41,6 +41,7 @@ import mlx.nn as nn
 
 from yunshu_engine.kernels import gdn_flavor
 from yunshu_engine.kernels.patching import PatchSet
+from yunshu_engine.kernels import install_registry
 from yunshu_engine.kernels.omlx import gdn_verify_fused
 from yunshu_engine.kernels.omlx.module_cache import cached_per_module
 from yunshu_engine.kernels.omlx.verify_qmm import is_row_exact_armed
@@ -2102,3 +2103,6 @@ def uninstall_qwen35_gdn_prework_patch() -> None:
     global _PATCHED
     _PATCHES.restore()
     _PATCHED = False
+
+
+install_registry.register("kernels.omlx.gdn_prework", uninstall_qwen35_gdn_prework_patch, patches=_PATCHES)

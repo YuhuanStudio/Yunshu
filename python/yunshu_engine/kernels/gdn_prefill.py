@@ -21,6 +21,7 @@ from typing import Any
 import mlx.core as mx
 
 from yunshu_engine.blocks import span
+from yunshu_engine.kernels import install_registry
 
 from . import gdn_qk_eps, scope
 from .patching import PatchSet
@@ -462,3 +463,6 @@ def uninstall() -> None:
     """Put back the GatedDeltaNet class, its module kernel and the model hook that ``install*`` replaced."""
     _PATCHES.restore()
     _STATE["installed"] = False
+
+
+install_registry.register("kernels.gdn_prefill", uninstall, patches=_PATCHES)

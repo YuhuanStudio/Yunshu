@@ -34,7 +34,7 @@ from typing import Any
 import mlx.core as mx
 import mlx.nn as nn
 
-from . import row_lockstep
+from . import install_registry, row_lockstep
 
 # Rows (window positions) per call that take the one-token-arithmetic path. Source: the row-exact qmv contract
 # (tests/unit/fixtures/quantized_row_kernels_contract.json, probe3) freezes row_exact == stock one-row at
@@ -308,6 +308,7 @@ def install() -> bool:
     nn.Embedding.as_linear = head_as_linear  # type: ignore[method-assign]
     mx.fast.scaled_dot_product_attention = sdpa
     _STATE["installed"] = True
+    install_registry.touched("kernels.window_rows")
     _STATE["stock"] = (
         stock_qlinear,
         stock_linear,
@@ -337,3 +338,8 @@ def uninstall() -> None:
     nn.Embedding.as_linear = head  # type: ignore[method-assign]
     mx.fast.scaled_dot_product_attention = sdpa
     _STATE["installed"] = False
+
+
+install_registry.register(
+    "kernels.window_rows", uninstall, active=lambda: bool(_STATE["installed"])
+)

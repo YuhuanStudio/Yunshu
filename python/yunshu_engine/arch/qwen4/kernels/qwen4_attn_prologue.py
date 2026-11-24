@@ -304,6 +304,7 @@ def _language() -> Any:
     return language
 
 
+from yunshu_engine.kernels import install_registry
 from yunshu_engine.kernels.patching import PatchSet
 
 _PATCHES = PatchSet()
@@ -329,3 +330,6 @@ def install() -> None:
 def uninstall() -> None:
     """Put back the attention class's own ``_prepare_projected_qkv``."""
     _PATCHES.restore()
+
+
+install_registry.register("arch.qwen4.kernels.qwen4_attn_prologue", uninstall, patches=_PATCHES)

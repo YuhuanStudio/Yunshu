@@ -25,6 +25,8 @@ from typing import Any
 
 import mlx.core as mx
 
+from yunshu_engine.kernels import install_registry
+
 from .patching import PatchSet
 
 _PATCHES = PatchSet()
@@ -127,3 +129,6 @@ def uninstall() -> None:
     _STATE["installed"] = False
     _STATE["next_norm"] = None
     _STATE["normed"] = None
+
+
+install_registry.register("kernels.lane_layers", uninstall, patches=_PATCHES)
