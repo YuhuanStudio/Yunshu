@@ -181,3 +181,159 @@ def test_n_choices_all_failing_is_an_error_not_an_empty_200(served, monkeypatch)
     with TestClient(create_app(), raise_server_exceptions=False) as c:
         r = c.post("/v1/responses", json={"model": "any", "input": "hi", "n": 2})
     assert r.status_code >= 500, r.text
+
+
+META = {"ticket": "T-42", "trace": "abc"}
+
+
+def test_nonstream_response_echoes_client_metadata(served):
+    from yunshu_gateway.main import create_app
+
+    with TestClient(create_app()) as c:
+        r = c.post(
+            "/v1/responses", json={"model": "any", "input": "hi", "metadata": META}
+        )
+        assert r.status_code == 200, r.text
+        assert r.json()["metadata"] == META
+        assert c.get(f"/v1/responses/{r.json()['id']}").json()["metadata"] == META
+        assert c.post("/v1/responses", json={"model": "any", "input": "hi"}).json()[
+            "metadata"
+        ] in (None, {})
+
+
+def test_streamed_response_echoes_client_metadata(served, monkeypatch):
+    import json
+
+    from tests.support.engine_stub import chunk
+    from tests.support.gateway_registry import registry
+    from yunshu_gateway.main import create_app
+
+    async def generate_stream(messages=None, prompt=None, **kw):
+        yield chunk(
+            text="hi",
+            new_text="hi",
+            prompt_tokens=3,
+            completion_tokens=1,
+            finished=True,
+            finish_reason="stop",
+        )
+
+    monkeypatch.setattr(registry().get_engine(), "generate_stream", generate_stream)
+    with TestClient(create_app()) as c:
+        r = c.post(
+            "/v1/responses",
+            json={"model": "any", "input": "hi", "stream": True, "metadata": META},
+        )
+    done = [
+        json.loads(b.split("data: ", 1)[1])
+        for b in r.text.split("\n\n")
+        if "event: response.completed\n" in b
+    ]
+    assert done and done[-1]["response"]["metadata"] == META, r.text[-400:]
+
+
+def test_background_response_keeps_client_metadata(served):
+    from yunshu_gateway.main import create_app
+
+    with TestClient(create_app()) as c:
+        r = c.post(
+            "/v1/responses",
+            json={"model": "any", "input": "hi", "background": True, "metadata": META},
+        )
+        assert r.status_code == 200, r.text
+        assert r.json()["metadata"] == META
+        assert _wait_status(c, r.json()["id"], "completed") == "completed"
+        assert c.get(f"/v1/responses/{r.json()['id']}").json()["metadata"] == META
+
+
+def test_more_than_16_metadata_pairs_is_rejected(served):
+    from yunshu_gateway.main import create_app
+
+    with TestClient(create_app()) as c:
+        too_many = {str(i): "x" for i in range(17)}
+        r = c.post(
+            "/v1/responses", json={"model": "any", "input": "hi", "metadata": too_many}
+        )
+    assert r.status_code in (400, 422), r.text
+
+
+def test_image_request_and_stored_stream_keep_client_metadata(served, monkeypatch):
+    """The multimodal (VLM) payload and a streamed response read back with GET carry the metadata too."""
+    from tests.support.engine_stub import chunk
+    from tests.support.gateway_registry import registry
+    from yunshu_gateway.main import create_app
+
+    png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+    image_input = [
+        {
+            "role": "user",
+            "content": [
+                {"type": "input_text", "text": "what?"},
+                {"type": "input_image", "image_url": png},
+            ],
+        }
+    ]
+
+    async def generate_stream(messages=None, prompt=None, **kw):
+        yield chunk(
+            text="hi",
+            new_text="hi",
+            prompt_tokens=3,
+            completion_tokens=1,
+            finished=True,
+            finish_reason="stop",
+        )
+
+    monkeypatch.setattr(registry().get_engine(), "generate_stream", generate_stream)
+    with TestClient(create_app()) as c:
+        r = c.post(
+            "/v1/responses",
+            json={"model": "any", "input": image_input, "metadata": META},
+        )
+        assert r.status_code == 200, r.text
+        assert r.json()["metadata"] == META
+        s = c.post(
+            "/v1/responses",
+            json={"model": "any", "input": "hi", "stream": True, "metadata": META},
+        )
+        import json
+
+        rid = next(
+            json.loads(b.split("data: ", 1)[1])["response"]["id"]
+            for b in s.text.split("\n\n")
+            if "event: response.created\n" in b
+        )
+        assert c.get(f"/v1/responses/{rid}").json()["metadata"] == META
+
+
+def test_cancel_during_model_load_is_not_clobbered_by_the_completion(
+    served, monkeypatch
+):
+    """A cancel that lands while the request awaits its model load (not yet registered with the request tracker)
+    leaves 'cancelled' in the store; the generation that then runs to the end must not overwrite it."""
+    import asyncio
+
+    from tests.support.gateway_registry import registry, set_engine
+    from yunshu_gateway.main import create_app
+
+    engine = registry().get_engine()
+    set_engine(None)  # multi-model mode: the engine is resolved (loaded) per request
+    gate = {"open": False}
+
+    async def get_engine_for_model(model_id):
+        while not gate["open"]:
+            await asyncio.sleep(0.01)
+        return engine
+
+    monkeypatch.setattr(registry(), "get_engine_for_model", get_engine_for_model)
+    with TestClient(create_app()) as c:
+        r = c.post(
+            "/v1/responses", json={"model": "any", "input": "hi", "background": True}
+        )
+        assert r.status_code == 200, r.text
+        rid = r.json()["id"]
+        assert c.post(f"/v1/responses/{rid}/cancel").status_code == 200
+        assert _wait_status(c, rid, "cancelled") == "cancelled"
+        gate["open"] = True  # the load finishes, generation runs to completion
+        time.sleep(0.5)
+        assert c.get(f"/v1/responses/{rid}").json()["status"] == "cancelled"

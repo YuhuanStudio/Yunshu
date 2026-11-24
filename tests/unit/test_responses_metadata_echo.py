@@ -8,11 +8,8 @@ payload builders (text non-stream, streaming, VLM, background).
 
 from __future__ import annotations
 
-import inspect
-
 import pytest
 
-from yunshu_gateway.routers import responses
 from yunshu_gateway.routers.responses import ResponsesRequest
 
 
@@ -35,11 +32,3 @@ def test_metadata_bounded_to_16_pairs():
         ).metadata
         is not None
     )
-
-
-def test_all_payload_builders_echo_client_metadata():
-    src = inspect.getsource(responses)
-    # the old hardcoded user_id-in-metadata is gone everywhere
-    assert '{"user_id": req.user}' not in src
-    # all four payload builders + the shared config echo carry the client metadata map
-    assert src.count('"metadata": req.metadata,') == 5

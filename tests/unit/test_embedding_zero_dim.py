@@ -51,10 +51,3 @@ def test_whole_batch_empty_uses_engine_hidden_size(monkeypatch):
 def test_large_model_hidden_size(monkeypatch):
     out = _run(monkeypatch, 1024, 3)
     assert all(len(d["embedding"]) == 1024 for d in out["data"])
-
-
-def test_source_consults_get_hidden_size():
-    import inspect
-
-    src = inspect.getsource(emb_mod)
-    assert "engine._get_hidden_size()" in src

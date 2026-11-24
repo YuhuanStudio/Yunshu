@@ -14,31 +14,72 @@
 
 from __future__ import annotations
 
-import inspect
+import asyncio
+
+import pytest
 
 from yunshu_engine import engine
 
 
-def test_video_subtype_split_is_defensive():
-    src = inspect.getsource(engine.Engine._video_file_paths)
-    code = "\n".join(ln.split("#", 1)[0] for ln in src.splitlines())
-    # the comma separator is guarded (clean ValueError, not an IndexError)
-    assert 'if "," not in url:' in code
-    # ruff may split raise ValueError( across lines; check the message text itself
-    assert '"malformed data:video URL' in code
-    # the subtype split is defensive (split("/", 1) + default), not header.split("/")[1]
-    assert 'header.split("/", 1)' in code
-    assert 'header.split("/")[1]' not in code
+def _bare_engine():
+    return engine.Engine("/models/test")
 
 
-def test_download_has_size_cap_and_skips_insecure_retry_on_oversize():
-    src = inspect.getsource(engine.Engine._download_image)
-    code = "\n".join(ln.split("#", 1)[0] for ln in src.splitlines())
-    # a configurable cap is read and enforced
-    assert "YUNSHU_MEDIA_MAX_IMAGE_BYTES" in code
-    # Content-Length pre-check AND streaming byte-count enforcement
-    # (Content-Length pre-check and the streaming byte count live in netguard.download_to_file)
-    assert "download_to_file" in code
-    assert "shutil.copyfileobj" not in code
-    # a size violation bypasses the insecure-SSL retry (no re-download of the oversized body)
-    assert 'if "size limit" in str(e):' in code
+def _video_msg(url):
+    return [
+        {"role": "user", "content": [{"type": "video_url", "video_url": {"url": url}}]}
+    ]
+
+
+def test_data_video_without_a_payload_separator_is_a_clean_value_error():
+    with pytest.raises(ValueError, match="malformed data:video URL"):
+        asyncio.run(
+            _bare_engine()._video_file_paths(_video_msg("data:video/mp4;base64"))
+        )
+
+
+@pytest.mark.parametrize(
+    "header,ext",
+    [
+        ("data:video;base64", "mp4"),
+        ("data:video/webm;base64", "webm"),
+        ("data:video/x-odd;base64", "mp4"),
+    ],
+)
+def test_data_video_subtype_is_read_defensively(monkeypatch, header, ext):
+    """A subtype-less data:video URL (no '/') used to raise IndexError (an opaque 500)."""
+    eng, seen = _bare_engine(), []
+
+    async def save(data, extension):
+        seen.append(extension)
+        return "/tmp/x." + extension
+
+    monkeypatch.setattr(eng, "_save_base64_file", save)
+    assert asyncio.run(eng._video_file_paths(_video_msg(f"{header},AAAA"))) == [
+        "/tmp/x." + ext
+    ]
+    assert seen == [ext]
+
+
+@pytest.mark.parametrize("insecure_ssl", [False, True])
+def test_oversized_remote_image_is_rejected_without_a_second_download(
+    monkeypatch, insecure_ssl
+):
+    """A size violation is final: the insecure-SSL retry must not re-download the oversized body."""
+    calls = []
+
+    async def download_to_file(url, path, **kw):
+        calls.append(kw)
+        raise ValueError("response exceeds the size limit (999 > 10 bytes)")
+
+    async def resolve(url):
+        return None
+
+    monkeypatch.setattr(engine.netguard, "download_to_file", download_to_file)
+    monkeypatch.setattr(engine, "_resolve_media_target", resolve)
+    monkeypatch.setenv("YUNSHU_MEDIA_INSECURE_SSL", "true" if insecure_ssl else "false")
+    monkeypatch.setenv("YUNSHU_MEDIA_MAX_IMAGE_BYTES", "10")
+    eng = _bare_engine()
+    with pytest.raises(ValueError, match="size limit"):
+        asyncio.run(eng._download_image("https://example.test/huge.png"))
+    assert len(calls) == 1 and calls[0]["max_bytes"] == 10
