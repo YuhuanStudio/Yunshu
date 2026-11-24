@@ -28,7 +28,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.support.shared_api_parity_wire import CHECKS
+from tests.support.shared_api_parity_wire import registered_checks
 
 ROOT = Path(__file__).resolve().parents[2]
 MATRIX = json.loads((ROOT / "python/yunshu_gateway/api_matrix.json").read_text())
@@ -87,16 +87,16 @@ def test_probes_exist_and_cover_their_cells():
         assert probe in FEATURES[fid]["probes"], (
             f"{fid}/{key}: probe {probe} not listed on the row"
         )
-        assert key in CHECKS.get(probe, {}), (
+        assert key in registered_checks().get(probe, {}), (
             f"{fid}/{key}: probe {probe} has no check for this cell in test_api_parity_wire.py"
         )
 
 
 def test_every_probe_is_used_by_a_row():
     used = {p for f in FEATURES.values() for p in f["probes"]}
-    unused = sorted(set(CHECKS) - used)
+    unused = sorted(set(registered_checks()) - used)
     assert not unused, f"probes no row cites (dead checks): {unused}"
-    missing = sorted(used - set(CHECKS))
+    missing = sorted(used - set(registered_checks()))
     assert not missing, f"rows cite probes that do not exist: {missing}"
 
 
