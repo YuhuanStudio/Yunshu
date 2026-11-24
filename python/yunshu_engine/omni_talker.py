@@ -69,8 +69,11 @@ def talker_audio_stream(
     talker_top_p: float = 1.0,
     chunk_size: int = 300,
     left_context_size: int = 25,
-) -> Iterator[mx.array]:
-    """Yield float32 wav chunks. ``prompt_ids`` [1, P]; ``sequences`` [1, T] prompt + generated ids."""
+    per_frame: bool = False,
+) -> Iterator[mx.array | None]:
+    """Yield float32 wav chunks. ``prompt_ids`` [1, P]; ``sequences`` [1, T] prompt + generated ids.
+    ``per_frame``: also yield ``None`` after each codec frame that completed no chunk, so a caller that
+    runs one ``next`` per MLX-executor task holds the GPU thread for one Talker step, not one chunk."""
     cfg = model.config
     speaker_id = cfg.talker_config.speaker_id.get(speaker.lower())
     if speaker_id is None:
@@ -131,6 +134,9 @@ def talker_audio_stream(
             if wav is not None:
                 mx.eval(wav)
                 yield wav.astype(mx.float32)
+                continue
+        if per_frame:
+            yield None
     if codes:
         buf = mx.stack(codes, axis=1).transpose(0, 2, 1)
         wav = model.code2wav.flush_decode(buf, left_context_size, decoded)

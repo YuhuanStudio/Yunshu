@@ -67,7 +67,7 @@ async def run(model_path: str, expect: list[str], idle_s: float) -> dict[str, An
             text.append(chunk.data)
     refused = False
     try:
-        await asyncio.to_thread(lambda: list(eng._runner.iter_tokens([], max_tokens=1)))
+        _ = [t async for t in eng._runner.aiter_tokens([], max_tokens=1)]
     except EmptyPromptError:
         refused = True
     await asyncio.sleep(idle_s)  # IDLE_TRIM_S + COLLECT_AFTER_S

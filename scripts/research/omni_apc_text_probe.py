@@ -21,14 +21,14 @@ async def run(model: str) -> dict:
     eng = OmniEngine(model)
     await eng.aload()
     seen: list[RunStats] = []
-    inner = eng._runner.iter_tokens
+    inner = eng._runner.aiter_tokens
 
     def spy(*a, **kw):
         kw.setdefault("stats", RunStats())
         seen.append(kw["stats"])
         return inner(*a, **kw)
 
-    eng._runner.iter_tokens = spy  # type: ignore[method-assign]
+    eng._runner.aiter_tokens = spy  # type: ignore[method-assign]
     text = ("The quick brown fox jumps over the lazy dog. " * 120) + "Reply with one word."
     out = []
     for _ in range(2):

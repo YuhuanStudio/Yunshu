@@ -18,12 +18,13 @@ tokens from a queue on any other thread.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import logging
 import queue
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any
@@ -624,7 +625,7 @@ class BatchRunner:
     # - The runner owns admission (memory gate, prefix single-flight, background rows waiting for
     #   interactive ones), the stats and the delivery queues; the driver owns the GPU work.
 
-    def iter_tokens(
+    def _new_job(
         self,
         input_ids,
         *,
@@ -656,12 +657,8 @@ class BatchRunner:
         first_delivery: threading.Event | None = None,
         adapter: str | None = None,
         speech_tap: Any = None,
-    ) -> Iterator[int]:
-        """Yield generated token ids; ``stats`` is filled in as generation runs.
-
-        Must not be called on the MLX executor thread when the runner has an
-        executor: the driver needs that thread.
-        """
+    ) -> _Job:
+        """A request's row job (sampling, processors, guide, thinking budget, cache seams) before it is queued; ``stats`` is filled in as generation runs."""
         stats = stats if stats is not None else RunStats()
         ids = input_ids.tolist() if hasattr(input_ids, "tolist") else list(input_ids)
         if not ids:
@@ -757,6 +754,16 @@ class BatchRunner:
         with contextlib.suppress(Exception):
             # The gateway reaches the live stats through the cancel event it owns.
             cancel_event.run_stats = stats
+        return job
+
+    def iter_tokens(self, input_ids, **kw) -> Iterator[int]:
+        """Yield generated token ids on a consumer thread (see ``_new_job`` for the keywords).
+
+        Must not be called on the MLX executor thread when the runner has an
+        executor: the driver needs that thread.
+        """
+        job = self._new_job(input_ids, **kw)
+        stats = job.stats
         self._submit(job)
         try:
             while True:
@@ -776,6 +783,43 @@ class BatchRunner:
         finally:
             # A consumer that stops early (stop string, max length reached on
             # its side, disconnect) releases its row at the next slice.
+            job.abandoned = True
+
+    async def aiter_tokens(self, input_ids, **kw) -> AsyncIterator[int]:
+        """The same row, consumed on the event loop: no thread waits for the tokens, the driver's
+        ``_emit`` wakes this coroutine (``call_soon_threadsafe``) when an item is queued."""
+        job = self._new_job(input_ids, **kw)
+        stats = job.stats
+        loop = asyncio.get_running_loop()
+        ready = asyncio.Event()
+
+        def _wake() -> None:
+            with contextlib.suppress(RuntimeError):  # the loop closed: nobody is waiting
+                loop.call_soon_threadsafe(ready.set)
+
+        job.wake = _wake
+        self._submit(job)
+        try:
+            while True:
+                try:
+                    item = job.out.get_nowait()
+                except queue.Empty:
+                    if self._executor is None:
+                        self._drive_slice(resubmit=False)  # tests / direct use: drive inline
+                        continue
+                    ready.clear()
+                    if job.out.empty():
+                        await ready.wait()
+                    continue
+                if item is _DONE:
+                    return
+                if isinstance(item, BaseException):
+                    raise item
+                token, lp = item
+                if lp is not None:
+                    stats.last_logprob = lp
+                yield token
+        finally:
             job.abandoned = True
 
     def _emit(self, job: _Job, item: Any) -> None:
@@ -803,6 +847,8 @@ class BatchRunner:
         if isinstance(item, tuple) and item and isinstance(item[0], int):
             job.generated.append(item[0])
         job.out.put(item)
+        if job.wake is not None:
+            job.wake()
         if self.gc_guard is not None:
             self.gc_guard.first_token(id(job))
         # The first target token is already complete. Starting copy lookup now
@@ -2284,6 +2330,7 @@ class _Job:
     adapter: str | None = None  # LoRA adapter id of the request
     speech_tap: Any = None  # round_driver.speech_tap.SpeechTap of a speech (Talker) row
     out: queue.Queue = field(default_factory=queue.Queue)
+    wake: Any = None  # called after each queued item (an event-loop consumer, aiter_tokens)
     start: float = 0.0
     abandoned: bool = False
     budget: Any = None

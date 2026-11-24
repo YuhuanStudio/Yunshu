@@ -187,6 +187,29 @@ def wav_data_extent(
     return declared
 
 
+def wav_with_true_sizes(raw: bytes) -> bytes:
+    """``raw`` with the RIFF / ``data`` size fields made true (a streamed or truncated WAV declares 0, 0xFFFFFFFF or
+    more than the file holds), so a strict decoder reads the audio that is there. Not a WAV, or sizes already right:
+    returned unchanged."""
+    if raw[:4] != b"RIFF" or raw[8:12] != b"WAVE":
+        return raw
+    riff_size = int.from_bytes(raw[4:8], "little")
+    off = 12
+    while off + 8 <= len(raw):
+        cid = raw[off : off + 4]
+        sz = int.from_bytes(raw[off + 4 : off + 8], "little")
+        if cid == b"data":
+            true = wav_data_extent(sz, len(raw) - (off + 8), riff_size, len(raw))
+            if true == sz and riff_size + 8 == len(raw):
+                return raw
+            out = bytearray(raw[: off + 8 + true])
+            out[4:8] = struct.pack("<I", len(out) - 8)
+            out[off + 4 : off + 8] = struct.pack("<I", true)
+            return bytes(out)
+        off += 8 + sz + (sz & 1)
+    return raw
+
+
 def wav_audio_duration_s(audio_path: str) -> float | None:
     """Return the audio duration (seconds) by walking WAV chunks.
 

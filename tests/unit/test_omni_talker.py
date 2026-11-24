@@ -188,9 +188,10 @@ def test_engine_runs_the_thinker_on_the_runner(monkeypatch):
         def busy(self):
             return False
 
-        def iter_tokens(self, ids, **kw):
+        async def aiter_tokens(self, ids, **kw):
             seen["ids"], seen["kw"] = list(ids), kw
-            yield from [40, 41]
+            for _t in [40, 41]:
+                yield _t
 
     runner = _Runner()
     proc = _fake_proc()
@@ -244,7 +245,7 @@ def test_a_cancelled_turn_stops_after_the_thinker_and_runs_no_talker(monkeypatch
         def busy(self):
             return False
 
-        def iter_tokens(self, ids, **kw):
+        async def aiter_tokens(self, ids, **kw):
             event.set()  # the client goes away while the Thinker row runs
             yield 40
 
@@ -304,7 +305,7 @@ def test_a_cancel_between_talker_chunks_closes_the_generator(monkeypatch):
         def busy(self):
             return False
 
-        def iter_tokens(self, ids, **kw):
+        async def aiter_tokens(self, ids, **kw):
             yield 40
 
     proc = _fake_proc(lambda ids, **k: "x")
@@ -373,8 +374,9 @@ def test_the_thinker_text_streams_one_fragment_per_token(monkeypatch):
         def busy(self):
             return False
 
-        def iter_tokens(self, ids, **kw):
-            yield from [40, 41, 42]
+        async def aiter_tokens(self, ids, **kw):
+            for _t in [40, 41, 42]:
+                yield _t
 
     eng = _engine(_FakeModel(codes=2), _Runner(), monkeypatch)
 
@@ -395,16 +397,16 @@ def test_a_gone_consumer_stops_the_thinker_row_and_closes_the_talker(monkeypatch
         def busy(self):
             return False
 
-        def iter_tokens(self, ids, **kw):
-            import time
-
+        async def aiter_tokens(self, ids, **kw):
             ev = kw["cancel_event"]
             n = 0
-            while not ev.is_set() and n < 400:
-                n += 1
-                time.sleep(0.01)
-                yield 40
-            seen["stopped_after"] = n
+            try:
+                while not ev.is_set() and n < 400:
+                    n += 1
+                    await asyncio.sleep(0.01)
+                    yield 40
+            finally:  # the row is told to stop (event) or the consumer task is cancelled: either ends the stream
+                seen["stopped_after"] = n
 
     eng = _engine(_FakeModel(codes=2), _Runner(), monkeypatch)
 
@@ -431,8 +433,9 @@ def test_the_end_token_comes_from_the_model_config(monkeypatch):
         def busy(self):
             return False
 
-        def iter_tokens(self, ids, **kw):
-            yield from [40, 77]
+        async def aiter_tokens(self, ids, **kw):
+            for _t in [40, 77]:
+                yield _t
 
     eng = _engine(model, _Runner(), monkeypatch)
 
@@ -456,3 +459,35 @@ def test_aclose_stops_the_engine_it_started():
     assert stopped == [True] and eng.model is None and eng._served is None
     _run(eng.aclose())  # idempotent
     assert stopped == [True]
+
+
+def test_per_frame_talker_yields_between_chunks_and_keeps_the_audio():
+    """One ``next`` is one codec frame (idle ``None``) or one finished chunk: the MLX thread is held one Talker
+    step at a time, and the audio is the same as the chunk-only stream."""
+    def collect(per_frame):
+        model = _FakeModel(codes=6)
+        ids = [IM_START, USER, 9, IM_START, ASSIST]
+        p = mx.array([ids])
+        out = list(
+            omni_talker.talker_audio_stream(
+                model,
+                p,
+                p,
+                mx.zeros((1, 5, D)),
+                mx.zeros((1, 5, D)),
+                speaker="Ethan",
+                talker_max_new_tokens=6,
+                talker_temperature=0.0,
+                chunk_size=2,
+                per_frame=per_frame,
+            )
+        )
+        return out
+
+    plain, framed = collect(False), collect(True)
+    assert all(x is not None for x in plain)
+    audio = [x for x in framed if x is not None]
+    assert len(audio) == len(plain) and all(
+        np.array_equal(np.array(a), np.array(b)) for a, b in zip(audio, plain)
+    )
+    assert any(x is None for x in framed) and len(framed) > len(plain)

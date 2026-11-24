@@ -109,10 +109,11 @@ def _engine():
         def busy(self):
             return False
 
-        def iter_tokens(self, ids, cancel_event=None, **kw):
+        async def aiter_tokens(self, ids, cancel_event=None, **kw):
             yield 1
             yield 4
-            cancel_event.wait(2)
+            while not cancel_event.is_set():
+                await asyncio.sleep(0.01)
             raise RuntimeError("thinker blew up")
 
     eng._runner = Runner()
@@ -206,13 +207,13 @@ async def test_cache_store_off_reaches_the_thinker_row_through_its_event(store):
     pytest.importorskip("mlx.core")
     eng = _engine()
     events: list = []
-    run = eng._runner.iter_tokens
+    run = eng._runner.aiter_tokens
 
     def spy(ids, cancel_event=None, **kw):
         events.append(cancel_event)
         return run(ids, cancel_event=cancel_event, **kw)
 
-    eng._runner.iter_tokens = spy
+    eng._runner.aiter_tokens = spy
     loop = asyncio.get_running_loop()
 
     async def fake_run_in_executor(ex, fn, *a):

@@ -519,22 +519,19 @@ class OmniEngine:
         )
         text = _ThinkerText(self.processor, stops)
 
-        def _run() -> str:
-            out: list[str] = []
-            for t in self._runner.iter_tokens(
-                ids,
-                max_tokens=max_new_tokens,
-                temperature=0.0,
-                prompt_kwargs=pkw,
-                cancel_event=cancel,
-                allow_draft=False,
-                logits_processors=self._thinker_processors(),
-            ):
-                out.append(text.feed(int(t)))
-            out.append(text.finish())
-            return "".join(out).strip()
-
-        return await asyncio.to_thread(_run)
+        out: list[str] = []
+        async for t in self._runner.aiter_tokens(
+            ids,
+            max_tokens=max_new_tokens,
+            temperature=0.0,
+            prompt_kwargs=pkw,
+            cancel_event=cancel,
+            allow_draft=False,
+            logits_processors=self._thinker_processors(),
+        ):
+            out.append(text.feed(int(t)))
+        out.append(text.finish())
+        return "".join(out).strip()
 
     async def _iter_driver(
         self,
@@ -566,10 +563,10 @@ class OmniEngine:
             event.cache_store = False  # type: ignore[attr-defined]  # the engines read it from the event (request_tracker does the same)
         queue: asyncio.Queue = asyncio.Queue()
 
-        def _think() -> list[int]:
+        async def _think() -> list[int]:
             out: list[int] = []
             try:
-                for t in self._runner.iter_tokens(
+                async for t in self._runner.aiter_tokens(
                     ids,
                     max_tokens=tmax,
                     temperature=0.0,
@@ -580,14 +577,14 @@ class OmniEngine:
                     logits_processors=self._thinker_processors(),
                 ):
                     out.append(int(t))
-                    loop.call_soon_threadsafe(queue.put_nowait, int(t))
+                    queue.put_nowait(int(t))
             finally:
-                loop.call_soon_threadsafe(queue.put_nowait, None)
+                queue.put_nowait(None)
             return out
 
         gen = None
         gen_open = False
-        think = asyncio.ensure_future(asyncio.to_thread(_think))
+        think = asyncio.ensure_future(_think())
         # every exit path (cancel, break, error) retrieves the Thinker's outcome, so a
         # failure after a disconnect is never an "exception was never retrieved"
         think.add_done_callback(lambda f: f.cancelled() or f.exception())
@@ -642,11 +639,13 @@ class OmniEngine:
                         talker_max_new_tokens=self.talker_max,
                         talker_temperature=self.talker_temp,
                         chunk_size=self.chunk_size,
+                        per_frame=True,
                     )
 
             gen = await loop.run_in_executor(ex, _start)
             gen_open = True
             done = object()
+            idle = object()
 
             def _step():
                 with mx.stream(generation_stream):
@@ -654,6 +653,8 @@ class OmniEngine:
                         wav = next(gen)
                     except StopIteration:
                         return done
+                    if wav is None:
+                        return idle  # one Talker frame done, no chunk yet: give the thread back to the driver
                     return ("audio", np.asarray(wav, dtype=np.float32).reshape(-1))
 
             while True:
@@ -663,10 +664,14 @@ class OmniEngine:
                 if item is done:
                     gen_open = False
                     return
+                if item is idle:
+                    continue
                 yield item
         finally:
             # a cancelled or disconnected consumer: stop the Thinker row, close the Talker on the MLX thread
             event.set()
+            if not think.done():
+                think.cancel()  # its row is released at the next slice
             if gen_open and gen is not None:
                 ex.submit(gen.close)
 

@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import logging
-import struct
 import threading
 import time
 from typing import Any
@@ -15,7 +15,7 @@ from .active_tracking import tracks_active
 from .audio_wav import (
     decoded_audio_duration_s,
     wav_audio_duration_s,
-    wav_data_extent,
+    wav_with_true_sizes,
 )
 from .modality_engine import ModalityEngine
 from .types import EngineConfig
@@ -147,159 +147,42 @@ class ASREngine(ModalityEngine):
                 "duration": 0.0,
             }
 
-        # Read audio file once — reuse the bytes for both VAD and LID to avoid
-        # double I/O and double memory allocation for large audio files.
-        _audio_raw: bytes | None = None
-        # Actual audio duration in seconds from WAV header (not inference time).
-        # Computed while reading the WAV for VAD; used in the returned dict.
+        # Actual audio duration in seconds from the decoded clip (not inference time); used in the returned dict.
         _audio_duration_s: float | None = None
 
-        # VAD pre-check: skip transcription if no speech detected.
-        # Only run VAD on WAV files — non-WAV formats (MP3, FLAC, etc.)
-        # are compressed and cannot be decoded by np.frombuffer, which
-        # would produce garbage data and false VAD results.
+        # VAD pre-check: skip transcription when no speech is detected. The clip is decoded by the audio library's
+        # audio_io (WAV of any bit depth / channel count / streamed header, MP3, FLAC, ...), mono, float32;
+        # a file it cannot decode skips the gate and the ASR model reads it itself.
         if self._vad is not None:
             try:
                 import numpy as np
+                from mlx_audio import audio_io
 
                 with open(audio_path, "rb") as f:
-                    _audio_raw = f.read()
-                # Try to detect WAV header and extract raw PCM + sample rate.
-                # Real-world WAV files may have JUNK / LIST / etc. chunks before
-                # the fmt and data chunks — walk chunks instead of assuming
-                # fixed offsets.
-                file_sr: int | None = None
-                num_channels = 1  # parse from fmt, don't assume mono/16-bit
-                bits_per_sample = 16
-                is_wav = _audio_raw[:4] == b"RIFF" and _audio_raw[8:12] == b"WAVE"
-                pcm = None
-                if is_wav:
-                    _off = 12  # skip RIFF<size>WAVE
-                    data_size = 0
-                    while _off + 8 <= len(_audio_raw):
-                        chunk_id = _audio_raw[_off : _off + 4]
-                        chunk_sz = int.from_bytes(
-                            _audio_raw[_off + 4 : _off + 8], "little"
-                        )
-                        if chunk_id == b"fmt " and chunk_sz >= 16:
-                            # PCM fmt: AudioFormat(2) NumChannels(2) SampleRate(4) ByteRate(4) BlockAlign(2) BitsPerSample(2)
-                            num_channels = (
-                                struct.unpack_from("<H", _audio_raw, _off + 8 + 2)[0]
-                                or 1
-                            )
-                            file_sr = struct.unpack_from(
-                                "<I", _audio_raw, _off + 8 + 4
-                            )[0]
-                            bits_per_sample = (
-                                struct.unpack_from("<H", _audio_raw, _off + 8 + 14)[0]
-                                or 16
-                            )
-                        elif chunk_id == b"data":
-                            data_size = wav_data_extent(
-                                chunk_sz,
-                                len(_audio_raw) - (_off + 8),
-                                int.from_bytes(_audio_raw[4:8], "little"),
-                                len(_audio_raw),
-                            )
-                            pcm = _audio_raw[_off + 8 : _off + 8 + data_size]
-                            if file_sr and file_sr > 0:
-                                # bytes-per-frame = bytes/sample × channels (was
-                                # hardcoded /2 mono → stereo/24-bit were off by an
-                                # integer factor).
-                                _bpf = max(
-                                    1, (bits_per_sample // 8) * max(1, num_channels)
-                                )
-                                _audio_duration_s = data_size / _bpf / file_sr
-                            break
-                        _off += 8 + chunk_sz + (chunk_sz & 1)  # word-align
-                    if pcm is None:
-                        pcm = _audio_raw  # last-resort: feed raw bytes to VAD
-                else:
-                    # Non-WAV: skip VAD — compressed audio cannot be decoded
-                    # as raw PCM.  Let the ASR model handle it directly.
-                    pass
-                # Decode PCM by the ACTUAL bit depth + downmix channels (was
-                # hardcoded int16 mono → stereo/24-/32-bit decoded to garbage).
-                if pcm is not None and len(pcm) > 0:
-                    if bits_per_sample == 32:
-                        samples = (
-                            np.frombuffer(pcm, dtype=np.int32).astype(np.float32)
-                            / 2147483648.0
-                        )
-                    elif bits_per_sample == 24:
-                        # 24-bit was decoded as misaligned int16 → garbage waveform
-                        # fed to the VAD gate, which could false-negative and SILENTLY return
-                        # an empty transcript on valid speech. Decode 3-byte LE frames →
-                        # sign-extended int32, scaled by 2^23.
-                        _n24 = len(pcm) // 3
-                        if _n24 > 0:
-                            _b = (
-                                np.frombuffer(pcm[: _n24 * 3], dtype=np.uint8)
-                                .reshape(_n24, 3)
-                                .astype(np.int32)
-                            )
-                            _i24 = _b[:, 0] | (_b[:, 1] << 8) | (_b[:, 2] << 16)
-                            _i24 = np.where(_i24 >= (1 << 23), _i24 - (1 << 24), _i24)
-                            samples = _i24.astype(np.float32) / 8388608.0
-                        else:
-                            samples = np.array([], dtype=np.float32)
-                    elif bits_per_sample == 8:
-                        samples = (
-                            np.frombuffer(pcm, dtype=np.uint8).astype(np.float32)
-                            - 128.0
-                        ) / 128.0
-                    else:  # 16-bit
-                        samples = (
-                            np.frombuffer(
-                                pcm[: len(pcm) // 2 * 2], dtype=np.int16
-                            ).astype(np.float32)
-                            / 32768.0
-                        )
-                    if num_channels > 1 and len(samples) >= num_channels:
-                        _n = len(samples) // num_channels * num_channels
-                        samples = samples[:_n].reshape(-1, num_channels).mean(axis=1)
-                else:
-                    samples = np.array([], dtype=np.float32)
-                # Resample to VAD's expected sample rate if different
-                # (VAD models typically expect 16kHz)
+                    raw = wav_with_true_sizes(f.read())
+                samples, file_sr = audio_io.read(
+                    io.BytesIO(raw), dtype="float32", nchannels=1
+                )
+                if file_sr and file_sr > 0:
+                    _audio_duration_s = len(samples) / file_sr
                 vad_sr = self._vad.sample_rate
-                effective_file_sr = file_sr if file_sr is not None else 16000
-                if (
-                    effective_file_sr != vad_sr
-                    and effective_file_sr > 0
-                    and len(samples) > 0
-                ):
-                    try:
-                        import scipy.signal
+                if file_sr != vad_sr and file_sr > 0 and len(samples) > 0:
+                    from mlx_audio.resample import resample_audio_array
 
-                        num_samples = int(len(samples) * vad_sr / effective_file_sr)
-                        samples = scipy.signal.resample(samples, num_samples)
-                    except ImportError:
-                        pass  # No scipy — proceed with native rate, VAD may be less accurate
+                    samples = resample_audio_array(samples, file_sr, vad_sr)
                 if len(samples) > 0:
-                    # Reset the VAD's adaptive state per file. The
-                    # single shared EnergyVAD accumulates a noise floor
-                    # (_noise_level = 0.95*_noise_level + 0.05*energy) and latches
-                    # _is_speaking; reset() was never called, so a loud/long request
-                    # polluted the threshold for the NEXT request — a quieter (but valid)
-                    # speech file could then fail the gate and return empty text, or a
-                    # left-over speaking latch could flip a silent file to "speech". Each
-                    # upload is an independent stream, so state must not carry over.
+                    # Reset the VAD's adaptive state per file: the shared EnergyVAD accumulates a noise floor and
+                    # latches _is_speaking, so one upload must not colour the next.
                     self._vad.reset()
                     frame_samples = int(
                         self._vad.sample_rate * self._vad.frame_duration_ms / 1000
                     )
                     speech_detected = False
                     offset = 0
-                    # The final partial frame (or a clip shorter than one frame) is
-                    # judged too: its energy is computed over the samples it has.
+                    # The final partial frame (or a clip shorter than one frame) is judged too.
                     while offset < len(samples):
                         frame_data = samples[offset : offset + frame_samples]
-                        # EnergyVAD.process_frame expects raw int16 bytes.
-                        # *32767 not *32768 — a full-scale +1.0 sample * 32768 = 32768
-                        # overflows int16 and wraps to -32768 (every other conversion in
-                        # this file uses 32767). Benign for the energy VAD but a latent
-                        # footgun; match the rest.
+                        # EnergyVAD.process_frame expects raw int16 bytes; *32767 (not 32768) keeps +1.0 in range.
                         frame_bytes = (
                             (np.clip(frame_data, -1.0, 1.0) * 32767.0)
                             .astype(np.int16)
@@ -311,11 +194,8 @@ class ASREngine(ModalityEngine):
                         if vad_result.is_speech:
                             speech_detected = True
                             break
-                        # is_speech only latches after ~3 CONSECUTIVE loud frames
-                        # (the streaming turn-detection design), so a short utterance (<~90ms,
-                        # e.g. "yes"/"了") never latches → the file returns an empty transcript
-                        # on real speech. For a ONE-SHOT file pre-gate, any single frame clearly
-                        # above the base energy threshold is enough to proceed to ASR.
+                        # is_speech latches only after ~3 consecutive loud frames (streaming design); for a one-shot
+                        # file gate a single frame above the base threshold suffices, or a short "yes" is dropped.
                         if vad_result.energy > self._vad.threshold:
                             speech_detected = True
                             break

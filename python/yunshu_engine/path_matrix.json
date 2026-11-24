@@ -4521,7 +4521,7 @@
           ]
         ],
         "real_check": "gpuq modv2-omni-cancel2 (omni_golden --cancel-after-chunks 2)",
-        "why": "cancel mid-Thinker goes to iter_tokens' cancel_event (the driver drops the row); between Talker chunks the generator is closed; tests/unit/test_omni_talker.py and omni_golden.py --cancel-after-chunks"
+        "why": "cancel mid-Thinker goes to aiter_tokens' cancel_event (the driver drops the row); between Talker frames the generator is closed; tests/unit/test_omni_talker.py and omni_golden.py --cancel-after-chunks"
       },
       "ple_ssd_rows": {
         "s": "na",
@@ -4582,7 +4582,7 @@
             "engagement.count(\"empty_prompt_refusal\")"
           ]
         ],
-        "real_check": "gpuq modv2-omni5-probe-kv (iter_tokens([]) raised EmptyPromptError, counter 1)",
+        "real_check": "gpuq modv2-omni5-probe-kv (aiter_tokens([]) raised EmptyPromptError, counter 1)",
         "why": "a zero-token prompt is refused before anything is queued"
       },
       "finite_state_publish": {

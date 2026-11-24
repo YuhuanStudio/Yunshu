@@ -36,14 +36,14 @@ async def run(model: str, out: Path) -> dict:
     eng = OmniEngine(model)
     await eng.aload()
     seen: list[int] = []
-    inner = eng._runner.iter_tokens
+    inner = eng._runner.aiter_tokens
 
     def spy(ids, *a, **kw):
         tc = eng.model.config.thinker_config
         seen.append(sum(1 for t in ids if t == tc.video_token_id))
         return inner(ids, *a, **kw)
 
-    eng._runner.iter_tokens = spy  # type: ignore[method-assign]
+    eng._runner.aiter_tokens = spy  # type: ignore[method-assign]
     text, audio = [], 0
     async for ch in eng.stream(
         "Describe what moves in this video in one short sentence.",

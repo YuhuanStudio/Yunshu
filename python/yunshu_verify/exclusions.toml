@@ -628,7 +628,7 @@ tests = ["tests/unit/test_vlm_runner_batching.py::test_cancel_event_finishes_wit
 [[exclude]]
 id = "feature:cancel@omni_speech"
 kind = "unit-tested"
-reason = "OmniEngine.stream takes a cancel event: the Thinker row honours it through iter_tokens, the Talker stops between chunks; the unit tests run that code with a fake model and runner (the real-model mid-Talker check is scripts/research/omni_golden.py --cancel-after-chunks)"
+reason = "OmniEngine.stream takes a cancel event: the Thinker row honours it through aiter_tokens, the Talker stops between frames; the unit tests run that code with a fake model and runner (the real-model mid-Talker check is scripts/research/omni_golden.py --cancel-after-chunks)"
 owner = "line-modv2"
 expires = 2027-01-31
 tests = ["tests/unit/test_omni_talker.py::test_a_cancelled_turn_stops_after_the_thinker_and_runs_no_talker", "tests/unit/test_omni_talker.py::test_a_cancel_between_talker_chunks_closes_the_generator"]
