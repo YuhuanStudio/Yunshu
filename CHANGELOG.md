@@ -83,6 +83,7 @@ patch release collects them.
 
 ### Added
 
+- Gemini API: `POST /v1beta/models/{model}:generateContent` / `:streamGenerateContent` (SSE or JSON array) / `:countTokens` and `GET /v1beta/models`. Tools, system instruction, JSON schema output, thinking config, image / audio / video parts, `usageMetadata` with thoughts counted apart; the key can be sent as `x-goog-api-key` or `?key=`. Runs on the same chat route as every other API, so auth, quotas, the prefix cache and constrained decoding are shared.
 - MoE expert streaming (`YUNSHU_ESTREAM_RESIDENT`, experimental, off by default): a fraction of each MoE layer's routed
   experts stays resident in a slot arena (LRU) and the rest are read with `pread` from the checkpoint's safetensors when
   the router picks them. Memory admission counts only the resident share. Optional `expert_stream.pack(model_dir)` writes

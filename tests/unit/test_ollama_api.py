@@ -142,6 +142,18 @@ def client(monkeypatch):
         )
 
     monkeypatch.setattr(ollama, "_client", fake_client)
+
+    async def fake_chat(chat_req, request):
+        """The chat route, as the scripted upstream answers it."""
+        async with fake_client(request) as c:
+            r = await c.post(
+                "/v1/chat/completions", json=chat_req.model_dump(exclude_unset=True)
+            )
+        if chat_req.stream and r.status_code == 200:
+            return StreamingResponse(iter([r.text]), media_type="text/event-stream")
+        return JSONResponse(status_code=r.status_code, content=r.json())
+
+    monkeypatch.setattr(ollama, "create_chat_completion", fake_chat)
     app = FastAPI()
     app.include_router(ollama.router)
     c = TestClient(app)

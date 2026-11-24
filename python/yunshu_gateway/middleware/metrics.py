@@ -366,7 +366,9 @@ def _check_metrics_auth(request: Request) -> None:
     if auth_header.startswith("Bearer "):
         token = auth_header[7:]
     else:
-        token = request.headers.get("x-api-key", "")
+        token = request.headers.get("x-api-key", "") or request.headers.get(
+            "x-goog-api-key", ""
+        )
     if not token:
         raise HTTPException(
             status_code=401,

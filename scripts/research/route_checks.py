@@ -1007,6 +1007,84 @@ def _ollama_gen(c: Ctx):
     )
 
 
+@check(
+    "gemini_generate",
+    "POST /v1beta/models/{target:path}",
+    "GET /v1beta/models",
+    "GET /v1beta/models/{name:path}",
+    served=True,
+)
+def _gemini_generate(c: Ctx):
+    body = {
+        "contents": [{"role": "user", "parts": [{"text": "Say hi."}]}],
+        "generationConfig": {"maxOutputTokens": 16, "temperature": 0},
+    }
+    base = f"/v1beta/models/{c.model}"
+    r = c.req("POST", f"{base}:generateContent", json=body)
+    b = r.json()
+    cand = (b.get("candidates") or [{}])[0]
+    expect(
+        r.status_code == 200
+        and cand.get("finishReason") in ("STOP", "MAX_TOKENS")
+        and b.get("usageMetadata", {}).get("promptTokenCount", 0) > 0,
+        f"generateContent {str(b)[:200]}",
+    )
+    with c.http.stream(
+        "POST",
+        f"{base}:streamGenerateContent?alt=sse",
+        headers=c.auth(),
+        json=body,
+    ) as s:
+        blocks = [x[5:] for x in s.iter_lines() if x.startswith("data:")]
+    chunks = [json.loads(x) for x in blocks]
+    expect(
+        chunks
+        and chunks[-1]["candidates"][0].get("finishReason")
+        and chunks[-1].get("usageMetadata"),
+        "streamGenerateContent SSE closes with a finishReason and usage",
+    )
+
+    def visible(parts):
+        return "".join(p.get("text", "") for p in parts if not p.get("thought"))
+
+    expect(
+        visible([p for ch in chunks for p in ch["candidates"][0]["content"]["parts"]])
+        == visible(cand["content"]["parts"]),
+        "greedy stream equals the non-stream fold",
+    )
+    n = c.req("POST", f"{base}:countTokens", json={"contents": body["contents"]}).json()
+    expect(n.get("totalTokens", 0) > 0, f"countTokens {n}")
+    models = c.req("GET", "/v1beta/models").json().get("models") or []
+    expect(models and models[0]["name"].startswith("models/"), "models list")
+    one = c.req("GET", f"/v1beta/models/{models[0]['baseModelId']}").json()
+    expect(one.get("name") == models[0]["name"], "models get")
+    bad = c.req("POST", f"{base}:generateContent", json={})
+    expect(
+        bad.status_code == 400 and bad.json()["error"]["status"] == "INVALID_ARGUMENT",
+        "google error envelope",
+    )
+    try:
+        from google import genai  # the official SDK, when the client environment has it
+    except ImportError:
+        return
+    client = genai.Client(
+        api_key=c.token or "local",
+        http_options={"base_url": c.url, "api_version": "v1beta"},
+    )
+    cfg = {"max_output_tokens": 16, "temperature": 0}
+    out = client.models.generate_content(model=c.model, contents="Say hi.", config=cfg)
+    expect(
+        out.text is not None and out.usage_metadata.prompt_token_count > 0, "genai sdk"
+    )
+    parts = [
+        ch.text or ""
+        for ch in client.models.generate_content_stream(
+            model=c.model, contents="Say hi.", config=cfg
+        )
+    ]
+    expect("".join(parts) == out.text, "genai sdk stream equals non-stream")
+
+
 # ── models ───────────────────────────────────────────────────────────────────────────────
 
 

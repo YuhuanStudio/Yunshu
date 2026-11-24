@@ -75,6 +75,7 @@ Yunshu 提供的所有能力，分组列出。每一行链接到有示例与限�
 | [OpenAI API](docs/guides/API_SURFACE.md) | Chat、Completions、Responses（HTTP 与 WebSocket）、Embeddings、Models、Files、Batches、Conversations |
 | [Anthropic API](docs/guides/API_SURFACE.md) | Messages、count_tokens、batches、thinking、工具、cache_control、文档与引用 |
 | [Ollama API](docs/guides/API_SURFACE.md) | /api/chat、/api/generate 与原生模型管理（pull、copy、delete、show） |
+| [Gemini API](docs/guides/API_SURFACE.md) | generateContent、streamGenerateContent（SSE）、countTokens、models；可用 `google-genai` SDK |
 | [Responses 扩展](docs/guides/API_SURFACE.md) | 客户端执行的 computer 工具、conversations、压缩、previous_response_id |
 | [已存储的 chat completions](docs/guides/API_SURFACE.md) | store: true 后可列出、获取、更新、删除并列出消息 |
 | [Evals](docs/guides/EVALS.md) | OpenAI Evals API，含字符串比对、相似度与本机模型评分器 |
@@ -298,6 +299,7 @@ JSON schema、JSON object、regex 与 grammar 约束在解码时强制执行（�
 | OpenAI | `/v1/chat/completions`、`/v1/completions`、`/v1/responses`（HTTP 与 WebSocket）、`/v1/embeddings`、`/v1/models`、`/v1/audio/*`、`/v1/images/*`、`/v1/realtime`、`/v1/files`、`/v1/batches` |
 | Anthropic | `/v1/messages`（thinking、tools、`cache_control`、服务器工具 `web_search` / `web_fetch`、`mcp_servers`）、`/v1/messages/count_tokens`、`/v1/messages/batches`、Files |
 | Ollama | `/api/chat`、`/api/generate` 与模型相关路由 |
+| Gemini | `/v1beta/models/{model}:generateContent`、`:streamGenerateContent`、`:countTokens`、`/v1beta/models` |
 | Yunshu 扩展 | 请求实时阶段（`/v1/requests`）、以请求 id 取消、预热、截止时间、队列标头、流式输出中的预填进度、`/v1/yunshu/status` |
 
 Chat 支持的参数：`tools` / `tool_choice` / `parallel_tool_calls`、`response_format`（`json_object`、

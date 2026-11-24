@@ -118,7 +118,8 @@ class HostGuardMiddleware:
             if (
                 origin
                 and not any(
-                    k in (b"authorization", b"x-api-key") for k, _ in scope["headers"]
+                    k in (b"authorization", b"x-api-key", b"x-goog-api-key")
+                    for k, _ in scope["headers"]
                 )
                 and not origin_ok(origin, host)
             ):

@@ -94,12 +94,14 @@ def check_permission(request: Request, permission: str) -> None:
                 auth[7:]
                 if auth.startswith("Bearer ")
                 else request.headers.get("x-api-key")
+                or request.headers.get("x-goog-api-key")
             )
             principal = key_store.principal_for(presented, auth_token)
         if (
             principal is None
             and not request.headers.get("Authorization")
             and not request.headers.get("x-api-key")
+            and not request.headers.get("x-goog-api-key")
             and local_console_route(request, auth_token or "")
         ):
             return  # the console on this machine (stored keys only, no static token)
@@ -135,9 +137,6 @@ def check_permission(request: Request, permission: str) -> None:
     )
 
 
-_ADMIN_ROLES = ("admin", "system", "owner")
-
-
 def resolve_owner(request) -> str:
     """The calling actor for ownership of stored objects (``owner`` or ``key:<id>``); empty when unknown."""
     try:
@@ -153,6 +152,9 @@ def actor(request) -> tuple[str, bool]:
     return resolve_owner(request), is_admin(request)
 
 
+_ADMIN_ROLES = ("admin", "system", "owner")
+
+
 def is_admin(request) -> bool:
     """The one admin rule: auth disabled; else an admin-scope principal; else, with no token and no stored keys
     (the one local user), the middleware's role stamp (``owner`` on every admitted request there is); else the
@@ -165,8 +167,12 @@ def is_admin(request) -> bool:
     if principal is not None:
         return "admin" in principal.scopes
     if not settings.get("YUNSHU_AUTH_TOKEN") and not key_store.get_store().has_keys():
+        # the same test check_permission applies in this state: the one local user is the admin,
+        # a remote caller of a server bound off loopback is not (the role stamp is on every request)
         role = str(getattr(getattr(request, "state", None), "role", "") or "").lower()
-        return role in _ADMIN_ROLES or role.endswith("admin")
+        return (role in _ADMIN_ROLES or role.endswith("admin")) and local_operator(
+            request
+        )
     try:
         check_permission(request, "admin")
     except HTTPException:

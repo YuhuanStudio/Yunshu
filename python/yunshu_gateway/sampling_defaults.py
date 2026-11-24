@@ -72,9 +72,9 @@ def request_mode(req: Any, model_path: str | None) -> tuple[str, str]:
     et = None
     if hasattr(req, "thinking"):  # Anthropic: absent thinking = disabled
         try:
-            from .routers.anthropic import _thinking_switches
+            from .wire.parsers.anthropic import thinking_switches
 
-            et = _thinking_switches(req)[0]
+            et = thinking_switches(req)[0]
         except Exception:
             et = None
     if et is None:

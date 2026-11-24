@@ -101,6 +101,15 @@ def format_error_response(
             headers=headers,
         )
 
+    if path.startswith("/v1beta/"):
+        from .wire.errors import ErrorInfo, google_error
+
+        return JSONResponse(
+            status_code=status_code,
+            content=google_error(ErrorInfo(status_code, message)),
+            headers=headers,
+        )
+
     is_429 = status_code == 429
     if path in ANTHROPIC_PATHS:
         a_type = error_type or _anthropic_type(status_code)

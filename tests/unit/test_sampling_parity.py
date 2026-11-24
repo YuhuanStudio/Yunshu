@@ -49,14 +49,40 @@ def test_min_tokens_negative_rejected():
         ResponsesRequest(model="m", input="hi", min_tokens=-1)
 
 
-def test_responses_forwards_w735_at_every_engine_site():
-    """The 3 params must be passed at all 3 responses + 2 anthropic param sites."""
-    import pathlib
+def test_responses_forwards_w735_at_every_engine_site(monkeypatch):
+    """min_tokens / ignore_eos / suppress_tokens reach the engine from Responses and Messages,
+    stream and non-stream (an n=2 non-stream Responses runs the engine once per choice)."""
+    from .wire_harness import Script, install
 
-    root = pathlib.Path(__file__).resolve().parents[2]
-    r = (root / "python/yunshu_gateway/routers/responses.py").read_text()
-    a = (root / "python/yunshu_gateway/routers/anthropic.py").read_text()
-    assert r.count("min_tokens=req.min_tokens") == 3
-    assert r.count("suppress_tokens=req.suppress_tokens") == 3
-    assert a.count("min_tokens=req.min_tokens") == 2
-    assert a.count("suppress_tokens=req.suppress_tokens") == 2
+    client, eng = install(monkeypatch, Script())
+    extra = {"min_tokens": 2, "ignore_eos": True, "suppress_tokens": [7]}
+    cells = []
+    for stream in (False, True):
+        cells.append(
+            client.post(
+                "/v1/responses",
+                json={"model": "m", "input": "hi", "stream": stream, **extra},
+            )
+        )
+        cells.append(
+            client.post(
+                "/v1/messages",
+                json={
+                    "model": "m",
+                    "max_tokens": 16,
+                    "messages": [{"role": "user", "content": "hi"}],
+                    "stream": stream,
+                    **extra,
+                },
+            )
+        )
+    cells.append(
+        client.post(
+            "/v1/responses", json={"model": "m", "input": "hi", "n": 2, **extra}
+        )
+    )
+    assert all(r.status_code == 200 for r in cells)
+    assert len(eng.calls) == 6
+    for call in eng.calls:
+        assert call["min_tokens"] == 2 and call["ignore_eos"] is True
+        assert call["suppress_tokens"] == [7]

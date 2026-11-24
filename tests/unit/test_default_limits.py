@@ -11,11 +11,11 @@ from yunshu_engine import settings
 from yunshu_gateway import token_budget
 from yunshu_gateway.routers.anthropic import (
     AnthropicMessagesRequest,
-    _thinking_switches,
 )
 from yunshu_gateway.routers.chat import ChatCompletionRequest
 from yunshu_gateway.routers.completions import CompletionRequest
 from yunshu_gateway.routers.responses import ResponsesRequest
+from yunshu_gateway.wire.parsers.anthropic import thinking_switches
 
 U = [{"role": "user", "content": "hi"}]
 
@@ -99,12 +99,12 @@ def test_anthropic_absent_thinking_is_disabled():
     def req(**kw):
         return AnthropicMessagesRequest(model="m", messages=U, max_tokens=8192, **kw)
 
-    assert _thinking_switches(req()) == (False, None)
-    assert _thinking_switches(req(thinking={"type": "adaptive"})) == (None, None)
-    assert _thinking_switches(
+    assert thinking_switches(req()) == (False, None)
+    assert thinking_switches(req(thinking={"type": "adaptive"})) == (None, None)
+    assert thinking_switches(
         req(thinking={"type": "enabled", "budget_tokens": 5000})
     ) == (True, 5000)
-    assert _thinking_switches(req(thinking={"type": "disabled"})) == (False, None)
+    assert thinking_switches(req(thinking={"type": "disabled"})) == (False, None)
 
 
 def test_anthropic_max_tokens_is_required():

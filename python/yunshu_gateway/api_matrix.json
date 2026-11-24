@@ -704,7 +704,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
        "req.seed"
       ]
      ],
@@ -714,7 +714,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
        "req.seed"
       ]
      ],
@@ -821,7 +821,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
        "req.temperature"
       ]
      ],
@@ -831,7 +831,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
        "req.temperature"
       ]
      ],
@@ -898,7 +898,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/chat.py",
+       "python/yunshu_gateway/wire/parsers/openai_chat.py",
        "req.top_k"
       ]
      ],
@@ -908,7 +908,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/chat.py",
+       "python/yunshu_gateway/wire/parsers/openai_chat.py",
        "req.top_k"
       ]
      ],
@@ -938,7 +938,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
        "req.top_k"
       ]
      ],
@@ -948,7 +948,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
        "req.top_k"
       ]
      ],
@@ -958,7 +958,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/completions.py",
+       "python/yunshu_gateway/wire/parsers/completions.py",
        "req.top_k"
       ]
      ],
@@ -968,7 +968,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/completions.py",
+       "python/yunshu_gateway/wire/parsers/completions.py",
        "req.top_k"
       ]
      ],
@@ -1025,7 +1025,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/chat.py",
+       "python/yunshu_gateway/wire/parsers/openai_chat.py",
        "req.presence_penalty"
       ]
      ],
@@ -1035,7 +1035,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/chat.py",
+       "python/yunshu_gateway/wire/parsers/openai_chat.py",
        "req.presence_penalty"
       ]
      ],
@@ -1065,7 +1065,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
        "req.presence_penalty"
       ]
      ],
@@ -1075,7 +1075,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
        "req.presence_penalty"
       ]
      ],
@@ -1085,7 +1085,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/completions.py",
+       "python/yunshu_gateway/wire/parsers/completions.py",
        "req.presence_penalty"
       ]
      ],
@@ -1095,7 +1095,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/completions.py",
+       "python/yunshu_gateway/wire/parsers/completions.py",
        "req.presence_penalty"
       ]
      ],
@@ -1145,11 +1145,11 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/chat.py",
+       "python/yunshu_gateway/wire/parsers/openai_chat.py",
        "req.top_n_sigma"
       ],
       [
-       "python/yunshu_gateway/routers/chat.py",
+       "python/yunshu_gateway/wire/parsers/openai_chat.py",
        "req.xtc_probability"
       ]
      ],
@@ -1159,11 +1159,11 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/chat.py",
+       "python/yunshu_gateway/wire/parsers/openai_chat.py",
        "req.top_n_sigma"
       ],
       [
-       "python/yunshu_gateway/routers/chat.py",
+       "python/yunshu_gateway/wire/parsers/openai_chat.py",
        "req.xtc_probability"
       ]
      ],
@@ -1215,7 +1215,7 @@
      "owner": "unassigned",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
        "req.xtc_probability"
       ]
      ],
@@ -1229,7 +1229,7 @@
      "owner": "unassigned",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
        "req.xtc_probability"
       ]
      ],
@@ -1239,11 +1239,11 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/completions.py",
+       "python/yunshu_gateway/wire/parsers/completions.py",
        "req.top_n_sigma"
       ],
       [
-       "python/yunshu_gateway/routers/completions.py",
+       "python/yunshu_gateway/wire/parsers/completions.py",
        "req.xtc_probability"
       ]
      ],
@@ -1253,11 +1253,11 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/completions.py",
+       "python/yunshu_gateway/wire/parsers/completions.py",
        "req.top_n_sigma"
       ],
       [
-       "python/yunshu_gateway/routers/completions.py",
+       "python/yunshu_gateway/wire/parsers/completions.py",
        "req.xtc_probability"
       ]
      ],
@@ -1304,7 +1304,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/chat.py",
+       "python/yunshu_gateway/wire/parsers/openai_chat.py",
        "req.min_tokens"
       ]
      ],
@@ -1314,7 +1314,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/chat.py",
+       "python/yunshu_gateway/wire/parsers/openai_chat.py",
        "req.min_tokens"
       ]
      ],
@@ -1344,7 +1344,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
        "req.min_tokens"
       ]
      ],
@@ -1354,7 +1354,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
        "req.min_tokens"
       ]
      ],
@@ -1364,7 +1364,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/completions.py",
+       "python/yunshu_gateway/wire/parsers/completions.py",
        "req.min_tokens"
       ]
      ],
@@ -1374,7 +1374,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/completions.py",
+       "python/yunshu_gateway/wire/parsers/completions.py",
        "req.min_tokens"
       ]
      ],
@@ -1541,7 +1541,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
        "req.top_logprobs"
       ]
      ],
@@ -1551,7 +1551,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
        "req.top_logprobs"
       ]
      ],
@@ -1611,7 +1611,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/chat.py",
+       "python/yunshu_gateway/wire/parsers/openai_chat.py",
        "req.prompt_logprobs"
       ]
      ],
@@ -1634,7 +1634,7 @@
      "owner": "unassigned",
      "ev": [
       [
-       "python/yunshu_gateway/routers/chat.py",
+       "python/yunshu_gateway/wire/parsers/openai_chat.py",
        "req.prompt_logprobs"
       ]
      ],
@@ -2404,7 +2404,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
        "req.output_config"
       ]
      ],
@@ -2414,7 +2414,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
        "req.output_config"
       ]
      ],
@@ -2627,7 +2627,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
        "req.grammar"
       ]
      ],
@@ -2637,7 +2637,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
        "req.grammar"
       ]
      ],
@@ -2692,7 +2692,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/chat.py",
+       "python/yunshu_gateway/wire/parsers/openai_chat.py",
        "req.reasoning_effort"
       ]
      ],
@@ -2702,7 +2702,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/chat.py",
+       "python/yunshu_gateway/wire/parsers/openai_chat.py",
        "req.reasoning_effort"
       ]
      ],
@@ -2732,8 +2732,8 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
-       "_effective_effort"
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
+       "effective_effort"
       ]
      ],
      "probe": "reasoning_effort"
@@ -2742,8 +2742,8 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
-       "_effective_effort"
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
+       "effective_effort"
       ]
      ],
      "probe": "reasoning_effort"
@@ -2752,7 +2752,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/completions.py",
+       "python/yunshu_gateway/wire/parsers/completions.py",
        "req.reasoning_effort"
       ]
      ],
@@ -2762,7 +2762,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/completions.py",
+       "python/yunshu_gateway/wire/parsers/completions.py",
        "req.reasoning_effort"
       ]
      ],
@@ -2847,8 +2847,8 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
-       "_thinking_switches"
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
+       "thinking_switches"
       ]
      ],
      "probe": "thinking_budget"
@@ -2857,8 +2857,8 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
-       "_thinking_switches"
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
+       "thinking_switches"
       ]
      ],
      "probe": "thinking_budget"
@@ -2867,7 +2867,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/completions.py",
+       "python/yunshu_gateway/wire/parsers/completions.py",
        "req.thinking_budget"
       ]
      ],
@@ -2877,7 +2877,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/completions.py",
+       "python/yunshu_gateway/wire/parsers/completions.py",
        "req.thinking_budget"
       ]
      ],
@@ -4518,8 +4518,8 @@
      "owner": "unassigned",
      "ev": [
       [
-       "python/yunshu_gateway/routers/chat.py",
-       "prompt_cache_key=req.prompt_cache_key"
+       "python/yunshu_gateway/wire/parsers/openai_chat.py",
+       "\"prompt_cache_key\": req.prompt_cache_key"
       ]
      ]
     },
@@ -4531,8 +4531,8 @@
      "owner": "unassigned",
      "ev": [
       [
-       "python/yunshu_gateway/routers/chat.py",
-       "prompt_cache_key=req.prompt_cache_key"
+       "python/yunshu_gateway/wire/parsers/openai_chat.py",
+       "\"prompt_cache_key\": req.prompt_cache_key"
       ]
      ]
     },
@@ -5530,7 +5530,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/chat.py",
+       "python/yunshu_gateway/wire/parsers/openai_chat.py",
        "req.spec_decode"
       ]
      ],
@@ -5540,7 +5540,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/chat.py",
+       "python/yunshu_gateway/wire/parsers/openai_chat.py",
        "req.spec_decode"
       ]
      ],
@@ -5570,7 +5570,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
        "req.spec_decode"
       ]
      ],
@@ -5580,7 +5580,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
        "req.spec_decode"
       ]
      ],
@@ -5590,7 +5590,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/completions.py",
+       "python/yunshu_gateway/wire/parsers/completions.py",
        "req.spec_decode"
       ]
      ],
@@ -5600,7 +5600,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/completions.py",
+       "python/yunshu_gateway/wire/parsers/completions.py",
        "req.spec_decode"
       ]
      ],
@@ -6485,24 +6485,12 @@
      "def _validate_sampling_params"
     ],
     [
-     "python/yunshu_gateway/routers/chat.py",
-     "xtc_probability=req.xtc_probability"
-    ],
-    [
      "python/yunshu_gateway/routers/responses.py",
-     "xtc_probability=req.xtc_probability"
-    ],
-    [
-     "python/yunshu_gateway/routers/anthropic.py",
-     "xtc_probability=req.xtc_probability"
-    ],
-    [
-     "python/yunshu_gateway/routers/completions.py",
      "xtc_probability=req.xtc_probability"
     ]
    ],
-   "note": "resolve_sampling picks defaults once, but every router (and each of its stream / non-stream / VLM branches) then spells out the same ~30 engine kwargs by hand; a new field must be added in ten places (this matrix's forwarding probes are what catches a miss).",
-   "unify": "A single SamplingParams.from_request(req, dialect) that returns the engine kwargs dict; routers call it once per branch."
+   "note": "The engine keyword set is spelled once (wire/request.py to_engine_kwargs) from one parser per protocol; what remains is resolve_sampling's defaults, chat's per-field range checks and the Responses multimodal branch, which re-wraps the request into a chat request by hand.",
+   "unify": "Responses multimodal branch runs through the canonical request instead of building a ChatCompletionRequest; range checks move into the parsers."
   },
   {
    "id": "server-tool-loops",
@@ -6630,25 +6618,6 @@
    ],
    "note": "Text-level splitting (extract_thinking / ThinkingParser) and engine-state splitting (current_state) both exist; Messages, completions and chat each carry their own fallback and tag stripping, which is why a streamed delta can carry tag text (see the reasoning_output row).",
    "unify": "The engine always labels reasoning pieces (state machine); one ReasoningSplitter used by every dialect, text parsing only for engines that cannot label."
-  },
-  {
-   "id": "response-format-parse",
-   "impls": [
-    [
-     "python/yunshu_gateway/routers/chat.py",
-     "def _parse_response_format"
-    ],
-    [
-     "python/yunshu_gateway/routers/responses.py",
-     "def _parse_response_format"
-    ],
-    [
-     "python/yunshu_gateway/routers/anthropic.py",
-     "def _resolve_json_schema"
-    ]
-   ],
-   "note": "Three parsers of json_schema / json_object / grammar into the engine constraint spec, each with its own validation and error text.",
-   "unify": "schemas/structured_outputs.py exposes parse_constraint(dialect_fragment) -> ConstraintSpec; routers pass their fragment."
   },
   {
    "id": "tool-choice-enforcement",

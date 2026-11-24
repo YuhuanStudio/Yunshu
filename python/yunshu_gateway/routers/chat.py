@@ -57,13 +57,19 @@ from ..streaming import (
     with_sse_keepalive,
 )
 from ..usage_shapes import openai_usage
+from ..wire.errors import openai_error_sse
+from ..wire.parsers.openai_chat import parse as _parse_chat
 from ..wire.pipeline import OutputEvents
+from ..wire.request import (
+    RequestError,
+    normalize_logit_bias,
+    parse_response_format,
+    to_engine_kwargs,
+    validate_logit_bias,
+)
 from ..x_yunshu import apply_keep_alive
 
 logger = logging.getLogger(__name__)
-
-_MAX_STREAMING_TEXT_BUFFER = 1 * 1024 * 1024  # 1MB safety limit
-_TRUNCATE_KEEP = 512 * 1024  # Keep last 512KB for stop-sequence detection
 
 
 # The cheap prompt-size bound may clamp a default max_tokens only while it still leaves this much
@@ -558,22 +564,7 @@ class ChatCompletionRequest(RequestCommon):
             raise ValueError("stop: maximum 16 stop sequences")
         if self.stop_token_ids and len(self.stop_token_ids) > 16:
             raise ValueError("stop_token_ids: maximum 16 stop token IDs")
-        # Validate logit_bias values are within OpenAI's documented range
-        if self.logit_bias:
-            import math
-
-            for k, v in self.logit_bias.items():
-                # bool is subclass of int → `isinstance(True, (int,
-                # float))` accepts. Explicitly exclude bool so {"50256": true}
-                # is rejected (OpenAI spec requires numeric).
-                if isinstance(v, bool) or not isinstance(v, (int, float)):
-                    raise ValueError(f"logit_bias[{k}]: must be a finite number")
-                if math.isnan(v) or math.isinf(v):
-                    raise ValueError(f"logit_bias[{k}]: must be a finite number")
-                if v < -100.0 or v > 100.0:
-                    raise ValueError(
-                        f"logit_bias[{k}]={v}: must be between -100 and 100"
-                    )
+        validate_logit_bias(self.logit_bias)
         # Bound seed to 64-bit signed range (downstream samplers may overflow)
         if self.seed is not None and (self.seed < -(2**63) or self.seed >= 2**63):
             raise ValueError("seed: must fit within signed 64-bit integer range")
@@ -672,87 +663,19 @@ class ChatCompletionRequest(RequestCommon):
 def _parse_response_format(
     response_format: dict | None, grammar: dict | None = None
 ) -> dict | str | None:
-    """Parse the request's constraint, rejecting unsupported constructs with a 400."""
-    spec = _parse_response_format_unchecked(response_format, grammar)
-    _check_constraint_spec(spec)
-    return spec
-
-
-def _check_constraint_spec(spec: Any) -> None:
-    from yunshu_engine.grammar_constraint import validate_constraint_spec
-
+    """The request's constraint spec; an unsupported construct is a 400."""
     try:
-        validate_constraint_spec(spec)
-    except ValueError as exc:
+        return parse_response_format(response_format, grammar)
+    except RequestError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-def _parse_response_format_unchecked(
-    response_format: dict | None, grammar: dict | None = None
-) -> dict | str | None:
-    """Parse OpenAI response_format and grammar parameters into json_schema.
-
-    Supports:
-    - {"type": "json_object"} → generic object schema
-    - {"type": "json_schema", "json_schema": {"name": "...", "schema": {...}}} → specific schema
-    - grammar: {"type": "json", "schema": {...}} → specific schema
-    - grammar: {"type": "json"} → generic JSON constraint
-    - grammar: {"type": "regex", "pattern": "..."} → regex constraint
-    - grammar: {"type": "choice", "choices": [...]} → enumeration constraint
-    - grammar: {"type": "cfg", "grammar": "...", "start": "start"} → context-free grammar
-    - None → no constraint
-
-    For non-JSON grammar types, returns the grammar dict as-is for the engine
-    to create the appropriate constraint via ConstraintFactory.
-    """
-    # grammar takes priority when it specifies a schema
-    if grammar is not None:
-        gtype = grammar.get("type")
-        if gtype == "json":
-            schema = grammar.get("schema")
-            if schema:
-                return cast("dict | str | None", schema)
-            return "json_object"
-        if gtype == "regex":
-            return grammar  # Pass through for ConstraintFactory
-        if gtype == "choice":
-            return grammar
-        if gtype == "cfg":
-            return grammar
-
-    if response_format is None:
-        return None
-
-    rf_type = response_format.get("type")
-    if rf_type == "structural_tag":
-        from yunshu_gateway.schemas.structured_outputs import structural_tag_grammar
-
-        return {"type": "cfg", "grammar": structural_tag_grammar(response_format)}
-    if rf_type == "json_object":
-        return "json_object"
-    if rf_type == "json_schema":
-        js = response_format.get("json_schema", {})
-        schema = js.get("schema")
-        if schema:
-            # OpenAI strict mode (shared with Responses): strict=true closes every object.
-            from yunshu_gateway.schemas.strict import strict_schema
-
-            schema = strict_schema(schema, js.get("strict"))
-            return cast("dict | str | None", schema)
-        return "json_object"
-
-    return None
-
-
-def _append_streamed_text(buf: str, piece: str, *, keep_all: bool) -> str:
-    """Append to the streamed-text buffer. Past 1 MB the buffer keeps only its tail, except when
-    the whole text is needed for final json_schema validation (a tail is not valid JSON; output
-    length is bounded by max_tokens anyway)."""
-    buf += piece
-    if not keep_all and len(buf) > _MAX_STREAMING_TEXT_BUFFER:
-        logger.error("VLM streaming text buffer exceeded 1MB — truncating")
-        buf = buf[-_TRUNCATE_KEEP:]
-    return buf
+def _normalized_logit_bias(req) -> dict[int, float] | None:
+    """Validated int-keyed logit_bias for handlers that do not run a pydantic validator (400)."""
+    try:
+        return normalize_logit_bias(req.logit_bias)
+    except RequestError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 def _vlm_json_output_error(content: str, schema: dict | str | None) -> str | None:
@@ -1960,48 +1883,10 @@ async def _handle_vlm_chat(
             },
         )
 
-    gen_kwargs: dict[str, Any] = dict(
-        prompt_cache_key=req.prompt_cache_key,
-        prompt_cache_retention=req.prompt_cache_retention,
-        prompt_cache_options=req.prompt_cache_options,
+    gen_kwargs: dict[str, Any] = to_engine_kwargs(
+        _parse_chat(req, json_schema=json_schema, native_tools=native_tools),
         messages=messages,
-        max_tokens=req.effective_max_tokens(),
-        temperature=req.temperature,
-        top_p=req.top_p,
-        top_k=req.top_k,
-        min_p=req.min_p,
-        seed=req.seed,
-        repetition_penalty=req.repetition_penalty,
-        stop=req.stop,
-        stop_token_ids=req.stop_token_ids,
-        enable_thinking=req.enable_thinking,
-        thinking_budget=req.thinking_budget,
-        reasoning_effort=req.reasoning_effort,
-        chat_template_kwargs=req.chat_template_kwargs,
-        frequency_penalty=req.frequency_penalty,
-        presence_penalty=req.presence_penalty,
-        logit_bias=req.logit_bias,
-        xtc_probability=req.xtc_probability,
-        xtc_threshold=req.xtc_threshold,
-        top_n_sigma=req.top_n_sigma,
-        min_tokens=req.min_tokens,
-        ignore_eos=req.ignore_eos,
-        suppress_tokens=req.suppress_tokens,
-        logprobs=req.logprobs,
-        top_logprobs=req.top_logprobs,
-        prompt_logprobs=req.prompt_logprobs,
-        spec_decode=req.spec_decode,
-        priority=req.priority,
-        timeout_seconds=req.timeout,
     )
-    if json_schema:
-        gen_kwargs["json_schema"] = json_schema
-    if native_tools:
-        gen_kwargs["tools"] = native_tools
-        gen_kwargs["tool_choice"] = req.tool_choice
-        gen_kwargs["parallel_tool_calls"] = req.parallel_tool_calls
-    if req.lora_adapter:
-        gen_kwargs["lora_adapter"] = req.lora_adapter
 
     tok = getattr(engine, "_tokenizer", None)
     # Pre-compute a text-only fallback prompt_tok for the case where the engine
@@ -2550,48 +2435,11 @@ async def _stream_vlm_response(
         include_usage = (
             req.stream_options is not None and req.stream_options.include_usage
         )
-        stream_kwargs: dict[str, Any] = dict(
-            prompt_cache_key=req.prompt_cache_key,
-            prompt_cache_retention=req.prompt_cache_retention,
-            prompt_cache_options=req.prompt_cache_options,
+        stream_kwargs: dict[str, Any] = to_engine_kwargs(
+            _parse_chat(req, json_schema=json_schema, native_tools=native_tools),
             messages=messages,
-            max_tokens=req.effective_max_tokens(),
-            temperature=req.temperature,
-            top_p=req.top_p,
-            top_k=req.top_k,
-            min_p=req.min_p,
-            seed=req.seed,
-            repetition_penalty=req.repetition_penalty,
-            stop=req.stop,
-            stop_token_ids=req.stop_token_ids,
-            enable_thinking=req.enable_thinking,
-            thinking_budget=req.thinking_budget,
-            reasoning_effort=req.reasoning_effort,
-            chat_template_kwargs=req.chat_template_kwargs,
-            frequency_penalty=req.frequency_penalty,
-            presence_penalty=req.presence_penalty,
-            logit_bias=req.logit_bias,
-            xtc_probability=req.xtc_probability,
-            xtc_threshold=req.xtc_threshold,
-            top_n_sigma=req.top_n_sigma,
-            min_tokens=req.min_tokens,
-            ignore_eos=req.ignore_eos,
-            suppress_tokens=req.suppress_tokens,
-            logprobs=req.logprobs,
-            top_logprobs=req.top_logprobs,
-            spec_decode=req.spec_decode,
-            priority=req.priority,
             cancel_event=_vlm_cancel_evt,
-            timeout_seconds=req.timeout,
         )
-        if json_schema:
-            stream_kwargs["json_schema"] = json_schema
-        if native_tools:
-            stream_kwargs["tools"] = native_tools
-            stream_kwargs["tool_choice"] = req.tool_choice
-            stream_kwargs["parallel_tool_calls"] = req.parallel_tool_calls
-        if req.lora_adapter:
-            stream_kwargs["lora_adapter"] = req.lora_adapter
 
         def _sync_usage(st):
             nonlocal vlm_prompt_tok, vlm_completion_tok, vlm_reasoning_tok
@@ -2754,31 +2602,14 @@ async def _stream_vlm_response(
     except MemoryError as mem_exc:
         if _vlm_cancel_evt is not None:
             _vlm_cancel_evt.set()
-        yield (
-            "data: "
-            + json.dumps(
-                openai_prompt_too_long(mem_exc)
-                or {
-                    "error": {
-                        "message": _memory_error_message(mem_exc),
-                        "type": "memory_error",
-                        "code": _memory_error_code(mem_exc),
-                    }
-                }
-            )
-            + "\n\n"
-        ).encode()
+        yield openai_error_sse(mem_exc)
         if not done_emitted:
             yield b"data: [DONE]\n\n"
     except Exception as _vlm_exc:
         if _vlm_cancel_evt is not None:
             _vlm_cancel_evt.set()
         logger.error("VLM streaming error", exc_info=True)
-        yield server_error_sse(
-            str(_vlm_exc)
-            if isinstance(_vlm_exc, EngineStreamError)
-            else "Internal server error"
-        )
+        yield openai_error_sse(_vlm_exc)
         if not done_emitted:
             yield b"data: [DONE]\n\n"
     finally:

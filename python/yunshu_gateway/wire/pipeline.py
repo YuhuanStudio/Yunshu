@@ -176,8 +176,13 @@ class OutputEvents:
         s = self.state
         if so.text:
             text = so.text
-            if self._scan is not None and not flushed:
-                text, s.stream_tokens = self._scan_piece(text, s.stream_tokens)
+            if self._scan is not None:
+                if flushed:
+                    # text the streamer held back until the end: scanned like any other, but it
+                    # is not a token, so the token count stays
+                    text, _ = self._scan_piece(text, s.stream_tokens)
+                else:
+                    text, s.stream_tokens = self._scan_piece(text, s.stream_tokens)
             yield Event(
                 "text", text, None, final, flushed, True, raw=so.text, output=out
             )

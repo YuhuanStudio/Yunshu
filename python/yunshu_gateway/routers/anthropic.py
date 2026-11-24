@@ -24,8 +24,6 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 logger = logging.getLogger(__name__)
 
-_MAX_STREAMING_TEXT_BUFFER = 1 * 1024 * 1024
-_TRUNCATE_KEEP = 512 * 1024
 _TOOL_ARG_CHUNK = 4096  # input_json_delta frame size (the whole call is known; 8-char frames cost ~100x SSE sends)
 import contextlib
 import os
@@ -56,7 +54,11 @@ from ..streaming import (
     with_sse_keepalive,
 )
 from ..usage_shapes import clamp_detail
+from ..wire.errors import anthropic_error
+from ..wire.parsers.anthropic import parse as _parse_anthropic
+from ..wire.parsers.anthropic import thinking_switches
 from ..wire.pipeline import OutputEvents
+from ..wire.request import RequestError, to_engine_kwargs
 from .chat import _apply_lora_adapter, _release_lora_adapter
 
 router = APIRouter(tags=["anthropic"])
@@ -392,54 +394,6 @@ class AnthropicCountTokensRequest(AnthropicMessagesRequest):
     (``budget_tokens < max_tokens``) does not reject a valid count request."""
 
     max_tokens: int = Field(default=1, ge=1, le=1048576)
-
-
-def _resolve_json_schema(req) -> dict | str | None:
-    """Resolve json_schema from req.json_schema, req.grammar, or req.response_format.
-
-    The Anthropic API doesn't have a standard structured output mechanism,
-    but clients may send response_format (OpenAI-style), json_schema, or grammar directly.
-    """
-    # Forced-tool grammar from tool_choice="any"/"tool" takes highest
-    # priority — clients enforcing a specific tool call should not have
-    # their constraint silently overridden by a less specific schema.
-    forced = getattr(req, "_forced_tool_grammar", None)
-    if forced is not None:
-        return forced
-    # Forced-thinking grammar — set when thinking={enabled,...} on a model
-    # that doesn't natively emit <think> tags. Forces the output to start
-    # with <think>...</think> so downstream extract_thinking() can split.
-    forced_think = getattr(req, "_forced_thinking_grammar", None)
-    if forced_think is not None:
-        return forced_think
-    # Direct json_schema field takes priority
-    js = getattr(req, "json_schema", None)
-    if js is not None:
-        return js
-    # Anthropic structured outputs: output_config.format (GA) or output_format (beta
-    # structured-outputs-2025-11-13), both {"type": "json_schema", "schema": {...}}.
-    _of = (getattr(req, "output_config", None) or {}).get("format") or getattr(
-        req, "output_format", None
-    )
-    if isinstance(_of, dict) and _of.get("type") == "json_schema" and _of.get("schema"):
-        return _of["schema"]
-    # Grammar constraint (regex, choice, CFG) — only if actually provided
-    grammar = getattr(req, "grammar", None)
-    if grammar is not None and isinstance(grammar, (dict, str)):
-        return grammar
-    # Fall back to OpenAI-style response_format
-    rf = getattr(req, "response_format", None)
-    if rf is not None:
-        rf_type = rf.get("type")
-        if rf_type == "json_object":
-            return "json_object"
-        if rf_type == "json_schema":
-            js_obj = rf.get("json_schema", {})
-            schema = js_obj.get("schema")
-            if schema:
-                return schema
-            return "json_object"
-    return None
 
 
 def _extract_text_from_content(content: str | list[dict] | None) -> str:
@@ -870,41 +824,6 @@ def _inject_thinking_instruction(messages: list[dict], req) -> bool:
     return True
 
 
-def _thinking_switches(req) -> tuple[bool | None, int | None]:
-    """Anthropic ``thinking`` -> (enable_thinking, thinking_budget).
-
-    ``enabled`` forces thinking on with its budget, ``disabled`` forces it off, and
-    ``adaptive`` (Claude Code's default) leaves the model's template default -- except under a
-    forced ``tool_choice`` (``any`` / ``tool``), which Anthropic does not combine with thinking:
-    there it is off, so a reasoning model cannot spend ``max_tokens`` thinking and return no
-    call (M3 web_fetch check, 2026-10-07: 256 tokens of thinking, no tool use).
-    No ``thinking`` field means disabled: Messages API reference, "thinking ... omitted =
-    disabled" (extended thinking is opt-in).
-    """
-    th = req.thinking if isinstance(req.thinking, dict) else None
-    tc = getattr(req, "tool_choice", None)
-    tc = tc if isinstance(tc, dict) else None
-    forced = tc is not None and tc.get("type") in ("any", "tool")
-    if not th:
-        return False, None
-    if th.get("type") == "adaptive":
-        return (False, None) if forced else (None, None)
-    kind = th.get("type")
-    if kind == "enabled":
-        return True, th.get("budget_tokens")
-    if kind == "disabled":
-        return False, None
-    return None, None
-
-
-def _effective_effort(req) -> str | None:
-    """``reasoning_effort`` (Yunshu extension) or Anthropic's ``output_config.effort``."""
-    if req.reasoning_effort:
-        return req.reasoning_effort
-    eff = (req.output_config or {}).get("effort") if req.output_config else None
-    return str(eff) if eff else None
-
-
 def _convert_image_block(
     block: dict, intermediate: list[dict], temp_files: list[str]
 ) -> None:
@@ -1171,25 +1090,6 @@ def _apply_native_tools(req, engine) -> bool:
     except Exception:
         logger.debug("native tool support check failed", exc_info=True)
     return False
-
-
-def _cache_kw(req, engine) -> dict:
-    # Only an engine with the renderer contract takes the cache plan.
-    if hasattr(engine, "_runner_input"):
-        return {"prompt_cache_plan": getattr(req, "_prompt_cache_plan", None)}
-    return {}
-
-
-def _native_kw(req) -> dict:
-    tools = getattr(req, "_native_tools", None)
-    if not tools:
-        return {}
-    choice = req.tool_choice if isinstance(req.tool_choice, dict) else None
-    return {
-        "tools": tools,
-        "tool_choice": req.tool_choice,
-        "parallel_tool_calls": not (choice or {}).get("disable_parallel_tool_use"),
-    }
 
 
 def _keeps_mid_system(requested_model: str | None) -> bool:
@@ -2189,14 +2089,10 @@ async def _create_message(
     except Exception:
         logger.debug("anthropic prefill validation skipped", exc_info=True)
 
-    # validate logit_bias EAGERLY here, before the
-    # stream branch. The streaming path otherwise only calls _convert_logit_bias
-    # inside the _stream_anthropic generator body (after 200 + SSE headers are
-    # already sent), so a NaN/Inf/out-of-range bias produced a broken/aborted
-    # stream instead of a clean 422. Non-streaming was already fine (it validates
-    # before returning), but doing it here once is idempotent and covers both.
+    # Validate logit_bias before the stream branch: inside the _stream_anthropic generator the
+    # 200 + SSE headers are already sent, so a NaN / out-of-range bias must be refused here.
     try:
-        _convert_logit_bias(req)
+        _canonical(req, engine, stop=None)
     except HTTPException as e:
         return JSONResponse(
             status_code=e.status_code,
@@ -2322,36 +2218,12 @@ async def _resolve_engine(model_id: str):
     return engine
 
 
-def _convert_logit_bias(req):
-    """Convert logit_bias keys from str to int for engine compatibility."""
-    _lb = req.logit_bias
-    if _lb:
-        import math
-
-        result = {}
-        for k, v in _lb.items():
-            # validate the VALUE (chat/responses do this; anthropic was missing
-            # it). A NaN/Inf bias → all-NaN softmax → garbage.
-            if (
-                isinstance(v, bool)
-                or not isinstance(v, (int, float))
-                or math.isnan(v)
-                or math.isinf(v)
-            ):
-                raise HTTPException(
-                    status_code=400, detail=f"logit_bias[{k}]: must be a finite number"
-                )
-            if v < -100.0 or v > 100.0:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"logit_bias[{k}]={v}: must be between -100 and 100",
-                )
-            try:
-                result[int(k)] = v
-            except (ValueError, TypeError):
-                logger.warning(f"Skipping non-integer logit_bias key: {k!r}")
-        return result if result else None
-    return None
+def _canonical(req, engine, **kw):
+    """The request's canonical form; a bad field is a 400 invalid_request_error."""
+    try:
+        return _parse_anthropic(req, engine, **kw)
+    except RequestError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 async def _non_stream(
@@ -2368,43 +2240,17 @@ async def _non_stream(
     from fastapi.responses import JSONResponse
 
     message_id = f"msg_{uuid.uuid4().hex[:24]}"
-    enable_thinking, budget_tokens = _thinking_switches(req)
-    _logit_bias = _convert_logit_bias(req)
+    creq = _canonical(
+        req,
+        engine,
+        stop=stop,
+        lora_adapter=lora_adapter,
+        kv_cache_breakpoints=kv_cache_breakpoints,
+    )
     try:
         _gen_coro = engine.generate(
-            **_native_kw(req),
             prompt=messages,
-            max_tokens=req.max_tokens,
-            temperature=req.temperature,
-            top_p=req.top_p,
-            top_k=req.top_k,
-            min_p=req.min_p,
-            repetition_penalty=req.repetition_penalty,
-            frequency_penalty=req.frequency_penalty,
-            presence_penalty=req.presence_penalty,
-            min_tokens=req.min_tokens,
-            ignore_eos=req.ignore_eos,
-            suppress_tokens=req.suppress_tokens,
-            logit_bias=_logit_bias,
-            stop=stop,
-            seed=req.seed,
-            enable_thinking=enable_thinking,
-            thinking_budget=budget_tokens,
-            reasoning_effort=_effective_effort(req),
-            stop_token_ids=req.stop_token_ids,
-            spec_decode=req.spec_decode,
-            xtc_probability=req.xtc_probability,
-            xtc_threshold=req.xtc_threshold,
-            priority=req.priority,
-            json_schema=_resolve_json_schema(req),
-            logprobs=req.logprobs,
-            top_logprobs=req.top_logprobs,
-            logits_processors=req.logits_processors,
-            cancel_event=cancel_event,
-            timeout_seconds=req.timeout,
-            lora_adapter=lora_adapter,
-            kv_cache_breakpoints=kv_cache_breakpoints,
-            **_cache_kw(req, engine),
+            **to_engine_kwargs(creq, cancel_event=cancel_event),
         )
         # disconnect guard: a vanished client stops the generation.
         if request is not None:
@@ -2417,29 +2263,11 @@ async def _non_stream(
             result = await _gen_coro
     except HTTPException:
         raise  # let the disconnect (499) propagate, not become a 500
-    except MemoryError as mem_exc:
-        prompt_body = anthropic_prompt_too_long(mem_exc)
-        if prompt_body is not None:
-            return JSONResponse(status_code=400, content=prompt_body)
-        return JSONResponse(
-            status_code=507,
-            content={
-                "type": "error",
-                "error": {
-                    "type": "overloaded_error",
-                    "message": "Insufficient GPU memory",
-                },
-            },
-        )
     except Exception as e:
-        logger.error(f"Anthropic generation error: {e}", exc_info=True)
-        return JSONResponse(
-            status_code=500,
-            content={
-                "type": "error",
-                "error": {"type": "api_error", "message": "Internal server error"},
-            },
-        )
+        if not isinstance(e, MemoryError):
+            logger.error(f"Anthropic generation error: {e}", exc_info=True)
+        status, body = anthropic_error(e)
+        return JSONResponse(status_code=status, content=body)
 
     # Engine.generate returns a dict.
     def _g(name, default=0):
@@ -2618,8 +2446,13 @@ async def _stream_anthropic(
     input_tokens = 0
     output_tokens = 0
     cached_tokens = 0
-    enable_thinking, budget_tokens = _thinking_switches(req)
-    _logit_bias = _convert_logit_bias(req)
+    creq = _canonical(
+        req,
+        engine,
+        stop=stop,
+        lora_adapter=lora_adapter,
+        kv_cache_breakpoints=kv_cache_breakpoints,
+    )
     # tool_choice="none" sets _suppress_tools (see above): the model is told not to
     # call tools and its prompt is emptied of them, so streaming must NOT extract
     # tool_use blocks either — otherwise stray tool-call markup becomes a tool_use
@@ -2794,39 +2627,11 @@ async def _stream_anthropic(
 
         events = OutputEvents(
             engine.generate_stream(
-                **_native_kw(req),
                 prompt=messages,
-                max_tokens=req.max_tokens,
-                temperature=req.temperature,
-                top_p=req.top_p,
-                top_k=req.top_k,
-                min_p=req.min_p,
-                repetition_penalty=req.repetition_penalty,
-                frequency_penalty=req.frequency_penalty,
-                presence_penalty=req.presence_penalty,
-                min_tokens=req.min_tokens,
-                ignore_eos=req.ignore_eos,
-                suppress_tokens=req.suppress_tokens,
-                logit_bias=_logit_bias,
-                stop=stop,
-                seed=req.seed,
-                enable_thinking=enable_thinking,
-                thinking_budget=budget_tokens,
-                reasoning_effort=_effective_effort(req),
-                stop_token_ids=req.stop_token_ids,
-                spec_decode=req.spec_decode,
-                xtc_probability=req.xtc_probability,
-                xtc_threshold=req.xtc_threshold,
-                priority=req.priority,
-                json_schema=_resolve_json_schema(req),
-                logprobs=req.logprobs,
-                top_logprobs=req.top_logprobs,
-                logits_processors=req.logits_processors,
-                cancel_event=_anth_gen.cancel_event if _anth_gen else None,
-                timeout_seconds=req.timeout,
-                lora_adapter=lora_adapter,
-                kv_cache_breakpoints=kv_cache_breakpoints,
-                **_cache_kw(req, engine),
+                **to_engine_kwargs(
+                    creq,
+                    cancel_event=_anth_gen.cancel_event if _anth_gen else None,
+                ),
             ),
             tool_streamer=_tool_streamer if has_tools else None,
             scan_stop=stop or None,
@@ -3334,7 +3139,7 @@ async def count_tokens(req: AnthropicCountTokensRequest, request: Request):
             # Qwen template then adds an empty think block, which the count left out)
             from .tokenize import default_thinking_kwargs, prepared_messages
 
-            _enable_thinking, _ = _thinking_switches(req)
+            _enable_thinking, _ = thinking_switches(req)
             # the engine's own default and family adapter when the request names no switch
             # (Gemma-4's template thinks, the engine defaults it off): the count is the
             # prompt_tokens a messages request reports

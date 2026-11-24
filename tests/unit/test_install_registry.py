@@ -143,3 +143,38 @@ def test_restore_all_restores_real_upstream_classes(monkeypatch):
     assert Qwen3_5DecoderLayer.__dict__["__call__"] is stock_call
     assert apc_adapters.clone_cache_entry is stock_clone
     assert reg.active() == []
+
+
+def test_interleaved_patches_of_two_modules_are_undone_newest_record_first(fresh):
+    """revmerge2 #3: A patches x, B wraps A's x, A patches y later: undoing module A as a whole
+    before B would put the base back under B's wrapper."""
+    seen: list[tuple[int, int]] = []
+    pa, pb = PatchSet(), PatchSet()
+    reg.register("a", pa.restore, patches=pa)
+    reg.register("b", pb.restore, patches=pb)
+    original = _Target.a
+    pa.setattr(_Target, "a", 10)
+    pb.setattr(_Target, "a", 20)  # wraps A's value
+    pa.setattr(_Target, "b", 30)
+    assert reg.restore_all() == ["a", "b"]
+    assert (_Target.a, _Target.b) == (original, 2)
+    seen.append((_Target.a, _Target.b))
+    assert seen == [(1, 2)]
+
+
+def test_restore_all_continues_past_a_failing_uninstall_and_reports(fresh):
+    """revmerge2 #2: one broken uninstall must not leave the rest installed."""
+    log: list[str] = []
+    ok, _ = _module("ok", "a", 5, log)
+    broken = PatchSet()
+
+    def bad_uninstall():
+        raise RuntimeError("boom")
+
+    reg.register("broken", bad_uninstall, patches=broken)
+    ok()
+    broken.setattr(_Target, "b", 9)
+    with pytest.raises(RuntimeError, match="broken"):
+        reg.restore_all()
+    assert _Target.a == 1  # the healthy module was still restored
+    assert "ok" in log

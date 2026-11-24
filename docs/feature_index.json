@@ -422,6 +422,14 @@
       "summary": "`yunshu prepare <model>` repacks Flash-Next's n-gram table once (about 32 GB, a few minutes, lossless); the server then uses it automatically: cold TTFT -22..-26% at 1K, -5..-9% at 8K. Also a console button on the model page",
       "doc": "docs/guides/MODEL_SUPPORT.md",
       "status": "stable"
+    },
+    {
+      "id": "gemini-api",
+      "group": "apis",
+      "title": "Gemini API",
+      "summary": "generateContent / streamGenerateContent / countTokens / models on the shared chat route, google-genai SDK compatible",
+      "doc": "docs/guides/API_SURFACE.md",
+      "status": "stable"
     }
   ]
 }

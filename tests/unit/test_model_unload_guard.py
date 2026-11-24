@@ -155,3 +155,38 @@ async def test_evict_lru_returns_none_when_only_nonllm():
     )
     assert await mgr._evict_lru_model() is None
     assert mgr._entries["img"].is_loaded is True
+
+
+@pytest.mark.asyncio
+async def test_a_load_cannot_start_while_the_unload_restores_patches(monkeypatch):
+    """Review finding: ``last_model`` is decided before the executor call that runs
+    install_registry.restore_all. A load starting in that window would get its patches restored
+    under it; unload and load share the manager lock, so the load waits until the restore is done."""
+    import asyncio
+
+    from yunshu_engine.kernels import install_registry
+
+    mgr, _ = _mgr_with_entry(busy=False)
+    order: list[str] = []
+
+    def restore_all():
+        order.append("restore:locked" if mgr._lock.locked() else "restore:UNLOCKED")
+        return []
+
+    monkeypatch.setattr(install_registry, "restore_all", restore_all)
+
+    async def a_load():
+        async with (
+            mgr._lock
+        ):  # what get_engine's load path takes before it touches anything
+            order.append("load")
+
+    unload = asyncio.create_task(mgr.unload_model("m"))
+    await asyncio.sleep(
+        0
+    )  # the unload now holds the lock and is on its way to the executor
+    load = asyncio.create_task(a_load())
+    unloaded = await unload
+    await load
+    assert unloaded is True
+    assert order == ["restore:locked", "load"]

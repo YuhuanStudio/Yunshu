@@ -12,8 +12,9 @@ from types import SimpleNamespace
 
 from yunshu_engine import tool_call_grammar as tcg
 from yunshu_gateway import usage_shapes
-from yunshu_gateway.routers import anthropic, completions, responses
+from yunshu_gateway.routers import anthropic, completions
 from yunshu_gateway.routers.chat import _append_tool_prefill
+from yunshu_gateway.wire.request import native_tool_kwargs
 
 
 def _req(choice, tools=True):
@@ -38,13 +39,22 @@ def test_is_forced():
         assert not tcg.is_forced(c), c
 
 
+def _native(req):
+    return native_tool_kwargs(
+        getattr(req, "_native_tools", None),
+        req.tool_choice,
+        req.parallel_tool_calls,
+        only_when_forced=True,
+    )
+
+
 def test_responses_forced_native_without_flag():
-    kw = responses._native_kw(_req("required"))
+    kw = _native(_req("required"))
     assert kw["tool_choice"] == "required" and kw["parallel_tool_calls"] is False
     named = {"type": "function", "name": "get_weather"}
-    assert responses._native_kw(_req(named))["tool_choice"] == named
-    assert responses._native_kw(_req("auto")) == {"tools": [{"type": "function"}]}
-    assert responses._native_kw(_req("required", tools=False)) == {}
+    assert _native(_req(named))["tool_choice"] == named
+    assert _native(_req("auto")) == {"tools": [{"type": "function"}]}
+    assert _native(_req("required", tools=False)) == {}
 
 
 def test_messages_forced_without_flag():

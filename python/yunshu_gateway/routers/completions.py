@@ -8,7 +8,6 @@ Supports:
 - Logprobs
 - Echo mode
 """
-import json
 import logging
 import time
 import uuid
@@ -30,11 +29,12 @@ from yunshu_engine.tracing import get_inference_tracer, get_structured_logger
 
 from ..continuous_usage import update_usage, with_continuous_usage
 from ..engine import get_engine, get_engine_for_model
-from ..error_envelope import EngineStreamError, server_error_body, server_error_sse
-from ..memory_refusal import openai_prompt_too_long
 from ..request_common import RequestCommon
 from ..usage_shapes import openai_usage
+from ..wire.errors import openai_error, openai_error_sse
+from ..wire.parsers.completions import parse as _parse_completions
 from ..wire.pipeline import OutputEvents
+from ..wire.request import to_engine_kwargs, validate_logit_bias
 from .chat import (
     _apply_lora_adapter,
     _normalize_finish_reason,
@@ -44,8 +44,6 @@ from .chat import (
 
 logger = logging.getLogger(__name__)
 
-_MAX_STREAMING_TEXT_BUFFER = 1 * 1024 * 1024
-_TRUNCATE_KEEP = 512 * 1024
 import contextlib
 
 from ..auth_guard import check_permission as _check_permission
@@ -322,21 +320,7 @@ class CompletionRequest(RequestCommon):
                 raise ValueError(f"best_of ({self.best_of}) must be >= n ({self.n})")
             if self.stream:
                 raise ValueError("best_of is not supported when stream is True")
-        # validate logit_bias values (chat.py + responses.py do this;
-        # completions was missing it). A NaN/Inf bias makes softmax all-NaN → garbage output
-        # instead of a clean 422. Excludes bool (subclass of int).
-        if self.logit_bias:
-            import math
-
-            for k, v in self.logit_bias.items():
-                if isinstance(v, bool) or not isinstance(v, (int, float)):
-                    raise ValueError(f"logit_bias[{k}]: must be a finite number")
-                if math.isnan(v) or math.isinf(v):
-                    raise ValueError(f"logit_bias[{k}]: must be a finite number")
-                if v < -100.0 or v > 100.0:
-                    raise ValueError(
-                        f"logit_bias[{k}]={v}: must be between -100 and 100"
-                    )
+        validate_logit_bias(self.logit_bias)
         # bound seed to 64-bit signed range (parity with chat.py:449 — downstream
         # samplers seed numpy/Gumbel PRNGs that overflow on an out-of-range int).
         if self.seed is not None and (self.seed < -(2**63) or self.seed >= 2**63):
@@ -536,6 +520,7 @@ async def create_completion(req: CompletionRequest, request: Request):
 
     # Extract JSON schema from response_format or grammar (shared with chat router)
     json_schema = _parse_response_format(req.response_format, req.grammar)
+    creq = _parse_completions(req, json_schema=json_schema)
 
     completion_id = f"cmpl-{uuid.uuid4().hex[:24]}"
 
@@ -608,45 +593,15 @@ async def create_completion(req: CompletionRequest, request: Request):
             _need_sel = req.best_of is not None and req.best_of > max(req.n, 1)
             _want_lp = (req.logprobs > 0) or _need_sel
             state = await engine.generate(
-                raw_prompt=True,  # a /v1/completions string is not a chat turn: no template
                 prompt=_prompt,
-                max_tokens=req.effective_max_tokens(),
-                temperature=req.temperature,
-                top_p=req.top_p,
-                top_k=req.top_k,
-                min_p=req.min_p,
-                top_n_sigma=req.top_n_sigma,
-                repetition_penalty=req.repetition_penalty,
-                frequency_penalty=req.frequency_penalty,
-                presence_penalty=req.presence_penalty,
-                logit_bias=req.logit_bias,
-                stop=req.stop,
-                stop_token_ids=req.stop_token_ids,
-                seed=_per_choice_seed(req.seed, idx),
-                enable_thinking=req.enable_thinking,
-                thinking_budget=req.thinking_budget,
-                reasoning_effort=req.reasoning_effort,
-                xtc_probability=req.xtc_probability,
-                xtc_threshold=req.xtc_threshold,
-                spec_decode=req.spec_decode,
-                json_schema=json_schema,
-                logprobs=_want_lp,
-                top_logprobs=(
-                    req.top_logprobs if req.top_logprobs is not None else req.logprobs
+                **to_engine_kwargs(
+                    creq,
+                    raw_prompt=True,  # a /v1/completions string is not a chat turn: no template
+                    seed=_per_choice_seed(req.seed, idx),
+                    logprobs=_want_lp,
+                    cancel_event=_ns_cancel_event,
+                    lora_adapter=loaded_adapter,
                 ),
-                priority=req.priority,
-                logits_processors=req.logits_processors,
-                cancel_event=_ns_cancel_event,
-                timeout_seconds=req.timeout,
-                lora_adapter=loaded_adapter,
-                prompt_logprobs=req.prompt_logprobs,
-                # parity with chat.py + the batched branch — these were dropped
-                # on the non-batched/streaming completions paths, so ignore_eos/min_tokens
-                # were no-ops for the default (fast-path) case (generation still stopped at
-                # EOS) and suppress_tokens was ignored.
-                min_tokens=req.min_tokens,
-                ignore_eos=req.ignore_eos,
-                suppress_tokens=req.suppress_tokens,
             )
             if state.get("prompt_logprobs") is not None:
                 _prompt_lp_holder["v"] = state["prompt_logprobs"]
@@ -724,6 +679,7 @@ async def create_completion(req: CompletionRequest, request: Request):
                 _tasks.append((_pi, _p, _ci))
         # Sequential execution — single-threaded MLX executor.
         results = []
+        _choice_errors: list[Exception] = []
         for _gi, (_pi, _p, _ci) in enumerate(_tasks):
             try:
                 # wrap each generation in the disconnect guard so a client that
@@ -749,6 +705,7 @@ async def create_completion(req: CompletionRequest, request: Request):
                 # failed" → server kept generating. Use Exception so
                 # cancellation propagates.
                 logger.error(f"Choice generation failed: {exc}", exc_info=exc)
+                _choice_errors.append(exc)
         # Sort by (prompt_idx, choice_local_idx) to match OpenAI choice ordering.
         results.sort(key=lambda x: (x[0], x[1]))
         # capture one prompt_tokens per DISTINCT prompt index BEFORE collapsing away
@@ -763,6 +720,9 @@ async def create_completion(req: CompletionRequest, request: Request):
         # Reduce to (idx, pt, ct, fr, rt, lp, text, _cached) with global idx.
         results = [(gi, *r[2][1:]) for gi, r in enumerate(results)]
 
+        if not results and _choice_errors:
+            # every choice failed: the last failure answers (a memory refusal is a 507 / 400)
+            raise _choice_errors[-1]
         if not results:
             raise HTTPException(
                 status_code=500, detail="All choices failed to generate"
@@ -895,17 +855,11 @@ async def create_completion(req: CompletionRequest, request: Request):
                 "usage": usage,
             }
         )
-    except MemoryError as mem_exc:
-        prompt_body = openai_prompt_too_long(mem_exc)
-        if prompt_body is not None:
-            return JSONResponse(status_code=400, content=prompt_body)
-        return JSONResponse(
-            status_code=507,
-            content={"error": {"message": "Out of GPU memory", "type": "memory_error"}},
-        )
     except Exception as e:
-        logger.error(f"Completions generation error: {e}", exc_info=True)
-        return JSONResponse(status_code=500, content=server_error_body())
+        if not isinstance(e, MemoryError):
+            logger.error(f"Completions generation error: {e}", exc_info=True)
+        status, body = openai_error(e)
+        return JSONResponse(status_code=status, content=body)
     finally:
         _release_lora_adapter(engine, loaded_adapter)
         if _ns_tracker is not None:
@@ -920,6 +874,7 @@ async def _stream_completion(
     """SSE streaming for text completions with keepalive and disconnect detection."""
     from ..streaming import with_sse_keepalive
 
+    creq = _parse_completions(req, json_schema=json_schema)
     include_usage = req.stream_options is not None and req.stream_options.include_usage
     prompt_tok = 0
     completion_tok = 0
@@ -968,44 +923,15 @@ async def _stream_completion(
         _tok = getattr(engine, "_tokenizer", None)
         events = OutputEvents(
             engine.generate_stream(
-                prompt_logprobs=req.logprobs if _echo_wants_lp else None,
-                raw_prompt=True,  # a /v1/completions string is not a chat turn: no template
                 prompt=prompt,
-                max_tokens=req.effective_max_tokens(),
-                temperature=req.temperature,
-                top_p=req.top_p,
-                top_k=req.top_k,
-                min_p=req.min_p,
-                top_n_sigma=req.top_n_sigma,
-                repetition_penalty=req.repetition_penalty,
-                frequency_penalty=req.frequency_penalty,
-                presence_penalty=req.presence_penalty,
-                logit_bias=req.logit_bias,
-                stop=req.stop,
-                seed=_per_choice_seed(req.seed, choice_idx),
-                enable_thinking=req.enable_thinking,
-                thinking_budget=req.thinking_budget,
-                reasoning_effort=req.reasoning_effort,
-                stop_token_ids=req.stop_token_ids,
-                xtc_probability=req.xtc_probability,
-                xtc_threshold=req.xtc_threshold,
-                spec_decode=req.spec_decode,
-                json_schema=json_schema,
-                priority=req.priority,
-                logprobs=req.logprobs > 0,
-                # Fall back to `logprobs` (the alt-count) when top_logprobs is unset
-                # — matches non-streaming (line 397). See the batched-path note above.
-                top_logprobs=(
-                    req.top_logprobs if req.top_logprobs is not None else req.logprobs
+                **to_engine_kwargs(
+                    creq,
+                    raw_prompt=True,  # a /v1/completions string is not a chat turn: no template
+                    prompt_logprobs=req.logprobs if _echo_wants_lp else None,
+                    seed=_per_choice_seed(req.seed, choice_idx),
+                    cancel_event=_comp_cancel_evt,
+                    lora_adapter=loaded_adapter,
                 ),
-                logits_processors=req.logits_processors,
-                cancel_event=_comp_cancel_evt,
-                timeout_seconds=req.timeout,
-                lora_adapter=loaded_adapter,
-                # parity — see the non-streaming branch.
-                min_tokens=req.min_tokens,
-                ignore_eos=req.ignore_eos,
-                suppress_tokens=req.suppress_tokens,
             ),
             count_tokens=(lambda t: len(_tok.encode(t))) if _tok else None,
             stop=req.stop,
@@ -1074,6 +1000,7 @@ async def _stream_completion(
             )
         choice_finish_reason = events.state.finish_reason
         completion_tok_per_choice[choice_idx] = events.state.completion_tokens
+        _fold(events.state)  # the stop-count correction ran after the last output
 
         # do NOT emit req.suffix as a completion chunk — `suffix` is FIM context,
         # never part of the returned text (see the non-streaming path).
@@ -1182,20 +1109,7 @@ async def _stream_completion(
             _sse_buffer += "\n\n"
             for chunk in _drain_sse_buffer():
                 yield chunk
-        yield (
-            "data: "
-            + json.dumps(
-                openai_prompt_too_long(mem_exc)
-                or {
-                    "error": {
-                        "message": "Insufficient GPU memory",
-                        "type": "memory_error",
-                        "code": "oom",
-                    }
-                }
-            )
-            + "\n\n"
-        ).encode()
+        yield openai_error_sse(mem_exc)
         if not _done_emitted:
             yield b"data: [DONE]\n\n"
     except Exception as e:
@@ -1207,9 +1121,7 @@ async def _stream_completion(
             for chunk in _drain_sse_buffer():
                 yield chunk
         logger.error(f"Completions streaming error: {e}", exc_info=True)
-        yield server_error_sse(
-            str(e) if isinstance(e, EngineStreamError) else "Internal server error"
-        )
+        yield openai_error_sse(e)
         if not _done_emitted:
             yield b"data: [DONE]\n\n"
     finally:

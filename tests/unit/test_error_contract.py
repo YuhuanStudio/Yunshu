@@ -23,15 +23,32 @@ def test_anthropic_error_type_map():
     assert '401: "authentication_error"' in src
 
 
-def test_logit_bias_uses_400_not_422():
-    from yunshu_gateway.routers import anthropic, responses
+def test_logit_bias_uses_400_not_422(monkeypatch):
+    """A NaN / out-of-range bias is a 400 on Responses and Messages, stream or not, and is the same
+    text everywhere."""
+    from .wire_harness import Script, install
 
-    for mod in (responses, anthropic):
-        src = inspect.getsource(mod)
-        # no logit_bias validation still raises 422
-        assert "status_code=422" not in src or "logit_bias" not in src
-    # responses + anthropic now use 400 for the logit_bias finite/range checks
-    rsrc = inspect.getsource(responses)
-    asrc = inspect.getsource(anthropic)
-    assert "logit_bias" in rsrc and "status_code=400" in rsrc
-    assert 'status_code=400, detail=f"logit_bias' in asrc
+    client, eng = install(monkeypatch, Script())
+    bad = {"50256": 500}
+    msgs = [
+        client.post(
+            "/v1/responses",
+            json={"model": "m", "input": "hi", "stream": s, "logit_bias": bad},
+        )
+        for s in (False, True)
+    ] + [
+        client.post(
+            "/v1/messages",
+            json={
+                "model": "m",
+                "max_tokens": 8,
+                "messages": [{"role": "user", "content": "hi"}],
+                "stream": s,
+                "logit_bias": bad,
+            },
+        )
+        for s in (False, True)
+    ]
+    assert [r.status_code for r in msgs] == [400, 400, 400, 400]
+    assert all("between -100 and 100" in r.text for r in msgs)
+    assert eng.calls == []

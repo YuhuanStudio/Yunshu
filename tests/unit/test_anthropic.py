@@ -916,7 +916,7 @@ class TestAnthropicStreamingEndpoint:
         """(self-audit fix D): an out-of-range logit_bias on a STREAMING
         request must produce a clean error status, not a broken/aborted SSE stream.
 
-        Before the fix, _convert_logit_bias only ran inside the _stream_anthropic
+        Before the fix, logit_bias validation only ran inside the _stream_anthropic
         generator body (after 200 + SSE headers were already sent), so the raised
         HTTPException could not be translated to a clean status — the client got a broken
         stream. The fix validates eagerly in create_message before the stream branch.

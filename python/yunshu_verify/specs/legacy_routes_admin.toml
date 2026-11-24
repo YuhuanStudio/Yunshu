@@ -120,6 +120,22 @@ step = [
   {method = "POST", path = "/api/generate", stream = true, json = {model = "${model}", prompt = "Hi", options = {num_predict = 8}}, expect = [{status = 200}, {text = true, matches = "\\A(?:\\{[^\\n]*\"response\"[^\\n]*\\}\\s*\\n)*\\{[^\\n]*\"response\"[^\\n]*\"done\":\\s*true[^\\n]*\\}\\s*\\Z"}]},
 ]
 
+[cell.gemini_wire]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]
+covers = ["route:POST /v1beta/models/{target:path}", "route:GET /v1beta/models", "route:GET /v1beta/models/{name:path}"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 5
+step = [
+  {method = "POST", path = "/v1beta/models/${model}:generateContent", json = {contents = [{role = "user", parts = [{text = "Say hi."}]}], generationConfig = {maxOutputTokens = 16, temperature = 0}}, expect = [{status = 200}, {json = "candidates", type = "list", nonempty = true}, {json = "usageMetadata.promptTokenCount", gt = 0}]},
+  {method = "POST", path = "/v1beta/models/${model}:streamGenerateContent?alt=sse", stream = true, json = {contents = [{role = "user", parts = [{text = "Say hi."}]}], generationConfig = {maxOutputTokens = 16, temperature = 0}}, expect = [{status = 200}, {text = true, matches = "\\Adata: \\{[\\s\\S]*\"finishReason\":\\s*\"(?:STOP|MAX_TOKENS)\"[\\s\\S]*\"usageMetadata\"[\\s\\S]*\\Z"}]},
+  {method = "POST", path = "/v1beta/models/${model}:countTokens", json = {contents = [{role = "user", parts = [{text = "hello there"}]}]}, expect = [{status = 200}, {json = "totalTokens", gt = 0}]},
+  {method = "GET", path = "/v1beta/models", expect = [{status = 200}, {json = "models", type = "list", nonempty = true}]},
+  {method = "POST", path = "/v1beta/models/${model}:generateContent", json = {}, expect = [{status = 400}, {json = "error.status", eq = "INVALID_ARGUMENT"}]},
+]
+
 [cell.ollama_management_verbs_refused]
 tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /api/pull", "route:POST /api/push", "route:POST /api/create", "route:POST /api/copy", "route:DELETE /api/delete", "route:POST /api/embed", "route:POST /api/embeddings"]

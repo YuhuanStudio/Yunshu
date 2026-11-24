@@ -544,6 +544,11 @@ cells = ["models_multi_load_unload"]
 note = "two registered models (--models-dir session): list, load, chat, unload, second unload refused, unknown 404, empty 400, chat after unload (auto reload); passed on qwen3.5-0.8b with qwen2.5-3b on m3"
 
 [[map]]
+legacy = "route_checks.gemini_generate"
+cells = ["gemini_wire"]
+note = "generateContent (candidates, usageMetadata), streamGenerateContent alt=sse closing with finishReason and usage, countTokens, models list and the Google error envelope; the official google-genai SDK legs stay in route_checks and tests/unit/test_gemini_sdk.py"
+
+[[map]]
 legacy = "route_checks.ollama_generate"
 cells = ["ollama_wire", "ollama_chat_generate_counts_and_ndjson"]
 note = "chat and generate non-streamed with done, message, response, prompt_eval_count, and the NDJSON stream (every line has response, the last has done)"

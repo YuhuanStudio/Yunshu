@@ -270,6 +270,9 @@ def create_app() -> FastAPI:
     from .routers import ollama as ollama_mod
 
     app.include_router(ollama_mod.router)  # Ollama-compatible /api/*
+    from .routers import gemini as gemini_mod
+
+    app.include_router(gemini_mod.router)  # Gemini API /v1beta
     app.include_router(omni_mod.router)
 
     # Routes — L1 Gateway Monitoring (system, models, requests, prometheus)

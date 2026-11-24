@@ -14,7 +14,7 @@ from yunshu_gateway import auth_guard
 from yunshu_gateway.security import key_store
 
 
-def _req(principal=None, role=""):
+def _req(principal=None, role="", host="8.8.8.8"):
     from starlette.requests import Request
 
     req = Request(
@@ -24,7 +24,7 @@ def _req(principal=None, role=""):
             "path": "/v1/responses",
             "headers": [],
             "query_string": b"",
-            "client": ("8.8.8.8", 1),
+            "client": (host, 1),
             "scheme": "http",
             "server": ("example.com", 80),
         }
@@ -63,12 +63,10 @@ def test_auth_disabled_and_unconfigured_local_owner_are_admin(cfg):
     cfg(disabled=True)
     assert auth_guard.is_admin(_req())
     cfg()
-    assert auth_guard.is_admin(
-        _req(role="owner")
-    )  # the middleware stamp on an admitted request
-    assert not auth_guard.is_admin(
-        _req(role="")
-    )  # a request that never went through it
+    # with no token and no keys the one local user is the admin; a remote caller is not, whatever
+    # the middleware stamped (check_permission asks the same question: local_operator)
+    assert auth_guard.is_admin(_req(role="owner", host="127.0.0.1"))
+    assert not auth_guard.is_admin(_req(role="owner", host="8.8.8.8"))
 
 
 def test_with_keys_configured_the_owner_role_stamp_grants_nothing(cfg):

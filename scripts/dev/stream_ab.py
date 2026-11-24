@@ -32,6 +32,12 @@ NORM = [
         r'"\1": 0',
     ),
     (re.compile(r'"request_id": ?"[^"]*"'), '"request_id": "R"'),
+    (re.compile(r'"created_at": ?"[^"]+"'), '"created_at": "T"'),
+    # per-phase timings of the x_yunshu block: names change with the engine, values never repeat
+    (
+        re.compile(r'"(offsets_ms|durations_ms|milestones_ms)": ?\{[^{}]*\}'),
+        r'"\1": {}',
+    ),
 ]
 TOOL = {
     "name": "get_weather",
@@ -178,6 +184,31 @@ CASES.append(
 )
 
 
+for q in ("Say hello in five words.", "What is 17*23? Answer with just the number."):
+    CASES.append(
+        (
+            "ollama",
+            "/api/chat",
+            {
+                "messages": [{"role": "user", "content": q}],
+                "options": {"temperature": 0, "num_predict": 48},
+                "stream": True,
+            },
+        )
+    )
+    CASES.append(
+        (
+            "ollama",
+            "/api/generate",
+            {
+                "prompt": q,
+                "options": {"temperature": 0, "num_predict": 48},
+                "stream": True,
+            },
+        )
+    )
+
+
 def serve(pydir, model, port):
     env = dict(os.environ, PYTHONPATH=pydir, YUNSHU_MODEL=model)
     p = subprocess.Popen(
@@ -248,7 +279,12 @@ def main():
     cand = run_tree(a.cand, a.model, a.port)
     bad = 0
     for c, x, y in zip(CASES, base, cand):
-        done = ("[DONE]" in y) or ("message_stop" in y) or ("response.completed" in y)
+        done = (
+            ("[DONE]" in y)
+            or ("message_stop" in y)
+            or ("response.completed" in y)
+            or ('"done": true' in y)
+        )
         ok = x == y and done and x
         bad += not ok
         print(

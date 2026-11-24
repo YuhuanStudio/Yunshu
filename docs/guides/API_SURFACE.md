@@ -195,7 +195,7 @@ says whether it applies). A checkpoint whose config cannot be read has no contra
 
 ## Ollama-compatible (`/api/*`)
 
-A thin translation layer over the OpenAI routes (loopback). The `ollama` SDK is not a dependency: the real checks use raw HTTP and NDJSON.
+A thin translation layer over the chat route: `/api/chat` and `/api/generate` run `create_chat_completion` in-process with the caller's own request (one admission by the auth middleware, the same `can_infer` check, no loopback socket; tests: revoked key, quota, concurrency slot, CORS); models and embeddings still call this server over loopback. The `ollama` SDK is not a dependency: the real checks use raw HTTP and NDJSON.
 Streaming is NDJSON. Auth follows the app-wide token.
 
 | Route | Status | Notes | Verified |
@@ -206,6 +206,19 @@ Streaming is NDJSON. Auth follows the app-wide token.
 | `GET /api/tags`, `GET /api/ps`, `POST /api/show`, `GET /api/version` | implemented | Built from the model card: `size` is the weight bytes, `details` has family / parameter size / quantization, `show` returns `capabilities` (`completion`, `tools`, `vision`, `thinking`, `embedding`) and `model_info` (`general.architecture`, `general.parameter_count`, `<arch>.context_length`, `<arch>.embedding_length`). `show` 404s for an unknown model. | real 2026-10-24: `routes` checks `ollama_native` (M5, gpuq job `1024-112350-00-realcheck-routes`; Qwen2.5-3B, Qwen3.5-0.8B); earlier: real 2026-10-06: `routes` (tags, ps, version, `show` with `capabilities` and `details`) |
 | `POST /api/pull`, `/api/create`, `/api/copy`, `DELETE /api/delete` | implemented for native models | Multi-model mode, administrative token; native HF safetensors pull, persistent names sharing weights, `create {model, from}`, deletion inside the configured model directory. Unsupported create options are 400. See the native management contract below. | real 2026-10-24: `routes` checks `ollama_management` (M5, gpuq job `1024-112350-00-realcheck-routes`; multi); earlier: real 2026-10-07: M3 `routes` 12-check API sweep (`3e365a31`, `agentapi-smoke-routes-3e365a31-1007`), existing-model pull / alias lifecycle / copied model generation; new network downloads: unit only |
 | `POST /api/push` | not applicable | Ollama registry uploads are unsupported (501). | real 2026-10-06: `routes` error-path check, exempt from the served gate |
+
+## Gemini API (`/v1beta`)
+
+One request parser (`wire/parsers/gemini.py`) maps a Gemini body onto the chat-completions body and the chat route runs it in-process (auth, quotas, model routing, prefix cache, tools and constrained decoding are the chat route's); one encoder (`wire/encoders/gemini.py`) writes the answer back as `GenerateContentResponse` objects from the canonical events of `wire/chat_chunks.py`. The non-stream body is the fold of the stream. The key is read from `x-goog-api-key`, `Authorization: Bearer` or `?key=` (Gemini paths only); denials and errors use Google's `{"error": {"code", "message", "status"}}` envelope. Model names may carry the `models/` prefix.
+
+| Route | Status | Notes | Verified |
+|---|---|---|---|
+| `POST /v1beta/models/{model}:generateContent` | implemented | `contents` with `text`, `thought`, `inlineData` (image / audio / video), `fileData` (http(s) / data URIs), `functionCall`, `functionResponse` parts; `systemInstruction`; `tools.functionDeclarations`; `toolConfig.functionCallingConfig` (`AUTO`, `NONE`, `ANY`, one allowed name forces that function); `generationConfig` (`temperature`, `topP`, `topK`, `maxOutputTokens`, `stopSequences`, `seed`, `presencePenalty`, `frequencyPenalty`, `responseMimeType` + `responseSchema` / `responseJsonSchema`, `responseLogprobs`, `thinkingConfig.thinkingBudget` / `thinkingLevel` / `includeThoughts`). `usageMetadata` counts thoughts apart from candidates. `candidateCount` other than 1, `safetySettings`, `cachedContent`, `googleSearch` and other hosted tools are not supported (`candidateCount` is a 400; the rest is ignored). | unit: request mapping, byte goldens of all 22 chat scenarios, fold == stream, error envelope, header / query key, revoked key, quota; unit with the `google-genai` SDK (`test_gemini_sdk.py`); real: `routes` check `gemini_generate` (raw HTTP plus the SDK when installed) |
+| `POST /v1beta/models/{model}:streamGenerateContent` | implemented | `?alt=sse` streams `data:` events (`\r\n\r\n`); without it a JSON array. A mid-stream failure is a final `{"error": ...}` object. | as above |
+| `POST /v1beta/models/{model}:countTokens` | implemented | The chat template's token count of `contents` (and `generateContentRequest`). | unit; real: `gemini_generate` |
+| `GET /v1beta/models`, `GET /v1beta/models/{model}` | implemented | `name`, `baseModelId`, `inputTokenLimit`, `supportedGenerationMethods`. | unit; real: `gemini_generate` |
+
+Gemini CLI: it speaks this API with `GOOGLE_GEMINI_BASE_URL` set to the server, `GEMINI_API_KEY` set and `security.auth.selectedType = gemini-api-key` in its settings. Real run 2026-11-24 (`scripts/dev/gemini_real.py`, M5, gpuq job `1124-123307-00-arch-gemini-real4`, Qwen2.5-3B-Instruct-4bit): raw HTTP, `google-genai` 3.6.1 (generate, stream, usage, function call, JSON-schema output, count_tokens) and Gemini CLI 0.71.0 headless (`-m <model> -p ...` answered) all passed, 15 of 15.
 
 ## Tokenizer (vLLM schema)
 

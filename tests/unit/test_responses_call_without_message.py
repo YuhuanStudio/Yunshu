@@ -28,19 +28,23 @@ TOOLS = [
 ]
 
 
-def _post(monkeypatch, stream, lead=""):
+def _post(monkeypatch, stream, lead="", choice=None, text=None):
     monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
     engine = loaded_engine("call-only-test")
     monkeypatch.setattr(engine, "validate_forced_tools", lambda *a: None)
     engine._yunshu_tool_formats = (INJECTED_JSON, JSON_MESSAGE)
 
     async def generate(messages=None, prompt=None, **kwargs):
-        return result(text=lead + TEXT, prompt_tokens=20, completion_tokens=30)
+        return result(
+            text=lead + (TEXT if text is None else text),
+            prompt_tokens=20,
+            completion_tokens=30,
+        )
 
     async def generate_stream(messages=None, prompt=None, **kwargs):
         out = chunk(
-            text=lead + TEXT,
-            new_text=lead + TEXT,
+            text=lead + (TEXT if text is None else text),
+            new_text=lead + (TEXT if text is None else text),
             prompt_tokens=20,
             completion_tokens=30,
             finished=True,
@@ -61,7 +65,7 @@ def _post(monkeypatch, stream, lead=""):
                     "model": engine.model_name,
                     "input": "Run pwd.",
                     "stream": stream,
-                    "tool_choice": {"type": "function", "name": "shell"},
+                    "tool_choice": choice or {"type": "function", "name": "shell"},
                     "tools": TOOLS,
                 },
             )
@@ -94,3 +98,49 @@ def test_stream_call_is_first_output_item(monkeypatch, lead):
     assert [(a["output_index"], a["item"]["type"]) for a in added] == [
         (0, "function_call")
     ]
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_required_tool_choice_also_leads_with_the_call(monkeypatch, stream):
+    """tool_choice "required" (REL item 1): the call is output[0], no empty message item before it."""
+    response = _post(monkeypatch, stream, choice="required")
+    assert response.status_code == 200, response.text
+    if stream:
+        output = _events(response.text, "response.completed")[-1]["response"]["output"]
+    else:
+        output = response.json()["output"]
+    assert [i["type"] for i in output] == ["function_call"]
+
+
+@pytest.mark.parametrize("choice", ["required", {"type": "function", "name": "shell"}])
+def test_forced_choice_without_a_call_is_an_error_not_an_empty_message(
+    monkeypatch, choice
+):
+    """gwaudit #1: a forced call that parsed to nothing used to come back as completed + an empty
+    message item; the guarantee now fails loudly and says why."""
+    r = _post(monkeypatch, False, choice=choice, text="I will not call anything.")
+    assert r.status_code >= 500, r.text
+    assert "tool_choice requires a function call" in r.text
+    s = _post(monkeypatch, True, choice=choice, text="I will not call anything.")
+    failed = _events(s.text, "response.failed")
+    assert failed and "tool_choice requires a function call" in json.dumps(failed[-1])
+    assert not _events(s.text, "response.completed")
+
+
+def test_auto_choice_without_a_call_keeps_its_text(monkeypatch):
+    r = _post(monkeypatch, False, choice="auto", text="plain answer")
+    assert r.status_code == 200
+    assert r.json()["output"][-1]["content"][0]["text"] == "plain answer"
+
+
+def test_tool_choice_is_validated_on_responses():
+    """gwaudit #4: "banana" used to behave as auto; "required" with no tools is a 422 like chat."""
+    from pydantic import ValidationError
+
+    from yunshu_gateway.routers.responses import ResponsesRequest
+
+    for bad in ({"tool_choice": "banana"}, {"tool_choice": "required"}):
+        with pytest.raises(ValidationError):
+            ResponsesRequest(model="m", input="hi", **bad)
+    ResponsesRequest(model="m", input="hi", tool_choice="required", tools=TOOLS)
+    ResponsesRequest(model="m", input="hi", tool_choice="auto")

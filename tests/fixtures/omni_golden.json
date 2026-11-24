@@ -1,0 +1,6 @@
+{
+ "empty": "data: {\"type\": \"done\"}\n\ndata: [DONE]\n\n",
+ "error": "data: {\"type\": \"text\", \"delta\": \"par\"}\n\ndata: {\"type\": \"error\", \"message\": \"boom\"}\n\n",
+ "text_and_audio": "data: {\"type\": \"text\", \"delta\": \"Hi\"}\n\ndata: {\"type\": \"audio\", \"delta\": \"AeBd4briF+Rz5dDmLOiJ6eXqQuyf7fvuWPC08RHzbvTK9Sf3g/jg+Tz7mfz2/VL/rgAKAmcDxAQgBn0H2Qg2CpIL7wxMDqgPBRFhEr4TGxV3FtQXMBmNGukbRh2jHv8f\", \"sr\": 24000}\n\ndata: {\"type\": \"text\", \"delta\": \"!\"}\n\ndata: {\"type\": \"audio\", \"delta\": \"AeBd4briF+Rz5dDmLOiJ6eXqQuyf7fvuWPC08RHzbvTK9Sf3g/jg+Tz7mfz2/VL/rgAKAmcDxAQgBn0H2Qg2CpIL7wxMDqgPBRFhEr4TGxV3FtQXMBmNGukbRh2jHv8f\", \"sr\": 24000}\n\ndata: {\"type\": \"done\", \"text_tokens\": 2, \"audio_s\": 0.1}\n\ndata: [DONE]\n\n",
+ "text_only": "data: {\"type\": \"text\", \"delta\": \"Hel\"}\n\ndata: {\"type\": \"text\", \"delta\": \"lo\"}\n\ndata: {\"type\": \"done\", \"text_tokens\": 2}\n\ndata: [DONE]\n\n"
+}

@@ -72,6 +72,11 @@ def test_forced_tool_choice(monkeypatch, dialect, stream, choice):
 def test_named_choice_drops_other_functions(monkeypatch, dialect):
     other = call("Paris").replace("get_weather", "other_fn")
     cl, _ = _serve(monkeypatch, other)
+    if dialect == "responses":
+        # a forced choice is a guarantee: Responses says so instead of returning an empty message
+        with pytest.raises(Exception, match="tool_choice requires a function call"):
+            run(cl, dialect, stream=False, tools=True, tool_choice="get_weather")
+        return
     o = run(cl, dialect, stream=False, tools=True, tool_choice="get_weather")
     assert o.tools == [], (dialect, o.tools)
     assert o.finish != "tool_calls"

@@ -92,11 +92,26 @@ def test_nullable_number_terminates_but_nested_does_not():
     assert can_term({"type": "string"}, '"hi') is False
 
 
-def test_completions_passes_sampling_params_all_paths():
-    from yunshu_gateway.routers import completions
+def test_completions_passes_sampling_params_all_paths(monkeypatch):
+    # min_tokens/ignore_eos/suppress_tokens reach the engine on both engine calls (non-stream and stream)
+    from .wire_harness import Script, install
 
-    src = inspect.getsource(completions)
-    # min_tokens/ignore_eos/suppress_tokens forwarded on both engine calls (non-stream and stream)
-    assert src.count("min_tokens=req.min_tokens") >= 2
-    assert src.count("ignore_eos=req.ignore_eos") >= 2
-    assert src.count("suppress_tokens=req.suppress_tokens") >= 2
+    client, eng = install(monkeypatch, Script())
+    for stream in (False, True):
+        r = client.post(
+            "/v1/completions",
+            json={
+                "model": "m",
+                "prompt": "hi",
+                "max_tokens": 4,
+                "stream": stream,
+                "min_tokens": 3,
+                "ignore_eos": True,
+                "suppress_tokens": [5],
+            },
+        )
+        assert r.status_code == 200
+        call = eng.calls[-1]
+        assert call["kind"] == ("generate_stream" if stream else "generate")
+        assert call["min_tokens"] == 3 and call["ignore_eos"] is True
+        assert call["suppress_tokens"] == [5]

@@ -22,6 +22,7 @@ def _req(actor="", role=""):
     r = types.SimpleNamespace()
     r.state = types.SimpleNamespace(role=role)
     r.headers = {}
+    r.client = types.SimpleNamespace(host="127.0.0.1")  # the one local user
     r._actor = actor
     return r
 

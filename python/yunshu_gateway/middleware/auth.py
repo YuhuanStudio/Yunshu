@@ -77,6 +77,14 @@ class _ErrorFormatter:
                 },
                 headers=headers,
             )
+        if path.startswith("/v1beta/"):
+            from ..wire.errors import ErrorInfo, google_error
+
+            return JSONResponse(
+                status_code=status_code,
+                content=google_error(ErrorInfo(status_code, message)),
+                headers=headers,
+            )
         if path in ANTHROPIC_PATHS:
             # Map per Anthropic's error-type contract — 429 → rate_limit_error.
             error_type = {
@@ -249,6 +257,11 @@ class AuthMiddleware:
         auth = request.headers.get("Authorization", "")
         # Anthropic SDKs send the key as x-api-key instead of a bearer token.
         api_key = request.headers.get("x-api-key", "")
+        if not api_key and path.startswith("/v1beta/"):
+            # Gemini SDKs send the key as x-goog-api-key, or as ?key= in a URL.
+            api_key = request.headers.get(
+                "x-goog-api-key", ""
+            ) or request.query_params.get("key", "")
 
         if (
             path.startswith("/tavily/")

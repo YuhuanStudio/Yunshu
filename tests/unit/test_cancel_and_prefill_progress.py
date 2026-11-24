@@ -196,7 +196,9 @@ class TestCancelAdminGating:
             monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
         principal = None if scopes is None else types.SimpleNamespace(scopes=scopes)
         st = types.SimpleNamespace(role=role, principal=principal)
-        req_obj = types.SimpleNamespace(state=st, headers={})
+        req_obj = types.SimpleNamespace(
+            state=st, headers={}, client=types.SimpleNamespace(host="127.0.0.1")
+        )
         body = cancel_mod.CancelRequest(cancel_all=True)
         return await cancel_mod.cancel_generation(body, req_obj)
 

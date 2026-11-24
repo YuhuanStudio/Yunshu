@@ -2,7 +2,7 @@
 
 Ollama clients (the official `ollama` SDKs, Open WebUI, Continue, ...) speak NDJSON
 `/api/chat`, `/api/generate`, `/api/embed`, `/api/tags`, `/api/show`, `/api/ps`, `/api/version`.
-Each request is translated to the matching OpenAI request and sent back to this same server over
+Each chat request is translated to the matching chat-completions request and run through that route in-process; the rest (models, embeddings) goes back to this same server over
 loopback (so streaming is real, and auth, model routing, prefix cache, tools and constrained
 decoding behave exactly as on the OpenAI routes). Model management supports native MLX
 repositories and persistent names without duplicating checkpoints; registry uploads and
@@ -24,6 +24,9 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from yunshu_engine.version import yunshu_version
+
+from ..wire.chat_chunks import events_from_chat_sse, parse_arguments
+from .chat import ChatCompletionRequest, create_chat_completion
 
 router = APIRouter(prefix="/api", tags=["ollama"])
 
@@ -263,19 +266,6 @@ def _timing(
     }
 
 
-async def _sse(resp: httpx.Response) -> AsyncIterator[dict]:
-    async for line in resp.aiter_lines():
-        if not line.startswith("data:"):
-            continue
-        data = line[5:].strip()
-        if data == "[DONE]":
-            return
-        try:
-            yield json.loads(data)
-        except Exception:
-            continue
-
-
 def _ndjson(obj: dict) -> bytes:
     return (json.dumps(obj, ensure_ascii=False) + "\n").encode()
 
@@ -312,7 +302,6 @@ async def _run_chat(request: Request, body: dict, *, generate: bool):
     if body.get("keep_alive") is not None:
         oa["keep_alive"] = body["keep_alive"]
     t0 = time.perf_counter()
-    client = _client(request)
 
     def shape(
         content: str, thinking: str, tcs: list[dict], done: bool, extra: dict
@@ -336,14 +325,19 @@ async def _run_chat(request: Request, body: dict, *, generate: bool):
         r.update(extra)
         return r
 
+    # The chat route itself, in this process: the same permission check, quota slot, model
+    # routing, prefix cache and constrained decoding, with no socket in between.
+    try:
+        chat_req = ChatCompletionRequest(**oa)
+    except ValueError as exc:
+        raise OllamaError(400, str(exc)) from exc
+    resp = await create_chat_completion(chat_req, request)
+    status = getattr(resp, "status_code", 200)
     if not stream:
-        try:
-            resp = await client.post("/v1/chat/completions", json=oa)
-        finally:
-            await client.aclose()
-        if resp.status_code != 200:
-            raise _err_from(resp.text, resp.status_code)
-        j = resp.json()
+        body = resp if isinstance(resp, dict) else json.loads(bytes(resp.body))
+        if status != 200:
+            raise _err_from(json.dumps(body), status)
+        j = body
         ch = j["choices"][0]
         msg = ch["message"]
         extra = {
@@ -360,63 +354,60 @@ async def _run_chat(request: Request, body: dict, *, generate: bool):
             )
         )
 
-    # Streaming: open the upstream first so a 4xx/5xx becomes a proper error status.
-    req = client.build_request("POST", "/v1/chat/completions", json=oa)
-    resp = await client.send(req, stream=True)
-    if resp.status_code != 200:
-        text = (await resp.aread()).decode(errors="replace")
-        await resp.aclose()
-        await client.aclose()
-        raise _err_from(text, resp.status_code)
+    # Streaming: a refusal before the first chunk is an error status, not an empty stream.
+    if not hasattr(resp, "body_iterator"):
+        raise _err_from(bytes(resp.body).decode(errors="replace"), status)
 
     async def gen() -> AsyncIterator[bytes]:
         usage = None
         xy = None
         finish = None
         t_first = None
-        tool_acc: dict[int, dict] = {}
+        tcs: list[dict] = []
+        events = events_from_chat_sse(resp.body_iterator)
         try:
-            async for ev in _sse(resp):
-                if ev.get("error"):
-                    # The chat stream failed after its headers: Ollama's terminal error is a
-                    # {"error": ...} line, never a "done" line that reads as a clean finish.
-                    err = ev["error"]
-                    msg = err.get("message") if isinstance(err, dict) else str(err)
-                    yield _ndjson({"error": msg or "generation failed"})
-                    return
-                if ev.get("usage"):
-                    usage = ev["usage"]
-                if ev.get("x_yunshu"):
-                    xy = ev["x_yunshu"]
-                for ch in ev.get("choices") or []:
-                    d = ch.get("delta") or {}
-                    for tc in d.get("tool_calls") or []:
-                        acc = tool_acc.setdefault(
-                            tc.get("index", 0),
-                            {"function": {"name": "", "arguments": ""}},
+            async for ev in events:
+                if ev.kind == "usage":
+                    usage = ev.output
+                elif ev.kind == "timing":
+                    xy = ev.output
+                elif ev.kind == "tool_call":
+                    tcs.append(
+                        {
+                            "function": {
+                                "name": ev.tool["name"],
+                                "arguments": parse_arguments(ev.tool["arguments"]),
+                            }
+                        }
+                    )
+                elif ev.kind == "finish":
+                    finish = ev.text
+                else:
+                    t_first = t_first or time.perf_counter()
+                    reasoning = ev.kind == "reasoning"
+                    yield _ndjson(
+                        shape(
+                            "" if reasoning else ev.text,
+                            ev.text if reasoning else "",
+                            [],
+                            False,
+                            {},
                         )
-                        f = tc.get("function") or {}
-                        if f.get("name"):
-                            acc["function"]["name"] = f["name"]
-                        acc["function"]["arguments"] += f.get("arguments") or ""
-                    content = d.get("content") or ""
-                    thinking = d.get("reasoning_content") or ""
-                    if content or thinking:
-                        t_first = t_first or time.perf_counter()
-                        yield _ndjson(shape(content, thinking, [], False, {}))
-                    if ch.get("finish_reason"):
-                        finish = ch["finish_reason"]
-            tcs = _tool_calls_out([tool_acc[k] for k in sorted(tool_acc)])
+                    )
             extra = {
                 "done_reason": _done_reason(finish),
                 **_timing(t0, usage, t_first, xy),
             }
             yield _ndjson(shape("", "", tcs, True, extra))
         except Exception as e:  # noqa: BLE001
-            yield _ndjson({"error": str(e)})
+            # The chat stream failed after its headers: Ollama's terminal error is a
+            # {"error": ...} line, never a "done" line that reads as a clean finish.
+            yield _ndjson({"error": str(e) or "generation failed"})
         finally:
-            await resp.aclose()
-            await client.aclose()
+            await events.aclose()
+            aclose = getattr(resp.body_iterator, "aclose", None)
+            if aclose is not None:
+                await aclose()
 
     return StreamingResponse(gen(), media_type="application/x-ndjson")
 
@@ -429,6 +420,11 @@ def _wrap(fn):
             return error_response(e.status, e.message)
         except HTTPException as e:
             return error_response(e.status_code, str(e.detail))
+        except Exception as e:  # noqa: BLE001
+            from ..wire.errors import ollama_error
+
+            status, message = ollama_error(e)
+            return error_response(status, message)
 
     inner.__name__ = fn.__name__
     return inner

@@ -19,7 +19,7 @@ import threading
 import time
 import uuid
 from collections import OrderedDict
-from typing import Any, Literal, cast
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -42,16 +42,17 @@ from yunshu_engine.output_limits import (
 )
 
 from ..engine import get_engine, get_engine_for_model
-from ..error_envelope import EngineStreamError, server_error_body
+from ..error_envelope import EngineStreamError
 from ..memory_refusal import openai_prompt_too_long
 from ..request_common import RequestCommon
 from ..usage_shapes import responses_usage
+from ..wire.errors import openai_error
+from ..wire.parsers.responses import parse as _parse_responses
 from ..wire.pipeline import OutputEvents
+from ..wire.request import to_engine_kwargs
 
 logger = logging.getLogger(__name__)
 
-_MAX_STREAMING_TEXT_BUFFER = 1 * 1024 * 1024
-_TRUNCATE_KEEP = 512 * 1024
 
 # ──────────────────────────────────────────────────────────────────────
 # Response store — keeps the most recent N responses for retrieval via
@@ -65,22 +66,23 @@ _response_store: OrderedDict[str, dict] = OrderedDict()
 _response_store_lock = threading.Lock()
 
 
-def _cache_kw(req, engine) -> dict:
-    if not hasattr(engine, "_runner_input"):
-        return {}
-    return {
-        "prompt_cache_key": req.prompt_cache_key,
-        "prompt_cache_retention": req.prompt_cache_retention,
-        "prompt_cache_options": req.prompt_cache_options,
-    }
-
-
 def _forced_by_grammar(req) -> bool:
     """A forced tool_choice (required / one function) that the tool-call grammar enforces."""
     forced = req.tool_choice == "required" or (
         isinstance(req.tool_choice, dict) and bool(req.tool_choice.get("name"))
     )
     return forced
+
+
+def _require_forced_call(req, tool_calls, finish_reason) -> None:
+    """A forced tool_choice (required / a named function) is a guarantee: a response with no call
+    is an error that says so, never an empty message item (the guard of REL item 1)."""
+    if tool_calls or not req.tools or not _forced_by_grammar(req):
+        return
+    raise EngineStreamError(
+        "tool_choice requires a function call but the model produced none "
+        f"(finish_reason={finish_reason or 'stop'}); the output was reasoning or text only"
+    )
 
 
 def _chat_tool_choice(tool_choice: Any) -> Any:
@@ -95,19 +97,6 @@ def _chat_tool_choice(tool_choice: Any) -> Any:
         return ToolChoiceFunction(function=ToolFunction(name=tool_choice["name"]))
     mode = tool_choice.get("mode")
     return mode if isinstance(mode, str) else None
-
-
-def _native_kw(req) -> dict:
-    """``tools=`` for an engine whose chat template renders tool definitions itself; the
-    forced tool_choice / parallel flag ride along so the tool-call grammar can enforce them."""
-    tools = getattr(req, "_native_tools", None)
-    if not tools:
-        return {}
-    kw = {"tools": tools}
-    if _forced_by_grammar(req):
-        kw["tool_choice"] = req.tool_choice
-        kw["parallel_tool_calls"] = req.parallel_tool_calls
-    return kw
 
 
 def _seal_extra(req, text: str | None) -> dict:
@@ -590,6 +579,8 @@ from ..streaming import (
 from .chat import (
     _format_chat_logprobs,
     _normalize_finish_reason,
+    _normalized_logit_bias,
+    _parse_response_format,
     _per_choice_seed,
     _record_metrics,
 )
@@ -822,6 +813,16 @@ class ResponsesRequest(RequestCommon):
     def validate_request(self):
         if not self.model or not self.model.strip():
             raise ValueError("model: field is required and cannot be empty")
+        if isinstance(self.tool_choice, str) and self.tool_choice not in (
+            "auto",
+            "none",
+            "required",
+        ):
+            raise ValueError(
+                "tool_choice: must be auto, none, required or a tool object"
+            )
+        if self.tool_choice == "required" and not self.tools:
+            raise ValueError("tool_choice: requires a non-empty tools list")
         # Alias legacy OpenAI Chat Completions max_completion_tokens →
         # Responses-native max_output_tokens. Caller may pass either.
         if self.max_completion_tokens is not None:
@@ -1151,51 +1152,6 @@ def _convert_to_messages(req: ResponsesRequest) -> list[dict]:
             )
 
     return _coalesce_assistant_turns(messages)
-
-
-def _parse_response_format(rf: dict | None, grammar: dict | None = None) -> dict | None:
-    spec = _parse_response_format_unchecked(rf, grammar)
-    from fastapi import HTTPException
-
-    from yunshu_engine.grammar_constraint import validate_constraint_spec
-
-    try:
-        validate_constraint_spec(spec)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return spec
-
-
-def _parse_response_format_unchecked(
-    rf: dict | None, grammar: dict | None = None
-) -> dict | None:
-    if grammar is not None:
-        gtype = grammar.get("type")
-        if gtype == "json":
-            schema = grammar.get("schema")
-            if schema:
-                return schema
-            return cast(dict, "json_object")
-        return grammar
-    if rf is None:
-        return None
-    rf_type = rf.get("type")
-    if rf_type == "structural_tag":
-        from yunshu_gateway.schemas.structured_outputs import structural_tag_grammar
-
-        return {"type": "cfg", "grammar": structural_tag_grammar(rf)}
-    if rf_type == "json_schema":
-        js = rf.get("json_schema", {})
-        schema = js.get("schema")
-        if not schema:
-            return "json_object"
-        # Same strict semantics as Chat Completions (schemas/strict.py).
-        from yunshu_gateway.schemas.strict import strict_schema
-
-        return strict_schema(schema, js.get("strict"))
-    elif rf_type == "json_object":
-        return "json_object"
-    return None
 
 
 class _DetachedRequest:
@@ -1880,34 +1836,7 @@ async def create_response(req: ResponsesRequest, request: Request):
 
     json_schema = _parse_response_format(req.response_format, req.grammar)
 
-    # Convert logit_bias keys from str to int (API sends string keys,
-    # engine expects int keys for tensor indexing).
-    # SECURITY: validate magnitude + reject NaN/Inf (Pydantic field
-    # has no bounds; matches chat.py:335-342 validator).
-    _logit_bias = req.logit_bias
-    if _logit_bias:
-        import math
-
-        for _bk, _bv in _logit_bias.items():
-            if math.isnan(_bv) or math.isinf(_bv):
-                raise HTTPException(
-                    status_code=400,  # OpenAI uses 400 for invalid params
-                    detail=f"logit_bias[{_bk}] must be finite, got {_bv}",
-                )
-            if _bv < -100 or _bv > 100:
-                raise HTTPException(
-                    status_code=400,  # OpenAI uses 400 for invalid params
-                    detail=f"logit_bias[{_bk}] must be in [-100, 100], got {_bv}",
-                )
-        # Skip non-integer keys instead of crashing int(k) with 500 (a malformed
-        # key is bad input, not a server error). Matches anthropic _convert_logit_bias.
-        _converted = {}
-        for k, v in _logit_bias.items():
-            try:
-                _converted[int(k)] = v
-            except (ValueError, TypeError):
-                logger.warning("Skipping non-integer logit_bias key: %r", k)
-        _logit_bias = _converted or None
+    _logit_bias = _normalized_logit_bias(req)
 
     # Structured tracing
     from yunshu_engine.tracing import get_inference_tracer, get_structured_logger
@@ -2179,6 +2108,9 @@ async def create_response(req: ResponsesRequest, request: Request):
     except Exception:
         _ns_tracker = None
 
+    creq = _parse_responses(
+        req, engine, json_schema=json_schema, logit_bias=_logit_bias
+    )
     # Non-streaming: LoRA is released in the finally block below.
     try:
         # ── n>1 support: generate n responses sequentially ──
@@ -2205,41 +2137,13 @@ async def create_response(req: ResponsesRequest, request: Request):
                 state = await run_with_disconnect_guard(
                     request,
                     engine.generate(
-                        **_native_kw(req),
-                        **_cache_kw(req, engine),
                         prompt=messages,
-                        max_tokens=req.max_output_tokens,
-                        temperature=req.temperature,
-                        top_p=req.top_p,
-                        top_k=req.top_k,
-                        seed=_per_choice_seed(
-                            req.seed, choice_idx
-                        ),  # per-choice (see chat path)
-                        enable_thinking=req.enable_thinking,
-                        thinking_budget=req.thinking_budget,
-                        reasoning_effort=req.reasoning_effort,
-                        repetition_penalty=req.repetition_penalty,
-                        frequency_penalty=req.frequency_penalty,
-                        presence_penalty=req.presence_penalty,
-                        min_tokens=req.min_tokens,
-                        ignore_eos=req.ignore_eos,
-                        suppress_tokens=req.suppress_tokens,
-                        logit_bias=_logit_bias,
-                        min_p=req.min_p,
-                        top_n_sigma=req.top_n_sigma,
-                        json_schema=json_schema,
-                        stop=req.stop,
-                        stop_token_ids=req.stop_token_ids,
-                        spec_decode=req.spec_decode,
-                        xtc_probability=req.xtc_probability,
-                        xtc_threshold=req.xtc_threshold,
-                        priority=req.priority,
-                        logprobs=req.logprobs,
-                        top_logprobs=req.top_logprobs,
-                        logits_processors=req.logits_processors,
-                        cancel_event=_ns_cancel_event,
-                        timeout_seconds=req.timeout,
-                        lora_adapter=loaded_adapter,
+                        **to_engine_kwargs(
+                            creq,
+                            seed=_per_choice_seed(req.seed, choice_idx),
+                            cancel_event=_ns_cancel_event,
+                            lora_adapter=loaded_adapter,
+                        ),
                     ),
                     cancel_event=_ns_cancel_event,
                 )
@@ -2360,6 +2264,7 @@ async def create_response(req: ResponsesRequest, request: Request):
                 if req.n > 1:
                     _reasoning_item["index"] = choice_idx
                 all_output_items.append(_reasoning_item)
+            _require_forced_call(req, tool_calls, finish_reason)
             choice_item = {
                 "type": "message",
                 "id": f"msg-{uuid.uuid4().hex[:24]}",
@@ -2492,23 +2397,11 @@ async def create_response(req: ResponsesRequest, request: Request):
         return JSONResponse(_response_payload)
     except HTTPException:
         raise  # let the disconnect (499) propagate, not become a 500
-    except MemoryError as mem_exc:
-        prompt_body = openai_prompt_too_long(mem_exc)
-        if prompt_body is not None:
-            return JSONResponse(status_code=400, content=prompt_body)
-        return JSONResponse(
-            status_code=507,
-            content={
-                "error": {
-                    "message": "Insufficient GPU memory",
-                    "type": "server_error",
-                    "code": "insufficient_memory",
-                }
-            },
-        )
     except Exception as e:
-        logger.error(f"Responses API generation error: {e}", exc_info=True)
-        return JSONResponse(status_code=500, content=server_error_body())
+        if not isinstance(e, MemoryError):
+            logger.error(f"Responses API generation error: {e}", exc_info=True)
+        status, body = openai_error(e)
+        return JSONResponse(status_code=status, content=body)
     finally:
         _release_lora_adapter(engine, loaded_adapter)
         if _ns_tracker is not None:
@@ -2544,33 +2437,10 @@ async def _stream_response(
     from ..streaming import with_sse_keepalive
     from .chat import _release_lora_adapter
 
-    _logit_bias = req.logit_bias
-    if _logit_bias:
-        # the STREAMING path skipped the finite + [-100,100] validation the
-        # non-stream create_response does, but the engine's logit_bias processor does
-        # NOT guard the bias VALUE — a streaming Responses request with
-        # logit_bias={"50256": NaN}/1e9 made that logit NaN/Inf → softmax all-NaN →
-        # garbage output instead of a clean 422. Same class fixed elsewhere.
-        import math
-
-        for _bk, _bv in _logit_bias.items():
-            if math.isnan(_bv) or math.isinf(_bv):
-                raise HTTPException(
-                    status_code=400,  # OpenAI uses 400 for invalid params
-                    detail=f"logit_bias[{_bk}] must be finite, got {_bv}",
-                )
-            if _bv < -100 or _bv > 100:
-                raise HTTPException(
-                    status_code=400,  # OpenAI uses 400 for invalid params
-                    detail=f"logit_bias[{_bk}] must be in [-100, 100], got {_bv}",
-                )
-        _converted = {}
-        for k, v in _logit_bias.items():
-            try:
-                _converted[int(k)] = v
-            except (ValueError, TypeError):
-                logger.warning("Skipping non-integer logit_bias key: %r", k)
-        _logit_bias = _converted or None
+    _logit_bias = _normalized_logit_bias(req)
+    creq = _parse_responses(
+        req, engine, json_schema=json_schema, logit_bias=_logit_bias
+    )
     prompt_tok = 0
     completion_tok = 0
     reasoning_tok = 0
@@ -2857,39 +2727,10 @@ async def _stream_response(
 
             events = OutputEvents(
                 engine.generate_stream(
-                    **_native_kw(req),
-                    **_cache_kw(req, engine),
                     prompt=messages,
-                    max_tokens=req.max_output_tokens,
-                    temperature=req.temperature,
-                    top_p=req.top_p,
-                    top_k=req.top_k,
-                    seed=req.seed,
-                    enable_thinking=req.enable_thinking,
-                    thinking_budget=req.thinking_budget,
-                    reasoning_effort=req.reasoning_effort,
-                    repetition_penalty=req.repetition_penalty,
-                    frequency_penalty=req.frequency_penalty,
-                    presence_penalty=req.presence_penalty,
-                    min_tokens=req.min_tokens,
-                    ignore_eos=req.ignore_eos,
-                    suppress_tokens=req.suppress_tokens,
-                    logit_bias=_logit_bias,
-                    min_p=req.min_p,
-                    top_n_sigma=req.top_n_sigma,
-                    json_schema=json_schema,
-                    stop=req.stop,
-                    stop_token_ids=req.stop_token_ids,
-                    spec_decode=req.spec_decode,
-                    xtc_probability=req.xtc_probability,
-                    xtc_threshold=req.xtc_threshold,
-                    priority=req.priority,
-                    logprobs=req.logprobs,
-                    top_logprobs=req.top_logprobs,
-                    logits_processors=req.logits_processors,
-                    cancel_event=_cancel_evt,
-                    timeout_seconds=req.timeout,
-                    lora_adapter=loaded_adapter,
+                    **to_engine_kwargs(
+                        creq, cancel_event=_cancel_evt, lora_adapter=loaded_adapter
+                    ),
                 ),
                 tool_streamer=_resp_tool_streamer,
                 count_tokens=(lambda t: len(_tok.encode(t))) if _tok else None,
@@ -2960,6 +2801,7 @@ async def _stream_response(
                     clean_text = _clean
                     tool_calls = _enforce_tool_choice(req, tool_calls)
 
+            _require_forced_call(req, tool_calls, last_finish_reason)
             # A call with no text before it carries no message item (OpenAI's own shape); every
             # other response, an all-reasoning one included, keeps its (possibly empty) message.
             _drop_msg = (

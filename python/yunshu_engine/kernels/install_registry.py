@@ -83,14 +83,48 @@ def active() -> list[str]:
 
 
 def restore_all() -> list[str]:
-    """Undo every installed patch, newest first. Returns the names restored."""
+    """Undo every installed patch, newest first, record by record: patches of different modules
+    interleave (A installs, B wraps A, A installs again), so undoing a whole module at a time would
+    put a base back under a wrapper that was installed later. Entries without a PatchSet are
+    uninstalled at their own place in that order. A failing step is logged and the rest still run;
+    the failures are raised together at the end. Returns the names restored."""
+    pending = [e for e in _ENTRIES.values() if _is_active(e)]
+    failures: list[str] = []
     done: list[str] = []
-    for name in reversed(active()):
-        e = _ENTRIES[name]
-        e.uninstall()
-        done.append(name)
+
+    def attempt(label: str, fn: Callable[[], None]) -> None:
+        try:
+            fn()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("restoring %s failed", label, exc_info=True)
+            failures.append(f"{label}: {exc!r}")
+
+    while True:
+        with_records = [e for e in pending if e.patches is not None and len(e.patches)]
+        bare = [e for e in pending if e.patches is None]
+        best_record = max(
+            with_records, key=lambda e: e.patches.newest_seq(), default=None
+        )
+        best_bare = max(bare, key=lambda e: e.touched, default=None)
+        if best_record is None and best_bare is None:
+            break
+        if best_bare is not None and (
+            best_record is None or best_bare.touched > best_record.patches.newest_seq()
+        ):
+            attempt(best_bare.name, best_bare.uninstall)
+            done.append(best_bare.name)
+            pending.remove(best_bare)
+        else:
+            attempt(best_record.name, best_record.patches.restore_newest)
+            if best_record.name not in done:
+                done.append(best_record.name)
+    # the module-level uninstalls clear their installed flags (the records are already undone)
+    for e in reversed(sorted((e for e in pending if e.patches is not None), key=_seq)):
+        attempt(e.name, e.uninstall)
     if done:
         logger.info("restored upstream patches: %s", ", ".join(done))
+    if failures:
+        raise RuntimeError("restore_all: " + "; ".join(failures))
     return done
 
 

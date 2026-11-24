@@ -84,6 +84,7 @@ Everything Yunshu serves, grouped. Each row links to the guide with an example a
 | [OpenAI API](docs/guides/API_SURFACE.md) | Chat, Completions, Responses (HTTP and WebSocket), Embeddings, Models, Files, Batches, Conversations |
 | [Anthropic API](docs/guides/API_SURFACE.md) | Messages, count_tokens, batches, thinking, tools, cache_control, documents and citations |
 | [Ollama API](docs/guides/API_SURFACE.md) | /api/chat, /api/generate and native model management (pull, copy, delete, show) |
+| [Gemini API](docs/guides/API_SURFACE.md) | generateContent, streamGenerateContent (SSE), countTokens, models; works with the `google-genai` SDK |
 | [Responses extras](docs/guides/API_SURFACE.md) | client-executed computer tool, conversations, compaction, previous_response_id |
 | [Stored chat completions](docs/guides/API_SURFACE.md) | store: true, then list, retrieve, update, delete and list messages |
 | [Evals](docs/guides/EVALS.md) | OpenAI Evals API with string-check, similarity and local model graders |
@@ -329,6 +330,7 @@ instead of being silently ignored.
 | OpenAI | `/v1/chat/completions`, `/v1/completions`, `/v1/responses` (HTTP and WebSocket), `/v1/embeddings`, `/v1/models`, `/v1/audio/*`, `/v1/images/*`, `/v1/realtime`, `/v1/files`, `/v1/batches` |
 | Anthropic | `/v1/messages` (thinking, tools, `cache_control`, server tools `web_search` / `web_fetch`, `mcp_servers`), `/v1/messages/count_tokens`, `/v1/messages/batches`, Files |
 | Ollama | `/api/chat`, `/api/generate` and the model routes |
+| Gemini | `/v1beta/models/{model}:generateContent`, `:streamGenerateContent`, `:countTokens`, `/v1beta/models` |
 | Yunshu extensions | live request phases (`/v1/requests`), cancel by request id, warmup, deadlines, queue headers, prefill progress in streams, `/v1/yunshu/status` |
 
 Parameters covered on chat: `tools` / `tool_choice` / `parallel_tool_calls`, `response_format`

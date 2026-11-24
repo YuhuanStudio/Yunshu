@@ -1,0 +1,167 @@
+"""One classification of a failure; each protocol owns only its envelope table.
+
+``classify(exc)`` answers what went wrong (an HTTP status, a message, a retry hint); the encoders
+turn that into their dialect (``google_error`` here; the OpenAI / Anthropic / Ollama envelopes
+read the same answer).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class ErrorInfo:
+    status: int
+    message: str
+    retryable: bool = False
+    # what went wrong, for the envelope tables: prompt_too_long | memory_limit | oom | engine |
+    # internal | other (an HTTPException / validation: the status and message speak for themselves)
+    kind: str = "other"
+    # the memory gate's numbers for a prompt that does not fit
+    prompt_tokens: int = 0
+    fits_tokens: int = 0
+
+
+def _detail_text(detail: object) -> str:
+    if isinstance(detail, dict):
+        err = detail.get("error", detail)
+        if isinstance(err, dict):
+            return str(err.get("message") or err)
+        return str(err)
+    return str(detail)
+
+
+def classify(exc: BaseException) -> ErrorInfo:
+    """The status and message a client should see for ``exc``."""
+    from fastapi import HTTPException
+
+    from yunshu_engine.memory_admission import MemoryAdmissionError, PromptTooLongError
+
+    from ..error_envelope import EngineStreamError
+
+    if isinstance(exc, HTTPException):
+        return ErrorInfo(
+            exc.status_code, _detail_text(exc.detail), exc.status_code in (429, 503)
+        )
+    if isinstance(exc, PromptTooLongError):
+        return ErrorInfo(
+            400,
+            f"prompt is too long: {exc.prompt_tokens} tokens > {exc.fits_tokens} maximum",
+            kind="prompt_too_long",
+            prompt_tokens=exc.prompt_tokens,
+            fits_tokens=exc.fits_tokens,
+        )
+    if isinstance(exc, MemoryAdmissionError):
+        return ErrorInfo(
+            507, f"Request refused, it cannot fit in memory: {exc}", kind="memory_limit"
+        )
+    if isinstance(exc, MemoryError):
+        return ErrorInfo(507, "Out of GPU memory", kind="oom")
+    if isinstance(exc, TimeoutError):
+        return ErrorInfo(504, "The request timed out", True)
+    if isinstance(exc, EngineStreamError):
+        return ErrorInfo(500, str(exc) or "generation failed", kind="engine")
+    if isinstance(exc, ValueError):
+        return ErrorInfo(400, str(exc))
+    return ErrorInfo(500, "Internal server error", kind="internal")
+
+
+# HTTP status -> google.rpc.Code name, as the Gemini API reports it in ``error.status``
+GOOGLE_STATUS = {
+    400: "INVALID_ARGUMENT",
+    401: "UNAUTHENTICATED",
+    403: "PERMISSION_DENIED",
+    404: "NOT_FOUND",
+    409: "ABORTED",
+    413: "INVALID_ARGUMENT",
+    429: "RESOURCE_EXHAUSTED",
+    499: "CANCELLED",
+    500: "INTERNAL",
+    501: "UNIMPLEMENTED",
+    503: "UNAVAILABLE",
+    504: "DEADLINE_EXCEEDED",
+    507: "RESOURCE_EXHAUSTED",
+}
+
+
+def google_error(info: ErrorInfo) -> dict:
+    """The Gemini API error body."""
+    status = GOOGLE_STATUS.get(info.status) or (
+        "INTERNAL" if info.status >= 500 else "INVALID_ARGUMENT"
+    )
+    return {"error": {"code": info.status, "message": info.message, "status": status}}
+
+
+# ── OpenAI (chat, completions, Responses) ───────────────────────────────────
+
+
+def openai_error(exc: BaseException) -> tuple[int, dict]:
+    """``(status, body)`` of the OpenAI error envelope for ``exc``. A prompt that does not fit is
+    the spec's ``context_length_exceeded`` (the memory gate's numbers stay under ``yunshu``); a
+    memory refusal is a ``memory_error`` with its code; the engine's own message is shown only
+    for an engine failure that already carries one, anything else is a generic 500."""
+    from ..error_envelope import server_error_body
+    from ..memory_refusal import openai_prompt_too_long
+
+    info = classify(exc)
+    if info.kind == "prompt_too_long":
+        body = openai_prompt_too_long(exc)
+        assert body is not None
+        return 400, body
+    if info.kind in ("memory_limit", "oom"):
+        code = "memory_limit" if info.kind == "memory_limit" else "oom"
+        return 507, {
+            "error": {"message": info.message, "type": "memory_error", "code": code}
+        }
+    if info.kind == "engine":
+        return 500, server_error_body(info.message)
+    if info.kind == "internal":
+        return 500, server_error_body()
+    if info.status >= 500:
+        return info.status, server_error_body(info.message)
+    return info.status, {
+        "error": {"message": info.message, "type": "invalid_request_error"}
+    }
+
+
+def openai_error_sse(exc: BaseException) -> bytes:
+    """The same envelope as a terminal ``data:`` event of an OpenAI stream."""
+    import json
+
+    return f"data: {json.dumps(openai_error(exc)[1])}\n\n".encode()
+
+
+# ── Anthropic ───────────────────────────────────────────────────────────────
+
+
+def anthropic_error(exc: BaseException) -> tuple[int, dict]:
+    """``(status, body)`` of the Anthropic error envelope for ``exc``."""
+    from ..memory_refusal import anthropic_prompt_too_long
+
+    info = classify(exc)
+    if info.kind == "prompt_too_long":
+        body = anthropic_prompt_too_long(exc)
+        assert body is not None
+        return 400, body
+    if info.kind in ("memory_limit", "oom"):
+        return 507, {
+            "type": "error",
+            "error": {"type": "overloaded_error", "message": "Insufficient GPU memory"},
+        }
+    return 500, {
+        "type": "error",
+        "error": {"type": "api_error", "message": "Internal server error"},
+    }
+
+
+# ── Ollama ──────────────────────────────────────────────────────────────────
+
+
+def ollama_error(exc: BaseException) -> tuple[int, str]:
+    """``(status, message)`` for Ollama's ``{"error": message}``."""
+    info = classify(exc)
+    if info.kind == "prompt_too_long":
+        status, body = openai_error(exc)
+        return status, body["error"]["message"]
+    return info.status, info.message

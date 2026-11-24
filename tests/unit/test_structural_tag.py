@@ -167,9 +167,9 @@ def test_special_trigger_and_schema_marker_const():
 
 
 def test_responses_structural_tag_maps_to_same_cfg():
-    from yunshu_gateway.routers.responses import (
-        ResponsesRequest,
-        _parse_response_format_unchecked,
+    from yunshu_gateway.routers.responses import ResponsesRequest
+    from yunshu_gateway.wire.request import (
+        parse_response_format_unchecked as _parse_response_format_unchecked,
     )
 
     req = ResponsesRequest(model="test", input="hi", response_format=SPEC)

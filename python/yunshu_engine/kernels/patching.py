@@ -32,6 +32,8 @@ class PatchSet:
 
     def __init__(self) -> None:
         self._saved: list[tuple[Any, str, Any]] = []
+        # id(record) -> global install sequence (tests append bare records to _saved)
+        self._seqs: dict[int, int] = {}
         self.last_seq = 0  # global order of the latest setattr (install_registry restores newest first)
 
     next_seq = staticmethod(_next_seq)
@@ -43,11 +45,13 @@ class PatchSet:
         ) and hasattr(obj, "__dict__")
 
     def _prune(self) -> None:
-        self._saved = [
-            r
-            for r in self._saved
-            if not (isinstance(r[0], weakref.ref) and r[0]() is None)
-        ]
+        alive = []
+        for r in self._saved:
+            if isinstance(r[0], weakref.ref) and r[0]() is None:
+                self._seqs.pop(id(r), None)
+            else:
+                alive.append(r)
+        self._saved = alive
 
     def setattr(self, obj: Any, name: str, value: Any) -> None:
         self._prune()
@@ -67,23 +71,42 @@ class PatchSet:
                 token = object()
                 stash[token] = old
                 old = token
-        self._saved.append((target, name, old))
+        rec = (target, name, old)
+        self._saved.append(rec)
         self.last_seq = _next_seq()
+        self._seqs[id(rec)] = self.last_seq
         setattr(obj, name, value)  # noqa: B010
+
+    def newest_seq(self) -> int:
+        """Install sequence of the newest record still held (0 when none)."""
+        return self._seqs.get(id(self._saved[-1]), self.last_seq) if self._saved else 0
+
+    def _pop(self) -> tuple[Any, str, Any]:
+        rec = self._saved.pop()
+        self._seqs.pop(id(rec), None)
+        return rec
+
+    def restore_newest(self) -> None:
+        """Undo only the newest record (the registry interleaves records of several sets)."""
+        if self._saved:
+            self._undo(*self._pop())
 
     def restore(self) -> None:
         while self._saved:
-            obj, name, old = self._saved.pop()
-            if isinstance(obj, weakref.ref):
-                obj = obj()
-                if obj is None:
-                    continue
-                old = obj.__dict__.get(_STASH, {}).pop(old, _MISSING)
-            if old is _MISSING:
-                if hasattr(obj, name):
-                    delattr(obj, name)
-            else:
-                setattr(obj, name, old)  # noqa: B010
+            self._undo(*self._pop())
+
+    @staticmethod
+    def _undo(obj: Any, name: str, old: Any) -> None:
+        if isinstance(obj, weakref.ref):
+            obj = obj()
+            if obj is None:
+                return
+            old = obj.__dict__.get(_STASH, {}).pop(old, _MISSING)
+        if old is _MISSING:
+            if hasattr(obj, name):
+                delattr(obj, name)
+        else:
+            setattr(obj, name, old)  # noqa: B010
 
     def __len__(self) -> int:
         return len(self._saved)

@@ -1,0 +1,642 @@
+{
+ "empty": [
+  {
+   "event_id": "evt_ID",
+   "response": {
+    "id": "resp_ID",
+    "modalities": [
+     "text"
+    ],
+    "object": "realtime.response",
+    "status": "in_progress"
+   },
+   "type": "response.created"
+  },
+  {
+   "event_id": "evt_ID",
+   "rate_limits": [
+    {
+     "limit": 2147483647,
+     "name": "requests",
+     "remaining": 2147483647,
+     "reset_seconds": 0.0
+    },
+    {
+     "limit": 2147483647,
+     "name": "tokens",
+     "remaining": 2147483647,
+     "reset_seconds": 0.0
+    }
+   ],
+   "type": "rate_limits.updated"
+  },
+  {
+   "event_id": "evt_ID",
+   "item": {
+    "content": [],
+    "id": "item_ID",
+    "role": "assistant",
+    "status": "in_progress",
+    "type": "message"
+   },
+   "output_index": 0,
+   "response_id": "resp_ID",
+   "type": "response.output_item.added"
+  },
+  {
+   "content_index": 0,
+   "event_id": "evt_ID",
+   "item_id": "item_ID",
+   "output_index": 0,
+   "part": {
+    "text": "",
+    "type": "text"
+   },
+   "response_id": "resp_ID",
+   "type": "response.content_part.added"
+  },
+  {
+   "content_index": 0,
+   "event_id": "evt_ID",
+   "item_id": "item_ID",
+   "output_index": 0,
+   "response_id": "resp_ID",
+   "text": "",
+   "type": "response.text.done"
+  },
+  {
+   "content_index": 0,
+   "event_id": "evt_ID",
+   "item_id": "item_ID",
+   "output_index": 0,
+   "part": {
+    "text": "",
+    "type": "text"
+   },
+   "response_id": "resp_ID",
+   "type": "response.content_part.done"
+  },
+  {
+   "event_id": "evt_ID",
+   "item": {
+    "content": [
+     {
+      "text": "",
+      "type": "text"
+     }
+    ],
+    "id": "item_ID",
+    "role": "assistant",
+    "status": "completed",
+    "type": "message"
+   },
+   "type": "conversation.item.created"
+  },
+  {
+   "event_id": "evt_ID",
+   "item": {
+    "content": [
+     {
+      "text": "",
+      "type": "text"
+     }
+    ],
+    "id": "item_ID",
+    "role": "assistant",
+    "status": "completed",
+    "type": "message"
+   },
+   "output_index": 0,
+   "response_id": "resp_ID",
+   "type": "response.output_item.done"
+  },
+  {
+   "event_id": "evt_ID",
+   "response": {
+    "id": "resp_ID",
+    "object": "realtime.response",
+    "output": [
+     {
+      "content": [
+       {
+        "text": "",
+        "type": "text"
+       }
+      ],
+      "id": "item_ID",
+      "role": "assistant",
+      "status": "completed",
+      "type": "message"
+     }
+    ],
+    "status": "completed",
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 0,
+     "total_tokens": 4
+    }
+   },
+   "type": "response.done"
+  }
+ ],
+ "error": [
+  {
+   "event_id": "evt_ID",
+   "response": {
+    "id": "resp_ID",
+    "modalities": [
+     "text"
+    ],
+    "object": "realtime.response",
+    "status": "in_progress"
+   },
+   "type": "response.created"
+  },
+  {
+   "event_id": "evt_ID",
+   "rate_limits": [
+    {
+     "limit": 2147483647,
+     "name": "requests",
+     "remaining": 2147483647,
+     "reset_seconds": 0.0
+    },
+    {
+     "limit": 2147483647,
+     "name": "tokens",
+     "remaining": 2147483647,
+     "reset_seconds": 0.0
+    }
+   ],
+   "type": "rate_limits.updated"
+  },
+  {
+   "event_id": "evt_ID",
+   "item": {
+    "content": [],
+    "id": "item_ID",
+    "role": "assistant",
+    "status": "in_progress",
+    "type": "message"
+   },
+   "output_index": 0,
+   "response_id": "resp_ID",
+   "type": "response.output_item.added"
+  },
+  {
+   "content_index": 0,
+   "event_id": "evt_ID",
+   "item_id": "item_ID",
+   "output_index": 0,
+   "part": {
+    "text": "",
+    "type": "text"
+   },
+   "response_id": "resp_ID",
+   "type": "response.content_part.added"
+  },
+  {
+   "content_index": 0,
+   "delta": "par",
+   "event_id": "evt_ID",
+   "item_id": "item_ID",
+   "output_index": 0,
+   "response_id": "resp_ID",
+   "type": "response.text.delta"
+  },
+  {
+   "error": {
+    "message": "boom",
+    "type": "server_error"
+   },
+   "event_id": "evt_ID",
+   "type": "error"
+  },
+  {
+   "content_index": 0,
+   "event_id": "evt_ID",
+   "item_id": "item_ID",
+   "output_index": 0,
+   "part": {
+    "text": "",
+    "type": "text"
+   },
+   "response_id": "resp_ID",
+   "type": "response.content_part.done"
+  },
+  {
+   "event_id": "evt_ID",
+   "item": {
+    "content": [
+     {
+      "text": "",
+      "type": "text"
+     }
+    ],
+    "id": "item_ID",
+    "role": "assistant",
+    "status": "incomplete",
+    "type": "message"
+   },
+   "output_index": 0,
+   "response_id": "resp_ID",
+   "type": "response.output_item.done"
+  },
+  {
+   "event_id": "evt_ID",
+   "response": {
+    "error": "Generation failed",
+    "id": "resp_ID",
+    "object": "realtime.response",
+    "status": "failed",
+    "status_details": {
+     "error": {
+      "code": "generation_failed",
+      "type": "server_error"
+     },
+     "type": "failed"
+    }
+   },
+   "type": "response.done"
+  }
+ ],
+ "text": [
+  {
+   "event_id": "evt_ID",
+   "response": {
+    "id": "resp_ID",
+    "modalities": [
+     "text"
+    ],
+    "object": "realtime.response",
+    "status": "in_progress"
+   },
+   "type": "response.created"
+  },
+  {
+   "event_id": "evt_ID",
+   "rate_limits": [
+    {
+     "limit": 2147483647,
+     "name": "requests",
+     "remaining": 2147483647,
+     "reset_seconds": 0.0
+    },
+    {
+     "limit": 2147483647,
+     "name": "tokens",
+     "remaining": 2147483647,
+     "reset_seconds": 0.0
+    }
+   ],
+   "type": "rate_limits.updated"
+  },
+  {
+   "event_id": "evt_ID",
+   "item": {
+    "content": [],
+    "id": "item_ID",
+    "role": "assistant",
+    "status": "in_progress",
+    "type": "message"
+   },
+   "output_index": 0,
+   "response_id": "resp_ID",
+   "type": "response.output_item.added"
+  },
+  {
+   "content_index": 0,
+   "event_id": "evt_ID",
+   "item_id": "item_ID",
+   "output_index": 0,
+   "part": {
+    "text": "",
+    "type": "text"
+   },
+   "response_id": "resp_ID",
+   "type": "response.content_part.added"
+  },
+  {
+   "content_index": 0,
+   "delta": "Hello",
+   "event_id": "evt_ID",
+   "item_id": "item_ID",
+   "output_index": 0,
+   "response_id": "resp_ID",
+   "type": "response.text.delta"
+  },
+  {
+   "content_index": 0,
+   "delta": " there",
+   "event_id": "evt_ID",
+   "item_id": "item_ID",
+   "output_index": 0,
+   "response_id": "resp_ID",
+   "type": "response.text.delta"
+  },
+  {
+   "content_index": 0,
+   "event_id": "evt_ID",
+   "item_id": "item_ID",
+   "output_index": 0,
+   "response_id": "resp_ID",
+   "text": "Hello there",
+   "type": "response.text.done"
+  },
+  {
+   "content_index": 0,
+   "event_id": "evt_ID",
+   "item_id": "item_ID",
+   "output_index": 0,
+   "part": {
+    "text": "Hello there",
+    "type": "text"
+   },
+   "response_id": "resp_ID",
+   "type": "response.content_part.done"
+  },
+  {
+   "event_id": "evt_ID",
+   "item": {
+    "content": [
+     {
+      "text": "Hello there",
+      "type": "text"
+     }
+    ],
+    "id": "item_ID",
+    "role": "assistant",
+    "status": "completed",
+    "type": "message"
+   },
+   "type": "conversation.item.created"
+  },
+  {
+   "event_id": "evt_ID",
+   "item": {
+    "content": [
+     {
+      "text": "Hello there",
+      "type": "text"
+     }
+    ],
+    "id": "item_ID",
+    "role": "assistant",
+    "status": "completed",
+    "type": "message"
+   },
+   "output_index": 0,
+   "response_id": "resp_ID",
+   "type": "response.output_item.done"
+  },
+  {
+   "event_id": "evt_ID",
+   "response": {
+    "id": "resp_ID",
+    "object": "realtime.response",
+    "output": [
+     {
+      "content": [
+       {
+        "text": "Hello there",
+        "type": "text"
+       }
+      ],
+      "id": "item_ID",
+      "role": "assistant",
+      "status": "completed",
+      "type": "message"
+     }
+    ],
+    "status": "completed",
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 2,
+     "total_tokens": 6
+    }
+   },
+   "type": "response.done"
+  }
+ ],
+ "tool_call": [
+  {
+   "event_id": "evt_ID",
+   "response": {
+    "id": "resp_ID",
+    "modalities": [
+     "text"
+    ],
+    "object": "realtime.response",
+    "status": "in_progress"
+   },
+   "type": "response.created"
+  },
+  {
+   "event_id": "evt_ID",
+   "rate_limits": [
+    {
+     "limit": 2147483647,
+     "name": "requests",
+     "remaining": 2147483647,
+     "reset_seconds": 0.0
+    },
+    {
+     "limit": 2147483647,
+     "name": "tokens",
+     "remaining": 2147483647,
+     "reset_seconds": 0.0
+    }
+   ],
+   "type": "rate_limits.updated"
+  },
+  {
+   "event_id": "evt_ID",
+   "item": {
+    "content": [],
+    "id": "item_ID",
+    "role": "assistant",
+    "status": "in_progress",
+    "type": "message"
+   },
+   "output_index": 0,
+   "response_id": "resp_ID",
+   "type": "response.output_item.added"
+  },
+  {
+   "content_index": 0,
+   "event_id": "evt_ID",
+   "item_id": "item_ID",
+   "output_index": 0,
+   "part": {
+    "text": "",
+    "type": "text"
+   },
+   "response_id": "resp_ID",
+   "type": "response.content_part.added"
+  },
+  {
+   "content_index": 0,
+   "delta": "<tool_call>{\"name\": \"get_weather\", \"arguments\": {\"city\": \"Paris\"}}</tool_call>",
+   "event_id": "evt_ID",
+   "item_id": "item_ID",
+   "output_index": 0,
+   "response_id": "resp_ID",
+   "type": "response.text.delta"
+  },
+  {
+   "content_index": 0,
+   "event_id": "evt_ID",
+   "item_id": "item_ID",
+   "output_index": 0,
+   "response_id": "resp_ID",
+   "text": "<tool_call>{\"name\": \"get_weather\", \"arguments\": {\"city\": \"Paris\"}}</tool_call>",
+   "type": "response.text.done"
+  },
+  {
+   "content_index": 0,
+   "event_id": "evt_ID",
+   "item_id": "item_ID",
+   "output_index": 0,
+   "part": {
+    "text": "<tool_call>{\"name\": \"get_weather\", \"arguments\": {\"city\": \"Paris\"}}</tool_call>",
+    "type": "text"
+   },
+   "response_id": "resp_ID",
+   "type": "response.content_part.done"
+  },
+  {
+   "event_id": "evt_ID",
+   "item": {
+    "content": [
+     {
+      "text": "",
+      "type": "text"
+     },
+     {
+      "arguments": "{\"city\": \"Paris\"}",
+      "name": "get_weather",
+      "type": "function_call"
+     }
+    ],
+    "id": "item_ID",
+    "role": "assistant",
+    "status": "completed",
+    "type": "message"
+   },
+   "type": "conversation.item.created"
+  },
+  {
+   "event_id": "evt_ID",
+   "item": {
+    "content": [
+     {
+      "text": "",
+      "type": "text"
+     },
+     {
+      "arguments": "{\"city\": \"Paris\"}",
+      "name": "get_weather",
+      "type": "function_call"
+     }
+    ],
+    "id": "item_ID",
+    "role": "assistant",
+    "status": "completed",
+    "type": "message"
+   },
+   "output_index": 0,
+   "response_id": "resp_ID",
+   "type": "response.output_item.done"
+  },
+  {
+   "event_id": "evt_ID",
+   "item": {
+    "arguments": "",
+    "call_id": "call_ID",
+    "id": "item_ID",
+    "name": "get_weather",
+    "object": "realtime.item",
+    "status": "in_progress",
+    "type": "function_call"
+   },
+   "output_index": 1,
+   "response_id": "resp_ID",
+   "type": "response.output_item.added"
+  },
+  {
+   "call_id": "call_ID",
+   "delta": "{\"city\": \"Paris\"}",
+   "event_id": "evt_ID",
+   "item_id": "item_ID",
+   "name": "get_weather",
+   "output_index": 1,
+   "response_id": "resp_ID",
+   "type": "response.function_call_arguments.delta"
+  },
+  {
+   "arguments": "{\"city\": \"Paris\"}",
+   "call_id": "call_ID",
+   "event_id": "evt_ID",
+   "item_id": "item_ID",
+   "name": "get_weather",
+   "output_index": 1,
+   "response_id": "resp_ID",
+   "type": "response.function_call_arguments.done"
+  },
+  {
+   "event_id": "evt_ID",
+   "item": {
+    "arguments": "{\"city\": \"Paris\"}",
+    "call_id": "call_ID",
+    "id": "item_ID",
+    "name": "get_weather",
+    "status": "completed",
+    "type": "function_call"
+   },
+   "output_index": 1,
+   "response_id": "resp_ID",
+   "type": "response.output_item.done"
+  },
+  {
+   "event_id": "evt_ID",
+   "response": {
+    "id": "resp_ID",
+    "object": "realtime.response",
+    "output": [
+     {
+      "content": [
+       {
+        "text": "",
+        "type": "text"
+       },
+       {
+        "arguments": "{\"city\": \"Paris\"}",
+        "name": "get_weather",
+        "type": "function_call"
+       }
+      ],
+      "id": "item_ID",
+      "role": "assistant",
+      "status": "completed",
+      "type": "message"
+     },
+     {
+      "arguments": "{\"city\": \"Paris\"}",
+      "call_id": "call_ID",
+      "id": "item_ID",
+      "name": "get_weather",
+      "status": "completed",
+      "type": "function_call"
+     }
+    ],
+    "status": "completed",
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 9,
+     "total_tokens": 13
+    }
+   },
+   "type": "response.done"
+  }
+ ]
+}

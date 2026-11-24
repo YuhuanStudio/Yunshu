@@ -8,15 +8,40 @@ import pytest
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
-from yunshu_gateway.routers import chat, responses
+from yunshu_gateway.routers import responses
 
 
 def test_schema_stream_text_is_not_truncated():
-    big = "x" * (chat._MAX_STREAMING_TEXT_BUFFER + 10)
-    assert chat._append_streamed_text("", big, keep_all=True) == big
-    assert (
-        len(chat._append_streamed_text("", big, keep_all=False)) == chat._TRUNCATE_KEEP
-    )
+    """One buffer cap, in the pipeline: past 1 MB the text keeps its tail, unless the whole text
+    is needed for final json_schema validation."""
+    from types import SimpleNamespace
+
+    from yunshu_gateway.wire.events import MAX_TEXT_BUFFER, TRUNCATE_KEEP
+    from yunshu_gateway.wire.pipeline import OutputEvents
+
+    big = "x" * (MAX_TEXT_BUFFER + 10)
+
+    async def stream():
+        yield SimpleNamespace(
+            token_text=big,
+            finish_reason="stop",
+            prompt_tokens=1,
+            completion_tokens=1,
+            reasoning_tokens=0,
+            cached_tokens=0,
+            current_state=None,
+            error=None,
+            logprobs=None,
+        )
+
+    async def drain(keep_all):
+        ev = OutputEvents(stream(), keep_all_text=keep_all)
+        async for _ in ev:
+            pass
+        return ev.state.text
+
+    assert asyncio.run(drain(True)) == big
+    assert len(asyncio.run(drain(False))) == TRUNCATE_KEEP
 
 
 def test_live_bg_stream_not_evicted():

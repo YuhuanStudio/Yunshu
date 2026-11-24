@@ -1,7 +1,6 @@
 """Byte golden of the Ollama /api/chat and /api/generate NDJSON, driven by the recorded chat SSE.
 
-The upstream is the chat router's own recorded stream (fixtures/stream_golden.json, chat/*), served through a mock
-loopback transport, so this pins what Ollama clients see for every chat scenario. Timestamps and timings are
+The upstream is the chat router's own recorded stream (fixtures/stream_golden.json, chat/*), served in-process, so this pins what Ollama clients see for every chat scenario. Timestamps and timings are
 normalised. Regenerate only on an intended wire change: YUNSHU_REGEN_STREAM_GOLDEN=1.
 """
 
@@ -13,7 +12,6 @@ import os
 import re
 from pathlib import Path
 
-import httpx
 import pytest
 
 FIX = Path(__file__).parent.parent / "fixtures"
@@ -39,29 +37,25 @@ class _Request:
         request_id = None
 
 
-def _upstream(frames: list[str]) -> httpx.AsyncClient:
+def _chat_route(frames: list[str]):
+    """The chat route's recorded stream, as create_chat_completion answers a stream request."""
+    from fastapi.responses import StreamingResponse
+
     body = "".join(f for f in frames if f.startswith("data:") or f.startswith("event:"))
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        if json.loads(request.content).get("stream"):
-            return httpx.Response(
-                200,
-                content=body.encode(),
-                headers={"content-type": "text/event-stream"},
-            )
-        return httpx.Response(500, text="no non-stream golden")
+    async def create_chat_completion(chat_req, request):
+        assert chat_req.stream
+        return StreamingResponse(iter([body]), media_type="text/event-stream")
 
-    return httpx.AsyncClient(
-        base_url="http://up", transport=httpx.MockTransport(handler)
-    )
+    return create_chat_completion
 
 
-def _run(scenario: str, generate: bool) -> list[str]:
+def _run(scenario: str, generate: bool, monkeypatch) -> list[str]:
     from yunshu_gateway.routers import ollama
 
     frames = CHAT[f"chat/{scenario}"]
-    ollama._client = lambda request: _upstream(frames)  # type: ignore[assignment]
-    ollama._native_model_id = lambda m: m  # type: ignore[assignment]
+    monkeypatch.setattr(ollama, "create_chat_completion", _chat_route(frames))
+    monkeypatch.setattr(ollama, "_native_model_id", lambda m: m)
     body = {"model": "m", "stream": True}
     body.update(
         {"prompt": "q"}
@@ -86,8 +80,8 @@ def _run(scenario: str, generate: bool) -> list[str]:
 
 @pytest.mark.parametrize("generate", [False, True], ids=["chat", "generate"])
 @pytest.mark.parametrize("scenario", SCENARIOS)
-def test_ollama_ndjson_equals_golden(scenario, generate):
-    got = _run(scenario, generate)
+def test_ollama_ndjson_equals_golden(scenario, generate, monkeypatch):
+    got = _run(scenario, generate, monkeypatch)
     key = f"{'generate' if generate else 'chat'}/{scenario}"
     gold = json.loads(GOLDEN.read_text()) if GOLDEN.exists() else {}
     if os.environ.get("YUNSHU_REGEN_STREAM_GOLDEN"):

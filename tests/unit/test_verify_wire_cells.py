@@ -21,6 +21,7 @@ SERVER_CELLS = [c for c in load_cells() if "server" in c.target]
 # A whitespace tokenizer and no chat template cannot answer these; a model session does.
 MODEL_ONLY = {
     "tokenizer_wire",
+    "gemini_wire",  # countTokens renders the real chat template (generate / stream / error legs: tests/unit/test_gemini_api.py)
     "responses_input_tokens",
     # model behaviour: needs real template/tokenizer/reasoning, judged by a model session (executors: test_verify_behaviour.py)
     "vision_colour",

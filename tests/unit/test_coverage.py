@@ -513,39 +513,39 @@ class TestParameterForwardingCompleteness:
 
 
 class TestAnthropicLogitBiasConversion:
-    """Test _convert_logit_bias in Anthropic router."""
+    """normalize_logit_bias (shared by every protocol)."""
 
     def test_none_logit_bias(self):
-        from yunshu_gateway.routers.anthropic import _convert_logit_bias
+        from yunshu_gateway.wire.request import normalize_logit_bias
 
         req = MagicMock()
         req.logit_bias = None
-        assert _convert_logit_bias(req) is None
+        assert normalize_logit_bias(req.logit_bias) is None
 
     def test_string_keys_converted_to_int(self):
-        from yunshu_gateway.routers.anthropic import _convert_logit_bias
+        from yunshu_gateway.wire.request import normalize_logit_bias
 
         req = MagicMock()
         req.logit_bias = {"100": 5.0, "200": -1.0}
-        result = _convert_logit_bias(req)
+        result = normalize_logit_bias(req.logit_bias)
         assert result == {100: 5.0, 200: -1.0}
 
     def test_invalid_keys_skipped(self):
-        from yunshu_gateway.routers.anthropic import _convert_logit_bias
+        from yunshu_gateway.wire.request import normalize_logit_bias
 
         req = MagicMock()
         req.logit_bias = {"100": 5.0, "abc": -1.0, "200": 3.0}
-        result = _convert_logit_bias(req)
+        result = normalize_logit_bias(req.logit_bias)
         assert 100 in result
         assert 200 in result
         assert "abc" not in result
 
     def test_empty_logit_bias(self):
-        from yunshu_gateway.routers.anthropic import _convert_logit_bias
+        from yunshu_gateway.wire.request import normalize_logit_bias
 
         req = MagicMock()
         req.logit_bias = {}
-        assert _convert_logit_bias(req) is None
+        assert normalize_logit_bias(req.logit_bias) is None
 
 
 # ── 10. Response format parsing ──
@@ -629,7 +629,7 @@ class TestResponseFormatParsing:
         assert _parse_response_format(None) is None
 
     def test_anthropic_resolve_json_schema_direct(self):
-        from yunshu_gateway.routers.anthropic import _resolve_json_schema
+        from yunshu_gateway.wire.parsers.anthropic import resolve_json_schema
 
         req = MagicMock()
         req._forced_tool_grammar = None  # tool_choice="any"/"tool" not set
@@ -637,10 +637,10 @@ class TestResponseFormatParsing:
         req.json_schema = {"type": "object"}
         req.grammar = None
         req.response_format = None
-        assert _resolve_json_schema(req) == {"type": "object"}
+        assert resolve_json_schema(req) == {"type": "object"}
 
     def test_anthropic_resolve_json_schema_from_response_format(self):
-        from yunshu_gateway.routers.anthropic import _resolve_json_schema
+        from yunshu_gateway.wire.parsers.anthropic import resolve_json_schema
 
         req = MagicMock()
         req._forced_tool_grammar = None
@@ -648,10 +648,10 @@ class TestResponseFormatParsing:
         req.json_schema = None
         req.grammar = None
         req.response_format = {"type": "json_object"}
-        assert _resolve_json_schema(req) == "json_object"
+        assert resolve_json_schema(req) == "json_object"
 
     def test_anthropic_resolve_none(self):
-        from yunshu_gateway.routers.anthropic import _resolve_json_schema
+        from yunshu_gateway.wire.parsers.anthropic import resolve_json_schema
 
         req = MagicMock()
         req._forced_tool_grammar = None
@@ -659,4 +659,4 @@ class TestResponseFormatParsing:
         req.json_schema = None
         req.grammar = None
         req.response_format = None
-        assert _resolve_json_schema(req) is None
+        assert resolve_json_schema(req) is None

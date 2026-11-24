@@ -8,8 +8,8 @@ from yunshu_engine.arch.generic.message_adapters import QwenMessageAdapter
 from yunshu_gateway.routers.anthropic import (
     AnthropicMessage,
     AnthropicMessagesRequest,
-    _thinking_switches,
 )
+from yunshu_gateway.wire.parsers.anthropic import thinking_switches
 
 
 def _req(thinking):
@@ -33,7 +33,7 @@ def test_unknown_thinking_type_still_rejected():
 
 def test_thinking_flag():
     def sw(thinking):
-        return _thinking_switches(SimpleNamespace(thinking=thinking))
+        return thinking_switches(SimpleNamespace(thinking=thinking))
 
     assert sw({"type": "enabled", "budget_tokens": 5}) == (True, 5)
     assert sw({"type": "disabled"}) == (False, None)

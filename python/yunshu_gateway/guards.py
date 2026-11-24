@@ -68,7 +68,21 @@ INFERENCE_PATHS = (
     "/v1/ocr",
     "/v1/audio/translations",
     "/v1/audio/speech/stream",
+    # Ollama generation / embedding routes
+    "/api/chat",
+    "/api/generate",
+    "/api/embed",
+    "/api/embeddings",
 )
+
+
+def is_inference_path(path: str) -> bool:
+    """Gemini names the model and the action in one segment: /v1beta/models/<id>:<action>."""
+    if path.startswith("/v1beta/models/"):
+        return path.endswith(
+            (":generateContent", ":streamGenerateContent", ":countTokens")
+        )
+    return path in INFERENCE_PATHS
 
 
 def _bad_content_length(path: str, content_length: str) -> JSONResponse:
@@ -199,7 +213,7 @@ class GatewayGuardsMiddleware:
         await self._tracked(scope, receive, send, path)
 
     async def _tracked(self, scope, receive, send, path):
-        if path not in INFERENCE_PATHS:
+        if not is_inference_path(path):
             await self._gated(scope, receive, send, path)
             return
         active.enter()
@@ -224,7 +238,7 @@ class GatewayGuardsMiddleware:
             release()
 
     async def _gated(self, scope, receive, send, path):
-        if path in INFERENCE_PATHS:
+        if is_inference_path(path):
             try:
                 from .routers.profiling import is_profile_capture_active
 

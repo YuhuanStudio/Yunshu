@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from yunshu_gateway.routers import anthropic
+from yunshu_gateway.wire.parsers.anthropic import native_kwargs, resolve_json_schema
 
 
 def _req(**kw):
@@ -52,7 +53,7 @@ def test_native_plan_for_an_engine_that_renders_tools():
     }
     # a tool without a schema still gets a valid empty object schema
     assert tools[1]["function"]["parameters"] == {"type": "object", "properties": {}}
-    assert anthropic._native_kw(req) == {
+    assert native_kwargs(req) == {
         "tools": tools,
         "tool_choice": None,
         "parallel_tool_calls": True,
@@ -62,7 +63,7 @@ def test_native_plan_for_an_engine_that_renders_tools():
 def test_engine_without_native_tools_keeps_the_injected_prompt():
     req = _req()
     assert anthropic._apply_native_tools(req, PlainEngine()) is False
-    assert anthropic._native_kw(req) == {}
+    assert native_kwargs(req) == {}
     msgs = anthropic._inject_tool_prompt(
         [{"role": "user", "content": "hi"}], "\n\nYou have access to tools"
     )
@@ -93,10 +94,10 @@ def test_structured_outputs_map_to_constrained_decoding():
     ga = anthropic.AnthropicMessagesRequest(
         **base, output_config={"format": {"type": "json_schema", "schema": schema}}
     )
-    assert anthropic._resolve_json_schema(ga) == schema
+    assert resolve_json_schema(ga) == schema
     beta = anthropic.AnthropicMessagesRequest(
         **base, output_format={"type": "json_schema", "schema": schema}
     )
-    assert anthropic._resolve_json_schema(beta) == schema
+    assert resolve_json_schema(beta) == schema
     plain = anthropic.AnthropicMessagesRequest(**base, output_config={"effort": "high"})
-    assert anthropic._resolve_json_schema(plain) is None
+    assert resolve_json_schema(plain) is None
