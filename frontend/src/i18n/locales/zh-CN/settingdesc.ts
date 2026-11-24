@@ -24,8 +24,6 @@ const settingdesc = {
   YUNSHU_WARM_PROMPTS:
     "启动时预填充以预热前缀缓存的提示词：以 `||` 分隔的文本或文件路径。",
   YUNSHU_CONFIG: "包含 `YUNSHU_*` 设置的 TOML 配置文件（优先级低于环境变量）。",
-  YUNSHU_UNCACHED_SCHEDULING:
-    "按预估未命中缓存的工作量和等待时间排序 VLM 预填充原子，保护交互式预填充，并在原子之间预留实测的解码时间，不改变任何 token 区间。仅在合格的批不变内核下默认开启，其他后端除非启用否则保持先进先出；停用可恢复上游排序。",
   YUNSHU_DECODE_TAIL_SHARE:
     "新请求预填时，每个预填原子之后要还给正在回复的请求多少 GPU 时间（对方已输出超过 48 个 token 后才适用）。调高让正在回复的请求更快，调低让新请求更早拿到第一个 token。27B 实测：0.25 为 5.0 tok/s，0.5（默认）为 7.6 tok/s，4K 新请求的第一个 token 约晚 0.8 秒。",
   YUNSHU_AUXILIARY_SCHEDULING:

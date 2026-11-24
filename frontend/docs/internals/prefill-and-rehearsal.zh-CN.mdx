@@ -58,7 +58,6 @@ stateDiagram-v2
 | `YUNSHU_PREFILL_MATMUL` | `stock` | 合格路径上的预填 matmul（原生 NAX，短分段补到 64） |
 | `YUNSHU_PREFILL_GDN` | `chunked` | 预填递归；短尾部以恒等更新补齐 |
 | `YUNSHU_PREFILL_ATTENTION` | `tile` | 任何 query 长度皆用 BQ32 NAX 注意力 |
-| `YUNSHU_PREFILL_STEP_SIZE` | `2048` | 仅文本引擎：每次预填处理的提示 token 数 |
 
 ## 限制
 

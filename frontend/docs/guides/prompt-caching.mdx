@@ -9,12 +9,11 @@ Reuse is **automatic**. The dialect-specific fields below (`cache_control`, `pro
 
 ## How the cache works
 
-There are two serving paths and each has its own prefix cache.
+There is one serving path: the batch runner serves every model and keeps the prefix cache.
 
 | Serving path | Serves | Prefix cache | Notes |
 |---|---|---|---|
-| batch runner | every `mlx-vlm` model, including the Qwen3.5 family | APC (automatic prefix cache) with exact checkpoints | keyed by the prompt tokens and, for vision and audio input, by the media content. On by default with a RAM budget and an SSD tier |
-| Text fast path | text-only `mlx-lm` models | `KVPrefixCache` | RAM entries, with an optional SSD tier that is off by default |
+| batch runner | every model (`mlx-vlm` and text-only `mlx-lm`), including the Qwen3.5 family | APC (automatic prefix cache) with exact checkpoints | keyed by the prompt tokens and, for vision and audio input, by the media content. On by default with a RAM budget and an SSD tier |
 
 A hit requires the new prompt to begin with exactly the cached tokens. Changing anything early in the prompt (for example a system reminder that varies per turn) moves everything after it and reduces reuse. For models with recurrent layers (the Qwen3.5 family mixes attention with GatedDeltaNet layers), the batch runner stores exact checkpoints that hold both the attention KV and the recurrent state at one token position, so a hit restores precisely the state a cold prefill would have produced.
 
@@ -102,7 +101,6 @@ Behavior to know:
 
 - Markers are hints. A request is never rejected because of one. If the model's chat template drops or repeats a marker (Qwen templates remove the reasoning of earlier turns, so a marker on a thinking block disappears), the request is served without explicit checkpoints and the server log names the reason.
 - On the batch runner, markers are mapped through the actual chat template, including native tool definitions, and `cache_creation_input_tokens` and `cache_read_input_tokens` report real checkpoint writes and reads.
-- On the text fast path, only markers on `system` blocks are read. A marker on a message block is not detected there, so `cache_creation_input_tokens` and `cache_read_input_tokens` stay 0 for it, although the prefix cache still reuses the prefix automatically.
 
 ### OpenAI `prompt_cache_*`
 
@@ -114,8 +112,6 @@ The OpenAI-style fields are accepted on Chat Completions and Responses.
 | `prompt_cache_retention` | <Support status="partial">accepted; on the batch runner it supplies the default `ttl` for `prompt_cache_options`</Support> |
 | `prompt_cache_options` | <Support status="supported">batch runner:</Support> `{"mode": "implicit" \| "explicit", "ttl": "30m" \| "24h" \| "in_memory"}`. Without it, the default automatic reuse applies |
 | `prompt_cache_breakpoint` on a text content part | <Support status="supported">batch runner:</Support> an explicit breakpoint at the end of that part. It must be on a text part |
-
-On the text fast path these fields are accepted and have no effect beyond the automatic prefix reuse.
 
 ## Which models are excluded
 
@@ -140,16 +136,6 @@ All settings are in the settings registry; see [Configuration](/docs/guides/conf
 
 SSD states are namespaced by the checkpoint's weights, so replacing a model in place never reads stale states.
 
-### Text fast path (`KVPrefixCache`)
-
-| Setting | Default | Meaning |
-|---|---|---|
-| `YUNSHU_PREFIX_MAX_ENTRIES` | `64` | number of prefix entries kept |
-| `YUNSHU_SSD_CACHE` | off | persist prefix KV to SSD |
-| `YUNSHU_SSD_CACHE_DIR` | `~/.cache/yunshu/kv-ssd` | SSD directory |
-| `YUNSHU_SSD_CACHE_MAX_GB` | `10` | size cap for the directory |
-| `YUNSHU_SSD_CACHE_PREFILL_CEIL_TPS` | `20000` | skip an SSD restore when the model prefills faster than this, because recomputing is then as fast as reading |
-
 ### Manage the SSD caches
 
 ```bash
@@ -167,16 +153,14 @@ Reuse of an exact checkpoint, from RAM or from SSD, gives the same state a cold 
 | Setting | Effect |
 |---|---|
 | `YUNSHU_KV_QUANT_BITS` | text engine: quantize the KV cache to 2, 3, 4 or 8 bits (`auto` switches to 8-bit once the cache would exceed about 2 GiB). Default `off` |
-| `YUNSHU_KV_PRECISION` | Qwen3.5-family rows on the packed layer: `int8` stores the KV as int8 codes with a per-group scale, about half the memory and read bandwidth. Default `bf16`. Flash-Next and generic-layer models stay bf16 |
+| `YUNSHU_KV_PRECISION` | Qwen3.5-family rows on the packed layer: `int8` stores the KV as int8 codes with a per-group scale, about half the memory and read bandwidth. Default `bf16`. Flash-Next and generic-layer models refuse it at load |
 | `YUNSHU_APC_WARM` = `int8` or `int4` | keep evicted checkpoints quantized in RAM; a hit restores dequantized K/V, so output can differ from a cold prefill. The SSD tier keeps exact states |
-| `YUNSHU_PREFIX_HOT_LIMIT` | text engine: keep only this many entries at full precision and store older ones in 4-bit (default `0`: all full precision) |
-| `YUNSHU_SSD_CACHE_PRECISION` = `int8` | text engine: store SSD entries as int8, about half the bytes. Default `native` (bit-exact) |
 
 ## Support
 
 | Capability | Status |
 |---|---|
-| Automatic prefix reuse (batch runner and text fast path) | <Support status="supported">supported</Support> |
+| Automatic prefix reuse | <Support status="supported">supported</Support> |
 | `cached_tokens` and `cache_read_input_tokens` in usage | <Support status="supported">supported</Support> |
 | `cache_control` on `system` blocks | <Support status="supported">supported</Support> |
 | `cache_control` on message blocks and tools | <Support status="partial">batch runner only; ignored for accounting on the text fast path</Support> |

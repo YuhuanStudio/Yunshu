@@ -6,25 +6,24 @@ description: 输出不保证与默认路径相同的可选设置，以及将它�
 Yunshu 的规则很简单：**无损**优化（与普通路径生成相同的 token）可以成为默认值；**有损或输出不相同**的优化则是稳定的用户选项，默认关闭，不会因为某次基准测试就替你打开。本页列出所有这类选项。默认值定义在设置注册表（`python/yunshu_engine/settings.py`），实际生效的值可用 `yunshu config` 查看。完整设置表请见[配置](/docs/guides/configuration)。
 
 <Callout type="warn">
-第一节的两个选项（`YUNSHU_SPEC_UNVERIFIED`、`YUNSHU_DRAFT_MODEL`）是稳定选项，不是实验功能，但**不保证生成与默认路径相同的 token**。只有在你接受输出可能与普通解码不同时才开启。每个选项的限制见下文。
+第一节的选项（`YUNSHU_DRAFT_MODEL`）是稳定选项，不是实验功能，但**不保证生成与默认路径相同的 token**。只有在你接受输出可能与普通解码不同时才开启。它的限制见下文。
 </Callout>
 
 ## 输出不相同的服务选项
 
-这四个选项都只适用于纯文本的 `mlx-lm` 模型。Qwen3.5 系列的 batch runner 有自己的无损推测解码（MTP、DFlash），不使用它们。请见[推测解码](/docs/internals/speculative-decoding)。
+`YUNSHU_DRAFT_MODEL` 适用于由 round driver 通用层服务的请求。Qwen3.5 系列与 Flash-Next 层有自己的无损推测解码（MTP、DFlash），不使用它。请见[推测解码](/docs/internals/speculative-decoding)。
 
 | 设置 | 默认值 | 作用 |
 |---|---|---|
-| `YUNSHU_SPEC_UNVERIFIED` | `''`（关闭）或 `eagle` | 在文本模型上启用以外部 `mlx-lm` draft 模型进行的推测解码 |
-| `YUNSHU_DRAFT_MODEL` | 未设置 | `YUNSHU_SPEC_UNVERIFIED=eagle` 使用的 draft 检查点路径 |
+| `YUNSHU_DRAFT_MODEL` | 未设置 | 外部 `mlx-lm` draft 检查点的路径；为带有 `spec_decode` 的请求（贪婪的单独 row，词表与目标模型相同）生成草稿 |
 
-### 外部 draft 模型（`YUNSHU_SPEC_UNVERIFIED` 与 `YUNSHU_DRAFT_MODEL`）
+### 外部 draft 模型（`YUNSHU_DRAFT_MODEL`）
 
-`YUNSHU_SPEC_UNVERIFIED=eagle` 会加载由 `YUNSHU_DRAFT_MODEL` 指定的另一个较小的 `mlx-lm` 检查点（`python/yunshu_engine/batched_engine.py` 的 `_init_external_lm_spec`），并用它生成草稿。若未设置 `YUNSHU_DRAFT_MODEL`，引擎会在模型配置中找 `draft_model_path`；两者都没有时就什么都不加载，开关未设置时绝不会加载第二个模型。
+`YUNSHU_DRAFT_MODEL` 会加载另一个较小的 `mlx-lm` 检查点（`round_driver/draftlm.py`），并用它生成草稿。未设置时不会加载第二个模型。
 
-- `eagle` 是历史遗留的路由名称。普通语言模型就能当 draft，不需要训练过的 EAGLE head。
-- 只有贪婪（temperature 为 0 或未设置）、非流式、要求推测或默认启用推测、且使用默认采样与惩罚参数的请求才会走这条路。Schema 或语法约束、自定义 logits processor、stop 字符串、思考预算、LoRA 与 token mask 选项仍走普通快速路径，logprobs 请求也是。
-- 输出不保证与普通解码逐 token 相同。注册表记录 2026-10-24 的一次检查中，试过的每个提示都出现差异，速度则依提示从变慢到变快不等；这些数字不在基准测试记录中，因此这里不引用。
+- 普通语言模型就能当 draft，不需要训练过的 EAGLE head。
+- 只有带有 `spec_decode` 的贪婪单独 row 会这样起草，且 draft 必须与目标模型共用词表。
+- 输出不保证与普通解码逐 token 相同。
 - 当你有一个与大型文本模型相配的小型 draft，且重视速度胜过精确复现时才使用。要无损推测请用 n-gram 或 suffix 草稿（`YUNSHU_NGRAM_DEFAULT`、`YUNSHU_SPEC_PROPOSER`）或 Qwen3.5 系列 runner。
 
 ## 有损内存选项
@@ -33,10 +32,8 @@ Yunshu 的规则很简单：**无损**优化（与普通路径生成相同的 to
 
 | 设置 | 无损默认值 | 有损值 | 作用 |
 |---|---|---|---|
-| `YUNSHU_KV_PRECISION` | `bf16` | `int8` | Qwen3.5 系列 packed 层的 row 使用 int8 KV；内存与带宽较少，注意力有小误差。Flash-Next 与 generic 层模型保持 bf16 |
+| `YUNSHU_KV_PRECISION` | `bf16` | `int8` | Qwen3.5 系列 packed 层的 row 使用 int8 KV；内存与带宽较少，注意力有小误差。Flash-Next 与 generic 层模型在加载时拒绝它 |
 | `YUNSHU_KV_QUANT_BITS` | `off` | `auto`、`2`、`3`、`4`、`8` | 文本引擎的量化 KV 缓存 |
-| `YUNSHU_PREFIX_HOT_LIMIT` | `0`（全部完整精度） | 一个数量 | 只让该数量的前缀 KV 条目保持完整精度，较旧的以 4-bit 存放在 RAM；复用时有损 |
-| `YUNSHU_SSD_CACHE_PRECISION` | `native` | `int8` | 文本 SSD 前缀缓存以逐 tensor int8 存储；复用时有损 |
 | `YUNSHU_APC_WARM` | `off` | `int8`、`int4` | 压缩的 WARM 前缀层；命中时还原的是反量化的 K/V，输出可能与冷 prefill 不同。`lossless` 则是精确的 |
 | `YUNSHU_QUANT_MODE` | `''`（沿用检查点） | `mxfp4`、`nvfp4`、`mxfp8`、`affine` | 加载时在内存中量化权重 |
 

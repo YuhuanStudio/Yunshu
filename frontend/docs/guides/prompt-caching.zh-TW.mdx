@@ -9,12 +9,11 @@ description: Yunshu 如何重用共同提示詞前綴的 KV 快取、命中如�
 
 ## 快取如何運作
 
-有兩條服務路徑，各自有自己的前綴快取。
+只有一條服務路徑：batch runner 服務所有模型，並維護前綴快取。
 
 | 服務路徑 | 服務對象 | 前綴快取 | 說明 |
 |---|---|---|---|
-| batch runner | 所有 `mlx-vlm` 模型，包含 Qwen3.5 家族 | APC（automatic prefix cache），使用精確檢查點 | 以提示詞 token 為鍵；視覺與音訊輸入另以媒體內容為鍵。預設開啟，有 RAM 預算與 SSD 層 |
-| 純文字快速路徑 | 純文字 `mlx-lm` 模型 | `KVPrefixCache` | RAM 項目，另有選用的 SSD 層（預設關閉） |
+| batch runner | 所有模型（`mlx-vlm` 與純文字 `mlx-lm`），包含 Qwen3.5 家族 | APC（automatic prefix cache），使用精確檢查點 | 以提示詞 token 為鍵；視覺與音訊輸入另以媒體內容為鍵。預設開啟，有 RAM 預算與 SSD 層 |
 
 命中的條件是新提示詞必須以快取中的 token 完全相同地開頭。提示詞前段任何變動（例如每一輪都會變的 system reminder）都會讓之後的內容位移，降低重用率。對含有循環層的模型（Qwen3.5 家族混用注意力與 GatedDeltaNet 層），batch runner 儲存的是精確檢查點，同時包含某個 token 位置的注意力 KV 與循環狀態，所以命中時還原的狀態與冷啟動預填產生的完全一致。
 
@@ -102,7 +101,6 @@ print(msg.usage.cache_creation_input_tokens, msg.usage.cache_read_input_tokens)
 
 - 標記只是提示，請求不會因為標記而被拒絕。如果模型的聊天模板丟掉或重複了標記（Qwen 模板會移除先前回合的推理內容，所以放在思考區塊上的標記會消失），請求會在沒有明確檢查點的情況下處理，並在伺服器日誌中寫明原因。
 - 在 batch runner 上，標記會經由實際的聊天模板（包含原生工具定義）對應，`cache_creation_input_tokens` 與 `cache_read_input_tokens` 回報的是真實的檢查點寫入與讀取。
-- 在純文字快速路徑上，只會讀取 `system` 區塊上的標記。訊息區塊上的標記在那裡不會被偵測，因此它的 `cache_creation_input_tokens` 與 `cache_read_input_tokens` 維持 0，不過前綴快取仍會自動重用該前綴。
 
 ### OpenAI `prompt_cache_*`
 
@@ -114,8 +112,6 @@ Chat Completions 與 Responses 都接受 OpenAI 風格的欄位。
 | `prompt_cache_retention` | <Support status="partial">接受；在 batch runner 上作為 `prompt_cache_options` 的預設 `ttl`</Support> |
 | `prompt_cache_options` | <Support status="supported">batch runner：</Support>`{"mode": "implicit" \| "explicit", "ttl": "30m" \| "24h" \| "in_memory"}`。未提供時套用預設的自動重用 |
 | 文字內容片段上的 `prompt_cache_breakpoint` | <Support status="supported">batch runner：</Support>在該片段結尾設定明確斷點，必須放在文字片段上 |
-
-在純文字快速路徑上，這些欄位會被接受，但除了自動前綴重用之外沒有其他作用。
 
 ## 哪些模型不支援
 
@@ -140,16 +136,6 @@ Chat Completions 與 Responses 都接受 OpenAI 風格的欄位。
 
 SSD 中的狀態以檢查點的權重作為命名空間，所以就地替換模型不會讀到過期的狀態。
 
-### 純文字快速路徑（`KVPrefixCache`）
-
-| 設定 | 預設 | 說明 |
-|---|---|---|
-| `YUNSHU_PREFIX_MAX_ENTRIES` | `64` | 保留的前綴項目數 |
-| `YUNSHU_SSD_CACHE` | 關 | 把前綴 KV 持久化到 SSD |
-| `YUNSHU_SSD_CACHE_DIR` | `~/.cache/yunshu/kv-ssd` | SSD 目錄 |
-| `YUNSHU_SSD_CACHE_MAX_GB` | `10` | 該目錄的容量上限 |
-| `YUNSHU_SSD_CACHE_PREFILL_CEIL_TPS` | `20000` | 模型預填速度超過此值時略過 SSD 還原，因為此時重新計算和讀取一樣快 |
-
 ### 管理 SSD 快取
 
 ```bash
@@ -167,16 +153,14 @@ yunshu cache gc --apply    # 刪除它們並修剪到容量上限
 | 設定 | 效果 |
 |---|---|
 | `YUNSHU_KV_QUANT_BITS` | 文字引擎：把 KV 快取量化為 2、3、4 或 8 位元（`auto` 會在快取超過約 2 GiB 時改用 8 位元）。預設 `off` |
-| `YUNSHU_KV_PRECISION` | Qwen3.5 家族 packed 層的 row：`int8` 以 int8 編碼加每組縮放值儲存 KV，記憶體與讀取頻寬約減半。預設 `bf16`。Flash-Next 與 generic 層模型維持 bf16 |
+| `YUNSHU_KV_PRECISION` | Qwen3.5 家族 packed 層的 row：`int8` 以 int8 編碼加每組縮放值儲存 KV，記憶體與讀取頻寬約減半。預設 `bf16`。Flash-Next 與 generic 層模型在載入時拒絕它 |
 | `YUNSHU_APC_WARM` = `int8` 或 `int4` | 被淘汰的檢查點以量化形式留在 RAM；命中時還原的是反量化的 K/V，輸出可能與冷啟動預填不同。SSD 層仍保存精確狀態 |
-| `YUNSHU_PREFIX_HOT_LIMIT` | 文字引擎：只有這麼多項目保持全精度，較舊的以 4 位元儲存（預設 `0`：全部全精度） |
-| `YUNSHU_SSD_CACHE_PRECISION` = `int8` | 文字引擎：以 int8 儲存 SSD 項目，位元組數約減半。預設 `native`（位元精確） |
 
 ## 支援狀況
 
 | 功能 | 狀態 |
 |---|---|
-| 自動前綴重用（batch runner 與純文字快速路徑） | <Support status="supported">支援</Support> |
+| 自動前綴重用 | <Support status="supported">支援</Support> |
 | usage 中的 `cached_tokens` 與 `cache_read_input_tokens` | <Support status="supported">支援</Support> |
 | `system` 區塊上的 `cache_control` | <Support status="supported">支援</Support> |
 | 訊息區塊與工具上的 `cache_control` | <Support status="partial">僅 batch runner；純文字快速路徑不計入回報</Support> |

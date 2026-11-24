@@ -1,6 +1,6 @@
 ---
 title: Architecture
-description: How a request moves through the gateway and the engine, the two serving paths, the prefix cache, speculative decoding, batch-invariant kernels and constrained decoding.
+description: How a request moves through the gateway and the engine, the one serving path, the prefix cache, speculative decoding, batch-invariant kernels and constrained decoding.
 ---
 
 Yunshu is a single-node inference engine for Apple Silicon. One process runs a FastAPI gateway and the MLX-based engine, and it exposes OpenAI-, Anthropic- and Ollama-style APIs. This page describes how the pieces fit together, for people who read or change the code. It states only what the code does; for tunable behavior see [Configuration](/docs/guides/configuration).
@@ -12,7 +12,7 @@ The repository is a flat monorepo. Python packages live under `python/`.
 | Package | Responsibility |
 |---|---|
 | `yunshu_gateway` | FastAPI app. The routers (`routers/`) implement the OpenAI, Anthropic, Ollama, MCP, Realtime and Tavily-compatible surfaces; `schemas/` holds shared request normalization; `server_tools/` runs server-side web search, fetch and the MCP connector; `middleware/` has auth, metrics, request logging, rate limiting, disconnect handling and the `x_yunshu` extensions |
-| `yunshu_engine` | Everything that runs a model: modality dispatch (LLM, VLM, OCR, ASR, TTS, image, embeddings), the two text serving paths, sampling and constraints, speculative decoding, the prefix caches, Metal kernels (`kernels/`) and the settings registry (`settings.py`) |
+| `yunshu_engine` | Everything that runs a model: modality dispatch (LLM, VLM, OCR, ASR, TTS, image, embeddings), the serving path, sampling and constraints, speculative decoding, the prefix caches, Metal kernels (`kernels/`) and the settings registry (`settings.py`) |
 | `yunshu_kv` | KV cache building blocks: block pool and hashing, serialization, compression, SSD stores and the warm tier. The engine's prefix caches are built from these parts |
 | `yunshu_cli` | The `yunshu` command: `serve`, `chat`, `launch`, `service`, `config`, `doctor`, `cache` and more |
 | `yunshu_control` | Small shared helpers: the audit log and token counting |
@@ -23,8 +23,8 @@ The repository is a flat monorepo. Python packages live under `python/`.
 client ── HTTP ──> middleware ──> router ──> engine dispatch
                                               │
                     ┌─────────────────────────┴───────────────────────┐
-                    │ batch runner                                │ text fast path
-                    │ (every mlx-vlm model)                           │ (text-only mlx-lm models)
+                    │ batch runner: round driver rows                 │
+                    │ (every model, mlx-vlm and text-only mlx-lm)     │
                     └─────────────────────────┬───────────────────────┘
                                               ▼
                               one MLX thread, one Metal stream
@@ -35,13 +35,13 @@ client ── HTTP ──> middleware ──> router ──> engine dispatch
 3. **Engine dispatch** looks up the model (`ModelManager` loads models lazily, evicts by LRU under memory pressure and can pin models) and hands the request to the engine for its type.
 4. The engine returns tokens; the gateway turns them into the dialect's response or stream, including usage, tool-call blocks, reasoning split and the additive `x_yunshu` fields.
 
-## Two serving paths
+## One serving path
 
 All GPU work runs on **one MLX thread**: a global single-worker executor owns a thread-local Metal stream, and every engine submits its work there. This is what makes multi-model serving safe, and it is why the code never touches MLX arrays from the event loop.
 
 ### batch runner
 
-Every model served through `mlx-vlm` (`Engine`) runs on the batch runner (`batch_runner.py`), built by `Engine._build_batch_runner`, which hosts the round driver. The driver serves every row through one of three model layers: packed Qwen3.5 (dense and MoE), packed Flash-Next (Qwen4), and the generic layer (the model's own upstream forward per row) for all other families. This includes text-only requests to a VLM checkpoint such as Qwen3.5.
+Every model (`Engine`, vision-language or text-only) runs on the batch runner (`batch_runner.py`), built by `Engine._build_batch_runner`, which hosts the round driver. The driver serves every row through one of three model layers: packed Qwen3.5 (dense and MoE), packed Flash-Next (Qwen4), and the generic layer (the model's own upstream forward per row) for all other families. This includes text-only requests to a VLM checkpoint such as Qwen3.5.
 
 - **Continuous batching** with per-request sampling parameters and seeds (`RowSampler`). Prefill is admitted one request at a time and interleaved with decode of the other rows.
 - **Prefix cache (APC)** for every family without a sliding-window cache, using exact checkpoints for hybrid models, image-pixel and audio-feature keys for media, and an optional SSD tier. See [Prompt caching](/docs/guides/prompt-caching).
@@ -50,10 +50,6 @@ Every model served through `mlx-vlm` (`Engine`) runs on the batch runner (`batch
 - LoRA adapters and custom logits processors are rejected for VLMs.
 
 The runner only yields token ids. Detokenizing, stop strings, thinking state and delivery to the HTTP layer stay in `Engine`, so every text path reports results the same way.
-
-### Text-only fast path
-
-Text-only `mlx-lm` models run through `_generate_fast`, which calls mlx-lm's `generate_step` directly for one request at a time. Concurrent requests to such a model are serialized. This path has its own prefix cache (`KVPrefixCache`), KV quantization, n-gram and jump-forward options, and the constrained-decoding samplers.
 
 ### Per-request state
 
@@ -82,7 +78,7 @@ What the guarantee does not say: the output is not required to be bit-identical 
 
 ## Constrained decoding
 
-`response_format`, `grammar`, `guided_*` and forced `tool_choice` become a constraint object. At each step the sampler masks tokens the constraint cannot accept. JSON schema and `json_object` use an `llguidance` matcher by default or an in-house state machine (`YUNSHU_JSON_SCHEMA_ENGINE`); regex and choice are compiled in-house; context-free grammars use `llguidance`. The default masking is an allowlist sampler, with an opt-in xgrammar-style bitmask engine (`YUNSHU_GRAMMAR_BITMASK`) and jump-forward decoding (`YUNSHU_JUMP_FORWARD`). Invalid constraints are rejected with a `400` before generation. See [Structured output](/docs/guides/structured-output).
+`response_format`, `grammar`, `guided_*` and forced `tool_choice` become a constraint object. At each step the sampler masks tokens the constraint cannot accept. JSON schema and `json_object` use an `llguidance` matcher by default or an in-house state machine (`YUNSHU_JSON_SCHEMA_ENGINE`); regex and choice are compiled in-house; context-free grammars use `llguidance`. Masking uses llguidance token masks applied to the logits, with opt-in jump-forward decoding (`YUNSHU_JUMP_FORWARD`). Invalid constraints are rejected with a `400` before generation. See [Structured output](/docs/guides/structured-output).
 
 ## Settings
 

@@ -55,9 +55,6 @@ flowchart LR
 | `YUNSHU_APC_WARM` | `off` | `lossless`、`int8` 或 `int4` 緊湊 RAM 層 |
 | `YUNSHU_APC_WARM_SHARE` | `0.4` | WARM 層佔 APC RAM 預算的比例 |
 | `YUNSHU_APC_DISK_TIERS` | 未設定 | 較低的儲存層，`PATH[@GiB],...` |
-| `YUNSHU_PREFIX_MAX_ENTRIES` | `64` | 文字快速路徑 `KVPrefixCache` 的條目數 |
-
-文字快速路徑有自己的快取（`KVPrefixCache`），其 SSD 層需明確啟用（`YUNSHU_SSD_CACHE`）。
 
 ## 限制
 

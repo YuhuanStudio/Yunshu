@@ -24,8 +24,6 @@ const settingdesc = {
   YUNSHU_WARM_PROMPTS:
     "啟動時預填以暖機前綴快取的提示詞：以 `||` 分隔的文字或檔案路徑。",
   YUNSHU_CONFIG: "含 `YUNSHU_*` 設定的 TOML 設定檔（優先順序低於環境變數）。",
-  YUNSHU_UNCACHED_SCHEDULING:
-    "依預估未命中快取的工作量與等待時間排序 VLM 預填原子，保護互動式預填，並在原子之間預留實測的解碼時間，不改變任何 token 區段。僅在合格的批次不變核心下預設開啟，其他後端除非啟用否則維持先進先出；停用可還原上游排序。",
   YUNSHU_DECODE_TAIL_SHARE:
     "新請求預填時，每個預填原子之後要還給正在回覆的請求多少 GPU 時間（對方已輸出超過 48 個 token 後才適用）。調高讓正在回覆的請求較快，調低讓新請求較早拿到第一個 token。27B 實測：0.25 為 5.0 tok/s，0.5（預設）為 7.6 tok/s，4K 新請求的第一個 token 約晚 0.8 秒。",
   YUNSHU_AUXILIARY_SCHEDULING:

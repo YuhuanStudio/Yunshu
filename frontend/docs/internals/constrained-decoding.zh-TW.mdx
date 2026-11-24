@@ -24,11 +24,6 @@ description: JSON schema、regex、選項、文法與工具呼叫的約束如何
 
 之所以有兩個引擎，是因為它們各有取捨。llguidance 引擎是原生的 Earley/lexer 解析器：登錄表記錄在 248K 詞彙表上每個 token 遮罩的中位數約 0.25 ms，屬性依 schema 順序輸出，強制的字面值使用正規 tokenization。內建的 Python 狀態機較慢（登錄表的說明文字記載中位數約 3 ms），接受任意屬性順序，並在 llguidance 無法編譯 schema 或無法綁定 tokenizer（它需要 Hugging Face fast tokenizer）時作為後備。兩個引擎都無法強制執行的 schema 會被事先拒絕，而不是只套用一半（`build_json_constraint`、`validate_constraint_spec`）。
 
-接著，純文字快速路徑會用兩種方式之一把約束變成取樣器：
-
-- **允許清單取樣器（預設）。** `ConstrainedSampler` 在每一步向約束詢問允許的 token id，並遮罩 logits。
-- **位元遮罩引擎（選用）。** `YUNSHU_GRAMMAR_BITMASK=1` 會選用 `BitmaskConstrainedSampler`，它維護一個布林詞彙遮罩，並以一次向量化的 `mx.where` 套用。若建立位元遮罩引擎失敗，程式碼會以 debug 等級記錄，並退回允許清單路徑。
-
 batch runner 原生使用位元遮罩：`ConstraintGuide` 包裝一個序列的 `ConstraintProcessor`，並以封裝好的 int32 位元遮罩公開 `mask()`，由 llguidance 直接填入。
 
 ```mermaid
@@ -76,7 +71,6 @@ flowchart TD
 | 設定 | 預設 | 作用 |
 |---|---|---|
 | `YUNSHU_JSON_SCHEMA_ENGINE` | `llguidance` | JSON schema 與 `json_object` 偏好的引擎；`inhouse` 選用 Python 狀態機 |
-| `YUNSHU_GRAMMAR_BITMASK` | 關閉 | 純文字引擎：用位元遮罩取樣器取代允許清單取樣器 |
 | `YUNSHU_JUMP_FORWARD` | 關閉 | 純文字引擎：不經前向傳遞直接輸出文法強制的 token |
 
 ## 限制

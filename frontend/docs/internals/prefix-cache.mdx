@@ -55,9 +55,6 @@ The lookup picks the cheapest candidate over all tiers, then prefills only the p
 | `YUNSHU_APC_WARM` | `off` | `lossless`, `int8` or `int4` compact RAM tier |
 | `YUNSHU_APC_WARM_SHARE` | `0.4` | Share of the APC RAM budget the WARM tier takes |
 | `YUNSHU_APC_DISK_TIERS` | unset | Lower storage tiers, `PATH[@GiB],...` |
-| `YUNSHU_PREFIX_MAX_ENTRIES` | `64` | Entry count of the text fast path's `KVPrefixCache` |
-
-The text fast path has its own cache (`KVPrefixCache`), with an SSD tier that is opt-in (`YUNSHU_SSD_CACHE`).
 
 ## Limits
 

@@ -24,11 +24,6 @@ description: JSON schema、正则、选项、语法与工具调用约束如何�
 
 存在两个引擎，是因为它们的取舍不同。llguidance 引擎是原生的 Earley/词法解析器：注册表记录在 248K 词表上每个 token 的掩码中位数约为 0.25 ms，属性按 schema 顺序输出，强制的字面量使用规范分词。自研的 Python 状态机较慢（注册表文字中中位数约 3 ms），接受任意属性顺序，并在 llguidance 无法编译 schema 或无法绑定分词器（它需要 Hugging Face fast tokenizer）时作为后备。两个引擎都无法强制执行的 schema 会在一开始就被拒绝，而不是只应用一半（`build_json_constraint`、`validate_constraint_spec`）。
 
-文本快速路径接着以两种方式之一把约束变成采样器：
-
-- **白名单采样器（默认）。** `ConstrainedSampler` 每一步向约束询问允许的 token id，并屏蔽 logits。
-- **位掩码引擎（选用）。** `YUNSHU_GRAMMAR_BITMASK=1` 选择 `BitmaskConstrainedSampler`，它保存一份布尔词表掩码，并用一次向量化的 `mx.where` 应用。如果建立位掩码引擎失败，代码会以 debug 级别记录并退回白名单路径。
-
 batch runner 原生使用位掩码：`ConstraintGuide` 包装一个串行的 `ConstraintProcessor`，并通过 `mask()` 暴露打包的 int32 位掩码，由 llguidance 直接填入。
 
 ```mermaid
@@ -76,7 +71,6 @@ flowchart TD
 | 设置 | 默认 | 作用 |
 |---|---|---|
 | `YUNSHU_JSON_SCHEMA_ENGINE` | `llguidance` | JSON schema 与 `json_object` 的首选引擎；`inhouse` 选择 Python 状态机 |
-| `YUNSHU_GRAMMAR_BITMASK` | 关闭 | 文本引擎：用位掩码采样器取代白名单采样器 |
 | `YUNSHU_JUMP_FORWARD` | 关闭 | 文本引擎：语法强制的 token 不经前向传播直接输出 |
 
 ## 限制

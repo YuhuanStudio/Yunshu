@@ -187,7 +187,7 @@ print(msg.content[-1].text)
 
 JSON schema 与 `json_object` 限制由两个引擎之一强制运行。`YUNSHU_JSON_SCHEMA_ENGINE` 决定优先使用哪一个（缺省 `llguidance`，会依 schema 顺序输出属性；或 `inhouse`）。优先引擎无法编译的 schema，若另一个引擎支持就会改由它处理。正则表达式与 choice 限制由内置引擎编译；上下文无关文法（Lark 语法）需要 `llguidance`，`contract.structured_output.grammar` 会报告是否可用。
 
-有两个选用的性能配置（缺省都关闭）适用于文本引擎：`YUNSHU_GRAMMAR_BITMASK` 把缺省的 allowlist 采样器换成 xgrammar 风格的 bitmask 引擎；`YUNSHU_JUMP_FORWARD` 则在 schema 已经决定了下一段内容时，不运行前向传递就直接输出那些 token。
+有一个选用的性能配置（缺省关闭）适用于文本引擎：`YUNSHU_JUMP_FORWARD` 在 schema 已经决定了下一段内容时，不运行前向传递就直接输出那些 token。
 
 ## 工具调用
 

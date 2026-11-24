@@ -25,8 +25,6 @@ const settingdesc = {
     "Prompts prefilled at startup to warm the prefix cache: text or file paths separated by `||`.",
   YUNSHU_CONFIG:
     "TOML config file with `YUNSHU_*` settings (lower precedence than the environment).",
-  YUNSHU_UNCACHED_SCHEDULING:
-    "Order VLM prefill atoms by estimated uncached work and wait time, protect interactive prefills, and reserve measured decode time between atoms, without changing any token span. On by default only with qualified batch-invariant kernels; other backends keep FIFO unless enabled. Disable to restore upstream ordering.",
   YUNSHU_DECODE_TAIL_SHARE:
     "Share of GPU time owed to running replies after each prefill atom of a newcomer (once they are past their first 48 tokens). Higher keeps a running reply faster; lower gives the newcomer its first token sooner. Measured on the 27B: 0.25 gave 5.0 tok/s, 0.5 (default) 7.6 tok/s, for a first token about 0.8 s later at 4K.",
   YUNSHU_AUXILIARY_SCHEDULING:

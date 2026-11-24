@@ -187,7 +187,7 @@ On `POST /api/chat` and `POST /api/generate`, `format` is `"json"` or a JSON sch
 
 JSON schema and `json_object` constraints are enforced by one of two engines. `YUNSHU_JSON_SCHEMA_ENGINE` picks the preferred one (`llguidance` by default, which keeps properties in schema order, or `inhouse`). A schema that the preferred engine cannot compile falls back to the other when it supports the schema. Regex and choice constraints are compiled in-house; context-free grammars (Lark syntax) need `llguidance`, which `contract.structured_output.grammar` reports as supported or not.
 
-Two optional performance settings, both off by default, apply to the text engine: `YUNSHU_GRAMMAR_BITMASK` switches the default allowlist sampler to an xgrammar-style bitmask engine, and `YUNSHU_JUMP_FORWARD` emits tokens the schema forces without running a forward pass.
+One optional performance setting, off by default, applies to the text engine: `YUNSHU_JUMP_FORWARD` emits tokens the schema forces without running a forward pass.
 
 ## Tool calling
 

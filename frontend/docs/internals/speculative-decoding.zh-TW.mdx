@@ -66,11 +66,11 @@ flowchart TD
 | `YUNSHU_NGRAM_DEFAULT` | 關閉 | 文字模型：對 greedy 請求使用 n-gram 推測 |
 | `YUNSHU_SPEC_PROPOSER` | `ngram` | 文字模型的 `ngram` 或 `suffix` |
 | `YUNSHU_GEMMA4_ASSISTANT` | 未設定 | Gemma 4 文字模型的 assistant drafter 目錄 |
-| `YUNSHU_SPEC_UNVERIFIED`、`YUNSHU_DRAFT_MODEL` | 關閉、未設定 | 穩定的使用者選項，非無損：greedy 文字請求使用外部 `mlx-lm` draft 模型；見[可能改變輸出的選項](/docs/guides/options) |
+| `YUNSHU_DRAFT_MODEL` | 未設定 | 穩定的使用者選項，非無損：通用層上貪婪單獨 row 使用外部 `mlx-lm` draft 模型；見[可能改變輸出的選項](/docs/guides/options) |
 
 ## 限制
 
-- 無損保證不涵蓋搭配外部 draft 模型的 `YUNSHU_SPEC_UNVERIFIED`：其輸出可能與一般解碼不同。見[可能改變輸出的選項](/docs/guides/options)。
+- 無損保證不涵蓋 `YUNSHU_DRAFT_MODEL`：其輸出可能與一般解碼不同。見[可能改變輸出的選項](/docs/guides/options)。
 - 封裝層（Qwen3.5 系列、Flash-Next）起草；其他 VLM 系列使用 generic 層，直接解碼不起草。
 - 不在 driver 可逐 window row 套用的集合內的 processor、XTC 取樣與非 invariant guide 的 row，每輪只解碼一個 token，不起草。
 - Apple Paravirtual Metal 主機使用 generic 層，沒有推測。

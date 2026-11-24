@@ -53,9 +53,6 @@ stateDiagram-v2
 | Further APC tiers | `YUNSHU_APC_DISK_TIERS` | Unset: SSD only |
 | MLX freed-buffer pool | `YUNSHU_PREFILL_BUFFER_CACHE_GB` | 5% of RAM, at most 6 GiB; 0.5 GiB when the weights leave little headroom |
 | Drafter windows beside APC | `YUNSHU_APC_DRAFT_WINDOW_GB` | 0.25 GiB |
-| Text prefix cache eviction | `YUNSHU_MEM_PRESSURE_THRESHOLD` | Evict entries above 85% memory use |
-| Text SSD cache | `YUNSHU_SSD_CACHE_MAX_GB` | 10 GiB |
-| Prefill activation peak | `YUNSHU_PREFILL_STEP_SIZE` | 2048 prompt tokens per forward pass |
 
 The RAM and SSD budgets are single budgets: the optional WARM tier takes `YUNSHU_APC_WARM_SHARE` (default 0.4) of the APC RAM budget, so total APC RAM does not grow. See [Prompt caching](/docs/guides/prompt-caching) for the tiers themselves.
 
@@ -86,7 +83,7 @@ The engine degrades or waits instead of swapping, and says why (`YUNSHU_MEMORY_A
 
 - Idle return, buffer-pool sizing and the keep-warm heartbeat do not change output. The heartbeat's matmul touches no model array, and the pool setting is described in the registry as "allocator only; output unchanged".
 - The ledger reads counters only. It runs no GPU work, does not walk the garbage collector and starts no subprocess. All `*_gb` fields are binary GiB with exact `*_bytes` beside them.
-- Lossy memory savers are user options with a lossless default, and a benchmark never turns one on: `YUNSHU_KV_PRECISION=int8`, `YUNSHU_APC_WARM=int8|int4`, `YUNSHU_KV_QUANT_BITS`, `YUNSHU_PREFIX_HOT_LIMIT`, `YUNSHU_SSD_CACHE_PRECISION=int8` and `YUNSHU_QUANT_MODE`.
+- Lossy memory savers are user options with a lossless default, and a benchmark never turns one on: `YUNSHU_KV_PRECISION=int8`, `YUNSHU_APC_WARM=int8|int4`, `YUNSHU_KV_QUANT_BITS` and `YUNSHU_QUANT_MODE`.
 
 ## Knobs
 
@@ -99,14 +96,13 @@ The engine degrades or waits instead of swapping, and says why (`YUNSHU_MEMORY_A
 | `YUNSHU_MEMORY_RESERVE_GB` | 5% of RAM, min 4 | Memory kept free for macOS |
 | `YUNSHU_APC_MEMORY_GB` | computed | APC RAM budget; 0 disables the cache |
 | `YUNSHU_PREFILL_BUFFER_CACHE_GB` | computed | Freed-buffer pool kept across prefill steps |
-| `YUNSHU_PREFILL_STEP_SIZE` | 2048 | Text engine prefill chunk; lower to cap the activation peak |
 | `YUNSHU_FOOTPRINT_SAMPLE_MS` | 0 (off) | Sample `phys_footprint` and export the peak on `/metrics` |
 
 On tight hosts the INFERENCE guide's soak measurement used `YUNSHU_APC_MEMORY_GB=4` and `YUNSHU_PREFILL_BUFFER_CACHE_GB=1` (27B; it lowered the peak, the figures are not in the benchmark log). `YUNSHU_MAX_MEMORY_GB` is only needed on multi-model hosts.
 
 ## Limits
 
-- The idle schedule belongs to the batch runner. Text-only `mlx-lm` models have their own prefix-cache eviction (`YUNSHU_MEM_PRESSURE_THRESHOLD`) but not this heartbeat and trim.
+- The idle schedule belongs to the batch runner.
 - The ledger's weight figure falls back to the model manager's estimate when a measured value is unavailable, and says so with `estimated: true`.
 - `yunshu_engine/memory_census.py` can name the holder of each live array, but it walks the object graph and pauses the interpreter, so it is diagnostic only and never runs on the serving path.
 - Eviction needs an idle engine. A model with an active request or a lease is never unloaded.
