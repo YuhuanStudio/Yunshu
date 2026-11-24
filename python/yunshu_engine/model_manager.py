@@ -949,13 +949,27 @@ class ModelManager:
         except Exception:
             pass
 
-        # Force GC + clear cache on MLX executor
+        # Force GC + clear cache on MLX executor. With no model left (or loading), every upstream
+        # class a load patched is put back too: the next load installs on stock classes instead
+        # of inheriting this model's state. Another resident model keeps the patches it runs on.
         gc.collect()
         loop = asyncio.get_running_loop()
-        await loop.run_in_executor(
-            self._get_mlx_executor(),
-            lambda: (mx.synchronize(), mx.clear_cache()),
+        last_model = not self._loading_events and not any(
+            e.is_loaded for e in self._entries.values()
         )
+
+        def _release_gpu_state() -> None:
+            if last_model:
+                from .kernels import install_registry
+
+                try:
+                    install_registry.restore_all()
+                except Exception:
+                    logger.warning("restoring upstream patches failed", exc_info=True)
+            mx.synchronize()
+            mx.clear_cache()
+
+        await loop.run_in_executor(self._get_mlx_executor(), _release_gpu_state)
 
         # Memory settle barrier: poll until Metal buffers actually released
         settle_tolerance = max(2 * 1024**3, int(estimated_bytes * 0.05))
