@@ -1,0 +1,181 @@
+"""The GPU queue's job records: loading and capping them, patching a job file, and the lane / owner / length predicates."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+from pathlib import Path
+
+from gpuq_contention import job_lock
+from gpuq_state import _read, _write, paths
+
+DEFAULT_MEM_GB = 24.0
+
+# Short-job lane: a job declaring --timeout <= SHORT_MIN minutes may run between the cells of a
+# long suite (see _interleave_choice). Env: GPUQ_SHORT_MIN, GPUQ_SHORT_WAIT_S, GPUQ_SHORT_SHARE.
+SHORT_MIN = float(os.environ.get("GPUQ_SHORT_MIN", 10))
+
+
+def _priority_caps() -> dict[str, int]:
+    """Lead policy: $GPUQ_DIR/priority_caps.json maps a label prefix to the highest priority its jobs
+    may take ({"bigmoe-": -2}); re-read every loop, so secondary work lines can be demoted without
+    restarting workers or resubmitting their jobs."""
+    caps = _read(paths.root / "priority_caps.json")
+    return {str(k): int(v) for k, v in caps.items() if isinstance(v, (int, float))}
+
+
+def _cap_priority(job: dict, caps: dict[str, int]) -> dict:
+    label = job.get("label") or ""
+    capped = [v for k, v in caps.items() if label.startswith(k)]
+    if capped:
+        job["priority_cap"] = min(capped)
+    if capped and job.get("priority", 0) > min(capped):
+        job["priority_requested"] = job.get("priority", 0)
+        job["priority"] = min(capped)
+    return job
+
+
+# Parsed job files keyed by (mtime_ns, size). Every job write is a rename into paths.jobs,
+# so an unchanged directory mtime means no file changed: the daemon polls every 2 s
+# and re-reading ~2000 files each time cost it half a core (counted as foreign CPU
+# by quiet timing jobs). A full rescan still happens every JOBS_RESCAN_S.
+_JOBS_CACHE: dict = {"dir": None, "key": None, "t": 0.0, "files": {}}
+
+JOBS_RESCAN_S = 30.0
+
+
+def _job_protos() -> tuple[int, list]:
+    """(version, [(prototype dict, raw JSON or None)]) of the parsed job files; the version
+    changes only when a file was added, changed or removed."""
+    try:
+        key = paths.jobs.stat().st_mtime_ns
+    except OSError:
+        return -1, []
+    c = _JOBS_CACHE
+    now = time.monotonic()
+    if c["dir"] != str(paths.jobs) or c["key"] != key or now - c["t"] > JOBS_RESCAN_S:
+        files = {} if c["dir"] != str(paths.jobs) else c["files"]
+        fresh = {}
+        for p in paths.jobs.glob("*.json"):
+            try:
+                st = p.stat()
+            except OSError:
+                continue
+            sig = (st.st_mtime_ns, st.st_size)
+            old = files.get(p.name)
+            if old is not None and old[0] == sig:
+                fresh[p.name] = old
+            elif data := _read(p):
+                raw = None if data.get("state") in FINAL else json.dumps(data)
+                fresh[p.name] = (sig, data, raw)
+        if c["dir"] != str(paths.jobs) or {k: v[0] for k, v in fresh.items()} != {
+            k: v[0] for k, v in files.items()
+        }:
+            c["version"] = c.get("version", 0) + 1
+        c.update(dir=str(paths.jobs), key=key, t=now, files=fresh)
+    return c.get("version", 0), [(d, raw) for _, d, raw in c["files"].values()]
+
+
+def _job_files() -> list[dict]:
+    # Callers mutate what they get. Finished jobs (thousands, immutable on disk) are handed out as
+    # shallow copies; active ones (few) as fresh parses. Re-parsing every file's JSON on each of
+    # the ~4 calls per 2 s poll cost the daemon ~75% of a core (2026-10-09, 5000 jobs / 58 MB).
+    return [dict(d) if raw is None else json.loads(raw) for d, raw in _job_protos()[1]]
+
+
+_SORTED: dict = {"key": None, "rows": []}
+
+
+def _jobs() -> list[dict]:
+    """All jobs, ordered by priority then submission. The ordered, cap-adjusted list is cached
+    until a job file or the caps change; callers get copies they may mutate."""
+    caps = _priority_caps()
+    version, protos = _job_protos()
+    key = (str(paths.jobs), version, tuple(sorted(caps.items())))
+    if _SORTED["key"] != key:
+        rows = sorted(
+            (_cap_priority(dict(d), caps) for d, _ in protos),
+            key=lambda j: (-j.get("priority", 0), j["submitted"], j["id"]),
+        )
+        _SORTED.update(key=key, rows=rows, raw={id(d): raw for d, raw in protos})
+    out = []
+    for j in _SORTED["rows"]:
+        out.append(dict(j) if j.get("state") in FINAL else json.loads(json.dumps(j)))
+    return out
+
+
+def _owner(job: dict) -> str:
+    """Fair-share key: the agent worktree (or checkout) the job came from."""
+    cwd = job.get("cwd", "")
+    owner = job.get("env", {}).get("GPUQ_OWNER")
+    if owner:
+        return owner
+    # Any worktree directory names its line (.claude/worktrees/x, codex/worktrees/x);
+    # otherwise every line in an external worktree shared one fairness slot.
+    for marker in ("/.claude/worktrees/", "/worktrees/"):
+        if marker in cwd:
+            return cwd.split(marker, 1)[1].split("/", 1)[0]
+    # Sibling worktrees (../Yunshu-wt-hol): 2026-10-06 they all fell back to "main",
+    # so one line's 18 queued jobs ran back to back while the others waited 2 h.
+    m = re.search(r"/[^/]+-wt-([^/]+)", cwd)
+    if m:
+        return m.group(1)
+    # yv runs from the main checkout or its verify trees for every line: the label's
+    # line prefix keeps hol-long and longgap-tree from sharing one turn (2026-10-06).
+    line = (job.get("label") or "").split("-", 1)[0]
+    return f"main:{line}" if line else "main"
+
+
+def _lane(job: dict) -> str:
+    """The slot a job ran (or would run) on; an `any` job counts as M5."""
+    dev = job.get("execution_device") or job.get("device") or "m5"
+    return "m3" if dev == "m3" else "m5"
+
+
+def _lane_short(job: dict) -> bool:
+    """Declared short: --short, or a timeout of at most SHORT_MIN minutes."""
+    return bool(job.get("short")) or job.get("timeout_s", 1e9) <= SHORT_MIN * 60
+
+
+def _run_s(j: dict, now: float, lo: float) -> float:
+    st = j.get("started")
+    if not st:
+        return 0.0
+    en = j.get("ended") or now
+    return max(0.0, min(en, now) - max(st, lo))
+
+
+def _long(job: dict) -> bool:
+    return not (_lane_short(job) or _is_short(job) or job.get("interleaved"))
+
+
+_SHORT = re.compile(r"(^|[-_])(tiny|smoke|dry)([-_]|$)", re.I)
+
+
+def _is_short(job: dict) -> bool:
+    return bool(_SHORT.search(job.get("label") or ""))
+
+
+def _patch_job(path: Path, **kw) -> None:
+    with job_lock(path):
+        data = _read(path)
+        if data:
+            data.update(kw)
+            _write(path, data)
+
+
+def _reprioritize(path: Path, priority: int) -> bool:
+    """Set a still-pending job's priority; False when it has started, finished or was cancelled."""
+    with job_lock(path):
+        data = _read(path)
+        if not data or data.get("state") != "pending" or data.get("cancel"):
+            return False
+        data["priority"] = priority
+        data["priority_requested"] = priority
+        _write(path, data)
+        return True
+
+
+FINAL = {"done", "failed", "timeout", "stalled", "cancelled", "lost"}

@@ -184,15 +184,15 @@ def test_precheck_runs_before_queueing_and_refuses(tmp_path, monkeypatch):
     monkeypatch.setenv("GPUQ_DIR", str(tmp_path / "q"))
     monkeypatch.setenv("GPUQ_NO_PREFLIGHT", "1")
     q = importlib.reload(gpuq)
-    q.JOBS.mkdir(parents=True)
-    q.LOGS.mkdir(parents=True)
+    q.paths.jobs.mkdir(parents=True)
+    q.paths.logs.mkdir(parents=True)
     monkeypatch.setattr(q, "_ensure_daemon", lambda: None)
     monkeypatch.chdir(tmp_path)
     with pytest.raises(ValueError, match="precheck failed.*nothing was queued"):
         q.submit(["true"], "pc-bad", 1, 0, precheck="echo 'ruff check FAIL'; exit 3")
-    assert not list(q.JOBS.glob("*.json"))
+    assert not list(q.paths.jobs.glob("*.json"))
     jid = q.submit(["true"], "pc-ok", 1, 0, precheck="exit 0")
-    assert (q.JOBS / (jid + ".json")).exists()
+    assert (q.paths.jobs / (jid + ".json")).exists()
 
 
 def test_pytest_missing_path_is_refused_at_submit(tmp_path):

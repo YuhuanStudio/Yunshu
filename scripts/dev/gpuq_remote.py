@@ -541,7 +541,7 @@ class Remote:
 
     def cleanup(self):
         if (
-            self.api._read(self.api.ROOT / "m3-quarantine.json").get("job")
+            self.api._read(self.api.paths.root / "m3-quarantine.json").get("job")
             == self.job["id"]
         ):
             return
@@ -634,7 +634,7 @@ class Remote:
             )
         )
         # Temporary index creates HEAD + tracked edits without touching the stash stack.
-        index = self.api.ROOT / (self.job["id"] + ".index")
+        index = self.api.paths.root / (self.job["id"] + ".index")
         env = {**os.environ, "GIT_INDEX_FILE": str(index)}
         try:
             base = subprocess.check_output(
@@ -757,7 +757,7 @@ class Remote:
                     self.stop()
                 except Exception as exc:
                     self.api._write(
-                        self.api.ROOT / "m3-quarantine.json",
+                        self.api.paths.root / "m3-quarantine.json",
                         {"error": str(exc), "job": self.job["id"]},
                     )
                     error = exc

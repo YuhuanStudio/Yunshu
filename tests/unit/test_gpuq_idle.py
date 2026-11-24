@@ -19,10 +19,10 @@ def gpuq(tmp_path, monkeypatch):
 
     module = importlib.reload(module)
     monkeypatch.setattr(module.time, "time", lambda: NOW)
-    monkeypatch.setattr(module, "_now", lambda: NOW)
-    module.JOBS.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(module.clock, "now", lambda: NOW)
+    module.paths.jobs.mkdir(parents=True, exist_ok=True)
     # line holding (test_gpuq_hold.py) off: these fixtures' history jobs each count as their own line
-    monkeypatch.setattr(module, "HOLD_MAX_S", 0)
+    monkeypatch.setattr(module.gpuq_policy, "HOLD_MAX_S", 0)
     return module
 
 
@@ -39,7 +39,7 @@ def mk(gpuq, i, **kw):
         "mem_gb": 0.0,
         **kw,
     }
-    gpuq._write(gpuq.JOBS / f"{i}.json", j)
+    gpuq._write(gpuq.paths.jobs / f"{i}.json", j)
     return j
 
 
@@ -78,7 +78,7 @@ def test_changed_file_is_picked_up(gpuq):
     assert [j["id"] for j in gpuq._jobs()] == ["a"]
     mk(gpuq, "b", priority=1, state="pending")
     assert [j["id"] for j in gpuq._jobs()] == ["b", "a"]
-    path = gpuq.JOBS / "a.json"
+    path = gpuq.paths.jobs / "a.json"
     d = json.loads(path.read_text())
     d.update(state="running", extra="x" * 50)
     gpuq._write(path, d)
@@ -100,9 +100,13 @@ class Gate:
 @pytest.fixture
 def blocked_head(gpuq, monkeypatch):
     monkeypatch.setattr(
-        gpuq, "_cpu_blocker", lambda job, gate: "cpu" if job.get("quiet") else None
+        gpuq.gpuq_policy,
+        "_cpu_blocker",
+        lambda job, gate: "cpu" if job.get("quiet") else None,
     )
-    monkeypatch.setattr(gpuq, "mem_blocked", lambda job, gate, free=None: False)
+    monkeypatch.setattr(
+        gpuq.gpuq_policy, "mem_blocked", lambda job, gate, free=None: False
+    )
     return gpuq
 
 
@@ -147,7 +151,7 @@ def test_no_filler_ahead_of_a_gate_head_or_two_levels_below(blocked_head):
     mk(g, "smoke", timeout_s=120, priority=1, submitted=NOW - 10)
     assert admit(g) is None
     g2 = blocked_head
-    for p in g2.JOBS.glob("*.json"):
+    for p in g2.paths.jobs.glob("*.json"):
         p.unlink()
     head(g2, priority=2)
     mk(g2, "smoke-p0", timeout_s=120, priority=0, submitted=NOW - 10)
@@ -179,18 +183,18 @@ def test_head_runs_first_after_filler_ends(blocked_head, monkeypatch):
     f = admit(g)
     assert f["filler"]
     # filler ran and ended; the head's window restarted (poll gap) so it has waited ~0 s
-    done = json.loads((g.JOBS / f"{f['id']}.json").read_text())
+    done = json.loads((g.paths.jobs / f"{f['id']}.json").read_text())
     done.update(state="done", started=NOW - 90, ended=NOW - 5, interleaved=True)
-    g._write(g.JOBS / f"{f['id']}.json", done)
-    h2 = json.loads((g.JOBS / "head.json").read_text())
+    g._write(g.paths.jobs / f"{f['id']}.json", done)
+    h2 = json.loads((g.paths.jobs / "head.json").read_text())
     h2.update(quiet_wait_started=NOW - 1, quiet_hold_started=NOW - 1)
-    g._write(g.JOBS / "head.json", h2)
+    g._write(g.paths.jobs / "head.json", h2)
     assert admit(g) is None  # second filler held back: the head owns the next window
     # quiet window satisfied -> the head itself is admitted
-    blocked_head_cpu = g._cpu_blocker
-    g._cpu_blocker = lambda job, gate: None
+    blocked_head_cpu = g.gpuq_policy._cpu_blocker
+    g.gpuq_policy._cpu_blocker = lambda job, gate: None
     assert admit(g)["id"] == "head"
-    g._cpu_blocker = blocked_head_cpu
+    g.gpuq_policy._cpu_blocker = blocked_head_cpu
 
 
 def test_no_filler_when_head_blocked_by_memory(blocked_head, monkeypatch):
@@ -198,7 +202,7 @@ def test_no_filler_when_head_blocked_by_memory(blocked_head, monkeypatch):
     head(g, mem_gb=100.0)
     mk(g, "smoke", timeout_s=120, priority=-1, submitted=NOW - 10, mem_gb=1.0)
     monkeypatch.setattr(
-        g, "mem_blocked", lambda job, gate, free=None: job["mem_gb"] > 50
+        g.gpuq_policy, "mem_blocked", lambda job, gate, free=None: job["mem_gb"] > 50
     )
     job = admit(g)
     # the ordinary pick moves past a memory-blocked job; it is not a filler
@@ -209,7 +213,7 @@ def test_no_filler_when_head_is_not_cpu_blocked(blocked_head, monkeypatch):
     g = blocked_head
     head(g)
     mk(g, "smoke", timeout_s=120, priority=-1, submitted=NOW - 10)
-    monkeypatch.setattr(g, "_cpu_blocker", lambda job, gate: None)
+    monkeypatch.setattr(g.gpuq_policy, "_cpu_blocker", lambda job, gate: None)
     assert admit(g)["id"] == "head"
 
 

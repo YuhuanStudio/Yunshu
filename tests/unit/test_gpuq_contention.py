@@ -59,7 +59,7 @@ def q(tmp_path, monkeypatch):
     for name in ("ROOT", "JOBS", "LOGS"):
         path = tmp_path if name == "ROOT" else tmp_path / name.lower()
         path.mkdir(exist_ok=True)
-        monkeypatch.setattr(m, name, path)
+        monkeypatch.setattr(m.paths, name.lower(), path)
     monkeypatch.setattr(m, "_ensure_daemon", lambda: None)
     return m
 
@@ -144,7 +144,7 @@ def test_submit_quiet_cli_and_configuration(q, monkeypatch, capsys):
         ],
     )
     assert q.main() == 0
-    data = q._read(q.JOBS / (capsys.readouterr().out.strip() + ".json"))
+    data = q._read(q.paths.jobs / (capsys.readouterr().out.strip() + ".json"))
     assert data["quiet"]
     assert data["contention_config"] == dict(
         host_swap_mb=1073.741824,
@@ -163,18 +163,18 @@ def test_cpu_gate_integrates_serial_and_priority_admission(q, monkeypatch):
     gate = q.ServingGate()
     gate.cpu = h.QuietGate()
     monkeypatch.setattr(gate.cpu, "sample", lambda now: sample(500, now))
-    monkeypatch.setattr(q, "free_memory_gb", lambda: 100)
+    monkeypatch.setattr(q.gpuq_policy, "free_memory_gb", lambda: 100)
     job = dict(id="perf", priority=0, quiet=True, mem_gb=0, env={})
-    assert q._blocker(job, gate) == "cpu"
-    assert q._preempt_blocker(job, gate) == "cpu"
+    assert q.gpuq_policy._blocker(job, gate) == "cpu"
+    assert q.gpuq_policy._preempt_blocker(job, gate) == "cpu"
 
 
 def test_monitor_marks_midrun_contamination_and_keeps_stats(q, monkeypatch):
     h = helper()
     job = dict(id="monitor", state="running", priority=0, quiet=True, env={}, pid=123)
-    path = q.JOBS / "monitor.json"
+    path = q.paths.jobs / "monitor.json"
     q._write(path, {**job, "cancel": True})
-    monitor = h.ContentionMonitor(job, path, q.LOGS, q._write, q._read)
+    monitor = h.ContentionMonitor(job, path, q.paths.logs, q._write, q._read)
     rows = iter([sample(50, 100), sample(250, 130), sample(20, 160)])
     monkeypatch.setattr(monitor.sampler, "sample", lambda *a, **kw: next(rows))
     monitor.record("start", 100)
@@ -186,7 +186,7 @@ def test_monitor_marks_midrun_contamination_and_keeps_stats(q, monkeypatch):
     assert job["foreign_cpu_max_pct"] == 250
     assert job["foreign_cpu_mean_pct"] == pytest.approx(320 / 3)
     assert [r["phase"] for r in data["cpu_samples"]] == ["start", "periodic", "end"]
-    flag = json.loads((q.LOGS / "monitor.contention.json").read_text())
+    flag = json.loads((q.paths.logs / "monitor.contention.json").read_text())
     assert flag["contended"] and flag["events"] == [[128, 130]]
     assert "foreign CPU" in monitor.summary()
 
@@ -204,12 +204,12 @@ def test_runner_exports_flag_and_logs_start_end_without_touching_daemon(q, monke
         1,
         0,
     )
-    path = q.JOBS / (jid + ".json")
+    path = q.paths.jobs / (jid + ".json")
     job = q._read(path)
     q._run_one(job, path)
     assert job["contended"] and job["state"] == "done" and job["rc"] == 0
     assert [r["phase"] for r in job["cpu_samples"]] == ["start", "end"]
-    log = (q.LOGS / (jid + ".log")).read_text()
+    log = (q.paths.logs / (jid + ".log")).read_text()
     assert "True" in log and "foreign CPU" in log
 
 
@@ -220,14 +220,14 @@ def test_wait_contended_perf_is_separate_from_failure(q, capsys):
         ("quiet", dict(priority=-1, quiet=True)),
     ]:
         q._write(
-            q.JOBS / (jid + ".json"),
+            q.paths.jobs / (jid + ".json"),
             dict(id=jid, state="done", rc=0, contended=True, **kw),
         )
     assert q.wait(["perf"], 0) == 3
     assert "perf: contended rc=0" in capsys.readouterr().out
     assert q.wait(["audit"], 0) == 0
     assert q.wait(["quiet"], 0) == 3
-    q._patch_job(q.JOBS / "perf.json", rc=1, state="failed")
+    q._patch_job(q.paths.jobs / "perf.json", rc=1, state="failed")
     assert q.wait(["perf"], 0) == 1
 
 
@@ -235,7 +235,7 @@ def test_digest_contended_is_distinct_and_flagged_for_perf(q):
     gd = load("digest_cpu_test", DEV / "gpuq_digest.py")
     for jid, priority in [("perf", 0), ("audit", -1)]:
         q._write(
-            q.JOBS / (jid + ".json"),
+            q.paths.jobs / (jid + ".json"),
             dict(
                 id=jid,
                 label=jid,
@@ -247,7 +247,7 @@ def test_digest_contended_is_distinct_and_flagged_for_perf(q):
                 priority=priority,
             ),
         )
-    res = gd.collect(q.ROOT, 0, 20)
+    res = gd.collect(q.paths.root, 0, 20)
     assert res["families"]["perf"][0]["state"] == "contended"
     assert res["families"]["audit"][0]["state"] == "contended"
     assert [e["id"] for e in res["problems"]] == ["perf"]
@@ -320,7 +320,7 @@ def test_gate_retries_contended_ratio_once(tmp_path, rows, expected):
 def test_max_wait_is_visible_in_record_even_if_instantaneous_cpu_drops(q, monkeypatch):
     h = helper()
     jid = q.submit(["true"], "maxwait", 1, 0, quiet=True)
-    path = q.JOBS / (jid + ".json")
+    path = q.paths.jobs / (jid + ".json")
     job = q._read(path)
     job["quiet_timeout"] = True
     monkeypatch.setattr(h.CpuSampler, "sample", lambda *a, **kw: sample(20, 100))
@@ -332,18 +332,18 @@ def test_max_wait_is_visible_in_record_even_if_instantaneous_cpu_drops(q, monkey
 def test_daemon_persists_quiet_window_across_job_reload(q, monkeypatch):
     h = helper()
     jid = q.submit(["true"], "admission", 1, 0, quiet=True, cpu_config=dict(window_s=4))
-    path = q.JOBS / (jid + ".json")
+    path = q.paths.jobs / (jid + ".json")
     ticks = [100.0]
     gate = q.ServingGate()
     gate.cpu = h.QuietGate()
-    monkeypatch.setattr(q, "_now", lambda: ticks[0])
+    monkeypatch.setattr(q.clock, "now", lambda: ticks[0])
     monkeypatch.setattr(gate.cpu, "sample", lambda now: sample(20, now))
-    assert q._blocker(q._read(path), gate) == "cpu"
+    assert q.gpuq_policy._blocker(q._read(path), gate) == "cpu"
     ticks[0] = 103
-    assert q._blocker(q._read(path), gate) == "cpu"
+    assert q.gpuq_policy._blocker(q._read(path), gate) == "cpu"
     ticks[0] = 104
     job = q._read(path)
-    assert q._blocker(job, gate) is None
+    assert q.gpuq_policy._blocker(job, gate) is None
     assert job["quiet_since"] == 100
 
 
@@ -355,8 +355,8 @@ def test_cpu_sampling_failure_is_contended_and_does_not_wedge_queue(q, monkeypat
 
     monkeypatch.setattr(h, "process_snapshot", fail)
     jid = q.submit(["true"], "unknowncpu", 1, 0)
-    job = q._read(q.JOBS / (jid + ".json"))
-    q._run_one(job, q.JOBS / (jid + ".json"))
+    job = q._read(q.paths.jobs / (jid + ".json"))
+    q._run_one(job, q.paths.jobs / (jid + ".json"))
     assert job["state"] == "done" and job["contended"]
     assert job["foreign_cpu_mean_pct"] is None
     assert "ps unavailable" in job["cpu_samples"][0]["error"]
@@ -415,7 +415,7 @@ def test_checker_cli_runs_retry_and_preserves_both_attempts(
 def test_admission_sample_does_not_include_prestart_contention(q, monkeypatch):
     h = helper()
     jid = q.submit(["true"], "quiet-start", 1, 0)
-    path = q.JOBS / (jid + ".json")
+    path = q.paths.jobs / (jid + ".json")
     job = q._read(path)
     # Admission's interval was quiet after earlier CPU saturation. ps's first
     # estimate alone still includes that old load; don't contaminate the start.
@@ -457,9 +457,9 @@ def test_runner_exports_saved_cpu_threshold_to_harness(q, monkeypatch):
         0,
         cpu_config=dict(threshold_pct=55, window_s=8),
     )
-    path = q.JOBS / (jid + ".json")
+    path = q.paths.jobs / (jid + ".json")
     q._run_one(q._read(path), path)
-    assert "55 8" in (q.LOGS / (jid + ".log")).read_text()
+    assert "55 8" in (q.paths.logs / (jid + ".log")).read_text()
 
 
 def test_adopted_pre_q02_job_is_untrustworthy_without_restarting_live_daemon(
@@ -469,10 +469,10 @@ def test_adopted_pre_q02_job_is_untrustworthy_without_restarting_live_daemon(
     monkeypatch.setattr(h.CpuSampler, "sample", lambda *a, **kw: sample(20, 100))
     monkeypatch.setattr(q, "_alive", lambda _: False)
     jid = "pre-q02"
-    path = q.JOBS / (jid + ".json")
+    path = q.paths.jobs / (jid + ".json")
     job = dict(id=jid, pid=123, state="running", started=90, priority=0, quiet=True)
     q._write(path, job)
-    (q.LOGS / (jid + ".rc")).write_text("0")
+    (q.paths.logs / (jid + ".rc")).write_text("0")
     q._adopt(job, path)
     assert job["adopted"] and job["contended"] and job["state"] == "done"
     assert "unmonitored_before_adoption" in job["contention_reasons"]
@@ -554,7 +554,7 @@ def test_gate_shell_uses_final_attempt_status_not_pass_in_earlier_attempt(tmp_pa
 def test_adoption_marks_a_gap_even_when_old_cpu_samples_exist(q, monkeypatch):
     h = helper()
     jid = "old-monitor"
-    path = q.JOBS / (jid + ".json")
+    path = q.paths.jobs / (jid + ".json")
     job = dict(
         id=jid,
         pid=123,
@@ -565,12 +565,12 @@ def test_adoption_marks_a_gap_even_when_old_cpu_samples_exist(q, monkeypatch):
         cpu_samples=[sample(20, 100)],
     )
     q._write(path, job)
-    (q.LOGS / (jid + ".rc")).write_text("0")
-    (q.LOGS / (jid + ".contention.json")).write_text(
+    (q.paths.logs / (jid + ".rc")).write_text("0")
+    (q.paths.logs / (jid + ".contention.json")).write_text(
         json.dumps(dict(contended=False, events=[], last_sample=sample(20, 100)))
     )
     monkeypatch.setattr(q, "_alive", lambda _: False)
-    monkeypatch.setattr(q, "_now", lambda: 130)
+    monkeypatch.setattr(q.clock, "now", lambda: 130)
     monkeypatch.setattr(h.CpuSampler, "sample", lambda *a, **kw: sample(20, 130))
     q._adopt(job, path)
     assert job["contended"]
@@ -589,7 +589,7 @@ def test_structurally_invalid_flag_fails_closed(tmp_path, payload):
 def test_adoption_survives_structurally_invalid_flag(q, monkeypatch, payload):
     h = helper()
     jid = "invalid-flag"
-    path = q.JOBS / (jid + ".json")
+    path = q.paths.jobs / (jid + ".json")
     job = dict(
         id=jid,
         state="running",
@@ -600,8 +600,8 @@ def test_adoption_survives_structurally_invalid_flag(q, monkeypatch, payload):
         cpu_samples=[sample(20, 100)],
     )
     q._write(path, job)
-    (q.LOGS / (jid + ".rc")).write_text("0")
-    (q.LOGS / (jid + ".contention.json")).write_text(payload)
+    (q.paths.logs / (jid + ".rc")).write_text("0")
+    (q.paths.logs / (jid + ".contention.json")).write_text(payload)
     monkeypatch.setattr(q, "_alive", lambda _: False)
     monkeypatch.setattr(h.CpuSampler, "sample", lambda *a, **kw: sample(20, 130))
     q._adopt(job, path)
@@ -634,7 +634,7 @@ def test_daemon_reserves_quiet_winner_instead_of_starting_nonquiet_work(
     q, monkeypatch, cpu, window, max_wait, cap, expected, timeout
 ):
     ticks = [100.0]
-    monkeypatch.setattr(q, "_now", lambda: ticks[0])
+    monkeypatch.setattr(q.clock, "now", lambda: ticks[0])
     monkeypatch.setattr(q.time, "time", lambda: ticks[0])
     monkeypatch.setenv("GPUQ_QUIET_HOLD_MAX_S", str(cap))
     quiet = q.submit(
@@ -662,7 +662,7 @@ def test_daemon_reserves_quiet_winner_instead_of_starting_nonquiet_work(
         assert job["id"] == quiet
         assert ticks[0] == 100 + expected
         assert job.get("quiet_timeout", False) is timeout
-        assert q._read(q.JOBS / (regular + ".json"))["state"] == "pending"
+        assert q._read(q.paths.jobs / (regular + ".json"))["state"] == "pending"
         # Even a timeout at an instantaneously quiet start must remain contended.
         monkeypatch.setattr(
             helper().CpuSampler, "sample", lambda *a, **kw: sample(20, ticks[0])
@@ -706,13 +706,13 @@ def test_cpu_sampler_excludes_nice_ten_and_background_builds(monkeypatch):
 def test_status_reports_quiet_hold_duration_limit_and_reason(q, monkeypatch, capsys):
     jid = q.submit(["true"], "held", 1, 0, quiet=True)
     q._patch_job(
-        q.JOBS / (jid + ".json"),
+        q.paths.jobs / (jid + ".json"),
         waiting="cpu",
         quiet_hold_started=100,
         quiet_hold_limit_s=300,
         quiet_hold_reason="foreign CPU 500.0% >= 150.0%",
     )
-    monkeypatch.setattr(q, "_now", lambda: 142)
+    monkeypatch.setattr(q.clock, "now", lambda: 142)
     monkeypatch.setattr(q, "_daemon_running", lambda: True)
     q.status()
     text = capsys.readouterr().out
@@ -722,12 +722,12 @@ def test_status_reports_quiet_hold_duration_limit_and_reason(q, monkeypatch, cap
 
 def test_priority_pause_reserves_quiet_winner(q, monkeypatch):
     ticks = [100.0]
-    monkeypatch.setattr(q, "_now", lambda: ticks[0])
+    monkeypatch.setattr(q.clock, "now", lambda: ticks[0])
     monkeypatch.setattr(q.time, "time", lambda: ticks[0])
-    monkeypatch.setattr(q, "free_memory_gb", lambda: 100)
+    monkeypatch.setattr(q.gpuq_policy, "free_memory_gb", lambda: 100)
     monkeypatch.setattr(q.os, "killpg", lambda *a: None)
     low = q.submit(["true"], "low", 1, -1)
-    lp = q.JOBS / (low + ".json")
+    lp = q.paths.jobs / (low + ".json")
     q._patch_job(lp, state="running", pid=4242, started=90)
     quiet = q.submit(["true"], "quiet", 1, 0, quiet=True, cpu_config=dict(max_wait_s=6))
     q.submit(["true"], "regular", 1, 0)
@@ -751,21 +751,21 @@ def test_quiet_reservation_follows_owner_fairness_and_releases_for_higher_priori
     q, monkeypatch
 ):
     ticks = [100.0]
-    monkeypatch.setattr(q, "_now", lambda: ticks[0])
+    monkeypatch.setattr(q.clock, "now", lambda: ticks[0])
     monkeypatch.setattr(q.time, "time", lambda: ticks[0])
     quiet = q.submit(["true"], "quiet", 1, 0, quiet=True)
     regular = q.submit(["true"], "regular", 1, 0)
     q._patch_job(
-        q.JOBS / (quiet + ".json"), cwd="/tmp", env=dict(GPUQ_OWNER="quiet-owner")
+        q.paths.jobs / (quiet + ".json"), cwd="/tmp", env=dict(GPUQ_OWNER="quiet-owner")
     )
     q._patch_job(
-        q.JOBS / (regular + ".json"),
+        q.paths.jobs / (regular + ".json"),
         cwd="/tmp",
         env=dict(GPUQ_OWNER="recent-owner"),
         submitted=99,
     )
     q._write(
-        q.JOBS / "history.json",
+        q.paths.jobs / "history.json",
         dict(
             id="history",
             state="done",
@@ -779,7 +779,7 @@ def test_quiet_reservation_follows_owner_fairness_and_releases_for_higher_priori
     gate.cpu = helper().QuietGate()
     monkeypatch.setattr(gate.cpu, "sample", lambda now: sample(500, now))
     assert q._admit(q._jobs(), gate) is None
-    path = q.JOBS / (quiet + ".json")
+    path = q.paths.jobs / (quiet + ".json")
     assert q._read(path)["quiet_hold_started"] == 100
     ticks[0] = 102
     urgent = q.submit(["true"], "urgent", 1, 1)
@@ -840,9 +840,9 @@ def test_foreign_model_listed_but_idle_does_not_latch(monkeypatch, q):
     h = helper()
     _fake_ps(monkeypatch, h, [_rows(0)] * 3, ARGS)
     job = dict(id="j", pid=10, quiet=True, env={})
-    path = q.JOBS / "j.json"
+    path = q.paths.jobs / "j.json"
     q._write(path, job)
-    m = h.ContentionMonitor(job, path, q.LOGS, q._write, q._read)
+    m = h.ContentionMonitor(job, path, q.paths.logs, q._write, q._read)
     m.record("start", now=100)
     m.record("poll", now=102)
     assert not job.get("contended")
@@ -855,9 +855,9 @@ def test_busy_foreign_model_latches_with_reason(monkeypatch, q):
     h = helper()
     _fake_ps(monkeypatch, h, [_rows(0), _rows(1.0)], ARGS)
     job = dict(id="j", pid=10, quiet=True, env={})
-    path = q.JOBS / "j.json"
+    path = q.paths.jobs / "j.json"
     q._write(path, job)
-    m = h.ContentionMonitor(job, path, q.LOGS, q._write, q._read)
+    m = h.ContentionMonitor(job, path, q.paths.logs, q._write, q._read)
     m.record("start", now=100)
     assert not job.get("contended")
     m.record("poll", now=102)  # 1s cpu in 2s = 50%
@@ -876,9 +876,9 @@ def test_foreign_model_threshold_env_and_extra_pattern(monkeypatch, q):
     job = dict(
         id="j", pid=10, quiet=True, env=dict(os.environ, GPUQ_FOREIGN_MODEL_CPU="80")
     )
-    path = q.JOBS / "j.json"
+    path = q.paths.jobs / "j.json"
     q._write(path, job)
-    m = h.ContentionMonitor(job, path, q.LOGS, q._write, q._read)
+    m = h.ContentionMonitor(job, path, q.paths.logs, q._write, q._read)
     m.record("start", now=100)
     m.record("poll", now=102)  # 50% < 80%
     assert not job.get("contended")
@@ -930,9 +930,9 @@ def test_large_host_swap_growth_during_job_latches_contended(monkeypatch, q):
     swap = iter([1_000_000_000, 1_010_000_000, 3_000_000_000])
     monkeypatch.setattr(h, "swapout_bytes", lambda: next(swap))
     job = dict(id="j", pid=10, quiet=True, env={})
-    path = q.JOBS / "j.json"
+    path = q.paths.jobs / "j.json"
     q._write(path, job)
-    m = h.ContentionMonitor(job, path, q.LOGS, q._write, q._read)
+    m = h.ContentionMonitor(job, path, q.paths.logs, q._write, q._read)
     m.record("start", now=100)
     m.record("poll", now=102)  # +10 MB: under the 64 MB default
     assert not job.get("contended")
@@ -947,9 +947,9 @@ def test_unreadable_swap_fails_closed(monkeypatch, q):
     _fake_ps(monkeypatch, h, [_rows(0)] * 2, ARGS)
     monkeypatch.setattr(h, "swapout_bytes", lambda: None)
     job = dict(id="j", pid=10, quiet=True, env={})
-    path = q.JOBS / "j.json"
+    path = q.paths.jobs / "j.json"
     q._write(path, job)
-    m = h.ContentionMonitor(job, path, q.LOGS, q._write, q._read)
+    m = h.ContentionMonitor(job, path, q.paths.logs, q._write, q._read)
     m.record("start", now=100)
     assert job["contended"] and "swap_unreadable" in job["contention_reasons"]
 

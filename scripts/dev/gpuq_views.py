@@ -1,0 +1,244 @@
+"""Read-only views of the GPU queue: wait, status, stats and the result summaries."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+from gpuq_contention import contention_config, requires_quiet
+from gpuq_jobs import FINAL, SHORT_MIN, _jobs, _lane_short, _run_s
+from gpuq_policy import SHORT_SHARE, interleave_budget
+from gpuq_process import _draining
+from gpuq_serving import load_serving_config
+from gpuq_state import POLL_S, _daemon_running, _read, clock, paths
+
+_NOISE = ("gpuq:", "[transformers]", "Traceback", "  File ")
+
+
+def result_summary(log: Path, lines: int = 3) -> str:
+    """The job's last meaningful output lines, stored in its record at the end so its result survives without a reader.
+
+    Workers die on usage limits and the lead's watchdog was once silenced by marking ~11,850 jobs read unread
+    (2026-10-25); `watchdog.py backlog` and `gpuq status` show this summary for every finished job nobody has read."""
+    try:
+        tail = log.read_bytes()[-8000:].decode("utf-8", "replace").splitlines()
+    except OSError:
+        return ""
+    keep = [
+        t.strip()
+        for t in tail
+        if t.strip() and not t.startswith(_NOISE) and " INFO " not in t
+    ]
+    error = real_error_line(tail)
+    body = [x for x in keep[-lines:] if x != error]
+    return " | ".join(x[:160] for x in ([error] if error else []) + body)[:480]
+
+
+def real_error_line(lines: list[str]) -> str:
+    """The line that says what failed: the exception line closing the last Traceback, else the
+    first FATAL / Error: line. Trailing shell noise (`Killed: 9`) is never this line."""
+    last_tb = None
+    for i, t in enumerate(lines):
+        if t.startswith("Traceback (most recent call last)"):
+            for u in lines[i + 1 :]:
+                if u.strip() and not u[:1].isspace():
+                    last_tb = u.strip()
+                    break
+    if last_tb:
+        return last_tb[:160]
+    for t in lines:
+        if t.startswith("FATAL") or "Error:" in t:
+            return t.strip()[:160]
+    return ""
+
+
+def _output_issues(job: dict) -> list[str]:
+    # Keep standalone execution and importlib-based tests on the same validator.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from gpuq_digest import output_issues  # noqa: PLC0415
+
+    return output_issues(job)
+
+
+def wait(ids: list[str], max_seconds: float | None = None) -> int:
+    deadline = None if max_seconds is None else time.monotonic() + max_seconds
+    while True:
+        jobs = [(jid, _read(paths.jobs / f"{jid}.json")) for jid in ids]
+        pending = any(j and j.get("state") not in FINAL for _, j in jobs)
+        if not pending or (deadline is not None and time.monotonic() >= deadline):
+            break
+        delay = POLL_S * 2
+        if deadline is not None:
+            delay = min(delay, max(0.0, deadline - time.monotonic()))
+        time.sleep(delay)
+    bad = False
+    contended = False
+    for jid, j in jobs:
+        issues = _output_issues(j) if j else ["job not found"]
+        state = j.get("state", "missing")
+        print(
+            f"{jid}: {display_state(j) if j else state} rc={j.get('rc')} device={j.get('device', 'm5')} missing_outputs={json.dumps(issues)} "
+            f"log={paths.logs / (jid + '.log')}"
+        )
+        contended = contended or (bool(j.get("contended")) and requires_quiet(j))
+        bad = (
+            bad
+            or not j
+            or (
+                state in FINAL and (state != "done" or j.get("rc") != 0 or bool(issues))
+            )
+        )
+    if pending:
+        unfinished = [jid for jid, j in jobs if j and j.get("state") not in FINAL]
+        print(
+            f"gpuq: --max-seconds elapsed with {len(unfinished)} job(s) unfinished: {' '.join(unfinished)}",
+            file=sys.stderr,
+        )
+    # An unfinished job takes precedence: callers must keep waiting even if a peer failed.
+    return 2 if pending else (1 if bad else (3 if contended else 0))
+
+
+def display_state(j: dict) -> str:
+    """State column: running jobs may be 'paused'; pending ones 'wait-idle' / 'wait-mem'."""
+    if j["state"] == "running" and j.get("paused"):
+        return "paused"
+    if j["state"] == "pending" and j.get("waiting"):
+        return f"wait-{j['waiting']}"
+    if j["state"] == "done" and j.get("contended"):
+        return "contended"
+    return j["state"]
+
+
+def stats(hours: float = 24.0) -> None:
+    """GPU use per line over the last ``hours``: active minutes, how many jobs ended
+    without a usable result (failed / timeout / stalled / lost / contended timing)
+    and the minutes they burned. The number to drive down."""
+    now = clock.now()
+    lines: dict[str, list[float]] = {}
+    for j in _jobs():
+        st, en = j.get("started"), j.get("ended")
+        if not st or not en or now - en > hours * 3600:
+            continue
+        paused = sum((b or en) - a for a, b in j.get("pauses") or [])
+        mins = max(0.0, en - st - paused) / 60
+        bad = j["state"] in ("failed", "timeout", "stalled", "lost") or bool(
+            j["state"] == "done" and j.get("contended") and requires_quiet(j)
+        )
+        row = lines.setdefault((j.get("label") or "?").split("-")[0], [0, 0, 0.0, 0.0])
+        row[0] += 1
+        row[1] += bad
+        row[2] += mins
+        row[3] += mins if bad else 0.0
+    total = [sum(r[i] for r in lines.values()) for i in range(4)]
+    inter = sum(
+        _run_s(j, now, now - hours * 3600) for j in _jobs() if j.get("interleaved")
+    )
+    print(f"short-lane interleaved: {inter / 60:.1f} min")
+    print(
+        f"last {hours:g} h: {total[0]:.0f} jobs, {total[2]:.0f} GPU min, "
+        f"{total[3]:.0f} min wasted ({100 * total[3] / max(total[2], 1):.1f}%)"
+    )
+    for name, (n, b, m, w) in sorted(lines.items(), key=lambda kv: -kv[1][3]):
+        print(
+            f"  {name:14} jobs={n:3.0f} bad={b:3.0f} gpu={m:6.1f} min wasted={w:6.1f} min"
+        )
+
+
+def status() -> None:
+    now = clock.now()
+    rows = _jobs()
+    active = [j for j in rows if j["state"] in ("pending", "running")]
+    recent = [
+        j for j in rows if j["state"] in FINAL and now - j.get("ended", 0) < 6 * 3600
+    ]
+    daemon_up = _daemon_running()
+    print(f"daemon: {'up' if daemon_up else 'down'}")
+    if not daemon_up:
+        print("daemon is down: run `gpuq restart` (or submit a job) to start it")
+    if _draining():
+        print("draining: a restart waits for the running job; nothing new starts")
+    idle = (
+        _read(paths.root / "m3-idle.json")
+        if (paths.root / "m3-idle.json").exists()
+        else {}
+    )
+    if (
+        idle
+        and not idle.get("dispatch")
+        and any(j.get("device") == "m3" for j in active)
+    ):
+        print(
+            f"m3: waiting for the laptop to be idle {idle.get('need_s', 0):.0f}s "
+            f"(idle {idle.get('idle_s')}s at the last probe)"
+        )
+    cfg = load_serving_config()
+    if cfg.get("urls"):
+        print(f"serving gate: {', '.join(cfg['urls'])}")
+    pending = [j for j in active if j["state"] == "pending"]
+    running = [j for j in active if j["state"] == "running"]
+    if pending and not any(not j.get("paused") for j in running):
+        reasons = []
+        if not daemon_up:
+            reasons.append("daemon down")
+        if any(j.get("paused") for j in running):
+            reasons.append(
+                "pause: "
+                + ", ".join(
+                    f"{j['id']} ({j.get('pause_reason') or 'serving'})" for j in running
+                )
+            )
+        for j in pending:
+            why = j.get("waiting")
+            explanation = {
+                "mem": "memory admission (free memory minus job need is below reserve, or unknown during preemption)",
+                "idle": "serving (busy or idle-start window)",
+                "pause": "pause",
+                "cpu": "CPU contention (waiting for continuous quiet window)",
+            }.get(why)
+            if explanation:
+                reasons.append(f"{j['id']}: {explanation}")
+        print(
+            "idle: "
+            + "; ".join(reasons or ["awaiting daemon scheduling/admission poll"])
+        )
+    used, long_, allowed = interleave_budget(rows, now)
+    shorts = [j["id"] for j in pending if _lane_short(j)]
+    print(
+        f"short lane (<= {SHORT_MIN:g} min): interleave budget {used / 60:.1f}/{allowed / 60:.1f} min "
+        f"({SHORT_SHARE:.0%} of {long_ / 60:.0f} long min in 2 h); pending short: {len(shorts)}"
+    )
+    for j in active + recent[-15:]:
+        t0 = j.get("started", j["submitted"])
+        age = (j.get("ended") or now) - t0
+        np = len(j.get("pauses", []))
+        extra = f"  pauses={np}" if np else ""
+        if j.get("peak_gb"):
+            extra += f"  peak={j['peak_gb']:g}G/{float(j.get('mem_gb') or 0):g}G"
+        if requires_quiet(j):
+            start = j.get("quiet_hold_started")
+            held = (
+                max(0.0, now - start)
+                if start is not None
+                else j.get("quiet_hold_elapsed_s", 0)
+            )
+            limit = j.get(
+                "quiet_hold_limit_s",
+                min(
+                    contention_config(j)["max_wait_s"],
+                    float(os.environ.get("GPUQ_QUIET_HOLD_MAX_S", 300)),
+                ),
+            )
+            reason = (
+                j.get("quiet_hold_reason")
+                if start is not None or j["state"] != "pending"
+                else j.get("waiting") or "GPU priority/fairness"
+            )
+            extra += f"  held={held:.0f}/{limit:g}s ({reason})"
+        if _lane_short(j):
+            extra += "  short" + (" interleaved" if j.get("interleaved") else "")
+        print(
+            f"{display_state(j):>9}  device={j.get('device', 'm5')}  {age:6.0f}s  p{j.get('priority', 0)}  {j['id']}{extra}"
+        )

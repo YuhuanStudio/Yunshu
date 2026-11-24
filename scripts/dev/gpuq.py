@@ -49,7 +49,6 @@ from __future__ import annotations
 import argparse
 import contextlib
 import fcntl
-import json
 import math
 import os
 import re
@@ -57,1033 +56,80 @@ import shutil
 import signal
 import subprocess
 import sys
-import tempfile
 import threading
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 from types import SimpleNamespace
 
-ROOT = Path(os.environ.get("GPUQ_DIR", "~/.cache/yunshu/gpuq")).expanduser()
-JOBS = ROOT / "jobs"
-LOGS = ROOT / "logs"
-# Every job's temp files (Core ML compiles, pytest, HF, MLX scratch) go to a per-job dir next to the queue, removed when
-# the job ends: the default TMPDIR is the system disk, where stale ANE compiles piled up to 480 GB (2026-10-25).
-TMPS = ROOT / "tmp"
-IDLE_EXIT_S = 600
-STALL_S = 600  # a job whose log stops growing this long is stopped as "stalled"
-POLL_S = 2.0  # fallback tick; job end and submit wake the scheduler at once (see WAKE_FILE / _wake_wait)
-WAKE_POLL_S = 0.125  # a power of two, so chunked sleeps sum exactly to POLL_S
-DEFAULT_MEM_GB = 24.0
-DEFAULT_RESERVE_GB = 16.0
-CLAIM_LOCK = threading.Lock()
-# Short-job lane: a job declaring --timeout <= SHORT_MIN minutes may run between the cells of a
-# long suite (see _interleave_choice). Env: GPUQ_SHORT_MIN, GPUQ_SHORT_WAIT_S, GPUQ_SHORT_SHARE.
-SHORT_MIN = float(os.environ.get("GPUQ_SHORT_MIN", 10))
-SHORT_WAIT_S = float(os.environ.get("GPUQ_SHORT_WAIT_S", 5 * 60))
-SHORT_SHARE = float(os.environ.get("GPUQ_SHORT_SHARE", 0.15))
-SHORT_WINDOW_S = 2 * 3600
-# Line holding (see _hold_filter): the line running long jobs keeps the M5 lane while it has more, waits
-# HOLD_GAP_S for its next batch, and yields after HOLD_MAX_S of tenure. Env: GPUQ_HOLD_GAP_S, GPUQ_HOLD_MAX_S.
-# 30 s: a chain only needs the time to submit its next job (the idle-gap analysis found the old 120 s
-# left the GPU idle ~54 min/week while another line's job waited).
-HOLD_GAP_S = float(os.environ.get("GPUQ_HOLD_GAP_S", 30))
-HOLD_MAX_S = float(os.environ.get("GPUQ_HOLD_MAX_S", 4 * 3600))
-HOLD_WAIT_MAX_S = float(os.environ.get("GPUQ_HOLD_WAIT_MAX_S", 60 * 60))
-# Filler: while the head job waits only for a quiet CPU, an idle GPU runs one job that needs no quiet CPU.
-FILLER_WAIT_S = float(os.environ.get("GPUQ_FILLER_WAIT_S", 30))
-FILLER_MAX_MIN = float(os.environ.get("GPUQ_FILLER_MAX_MIN", 30))
-# A p<0 backlog job starts only after the M5 lane has been idle this long: a chain (an A/B run's stages)
-# submits its next job seconds after the last ended, and a backlog job that took the gap blocked it for an hour.
-BACKLOG_GRACE_S = float(os.environ.get("GPUQ_BACKLOG_GRACE_S", 90))
-# a long p<0 job also waits while any p>=0 M5 job was submitted within this window (owners active)
-BACKLOG_ACTIVE_S = float(os.environ.get("GPUQ_BACKLOG_ACTIVE_S", 900))
-# A p<0 job is admitted once the M5 has run nothing for this long, whatever the host is doing: the quiet-window and the "lines are active"
-# holds protect a TIMED job from contention, and an idle GPU has no timed job to protect (11-24: nine p-1 jobs sat in wait-slot, up to 29 h,
-# on an idle GPU while agents kept the host busy).
-IDLE_ADMIT_S = float(os.environ.get("GPUQ_IDLE_ADMIT_S", 600))
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gpuq_jobs  # noqa: E402,F401  (tests reach the split modules through gpuq.<module>)
+import gpuq_policy  # noqa: E402,F401
 import gpuq_preflight  # noqa: E402
+import gpuq_process  # noqa: E402,F401
+import gpuq_views  # noqa: E402,F401
 from gpuq_contention import (  # noqa: E402
     ENV,
     MAX_POLL_GAP_S,
     ContentionMonitor,
     QuietGate,
-    busy_foreign_models,
     contention_config,
     flag_sample_time,
-    foreign_model_reason,
-    job_lock,
     requires_quiet,
 )
-
-
-def _now() -> float:
-    return time.time()
-
-
-def _read(path: Path) -> dict:
-    try:
-        return json.loads(path.read_text())
-    except (OSError, json.JSONDecodeError):
-        return {}
-
-
-def _write(path: Path, data: dict) -> None:
-    # CLI cancellation and daemon updates can write the same job concurrently.
-    with tempfile.NamedTemporaryFile(
-        mode="w", dir=path.parent, prefix=path.name + ".", suffix=".tmp", delete=False
-    ) as f:
-        tmp = Path(f.name)
-        try:
-            json.dump(data, f, indent=1)
-        except BaseException:
-            tmp.unlink(missing_ok=True)
-            raise
-    try:
-        tmp.replace(path)
-    finally:
-        tmp.unlink(missing_ok=True)
-
-
-# ---------------------------------------------------------------- serving gate
-
-
-def load_serving_config() -> dict:
-    """Serving settings: $GPUQ_DIR/serving.json (re-read every loop) overridden by GPUQ_* env vars.
-
-    Without URLs the gate is off and the queue behaves exactly as before."""
-    cfg = _read(ROOT / "serving.json")
-    env = os.environ
-    if env.get("GPUQ_SERVING_URLS"):
-        cfg["urls"] = [
-            u.strip() for u in env["GPUQ_SERVING_URLS"].split(",") if u.strip()
-        ]
-    for key, var in (
-        ("idle_start_s", "GPUQ_IDLE_START_S"),
-        ("idle_resume_s", "GPUQ_IDLE_RESUME_S"),
-        ("poll_s", "GPUQ_SERVING_POLL_S"),
-        ("reserve_gb", "GPUQ_RESERVE_GB"),
-    ):
-        if env.get(var):
-            cfg[key] = float(env[var])
-    if env.get("GPUQ_SERVING_KEY"):
-        cfg["api_key"] = env["GPUQ_SERVING_KEY"]
-    if isinstance(cfg.get("urls"), str):
-        cfg["urls"] = [cfg["urls"]]
-    return cfg
-
-
-def _fetch_busy(url: str, key: str | None, timeout: float = 2.0) -> bool:
-    """True if the production server has active or queued requests. Reads counts only (never prompts).
-
-    Connection refused = server down = nobody is being served = idle. Any other failure (timeout, 5xx, bad
-    JSON) is treated as busy: an unresponsive server may well be mid-request, so fail closed."""
-    req = urllib.request.Request(url.rstrip("/") + "/v1/yunshu/status")
-    if key:
-        req.add_header("Authorization", f"Bearer {key}")
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            reqs = json.loads(r.read()).get("requests") or {}
-        return int(reqs.get("active") or 0) > 0 or int(reqs.get("queued") or 0) > 0
-    except urllib.error.URLError as e:
-        return not isinstance(e.reason, ConnectionRefusedError)
-    except ConnectionRefusedError:
-        return False
-    except Exception:  # noqa: BLE001 - unknown state counts as busy
-        return True
-
-
-class ServingGate:
-    """Tracks whether every production server has been idle, and for how long."""
-
-    def __init__(self, fetch=None) -> None:
-        self.cfg: dict = {}
-        self.cpu = None
-        self.fetch = fetch or _fetch_busy
-        self.idle_since: float | None = None
-
-    def configure(self, cfg: dict) -> None:
-        self.cfg = cfg
-        if not self.enabled:
-            self.idle_since = None
-
-    @property
-    def enabled(self) -> bool:
-        return bool(self.cfg.get("urls") or self.cfg.get("activity_files"))
-
-    @property
-    def poll_s(self) -> float:
-        return float(self.cfg.get("poll_s", 1.0))
-
-    @property
-    def idle_start_s(self) -> float:
-        return float(self.cfg.get("idle_start_s", 120.0))
-
-    @property
-    def idle_resume_s(self) -> float:
-        return float(self.cfg.get("idle_resume_s", 30.0))
-
-    @property
-    def reserve_gb(self) -> float:
-        return float(self.cfg.get("reserve_gb", DEFAULT_RESERVE_GB))
-
-    def poll(self, now: float | None = None) -> bool:
-        """Query every server; return True when any is busy."""
-        now = _now() if now is None else now
-        key = self.cfg.get("api_key")
-        busy = False
-        for url in self.cfg.get("urls", []):
-            busy = self.fetch(url, key) or busy
-        for filename in self.cfg.get("activity_files", []):
-            try:
-                activity = json.loads(Path(filename).read_text())
-                busy = int(activity["active"]) > 0 or busy
-                if activity.get("schema") != 1:
-                    busy = True
-            except (OSError, ValueError, KeyError, TypeError):
-                busy = True  # missing / corrupt local handshake fails closed
-        if busy:
-            self.idle_since = None
-        elif self.idle_since is None:
-            self.idle_since = now
-        return busy
-
-    def acknowledge(self, safe: bool) -> None:
-        """Fresh ticket acknowledgement, only after research is observed stopped."""
-        if not safe:
-            return
-        for filename in self.cfg.get("activity_files", []):
-            try:
-                activity = json.loads(Path(filename).read_text())
-                if activity.get("schema") != 1 or not activity.get("ticket"):
-                    continue
-                _write(
-                    Path(str(filename) + ".ack"),
-                    {"ticket": activity["ticket"], "safe": True, "updated": _now()},
-                )
-            except (OSError, ValueError, TypeError):
-                pass
-
-    @property
-    def busy(self) -> bool:
-        return self.enabled and self.idle_since is None
-
-    def idle_for(self, now: float | None = None) -> float:
-        if self.idle_since is None:
-            return 0.0
-        return (_now() if now is None else now) - self.idle_since
-
-    def may_start(self, now: float | None = None) -> bool:
-        return (not self.enabled) or self.idle_for(now) >= self.idle_start_s
-
-    def may_resume(self, now: float | None = None) -> bool:
-        return (not self.enabled) or self.idle_for(now) >= self.idle_resume_s
-
-
-def free_memory_gb() -> float | None:
-    """Memory a new job could use without squeezing the production server (GB), or None if unknown."""
-    try:
-        import psutil  # type: ignore[import-not-found,unused-ignore]
-
-        return float(psutil.virtual_memory().available) / 1e9
-    except Exception:  # noqa: BLE001
-        pass
-    try:
-        out = subprocess.run(
-            ["vm_stat"], capture_output=True, text=True, timeout=5, check=True
-        ).stdout
-        page, pages = 16384, 0
-        for line in out.splitlines():
-            if "page size of" in line:
-                page = int(line.split("page size of")[1].split()[0])
-            for k in (
-                "Pages free",
-                "Pages inactive",
-                "Pages speculative",
-                "Pages purgeable",
-            ):
-                if line.startswith(k):
-                    pages += int(line.split(":")[1].strip().rstrip("."))
-        return pages * page / 1e9
-    except Exception:  # noqa: BLE001
-        return None
-
-
-def mem_blocked(job: dict, gate: ServingGate, free=free_memory_gb) -> bool:
-    """True when starting `job` would leave less than the production reserve free.
-
-    Only active with a serving config (or an explicit reserve_gb); otherwise the queue is unchanged."""
-    if not gate.enabled and "reserve_gb" not in gate.cfg:
-        return False
-    need = float(job.get("mem_gb") or 0)
-    if need <= 0:
-        return False
-    avail = free()
-    if avail is None:  # local co-serving requires known headroom
-        return bool(gate.cfg.get("activity_files"))
-    return avail - need < gate.reserve_gb
-
-
-def _blocker(job: dict, gate: ServingGate, free=free_memory_gb, cpu=True) -> str | None:
-    """Why a pending job may not start now: 'idle' (production busy / not idle long enough), 'mem', or None."""
-    if gate.enabled and not job.get("serving_ok") and not gate.may_start():
-        return "idle"
-    if mem_blocked(job, gate, free):
-        return "mem"
-    return _cpu_blocker(job, gate) if cpu else None
-
-
-def _cpu_blocker(job: dict, gate: ServingGate):
-    if gate.cpu is None or not requires_quiet(job):
-        return None
-    now = _now()
-    if idle_admit(_jobs(), job, now):
-        return None  # an idle GPU has no timed job to protect from host contention
-    sample = gate.cpu.sample(now)
-    blocked = gate.cpu.blocked(job, sample, now)
-    cpu = sample["foreign_cpu_pct"]
-    cfg = contention_config(job)
-    if not blocked:
-        reason = (
-            "quiet timeout; running contended"
-            if job.get("quiet_timeout")
-            else "quiet window satisfied"
-        )
-    elif cpu is None:
-        reason = "CPU sampling unavailable"
-    elif busy_foreign_models(sample, cfg):
-        reason = foreign_model_reason(busy_foreign_models(sample, cfg)[0])
-    elif cpu >= cfg["threshold_pct"]:
-        reason = f"foreign CPU {cpu:.1f}% >= {cfg['threshold_pct']:.1f}%"
-    else:
-        reason = f"quiet window {now - job['quiet_since']:.0f}/{cfg['window_s']:g}s"
-    job["quiet_hold_reason"] = reason
-    if not blocked:
-        job["cpu_admission_sample"] = sample
-    _patch_job(
-        JOBS / (job["id"] + ".json"),
-        **{
-            k: job[k]
-            for k in (
-                "quiet_wait_started",
-                "quiet_since",
-                "quiet_timeout",
-                "quiet_last_poll",
-                "quiet_hold_reason",
-            )
-            if k in job
-        },
-    )
-    return "cpu" if blocked else None
-
-
-def _filler(jobs, pending, blockers, head, now) -> dict | None:
-    """A job to run on the otherwise idle GPU while `head` (a --quiet timing job) waits only for a
-    quiet CPU. Needs no quiet CPU itself, passed memory/serving admission, is bounded
-    (FILLER_MAX_MIN), shorts first (and then inside the short-lane budget). One at a time: the lane
-    is single. Only after the head has waited FILLER_WAIT_S in its current window, so the head gets
-    the first quiet slot after every filler."""
-    if now - head.get("quiet_wait_started", now) < FILLER_WAIT_S:
-        return None
-    if head.get("gate"):
-        return None  # a --gate verdict job waits for its quiet CPU, not behind a 30-min filler
-    cands = [
-        j
-        for j in pending
-        if j is not head
-        and blockers.get(j["id"]) is None
-        and j.get("priority", 0) >= head.get("priority", 0) - 1
-        and not requires_quiet(j)
-        and j.get("timeout_s", 1e9) <= FILLER_MAX_MIN * 60
-        and j.get("device", "m5") in {"m5", "any"}
-    ]
-    if not cands:
-        return None
-    last = {}
-    for j in jobs:
-        if j.get("started"):
-            last[_owner(j)] = max(last.get(_owner(j), 0.0), j["started"])
-    cands.sort(
-        key=lambda j: (not _lane_short(j), last.get(_owner(j), 0.0), j["submitted"])
-    )
-    pick = cands[0]
-    if _lane_short(pick):
-        used, _, allowed = interleave_budget(jobs, now)
-        if used >= allowed:
-            cands = [j for j in cands if not _lane_short(j)]
-            if not cands:
-                return None
-            pick = cands[0]
-        else:
-            pick["interleaved"] = True
-    pick["filler"] = True
-    return pick
-
-
-def _release_quiet_hold(job: dict, now: float) -> None:
-    start = job.get("quiet_hold_started")
-    if start is not None:
-        job.update(quiet_hold_elapsed_s=max(0.0, now - start), quiet_hold_started=None)
-        _patch_job(
-            JOBS / f"{job['id']}.json",
-            quiet_hold_started=None,
-            quiet_hold_elapsed_s=job["quiet_hold_elapsed_s"],
-        )
-
-
-MEM_HOLD_MAX_S = float(os.environ.get("GPUQ_MEM_HOLD_MAX_S", 60))
-
-
-def _hold_for_memory(jobs: list[dict], blockers: dict, winner, now: float):
-    """Head-of-line memory hold on a free lane: a higher-priority job blocked only by memory gets
-    up to MEM_HOLD_MAX_S for the previous job's memory to be reclaimed before lower-priority work
-    takes the slot (2026-11-11: a p3 60 GB probe waited 90 min while 14 GB p2 jobs started at every
-    release, each admitted the instant memory looked short)."""
-    head = _pick(
-        jobs,
-        lambda j: j["id"] in blockers and blockers[j["id"]] in (None, "mem"),
-        interleave=False,
-    )
-    if head is None or blockers.get(head["id"]) != "mem":
-        return winner
-    if winner is not None and int(winner.get("priority", 0)) >= int(
-        head.get("priority", 0)
-    ):
-        return winner
-    started = head.get("mem_hold_started")
-    if started is None:
-        started = now
-        head["mem_hold_started"] = now
-        _patch_job(JOBS / f"{head['id']}.json", mem_hold_started=now)
-        _dlog("memory hold start", job=head["id"], label=head.get("label"))
-    if now - float(started) < MEM_HOLD_MAX_S:
-        return None
-    # memory stayed short for the whole hold: let one smaller job run, hold again at its release
-    head["mem_hold_started"] = None
-    _patch_job(JOBS / f"{head['id']}.json", mem_hold_started=None)
-    _dlog("memory hold timeout", job=head["id"], label=head.get("label"))
-    return winner
-
-
-def m5_idle_s(jobs: list[dict], now: float) -> float:
-    """Seconds the M5 lane has run nothing: 0 while any m5 job runs, else the time since the last one ended (inf: none ever ran)."""
-    if any(j.get("state") == "running" and _lane(j) == "m5" for j in jobs):
-        return 0.0
-    ended = [
-        j["ended"]
-        for j in jobs
-        if j.get("ended") and j.get("started") and _lane(j) == "m5"
-    ]
-    return now - max(ended) if ended else float("inf")
-
-
-def idle_admit(jobs: list[dict], job: dict, now: float) -> bool:
-    """True for a p<0 backlog job on an M5 that has been idle for IDLE_ADMIT_S: it skips the grace, the active-lines and the quiet holds."""
-    return (
-        job.get("priority", 0) < 0
-        and _lane(job) == "m5"
-        and m5_idle_s(jobs, now) >= IDLE_ADMIT_S
-    )
-
-
-def _backlog_grace_hold(jobs: list[dict], job: dict, now: float) -> bool:
-    """True while a p<0 job must wait: the M5 lane was released less than BACKLOG_GRACE_S ago.
-    Short jobs (bounded by the short timeout) are exempt: the short interleave runs them right after a release."""
-    if job.get("priority", 0) >= 0 or _lane(job) != "m5" or not _long(job):
-        return False
-    if idle_admit(jobs, job, now):
-        return False
-    ended = [
-        j["ended"]
-        for j in jobs
-        if j.get("ended") and j.get("started") and _lane(j) == "m5"
-    ]
-    if ended and now - max(ended) < BACKLOG_GRACE_S:
-        return True
-    # lines are active (a p>=0 job was submitted lately): a long backlog job would block their next jobs
-    return any(
-        j.get("priority", 0) >= 0
-        and _lane(j) == "m5"
-        and now - float(j.get("submitted") or 0) < BACKLOG_ACTIVE_S
-        for j in jobs
-    )
-
-
-def _admit(jobs: list[dict], gate: ServingGate, preempt=False) -> dict | None:
-    """Pick by priority/fairness before CPU admission; a quiet winner owns the slot."""
-    pending = [
-        j
-        for j in jobs
-        if j["state"] == "pending"
-        and not j.get("cancel")
-        and (not preempt or j in _preempting([j]))
-    ]
-    blocker = _preempt_blocker if preempt else _blocker
-    blockers = {j["id"]: blocker(j, gate, cpu=False) for j in pending}
-    now = _now()
-    winner = _pick(
-        jobs,
-        lambda j: (
-            j["id"] in blockers
-            and blockers[j["id"]] is None
-            and (preempt or not _backlog_grace_hold(jobs, j, now))
-        ),
-        interleave=not preempt,
-    )
-    if not preempt:
-        winner = _hold_for_memory(jobs, blockers, winner, now)
-    for job in pending:
-        if job is not winner:
-            _release_quiet_hold(job, now)
-        why = blockers[job["id"]]
-        if why is None and job is not winner:
-            why = "slot"
-        if job is winner and gate.cpu is not None and requires_quiet(job):
-            if job.get("quiet_hold_started") is None:
-                cap = float(os.environ.get("GPUQ_QUIET_HOLD_MAX_S", 300))
-                if not math.isfinite(cap) or cap < 0:
-                    raise ValueError("invalid GPUQ_QUIET_HOLD_MAX_S")
-                job.update(
-                    quiet_hold_started=now,
-                    quiet_hold_elapsed_s=0.0,
-                    quiet_hold_limit_s=min(contention_config(job)["max_wait_s"], cap),
-                    quiet_wait_started=now,
-                    quiet_since=None,
-                    quiet_last_poll=None,
-                    quiet_timeout=False,
-                )
-                _patch_job(
-                    JOBS / f"{job['id']}.json",
-                    **{k: v for k, v in job.items() if k.startswith("quiet_")},
-                )
-                _dlog("quiet hold start", job=job["id"], label=job.get("label"))
-            why = _cpu_blocker(job, gate)
-            if why is None:
-                _dlog(
-                    "quiet hold end",
-                    job=job["id"],
-                    hold_s=f"{now - job['quiet_hold_started']:.1f}"
-                    if job.get("quiet_hold_started")
-                    else "?",
-                )
-        if job.get("waiting") != why:
-            _patch_job(JOBS / f"{job['id']}.json", waiting=why)
-        job["waiting"] = why
-    if not preempt and winner is not None and winner["waiting"] == "cpu":
-        filler = _filler(jobs, pending, blockers, winner, now)
-        if filler is not None:
-            # The head's hold is released: after the filler it starts a fresh quiet window,
-            # and no second filler starts before it has waited FILLER_WAIT_S again.
-            _release_quiet_hold(winner, now)
-            return filler
-    return winner if winner is not None and winner["waiting"] is None else None
-
-
-def _tree_pgids(root_pid: int) -> set[int]:
-    """Process groups of a job's process tree. A server the job starts in its own session
-    (``start_new_session``) is outside the job's group, so signalling the group alone left
-    it running: a "paused" job's server kept decoding and contended a timed job."""
-    groups = {root_pid}
-    try:
-        rows = [
-            tuple(map(int, line.split()))
-            for line in subprocess.check_output(
-                ["ps", "-axo", "pid=,ppid=,pgid="], text=True, timeout=5
-            ).splitlines()
-        ]
-    except Exception:  # noqa: BLE001
-        return groups
-    tree = {root_pid}
-    while True:
-        grown = tree | {pid for pid, ppid, _ in rows if ppid in tree}
-        if grown == tree:
-            break
-        tree = grown
-    groups |= {pgid for pid, _, pgid in rows if pid in tree}
-    own = os.getpgid(0)
-    return {g for g in groups if g > 1 and g != own}
-
-
-def _group_pids(pgid: int) -> list[int]:
-    try:
-        out = subprocess.check_output(
-            ["ps", "-axo", "pid=,pgid="], text=True, timeout=5
-        )
-    except Exception:  # noqa: BLE001
-        return []
-    me = os.getpid()
-    return [
-        pid
-        for pid, g in (
-            tuple(map(int, line.split())) for line in out.splitlines() if line.strip()
-        )
-        if g == pgid and pid != me
-    ]
-
-
-def _sweep_group(pgid: int, grace_s: float = 10.0) -> list[int]:
-    """SIGTERM, then SIGKILL, whatever is left in a finished job's process group.
-
-    A shell's background children ignore SIGINT (non-interactive sh), so cancelling `ci-local` killed the shell and
-    left its `pytest -n 12` running with PPID 1; the GPUQ_RC reaper missed it (sandboxed env). 2026-11-20: twice
-    a cancelled job's pytest overlapped the next Flash-Next load (swap 13 -> 51 GB, one watchdog reset)."""
-    if pgid <= 1 or pgid == os.getpgid(0):
-        return []
-    pids = _group_pids(pgid)
-    if not pids:
-        return []
-    for sig in (signal.SIGCONT, signal.SIGTERM):
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(pgid, sig)
-    end = time.time() + grace_s
-    while time.time() < end and _group_pids(pgid):
-        time.sleep(0.2)
-    if _group_pids(pgid):
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(pgid, signal.SIGKILL)
-    return pids
-
-
-def _signal_tree(root_pid: int, sig: int, groups: set[int] | None = None) -> set[int]:
-    """Signal every process group of the job's tree; returns the groups signalled."""
-    groups = _tree_pgids(root_pid) if groups is None else groups
-    for g in groups:
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(g, sig)
-    return groups
-
-
-class Pauser:
-    """SIGSTOP / SIGCONT of one job's process groups (its own and any its children
-    started in new sessions), plus the pause-interval log."""
-
-    def __init__(self, job: dict, path: Path) -> None:
-        self.job, self.path = job, path
-        self.pauses: list[list[float | None]] = [list(p) for p in job.get("pauses", [])]
-
-    @property
-    def paused(self) -> bool:
-        return bool(self.pauses) and self.pauses[-1][1] is None
-
-    def total(self, now: float) -> float:
-        return sum((p[1] if p[1] is not None else now) - p[0] for p in self.pauses)
-
-    def _save(self) -> None:
-        self.job["pauses"] = self.pauses
-        self.job["paused"] = self.paused
-        with job_lock(self.path):
-            data = _read(
-                self.path
-            )  # merge: never clobber a cancel flag the CLI set meanwhile
-            data.update(
-                pauses=self.pauses,
-                paused=self.paused,
-                pause_reason=self.job.get("pause_reason"),
-            )
-            _write(self.path, data)
-        _write(LOGS / f"{self.job['id']}.pauses.json", {"pauses": self.pauses})
-
-    def _signal(self, sig: int) -> None:
-        pid = self.job.get("pid")
-        if pid and pid > 1:  # only ever the job's own process tree
-            groups = _tree_pgids(pid) | set(getattr(self, "_stopped", ()))
-            _signal_tree(pid, sig, groups)
-            # a stopped tree cannot grow, so resume reaches every group the pause stopped
-            self._stopped = groups if sig == signal.SIGSTOP else set()
-
-    def pause(self, now: float, reason: str = "serving") -> None:
-        self.job["pause_reason"] = reason
-        if self.paused:
-            self._save()
-            return
-        self.pauses.append([now, None])
-        self._save()  # record first, so a crash leaves a visible open interval
-        self._signal(signal.SIGSTOP)
-
-    def resume(self, now: float) -> None:
-        if not self.paused:
-            return
-        self.pauses[-1][1] = now
-        self.job["pause_reason"] = None
-        self._signal(signal.SIGCONT)
-        self._save()
-
-    def stopped(self) -> bool:
-        """All known process-group members stopped; unknown state never acknowledges."""
-        try:
-            import psutil
-
-            pid = self.job["pid"]
-            members = [p for p in psutil.process_iter() if os.getpgid(p.pid) == pid]
-            return bool(members) and all(
-                p.status() in (psutil.STATUS_STOPPED, psutil.STATUS_ZOMBIE)
-                for p in members
-            )
-        except Exception:  # unknown process state fails closed
-            return False
-
-    def step(self, gate: ServingGate, serving_ok: bool, now: float) -> None:
-        """Stop on production traffic; continue after the idle-resume window."""
-        if serving_ok or not gate.enabled:
-            self.resume(now)
-        elif self.paused:
-            if gate.may_resume(now):
-                self.resume(now)
-        elif gate.busy:
-            self.pause(now)
-        if self.paused:
-            gate.acknowledge(self.stopped())
-
-
-# ---------------------------------------------------------------- queue
-
-
-# Aging step. A waiting job at priority >= 0 gains +1 per AGE_S waited, up to the highest priority
-# currently waiting (_waiting_top), so a p1 behind a p3 stream reaches p3 after 2 * AGE_S = 60 min and
-# then wins on submit time. A stream of p3 jobs (round-robin, short-first, line holding) cannot park
-# p1/p2 work for hours (2026-11-17: p1/p2 merge gates and A/A runs waited 2.5-3.7 h). Env: GPUQ_AGE_S.
-AGE_S = float(os.environ.get("GPUQ_AGE_S", 30 * 60))
-
-
-def _waiting_top(pending: list[dict]) -> int:
-    """Highest priority among the waiting jobs: the level aging climbs to (ties, then FIFO)."""
-    return max((j.get("priority", 0) for j in pending), default=0)
-
-
-def _is_aged(job: dict, now: float) -> bool:
-    """A pending interactive job that has waited at least one AGE_S step."""
-    return (
-        job.get("state") == "pending"
-        and job.get("priority", 0) >= 0
-        and now - job.get("submitted", now) >= AGE_S
-    )
-
-
-def _eff_priority(
-    job: dict, now: float | None = None, ceiling: int | None = None
-) -> int:
-    """Effective priority. A pending job at priority >= 0 ages one step per AGE_S waited, up to
-    `ceiling` (the queue passes _waiting_top) and never above its lead cap (priority_caps.json).
-    Backlog (priority < 0) keeps its one-step lift to 0 after AGE_S, so p-1 work is not starved
-    forever by a stream of p0 jobs while deep backlog (p-3) stays behind interactive work."""
-    p = job.get("priority", 0)
-    if p >= 0 and job.get("state") == "pending":
-        t = now or time.time()
-        steps = int(max(0.0, t - job.get("submitted", t)) // AGE_S)
-        limit = job.get("priority_cap", math.inf)
-        if ceiling is not None:
-            limit = min(limit, max(p, ceiling))
-        return int(min(p + steps, limit))
-    if p >= 0 or job.get("state") not in ("pending", "running"):
-        return p
-    waited = (now or time.time()) - job.get("submitted", now or time.time())
-    aged = min(0, p + 1) if waited >= AGE_S else p
-    # A lead cap (priority_caps.json) is a ceiling aging never lifts a job over.
-    return min(aged, job.get("priority_cap", aged))
-
-
-def _priority_caps() -> dict[str, int]:
-    """Lead policy: $GPUQ_DIR/priority_caps.json maps a label prefix to the highest priority its jobs
-    may take ({"bigmoe-": -2}); re-read every loop, so secondary work lines can be demoted without
-    restarting workers or resubmitting their jobs."""
-    caps = _read(ROOT / "priority_caps.json")
-    return {str(k): int(v) for k, v in caps.items() if isinstance(v, (int, float))}
-
-
-def _cap_priority(job: dict, caps: dict[str, int]) -> dict:
-    label = job.get("label") or ""
-    capped = [v for k, v in caps.items() if label.startswith(k)]
-    if capped:
-        job["priority_cap"] = min(capped)
-    if capped and job.get("priority", 0) > min(capped):
-        job["priority_requested"] = job.get("priority", 0)
-        job["priority"] = min(capped)
-    return job
-
-
-# Parsed job files keyed by (mtime_ns, size). Every job write is a rename into JOBS,
-# so an unchanged directory mtime means no file changed: the daemon polls every 2 s
-# and re-reading ~2000 files each time cost it half a core (counted as foreign CPU
-# by quiet timing jobs). A full rescan still happens every JOBS_RESCAN_S.
-_JOBS_CACHE: dict = {"dir": None, "key": None, "t": 0.0, "files": {}}
-JOBS_RESCAN_S = 30.0
-
-
-def _job_protos() -> tuple[int, list]:
-    """(version, [(prototype dict, raw JSON or None)]) of the parsed job files; the version
-    changes only when a file was added, changed or removed."""
-    try:
-        key = JOBS.stat().st_mtime_ns
-    except OSError:
-        return -1, []
-    c = _JOBS_CACHE
-    now = time.monotonic()
-    if c["dir"] != str(JOBS) or c["key"] != key or now - c["t"] > JOBS_RESCAN_S:
-        files = {} if c["dir"] != str(JOBS) else c["files"]
-        fresh = {}
-        for p in JOBS.glob("*.json"):
-            try:
-                st = p.stat()
-            except OSError:
-                continue
-            sig = (st.st_mtime_ns, st.st_size)
-            old = files.get(p.name)
-            if old is not None and old[0] == sig:
-                fresh[p.name] = old
-            elif data := _read(p):
-                raw = None if data.get("state") in FINAL else json.dumps(data)
-                fresh[p.name] = (sig, data, raw)
-        if c["dir"] != str(JOBS) or {k: v[0] for k, v in fresh.items()} != {
-            k: v[0] for k, v in files.items()
-        }:
-            c["version"] = c.get("version", 0) + 1
-        c.update(dir=str(JOBS), key=key, t=now, files=fresh)
-    return c.get("version", 0), [(d, raw) for _, d, raw in c["files"].values()]
-
-
-def _job_files() -> list[dict]:
-    # Callers mutate what they get. Finished jobs (thousands, immutable on disk) are handed out as
-    # shallow copies; active ones (few) as fresh parses. Re-parsing every file's JSON on each of
-    # the ~4 calls per 2 s poll cost the daemon ~75% of a core (2026-10-09, 5000 jobs / 58 MB).
-    return [dict(d) if raw is None else json.loads(raw) for d, raw in _job_protos()[1]]
-
-
-_SORTED: dict = {"key": None, "rows": []}
-
-
-def _jobs() -> list[dict]:
-    """All jobs, ordered by priority then submission. The ordered, cap-adjusted list is cached
-    until a job file or the caps change; callers get copies they may mutate."""
-    caps = _priority_caps()
-    version, protos = _job_protos()
-    key = (str(JOBS), version, tuple(sorted(caps.items())))
-    if _SORTED["key"] != key:
-        rows = sorted(
-            (_cap_priority(dict(d), caps) for d, _ in protos),
-            key=lambda j: (-j.get("priority", 0), j["submitted"], j["id"]),
-        )
-        _SORTED.update(key=key, rows=rows, raw={id(d): raw for d, raw in protos})
-    out = []
-    for j in _SORTED["rows"]:
-        out.append(dict(j) if j.get("state") in FINAL else json.loads(json.dumps(j)))
-    return out
-
-
-def _owner(job: dict) -> str:
-    """Fair-share key: the agent worktree (or checkout) the job came from."""
-    cwd = job.get("cwd", "")
-    owner = job.get("env", {}).get("GPUQ_OWNER")
-    if owner:
-        return owner
-    # Any worktree directory names its line (.claude/worktrees/x, codex/worktrees/x);
-    # otherwise every line in an external worktree shared one fairness slot.
-    for marker in ("/.claude/worktrees/", "/worktrees/"):
-        if marker in cwd:
-            return cwd.split(marker, 1)[1].split("/", 1)[0]
-    # Sibling worktrees (../Yunshu-wt-hol): 2026-10-06 they all fell back to "main",
-    # so one line's 18 queued jobs ran back to back while the others waited 2 h.
-    m = re.search(r"/[^/]+-wt-([^/]+)", cwd)
-    if m:
-        return m.group(1)
-    # yv runs from the main checkout or its verify trees for every line: the label's
-    # line prefix keeps hol-long and longgap-tree from sharing one turn (2026-10-06).
-    line = (job.get("label") or "").split("-", 1)[0]
-    return f"main:{line}" if line else "main"
-
-
-def _lane(job: dict) -> str:
-    """The slot a job ran (or would run) on; an `any` job counts as M5."""
-    dev = job.get("execution_device") or job.get("device") or "m5"
-    return "m3" if dev == "m3" else "m5"
-
-
-def _lane_short(job: dict) -> bool:
-    """Declared short: --short, or a timeout of at most SHORT_MIN minutes."""
-    return bool(job.get("short")) or job.get("timeout_s", 1e9) <= SHORT_MIN * 60
-
-
-def _run_s(j: dict, now: float, lo: float) -> float:
-    st = j.get("started")
-    if not st:
-        return 0.0
-    en = j.get("ended") or now
-    return max(0.0, min(en, now) - max(st, lo))
-
-
-def interleave_budget(jobs: list[dict], now: float) -> tuple[float, float, float]:
-    """(interleaved seconds used, long-job seconds, allowed seconds) in the rolling window (M5 lane)."""
-    lo = now - SHORT_WINDOW_S
-    used = long_ = 0.0
-    for j in jobs:
-        if j.get("device", "m5") == "m3":
-            continue
-        if j.get("interleaved"):
-            used += _run_s(j, now, lo)
-        elif not _lane_short(j):
-            long_ += _run_s(j, now, lo)
-    return used, long_, SHORT_SHARE * long_
-
-
-def _interleave_choice(jobs, pending, winner, now) -> dict | None:
-    """A waiting short job to run before `winner` (a non-short pick), or None.
-
-    Only p>=-1 shorts that waited SHORT_WAIT_S, never right after another interleaved
-    short (short, long, short, long), and only while interleaved time stays under
-    SHORT_SHARE of the window's long-job time. --gate winners and short winners are
-    never displaced; nothing running is preempted (this runs only when the lane is free)."""
-    if winner.get("gate") or _lane_short(winner):
-        return None
-    # A short jumps a long suite of its own or the next priority (a p0 check ahead of a p1 suite),
-    # never one two levels above it (2026-11-10: p0 shorts went ahead of the p2 release gate).
-    ceiling = winner.get("priority", 0) - 1  # declared, not aged
-    cands = [
-        j
-        for j in pending
-        if _lane_short(j)
-        and j.get("priority", 0) >= -1
-        and j.get("priority", 0) >= ceiling
-        and not j.get("gate")
-        and now - j.get("submitted", now) >= SHORT_WAIT_S
-    ]
-    if not cands:
-        return None
-    started = [j for j in jobs if j.get("started") and j.get("device", "m5") != "m3"]
-    if started and max(started, key=lambda j: j["started"]).get("interleaved"):
-        return None
-    used, _, allowed = interleave_budget(jobs, now)
-    if used >= allowed:
-        return None
-    last = {}
-    for j in started:
-        last[_owner(j)] = max(last.get(_owner(j), 0.0), j["started"])
-    pick = min(cands, key=lambda j: (last.get(_owner(j), 0.0), j["submitted"]))
-    pick["interleaved"] = True
-    return pick
-
-
-def _pick(jobs: list[dict], eligible=None, interleave=False) -> dict | None:
-    """Highest priority first; within it, the owner that last ran longest ago
-    (round-robin across agents), then that owner's oldest job. `eligible` filters
-    out jobs the serving gate / memory admission currently blocks."""
-    pending = [j for j in jobs if j["state"] == "pending"]
-    if eligible is not None:
-        pending = [j for j in pending if eligible(j)]
-    if not pending:
-        return None
-    now = time.time()
-    pending = _hold_filter(jobs, pending, now)
-    if not pending:
-        return None
-    wt = _waiting_top(pending)
-    top = max(_eff_priority(j, now, wt) for j in pending)
-    pending = [j for j in pending if _eff_priority(j, now, wt) == top]
-    # Turns are per device: an owner's M3 correctness jobs must not push its M5 jobs
-    # back (2026-10-06: main's M3 sweeps starved main's yv long run for an hour).
-    last: dict[tuple[str, str], float] = {}
-    for j in jobs:
-        if "started" in j:
-            k = (_owner(j), _lane(j))
-            last[k] = max(last.get(k, 0.0), j["started"])
-    # Short correctness checks (tiny / smoke / dry-run labels) go first within a
-    # priority: they take a minute and unblock a worker's next step, while a
-    # 27B timing job behind them barely moves.
-    # A job that has waited AGE_S wins a tie by submit time (FIFO), ahead of owner rotation: aging
-    # exists so an old p1 beats a fresh p1 stream of another owner.
-    winner = min(
-        pending,
-        key=lambda j: (
-            not j.get(
-                "gate"
-            ),  # --gate: a verdict job never waits behind a same-priority backlog
-            not _is_aged(j, now),
-            j["submitted"] if _is_aged(j, now) else 0.0,
-            not _is_short(j),
-            last.get((_owner(j), _lane(j)), 0.0),
-            j["submitted"],
-        ),
-    )
-    if interleave:
-        every = [j for j in jobs if j["state"] == "pending" and not j.get("cancel")]
-        if eligible is not None:
-            every = [j for j in every if eligible(j)]
-        return _interleave_choice(jobs, every, winner, now) or winner
-    return winner
-
-
-def _long(job: dict) -> bool:
-    return not (_lane_short(job) or _is_short(job) or job.get("interleaved"))
-
-
-def _holder(jobs: list[dict], now: float) -> tuple[str, float, float, int] | None:
-    """(owner, tenure seconds, seconds since its last long job ended, its priority) of the line holding the M5
-    lane: the owner of the latest started long job, its tenure the run time of its unbroken streak."""
-    started = sorted(
-        (j for j in jobs if j.get("started") and _lane(j) == "m5" and _long(j)),
-        key=lambda j: j["started"],
-    )
-    if not started:
-        return None
-    owner = _owner(started[-1])
-    tenure = 0.0
-    for j in reversed(started):
-        if _owner(j) != owner:
-            break
-        tenure += _run_s(j, now, 0.0)
-    last = started[-1]
-    idle = 0.0 if last.get("state") == "running" else now - (last.get("ended") or now)
-    return owner, tenure, idle, last.get("priority", 0)
-
-
-def _hold_filter(jobs: list[dict], pending: list[dict], now: float) -> list[dict]:
-    """Big jobs run line by line: the holding line keeps the lane for its next long job (its suite's
-    next cells, or a batch it submits within HOLD_GAP_S), so suites finish one after another instead of
-    all advancing a cell at a time (2026-10-20: 374 long jobs switched line 159 times; each line got
-    9-27% of its wall span). Other lines' long jobs at or below the holder's priority wait; short jobs,
-    gates and higher-priority work do not. After HOLD_MAX_S of tenure a waiting line takes over."""
-    held = _holder(jobs, now)
-    if held is None:
-        return pending
-    owner, tenure, idle, last_prio = held
-    if tenure >= HOLD_MAX_S:
-        return pending
-    longs = [
-        j
-        for j in pending
-        if j.get("device", "m5") == "m5" and _long(j) and not j.get("gate")
-    ]
-    # Tenure counts run time only, so a holder with a deep queue kept other lines out for hours of wall time
-    # (2026-11-17: a GLM job waited 2.6 h behind one line's sweep). Another line's job that has waited
-    # HOLD_WAIT_MAX_S ends the hold; aging then orders the lane.
-    if any(
-        _owner(j) != owner and now - j.get("submitted", now) >= HOLD_WAIT_MAX_S
-        for j in longs
-    ):
-        return pending
-    wt = _waiting_top(pending)
-    mine = [_eff_priority(j, now, wt) for j in longs if _owner(j) == owner]
-    if mine:
-        ceiling = max(mine)
-    elif idle < HOLD_GAP_S:
-        ceiling = last_prio
-    else:
-        return pending
-    return [
-        j
-        for j in pending
-        if not (
-            j in longs and _owner(j) != owner and _eff_priority(j, now, wt) <= ceiling
-        )
-    ]
-
-
-_SHORT = re.compile(r"(^|[-_])(tiny|smoke|dry)([-_]|$)", re.I)
-
-
-def _is_short(job: dict) -> bool:
-    return bool(_SHORT.search(job.get("label") or ""))
+from gpuq_jobs import (  # noqa: E402
+    DEFAULT_MEM_GB,
+    SHORT_MIN,
+    _cap_priority,
+    _jobs,
+    _lane_short,
+    _long,
+    _patch_job,
+    _priority_caps,
+    _reprioritize,
+)
+from gpuq_policy import (  # noqa: E402
+    _admit,
+    _claim,
+    _eff_priority,
+    _m3_eligible,
+    _pick,
+    _preempting,
+    _release_quiet_hold,
+)
+from gpuq_process import (  # noqa: E402
+    Pauser,
+    _alive,
+    _draining,
+    _footprint_gb,
+    _signal_tree,
+    _sweep_group,
+)
+from gpuq_serving import (  # noqa: E402
+    ServingGate,
+    load_serving_config,
+)
+from gpuq_state import (  # noqa: E402
+    POLL_S,
+    _daemon_running,
+    _dlog,
+    _read,
+    _write,
+    clock,
+    paths,
+)
+from gpuq_views import result_summary, stats, status, wait  # noqa: E402
+
+paths.configure()  # the queue directory is read from $GPUQ_DIR on every import (a test reloads this module per directory)
+
+# Every job's temp files (Core ML compiles, pytest, HF, MLX scratch) go to a per-job dir next to the queue, removed when
+# the job ends: the default TMPDIR is the system disk, where stale ANE compiles piled up to 480 GB (2026-10-25).
+IDLE_EXIT_S = 600
+
+
+STALL_S = 600  # a job whose log stops growing this long is stopped as "stalled"
+
+
+WAKE_POLL_S = 0.125  # a power of two, so chunked sleeps sum exactly to POLL_S
 
 
 def _new_id(label: str) -> str:
@@ -1091,26 +137,15 @@ def _new_id(label: str) -> str:
     n = 0
     while True:
         jid = f"{stamp}-{n:02d}-{label}"[:80]
-        if not (JOBS / f"{jid}.json").exists():
+        if not (paths.jobs / f"{jid}.json").exists():
             return jid
         n += 1
-
-
-def _daemon_running() -> bool:
-    ROOT.mkdir(parents=True, exist_ok=True)
-    try:
-        with open(ROOT / "daemon.lock", "a") as f:
-            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            fcntl.flock(f, fcntl.LOCK_UN)
-        return False
-    except BlockingIOError:
-        return True
 
 
 def _ensure_daemon() -> None:
     if _daemon_running():
         return
-    log = open(ROOT / "daemon.log", "a")  # noqa: SIM115 - handed to the daemon process
+    log = open(paths.root / "daemon.log", "a")  # noqa: SIM115 - handed to the daemon process
     subprocess.Popen(
         [sys.executable, str(Path(__file__).resolve()), "_daemon"],
         stdout=log,
@@ -1191,9 +226,9 @@ def submit(
             f"allowed: {sorted(gpuq_remote.M3_MODELS)}"
         )
     if device != "m5" and _daemon_running():
-        caps = _read(ROOT / "daemon-capabilities.json")
+        caps = _read(paths.root / "daemon-capabilities.json")
         try:
-            lock_pid = (ROOT / "daemon.lock").read_text().strip()
+            lock_pid = (paths.root / "daemon.lock").read_text().strip()
         except OSError:
             lock_pid = ""
         if "m3" not in caps.get("devices", []) or str(caps.get("pid")) != lock_pid:
@@ -1226,10 +261,10 @@ def submit(
             raise ValueError(
                 f"precheck failed (rc={rc}); nothing was queued:\n{tail}{hint}"
             )
-    JOBS.mkdir(parents=True, exist_ok=True)
-    LOGS.mkdir(parents=True, exist_ok=True)
+    paths.jobs.mkdir(parents=True, exist_ok=True)
+    paths.logs.mkdir(parents=True, exist_ok=True)
     # Serialize label admission and id allocation across all submitters.
-    with open(ROOT / "submit.lock", "a") as lock:
+    with open(paths.root / "submit.lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if any(
             j.get("label") == label and j.get("state") in ("pending", "running")
@@ -1247,7 +282,7 @@ def submit(
         if timeout_note:
             print(f"gpuq: timeout {timeout_note}", file=sys.stderr)
         _write(
-            JOBS / f"{jid}.json",
+            paths.jobs / f"{jid}.json",
             {
                 "id": jid,
                 "device": device,
@@ -1275,7 +310,7 @@ def submit(
                 "quiet": quiet,
                 "contention_config": cfg,
                 "contended": False,
-                "submitted": _now(),
+                "submitted": clock.now(),
                 "state": "pending",
             },
         )
@@ -1284,105 +319,26 @@ def submit(
     return jid
 
 
-def _m3_eligible(j: dict) -> bool:
-    """Can the laptop lane take this job? Checkpoints it may not copy are refused at submit
-    (m3_refused), so an `any` job with one stays on the M5 lane."""
-    return bool(
-        not j.get("cancel")
-        and not j.get("quiet")
-        and not j.get("m3_refused")
-        and float(j.get("mem_gb", DEFAULT_MEM_GB)) <= 28
-    )
-
-
-def _claim(job: dict, lane: str) -> bool:
-    """Atomic reservation shared by the dispatcher and local priority preemption."""
-    with CLAIM_LOCK:
-        path = JOBS / f"{job['id']}.json"
-        current = _read(path)
-        if current.get("state") != "pending" or current.get("cancel"):
-            return False
-        job.update(device=lane, state="running", started=_now(), remote_host=None)
-        if lane == "m3":
-            from gpuq_remote import config
-
-            job["remote_host"] = config(job["env"])[0]
-        _write(path, job)
-        return True
-
-
 def _read_rc(jid: str) -> int | None:
     try:
-        return int((LOGS / f"{jid}.rc").read_text().strip())
+        return int((paths.logs / f"{jid}.rc").read_text().strip())
     except (OSError, ValueError):
         return None
 
 
-def _preempt_blocker(job: dict, gate: ServingGate, cpu=True) -> str | None:
-    """Admission while the stopped low-priority job remains resident.
-
-    Available memory already excludes resident allocations. Unlike ordinary
-    serial admission, preemption always checks memory and fails closed if unknown.
-    """
-    need = _need_gb(job)
-    if need > 0:
-        available = free_memory_gb()
-        if available is None or available - need < gate.reserve_gb:
-            return "mem"
-    if gate.enabled and not job.get("serving_ok") and not gate.may_start():
-        return "idle"
-    return _cpu_blocker(job, gate) if cpu else None
-
-
-def _preempting(jobs: list[dict]) -> list[dict]:
-    """Pending jobs allowed to pause a running backlog job. Raw priority, not aged:
-    an aged backlog job must never preempt another backlog job (each nested job
-    would pause the previous one and start the next, stacking resident jobs)."""
-    return [
-        j
-        for j in jobs
-        if j["state"] == "pending" and j.get("priority", 0) >= 0 and not j.get("cancel")
-    ]
-
-
 AGED_SLICE_S = float(os.environ.get("GPUQ_AGED_SLICE_S", 20 * 60))
+
+
 MEM_RESERVE_S = float(os.environ.get("GPUQ_MEM_RESERVE_S", 30 * 60))
+
+
 MAX_REQUEUES = int(os.environ.get("GPUQ_MAX_REQUEUES", 3))
+
+
 PEAK_SAMPLE_S = 5.0
-LEARN_WINDOW_S = 48 * 3600
-
-
-def _footprint_gb(root_pid: int) -> float | None:
-    """Physical footprint (GB) of a job's process tree; Metal allocations count here
-    but not in RSS. None when it cannot be read."""
-    import ctypes
-
-    try:
-        rows = [
-            tuple(map(int, line.split()))
-            for line in subprocess.check_output(
-                ["ps", "-axo", "pid=,ppid="], text=True, timeout=5
-            ).splitlines()
-        ]
-        tree = {root_pid}
-        while True:
-            grown = tree | {pid for pid, ppid in rows if ppid in tree}
-            if grown == tree:
-                break
-            tree = grown
-        lib = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
-        buf = (ctypes.c_uint64 * 32)()  # rusage_info_v2: phys_footprint is field 9
-        total = 0
-        for pid in tree:
-            if lib.proc_pid_rusage(pid, 2, ctypes.byref(buf)) == 0:
-                total += buf[9]
-        return total / 1e9
-    except Exception:  # noqa: BLE001
-        return None
 
 
 _PEAK_T: dict[str, float] = {}
-_LEARNED: dict = {"t": -1e18, "peaks": {}}
 
 
 def _sample_peak(job: dict, path: Path, pid: int | None, now: float) -> None:
@@ -1394,36 +350,6 @@ def _sample_peak(job: dict, path: Path, pid: int | None, now: float) -> None:
     if gb is not None and gb > job.get("peak_gb", 0.0) + 0.5:
         job["peak_gb"] = round(gb, 1)
         _patch_job(path, peak_gb=job["peak_gb"])
-
-
-def _family(job: dict) -> str:
-    return (job.get("label") or "").split("-", 1)[0]
-
-
-def _family_peaks(now: float) -> dict[str, float]:
-    """Largest peak footprint per label family over LEARN_WINDOW_S (cached 30 s)."""
-    if now - _LEARNED["t"] > 30:
-        peaks: dict[str, float] = {}
-        for j in _jobs():
-            fam, gb = _family(j), float(j.get("peak_gb") or 0.0)
-            if (
-                fam
-                and gb
-                and now - j.get("ended", j.get("started", 0.0)) < LEARN_WINDOW_S
-            ):
-                peaks[fam] = max(peaks.get(fam, 0.0), gb)
-        _LEARNED.update(t=now, peaks=peaks)
-    return _LEARNED["peaks"]
-
-
-def _need_gb(job: dict) -> float:
-    """Memory a job needs: its declaration, raised to the largest peak footprint a
-    recent job from the same label family (the worker prefix) actually reached.
-    Declarations are often stale (a 27B probe declared 24 GB and used 49)."""
-    need = float(job.get("mem_gb", DEFAULT_MEM_GB))
-    if need <= 0:
-        return need
-    return max(need, _family_peaks(_now()).get(_family(job), 0.0))
 
 
 def _requeue(job: dict, path: Path) -> str:
@@ -1454,12 +380,12 @@ def _requeue(job: dict, path: Path) -> str:
         rc=None,
         pid=None,
         contended=False,
-        submitted=raw.get("submitted", _now()),
+        submitted=raw.get("submitted", clock.now()),
         state="pending",
         requeue_of=raw["id"],
         requeues=raw.get("requeues", 0) + 1,
     )
-    _write(JOBS / f"{jid}.json", clone)
+    _write(paths.jobs / f"{jid}.json", clone)
     note = dict(requeued_as=jid, cancel_reason="memory for p>=0 work")
     job.update(note)
     _patch_job(path, cancel=True, **note)
@@ -1546,7 +472,7 @@ def _priority_step(pauser: Pauser, gate: ServingGate, now: float) -> bool:
             return False
         pauser.pause(now, reason="priority")
     if high is not None:
-        path = JOBS / f"{high['id']}.json"
+        path = paths.jobs / f"{high['id']}.json"
         if _claim(high, "m5"):
             _execute(high, path, gate)
         return True
@@ -1555,58 +481,18 @@ def _priority_step(pauser: Pauser, gate: ServingGate, now: float) -> bool:
     )
 
 
-_NOISE = ("gpuq:", "[transformers]", "Traceback", "  File ")
-
-
-def result_summary(log: Path, lines: int = 3) -> str:
-    """The job's last meaningful output lines, stored in its record at the end so its result survives without a reader.
-
-    Workers die on usage limits and the lead's watchdog was once silenced by marking ~11,850 jobs read unread
-    (2026-10-25); `watchdog.py backlog` and `gpuq status` show this summary for every finished job nobody has read."""
-    try:
-        tail = log.read_bytes()[-8000:].decode("utf-8", "replace").splitlines()
-    except OSError:
-        return ""
-    keep = [
-        t.strip()
-        for t in tail
-        if t.strip() and not t.startswith(_NOISE) and " INFO " not in t
-    ]
-    error = real_error_line(tail)
-    body = [x for x in keep[-lines:] if x != error]
-    return " | ".join(x[:160] for x in ([error] if error else []) + body)[:480]
-
-
-def real_error_line(lines: list[str]) -> str:
-    """The line that says what failed: the exception line closing the last Traceback, else the
-    first FATAL / Error: line. Trailing shell noise (`Killed: 9`) is never this line."""
-    last_tb = None
-    for i, t in enumerate(lines):
-        if t.startswith("Traceback (most recent call last)"):
-            for u in lines[i + 1 :]:
-                if u.strip() and not u[:1].isspace():
-                    last_tb = u.strip()
-                    break
-    if last_tb:
-        return last_tb[:160]
-    for t in lines:
-        if t.startswith("FATAL") or "Error:" in t:
-            return t.strip()[:160]
-    return ""
-
-
 def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
     gate = gate or ServingGate()
-    _release_quiet_hold(job, _now())
-    job.update(state="running", started=_now(), pid=None)
-    log = open(LOGS / f"{job['id']}.log", "w")  # noqa: SIM115 - closed after the job ends
-    pause_file = LOGS / f"{job['id']}.pauses.json"
+    _release_quiet_hold(job, clock.now())
+    job.update(state="running", started=clock.now(), pid=None)
+    log = open(paths.logs / f"{job['id']}.log", "w")  # noqa: SIM115 - closed after the job ends
+    pause_file = paths.logs / f"{job['id']}.pauses.json"
     _write(pause_file, {"pauses": []})
-    monitor = ContentionMonitor(job, path, LOGS, _write, _read)
+    monitor = ContentionMonitor(job, path, paths.logs, _write, _read)
     monitor.record("start")
     try:
-        rc_file = LOGS / f"{job['id']}.rc"
-        job_tmp = TMPS / job["id"]
+        rc_file = paths.logs / f"{job['id']}.rc"
+        job_tmp = paths.tmps / job["id"]
         job_tmp.mkdir(parents=True, exist_ok=True)
         proc = subprocess.Popen(
             [
@@ -1634,7 +520,7 @@ def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
         )
     except OSError as e:
         log.write(f"gpuq: failed to start: {e}\n")
-        job.update(state="failed", rc=127, ended=_now())
+        job.update(state="failed", rc=127, ended=clock.now())
         monitor.record("end")
         log.write(monitor.summary() + "\n")
         _write(path, job)
@@ -1647,12 +533,12 @@ def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
     pauser = Pauser(job, path)
     serving_ok = bool(job.get("serving_ok"))
     rc, why = None, None
-    last_size, last_growth = -1, _now()
+    last_size, last_growth = -1, clock.now()
     while rc is None:
         try:
             rc = proc.wait(timeout=min(POLL_S, gate.poll_s) if gate.enabled else POLL_S)
         except subprocess.TimeoutExpired:
-            now = _now()
+            now = clock.now()
             if gate.enabled:
                 gate.poll(now)
             cancelled = bool(_read(path).get("cancel"))
@@ -1660,13 +546,13 @@ def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
                 pauser.resume(now)  # a stopped group cannot act on SIGINT
             elif not _priority_step(pauser, gate, now):
                 pauser.step(gate, serving_ok, now)
-            now = _now()
+            now = clock.now()
             monitor.poll(now)
             _sample_peak(job, path, proc.pid, now)
             if pauser.paused:
                 continue  # timeouts and stall detection only count active time
             deadline = job["started"] + job["timeout_s"] + pauser.total(now)
-            log_path = LOGS / f"{job['id']}.log"
+            log_path = paths.logs / f"{job['id']}.log"
             size = log_path.stat().st_size if log_path.exists() else 0
             if size != last_size:
                 last_size, last_growth = size, now - pauser.total(now)
@@ -1694,14 +580,14 @@ def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
                     rc = proc.wait()
     # The command's own exit status is in the rc file; the shell's status alone is not
     # trusted (a wrapper that ends in `echo` exits 0 after a crash).
-    shutil.rmtree(TMPS / job["id"], ignore_errors=True)
+    shutil.rmtree(paths.tmps / job["id"], ignore_errors=True)
     rc_file_rc = _read_rc(job["id"])
     if rc_file_rc is not None:
         rc = rc_file_rc
     elif not why:
         rc = rc if rc not in (None, 0) else None  # no rc file: unknown, not success
     state = why or ("done" if rc == 0 else "failed")
-    ended = _now()
+    ended = clock.now()
     if pauser.paused:  # the job died while stopped: close the interval
         pauser.pauses[-1][1] = ended
         pauser.job["pauses"], pauser.job["paused"] = pauser.pauses, False
@@ -1723,8 +609,8 @@ def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
     monitor.record("end", ended)
     log.write(monitor.summary() + "\n")
     log.close()
-    _write(LOGS / f"{job['id']}.pauses.json", {"pauses": pauser.pauses})
-    job["summary"] = result_summary(LOGS / f"{job['id']}.log")
+    _write(paths.logs / f"{job['id']}.pauses.json", {"pauses": pauser.pauses})
+    job["summary"] = result_summary(paths.logs / f"{job['id']}.log")
     _write(path, job)
     _stamp_local_outputs(job)
 
@@ -1741,11 +627,13 @@ def _stamp_local_outputs(job):
 def _run_remote(job: dict, path: Path) -> None:
     import gpuq_remote
 
-    job.update(state="running", started=_now(), pid=None, pauses=[], contended=False)
+    job.update(
+        state="running", started=clock.now(), pid=None, pauses=[], contended=False
+    )
     _write(path, job)
-    with open(LOGS / f"{job['id']}.log", "w", buffering=1) as log:
+    with open(paths.logs / f"{job['id']}.log", "w", buffering=1) as log:
         remote = gpuq_remote.Remote(
-            job, path, SimpleNamespace(ROOT=ROOT, _write=_write, _read=_read), log
+            job, path, SimpleNamespace(paths=paths, _write=_write, _read=_read), log
         )
         try:
             remote.run()
@@ -1759,25 +647,27 @@ def _run_remote(job: dict, path: Path) -> None:
         except Exception as exc:
             log.write(f"gpuq M3 cleanup: {exc}\n")
         if job.get("rc") is not None:
-            (LOGS / f"{job['id']}.rc").write_text(str(job["rc"]))
-        job.update(state=state, ended=_now(), pid=None)
+            (paths.logs / f"{job['id']}.rc").write_text(str(job["rc"]))
+        job.update(state=state, ended=clock.now(), pid=None)
         log.write(f"gpuq: device=m3 {state} rc={job.get('rc')}\n")
     _write(path, job)
-    _write(LOGS / f"{job['id']}.pauses.json", {"pauses": []})
+    _write(paths.logs / f"{job['id']}.pauses.json", {"pauses": []})
 
 
 def _adopt_remote(job: dict, path: Path, gate=None) -> None:
     # A lost transport never becomes success; stop the remote group before reuse.
     import gpuq_remote
 
-    with open(LOGS / f"{job['id']}.log", "a") as log:
+    with open(paths.logs / f"{job['id']}.log", "a") as log:
         remote = gpuq_remote.Remote(
-            job, path, SimpleNamespace(ROOT=ROOT, _write=_write, _read=_read), log
+            job, path, SimpleNamespace(paths=paths, _write=_write, _read=_read), log
         )
         try:
             remote.stop()
         except Exception as exc:
-            _write(ROOT / "m3-quarantine.json", {"error": str(exc), "job": job["id"]})
+            _write(
+                paths.root / "m3-quarantine.json", {"error": str(exc), "job": job["id"]}
+            )
         try:
             remote.collect()
             remote.cleanup()
@@ -1787,23 +677,11 @@ def _adopt_remote(job: dict, path: Path, gate=None) -> None:
         state="lost",
         rc=None,
         pid=None,
-        ended=_now(),
+        ended=clock.now(),
         adopted=True,
         error="M3 transport interrupted; not completion evidence",
     )
     _write(path, job)
-
-
-def _alive(pid: int | None) -> bool:
-    if not pid:
-        return False
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
 
 
 def _stalled(job: dict, quiet_s: float) -> bool:
@@ -1821,28 +699,30 @@ def _adopt(job: dict, path: Path, gate: ServingGate | None = None) -> None:
     pid = job.get("pid")
     pauser = Pauser(job, path)
     serving_ok = bool(job.get("serving_ok"))
-    monitor = ContentionMonitor(job, path, LOGS, _write, _read)
+    monitor = ContentionMonitor(job, path, paths.logs, _write, _read)
     last_sample = flag_sample_time(_read(monitor.flag))
     if (
         not job.get("cpu_samples")
         or last_sample is None
-        or _now() - last_sample > MAX_POLL_GAP_S
+        or clock.now() - last_sample > MAX_POLL_GAP_S
     ):
         job["contended"] = True
         job.setdefault("contention_reasons", []).append("unmonitored_before_adoption")
         monitor.events.append(
             [
-                last_sample if last_sample is not None else job.get("started", _now()),
-                _now(),
+                last_sample
+                if last_sample is not None
+                else job.get("started", clock.now()),
+                clock.now(),
             ]
         )
     monitor.record("adopt")
     why = None
     sigint_at = None
-    log_path = LOGS / f"{job['id']}.log"
-    last_size, last_growth = -1, _now()
+    log_path = paths.logs / f"{job['id']}.log"
+    last_size, last_growth = -1, clock.now()
     while _alive(pid):
-        now = _now()
+        now = clock.now()
         if gate.enabled:
             gate.poll(now)
         cancelled = bool(_read(path).get("cancel"))
@@ -1850,7 +730,7 @@ def _adopt(job: dict, path: Path, gate: ServingGate | None = None) -> None:
             pauser.resume(now)
         elif not _priority_step(pauser, gate, now):
             pauser.step(gate, serving_ok, now)
-        now = _now()
+        now = clock.now()
         monitor.poll(now)
         _sample_peak(job, path, pid, now)
         deadline = (
@@ -1876,7 +756,7 @@ def _adopt(job: dict, path: Path, gate: ServingGate | None = None) -> None:
             sigint_at = now + 10**9
             _signal_tree(pid, signal.SIGKILL)
         time.sleep(min(POLL_S, gate.poll_s) if gate.enabled else POLL_S)
-    rc_file = LOGS / f"{job['id']}.rc"
+    rc_file = paths.logs / f"{job['id']}.rc"
     try:
         rc = int(rc_file.read_text().strip())
     except (OSError, ValueError):
@@ -1888,34 +768,36 @@ def _adopt(job: dict, path: Path, gate: ServingGate | None = None) -> None:
     else:
         state = why or ("done" if rc == 0 else "failed")
     if pauser.paused:
-        pauser.pauses[-1][1] = _now()
+        pauser.pauses[-1][1] = clock.now()
     reaped = sorted(set(gpuq_preflight.reap(str(rc_file))) | set(_sweep_group(pid)))
     if reaped:
         job["reaped_pids"] = reaped
     job.update(
         state=state,
         rc=rc,
-        ended=_now(),
+        ended=clock.now(),
         adopted=True,
         pause_reason=None,
         pauses=pauser.pauses,
         paused=False,
     )
     monitor.record("end")
-    with open(LOGS / f"{job['id']}.log", "a") as log:
+    with open(paths.logs / f"{job['id']}.log", "a") as log:
         log.write("\n" + monitor.summary() + "\n")
-    _write(LOGS / f"{job['id']}.pauses.json", {"pauses": pauser.pauses})
+    _write(paths.logs / f"{job['id']}.pauses.json", {"pauses": pauser.pauses})
     _write(path, job)
 
 
 WAKE = threading.Event()
+
+
 ENDING = (
     threading.Event()
 )  # a worker is about to exit: the daemon joins it before choosing
 
 
 def _wake_file() -> Path:
-    return ROOT / "wake"
+    return paths.root / "wake"
 
 
 def _wake_mtime() -> float:
@@ -1947,15 +829,6 @@ def _wake_wait(timeout: float, seen: float) -> float:
         left -= step
 
 
-def _dlog(event: str, **kw) -> None:
-    """One timestamped daemon.log line (epoch seconds with ms), so idle gaps can be attributed."""
-    extra = " ".join(f"{k}={v}" for k, v in kw.items())
-    print(
-        f"{time.strftime('%H:%M:%S')} t={time.time():.3f} {event} {extra}".rstrip(),
-        flush=True,
-    )
-
-
 def _execute(job: dict, path: Path, gate: ServingGate) -> None:
     """Contain a runner error for normal and preempting jobs alike."""
     print(f"{time.strftime('%H:%M:%S')} run {job['id']}", flush=True)
@@ -1973,7 +846,7 @@ def _execute(job: dict, path: Path, gate: ServingGate) -> None:
             _signal_tree(pid, signal.SIGKILL)
         with contextlib.suppress(Exception):
             pauser = Pauser(job, path)
-            ended = _now()
+            ended = clock.now()
             if pauser.paused:
                 pauser.pauses[-1][1] = ended
             job.update(
@@ -1985,7 +858,7 @@ def _execute(job: dict, path: Path, gate: ServingGate) -> None:
                 pause_reason=None,
                 pauses=pauser.pauses,
             )
-            _write(LOGS / f"{job['id']}.pauses.json", {"pauses": pauser.pauses})
+            _write(paths.logs / f"{job['id']}.pauses.json", {"pauses": pauser.pauses})
             _write(path, job)
     print(f"{time.strftime('%H:%M:%S')} end {job['id']} {job['state']}", flush=True)
     for sib in _cancel_siblings(job):
@@ -2032,7 +905,7 @@ def _cancel_siblings(job: dict) -> list[str]:
             and abs(j.get("submitted", 0) - job.get("submitted", 0)) < 3600
         ):
             _patch_job(
-                JOBS / f"{j['id']}.json",
+                paths.jobs / f"{j['id']}.json",
                 cancel=True,
                 cancel_reason=f"sibling {job['id']} {job['state']} rc={job.get('rc')}",
             )
@@ -2040,17 +913,9 @@ def _cancel_siblings(job: dict) -> list[str]:
     return cancelled
 
 
-def _draining() -> bool:
-    """`gpuq restart` asked the daemon to start no new job until it restarts. The
-    flag holds the restarting CLI's pid: a killed CLI must not stop the queue."""
-    try:
-        pid = int((ROOT / "drain").read_text().split()[0])
-    except (OSError, ValueError, IndexError):
-        return False
-    return _alive(pid)
-
-
 M3_IDLE_PROBE_S = 60.0
+
+
 _m3_idle_cache: dict = {"at": -1e9, "ok": False}
 
 
@@ -2080,8 +945,8 @@ def _m3_owner_idle(now: float | None = None, probe=None) -> bool:
     ok = idle is not None and idle >= need
     _m3_idle_cache.update(at=now, ok=ok)
     _write(
-        ROOT / "m3-idle.json",
-        {"idle_s": idle, "need_s": need, "dispatch": ok, "checked": _now()},
+        paths.root / "m3-idle.json",
+        {"idle_s": idle, "need_s": need, "dispatch": ok, "checked": clock.now()},
     )
     return ok
 
@@ -2090,7 +955,7 @@ def restart(max_wait_s: float = 4 * 3600) -> int:
     """Restart the daemon without touching a timing measurement: stop dispatching,
     wait until no unpaused job is running, then replace the daemon. Restarting under
     a quiet job adds CPU noise to it; a paused backlog job is simply adopted."""
-    (ROOT / "drain").write_text(f"{os.getpid()} {_now()}")
+    (paths.root / "drain").write_text(f"{os.getpid()} {clock.now()}")
     try:
         end = time.monotonic() + max_wait_s
         while True:
@@ -2108,7 +973,7 @@ def restart(max_wait_s: float = 4 * 3600) -> int:
                 return 1
             time.sleep(POLL_S)
         try:
-            pid = int((ROOT / "daemon.lock").read_text().strip())
+            pid = int((paths.root / "daemon.lock").read_text().strip())
         except (OSError, ValueError):
             pid = 0
         if pid and _alive(pid):
@@ -2116,7 +981,7 @@ def restart(max_wait_s: float = 4 * 3600) -> int:
             while _alive(pid):
                 time.sleep(0.1)
     finally:
-        (ROOT / "drain").unlink(missing_ok=True)
+        (paths.root / "drain").unlink(missing_ok=True)
     _ensure_daemon()
     print("gpuq: daemon restarted")
     return 0
@@ -2129,7 +994,7 @@ def _adoption_order(jobs: list[dict]) -> list[dict]:
     return sorted(running, key=lambda j: (_alive(j.get("pid")), bool(j.get("paused"))))
 
 
-PAUSE_FILE = ROOT / "console-pause.json"
+PAUSE_FILE = paths.root / "console-pause.json"
 
 
 def _timing_job(job: dict) -> bool:
@@ -2151,7 +1016,7 @@ def sync_console_pause(jobs: list[dict], path: Path | None = None) -> None:
             path.unlink(missing_ok=True)
             return
         job = min(live, key=lambda j: j.get("started") or 0)
-        until = (job.get("started") or _now()) + float(job.get("timeout_s") or 0)
+        until = (job.get("started") or clock.now()) + float(job.get("timeout_s") or 0)
         data = {"pause": True, "until": until, "reason": job.get("label") or job["id"]}
         if _read(path) != data:
             _write(path, data)
@@ -2160,8 +1025,8 @@ def sync_console_pause(jobs: list[dict], path: Path | None = None) -> None:
 
 
 def daemon() -> None:
-    ROOT.mkdir(parents=True, exist_ok=True)
-    lock = open(ROOT / "daemon.lock", "a")  # noqa: SIM115 - held for the daemon's lifetime
+    paths.root.mkdir(parents=True, exist_ok=True)
+    lock = open(paths.root / "daemon.lock", "a")  # noqa: SIM115 - held for the daemon's lifetime
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
@@ -2171,12 +1036,13 @@ def daemon() -> None:
     lock.write(str(os.getpid()))
     lock.flush()
     _write(
-        ROOT / "daemon-capabilities.json", {"pid": os.getpid(), "devices": ["m5", "m3"]}
+        paths.root / "daemon-capabilities.json",
+        {"pid": os.getpid(), "devices": ["m5", "m3"]},
     )
     sync_console_pause(
         _jobs()
     )  # a stale file from a dead daemon goes before anything runs
-    idle_since = _now()
+    idle_since = clock.now()
     gate = ServingGate()
     gate.cpu = QuietGate()
     workers: dict[str, threading.Thread] = {}
@@ -2207,8 +1073,8 @@ def daemon() -> None:
             def adopt_lane(lane, rows):
                 target = _adopt_remote if lane == "m3" else _adopt
                 for row in rows:
-                    target(row, JOBS / f"{row['id']}.json", gate)
-                    state = _read(JOBS / f"{row['id']}.json").get("state")
+                    target(row, paths.jobs / f"{row['id']}.json", gate)
+                    state = _read(paths.jobs / f"{row['id']}.json").get("state")
                     print(
                         f"{time.strftime('%H:%M:%S')} end {row['id']} {state} (adopted)",
                         flush=True,
@@ -2242,20 +1108,22 @@ def daemon() -> None:
                 ),
                 None,
             )
-            gate.cpu.observe(_now(), running)
+            gate.cpu.observe(clock.now(), running)
         if gate.enabled and "m5" not in workers:
             gate.poll()
             gate.acknowledge(True)
         for j in _jobs():
             if j["state"] == "pending" and j.get("cancel"):
-                _release_quiet_hold(j, _now())
-                _patch_job(JOBS / f"{j['id']}.json", state="cancelled", ended=_now())
+                _release_quiet_hold(j, clock.now())
+                _patch_job(
+                    paths.jobs / f"{j['id']}.json", state="cancelled", ended=clock.now()
+                )
         # Reserve/mark each winner before evaluating the next lane (any runs once).
         for lane in ("m5", "m3"):
             if (
                 lane in workers
                 or lane == "m3"
-                and (ROOT / "m3-quarantine.json").exists()
+                and (paths.root / "m3-quarantine.json").exists()
                 or _draining()
             ):
                 continue
@@ -2275,7 +1143,7 @@ def daemon() -> None:
             _dlog("winner chosen", job=job["id"], lane=lane, label=job.get("label"))
             if not _claim(job, lane):
                 continue
-            path = JOBS / f"{job['id']}.json"
+            path = paths.jobs / f"{job['id']}.json"
             worker = threading.Thread(
                 target=lane_work, args=(_execute, job, path, gate)
             )
@@ -2285,218 +1153,10 @@ def daemon() -> None:
             if errors:
                 raise errors[0]
         if workers or any(j["state"] == "pending" for j in _jobs()):
-            idle_since = _now()
-        elif _now() - idle_since > IDLE_EXIT_S:
+            idle_since = clock.now()
+        elif clock.now() - idle_since > IDLE_EXIT_S:
             return
         wake_seen = _wake_wait(POLL_S, wake_seen)
-
-
-def _patch_job(path: Path, **kw) -> None:
-    with job_lock(path):
-        data = _read(path)
-        if data:
-            data.update(kw)
-            _write(path, data)
-
-
-def _reprioritize(path: Path, priority: int) -> bool:
-    """Set a still-pending job's priority; False when it has started, finished or was cancelled."""
-    with job_lock(path):
-        data = _read(path)
-        if not data or data.get("state") != "pending" or data.get("cancel"):
-            return False
-        data["priority"] = priority
-        data["priority_requested"] = priority
-        _write(path, data)
-        return True
-
-
-FINAL = {"done", "failed", "timeout", "stalled", "cancelled", "lost"}
-
-
-def _output_issues(job: dict) -> list[str]:
-    # Keep standalone execution and importlib-based tests on the same validator.
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from gpuq_digest import output_issues  # noqa: PLC0415
-
-    return output_issues(job)
-
-
-def wait(ids: list[str], max_seconds: float | None = None) -> int:
-    deadline = None if max_seconds is None else time.monotonic() + max_seconds
-    while True:
-        jobs = [(jid, _read(JOBS / f"{jid}.json")) for jid in ids]
-        pending = any(j and j.get("state") not in FINAL for _, j in jobs)
-        if not pending or (deadline is not None and time.monotonic() >= deadline):
-            break
-        delay = POLL_S * 2
-        if deadline is not None:
-            delay = min(delay, max(0.0, deadline - time.monotonic()))
-        time.sleep(delay)
-    bad = False
-    contended = False
-    for jid, j in jobs:
-        issues = _output_issues(j) if j else ["job not found"]
-        state = j.get("state", "missing")
-        print(
-            f"{jid}: {display_state(j) if j else state} rc={j.get('rc')} device={j.get('device', 'm5')} missing_outputs={json.dumps(issues)} "
-            f"log={LOGS / (jid + '.log')}"
-        )
-        contended = contended or (bool(j.get("contended")) and requires_quiet(j))
-        bad = (
-            bad
-            or not j
-            or (
-                state in FINAL and (state != "done" or j.get("rc") != 0 or bool(issues))
-            )
-        )
-    if pending:
-        unfinished = [jid for jid, j in jobs if j and j.get("state") not in FINAL]
-        print(
-            f"gpuq: --max-seconds elapsed with {len(unfinished)} job(s) unfinished: {' '.join(unfinished)}",
-            file=sys.stderr,
-        )
-    # An unfinished job takes precedence: callers must keep waiting even if a peer failed.
-    return 2 if pending else (1 if bad else (3 if contended else 0))
-
-
-def display_state(j: dict) -> str:
-    """State column: running jobs may be 'paused'; pending ones 'wait-idle' / 'wait-mem'."""
-    if j["state"] == "running" and j.get("paused"):
-        return "paused"
-    if j["state"] == "pending" and j.get("waiting"):
-        return f"wait-{j['waiting']}"
-    if j["state"] == "done" and j.get("contended"):
-        return "contended"
-    return j["state"]
-
-
-def stats(hours: float = 24.0) -> None:
-    """GPU use per line over the last ``hours``: active minutes, how many jobs ended
-    without a usable result (failed / timeout / stalled / lost / contended timing)
-    and the minutes they burned. The number to drive down."""
-    now = _now()
-    lines: dict[str, list[float]] = {}
-    for j in _jobs():
-        st, en = j.get("started"), j.get("ended")
-        if not st or not en or now - en > hours * 3600:
-            continue
-        paused = sum((b or en) - a for a, b in j.get("pauses") or [])
-        mins = max(0.0, en - st - paused) / 60
-        bad = j["state"] in ("failed", "timeout", "stalled", "lost") or bool(
-            j["state"] == "done" and j.get("contended") and requires_quiet(j)
-        )
-        row = lines.setdefault((j.get("label") or "?").split("-")[0], [0, 0, 0.0, 0.0])
-        row[0] += 1
-        row[1] += bad
-        row[2] += mins
-        row[3] += mins if bad else 0.0
-    total = [sum(r[i] for r in lines.values()) for i in range(4)]
-    inter = sum(
-        _run_s(j, now, now - hours * 3600) for j in _jobs() if j.get("interleaved")
-    )
-    print(f"short-lane interleaved: {inter / 60:.1f} min")
-    print(
-        f"last {hours:g} h: {total[0]:.0f} jobs, {total[2]:.0f} GPU min, "
-        f"{total[3]:.0f} min wasted ({100 * total[3] / max(total[2], 1):.1f}%)"
-    )
-    for name, (n, b, m, w) in sorted(lines.items(), key=lambda kv: -kv[1][3]):
-        print(
-            f"  {name:14} jobs={n:3.0f} bad={b:3.0f} gpu={m:6.1f} min wasted={w:6.1f} min"
-        )
-
-
-def status() -> None:
-    now = _now()
-    rows = _jobs()
-    active = [j for j in rows if j["state"] in ("pending", "running")]
-    recent = [
-        j for j in rows if j["state"] in FINAL and now - j.get("ended", 0) < 6 * 3600
-    ]
-    daemon_up = _daemon_running()
-    print(f"daemon: {'up' if daemon_up else 'down'}")
-    if not daemon_up:
-        print("daemon is down: run `gpuq restart` (or submit a job) to start it")
-    if _draining():
-        print("draining: a restart waits for the running job; nothing new starts")
-    idle = _read(ROOT / "m3-idle.json") if (ROOT / "m3-idle.json").exists() else {}
-    if (
-        idle
-        and not idle.get("dispatch")
-        and any(j.get("device") == "m3" for j in active)
-    ):
-        print(
-            f"m3: waiting for the laptop to be idle {idle.get('need_s', 0):.0f}s "
-            f"(idle {idle.get('idle_s')}s at the last probe)"
-        )
-    cfg = load_serving_config()
-    if cfg.get("urls"):
-        print(f"serving gate: {', '.join(cfg['urls'])}")
-    pending = [j for j in active if j["state"] == "pending"]
-    running = [j for j in active if j["state"] == "running"]
-    if pending and not any(not j.get("paused") for j in running):
-        reasons = []
-        if not daemon_up:
-            reasons.append("daemon down")
-        if any(j.get("paused") for j in running):
-            reasons.append(
-                "pause: "
-                + ", ".join(
-                    f"{j['id']} ({j.get('pause_reason') or 'serving'})" for j in running
-                )
-            )
-        for j in pending:
-            why = j.get("waiting")
-            explanation = {
-                "mem": "memory admission (free memory minus job need is below reserve, or unknown during preemption)",
-                "idle": "serving (busy or idle-start window)",
-                "pause": "pause",
-                "cpu": "CPU contention (waiting for continuous quiet window)",
-            }.get(why)
-            if explanation:
-                reasons.append(f"{j['id']}: {explanation}")
-        print(
-            "idle: "
-            + "; ".join(reasons or ["awaiting daemon scheduling/admission poll"])
-        )
-    used, long_, allowed = interleave_budget(rows, now)
-    shorts = [j["id"] for j in pending if _lane_short(j)]
-    print(
-        f"short lane (<= {SHORT_MIN:g} min): interleave budget {used / 60:.1f}/{allowed / 60:.1f} min "
-        f"({SHORT_SHARE:.0%} of {long_ / 60:.0f} long min in 2 h); pending short: {len(shorts)}"
-    )
-    for j in active + recent[-15:]:
-        t0 = j.get("started", j["submitted"])
-        age = (j.get("ended") or now) - t0
-        np = len(j.get("pauses", []))
-        extra = f"  pauses={np}" if np else ""
-        if j.get("peak_gb"):
-            extra += f"  peak={j['peak_gb']:g}G/{float(j.get('mem_gb') or 0):g}G"
-        if requires_quiet(j):
-            start = j.get("quiet_hold_started")
-            held = (
-                max(0.0, now - start)
-                if start is not None
-                else j.get("quiet_hold_elapsed_s", 0)
-            )
-            limit = j.get(
-                "quiet_hold_limit_s",
-                min(
-                    contention_config(j)["max_wait_s"],
-                    float(os.environ.get("GPUQ_QUIET_HOLD_MAX_S", 300)),
-                ),
-            )
-            reason = (
-                j.get("quiet_hold_reason")
-                if start is not None or j["state"] != "pending"
-                else j.get("waiting") or "GPU priority/fairness"
-            )
-            extra += f"  held={held:.0f}/{limit:g}s ({reason})"
-        if _lane_short(j):
-            extra += "  short" + (" interleaved" if j.get("interleaved") else "")
-        print(
-            f"{display_state(j):>9}  device={j.get('device', 'm5')}  {age:6.0f}s  p{j.get('priority', 0)}  {j['id']}{extra}"
-        )
 
 
 def main() -> int:
@@ -2653,23 +1313,23 @@ def main() -> int:
     if a.op == "status":
         status()
     elif a.op == "log":
-        path = LOGS / f"{a.id}.log"
+        path = paths.logs / f"{a.id}.log"
         if path.exists():
             sys.stdout.write(path.read_text())
         else:
             # A pending job has no log yet; say so instead of raising FileNotFoundError.
-            state = _read(JOBS / f"{a.id}.json").get("state", "unknown")
+            state = _read(paths.jobs / f"{a.id}.json").get("state", "unknown")
             print(f"no log yet (job {state})")
     elif a.op == "stats":
         stats(a.hours)
     elif a.op == "restart":
         sys.exit(restart())
     elif a.op == "cancel":
-        path = JOBS / f"{a.id}.json"
+        path = paths.jobs / f"{a.id}.json"
         _patch_job(path, cancel=True)
     elif a.op == "reprioritize":
         # only queued work moves; a job that already started keeps the priority it ran with
-        if not _reprioritize(JOBS / f"{a.id}.json", a.priority):
+        if not _reprioritize(paths.jobs / f"{a.id}.json", a.priority):
             print(f"gpuq: {a.id} is not pending", file=sys.stderr)
             return 1
     elif a.op == "_daemon":

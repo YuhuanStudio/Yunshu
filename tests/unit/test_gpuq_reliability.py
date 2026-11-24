@@ -24,12 +24,13 @@ def q(tmp_path, monkeypatch):
     spec.loader.exec_module(module)
     # A private clock: patching sleep/monotonic on the shared time module would also patch other threads.
     module.time = types.SimpleNamespace(**vars(time))
+    monkeypatch.setattr(module.gpuq_views, "time", types.SimpleNamespace(**vars(time)))
     for name, path in (
         ("ROOT", tmp_path),
         ("JOBS", tmp_path / "jobs"),
         ("LOGS", tmp_path / "logs"),
     ):
-        monkeypatch.setattr(module, name, path)
+        monkeypatch.setattr(module.paths, name.lower(), path)
         path.mkdir(exist_ok=True)
     monkeypatch.setattr(module, "_ensure_daemon", lambda: None)
     return module
@@ -42,26 +43,26 @@ def job(q, jid, **kw):
         "state": "done",
         "rc": 0,
         "submitted": 1,
-        "cwd": str(q.ROOT),
+        "cwd": str(q.paths.root),
         "cmd": ["true"],
         **kw,
     }
-    q._write(q.JOBS / (jid + ".json"), data)
+    q._write(q.paths.jobs / (jid + ".json"), data)
     return data
 
 
 def test_duplicate_active_label_refused_and_prior_outputs_preserved(q):
-    output = q.ROOT / "old.jsonl"
+    output = q.paths.root / "old.jsonl"
     output.write_text("original complete\n")
     first = q.submit(["true"], "reuse", 1, 0)
-    before = {p: p.read_bytes() for p in q.ROOT.rglob("*") if p.is_file()}
+    before = {p: p.read_bytes() for p in q.paths.root.rglob("*") if p.is_file()}
     with pytest.raises(ValueError, match="active label"):
         q.submit(["true"], "reuse", 1, 0)
     assert all(p.read_bytes() == content for p, content in before.items())
-    q._patch_job(q.JOBS / (first + ".json"), state="done", rc=0)
+    q._patch_job(q.paths.jobs / (first + ".json"), state="done", rc=0)
     second = q.submit(["true"], "reuse", 1, 0)
     assert first != second and output.read_text() == "original complete\n"
-    assert (q.JOBS / (first + ".json")).exists()
+    assert (q.paths.jobs / (first + ".json")).exists()
 
 
 def test_submit_declares_outputs_and_complete(q, monkeypatch, capsys):
@@ -84,7 +85,7 @@ def test_submit_declares_outputs_and_complete(q, monkeypatch, capsys):
     )
     assert q.main() == 0
     jid = capsys.readouterr().out.strip()
-    data = q._read(q.JOBS / (jid + ".json"))
+    data = q._read(q.paths.jobs / (jid + ".json"))
     assert data["outputs"] == [str(Path.cwd() / "a"), str(Path.cwd() / "b")]
     assert data["expect_complete"] is True
 
@@ -115,7 +116,7 @@ def test_bounded_wait_checks_all_ids_and_prints_summary(q, capsys):
     ],
 )
 def test_wait_verifies_output_contract(q, content, expect_complete, expected, capsys):
-    path = q.ROOT / "result"
+    path = q.paths.root / "result"
     if content is not None:
         path.write_text(content)
     job(q, "result", outputs=[str(path)], expect_complete=expect_complete)
@@ -191,13 +192,13 @@ def test_wait_deadline_is_global_and_sleep_is_bounded(q, monkeypatch, capsys):
     job(q, "second", state="running")
     elapsed = [0.0]
     sleeps = []
-    monkeypatch.setattr(q.time, "monotonic", lambda: elapsed[0])
+    monkeypatch.setattr(q.gpuq_views.time, "monotonic", lambda: elapsed[0])
 
     def sleep(seconds):
         sleeps.append(seconds)
         elapsed[0] += seconds
 
-    monkeypatch.setattr(q.time, "sleep", sleep)
+    monkeypatch.setattr(q.gpuq_views.time, "sleep", sleep)
     assert q.wait(["first", "second"], max_seconds=0.1) == 2
     assert sleeps == [0.1]
     assert len(capsys.readouterr().out.splitlines()) == 2
@@ -213,10 +214,11 @@ def test_clock_patches_stay_inside_the_module(q, monkeypatch):
 def test_label_reuse_preserves_all_previous_job_artifacts(q):
     first = q.submit(["true"], "reuse-files", 1, 0)
     for suffix in ("log", "rc", "pauses.json"):
-        (q.LOGS / (first + "." + suffix)).write_text("original " + suffix)
-    q._patch_job(q.JOBS / (first + ".json"), state="done", rc=0)
+        (q.paths.logs / (first + "." + suffix)).write_text("original " + suffix)
+    q._patch_job(q.paths.jobs / (first + ".json"), state="done", rc=0)
     snapshot = {
-        p: p.read_bytes() for p in [q.JOBS / (first + ".json"), *q.LOGS.iterdir()]
+        p: p.read_bytes()
+        for p in [q.paths.jobs / (first + ".json"), *q.paths.logs.iterdir()]
     }
     q.submit(["true"], "reuse-files", 1, 0)
     assert all(p.read_bytes() == content for p, content in snapshot.items())
@@ -224,12 +226,20 @@ def test_label_reuse_preserves_all_previous_job_artifacts(q):
 
 def test_starved_backlog_job_ages_one_step(q, monkeypatch):
     now = 100_000.0
-    monkeypatch.setattr(q.time, "time", lambda: now)
+    monkeypatch.setattr(q.clock, "now", lambda: now)
     old = dict(
-        id="old", state="pending", priority=-1, submitted=now - q.AGE_S - 1, env={}
+        id="old",
+        state="pending",
+        priority=-1,
+        submitted=now - q.gpuq_policy.AGE_S - 1,
+        env={},
     )
     deep = dict(
-        id="deep", state="pending", priority=-3, submitted=now - 10 * q.AGE_S, env={}
+        id="deep",
+        state="pending",
+        priority=-3,
+        submitted=now - 10 * q.gpuq_policy.AGE_S,
+        env={},
     )
     fresh = dict(id="fresh", state="pending", priority=0, submitted=now - 5, env={})
     # p-1 that waited AGE_S competes with p0 (older first); deep backlog only rises one step.
@@ -243,7 +253,11 @@ def test_starved_backlog_job_ages_one_step(q, monkeypatch):
 def test_aged_backlog_job_does_not_preempt_running_backlog(q):
     now = 100_000.0
     aged = dict(
-        id="aged", state="pending", priority=-1, submitted=now - q.AGE_S - 1, env={}
+        id="aged",
+        state="pending",
+        priority=-1,
+        submitted=now - q.gpuq_policy.AGE_S - 1,
+        env={},
     )
     interactive = dict(id="p0", state="pending", priority=0, submitted=now, env={})
     assert q._eff_priority(aged, now) == 0
@@ -252,12 +266,12 @@ def test_aged_backlog_job_does_not_preempt_running_backlog(q):
 
 def test_aged_running_backlog_job_is_not_preempted(q, monkeypatch):
     now = 100_000.0
-    monkeypatch.setattr(q.time, "time", lambda: now)
+    monkeypatch.setattr(q.clock, "now", lambda: now)
     aged = dict(
         id="aged",
         state="running",
         priority=-1,
-        submitted=now - q.AGE_S - 1,
+        submitted=now - q.gpuq_policy.AGE_S - 1,
         started=now - 60,
         pid=1,
         env={},
@@ -267,16 +281,16 @@ def test_aged_running_backlog_job_is_not_preempted(q, monkeypatch):
     )
     assert q._eff_priority(aged, now) == 0
     assert q._eff_priority(fresh, now) == -1
-    q._write(q.JOBS / "aged.json", aged)
+    q._write(q.paths.jobs / "aged.json", aged)
     q.submit(["true"], "interactive", 1, 0)
-    pauser = q.Pauser(aged, q.JOBS / "aged.json")
+    pauser = q.Pauser(aged, q.paths.jobs / "aged.json")
     monkeypatch.setattr(pauser, "_signal", lambda sig: None)
     assert q._priority_step(pauser, q.ServingGate(), now) is False
     assert not pauser.paused
 
 
 def test_priority_caps_demote_secondary_labels(q):
-    (q.ROOT / "priority_caps.json").write_text('{"bigmoe-": -2, "mm-": -9}')
+    (q.paths.root / "priority_caps.json").write_text('{"bigmoe-": -2, "mm-": -9}')
     job(q, "a", label="bigmoe-quality", state="pending", priority=0, submitted=1)
     job(q, "b", label="wide4-timing", state="pending", priority=0, submitted=2)
     job(q, "c", label="mm-smoke", state="pending", priority=-9, submitted=3)
@@ -293,29 +307,29 @@ def test_missing_priority_caps_change_nothing(q):
 
 
 def test_aged_running_backlog_job_yields_after_its_slice(q, monkeypatch):
-    monkeypatch.setattr(q, "free_memory_gb", lambda: 100.0)
+    monkeypatch.setattr(q.gpuq_policy, "free_memory_gb", lambda: 100.0)
     now = 100_000.0
-    monkeypatch.setattr(q.time, "time", lambda: now)
+    monkeypatch.setattr(q.clock, "now", lambda: now)
     aged = dict(
         id="aged",
         state="running",
         priority=-1,
-        submitted=now - q.AGE_S - 1,
+        submitted=now - q.gpuq_policy.AGE_S - 1,
         started=now - q.AGED_SLICE_S - 1,
         pid=1,
         env={},
     )
-    q._write(q.JOBS / "aged.json", aged)
+    q._write(q.paths.jobs / "aged.json", aged)
     q.submit(["true"], "interactive", 1, 0)
-    pauser = q.Pauser(aged, q.JOBS / "aged.json")
+    pauser = q.Pauser(aged, q.paths.jobs / "aged.json")
     monkeypatch.setattr(pauser, "_signal", lambda sig: None)
     monkeypatch.setattr(q, "_execute", lambda *a, **k: None)
     q._priority_step(pauser, q.ServingGate(), now)
     assert pauser.paused
     # A resume restarts the slice.
     aged2 = dict(aged, id="aged2", pauses=[[now - 600, now - 60]])
-    q._write(q.JOBS / "aged2.json", aged2)
-    pauser2 = q.Pauser(aged2, q.JOBS / "aged2.json")
+    q._write(q.paths.jobs / "aged2.json", aged2)
+    pauser2 = q.Pauser(aged2, q.paths.jobs / "aged2.json")
     monkeypatch.setattr(pauser2, "_signal", lambda sig: None)
     assert q._priority_step(pauser2, q.ServingGate(), now) is False
     assert not pauser2.paused
@@ -351,26 +365,26 @@ def test_short_checks_run_first_within_a_priority(q):
     )
     assert q._pick([big, tiny, low])["id"] == "tiny"
     assert q._pick([big, low])["id"] == "big"
-    assert not q._is_short(dict(label="tinyllama-bench")) and q._is_short(
-        dict(label="x-smoke")
-    )
+    assert not q.gpuq_jobs._is_short(
+        dict(label="tinyllama-bench")
+    ) and q.gpuq_jobs._is_short(dict(label="x-smoke"))
 
 
 def test_running_p0_job_is_never_paused_for_priority(q, monkeypatch):
     now = 100_000.0
-    monkeypatch.setattr(q.time, "time", lambda: now)
+    monkeypatch.setattr(q.clock, "now", lambda: now)
     job = dict(
         id="p0",
         state="running",
         priority=0,
-        submitted=now - 3 * q.AGE_S,
+        submitted=now - 3 * q.gpuq_policy.AGE_S,
         started=now - 3 * q.AGED_SLICE_S,
         pid=1,
         env={},
     )
-    q._write(q.JOBS / "p0.json", job)
+    q._write(q.paths.jobs / "p0.json", job)
     q.submit(["true"], "x-smoke", 1, 0)
-    pauser = q.Pauser(job, q.JOBS / "p0.json")
+    pauser = q.Pauser(job, q.paths.jobs / "p0.json")
     monkeypatch.setattr(pauser, "_signal", lambda sig: None)
     monkeypatch.setattr(q, "_execute", lambda *a, **k: None)
     assert q._priority_step(pauser, q.ServingGate(), now) is False
@@ -389,15 +403,15 @@ def test_exited_jobs_are_adopted_before_live_ones(q, monkeypatch):
 
 def test_aging_never_lifts_a_capped_job_over_its_cap(q, monkeypatch):
     now = 100_000.0
-    monkeypatch.setattr(q.time, "time", lambda: now)
-    (q.ROOT / "priority_caps.json").write_text('{"research-": -1}')
+    monkeypatch.setattr(q.clock, "now", lambda: now)
+    (q.paths.root / "priority_caps.json").write_text('{"research-": -1}')
     job(
         q,
         "r",
         label="research-timing",
         state="pending",
         priority=0,
-        submitted=now - 3 * q.AGE_S,
+        submitted=now - 3 * q.gpuq_policy.AGE_S,
     )
     job(q, "core", label="core-timing", state="pending", priority=0, submitted=now - 5)
     jobs = {j["id"]: j for j in q._jobs()}
@@ -409,9 +423,9 @@ def test_memory_starved_p0_job_stops_preemption(q, monkeypatch):
     # A paused backlog job stays resident; a large p0 job cannot fit beside it.
     # After MEM_RESERVE_S the backlog job resumes instead of yielding to smaller
     # p0 jobs, so it finishes and the large job can run.
-    monkeypatch.setattr(q, "free_memory_gb", lambda: 50.0)
+    monkeypatch.setattr(q.gpuq_policy, "free_memory_gb", lambda: 50.0)
     now = 100_000.0
-    monkeypatch.setattr(q.time, "time", lambda: now)
+    monkeypatch.setattr(q.clock, "now", lambda: now)
     # Requeues exhausted: the reservation is the fallback.
     low = dict(
         id="low",
@@ -423,31 +437,31 @@ def test_memory_starved_p0_job_stops_preemption(q, monkeypatch):
         env={},
         requeues=q.MAX_REQUEUES,
     )
-    q._write(q.JOBS / "low.json", low)
+    q._write(q.paths.jobs / "low.json", low)
     q.submit(["true"], "big-128k", 1, 0, mem_gb=80.0)
     q.submit(["true"], "small", 1, 0, mem_gb=10.0)
     ran = []
     monkeypatch.setattr(q, "_execute", lambda job, *a, **k: ran.append(job["label"]))
-    pauser = q.Pauser(low, q.JOBS / "low.json")
+    pauser = q.Pauser(low, q.paths.jobs / "low.json")
     monkeypatch.setattr(pauser, "_signal", lambda sig: None)
     assert q._priority_step(pauser, q.ServingGate(), now) is True
     assert ran == ["small"]
     # The small job finished; another arrives after the big one starved long enough.
     later = now + q.MEM_RESERVE_S + 1
-    monkeypatch.setattr(q.time, "time", lambda: later)
+    monkeypatch.setattr(q.clock, "now", lambda: later)
     for j in q._jobs():
         if j.get("label") == "small":
-            q._patch_job(q.JOBS / f"{j['id']}.json", state="done", ended=later)
+            q._patch_job(q.paths.jobs / f"{j['id']}.json", state="done", ended=later)
     q.submit(["true"], "small2", 1, 0, mem_gb=10.0)
     assert q._priority_step(pauser, q.ServingGate(), later) is False
     assert ran == ["small"]
 
 
 def test_research_job_is_requeued_when_p0_work_does_not_fit(q, monkeypatch):
-    (q.ROOT / "priority_caps.json").write_text('{"rapidmlx-": -1}')
-    monkeypatch.setattr(q, "free_memory_gb", lambda: 50.0)
+    (q.paths.root / "priority_caps.json").write_text('{"rapidmlx-": -1}')
+    monkeypatch.setattr(q.gpuq_policy, "free_memory_gb", lambda: 50.0)
     now = 100_000.0
-    monkeypatch.setattr(q.time, "time", lambda: now)
+    monkeypatch.setattr(q.clock, "now", lambda: now)
     low = dict(
         id="low",
         label="rapidmlx-matrix",
@@ -458,21 +472,21 @@ def test_research_job_is_requeued_when_p0_work_does_not_fit(q, monkeypatch):
         pid=1,
         env={},
         cmd=["true"],
-        cwd=str(q.ROOT),
+        cwd=str(q.paths.root),
         mem_gb=24.0,
     )
-    q._write(q.JOBS / "low.json", low)
+    q._write(q.paths.jobs / "low.json", low)
     q.submit(["true"], "big-128k", 1, 0, mem_gb=80.0)
     q.submit(["true"], "small", 1, 0, mem_gb=10.0)
     ran = []
     monkeypatch.setattr(q, "_execute", lambda job, *a, **k: ran.append(job["label"]))
-    pauser = q.Pauser(low, q.JOBS / "low.json")
+    pauser = q.Pauser(low, q.paths.jobs / "low.json")
     monkeypatch.setattr(pauser, "_signal", lambda sig: None)
     assert q._priority_step(pauser, q.ServingGate(), now) is False
     assert ran == []
-    stopped = q._read(q.JOBS / "low.json")
+    stopped = q._read(q.paths.jobs / "low.json")
     assert stopped["cancel"] is True and low["requeued_as"] == stopped["requeued_as"]
-    clone = q._read(q.JOBS / f"{stopped['requeued_as']}.json")
+    clone = q._read(q.paths.jobs / f"{stopped['requeued_as']}.json")
     assert clone["state"] == "pending" and clone["label"] == "rapidmlx-matrix"
     assert clone["cmd"] == ["true"] and clone["priority"] == -1
     assert clone["submitted"] == now - 600 and clone["requeues"] == 1
@@ -483,19 +497,25 @@ def test_research_job_is_requeued_when_p0_work_does_not_fit(q, monkeypatch):
 
 def test_memory_need_learns_from_recent_peaks_of_the_same_family(q, monkeypatch):
     now = 500_000.0
-    monkeypatch.setattr(q.time, "time", lambda: now)
+    monkeypatch.setattr(q.clock, "now", lambda: now)
     job(q, "a", label="wide7-probe-1", ended=now - 3600, peak_gb=49.0)
-    job(q, "b", label="wide7-old-2", ended=now - q.LEARN_WINDOW_S - 1, peak_gb=90.0)
+    job(
+        q,
+        "b",
+        label="wide7-old-2",
+        ended=now - q.gpuq_policy.LEARN_WINDOW_S - 1,
+        peak_gb=90.0,
+    )
     job(q, "c", label="prefill6-x", ended=now - 60, peak_gb=70.0)
-    assert q._need_gb(dict(label="wide7-api-3", mem_gb=24.0)) == 49.0
-    assert q._need_gb(dict(label="wide7-api-3", mem_gb=60.0)) == 60.0
-    assert q._need_gb(dict(label="lab-tiny", mem_gb=24.0)) == 24.0
-    assert q._need_gb(dict(label="wide7-cpu", mem_gb=0.0)) == 0.0
+    assert q.gpuq_policy._need_gb(dict(label="wide7-api-3", mem_gb=24.0)) == 49.0
+    assert q.gpuq_policy._need_gb(dict(label="wide7-api-3", mem_gb=60.0)) == 60.0
+    assert q.gpuq_policy._need_gb(dict(label="lab-tiny", mem_gb=24.0)) == 24.0
+    assert q.gpuq_policy._need_gb(dict(label="wide7-cpu", mem_gb=0.0)) == 0.0
 
 
 def test_peak_footprint_is_recorded(q, monkeypatch):
     j = job(q, "r", state="running")
-    path = q.JOBS / "r.json"
+    path = q.paths.jobs / "r.json"
     readings = iter([12.0, 30.0, 20.0])
     monkeypatch.setattr(q, "_footprint_gb", lambda pid: next(readings))
     for t in (0.0, q.PEAK_SAMPLE_S, 2 * q.PEAK_SAMPLE_S):
@@ -506,9 +526,9 @@ def test_peak_footprint_is_recorded(q, monkeypatch):
 
 
 def test_stopped_backlog_job_is_requeued_when_p0_work_does_not_fit(q, monkeypatch):
-    monkeypatch.setattr(q, "free_memory_gb", lambda: 50.0)
+    monkeypatch.setattr(q.gpuq_policy, "free_memory_gb", lambda: 50.0)
     now = 100_000.0
-    monkeypatch.setattr(q.time, "time", lambda: now)
+    monkeypatch.setattr(q.clock, "now", lambda: now)
     low = dict(
         id="low",
         label="soak-x",
@@ -519,23 +539,23 @@ def test_stopped_backlog_job_is_requeued_when_p0_work_does_not_fit(q, monkeypatc
         pid=1,
         env={},
         cmd=["true"],
-        cwd=str(q.ROOT),
+        cwd=str(q.paths.root),
     )
-    q._write(q.JOBS / "low.json", low)
-    pauser = q.Pauser(low, q.JOBS / "low.json")
+    q._write(q.paths.jobs / "low.json", low)
+    pauser = q.Pauser(low, q.paths.jobs / "low.json")
     monkeypatch.setattr(pauser, "_signal", lambda sig: None)
     pauser.pause(now - 60, reason="priority")
     q.submit(["true"], "big-128k", 1, 0, mem_gb=80.0)
     assert q._priority_step(pauser, q.ServingGate(), now) is False
-    assert q._read(q.JOBS / "low.json")["cancel"] is True
+    assert q._read(q.paths.jobs / "low.json")["cancel"] is True
 
 
 def test_running_unlabelled_backlog_job_keeps_running_when_p0_does_not_fit(
     q, monkeypatch
 ):
-    monkeypatch.setattr(q, "free_memory_gb", lambda: 50.0)
+    monkeypatch.setattr(q.gpuq_policy, "free_memory_gb", lambda: 50.0)
     now = 100_000.0
-    monkeypatch.setattr(q.time, "time", lambda: now)
+    monkeypatch.setattr(q.clock, "now", lambda: now)
     low = dict(
         id="low",
         label="soak-x",
@@ -546,14 +566,14 @@ def test_running_unlabelled_backlog_job_keeps_running_when_p0_does_not_fit(
         pid=1,
         env={},
         cmd=["true"],
-        cwd=str(q.ROOT),
+        cwd=str(q.paths.root),
     )
-    q._write(q.JOBS / "low.json", low)
-    pauser = q.Pauser(low, q.JOBS / "low.json")
+    q._write(q.paths.jobs / "low.json", low)
+    pauser = q.Pauser(low, q.paths.jobs / "low.json")
     monkeypatch.setattr(pauser, "_signal", lambda sig: None)
     q.submit(["true"], "big-128k", 1, 0, mem_gb=80.0)
     assert q._priority_step(pauser, q.ServingGate(), now) is False
-    assert not pauser.paused and not q._read(q.JOBS / "low.json").get("cancel")
+    assert not pauser.paused and not q._read(q.paths.jobs / "low.json").get("cancel")
 
 
 def test_failed_rep_cancels_its_pending_siblings(q):
@@ -565,10 +585,10 @@ def test_failed_rep_cancels_its_pending_siblings(q):
         id="r0", label="wide8-api-small-r0", state="failed", rc=1, submitted=99
     )
     assert sorted(q._cancel_siblings(failed)) == ["r1", "r2"]
-    assert q._read(q.JOBS / "r1.json")["cancel"] is True
-    assert "r0 failed" in q._read(q.JOBS / "r2.json")["cancel_reason"]
-    assert not q._read(q.JOBS / "big.json").get("cancel")
-    assert not q._read(q.JOBS / "late.json").get("cancel")
+    assert q._read(q.paths.jobs / "r1.json")["cancel"] is True
+    assert "r0 failed" in q._read(q.paths.jobs / "r2.json")["cancel_reason"]
+    assert not q._read(q.paths.jobs / "big.json").get("cancel")
+    assert not q._read(q.paths.jobs / "late.json").get("cancel")
     assert q._cancel_siblings(dict(failed, state="timeout")) == []
     assert q._cancel_siblings(dict(failed, label="solo")) == []
     assert q._stem("prefill6-readme-http32k-r3-0800") == "prefill6-readme-http32k"
@@ -580,18 +600,25 @@ def test_stem_keeps_sizes(q):
 
 
 def test_external_worktrees_take_turns(q, monkeypatch):
-    monkeypatch.setattr(q, "HOLD_MAX_S", 0)  # round-robin fallback (no line holding)
+    monkeypatch.setattr(
+        q.gpuq_policy, "HOLD_MAX_S", 0
+    )  # round-robin fallback (no line holding)
     import time
 
     now = time.time()
     w = "/Volumes/P5Plus/yunshu-build/codex/worktrees"
-    assert q._owner(dict(cwd=f"{w}/wide-lead/x", env={})) == "wide-lead"
-    assert q._owner(dict(cwd="/repo/.claude/worktrees/a/b", env={})) == "a"
-    assert q._owner(dict(cwd="/repo", env={})) == "main"
-    assert q._owner(dict(cwd="/repo", label="hol-long-x", env={})) == "main:hol"
-    assert q._owner(dict(cwd="/repo", label="longgap-tree-y", env={})) == "main:longgap"
-    assert q._owner(dict(cwd="/x/Yunshu-wt-hol/scripts", env={})) == "hol"
-    assert q._owner(dict(cwd="/x/Yunshu-wt-longgap", env={})) == "longgap"
+    assert q.gpuq_jobs._owner(dict(cwd=f"{w}/wide-lead/x", env={})) == "wide-lead"
+    assert q.gpuq_jobs._owner(dict(cwd="/repo/.claude/worktrees/a/b", env={})) == "a"
+    assert q.gpuq_jobs._owner(dict(cwd="/repo", env={})) == "main"
+    assert (
+        q.gpuq_jobs._owner(dict(cwd="/repo", label="hol-long-x", env={})) == "main:hol"
+    )
+    assert (
+        q.gpuq_jobs._owner(dict(cwd="/repo", label="longgap-tree-y", env={}))
+        == "main:longgap"
+    )
+    assert q.gpuq_jobs._owner(dict(cwd="/x/Yunshu-wt-hol/scripts", env={})) == "hol"
+    assert q.gpuq_jobs._owner(dict(cwd="/x/Yunshu-wt-longgap", env={})) == "longgap"
     jobs = [
         dict(
             id="ran",
@@ -630,9 +657,9 @@ def test_drain_flag_needs_a_live_restarter(q):
     import os
 
     assert not q._draining()
-    (q.ROOT / "drain").write_text(f"{os.getpid()} 1")
+    (q.paths.root / "drain").write_text(f"{os.getpid()} 1")
     assert q._draining()
-    (q.ROOT / "drain").write_text("999999 1")  # restarter gone: queue keeps going
+    (q.paths.root / "drain").write_text("999999 1")  # restarter gone: queue keeps going
     assert not q._draining()
 
 
@@ -640,7 +667,7 @@ def test_draining_daemon_starts_no_priority_work(q, monkeypatch):
     import os
 
     now = 100_000.0
-    monkeypatch.setattr(q.time, "time", lambda: now)
+    monkeypatch.setattr(q.clock, "now", lambda: now)
     low = dict(
         id="low",
         state="running",
@@ -650,20 +677,20 @@ def test_draining_daemon_starts_no_priority_work(q, monkeypatch):
         pid=1,
         env={},
     )
-    q._write(q.JOBS / "low.json", low)
+    q._write(q.paths.jobs / "low.json", low)
     q.submit(["true"], "x-smoke", 1, 0)
     ran = []
     monkeypatch.setattr(q, "_execute", lambda job, *a, **k: ran.append(job["id"]))
-    pauser = q.Pauser(low, q.JOBS / "low.json")
+    pauser = q.Pauser(low, q.paths.jobs / "low.json")
     monkeypatch.setattr(pauser, "_signal", lambda sig: None)
-    (q.ROOT / "drain").write_text(f"{os.getpid()} 1")
+    (q.paths.root / "drain").write_text(f"{os.getpid()} 1")
     assert q._priority_step(pauser, q.ServingGate(), now) is False
     assert ran == [] and not pauser.paused
 
 
 def test_stats_counts_wasted_minutes(q, capsys, monkeypatch):
     now = 100_000.0
-    monkeypatch.setattr(q.time, "time", lambda: now)
+    monkeypatch.setattr(q.clock, "now", lambda: now)
     job(q, "a", label="wide8-x", state="done", started=now - 600, ended=now - 300)
     job(q, "b", label="wide8-y", state="timeout", started=now - 1500, ended=now - 900)
     job(q, "c", label="prefill7-z", state="failed", started=now - 120, ended=now - 60)
@@ -674,7 +701,9 @@ def test_stats_counts_wasted_minutes(q, capsys, monkeypatch):
 
 
 def test_m3_jobs_do_not_cost_an_owner_its_m5_turn(q, monkeypatch):
-    monkeypatch.setattr(q, "HOLD_MAX_S", 0)  # round-robin fallback (no line holding)
+    monkeypatch.setattr(
+        q.gpuq_policy, "HOLD_MAX_S", 0
+    )  # round-robin fallback (no line holding)
     """main's M3 sweep must not push main's M5 job behind other owners (2026-10-06)."""
     import time
 
@@ -724,9 +753,9 @@ def test_m3_jobs_do_not_cost_an_owner_its_m5_turn(q, monkeypatch):
 
 
 def test_quiet_timing_job_is_requeued_not_paused_for_priority_work(q, monkeypatch):
-    monkeypatch.setattr(q, "free_memory_gb", lambda: 100.0)
+    monkeypatch.setattr(q.gpuq_policy, "free_memory_gb", lambda: 100.0)
     now = 100_000.0
-    monkeypatch.setattr(q.time, "time", lambda: now)
+    monkeypatch.setattr(q.clock, "now", lambda: now)
     low = dict(
         id="low",
         label="replykv-speed",
@@ -738,21 +767,21 @@ def test_quiet_timing_job_is_requeued_not_paused_for_priority_work(q, monkeypatc
         pid=1,
         env={},
         cmd=["true"],
-        cwd=str(q.ROOT),
+        cwd=str(q.paths.root),
         mem_gb=24.0,
     )
-    q._write(q.JOBS / "low.json", low)
+    q._write(q.paths.jobs / "low.json", low)
     q.submit(["true"], "gate-stage", 1, 0, mem_gb=10.0)
     ran = []
     monkeypatch.setattr(q, "_execute", lambda job, *a, **k: ran.append(job["label"]))
-    pauser = q.Pauser(low, q.JOBS / "low.json")
+    pauser = q.Pauser(low, q.paths.jobs / "low.json")
     signals = []
     monkeypatch.setattr(pauser, "_signal", lambda sig: signals.append(sig))
     assert q._priority_step(pauser, q.ServingGate(), now) is False
     assert not pauser.paused and signals == []  # never stopped mid-measurement
-    stopped = q._read(q.JOBS / "low.json")
+    stopped = q._read(q.paths.jobs / "low.json")
     assert stopped["cancel"] is True
-    clone = q._read(q.JOBS / f"{stopped['requeued_as']}.json")
+    clone = q._read(q.paths.jobs / f"{stopped['requeued_as']}.json")
     assert clone["state"] == "pending" and clone["quiet"] and clone["requeues"] == 1
 
 
@@ -767,42 +796,44 @@ def _backlog(q, now, **kw):
         pid=1,
         env={},
         cmd=["true"],
-        cwd=str(q.ROOT),
+        cwd=str(q.paths.root),
         mem_gb=24.0,
         **kw,
     )
-    q._write(q.JOBS / "low.json", low)
+    q._write(q.paths.jobs / "low.json", low)
     return low
 
 
 def test_backlog_job_is_requeued_not_paused_under_long_work(q, monkeypatch):
-    monkeypatch.setattr(q, "free_memory_gb", lambda: 100.0)
+    monkeypatch.setattr(q.gpuq_policy, "free_memory_gb", lambda: 100.0)
     now = 100_000.0
-    monkeypatch.setattr(q.time, "time", lambda: now)
+    monkeypatch.setattr(q.clock, "now", lambda: now)
     low = _backlog(q, now)
     q.submit(["true"], "deploy27b-soak60", 90, 0, mem_gb=10.0)  # a long p0 job
     monkeypatch.setattr(q, "_execute", lambda job, *a, **k: None)
-    pauser = q.Pauser(low, q.JOBS / "low.json")
+    pauser = q.Pauser(low, q.paths.jobs / "low.json")
     signals = []
     monkeypatch.setattr(pauser, "_signal", lambda sig: signals.append(sig))
     assert q._priority_step(pauser, q.ServingGate(), now) is False
     assert not pauser.paused and signals == []
-    stopped = q._read(q.JOBS / "low.json")
+    stopped = q._read(q.paths.jobs / "low.json")
     assert stopped["cancel"] is True
-    assert q._read(q.JOBS / f"{stopped['requeued_as']}.json")["state"] == "pending"
+    assert (
+        q._read(q.paths.jobs / f"{stopped['requeued_as']}.json")["state"] == "pending"
+    )
 
 
 def test_backlog_job_still_pauses_under_short_work(q, monkeypatch):
-    monkeypatch.setattr(q, "free_memory_gb", lambda: 100.0)
+    monkeypatch.setattr(q.gpuq_policy, "free_memory_gb", lambda: 100.0)
     now = 100_000.0
-    monkeypatch.setattr(q.time, "time", lambda: now)
+    monkeypatch.setattr(q.clock, "now", lambda: now)
     low = _backlog(q, now)
     q.submit(["true"], "tf110-smoke", 5, 0, mem_gb=10.0)  # short p0 job
     monkeypatch.setattr(q, "_execute", lambda job, *a, **k: None)
-    pauser = q.Pauser(low, q.JOBS / "low.json")
+    pauser = q.Pauser(low, q.paths.jobs / "low.json")
     monkeypatch.setattr(pauser, "_signal", lambda sig: None)
     q._priority_step(pauser, q.ServingGate(), now)
-    assert not q._read(q.JOBS / "low.json").get("cancel")
+    assert not q._read(q.paths.jobs / "low.json").get("cancel")
 
 
 @pytest.mark.parametrize(
@@ -816,7 +847,7 @@ def test_backlog_job_still_pauses_under_short_work(q, monkeypatch):
     ],
 )
 def test_expect_complete_requires_structured_true(q, content, expected):
-    path = q.ROOT / "result"
+    path = q.paths.root / "result"
     path.write_text(content)
     job(q, "result", outputs=[str(path)], expect_complete=True)
     assert q.wait(["result"], max_seconds=0) == expected
@@ -849,8 +880,8 @@ def test_pause_stops_a_server_the_job_started_in_its_own_session(q, tmp_path):
             time.sleep(0.05)
         server = int(pidfile.read_text())
         assert os.getpgid(server) != root.pid
-        pauser = q.Pauser({"id": "j", "pid": root.pid}, q.JOBS / "j.json")
-        q._write(q.JOBS / "j.json", {"id": "j"})
+        pauser = q.Pauser({"id": "j", "pid": root.pid}, q.paths.jobs / "j.json")
+        q._write(q.paths.jobs / "j.json", {"id": "j"})
         pauser.pause(1.0)
         assert _state(root.pid).startswith("T") and _state(server).startswith("T")
         pauser.resume(2.0)

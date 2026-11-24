@@ -18,10 +18,10 @@ def q(tmp_path, monkeypatch):
 
     module = importlib.reload(module)
     clock = [NOW]
-    monkeypatch.setattr(module, "_now", lambda: clock[0])
+    monkeypatch.setattr(module.clock, "now", lambda: clock[0])
     monkeypatch.setattr(module.time, "time", lambda: clock[0])
-    monkeypatch.setattr(module, "_patch_job", lambda *a, **k: None)
-    monkeypatch.setattr(module, "BACKLOG_GRACE_S", 90.0, raising=False)
+    monkeypatch.setattr(module.gpuq_policy, "_patch_job", lambda *a, **k: None)
+    monkeypatch.setattr(module.gpuq_policy, "BACKLOG_GRACE_S", 90.0, raising=False)
     module.clock = clock
     return module
 
@@ -88,5 +88,5 @@ def test_long_backlog_waits_while_lines_are_active(q):
 
 
 def test_long_backlog_starts_once_lines_are_quiet(q):
-    jobs = [line_job(q.BACKLOG_ACTIVE_S + 60), mk("bk", -1)]
+    jobs = [line_job(q.gpuq_policy.BACKLOG_ACTIVE_S + 60), mk("bk", -1)]
     assert q._admit(jobs, q.ServingGate())["id"] == "bk"

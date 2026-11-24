@@ -18,7 +18,7 @@ def gpuq(tmp_path, monkeypatch):
     import gpuq as module
 
     module = importlib.reload(module)
-    monkeypatch.setattr(module, "_now", lambda: NOW)
+    monkeypatch.setattr(module.clock, "now", lambda: NOW)
     return module
 
 
@@ -34,7 +34,7 @@ def job(label, state="running", **kw):
 
 
 def read(gpuq):
-    return json.loads((gpuq.ROOT / "console-pause.json").read_text())
+    return json.loads((gpuq.paths.root / "console-pause.json").read_text())
 
 
 @pytest.mark.parametrize("priority", [-1, 0, 1])
@@ -47,7 +47,7 @@ def test_timing_job_writes_the_pause_file(gpuq, priority, extra, label):
 
 
 def test_non_timing_pending_paused_or_finished_jobs_do_not(gpuq):
-    path = gpuq.ROOT / "console-pause.json"
+    path = gpuq.paths.root / "console-pause.json"
     gpuq.sync_console_pause([job("smoke")])
     assert not path.exists()
     gpuq.sync_console_pause([job("a-speed", state="pending", quiet=True)])
@@ -59,8 +59,8 @@ def test_non_timing_pending_paused_or_finished_jobs_do_not(gpuq):
 
 
 def test_file_is_removed_when_the_timing_job_ends_and_stale_ones_on_start(gpuq):
-    gpuq.ROOT.mkdir(parents=True, exist_ok=True)
-    path = gpuq.ROOT / "console-pause.json"
+    gpuq.paths.root.mkdir(parents=True, exist_ok=True)
+    path = gpuq.paths.root / "console-pause.json"
     path.write_text('{"pause": true, "until": null, "reason": "dead daemon"}')
     gpuq.sync_console_pause([job("x-speed")])
     assert read(gpuq)["reason"] == "x-speed"

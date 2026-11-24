@@ -26,7 +26,7 @@ def gpuq(tmp_path, monkeypatch):
     module = importlib.reload(module)
     monkeypatch.setattr(module.time, "time", lambda: NOW)
     # line holding (test_gpuq_hold.py) off: these fixtures' history jobs each count as their own line
-    monkeypatch.setattr(module, "HOLD_MAX_S", 0)
+    monkeypatch.setattr(module.gpuq_policy, "HOLD_MAX_S", 0)
     return module
 
 
@@ -95,7 +95,7 @@ def test_budget_exhaustion_falls_back_to_strict_priority(gpuq):
         short("s1"),
     ]
     # the most recent started job is the long history job, so only the budget blocks
-    used, long_, allowed = gpuq.interleave_budget(jobs, NOW)
+    used, long_, allowed = gpuq.gpuq_policy.interleave_budget(jobs, NOW)
     assert used >= allowed
     assert gpuq._pick(jobs, interleave=True)["id"] == "long0"
     jobs[0]["ended"] -= 10 * MIN  # less long time -> even less budget; sanity
@@ -109,7 +109,7 @@ def test_no_long_history_means_no_budget(gpuq):
 
 def test_budget_numbers(gpuq):
     jobs = history(60) + [done("s", 30 * MIN, 5 * MIN, interleaved=True)]
-    used, long_, allowed = gpuq.interleave_budget(jobs, NOW)
+    used, long_, allowed = gpuq.gpuq_policy.interleave_budget(jobs, NOW)
     assert (used, long_) == (5 * MIN, 60 * MIN)
     assert allowed == pytest.approx(0.15 * 60 * MIN)
 
@@ -156,39 +156,39 @@ def test_short_flag_counts_as_short_and_caps_timeout(gpuq, tmp_path, monkeypatch
     # submit() starts a daemon on demand; a test daemon outlived the test (3 orphans found 2026-10-08)
     monkeypatch.setattr(gpuq, "_ensure_daemon", lambda: None)
     jid = gpuq.submit(["true"], "x-short", 60, -1, short=True)
-    j = json.loads((gpuq.JOBS / f"{jid}.json").read_text())
+    j = json.loads((gpuq.paths.jobs / f"{jid}.json").read_text())
     assert j["short"] is True and j["timeout_s"] == gpuq.SHORT_MIN * 60
     assert gpuq._lane_short(j)
     jid2 = gpuq.submit(["true"], "x-long", 60, -1)
-    j2 = json.loads((gpuq.JOBS / f"{jid2}.json").read_text())
+    j2 = json.loads((gpuq.paths.jobs / f"{jid2}.json").read_text())
     assert not gpuq._lane_short(j2)
 
 
 def test_priority_preemption_never_interleaves(gpuq, monkeypatch):
     """_admit(preempt=True) only considers p>=0 pending jobs and never the lane."""
     seen = []
-    orig = gpuq._pick
-    gpuq._pick = lambda jobs, el=None, interleave=False: (
+    orig = gpuq.gpuq_policy._pick
+    gpuq.gpuq_policy._pick = lambda jobs, el=None, interleave=False: (
         seen.append(interleave) or orig(jobs, el, interleave)
     )
     # The admission reads this machine's free memory: a busy host (a 27B job running beside the suite)
     # blocks the job as "mem" and the waiting note is written to a job file that does not exist here
     # (FileNotFoundError on its lock). The fixture states both.
-    monkeypatch.setattr(gpuq, "free_memory_gb", lambda: 1e6)
-    gpuq.JOBS.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(gpuq.gpuq_policy, "free_memory_gb", lambda: 1e6)
+    gpuq.paths.jobs.mkdir(parents=True, exist_ok=True)
     gate = gpuq.ServingGate()
     gpuq._admit([job("p0", timeout_s=3600)], gate, preempt=True)
-    gpuq._pick = orig
+    gpuq.gpuq_policy._pick = orig
     assert seen == [False]
 
 
 def test_preemption_admission_with_no_free_memory_is_hermetic(gpuq, monkeypatch):
     """Low host memory blocks the preempting job ("mem") without touching anything outside the
     queue dir; this is the state in which the test above used to fail on a loaded machine."""
-    monkeypatch.setattr(gpuq, "free_memory_gb", lambda: 0.1)
-    gpuq.JOBS.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(gpuq.gpuq_policy, "free_memory_gb", lambda: 0.1)
+    gpuq.paths.jobs.mkdir(parents=True, exist_ok=True)
     j = job("p0", timeout_s=3600)
-    (gpuq.JOBS / "p0.json").write_text(json.dumps(j))
+    (gpuq.paths.jobs / "p0.json").write_text(json.dumps(j))
     assert gpuq._admit([j], gpuq.ServingGate(), preempt=True) is None
     assert j["waiting"] == "mem"
 
@@ -208,8 +208,8 @@ def test_timeout_kills_short_job_and_logs_reason(tmp_path, monkeypatch):
         request_restore = True
     else:
         request_restore = False
-    gpuq.JOBS.mkdir(parents=True)
-    gpuq.LOGS.mkdir(parents=True)
+    gpuq.paths.jobs.mkdir(parents=True)
+    gpuq.paths.logs.mkdir(parents=True)
     j = job(
         "sleeper",
         timeout_s=1,
@@ -220,12 +220,12 @@ def test_timeout_kills_short_job_and_logs_reason(tmp_path, monkeypatch):
         submitted=time.time(),
         stall_s=60,
     )
-    path = gpuq.JOBS / "sleeper.json"
+    path = gpuq.paths.jobs / "sleeper.json"
     gpuq._write(path, j)
     t0 = time.time()
     gpuq._run_one(j, path)
     assert j["state"] == "timeout" and time.time() - t0 < 20
-    assert "short-lane job exceeded" in (gpuq.LOGS / "sleeper.log").read_text()
+    assert "short-lane job exceeded" in (gpuq.paths.logs / "sleeper.log").read_text()
     if request_restore:
         signal.signal(signal.SIGINT, signal.SIG_IGN)
 
@@ -264,7 +264,9 @@ def test_end_to_end_real_daemon_start_order(tmp_path):
         ids.append(submit("e2e-long0", 0, 60, 4, cmd=hold))
         ids += [submit(f"e2e-long{n}", 0, 60, 1) for n in (1, 2, 3)]
         ids += [submit(f"e2e-short{n}", -1, 5, 1) for n in (1, 2)]
-        time.sleep(1.5)  # a lower bound only: both shorts have now waited past GPUQ_SHORT_WAIT_S = 1
+        time.sleep(
+            1.5
+        )  # a lower bound only: both shorts have now waited past GPUQ_SHORT_WAIT_S = 1
         gate.write_text("go")
         deadline = time.time() + 120
         rows = {}

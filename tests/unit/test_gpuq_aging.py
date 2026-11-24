@@ -56,7 +56,7 @@ def test_old_p0_ties_p1_instead_of_waiting_forever():
 
 def test_p1_outranks_newly_arriving_p3_after_two_steps():
     """A p1 behind a steady stream of fresh p3 jobs loses until it has aged to p3, then wins on submit time."""
-    age = gpuq.AGE_S
+    age = gpuq.gpuq_policy.AGE_S
     now = time.time()
     p1 = job("p1", 0, 1, "a")
     winners = []
@@ -73,14 +73,14 @@ def test_p1_outranks_newly_arriving_p3_after_two_steps():
 
 
 def test_aging_climbs_to_waiting_top_not_past_it():
-    age = gpuq.AGE_S
+    age = gpuq.gpuq_policy.AGE_S
     waiting = job("p0", 100 * age, 0, "a")
     assert gpuq._eff_priority(waiting, None, 2) == 2
     assert gpuq._eff_priority(waiting, None, 0) == 0
 
 
 def test_lead_cap_is_a_hard_ceiling_for_aging():
-    age = gpuq.AGE_S
+    age = gpuq.gpuq_policy.AGE_S
     capped = job("capped", 50 * age, 1, "a", priority_cap=1)
     fresh_p2 = job("p2", 1, 2, "b")
     assert gpuq._eff_priority(capped, None, 2) == 1
@@ -91,5 +91,5 @@ def test_lead_cap_is_a_hard_ceiling_for_aging():
 
 
 def test_uncapped_p1_is_not_bounded_without_a_ceiling():
-    age = gpuq.AGE_S
+    age = gpuq.gpuq_policy.AGE_S
     assert gpuq._eff_priority(job("p1", 3 * age, 1, "a")) == 4

@@ -22,7 +22,7 @@ def q(tmp_path, monkeypatch):
         ("JOBS", tmp_path / "jobs"),
         ("LOGS", tmp_path / "logs"),
     ):
-        monkeypatch.setattr(module, name, path)
+        monkeypatch.setattr(module.paths, name.lower(), path)
         path.mkdir(exist_ok=True)
     monkeypatch.setattr(module, "_ensure_daemon", lambda: None)
     return module
@@ -33,7 +33,7 @@ def _adopt_with_clock(q, monkeypatch, *, grow, stall_s, steps=40):
     # repeated the same per-poll sampling (about 10 s of wall time for each of the two long tests).
     clock = [1000.0]
     sent = []
-    log = q.LOGS / "j.log"
+    log = q.paths.logs / "j.log"
     log.write_text("start\n")
 
     def sleep(_):
@@ -42,7 +42,7 @@ def _adopt_with_clock(q, monkeypatch, *, grow, stall_s, steps=40):
             with open(log, "a") as f:
                 f.write(".")
 
-    monkeypatch.setattr(q, "_now", lambda: clock[0])
+    monkeypatch.setattr(q.clock, "now", lambda: clock[0])
     monkeypatch.setattr(q.time, "sleep", sleep)
     monkeypatch.setattr(q.os, "killpg", lambda pid, sig: sent.append(sig))
     monkeypatch.setattr(
@@ -58,7 +58,7 @@ def _adopt_with_clock(q, monkeypatch, *, grow, stall_s, steps=40):
         "timeout_s": 10**6,
         "stall_s": stall_s,
     }
-    path = q.JOBS / "j.json"
+    path = q.paths.jobs / "j.json"
     q._write(path, job)
     q._adopt(job, path)
     return job, sent
@@ -68,7 +68,7 @@ def test_adopted_job_with_silent_log_is_stalled(q, monkeypatch):
     job, sent = _adopt_with_clock(q, monkeypatch, grow=False, stall_s=60)
     assert job["state"] == "stalled"
     assert sent[0] == signal.SIGINT
-    assert "stalled: no output for 1 min" in (q.LOGS / "j.log").read_text()
+    assert "stalled: no output for 1 min" in (q.paths.logs / "j.log").read_text()
 
 
 def test_adopted_job_that_keeps_printing_is_not_stalled(q, monkeypatch):
@@ -84,14 +84,14 @@ def test_stall_zero_disables_the_guard(q, monkeypatch):
 
 def test_restart_ignores_running_jobs_with_dead_pid(q, monkeypatch):
     q._write(
-        q.JOBS / "orphan.json",
+        q.paths.jobs / "orphan.json",
         {
             "id": "orphan",
             "label": "orphan",
             "state": "running",
             "pid": 999999,
             "submitted": 1,
-            "cwd": str(q.ROOT),
+            "cwd": str(q.paths.root),
             "cmd": ["true"],
         },
     )
@@ -102,14 +102,14 @@ def test_restart_ignores_running_jobs_with_dead_pid(q, monkeypatch):
 
 def test_restart_still_waits_for_a_live_running_job(q, monkeypatch):
     q._write(
-        q.JOBS / "live.json",
+        q.paths.jobs / "live.json",
         {
             "id": "live",
             "label": "live",
             "state": "running",
             "pid": 4242,
             "submitted": 1,
-            "cwd": str(q.ROOT),
+            "cwd": str(q.paths.root),
             "cmd": ["true"],
         },
     )

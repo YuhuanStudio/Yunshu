@@ -60,9 +60,9 @@ def q(tmp_path, monkeypatch):
     )
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
-    monkeypatch.setattr(m, "ROOT", tmp_path)
-    monkeypatch.setattr(m, "JOBS", tmp_path / "jobs")
-    monkeypatch.setattr(m, "LOGS", tmp_path / "logs")
+    monkeypatch.setattr(m.paths, "root", tmp_path)
+    monkeypatch.setattr(m.paths, "jobs", tmp_path / "jobs")
+    monkeypatch.setattr(m.paths, "logs", tmp_path / "logs")
     monkeypatch.setattr(m, "POLL_S", 0.05)
     (tmp_path / "jobs").mkdir()
     (tmp_path / "logs").mkdir()
@@ -109,7 +109,7 @@ def _gate(q, prod, **kw):
 
 
 def _job(q, cmd, **kw):
-    jid = f"j{len(list(q.JOBS.glob('*.json')))}"
+    jid = f"j{len(list(q.paths.jobs.glob('*.json')))}"
     job = {
         "id": jid,
         "label": "t",
@@ -124,7 +124,7 @@ def _job(q, cmd, **kw):
         "mem_gb": 0,
         **kw,
     }
-    path = q.JOBS / f"{jid}.json"
+    path = q.paths.jobs / f"{jid}.json"
     q._write(path, job)
     return job, path
 
@@ -157,14 +157,14 @@ def test_default_without_servers_is_unchanged(q):
     job, path = _job(
         q, ["true"], mem_gb=10_000
     )  # absurd need: ignored without a serving config
-    assert q._blocker(job, g) is None
+    assert q.gpuq_policy._blocker(job, g) is None
     q._run_one(job, path, g)
     done = q._read(path)
     assert done["state"] == "done" and done["pauses"] == []
 
 
 def test_config_file_and_env(q, monkeypatch):
-    (q.ROOT / "serving.json").write_text(
+    (q.paths.root / "serving.json").write_text(
         json.dumps({"urls": ["http://a"], "idle_start_s": 5})
     )
     assert q.load_serving_config()["urls"] == ["http://a"]
@@ -180,16 +180,18 @@ def test_idle_gated_start(q, prod):
     job, _ = _job(q, ["true"])
     prod.active = 1
     g.poll()
-    assert q._blocker(job, g) == "idle"
+    assert q.gpuq_policy._blocker(job, g) == "idle"
     prod.active = 0
     g.poll()
-    assert q._blocker(job, g) == "idle"  # idle, but not for idle_start_s yet
+    assert (
+        q.gpuq_policy._blocker(job, g) == "idle"
+    )  # idle, but not for idle_start_s yet
     time.sleep(0.35)
     g.poll()
-    assert q._blocker(job, g) is None
+    assert q.gpuq_policy._blocker(job, g) is None
     prod.queued = 1  # queued alone also counts as busy
     g.poll()
-    assert g.busy and q._blocker(job, g) == "idle"
+    assert g.busy and q.gpuq_policy._blocker(job, g) == "idle"
 
 
 def test_every_server_must_be_idle(q, prod):
@@ -211,14 +213,17 @@ def test_serving_ok_bypasses_gate(q, prod):
     prod.active = 3
     g.poll()
     job, _ = _job(q, ["true"], serving_ok=True)
-    assert q._blocker(job, g) is None
+    assert q.gpuq_policy._blocker(job, g) is None
     other, _ = _job(q, ["true"])
-    picked = q._pick([job, other], lambda j: q._blocker(j, g) is None)
+    picked = q._pick([job, other], lambda j: q.gpuq_policy._blocker(j, g) is None)
     assert picked["id"] == job["id"]
 
 
 def test_unreachable_is_idle_but_errors_are_busy(q):
-    assert q._fetch_busy("http://127.0.0.1:9", None, timeout=1) is False  # refused
+    assert (
+        sys.modules["gpuq_serving"]._fetch_busy("http://127.0.0.1:9", None, timeout=1)
+        is False
+    )  # refused
 
     class H(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
@@ -231,7 +236,12 @@ def test_unreachable_is_idle_but_errors_are_busy(q):
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
-        assert q._fetch_busy(f"http://127.0.0.1:{srv.server_address[1]}", None) is True
+        assert (
+            sys.modules["gpuq_serving"]._fetch_busy(
+                f"http://127.0.0.1:{srv.server_address[1]}", None
+            )
+            is True
+        )
     finally:
         srv.shutdown()
 
@@ -249,7 +259,7 @@ def test_preempt_pause_resume_and_intervals(q, prod):
     assert _wait_for(lambda: _state(pid).startswith("T"), 2.0)
     assert time.time() - t_busy < 1.0  # within about one poll interval
     assert q._read(path)["paused"] is True
-    pf = json.loads((q.LOGS / f"{job['id']}.pauses.json").read_text())
+    pf = json.loads((q.paths.logs / f"{job['id']}.pauses.json").read_text())
     assert len(pf["pauses"]) == 1 and pf["pauses"][0][1] is None
     prod.active = 0
     time.sleep(0.1)
@@ -312,7 +322,7 @@ def test_serving_ok_job_is_never_paused(q, prod):
 def test_job_id_env_is_exported_to_the_job(q, prod):
     """Jobs see their own id as GPUQ_JOB_ID (fullcmp cells attribute records to it)."""
     g = _gate(q, prod)
-    out = q.ROOT / "jid.txt"
+    out = q.paths.root / "jid.txt"
     job, path = _job(
         q,
         ["sh", "-c", 'echo "$GPUQ_JOB_ID" > "$OUTF"'],
@@ -324,16 +334,16 @@ def test_job_id_env_is_exported_to_the_job(q, prod):
 
 def test_pause_file_env_and_helper(q, prod, gp, monkeypatch):
     g = _gate(q, prod)
-    out = q.ROOT / "o.txt"
+    out = q.paths.root / "o.txt"
     job, path = _job(
         q,
         ["sh", "-c", 'echo "$GPUQ_PAUSE_FILE" > "$OUTF"'],
         env={**os.environ, "OUTF": str(out)},
     )
     q._run_one(job, path, g)
-    assert out.read_text().strip() == str(q.LOGS / f"{job['id']}.pauses.json")
+    assert out.read_text().strip() == str(q.paths.logs / f"{job['id']}.pauses.json")
 
-    f = q.ROOT / "p.json"
+    f = q.paths.root / "p.json"
     f.write_text(json.dumps({"pauses": [[100.0, 110.0], [200.0, None]]}))
     monkeypatch.setenv("GPUQ_PAUSE_FILE", str(f))
     assert gp.was_paused(105, 106) and gp.was_paused(95, 101)
@@ -347,7 +357,7 @@ def test_pause_file_env_and_helper(q, prod, gp, monkeypatch):
 
 def test_timed_retries_then_fails_closed(q, gp, monkeypatch):
     monkeypatch.setattr(gp, "_RETRY_WAIT_S", 0)
-    f = q.ROOT / "p.json"
+    f = q.paths.root / "p.json"
     monkeypatch.setenv("GPUQ_PAUSE_FILE", str(f))
     calls = []
 
@@ -429,34 +439,45 @@ def test_gpuq_pause_and_serving_reader_parse_the_same_fixture(
 def test_memory_admission(q, prod):
     g = _gate(q, prod, reserve_gb=16)
     job, _ = _job(q, ["true"], mem_gb=24)
-    assert q.mem_blocked(job, g, free=lambda: 50.0) is False  # 50 - 24 >= 16
-    assert q.mem_blocked(job, g, free=lambda: 39.0) is True  # 39 - 24 < 16
-    assert q.mem_blocked(job, g, free=lambda: None) is False  # unmeasurable: no wedge
+    assert (
+        q.gpuq_policy.mem_blocked(job, g, free=lambda: 50.0) is False
+    )  # 50 - 24 >= 16
+    assert q.gpuq_policy.mem_blocked(job, g, free=lambda: 39.0) is True  # 39 - 24 < 16
+    assert (
+        q.gpuq_policy.mem_blocked(job, g, free=lambda: None) is False
+    )  # unmeasurable: no wedge
     small, _ = _job(q, ["true"], mem_gb=0)
-    assert q.mem_blocked(small, g, free=lambda: 1.0) is False
+    assert q.gpuq_policy.mem_blocked(small, g, free=lambda: 1.0) is False
     g.poll()
     time.sleep(0.35)
     g.poll()
-    assert q._blocker(job, g, free=lambda: 39.0) == "mem"
-    assert q._blocker(job, g, free=lambda: 60.0) is None
+    assert q.gpuq_policy._blocker(job, g, free=lambda: 39.0) == "mem"
+    assert q.gpuq_policy._blocker(job, g, free=lambda: 60.0) is None
     off = q.ServingGate()
     off.configure({})
-    assert q.mem_blocked(job, off, free=lambda: 1.0) is False  # no config: unchanged
+    assert (
+        q.gpuq_policy.mem_blocked(job, off, free=lambda: 1.0) is False
+    )  # no config: unchanged
     explicit = q.ServingGate()
     explicit.configure({"reserve_gb": 8})
-    assert q.mem_blocked(job, explicit, free=lambda: 20.0) is True
+    assert q.gpuq_policy.mem_blocked(job, explicit, free=lambda: 20.0) is True
 
 
 def test_free_memory_reads_something(q):
-    v = q.free_memory_gb()
+    v = q.gpuq_policy.free_memory_gb()
     assert v is None or v > 0
 
 
 def test_status_labels(q):
-    assert q.display_state({"state": "running", "paused": True}) == "paused"
-    assert q.display_state({"state": "pending", "waiting": "idle"}) == "wait-idle"
-    assert q.display_state({"state": "pending", "waiting": "mem"}) == "wait-mem"
-    assert q.display_state({"state": "running"}) == "running"
+    assert q.gpuq_views.display_state({"state": "running", "paused": True}) == "paused"
+    assert (
+        q.gpuq_views.display_state({"state": "pending", "waiting": "idle"})
+        == "wait-idle"
+    )
+    assert (
+        q.gpuq_views.display_state({"state": "pending", "waiting": "mem"}) == "wait-mem"
+    )
+    assert q.gpuq_views.display_state({"state": "running"}) == "running"
 
 
 def test_pauser_only_signals_job_group(q, monkeypatch):
@@ -475,7 +496,7 @@ def test_pauser_only_signals_job_group(q, monkeypatch):
 
 def test_priority_preemption_runs_high_while_low_stopped(q, monkeypatch):
     # CPU stand-ins only: low work has tight active timeout/stall limits.
-    monkeypatch.setattr(q, "free_memory_gb", lambda: 100.0)
+    monkeypatch.setattr(q.gpuq_policy, "free_memory_gb", lambda: 100.0)
     low, path = _job(
         q,
         [
@@ -498,9 +519,9 @@ def test_priority_preemption_runs_high_while_low_stopped(q, monkeypatch):
         assert _state(low["pid"]).startswith("T")
         assert q._read(path)["paused"] is True
         assert (
-            json.loads((q.LOGS / (low["id"] + ".pauses.json")).read_text())["pauses"][
-                -1
-            ][1]
+            json.loads((q.paths.logs / (low["id"] + ".pauses.json")).read_text())[
+                "pauses"
+            ][-1][1]
             is None
         )
         t.join(8)
@@ -521,7 +542,7 @@ def test_priority_preemption_runs_high_while_low_stopped(q, monkeypatch):
 def test_priority_preemption_never_stops_when_memory_not_admitted(
     q, monkeypatch, available
 ):
-    monkeypatch.setattr(q, "free_memory_gb", lambda: available)
+    monkeypatch.setattr(q.gpuq_policy, "free_memory_gb", lambda: available)
     low, path = _job(q, ["sleep", "0.5"], priority=-2, mem_gb=24)
     high, hp = _job(q, ["true"], priority=0, mem_gb=24)
     q._run_one(low, path)
@@ -531,7 +552,7 @@ def test_priority_preemption_never_stops_when_memory_not_admitted(
 
 
 def test_priority_pause_drains_all_high_jobs_before_resuming(q, monkeypatch):
-    monkeypatch.setattr(q, "free_memory_gb", lambda: 100.0)
+    monkeypatch.setattr(q.gpuq_policy, "free_memory_gb", lambda: 100.0)
     low, path = _job(q, ["sleep", "0.6"], priority=-1, mem_gb=24)
     _, first = _job(q, ["sleep", "0.1"], priority=0, mem_gb=24)
     _, second = _job(q, ["sleep", "0.1"], priority=1, mem_gb=24)
@@ -549,7 +570,7 @@ def test_priority_pause_waits_for_pending_then_resumes_on_cancel(q, monkeypatch)
     )
     _, hp = _job(q, ["true"], priority=0, mem_gb=24)
     monkeypatch.setattr(q.os, "killpg", lambda *_: None)
-    monkeypatch.setattr(q, "free_memory_gb", lambda: 1.0)
+    monkeypatch.setattr(q.gpuq_policy, "free_memory_gb", lambda: 1.0)
     p = q.Pauser(low, path)
     p.pause(time.time(), reason="priority")
     g = q.ServingGate()
@@ -572,7 +593,7 @@ def test_preempting_runner_error_does_not_abandon_low_job(q, monkeypatch):
         return run(job, path, gate)
 
     monkeypatch.setattr(q, "_run_one", fail_high)
-    monkeypatch.setattr(q, "free_memory_gb", lambda: 100.0)
+    monkeypatch.setattr(q.gpuq_policy, "free_memory_gb", lambda: 100.0)
     run(low, path)
     assert q._read(path)["state"] == "done"
     assert q._read(path)["paused"] is False
@@ -592,7 +613,7 @@ def test_adoption_closes_open_pause_file(q, monkeypatch):
     )
     monkeypatch.setattr(q, "_alive", lambda _: False)
     q._adopt(job, path)
-    saved = json.loads((q.LOGS / (job["id"] + ".pauses.json")).read_text())
+    saved = json.loads((q.paths.logs / (job["id"] + ".pauses.json")).read_text())
     assert saved["pauses"][0][1] is not None
     assert q._read(path)["state"] == "lost"
 
@@ -601,7 +622,7 @@ def test_adoption_closes_open_pause_file(q, monkeypatch):
 def test_priority_holds_pause_during_serving_start_window(
     q, monkeypatch, already_paused
 ):
-    monkeypatch.setattr(q, "free_memory_gb", lambda: 100.0)
+    monkeypatch.setattr(q.gpuq_policy, "free_memory_gb", lambda: 100.0)
     signals = []
     monkeypatch.setattr(q.os, "killpg", lambda pid, sig: signals.append((pid, sig)))
     low, path = _job(q, ["true"], state="running", pid=4242, priority=-1, mem_gb=24)
@@ -625,7 +646,7 @@ def test_priority_holds_pause_during_serving_start_window(
 def test_interleaved_short_job_is_never_paused_for_priority(q, monkeypatch):
     # The short lane starts a short job in place of a waiting long p>=0 job; pausing it
     # for that job left the GPU idle (live queue 2026-10-08: paused after 3 s, nothing ran).
-    monkeypatch.setattr(q, "free_memory_gb", lambda: 100.0)
+    monkeypatch.setattr(q.gpuq_policy, "free_memory_gb", lambda: 100.0)
     low, path = _job(
         q,
         [sys.executable, "-c", "import time; time.sleep(1.0)"],
@@ -665,16 +686,18 @@ def test_memory_blocked_head_holds_a_free_lane_briefly(q, prod, monkeypatch):
     small, _ = _job(q, ["true"], mem_gb=14, priority=2)
     # free 50 GB, reserve 16: the 60 GB head is memory-blocked, the 14 GB job is not
     monkeypatch.setattr(
-        q, "_blocker", lambda job, gate, cpu=True: "mem" if job["mem_gb"] > 34 else None
+        q.gpuq_policy,
+        "_blocker",
+        lambda job, gate, cpu=True: "mem" if job["mem_gb"] > 34 else None,
     )
-    monkeypatch.setattr(q, "_cpu_blocker", lambda job, gate: None)
+    monkeypatch.setattr(q.gpuq_policy, "_cpu_blocker", lambda job, gate: None)
     clock = [1000.0]
-    monkeypatch.setattr(q, "_now", lambda: clock[0])
+    monkeypatch.setattr(q.clock, "now", lambda: clock[0])
     jobs = [big, small]
     assert (
         q._admit(jobs, g) is None
     )  # hold: the small job does not jump the memory-blocked head
-    clock[0] += q.MEM_HOLD_MAX_S + 1
+    clock[0] += q.gpuq_policy.MEM_HOLD_MAX_S + 1
     assert (
         q._admit(jobs, g)["id"] == small["id"]
     )  # bounded: memory never freed, one small job runs

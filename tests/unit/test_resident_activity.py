@@ -77,7 +77,7 @@ def test_local_gate_requires_memory_and_fresh_ticket(
         {"activity_files": [str(path)], "idle_resume_s": 2, "reserve_gb": 16}
     )
     assert gate.poll(1) is True
-    assert g.mem_blocked({"mem_gb": 24}, gate, lambda: None)
+    assert g.gpuq_policy.mem_blocked({"mem_gb": 24}, gate, lambda: None)
     atomic_json(path, {"schema": 1, "ticket": "new", "active": 1})
     assert gate.poll(2) is True
     gate.acknowledge(False)
@@ -104,7 +104,7 @@ def gpuq_module():
 @pytest.mark.parametrize("priority", [-9, -2, -1, 0])
 def test_every_research_priority_pauses(gpuq_module, tmp_path, monkeypatch, priority):
     g = gpuq_module
-    monkeypatch.setattr(g, "LOGS", tmp_path)
+    monkeypatch.setattr(g.paths, "logs", tmp_path)
     signals = []
     monkeypatch.setattr(g.os, "killpg", lambda pid, sig: signals.append(sig))
     gate = g.ServingGate(fetch=lambda u, k: True)

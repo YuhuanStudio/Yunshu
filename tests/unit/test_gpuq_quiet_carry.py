@@ -170,7 +170,7 @@ def q(tmp_path, monkeypatch):
     for name in ("ROOT", "JOBS", "LOGS"):
         path = tmp_path if name == "ROOT" else tmp_path / name.lower()
         path.mkdir(exist_ok=True)
-        monkeypatch.setattr(m, name, path)
+        monkeypatch.setattr(m.paths, name.lower(), path)
     monkeypatch.setattr(m, "_ensure_daemon", lambda: None)
     m.WAKE.clear()
     return m
@@ -206,10 +206,11 @@ def test_hold_gap_is_30_s_and_configurable(tmp_path, monkeypatch):
     monkeypatch.delenv("GPUQ_HOLD_GAP_S", raising=False)
     import gpuq
 
-    assert importlib.reload(gpuq).HOLD_GAP_S == 30
+    assert importlib.reload(gpuq.gpuq_policy).HOLD_GAP_S == 30
     monkeypatch.setenv("GPUQ_HOLD_GAP_S", "7")
-    assert importlib.reload(gpuq).HOLD_GAP_S == 7
+    assert importlib.reload(gpuq.gpuq_policy).HOLD_GAP_S == 7
     monkeypatch.delenv("GPUQ_HOLD_GAP_S")
+    importlib.reload(gpuq.gpuq_policy)
     importlib.reload(gpuq)
 
 
@@ -233,13 +234,13 @@ def mk(i, prio=0, quiet=False, device="m5", state="pending", **kw):
 @pytest.mark.parametrize("prio", [-1, 0, 1])
 def test_admit_carry_across_priorities_and_logs(q, monkeypatch, capsys, prio):
     now = [1015.0]
-    monkeypatch.setattr(q, "_now", lambda: now[0])
+    monkeypatch.setattr(q.clock, "now", lambda: now[0])
     monkeypatch.setattr(
         q.time, "time", lambda: now[0]
     )  # jobs submitted at 1000 are not aged
     monkeypatch.setattr(q, "_patch_job", lambda *a, **k: None)
     # this test is about the quiet carry; the p<0 idle-GPU admission (IDLE_ADMIT_S) has its own tests
-    monkeypatch.setattr(q, "idle_admit", lambda *a, **k: False)
+    monkeypatch.setattr(q.gpuq_policy, "idle_admit", lambda *a, **k: False)
     gate = q.ServingGate()
     gate.cpu = q.QuietGate()
     gate.cpu.sampler = FakeSampler(lambda t: 3.0)
@@ -261,7 +262,7 @@ def test_admit_carry_across_priorities_and_logs(q, monkeypatch, capsys, prio):
 
 def test_admit_paused_running_job_and_m3_lane_do_not_change_the_carry(q, monkeypatch):
     now = [1015.0]
-    monkeypatch.setattr(q, "_now", lambda: now[0])
+    monkeypatch.setattr(q.clock, "now", lambda: now[0])
     monkeypatch.setattr(q, "_patch_job", lambda *a, **k: None)
     gate = q.ServingGate()
     gate.cpu = q.QuietGate()
@@ -278,7 +279,7 @@ def test_admit_paused_running_job_and_m3_lane_do_not_change_the_carry(q, monkeyp
 
 
 def test_short_lane_job_is_unaffected_by_carry(q, monkeypatch):
-    monkeypatch.setattr(q, "_now", lambda: 1015.0)
+    monkeypatch.setattr(q.clock, "now", lambda: 1015.0)
     monkeypatch.setattr(q, "_patch_job", lambda *a, **k: None)
     gate = q.ServingGate()
     gate.cpu = q.QuietGate()

@@ -156,7 +156,9 @@ def run(a):
     )
     g = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(g)
-    g.LOGS = directory
+    import gpuq_serving  # put on sys.path by gpuq.py
+
+    g.paths.logs = directory
     gate = g.ServingGate()
     gate.configure(
         {
@@ -307,7 +309,7 @@ def run(a):
                 prompt_len.check_served_length(
                     n, {"prompt_tokens": baseline["prompt_tokens"]}
                 )
-                free = g.free_memory_gb()
+                free = gpuq_serving.free_memory_gb()
                 if free is None or free - a.research_gb < 16:
                     raise RuntimeError("research memory admission rejected")
                 child_log = (directory / f"research-{rep}-{len(rows)}.log").open("w")
@@ -331,7 +333,7 @@ def run(a):
                             + Path(child_log.name).read_text()
                         )
                     time.sleep(0.1)
-                headroom = g.free_memory_gb()
+                headroom = gpuq_serving.free_memory_gb()
                 job = {
                     "id": "synthetic-research",
                     "pid": child.pid,

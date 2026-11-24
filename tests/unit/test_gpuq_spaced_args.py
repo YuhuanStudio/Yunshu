@@ -44,7 +44,7 @@ def test_plain_label_is_allowed():
 def test_submit_refuses_label_with_whitespace(gpuq):
     with pytest.raises(ValueError, match="whitespace"):
         gpuq.submit([sys.executable, "-c", "pass"], "gap 27b", 5, 0)
-    assert not gpuq.JOBS.exists() or not any(gpuq.JOBS.glob("*.json"))
+    assert not gpuq.paths.jobs.exists() or not any(gpuq.paths.jobs.glob("*.json"))
 
 
 def test_glued_option_and_number_is_refused(tmp_path):

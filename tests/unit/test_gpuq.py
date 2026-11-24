@@ -16,7 +16,7 @@ def gpuq(tmp_path, monkeypatch):
     spec.loader.exec_module(module)
     # A private clock: patching sleep/monotonic on the shared time module would also patch other threads.
     module.time = types.SimpleNamespace(**vars(time))
-    monkeypatch.setattr(module, "LOGS", tmp_path)
+    monkeypatch.setattr(module.paths, "logs", tmp_path)
     monkeypatch.setattr(module, "_alive", lambda pid: False)
     return module
 
@@ -47,8 +47,8 @@ def test_failing_command_is_recorded_failed(tmp_path, monkeypatch):
     import gpuq
 
     gpuq = importlib.reload(gpuq)
-    gpuq.JOBS.mkdir(parents=True, exist_ok=True)
-    gpuq.LOGS.mkdir(parents=True, exist_ok=True)
+    gpuq.paths.jobs.mkdir(parents=True, exist_ok=True)
+    gpuq.paths.logs.mkdir(parents=True, exist_ok=True)
     job = {
         "id": "crash",
         "cmd": [sys.executable, "-c", "raise KeyError('agent')"],
@@ -60,7 +60,7 @@ def test_failing_command_is_recorded_failed(tmp_path, monkeypatch):
         "submitted": 0.0,
         "state": "pending",
     }
-    path = gpuq.JOBS / "crash.json"
+    path = gpuq.paths.jobs / "crash.json"
     gpuq._write(path, job)
     gpuq._run_one(job, path)
     assert job["state"] == "failed"
@@ -107,7 +107,7 @@ def test_adopted_job_ignoring_sigint_is_killed_after_grace(gpuq, tmp_path, monke
 
     clock = [1000.0]
     sent = []
-    monkeypatch.setattr(gpuq, "_now", lambda: clock[0])
+    monkeypatch.setattr(gpuq.clock, "now", lambda: clock[0])
     monkeypatch.setattr(
         gpuq.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + 5)
     )
@@ -162,8 +162,8 @@ def test_job_temp_files_stay_off_the_system_disk(tmp_path, monkeypatch):
     import gpuq
 
     gpuq = importlib.reload(gpuq)
-    gpuq.JOBS.mkdir(parents=True, exist_ok=True)
-    gpuq.LOGS.mkdir(parents=True, exist_ok=True)
+    gpuq.paths.jobs.mkdir(parents=True, exist_ok=True)
+    gpuq.paths.logs.mkdir(parents=True, exist_ok=True)
     seen = tmp_path / "seen"
     code = f"import os,tempfile;open(tempfile.mktemp(),'w').write('x');open({str(seen)!r},'w').write(os.environ['TMPDIR'])"
     job = {
@@ -177,7 +177,7 @@ def test_job_temp_files_stay_off_the_system_disk(tmp_path, monkeypatch):
         "submitted": 0.0,
         "state": "pending",
     }
-    path = gpuq.JOBS / "tmpjob.json"
+    path = gpuq.paths.jobs / "tmpjob.json"
     gpuq._write(path, job)
     gpuq._run_one(job, path)
     assert job["state"] == "done"
@@ -196,8 +196,8 @@ def test_finished_job_records_its_result_summary(tmp_path, monkeypatch):
     import gpuq
 
     gpuq = importlib.reload(gpuq)
-    gpuq.JOBS.mkdir(parents=True, exist_ok=True)
-    gpuq.LOGS.mkdir(parents=True, exist_ok=True)
+    gpuq.paths.jobs.mkdir(parents=True, exist_ok=True)
+    gpuq.paths.logs.mkdir(parents=True, exist_ok=True)
     code = "print('loading'); print('{\"tps\": 41.5, \"complete\": true}')"
     job = {
         "id": "sumjob",
@@ -210,7 +210,7 @@ def test_finished_job_records_its_result_summary(tmp_path, monkeypatch):
         "submitted": 0.0,
         "state": "pending",
     }
-    path = gpuq.JOBS / "sumjob.json"
+    path = gpuq.paths.jobs / "sumjob.json"
     gpuq._write(path, job)
     gpuq._run_one(job, path)
     stored = gpuq._read(path)

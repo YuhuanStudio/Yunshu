@@ -19,9 +19,9 @@ use_harness()
 
 import fullcmp_run as fr  # noqa: E402
 
-GPUQ_SRC = (
-    ROOT / "scripts" / "dev" / "gpuq.py"
-).read_text()  # the repo under test (not the main checkout)
+GPUQ_SRC = "\n".join(  # the repo under test (not the main checkout)
+    p.read_text() for p in sorted((ROOT / "scripts" / "dev").glob("gpuq*.py"))
+)
 STARTUP_MARGIN_S = 60
 
 

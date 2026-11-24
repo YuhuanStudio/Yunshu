@@ -48,8 +48,8 @@ def queue(tmp_path, monkeypatch):
     _scrub_inherited_env(monkeypatch)
     monkeypatch.setenv("GPUQ_DIR", str(tmp_path))
     q = importlib.reload(gpuq)
-    q.JOBS.mkdir()
-    q.LOGS.mkdir()
+    q.paths.jobs.mkdir()
+    q.paths.logs.mkdir()
     monkeypatch.setattr(q, "_ensure_daemon", lambda: None)
     return q
 
@@ -61,11 +61,11 @@ def test_device_admission(queue):
         queue.submit(["true"], "big", 1, 0, mem_gb=29, device="m3")
     for device in ("m3", "any", "m5"):
         jid = queue.submit(["true"], device, 1, 0, mem_gb=16, device=device)
-        row = queue._read(queue.JOBS / (jid + ".json"))
+        row = queue._read(queue.paths.jobs / (jid + ".json"))
         assert row["device"] == device
         assert row["pid"] is None and row["rc"] is None
     jid = queue.submit(["true"], "default", 1, 0)
-    assert queue._read(queue.JOBS / (jid + ".json"))["device"] == "m5"
+    assert queue._read(queue.paths.jobs / (jid + ".json"))["device"] == "m5"
 
 
 def test_mapping(monkeypatch):
@@ -149,7 +149,7 @@ def test_transport_interrupt_kills_owned_process(queue, monkeypatch, reason):
         stall_s=0.02 if reason == "stalled" else 60,
         state="running",
     )
-    path = queue.JOBS / "interrupt.json"
+    path = queue.paths.jobs / "interrupt.json"
     queue._write(path, {**job, "cancel": reason == "cancelled"})
     # Persisted cancel is merged in production by the CLI after launch.
     original = queue._write
@@ -158,7 +158,7 @@ def test_transport_interrupt_kills_owned_process(queue, monkeypatch, reason):
         original(p, {**data, "cancel": reason == "cancelled"})
 
     monkeypatch.setattr(queue, "_write", write)
-    with (queue.LOGS / "interrupt.log").open("w") as log:
+    with (queue.paths.logs / "interrupt.log").open("w") as log:
         remote = Remote(job, path, queue, log)
         with pytest.raises(InterruptedError, match=reason):
             remote.call([sys.executable, "-c", "import time; time.sleep(30)"])
@@ -206,9 +206,9 @@ def test_remote_receipt_and_rsync_on_failure(queue, monkeypatch, tmp_path, rc, b
     monkeypatch.setattr(Remote, "call", call)
     monkeypatch.setattr(Remote, "sync", sync)
     monkeypatch.setattr(Remote, "stop", lambda self: calls.append("stop"))
-    path = queue.JOBS / "fake.json"
+    path = queue.paths.jobs / "fake.json"
     queue._write(path, job)
-    with (queue.LOGS / "fake.log").open("w") as log:
+    with (queue.paths.logs / "fake.log").open("w") as log:
         remote = Remote(job, path, queue, log)
         if broken:
             with pytest.raises(RuntimeError, match="ssh failed"):
@@ -244,7 +244,7 @@ def test_analysis_guardrails():
 
 def test_claim_any_is_exclusive(queue):
     jid = queue.submit(["true"], "any", 1, 0, device="any")
-    path = queue.JOBS / (jid + ".json")
+    path = queue.paths.jobs / (jid + ".json")
     first, second = queue._read(path), queue._read(path)
     assert queue._claim(first, "m3")
     assert not queue._claim(second, "m5")
@@ -285,8 +285,8 @@ def test_remote_stop_only_signals_job_group(queue, monkeypatch):
 
     monkeypatch.setattr("subprocess.run", run)
     job = dict(id="owned", env={}, timeout_s=30)
-    with (queue.LOGS / "owned.log").open("w") as log:
-        Remote(job, queue.JOBS / "owned.json", queue, log).stop()
+    with (queue.paths.logs / "owned.log").open("w") as log:
+        Remote(job, queue.paths.jobs / "owned.json", queue, log).stop()
     script = calls[0][-1]
     assert "owned.pid" in script
     assert "kill -TERM --" in script and "kill -KILL --" in script
@@ -294,7 +294,7 @@ def test_remote_stop_only_signals_job_group(queue, monkeypatch):
 
 
 def test_quarantine_blocks_only_m3_lane(queue, monkeypatch):
-    queue._write(queue.ROOT / "m3-quarantine.json", {"error": "ssh down"})
+    queue._write(queue.paths.root / "m3-quarantine.json", {"error": "ssh down"})
     remote = queue.submit(["true"], "remote", 1, 0, device="m3")
     local = queue.submit(["true"], "local", 1, 0)
 
@@ -308,7 +308,7 @@ def test_quarantine_blocks_only_m3_lane(queue, monkeypatch):
     monkeypatch.setattr(queue, "_execute", execute)
     with pytest.raises(StopError):
         queue.daemon()
-    assert queue._read(queue.JOBS / (remote + ".json"))["state"] == "pending"
+    assert queue._read(queue.paths.jobs / (remote + ".json"))["state"] == "pending"
 
 
 def test_collection_never_promotes_m3_source_evidence(tmp_path):
@@ -467,16 +467,18 @@ def test_paired_accuracy_report_refuses_mixed_devices(monkeypatch):
 @pytest.mark.parametrize("device", ["m3", "any"])
 def test_legacy_daemon_cannot_misroute_remote_jobs(queue, monkeypatch, device):
     monkeypatch.setattr(queue, "_daemon_running", lambda: True)
-    (queue.ROOT / "daemon.lock").write_text("123")
+    (queue.paths.root / "daemon.lock").write_text("123")
     # A stale receipt from a different daemon must not authorize the lane either.
     queue._write(
-        queue.ROOT / "daemon-capabilities.json", {"pid": 456, "devices": ["m5", "m3"]}
+        queue.paths.root / "daemon-capabilities.json",
+        {"pid": 456, "devices": ["m5", "m3"]},
     )
     with pytest.raises(ValueError, match="running daemon does not support M3"):
         queue.submit(["true"], "remote", 1, 0, device=device)
-    assert not list(queue.JOBS.glob("*.json"))
+    assert not list(queue.paths.jobs.glob("*.json"))
     queue._write(
-        queue.ROOT / "daemon-capabilities.json", {"pid": 123, "devices": ["m5", "m3"]}
+        queue.paths.root / "daemon-capabilities.json",
+        {"pid": 123, "devices": ["m5", "m3"]},
     )
     assert queue.submit(["true"], "remote", 1, 0, device=device)
 
@@ -589,7 +591,7 @@ def test_m3_waits_for_idle_laptop(queue, monkeypatch):
     assert probes == [12]
     assert queue._m3_owner_idle(now=61.0, probe=probe(None)) is False  # unknown = busy
     assert queue._m3_owner_idle(now=122.0, probe=probe(301)) is True
-    assert queue._read(queue.ROOT / "m3-idle.json")["dispatch"] is True
+    assert queue._read(queue.paths.root / "m3-idle.json")["dispatch"] is True
 
 
 def test_m3_idle_probe_only_when_m3_work_waits(queue, monkeypatch):
@@ -620,11 +622,11 @@ def test_m3_lane_not_dispatched_while_owner_active(queue, monkeypatch):
     t.start()
     t.join(timeout=1.0)
     assert ran == []
-    assert queue._read(queue.JOBS / (jid + ".json"))["state"] == "pending"
+    assert queue._read(queue.paths.jobs / (jid + ".json"))["state"] == "pending"
     # The pending job keeps the daemon from ever idling out: cancel it so the loop returns, and wait for
     # that. A daemon thread left polling a module-global queue dir disturbed the gpuq tests that ran
     # later in the same worker (test_gpuq_idle read counts, test_gpuq_hold picks).
-    queue._patch_job(queue.JOBS / (jid + ".json"), state="cancelled")
+    queue._patch_job(queue.paths.jobs / (jid + ".json"), state="cancelled")
     t.join(timeout=30)
     assert not t.is_alive()
 
@@ -689,9 +691,9 @@ def test_m3_refuses_unlisted_checkpoint_at_submit(queue, monkeypatch):
     flash = "/Volumes/P5Plus/models/Qwen3.8-Flash-Next-oQ2.5e-mtp"
     with pytest.raises(ValueError, match="not allowed on the laptop"):
         queue.submit(["true", "--model", flash], "fn-m3", 1, 0, device="m3")
-    assert not list(queue.JOBS.glob("*.json"))
+    assert not list(queue.paths.jobs.glob("*.json"))
     jid = queue.submit(["true", "--model", flash], "fn-any", 1, 0, device="any")
-    row = queue._read(queue.JOBS / (jid + ".json"))
+    row = queue._read(queue.paths.jobs / (jid + ".json"))
     assert row["m3_refused"] == ["Qwen3.8-Flash-Next-oQ2.5e-mtp"]
     # an `any` job that only the M5 can run is never claimed by the laptop lane
     assert not queue._m3_eligible(row)
@@ -702,7 +704,7 @@ def test_m3_refuses_unlisted_checkpoint_at_submit(queue, monkeypatch):
         0,
         device="m3",
     )
-    assert queue._read(queue.JOBS / (small + ".json")).get("m3_refused") == []
+    assert queue._read(queue.paths.jobs / (small + ".json")).get("m3_refused") == []
 
 
 VERIFY_TREE = "/Volumes/P5Plus/yunshu-build/verify/trees/c9e958814adf"
@@ -752,12 +754,12 @@ def test_two_verify_trees_refuse_m3(queue, monkeypatch):
         paths(dict(id="two", cwd=MAIN_CHECKOUT, cmd=cmd, env={}), "/remote")
     with pytest.raises(ValueError, match="verify tree"):
         queue.submit(cmd, "two-trees", 1, 0, device="m3")
-    assert not list(queue.JOBS.glob("*.json"))
+    assert not list(queue.paths.jobs.glob("*.json"))
     jid = queue.submit(cmd, "two-trees-any", 1, 0, device="any")
-    row = queue._read(queue.JOBS / (jid + ".json"))
+    row = queue._read(queue.paths.jobs / (jid + ".json"))
     assert row["m3_refused"] and not queue._m3_eligible(row)
     one = queue.submit(["true", VERIFY_TREE + "/a.py"], "one-tree", 1, 0, device="any")
-    assert queue._read(queue.JOBS / (one + ".json")).get("m3_refused") == []
+    assert queue._read(queue.paths.jobs / (one + ".json")).get("m3_refused") == []
 
 
 def test_interposer_under_build_is_copied_as_job_input(monkeypatch, tmp_path):
@@ -842,7 +844,7 @@ def test_tfb_out_directory_is_collected_back(queue, monkeypatch, tmp_path):
         env={},
         timeout_s=60,
     )
-    remote = Remote(job, queue.JOBS / "prof.json", queue, None)
+    remote = Remote(job, queue.paths.jobs / "prof.json", queue, None)
     remote_tfb = (
         remote.repo + "/.m3-home/out/verify/runs/r/tfb/round_profile.cand-c1024-gaps"
     )
@@ -864,9 +866,9 @@ def test_tfb_out_directory_is_collected_back(queue, monkeypatch, tmp_path):
 
     monkeypatch.setattr("subprocess.check_output", check)
     monkeypatch.setattr(Remote, "sync", sync)
-    path = queue.JOBS / "prof.json"
+    path = queue.paths.jobs / "prof.json"
     queue._write(path, job)
-    with (queue.LOGS / "prof.log").open("w") as log:
+    with (queue.paths.logs / "prof.log").open("w") as log:
         remote.log = log
         remote.collect()
     assert (tfb / "out" / log_name).read_text() == "engine log\n"
@@ -910,7 +912,7 @@ def test_worktree_job_with_tracked_sources_stays_on_laptop(
     _, wt = checkouts
     monkeypatch.chdir(wt)
     jid = queue.submit(["true", str(wt / "a.py")], "wt-clean", 1, 0, device="any")
-    row = queue._read(queue.JOBS / (jid + ".json"))
+    row = queue._read(queue.paths.jobs / (jid + ".json"))
     assert row["m3_refused"] == []
     assert queue._m3_eligible(row)
 
@@ -923,11 +925,11 @@ def test_named_path_in_other_checkout_keeps_any_job_off_laptop(
     main, wt = checkouts
     monkeypatch.chdir(wt)
     jid = queue.submit(["true", str(main / "a.py")], "cross", 1, 0, device="any")
-    row = queue._read(queue.JOBS / (jid + ".json"))
+    row = queue._read(queue.paths.jobs / (jid + ".json"))
     assert row["m3_refused"] and not queue._m3_eligible(row)
     with pytest.raises(ValueError, match="not the job's source tree"):
         queue.submit(["true", str(main / "a.py")], "cross-m3", 1, 0, device="m3")
-    assert len(list(queue.JOBS.glob("*.json"))) == 1
+    assert len(list(queue.paths.jobs.glob("*.json"))) == 1
 
 
 def test_untracked_test_file_keeps_any_job_off_laptop(queue, checkouts, monkeypatch):
@@ -937,7 +939,7 @@ def test_untracked_test_file_keeps_any_job_off_laptop(queue, checkouts, monkeypa
     new.write_text("def test_x():\n    pass\n")
     monkeypatch.chdir(main)
     jid = queue.submit(["true", str(new)], "untracked", 1, 0, device="any")
-    row = queue._read(queue.JOBS / (jid + ".json"))
+    row = queue._read(queue.paths.jobs / (jid + ".json"))
     assert row["m3_refused"] and not queue._m3_eligible(row)
     with pytest.raises(ValueError, match="untracked"):
         queue.submit(["true", str(new)], "untracked-m3", 1, 0, device="m3")
@@ -958,7 +960,7 @@ def test_runtime_data_inside_checkout_home_does_not_refuse(
     monkeypatch.chdir(main)
     args = [str(run / "telemetry"), str(run / "out"), str(run / "rows.jsonl")]
     jid = queue.submit(["true", *args], "runtime-data", 1, 0, device="any")
-    row = queue._read(queue.JOBS / (jid + ".json"))
+    row = queue._read(queue.paths.jobs / (jid + ".json"))
     assert row["m3_refused"] == []
     assert queue._m3_eligible(row)
 
@@ -972,7 +974,7 @@ def test_clean_main_checkout_job_still_goes_to_laptop(queue, checkouts, monkeypa
     model = "/Volumes/P5Plus/models/Qwen3.5-0.8B-MLX-bf16"
     cmd = [str(main / ".venv/bin/python"), str(main / "a.py"), "--model", model]
     jid = queue.submit(cmd, "clean", 1, 0, device="any")
-    row = queue._read(queue.JOBS / (jid + ".json"))
+    row = queue._read(queue.paths.jobs / (jid + ".json"))
     assert row["m3_refused"] == []
     assert queue._m3_eligible(row)
 
@@ -986,7 +988,7 @@ def test_other_repo_paths_do_not_refuse(queue, checkouts, tmp_path, monkeypatch)
     (other / "b.py").write_text("y = 2\n")
     monkeypatch.chdir(main)
     jid = queue.submit(["true", str(other / "b.py")], "other", 1, 0, device="any")
-    row = queue._read(queue.JOBS / (jid + ".json"))
+    row = queue._read(queue.paths.jobs / (jid + ".json"))
     assert row["m3_refused"] == []
 
 

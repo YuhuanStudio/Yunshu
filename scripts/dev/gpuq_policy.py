@@ -1,0 +1,625 @@
+"""GPU queue scheduling policy: admission (memory, CPU, serving gates), priority aging, line holding, short-job interleave, the filler and the claim."""
+
+from __future__ import annotations
+
+import math
+import os
+import threading
+
+from gpuq_contention import (
+    busy_foreign_models,
+    contention_config,
+    foreign_model_reason,
+    requires_quiet,
+)
+from gpuq_jobs import (
+    DEFAULT_MEM_GB,
+    _is_short,
+    _jobs,
+    _lane,
+    _lane_short,
+    _long,
+    _owner,
+    _patch_job,
+    _run_s,
+)
+from gpuq_serving import ServingGate, free_memory_gb
+from gpuq_state import _dlog, _read, _write, clock, paths
+
+CLAIM_LOCK = threading.Lock()
+
+SHORT_WAIT_S = float(os.environ.get("GPUQ_SHORT_WAIT_S", 5 * 60))
+
+SHORT_SHARE = float(os.environ.get("GPUQ_SHORT_SHARE", 0.15))
+
+SHORT_WINDOW_S = 2 * 3600
+
+# Line holding (see _hold_filter): the line running long jobs keeps the M5 lane while it has more, waits
+# HOLD_GAP_S for its next batch, and yields after HOLD_MAX_S of tenure. Env: GPUQ_HOLD_GAP_S, GPUQ_HOLD_MAX_S.
+# 30 s: a chain only needs the time to submit its next job (the idle-gap analysis found the old 120 s
+# left the GPU idle ~54 min/week while another line's job waited).
+HOLD_GAP_S = float(os.environ.get("GPUQ_HOLD_GAP_S", 30))
+
+HOLD_MAX_S = float(os.environ.get("GPUQ_HOLD_MAX_S", 4 * 3600))
+
+HOLD_WAIT_MAX_S = float(os.environ.get("GPUQ_HOLD_WAIT_MAX_S", 60 * 60))
+
+# Filler: while the head job waits only for a quiet CPU, an idle GPU runs one job that needs no quiet CPU.
+FILLER_WAIT_S = float(os.environ.get("GPUQ_FILLER_WAIT_S", 30))
+
+FILLER_MAX_MIN = float(os.environ.get("GPUQ_FILLER_MAX_MIN", 30))
+
+# A p<0 backlog job starts only after the M5 lane has been idle this long: a chain (an A/B run's stages)
+# submits its next job seconds after the last ended, and a backlog job that took the gap blocked it for an hour.
+BACKLOG_GRACE_S = float(os.environ.get("GPUQ_BACKLOG_GRACE_S", 90))
+
+# a long p<0 job also waits while any p>=0 M5 job was submitted within this window (owners active)
+BACKLOG_ACTIVE_S = float(os.environ.get("GPUQ_BACKLOG_ACTIVE_S", 900))
+# A p<0 job is admitted once the M5 has run nothing for this long, whatever the host is doing: the quiet-window and the "lines are active"
+# holds protect a TIMED job from contention, and an idle GPU has no timed job to protect (11-24: nine p-1 jobs sat in wait-slot, up to 29 h,
+# on an idle GPU while agents kept the host busy).
+IDLE_ADMIT_S = float(os.environ.get("GPUQ_IDLE_ADMIT_S", 600))
+
+
+def mem_blocked(job: dict, gate: ServingGate, free=free_memory_gb) -> bool:
+    """True when starting `job` would leave less than the production reserve free.
+
+    Only active with a serving config (or an explicit reserve_gb); otherwise the queue is unchanged."""
+    if not gate.enabled and "reserve_gb" not in gate.cfg:
+        return False
+    need = float(job.get("mem_gb") or 0)
+    if need <= 0:
+        return False
+    avail = free()
+    if avail is None:  # local co-serving requires known headroom
+        return bool(gate.cfg.get("activity_files"))
+    return avail - need < gate.reserve_gb
+
+
+def _blocker(job: dict, gate: ServingGate, free=free_memory_gb, cpu=True) -> str | None:
+    """Why a pending job may not start now: 'idle' (production busy / not idle long enough), 'mem', or None."""
+    if gate.enabled and not job.get("serving_ok") and not gate.may_start():
+        return "idle"
+    if mem_blocked(job, gate, free):
+        return "mem"
+    return _cpu_blocker(job, gate) if cpu else None
+
+
+def _cpu_blocker(job: dict, gate: ServingGate):
+    if gate.cpu is None or not requires_quiet(job):
+        return None
+    now = clock.now()
+    if idle_admit(_jobs(), job, now):
+        return None  # an idle GPU has no timed job to protect from host contention
+    sample = gate.cpu.sample(now)
+    blocked = gate.cpu.blocked(job, sample, now)
+    cpu = sample["foreign_cpu_pct"]
+    cfg = contention_config(job)
+    if not blocked:
+        reason = (
+            "quiet timeout; running contended"
+            if job.get("quiet_timeout")
+            else "quiet window satisfied"
+        )
+    elif cpu is None:
+        reason = "CPU sampling unavailable"
+    elif busy_foreign_models(sample, cfg):
+        reason = foreign_model_reason(busy_foreign_models(sample, cfg)[0])
+    elif cpu >= cfg["threshold_pct"]:
+        reason = f"foreign CPU {cpu:.1f}% >= {cfg['threshold_pct']:.1f}%"
+    else:
+        reason = f"quiet window {now - job['quiet_since']:.0f}/{cfg['window_s']:g}s"
+    job["quiet_hold_reason"] = reason
+    if not blocked:
+        job["cpu_admission_sample"] = sample
+    _patch_job(
+        paths.jobs / (job["id"] + ".json"),
+        **{
+            k: job[k]
+            for k in (
+                "quiet_wait_started",
+                "quiet_since",
+                "quiet_timeout",
+                "quiet_last_poll",
+                "quiet_hold_reason",
+            )
+            if k in job
+        },
+    )
+    return "cpu" if blocked else None
+
+
+def _filler(jobs, pending, blockers, head, now) -> dict | None:
+    """A job to run on the otherwise idle GPU while `head` (a --quiet timing job) waits only for a
+    quiet CPU. Needs no quiet CPU itself, passed memory/serving admission, is bounded
+    (FILLER_MAX_MIN), shorts first (and then inside the short-lane budget). One at a time: the lane
+    is single. Only after the head has waited FILLER_WAIT_S in its current window, so the head gets
+    the first quiet slot after every filler."""
+    if now - head.get("quiet_wait_started", now) < FILLER_WAIT_S:
+        return None
+    if head.get("gate"):
+        return None  # a --gate verdict job waits for its quiet CPU, not behind a 30-min filler
+    cands = [
+        j
+        for j in pending
+        if j is not head
+        and blockers.get(j["id"]) is None
+        and j.get("priority", 0) >= head.get("priority", 0) - 1
+        and not requires_quiet(j)
+        and j.get("timeout_s", 1e9) <= FILLER_MAX_MIN * 60
+        and j.get("device", "m5") in {"m5", "any"}
+    ]
+    if not cands:
+        return None
+    last = {}
+    for j in jobs:
+        if j.get("started"):
+            last[_owner(j)] = max(last.get(_owner(j), 0.0), j["started"])
+    cands.sort(
+        key=lambda j: (not _lane_short(j), last.get(_owner(j), 0.0), j["submitted"])
+    )
+    pick = cands[0]
+    if _lane_short(pick):
+        used, _, allowed = interleave_budget(jobs, now)
+        if used >= allowed:
+            cands = [j for j in cands if not _lane_short(j)]
+            if not cands:
+                return None
+            pick = cands[0]
+        else:
+            pick["interleaved"] = True
+    pick["filler"] = True
+    return pick
+
+
+def _release_quiet_hold(job: dict, now: float) -> None:
+    start = job.get("quiet_hold_started")
+    if start is not None:
+        job.update(quiet_hold_elapsed_s=max(0.0, now - start), quiet_hold_started=None)
+        _patch_job(
+            paths.jobs / f"{job['id']}.json",
+            quiet_hold_started=None,
+            quiet_hold_elapsed_s=job["quiet_hold_elapsed_s"],
+        )
+
+
+MEM_HOLD_MAX_S = float(os.environ.get("GPUQ_MEM_HOLD_MAX_S", 60))
+
+
+def _hold_for_memory(jobs: list[dict], blockers: dict, winner, now: float):
+    """Head-of-line memory hold on a free lane: a higher-priority job blocked only by memory gets
+    up to MEM_HOLD_MAX_S for the previous job's memory to be reclaimed before lower-priority work
+    takes the slot (2026-11-11: a p3 60 GB probe waited 90 min while 14 GB p2 jobs started at every
+    release, each admitted the instant memory looked short)."""
+    head = _pick(
+        jobs,
+        lambda j: j["id"] in blockers and blockers[j["id"]] in (None, "mem"),
+        interleave=False,
+    )
+    if head is None or blockers.get(head["id"]) != "mem":
+        return winner
+    if winner is not None and int(winner.get("priority", 0)) >= int(
+        head.get("priority", 0)
+    ):
+        return winner
+    started = head.get("mem_hold_started")
+    if started is None:
+        started = now
+        head["mem_hold_started"] = now
+        _patch_job(paths.jobs / f"{head['id']}.json", mem_hold_started=now)
+        _dlog("memory hold start", job=head["id"], label=head.get("label"))
+    if now - float(started) < MEM_HOLD_MAX_S:
+        return None
+    # memory stayed short for the whole hold: let one smaller job run, hold again at its release
+    head["mem_hold_started"] = None
+    _patch_job(paths.jobs / f"{head['id']}.json", mem_hold_started=None)
+    _dlog("memory hold timeout", job=head["id"], label=head.get("label"))
+    return winner
+
+
+def m5_idle_s(jobs: list[dict], now: float) -> float:
+    """Seconds the M5 lane has run nothing: 0 while any m5 job runs, else the time since the last one ended (inf: none ever ran)."""
+    if any(j.get("state") == "running" and _lane(j) == "m5" for j in jobs):
+        return 0.0
+    ended = [
+        j["ended"]
+        for j in jobs
+        if j.get("ended") and j.get("started") and _lane(j) == "m5"
+    ]
+    return now - max(ended) if ended else float("inf")
+
+
+def idle_admit(jobs: list[dict], job: dict, now: float) -> bool:
+    """True for a p<0 backlog job on an M5 that has been idle for IDLE_ADMIT_S: it skips the grace, the active-lines and the quiet holds."""
+    return (
+        job.get("priority", 0) < 0
+        and _lane(job) == "m5"
+        and m5_idle_s(jobs, now) >= IDLE_ADMIT_S
+    )
+
+
+def _backlog_grace_hold(jobs: list[dict], job: dict, now: float) -> bool:
+    """True while a p<0 job must wait: the M5 lane was released less than BACKLOG_GRACE_S ago.
+    Short jobs (bounded by the short timeout) are exempt: the short interleave runs them right after a release."""
+    if job.get("priority", 0) >= 0 or _lane(job) != "m5" or not _long(job):
+        return False
+    if idle_admit(jobs, job, now):
+        return False
+    ended = [
+        j["ended"]
+        for j in jobs
+        if j.get("ended") and j.get("started") and _lane(j) == "m5"
+    ]
+    if ended and now - max(ended) < BACKLOG_GRACE_S:
+        return True
+    # lines are active (a p>=0 job was submitted lately): a long backlog job would block their next jobs
+    return any(
+        j.get("priority", 0) >= 0
+        and _lane(j) == "m5"
+        and now - float(j.get("submitted") or 0) < BACKLOG_ACTIVE_S
+        for j in jobs
+    )
+
+
+def _admit(jobs: list[dict], gate: ServingGate, preempt=False) -> dict | None:
+    """Pick by priority/fairness before CPU admission; a quiet winner owns the slot."""
+    pending = [
+        j
+        for j in jobs
+        if j["state"] == "pending"
+        and not j.get("cancel")
+        and (not preempt or j in _preempting([j]))
+    ]
+    blocker = _preempt_blocker if preempt else _blocker
+    blockers = {j["id"]: blocker(j, gate, cpu=False) for j in pending}
+    now = clock.now()
+    winner = _pick(
+        jobs,
+        lambda j: (
+            j["id"] in blockers
+            and blockers[j["id"]] is None
+            and (preempt or not _backlog_grace_hold(jobs, j, now))
+        ),
+        interleave=not preempt,
+    )
+    if not preempt:
+        winner = _hold_for_memory(jobs, blockers, winner, now)
+    for job in pending:
+        if job is not winner:
+            _release_quiet_hold(job, now)
+        why = blockers[job["id"]]
+        if why is None and job is not winner:
+            why = "slot"
+        if job is winner and gate.cpu is not None and requires_quiet(job):
+            if job.get("quiet_hold_started") is None:
+                cap = float(os.environ.get("GPUQ_QUIET_HOLD_MAX_S", 300))
+                if not math.isfinite(cap) or cap < 0:
+                    raise ValueError("invalid GPUQ_QUIET_HOLD_MAX_S")
+                job.update(
+                    quiet_hold_started=now,
+                    quiet_hold_elapsed_s=0.0,
+                    quiet_hold_limit_s=min(contention_config(job)["max_wait_s"], cap),
+                    quiet_wait_started=now,
+                    quiet_since=None,
+                    quiet_last_poll=None,
+                    quiet_timeout=False,
+                )
+                _patch_job(
+                    paths.jobs / f"{job['id']}.json",
+                    **{k: v for k, v in job.items() if k.startswith("quiet_")},
+                )
+                _dlog("quiet hold start", job=job["id"], label=job.get("label"))
+            why = _cpu_blocker(job, gate)
+            if why is None:
+                _dlog(
+                    "quiet hold end",
+                    job=job["id"],
+                    hold_s=f"{now - job['quiet_hold_started']:.1f}"
+                    if job.get("quiet_hold_started")
+                    else "?",
+                )
+        if job.get("waiting") != why:
+            _patch_job(paths.jobs / f"{job['id']}.json", waiting=why)
+        job["waiting"] = why
+    if not preempt and winner is not None and winner["waiting"] == "cpu":
+        filler = _filler(jobs, pending, blockers, winner, now)
+        if filler is not None:
+            # The head's hold is released: after the filler it starts a fresh quiet window,
+            # and no second filler starts before it has waited FILLER_WAIT_S again.
+            _release_quiet_hold(winner, now)
+            return filler
+    return winner if winner is not None and winner["waiting"] is None else None
+
+
+# Aging step. A waiting job at priority >= 0 gains +1 per AGE_S waited, up to the highest priority
+# currently waiting (_waiting_top), so a p1 behind a p3 stream reaches p3 after 2 * AGE_S = 60 min and
+# then wins on submit time. A stream of p3 jobs (round-robin, short-first, line holding) cannot park
+# p1/p2 work for hours (2026-11-17: p1/p2 merge gates and A/A runs waited 2.5-3.7 h). Env: GPUQ_AGE_S.
+AGE_S = float(os.environ.get("GPUQ_AGE_S", 30 * 60))
+
+
+def _waiting_top(pending: list[dict]) -> int:
+    """Highest priority among the waiting jobs: the level aging climbs to (ties, then FIFO)."""
+    return max((j.get("priority", 0) for j in pending), default=0)
+
+
+def _is_aged(job: dict, now: float) -> bool:
+    """A pending interactive job that has waited at least one AGE_S step."""
+    return (
+        job.get("state") == "pending"
+        and job.get("priority", 0) >= 0
+        and now - job.get("submitted", now) >= AGE_S
+    )
+
+
+def _eff_priority(
+    job: dict, now: float | None = None, ceiling: int | None = None
+) -> int:
+    """Effective priority. A pending job at priority >= 0 ages one step per AGE_S waited, up to
+    `ceiling` (the queue passes _waiting_top) and never above its lead cap (priority_caps.json).
+    Backlog (priority < 0) keeps its one-step lift to 0 after AGE_S, so p-1 work is not starved
+    forever by a stream of p0 jobs while deep backlog (p-3) stays behind interactive work."""
+    p = job.get("priority", 0)
+    if p >= 0 and job.get("state") == "pending":
+        t = now or clock.now()
+        steps = int(max(0.0, t - job.get("submitted", t)) // AGE_S)
+        limit = job.get("priority_cap", math.inf)
+        if ceiling is not None:
+            limit = min(limit, max(p, ceiling))
+        return int(min(p + steps, limit))
+    if p >= 0 or job.get("state") not in ("pending", "running"):
+        return p
+    waited = (now or clock.now()) - job.get("submitted", now or clock.now())
+    aged = min(0, p + 1) if waited >= AGE_S else p
+    # A lead cap (priority_caps.json) is a ceiling aging never lifts a job over.
+    return min(aged, job.get("priority_cap", aged))
+
+
+def interleave_budget(jobs: list[dict], now: float) -> tuple[float, float, float]:
+    """(interleaved seconds used, long-job seconds, allowed seconds) in the rolling window (M5 lane)."""
+    lo = now - SHORT_WINDOW_S
+    used = long_ = 0.0
+    for j in jobs:
+        if j.get("device", "m5") == "m3":
+            continue
+        if j.get("interleaved"):
+            used += _run_s(j, now, lo)
+        elif not _lane_short(j):
+            long_ += _run_s(j, now, lo)
+    return used, long_, SHORT_SHARE * long_
+
+
+def _interleave_choice(jobs, pending, winner, now) -> dict | None:
+    """A waiting short job to run before `winner` (a non-short pick), or None.
+
+    Only p>=-1 shorts that waited SHORT_WAIT_S, never right after another interleaved
+    short (short, long, short, long), and only while interleaved time stays under
+    SHORT_SHARE of the window's long-job time. --gate winners and short winners are
+    never displaced; nothing running is preempted (this runs only when the lane is free)."""
+    if winner.get("gate") or _lane_short(winner):
+        return None
+    # A short jumps a long suite of its own or the next priority (a p0 check ahead of a p1 suite),
+    # never one two levels above it (2026-11-10: p0 shorts went ahead of the p2 release gate).
+    ceiling = winner.get("priority", 0) - 1  # declared, not aged
+    cands = [
+        j
+        for j in pending
+        if _lane_short(j)
+        and j.get("priority", 0) >= -1
+        and j.get("priority", 0) >= ceiling
+        and not j.get("gate")
+        and now - j.get("submitted", now) >= SHORT_WAIT_S
+    ]
+    if not cands:
+        return None
+    started = [j for j in jobs if j.get("started") and j.get("device", "m5") != "m3"]
+    if started and max(started, key=lambda j: j["started"]).get("interleaved"):
+        return None
+    used, _, allowed = interleave_budget(jobs, now)
+    if used >= allowed:
+        return None
+    last = {}
+    for j in started:
+        last[_owner(j)] = max(last.get(_owner(j), 0.0), j["started"])
+    pick = min(cands, key=lambda j: (last.get(_owner(j), 0.0), j["submitted"]))
+    pick["interleaved"] = True
+    return pick
+
+
+def _pick(jobs: list[dict], eligible=None, interleave=False) -> dict | None:
+    """Highest priority first; within it, the owner that last ran longest ago
+    (round-robin across agents), then that owner's oldest job. `eligible` filters
+    out jobs the serving gate / memory admission currently blocks."""
+    pending = [j for j in jobs if j["state"] == "pending"]
+    if eligible is not None:
+        pending = [j for j in pending if eligible(j)]
+    if not pending:
+        return None
+    now = clock.now()
+    pending = _hold_filter(jobs, pending, now)
+    if not pending:
+        return None
+    wt = _waiting_top(pending)
+    top = max(_eff_priority(j, now, wt) for j in pending)
+    pending = [j for j in pending if _eff_priority(j, now, wt) == top]
+    # Turns are per device: an owner's M3 correctness jobs must not push its M5 jobs
+    # back (2026-10-06: main's M3 sweeps starved main's yv long run for an hour).
+    last: dict[tuple[str, str], float] = {}
+    for j in jobs:
+        if "started" in j:
+            k = (_owner(j), _lane(j))
+            last[k] = max(last.get(k, 0.0), j["started"])
+    # Short correctness checks (tiny / smoke / dry-run labels) go first within a
+    # priority: they take a minute and unblock a worker's next step, while a
+    # 27B timing job behind them barely moves.
+    # A job that has waited AGE_S wins a tie by submit time (FIFO), ahead of owner rotation: aging
+    # exists so an old p1 beats a fresh p1 stream of another owner.
+    winner = min(
+        pending,
+        key=lambda j: (
+            not j.get(
+                "gate"
+            ),  # --gate: a verdict job never waits behind a same-priority backlog
+            not _is_aged(j, now),
+            j["submitted"] if _is_aged(j, now) else 0.0,
+            not _is_short(j),
+            last.get((_owner(j), _lane(j)), 0.0),
+            j["submitted"],
+        ),
+    )
+    if interleave:
+        every = [j for j in jobs if j["state"] == "pending" and not j.get("cancel")]
+        if eligible is not None:
+            every = [j for j in every if eligible(j)]
+        return _interleave_choice(jobs, every, winner, now) or winner
+    return winner
+
+
+def _holder(jobs: list[dict], now: float) -> tuple[str, float, float, int] | None:
+    """(owner, tenure seconds, seconds since its last long job ended, its priority) of the line holding the M5
+    lane: the owner of the latest started long job, its tenure the run time of its unbroken streak."""
+    started = sorted(
+        (j for j in jobs if j.get("started") and _lane(j) == "m5" and _long(j)),
+        key=lambda j: j["started"],
+    )
+    if not started:
+        return None
+    owner = _owner(started[-1])
+    tenure = 0.0
+    for j in reversed(started):
+        if _owner(j) != owner:
+            break
+        tenure += _run_s(j, now, 0.0)
+    last = started[-1]
+    idle = 0.0 if last.get("state") == "running" else now - (last.get("ended") or now)
+    return owner, tenure, idle, last.get("priority", 0)
+
+
+def _hold_filter(jobs: list[dict], pending: list[dict], now: float) -> list[dict]:
+    """Big jobs run line by line: the holding line keeps the lane for its next long job (its suite's
+    next cells, or a batch it submits within HOLD_GAP_S), so suites finish one after another instead of
+    all advancing a cell at a time (2026-10-20: 374 long jobs switched line 159 times; each line got
+    9-27% of its wall span). Other lines' long jobs at or below the holder's priority wait; short jobs,
+    gates and higher-priority work do not. After HOLD_MAX_S of tenure a waiting line takes over."""
+    held = _holder(jobs, now)
+    if held is None:
+        return pending
+    owner, tenure, idle, last_prio = held
+    if tenure >= HOLD_MAX_S:
+        return pending
+    longs = [
+        j
+        for j in pending
+        if j.get("device", "m5") == "m5" and _long(j) and not j.get("gate")
+    ]
+    # Tenure counts run time only, so a holder with a deep queue kept other lines out for hours of wall time
+    # (2026-11-17: a GLM job waited 2.6 h behind one line's sweep). Another line's job that has waited
+    # HOLD_WAIT_MAX_S ends the hold; aging then orders the lane.
+    if any(
+        _owner(j) != owner and now - j.get("submitted", now) >= HOLD_WAIT_MAX_S
+        for j in longs
+    ):
+        return pending
+    wt = _waiting_top(pending)
+    mine = [_eff_priority(j, now, wt) for j in longs if _owner(j) == owner]
+    if mine:
+        ceiling = max(mine)
+    elif idle < HOLD_GAP_S:
+        ceiling = last_prio
+    else:
+        return pending
+    return [
+        j
+        for j in pending
+        if not (
+            j in longs and _owner(j) != owner and _eff_priority(j, now, wt) <= ceiling
+        )
+    ]
+
+
+def _m3_eligible(j: dict) -> bool:
+    """Can the laptop lane take this job? Checkpoints it may not copy are refused at submit
+    (m3_refused), so an `any` job with one stays on the M5 lane."""
+    return bool(
+        not j.get("cancel")
+        and not j.get("quiet")
+        and not j.get("m3_refused")
+        and float(j.get("mem_gb", DEFAULT_MEM_GB)) <= 28
+    )
+
+
+def _claim(job: dict, lane: str) -> bool:
+    """Atomic reservation shared by the dispatcher and local priority preemption."""
+    with CLAIM_LOCK:
+        path = paths.jobs / f"{job['id']}.json"
+        current = _read(path)
+        if current.get("state") != "pending" or current.get("cancel"):
+            return False
+        job.update(device=lane, state="running", started=clock.now(), remote_host=None)
+        if lane == "m3":
+            from gpuq_remote import config
+
+            job["remote_host"] = config(job["env"])[0]
+        _write(path, job)
+        return True
+
+
+def _preempt_blocker(job: dict, gate: ServingGate, cpu=True) -> str | None:
+    """Admission while the stopped low-priority job remains resident.
+
+    Available memory already excludes resident allocations. Unlike ordinary
+    serial admission, preemption always checks memory and fails closed if unknown.
+    """
+    need = _need_gb(job)
+    if need > 0:
+        available = free_memory_gb()
+        if available is None or available - need < gate.reserve_gb:
+            return "mem"
+    if gate.enabled and not job.get("serving_ok") and not gate.may_start():
+        return "idle"
+    return _cpu_blocker(job, gate) if cpu else None
+
+
+def _preempting(jobs: list[dict]) -> list[dict]:
+    """Pending jobs allowed to pause a running backlog job. Raw priority, not aged:
+    an aged backlog job must never preempt another backlog job (each nested job
+    would pause the previous one and start the next, stacking resident jobs)."""
+    return [
+        j
+        for j in jobs
+        if j["state"] == "pending" and j.get("priority", 0) >= 0 and not j.get("cancel")
+    ]
+
+
+LEARN_WINDOW_S = 48 * 3600
+_LEARNED: dict = {"t": -1e18, "peaks": {}}
+
+
+def _family(job: dict) -> str:
+    return (job.get("label") or "").split("-", 1)[0]
+
+
+def _family_peaks(now: float) -> dict[str, float]:
+    """Largest peak footprint per label family over LEARN_WINDOW_S (cached 30 s)."""
+    if now - _LEARNED["t"] > 30:
+        peaks: dict[str, float] = {}
+        for j in _jobs():
+            fam, gb = _family(j), float(j.get("peak_gb") or 0.0)
+            if (
+                fam
+                and gb
+                and now - j.get("ended", j.get("started", 0.0)) < LEARN_WINDOW_S
+            ):
+                peaks[fam] = max(peaks.get(fam, 0.0), gb)
+        _LEARNED.update(t=now, peaks=peaks)
+    return _LEARNED["peaks"]
+
+
+def _need_gb(job: dict) -> float:
+    """Memory a job needs: its declaration, raised to the largest peak footprint a
+    recent job from the same label family (the worker prefix) actually reached.
+    Declarations are often stale (a 27B probe declared 24 GB and used 49)."""
+    need = float(job.get("mem_gb", DEFAULT_MEM_GB))
+    if need <= 0:
+        return need
+    return max(need, _family_peaks(clock.now()).get(_family(job), 0.0))
