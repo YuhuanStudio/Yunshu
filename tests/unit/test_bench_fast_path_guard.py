@@ -1,6 +1,6 @@
 """A bench run whose server turned a tuned fast path off fails instead of measuring it."""
 
-from tests.unit.harness_path import use_harness
+from tests.support.harness_path import use_harness
 
 # tfbench lives in scripts/research; another test used to put it on sys.path first (order-dependent pass)
 use_harness()

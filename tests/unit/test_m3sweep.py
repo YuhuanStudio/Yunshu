@@ -6,14 +6,14 @@ import json
 import sys
 from pathlib import Path
 
-from tests.unit.harness_path import harness_path, use_harness
+from tests.support.harness_path import harness_path, use_harness
 
 ROOT = Path(__file__).resolve().parents[2]
 use_harness()
 
 import m3sweep_jobs as jobs  # noqa: E402
 
-from .wire_clients import Out  # noqa: E402
+from tests.support.wire_clients import Out  # noqa: E402
 
 
 def _out(**kw):

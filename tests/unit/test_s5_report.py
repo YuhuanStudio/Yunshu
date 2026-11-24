@@ -1,6 +1,6 @@
 import importlib.util
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 _p = harness_path("agentic/s5_report.py")
 _s = importlib.util.spec_from_file_location("s5r", _p)

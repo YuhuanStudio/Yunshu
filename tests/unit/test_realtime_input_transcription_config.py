@@ -10,9 +10,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.support.shared_realtime_gaps import _session
 from yunshu_gateway import realtime_ga as ga
-
-from .test_realtime_gaps import _session
 
 
 class _ASR:

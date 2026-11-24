@@ -4,7 +4,7 @@ No Metal and no Hugging Face needed: the Qwen tokenizer is built from llama.cpp'
 GGUF (the Apache-2.0 Qwen vocabulary, 5.9 MB, too big to commit), the weights are random. Outputs
 are meaningless; identity properties (A == B bit for bit) are fully testable.
 
-Fetch the vocabulary once with ``python -m tests.unit.cpu_models`` (it lands in
+Fetch the vocabulary once with ``python -m tests.support.cpu_models`` (it lands in
 ``tests/fixtures/.cache/``, gitignored), or point ``QWEN_VOCAB_GGUF`` at a copy. Tests that need
 it skip when it is absent.
 """

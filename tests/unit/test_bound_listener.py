@@ -1,6 +1,6 @@
 """Reserved listeners are OS-assigned, outside the shared server pool, and stay owned."""
 
-from . import bound_listener as bl
+from tests.support import bound_listener as bl
 
 
 def test_reserved_listener_is_outside_the_shared_pool_and_unique():

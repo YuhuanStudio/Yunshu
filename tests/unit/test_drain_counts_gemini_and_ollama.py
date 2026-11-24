@@ -8,9 +8,8 @@ import time
 
 import pytest
 
+from tests.support.wire_harness import Script, install
 from yunshu_gateway import guards
-
-from .wire_harness import Script, install
 
 GEMINI = {"contents": [{"role": "user", "parts": [{"text": "hi"}]}]}
 CASES = [

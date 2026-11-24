@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 @pytest.fixture(autouse=True)
 def _setup_engine():
     os.environ["YUNSHU_AUTH_DISABLED"] = "true"
-    from tests.unit.engine_stub import loaded_engine
+    from tests.support.engine_stub import loaded_engine
     from yunshu_gateway.engine import set_engine
 
     engine = loaded_engine("test-model")

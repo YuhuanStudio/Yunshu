@@ -12,10 +12,12 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fullcmp_pin_io import stub_pin_io  # noqa: E402
+
+from tests.support.shared_fullcmp_run import PIN, row  # noqa: F401,F811
 
 
 @pytest.fixture(autouse=True)
@@ -75,64 +77,6 @@ def quiet_host_stub(monkeypatch):
         "gate",
         lambda **kw: {"passed": True, "total_foreign_pct": 0.0, "holders": []},
     )
-
-
-PIN = {
-    "sha": "0f2960047855546a9f13b2631b680352b1c57cfe",
-    "version": "0.1.7.dev0",
-    "python_executable": "/fake/venv/bin/python",
-    "launch": {
-        "harness_env": {
-            "TFB_YUNSHU_BIN": "/fake/venv/bin/yunshu",
-            "TFB_YUNSHU_SRC": "/fake/tree/python",
-            "PYTHONPATH": "/fake/tree/python",
-        }
-    },
-}
-
-
-def row(
-    engine,
-    cid,
-    est=2.0,
-    reps=2,
-    batch="B1",
-    status="unverified",
-    ctx=1024,
-    ctx_tokens=1024,
-    conc=1,
-    kind="code",
-    out=512,
-    thinking="off",
-    table="decode",
-    media="none",
-    turns="single",
-    sampling="greedy",
-    reason="ok",
-):
-    return {
-        "batch": batch,
-        "conc": conc,
-        "ctx": ctx,
-        "ctx_tokens": ctx_tokens,
-        "engine": engine,
-        "engine_version": "x",
-        "est_gpu_min": est,
-        "id": cid,
-        "media": media,
-        "model": "q27-4bit",
-        "out_len": out,
-        "phases": ["cold", "warm", "fu"],
-        "prompt_kind": kind,
-        "reason": reason,
-        "reps": reps,
-        "sampling": sampling,
-        "status": status,
-        "sweep": "core",
-        "table": table,
-        "thinking": thinking,
-        "turns": turns,
-    }
 
 
 @pytest.fixture
@@ -1446,7 +1390,7 @@ def test_supersede_never_overwrites_and_cells_rerun_moves_existing_records(
 
 
 def test_bad_provenance_refuses_before_any_job(pin_file, tmp_path, monkeypatch, capsys):
-    from .host_paths import unreadable_reason
+    from tests.support.host_paths import unreadable_reason
 
     if (why := unreadable_reason("/Volumes/P5Plus/yunshu-build")) is not None:
         pytest.skip(

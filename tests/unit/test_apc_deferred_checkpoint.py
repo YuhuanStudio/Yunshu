@@ -8,7 +8,7 @@ mx = pytest.importorskip("mlx.core")
 
 from mlx_vlm.models.cache import ArraysCache, KVCache  # noqa: E402
 
-from tests.unit.test_apc_manager import _coordinator, _mgr  # noqa: E402
+from tests.support.shared_apc_manager import _coordinator, _mgr  # noqa: E402
 
 
 @pytest.fixture(autouse=True)

@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 mx = pytest.importorskip("mlx.core")
 

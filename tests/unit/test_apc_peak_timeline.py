@@ -5,7 +5,7 @@ import pathlib
 import sys
 import time
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 GIB = 1 << 30

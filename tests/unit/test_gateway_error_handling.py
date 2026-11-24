@@ -28,7 +28,7 @@ class TestChatCompletionsMemoryError:
 
         from fastapi.responses import JSONResponse
 
-        from tests.unit.engine_stub import loaded_engine
+        from tests.support.engine_stub import loaded_engine
         from yunshu_gateway.routers.chat import (
             ChatCompletionRequest,
             ChatMessage,

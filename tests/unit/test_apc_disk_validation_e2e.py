@@ -7,17 +7,21 @@ import random
 
 import pytest
 
+from tests.support.shared_apc_manager_e2e import model  # noqa: F401,F811
+
 mx = pytest.importorskip("mlx.core")
 
-from tests.unit.driver_runner import driver_runner  # noqa: E402
-from tests.unit.test_apc_manager_e2e import (  # noqa: E402
+from tests.support.driver_runner import driver_runner  # noqa: E402
+from tests.support.shared_apc_manager_e2e import (  # noqa: E402
     RunStats,
-    YunshuAPCManager,
     _processor,
     _run,
-    model,  # noqa: F401  (fixture)
 )
-from yunshu_engine.apc_manager import SpillDiskStore, check_loaded_cache  # noqa: E402
+from yunshu_engine.apc_manager import (  # noqa: E402
+    SpillDiskStore,
+    YunshuAPCManager,
+    check_loaded_cache,
+)
 
 
 @pytest.fixture(autouse=True)

@@ -15,7 +15,9 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
+from tests.support.server_tools_helpers import ScriptedInner
+from tests.support.server_tools_responses_helpers import ScriptedResponses, call, text
 from yunshu_gateway import files_store
 from yunshu_gateway.routers import anthropic as anthropic_router
 from yunshu_gateway.routers import containers as containers_router
@@ -26,9 +28,6 @@ from yunshu_gateway.sandbox import executor as exmod
 from yunshu_gateway.sandbox import repl as repl_mod
 from yunshu_gateway.sandbox.executor import CodeExecutor
 from yunshu_gateway.sandbox.srt import find_srt
-
-from .server_tools_helpers import ScriptedInner
-from .server_tools_responses_helpers import ScriptedResponses, call, text
 
 ROOT = Path(__file__).resolve().parents[2]
 _DEV = Path(

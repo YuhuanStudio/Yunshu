@@ -3,7 +3,7 @@
 import sys
 from pathlib import Path
 
-from tests.unit.harness_path import use_harness
+from tests.support.harness_path import use_harness
 
 use_harness()
 sys.path.insert(0, str(Path(__file__).parents[2] / "python"))

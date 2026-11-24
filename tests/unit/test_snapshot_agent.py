@@ -5,7 +5,7 @@ import threading
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from tests.unit.harness_path import use_harness
+from tests.support.harness_path import use_harness
 
 use_harness()
 from snapshot_agent import GreedyProxy, greedy_body, validate  # noqa: E402

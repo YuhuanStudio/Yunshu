@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.support.shared_tool_format import TEMPLATES, _formats, _tok  # noqa: F401,F811
 from yunshu_engine.tool_call_streamer import ToolCallStreamer
 from yunshu_engine.tool_format import (
     DEEPSEEK,
@@ -43,25 +44,7 @@ TIME = {
 TOOLS = [WEATHER, TIME]
 
 
-def _tok(template):
-    return SimpleNamespace(chat_template=template)
-
-
 # Minimal chat templates carrying each family's markers (what the registry reads).
-TEMPLATES = {
-    "gemma4": "{{ '<|tool_call>call:' }}{{ '<tool_call|>' }}",
-    "qwen3_coder": "{{ '<tool_call>\\n<function=' }}",
-    "glm47": "{{ '<tool_call>' }}{{ '<arg_key>' }}",
-    "mistral": "{{ '[TOOL_CALLS]' }}",
-    "pythonic": "{{ '<|tool_call_start|>' }}{{ '<|tool_call_end|>' }}",
-    "deepseek": "{{ '<｜tool▁calls▁begin｜>' }}",
-    # Cohere Command R7B: the upstream cohere2_moe parser is selected by this marker.
-    "cohere2_moe": "{{ '<|START_ACTION|>' }}{{ '<|END_ACTION|>' }}",
-}
-
-
-def _formats(name):
-    return formats_for_tokenizer(_tok(TEMPLATES[name]))
 
 
 GEMMA = (

@@ -16,20 +16,17 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.unit.driver_layers import layer_for
+from tests.support.driver_layers import layer_for
+from tests.support.shared_round_driver import (  # noqa: F401,F811
+    one_atom_prefill_segments,
+    restore_probe_lane_mode,
+)
 
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm")
 
-from test_round_driver import (  # noqa: E402
-    PROMPTS,
-    N,
-    _run,
-    _tiny,
-    one_atom_prefill_segments,  # noqa: F401  (autouse fixture of the packed tests)
-    restore_probe_lane_mode,  # noqa: F401  (autouse fixture of the packed tests)
-)
-from test_round_driver_generic import (  # noqa: E402
+from tests.support.shared_round_driver import PROMPTS, N, _run, _tiny  # noqa: E402
+from tests.support.shared_round_driver_generic import (  # noqa: E402
     VOCAB,
     TinyLM,
     make,
@@ -39,7 +36,6 @@ from test_round_driver_generic import (  # noqa: E402
     run,
     tokens,
 )
-
 from yunshu_engine.blocks.speculative import Accepted  # noqa: E402
 from yunshu_engine.round_driver import driver as drv  # noqa: E402
 from yunshu_engine.round_driver.ngram import NgramDrafter  # noqa: E402

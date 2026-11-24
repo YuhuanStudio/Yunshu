@@ -12,10 +12,9 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.shared_evals_api import env  # noqa: F401  (fixture: fake engine route + evals routes)
 from yunshu_gateway import evals_answer_match as am
 from yunshu_gateway.sandbox.srt import find_srt
-
-from .test_evals_api import env  # noqa: F401  (fixture: fake engine route + evals routes)
 
 DATA = Path(__file__).resolve().parents[2] / "python/yunshu_cli/eval_data"
 

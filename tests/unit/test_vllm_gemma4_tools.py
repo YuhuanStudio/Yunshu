@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from tests.unit.test_tool_format import _formats
+from tests.support.shared_tool_format import _formats
 from yunshu_engine.tool_call_streamer import ToolCallStreamer
 from yunshu_engine.tool_format import parse_tool_output
 

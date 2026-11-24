@@ -14,13 +14,12 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.server_tools_helpers import FakeSearch, ScriptedInner
+from tests.support.server_tools_responses_helpers import ScriptedResponses
+from tests.support.server_tools_responses_helpers import call as rcall
+from tests.support.server_tools_responses_helpers import text as rtext
 from yunshu_gateway.routers import anthropic, responses
 from yunshu_gateway.server_tools import search
-
-from .server_tools_helpers import FakeSearch, ScriptedInner
-from .server_tools_responses_helpers import ScriptedResponses
-from .server_tools_responses_helpers import call as rcall
-from .server_tools_responses_helpers import text as rtext
 
 GOLDEN = Path(__file__).parent.parent / "fixtures" / "server_loop_golden.json"
 _NORM = [

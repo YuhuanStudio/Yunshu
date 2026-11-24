@@ -1,6 +1,6 @@
 import importlib.util
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 p = harness_path("gatelong_smoke.py")
 spec = importlib.util.spec_from_file_location("gatelong_smoke", p)

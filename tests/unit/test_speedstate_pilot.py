@@ -7,7 +7,7 @@ import json
 import sys
 from pathlib import Path
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python"))

@@ -12,24 +12,19 @@ import json
 
 import pytest
 
+from tests.support.shared_round_driver_generic import cpu_and_clear_log  # noqa: F401,F811
+
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm")
 
-from test_round_driver_block_drafter import (  # noqa: E402
-    Handle,
-    TapLM,
-    _driver,
-    _req,
-)
-from test_round_driver_generic import (  # noqa: E402
+from tests.support.shared_round_driver_block_drafter import Handle, TapLM, _driver, _req  # noqa: E402
+from tests.support.shared_round_driver_generic import (  # noqa: E402
     VOCAB,
-    cpu_and_clear_log,  # noqa: F401  (autouse fixture)
     prompt,
     reference,
     run,
     tokens,
 )
-
 from yunshu_engine.arch import registry  # noqa: E402
 from yunshu_engine.round_driver import generic, mtp_head  # noqa: E402
 

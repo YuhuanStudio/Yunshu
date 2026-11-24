@@ -14,13 +14,14 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.support.shared_round_driver_generic import cpu_and_clear_log  # noqa: F401,F811
+
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm")
 
-from test_round_driver_generic import (  # noqa: E402
+from tests.support.shared_round_driver_generic import (  # noqa: E402
     LOG,
     TinyLM,
-    cpu_and_clear_log,  # noqa: F401  (autouse fixture)
     make,
     prompt,
     prompt_kwargs,
@@ -28,7 +29,6 @@ from test_round_driver_generic import (  # noqa: E402
     run,
     tokens,
 )
-
 from yunshu_engine.arch.gemma.assistant import AssistantHandle  # noqa: E402
 from yunshu_engine.round_driver import driver as drv  # noqa: E402
 from yunshu_engine.round_driver import generic  # noqa: E402

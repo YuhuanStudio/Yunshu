@@ -7,13 +7,13 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 pytest.importorskip("mlx.core")
 
 import importlib.util
 
-from tests.unit.arming_util import arm  # noqa: E402
+from tests.support.arming_util import arm  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location(
     "lane_group_physical",

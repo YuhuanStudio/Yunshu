@@ -7,7 +7,7 @@ import re
 
 from prometheus_client.parser import text_string_to_metric_families
 
-from .wire_harness import install
+from tests.support.wire_harness import install
 
 
 def _scrape(monkeypatch):

@@ -5,10 +5,9 @@ import json
 import pytest
 from openai import OpenAI
 
+from tests.support.wire_harness import Script, install
 from yunshu_gateway.routers import responses
 from yunshu_gateway.server_tools.responses_loop import function_tools
-
-from .wire_harness import Script, install
 
 INPUT = "*** Begin Patch\n*** Add File: hello.txt\n+你好\n*** End Patch\n"
 TOOLS = [

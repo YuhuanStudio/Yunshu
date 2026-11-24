@@ -52,7 +52,7 @@ def test_min_tokens_negative_rejected():
 def test_responses_forwards_w735_at_every_engine_site(monkeypatch):
     """min_tokens / ignore_eos / suppress_tokens reach the engine from Responses and Messages,
     stream and non-stream (an n=2 non-stream Responses runs the engine once per choice)."""
-    from .wire_harness import Script, install
+    from tests.support.wire_harness import Script, install
 
     client, eng = install(monkeypatch, Script())
     extra = {"min_tokens": 2, "ignore_eos": True, "suppress_tokens": [7]}

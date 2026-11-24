@@ -6,13 +6,12 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.support.model_paths import model_dir
 from yunshu_engine.model_manager import ModelManager
 from yunshu_gateway import model_cards
 from yunshu_gateway.main import create_app
 from yunshu_gateway.routers import models as models_router
 from yunshu_gateway.routers import ollama
-
-from .model_paths import model_dir
 
 
 @pytest.fixture

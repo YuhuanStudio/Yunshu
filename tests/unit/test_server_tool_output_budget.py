@@ -7,11 +7,10 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.server_tools_helpers import FakeSearch, ScriptedInner
+from tests.support.server_tools_responses_helpers import ScriptedResponses, call, text
 from yunshu_gateway.routers import anthropic, responses
 from yunshu_gateway.server_tools import search
-
-from .server_tools_helpers import FakeSearch, ScriptedInner
-from .server_tools_responses_helpers import ScriptedResponses, call, text
 
 
 @pytest.fixture(autouse=True)

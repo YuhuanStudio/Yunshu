@@ -7,7 +7,7 @@ import asyncio
 
 import pytest
 
-from .test_realtime_audio import _make_session
+from tests.support.shared_realtime_audio import _make_session
 
 
 class _TTS:

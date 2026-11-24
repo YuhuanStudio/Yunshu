@@ -4,7 +4,7 @@ import importlib.util
 
 import pytest
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 SOURCE = harness_path("shortdecode_probe.py")
 spec = importlib.util.spec_from_file_location("shortdecode_probe", SOURCE)

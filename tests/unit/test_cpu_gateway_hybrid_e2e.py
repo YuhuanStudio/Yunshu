@@ -4,7 +4,7 @@ cache, continuous batching, per-row sampling, constrained JSON) over a tiny RAND
 and the repo's qwen35 chat template.
 
 Outputs are meaningless; identities are exact. Needs the vocab-only GGUF
-(``python -m tests.unit.cpu_models``); skipped without it. What cannot run here is in
+(``python -m tests.support.cpu_models``); skipped without it. What cannot run here is in
 docs/reports/CPU_VERIFICATION_2026-10-26.md."""
 
 from __future__ import annotations
@@ -18,13 +18,13 @@ mx = pytest.importorskip("mlx.core")
 pytest.importorskip("transformers")
 pytest.importorskip("gguf")
 
-from tests.unit.cpu_models import (
+from tests.support.cpu_models import (
     build_dflash2_dir,
     build_qwen35_dir,
     qwen_vocab_gguf,
     session_dir,
 )
-from tests.unit.cpu_serve import (
+from tests.support.cpu_serve import (
     cached_tokens,
     chat,
     install_cpu_bitmask,
@@ -38,7 +38,7 @@ pytestmark = [
     pytest.mark.slow,
     pytest.mark.skipif(
         qwen_vocab_gguf() is None,
-        reason="Qwen vocab GGUF absent: run `python -m tests.unit.cpu_models`",
+        reason="Qwen vocab GGUF absent: run `python -m tests.support.cpu_models`",
     ),
 ]
 

@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 
 def fake_bench(tmp_path, monkeypatch):

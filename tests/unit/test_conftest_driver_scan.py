@@ -5,8 +5,8 @@ import importlib.util
 import sys
 import types
 
+from tests.support.harness_path import harness_path
 from tests.unit import conftest as cf
-from tests.unit.harness_path import harness_path
 
 DRIVER = harness_path() / "fullcmp_run.py"
 

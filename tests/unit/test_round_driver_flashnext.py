@@ -4,97 +4,29 @@ and a random native MTP head, CPU only.
 A greedy row's tokens are the same alone, beside other rows, joining mid-flight, with the MTP head drafting or
 without (spec on == spec off), and the rows really draft; each row's QSA indexer / PLE history / GDN state
 lives in its own caches."""
+# ruff: noqa: F811
 
 import pytest
 
-from tests.unit.driver_layers import layer_for
+from tests.support.driver_layers import layer_for
+from tests.support.shared_round_driver_flashnext import (  # noqa: F401,F811  # noqa: F401,F811
+    CHUNK,
+    PROMPTS,
+    _media_request,
+    cpu,
+    fresh_replay_store,
+    mx,
+    run,
+    run_requests,
+    tiny,
+)
 
-mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm.models.qwen4_exp.language")
 
 from types import SimpleNamespace  # noqa: E402
 
 from yunshu_engine.arch.qwen4 import flashnext  # noqa: E402
 from yunshu_engine.round_driver.driver import Request, RoundDriver  # noqa: E402
-
-PROMPTS = [
-    [1 + (5 * i) % 60 for i in range(18)],
-    [3 + (7 * i) % 58 for i in range(11)],
-    [2 + (3 * i) % 61 for i in range(23)],
-]
-CHUNK = 8
-
-
-@pytest.fixture(scope="module", autouse=True)
-def cpu():
-    previous = mx.default_device()
-    mx.set_default_device(mx.cpu)
-    yield
-    mx.set_default_device(previous)
-
-
-@pytest.fixture(autouse=True)
-def fresh_replay_store():
-    """The tail replay store is process-global: leave nothing of these tiny models behind."""
-    from yunshu_engine.round_driver import replay
-
-    replay.clear()
-    yield
-    replay.clear()
-
-
-def make_tiny():
-    from mlx.utils import tree_flatten
-    from mlx_vlm.speculative.drafters.qwen4_exp_mtp.config import Qwen4ExpMTPConfig
-    from mlx_vlm.speculative.drafters.qwen4_exp_mtp.qwen4_exp_mtp import (
-        Qwen4ExpMTPDraftModel,
-    )
-    from scripts.research.phaseb_verify import native_tiny
-    from scripts.research.qwen4_mtp_probe import tiny_config
-
-    from yunshu_engine.arch.qwen4.mtp import load_native_head
-
-    lm = native_tiny()
-    mx.random.seed(5)
-    ref = Qwen4ExpMTPDraftModel(
-        Qwen4ExpMTPConfig.from_dict({"text_config": tiny_config()})
-    )
-    head = load_native_head(
-        {"text_config": tiny_config()}, dict(tree_flatten(ref.parameters()))
-    )
-    mx.eval(head.parameters())  # float32: CPU gather_mm takes nothing else
-    return lm, head
-
-
-@pytest.fixture(scope="module")
-def tiny():
-    return make_tiny()
-
-
-def run(model, ids_list, *, head=None, join_after=None, max_tokens=10):
-    """Drive the rows to completion; returns each row's tokens (and the driver)."""
-    driver = RoundDriver(
-        SimpleNamespace(language_model=model),
-        layer=layer_for(SimpleNamespace(language_model=model)),
-        drafter=head,
-        plain_verify=head is None,
-        stop_tokens=set(),
-        chunk=CHUNK,
-        max_draft=1,
-    )
-    out = {i: [] for i in range(len(ids_list))}
-    pending = list(enumerate(ids_list))
-    steps = 0
-    while pending or driver.busy():
-        while pending and (join_after is None or steps >= join_after[pending[0][0]]):
-            i, ids = pending.pop(0)
-            driver.add(Request(ids, max_tokens, handle=i))
-        for event in driver.step():
-            if event.token is not None:
-                out[event.handle].append(int(event.token))
-        steps += 1
-        assert steps < 400
-    return out, driver
 
 
 def test_flash_next_is_detected_and_takes_flash_batch(tiny):
@@ -276,7 +208,7 @@ def test_the_not_qwen4_gate_is_gone():
 
 
 def _kinds():
-    from tests.unit.test_driver_plain_rows import _processors
+    from tests.support.shared_driver_plain_rows import _processors
 
     for name, procs in _processors().items():
         for logprobs in (False, True):
@@ -455,38 +387,6 @@ def test_cache_plan_requests_take_the_driver_and_salt_their_own_namespace():
 
 
 # ── media prompts (prompt embeddings + mRoPE positions + a per-row decode offset) ───────────────
-def _media_request(lm, ids, shift=0, handle=0, max_tokens=10):
-    emb = lm.model.embed_tokens(mx.array(ids, dtype=mx.int32))
-    pos = mx.broadcast_to(
-        (mx.arange(len(ids), dtype=mx.int32) + shift)[None], (3, len(ids))
-    )
-    return Request(
-        ids, max_tokens, handle=handle, embeds=emb, position_ids=pos, rope_delta=shift
-    )
-
-
-def run_requests(lm, requests, *, head=None, dflash=None):
-    driver = RoundDriver(
-        SimpleNamespace(language_model=lm),
-        layer=layer_for(SimpleNamespace(language_model=lm)),
-        drafter=head,
-        dflash_drafter=dflash,
-        plain_verify=head is None and dflash is None,
-        stop_tokens=set(),
-        chunk=CHUNK,
-        max_draft=1,
-    )
-    out = {r.handle: [] for r in requests}
-    for r in requests:
-        driver.add(r)
-    for _ in range(400):
-        if not driver.busy():
-            break
-        for e in driver.step():
-            if e.token is not None:
-                out[e.handle].append(int(e.token))
-    assert not driver.busy()
-    return out, driver
 
 
 def test_media_rows_equal_text_rows_at_zero_offset_and_solo_equals_concurrent(tiny):
@@ -817,8 +717,8 @@ def test_flash_prompt_logprobs(tiny):
 def test_forced_runs_use_windows_on_every_flash_layer(
     tiny, monkeypatch, backend, drafting
 ):
-    from tests.unit.test_round_driver_flashnext_dflash import make_dflash
-    from tests.unit.test_round_driver_generic import _ForcedGuide
+    from tests.support.shared_round_driver_flashnext_dflash import make_dflash
+    from tests.support.shared_round_driver_generic import _ForcedGuide
     from yunshu_engine import settings
 
     lm, head = tiny

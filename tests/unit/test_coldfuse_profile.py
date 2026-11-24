@@ -3,7 +3,7 @@
 import importlib.util
 from types import SimpleNamespace
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 PATH = harness_path("coldfuse_profile.py")
 spec = importlib.util.spec_from_file_location("coldfuse_profile", PATH)

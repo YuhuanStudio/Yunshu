@@ -467,7 +467,7 @@ class _DequantRows:
 
 
 # Hooks for the int8 tree-attention kernels. ``None`` means "not installed": an int8 row cache then
-# raises instead of silently falling back to a dequantized copy (the references live in tests/unit/int8_oracles.py).
+# raises instead of silently falling back to a dequantized copy (the references live in tests/support/int8_oracles.py).
 #
 # tile_partials_q8(q_fused, keys, k_scales, values, v_scales, lengths, slots, scale, plan, t_tokens, nc)
 #   -> (po, pm, pl, wstart)
@@ -516,7 +516,7 @@ def tree_attention(
     q8 = k_scales is not None
     v_scales = cache.v_scales if q8 else None
     if q8:
-        require_int8_kernels()  # fails closed: no dequantized fallback (the oracles live in tests/unit/int8_oracles.py)
+        require_int8_kernels()  # fails closed: no dequantized fallback (the oracles live in tests/support/int8_oracles.py)
     if keys.shape[2] % 64:
         pad = [
             (0, 0),

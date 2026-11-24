@@ -14,23 +14,29 @@ import random
 import numpy as np
 import pytest
 
+from tests.support.shared_round_driver_generic import cpu_and_clear_log  # noqa: F401,F811
+
 mx = pytest.importorskip("mlx.core")
 nn = pytest.importorskip("mlx.nn")
 pytest.importorskip("mlx_vlm")
 
-from test_round_driver_generic import (  # noqa: E402
+from tests.support.shared_round_driver_generic import (  # noqa: E402
     _Out,
-    cpu_and_clear_log,  # noqa: F401  (autouse fixture)
     make,
     prompt,
     reference,
     run,
     tokens,
 )
-from test_round_driver_ngram import handle, req  # noqa: E402
-from test_round_driver_window_rollback import WINDOW, SlidingLM  # noqa: E402
-from test_window_rollback_fuzz import Block, Net, _rms, make_cache, pick_cfg  # noqa: E402
-
+from tests.support.shared_round_driver_ngram import handle, req  # noqa: E402
+from tests.support.shared_round_driver_window_rollback import WINDOW, SlidingLM  # noqa: E402
+from tests.support.shared_window_rollback_fuzz import (  # noqa: E402
+    Block,
+    Net,
+    _rms,
+    make_cache,
+    pick_cfg,
+)
 from yunshu_engine.apc_manager import YunshuAPCManager  # noqa: E402
 from yunshu_engine.round_driver import generic  # noqa: E402
 

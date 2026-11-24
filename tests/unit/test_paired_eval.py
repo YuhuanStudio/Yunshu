@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 _p = harness_path("accuracy/paired_eval.py")
 _spec = importlib.util.spec_from_file_location("paired_eval", _p)

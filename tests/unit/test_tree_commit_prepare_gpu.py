@@ -3,10 +3,9 @@
 import mlx.core as mx
 import pytest
 
+from tests.support.shared_round_driver_dflash import restore_probe_lane_mode, target  # noqa: F401
+from tests.support.shared_round_driver_one_forward import _joined
 from yunshu_engine.arch.qwen35 import tree_verify as tv
-
-from .test_round_driver_dflash import restore_probe_lane_mode, target  # noqa: F401
-from .test_round_driver_one_forward import _joined
 
 
 @pytest.mark.parametrize("path", [[0], [0, 1], [0, 2, 5], [0, 1, 3, 6, 7]])

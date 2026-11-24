@@ -9,7 +9,7 @@ import random
 
 import pytest
 
-from tests.unit.test_tool_format import _formats
+from tests.support.shared_tool_format import _formats
 from yunshu_engine.tool_call_streamer import ToolCallStreamer
 
 

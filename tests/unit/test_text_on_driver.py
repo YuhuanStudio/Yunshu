@@ -14,10 +14,10 @@ import pytest
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_lm")
 
-from tests.unit.cpu_models import build_qwen3_dir, qwen_vocab_gguf, session_dir
-from yunshu_engine import model_manager
-from yunshu_engine.model_manager import ModelType
-from yunshu_engine.round_driver import textlm
+from tests.support.cpu_models import build_qwen3_dir, qwen_vocab_gguf, session_dir  # noqa: E402
+from yunshu_engine import model_manager  # noqa: E402
+from yunshu_engine.model_manager import ModelType  # noqa: E402
+from yunshu_engine.round_driver import textlm  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -97,7 +97,7 @@ def test_a_checkpoint_with_extra_params_loads_leniently_and_missing_params_still
         calls.append(strict)
         if strict:
             raise ValueError("Received 4 parameters not in model: layers.0.k_norm")
-        from tests.unit.test_round_driver_textlm import tiny_model
+        from tests.support.shared_round_driver_textlm import tiny_model
 
         return tiny_model(), {}
 
@@ -132,7 +132,7 @@ def test_lora_adapters_in_the_model_directory_stay_on_the_driver(monkeypatch, tm
 
 needs_gguf = pytest.mark.skipif(
     qwen_vocab_gguf() is None,
-    reason="Qwen vocab GGUF absent: run `python -m tests.unit.cpu_models`",
+    reason="Qwen vocab GGUF absent: run `python -m tests.support.cpu_models`",
 )
 
 
@@ -208,7 +208,7 @@ def test_unknown_window_leaves_max_tokens_alone():
 def test_quantize_on_load_quantizes_linears_and_rejects_a_typo():
     import mlx.nn as nn
 
-    from tests.unit.test_round_driver_textlm import tiny_model
+    from tests.support.shared_round_driver_textlm import tiny_model
 
     model = tiny_model()
     assert textlm.quantize_on_load(model, "mxfp4")
@@ -242,7 +242,7 @@ def test_text_runner_builds_the_prefix_cache_for_a_plain_kv_model(
 ):
     """APC engages on a text row: the manager is built (the mlx-lm model's KV layers are restorable) and
     handed to both the runner and the generic-layer driver."""
-    from tests.unit.test_round_driver_textlm import tiny_model
+    from tests.support.shared_round_driver_textlm import tiny_model
     from yunshu_engine.engine import Engine
 
     monkeypatch.setenv("YUNSHU_APC_MEMORY_GB", "1")
@@ -293,7 +293,7 @@ def test_warm_prompts_are_prefilled_through_the_runner(monkeypatch):
 
 def test_text_embedder_pools_the_backbone_hidden_states_not_the_logits(tmp_path):
     """A chat checkpoint still answers /v1/embeddings: hidden-size unit vectors from the unmodified model."""
-    from tests.unit.test_round_driver_textlm import ARGS, tiny_model
+    from tests.support.shared_round_driver_textlm import ARGS, tiny_model
 
     class Tok:
         @staticmethod
@@ -343,7 +343,7 @@ def test_a_vision_checkpoint_quantizes_only_its_language_model_on_load():
 
     import mlx.nn as nn
 
-    from tests.unit.test_round_driver_textlm import tiny_model
+    from tests.support.shared_round_driver_textlm import tiny_model
     from yunshu_engine import settings
     from yunshu_engine.engine import Engine
 
@@ -382,7 +382,7 @@ def test_affine_quantizes_the_language_model_on_load():
 
     import mlx.nn as nn
 
-    from tests.unit.test_round_driver_textlm import tiny_model
+    from tests.support.shared_round_driver_textlm import tiny_model
     from yunshu_engine import settings
     from yunshu_engine.engine import Engine
 

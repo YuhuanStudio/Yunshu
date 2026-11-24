@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 SCRIPT = harness_path("multimodal_apc.py")
 sys.path.insert(0, str(SCRIPT.parent))

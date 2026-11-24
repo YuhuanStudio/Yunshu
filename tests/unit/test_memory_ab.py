@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from tests.unit.harness_path import harness_path, use_harness
+from tests.support.harness_path import harness_path, use_harness
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 

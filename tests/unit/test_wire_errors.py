@@ -16,10 +16,9 @@ import anthropic
 import openai
 import pytest
 
+from tests.support.wire_clients import Clients
+from tests.support.wire_harness import Script, install
 from yunshu_gateway.routers import realtime as rt
-
-from .wire_clients import Clients
-from .wire_harness import Script, install
 
 USER = [{"role": "user", "content": "hi"}]
 BOOM = "scripted engine failure"

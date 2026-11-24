@@ -99,7 +99,7 @@ def test_qwen_capacity_gate_preserves_existing_partial_prefix():
 
 
 def test_split_prefill_namespace_includes_attention_and_alignment(monkeypatch):
-    from tests.unit.split_plans import NO_SPLIT, SPLIT
+    from tests.support.split_plans import NO_SPLIT, SPLIT
     from yunshu_engine.engine import Engine
     from yunshu_engine.kernels import attn_prefill, gdn_prefill
 

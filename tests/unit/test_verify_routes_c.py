@@ -11,12 +11,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
+from tests.support.shared_verify_runner import Resp  # noqa: E402
+from tests.support.wire_harness import Script, install  # noqa: E402
 from yunshu_verify import runner  # noqa: E402
 from yunshu_verify.executors import Ctx  # noqa: E402
 from yunshu_verify.spec import parse_cell  # noqa: E402
-
-from .test_verify_runner import Resp  # noqa: E402
-from .wire_harness import Script, install  # noqa: E402
 
 SPEC = (
     Path(__file__).resolve().parents[2]

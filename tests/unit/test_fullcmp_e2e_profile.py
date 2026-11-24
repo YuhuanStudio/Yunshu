@@ -21,13 +21,13 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = harness_path()
 sys.path.insert(0, str(SCRIPTS))
 sys.path.insert(0, str(ROOT / "scripts" / "dev"))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "support"))
 
 import fullcmp_attribution as fat  # noqa: E402
 import fullcmp_audit as fa  # noqa: E402
@@ -39,9 +39,10 @@ import fullcmp_run as fr  # noqa: E402
 import fullcmp_stub_profile as stub_profile  # noqa: E402
 import fullcmp_stub_server as stub_base  # noqa: E402
 from fullcmp_pin_io import stub_pin_io  # noqa: E402
-from test_fullcmp_e2e_coverage import cell_type_key, profile_type_key  # noqa: E402
 
-STUB_DIR = Path(__file__).resolve().parent
+from tests.support.shared_fullcmp_e2e_coverage import cell_type_key, profile_type_key  # noqa: E402
+
+STUB_DIR = Path(__file__).resolve().parents[1] / "support"
 FAKE_JOB_ID = "2026-110301-01-fullcmp-SMOKE"
 PROFILE_STUB_ENV = {
     "TFB_STUB_SERVER": str(STUB_DIR),

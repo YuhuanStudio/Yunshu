@@ -6,7 +6,7 @@ import os
 
 import numpy as np
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 _PATH = harness_path("ple_io_probe.py")
 _SPEC = importlib.util.spec_from_file_location("ple_io_probe", _PATH)

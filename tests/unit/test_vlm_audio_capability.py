@@ -8,10 +8,9 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.host_paths import unreadable_reason
 from yunshu_engine.engine import Engine
 from yunshu_engine.engine_load import _config_has_audio
-
-from .host_paths import unreadable_reason
 
 MODELS = Path("/Volumes/P5Plus/models")
 

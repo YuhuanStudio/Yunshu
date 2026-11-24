@@ -12,15 +12,15 @@ import httpx
 import openai
 import pytest
 
-from tests.unit.harness_path import use_harness
+from tests.support.harness_path import use_harness
 
 ROOT = Path(__file__).resolve().parents[2]
 use_harness()
 
 import route_checks as rc  # noqa: E402
 
-from .wire_clients import Clients  # noqa: E402
-from .wire_harness import install  # noqa: E402
+from tests.support.wire_clients import Clients  # noqa: E402
+from tests.support.wire_harness import install  # noqa: E402
 
 HARNESS_BUGS = (
     NameError,

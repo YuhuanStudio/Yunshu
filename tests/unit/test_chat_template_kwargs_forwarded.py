@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 @pytest.fixture
 def _engine():
     os.environ["YUNSHU_AUTH_DISABLED"] = "true"
-    from tests.unit.engine_stub import loaded_engine
+    from tests.support.engine_stub import loaded_engine
     from yunshu_gateway.engine import set_engine
 
     engine = loaded_engine("test-model")
@@ -19,7 +19,7 @@ def _engine():
 
 
 def test_chat_forwards_chat_template_kwargs(_engine, monkeypatch):
-    from tests.unit.engine_stub import result
+    from tests.support.engine_stub import result
     from yunshu_gateway.main import create_app
 
     engine, set_engine = _engine

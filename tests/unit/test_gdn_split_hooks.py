@@ -6,7 +6,7 @@ import pytest
 
 pytest.importorskip("mlx_vlm")
 
-from tests.unit.split_plans import SPLIT
+from tests.support.split_plans import SPLIT
 from yunshu_engine import arithmetic_id
 from yunshu_engine.blocks.gdn_window import GDNWindowRecurrence  # noqa: E402
 from yunshu_engine.kernels import gdn_prefill  # noqa: E402

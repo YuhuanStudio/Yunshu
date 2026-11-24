@@ -11,8 +11,8 @@ import json
 
 import pytest
 
-from .wire_clients import Clients, chunks, run
-from .wire_harness import Script, install
+from tests.support.wire_clients import Clients, chunks, run
+from tests.support.wire_harness import Script, install
 
 TOOL_DIALECTS = ["chat", "messages", "responses", "ollama_chat"]
 OA_DIALECTS = ["chat", "messages", "responses"]  # have tool_choice

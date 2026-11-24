@@ -1,6 +1,6 @@
 import importlib.util
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 spec = importlib.util.spec_from_file_location(
     "slice_stats", harness_path("slice_stats.py")

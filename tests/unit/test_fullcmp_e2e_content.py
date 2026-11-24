@@ -22,11 +22,11 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = harness_path()
-UNIT = ROOT / "tests" / "unit"
+UNIT = ROOT / "tests" / "support"
 sys.path.insert(0, str(SCRIPTS))
 sys.path.insert(0, str(ROOT / "scripts" / "dev"))
 sys.path.insert(0, str(UNIT))
@@ -36,7 +36,7 @@ import fullcmp_run as fr  # noqa: E402
 import fullcmp_stub_content as stub  # noqa: E402
 import tfbench as tb  # noqa: E402
 
-from .test_fullcmp_e2e_coverage import cell_type_key  # noqa: E402
+from tests.support.shared_fullcmp_e2e_coverage import cell_type_key  # noqa: E402
 
 CHAIN_ENGINES = ("yunshu", "tf-1.2.1")
 FAMILY_SWEEPS = ("kind", "thinking", "image")

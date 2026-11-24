@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.test_route_coverage import enumerate_routes
+from tests.support.routes import enumerate_routes
 
 API_MD = Path(__file__).resolve().parents[2] / "docs" / "API.md"
 _METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE", "WS")

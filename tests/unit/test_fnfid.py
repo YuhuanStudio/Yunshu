@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 base = harness_path()
 sys.path.insert(0, str(base))
@@ -70,7 +70,7 @@ def test_reference_attention_matches_a_numpy_reference():
     if not (mx.metal.is_available() and qsp.ready()):
         pytest.skip("needs an M5-class GPU")
     sys.path.insert(0, str(Path(__file__).parent))
-    import test_qsa_sparse_prefill as k
+    from tests.support import shared_qsa_sparse_prefill as k
 
     scale = k.D**-0.5
     q, kk, v, blocks, ends = k.make(rows=70, keys=1500, seed=5)

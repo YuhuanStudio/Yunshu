@@ -24,7 +24,7 @@ step loop does not produce tokens.
 
 import pytest
 from fastapi.testclient import TestClient
-from tests.unit.engine_stub import loaded_engine, unloaded_engine
+from tests.support.engine_stub import loaded_engine, unloaded_engine
 
 from yunshu_gateway import engine as engine_mod
 from yunshu_gateway.main import create_app

@@ -4,7 +4,7 @@ import os
 
 from fastapi.testclient import TestClient
 
-from tests.unit.engine_stub import loaded_engine
+from tests.support.engine_stub import loaded_engine
 from yunshu_gateway.engine import set_engine
 
 

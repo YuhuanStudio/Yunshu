@@ -10,16 +10,16 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from tests.unit.driver_layers import layer_for
+from tests.support.driver_layers import layer_for
+from tests.support.shared_round_driver import (  # noqa: F401,F811
+    one_atom_prefill_segments,
+    restore_probe_lane_mode,
+    tiny,
+)
 
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm")
 
-from tests.unit.test_round_driver import (  # noqa: E402
-    one_atom_prefill_segments,  # noqa: F401  (autouse: pins prefill as in test_round_driver)
-    restore_probe_lane_mode,  # noqa: F401  (autouse)
-    tiny,  # noqa: F401
-)
 from yunshu_engine.batch_runner import RowParams  # noqa: E402
 from yunshu_engine.constrained_spec import ConstraintGuide  # noqa: E402
 from yunshu_engine.round_driver.driver import Request, RoundDriver  # noqa: E402

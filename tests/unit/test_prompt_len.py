@@ -8,9 +8,8 @@ import pytest
 from scripts.research import conc_probe
 from scripts.research import prompt_len as pl
 
-from tests.unit.harness_path import harness_path
-
-from .host_paths import unreadable_reason
+from tests.support.harness_path import harness_path
+from tests.support.host_paths import unreadable_reason
 
 SMALL = Path("/Volumes/P5Plus/models/Qwen3.5-0.8B-MLX-bf16")
 _SMALL_REASON = unreadable_reason(SMALL)

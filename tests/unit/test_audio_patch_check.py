@@ -1,6 +1,6 @@
 """scripts/research/audio_patch_check.py helpers (CPU)."""
 
-from tests.unit.harness_path import use_harness
+from tests.support.harness_path import use_harness
 
 use_harness()
 import audio_patch_check as apc  # noqa: E402

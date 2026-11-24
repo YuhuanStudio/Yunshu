@@ -4,7 +4,7 @@ import importlib.util
 import sys
 from types import SimpleNamespace
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 R = harness_path()
 

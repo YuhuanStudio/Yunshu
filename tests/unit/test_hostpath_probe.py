@@ -3,7 +3,7 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-from tests.unit.harness_path import harness_path, use_harness
+from tests.support.harness_path import harness_path, use_harness
 
 use_harness()
 import hostpath_probe as hp  # noqa: E402

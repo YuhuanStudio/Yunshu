@@ -1,7 +1,7 @@
 import json
 from types import SimpleNamespace
 
-from tests.unit.harness_path import use_harness
+from tests.support.harness_path import use_harness
 from yunshu_gateway.serve_log import ServeLog
 
 

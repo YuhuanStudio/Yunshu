@@ -8,7 +8,7 @@ import subprocess
 
 import pytest
 
-from tests.unit.test_patchset_installs import _keep_process_patches  # noqa: F401
+from tests.support.shared_patchset_installs import _keep_process_patches  # noqa: F401
 from yunshu_engine.kernels import install_registry as reg
 from yunshu_engine.kernels.patching import PatchSet
 

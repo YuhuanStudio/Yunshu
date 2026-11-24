@@ -6,7 +6,7 @@ import pytest
 mx = pytest.importorskip("mlx.core")
 gd = pytest.importorskip("mlx_vlm.models.qwen3_5.gated_delta")
 
-from tests.unit.split_plans import NO_SPLIT
+from tests.support.split_plans import NO_SPLIT
 from yunshu_engine import arithmetic_id
 from yunshu_engine.blocks.gdn_window import GDNWindowRecurrence  # noqa: E402
 from yunshu_engine.kernels import gdn_prefill  # noqa: E402
@@ -124,7 +124,9 @@ def test_singleton_prompt_keeps_prefill_forward_and_convolution(monkeypatch):
     monkeypatch.setattr(
         Qwen3_5GatedDeltaNet, "_causal_conv1d_decode", lambda *args: "decode-conv"
     )
-    lm = SimpleNamespace(_supports_batch_invariant_decode=lambda: True, named_modules=lambda: [])
+    lm = SimpleNamespace(
+        _supports_batch_invariant_decode=lambda: True, named_modules=lambda: []
+    )
     from yunshu_engine.arch.qwen35.hooks import Qwen35Hooks
 
     assert Qwen35Hooks().install_split_prefill(lm) == "split64-v1"

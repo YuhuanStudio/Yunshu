@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 _PATH = harness_path() / "nax_raw_check.py"
 _spec = importlib.util.spec_from_file_location("nax_raw_check", _PATH)

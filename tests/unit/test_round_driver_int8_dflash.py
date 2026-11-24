@@ -7,12 +7,11 @@ define the contract the kernels must reproduce bit for bit.
 
 import pytest
 
-from tests.unit.driver_layers import layer_for
-
-from .test_round_driver_dflash import _draft, target  # noqa: F401  (fixtures)
+from tests.support.driver_layers import layer_for
+from tests.support.shared_round_driver_dflash import _draft, target  # noqa: F401  (fixtures)
 
 mx = pytest.importorskip("mlx.core")
-from . import int8_oracles as oracles  # noqa: E402
+from tests.support import int8_oracles as oracles  # noqa: E402
 
 pytestmark = pytest.mark.usefixtures("family_providers")
 

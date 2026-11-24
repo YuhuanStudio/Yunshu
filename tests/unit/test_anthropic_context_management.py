@@ -4,13 +4,12 @@ import json
 
 import pytest
 
+from tests.support.shared_anthropic_version_2026 import server  # noqa: F401
 from yunshu_gateway.anthropic_context_edit import (
     CLEARED_PLACEHOLDER,
     ContextEditError,
     apply_edits,
 )
-
-from .test_anthropic_version_2026 import server  # noqa: F401
 
 
 def _turn(i, think=False):
@@ -106,7 +105,7 @@ def test_endpoint_applies_edits_and_reports(server):  # noqa: F811
 
 
 def test_endpoint_stream_reports_in_message_delta(server):  # noqa: F811
-    from tests.unit.engine_stub import chunk
+    from tests.support.engine_stub import chunk
     from yunshu_gateway.engine import get_engine
 
     async def _stream(*args, **kwargs):
@@ -220,7 +219,7 @@ def test_compaction_pause_returns_only_the_block(server, summarizer):  # noqa: F
 
 
 def test_compaction_stream_shifts_block_indexes(server, summarizer):  # noqa: F811
-    from tests.unit.engine_stub import chunk
+    from tests.support.engine_stub import chunk
     from yunshu_gateway.engine import get_engine
 
     async def _stream(*args, **kwargs):

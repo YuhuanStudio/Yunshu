@@ -399,7 +399,7 @@ Upgrading an SDK is the trigger: a new endpoint fails the test until someone dec
 ## Wire contract
 
 `tests/unit/test_wire_*.py` drive the routers with the official `openai` and `anthropic` SDKs (Ollama over raw NDJSON, since the
-`ollama` SDK is not a dependency) against a **scripted engine (mock)**; `m3sweep` runs the same client adapters (`tests/unit/wire_clients.py`) against a real server (`wire` job), so one generation can be compared across dialects, stream against not.
+`ollama` SDK is not a dependency) against a **scripted engine (mock)**; `m3sweep` runs the same client adapters (`tests/support/wire_clients.py`) against a real server (`wire` job), so one generation can be compared across dialects, stream against not.
 
 | Guarantee | Where it is checked |
 |---|---|

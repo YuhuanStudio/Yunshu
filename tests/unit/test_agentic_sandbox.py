@@ -4,7 +4,7 @@ import importlib.util
 import json
 import sys
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 _p = harness_path("agentic/agents.py")
 _spec = importlib.util.spec_from_file_location("agentic_agents_srt", _p)

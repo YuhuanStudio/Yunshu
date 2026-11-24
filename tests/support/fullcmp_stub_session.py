@@ -1,6 +1,6 @@
 """Session stub for the fullcmp e2e cell types (conc, follow-up, idle follow-up, restart).
 
-Extends tests/unit/fullcmp_stub_server.py by composition: the base module supplies the engine
+Extends tests/support/fullcmp_stub_server.py by composition: the base module supplies the engine
 load lines, the request/round log lines, the token maths and the GET routes; this module adds
   * a prefix cache that persists under the server's HOME (a relaunched stub on the same HOME serves
     prefix hits, so cached_tokens > 0 after a restart; a wiped HOME gives 0);
@@ -37,7 +37,7 @@ CACHE_FILE = "prefix-cache.json"
 # Usage shape each engine's final usage object carries (what tfbench's cached_tokens() reads):
 #   details      usage.prompt_tokens_details.cached_tokens = count
 #   unavailable  no cache count at all (tfbench records cached=None plus the reason)
-# The table is tests/unit/fullcmp_usage_shapes.json, so a GPU smoke's usage_sample can update it
+# The table is tests/support/fullcmp_usage_shapes.json, so a GPU smoke's usage_sample can update it
 # (keys starting with "_" are notes). tf-1.2.1 is listed as details: tfbench reads that shape for
 # every TensorFold build; not verified on the wire.
 USAGE_SHAPES_PATH = UNIT_DIR / "fullcmp_usage_shapes.json"

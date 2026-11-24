@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.harness_path import use_harness
+from tests.support.harness_path import use_harness
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]

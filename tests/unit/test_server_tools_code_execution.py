@@ -12,7 +12,8 @@ from anthropic.types.beta import BetaMessage
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
+from tests.support.server_tools_helpers import ScriptedInner
 from yunshu_gateway import files_store
 from yunshu_gateway.routers import anthropic
 from yunshu_gateway.routers import files as files_router
@@ -22,8 +23,6 @@ from yunshu_gateway.sandbox.executor import CodeExecutor
 from yunshu_gateway.sandbox.result import ExecResult
 from yunshu_gateway.sandbox.srt import SrtInfo, find_srt
 from yunshu_gateway.server_tools.anthropic_loop import normalize_history
-
-from .server_tools_helpers import ScriptedInner
 
 CE = {"type": "code_execution_20250825", "name": "code_execution"}
 _DEV = Path(

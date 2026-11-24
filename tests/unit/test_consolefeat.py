@@ -8,7 +8,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 from yunshu_gateway.routers import yunshu
 
 

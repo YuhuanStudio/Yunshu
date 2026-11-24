@@ -2,7 +2,7 @@
 
 import importlib.util
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 _PATH = harness_path() / "followup_pilot.py"
 _spec = importlib.util.spec_from_file_location("followup_pilot", _PATH)

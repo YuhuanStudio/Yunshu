@@ -8,7 +8,7 @@ import json
 import sys
 from pathlib import Path
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 ROOT = Path(__file__).resolve().parents[2]
 _SPEC = importlib.util.spec_from_file_location(

@@ -11,7 +11,7 @@ import asyncio
 import json
 from unittest.mock import patch
 
-from tests.unit.engine_stub import result
+from tests.support.engine_stub import result
 from yunshu_engine.engine import Engine
 from yunshu_gateway.routers.chat import (
     ChatCompletionRequest,

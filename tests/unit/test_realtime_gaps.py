@@ -6,28 +6,16 @@ from __future__ import annotations
 import asyncio
 import base64
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import numpy as np
 import pytest
 
+from tests.support.shared_realtime_gaps import _session  # noqa: F401,F811
 from yunshu_engine import settings
 from yunshu_gateway import realtime_ga
 from yunshu_gateway.realtime_dsp import NoiseReducer, supported
 from yunshu_gateway.routers import realtime as rt
-
-
-def _session(dialect="ga"):
-    ws = MagicMock()
-    sent: list[dict] = []
-
-    async def send_json(ev):
-        sent.append(ev)
-
-    ws.send_json = AsyncMock(side_effect=send_json)
-    s = rt.RealtimeSession(ws, dialect=dialect)
-    s._resolve_engine = lambda: None  # type: ignore[method-assign]
-    return s, sent
 
 
 def _types(sent):

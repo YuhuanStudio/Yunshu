@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.unit.harness_path import use_harness
+from tests.support.harness_path import use_harness
 
 mx = pytest.importorskip("mlx.core")
 

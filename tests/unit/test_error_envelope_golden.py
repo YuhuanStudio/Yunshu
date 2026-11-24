@@ -13,9 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.wire_harness import Script, ScriptedEngine, install
 from yunshu_engine.memory_admission import MemoryAdmissionError, PromptTooLongError
-
-from .wire_harness import Script, ScriptedEngine, install
 
 GOLDEN = Path(__file__).parent.parent / "fixtures" / "error_envelope_golden.json"
 _NORM = [

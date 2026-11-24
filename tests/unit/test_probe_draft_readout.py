@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.harness_path import use_harness
+from tests.support.harness_path import use_harness
 
 use_harness()
 import probe_draft_readout as probe  # noqa: E402

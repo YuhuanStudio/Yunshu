@@ -2,7 +2,7 @@ import importlib.util
 
 import pytest
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 spec = importlib.util.spec_from_file_location(
     "compressed_probe",

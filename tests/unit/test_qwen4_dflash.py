@@ -3,7 +3,7 @@
 import mlx.core as mx
 import pytest
 
-from tests.unit.test_qwen4_mtp import tiny_config
+from tests.support.shared_qwen4_mtp import tiny_config
 
 
 @pytest.fixture

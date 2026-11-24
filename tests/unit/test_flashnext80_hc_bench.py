@@ -1,6 +1,6 @@
 import pytest
 
-from tests.unit.harness_path import use_harness
+from tests.support.harness_path import use_harness
 
 use_harness()
 import flashnext80_hc_bench as hb  # noqa: E402

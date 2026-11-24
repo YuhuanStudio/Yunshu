@@ -21,7 +21,7 @@ import pytest
 
 mx = pytest.importorskip("mlx.core")
 
-from tests.unit.test_apc_manager import _coordinator  # noqa: E402
+from tests.support.shared_apc_manager import _coordinator  # noqa: E402
 from yunshu_engine.apc_manager import YunshuAPCManager  # noqa: E402
 
 IM_START, ASSISTANT, USER, IM_END, THINK, END_THINK = 900, 901, 902, 903, 904, 905

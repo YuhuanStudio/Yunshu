@@ -11,7 +11,7 @@ import json
 
 import pytest
 
-from .wire_harness import Script, install
+from tests.support.wire_harness import Script, install
 
 MSG = [{"role": "user", "content": "hi"}]
 GEMINI = {"contents": [{"role": "user", "parts": [{"text": "hi"}]}]}

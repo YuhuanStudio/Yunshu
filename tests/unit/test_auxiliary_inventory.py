@@ -5,7 +5,7 @@ import importlib.util
 import json
 from pathlib import Path
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 SCRIPT = harness_path("agentic/characterize_auxiliary.py")
 spec = importlib.util.spec_from_file_location("auxiliary_inventory", SCRIPT)

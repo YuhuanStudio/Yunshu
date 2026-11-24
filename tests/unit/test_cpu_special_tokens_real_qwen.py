@@ -2,7 +2,7 @@
 through Yunshu's real render paths (Engine._format_prompt)
 with the repo's qwen38 chat template.
 
-Skipped when the vocabulary is absent: ``python -m tests.unit.cpu_models`` fetches it
+Skipped when the vocabulary is absent: ``python -m tests.support.cpu_models`` fetches it
 (5.9 MB, Apache-2.0 Qwen vocabulary; too large to commit)."""
 
 from __future__ import annotations
@@ -14,15 +14,15 @@ import pytest
 pytest.importorskip("transformers")
 pytest.importorskip("gguf")
 
-from tests.unit.cpu_models import build_tokenizer, qwen_vocab_gguf, session_dir
-from tests.unit.test_control_token_injection import _vlm
+from tests.support.cpu_models import build_tokenizer, qwen_vocab_gguf, session_dir
+from tests.support.shared_control_token_injection import _vlm
 from yunshu_engine import special_tokens
 
 pytestmark = [
     pytest.mark.slow,
     pytest.mark.skipif(
         qwen_vocab_gguf() is None,
-        reason="Qwen vocab GGUF absent: run `python -m tests.unit.cpu_models`",
+        reason="Qwen vocab GGUF absent: run `python -m tests.support.cpu_models`",
     ),
 ]
 

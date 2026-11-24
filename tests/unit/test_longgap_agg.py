@@ -1,7 +1,7 @@
 import importlib.util
 import json
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 SPEC = importlib.util.spec_from_file_location(
     "longgap_agg", harness_path() / "longgap_agg.py"

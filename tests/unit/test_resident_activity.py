@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 from yunshu_gateway.resident_activity import ResidentActivityMiddleware, atomic_json
 
 

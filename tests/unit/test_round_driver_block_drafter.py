@@ -10,48 +10,28 @@ positions never do, and solo == concurrent.
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 
-mx = pytest.importorskip("mlx.core")
+from tests.support.shared_round_driver_block_drafter import Handle, TapLM, _driver, _req  # noqa: F401,F811
+from tests.support.shared_round_driver_generic import (  # noqa: F401,F811
+    TinyLM,
+    cpu_and_clear_log,
+    prompt_kwargs,
+)
+
 pytest.importorskip("mlx_vlm")
 
-from test_round_driver_generic import (  # noqa: E402
-    TinyLM,
+from tests.support.shared_round_driver_generic import (  # noqa: E402
     _Out,
-    cpu_and_clear_log,  # noqa: F401  (autouse fixture)
     make,
     prompt,
-    prompt_kwargs,
     reference,
     run,
     tokens,
 )
-
-from yunshu_engine.round_driver import driver as drv  # noqa: E402
 from yunshu_engine.round_driver.ngram import NgramDrafter  # noqa: E402
 
 TAPS = (0, 1)
-
-
-class TapLM(TinyLM):
-    """TinyLM with the upstream ``capture_layer_ids`` call: block outputs of those layers, before the norm."""
-
-    def __call__(self, inputs, inputs_embeds=None, cache=None, **kwargs):
-        ids = kwargs.pop("capture_layer_ids", None)
-        x = self.embed(inputs) if inputs_embeds is None else inputs_embeds
-        seen = {}
-        for i, (block, c) in enumerate(zip(self.blocks, cache, strict=True)):
-            x = block(x, c)
-            seen[i] = x
-        x = mx.fast.rms_norm(x, None, 1e-6)
-        if kwargs.get("logits_to_keep") is not None:
-            x = x[:, -kwargs["logits_to_keep"] :]
-        out = _Out(self.embed.as_linear(x))
-        if ids:
-            out.hidden_states = [seen[i] for i in ids]
-        return out
 
 
 class Oracle(NgramDrafter):
@@ -87,31 +67,6 @@ class Oracle(NgramDrafter):
         if self.calls % 3 == 0 and len(out) > 1:
             out[1] = (out[1] + 1) % 64
         return out
-
-
-class Handle:
-    def __init__(self):
-        self.stats = SimpleNamespace(
-            spec_drafted=0, spec_accepted=0, spec_rounds=0, spec_mode=None
-        )
-
-
-def _req(lm, ids, n, h):
-    return drv.Request(
-        ids,
-        n,
-        handle=h,
-        prompt_kwargs=prompt_kwargs(lm, ids),
-        draft=False,
-        ngram=True,
-    )
-
-
-def _driver(lm, drafters):
-    d = make(lm)
-    it = iter(drafters)
-    d.row_drafters = SimpleNamespace(make=lambda: next(it))
-    return d
 
 
 def test_prompt_tail_and_kept_positions_reach_the_drafter():

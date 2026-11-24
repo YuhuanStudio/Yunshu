@@ -3,7 +3,7 @@
 import importlib.util
 from types import SimpleNamespace
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 
 def load_profile():

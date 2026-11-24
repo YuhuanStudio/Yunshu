@@ -4,7 +4,7 @@ import importlib.util
 
 import pytest
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 mx = pytest.importorskip("mlx.core")
 from mlx_vlm.apc_adapters import clone_cache_entry  # noqa: E402

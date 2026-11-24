@@ -1,4 +1,4 @@
-from tests.unit.harness_path import use_harness
+from tests.support.harness_path import use_harness
 
 use_harness()
 import load_peak_trace as lp  # noqa: E402

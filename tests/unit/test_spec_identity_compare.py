@@ -1,6 +1,6 @@
 import importlib.util
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 s = importlib.util.spec_from_file_location(
     "c", harness_path("spec_identity_compare.py")

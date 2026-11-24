@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.harness_path import use_harness
+from tests.support.harness_path import use_harness
 
 ROOT = Path(__file__).resolve().parents[2]
 use_harness()
@@ -22,6 +22,8 @@ import fullcmp_audit as fa  # noqa: E402
 import fullcmp_engaged as fe  # noqa: E402
 import fullcmp_manifest as fm  # noqa: E402
 
+from tests.support.shared_fullcmp_audit import _fake_run, _qcell, quiet_record  # noqa: E402, F401, F811
+
 PY = "/tree/.venv/bin/python"
 MODEL = "Qwen3.8-27B"
 ENG = ("yunshu", "mlx-serve-26.11.1")
@@ -29,30 +31,6 @@ PROMPTS = ("p0", "p1")
 REPS = 3
 W = "a" * 64
 B = "b" * 64
-
-
-def quiet_record(total=0.5, holders=(), limit=150.0, single=20.0):
-    """A quiet_pre / quiet_post snapshot as fullcmp_quiet.check() records it (`limit` = total)."""
-    hs = [dict(h) for h in holders]
-    violators = [
-        h
-        for h in hs
-        if h["pct"] >= single
-        and h["name"] not in ("WindowServer", "kernel_task", "mds_stores")
-    ]
-    return {
-        "ok": total < limit and not violators,
-        "max_single_pct": single,
-        "max_total_pct": limit,
-        "total_foreign_pct": total,
-        "holders": hs,
-        "violators": violators,
-        "top": [],
-        "load_avg": {"start": 2.0, "end": 2.0, "mean": 2.0},
-        "window_s": 10.0,
-        "samples": 11,
-        "at": 1.0,
-    }
 
 
 def _sha(s: str) -> str:
@@ -1062,7 +1040,7 @@ def _yunshu_head(**kw):
 
 def test_stub_digest_is_exempt_only_for_a_registered_stub_engine():
     """A registered stub run's digest is the test interpreter's, so only its format is checked."""
-    stub_cmd = [PY, "/x/tests/unit/fullcmp_stub_server.py", "--engine", "yunshu"]
+    stub_cmd = [PY, "/x/tests/support/fullcmp_stub_server.py", "--engine", "yunshu"]
     run = _pinned_yunshu_run(_yunshu_head(cmd=stub_cmd), stub_engines=["yunshu"])
     assert fa.check_pinned_versions(run).violations == []
     bad_format = _pinned_yunshu_run(
@@ -1085,7 +1063,7 @@ def test_real_engine_digest_mismatch_still_fails_even_with_a_stub_flag():
             for v in fa.check_pinned_versions(run).violations
         ), stub_engines
     # the stub argv does not rescue an unlisted engine either: only a registered stub is exempt
-    stub_cmd = [PY, "/x/tests/unit/fullcmp_stub_server.py"]
+    stub_cmd = [PY, "/x/tests/support/fullcmp_stub_server.py"]
     run = _pinned_yunshu_run(_yunshu_head(cmd=stub_cmd), stub_engines=[])
     assert any(
         "not the pinned python" in v for v in fa.check_pinned_versions(run).violations
@@ -1329,15 +1307,6 @@ def test_conc_cell_is_read_from_disk_and_counts_its_requests(tmp_path):
 # ---------------------------------------------------------------------------
 # quiet_machine (guard 14) and round_time_outlier (guard 15): direct, on fake Run objects
 # ---------------------------------------------------------------------------
-
-
-def _fake_run(files):
-    return fa.Run(manifest={}, files=files, missing=[], extra=[], parse_errors=[])
-
-
-def _qcell(cell, rep, pre, post, rows=()):
-    head = {"part": "session", "quiet_pre": pre, "quiet_post": post}
-    return fa.CellFile({"cell": cell}, rep, Path("x"), head, list(rows))
 
 
 def test_quiet_machine_passes_when_both_snapshots_are_below_limit():

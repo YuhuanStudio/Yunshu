@@ -13,6 +13,7 @@ from anthropic.types.beta import BetaMessage
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.server_tools_helpers import ScriptedInner
 from yunshu_gateway import files_store
 from yunshu_gateway.routers import anthropic
 from yunshu_gateway.routers import files as files_router
@@ -25,8 +26,6 @@ from yunshu_gateway.server_tools.anthropic_loop import (
     drop_programmatic_calls,
     normalize_history,
 )
-
-from .server_tools_helpers import ScriptedInner
 
 V = {
     "0522": {"type": "code_execution_20250522", "name": "code_execution"},

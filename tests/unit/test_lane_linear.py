@@ -3,13 +3,13 @@ on how many rows share the call, including calls cut into 128-row pieces."""
 
 import pytest
 
-from tests.unit.arming_util import arm  # noqa: E402
+from tests.support.arming_util import arm  # noqa: E402
 from yunshu_engine.kernels import arming  # noqa: E402
 
 mx = pytest.importorskip("mlx.core")
 nn = pytest.importorskip("mlx.nn")
 
-from tests.unit.split_plans import NO_SPLIT
+from tests.support.split_plans import NO_SPLIT
 from yunshu_engine import arithmetic_id
 from yunshu_engine.blocks import linear as lane_linear  # noqa: E402
 from yunshu_engine.kernels.tensorfold.lane_qmm import ready  # noqa: E402

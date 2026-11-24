@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.support.shared_api_keys import H, make_app
 from yunshu_gateway.routers import ollama
 from yunshu_gateway.security import key_store
 from yunshu_gateway.security.principal import (
@@ -15,8 +16,6 @@ from yunshu_gateway.security.principal import (
     INTERNAL_SECRET,
     Principal,
 )
-
-from .test_api_keys import H, make_app
 
 
 @pytest.fixture(name="store")

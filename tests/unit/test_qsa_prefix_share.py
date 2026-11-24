@@ -4,7 +4,7 @@ import pytest
 
 mx = pytest.importorskip("mlx.core")
 
-from tests.unit.test_round_driver_flashnext import make_tiny  # noqa: E402
+from tests.support.shared_round_driver_flashnext import make_tiny  # noqa: E402
 
 
 def _snap(cache):

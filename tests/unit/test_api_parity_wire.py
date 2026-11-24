@@ -15,8 +15,9 @@ from pathlib import Path
 
 import pytest
 
-from .wire_clients import Clients, run
-from .wire_harness import Script, install
+from tests.support.shared_api_parity_wire import CHECKS  # noqa: F401,F811
+from tests.support.wire_clients import Clients, run
+from tests.support.wire_harness import Script, install
 
 MATRIX = json.loads(
     (
@@ -1019,7 +1020,6 @@ def _overflow(mp, cell):
     return None if "context window" in r.text else f"body {r.text[:100]}"
 
 
-CHECKS: dict[str, dict[str, object]] = {}
 for _n, _cols in PROBES.items():
     CHECKS[_n] = {}
     for col in _cols:

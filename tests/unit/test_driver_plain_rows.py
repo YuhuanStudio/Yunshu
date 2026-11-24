@@ -9,14 +9,13 @@ import pytest
 pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_lm")
 
-from mlx_lm.sample_utils import make_logits_processors  # noqa: E402
 
+from tests.support.shared_driver_plain_rows import _processors  # noqa: F401,F811
 from yunshu_engine import batch_runner as vbr  # noqa: E402
 from yunshu_engine import constrained_spec as cs  # noqa: E402
 from yunshu_engine import tool_call_grammar as tcg  # noqa: E402
 from yunshu_engine.reasoning_gate import ThinkGatedGuide  # noqa: E402
 from yunshu_engine.round_driver.driver import RoundDriver  # noqa: E402
-from yunshu_engine.text_logit_processors import GeneratedTokenPenalty  # noqa: E402
 
 
 def _make(cls, **attrs):
@@ -24,30 +23,6 @@ def _make(cls, **attrs):
     for k, v in attrs.items():
         setattr(obj, k, v)
     return obj
-
-
-def _processors():
-    mask = vbr.TokenMaskProcessor
-    return {
-        "none": [],
-        "custom": [vbr.CustomLogitsProcessor(lambda tokens, logits: logits)],
-        "static_ban": [mask(suppress=[1], eos_ids=[2])],
-        "ignore_eos": [mask(eos_ids=[2], ignore_eos=True)],
-        "logit_bias": [vbr.LogitBiasProcessor({3: 1.0})],
-        "ban+bias": [mask(suppress=[1]), vbr.LogitBiasProcessor({3: 1.0})],
-        "presence_penalty": [GeneratedTokenPenalty(0.0, 1.5)],
-        "penalty+ban": [mask(suppress=[1]), GeneratedTokenPenalty(0.5, 0.5)],
-        "penalty+bias": [vbr.LogitBiasProcessor({3: 1.0}), GeneratedTokenPenalty(0, 1)],
-        "min_tokens": [mask(eos_ids=[2], min_tokens=5)],
-        "top_n_sigma": [mask(top_n_sigma=1.0)],
-        "repetition_penalty": make_logits_processors(
-            repetition_context_size=20, repetition_penalty=1.1
-        ),
-        "bias+repetition": [
-            vbr.LogitBiasProcessor({3: 1.0}),
-            *make_logits_processors(repetition_context_size=20, repetition_penalty=1.1),
-        ],
-    }
 
 
 def _guides():

@@ -14,9 +14,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
+from tests.support.wire_harness import Script, install  # noqa: E402
 from yunshu_verify.spec import load_cells  # noqa: E402
-
-from .wire_harness import Script, install  # noqa: E402
 
 CELL = next(c for c in load_cells() if c.id == "console_backend_gaps_routes")
 CHAT_STEP = CELL.params["step"][0]

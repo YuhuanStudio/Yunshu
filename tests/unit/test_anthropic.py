@@ -610,7 +610,7 @@ class TestAnthropicStreamingEvents:
 def _setup_engine():
     """Set up a mock engine for endpoint tests."""
     os.environ["YUNSHU_AUTH_DISABLED"] = "true"
-    from tests.unit.engine_stub import loaded_engine
+    from tests.support.engine_stub import loaded_engine
     from yunshu_gateway.engine import set_engine
 
     engine = loaded_engine("claude-3")
@@ -709,7 +709,7 @@ class TestAnthropicEndpoint:
         it, so generation never saw any system prompt. The old inline-reimpl test
         missed it; this drives the real endpoint and captures what the engine got.
         """
-        from tests.unit.engine_stub import result
+        from tests.support.engine_stub import result
 
         captured = {}
 
@@ -1055,7 +1055,7 @@ class TestAnthropicStreamingStopSequence:
     def test_stream_reports_stop_sequence_and_completes(self, _setup_engine):
         """A user stop sequence that the engine already trimmed must still surface as
         stop_reason=stop_sequence, and the stream must run to message_stop."""
-        from tests.unit.engine_stub import chunk
+        from tests.support.engine_stub import chunk
 
         engine = _setup_engine
 

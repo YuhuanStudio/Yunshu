@@ -1,6 +1,6 @@
 import importlib.util
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 _P = harness_path("modm_native_engaged.py")
 _spec = importlib.util.spec_from_file_location("modm_native_engaged", _P)

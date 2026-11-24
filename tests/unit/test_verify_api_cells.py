@@ -18,13 +18,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
+from tests.support.wire_harness import Script, install  # noqa: E402
 from yunshu_verify import coverage as cov  # noqa: E402
 from yunshu_verify import manifest, runner  # noqa: E402
 from yunshu_verify.executors import Ctx  # noqa: E402
 from yunshu_verify.items import glob_to_regex  # noqa: E402
 from yunshu_verify.spec import load_cells  # noqa: E402
-
-from .wire_harness import Script, install  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 MATRIX = json.loads((ROOT / "python/yunshu_gateway/api_matrix.json").read_text())
@@ -78,7 +77,7 @@ def test_the_wire_exclusions_are_what_covers_the_legacy_apicells():
 
 
 def _wire_checks():
-    from .test_api_parity_wire import CHECKS
+    from tests.support.shared_api_parity_wire import CHECKS
 
     return CHECKS
 

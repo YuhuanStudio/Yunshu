@@ -2,7 +2,7 @@
 
 import importlib.util
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 _PATH = harness_path("ple_read_bench.py")
 _SPEC = importlib.util.spec_from_file_location("ple_read_bench", _PATH)

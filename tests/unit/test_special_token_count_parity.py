@@ -14,8 +14,7 @@ pytest.importorskip("tokenizers")
 pytest.importorskip("transformers")
 
 sys.path.insert(0, str(Path(__file__).parent))
-from test_control_token_injection import MSGS, _tok, _vlm  # noqa: E402
-
+from tests.support.shared_control_token_injection import MSGS, _tok, _vlm  # noqa: E402
 from yunshu_engine.arch.qwen35.mlxvlm_mtp import MLXVLMMtp  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2] / "python"

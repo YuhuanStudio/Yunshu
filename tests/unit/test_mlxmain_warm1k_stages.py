@@ -4,7 +4,7 @@ import importlib.util
 
 import pytest
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 _PATH = harness_path("mlxmain_warm1k_stages.py")
 _spec = importlib.util.spec_from_file_location("mlxmain_warm1k_stages", _PATH)

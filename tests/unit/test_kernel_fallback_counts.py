@@ -10,7 +10,7 @@ import mlx.core as mx
 import mlx.nn as nn
 import pytest
 
-from tests.unit.arming_util import arm  # noqa: E402
+from tests.support.arming_util import arm  # noqa: E402
 from yunshu_engine import fallbacks
 
 # the stock QuantizedLinear call as the process imports it: verify / batch-invariant wrappers that other

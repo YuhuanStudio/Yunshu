@@ -11,13 +11,13 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
-from yunshu_gateway.security import key_store as api_keys
 from yunshu_gateway.auth_guard import check_permission
 from yunshu_gateway.middleware.auth import AuthMiddleware
 from yunshu_gateway.middleware.live_cors import LiveCORSMiddleware
 from yunshu_gateway.routers import ollama
+from yunshu_gateway.security import key_store as api_keys
 
-from .test_api_keys import H
+from tests.support.shared_api_keys import H
 
 BODY = {"model": "m", "stream": False, "messages": [{"role": "user", "content": "hi"}]}
 

@@ -7,7 +7,7 @@ import importlib.util
 import numpy as np
 import pytest
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 _PATH = harness_path() / "moe_rows_check.py"
 _spec = importlib.util.spec_from_file_location("moe_rows_check", _PATH)

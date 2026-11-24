@@ -4,17 +4,14 @@ from __future__ import annotations
 
 import pytest
 
+from tests.support.shared_block_attn_plain import cpu_device  # noqa: F401,F811
+
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_lm")
 
 from mlx_lm.models import qwen3  # noqa: E402
 
-from tests.unit.test_block_attn_plain import (  # noqa: E402
-    cpu_device,  # noqa: F401
-    inputs,
-    own_decode,
-    run_block,
-)
+from tests.support.shared_block_attn_plain import inputs, own_decode, run_block  # noqa: E402
 from yunshu_engine.blocks import registry  # noqa: E402
 from yunshu_engine.blocks.protocol import KVSpec  # noqa: E402
 
@@ -79,7 +76,7 @@ def test_the_norms_matter():
 
 
 def test_a_module_without_norms_is_refused():
-    from tests.unit.test_block_attn_plain import tiny_attn
+    from tests.support.shared_block_attn_plain import tiny_attn  # noqa: E402
 
     with pytest.raises(ValueError, match="q_norm"):
         registry.bind("attention", "qk_norm_gqa", tiny_attn(), None, 0)

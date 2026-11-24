@@ -3,42 +3,21 @@
 import time
 
 import pytest
-
-mx = pytest.importorskip("mlx.core")
-
 from mlx_vlm.models.cache import ArraysCache, KVCache  # noqa: E402
 
+from tests.support.shared_apc_manager import (  # noqa: F401,F811
+    IM_START,
+    USER,
+    _cache,
+    _coordinator,
+    _mgr,
+    _prompt,
+    mx,
+)
 from yunshu_engine.apc_manager import (  # noqa: E402
     YunshuAPCManager,
     auto_memory_gb,
 )
-
-IM_START, USER = 900, 901
-
-
-def _cache(n: int):
-    """A hybrid-style prompt cache: recurrent state + dense KV of n tokens."""
-    rec = ArraysCache(2)
-    rec.cache = [mx.ones((1, 4, 8)), mx.ones((1, 2, 3)) * n]
-    kv = KVCache()
-    kv.update_and_fetch(mx.ones((1, 1, n, 4)), mx.ones((1, 1, n, 4)))
-    mx.eval(rec.cache, kv.keys, kv.values)
-    return [rec, kv]
-
-
-def _mgr(**kw):
-    return YunshuAPCManager(
-        num_blocks=8,
-        block_size=16,
-        overrides={"memory_max_gb": 1},
-        head_marker=(IM_START, USER),
-        **kw,
-    )
-
-
-def _prompt(head, body, extra=()):
-    """system turn (head tokens) + user turn (body tokens)."""
-    return [7, 7, *head, IM_START, USER, *body, *extra]
 
 
 def test_auto_memory_scales_with_machine_and_model():
@@ -73,20 +52,6 @@ def test_user_first_multiturn_chat_does_not_pin_a_fake_system_head():
         5,
     ]
     assert _mgr().head_boundary(ids) == 0
-
-
-def _coordinator(m):
-    from types import SimpleNamespace
-
-    from yunshu_engine.apc_manager import _Coordinator
-
-    c = object.__new__(_Coordinator)
-    c.manager = m
-    c.model = None
-    c.plan = SimpleNamespace(
-        restorable=True, strategy="checkpoint", legacy_mode="exact"
-    )
-    return c
 
 
 def test_checkpoint_lengths_are_final_one_interval_and_the_head():
@@ -892,7 +857,9 @@ def test_dense_media_lane_uses_exact_checkpoint_and_rejects_foreign_pixels():
 
     m = _mgr()
     c = m.coordinator(SimpleNamespace(make_cache=lambda: [KVCache()]))
-    assert c.strategy == "checkpoint"  # a plain-KV model stores exact checkpoints on every family (the driver restores checkpoints only)
+    assert (
+        c.strategy == "checkpoint"
+    )  # a plain-KV model stores exact checkpoints on every family (the driver restores checkpoints only)
     c.media_checkpoint = True
     assert c.is_checkpoint and c.legacy_mode == "exact"
     ids = [1] * 20 + [4242] * 8 + [2] * 80
@@ -1270,7 +1237,7 @@ def test_checkpoints_never_land_before_or_inside_media_tokens():
     image/video/audio span, nor before one (the suffix would re-embed media)."""
     from mlx_vlm.apc import media_safe_prefix_min
 
-    from tests.unit.test_apc_divergence_point import _coordinator
+    from tests.support.shared_apc_manager import _coordinator
 
     media = {5000, 5001}
     m = _mgr(prefill_alignment=64)

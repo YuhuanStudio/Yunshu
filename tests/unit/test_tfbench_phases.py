@@ -3,7 +3,7 @@ import io
 
 import pytest
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 s = importlib.util.spec_from_file_location("tb", harness_path("tfbench.py"))
 m = importlib.util.module_from_spec(s)

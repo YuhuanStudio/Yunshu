@@ -5,7 +5,7 @@ from __future__ import annotations
 import mlx.core as mx
 import pytest
 
-from tests.unit.test_engine_embed_pool import _make_loaded_engine
+from tests.support.shared_engine_embed_pool import _make_loaded_engine
 
 
 def _engine(vocab):

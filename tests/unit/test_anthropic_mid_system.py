@@ -1,10 +1,7 @@
 """Instruction priority is preserved by canonical system hoisting."""
+# ruff: noqa: F811
 
-import os
-
-import pytest
-from fastapi.testclient import TestClient
-
+from tests.support.shared_anthropic_mid_system import _captured_messages, _engine  # noqa: F401,F811
 from yunshu_engine.message_adapter import keeps_mid_conversation_system
 
 
@@ -14,44 +11,6 @@ def test_instruction_messages_are_hoisted_for_all_families():
     assert not keeps_mid_conversation_system("gemma-4-e4b-it")
     assert not keeps_mid_conversation_system("claude-3")
     assert not keeps_mid_conversation_system(None)
-
-
-@pytest.fixture
-def _engine():
-    os.environ["YUNSHU_AUTH_DISABLED"] = "true"
-    from tests.unit.engine_stub import loaded_engine
-    from yunshu_gateway.engine import set_engine
-
-    engine = loaded_engine("test-model")
-    yield engine, set_engine
-    set_engine(None)
-    os.environ.pop("YUNSHU_AUTH_DISABLED", None)
-
-
-def _captured_messages(engine, set_engine, monkeypatch, model_name, body):
-    from tests.unit.engine_stub import result
-    from yunshu_gateway.main import create_app
-
-    engine._model_path = model_name
-    set_engine(engine)
-    captured = {}
-
-    async def _fake(*args, **kwargs):
-        captured["messages"] = kwargs.get("messages", kwargs.get("prompt"))
-        return result(
-            text="ok",
-            new_text="ok",
-            prompt_tokens=1,
-            completion_tokens=1,
-            finished=True,
-            finish_reason="stop",
-        )
-
-    monkeypatch.setattr(engine, "generate", _fake)
-    client = TestClient(create_app(), raise_server_exceptions=False)
-    r = client.post("/v1/messages", json=body)
-    assert r.status_code == 200, r.text
-    return captured["messages"]
 
 
 BODY = {

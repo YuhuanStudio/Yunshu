@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 sys.path.insert(0, str(harness_path() / "agentic"))
 from fake_server import Fake  # noqa: E402

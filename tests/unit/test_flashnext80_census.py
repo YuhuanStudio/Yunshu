@@ -1,7 +1,7 @@
 import json
 import struct
 
-from tests.unit.harness_path import use_harness
+from tests.support.harness_path import use_harness
 
 use_harness()
 import flashnext80_census as fc  # noqa: E402

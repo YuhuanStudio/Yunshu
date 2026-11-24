@@ -11,9 +11,8 @@ import asyncio
 
 import pytest
 
+from tests.support.shared_realtime_audio import _make_session
 from yunshu_gateway.routers.realtime import ConversationItem
-
-from .test_realtime_audio import _make_session
 
 
 @pytest.mark.asyncio

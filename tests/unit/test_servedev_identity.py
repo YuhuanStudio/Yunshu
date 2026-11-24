@@ -1,7 +1,7 @@
 import importlib.util
 from pathlib import Path
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 from yunshu_engine import settings
 
 REPO = Path(__file__).resolve().parents[2]

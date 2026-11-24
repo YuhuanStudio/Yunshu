@@ -3,6 +3,7 @@
 The stock BatchGenerator runner (shared generators, speculative lane groups, promotion) is gone: the
 runner admits requests, applies memory / prefix admission and hands rows to the one round driver.
 ``FakeDriver`` emits one token per row per step: ``100 * <admission index> + step``."""
+# ruff: noqa: F811
 
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -10,62 +11,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.support.shared_vlm_runner_batching import FakeDriver, runner  # noqa: F401,F811
 from yunshu_engine import batch_runner as vbr
-
-
-class FakeDriver:
-    """Round driver stand-in: one token per row per step, ``100 * n + step`` for the n-th admitted row."""
-
-    def __init__(self):
-        self.rows, self.removed, self.requests = [], [], []
-        self.head = object()
-        self.can_draft = True
-        self.max_rows = 0
-        self.apc = None  # RoundDriver always has it (None without a prefix cache)
-
-    def add(self, req):
-        n = len(self.requests)
-        self.requests.append(req)
-        self.rows.append([req, 0, n])
-        self.max_rows = max(self.max_rows, len(self.rows))
-
-    def remove(self, handle):
-        self.removed.append(handle)
-        self.rows = [r for r in self.rows if r[0].handle is not handle]
-
-    def busy(self):
-        return bool(self.rows)
-
-    def flush_checkpoints(self):
-        """The runner publishes captured APC checkpoints after emitting a step's tokens."""
-
-    def planned_checkpoints(self, handle):
-        return None
-
-    def step(self):
-        from yunshu_engine.round_driver.driver import Event
-
-        out = []
-        for row in self.rows:
-            row[1] += 1
-            done = row[1] >= row[0].max_tokens
-            out.append(
-                Event(
-                    row[0].handle,
-                    100 * row[2] + row[1],
-                    None,
-                    "length" if done else None,
-                )
-            )
-        self.rows = [r for r in self.rows if r[1] < r[0].max_tokens]
-        return out
-
-
-@pytest.fixture
-def runner():
-    r = vbr.BatchRunner(SimpleNamespace(language_model=object()), processor=None)
-    r.driver = FakeDriver()
-    return r
 
 
 def _collect(runner, n, **kw):

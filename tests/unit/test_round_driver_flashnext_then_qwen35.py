@@ -15,17 +15,17 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.unit.driver_layers import layer_for
+from tests.support.driver_layers import layer_for
 
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm.models.qwen4_exp.language")
 
-from tests.unit.test_round_driver_apc import (  # noqa: E402,F401
-    test_a_prompt_without_media_tokens_skips_the_media_scans as _apc_hit_equals_cold,
+from tests.support.shared_round_driver_apc import (  # noqa: E402
+    a_prompt_without_media_tokens_skips_the_media_scans as _apc_hit_equals_cold,  # noqa: F401
 )
-from tests.unit.test_round_driver_apc import tiny  # noqa: E402,F401
-from tests.unit.test_round_driver_flashnext import CHUNK, PROMPTS, make_tiny  # noqa: E402
-from tests.unit.test_round_driver_flashnext_dflash import make_dflash  # noqa: E402
+from tests.support.shared_round_driver_apc import tiny  # noqa: E402,F401
+from tests.support.shared_round_driver_flashnext import CHUNK, PROMPTS, make_tiny  # noqa: E402
+from tests.support.shared_round_driver_flashnext_dflash import make_dflash  # noqa: E402
 from yunshu_engine.kernels import gpu_probe  # noqa: E402
 from yunshu_engine.kernels.tensorfold import lane_qmm  # noqa: E402
 from yunshu_engine.round_driver.driver import Request, RoundDriver  # noqa: E402

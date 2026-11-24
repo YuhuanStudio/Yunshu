@@ -3,7 +3,7 @@
 import importlib.util
 import sys
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 SCRIPT = harness_path() / "hwv2_m3_gemm.py"
 

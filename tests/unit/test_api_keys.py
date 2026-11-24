@@ -7,13 +7,10 @@ import stat
 import time
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.shared_api_keys import H, make_app  # noqa: F401,F811
 from yunshu_common.keys import hash_secret
-from yunshu_gateway.middleware.auth import AuthMiddleware
-from yunshu_gateway.routers import admin_keys
-from yunshu_gateway.routers.models import _check_permission
 from yunshu_gateway.security import key_store
 from yunshu_gateway.security.principal import Principal, QuotaExceededError
 
@@ -25,33 +22,6 @@ def store(tmp_path, monkeypatch):
     s = key_store.configure(tmp_path / "keys.json")
     yield s
     key_store._store = None
-
-
-def make_app():
-    app = FastAPI()
-    app.add_middleware(AuthMiddleware)
-    app.include_router(admin_keys.router, prefix="/v1")
-
-    @app.post("/v1/chat/completions")
-    async def chat(request: __import__("fastapi").Request):
-        _check_permission(request, "can_infer")
-        return {"ok": True}
-
-    @app.post("/v1/messages")
-    async def msgs(request: __import__("fastapi").Request):
-        _check_permission(request, "can_infer")
-        return {"ok": True}
-
-    @app.post("/v1/models/load")
-    async def load(request: __import__("fastapi").Request):
-        _check_permission(request, "can_load_models")
-        return {"ok": True}
-
-    return app
-
-
-def H(secret):
-    return {"Authorization": f"Bearer {secret}"}
 
 
 def test_no_keys_no_token_unchanged(store):

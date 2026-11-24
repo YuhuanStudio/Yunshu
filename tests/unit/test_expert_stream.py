@@ -8,36 +8,17 @@ import numpy as np
 import pytest
 from mlx_lm.models.switch_layers import SwitchGLU
 
+from tests.support.shared_expert_stream import (  # noqa: F401,F811
+    D,
+    E,
+    H,
+    K,
+    Layer,
+    Model,
+    _build,
+    _build_streamed,
+)
 from yunshu_engine import expert_stream as es
-
-E, D, H, K = 16, 64, 64, 4
-
-
-class Layer(nn.Module):
-    def __init__(self, switch):
-        super().__init__()
-        self.mlp = nn.Module()
-        self.mlp.switch_mlp = switch
-
-
-class Model(nn.Module):
-    def __init__(self, switch):
-        super().__init__()
-        self.layers = [Layer(switch)]
-
-
-def _build(tmp_path, bits=4):
-    mx.random.seed(7)
-    sw = SwitchGLU(D, H, E)
-    nn.quantize(sw, group_size=64, bits=bits)
-    mx.eval(sw.parameters())
-    flat = {}
-    for proj in ("gate_proj", "up_proj", "down_proj"):
-        mod = getattr(sw, proj)
-        for kind in ("weight", "scales", "biases"):
-            flat[f"model.layers.0.mlp.switch_mlp.{proj}.{kind}"] = getattr(mod, kind)
-    mx.save_safetensors(str(tmp_path / "model.safetensors"), flat)
-    return sw
 
 
 def _routes(t, seed):
@@ -61,15 +42,6 @@ def test_streamed_equals_resident(tmp_path, slots, tokens):
         mx.eval(want, got)
         assert mx.array_equal(want, got), f"slots={slots} tokens={tokens} step={step}"
     assert arenas[0].misses > 0
-
-
-def _build_streamed(tmp_path):
-    # a second copy with identical parameters whose stacked weights stand in for the lazily loaded ones
-    mx.random.seed(7)
-    sw = SwitchGLU(D, H, E)
-    nn.quantize(sw, group_size=64, bits=4)
-    mx.eval(sw.parameters())
-    return sw
 
 
 def test_short_read_raises(tmp_path):

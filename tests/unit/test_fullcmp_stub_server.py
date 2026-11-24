@@ -16,11 +16,11 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.harness_path import use_harness
+from tests.support.harness_path import use_harness
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent / "support"))
 use_harness()
 
 import bench_engines  # noqa: E402
@@ -167,7 +167,7 @@ def test_yunshu_stub_engaged_line_is_read_back_as_the_expected_mode(engine):
     bench_engines.check_engaged(engine, bench_engines.detect_mode(engine, log))
 
 
-STUB = Path(__file__).resolve().parent / "fullcmp_stub_server.py"
+STUB = Path(__file__).resolve().parents[1] / "support" / "fullcmp_stub_server.py"
 
 
 def _stub_argv(log, port=0, lifetime=None):

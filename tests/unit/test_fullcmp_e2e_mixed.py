@@ -19,13 +19,13 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = harness_path()
 sys.path.insert(0, str(SCRIPTS))
 sys.path.insert(0, str(ROOT / "scripts" / "dev"))
-sys.path.insert(0, str(ROOT / "tests" / "unit"))
+sys.path.insert(0, str(ROOT / "tests" / "support"))
 
 import fullcmp_audit as fa  # noqa: E402
 import fullcmp_audit_manifest as fam  # noqa: E402
@@ -33,10 +33,9 @@ import fullcmp_manifest as fm  # noqa: E402
 import fullcmp_run as fr  # noqa: E402
 import fullcmp_stub_session as sess  # noqa: E402
 
-from .test_fullcmp_e2e import _run_audit  # noqa: E402
-from .test_fullcmp_e2e_coverage import cell_type_key  # noqa: E402
-from .test_fullcmp_e2e_session import (  # noqa: E402
-    FAKE_JOB_ID,
+from tests.support.shared_fullcmp_e2e import FAKE_JOB_ID, _run_audit  # noqa: E402
+from tests.support.shared_fullcmp_e2e_coverage import cell_type_key  # noqa: E402
+from tests.support.shared_fullcmp_e2e_session import (  # noqa: E402
     _audit_clean,
     _decode,
     _records,
@@ -233,7 +232,7 @@ def test_restart_that_wipes_home_loses_the_disk_tier_and_audit_fails(
     )
     if engine in fm.NO_DISK_TIER:
         # no disk tier to wipe: the cell is the census's explicit unsupported status (see the session test)
-        from .test_fullcmp_e2e_session import assert_unsupported_restart
+        from tests.support.shared_fullcmp_e2e_session import assert_unsupported_restart  # noqa: E402
 
         assert_unsupported_restart(tmp_path, engine, sp)
         return

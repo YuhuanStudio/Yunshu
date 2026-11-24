@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from fullcmp_pin_io import stub_pin_io  # noqa: E402
 
-from tests.unit.harness_path import use_harness
+from tests.support.harness_path import use_harness
 
 
 @pytest.fixture(autouse=True)

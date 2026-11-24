@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 anthropic = pytest.importorskip("anthropic")
 pytest.importorskip("mlx_vlm")
 
-from tests.unit.engine_stub import chunk, loaded_engine, result
+from tests.support.engine_stub import chunk, loaded_engine, result
 from yunshu_engine.tool_format import (  # noqa: E402
     INJECTED_JSON,
     JSON_MESSAGE,

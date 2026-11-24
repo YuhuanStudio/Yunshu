@@ -19,7 +19,7 @@ def test_generic_layer_rows_get_prompt_inputs_on_admit():
 
     import pytest
 
-    from tests.unit.driver_layers import layer as make_layer
+    from tests.support.driver_layers import layer as make_layer
 
     layer = make_layer("generic", SimpleNamespace())
     row = type("Row", (), {})()

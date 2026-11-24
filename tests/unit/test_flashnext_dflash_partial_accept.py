@@ -23,16 +23,16 @@ import pytest
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm.models.qwen4_exp.language")
 
-from tests.unit.driver_layers import layer_for
-from tests.unit.test_round_driver_flashnext import (
+from tests.support.driver_layers import layer_for  # noqa: E402
+from tests.support.shared_round_driver_flashnext import (  # noqa: E402, F401
     CHUNK,
     PROMPTS,
-    cpu,  # noqa: F401
-    fresh_replay_store,  # noqa: F401
-    run,  # noqa: F401
-    tiny,  # noqa: F401
-)  # noqa: E402
-from tests.unit.test_round_driver_flashnext_dflash import dflash  # noqa: E402,F401
+    cpu,
+    fresh_replay_store,
+    run,
+    tiny,
+)
+from tests.support.shared_round_driver_flashnext_dflash import dflash  # noqa: E402,F401
 from yunshu_engine.round_driver.driver import Request, RoundDriver  # noqa: E402
 
 TOKENS = 14

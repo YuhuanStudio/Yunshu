@@ -1,6 +1,6 @@
 import importlib.util
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 spec = importlib.util.spec_from_file_location(
     "specsample", harness_path("specsample.py")

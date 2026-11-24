@@ -525,7 +525,7 @@ UNCHECKED = {
     "port assignment": "free_port() at run time; no table",
     "readiness probe": "ready_request(url) + optional extra['startup_ready_regex'] (absent = no wait)",
     "log path": "server-<tag>.log per run; no table",
-    "usage shape": "tests/unit/fullcmp_usage_shapes.json, stub-only; real engines are parsed as sent (default 'details')",
+    "usage shape": "tests/support/fullcmp_usage_shapes.json, stub-only; real engines are parsed as sent (default 'details')",
     "profile env": "fullcmp_profile.profile_env: competitors have none by design (default [])",
     "wall prior": "fullcmp_run.prior_wall_min: no history means 0 (timeout falls back to the estimate)",
     "behaviour runners": "fullcmp_behaviour.RUNNERS keyed by check name, not by engine",

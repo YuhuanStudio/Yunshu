@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 
-from .wire_harness import Script, install
+from tests.support.wire_harness import Script, install
 
 
 def test_continuous_usage_matches_the_closing_usage_after_a_stop(monkeypatch):

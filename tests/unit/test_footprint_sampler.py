@@ -3,7 +3,7 @@ import pathlib
 import sys
 import time
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 from yunshu_engine import footprint_sampler as fs
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]

@@ -22,7 +22,7 @@ _BLOCKED = {
 def client_and_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
     monkeypatch.setenv("YUNSHU_MEDIA_DIR", str(tmp_path))
-    from tests.unit.engine_stub import loaded_engine
+    from tests.support.engine_stub import loaded_engine
     from yunshu_gateway.engine import set_engine
     from yunshu_gateway.main import create_app
     from yunshu_gateway.routers import anthropic

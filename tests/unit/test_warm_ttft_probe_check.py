@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 _p = harness_path("warm_ttft_probe.py")
 _s = importlib.util.spec_from_file_location("warm_ttft_probe", _p)

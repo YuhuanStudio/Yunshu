@@ -10,52 +10,26 @@ match after every rejected tail (trim); counters report the rounds; rows the dra
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
+
+from tests.support.shared_round_driver_generic import cpu_and_clear_log, prompt_kwargs  # noqa: F401,F811
 
 pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm")
 mx = pytest.importorskip("mlx.core")
 
-from test_round_driver_generic import (  # noqa: E402
+from tests.support.shared_round_driver_generic import (  # noqa: E402
     LOG,
     TinyLM,
     _params,
-    cpu_and_clear_log,  # noqa: F401  (autouse fixture)
     make,
     prompt,
-    prompt_kwargs,
     reference,
     run,
     tokens,
 )
-
-from yunshu_engine.round_driver import driver as drv  # noqa: E402
+from tests.support.shared_round_driver_ngram import handle, req  # noqa: E402, F401, F811
 from yunshu_engine.round_driver.ngram import MAX_COOL, NgramDrafter  # noqa: E402
-
-
-class Handle:
-    def __init__(self):
-        self.stats = SimpleNamespace(
-            spec_drafted=0, spec_accepted=0, spec_rounds=0, spec_mode=None
-        )
-
-
-def handle():
-    return Handle()
-
-
-def req(lm, ids, n=40, h=None, ngram=True, **kw):
-    return drv.Request(
-        ids,
-        n,
-        handle=h if h is not None else handle(),
-        prompt_kwargs=prompt_kwargs(lm, ids),
-        draft=False,
-        ngram=ngram,
-        **kw,
-    )
 
 
 def windows():

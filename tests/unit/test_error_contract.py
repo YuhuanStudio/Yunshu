@@ -26,7 +26,7 @@ def test_anthropic_error_type_map():
 def test_logit_bias_uses_400_not_422(monkeypatch):
     """A NaN / out-of-range bias is a 400 on Responses and Messages, stream or not, and is the same
     text everywhere."""
-    from .wire_harness import Script, install
+    from tests.support.wire_harness import Script, install
 
     client, eng = install(monkeypatch, Script())
     bad = {"50256": 500}

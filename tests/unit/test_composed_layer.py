@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from tests.unit.test_span_plans import _atoms, _row, aligned_run
+from tests.support.shared_span_plans import _atoms, _row, aligned_run
 from yunshu_engine.arch.adapter import FamilyAdapter, Stages
 from yunshu_engine.arch.manifest import caps_view
 from yunshu_engine.arch.registry import load

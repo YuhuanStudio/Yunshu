@@ -28,7 +28,7 @@ from pathlib import Path
 
 import pytest
 
-from .test_api_parity_wire import CHECKS
+from tests.support.shared_api_parity_wire import CHECKS
 
 ROOT = Path(__file__).resolve().parents[2]
 MATRIX = json.loads((ROOT / "python/yunshu_gateway/api_matrix.json").read_text())

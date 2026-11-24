@@ -16,17 +16,17 @@ mx = pytest.importorskip("mlx.core")
 pytest.importorskip("transformers")
 pytest.importorskip("gguf")
 
-from tests.unit.cpu_models import build_qwen35_dir, qwen_vocab_gguf, session_dir
-from tests.unit.test_apc_manager_e2e import _processor, _run
-from yunshu_engine.apc_manager import YunshuAPCManager
-from yunshu_engine.batch_runner import BatchRunner
-from yunshu_engine.engine import Engine
+from tests.support.cpu_models import build_qwen35_dir, qwen_vocab_gguf, session_dir  # noqa: E402
+from tests.support.shared_apc_manager_e2e import _processor, _run  # noqa: E402
+from yunshu_engine.apc_manager import YunshuAPCManager  # noqa: E402
+from yunshu_engine.batch_runner import BatchRunner  # noqa: E402
+from yunshu_engine.engine import Engine  # noqa: E402
 
 pytestmark = [
     pytest.mark.slow,
     pytest.mark.skipif(
         qwen_vocab_gguf() is None,
-        reason="Qwen vocab GGUF absent: run `python -m tests.unit.cpu_models`",
+        reason="Qwen vocab GGUF absent: run `python -m tests.support.cpu_models`",
     ),
 ]
 

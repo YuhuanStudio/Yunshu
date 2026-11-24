@@ -8,7 +8,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-from tests.unit.harness_path import use_harness
+from tests.support.harness_path import use_harness
 
 ROOT = Path(__file__).resolve().parents[2]
 use_harness()

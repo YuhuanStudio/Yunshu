@@ -15,14 +15,11 @@ import os
 import re
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 
-from tests.unit.harness_path import harness_path
+from tests.support.shared_fullcmp_e2e import FAKE_JOB_ID, ROOT, SCRIPTS, _run_audit  # noqa: F401,F811
 
-ROOT = Path(__file__).resolve().parents[2]
-SCRIPTS = harness_path()
 sys.path.insert(0, str(SCRIPTS))
 sys.path.insert(0, str(ROOT / "scripts" / "dev"))
 
@@ -32,7 +29,7 @@ import fullcmp_manifest as fm  # noqa: E402
 import fullcmp_run as fr  # noqa: E402
 import gpuq_preflight  # noqa: E402
 
-from .test_fullcmp_e2e_coverage import cell_type_key  # noqa: E402
+from tests.support.shared_fullcmp_e2e_coverage import cell_type_key  # noqa: E402
 
 # the smoke chain runs the smoke-core code row (cold, warm, turn2) through the whole wrapper chain
 COVERED_CELL_TYPES = {
@@ -41,8 +38,7 @@ COVERED_CELL_TYPES = {
     ): "test_wrapper_runs_tfbench_against_stub_and_audit_is_clean",
 }
 
-STUB_DIR = ROOT / "tests" / "unit"
-FAKE_JOB_ID = "2026-110301-01-fullcmp-SMOKE"
+STUB_DIR = ROOT / "tests" / "support"
 
 
 def _smoke_rows_under_test():
@@ -79,25 +75,6 @@ def _audit_manifest_for(chain, *, stub_engine=True):
         manifest["stub_engine"] = True
         manifest["stub_engines"] = sorted({c["engine"] for c in manifest["cells"]})
     return manifest
-
-
-def _run_audit(root, manifest, work):
-    mpath = work / "audit-manifest.json"
-    mpath.write_text(json.dumps(manifest, indent=2) + "\n")
-    return subprocess.run(
-        [
-            fr.HARNESS_PY,
-            str(SCRIPTS / "fullcmp_audit.py"),
-            "--root",
-            str(root),
-            "--manifest",
-            str(mpath),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=600,
-        cwd=str(ROOT),
-    )
 
 
 @pytest.fixture(scope="module")

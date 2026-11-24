@@ -11,7 +11,7 @@ DEFAULTS_KEPT): the review did not guess a better value.
 
 from __future__ import annotations
 
-from tests.unit.harness_path import use_harness
+from tests.support.harness_path import use_harness
 
 use_harness()
 import bench_engines as be  # noqa: E402

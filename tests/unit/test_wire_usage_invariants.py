@@ -3,8 +3,8 @@ prompt split adds up, stream usage exact when asked, n choices billed once for t
 
 from __future__ import annotations
 
-from .wire_clients import DIALECTS, Clients, run
-from .wire_harness import Script, install
+from tests.support.wire_clients import DIALECTS, Clients, run
+from tests.support.wire_harness import Script, install
 
 USER = [{"role": "user", "content": "hi"}]
 

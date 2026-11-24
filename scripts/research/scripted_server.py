@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "python")]
 
 import uvicorn  # noqa: E402
-from tests.unit.wire_harness import Script, ScriptedEngine  # noqa: E402
+from tests.support.wire_harness import Script, ScriptedEngine  # noqa: E402
 
 from yunshu_cli.serve import graceful_shutdown_timeout  # noqa: E402
 from yunshu_engine import settings  # noqa: E402

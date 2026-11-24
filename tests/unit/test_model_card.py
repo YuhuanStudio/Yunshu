@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.model_paths import model_dir
 from yunshu_engine.model_card import (
     API_MAX_OUTPUT_TOKENS,
     TEXT_PARAMETERS,
@@ -17,8 +18,6 @@ from yunshu_engine.model_card import (
     reasoning_levels,
 )
 from yunshu_gateway.model_card_formats import ollama_show, openai_model
-
-from .model_paths import model_dir
 
 
 def _card(name: str, **kw):

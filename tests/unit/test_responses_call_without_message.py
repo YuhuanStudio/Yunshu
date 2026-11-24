@@ -5,7 +5,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.unit.engine_stub import chunk, loaded_engine, result
+from tests.support.engine_stub import chunk, loaded_engine, result
 from yunshu_engine.tool_format import INJECTED_JSON, JSON_MESSAGE
 from yunshu_gateway.engine import set_engine
 

@@ -17,10 +17,9 @@ from types import SimpleNamespace
 import pytest
 from fastapi import FastAPI
 
+from tests.support.bound_listener import reserve_listener
 from yunshu_engine import settings
 from yunshu_gateway.routers import realtime as rt
-
-from .bound_listener import reserve_listener
 
 SCRIPT = (
     pathlib.Path(__file__).resolve().parents[2]

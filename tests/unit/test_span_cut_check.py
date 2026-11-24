@@ -6,7 +6,7 @@ import importlib.util
 
 import pytest
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 _PATH = harness_path() / "span_cut_check.py"
 _spec = importlib.util.spec_from_file_location("span_cut_check", _PATH)

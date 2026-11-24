@@ -2,11 +2,11 @@
 
 import pytest
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 pytest.importorskip("mlx.core")
-from tests.unit.arming_util import arm  # noqa: E402
-from tests.unit.split_plans import NO_SPLIT
+from tests.support.arming_util import arm  # noqa: E402
+from tests.support.split_plans import NO_SPLIT
 from yunshu_engine import arithmetic_id
 from yunshu_engine.kernels import nax_prefill  # noqa: E402
 

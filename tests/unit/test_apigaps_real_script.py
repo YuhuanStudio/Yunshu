@@ -6,7 +6,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 p = harness_path("apigaps_real.py")
 spec = importlib.util.spec_from_file_location("apigaps_real", p)

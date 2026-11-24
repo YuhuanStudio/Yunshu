@@ -1,6 +1,6 @@
 """refequiv keeps at most one worker resident for a model whose two copies do not fit the job (11-23: Flash-Next, 190 GB host swap, job stopped)."""
 
-from tests.unit.test_refequiv_runner import FakeWorker
+from tests.support.shared_refequiv_runner import FakeWorker
 from yunshu_verify.refequiv import runner
 
 
@@ -71,22 +71,61 @@ def test_streamed_prefill_ignores_slot_fill_copies_but_not_a_changed_kernel():
 
     base = td.parse_dump("\n".join([_line("a"), _line("b"), _line("c")]))
     # the 11-24 GLM-5.3 A/A: one extra g1_copy, and the kernel after it inherits another binding table and barrier
-    cand = td.parse_dump("\n".join([_line("a"), _line("g1_copybfloat16bfloat16"), _line("b", barrier=0, binds=11), _line("c")]))
+    cand = td.parse_dump(
+        "\n".join(
+            [
+                _line("a"),
+                _line("g1_copybfloat16bfloat16"),
+                _line("b", barrier=0, binds=11),
+                _line("c"),
+            ]
+        )
+    )
     assert not td.diff_traces(base, cand)["equal"]
     d = td.diff_streamed(base, cand, misses=(0, 1))
-    assert d["equal"] and d["ignored"] == {"base": 0, "cand": 1} and "slot-fill copies dropped" in td.describe(d, "prefill")
-    other = td.parse_dump("\n".join([_line("a"), _line("g1_copybfloat16bfloat16"), _line("b2"), _line("c")]))
+    assert (
+        d["equal"]
+        and d["ignored"] == {"base": 0, "cand": 1}
+        and "slot-fill copies dropped" in td.describe(d, "prefill")
+    )
+    other = td.parse_dump(
+        "\n".join(
+            [_line("a"), _line("g1_copybfloat16bfloat16"), _line("b2"), _line("c")]
+        )
+    )
     assert not td.diff_streamed(base, other, misses=(0, 1))["equal"]
-    wider = td.parse_dump("\n".join([_line("a"), _line("b", grid="4096,1,1"), _line("c")]))
+    wider = td.parse_dump(
+        "\n".join([_line("a"), _line("b", grid="4096,1,1"), _line("c")])
+    )
     assert not td.diff_streamed(base, wider, misses=(0, 1))["equal"]
     # the copies must be explained by arena loads: an added copy with no extra load, or no load data at all, is a difference
     assert not td.diff_streamed(base, cand, misses=(0, 0))["equal"]
     assert not td.diff_streamed(base, cand)["equal"]
-    two = td.parse_dump("\n".join([_line("a"), _line("g1_copybfloat16bfloat16"), _line("g1_copybfloat16bfloat16"), _line("b"), _line("c")]))
-    one = td.parse_dump("\n".join([_line("a"), _line("g1_copybfloat16bfloat16"), _line("b"), _line("c")]))
-    assert td.diff_streamed(one, two, misses=(5, 10))["equal"]  # one copy per load on both sides
-    assert not td.diff_streamed(one, two, misses=(5, 5))["equal"]  # a copy per layer added with the same loads
-    assert "NOT explained" in td.describe(td.diff_streamed(one, two, misses=(5, 5)), "prefill")
+    two = td.parse_dump(
+        "\n".join(
+            [
+                _line("a"),
+                _line("g1_copybfloat16bfloat16"),
+                _line("g1_copybfloat16bfloat16"),
+                _line("b"),
+                _line("c"),
+            ]
+        )
+    )
+    one = td.parse_dump(
+        "\n".join(
+            [_line("a"), _line("g1_copybfloat16bfloat16"), _line("b"), _line("c")]
+        )
+    )
+    assert td.diff_streamed(one, two, misses=(5, 10))[
+        "equal"
+    ]  # one copy per load on both sides
+    assert not td.diff_streamed(one, two, misses=(5, 5))[
+        "equal"
+    ]  # a copy per layer added with the same loads
+    assert "NOT explained" in td.describe(
+        td.diff_streamed(one, two, misses=(5, 5)), "prefill"
+    )
 
 
 def test_streams_reads_the_pinned_resident_share():

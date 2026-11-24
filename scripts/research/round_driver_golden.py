@@ -478,7 +478,7 @@ def _build_checkpoint(layer, model):
 def int8_reference():
     """Keep the existing dequantized-bf16 arithmetic oracle, never int8 == bf16 quality."""
     import mlx.core as mx
-    from tests.unit.int8_oracles import tile_partials_q8_reference
+    from tests.support.int8_oracles import tile_partials_q8_reference
     from tests.unit.test_int8_tile_kernel import _int8_cache
 
     from yunshu_engine.arch.qwen35 import tree_verify as tv

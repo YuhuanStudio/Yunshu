@@ -4,7 +4,7 @@ import importlib.util
 import json
 from types import SimpleNamespace
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 
 def test_budget_expiry_writes_incomplete_and_fails(tmp_path, monkeypatch):

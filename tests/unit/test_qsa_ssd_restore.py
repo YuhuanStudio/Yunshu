@@ -10,11 +10,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.unit.driver_layers import layer_for
+from tests.support.driver_layers import layer_for
 
 mx = pytest.importorskip("mlx.core")
 
-from tests.unit.test_round_driver_flashnext import make_tiny  # noqa: E402
+from tests.support.shared_round_driver_flashnext import make_tiny  # noqa: E402
 from yunshu_engine.apc_manager import SpillDiskStore, YunshuAPCManager  # noqa: E402
 from yunshu_engine.batch_runner import BatchRunner, RunStats  # noqa: E402
 from yunshu_engine.round_driver.driver import RoundDriver  # noqa: E402

@@ -4,7 +4,7 @@ import importlib.util
 
 import numpy as np
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 base = harness_path()
 spec = importlib.util.spec_from_file_location(

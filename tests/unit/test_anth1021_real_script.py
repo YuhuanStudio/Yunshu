@@ -4,7 +4,7 @@ import importlib.util
 
 import pytest
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 p = harness_path("anth1021_real.py")
 spec = importlib.util.spec_from_file_location("anth1021_real", p)

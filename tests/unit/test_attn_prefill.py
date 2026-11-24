@@ -6,7 +6,7 @@ import importlib.util
 
 import pytest
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 mx = pytest.importorskip("mlx.core")
 from yunshu_engine.kernels import attn_prefill as ap  # noqa: E402

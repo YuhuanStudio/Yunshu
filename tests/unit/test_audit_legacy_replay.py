@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 _spec = importlib.util.spec_from_file_location(
     "legacy_audit",

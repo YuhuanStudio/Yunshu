@@ -13,11 +13,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
+from tests.support.wire_harness import Script, install  # noqa: E402
 from yunshu_verify import runner  # noqa: E402
 from yunshu_verify.executors import Ctx  # noqa: E402
 from yunshu_verify.spec import load_cells  # noqa: E402
-
-from .wire_harness import Script, install  # noqa: E402
 
 CELLS = {c.id: c for c in load_cells()}
 BATCH = CELLS["message_batches_poll_results"]

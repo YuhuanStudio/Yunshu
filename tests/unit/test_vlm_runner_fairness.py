@@ -6,7 +6,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from tests.unit.test_vlm_runner_batching import FakeDriver, runner  # noqa: F401,F811
+from tests.support.shared_vlm_runner_batching import FakeDriver, runner  # noqa: F401,F811
 
 STEP_S = 0.01
 

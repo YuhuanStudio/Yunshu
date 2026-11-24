@@ -172,7 +172,7 @@ def test_whole_call_filters_undeclared_name():
 def test_native_raw_string_schema_bounds_and_enum(fmt):
     from llguidance import LLMatcher, LLTokenizer, TokenizerWrapper
 
-    from .test_structural_tag import ByteTokenizer
+    from tests.support.shared_structural_tag import ByteTokenizer
 
     tok = LLTokenizer(TokenizerWrapper(ByteTokenizer()))
     schema = {
@@ -219,9 +219,8 @@ def test_pythonic_nested_json_literals_and_python_literals():
 def test_compile_forced_named_native_and_rollback(monkeypatch, fmt):
     from llguidance import LLTokenizer, TokenizerWrapper
 
+    from tests.support.shared_structural_tag import ByteTokenizer
     from yunshu_engine import tool_call_grammar as tcg
-
-    from .test_structural_tag import ByteTokenizer
 
     tok = LLTokenizer(TokenizerWrapper(ByteTokenizer()))
     monkeypatch.setattr(tcg, "llg_tokenizer", lambda *_: tok)
@@ -302,7 +301,7 @@ def test_llama_template_shape_detection(template, expected):
 def test_forced_native_grammar_cannot_spend_budget_on_outer_whitespace():
     from llguidance import LLMatcher, LLTokenizer, TokenizerWrapper
 
-    from .test_structural_tag import ByteTokenizer
+    from tests.support.shared_structural_tag import ByteTokenizer
 
     tok = LLTokenizer(TokenizerWrapper(ByteTokenizer()))
     lark = build_native_grammar(
@@ -319,7 +318,7 @@ def test_forced_native_grammar_cannot_spend_budget_on_outer_whitespace():
 def test_python_forced_optional_kwargs_keep_commas_and_values():
     from llguidance import LLMatcher, LLTokenizer, TokenizerWrapper
 
-    from .test_structural_tag import ByteTokenizer
+    from tests.support.shared_structural_tag import ByteTokenizer
 
     schema = {
         "type": "object",
@@ -582,9 +581,8 @@ def test_forced_named_function_is_one_call_even_with_parallel_default(
     # the named-function grammar looped under parallel_tool_calls=true, the OpenAI default.
     from llguidance import LLTokenizer, TokenizerWrapper
 
+    from tests.support.shared_structural_tag import ByteTokenizer
     from yunshu_engine import tool_call_grammar as tcg
-
-    from .test_structural_tag import ByteTokenizer
 
     tok = LLTokenizer(TokenizerWrapper(ByteTokenizer()))
     monkeypatch.setattr(tcg, "llg_tokenizer", lambda *_: tok)

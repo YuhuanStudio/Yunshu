@@ -8,6 +8,7 @@ import base64
 
 import pytest
 
+from tests.support.shared_realtime_audio import MockWebSocket, _make_session  # noqa: F401,F811
 from yunshu_gateway.routers.realtime import (
     Conversation,
     ConversationItem,
@@ -17,25 +18,6 @@ from yunshu_gateway.routers.realtime import (
 )
 
 # ── Mock WebSocket ──
-
-
-class MockWebSocket:
-    """Minimal async mock for WebSocket used by RealtimeSession."""
-
-    def __init__(self):
-        self.sent: list[dict] = []
-
-    async def send_json(self, data: dict) -> None:
-        self.sent.append(data)
-
-    async def receive_text(self) -> str:
-        raise Exception("test end")
-
-
-def _make_session() -> RealtimeSession:
-    """Create a RealtimeSession backed by a MockWebSocket."""
-    ws = MockWebSocket()
-    return RealtimeSession(ws)
 
 
 # ── TestAudioBufferAppend ──

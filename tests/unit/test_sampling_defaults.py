@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 from yunshu_gateway import sampling_defaults as sd
 from yunshu_gateway.routers.anthropic import AnthropicMessage, AnthropicMessagesRequest
 from yunshu_gateway.routers.chat import ChatCompletionRequest

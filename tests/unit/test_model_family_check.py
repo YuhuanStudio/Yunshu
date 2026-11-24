@@ -1,6 +1,6 @@
 """scripts/research/model_family_check.py: the per-model judge fails closed (CPU only)."""
 
-from tests.unit.harness_path import use_harness
+from tests.support.harness_path import use_harness
 
 use_harness()
 

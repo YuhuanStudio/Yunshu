@@ -33,7 +33,7 @@ def test_the_probe_segment_carries_the_stamp():
 
 
 def test_the_engine_stamp_is_the_plan_not_the_install_label(monkeypatch):
-    from tests.unit.split_plans import NO_SPLIT, SPLIT
+    from tests.support.split_plans import NO_SPLIT, SPLIT
 
     engine = object.__new__(Engine)
     assert not engine._key_plan().split_invariant

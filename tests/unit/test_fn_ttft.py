@@ -31,7 +31,7 @@ def test_merge_sums_stages_and_spans_steps():
 
 
 def test_driver_logs_one_line_per_cold_request(caplog):
-    from tests.unit.test_round_driver_flashnext import PROMPTS, make_tiny, run
+    from tests.support.shared_round_driver_flashnext import PROMPTS, make_tiny, run
 
     lm, head = make_tiny()
     with caplog.at_level(logging.INFO, logger="yunshu_engine.fn_ttft"):
@@ -43,7 +43,7 @@ def test_driver_logs_one_line_per_cold_request(caplog):
 def test_driver_logs_every_flash_next_span_with_its_cut_reason(caplog):
     import re
 
-    from tests.unit.test_round_driver_flashnext import PROMPTS, make_tiny, run
+    from tests.support.shared_round_driver_flashnext import PROMPTS, make_tiny, run
 
     lm, head = make_tiny()
     with caplog.at_level(logging.INFO, logger="yunshu_engine.round_driver.driver"):

@@ -9,7 +9,7 @@ def test_a_stored_cancel_reaches_the_engine_cancel_event():
     os.environ["YUNSHU_AUTH_DISABLED"] = "true"
     from starlette.requests import Request
 
-    from tests.unit.engine_stub import loaded_engine, result
+    from tests.support.engine_stub import loaded_engine, result
     from yunshu_gateway.engine import set_engine
     from yunshu_gateway.main import create_app
     from yunshu_gateway.routers import responses as R  # noqa: N812

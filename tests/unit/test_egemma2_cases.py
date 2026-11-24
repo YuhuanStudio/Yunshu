@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from tests.unit.harness_path import use_harness
+from tests.support.harness_path import use_harness
 
 use_harness()
 import egemma2_cases as c  # noqa: E402

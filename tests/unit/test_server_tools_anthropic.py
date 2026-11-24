@@ -10,11 +10,10 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.server_tools_helpers import FakeMcpHttp, FakeSearch, ScriptedInner
 from yunshu_gateway.routers import anthropic
 from yunshu_gateway.server_tools import search
 from yunshu_gateway.server_tools.anthropic_loop import normalize_history
-
-from .server_tools_helpers import FakeMcpHttp, FakeSearch, ScriptedInner
 
 TU = "toolu_model1"
 

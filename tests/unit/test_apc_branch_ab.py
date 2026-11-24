@@ -4,7 +4,7 @@ import importlib.util
 import pathlib
 import sys
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 

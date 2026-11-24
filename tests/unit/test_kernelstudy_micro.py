@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 SPEC = importlib.util.spec_from_file_location(
     "kernelstudy_micro",

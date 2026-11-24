@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.harness_path import use_harness
+from tests.support.harness_path import use_harness
 
 use_harness()
 from probe_legacy_readout import (  # noqa: E402

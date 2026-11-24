@@ -8,10 +8,10 @@ import mlx.core as mx
 import numpy as np
 import pytest
 
-from tests.unit.driver_layers import layer_for
+from tests.support.driver_layers import layer_for
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from tests.unit.test_round_driver import _tiny  # noqa: E402
+from tests.support.shared_round_driver import _tiny  # noqa: E402
 
 
 @pytest.fixture(scope="module")

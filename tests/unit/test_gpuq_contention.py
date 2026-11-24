@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 REPO = Path(__file__).resolve().parents[2]
 DEV = REPO / "scripts/dev"

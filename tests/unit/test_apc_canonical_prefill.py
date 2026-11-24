@@ -4,7 +4,7 @@ import pytest
 
 mx = pytest.importorskip("mlx.core")
 
-from tests.unit.test_apc_manager import _cache, _coordinator, _mgr  # noqa: E402
+from tests.support.shared_apc_manager import _cache, _coordinator, _mgr  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -466,7 +466,9 @@ def test_a_stored_reply_length_is_not_a_cut_point_of_an_unrelated_prompt():
     manager.store_exact_cache(other[:1600], plain(1600), extra_hash=7)
     hit = lookup(coordinator, other)
     assert hit is None or hit["prefix_len"] != 1200
-    follow_up = reply + [9000 + i for i in range(40)]  # the real follow-up still resumes it
+    follow_up = reply + [
+        9000 + i for i in range(40)
+    ]  # the real follow-up still resumes it
     assert lookup(coordinator, follow_up)["prefix_len"] == 1200
 
 

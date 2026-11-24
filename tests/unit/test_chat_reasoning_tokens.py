@@ -13,7 +13,7 @@ import asyncio
 import json
 from unittest.mock import AsyncMock, patch
 
-from tests.unit.engine_stub import loaded_engine, result
+from tests.support.engine_stub import loaded_engine, result
 from yunshu_gateway.routers.chat import (
     ChatCompletionRequest,
     ChatMessage,

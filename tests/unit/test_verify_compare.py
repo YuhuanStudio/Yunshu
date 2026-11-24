@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.unit.harness_path import harness_path, use_harness
+from tests.support.harness_path import harness_path, use_harness
 
 ROOT = Path(__file__).parents[2]
 sys.path.insert(0, str(ROOT / "python"))

@@ -5,9 +5,8 @@ from __future__ import annotations
 
 import pytest
 
+from tests.support.shared_realtime_gaps import _session
 from yunshu_gateway import realtime_ga as ga
-
-from .test_realtime_gaps import _session
 
 
 def test_to_ga_transcription_session_shape():

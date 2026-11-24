@@ -3,9 +3,8 @@ does, and the follow-up turn restores it: turn 2 equals the drafting-off turn 2 
 
 import pytest
 
-from tests.unit.driver_layers import layer_for
-
-from .test_round_driver import _tiny
+from tests.support.driver_layers import layer_for
+from tests.support.shared_round_driver import _tiny
 
 mx = pytest.importorskip("mlx.core")
 

@@ -8,9 +8,9 @@ import time
 import urllib.request
 from pathlib import Path
 
-from tests.unit.harness_path import use_harness
+from tests.support.harness_path import use_harness
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[1] / "support"
 ROOT = HERE.parents[1]
 use_harness()
 

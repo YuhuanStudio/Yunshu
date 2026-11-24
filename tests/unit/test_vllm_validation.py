@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from .wire_harness import install
+from tests.support.wire_harness import install
 
 MSG = [{"role": "user", "content": "hi"}]
 TOOL = {"type": "function", "function": {"name": "f", "parameters": {"type": "object"}}}

@@ -1,7 +1,7 @@
 import importlib.util
 import sys
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 ROOT = harness_path()
 

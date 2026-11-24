@@ -10,7 +10,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from tests.unit.engine_stub import loaded_engine
+from tests.support.engine_stub import loaded_engine
 from yunshu_gateway import streaming
 from yunshu_gateway.routers import chat
 

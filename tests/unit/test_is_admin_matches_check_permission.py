@@ -9,8 +9,8 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
-from yunshu_gateway.security import key_store as api_keys
 from yunshu_gateway.auth_guard import check_permission, is_admin
+from yunshu_gateway.security import key_store as api_keys
 
 
 def _req(host, role="owner", principal=None):

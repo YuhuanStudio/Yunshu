@@ -5,15 +5,16 @@ from __future__ import annotations
 
 import pytest
 
+from tests.support.shared_round_driver_dense import cpu_device  # noqa: F401,F811
+
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_lm")
 
-from tests.unit.test_round_driver_dense import (  # noqa: E402
+from tests.support.shared_round_driver_dense import (  # noqa: E402
     FEEDS,
     PROMPTS,
     VOCAB,
     _prefilled,
-    cpu_device,  # noqa: F401
     tiny_dense,
 )
 from yunshu_engine.arch.plan_build import build_plan  # noqa: E402

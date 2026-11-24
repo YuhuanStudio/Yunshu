@@ -13,10 +13,15 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.server_tools_helpers import (
+    FakeMcpHttp,
+    FakeSearch,
+    ScriptedInner,
+    tiny_mcp,
+)
 from yunshu_gateway.routers import anthropic
 from yunshu_gateway.server_tools import search
 
-from ..server_tools_helpers import FakeMcpHttp, FakeSearch, ScriptedInner, tiny_mcp
 from .harness import assert_one_terminal
 
 TU = "toolu_model1"

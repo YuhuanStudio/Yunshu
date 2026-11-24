@@ -9,8 +9,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1] / "python"))
 
-import test_verify_ab as tv  # noqa: E402
-from test_verify_ab import repo  # noqa: E402,F401
+from tests.support import shared_verify_ab as tv  # noqa: E402,F401
+from tests.support.shared_verify_ab import repo  # noqa: E402,F401
 
 
 def test_the_kld_stage_carries_first_divergence_max_dlogprob_and_kld_per_window(

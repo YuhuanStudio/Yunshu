@@ -11,7 +11,7 @@ from __future__ import annotations
 import functools
 import sys
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 SCRIPTS = harness_path()
 if str(SCRIPTS) not in sys.path:

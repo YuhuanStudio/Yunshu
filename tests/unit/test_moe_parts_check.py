@@ -1,6 +1,6 @@
 """scripts/research/moe_parts_check.py: the row diff and the report lines (no MLX)."""
 
-from tests.unit.harness_path import use_harness
+from tests.support.harness_path import use_harness
 
 use_harness()
 

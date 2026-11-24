@@ -15,7 +15,7 @@ pytest.importorskip("mlx_lm")
 import os
 from pathlib import Path
 
-from tests.unit.cpu_models import session_dir
+from tests.support.cpu_models import session_dir
 
 TINY = Path(os.environ.get("YUNSHU_TINY_QWEN35", "/Volumes/Micron/models/tiny/qwen35"))
 

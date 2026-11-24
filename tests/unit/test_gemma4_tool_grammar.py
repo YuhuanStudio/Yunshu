@@ -13,9 +13,8 @@ import pytest
 pytest.importorskip("llguidance")
 pytest.importorskip("transformers")
 
+from tests.support.model_paths import model_dir  # noqa: E402
 from yunshu_engine import tool_call_grammar as tcg  # noqa: E402
-
-from .model_paths import model_dir  # noqa: E402
 
 TOKENIZER = model_dir("gemma-4-e2b-it-4bit")  # the same tokenizer as e4b, 3 GB
 

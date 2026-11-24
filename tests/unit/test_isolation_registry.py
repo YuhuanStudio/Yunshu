@@ -11,7 +11,7 @@ def _scanned() -> set[str]:
 def test_every_patch_site_is_registered_with_a_rule():
     unknown = _scanned() - set(reg.OPEN) - set(reg.GATED)
     assert not unknown, (
-        f"new class-level patch of a shared object: register it in tests/unit/isolation_registry.py (GATED with its "
+        f"new class-level patch of a shared object: register it in tests/support/isolation_registry.py (GATED with its "
         f"dispatch rule, falling through to the previously installed implementation) and in ISOLATION.md: {sorted(unknown)}"
     )
 

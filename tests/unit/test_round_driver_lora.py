@@ -13,7 +13,7 @@ import pytest
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_lm")
 
-from tests.unit.test_round_driver_textlm import (  # noqa: E402
+from tests.support.shared_round_driver_textlm import (  # noqa: E402
     make,
     prompt,
     request,
@@ -135,7 +135,9 @@ def test_an_adapter_loaded_after_the_layer_is_built_reaches_the_bound_blocks(tmp
     ids = prompt(14)
     driver = make(adapter)
     layer0 = model.model.layers[0]
-    assert isinstance(layer0.self_attn, native.BlockedAttention)  # the blocks are bound: the order below is the served one
+    assert isinstance(
+        layer0.self_attn, native.BlockedAttention
+    )  # the blocks are bound: the order below is the served one
     assert isinstance(layer0.mlp, native.BlockedMLP)
     bank.load_adapter("one")
     got = run(driver, [with_adapter(adapter, ids, "r", "one")])["r"]
@@ -145,8 +147,8 @@ def test_an_adapter_loaded_after_the_layer_is_built_reaches_the_bound_blocks(tmp
 
 
 def test_the_dense_layer_sees_an_adapter_loaded_after_it_is_built(tmp_path):
-    from tests.unit.test_round_driver_dense import make as make_dense
-    from tests.unit.test_round_driver_dense import tiny_dense
+    from tests.support.shared_round_driver_dense import make as make_dense
+    from tests.support.shared_round_driver_dense import tiny_dense
 
     model = tiny_dense()
     adapter = textlm.TextModelAdapter(model)
@@ -158,10 +160,15 @@ def test_the_dense_layer_sees_an_adapter_loaded_after_it_is_built(tmp_path):
     bank.load_adapter("one")
     ids = prompt(14)
     got = run(driver, [with_adapter(adapter, ids, "r", "one")])["r"]
-    base = run(make_dense(adapter, True), [request(adapter, ids, n=10, handle="b")])["b"]
+    base = run(make_dense(adapter, True), [request(adapter, ids, n=10, handle="b")])[
+        "b"
+    ]
     assert got != base
     # the generic layer (the model's own forward) decodes the same tokens
-    assert run(make_dense(adapter, False), [with_adapter(adapter, ids, "r", "one")])["r"] == got
+    assert (
+        run(make_dense(adapter, False), [with_adapter(adapter, ids, "r", "one")])["r"]
+        == got
+    )
 
 
 def test_a_peft_adapter_loads_to_the_same_delta(tmp_path):
@@ -202,8 +209,8 @@ def test_rows_with_different_adapters_do_not_affect_each_other(tmp_path):
 
 
 def test_the_dense_layer_applies_each_rows_adapter(tmp_path):
-    from tests.unit.test_round_driver_dense import make as make_dense
-    from tests.unit.test_round_driver_dense import tiny_dense
+    from tests.support.shared_round_driver_dense import make as make_dense
+    from tests.support.shared_round_driver_dense import tiny_dense
 
     model = tiny_dense()
     adapter = textlm.TextModelAdapter(model)
@@ -235,7 +242,7 @@ def test_the_dense_layer_applies_each_rows_adapter(tmp_path):
 def test_the_dense_layer_refuses_an_adapter_that_targets_the_head():
     from types import SimpleNamespace
 
-    from tests.unit.test_round_driver_dense import tiny_dense
+    from tests.support.shared_round_driver_dense import tiny_dense
     from yunshu_engine.round_driver import dense
 
     model = tiny_dense()

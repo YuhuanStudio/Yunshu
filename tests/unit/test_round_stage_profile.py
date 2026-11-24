@@ -8,7 +8,7 @@ import importlib.util
 import logging
 from pathlib import Path
 
-from tests.unit.harness_path import harness_path, use_harness
+from tests.support.harness_path import harness_path, use_harness
 from yunshu_engine.round_driver.stage_profile import RoundProfile
 
 ROOT = Path(__file__).resolve().parents[2]

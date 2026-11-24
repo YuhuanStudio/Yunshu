@@ -1,6 +1,6 @@
 import random
 
-from tests.unit.harness_path import use_harness
+from tests.support.harness_path import use_harness
 
 use_harness()
 

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.unit.arming_util import arm  # noqa: E402
+from tests.support.arming_util import arm  # noqa: E402
 from yunshu_engine.kernels import arming  # noqa: E402
 
 mx = pytest.importorskip("mlx.core")

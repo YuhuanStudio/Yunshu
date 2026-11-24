@@ -3,7 +3,7 @@
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
-from tests.unit.test_vlm_runner_batching import FakeDriver, runner  # noqa: F401,F811
+from tests.support.shared_vlm_runner_batching import FakeDriver, runner  # noqa: F401,F811
 from yunshu_engine import batch_runner as vbr
 
 

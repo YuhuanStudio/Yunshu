@@ -5,6 +5,7 @@ import json
 import pytest
 from llguidance import LLMatcher, LLTokenizer, TokenizerWrapper
 
+from tests.support.shared_structural_tag import ByteTokenizer  # noqa: F401,F811
 from yunshu_gateway.schemas.structured_outputs import (
     fold_structured_outputs,
     structural_tag_grammar,
@@ -26,15 +27,6 @@ SPEC = {
     ],
     "triggers": ["<tool="],
 }
-
-
-class ByteTokenizer:
-    tokens = [bytes([i]) for i in range(256)] + [b"<eos>"]
-    eos_token_id = 256
-    bos_token_id = None
-
-    def __call__(self, text):
-        return list(text if isinstance(text, bytes) else text.encode())
 
 
 def matcher():
@@ -177,7 +169,7 @@ def test_responses_structural_tag_maps_to_same_cfg():
 
 
 def test_empty_arguments_stream_is_valid_json_on_actual_chat_route(monkeypatch):
-    from .wire_harness import Script, install
+    from tests.support.wire_harness import Script, install
 
     http, _ = install(
         monkeypatch,

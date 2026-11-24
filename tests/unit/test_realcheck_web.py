@@ -1,6 +1,6 @@
 """scripts/research/realcheck_web.py: the verdict fails closed (CPU only, no server)."""
 
-from tests.unit.harness_path import use_harness
+from tests.support.harness_path import use_harness
 
 use_harness()
 

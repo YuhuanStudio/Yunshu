@@ -7,7 +7,7 @@ import pytest
 pytestmark = pytest.mark.m5_gpu
 
 mx = pytest.importorskip("mlx.core")
-from . import int8_oracles as oracles  # noqa: E402
+from tests.support import int8_oracles as oracles  # noqa: E402
 
 
 @pytest.fixture(autouse=True)

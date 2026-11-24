@@ -1,6 +1,6 @@
 import importlib.util
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 _P = harness_path("modm_plan_check.py")
 _spec = importlib.util.spec_from_file_location("modm_plan_check", _P)

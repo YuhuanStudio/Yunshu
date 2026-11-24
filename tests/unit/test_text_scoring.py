@@ -6,7 +6,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.unit.harness_path import harness_path, use_harness
+from tests.support.harness_path import harness_path, use_harness
 from yunshu_engine.model_manager import ModelType, _detect_model_type
 from yunshu_engine.scoring_engine import (
     TextScoringEngine,

@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = harness_path()
@@ -162,7 +162,7 @@ def _load_runner():
 def test_runner_dry_run_refuses_an_engine_without_release_date(
     tmp_path, monkeypatch, capsys
 ):
-    from test_fullcmp_run import PIN, row  # the runner test module's cell rows and pin
+    from tests.support.shared_fullcmp_run import PIN, row
 
     stub_pin_io(monkeypatch)
     run = _load_runner()

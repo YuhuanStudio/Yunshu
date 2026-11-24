@@ -4,7 +4,7 @@ with the ImportError first (2026-11-02: the paired-eval venv lacked xxhash, and 
 
 import importlib.util
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 _p = harness_path("accuracy/paired_eval.py")
 _spec = importlib.util.spec_from_file_location("paired_eval", _p)

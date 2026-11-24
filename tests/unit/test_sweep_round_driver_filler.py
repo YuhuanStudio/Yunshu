@@ -2,7 +2,7 @@
 32768 context once produced ~76K-token prompts (numbered notes are several
 tokens each), turning the long-context parity check into hours of prefill."""
 
-from tests.unit.harness_path import use_harness
+from tests.support.harness_path import use_harness
 
 use_harness()
 

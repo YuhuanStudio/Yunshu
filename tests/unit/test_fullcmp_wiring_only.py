@@ -7,7 +7,7 @@ import json
 import sys
 from pathlib import Path
 
-from tests.unit.harness_path import use_harness
+from tests.support.harness_path import use_harness
 
 ROOT = Path(__file__).resolve().parents[2]
 use_harness()
@@ -16,8 +16,8 @@ sys.path.insert(0, str(ROOT / "python"))
 import fullcmp_audit as fa  # noqa: E402
 import fullcmp_run as fr  # noqa: E402
 
-from tests.unit.test_fullcmp_audit import _fake_run, _qcell  # noqa: E402
-from tests.unit.test_verify_fullcmp_store import raw, two_engines  # noqa: E402
+from tests.support.shared_fullcmp_audit import _fake_run, _qcell  # noqa: E402
+from tests.support.shared_verify_fullcmp_store import raw, two_engines  # noqa: E402
 from yunshu_verify.store import ResultStore, fullcmp  # noqa: E402
 
 
@@ -68,7 +68,7 @@ def test_wiring_only_needs_its_own_raw_root(tmp_path, capsys):
 
 
 def test_the_audit_refuses_a_wiring_only_cell_even_with_clean_quiet_snapshots():
-    from tests.unit.test_fullcmp_audit import quiet_record
+    from tests.support.shared_fullcmp_audit import quiet_record  # noqa: E402
 
     cf = _qcell("c1", 0, quiet_record(0.5), quiet_record(0.5))
     assert fa.check_quiet_machine(_fake_run([cf])).violations == []

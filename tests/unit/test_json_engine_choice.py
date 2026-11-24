@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from tests.support.model_paths import model_dir  # noqa: E402
 from yunshu_engine import settings
 from yunshu_engine.grammar_constraint import (
     LlgJsonSchemaConstraint,
@@ -11,8 +12,6 @@ from yunshu_engine.grammar_constraint import (
     build_json_constraint,
 )
 from yunshu_engine.json_schema import JsonSchemaConstraint
-
-from .model_paths import model_dir  # noqa: E402
 
 TOKENIZER = model_dir("Qwen2.5-3B-Instruct-4bit")
 

@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.unit.engine_stub import loaded_engine, result
+from tests.support.engine_stub import loaded_engine, result
 from yunshu_gateway.engine import set_engine
 
 GOLDEN = Path(__file__).parent.parent / "fixtures" / "nonstream_golden.json"

@@ -2,7 +2,7 @@
 
 import pytest
 
-from tests.unit.split_plans import NO_SPLIT, SPLIT
+from tests.support.split_plans import NO_SPLIT, SPLIT
 from yunshu_engine import arithmetic_id
 from yunshu_engine.kernels import gdn_prefill, nax_prefill
 

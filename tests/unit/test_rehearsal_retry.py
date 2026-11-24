@@ -1,6 +1,6 @@
 import importlib.util
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 spec = importlib.util.spec_from_file_location("rr", harness_path("rehearsal_retry.py"))
 rr = importlib.util.module_from_spec(spec)

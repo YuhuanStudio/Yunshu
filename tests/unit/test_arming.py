@@ -9,7 +9,7 @@ import contextvars
 
 import pytest
 
-from tests.unit.split_plans import NO_SPLIT
+from tests.support.split_plans import NO_SPLIT
 from yunshu_engine import arithmetic_id
 from yunshu_engine.kernels import arming
 
@@ -96,7 +96,7 @@ def test_configure_sum_policy_turns_reuse_off_until_a_scope_asks_for_it(base):
 
 def test_the_linear_module_keeps_no_armed_state_and_reads_through_arming(monkeypatch):
     pytest.importorskip("mlx.core")
-    from tests.unit.arming_util import arm
+    from tests.support.arming_util import arm
     from yunshu_engine.blocks import linear
 
     for name in (

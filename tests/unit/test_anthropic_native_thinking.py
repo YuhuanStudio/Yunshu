@@ -13,7 +13,7 @@ from yunshu_gateway.routers import anthropic as anth
 @pytest.fixture
 def engine(monkeypatch):
     os.environ["YUNSHU_AUTH_DISABLED"] = "true"
-    from tests.unit.engine_stub import loaded_engine, result
+    from tests.support.engine_stub import loaded_engine, result
     from yunshu_gateway.engine import set_engine
 
     eng = loaded_engine("claude-3")

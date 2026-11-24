@@ -4,7 +4,7 @@ import pytest
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
-from tests.unit.engine_stub import loaded_engine
+from tests.support.engine_stub import loaded_engine
 from yunshu_engine.prompt_caching import strip_markers
 from yunshu_gateway.engine import set_engine
 from yunshu_gateway.routers import anthropic

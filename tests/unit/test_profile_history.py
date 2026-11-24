@@ -8,7 +8,7 @@ import random
 from pathlib import Path
 from types import SimpleNamespace
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location(

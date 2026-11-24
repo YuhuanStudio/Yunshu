@@ -5,7 +5,7 @@ Needs the tile kernels (Metal), like the quantized fixture of test_round_driver.
 
 import pytest
 
-from tests.unit.driver_layers import layer_for
+from tests.support.driver_layers import layer_for
 from yunshu_engine.blocks import span as _span
 
 mx = pytest.importorskip("mlx.core")

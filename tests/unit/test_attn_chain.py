@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from tests.unit.arming_util import arm  # noqa: E402
+from tests.support.arming_util import arm  # noqa: E402
 
 mx = pytest.importorskip("mlx.core")
 nn = pytest.importorskip("mlx.nn")

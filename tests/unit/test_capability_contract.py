@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import json
-
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.support.shared_capability_contract import TEXT_CFG, VLM_CFG, _write_model  # noqa: F401,F811
 from yunshu_engine import capability_contract
 from yunshu_engine.model_card import build_model_card
 from yunshu_engine.model_manager import ModelManager
@@ -14,29 +13,6 @@ from yunshu_gateway import model_cards
 from yunshu_gateway.main import create_app
 from yunshu_gateway.routers import chat as chat_router
 from yunshu_gateway.routers import models as models_router
-
-
-def _write_model(root, name, config, template=""):
-    d = root / name
-    d.mkdir()
-    (d / "config.json").write_text(json.dumps(config))
-    if template:
-        (d / "chat_template.jinja").write_text(template)
-    return d
-
-
-TEXT_CFG = {
-    "model_type": "llama",
-    "architectures": ["LlamaForCausalLM"],
-    "max_position_embeddings": 8192,
-    "hidden_size": 64,
-}
-VLM_CFG = {
-    "model_type": "qwen2_vl",
-    "architectures": ["Qwen2VLForConditionalGeneration"],
-    "max_position_embeddings": 8192,
-    "vision_config": {"hidden_size": 8},
-}
 
 
 @pytest.fixture

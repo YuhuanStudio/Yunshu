@@ -13,7 +13,8 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
-from tests.unit.harness_path import use_harness
+from tests.support.harness_path import use_harness
+from tests.support.shared_agent_client_compat import fake_body  # noqa: F401,F811
 from yunshu_gateway.responses_client_tools import (
     call_item,
     create_client_tools,
@@ -37,28 +38,6 @@ def req(**kwargs):
     return r.ResponsesRequest(
         model="local", input="Use the tool.", max_output_tokens=128, **kwargs
     )
-
-
-def fake_body(output):
-    return {
-        "id": "resp_test",
-        "object": "response",
-        "model": "local",
-        "created_at": 1,
-        "parallel_tool_calls": True,
-        "tool_choice": "auto",
-        "tools": [],
-        "completed_at": 2,
-        "status": "completed",
-        "output": output,
-        "usage": {
-            "input_tokens": 3,
-            "output_tokens": 2,
-            "total_tokens": 5,
-            "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0},
-            "output_tokens_details": {"reasoning_tokens": 0},
-        },
-    }
 
 
 def test_all_client_tools_become_callable_functions():
@@ -227,7 +206,7 @@ def test_special_calls_replay_valid_sdk_events():
 
 
 def test_custom_route_does_not_drop_tool(monkeypatch):
-    from tests.unit.engine_stub import result
+    from tests.support.engine_stub import result
     from yunshu_engine.engine import Engine
     from yunshu_gateway.engine import set_engine
     from yunshu_gateway.main import create_app
@@ -626,7 +605,7 @@ def test_apply_template_and_props_routes(monkeypatch):
 
 
 def test_document_messages_route_ingests_document_and_returns_citation(monkeypatch):
-    from tests.unit.engine_stub import loaded_engine, result
+    from tests.support.engine_stub import loaded_engine, result
     from yunshu_gateway.engine import set_engine
     from yunshu_gateway.main import create_app
 
@@ -1376,7 +1355,7 @@ def test_vlm_download_input_error_returns_400(monkeypatch):
 
 
 def test_text_completions_continuous_usage_on_real_stream_wrapper(monkeypatch):
-    from tests.unit.engine_stub import chunk, loaded_engine
+    from tests.support.engine_stub import chunk, loaded_engine
     from yunshu_gateway.routers import completions
 
     engine = loaded_engine("test-model")

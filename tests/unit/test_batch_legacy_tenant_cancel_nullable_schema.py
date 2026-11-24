@@ -94,7 +94,7 @@ def test_nullable_number_terminates_but_nested_does_not():
 
 def test_completions_passes_sampling_params_all_paths(monkeypatch):
     # min_tokens/ignore_eos/suppress_tokens reach the engine on both engine calls (non-stream and stream)
-    from .wire_harness import Script, install
+    from tests.support.wire_harness import Script, install
 
     client, eng = install(monkeypatch, Script())
     for stream in (False, True):

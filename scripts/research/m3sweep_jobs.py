@@ -1,6 +1,6 @@
 """Job bodies for `yunshu-verify m3sweep` (run through the m3run M3 lane; correctness only, no timing).
 
-    wire   --model M --out F     real server + the SDK wire-contract matrix (tests/unit/wire_clients.py)
+    wire   --model M --out F     real server + the SDK wire-contract matrix (tests/support/wire_clients.py)
     agent  --model M --out F     covaudit session (tool loop, cache growth) + concurrent identity vs solo
     units  --model M... --out F  unit tests that skip on a machine without the small checkpoints
     routes --model M [--multi M2 --multi M3] --out F
@@ -242,7 +242,7 @@ def cmd_wire(a):
     import openai
 
     sys.path.insert(0, str(ROOT))
-    from tests.unit import wire_clients as wc
+    from tests.support import wire_clients as wc
 
     res = {
         "kind": "wire",

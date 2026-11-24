@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 base = harness_path()
 sys.path.insert(0, str(base))

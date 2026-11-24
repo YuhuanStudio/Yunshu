@@ -3,7 +3,7 @@
 import mlx.core as mx
 import pytest
 
-from tests.unit.harness_path import use_harness
+from tests.support.harness_path import use_harness
 
 pytestmark = pytest.mark.skipif(not mx.metal.is_available(), reason="needs Metal")
 pytest.importorskip("mlx_vlm.models.nemotron_h.language")

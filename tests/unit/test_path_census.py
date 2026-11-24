@@ -205,7 +205,7 @@ REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
     ),
     "yunshu_engine/kernels/int8_tile.py::tile_partials_q8": (
         "1 attention",
-        "the int8 tile kernel behind tree_verify.TILE_PARTIALS_Q8 (after PU-4 I-2 the only int8 implementation; the dequantizing oracle lives in tests/unit/int8_oracles.py); bit-equal to the oracle (test_int8_tile_kernel)",
+        "the int8 tile kernel behind tree_verify.TILE_PARTIALS_Q8 (after PU-4 I-2 the only int8 implementation; the dequantizing oracle lives in tests/support/int8_oracles.py); bit-equal to the oracle (test_int8_tile_kernel)",
         "tests/unit/test_int8_tile_kernel.py",
     ),
     "yunshu_engine/kernels/int8_tile.py::tree_attention_fused_q8": (
@@ -690,7 +690,11 @@ def _copy_pairs(files: dict[str, str]) -> dict[tuple[str, str], int]:
     return {
         pair: n
         for pair, n in shared.items()
-        if n >= COPY_MIN or (n >= COPY_MIN_SMALL and n >= 0.5 * min(len(lines[pair[0]]), len(lines[pair[1]])))
+        if n >= COPY_MIN
+        or (
+            n >= COPY_MIN_SMALL
+            and n >= 0.5 * min(len(lines[pair[0]]), len(lines[pair[1]]))
+        )
     }
 
 
@@ -710,14 +714,38 @@ def test_large_copies_between_engine_files_are_listed_and_only_shrink() -> None:
         "two engine files share a large block of code lines (a copied file or function): unify them behind one "
         f"parametrised implementation, or add a reasoned COPIES entry with the lead's decision: {new}"
     )
-    assert not stale, f"COPIES entries that shrank or vanished (lower or delete them): {stale}"
+    assert not stale, (
+        f"COPIES entries that shrank or vanished (lower or delete them): {stale}"
+    )
     assert all(r.strip() for _, r in COPIES.values())
 
 
 def test_copy_detection_catches_a_copied_file_and_a_half_copy() -> None:
-    body = "\n".join(f"    value_{i} = compute_something_long({i}) + other_long_name" for i in range(60))
-    files = {"a.py": body, "b.py": body + "\nx = 1", "c.py": "\n".join(body.split("\n")[:30]) + "\n" + "\n".join(f"    unrelated_statement_{i} = call_function_name({i})" for i in range(30))}
+    body = "\n".join(
+        f"    value_{i} = compute_something_long({i}) + other_long_name"
+        for i in range(60)
+    )
+    files = {
+        "a.py": body,
+        "b.py": body + "\nx = 1",
+        "c.py": "\n".join(body.split("\n")[:30])
+        + "\n"
+        + "\n".join(
+            f"    unrelated_statement_{i} = call_function_name({i})" for i in range(30)
+        ),
+    }
     pairs = _copy_pairs(files)
     assert ("a.py", "b.py") in pairs and pairs[("a.py", "b.py")] == 60
     assert ("a.py", "c.py") in pairs  # 30 shared lines = half of the smaller file
-    assert _copy_pairs({"a.py": body, "d.py": "\n".join(f"    other_{i} = totally_different_expression({i})" for i in range(60))}) == {}
+    assert (
+        _copy_pairs(
+            {
+                "a.py": body,
+                "d.py": "\n".join(
+                    f"    other_{i} = totally_different_expression({i})"
+                    for i in range(60)
+                ),
+            }
+        )
+        == {}
+    )

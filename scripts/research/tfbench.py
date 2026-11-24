@@ -565,7 +565,7 @@ class Srv:
         )  # before launch: weights/mmap count in the delta
         stub_dir = os.environ.get("TFB_STUB_SERVER")
         if stub_dir:
-            # TEST-ONLY (fullcmp dry run): the server is tests/unit/fullcmp_stub_server.py on
+            # TEST-ONLY (fullcmp dry run): the server is tests/support/fullcmp_stub_server.py on
             # this port, writing its engine lines to this server's log. Launch, readiness and
             # every check after it stay the same code path.
             cmd = stub_server_cmd(

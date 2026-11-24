@@ -7,9 +7,9 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
-from yunshu_gateway.security import key_store as api_keys
 from yunshu_gateway.middleware.auth import AuthMiddleware
 from yunshu_gateway.routers import gemini
+from yunshu_gateway.security import key_store as api_keys
 
 BODY = {"contents": [{"role": "user", "parts": [{"text": "hi"}]}]}
 URL = "/v1beta/models/m:generateContent"

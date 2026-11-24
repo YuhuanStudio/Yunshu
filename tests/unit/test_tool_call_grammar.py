@@ -16,9 +16,8 @@ import pytest
 pytest.importorskip("llguidance")
 pytest.importorskip("transformers")
 
+from tests.support.model_paths import model_dir  # noqa: E402
 from yunshu_engine import tool_call_grammar as tcg  # noqa: E402
-
-from .model_paths import model_dir  # noqa: E402
 
 XML_TOKENIZER = model_dir("Qwen3.5-0.8B-MLX-bf16")
 JSON_TOKENIZER = model_dir("Qwen2.5-3B-Instruct-4bit")

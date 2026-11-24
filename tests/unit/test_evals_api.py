@@ -1,81 +1,20 @@
 """Exercise the real OpenAI SDK against TestClient and a fake normal engine route."""
+# ruff: noqa: F811
 
 from __future__ import annotations
 
 import asyncio
 import json
 import time
-from contextlib import asynccontextmanager
 
 import openai
 import pytest
-from fastapi import FastAPI, Request
-from fastapi.testclient import TestClient
 
-from tests.unit.harness_path import harness_path
-from yunshu_gateway import evals_runner, files_store
+from tests.support.harness_path import harness_path
+from tests.support.shared_evals_api import env  # noqa: F401,F811
+from yunshu_gateway import evals_runner
 from yunshu_gateway.evals_grading import similarity
 from yunshu_gateway.evals_store import EvalStore, get_store
-from yunshu_gateway.routers import evals, files
-
-
-@pytest.fixture
-def env(tmp_path, monkeypatch):
-    monkeypatch.setenv("YUNSHU_EVALS_DIR", str(tmp_path / "evals"))
-    monkeypatch.setenv("YUNSHU_FILES_DIR", str(tmp_path / "files"))
-    monkeypatch.setenv("YUNSHU_CHAT_COMPLETIONS_DIR", str(tmp_path / "chats"))
-    monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
-    files_store.reset_store()
-    calls = []
-    state = {"slow": False, "error": False, "canceled": False}
-
-    @asynccontextmanager
-    async def lifespan(app):
-        yield
-        await evals_runner.stop()
-
-    app = FastAPI(lifespan=lifespan)
-    app.include_router(evals.router, prefix="/v1")
-    app.include_router(files.router, prefix="/v1")
-
-    @app.post("/v1/chat/completions")
-    async def engine(request: Request):
-        body = await request.json()
-        calls.append(body)
-        if state["slow"]:
-            try:
-                await asyncio.sleep(30)
-            except asyncio.CancelledError:
-                state["canceled"] = True
-                raise
-        if state["error"]:
-            return {"error": "bad model"}
-        schema = (
-            (body.get("response_format") or {}).get("json_schema", {}).get("schema", {})
-        )
-        content = (
-            '{"label":"good"}'
-            if "label" in schema.get("properties", {})
-            else '{"score":0.75}'
-            if schema
-            else "hello"
-        )
-        return dict(
-            choices=[
-                dict(
-                    message=dict(role="assistant", content=content),
-                    finish_reason="stop",
-                )
-            ],
-            usage=dict(prompt_tokens=2, completion_tokens=3, total_tokens=5),
-        )
-
-    with TestClient(app) as client:
-        sdk = openai.OpenAI(
-            base_url="http://testserver/v1", api_key="x", http_client=client
-        )
-        yield sdk, client, calls, state
-    files_store.reset_store()
 
 
 def definition(sdk, criteria=None):
@@ -387,7 +326,7 @@ def test_real_server_probe_on_cpu_fake_route(env, monkeypatch):
 
 
 def test_sdk_run_uses_real_chat_router_and_cancel_event(env, monkeypatch):
-    from tests.unit.engine_stub import loaded_engine, result
+    from tests.support.engine_stub import loaded_engine, result
     from yunshu_gateway.routers import chat
 
     sdk, client, _, _ = env
@@ -491,7 +430,7 @@ def test_stored_filters_are_intersection_and_zero_timestamp(env):
 
 
 def test_actual_stored_chat_ingestion_after_apiplanned_merge(env, monkeypatch):
-    from tests.unit.engine_stub import loaded_engine, result
+    from tests.support.engine_stub import loaded_engine, result
     from yunshu_gateway.routers import chat
 
     sdk, client, _, _ = env

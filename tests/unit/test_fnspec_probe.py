@@ -4,7 +4,7 @@ import importlib.util
 
 import pytest
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 path = harness_path("fnspec_probe.py")
 spec = importlib.util.spec_from_file_location("fnspec_probe", path)

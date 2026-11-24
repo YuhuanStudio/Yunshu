@@ -12,7 +12,7 @@ from scripts.research.sampledspec_speed import (
     verify_engagement,
 )
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 
 def test_interleaved_order():

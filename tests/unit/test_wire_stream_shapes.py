@@ -10,8 +10,8 @@ import json
 
 import pytest
 
-from .wire_clients import chunks, tool_text
-from .wire_harness import Script, install
+from tests.support.wire_clients import chunks, tool_text
+from tests.support.wire_harness import Script, install
 
 THINK = [
     ("<think>", "reasoning"),

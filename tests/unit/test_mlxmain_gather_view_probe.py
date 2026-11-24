@@ -1,4 +1,4 @@
-from tests.unit.harness_path import use_harness
+from tests.support.harness_path import use_harness
 
 use_harness()
 import mlxmain_gather_view_probe as m  # noqa: E402

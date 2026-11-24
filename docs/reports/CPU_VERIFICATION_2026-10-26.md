@@ -15,9 +15,9 @@ uv pip install gguf                    # transformers reads the GGUF with it
 pytest -m slow tests/unit/test_cpu_*.py tests/unit/test_text_processors_cold_prompt_offset.py
 ```
 
-Without the file the `test_cpu_*` tests skip (CI is unaffected). Helpers: `tests/unit/cpu_models.py`
+Without the file the `test_cpu_*` tests skip (CI is unaffected). Helpers: `tests/support/cpu_models.py`
 (tokenizer, tiny `qwen3`, toy `qwen3_5` hybrid with vision tower, optional MTP head, DFlash2 drafter),
-`tests/unit/cpu_serve.py` (serve a directory through the real lifespan).
+`tests/support/cpu_serve.py` (serve a directory through the real lifespan).
 
 ## Verified
 

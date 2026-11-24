@@ -5,9 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.support.wire_harness import Script, install
 from yunshu_engine import tool_call_grammar as tcg
-
-from .wire_harness import Script, install
 
 
 @pytest.mark.parametrize("choice", ["required", {"name": "run"}])

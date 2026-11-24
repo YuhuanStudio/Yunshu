@@ -16,7 +16,7 @@ pytest.importorskip("tokenizers")
 pytest.importorskip("transformers")
 
 sys.path.insert(0, str(Path(__file__).parent))
-from test_control_token_injection import _tok  # noqa: E402
+from tests.support.shared_control_token_injection import _tok  # noqa: E402
 
 TEMPLATE = (
     "{% for m in messages %}<|im_start|>{{ m['role'] }}\n{{ m['content'] }}"

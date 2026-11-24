@@ -6,8 +6,8 @@ from __future__ import annotations
 
 import pytest
 
-from .wire_clients import Clients
-from .wire_harness import Script, install
+from tests.support.wire_clients import Clients
+from tests.support.wire_harness import Script, install
 
 USER = [{"role": "user", "content": "hi"}]
 MAX = 2**63 - 1

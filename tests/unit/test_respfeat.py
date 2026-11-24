@@ -350,7 +350,7 @@ def test_computer_sdk_testclient_roundtrip(stream, monkeypatch):
     from fastapi.testclient import TestClient
     from openai import OpenAI
 
-    from tests.unit.test_agent_client_compat import fake_body
+    from tests.support.shared_agent_client_compat import fake_body
     from yunshu_gateway.responses_client_tools import create_client_tools, replay
     from yunshu_gateway.routers import responses as r
 

@@ -10,7 +10,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from tests.unit.harness_path import use_harness
+from tests.support.harness_path import use_harness
 from yunshu_engine import settings
 from yunshu_gateway.routers import tavily
 from yunshu_gateway.server_tools.search import SearchResult

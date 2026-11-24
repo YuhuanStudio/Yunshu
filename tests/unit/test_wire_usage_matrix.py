@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import pytest
 
-from .wire_clients import DIALECTS, Clients, chunks, run, tool_text
-from .wire_harness import Script, install
+from tests.support.wire_clients import DIALECTS, Clients, chunks, run, tool_text
+from tests.support.wire_harness import Script, install
 
 THINK = [
     ("<think>", "reasoning"),

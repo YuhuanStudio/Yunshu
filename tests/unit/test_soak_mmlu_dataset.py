@@ -2,7 +2,7 @@
 
 import importlib.util
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 SCRIPT = harness_path("soak_mmlu_pro.py")
 

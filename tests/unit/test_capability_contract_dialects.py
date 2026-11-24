@@ -12,13 +12,12 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.support.shared_capability_contract import TEXT_CFG, VLM_CFG, _write_model
 from yunshu_engine.model_manager import ModelManager, ModelType
 from yunshu_gateway import model_cards
 from yunshu_gateway.main import create_app
 from yunshu_gateway.routers import chat as chat_router
 from yunshu_gateway.routers import models as models_router
-
-from .test_capability_contract import TEXT_CFG, VLM_CFG, _write_model
 
 IMG = {"type": "image/png", "data": "QUJD"}
 

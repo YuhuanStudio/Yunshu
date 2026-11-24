@@ -11,26 +11,13 @@ import time
 import httpx
 import pytest
 
+from tests.support.shared_network_policy import fake_dns  # noqa: F401,F811
 from yunshu_engine import netguard
 from yunshu_engine.netguard import UrlNotAllowedError
 from yunshu_gateway.server_tools import mcp_connector, webfetch
 from yunshu_gateway.server_tools.mcp_connector import McpConnection, McpError
 
 PUBLIC = "93.184.216.34"
-
-
-def fake_dns(monkeypatch, *answers):
-    """socket.getaddrinfo returns the next answer per call (the last repeats)."""
-    calls: list[str] = []
-
-    def gai(host, port, *a, **k):
-        calls.append(host)
-        ip = answers[min(len(calls) - 1, len(answers) - 1)]
-        fam = socket.AF_INET6 if ":" in ip else socket.AF_INET
-        return [(fam, socket.SOCK_STREAM, 0, "", (ip, port or 0))]
-
-    monkeypatch.setattr(socket, "getaddrinfo", gai)
-    return calls
 
 
 def rpc(rid, result=None, **extra):

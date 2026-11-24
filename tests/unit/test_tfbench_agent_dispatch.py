@@ -4,7 +4,7 @@ import importlib.util
 import sys
 from types import SimpleNamespace
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 
 def test_agent_part_is_dispatched_and_server_closed(tmp_path, monkeypatch):

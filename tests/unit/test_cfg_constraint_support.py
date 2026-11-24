@@ -6,13 +6,12 @@ from __future__ import annotations
 
 import pytest
 
+from tests.support.model_paths import model_dir  # noqa: E402
 from yunshu_engine.grammar_constraint import (
     CfgGrammarConstraint,
     ConstraintFactory,
     UnsupportedGrammarError,
 )
-
-from .model_paths import model_dir  # noqa: E402
 
 TOKENIZER = model_dir("Qwen2.5-3B-Instruct-4bit")
 

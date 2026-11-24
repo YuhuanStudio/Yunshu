@@ -9,7 +9,7 @@ import pytest
 from openai.types.responses import ResponseStreamEvent
 from pydantic import TypeAdapter
 
-from .wire_harness import Script, install
+from tests.support.wire_harness import Script, install
 
 ADAPTER = TypeAdapter(ResponseStreamEvent)
 

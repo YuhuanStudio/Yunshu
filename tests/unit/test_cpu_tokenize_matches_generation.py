@@ -4,7 +4,7 @@ tool result stays in place as a ``[System note]`` user turn, token-counter marke
 history and role remaps all apply, so the previewed ids equal the ids the engine actually prefills.
 
 Tiny random-weight CPU checkpoints with the real Qwen tokenizer; needs the vocab-only GGUF
-(``python -m tests.unit.cpu_models``); skipped without it."""
+(``python -m tests.support.cpu_models``); skipped without it."""
 
 from __future__ import annotations
 
@@ -16,19 +16,19 @@ pytest.importorskip("mlx.core")
 pytest.importorskip("transformers")
 pytest.importorskip("gguf")
 
-from tests.unit.cpu_models import (
+from tests.support.cpu_models import (
     build_qwen3_dir,
     build_qwen35_dir,
     qwen_vocab_gguf,
     session_dir,
 )
-from tests.unit.cpu_serve import chat, serve
+from tests.support.cpu_serve import chat, serve
 
 pytestmark = [
     pytest.mark.slow,
     pytest.mark.skipif(
         qwen_vocab_gguf() is None,
-        reason="Qwen vocab GGUF absent: run `python -m tests.unit.cpu_models`",
+        reason="Qwen vocab GGUF absent: run `python -m tests.support.cpu_models`",
     ),
 ]
 

@@ -4,7 +4,7 @@ import json
 import sys
 import types
 
-from tests.unit.harness_path import use_harness
+from tests.support.harness_path import use_harness
 
 use_harness()
 import pytest_mxpeak as pm  # noqa: E402

@@ -1,11 +1,11 @@
 """Anthropic API version 2026-10-21: version-aware 400s, Bearer auth from the 2.x SDK, system messages."""
-
-import os
+# ruff: noqa: F811
 
 import anthropic
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.support.shared_anthropic_version_2026 import server  # noqa: F401,F811
 from yunshu_gateway.anthropic_version import (
     is_strict,
     validate_messages,
@@ -64,35 +64,6 @@ def test_batch_body_prefix():
     assert validate_request_body(body, "requests.2.params.").startswith(
         "requests.2.params.messages.0.content.0:"
     )
-
-
-@pytest.fixture
-def server():
-    os.environ["YUNSHU_AUTH_DISABLED"] = "true"
-    from tests.unit.engine_stub import loaded_engine, result
-    from yunshu_gateway.engine import set_engine
-    from yunshu_gateway.main import create_app
-
-    engine = loaded_engine("Qwen3.8-27B")
-    captured: dict = {}
-
-    async def _fake(*args, **kwargs):
-        captured["messages"] = kwargs.get("messages", kwargs.get("prompt"))
-        return result(
-            text="ok",
-            new_text="ok",
-            prompt_tokens=1,
-            completion_tokens=1,
-            finished=True,
-            finish_reason="stop",
-        )
-
-    engine.generate = _fake
-    set_engine(engine)
-    client = TestClient(create_app(), raise_server_exceptions=False)
-    yield client, captured
-    set_engine(None)
-    os.environ.pop("YUNSHU_AUTH_DISABLED", None)
 
 
 BODY_DOC = {

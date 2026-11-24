@@ -4,7 +4,7 @@ import importlib.util
 import json
 import struct
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 PROBE = harness_path("probe_lane_bandwidth.py")
 spec = importlib.util.spec_from_file_location("bandwidth_probe", PROBE)

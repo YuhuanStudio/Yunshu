@@ -1,6 +1,6 @@
 import subprocess
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 SCRIPT = harness_path("conc_tree_job.sh")
 

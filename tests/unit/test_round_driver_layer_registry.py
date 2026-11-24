@@ -33,7 +33,7 @@ def cpu():
 
 @pytest.fixture(scope="module")
 def generic_lm():
-    from tests.unit.test_round_driver_generic import TinyLM
+    from tests.support.shared_round_driver_generic import TinyLM
 
     return TinyLM()
 
@@ -49,7 +49,7 @@ def packed_lm():
 
 @pytest.fixture(scope="module")
 def flash_lm():
-    from tests.unit.test_round_driver_flashnext import make_tiny
+    from tests.support.shared_round_driver_flashnext import make_tiny
 
     lm, _head = make_tiny()
     return lm

@@ -26,8 +26,14 @@ from unittest.mock import MagicMock
 
 import pytest
 
-# helper modules next to the tests (fullcmp_pin_io) import by bare name, whichever file runs first
+# helper modules (tests/support: fullcmp stubs, bench_guard, m5_gpu_gate ...) import by bare name, whichever file runs first
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+_sys.path.insert(
+    0,
+    _os.path.join(
+        _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), "support"
+    ),
+)
 from bench_guard import bench_missing  # noqa: E402
 from m5_gpu_gate import inside_gpuq, m5_gpu_run_here  # noqa: E402
 
@@ -61,8 +67,16 @@ def _fake_originals() -> dict[str, list[str]]:
                 owner = getattr(old, "__module__", None)
             except Exception:  # an object with a raising __getattr__ (torch.classes) is not a test's fake
                 continue
-            if callable(old) and isinstance(owner, str) and not owner.startswith(("mlx", "yunshu_engine", "builtins", "transformers")):
-                out.setdefault(name, []).append(f"{getattr(target, '__name__', target)}.{attr} (from {owner})")
+            if (
+                callable(old)
+                and isinstance(owner, str)
+                and not owner.startswith(
+                    ("mlx", "yunshu_engine", "builtins", "transformers")
+                )
+            ):
+                out.setdefault(name, []).append(
+                    f"{getattr(target, '__name__', target)}.{attr} (from {owner})"
+                )
     return out
 
 
@@ -97,12 +111,18 @@ def pytest_runtest_teardown(item, nextitem):
         registry = sys.modules["yunshu_engine.kernels.install_registry"]
         for name in fakes:
             try:
-                registry._ENTRIES[name].patches._saved.clear()  # the saved originals are fakes: dropping them is the only clean undo
+                registry._ENTRIES[
+                    name
+                ].patches._saved.clear()  # the saved originals are fakes: dropping them is the only clean undo
             except Exception as exc:
                 problems.append(f"{name}: could not drop leaked records: {exc}")
-        problems.append(f"{item.nodeid} left a kernel PatchSet holding a test fake as the value to restore: {fakes}")
+        problems.append(
+            f"{item.nodeid} left a kernel PatchSet holding a test fake as the value to restore: {fakes}"
+        )
     mod = sys.modules.get("mlx_vlm.models.qwen3_5.language")
-    fn = getattr(getattr(mod, "Qwen3_5GatedDeltaNet", None), "_causal_conv1d_decode", None)
+    fn = getattr(
+        getattr(mod, "Qwen3_5GatedDeltaNet", None), "_causal_conv1d_decode", None
+    )
     if fn is not None:
         name = getattr(fn, "__module__", "") or ""
         if not name.startswith(("mlx_vlm", "yunshu_engine")):

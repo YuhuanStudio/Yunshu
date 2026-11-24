@@ -16,7 +16,7 @@ import pytest
 
 from yunshu_gateway.routers.realtime import ConversationItem
 
-from .test_realtime_audio import _make_session
+from tests.support.shared_realtime_audio import _make_session
 
 GOLDEN = Path(__file__).parent.parent / "fixtures" / "realtime_golden.json"
 _ID = re.compile(r"\b(evt|event|resp|item|call|conv|msg|rs|fc)_[0-9A-Za-z]{6,}")

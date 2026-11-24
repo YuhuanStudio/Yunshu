@@ -15,18 +15,18 @@ import json
 import numpy as np
 import pytest
 
-from tests.unit.driver_layers import layer_for
+from tests.support.driver_layers import layer_for
+from tests.support.shared_round_driver import (  # noqa: F401,F811
+    one_atom_prefill_segments,
+    restore_probe_lane_mode,
+)
 
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("llguidance")
 pytest.importorskip("mlx_vlm")
 tokenizers = pytest.importorskip("tokenizers")
 
-from tests.unit.test_round_driver import (  # noqa: E402
-    _tiny,
-    one_atom_prefill_segments,  # noqa: F401  (autouse: pins prefill of the tiny model)
-    restore_probe_lane_mode,  # noqa: F401  (autouse)
-)
+from tests.support.shared_round_driver import _tiny  # noqa: E402
 from yunshu_engine.batch_runner import ConstraintProcessor  # noqa: E402
 from yunshu_engine.constrained_spec import ConstraintGuide  # noqa: E402
 from yunshu_engine.grammar_constraint import ConstraintFactory  # noqa: E402

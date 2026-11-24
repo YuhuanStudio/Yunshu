@@ -14,10 +14,10 @@ from pathlib import Path
 
 import httpx
 
-from tests.unit.harness_path import harness_path
+from tests.support.harness_path import harness_path
 
 ROOT = Path(__file__).resolve().parents[2]
-from .bound_listener import reserve_listener
+from tests.support.bound_listener import reserve_listener
 
 
 def test_graceful_shutdown_timeout_values():
