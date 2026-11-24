@@ -19,7 +19,9 @@ replay blocks back), then:
 * the ledger's ``other`` owner (Metal active minus every named owner) may not have grown by more than ``unowned_gib``;
 * Metal active, minus the growth of the reclaimable owners (prefix cache and its buffers), is within ``idle_slack_gib`` of
   the post-load baseline, and the allocator cache within ``cache_slack_gib`` of it;
-* a short follow-up request leaves the footprint within ``idle_slack_gib`` of the idle level.
+* a short follow-up request raises the footprint by no more than ``idle_slack_gib`` beyond the allocator pool it leaves (the pool
+  is kept on purpose until the next idle trim and is its own ledger owner), and the next trim returns that pool to within
+  ``pool_return_gib``.
 
     [cell.memory_ladder]
     kind = "memory_ladder"
@@ -58,6 +60,7 @@ KNOBS = {
     "unowned_gib": 1.0,
     "idle_slack_gib": 1.5,
     "cache_slack_gib": 4.0,
+    "pool_return_gib": 0.25,
     "idle_s": None,  # None: the engine's idle trim (idle_memory.IDLE_TRIM_S) + 5 s, so the cell measures the returned state
     "timeout": 900.0,
     "max_tokens": 32,
@@ -238,6 +241,66 @@ def settled_snapshot(ctx: Ctx, idle_s: float, warm: dict | None = None) -> dict:
     return snapshot(ctx)
 
 
+def followup_diagnosis(
+    ctx: Ctx, k: dict, thinking: dict, idle: dict, follow: dict, grew: bool
+) -> dict:
+    """Why a short follow-up after idle raised the footprint (evidence only, never gates): what grew (Metal active, the
+    allocator pool, each owner, the peak), whether the pool goes back after the next idle trim, and whether a second
+    follow-up after that trim grows it again (the per-request pool refill) or not (a one-time cost)."""
+    gib = lambda a, b: round((a - b) / GIB, 3)  # noqa: E731
+    out: dict = {
+        "active_growth_gib": gib(follow["active"], idle["active"]),
+        "cache_growth_gib": gib(follow["cache"], idle["cache"]),
+        "peak_growth_gib": gib(follow["peak"], idle["peak"]),
+        "owner_growth_gib": {
+            kind: gib(follow["owners"].get(kind, 0), idle["owners"].get(kind, 0))
+            for kind in sorted(set(follow["owners"]) | set(idle["owners"]))
+            if follow["owners"].get(kind, 0) != idle["owners"].get(kind, 0)
+        },
+    }
+    if not grew:
+        return out
+    # Which part of a request refills the pool: each variant runs on its own after a trim, so its growth is its own.
+    # max_tokens=1 is prefill and the first sample only; 8 adds decode rounds; the repeat of the 8-token prompt is an
+    # exact prefix-cache hit (restore, no prefill). A figure present at 1 token is the request's start, one that appears
+    # at 8 is decode, one that vanishes on the repeat is prefill / prefix-cache work (the same pool on every model size
+    # is a fixed buffer, one that scales with the weights points at a per-weight copy).
+    variants = (
+        ("max_tokens_1", "Reply with one word: ok.", 1),
+        ("max_tokens_8", "Reply with one word: ok.", 8),
+        ("max_tokens_8_repeat", "Reply with one word: ok.", 8),
+    )
+    out["variants"] = {}
+    for name, text, max_tokens in variants:
+        time.sleep(idle_wait(k))
+        settled = snapshot(ctx)
+        if name == "max_tokens_1":
+            out["after_trim"] = {
+                "cache_gib": round(settled["cache"] / GIB, 3),
+                "active_gib": round(settled["active"] / GIB, 3),
+                "footprint_gib": round(settled["footprint"] / GIB, 3),
+            }
+        ask(
+            ctx,
+            {
+                "messages": w.messages(text),
+                "max_tokens": max_tokens,
+                **thinking,
+            },
+            False,
+            float(k["timeout"]),
+        )
+        after = snapshot(ctx)
+        out["variants"][name] = {
+            "footprint_growth_gib": gib(after["footprint"], settled["footprint"]),
+            "cache_growth_gib": gib(after["cache"], settled["cache"]),
+            "active_growth_gib": gib(after["active"], settled["active"]),
+            "peak_growth_gib": gib(after["peak"], settled["peak"]),
+            "weights_gib": round(after["owners"].get("weights", 0) / GIB, 3),
+        }
+    return out
+
+
 def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     k = {**KNOBS, **{x: cell.params[x] for x in KNOBS if x in cell.params}}
     thinking = w.thinking_off(w.card(ctx))
@@ -384,9 +447,21 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
         bad.append(f"follow-up request after idle: {classify(status, text, err)}")
     follow = snapshot(ctx)
     follow_growth = (follow["footprint"] - idle["footprint"]) / GIB
-    if follow_growth > float(k["idle_slack_gib"]):
+    pool_growth = (follow["cache"] - idle["cache"]) / GIB
+    diagnosis = followup_diagnosis(ctx, k, thinking, idle, follow, pool_growth > 0.5)
+    evidence["followup_diagnosis"] = diagnosis
+    # The allocator pool a request leaves is kept on purpose until the idle trim (idle_memory.py) and is its own ledger
+    # owner (mlx_cache): it is not a retained footprint as long as it goes back at the next trim. What a follow-up may
+    # not do is raise the footprint by anything the pool does not explain, nor leave the pool behind after the trim.
+    unexplained = follow_growth - max(pool_growth, 0.0)
+    if unexplained > float(k["idle_slack_gib"]):
         bad.append(
-            f"follow-up request raised the footprint {follow_growth:.2f} GiB over the idle level (limit {k['idle_slack_gib']})"
+            f"follow-up request raised the footprint {unexplained:.2f} GiB beyond the allocator pool ({pool_growth:.2f} GiB; limit {k['idle_slack_gib']})"
+        )
+    returned = (diagnosis.get("after_trim") or {}).get("cache_gib")
+    if returned is not None and returned > float(k["pool_return_gib"]):
+        bad.append(
+            f"follow-up pool of {pool_growth:.2f} GiB was not returned by the next idle trim ({returned:.2f} GiB left)"
         )
     evidence.update(
         baseline_active_gib=round(base["active"] / GIB, 2),

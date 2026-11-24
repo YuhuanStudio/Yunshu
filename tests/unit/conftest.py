@@ -184,6 +184,17 @@ def _clear_module_caches():
     clear()
 
 
+@pytest.fixture(autouse=True)
+def _fresh_memory_ledger():
+    """The memory ledger is process-wide state (leases, the residency budget, busy sources, the idle timer): every test
+    starts and ends with a new one, so a lease or a budget a test leaves behind cannot change the next test's admission."""
+    from yunshu_engine.memory_ledger import reset_ledger
+
+    reset_ledger()
+    yield
+    reset_ledger()
+
+
 @pytest.fixture
 def real_activation_probe():
     """Marker fixture: run with the probe as shipped (no SiLU default for fixtures)."""

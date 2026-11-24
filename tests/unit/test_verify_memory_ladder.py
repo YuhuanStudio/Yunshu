@@ -23,6 +23,7 @@ class Fake:
     def __init__(self, tmp, **bugs):
         self.served = 0
         self.idled = False
+        self.pool = 0  # the allocator pool a request leaves, until the next idle trim
         self.bugs, self.active, self.peak, self.log = (
             bugs,
             20 * GIB,
@@ -52,8 +53,12 @@ class Fake:
         )  # a real retention, only after the ladder's requests (the baseline warm-up is the first)
         return {
             "total_gb": 128,
-            "mlx": {"active_bytes": active, "peak_bytes": self.peak, "cache_bytes": 0},
-            "process": {"footprint_bytes": active},
+            "mlx": {
+                "active_bytes": active,
+                "peak_bytes": self.peak,
+                "cache_bytes": self.pool,
+            },
+            "process": {"footprint_bytes": active + self.pool},
             "owners": [
                 {"kind": "apc_ram", "bytes": retained},
                 {
@@ -96,6 +101,7 @@ class Fake:
                 },
             )
         self.served += 1
+        self.pool = int(self.bugs.get("pool_gib", 0) * GIB)
         rise = self.bugs.get("peak_rise", 1) * n / 8192
         self.peak = max(self.peak, int(self.active + rise * GIB))
         if n > 5000:
@@ -212,9 +218,12 @@ def test_retained_memory_after_idle_fails(tmp_path):
 
 def _go_with_idle(tmp_path, monkeypatch, bugs):
     f = Fake(tmp_path, **bugs)
-    monkeypatch.setattr(
-        ml.time, "sleep", lambda _s: setattr(f, "idled", True)
-    )  # the engine's idle trim ran
+
+    def trim(_s):  # the engine's idle trim ran: the allocator pool goes back unless it is stuck
+        f.idled = True
+        f.pool = f.pool if bugs.get("pool_stuck") and f.served > 4 else 0  # stuck: only after the follow-up (request 5)
+
+    monkeypatch.setattr(ml.time, "sleep", trim)
     client = httpx.Client(transport=httpx.MockTransport(f.handle), base_url="http://t")
     ctx = Ctx(
         client=client,
@@ -308,3 +317,23 @@ def test_error_classification():
 def test_the_shipped_cell_lints_clean():
     cells = [c for c in load_cells() if c.kind == "memory_ladder"]
     assert cells and not [p for c in cells for p in executors.lint(c)]
+
+
+def test_a_follow_up_may_leave_the_allocator_pool_the_next_trim_returns(
+    tmp_path, monkeypatch
+):
+    """MS-136 (2B): a one-word follow-up after idle raised the footprint 2.15 GiB, all of it the freed-buffer pool the
+    engine keeps until its idle trim (an accounted mlx_cache owner, back to 0 at the next trim, identical on the second
+    follow-up): that is not a retained footprint."""
+    out = _go_with_idle(tmp_path, monkeypatch, {"pool_gib": 2.15})
+    assert out.status == "PASS", out.reasons
+    d = out.evidence["followup_diagnosis"]
+    assert d["cache_growth_gib"] == 2.15 and d["after_trim"]["cache_gib"] == 0
+    assert set(d["variants"]) == {"max_tokens_1", "max_tokens_8", "max_tokens_8_repeat"}  # where the refill happens
+    assert d["variants"]["max_tokens_1"]["cache_growth_gib"] == 2.15
+
+
+def test_a_pool_the_idle_trim_does_not_return_fails(tmp_path, monkeypatch):
+    out = _go_with_idle(tmp_path, monkeypatch, {"pool_gib": 2.15, "pool_stuck": 1})
+    assert out.status == "FAIL"
+    assert any("not returned by the next idle trim" in r for r in out.reasons)

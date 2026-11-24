@@ -24,6 +24,7 @@ import logging
 import queue
 import threading
 import time
+import weakref
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
 from types import SimpleNamespace
@@ -33,7 +34,7 @@ import mlx.core as mx
 
 from . import engagement, fallbacks, hit_stages, settings
 from .constraint_eos import GrammarDeadEndError
-from .idle_memory import IdleMemory
+from .memory_ledger import get_ledger
 from .sampling_defaults import effective_temperature
 from .sampling_processors import (  # noqa: F401
     ConstraintProcessor,
@@ -427,7 +428,13 @@ class BatchRunner:
         self._vocab_owner: Any = None
         self._driving = False
         self.clear_on_idle = False
-        self._idle_memory: IdleMemory | None = None
+        # The process memory ledger: one busy flag over every host and the one idle-return timer.
+        self.ledger = get_ledger()
+        self._ledger_owners: list[str] = []
+        _self_ref = weakref.WeakMethod(self.busy)
+        self._busy_token = self.ledger.add_busy_source(
+            lambda: bool((fn := _self_ref()) and fn())
+        )
         self.gc_guard: Any = None  # gc_policy.TtftGcGuard when YUNSHU_GC_POLICY=defer
         # Requests the engine has accepted, including ones still being
         # prepared (templating, image encoding) — the runner alone cannot see
@@ -902,8 +909,7 @@ class BatchRunner:
             return bool(self._pending or self._driving or self._driver_jobs)
 
     def _submit(self, job: _Job) -> None:
-        if self._idle_memory is not None:
-            self._idle_memory.activity()
+        self.ledger.idle().activity()
         if self.gc_guard is not None:
             self.gc_guard.begin(id(job))
         with self._lock:
@@ -1237,7 +1243,9 @@ class BatchRunner:
                 (job.driver or self.driver).remove(job)
                 del self._driver_jobs[key]
                 job.stats.finish_reason = "cancel" if cancelled else None
-                engagement.count("cancel")  # a client that disconnects (or stops reading) releases its row early
+                engagement.count(
+                    "cancel"
+                )  # a client that disconnects (or stops reading) releases its row early
                 self._cleanup_step(
                     job, "observe_prefill", lambda job=job: self._observe_prefill(job)
                 )
@@ -1589,11 +1597,24 @@ class BatchRunner:
             total += n or int(getattr(c, "nbytes", 0) or 0)
         return total
 
+    def register_ledger_source(
+        self, owner: str, nbytes, reclaim, *, order: int
+    ) -> None:
+        """List one of this runner's caches in the ledger (counted as room, given back on demand); dropped on close."""
+        self.ledger.register_source(
+            owner, "cache", nbytes, evictable=True, reclaim=reclaim, order=order
+        )
+        self._ledger_owners.append(owner)
+
     def close(self) -> None:
         """The engine is unloading: stop the idle timers (each holds this runner, hence the model) and drop the held reply cache."""
-        if self._idle_memory is not None:
-            self._idle_memory.close()
-        self.__dict__.pop("_decode_pending", None)  # references only; the caller clears the buffer pool on the MLX thread
+        self.ledger.remove_busy_source(self._busy_token)
+        for owner in self._ledger_owners:
+            self.ledger.unregister_source(owner)
+        self._ledger_owners.clear()
+        self.__dict__.pop(
+            "_decode_pending", None
+        )  # references only; the caller clears the buffer pool on the MLX thread
 
     def release_held_decode(self) -> int:
         """Drop the held reply cache so its memory is free now (no store, no buffer pooling); returns its bytes."""
@@ -2147,9 +2168,7 @@ class BatchRunner:
 
     def _drained(self) -> None:
         if self._executor is not None:
-            if self._idle_memory is None:
-                self._idle_memory = IdleMemory(self._executor.submit, self.busy)
-            self._idle_memory.drained()
+            self.ledger.drained()
         if self.clear_on_idle:
             # Large models: release the buffer pool once everything drains
             # (clearing under active batches would only force reallocation). Up to

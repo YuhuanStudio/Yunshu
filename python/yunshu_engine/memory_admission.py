@@ -405,15 +405,14 @@ class Decision:
 APC_FLUSH_KV_FACTOR = 1.7
 
 
-class MemoryGate:
+class HostAdmission:
+    """Host headroom arithmetic shared by every host that admits work: the live macOS available memory + reclaimable MLX buffers,
+    the kernel pressure level, swap growth and the hard ceiling. ``MemoryGate`` (the LLM runner) adds the KV / prefill estimator on top;
+    the ``MemoryLedger`` owns one for the non-LLM engines. One ``decide`` judges both."""
+
     def __init__(
         self,
         *,
-        kv_per_token: int,
-        act_per_token: int,
-        attn_heads: int = 0,
-        expand_per_token: int = 0,
-        workspace: tuple[int, int] | None = None,
         reserve_bytes: int = 0,
         reclaimable: Callable[[], int] = lambda: 0,
         ceiling_free: Callable[[], int | None] = lambda: None,
@@ -421,33 +420,6 @@ class MemoryGate:
         ttl_s: float = 0.5,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        self.kv_per_token = kv_per_token
-        self.act_per_token = act_per_token
-        self.attn_heads = attn_heads
-        self.expand_per_token = expand_per_token
-        # bytes per prompt token the prefix cache's end-of-prefill flush copies (the checkpoints' arrays are
-        # materialized while the request's own cache is still alive: APC_FLUSH_KV_FACTOR x the KV bytes);
-        # 0 with no prefix cache
-        self.flush_per_token = 0
-        # bytes per prompt token of the prefill-only cache slots a family keeps across prefill spans while there is room
-        # (all layers; GLM-5.3: 11 DSA layers x 64 KiB): kept slots are real memory, not the one-layer transient of expand_per_token
-        self.retained_per_token = 0
-        self.prefill_span = PREFILL_STEP
-        # a float (unquantized) vocabulary head costs a transient copy of its matrix in the logits step (measured on the
-        # 2B bf16: ~1 GiB over the estimate at 8K/16K); 0 for a quantized head (27B / Flash-Next stayed covered)
-        self.head_bytes = 0
-        # bytes per prompt token of the MTP head's KV with its growth copies (3 x one head layer's KV: the retained buffer
-        # plus the concatenated versions a lazy prefill keeps; fitted on the 2B 34K-104K peaks); 0 without an MTP head
-        self.draft_kv_per_token = 0
-        # layer-major streamed prefill snapshots the caches at every checkpoint inside a step (expert_stream):
-        # per checkpoint a copy of the prefix's cache (``ckpt_per_token`` per token plus the recurrent state
-        # ``ckpt_fixed``), up to ``ckpt_spans`` of them held at once (one step's worth, flushed at the step's end)
-        self.ckpt_per_token = 0
-        self.ckpt_fixed = 0
-        self.ckpt_spans = 0
-        self.ckpt_grid = 2048
-        # measured prefill workspace of one full PREFILL_STEP chunk: (fixed, per context token) bytes
-        self.workspace = workspace
         self.reserve = reserve_bytes
         # bytes of APC RAM entries: evictable before a prefill, so they are free room for admission
         self.apc_resident: Callable[[], int] = lambda: 0
@@ -483,57 +455,6 @@ class MemoryGate:
                     )
             return self._cached
 
-    def estimate(
-        self, prompt_tokens: int, max_tokens: int, cached_tokens: int = 0
-    ) -> int:
-        """KV for the prompt and the output plus the prefill workspace of one chunk: the
-        activations (``act_per_token``) and the attention scores of the chunk against the
-        whole prompt (chunk x prompt x heads x 2 bytes; measured on the 27B: 52K-token prompt,
-        6.2 GiB over the resident state against 5.1 GiB from this formula)."""
-        kv = (max(0, prompt_tokens) + max(0, max_tokens)) * self.kv_per_token
-        chunk = min(max(0, prompt_tokens - cached_tokens), PREFILL_STEP)
-        kept = self.retained_bytes(prompt_tokens)
-        return (
-            kv
-            # kept slots hold the expansion of every layer; dropped ones re-expand one layer at a time
-            + (kept if kept else max(0, prompt_tokens) * self.expand_per_token)
-            + self.chunk_workspace(chunk, prompt_tokens)
-            + self.prompt_inputs(prompt_tokens)
-            + self.flush_bytes(prompt_tokens)
-            + self.snapshot_bytes(prompt_tokens)
-            + self.head_bytes
-            + max(0, prompt_tokens) * self.draft_kv_per_token
-        )
-
-    def snapshot_bytes(self, prompt_tokens: int) -> int:
-        """Peak the interior checkpoints of a layer-major streamed prefill step hold: every checkpoint a step passes keeps
-        its own copy of the cache (prefix KV and recurrent state) until the step ends. 0 unless streaming."""
-        if not self.ckpt_spans or prompt_tokens <= 0:
-            return 0
-        held = min(self.ckpt_spans, prompt_tokens // max(1, self.ckpt_grid))
-        return held * (prompt_tokens * self.ckpt_per_token + self.ckpt_fixed)
-
-    def retained_bytes(self, prompt_tokens: int) -> int:
-        """Bytes the prefill-only slots hold at the peak of this prompt's prefill. Kept: the same test
-        ``generic.fit_prefill_only`` makes (the grown slots plus one span of the copy a growth step makes fit
-        ``prefill_room``) holds them to the end of the prompt. Dropped: they are released after the first prefill step
-        (``prefill_span`` tokens; 16384 when experts stream, else one 2048 chunk), so the peak holds that step's expansion.
-        Measured on GLM-5.3 (80% resident, slots dropped): the 10240- and 42879-token prompts peaked 4.9 and 7.5 GiB over
-        the estimate that charged one layer; the first step's expansion less that layer is 5.7 and 8.4. 0 for a family
-        without such slots."""
-        if self.retained_per_token <= 0 or prompt_tokens <= 0:
-            return 0
-        full = prompt_tokens * self.retained_per_token
-        room = self.prefill_room(prompt_tokens)
-        need = full + self.prefill_span * self.retained_per_token
-        if room is None or need <= room:
-            return full
-        return min(prompt_tokens, self.prefill_span) * self.retained_per_token
-
-    def flush_bytes(self, prompt_tokens: int) -> int:
-        """Peak the prefix cache's checkpoint flush adds at the end of this prompt's prefill."""
-        return max(0, prompt_tokens) * self.flush_per_token
-
     def hard_free(self) -> int | None:
         """Bytes left under the hard limit, counting the APC RAM entries the prefill evicts first."""
         hard = self._ceiling_free()
@@ -554,60 +475,6 @@ class MemoryGate:
         need = int(estimate * (1 + ESTIMATE_MARGIN))
         return hard is not None and held > 0 and hard - held < need <= hard
 
-    def apc_reserve_bytes(
-        self, context_tokens: int, storing: bool = True
-    ) -> int | None:
-        """What the prefix cache must leave free under the working set at ``context_tokens``. Storing a
-        checkpoint: the estimate of the conversation's next request at that context (less its prefix KV, the
-        checkpoint itself; the re-expanded slots and the measured prefill workspace), so a store never costs the next turn its
-        room. Checking room for a prefill: that prefill's measured workspace (the cache growth is counted
-        by the cache itself). None unless the prefill workspace was measured: elsewhere the cache keeps
-        its default reserve."""
-        if self.workspace is None or context_tokens <= 0:
-            return None
-        if storing:
-            # the checkpoint being stored is that request's prefix KV: the cache counts it itself
-            return max(
-                0,
-                self.estimate(context_tokens, 0)
-                - context_tokens * self.kv_per_token
-                - self.flush_bytes(context_tokens)
-                - self.head_bytes
-                - context_tokens * self.draft_kv_per_token,
-            )
-        return self.chunk_workspace(PREFILL_STEP, context_tokens) + self.prompt_inputs(
-            context_tokens
-        )
-
-    def prompt_inputs(self, prompt_tokens: int) -> int:
-        """Bytes of the prompt's own input embeddings (bf16, every prompt token, alive through the prefill):
-        the probe measures one chunk, so with a measured workspace this prompt-sized part is added here."""
-        if self.workspace is None:
-            return 0
-        return max(0, prompt_tokens) * (self.act_per_token // ACT_EXPANSION)
-
-    def chunk_workspace(self, chunk: int, context: int) -> int:
-        """Peak bytes one prefill chunk of ``chunk`` tokens needs beyond the cache it grows, at ``context``
-        tokens. Measured when the model was probed (``workspace``: a full chunk's fixed part plus its part
-        per context token, which is flat past the window of a sparse-attention family because it was fitted
-        across contexts on both sides of it) and scaled by chunk size; else the dense formula."""
-        if self.workspace is not None:
-            fixed, per_ctx = self.workspace
-            return int(chunk / PREFILL_STEP * (fixed + per_ctx * max(0, context)))
-        return (
-            chunk * self.act_per_token + chunk * max(0, context) * self.attn_heads * 2
-        )
-
-    def prefill_room(self, prompt_tokens: int) -> int | None:
-        """Bytes a row's prefill-only cache slots may still grow into: what is free under the Metal working
-        set after the workspace of one prefill chunk (activations and scores against the prompt) and the OS
-        reserve. None when no ceiling is known."""
-        hard = self.hard_free()
-        if hard is None:
-            return None
-        chunk = min(max(0, prompt_tokens), PREFILL_STEP)
-        return hard - self.chunk_workspace(chunk, prompt_tokens) - self.reserve
-
     def available(self) -> int | None:
         """Bytes the engine can still grow into: host available + reclaimable buffers, bounded
         by the configured ceiling when one is set."""
@@ -619,26 +486,6 @@ class MemoryGate:
         if cap is not None:
             limits.append(cap)
         return min(limits) if limits else None
-
-    def max_prompt_tokens(
-        self, prompt_tokens: int, max_tokens: int, limit_bytes: int
-    ) -> int:
-        """The longest prompt below ``prompt_tokens`` whose estimate fits ``limit_bytes`` at this
-        max_tokens (the estimate grows with the prompt, so a binary search finds it)."""
-        lo, hi = 0, max(0, prompt_tokens - 1)
-
-        def need(tokens: int) -> int:
-            return int(self.estimate(tokens, max_tokens) * (1 + ESTIMATE_MARGIN))
-
-        if need(0) > limit_bytes:
-            return 0
-        while lo < hi:
-            mid = (lo + hi + 1) // 2
-            if need(mid) <= limit_bytes:
-                lo = mid
-            else:
-                hi = mid - 1
-        return lo
 
     def decide(self, estimate: int, committed: int, any_active: bool) -> Decision:
         """Admit the request or hold it. ``committed`` is the not-yet-materialized part of the
@@ -707,6 +554,184 @@ class MemoryGate:
         }
 
 
+class MemoryGate(HostAdmission):
+    def __init__(
+        self,
+        *,
+        kv_per_token: int,
+        act_per_token: int,
+        attn_heads: int = 0,
+        expand_per_token: int = 0,
+        workspace: tuple[int, int] | None = None,
+        reserve_bytes: int = 0,
+        reclaimable: Callable[[], int] = lambda: 0,
+        ceiling_free: Callable[[], int | None] = lambda: None,
+        read: Callable[[], HostMemory | None] = read_host,
+        ttl_s: float = 0.5,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        super().__init__(
+            reserve_bytes=reserve_bytes,
+            reclaimable=reclaimable,
+            ceiling_free=ceiling_free,
+            read=read,
+            ttl_s=ttl_s,
+            clock=clock,
+        )
+        self.kv_per_token = kv_per_token
+        self.act_per_token = act_per_token
+        self.attn_heads = attn_heads
+        self.expand_per_token = expand_per_token
+        # bytes per prompt token the prefix cache's end-of-prefill flush copies (the checkpoints' arrays are
+        # materialized while the request's own cache is still alive: APC_FLUSH_KV_FACTOR x the KV bytes);
+        # 0 with no prefix cache
+        self.flush_per_token = 0
+        # bytes per prompt token of the prefill-only cache slots a family keeps across prefill spans while there is room
+        # (all layers; GLM-5.3: 11 DSA layers x 64 KiB): kept slots are real memory, not the one-layer transient of expand_per_token
+        self.retained_per_token = 0
+        self.prefill_span = PREFILL_STEP
+        # a float (unquantized) vocabulary head costs a transient copy of its matrix in the logits step (measured on the
+        # 2B bf16: ~1 GiB over the estimate at 8K/16K); 0 for a quantized head (27B / Flash-Next stayed covered)
+        self.head_bytes = 0
+        # bytes per prompt token of the MTP head's KV with its growth copies (3 x one head layer's KV: the retained buffer
+        # plus the concatenated versions a lazy prefill keeps; fitted on the 2B 34K-104K peaks); 0 without an MTP head
+        self.draft_kv_per_token = 0
+        # layer-major streamed prefill snapshots the caches at every checkpoint inside a step (expert_stream):
+        # per checkpoint a copy of the prefix's cache (``ckpt_per_token`` per token plus the recurrent state
+        # ``ckpt_fixed``), up to ``ckpt_spans`` of them held at once (one step's worth, flushed at the step's end)
+        self.ckpt_per_token = 0
+        self.ckpt_fixed = 0
+        self.ckpt_spans = 0
+        self.ckpt_grid = 2048
+        # measured prefill workspace of one full PREFILL_STEP chunk: (fixed, per context token) bytes
+        self.workspace = workspace
+
+    def estimate(
+        self, prompt_tokens: int, max_tokens: int, cached_tokens: int = 0
+    ) -> int:
+        """KV for the prompt and the output plus the prefill workspace of one chunk: the
+        activations (``act_per_token``) and the attention scores of the chunk against the
+        whole prompt (chunk x prompt x heads x 2 bytes; measured on the 27B: 52K-token prompt,
+        6.2 GiB over the resident state against 5.1 GiB from this formula)."""
+        kv = (max(0, prompt_tokens) + max(0, max_tokens)) * self.kv_per_token
+        chunk = min(max(0, prompt_tokens - cached_tokens), PREFILL_STEP)
+        kept = self.retained_bytes(prompt_tokens)
+        return (
+            kv
+            # kept slots hold the expansion of every layer; dropped ones re-expand one layer at a time
+            + (kept if kept else max(0, prompt_tokens) * self.expand_per_token)
+            + self.chunk_workspace(chunk, prompt_tokens)
+            + self.prompt_inputs(prompt_tokens)
+            + self.flush_bytes(prompt_tokens)
+            + self.snapshot_bytes(prompt_tokens)
+            + self.head_bytes
+            + max(0, prompt_tokens) * self.draft_kv_per_token
+        )
+
+    def snapshot_bytes(self, prompt_tokens: int) -> int:
+        """Peak the interior checkpoints of a layer-major streamed prefill step hold: every checkpoint a step passes keeps
+        its own copy of the cache (prefix KV and recurrent state) until the step ends. 0 unless streaming."""
+        if not self.ckpt_spans or prompt_tokens <= 0:
+            return 0
+        held = min(self.ckpt_spans, prompt_tokens // max(1, self.ckpt_grid))
+        return held * (prompt_tokens * self.ckpt_per_token + self.ckpt_fixed)
+
+    def retained_bytes(self, prompt_tokens: int) -> int:
+        """Bytes the prefill-only slots hold at the peak of this prompt's prefill. Kept: the same test
+        ``generic.fit_prefill_only`` makes (the grown slots plus one span of the copy a growth step makes fit
+        ``prefill_room``) holds them to the end of the prompt. Dropped: they are released after the first prefill step
+        (``prefill_span`` tokens; 16384 when experts stream, else one 2048 chunk), so the peak holds that step's expansion.
+        Measured on GLM-5.3 (80% resident, slots dropped): the 10240- and 42879-token prompts peaked 4.9 and 7.5 GiB over
+        the estimate that charged one layer; the first step's expansion less that layer is 5.7 and 8.4. 0 for a family
+        without such slots."""
+        if self.retained_per_token <= 0 or prompt_tokens <= 0:
+            return 0
+        full = prompt_tokens * self.retained_per_token
+        room = self.prefill_room(prompt_tokens)
+        need = full + self.prefill_span * self.retained_per_token
+        if room is None or need <= room:
+            return full
+        return min(prompt_tokens, self.prefill_span) * self.retained_per_token
+
+    def flush_bytes(self, prompt_tokens: int) -> int:
+        """Peak the prefix cache's checkpoint flush adds at the end of this prompt's prefill."""
+        return max(0, prompt_tokens) * self.flush_per_token
+
+    def apc_reserve_bytes(
+        self, context_tokens: int, storing: bool = True
+    ) -> int | None:
+        """What the prefix cache must leave free under the working set at ``context_tokens``. Storing a
+        checkpoint: the estimate of the conversation's next request at that context (less its prefix KV, the
+        checkpoint itself; the re-expanded slots and the measured prefill workspace), so a store never costs the next turn its
+        room. Checking room for a prefill: that prefill's measured workspace (the cache growth is counted
+        by the cache itself). None unless the prefill workspace was measured: elsewhere the cache keeps
+        its default reserve."""
+        if self.workspace is None or context_tokens <= 0:
+            return None
+        if storing:
+            # the checkpoint being stored is that request's prefix KV: the cache counts it itself
+            return max(
+                0,
+                self.estimate(context_tokens, 0)
+                - context_tokens * self.kv_per_token
+                - self.flush_bytes(context_tokens)
+                - self.head_bytes
+                - context_tokens * self.draft_kv_per_token,
+            )
+        return self.chunk_workspace(PREFILL_STEP, context_tokens) + self.prompt_inputs(
+            context_tokens
+        )
+
+    def prompt_inputs(self, prompt_tokens: int) -> int:
+        """Bytes of the prompt's own input embeddings (bf16, every prompt token, alive through the prefill):
+        the probe measures one chunk, so with a measured workspace this prompt-sized part is added here."""
+        if self.workspace is None:
+            return 0
+        return max(0, prompt_tokens) * (self.act_per_token // ACT_EXPANSION)
+
+    def chunk_workspace(self, chunk: int, context: int) -> int:
+        """Peak bytes one prefill chunk of ``chunk`` tokens needs beyond the cache it grows, at ``context``
+        tokens. Measured when the model was probed (``workspace``: a full chunk's fixed part plus its part
+        per context token, which is flat past the window of a sparse-attention family because it was fitted
+        across contexts on both sides of it) and scaled by chunk size; else the dense formula."""
+        if self.workspace is not None:
+            fixed, per_ctx = self.workspace
+            return int(chunk / PREFILL_STEP * (fixed + per_ctx * max(0, context)))
+        return (
+            chunk * self.act_per_token + chunk * max(0, context) * self.attn_heads * 2
+        )
+
+    def prefill_room(self, prompt_tokens: int) -> int | None:
+        """Bytes a row's prefill-only cache slots may still grow into: what is free under the Metal working
+        set after the workspace of one prefill chunk (activations and scores against the prompt) and the OS
+        reserve. None when no ceiling is known."""
+        hard = self.hard_free()
+        if hard is None:
+            return None
+        chunk = min(max(0, prompt_tokens), PREFILL_STEP)
+        return hard - self.chunk_workspace(chunk, prompt_tokens) - self.reserve
+
+    def max_prompt_tokens(
+        self, prompt_tokens: int, max_tokens: int, limit_bytes: int
+    ) -> int:
+        """The longest prompt below ``prompt_tokens`` whose estimate fits ``limit_bytes`` at this
+        max_tokens (the estimate grows with the prompt, so a binary search finds it)."""
+        lo, hi = 0, max(0, prompt_tokens - 1)
+
+        def need(tokens: int) -> int:
+            return int(self.estimate(tokens, max_tokens) * (1 + ESTIMATE_MARGIN))
+
+        if need(0) > limit_bytes:
+            return 0
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            if need(mid) <= limit_bytes:
+                lo = mid
+            else:
+                hi = mid - 1
+        return lo
+
+
 # ---------------------------------------------------------------- engine glue
 def effective_total_bytes(physical: int, ceiling_gb: float | None) -> int:
     """Physical memory, lowered to ``YUNSHU_MAX_MEMORY_GB`` when that is set (> 0)."""
@@ -732,6 +757,37 @@ def gate_limit(ceiling_gb: float | None, working_set: int | None) -> int | None:
     if working_set:
         limits.append(int(working_set))
     return min(limits) if limits else None
+
+
+def mlx_reclaimable_bytes() -> int:
+    """MLX's freed-buffer cache: memory the allocator gives back on the next allocation."""
+    import mlx.core as mx
+
+    return int(mx.get_cache_memory())
+
+
+def working_set_bytes() -> int | None:
+    """Metal's recommended working set (None when the device does not say)."""
+    import mlx.core as mx
+
+    value = mx.device_info().get("max_recommended_working_set_size")
+    return int(cast("int", value)) if value else None
+
+
+def ceiling_free_bytes(ceiling_gb: float | None) -> int | None:
+    """Bytes left under the hard limit: the Metal recommended working set (running past it ends in "Insufficient
+    Memory" for every request) and the user's ceiling, less the larger of MLX active and the process footprint (host
+    buffers of expert reads and checkpoint copies grew 10 to 25 GiB beside MLX active on a streamed GLM-5.3 prefill;
+    the load-time plan reserves that allowance). The freed-buffer cache is reclaimable (counted by ``available``)."""
+    import mlx.core as mx
+
+    limit = gate_limit(ceiling_gb, working_set_bytes())
+    if limit is None:
+        return None
+    return limit - max(
+        int(mx.get_active_memory()),
+        process_footprint() - int(mx.get_cache_memory()),
+    )
 
 
 @dataclass
@@ -910,30 +966,8 @@ def build_gate(
         else default_reserve_bytes(total_bytes)
     )
 
-    def reclaimable() -> int:
-        import mlx.core as mx
-
-        return int(mx.get_cache_memory())
-
     def ceiling_free() -> int | None:
-        """Bytes left under the hard limit: the Metal recommended working set (running past it ends in "Insufficient
-        Memory" for every request) and the user's ceiling, less the larger of MLX active and the process footprint (host
-        buffers of expert reads and checkpoint copies grew 10 to 25 GiB beside MLX active on a streamed GLM-5.3 prefill;
-        the load-time plan reserves that allowance). The freed-buffer cache is reclaimable (counted by ``available``)."""
-        import mlx.core as mx
-
-        limit = gate_limit(
-            ceiling_gb,
-            cast(
-                "int | None", mx.device_info().get("max_recommended_working_set_size")
-            ),
-        )
-        if limit is None:
-            return None
-        return limit - max(
-            int(mx.get_active_memory()),
-            process_footprint() - int(mx.get_cache_memory()),
-        )
+        return ceiling_free_bytes(ceiling_gb)
 
     gate = MemoryGate(
         kv_per_token=kv,
@@ -944,7 +978,7 @@ def build_gate(
         expand_per_token=expand,
         workspace=workspace,
         reserve_bytes=reserve,
-        reclaimable=reclaimable,
+        reclaimable=mlx_reclaimable_bytes,
         ceiling_free=ceiling_free,
     )
     gate.retained_per_token = retained

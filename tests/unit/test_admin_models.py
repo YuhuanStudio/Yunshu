@@ -9,6 +9,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+
+from tests.support.memory_ledger import charge
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -476,7 +478,7 @@ def _fit_manager(budget, entries):
         e.is_loaded, e.last_access = loaded, last
         e.engine = SimpleNamespace(has_active_requests=lambda: False)
         if loaded:
-            m._current_memory_bytes += size
+            charge(m, mid)
     return m
 
 
@@ -503,7 +505,7 @@ def test_fit_tight_when_it_only_fits_after_evicting_the_lru_model(fit_client):
     j = client.get("/v1/yunshu/models/org/big/fit").json()
     assert j["verdict"] == "tight" and j["would_evict"] == ["old"]
     # the dry run mutated nothing
-    assert h["m"]._entries["old"].is_loaded and h["m"]._current_memory_bytes == 24 * GB
+    assert h["m"]._entries["old"].is_loaded and h["m"].used_bytes() == 24 * GB
 
 
 def test_fit_wont_fit_when_the_budget_is_too_small(fit_client):

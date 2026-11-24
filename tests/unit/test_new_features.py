@@ -43,18 +43,6 @@ class TestExtractThinking:
         assert "mid" in content and "end" in content
 
 
-
-
-class TestProcessMemoryEnforcer:
-    def test_enforcer_status(self):
-        from yunshu_engine.process_memory_enforcer import ProcessMemoryEnforcer
-
-        status = ProcessMemoryEnforcer(
-            model_manager=None, max_bytes=8 * 1024**3
-        ).get_status()
-        assert status["enabled"] is False
-
-
 class TestSafeAnext:
     async def _aiter(self, items):
         for i in items:

@@ -8,6 +8,7 @@ import json
 
 import pytest
 
+from yunshu_engine.memory_ledger import get_ledger
 from yunshu_gateway import admission
 
 from .harness import (
@@ -91,7 +92,7 @@ async def test_queue_limit_zero_means_unlimited(make_app, monkeypatch):
 async def test_memory_pressure_refuses_503_only_while_busy(
     make_app, audit, monkeypatch, dialect
 ):
-    monkeypatch.setattr(admission, "memory_pressure", lambda: 0.99)
+    monkeypatch.setattr(get_ledger(), "pressure", lambda: 0.99)
     eng = FakeEngine(Script.ok("a"))
     app = make_app(eng)
     path, body = request_for(dialect, False)
@@ -116,7 +117,7 @@ async def test_memory_pressure_refuses_503_only_while_busy(
 
 
 async def test_memory_pressure_off_when_zero(make_app, monkeypatch):
-    monkeypatch.setattr(admission, "memory_pressure", lambda: 0.999)
+    monkeypatch.setattr(get_ledger(), "pressure", lambda: 0.999)
     monkeypatch.setenv("YUNSHU_MEMORY_PRESSURE_REJECT", "0")
     eng = FakeEngine(Script.hang_after(0))
     app = make_app(eng)

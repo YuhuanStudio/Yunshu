@@ -25,9 +25,6 @@ logger = logging.getLogger(__name__)
 DEFAULT_MODEL = resolve_model_ref(settings.get("YUNSHU_MODEL"))
 MODELS_DIR = str(models_dir())
 
-# ProcessMemoryEnforcer instance (multi-model mode only)
-_memory_enforcer = None
-
 # Background tasks tracked for clean shutdown
 _background_tasks: list[asyncio.Task] = []
 
@@ -112,7 +109,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     - Graceful shutdown: reject new -> drain -> cleanup -> model manager shutdown
     - Background task tracking for clean cancellation
     """
-    global _memory_enforcer, _background_tasks, _startup_time
+    global _background_tasks, _startup_time
 
     from .event_hub import close_streams_on_signals
 
@@ -196,9 +193,19 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         except Exception:
             logger.debug("sampling defaults log skipped", exc_info=True)
         try:
+            from yunshu_engine.memory_ledger import Kind, get_ledger
+
+            _ledger = get_ledger()
+            _active_before = _ledger.active_bytes()
             engine = await asyncio.wait_for(
                 instantiate_engine(_engine_mt, DEFAULT_MODEL),
                 timeout=startup_timeout,
+            )
+            # the single-model server's weights, measured (no manager estimates them)
+            _ledger.reserve(
+                f"model:{DEFAULT_MODEL}",
+                Kind.WEIGHTS,
+                max(0, _ledger.active_bytes() - _active_before),
             )
             # A Hugging Face cache snapshot is listed under its repo id.
             registry.set_engine(engine, display_id=hf_repo_id_for(DEFAULT_MODEL))
@@ -240,31 +247,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             models_dir=MODELS_DIR,
         )
 
-        # Start ProcessMemoryEnforcer ()
+        # One background loop: the ledger's eviction policy over the residency budget, then keep-alive / TTL.
+        manager.ttl_seconds = settings.get("YUNSHU_MODEL_TTL_SECONDS")
+        _background_tasks.append(asyncio.create_task(manager.sweep_loop(2.0)))
         if max_bytes > 0:
-            from yunshu_engine.process_memory_enforcer import ProcessMemoryEnforcer
-
-            _memory_enforcer = ProcessMemoryEnforcer(
-                model_manager=manager,
-                max_bytes=max_bytes,
-                poll_interval=2.0,
-                ttl_seconds=settings.get("YUNSHU_MODEL_TTL_SECONDS"),
-            )
-            _memory_enforcer.start()
             logger.info(
-                "ProcessMemoryEnforcer started (limit=%.1fGB)", max_bytes / 1024**3
+                "Memory budget %.1fGB enforced by the ledger", max_bytes / 1024**3
             )
-        else:
-            # No memory limit: still honor keep_alive / YUNSHU_MODEL_TTL_SECONDS.
-            manager.ttl_seconds = settings.get("YUNSHU_MODEL_TTL_SECONDS")
-
-            async def _keep_alive_sweep() -> None:
-                while True:
-                    await asyncio.sleep(5.0)
-                    with suppress(Exception):
-                        await manager.check_ttl()
-
-            _background_tasks.append(asyncio.create_task(_keep_alive_sweep()))
 
         logger.info(
             "Startup complete: multi-model mode, %d models registered (%.1fs)",
@@ -362,14 +351,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await mcp.disconnect_all()
     except Exception:
         logger.debug("MCP client shutdown failed", exc_info=True)
-
-    # Stop ProcessMemoryEnforcer
-    if _memory_enforcer is not None:
-        try:
-            await _memory_enforcer.stop()
-        except Exception:
-            logger.debug("Memory enforcer stop failed", exc_info=True)
-        _memory_enforcer = None
 
     await _history.stop()
 

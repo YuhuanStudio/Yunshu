@@ -168,7 +168,7 @@ async def test_cancel_load_drains_and_wakes_waiters(monkeypatch):
     engine.stop.assert_awaited_once()
     entry = manager.get_entry("test")
     assert not entry.is_loading and not entry.is_loaded and entry.engine is None
-    assert manager._current_memory_bytes == 0
+    assert manager.used_bytes() == 0
     assert not manager._loading_events and not manager._cancelled_loads
 
 

@@ -107,9 +107,9 @@ def _runner(monkeypatch):
 def test_runner_drain_runs_collect_then_trim(monkeypatch):
     rn = _runner(monkeypatch)
     seen = []
-    rn._idle_memory = IdleMemory(
+    rn.ledger._idle = IdleMemory(
         rn._executor.submit,
-        rn.busy,
+        rn.ledger.busy,
         collect_after_s=0.02,
         trim_after_s=0.05,
         collect=lambda: seen.append("collect"),
@@ -125,13 +125,13 @@ def test_runner_request_cancels_pending_idle_schedule(monkeypatch):
     seen = []
     idle = IdleMemory(
         rn._executor.submit,
-        rn.busy,
+        rn.ledger.busy,
         collect_after_s=0.4,
         trim_after_s=0.8,
         collect=lambda: seen.append("collect"),
         trim=lambda: seen.append("trim"),
     )
-    rn._idle_memory = idle
+    rn.ledger._idle = idle
     idle.drained()
     assert idle._timer is not None
     # a request submitted to the runner cancels the schedule armed by the earlier drain;
@@ -277,7 +277,13 @@ def test_close_cancels_the_pending_timers_and_later_drains_arm_nothing():
     """The timers hold the runner (bound methods) and so the model: a closed schedule must hold nothing."""
     from yunshu_engine.idle_memory import IdleMemory
 
-    idle = IdleMemory(lambda fn: fn(), lambda: False, collect_after_s=60, trim_after_s=120, heartbeat_s=30)
+    idle = IdleMemory(
+        lambda fn: fn(),
+        lambda: False,
+        collect_after_s=60,
+        trim_after_s=120,
+        heartbeat_s=30,
+    )
     idle.drained()
     assert idle._timer is not None and idle._beat_timer is not None
     idle.close()

@@ -123,6 +123,18 @@ class ASREngine(ModalityEngine):
     def _release(self) -> None:
         self._model = None
 
+    def workspace_bytes(self, entry: str, params: dict) -> int:
+        """Working set by the seconds of audio (read from the WAV header), for the measured families (Whisper,
+        Qwen3-ASR); 0 for another family or an audio file whose length is not in a WAV header."""
+        from .workspace_estimates import ASR, family_of, step_up
+
+        family = family_of(self._model, ASR)
+        path = params.get("audio_path")
+        seconds = wav_audio_duration_s(path) if isinstance(path, str) else None
+        if family is None or seconds is None:
+            return 0
+        return step_up(ASR[family], seconds)
+
     @tracks_active
     async def transcribe(
         self,

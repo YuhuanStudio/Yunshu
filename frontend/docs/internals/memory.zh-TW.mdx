@@ -12,7 +12,7 @@ description: Yunshu 如何編列、記帳並歸還統一記憶體：快取預算
 - **預算**限制可能持續成長的快取：RAM 與 SSD 上的 VLM 前綴快取（APC）、預填步驟之間保留的 MLX 已釋放緩衝池，以及純文字模型的前綴快取與 SSD 快取。
 - **記帳**回答「誰持有記憶體」。`GET /v1/yunshu/memory` 會回傳持有者帳本（`yunshu_gateway/memory_ledger.py`），只由行程本來就維護的計數器建立。沒有來源的數字為 `null`，以相減推算出歸屬的持有者會標示 `estimated: true`。
 - **閒置歸還**（`yunshu_engine/idle_memory.py`）在 runner 清空工作後歸還記憶體：先做循環垃圾回收，再修剪 MLX 的緩衝池與空閒的 malloc 分頁。
-- **壓力控制**會拒絕可能讓行程記憶體耗盡的新工作，並在多模型模式下淘汰模型（`ModelManager`、`ProcessMemoryEnforcer`）。
+- **壓力控制**會拒絕可能讓行程記憶體耗盡的新工作，並在多模型模式下淘汰模型（`ModelManager`，由唯一的 `MemoryLedger` 驅動）。
 
 ## 為什麼這樣設計
 
@@ -62,11 +62,11 @@ RAM 與 SSD 預算都是單一預算：選用的 WARM 層佔用 APC RAM 預算�
 
 **多模型模式。** `ModelManager` 以延遲方式載入模型，並為每個模型保留一筆含 `is_pinned`、選用的 `keep_alive_s` 與租約計數的項目。
 
-- 載入之前，`_ensure_memory_available` 會淘汰最久未使用的模型，直到新模型能放進 `max_memory_bytes`。若找不到可淘汰的對象，會拋出 `MemoryError` 而不是無限迴圈。
+- 每次載入都先做規劃（`plan_fit`，`fit_check` 與主控台預覽呼叫的是同一個函式）：權重加上 KV 保留量與模型名額（`max_models`）會對照可淘汰的對象檢查，放不下的載入會在淘汰任何模型之前就拋出 `MemoryError`。通過之後 `_ensure_memory_available` 才會淘汰最久未使用的模型，直到新模型能放進 `max_memory_bytes`。
 - 被淘汰者必須已載入、未釘選、沒有被進行中的請求租用，且能證明處於閒置（`_find_lru_victim`）。對無法證明閒置的引擎，非強制卸載會被拒絕。
 - 卸載之後，管理器會輪詢直到 Metal 真正釋放緩衝區（settle barrier，`settle_timeout_s` 為 5 秒），並使用實測的差值。
 - 閒置卸載使用 `effective_keep_alive`：優先採用模型自己的 `keep_alive`（請求上 Ollama 風格的 `keep_alive` 欄位），否則使用 `YUNSHU_MODEL_TTL_SECONDS`（未設定：永不卸載）。已釘選的模型不會因閒置而卸載。
-- `ProcessMemoryEnforcer` 會輪詢 MLX 使用中記憶體並與 `YUNSHU_MAX_MEMORY_GB` 比較（未設定：統一記憶體的 80%；`disabled` 則關閉），超過時淘汰最久未使用的模型。若只載入了一個未釘選的模型，它會保持載入，請求照常執行；enforcer 只會記錄警告。
+- 帳本的淘汰策略（`MemoryLedger.enforce`，在載入後與輪詢迴圈中執行）會把 MLX 使用中記憶體與 `YUNSHU_MAX_MEMORY_GB` 比較（未設定：統一記憶體的 80%；`disabled` 則關閉），超過時淘汰最久未使用的模型。若只載入了一個未釘選的模型，它會保持載入，請求照常執行，策略只記錄警告。已載入的模型在帳本中持有一筆依實測大小的 `weights` 租約。
 - `GET /v1/yunshu/models/{id}/fit` 會模擬執行載入時的檢查（`ModelManager.fit_check`）。
 
 在單一模型模式下，該模型會被回報為已釘選，永遠不會被釋放。
@@ -79,6 +79,22 @@ RAM 與 SSD 預算都是單一預算：選用的 WARM 層佔用 APC RAM 預算�
 2. **請求准入。** 新請求的 KV（提示詞 + `max_tokens`）與預填工作區，對照即時餘裕檢查：macOS 空閒 + 非活躍 + 可清除頁、MLX 可回收的緩衝快取、核心壓力等級、swap 增長，再扣掉執行中請求仍會成長的部分。沒有餘裕的請求留在佇列等候；閒置伺服器的第一個請求一律放行，除非它連單獨執行都放不下（KV 與預填工作區超過權重之後 Metal 建議工作集剩下的空間）：此時回應 HTTP 507、`error.code: memory_limit` 與具體數字，而不是讓所有請求一起耗盡 Metal 記憶體。等候在即時進度的 `queue_reason: "memory"` 與 `queue_detail`、回應的 `x_yunshu.reasons.queue.waited_ms` 和 `yunshu_memory_admission_*` 指標中可見。
 3. **釋出。** 可用記憶體低於保留量（或核心回報警告壓力）時，APC RAM 項目由舊到新釋出，有設定 SSD 層時寫入 SSD，不會先走到 swap（`yunshu_memory_pressure_sheds_total`、`yunshu_memory_pressure_shed_bytes_total`）。
 
+## 圖像、語音、嵌入等非 LLM 請求
+
+圖像、TTS、ASR、嵌入、重排與分類引擎的每個公開入口，都與 LLM 請求通過同一個准入（`MemoryLedger.request`）：等待足夠的餘裕、在請求期間持有一筆以暫時峰值計的 `workspace` 租約，並計為 GPU 忙碌，因此只提供圖像或語音的伺服器閒置時也會修剪緩衝池。估計值是請求形狀的實測函式，不是猜的。准入只決定請求何時執行：圖像解碼超過 100 萬像素時僅依像素數分塊，不會隨記憶體切換演算法（所以 1024² 的圖保留量比 1536² 的還多）。
+
+| 請求 | 權重之外的實測工作集 |
+|---|---|
+| 圖像，Z-Image-Turbo（寬 x 高） | 512² 5.1 GiB、768² 7.5 GiB、1024² 13.3 GiB（未分塊解碼）、超過 100 萬像素 5.1 GiB（分塊） |
+| 語音，Kokoro（字元數） | 45：0.8 GiB、180：2.3 GiB、720 以上：2.8 GiB |
+| 語音，Qwen3-TTS 1.7B（字元數） | 45：1.9 GiB、180：4.9 GiB、360：6.0 GiB、2880：13.4 GiB |
+| 轉錄，Qwen3-ASR 1.7B（音訊秒數） | 5：1.0 GiB、120：2.0 GiB、300：3.0 GiB；Whisper small 任何長度約 0.9 GiB |
+| 嵌入，Qwen3-VL 2B（文字詞數） | 16：0.2 GiB、512：0.8 GiB、8192：0.9 GiB |
+| 重排，Qwen3-Reranker 0.6B（最長一對的詞數） | 34：0.1 GiB、130：0.3 GiB、514：0.7 GiB |
+
+請求以「往上一個實測大小」估計（不內插）。OCR 走 LLM 的閘門；圖像條件、inpainting、ControlNet、分類，以及沒有實測的模型家族只計為忙碌、不保留任何量。
+
+
 ## 保證
 
 - 閒置歸還、緩衝池大小與保持暖機心跳都不會改變輸出。心跳的 matmul 不碰任何模型陣列，而緩衝池設定在登錄表中的描述是「allocator only; output unchanged」。
@@ -89,7 +105,7 @@ RAM 與 SSD 預算都是單一預算：選用的 WARM 層佔用 APC RAM 預算�
 
 | 設定 | 預設 | 作用 |
 |---|---|---|
-| `YUNSHU_MAX_MEMORY_GB` | 未設定（多模型模式下為統一記憶體的 80%） | enforcer 使用的行程記憶體上限；`disabled` 則關閉 |
+| `YUNSHU_MAX_MEMORY_GB` | 未設定（多模型模式下為統一記憶體的 80%） | 帳本淘汰策略使用的行程記憶體上限；`disabled` 則關閉 |
 | `YUNSHU_MODEL_TTL_SECONDS` | 未設定 | 多模型：卸載閒置達此時間的模型 |
 | `YUNSHU_MEMORY_PRESSURE_REJECT` | 0.95 | 忙碌時，超過 Metal 工作集此比例就拒絕新請求 |
 | `YUNSHU_MEMORY_ADMISSION` | 開 | 沒有記憶體餘裕的請求留在佇列、壓力下釋出 APC RAM、載入時調整 APC 預算 |
@@ -111,7 +127,7 @@ RAM 與 SSD 預算都是單一預算：選用的 WARM 層佔用 APC RAM 預算�
 
 ```bash
 curl -s localhost:8000/v1/yunshu/memory | python -m json.tool
-uv run pytest tests/unit/test_idle_memory.py tests/unit/test_process_memory_enforcer.py \
+uv run pytest tests/unit/test_idle_memory.py \
   tests/unit/test_memory_ledger_counters.py tests/unit/test_memory_guard_rejection.py -q
 ```
 

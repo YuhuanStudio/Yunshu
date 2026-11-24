@@ -50,7 +50,9 @@ def test_a_cancelled_load_does_not_leave_the_entry_loading(monkeypatch):
     asyncio.run(run())
 
 
-def test_a_failure_after_the_load_stops_the_engine_and_gives_the_counter_back(monkeypatch):
+def test_a_failure_after_the_load_stops_the_engine_and_gives_the_counter_back(
+    monkeypatch,
+):
     async def run():
         manager = _manager(monkeypatch)
         engine = SimpleNamespace(stop=AsyncMock())
@@ -68,7 +70,7 @@ def test_a_failure_after_the_load_stops_the_engine_and_gives_the_counter_back(mo
         engine.stop.assert_awaited_once()
         entry = manager.get_entry("m")
         assert not entry.is_loading and not entry.is_loaded and entry.engine is None
-        assert manager._current_memory_bytes == 0
+        assert manager.used_bytes() == 0
 
     asyncio.run(run())
 
@@ -102,10 +104,14 @@ def test_check_ttl_reports_only_the_models_it_unloaded(monkeypatch):
         manager = _manager(monkeypatch)
         entry = manager.get_entry("m")
         entry.is_loaded = True
-        entry.engine = SimpleNamespace(has_active_requests=lambda: True, stop=AsyncMock())
+        entry.engine = SimpleNamespace(
+            has_active_requests=lambda: True, stop=AsyncMock()
+        )
         entry.last_access = 0.0
         monkeypatch.setattr(manager, "effective_keep_alive", lambda e: 1)
-        assert await manager.check_ttl() == []  # the unload was refused: a leased engine
+        assert (
+            await manager.check_ttl() == []
+        )  # the unload was refused: a leased engine
         assert entry.is_loaded
 
     asyncio.run(run())

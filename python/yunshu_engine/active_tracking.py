@@ -23,8 +23,18 @@ to 2 and falls back symmetrically; has_active_requests only tests > 0.
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import functools
+import inspect
 import threading
+from typing import Any
+
+# Engines (by id) whose request this task already passed through the ledger: a decorated entry point that calls another one
+# (``generate`` -> ``generate_image``) is admitted once, not twice against its own lease.
+_ADMITTED: contextvars.ContextVar[tuple[int, ...]] = contextvars.ContextVar(
+    "yunshu_ledger_admitted", default=()
+)
 
 
 class ActiveRequestMixin:
@@ -43,13 +53,43 @@ class ActiveRequestMixin:
         with self._active_lock:
             return self._active_count > 0
 
-    async def run_on_mlx(self, fn, *args):
-        """Run ``fn(*args)`` on the MLX thread as this engine's in-flight request (see ``run_leased``)."""
+    def workspace_bytes(self, entry: str, params: dict[str, Any]) -> int:
+        """Transient peak (bytes) the public entry point ``entry`` needs beyond the resident weights, from its named
+        arguments; 0 = no estimate, not admitted. Subclasses with a measured working-set formula override it."""
+        return 0
+
+    def _admission(self, method, args: tuple, kwargs: dict):
+        """The ledger's admission for one request of this engine: wait for headroom and hold a workspace lease for its
+        estimate (0 = an entry point with no measured formula yet: no lease, but the request still counts as GPU-busy
+        for the idle timer). A call already inside an admitted request (``generate`` -> ``generate_image``) is not
+        admitted twice."""
+        if id(self) in _ADMITTED.get():
+            return contextlib.nullcontext()
+        try:
+            params = dict(
+                inspect.signature(method).bind_partial(self, *args, **kwargs).arguments
+            )
+        except TypeError:
+            return (
+                contextlib.nullcontext()
+            )  # the call itself is malformed: the method raises its own error
+        params.pop("self", None)
+        estimate = self.workspace_bytes(method.__name__, params)
+        return _admitted(self, estimate)
+
+    async def run_on_mlx(self, fn, *args, workspace: int = 0):
+        """Run ``fn(*args)`` on the MLX thread as this engine's in-flight request (see ``run_leased``);
+        ``workspace`` (bytes the call needs beyond the weights) is admitted through the memory ledger first."""
         from .mlx_executor import run_leased
 
-        return await run_leased(
-            lambda: self._active_inc(), lambda _t: self._active_dec(), fn, *args
-        )
+        async with (
+            contextlib.nullcontext()
+            if id(self) in _ADMITTED.get()
+            else _admitted(self, max(0, workspace))
+        ):
+            return await run_leased(
+                lambda: self._active_inc(), lambda _t: self._active_dec(), fn, *args
+            )
 
     def _active_inc(self) -> None:
         with self._active_lock:
@@ -58,6 +98,22 @@ class ActiveRequestMixin:
     def _active_dec(self) -> None:
         with self._active_lock:
             self._active_count = max(0, self._active_count - 1)
+
+
+@contextlib.asynccontextmanager
+async def _admitted(engine, estimate: int):
+    from .memory_ledger import get_ledger
+
+    async with get_ledger().request(
+        f"{type(engine).__name__}:{getattr(engine, 'model_name', '')}", estimate
+    ):
+        token = _ADMITTED.set((*_ADMITTED.get(), id(engine)))
+        try:
+            yield
+        finally:
+            # ValueError: a streaming entry point closed from another task's context
+            with contextlib.suppress(ValueError):
+                _ADMITTED.reset(token)
 
 
 def tracks_active(method):
@@ -69,10 +125,12 @@ def tracks_active(method):
     async def _wrapper(self, *args, **kwargs):
         self._active_inc()
         try:
-            return await method(self, *args, **kwargs)
+            async with self._admission(method, args, kwargs):
+                return await method(self, *args, **kwargs)
         finally:
             self._active_dec()
 
+    _wrapper.admits = True  # the guard test: every public entry point of a ModalityEngine passes the ledger seam
     return _wrapper
 
 
@@ -85,9 +143,11 @@ def tracks_active_gen(method):
     async def _wrapper(self, *args, **kwargs):
         self._active_inc()
         try:
-            async for item in method(self, *args, **kwargs):
-                yield item
+            async with self._admission(method, args, kwargs):
+                async for item in method(self, *args, **kwargs):
+                    yield item
         finally:
             self._active_dec()
 
+    _wrapper.admits = True
     return _wrapper

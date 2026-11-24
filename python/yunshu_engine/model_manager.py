@@ -34,6 +34,7 @@ from typing import Any
 import mlx.core as mx
 
 from .arch.formats import engine_kind
+from .memory_ledger import Kind, Lease, get_ledger, plan_fit
 from .types import EngineConfig
 
 _lease_scope_var: contextvars.ContextVar[LeaseScope | None] = contextvars.ContextVar(
@@ -337,6 +338,33 @@ class ModelEntry:
     # Leases (ModelManager.lease / a request's LeaseScope): a non-forced unload
     # is refused while any is held.
     leases: int = 0
+    # The ledger's weights claim of a loaded model (its ``estimated_bytes``); released on unload / failed load.
+    lease: Lease | None = None
+
+
+class _Evictor:
+    """The mechanism the ledger's eviction policy drives: unload the least-recently-used idle model. ``locked``:
+    the caller already holds the manager lock (the post-load check); a poll takes it for the unload."""
+
+    def __init__(self, manager: ModelManager, *, locked: bool) -> None:
+        self._m = manager
+        self._locked = locked
+
+    def loaded_evictable(self) -> int:
+        return self._m.loaded_evictable()
+
+    async def evict_lru(self, exclude: str | None = None) -> str | None:
+        m = self._m
+        if self._locked:
+            victim = m._find_lru_victim(exclude_model_id=exclude)
+            if victim is None or not await m._unload_model_locked(victim.model_id):
+                return None
+            return victim.model_id
+        async with m._lock:
+            victim = m._find_lru_victim(exclude_model_id=exclude)
+            if victim is None or not await m._unload_model_locked(victim.model_id):
+                return None
+            return victim.model_id
 
 
 def _embedding_engine_spec(model_path: str) -> tuple[str, str] | None:
@@ -500,6 +528,8 @@ class ModelManager:
         max_models: int = 0,
         memory_pressure_threshold: float = 0.90,
     ) -> None:
+        # The one memory ledger of the process: weights leases, the residency budget, the pressure / eviction policy.
+        self._ledger = get_ledger()
         self.max_memory_bytes = max_memory_bytes  # None = unlimited
         self.kv_reserve_ratio = kv_reserve_ratio
         self.settle_timeout_s = settle_timeout_s
@@ -508,7 +538,6 @@ class ModelManager:
         self.memory_pressure_threshold = memory_pressure_threshold
 
         self._entries: dict[str, ModelEntry] = {}
-        self._current_memory_bytes: int = 0
         self._lock = asyncio.Lock()
         self._sync_lock = threading.Lock()
         # Per-model loading events: concurrent requests for the same model
@@ -521,6 +550,19 @@ class ModelManager:
             "slot_evictions": 0,
         }
         self._shutting_down = False
+
+    @property
+    def max_memory_bytes(self) -> int | None:
+        """The residency budget (the ledger's one field; None = unlimited)."""
+        return self._ledger.budget_bytes
+
+    @max_memory_bytes.setter
+    def max_memory_bytes(self, value: int | None) -> None:
+        self._ledger.budget_bytes = value
+
+    def used_bytes(self) -> int:
+        """Bytes of the weights leases the ledger holds (loaded models' estimates)."""
+        return self._ledger.total(Kind.WEIGHTS)
 
     @staticmethod
     def _get_mlx_executor():
@@ -708,11 +750,10 @@ class ModelManager:
                     raise KeyError(f"Model {model_id} not available after load attempt")
                 raise RuntimeError(f"Model {model_id} is already being loaded")
 
-            # Check memory budget
+            # Check memory budget and model slots: one plan for both, raised before anything is evicted
+            total_needed = entry.estimated_bytes + self._kv_reserve_bytes(entry)
+            self._check_room(total_needed)
             if self.max_memory_bytes is not None:
-                required = entry.estimated_bytes
-                kv_headroom = self._kv_reserve_bytes(entry)
-                total_needed = required + kv_headroom
                 await self._ensure_memory_available(total_needed)
 
             # Check max_models limit
@@ -726,7 +767,7 @@ class ModelManager:
             entry.is_loading = True
             notify_state_change()
             engine: Any = None
-            counted = False  # estimated_bytes is in _current_memory_bytes
+            counted = False  # entry.lease holds the weights in the ledger
             owned_model = None  # the model object registered in ModelRegistry
             try:
                 engine = await self._create_and_load_engine(entry, engine_config)
@@ -746,13 +787,9 @@ class ModelManager:
                 entry.load_error = None
                 notify_state_change()
 
-                # _current_memory_bytes is also mutated by
-                # track_lora_memory on the MLX executor THREAD under _sync_lock.
-                # The asyncio _lock held here does not exclude that thread, so a
-                # bare += could lose a concurrent LoRA delta. Make _sync_lock the
-                # single authority for this counter (short, non-blocking).
-                with self._sync_lock:
-                    self._current_memory_bytes += entry.estimated_bytes
+                entry.lease = self._ledger.reserve(
+                    f"model:{model_id}", Kind.WEIGHTS, entry.estimated_bytes
+                )
                 counted = True
 
                 # Register model ownership in ModelRegistry to prevent
@@ -789,7 +826,7 @@ class ModelManager:
                     f"Loaded model {model_id} "
                     f"({entry.model_type.name}, "
                     f"{entry.estimated_bytes / (1 << 30):.1f} GiB, "
-                    f"total: {self._current_memory_bytes / (1 << 30):.1f} GB)"
+                    f"total: {self.used_bytes() / (1 << 30):.1f} GB)"
                 )
 
                 return engine
@@ -831,7 +868,9 @@ class ModelManager:
                 if asyncio.iscoroutine(result):
                     await result
             except Exception:  # noqa: BLE001
-                logger.warning("stopping the failed load of %s", model_id, exc_info=True)
+                logger.warning(
+                    "stopping the failed load of %s", model_id, exc_info=True
+                )
         if owned_model is not None:
             try:
                 from .model_registry import get_registry
@@ -839,11 +878,9 @@ class ModelManager:
                 get_registry().release(owned_model, f"model_manager:{model_id}")
             except Exception:  # noqa: BLE001
                 logger.debug("model_registry release failed", exc_info=True)
-        if counted:
-            with self._sync_lock:
-                self._current_memory_bytes = max(
-                    0, self._current_memory_bytes - entry.estimated_bytes
-                )
+        if counted and entry.lease is not None:
+            entry.lease.release()
+            entry.lease = None
         # partial Metal buffers of the failed load stay in the pool until the cache is cleared
         gc.collect()
         last_model = not any(
@@ -912,7 +949,7 @@ class ModelManager:
         # CRITICAL: re-check active requests at the single unload choke
         # point (under the lock), so NO caller can tear down an in-use model. The
         # callers that select by _find_lru_victim check this, but the
-        # process_memory_enforcer DROPS the lock between victim selection and
+        # the poll evictor (``_Evictor``) takes the lock per unload, not across victim selection and
         # unload (TOCTOU), and check_ttl never checked at all (last_access is only
         # updated at get_engine time, so a long stream has a stale timestamp).
         # Tearing down a model mid-generation crashes the in-flight request.
@@ -1050,34 +1087,9 @@ class ModelManager:
                 lambda: (mx.synchronize(), mx.clear_cache()),
             )
 
-        # Update memory tracker. When estimated_bytes is 0 (unknown), use
-        # the actual measured delta from the settle barrier instead of
-        # subtracting 0 (which would never decrease the tracker).
-        # Guard under _sync_lock — same counter is mutated by
-        # track_lora_memory on the MLX executor thread.
-        with self._sync_lock:
-            if estimated_bytes > 0:
-                self._current_memory_bytes = max(
-                    0, self._current_memory_bytes - estimated_bytes
-                )
-            else:
-                actual_freed = max(0, pre_unload_active - mx.get_active_memory())
-                self._current_memory_bytes = max(
-                    0, self._current_memory_bytes - actual_freed
-                )
-
-            # Fallback: if the settle barrier did not converge within the
-            # polling loop, reconcile the tracker against the sum of estimated
-            # sizes of currently loaded models.  This prevents tracker drift
-            # (from inaccurate estimates or MLX not releasing memory promptly)
-            # from accumulating across load/unload cycles and eventually
-            # blocking all future loads in _ensure_memory_available.
-            if not settled:
-                self._current_memory_bytes = sum(
-                    e.estimated_bytes
-                    for e in self._entries.values()
-                    if e.is_loaded and e.estimated_bytes > 0
-                )
+        if entry.lease is not None:
+            entry.lease.release()
+            entry.lease = None
 
         logger.info(
             f"Unloaded model {model_id} "
@@ -1086,48 +1098,61 @@ class ModelManager:
         )
         return True
 
-    def track_lora_memory(self, delta_bytes: int) -> None:
-        """Track LoRA adapter memory delta in the total memory accounting."""
-        with self._sync_lock:
-            new_val = self._current_memory_bytes + delta_bytes
-            if new_val < 0:
-                logger.warning(
-                    "track_lora_memory underflow: %d + %d = %d, clamping to 0",
-                    self._current_memory_bytes,
-                    delta_bytes,
-                    new_val,
-                )
-                new_val = 0
-            self._current_memory_bytes = new_val
+    def _check_room(self, needed_bytes: int) -> None:
+        """Raise ``MemoryError`` when the load cannot get both the bytes and a model slot even by evicting every
+        eligible victim, so the memory eviction and the slot eviction never run for a load that fails anyway
+        (the memory plan alone could evict a model and then find no slot). Caller MUST hold ``self._lock``."""
+        order = self._eviction_order()
+        take = 0
+        if self.max_memory_bytes is not None:
+            plan = plan_fit(
+                needed_bytes,
+                self.max_memory_bytes,
+                self.used_bytes(),
+                [(e.model_id, e.estimated_bytes) for e in order],
+            )
+            if plan.verdict == "wont_fit":
+                return  # _ensure_memory_available raises with the full message, still before any eviction
+            take = len(plan.would_evict)
+        if self.max_models > 0:
+            loaded = sum(1 for e in self._entries.values() if e.is_loaded)
+            take = max(take, loaded - self.max_models + 1)
+        if take > len(order):
+            raise MemoryError(
+                f"Cannot free model slot: max_models={self.max_models} reached, "
+                f"all loaded models are pinned or have active requests"
+            )
 
     async def _ensure_memory_available(self, needed_bytes: int) -> None:
-        """Evict LRU models until enough memory is free.
+        """Evict LRU models until ``needed_bytes`` fits the residency budget.
 
-        Caller MUST hold self._lock. Uses _unload_model_locked to avoid
-        deadlock since asyncio.Lock is not reentrant.
+        Caller MUST hold self._lock. The plan is the ledger's ``plan_fit`` (the same one ``fit_check`` and the console
+        preview print), computed before anything is unloaded, so a load that cannot fit evicts nothing. Uses
+        _unload_model_locked to avoid deadlock since asyncio.Lock is not reentrant.
         """
         if self.max_memory_bytes is None:
             return
-
-        while self._current_memory_bytes + needed_bytes > self.max_memory_bytes:
-            victim = self._find_lru_victim()
-            if victim is None:
+        used = self.used_bytes()
+        plan = plan_fit(
+            needed_bytes,
+            self.max_memory_bytes,
+            used,
+            [(e.model_id, e.estimated_bytes) for e in self._eviction_order()],
+        )
+        if plan.verdict == "wont_fit":
+            raise MemoryError(
+                f"Cannot free enough memory: need {needed_bytes / (1 << 30):.1f} GiB, "
+                f"used {used / (1 << 30):.1f} / {self.max_memory_bytes / (1 << 30):.1f} GB"
+            )
+        for victim_id in plan.would_evict:
+            # _unload_model_locked refuses (returns False, frees nothing) for an engine it cannot prove idle:
+            # stop at a refusal (no livelock under the lock) and count only real evictions.
+            if not await self._unload_model_locked(victim_id):
                 raise MemoryError(
-                    f"Cannot free enough memory: need {needed_bytes / (1 << 30):.1f} GiB, "
-                    f"used {self._current_memory_bytes / (1 << 30):.1f} / "
-                    f"{self.max_memory_bytes / (1 << 30):.1f} GB"
-                )
-            # check the result — _unload_model_locked refuses (returns False,
-            # frees nothing) for any engine it cannot prove idle. Spinning on a refused
-            # victim is an infinite loop holding self._lock. Selection (_find_lru_victim)
-            # now excludes un-evictable engines, but guard here too so no refusal path can
-            # ever livelock; count the stat only on a real eviction.
-            if not await self._unload_model_locked(victim.model_id):
-                raise MemoryError(
-                    f"Cannot free enough memory: LRU victim '{victim.model_id}' could "
+                    f"Cannot free enough memory: LRU victim '{victim_id}' could "
                     f"not be evicted (engine cannot be proven idle). Need "
                     f"{needed_bytes / (1 << 30):.1f} GB, used "
-                    f"{self._current_memory_bytes / (1 << 30):.1f} / {self.max_memory_bytes / (1 << 30):.1f} GB"
+                    f"{self.used_bytes() / (1 << 30):.1f} / {self.max_memory_bytes / (1 << 30):.1f} GB"
                 )
             self._eviction_stats["budget_evictions"] += 1
 
@@ -1151,8 +1176,7 @@ class ModelManager:
         required = int(entry.estimated_bytes)
         kv = self._kv_reserve_bytes(entry)
         needed = required + kv
-        with self._sync_lock:
-            used = int(self._current_memory_bytes)
+        used = self.used_bytes()
         out: dict = {
             "model": model_id,
             "weights_bytes": required,
@@ -1176,45 +1200,21 @@ class ModelManager:
             out["verdict"] = "fits"
             out["reason"] = "no memory budget configured"
             return out
-        budget = int(self.max_memory_bytes)
-        free = budget - used
-        out["free_bytes"] = free
-        if needed <= free:
-            spare = free - needed
-            out["verdict"] = "tight" if spare < budget * 0.05 else "fits"
-            out["reason"] = "fits without evicting"
-            return out
-        evict: list[str] = []
-        victims = sorted(
-            (
-                e
-                for e in self._entries.values()
-                if e.is_loaded
-                and not e.is_pinned
-                and not e.is_loading
-                and e.model_id != model_id
-                and not self._held(e)
-            ),
-            key=lambda e: e.last_access,
+        plan = plan_fit(
+            needed,
+            int(self.max_memory_bytes),
+            used,
+            [
+                (e.model_id, e.estimated_bytes)
+                for e in self._eviction_order(exclude_model_id=model_id)
+            ],
         )
-        for v in victims:
-            # cannot prove idle: the load would skip it
-            if idle_state(v.engine) != "idle":
-                continue
-            evict.append(v.model_id)
-            free += int(v.estimated_bytes)
-            if needed <= free:
-                out["would_evict"] = evict
-                out["free_bytes_after_evict"] = free
-                out["verdict"] = "tight"
-                out["reason"] = "fits only after evicting " + ", ".join(evict)
-                return out
-        out["would_evict"] = []
-        out["verdict"] = "wont_fit"
-        out["reason"] = (
-            f"needs {needed / 1e9:.1f} GB, at most {free / 1e9:.1f} GB can be freed "
-            f"of a {budget / 1e9:.1f} GB budget"
-        )
+        out["free_bytes"] = plan.free_bytes
+        out["verdict"] = plan.verdict
+        out["reason"] = plan.reason
+        if plan.would_evict:
+            out["would_evict"] = list(plan.would_evict)
+            out["free_bytes_after_evict"] = plan.free_after_bytes
         return out
 
     async def _ensure_model_slot_available(self) -> None:
@@ -1249,74 +1249,36 @@ class ModelManager:
     async def _check_post_load_memory_pressure(
         self, exclude_model_id: str | None = None
     ) -> None:
-        """Check memory pressure after loading and evict LRU model if needed.
-
-        After loading a new model, the combined memory
-        footprint of all loaded models may push utilization above a safe
-        threshold.  Unlike ``_ensure_memory_available`` (which only fires
-        when an explicit ``max_memory_bytes`` budget is exceeded), this
-        method looks at *actual* MLX active memory relative to the Metal
-        working-set limit.  This catches cases where:
-        - ``max_memory_bytes`` was not set (unlimited budget mode)
-        - Estimated sizes are inaccurate
-        - The new model is the only model but uses most of working-set
+        """After a load, evict idle LRU models while the process is over its limits (the ledger's one eviction
+        trigger: active memory over the residency budget, or at the working-set pressure threshold). Catches an
+        unlimited budget, an inaccurate estimate and a new model that alone uses most of the working set.
 
         Caller MUST hold ``self._lock``.
         """
-        active = mx.get_active_memory()
-        try:
-            max_ws = mx.metal.get_memory_info()
-        except AttributeError:
+        evicted = await self._ledger.enforce(
+            _Evictor(self, locked=True),
+            threshold=self.memory_pressure_threshold,
+            exclude=exclude_model_id,
+        )
+        self._eviction_stats["pressure_evictions"] += len(evicted)
+
+    def loaded_evictable(self) -> int:
+        return sum(1 for e in self._entries.values() if e.is_loaded and not e.is_pinned)
+
+    async def sweep_loop(self, poll_s: float = 2.0) -> None:
+        """The manager's one background loop: the ledger's eviction policy over the residency budget, then the
+        keep-alive / TTL unload. Runs until cancelled."""
+        while True:
             try:
-                max_ws = mx.metal.device_info()
-            except AttributeError:
-                max_ws = None
-        limit = 0
-        if isinstance(max_ws, dict):
-            limit = int(max_ws.get("max_recommended_working_set_size", 0))
-        elif hasattr(max_ws, "max_recommended_working_set_size"):
-            limit = int(max_ws.max_recommended_working_set_size)
-        if limit <= 0:
-            from .utils.hardware import get_total_memory_bytes
-
-            limit = int(get_total_memory_bytes() * 0.75)
-
-        if limit <= 0:
-            return
-
-        utilization = active / limit
-        if utilization < self.memory_pressure_threshold:
-            return
-
-        logger.warning(
-            "Post-load memory pressure: %.1f%% active (%.1fGB / %.1fGB working-set), "
-            "threshold=%.0f%% — initiating LRU eviction",
-            utilization * 100,
-            active / (1 << 30),
-            limit / (1 << 30),
-            self.memory_pressure_threshold * 100,
-        )
-
-        # Evict one LRU model to relieve pressure.  Keep evicting while
-        # pressure remains high, but stop after a safety limit to avoid
-        # unloading everything.
-        max_evictions = sum(
-            1 for e in self._entries.values() if e.is_loaded and not e.is_pinned
-        )
-        for _ in range(max_evictions):
-            victim = self._find_lru_victim(exclude_model_id=exclude_model_id)
-            if victim is None:
-                break
-            # stop if the victim was refused (frees nothing) — don't burn the
-            # remaining iterations or over-count the stat against an un-evictable model.
-            if not await self._unload_model_locked(victim.model_id):
-                break
-            self._eviction_stats["pressure_evictions"] += 1
-
-            # Re-check after each eviction
-            active = mx.get_active_memory()
-            if active / limit < self.memory_pressure_threshold:
-                break
+                if self.max_memory_bytes:
+                    evicted = await self._ledger.enforce(_Evictor(self, locked=False))
+                    self._eviction_stats["pressure_evictions"] += len(evicted)
+                await self.check_ttl()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001
+                logger.error("model manager sweep failed", exc_info=True)
+            await asyncio.sleep(poll_s)
 
     async def _evict_lru_model(self) -> str | None:
         """Evict the least-recently-used non-pinned, idle model.
@@ -1344,7 +1306,7 @@ class ModelManager:
         if entry is None:
             raise KeyError(model_id)
         needed = entry.estimated_bytes + self._kv_reserve_bytes(entry)
-        memory = self._current_memory_bytes
+        memory = self.used_bytes()
         slots = sum(e.is_loaded for e in self._entries.values())
         excluded = {model_id}
         victims = []
@@ -1385,17 +1347,14 @@ class ModelManager:
             },
         }
 
-    def _find_lru_victim(
+    def _eviction_order(
         self, exclude_model_id: str | None = None, *, excluded: set[str] | None = None
-    ) -> ModelEntry | None:
-        """Find the least-recently-used non-pinned, loaded model.
-
-        Skip models with active requests to avoid interrupting in-flight
-        generation. ``exclude_model_id`` skips a model the
-        caller must not evict — e.g. the one JUST loaded, which has no active
-        requests yet (the caller hasn't reached generate()) so would otherwise be a
-        valid victim and could evict ITSELF, returning a dead engine.
-        """
+    ) -> list[ModelEntry]:
+        """The models an eviction may take, least recently used first: loaded, unpinned, not loading, not leased and
+        PROVABLY idle (the unloader refuses anything else, and nominating one it would refuse livelocks a load
+        holding ``self._lock``). ``exclude_model_id`` skips a model the caller must not evict (the one JUST loaded
+        has no active requests yet, so it would otherwise be a valid victim and evict ITSELF). The one list the load
+        path, ``fit_check`` and the console preview all read."""
         victims = [
             e
             for e in self._entries.values()
@@ -1406,21 +1365,19 @@ class ModelManager:
             and e.model_id not in (excluded or ())
             and not self._held(e)
         ]
-        # A victim is only "safe" if we can PROVE it is idle, the same rule as _unload_model_locked's
-        # fail-safe; nominating one the unloader would refuse livelocks _ensure_memory_available while it
-        # holds self._lock.
-        safe_victims = [v for v in victims if idle_state(v.engine) == "idle"]
-
-        if not safe_victims:
-            # All loaded models have active requests — refuse to evict
-            # to avoid killing in-flight generation requests.
+        safe = [v for v in victims if idle_state(v.engine) == "idle"]
+        if victims and not safe:
             logger.warning(
                 "No safe eviction targets — all %d loaded models have active requests",
                 len(victims),
             )
-            return None
+        return sorted(safe, key=lambda e: e.last_access)
 
-        return min(safe_victims, key=lambda e: e.last_access)
+    def _find_lru_victim(
+        self, exclude_model_id: str | None = None, *, excluded: set[str] | None = None
+    ) -> ModelEntry | None:
+        order = self._eviction_order(exclude_model_id, excluded=excluded)
+        return order[0] if order else None
 
     @property
     def loaded_count(self) -> int:
@@ -1495,8 +1452,8 @@ class ModelManager:
     @property
     def memory_usage(self) -> dict:
         return {
-            "current_gb": self._current_memory_bytes / (1 << 30),
-            "current_bytes": int(self._current_memory_bytes),
+            "current_gb": self.used_bytes() / (1 << 30),
+            "current_bytes": int(self.used_bytes()),
             "max_gb": (self.max_memory_bytes or 0) / (1 << 30),
             "max_bytes": int(self.max_memory_bytes or 0),
             "models_loaded": sum(1 for e in self._entries.values() if e.is_loaded),
@@ -1528,7 +1485,7 @@ class ModelManager:
             # also refuse while LOADING — symmetric with register_model's
             # is_loading guard (line ~345). Deleting the entry mid-load orphans the
             # in-flight loader's local `entry` reference: the load completes outside
-            # _entries, so (1) `_current_memory_bytes += estimated_bytes` accounts a
+            # _entries, so (1) the weights lease accounts a
             # model that no longer exists → permanent drift that eventually blocks all
             # future loads, (2) the loaded engine is never reachable by shutdown()/
             # eviction → engine.stop() never runs (GPU/thread leak), and (3) the
@@ -1696,8 +1653,8 @@ class ModelManager:
         return {
             "max_memory_gb": (self.max_memory_bytes or 0) / (1 << 30),
             "max_memory_bytes": int(self.max_memory_bytes or 0),
-            "current_memory_gb": self._current_memory_bytes / (1 << 30),
-            "current_memory_bytes": int(self._current_memory_bytes),
+            "current_memory_gb": self.used_bytes() / (1 << 30),
+            "current_memory_bytes": int(self.used_bytes()),
             "models_registered": len(self._entries),
             "models_loaded": sum(1 for e in self._entries.values() if e.is_loaded),
             "eviction_stats": dict(self._eviction_stats),

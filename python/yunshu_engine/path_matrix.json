@@ -943,14 +943,14 @@
     },
     "idle_memory_return": {
       "module": "python/yunshu_engine/idle_memory.py",
-      "what": "Return idle MLX buffer pools to the OS after a request",
+      "what": "Return idle MLX buffer pools to the OS after a request (the memory ledger's one idle timer; non-LLM engine requests count as busy)",
       "cells": {
         "batch": {
           "s": "engaged",
           "ev": [
             [
               "python/yunshu_engine/batch_runner.py",
-              "IdleMemory"
+              "ledger.drained()"
             ]
           ],
           "run": [
@@ -973,7 +973,7 @@
           "ev": [
             [
               "python/yunshu_engine/batch_runner.py",
-              "IdleMemory"
+              "ledger.drained()"
             ]
           ],
           "run": [
@@ -2586,7 +2586,7 @@
         "ev": [
           [
             "python/yunshu_engine/batch_runner.py",
-            "IdleMemory"
+            "ledger.drained()"
           ]
         ]
       },
@@ -3175,7 +3175,7 @@
         "ev": [
           [
             "python/yunshu_engine/batch_runner.py",
-            "IdleMemory"
+            "ledger.drained()"
           ],
           [
             "python/yunshu_engine/batch_runner.py",
@@ -3794,7 +3794,7 @@
         "ev": [
           [
             "python/yunshu_engine/batch_runner.py",
-            "IdleMemory"
+            "ledger.drained()"
           ],
           [
             "python/yunshu_engine/batch_runner.py",
@@ -4846,7 +4846,7 @@
       },
       "idle_memory_return": {
         "s": "missing",
-        "why": "IdleMemory is wired on the batch runner only; OCREngine clears memory at unload",
+        "why": "the idle return is the memory ledger's one timer, armed by the runner of the Engine OCR generates on; no served OCR idle cell proves it yet",
         "owner": "refactor",
         "impact": "low"
       },

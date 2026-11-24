@@ -200,6 +200,16 @@ class TTSEngine(ModalityEngine):
             + (" ..." if len(have) > 12 else "")
         )
 
+    def workspace_bytes(self, entry: str, params: dict) -> int:
+        """Working set by the characters of the text, for the measured families (Kokoro, Qwen3-TTS); 0 for the rest."""
+        from .workspace_estimates import TTS, family_of, step_up
+
+        family = family_of(self._model, TTS)
+        text = params.get("text")
+        if family is None or not isinstance(text, str):
+            return 0
+        return step_up(TTS[family], len(text))
+
     @tracks_active
     async def synthesize(
         self,

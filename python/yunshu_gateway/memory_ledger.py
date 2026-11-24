@@ -20,6 +20,7 @@ import weakref
 from typing import Any
 
 from yunshu_engine import units
+from yunshu_engine.memory_ledger import get_ledger
 
 logger = logging.getLogger(__name__)
 
@@ -135,27 +136,10 @@ def reset_host_cache() -> None:
 
 # ── MLX / process ───────────────────────────────────────────────────────
 
-_recommended: list[int | None] = []
-
 
 def recommended_working_set() -> int | None:
-    """Metal's recommended working-set size (cached: it is a device constant)."""
-    if _recommended:
-        return _recommended[0]
-    value: int | None = None
-    try:
-        import mlx.core as mx
-
-        fn = getattr(mx, "device_info", None) or getattr(
-            getattr(mx, "metal", None), "device_info", None
-        )
-        info = fn() if callable(fn) else {}
-        v = info.get("max_recommended_working_set_size")
-        value = int(v) if v else None
-    except Exception:
-        logger.debug("device_info unavailable", exc_info=True)
-    _recommended.append(value)
-    return value
+    """Metal's recommended working-set size: the engine ledger's one reading."""
+    return get_ledger().working_set_bytes()
 
 
 def mlx_counters() -> dict[str, int | None]:
@@ -540,6 +524,7 @@ def collect(manager: Any, engine: Any, display_id: str | None = None) -> dict[st
             }
         ),
         "owners": owners,
+        "leases": get_ledger().snapshot(),
         "native_owners": native_owners,
         **_overshoot_block(overshoot),
         "storage_tiers": storage,

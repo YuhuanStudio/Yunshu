@@ -92,6 +92,23 @@ class VLEmbeddingEngine(ModalityEngine):
         self._model = None
         self._processor = None
 
+    def workspace_bytes(self, entry: str, params: dict) -> int:
+        """Embedding working set by the words of text over all items (text-only inputs were measured); an image item or
+        the reranking call has no measurement here: no estimate."""
+        if entry != "embed":
+            return 0
+        from .workspace_estimates import EMBED, step_up, words
+
+        total = 0
+        for item in params.get("inputs") or ():
+            if isinstance(item, str):
+                total += words(item)
+            elif isinstance(item, dict) and not item.get("image"):
+                total += words(item.get("text"))
+            else:
+                return 0
+        return step_up(EMBED, total) if total else 0
+
     @tracks_active
     async def embed(
         self, inputs: list[Any], instruction: str | None = None

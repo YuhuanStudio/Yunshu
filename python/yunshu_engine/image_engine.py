@@ -351,6 +351,16 @@ class ImageGenEngine(ModalityEngine):
             self._model_path.lower(),
         }
 
+    def workspace_bytes(self, entry: str, params: dict) -> int:
+        """Text-to-image working set, a measured function of the pixel count (``workspace_estimates.image_bytes``: the
+        untiled VAE decode up to 1 MP, the tiled one above). Image conditioning, inpainting and ControlNet add
+        encoders that are not measured: no estimate."""
+        if entry in ("generate_controlled_image", "inpaint") or params.get("image"):
+            return 0
+        from .workspace_estimates import image_bytes
+
+        return image_bytes(params.get("width") or 1024, params.get("height") or 1024)
+
     @tracks_active
     async def generate_image(
         self,
@@ -390,28 +400,6 @@ class ImageGenEngine(ModalityEngine):
             raise ValueError(
                 f"Dimensions must be multiples of 16, got {width}x{height}"
             )
-
-        # Memory estimate: latent 16×H/8×W/8×2 bytes + transformer activations
-        est_bytes = width * height * 2 * 16  # conservative estimate
-        try:
-            import mlx.core as mx
-
-            active = mx.get_active_memory()
-            total_uma = 0
-            import subprocess
-
-            r = subprocess.run(
-                ["sysctl", "-n", "hw.memsize"], capture_output=True, text=True
-            )
-            total_uma = int(r.stdout.strip())
-            if total_uma > 0 and (active + est_bytes) > total_uma * 0.9:
-                raise MemoryError(
-                    f"Insufficient GPU memory for {width}x{height} image "
-                    f"(need ~{est_bytes // 1024 // 1024}MB, "
-                    f"available ~{(total_uma - active) // 1024 // 1024}MB)"
-                )
-        except (OSError, ValueError):
-            pass
 
         t0 = time.monotonic()
 

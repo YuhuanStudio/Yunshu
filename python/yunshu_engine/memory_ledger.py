@@ -1,0 +1,585 @@
+"""The one memory ledger of the process: accounting, admission, pressure, eviction policy, idle return.
+
+Before this module memory was handled by four mechanisms that did not know about each other: the
+ModelManager's weights tracker (``_current_memory_bytes`` + a KV reserve ratio), the LLM runner's
+``MemoryGate`` (per-request admission, LLM only), the ``ProcessMemoryEnforcer`` poll loop and the gateway's
+``memory_pressure`` reject, plus a post-load pressure check and a runner-owned ``IdleMemory`` timer. Here they
+are one object, ``get_ledger()``, that every model kind (LLM, VLM, OCR, omni, image, TTS, ASR, embedding,
+rerank, classifier) uses the same way:
+
+* **Accounts** - ``reserve(owner, kind, nbytes)`` returns a :class:`Lease`; kinds are ``weights`` (a loaded
+  model), ``adapter`` (LoRA bytes on top of it) and ``workspace`` (one admitted request's transient peak).
+  ``snapshot()`` lists every lease and every registered cache source, so each retained GiB has an owner.
+* **Limits** - one place reads the Metal working set, the user ceiling (``YUNSHU_MAX_MEMORY_GB``), the
+  residency budget the model manager loads against, and the active-memory pressure ratio.
+* **Admission** - :meth:`admit` is the single request admission for every host. The LLM runner keeps its
+  KV/prefill *estimator* (``MemoryGate``), whose host/budget arithmetic is :class:`HostAdmission` (shared with
+  the ledger); a non-LLM engine asks for its workspace estimate and waits (never switches algorithm) or is
+  refused with ``MemoryAdmissionError``.
+* **Fit planning** - :func:`plan_fit` is the one "does this model fit, and whom would eviction free" calculation
+  (load, ``fit_check`` and the console impact preview used to spell it three times).
+* **Eviction policy** - :meth:`enforce` is the one trigger (over the residency budget, or over the
+  working-set pressure threshold); the model manager supplies the mechanism (``Evictor``).
+* **Idle** - :meth:`activity` scopes and registered busy sources give one busy flag for all hosts; the one
+  ``IdleMemory`` timer (collect, trim) therefore also runs on a server that only serves images or speech.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import threading
+import time
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import Any, Protocol
+
+from . import settings
+from .idle_memory import IdleMemory
+from .memory_admission import (
+    ESTIMATE_MARGIN,
+    GIB,
+    Decision,
+    HostAdmission,
+    MemoryAdmissionError,
+    ceiling_free_bytes,
+    default_reserve_bytes,
+    gate_limit,
+    mlx_reclaimable_bytes,
+    read_host,
+    working_set_bytes,
+)
+
+logger = logging.getLogger(__name__)
+
+
+class Kind(StrEnum):
+    """What a lease is for."""
+
+    WEIGHTS = "weights"  # a loaded model
+    WORKSPACE = "workspace"  # one admitted request's transient peak
+
+
+class Evictor(Protocol):
+    """The mechanism the ledger's eviction policy drives (``ModelManager``)."""
+
+    def loaded_evictable(self) -> int: ...
+
+    async def evict_lru(self, exclude: str | None = None) -> str | None:
+        """Unload the least-recently-used idle model; its id, or None when nothing could be unloaded."""
+        ...
+
+
+@dataclass
+class Lease:
+    """A claim on memory. Releasing twice is harmless."""
+
+    owner: str
+    kind: str
+    nbytes: int
+    measured: int | None = None
+    _ledger: MemoryLedger | None = field(default=None, repr=False)
+
+    def resize(self, nbytes: int) -> None:
+        if self._ledger is not None:
+            self._ledger._resize(self, nbytes)
+
+    def release(self) -> None:
+        ledger, self._ledger = self._ledger, None
+        if ledger is not None:
+            ledger._drop(self)
+
+
+@dataclass(frozen=True)
+class _Source:
+    kind: str
+    nbytes: Callable[[], int]
+    evictable: bool
+    reclaim: Callable[[int], int] | None
+    order: int
+
+
+@dataclass(frozen=True)
+class FitPlan:
+    verdict: str  # "fits" | "tight" | "wont_fit"
+    would_evict: tuple[str, ...]
+    free_bytes: int
+    free_after_bytes: int
+    reason: str
+
+
+def plan_fit(
+    needed: int,
+    budget: int,
+    used: int,
+    victims: list[tuple[str, int]],
+    *,
+    tight_share: float = 0.05,
+) -> FitPlan:
+    """Does ``needed`` fit in ``budget`` with ``used`` taken, and whom (LRU order, ``victims``) would eviction free.
+
+    ``fits`` (room left over), ``tight`` (fits with under ``tight_share`` of the budget spare, or only after
+    evicting), ``wont_fit``. Pure: the load path, ``fit_check`` and the console preview all call this one function
+    with the same victim order, so they cannot disagree.
+    """
+    free = budget - used
+    if needed <= free:
+        spare = free - needed
+        return FitPlan(
+            "tight" if spare < budget * tight_share else "fits",
+            (),
+            free,
+            free,
+            "fits without evicting",
+        )
+    evict: list[str] = []
+    after = free
+    for model_id, nbytes in victims:
+        evict.append(model_id)
+        after += int(nbytes)
+        if needed <= after:
+            return FitPlan(
+                "tight",
+                tuple(evict),
+                free,
+                after,
+                "fits only after evicting " + ", ".join(evict),
+            )
+    return FitPlan(
+        "wont_fit",
+        (),
+        free,
+        after,
+        f"needs {needed / 1e9:.1f} GB, at most {after / 1e9:.1f} GB can be freed of a {budget / 1e9:.1f} GB budget",
+    )
+
+
+class MemoryLedger:
+    # How often a held non-LLM request re-checks the headroom while it waits.
+    HOLD_POLL_S = 0.05
+    # One enforcement pass never evicts more models than this.
+    MAX_EVICTIONS_PER_PASS = 10
+
+    def __init__(
+        self,
+        *,
+        read: Callable[[], Any] = read_host,
+        clock: Callable[[], float] = time.monotonic,
+        active_bytes: Callable[[], int] | None = None,
+        working_set: Callable[[], int | None] = working_set_bytes,
+        submit: Callable[[Callable[[], None]], object] | None = None,
+    ) -> None:
+        self._lock = threading.RLock()
+        self._leases: list[Lease] = []
+        self._sources: dict[str, _Source] = {}
+        self._busy_sources: dict[int, Callable[[], bool]] = {}
+        self._committed: dict[str, int] = {}
+        self._scopes = 0
+        self._read = read
+        self._clock = clock
+        self._active = active_bytes or _mlx_active
+        self._working_set = working_set
+        self._submit = submit
+        self._admission: HostAdmission | None = None
+        self._idle: IdleMemory | None = None
+        # The residency budget the model manager loads against (None = unlimited); set by whoever hosts models.
+        self.budget_bytes: int | None = None
+        self.holds = 0
+        self.refusals = 0
+        self.enforcements = 0
+
+    # ------------------------------------------------------------ accounts
+    def reserve(
+        self, owner: str, kind: str, nbytes: int, *, measured: int | None = None
+    ) -> Lease:
+        kind = Kind(kind)  # ValueError on an unknown kind
+        lease = Lease(owner, kind, max(0, int(nbytes)), measured, self)
+        with self._lock:
+            self._leases.append(lease)
+        return lease
+
+    def _resize(self, lease: Lease, nbytes: int) -> None:
+        with self._lock:
+            lease.nbytes = max(0, int(nbytes))
+
+    def _drop(self, lease: Lease) -> None:
+        with self._lock:
+            with contextlib.suppress(ValueError):
+                self._leases.remove(lease)
+
+    def total(self, kind: str | None = None, owner: str | None = None) -> int:
+        with self._lock:
+            return sum(
+                lz.nbytes
+                for lz in self._leases
+                if (kind is None or lz.kind == kind)
+                and (owner is None or lz.owner == owner)
+            )
+
+    def lease_of(self, owner: str, kind: str = Kind.WEIGHTS) -> Lease | None:
+        with self._lock:
+            return next(
+                (lz for lz in self._leases if lz.owner == owner and lz.kind == kind),
+                None,
+            )
+
+    def register_source(
+        self,
+        owner: str,
+        kind: str,
+        nbytes: Callable[[], int],
+        *,
+        evictable: bool,
+        reclaim: Callable[[int], int] | None = None,
+        order: int = 0,
+    ) -> None:
+        """A cache the ledger cannot lease for (its size changes on its own: APC RAM, a held reply cache): listed in
+        :meth:`snapshot` with its live size so every retained GiB has an owner. ``evictable`` bytes count as room for
+        admission; ``reclaim(want) -> freed`` (on the MLX thread) gives them back on demand, cheapest ``order`` first."""
+        with self._lock:
+            self._sources[owner] = _Source(kind, nbytes, evictable, reclaim, order)
+
+    def unregister_source(self, owner: str) -> None:
+        with self._lock:
+            self._sources.pop(owner, None)
+
+    def evictable_bytes(self) -> int:
+        with self._lock:
+            sources = [src for src in self._sources.values() if src.evictable]
+        total = 0
+        for src in sources:
+            try:
+                total += max(0, int(src.nbytes()))
+            except Exception:  # noqa: BLE001
+                logger.debug("ledger source size failed", exc_info=True)
+        return total
+
+    def snapshot(self) -> list[dict]:
+        with self._lock:
+            rows = [
+                {
+                    "owner": lz.owner,
+                    "kind": lz.kind,
+                    "bytes": lz.nbytes,
+                    "measured_bytes": lz.measured,
+                    "evictable": False,
+                }
+                for lz in self._leases
+            ]
+            sources = list(self._sources.items())
+        for owner, src in sources:
+            kind, evictable = src.kind, src.evictable
+            try:
+                size = int(src.nbytes())
+            except Exception:  # noqa: BLE001 - a dying owner must not break the snapshot
+                logger.debug("ledger source %s failed", owner, exc_info=True)
+                continue
+            rows.append(
+                {
+                    "owner": owner,
+                    "kind": kind,
+                    "bytes": size,
+                    "measured_bytes": size,
+                    "evictable": evictable,
+                }
+            )
+        return rows
+
+    # ------------------------------------------------------------- limits
+    def working_set_bytes(self) -> int | None:
+        """Metal's recommended working set (None when unknown)."""
+        return self._working_set()
+
+    def ceiling_gb(self) -> float | None:
+        return settings.get("YUNSHU_MAX_MEMORY_GB")
+
+    def hard_limit_bytes(self) -> int | None:
+        """What requests are kept under: the user's ceiling and the working set, whichever is lower."""
+        return gate_limit(self.ceiling_gb(), self.working_set_bytes())
+
+    def active_bytes(self) -> int:
+        return int(self._active())
+
+    def pressure(self) -> float | None:
+        """MLX active memory over the working set (None when the working set is unknown)."""
+        limit = self.working_set_bytes()
+        if not limit:
+            return None
+        return self.active_bytes() / float(limit)
+
+    def ceiling_free(self) -> int | None:
+        return ceiling_free_bytes(self.ceiling_gb())
+
+    def reclaimable_bytes(self) -> int:
+        return mlx_reclaimable_bytes()
+
+    # ---------------------------------------------------------- admission
+    def admission(self) -> HostAdmission:
+        """The process-wide host headroom view non-LLM requests are judged against (the LLM runner's
+        ``MemoryGate`` is a ``HostAdmission`` too, with the same ceiling and reclaim callables)."""
+        with self._lock:
+            if self._admission is None:
+                reserve = settings.get("YUNSHU_MEMORY_RESERVE_GB")
+                total = _physical_bytes()
+                self._admission = HostAdmission(
+                    reserve_bytes=(
+                        int(float(reserve) * GIB)
+                        if reserve is not None
+                        else default_reserve_bytes(total)
+                    ),
+                    reclaimable=self._reclaimable_total,
+                    ceiling_free=self.ceiling_free,
+                    read=self._read,
+                    clock=self._clock,
+                )
+                self._admission.apc_resident = self.evictable_bytes
+            return self._admission
+
+    def _reclaimable_total(self) -> int:
+        return self.reclaimable_bytes()
+
+    def set_committed(self, owner: str, nbytes: int) -> None:
+        """A host that does its own admission (the LLM runner) reports the part of its admitted requests that
+        has not been materialized yet, so other hosts' admission counts it as taken."""
+        with self._lock:
+            if nbytes > 0:
+                self._committed[owner] = int(nbytes)
+            else:
+                self._committed.pop(owner, None)
+
+    def committed_bytes(self, exclude: str | None = None) -> int:
+        with self._lock:
+            leased = sum(
+                lz.nbytes
+                for lz in self._leases
+                if lz.kind == Kind.WORKSPACE and lz.owner != exclude
+            )
+            held = sum(v for k, v in self._committed.items() if k != exclude)
+        return leased + held
+
+    def admit(self, owner: str, estimate: int) -> Decision:
+        """One admission decision for ``estimate`` bytes of transient work by ``owner`` (any non-LLM host).
+        Admit, hold (``reason == "memory"``) or refuse (``refuse``): a refusal only when nothing else is
+        running and the work cannot fit even alone, exactly the LLM gate's rule."""
+        if not settings.get("YUNSHU_MEMORY_ADMISSION") or estimate <= 0:
+            return Decision(True)
+        return self.admission().decide(
+            int(estimate), self.committed_bytes(), self.busy()
+        )
+
+    @contextlib.asynccontextmanager
+    async def request(self, owner: str, estimate: int):
+        """The seam every non-LLM request passes: wait for headroom (reclaiming caches first), hold a workspace
+        lease for the request's duration and count it as GPU-busy for the idle timer. A refusal raises
+        ``MemoryAdmissionError``; the algorithm never changes with memory (a diffusion decode stays tiled or
+        untiled by its shape alone)."""
+        lease = None
+        held_logged = False
+        try:
+            while True:
+                decision = self.admit(owner, estimate)
+                if decision.admit:
+                    break
+                if decision.refuse:
+                    self.refusals += 1
+                    raise MemoryAdmissionError(decision.detail)
+                if await self.areclaim(int(estimate)) > 0:
+                    continue
+                if not held_logged:
+                    held_logged = True
+                    self.holds += 1
+                    logger.warning(
+                        "Memory admission: %s held (%s)", owner, decision.detail
+                    )
+                await asyncio.sleep(self.HOLD_POLL_S)
+            await self._make_room(int(estimate))
+            lease = self.reserve(owner, Kind.WORKSPACE, estimate)
+            with self.activity():
+                yield lease
+        finally:
+            if lease is not None:
+                lease.release()
+
+    async def _make_room(self, estimate: int) -> None:
+        """Admission counts evictable caches as room; before the work runs they are given back if the room beyond
+        them is short (a prefix cache is released by its own policy only when an LLM prefill needs it)."""
+        core = self.ceiling_free()
+        need = int(estimate * (1 + ESTIMATE_MARGIN))
+        if core is not None and core < need:
+            await self.areclaim(need - core)
+
+    async def areclaim(self, want: int) -> int:
+        """:meth:`reclaim` on the MLX thread (the caches belong to it)."""
+        from .mlx_executor import get_mlx_executor
+
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(get_mlx_executor(), self.reclaim, want)
+
+    def reclaim(self, want: int) -> int:
+        """Ask the registered caches, cheapest first, until ``want`` bytes came back; the bytes freed. MLX thread."""
+        with self._lock:
+            order = sorted(
+                (src for src in self._sources.values() if src.reclaim is not None),
+                key=lambda src: src.order,
+            )
+        freed = 0
+        for src in order:
+            if freed >= want:
+                break
+            try:
+                assert src.reclaim is not None
+                freed += int(src.reclaim(want - freed))
+            except Exception:  # noqa: BLE001
+                logger.debug("ledger reclaim failed", exc_info=True)
+        return freed
+
+    # --------------------------------------------------- eviction policy
+    def over_limit(self, threshold: float | None = None) -> str | None:
+        """Why the process is over its memory limits, or None: active memory above the residency budget, or the
+        working-set pressure at/above ``threshold``."""
+        active = self.active_bytes()
+        if self.budget_bytes and active > self.budget_bytes:
+            return f"active {active / GIB:.1f} GiB over the {self.budget_bytes / GIB:.1f} GiB budget"
+        if threshold:
+            limit = self.working_set_bytes()
+            if limit and active / limit >= threshold:
+                return f"{active / limit:.0%} of the {limit / GIB:.1f} GiB working set (threshold {threshold:.0%})"
+        return None
+
+    async def enforce(
+        self,
+        evictor: Evictor,
+        *,
+        threshold: float | None = None,
+        exclude: str | None = None,
+    ) -> list[str]:
+        """The one eviction trigger: while the process is over a limit, unload least-recently-used idle models
+        (never ``exclude``, the model just loaded; never the only loaded model on a poll, whose requests run
+        on). Returns the evicted ids."""
+        evicted: list[str] = []
+        for _ in range(self.MAX_EVICTIONS_PER_PASS):
+            why = self.over_limit(threshold)
+            if why is None:
+                break
+            if exclude is None and evictor.loaded_evictable() <= 1:
+                logger.warning(
+                    "Memory limit exceeded (%s) with at most one model loaded: nothing to evict, requests are not cancelled",
+                    why,
+                )
+                break
+            victim = await evictor.evict_lru(exclude)
+            if victim is None:
+                break
+            logger.warning("Evicted '%s' (%s)", victim, why)
+            evicted.append(victim)
+            self.enforcements += 1
+        return evicted
+
+    # ----------------------------------------------------------- idle
+    def add_busy_source(self, source: Callable[[], bool]) -> int:
+        """Register a host's ``busy()`` (the LLM runner); returns the token for :meth:`remove_busy_source`."""
+        with self._lock:
+            token = id(source) ^ len(self._busy_sources)
+            while token in self._busy_sources:
+                token += 1
+            self._busy_sources[token] = source
+            return token
+
+    def remove_busy_source(self, token: int) -> None:
+        with self._lock:
+            self._busy_sources.pop(token, None)
+
+    def busy(self, exclude: str | None = None) -> bool:
+        """True while any host is working: an open :meth:`activity` scope, a workspace lease of someone else, or
+        a registered runner that says it is."""
+        with self._lock:
+            if self._scopes > 0:
+                return True
+            if any(
+                lz.kind == Kind.WORKSPACE and lz.owner != exclude for lz in self._leases
+            ):
+                return True
+            sources = list(self._busy_sources.values())
+        return any(_safe_busy(s) for s in sources)
+
+    def idle(self) -> IdleMemory:
+        """The one idle-return timer of the process (collect cycle garbage, then release the buffer pool)."""
+        with self._lock:
+            if self._idle is None:
+                submit = self._submit
+                if submit is None:
+                    from .mlx_executor import get_mlx_executor
+
+                    def submit(fn):  # noqa: E306
+                        return get_mlx_executor().submit(fn)
+
+                self._idle = IdleMemory(submit, self.busy)
+            return self._idle
+
+    @contextlib.contextmanager
+    def activity(self) -> Iterator[None]:
+        """A unit of GPU work of a host that has no runner (image, speech, embedding ...): cancels the pending idle
+        stages while it runs and starts the idle schedule when the process has nothing left."""
+        with self._lock:
+            self._scopes += 1
+        self.idle().activity()
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._scopes = max(0, self._scopes - 1)
+            self.drained()
+
+    def drained(self) -> None:
+        """A host finished work: arm the idle schedule when no host is busy."""
+        if not self.busy():
+            self.idle().drained()
+
+    def close(self) -> None:
+        with self._lock:
+            idle, self._idle = self._idle, None
+        if idle is not None:
+            idle.close()
+
+
+def _safe_busy(source: Callable[[], bool]) -> bool:
+    try:
+        return bool(source())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _mlx_active() -> int:
+    import mlx.core as mx
+
+    return int(mx.get_active_memory())
+
+
+def _physical_bytes() -> int:
+    from .apc_manager import total_memory_bytes
+
+    return int(total_memory_bytes())
+
+
+_ledger: MemoryLedger | None = None
+_ledger_lock = threading.Lock()
+
+
+def get_ledger() -> MemoryLedger:
+    global _ledger
+    if _ledger is None:
+        with _ledger_lock:
+            if _ledger is None:
+                _ledger = MemoryLedger()
+    return _ledger
+
+
+def reset_ledger() -> None:
+    """Drop the process ledger (tests, and a server re-init); its idle timer is cancelled."""
+    global _ledger
+    with _ledger_lock:
+        old, _ledger = _ledger, None
+    if old is not None:
+        old.close()

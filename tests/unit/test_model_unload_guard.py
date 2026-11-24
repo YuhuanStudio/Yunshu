@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import pytest
 
+from tests.support.memory_ledger import charge
+
 from yunshu_engine.model_manager import ModelEntry, ModelManager, ModelType
 
 
@@ -137,7 +139,7 @@ async def test_ensure_memory_no_livelock_with_only_nonllm_loaded():
     _loaded_entry(
         mgr, "img", _NoActivityEngine(), ModelType.IMAGE_GEN, 900, last_access=1.0
     )
-    mgr._current_memory_bytes = 900
+    charge(mgr, "img")
     async with mgr._lock:
         with pytest.raises(MemoryError):
             # Need 500 more but only an un-evictable image model exists → must raise,
@@ -190,3 +192,21 @@ async def test_a_load_cannot_start_while_the_unload_restores_patches(monkeypatch
     await load
     assert unloaded is True
     assert order == ["restore:locked", "load"]
+
+
+@pytest.mark.asyncio
+async def test_load_plan_raises_before_any_eviction_when_the_slot_cannot_be_freed():
+    """The memory plan alone would evict the idle model; the slot plan needs a victim that is busy. One plan covers
+    both, so the load fails with the idle model still resident (it used to be evicted first, then the slot check
+    raised)."""
+    mgr = ModelManager()
+    mgr.max_memory_bytes = 1000
+    mgr.max_models = 1
+    _loaded_entry(mgr, "idle", _BusyEngine(busy=False), ModelType.LLM, 600, last_access=1.0)
+    _loaded_entry(mgr, "busy", _BusyEngine(busy=True), ModelType.LLM, 300, last_access=2.0)
+    charge(mgr, "idle")
+    charge(mgr, "busy")
+    async with mgr._lock:
+        with pytest.raises(MemoryError, match="model slot"):
+            mgr._check_room(500)
+    assert mgr._entries["idle"].is_loaded is True

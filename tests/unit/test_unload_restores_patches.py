@@ -10,6 +10,7 @@ import pytest
 
 from yunshu_engine import model_manager as MM  # noqa: N812
 from yunshu_engine.kernels import install_registry
+from yunshu_engine.memory_ledger import get_ledger
 
 
 def _manager(*loaded_ids):
@@ -17,7 +18,7 @@ def _manager(*loaded_ids):
     mgr._lock = asyncio.Lock()
     mgr._sync_lock = threading.RLock()
     mgr._loading_events = {}
-    mgr._current_memory_bytes = 0
+    mgr._ledger = get_ledger()
     mgr._entries = {
         i: MM.ModelEntry(i, "/x", is_loaded=True, estimated_bytes=0) for i in loaded_ids
     }

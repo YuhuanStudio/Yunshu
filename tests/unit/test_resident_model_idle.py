@@ -7,6 +7,8 @@ import asyncio
 
 import pytest
 
+from tests.support.memory_ledger import charge
+
 from yunshu_engine.model_manager import ModelEntry, ModelManager, ModelType, idle_state
 
 GB = 1 << 30
@@ -65,7 +67,7 @@ def test_non_forced_unload_needs_a_proof_of_idle(engine, unloads):
     m._entries["x"] = ModelEntry(
         "x", "/x", ModelType.LLM, estimated_bytes=GB, engine=engine, is_loaded=True
     )
-    m._current_memory_bytes = GB
+    charge(m, "x")
     try:
         done = asyncio.run(m._unload_model_locked("x"))
     except (

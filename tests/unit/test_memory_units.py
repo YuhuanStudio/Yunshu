@@ -18,9 +18,11 @@ def test_helpers():
 
 
 def test_model_manager_fields():
+    from yunshu_engine.memory_ledger import get_ledger
     from yunshu_engine.model_manager import ModelManager, ModelType
 
     m = ModelManager.__new__(ModelManager)
+    m._ledger = get_ledger()
     e = SimpleNamespace(
         model_id="a",
         model_type=ModelType.LLM,
@@ -33,7 +35,7 @@ def test_model_manager_fields():
         engine=None,
     )
     m._entries = {"a": e}
-    m._current_memory_bytes = TOTAL
+    m._ledger.reserve("model:a", "weights", TOTAL)
     m.max_memory_bytes = TOTAL
     m._eviction_stats = {}
     m.memory_pressure_threshold = 0.9

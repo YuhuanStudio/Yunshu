@@ -71,7 +71,9 @@ from .types import EngineConfig
 from .video_input import FrameGroup, LoadedVideo, load_video_file
 
 logger = logging.getLogger(__name__)
-_DISPOSALS: set[asyncio.Future] = set()  # releases of cancelled starts still in flight (strong refs)
+_DISPOSALS: set[asyncio.Future] = (
+    set()
+)  # releases of cancelled starts still in flight (strong refs)
 
 
 # Per-request temp-file registry. Set to a fresh list at the start of each
@@ -597,7 +599,9 @@ class Engine(LoadMixin):
             if isinstance(exc, Exception):
                 await self._dispose_failed_start()
             else:
-                task = asyncio.ensure_future(self._dispose_failed_start(after_load=True))
+                task = asyncio.ensure_future(
+                    self._dispose_failed_start(after_load=True)
+                )
                 _DISPOSALS.add(task)
                 task.add_done_callback(_DISPOSALS.discard)
             raise
@@ -617,7 +621,9 @@ class Engine(LoadMixin):
         try:
             await self.stop()
         except Exception:  # noqa: BLE001 - the start's own error is the one the caller sees
-            logger.warning("releasing the failed start of %s", self._model_path, exc_info=True)
+            logger.warning(
+                "releasing the failed start of %s", self._model_path, exc_info=True
+            )
 
     def _warm_prompt_ids(self) -> list[list[int]]:
         """Token ids of every ``YUNSHU_WARM_PROMPTS`` entry; empty without a prefix cache to fill."""
@@ -720,7 +726,9 @@ class Engine(LoadMixin):
                     apc.close,
                 )
             except Exception:  # noqa: BLE001
-                logger.warning("APC close failed: SSD checkpoints not saved", exc_info=True)
+                logger.warning(
+                    "APC close failed: SSD checkpoints not saved", exc_info=True
+                )
         self._family_hooks().forget(self._model)
         arenas = getattr(self, "_estream_arenas", None)
         if arenas:  # streamed experts: close the files, drop the arenas (their device memory) with this model
@@ -2537,6 +2545,19 @@ class Engine(LoadMixin):
         if runner.memory_gate is not None:
             runner.memory_gate.held_release = runner.held_decode_bytes
         apc = self._apc_backend
+        # Caches the ledger lists by owner and counts as room for every host's admission (an image or speech request
+        # can ask for them back): the finished reply's held cache, then the prefix cache's RAM entries.
+        owner = getattr(self, "_model_path", None) or "engine"
+        runner.register_ledger_source(
+            f"held_reply:{owner}",
+            runner.held_decode_bytes,
+            lambda _want: runner.release_held_decode(),
+            order=2,
+        )
+        if apc is not None:
+            runner.register_ledger_source(
+                f"apc_ram:{owner}", apc.resident_bytes, apc.shed_ram, order=1
+            )
         if (
             runner.memory_gate is not None
             and runner.memory_gate.workspace is not None

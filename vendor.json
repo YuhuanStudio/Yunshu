@@ -779,26 +779,6 @@
     },
     {
       "kind": "derived",
-      "path": "python/yunshu_engine/process_memory_enforcer.py",
-      "repo": "https://github.com/jundot/omlx",
-      "clone": "reference/omlx",
-      "upstream_paths": [
-        "omlx/process_memory_enforcer.py"
-      ],
-      "commit": "deb9f00a",
-      "license": "Apache-2.0",
-      "why": "process memory limit enforcer, simplified to one asyncio loop",
-      "reviewed_commit": "6feea9f95de86c772235af765914e4abb82b236f",
-      "reviewed_date": "2026-10-15",
-      "review_reason": "sync016 source diff review: KEEP; BACKLOG memory: new requeue-on-pressure and Splash child-process accounting depend on upstream scheduler/engine-pool contracts; Yunshu is in-process and retains its existing reclaim/abort contract.",
-      "status": "rewritten",
-      "status_reason": "derived: rewritten from the upstream file(s), no 1:1 file to re-import; review upstream changes by dry-run only",
-      "tests": [
-        "tests/unit/test_process_memory_enforcer.py"
-      ]
-    },
-    {
-      "kind": "derived",
       "path": "python/yunshu_engine/arch/qwen35/mtp.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",

@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from yunshu_engine import settings
+from yunshu_engine.memory_ledger import get_ledger
 
 if TYPE_CHECKING:
     from .registry import EngineRegistry
@@ -67,21 +68,6 @@ def parse_deadline_ms(raw: bytes | str | None) -> int | None:
     return value
 
 
-def memory_pressure() -> float | None:
-    """MLX active memory over the recommended Metal working set (None when unknown).
-    Replaced in tests."""
-    try:
-        import mlx.core as mx
-
-        limit = mx.device_info().get("max_recommended_working_set_size")
-        if not limit:
-            return None
-        return float(mx.get_active_memory()) / float(limit)
-    except Exception:
-        logger.debug("memory pressure unavailable", exc_info=True)
-        return None
-
-
 def retry_after_s(est_wait_ms: float | None) -> int:
     """Seconds to tell the client to wait: the estimated queue wait rounded up, clamped to
     [1, 60]; 5 when there is no estimate."""
@@ -111,7 +97,7 @@ def admit(in_flight: int, est_wait_ms: float | None = None) -> Refusal | None:
         )
     threshold = float(settings.get("YUNSHU_MEMORY_PRESSURE_REJECT") or 0.0)
     if threshold > 0 and in_flight > 0:
-        pressure = memory_pressure()
+        pressure = get_ledger().pressure()
         if pressure is not None and pressure >= threshold:
             return Refusal(
                 503,

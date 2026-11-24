@@ -12,6 +12,7 @@ import math
 from pathlib import Path
 from typing import Any
 
+from .active_tracking import tracks_active
 from .modality_engine import ModalityEngine
 
 # Cross-encoder families (prompt recipe, answer tokens, length cap) are data: data/scoring_families.json.
@@ -238,6 +239,24 @@ class TextScoringEngine(ModalityEngine):
         mx.eval(logits)
         return logits[0].tolist()
 
+    def workspace_bytes(self, entry: str, params: dict) -> int:
+        """Scoring runs one forward per pair: the working set is that of the longest query + document pair in words
+        (Qwen3-Reranker measured); classification has no measurement here."""
+        if entry != "score_pairs":
+            return 0
+        from .workspace_estimates import RERANK, step_up, words
+
+        longest = max(
+            (
+                words(a) + words(b)
+                for a, b in params.get("pairs") or ()
+                if isinstance(a, str)
+            ),
+            default=0,
+        )
+        return step_up(RERANK, longest) if longest else 0
+
+    @tracks_active
     async def score_pairs(
         self, pairs: list[tuple[str, str]], instruction=None, use_activation=True
     ):
@@ -295,6 +314,7 @@ class TextScoringEngine(ModalityEngine):
             "Scoring checkpoints do not provide pooled embeddings; use /v1/score or /v1/classify"
         )
 
+    @tracks_active
     async def classify(self, texts: list[str]):
         if not self.is_classifier:
             raise ValueError("This reranker has no sequence classification head")
