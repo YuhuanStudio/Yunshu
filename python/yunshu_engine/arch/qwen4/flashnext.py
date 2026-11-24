@@ -28,7 +28,7 @@ from typing import Any, cast
 
 import mlx.core as mx
 
-from yunshu_engine.arch.qwen4.family import is_qwen4_type, qwen4_first_module
+from yunshu_engine.arch.qwen4.family import is_qwen4_module_name, qwen4_first_module
 from yunshu_engine.blocks import span
 from yunshu_engine.blocks.mlp import block_for
 from yunshu_engine.blocks.speculative import DRIVER_MAX_ROWS
@@ -65,9 +65,13 @@ def decode_caches(driver: Any, row: Any) -> list | None:
 
 
 def is_flash_next(language_model: Any) -> bool:
-    """The driver's target is a Qwen4 (Flash-Next) language model."""
-    args = getattr(language_model, "args", None)
-    return is_qwen4_type(getattr(args, "model_type", None))
+    """The driver's target is a Qwen4 (Flash-Next) language model: structural, by the module its classes come from (the
+    family's upstream language module), never by the config's ``model_type`` string."""
+    inner = getattr(language_model, "model", None)
+    return any(
+        is_qwen4_module_name(getattr(type(m), "__module__", ""))
+        for m in (language_model, inner)
+    )
 
 
 def cache_arrays(cache: list) -> list:

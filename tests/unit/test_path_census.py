@@ -67,18 +67,6 @@ DUPLICATES: dict[str, tuple[str, str, str, str]] = {
         "PU-7",
         "fused conv + SiLU prefill kernel, stock conv1d is the same math",
     ),
-    "yunshu_engine/kernels/gdn_prefill.py::install_fused_conv": (
-        "2 gdn",
-        "b",
-        "PU-7",
-        "installs the fused conv over the upstream GDN conv",
-    ),
-    "yunshu_engine/kernels/gdn_prefill.py::install_norm_scale": (
-        "2 gdn",
-        "b",
-        "PU-7",
-        "norm-scale replacement, same math as the stock q/k norm",
-    ),
     # 3 moe
     # 4 linear
     "yunshu_engine/blocks/linear.py::head_linear": (
@@ -397,9 +385,9 @@ VARIANT_PAIRS: dict[str, tuple[str, str]] = {
     ),
 }
 
-BUDGET = 6
+BUDGET = 4
 BUDGET_BY_MECHANISM: dict[str, int] = {
-    "2 gdn": 3,
+    "2 gdn": 1,
     "4 linear": 2,
     "6 prefill": 1,
 }
@@ -411,6 +399,7 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/kernels/gdn_flavor.py": "other",  # registry the arch fills with its GDN class names (infrastructure; kernels name no family class)
     "yunshu_engine/blocks/protocol.py": "other",  # block protocol types (data, no arithmetic)
     "yunshu_engine/blocks/catalog.py": "other",  # block catalog data (structure, invariance, status)
+    "yunshu_engine/blocks/gdn_split.py": "2 gdn",  # the GDN layer's owned split-prefill body (fused conv + norm-scale kernels called from the block, no installs)
     "yunshu_engine/blocks/owned.py": "other",  # in-place owned-module class swap (infrastructure, no arithmetic)
     "yunshu_engine/kernels/patching.py": "other",  # PatchSet: scoped monkeypatching with restore (infrastructure)
     "yunshu_engine/kernels/install_registry.py": "other",  # install order + restore_all over every PatchSet module (infrastructure)

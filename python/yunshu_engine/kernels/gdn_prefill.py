@@ -163,35 +163,6 @@ def fused_norm_scale(x, *, inverse: bool):
     )[0]
 
 
-def install_norm_scale(cls) -> None:
-    gdn_qk_eps.install_lossless_default()
-    original = cls._normalize_qk
-    if getattr(original, "_yunshu_norm_scale", False):
-        return
-
-    def normalize(self, q, k):
-        if (
-            split_math()
-            and q.ndim == k.ndim == 4
-            and q.dtype == k.dtype == mx.bfloat16
-            and q.shape[-1] == k.shape[-1] == 128
-            and mx.default_device() == mx.gpu
-        ):
-            return fused_norm_scale(q, inverse=True), fused_norm_scale(k, inverse=False)
-        if split_math() and q.ndim == 4 and q.shape[-1] != 128:
-            # the fused norm-scale is the 128-wide GDN head only
-            from .. import fallbacks
-
-            fallbacks.record(
-                "gdn_norm_scale_head_dim",
-                lambda: f"q={tuple(q.shape)}: stock _normalize_qk",
-            )
-        return original(self, q, k)
-
-    normalize._yunshu_norm_scale = True  # type: ignore[attr-defined]
-    _PATCHES.setattr(cls, "_normalize_qk", normalize)
-
-
 _CONV_SRC = """
     uint c = thread_position_in_grid.x;
     uint t = thread_position_in_grid.y;
@@ -254,91 +225,11 @@ def fused_conv_silu(state, x, weight):
     )[0]
 
 
-def install_fused_conv(cls) -> None:
-    """Prefill-only fused conv+silu (no concatenate); every other call is upstream's."""
-    if getattr(cls, "_yunshu_fused_conv", False):
-        return
-    original = cls.__call__
-
-    def call(self, inputs, mask=None, cache=None, **kwargs):
-        B, S, _ = inputs.shape
-        # fused conv+GDN prefill kernel is built for conv_kernel_size 4 (TREE_VERIFY_SHAPE.conv)
-        if not (
-            split_math()
-            and not kwargs
-            and B == 1
-            and S >= 3
-            and inputs.dtype == mx.bfloat16
-            and self.conv_kernel_size == 4
-            and self.conv1d.weight.dtype == mx.bfloat16
-            and getattr(self.conv1d, "bias", None) is None
-            and not self.training
-            and mx.default_device() == mx.gpu
-            and (
-                cache is None or (not cache.history_capacity and cache.lengths is None)
-            )
-        ):
-            return original(self, inputs, mask=mask, cache=cache, **kwargs)
-        from mlx_vlm.models.qwen3_5.language import (
-            _qwen3_5_advance_lengths_info,
-            gated_delta_update,
-        )
-
-        mixed_qkv = self.in_proj_qkv(inputs)
-        z = self.in_proj_z(inputs)
-        b, a = self._project_gates(inputs)
-        z = z.reshape(B, S, -1, self.head_v_dim)
-        state = None
-        if cache is not None and cache[0] is not None:
-            state = cache[0]
-            if state.shape[0] != B:
-                state = None
-        if state is None:
-            state = mx.zeros((B, 3, self.conv_dim), dtype=inputs.dtype)
-        if mask is not None:
-            if mask.shape[0] != B:
-                mask = None
-            else:
-                mixed_qkv = mx.where(mask[..., None], mixed_qkv, 0)
-        if cache is not None:
-            cache.update_window(0, mixed_qkv[:, S - 3 :], 3)
-        conv_out = fused_conv_silu(state, mixed_qkv, self.conv1d.weight)
-        q, k, v = [
-            t.reshape(B, S, h, d)
-            for t, h, d in zip(
-                mx.split(conv_out, [self.key_dim, 2 * self.key_dim], -1),
-                [self.num_k_heads, self.num_k_heads, self.num_v_heads],
-                [self.head_k_dim, self.head_k_dim, self.head_v_dim],
-                strict=True,
-            )
-        ]
-        q, k = self._normalize_qk(q, k)
-        out, _ = gated_delta_update(
-            q,
-            k,
-            v,
-            a,
-            b,
-            self.A_log,
-            self.dt_bias,
-            mask=mask,
-            use_kernel=not self.training,
-            cache=cache,
-        )
-        if cache is not None and hasattr(cache, "advance"):
-            cache.advance(S)
-            _qwen3_5_advance_lengths_info(cache, S)
-        out = self.norm(out, z)
-        return self.out_proj(out.reshape(B, S, -1))
-
-    _PATCHES.setattr(cls, "__call__", call)
-    _PATCHES.setattr(cls, "_yunshu_fused_conv", True)
-
-
 def install_split_hooks(lm: Any, gdn_cls: Any) -> None:
     """The family-neutral half of split-invariant prefill on a GatedDeltaNet class: a prompt row never takes the
-    decode forward inside prefill math (``lm._supports_batch_invariant_decode``), the fused conv and norm-scale
-    installs, and the plain prefill convolution (idempotent). The family names its GDN class and its label."""
+    decode forward inside prefill math (``lm._supports_batch_invariant_decode``), the plain prefill convolution of a one-row
+    piece, and the GDN modules' owned split-prefill body (``blocks.gdn_split``: the fused conv and norm-scale kernels are the
+    prompt segment's convolution and q/k norm). Idempotent. The family names its GDN class."""
     supports = getattr(lm, "_supports_batch_invariant_decode", None)
     if not getattr(supports, "_yunshu_split_prefill", False):
 
@@ -347,8 +238,10 @@ def install_split_hooks(lm: Any, gdn_cls: Any) -> None:
 
         supported._yunshu_split_prefill = True  # type: ignore[attr-defined]
         _PATCHES.setattr(lm, "_supports_batch_invariant_decode", supported)
-    install_fused_conv(gdn_cls)
-    install_norm_scale(gdn_cls)
+    gdn_qk_eps.install_lossless_default()  # the stock q/k norm the owned body falls back to (before any fused normalisation)
+    from ..blocks import gdn_split
+
+    gdn_split.own_all(lm, gdn_cls)
     original = gdn_cls._causal_conv1d_decode
     if not getattr(original, "_yunshu_split_prefill", False):
 
@@ -460,7 +353,11 @@ def disable() -> None:
 
 
 def uninstall() -> None:
-    """Put back the GatedDeltaNet class, its module kernel and the model hook that ``install*`` replaced."""
+    """Put back the GatedDeltaNet class, its module kernel and the model hook that ``install*`` replaced (and the model class of the
+    GatedDeltaNet modules a block owns)."""
+    from ..blocks import owned
+
+    owned.release_all()
     _PATCHES.restore()
     _STATE["installed"] = False
 

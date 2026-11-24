@@ -48,6 +48,7 @@ _STATE: dict[str, Any] = {
     "enabled": False,
     "dispatches": 0,
     "stock": 0,
+    "stock_fn": None,  # the module's own function, kept by _install
     "why": {},
 }
 
@@ -332,35 +333,71 @@ def disable() -> None:
         _STATE["enabled"] = False
 
 
+def sdpa(
+    queries,
+    keys,
+    values,
+    cache,
+    scale,
+    mask,
+    sinks=None,
+    *,
+    split: bool,
+    tail: bool | None = None,
+):
+    """The one attention decision of a Qwen3.5 call: the BQ32 kernel when ``skip_reason`` allows it, else the stock
+    function. ``split`` / ``tail`` are the call's plan bits. The patched module function below reads them from the
+    scope (``tail=None``: read when the kernel takes the call); an owned attention block (``arch/qwen35/attn_split``)
+    passes the bits it read once at its entry."""
+    if _STATE["enabled"]:
+        why = skip_reason(queries, keys, values, cache, scale, mask, sinks, split)
+        if why is None:
+            return attend(
+                queries,
+                keys,
+                values,
+                gdn_prefill.in_tail() if tail is None else tail,
+            )
+        if queries.shape[-2] >= MIN_ROWS:
+            _STATE["why"][why] = _STATE["why"].get(why, 0) + 1
+            # designed skips (sinks, masks, cache kinds) are not counted
+            if why in _COUNTED_SKIPS:
+                _note_skip(why, queries, keys, values)
+    _STATE["stock"] += 1
+    return _STATE["stock_fn"](queries, keys, values, cache, scale, mask, sinks)
+
+
 def _install() -> None:
     if _STATE["installed"]:
         return
     from mlx_vlm.models.qwen3_5 import language as lang
 
-    stock = lang.scaled_dot_product_attention
+    _STATE["stock_fn"] = lang.scaled_dot_product_attention
 
     def scaled_dot_product_attention(
         queries, keys, values, cache, scale, mask, sinks=None
     ):
-        if _STATE["enabled"]:
-            split = gdn_prefill.split_math()  # the one read of the plan's split bit for this call
-            why = skip_reason(queries, keys, values, cache, scale, mask, sinks, split)
-            if why is None:
-                return attend(queries, keys, values, gdn_prefill.in_tail())
-            if queries.shape[-2] >= MIN_ROWS:
-                _STATE["why"][why] = _STATE["why"].get(why, 0) + 1
-                # designed skips (sinks, masks, cache kinds) are not counted
-                if why in _COUNTED_SKIPS:
-                    _note_skip(why, queries, keys, values)
-        _STATE["stock"] += 1
-        return stock(queries, keys, values, cache, scale, mask, sinks)
+        # the one read of the plan's split bit for this call (an owned block passes the bits it read at its entry)
+        return sdpa(
+            queries,
+            keys,
+            values,
+            cache,
+            scale,
+            mask,
+            sinks,
+            split=gdn_prefill.split_math() if _STATE["enabled"] else False,
+        )
 
     _PATCHES.setattr(lang, "scaled_dot_product_attention", scaled_dot_product_attention)
     _STATE["installed"] = True
 
 
 def uninstall() -> None:
-    """Put back the Qwen3.5 module's own attention function."""
+    """Put back the Qwen3.5 module's own attention function (and the model class of the attention modules a block owns)."""
+    from ..blocks import owned
+
+    owned.release_all()
     _PATCHES.restore()
     _STATE["installed"] = False
 

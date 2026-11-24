@@ -2,7 +2,8 @@
 
 Each stage takes the layer first and reads the bound model as ``layer.lm`` and the per-layer state as ``layer.state``.
 
-``probe`` returns a bool until plan-assemble lands (DESIGN section 1 expects a LayerPlan or None).
+``probe`` returns a bool: the adapter claims a model; the per-layer LayerPlan is built by ``arch.plan_build`` (design wording
+``LayerPlan | None`` is not used: the plan is needed by ``bind_blocks``, not by adapter selection).
 """
 
 from __future__ import annotations

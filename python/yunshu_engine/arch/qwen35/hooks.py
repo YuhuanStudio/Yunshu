@@ -82,6 +82,9 @@ class Qwen35Hooks(SpecInstall, LoadHooks):
         from yunshu_engine.kernels.gdn_prefill import install_split_hooks
 
         install_split_hooks(lm, Qwen3_5GatedDeltaNet)
+        from yunshu_engine.arch.qwen35 import attn_split
+
+        attn_split.install(lm, _is_qwen35_attention)  # the gated attention owns its split-prefill body
         return "split64-v1"
 
     def ane_ffn_targets(self) -> tuple[type, ...]:

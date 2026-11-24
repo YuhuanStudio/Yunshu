@@ -59,7 +59,7 @@ def install() -> None:
 
     for name in ("split_projection", "split_math", "in_tail", "in_prefill_math"):
         wrap(gdn_prefill, name, f"gdn_prefill.{name}")
-    for name in ("fused_conv_silu", "install_fused_conv", "install_norm_scale"):
+    for name in ("fused_conv_silu",):
         if hasattr(gdn_prefill, name):
             wrap(gdn_prefill, name, f"gdn_prefill.{name}")
     for name in ("eligible", "skip_reason"):

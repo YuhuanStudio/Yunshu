@@ -275,7 +275,22 @@ def test_a_layer_bound_twice_wraps_the_model_module_not_the_first_wrapper():
     assert native.unwrap(outer) is attn and unwrapped(outer) is attn
     assert _modules(layers[0])["attention"] is attn  # a bind reads the model's module
     second.restore()
-    assert isinstance(layers[0].self_attn, native.BlockedAttention)
+    assert layers[0].self_attn is attn  # whatever order handles restore in, the model's own module comes back
+
+
+def test_a_child_written_after_the_wrap_reaches_the_wrapped_module():
+    """Per-request LoRA sets RowLoRALinear on the wrapper (the module model.named_modules() walks): the block reads the wrapped
+    module's children, so the write must land on both."""
+    attn = tiny("llama")
+    layers = [SimpleNamespace(self_attn=attn, mlp=None)]
+    native.install(layers, BoundBlocks((BoundLayer(0, PlainGQA.bind(attn, None, 0)),)))
+    wrapper = layers[0].self_attn
+    marker = type(attn.q_proj)(2, 2)
+    wrapper.q_proj = marker
+    assert attn.q_proj is marker and wrapper.q_proj is marker
+    sentinel = mx.ones((2,))
+    wrapper["sinks"] = sentinel  # a direct parameter written by model.update
+    assert attn["sinks"] is sentinel
 
 
 def _gemma4_mlp():

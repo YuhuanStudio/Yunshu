@@ -1,11 +1,9 @@
-"""Plan-derived prefill alignment (MODM M-9, M-9b): plan_alignment / plan_for_engine, LayerPlan.atom_grid,
-span.grid_checkpoints. Pure python, no mlx."""
+"""Plan-derived prefill alignment (MODM M-9): plan_alignment / plan_for_engine. Pure python, no mlx."""
 
 from types import SimpleNamespace
 
 from yunshu_engine.arch import plan_build
 from yunshu_engine.arch.plan import BlockChoice, LayerPlan, LayerSpec
-from yunshu_engine.blocks.span import grid_checkpoints
 
 
 def _plan(*layers):
@@ -47,29 +45,6 @@ def test_probe_plan_is_unaligned_today():
     )
     plan, align = plan_build.plan_for_engine(lm, {})
     assert align == 0 and plan.split_invariant is False
-
-
-def test_atom_grid_returns_default():
-    plan = _plan(_layer(0))
-    assert plan.atom_grid(512) == 512
-    assert plan.atom_grid(2048) == 2048
-
-
-def _atom(pos):
-    return 512
-
-
-def test_grid_checkpoints_non_invariant_keeps_only_grid():
-    assert grid_checkpoints([42, 512, 21400, 21504], _atom, False) == [512, 21504]
-
-
-def test_grid_checkpoints_invariant_keeps_all():
-    assert grid_checkpoints([42, 512, 21400], _atom, True) == [42, 512, 21400]
-
-
-def test_grid_checkpoints_follows_atom_size():
-    big = lambda pos: 2048 if pos >= 1024 else 512  # noqa: E731
-    assert grid_checkpoints([512, 1024, 2048, 3072], big, False) == [512, 1024, 2048]
 
 
 def _fake_qwen35_plan(unsupported=""):

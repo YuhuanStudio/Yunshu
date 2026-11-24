@@ -73,11 +73,6 @@ class LayerPlan:
         base = f"stock-qmm-gt{stock_rows}" if stock_rows else "lane-qmm"
         return base + "+" + nax_arith if stock_rows and nax_enabled else base
 
-    def atom_grid(self, default: int) -> int:
-        """The prefill span atom the layer's own forward uses when the plan is not split invariant. Hook point:
-        today every layer runs the driver's atom, so this returns ``default``."""
-        return default
-
     def counts(self) -> dict[str, int]:
         out: dict[str, int] = {}
         for layer in self.layers:

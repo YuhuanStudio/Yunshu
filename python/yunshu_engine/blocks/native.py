@@ -33,15 +33,11 @@ def _adopt(wrapper: Any, module: Any) -> None:
             own[key] = value
 
 
-class BlockedAttention(nn.Module):
-    def __init__(self, module: Any, bound: Any, index: int):
-        super().__init__()
-        object.__setattr__(self, "_wrapped", module)
-        object.__setattr__(self, "_bound", bound)
-        object.__setattr__(self, "_index", int(index))
-        for key, value in module.items():  # shared references: same parameter tree
-            self[key] = value
-        _adopt(self, module)
+class _Wrapper(nn.Module):
+    """Shared by the two wrappers: reads fall through to the wrapped module, and every child / parameter WRITE lands on
+    the wrapped module too. The blocks and the dense decode read the wrapped module's own children, so a later
+    ``setattr(layer.self_attn, "q_proj", RowLoRALinear)`` (per-request LoRA, loaded after the layer is built) or a
+    ``model.update(...)`` of a direct parameter must reach it, not only the wrapper's dict."""
 
     def __getattr__(self, name: str) -> Any:
         try:
@@ -52,6 +48,23 @@ class BlockedAttention(nn.Module):
                 raise
             return getattr(wrapped, name)
 
+    def __setitem__(self, key: Any, value: Any) -> None:
+        super().__setitem__(key, value)
+        wrapped = self.__dict__.get("_wrapped")
+        if wrapped is not None:
+            wrapped[key] = value
+
+
+class BlockedAttention(_Wrapper):
+    def __init__(self, module: Any, bound: Any, index: int):
+        super().__init__()
+        object.__setattr__(self, "_wrapped", module)
+        object.__setattr__(self, "_bound", bound)
+        object.__setattr__(self, "_index", int(index))
+        for key, value in module.items():  # shared references: same parameter tree
+            self[key] = value
+        _adopt(self, module)
+
     def __call__(self, x: Any, mask: Any = None, cache: Any = None, **kw: Any) -> Any:
         block = self._bound.attention(self._index)
         if block is None:
@@ -61,7 +74,7 @@ class BlockedAttention(nn.Module):
 
 
 class Installed:
-    """What ``install`` swapped; ``restore`` puts every original ``self_attn`` back (idempotent)."""
+    """What ``install`` swapped; ``restore`` puts the model's own ``self_attn`` back on every swapped layer (idempotent, any handle order)."""
 
     def __init__(self) -> None:
         self.swaps: list[tuple[Any, Any]] = []
@@ -71,8 +84,8 @@ class Installed:
         return len(self.swaps)
 
     def restore(self) -> None:
-        for layer, original in self.swaps:
-            layer.self_attn = original
+        for layer, original in reversed(self.swaps):
+            layer.self_attn = bind.unwrapped(original)  # the model's own module whatever order handles restore in
         self.swaps = []
 
 
@@ -88,7 +101,7 @@ def install(layers: list, bound: Any) -> Installed:
     return handle
 
 
-class BlockedMLP(nn.Module):
+class BlockedMLP(_Wrapper):
     """``BlockedAttention`` for the layer's ``mlp``: runs ``bound.mlp(i).native(x)``, or the wrapped module if none."""
 
     def __init__(self, module: Any, bound: Any, index: int):
@@ -100,15 +113,6 @@ class BlockedMLP(nn.Module):
             self[key] = value
         _adopt(self, module)
 
-    def __getattr__(self, name: str) -> Any:
-        try:
-            return super().__getattr__(name)
-        except AttributeError:
-            wrapped = self.__dict__.get("_wrapped")
-            if wrapped is None:
-                raise
-            return getattr(wrapped, name)
-
     def __call__(self, x: Any) -> Any:
         block = self._bound.mlp(self._index)
         if block is None:
@@ -119,8 +123,8 @@ class BlockedMLP(nn.Module):
 
 class InstalledMLP(Installed):
     def restore(self) -> None:
-        for layer, original in self.swaps:
-            layer.mlp = original
+        for layer, original in reversed(self.swaps):
+            layer.mlp = bind.unwrapped(original)
         self.swaps = []
 
 

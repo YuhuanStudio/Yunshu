@@ -1,4 +1,4 @@
-"""L-B-8: the thresholds in the served fused-kernel installs (``kernels/gdn_prefill.py``) are the certified domain of the fused kernels, and ``dflash_plan.reorder``'s width-1 return is a launch-avoiding identity.
+"""L-B-8: the thresholds in the served fused-kernel installs (``blocks/gdn_split.py``, kernels in ``kernels/gdn_prefill.py``) are the certified domain of the fused kernels, and ``dflash_plan.reorder``'s width-1 return is a launch-avoiding identity.
 
 The fused conv + SiLU (rows >= 3: it rewrites the 3-row conv window from the last 3 rows) and the fused q/k RMS scale (head dim 128) were certified
 bit-equal to MLX's own concat + conv1d + silu and to ``_normalize_qk`` by tests/unit/test_gdn_conv_fused.py and test_coldfuse_norm_scale.py over the
@@ -10,13 +10,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PREFILL = ROOT / "python/yunshu_engine/kernels/gdn_prefill.py"
+SPLIT = ROOT / "python/yunshu_engine/blocks/gdn_split.py"
 
 
-def _served_source(name: str) -> str:
+def _served_source(name: str, path: Path = PREFILL) -> str:
     fn = next(
         n
-        for n in ast.walk(ast.parse(PREFILL.read_text()))
-        if isinstance(n, ast.FunctionDef) and n.name == name
+        for n in ast.walk(ast.parse(path.read_text()))
+        if isinstance(n, (ast.FunctionDef, ast.ClassDef)) and n.name == name
     )
     return ast.unparse(fn)
 
@@ -37,35 +38,36 @@ def _parametrized(test_file: str, arg: str) -> list[int]:
 
 
 def test_the_fused_conv_threshold_is_the_certified_minimum():
-    src = _served_source("install_fused_conv")
+    eligible = _served_source("conv_eligible", SPLIT)
+    body = _served_source("SplitPrefillGDN", SPLIT)
     assert (
-        "S >= 3" in src
-        and "self.conv_kernel_size == 4" in src
-        and "inputs.dtype == mx.bfloat16" in src
-        and "update_window(0, mixed_qkv[:, S - 3:], 3)" in src
+        "S >= CONV_MIN_ROWS" in eligible
+        and "self.conv_kernel_size == CONV_KERNEL" in eligible
+        and "inputs.dtype == mx.bfloat16" in eligible
+        and "update_window(0, mixed_qkv[:, S - 3:], 3)" in body
     )
+    consts = SPLIT.read_text()
+    assert "CONV_MIN_ROWS = 3" in consts and "CONV_KERNEL = 4" in consts
     rows = _parametrized("test_gdn_conv_fused.py", "rows")
     assert min(rows) == 3 and {3, 4, 5, 64, 2048} <= set(rows)
 
 
 def test_the_fused_norm_guard_is_the_certified_head_dim():
-    src = _served_source("install_norm_scale")
-    assert "q.shape[-1] == k.shape[-1] == 128" in src
+    src = _served_source("normalize_qk", SPLIT)
+    assert "q.shape[-1] == k.shape[-1] == NORM_HEAD_DIM" in src
+    assert "NORM_HEAD_DIM = 128" in SPLIT.read_text()
     tokens = _parametrized("test_coldfuse_norm_scale.py", "tokens")
     assert {1, 128, 2048} <= set(tokens)
 
 
-def test_the_served_installs_route_to_the_fused_kernels():
-    # the fused kernels are real differences from the stock op: the served installs call them under the gates
-    # and fall back to the stock __call__ / _normalize_qk outside them; a converged install fails here
-    conv = _served_source("install_fused_conv")
-    assert "fused_conv_silu(state, mixed_qkv, self.conv1d.weight)" in conv
-    assert "return original(self, inputs, mask=mask, cache=cache, **kwargs)" in conv
-    norm = _served_source("install_norm_scale")
-    assert (
-        "fused_norm_scale(q, inverse=True), fused_norm_scale(k, inverse=False)" in norm
-    )
-    assert "return original(self, q, k)" in norm
+def test_the_owned_body_routes_to_the_fused_kernels():
+    # the fused kernels are called from the block under the certified envelope; outside it the call is the model's own forward
+    body = _served_source("SplitPrefillGDN", SPLIT)
+    assert "gdn_prefill.fused_conv_silu(state, mixed_qkv, self.conv1d.weight)" in body
+    assert "return super().__call__(inputs, mask=mask, cache=cache, **kwargs)" in body
+    norm = _served_source("normalize_qk", SPLIT)
+    assert "fused_norm_scale(q, inverse=True)" in norm and "fused_norm_scale(k, inverse=False)" in norm
+    assert "return self._normalize_qk(q, k)" in norm
     for name in ("fused_conv_silu", "fused_norm_scale"):
         assert "mx.fast.metal_kernel(" in _served_source(name), name
 

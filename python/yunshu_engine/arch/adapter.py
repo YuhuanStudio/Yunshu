@@ -36,7 +36,7 @@ class FamilyAdapter:
     arch: str  # arch package whose MANIFEST gives the caps: caps_view(load(arch).MANIFEST)
     probe: Callable[
         [Any], Any
-    ]  # structural; returns a LayerPlan or None (never reads model_type)
+    ]  # structural claim (a bool: the family's own class / module test, never model_type); the per-layer LayerPlan is built by plan_build
     stages: Stages
     init: Callable[[Any, dict], None] | None = (
         None  # runs once per layer, builds layer.state

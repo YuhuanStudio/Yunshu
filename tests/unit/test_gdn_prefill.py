@@ -112,7 +112,7 @@ def test_singleton_prompt_keeps_prefill_forward_and_convolution(monkeypatch):
     monkeypatch.setattr(
         Qwen3_5GatedDeltaNet, "_causal_conv1d_decode", lambda *args: "decode-conv"
     )
-    lm = SimpleNamespace(_supports_batch_invariant_decode=lambda: True)
+    lm = SimpleNamespace(_supports_batch_invariant_decode=lambda: True, named_modules=lambda: [])
     from yunshu_engine.arch.qwen35.hooks import Qwen35Hooks
 
     assert Qwen35Hooks().install_split_prefill(lm) == "split64-v1"

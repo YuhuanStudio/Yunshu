@@ -67,7 +67,7 @@ def write_adapter(root, name: str, seed: int, peft: bool = False, model=None):
     return d
 
 
-def adapter_engine(tmp_path, names=("one", "two"), peft=False):
+def adapter_engine(tmp_path, names=("one", "two"), peft=False, load=True):
     model = tiny_model()
     adapter = textlm.TextModelAdapter(model)
     bank = RowLoRABank(model)
@@ -75,8 +75,9 @@ def adapter_engine(tmp_path, names=("one", "two"), peft=False):
         write_adapter(tmp_path / "adapters", n, seed=i + 1, peft=peft)
     assert bank.discover_adapters(str(tmp_path)) == sorted(names)
     adapter.language_model.row_adapters = bank
-    for n in names:
-        bank.load_adapter(n)
+    if load:
+        for n in names:
+            bank.load_adapter(n)
     return model, adapter, bank
 
 
@@ -123,6 +124,44 @@ def test_an_adapter_row_equals_mlx_lm_lora_linear(tmp_path):
     assert (
         got != base
     )  # the adapter changes the reply (a vacuous adapter would pass the line above)
+
+
+def test_an_adapter_loaded_after_the_layer_is_built_reaches_the_bound_blocks(tmp_path):
+    """Production order: the layer (and its BlockedAttention / BlockedMLP wrappers) exists first, the adapter loads at request
+    time. The row's reply is mlx-lm's LoRALinear reply, not the base model's."""
+    from yunshu_engine.blocks import native
+
+    model, adapter, bank = adapter_engine(tmp_path, names=("one",), load=False)
+    ids = prompt(14)
+    driver = make(adapter)
+    layer0 = model.model.layers[0]
+    assert isinstance(layer0.self_attn, native.BlockedAttention)  # the blocks are bound: the order below is the served one
+    assert isinstance(layer0.mlp, native.BlockedMLP)
+    bank.load_adapter("one")
+    got = run(driver, [with_adapter(adapter, ids, "r", "one")])["r"]
+    assert got == reference_tokens(tmp_path, "one", ids, 10)
+    base = run(make(adapter), [request(adapter, ids, n=10, handle="b")])["b"]
+    assert got != base
+
+
+def test_the_dense_layer_sees_an_adapter_loaded_after_it_is_built(tmp_path):
+    from tests.unit.test_round_driver_dense import make as make_dense
+    from tests.unit.test_round_driver_dense import tiny_dense
+
+    model = tiny_dense()
+    adapter = textlm.TextModelAdapter(model)
+    bank = RowLoRABank(model)
+    write_adapter(tmp_path / "adapters", "one", seed=1, model=model)
+    bank.discover_adapters(str(tmp_path))
+    adapter.language_model.row_adapters = bank
+    driver = make_dense(adapter, True)  # built first
+    bank.load_adapter("one")
+    ids = prompt(14)
+    got = run(driver, [with_adapter(adapter, ids, "r", "one")])["r"]
+    base = run(make_dense(adapter, True), [request(adapter, ids, n=10, handle="b")])["b"]
+    assert got != base
+    # the generic layer (the model's own forward) decodes the same tokens
+    assert run(make_dense(adapter, False), [with_adapter(adapter, ids, "r", "one")])["r"] == got
 
 
 def test_a_peft_adapter_loads_to_the_same_delta(tmp_path):

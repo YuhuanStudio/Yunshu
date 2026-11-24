@@ -68,6 +68,7 @@ def test_attn_prefill_shape_skip_is_counted(monkeypatch):
         lang, "scaled_dot_product_attention", stock
     )  # restored at teardown
     monkeypatch.setitem(attn_prefill._STATE, "installed", False)
+    monkeypatch.setitem(attn_prefill._STATE, "stock_fn", None)  # restored at teardown
     attn_prefill._install()  # wraps the fake stock; the wrapper is what the test calls
     monkeypatch.setitem(attn_prefill._STATE, "enabled", True)
     # head width 128 is not the 256 the kernel takes: a 1024-row prefill skip
@@ -94,19 +95,15 @@ def test_sdpa_chunk_head_dim_over_budget_is_counted(monkeypatch):
     assert "head dim" in fallbacks.counts()["sdpa_chunk_head_dim"]["first"]
 
 
-def test_gdn_prefill_norm_scale_width_is_counted(monkeypatch):
-    from yunshu_engine.kernels import gdn_prefill, gdn_qk_eps
+def test_gdn_prefill_norm_scale_width_is_counted():
+    from yunshu_engine.blocks import gdn_split
 
-    monkeypatch.setattr(gdn_qk_eps, "install_lossless_default", lambda: None)
-    monkeypatch.setattr(gdn_prefill, "split_math", lambda: True)
-
-    class Cls:
+    class Mod:
         def _normalize_qk(self, q, k):
             return "stock"
 
-    gdn_prefill.install_norm_scale(Cls)
     q = mx.zeros((1, 2, 4, 64), dtype=mx.bfloat16)  # width 64, not the fused 128
-    assert Cls()._normalize_qk(q, q) == "stock"
+    assert gdn_split.normalize_qk(Mod(), q, q) == "stock"
     assert _count("gdn_norm_scale_head_dim") == 1
 
 

@@ -37,10 +37,11 @@ def test_the_global_split_switch_is_gone():
     assert not bad, bad
 
 
-def test_the_fused_gdn_gates_follow_the_segment_bit_alone(monkeypatch):
-    """A segment stamped split-invariant by the plan takes the fused-kernel gates with no global switch and no prefill scope;
-    the head-dim-64 norm-scale fallback is counted there and nowhere else."""
+def test_the_owned_gdn_reads_the_segment_bit_once_and_counts_the_head_dim_fallback():
+    """The owned GDN body runs only in a segment stamped split-invariant (it reads the bit once at its entry); a call outside one is
+    the model's own forward. The head-dim-64 norm-scale fallback is counted in the body and nowhere else."""
     from yunshu_engine import fallbacks
+    from yunshu_engine.blocks import gdn_split
 
     class _Fake:
         def _normalize_qk(self, q, k):
@@ -51,17 +52,13 @@ def test_the_fused_gdn_gates_follow_the_segment_bit_alone(monkeypatch):
         dtype = "float16"
         shape = (1, 4, 2, 64)
 
-    patched = {}
-    monkeypatch.setattr(
-        gdn_prefill._PATCHES,
-        "setattr",
-        lambda cls, name, fn: patched.setdefault(name, fn),
-    )
-    gdn_prefill.install_norm_scale(_Fake)
-    normalize = patched["_normalize_qk"]
+    class _Base:
+        def __call__(self, inputs, mask=None, cache=None, **kw):
+            return "model-own"
+
+    owned_cls = type("G", (gdn_split.SplitPrefillGDN, _Base), {})
     fallbacks.reset()
-    normalize(_Fake(), _Q(), _Q())
+    assert owned_cls()(object()) == "model-own"  # not split: super().__call__ (inputs never inspected)
     assert "gdn_norm_scale_head_dim" not in fallbacks.counts()
-    with span.split_scope(True):
-        normalize(_Fake(), _Q(), _Q())
+    gdn_split.normalize_qk(_Fake(), _Q(), _Q())
     assert "gdn_norm_scale_head_dim" in fallbacks.counts()

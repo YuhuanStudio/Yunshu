@@ -68,6 +68,21 @@ def test_owning_is_idempotent_and_disown_restores_the_model_class():
     assert owned.disown(m) is False
 
 
+class OtherMixin:
+    def __call__(self, x):
+        return super().__call__(x) + 1
+
+
+def test_owning_a_module_another_mixin_owns_raises_instead_of_dropping_it():
+    m = Attention()
+    owned.own(m, Mixin)
+    with pytest.raises(ValueError, match="already owned"):
+        owned.own(m, OtherMixin)
+    assert isinstance(m, Mixin)  # untouched
+    owned.disown(m)
+    assert owned.own(m, OtherMixin) is True
+
+
 def test_the_class_registry_sees_the_model_class_once(monkeypatch):
     a, b = Attention(), Attention()
     owned.own(a, Mixin)

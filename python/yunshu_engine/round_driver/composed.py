@@ -38,7 +38,7 @@ class ComposedLayer(_LayerBase):
 
     def bind_blocks(self, plan: Any = None) -> BoundBlocks:
         """Bind the adapter's listed blocks from the layer plan (built from the model when not given). Runs in the
-        constructor for an adapter with ``binds``, after the adapter's ``init``."""
+        constructor for an adapter with ``binds``, BEFORE the adapter's ``init`` (a bind sees no ``init`` state)."""
         import time
 
         from ..arch import plan_build

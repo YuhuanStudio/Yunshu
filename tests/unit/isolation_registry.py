@@ -11,8 +11,6 @@ GATED: dict[str, str] = {
     "kernels/batch_invariant.py::install": "A5/A6: every patched entry returns the original unless _STATE['active']; every family load sets it False and nothing in production turns it on (test_batch_invariant_never_activated)",
     "blocks/kv.py::patch_qwen35_attention": "A13: dense_lane is set and restored around the qwen35 forward itself (arch/qwen35/forward.py _dense_lane_tail), never left on across families",
     "kernels/gdn_prefill.py::install_split_hooks": "A3: gated by the per-family split switch read through the family scope (test_family_scope)",
-    "kernels/gdn_prefill.py::install_norm_scale": "A1: gated by the per-family split switch read through the family scope (test_family_scope)",
-    "kernels/gdn_prefill.py::install_fused_conv": "A2: gated by the per-family split switch read through the family scope (test_family_scope)",
     "kernels/gdn_prefill.py::_patch_kernel": "A4: split / chunked are per-family state read through the family scope (a family's install no longer rewrites another's); ScopedExecutor puts every engine job in its scope; test_family_scope",
     "kernels/omlx/verify_sdpa_split.py::apply_qwen35_verify_sdpa_split_patch": "A11: the row-exact flag is per family (kernels/scope.py: set_model_row_exact(family=) at load, read through the engine's family scope); test_family_scope",
     "kernels/omlx/verify_qmm.py::apply_verify_qmm_patch": "A7: acts only inside the armed window (is_row_exact_armed / _is_armed) the qwen35 / qwen4 speculative verify wrappers open around their own "

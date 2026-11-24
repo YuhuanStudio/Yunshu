@@ -28,9 +28,13 @@ class FakeGDN:
 class FakeLM:
     def __init__(self, supported=True):
         self._supported = supported
+        self.gdn = FakeGDN()
 
     def _supports_batch_invariant_decode(self):
         return self._supported
+
+    def named_modules(self):
+        return [("gdn", self.gdn)]
 
 
 @pytest.fixture(autouse=True)
@@ -79,7 +83,11 @@ def test_the_install_is_idempotent_and_marks_what_it_patched() -> None:
     ) == first
     assert FakeGDN._causal_conv1d_decode._yunshu_split_prefill is True
     assert lm._supports_batch_invariant_decode._yunshu_split_prefill is True
-    assert FakeGDN._yunshu_fused_conv is True
+    # the GDN module is owned in place (same class name and module, a mixin in front), once; nothing replaced the class's __call__
+    from yunshu_engine.blocks import owned
+
+    assert owned.is_owned(lm.gdn) and owned.base_class(type(lm.gdn)) is FakeGDN
+    assert type(lm.gdn).__name__ == "FakeGDN"
 
 
 def test_the_qwen35_hook_uses_the_shared_install() -> None:

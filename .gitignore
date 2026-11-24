@@ -89,3 +89,6 @@ scripts/research/local.env
 
 # m3run / worker logs written into worktrees
 .m3_*.txt
+
+# scratch files at the repo root
+.tmp_*

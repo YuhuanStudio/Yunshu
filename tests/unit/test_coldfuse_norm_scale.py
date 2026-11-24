@@ -27,12 +27,22 @@ def test_rms_scale_exact(tokens, heads, inverse):
     assert mx.array_equal(got.view(mx.uint16), ref.view(mx.uint16)).item()
 
 
-def test_dispatch_requires_split_prefill(monkeypatch):
+def test_the_owned_body_dispatches_the_fused_norm_on_the_certified_head(monkeypatch):
     from types import SimpleNamespace
 
+    from yunshu_engine.blocks import gdn_split
+
+    def lossless_default(self, q, k):
+        return "upstream"
+
+    lossless_default._yunshu_lossless_qk = True
+
     class Layer:
+        _normalize_qk = lossless_default
+
+    class OtherNorm:  # a family whose installed norm is not the certified default keeps its own arithmetic
         def _normalize_qk(self, q, k):
-            return "upstream"
+            return "own"
 
     calls = []
     monkeypatch.setattr(
@@ -40,12 +50,10 @@ def test_dispatch_requires_split_prefill(monkeypatch):
         "fused_norm_scale",
         lambda x, *, inverse: calls.append(inverse) or x,
     )
-    monkeypatch.setitem(gdn_prefill._STATE, "enabled", True)
-    gdn_prefill.install_norm_scale(Layer)
     x = SimpleNamespace(dtype=mx.bfloat16, shape=(1, 64, 16, 128), ndim=4)
-    assert Layer()._normalize_qk(x, x) == "upstream"
-    with gdn_prefill.prefill_scope(True):
-        assert Layer()._normalize_qk(x, x) == (x, x)
+    assert gdn_split.normalize_qk(Layer(), x, x) == (x, x)
     assert calls == [True, False]
-    with gdn_prefill.prefill_scope(False):
-        assert Layer()._normalize_qk(x, x) == "upstream"
+    calls.clear()
+    assert gdn_split.normalize_qk(OtherNorm(), x, x) == "own" and calls == []
+    other = SimpleNamespace(dtype=mx.bfloat16, shape=(1, 64, 16, 64), ndim=4)
+    assert gdn_split.normalize_qk(Layer(), other, other) == "upstream"  # not the certified head: the module's own

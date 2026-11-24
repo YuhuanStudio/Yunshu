@@ -79,11 +79,15 @@ def test_supports_agrees_with_the_existing_predicates(generic_lm, packed_lm, fla
     assert [a.probe(generic_lm) for a in first_two] == [False, False]
 
 
-def test_flash_next_text_sub_config_is_flash_next():
-    # the engine's Flash-Next checkpoint names its text config qwen4_exp_text (driver.py:466 same predicate)
-    lm = SimpleNamespace(args=SimpleNamespace(model_type="qwen4_exp_text"))
+def test_flash_next_probe_is_structural_not_the_model_type_string():
+    """The probe reads the class the model comes from (the family's upstream language module), never ``args.model_type``."""
+    cls = type("LanguageModel", (), {"__module__": "mlx_vlm.models.qwen4_exp.language"})
+    lm = cls()
     assert FLASH.probe(lm) is flashnext.is_flash_next(lm) is True
     assert PACKED.probe(lm) is False
+    # a config that names the family but a model of another class is not Flash-Next
+    named = SimpleNamespace(args=SimpleNamespace(model_type="qwen4_exp_text"))
+    assert FLASH.probe(named) is False
 
 
 def test_generic_is_the_fallback_for_any_model(generic_lm):

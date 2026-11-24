@@ -10,9 +10,11 @@ pattern already serves ``kernels/hc_tap`` and ``kernels/nax_gather``.
 
 from __future__ import annotations
 
+import weakref
 from typing import Any
 
 _CLASSES: dict[tuple[type, type], type] = {}
+_OWNED: list[weakref.ref] = []  # every module ``own`` swapped, for ``release_all``
 _base_attr = "_yunshu_owned_base"  # the attribute that names the model's own class on an owned subclass
 
 
@@ -42,11 +44,18 @@ def owned_class(base: type, mixin: type) -> type:
 
 
 def own(module: Any, mixin: type) -> bool:
-    """Swap ``module`` to its owned class in place; False when it already is owned by ``mixin`` (idempotent)."""
+    """Swap ``module`` to its owned class in place; False when it already is owned by ``mixin`` (idempotent). A module
+    owned by ANOTHER mixin raises: re-basing would drop that mixin's overrides silently (``disown`` first)."""
     cls = type(module)
-    if is_owned(module) and issubclass(cls, mixin):
-        return False
+    if is_owned(module):
+        if issubclass(cls, mixin):
+            return False
+        raise ValueError(
+            f"{base_class(cls).__name__} is already owned by {[m.__name__ for m in cls.__mro__[: cls.__mro__.index(base_class(cls))]]}; "
+            f"disown it before owning it with {mixin.__name__}"
+        )
     module.__class__ = owned_class(cls, mixin)
+    _OWNED.append(weakref.ref(module))
     return True
 
 
@@ -56,3 +65,14 @@ def disown(module: Any) -> bool:
         return False
     module.__class__ = base_class(type(module))
     return True
+
+
+def release_all() -> int:
+    """Put the model's own class back on every module ``own`` swapped (engine teardown); the number restored."""
+    count = 0
+    for ref in _OWNED:
+        module = ref()
+        if module is not None and disown(module):
+            count += 1
+    _OWNED.clear()
+    return count

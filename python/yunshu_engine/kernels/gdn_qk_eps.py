@@ -55,8 +55,6 @@ def install_lossless_default() -> bool:
     cls = Qwen3_5GatedDeltaNet
     if getattr(cls, "_yunshu_lossless_qk_default", False):
         return False
-    if getattr(cls._normalize_qk, "_yunshu_norm_scale", False):
-        raise RuntimeError("install lossless q/k arithmetic before fused normalization")
 
     def normalize(self, q, k):
         inv = k.shape[-1] ** -0.5
@@ -64,6 +62,7 @@ def install_lossless_default() -> bool:
             k, None, BASE_EPS
         )
 
+    normalize._yunshu_lossless_qk = True  # type: ignore[attr-defined]  # the fused norm-scale kernel is certified against exactly this function
     _PATCHES.setattr(cls, "_normalize_qk", normalize)
     _PATCHES.setattr(cls, "_yunshu_lossless_qk_default", True)
     qk_norm_kind.cache_clear()
