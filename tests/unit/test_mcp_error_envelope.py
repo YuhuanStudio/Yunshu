@@ -56,7 +56,7 @@ def test_mcp_endpoint_permission_denial_is_jsonrpc(monkeypatch):
     def _deny(*a, **k):
         raise HTTPException(status_code=403, detail="no can_infer")
 
-    monkeypatch.setattr("yunshu_gateway.routers.models._check_permission", _deny)
+    monkeypatch.setattr("yunshu_gateway.auth_guard.check_permission", _deny)
     resp = asyncio.run(
         M.mcp_endpoint(
             _req("/v1/mcp", {"jsonrpc": "2.0", "method": "initialize", "id": 1})

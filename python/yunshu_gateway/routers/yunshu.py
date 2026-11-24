@@ -33,6 +33,7 @@ from yunshu_engine.request_tracker import get_request_tracker
 from yunshu_engine.units import put_gb
 from yunshu_engine.version import yunshu_version
 
+from ..auth_guard import check_permission as _check_permission
 from ..console_contracts import (
     BundleManifest,
     CacheClear,
@@ -52,7 +53,6 @@ from ..x_yunshu import (
     registry,
     served_model,
 )
-from .models import _check_permission
 
 logger = logging.getLogger(__name__)
 

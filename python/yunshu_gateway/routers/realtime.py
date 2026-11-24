@@ -3818,7 +3818,9 @@ class RealtimeSession:
         tasks.add(task)
         task.add_done_callback(tasks.discard)
 
-    async def _omni_transcribe(self, item: ConversationItem, pcm: bytes, rate: int) -> None:
+    async def _omni_transcribe(
+        self, item: ConversationItem, pcm: bytes, rate: int
+    ) -> None:
         """The words of one committed audio turn from the omni Thinker, as the transcription events of the spec."""
         path: str | None = None
         try:

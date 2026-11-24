@@ -10,12 +10,12 @@ from fastapi.responses import JSONResponse
 
 from yunshu_kv.disk_budget import is_enospc
 
+from ..auth_guard import check_permission as _check_permission
 from ..conversations_store import (
     MAX_CREATE_ITEMS,
     ConversationError,
     get_store,
 )
-from .models import _check_permission
 
 router = APIRouter(tags=["conversations"])
 

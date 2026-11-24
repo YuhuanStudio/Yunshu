@@ -32,6 +32,7 @@ from ..continuous_usage import update_usage, with_continuous_usage
 from ..engine import get_engine, get_engine_for_model
 from ..error_envelope import EngineStreamError, server_error_body, server_error_sse
 from ..memory_refusal import openai_prompt_too_long
+from ..request_common import RequestCommon
 from ..usage_shapes import openai_usage
 from .chat import (
     _apply_lora_adapter,
@@ -46,6 +47,7 @@ _MAX_STREAMING_TEXT_BUFFER = 1 * 1024 * 1024
 _TRUNCATE_KEEP = 512 * 1024
 import contextlib
 
+from ..auth_guard import check_permission as _check_permission
 from ..streaming import (
     ClosingStreamingResponse,
     format_openai_completion_chunk,
@@ -57,7 +59,6 @@ from ..streaming import (
 )
 from ..x_yunshu import apply_keep_alive
 from .chat import _per_choice_seed, _validate_sampling_params
-from .models import _check_permission
 
 router = APIRouter(tags=["completions"])
 
@@ -146,7 +147,7 @@ class StreamOptions(BaseModel):
     continuous_usage_stats: bool = False
 
 
-class CompletionRequest(BaseModel):
+class CompletionRequest(RequestCommon):
     model: str
     keep_alive: str | int | float | None = None  # Ollama-style, see chat
     # OpenAI Completions API permits prompt as: string, list[string], list[int],
@@ -209,26 +210,9 @@ class CompletionRequest(BaseModel):
         None  # SAMP-2: User-provided custom logits processors
     )
 
-    @field_validator("logits_processors")
-    @classmethod
-    def _no_http_logits_processors(cls, v):
-        if v:
-            raise ValueError(
-                "cannot be sent over HTTP: processors are Python callables; omit it or send []"
-            )
-        return v
-
     timeout: float | None = Field(
         default=None, ge=1.0, le=600.0
     )  # Request timeout in seconds
-
-    def effective_max_tokens(self) -> int:
-        """Return max_completion_tokens if set, else max_tokens (OpenAI SDK compat)."""
-        return (
-            self.max_completion_tokens
-            if self.max_completion_tokens is not None
-            else self.max_tokens
-        )
 
     @field_validator("reasoning_effort")
     @classmethod
@@ -244,13 +228,6 @@ class CompletionRequest(BaseModel):
         if isinstance(v, str):
             return [v]
         return v
-
-    @model_validator(mode="before")
-    @classmethod
-    def _null_means_unset(cls, data):
-        from ..schemas.nulls import clean_request
-
-        return clean_request(cls, data)
 
     @model_validator(mode="after")
     def validate_request(self):

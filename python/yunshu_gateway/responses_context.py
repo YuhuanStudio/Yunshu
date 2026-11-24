@@ -676,7 +676,7 @@ def count_state_items(req, request: Request) -> tuple[list[dict], str | None]:
 
 async def run_stateful_response(req, request: Request, inner):
     """Wrapper called from ``create_response``; ``inner`` is ``create_response`` itself."""
-    from .routers.models import _check_permission
+    from .auth_guard import check_permission as _check_permission
 
     _check_permission(request, "can_infer")
     conv_id = _conversation_id(req)

@@ -215,7 +215,7 @@ async def close_all():
 
 @router.post("/v1/realtime/calls")
 async def create_call(request: Request):
-    from .routers.models import _check_permission
+    from .auth_guard import check_permission as _check_permission
 
     token = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
     secret = realtime_secrets.lookup(token)

@@ -44,6 +44,7 @@ from yunshu_engine.output_limits import (
 from ..engine import get_engine, get_engine_for_model
 from ..error_envelope import EngineStreamError, server_error_body
 from ..memory_refusal import openai_prompt_too_long
+from ..request_common import RequestCommon
 from ..usage_shapes import responses_usage
 
 logger = logging.getLogger(__name__)
@@ -150,22 +151,6 @@ def _resolve_owner(request) -> str:
         return resolve_actor(request) or ""
     except Exception:
         return ""
-
-
-def _is_admin(request) -> bool:
-    """Admin/static-token/auth-disabled check: a managed key is admin only with the admin scope."""
-
-    if settings.get_bool("YUNSHU_AUTH_DISABLED"):
-        return True
-    principal = getattr(getattr(request, "state", None), "principal", None)
-    if principal is not None:
-        return "admin" in principal.scopes
-    role_str = str(getattr(getattr(request, "state", None), "role", "") or "")
-    return role_str.lower() in (
-        "admin",
-        "system",
-        "owner",
-    ) or role_str.upper().endswith("ADMIN")
 
 
 def _file_access(request):
@@ -590,6 +575,8 @@ async def _vlm_to_responses(req, messages, request, logit_bias, own_input_messag
     )
 
 
+from ..auth_guard import check_permission as _check_permission
+from ..auth_guard import is_admin as _is_admin
 from ..reasoning_token import reasoning_text_of, seal_reasoning
 from ..server_tools.responses_loop import (
     create_with_server_tools_responses,
@@ -618,7 +605,6 @@ from .chat import (
     _per_choice_seed,
     _record_metrics,
 )
-from .models import _check_permission
 from .tokenize import default_thinking_kwargs, prepared_messages
 
 router = APIRouter(tags=["responses"])
@@ -682,7 +668,7 @@ class StreamOptions(BaseModel):
     include_usage: bool = False
 
 
-class ResponsesRequest(BaseModel):
+class ResponsesRequest(RequestCommon):
     model: str
     input: str | list[ResponseInputText]
     instructions: str | None = None
@@ -807,25 +793,15 @@ class ResponsesRequest(BaseModel):
     priority: int = Field(default=0, ge=0, le=100)
     logits_processors: list | None = None  # User-provided custom logits processors
 
-    @field_validator("logits_processors")
-    @classmethod
-    def _no_http_logits_processors(cls, v):
-        if v:
-            raise ValueError(
-                "cannot be sent over HTTP: processors are Python callables; omit it or send []"
-            )
-        return v
-
     timeout: float | None = Field(
         default=None, ge=1.0, le=600.0
     )  # Request timeout in seconds
 
-    @model_validator(mode="before")
     @classmethod
-    def _null_means_unset(cls, data):
-        from ..schemas.nulls import clean_request, fold_allowed_tools
+    def _after_clean(cls, data):
+        from ..schemas.nulls import fold_allowed_tools
 
-        return fold_allowed_tools(clean_request(cls, data))
+        return fold_allowed_tools(data)
 
     @model_validator(mode="before")
     @classmethod

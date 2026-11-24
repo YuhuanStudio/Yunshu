@@ -13,9 +13,9 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
+from ..auth_guard import check_permission as _check_permission
 from ..event_hub import Hub, Topic
 from ..x_yunshu import BOOT_ID, registry
-from .models import _check_permission
 
 router = APIRouter(tags=["yunshu"])
 

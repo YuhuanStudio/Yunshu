@@ -13,90 +13,11 @@ from pydantic import BaseModel, model_validator
 
 from yunshu_control.audit_log import log_operation, resolve_actor
 from yunshu_engine import settings
-from yunshu_gateway.local_operator import local_console_route, local_operator
 
+from ..auth_guard import check_permission as _check_permission
 from ..engine import get_engine, get_model_manager
 
 router = APIRouter(tags=["models"])
-
-
-def is_owner(request: Request) -> bool:
-    """The caller is the owner (static token, or no auth / auth disabled), not a managed key."""
-    return getattr(getattr(request, "state", None), "role", None) == "owner"
-
-
-def _check_permission(request: Request, permission: str) -> None:
-    """Check auth on gateway endpoints (deny-by-default).
-
-    Single-owner model: this enforces the static-token / stored-key contract.
-
-    1. If YUNSHU_AUTH_DISABLED=true, allow (dev opt-in, logged at startup)
-    2. If YUNSHU_AUTH_TOKEN is set, verify request actually presents it
-       (applies to EVERY permission — setting a token locks the whole server)
-    3. If no auth configured and not disabled (``local_operator``: a loopback caller, the console on
-       this machine, may also use the admin / load routes; a remote one may not):
-       - ``can_infer`` (inference endpoints) → ALLOW. A local drop-in OpenAI
-         server must serve inference out of the box, like Ollama/LM Studio;
-         the startup banner promises exactly this. Bind to localhost (default)
-         or set a token to lock it down.
-       - anything else (model load/unload + admin ops) → DENY (secure default).
-    """
-    if settings.get_bool("YUNSHU_AUTH_DISABLED"):
-        return
-    # Static token auth — must verify the request actually provides it.
-    # When a token IS configured it gates everything, inference included.
-    auth_token = settings.get("YUNSHU_AUTH_TOKEN")
-    from yunshu_gateway import api_keys
-
-    store = api_keys.get_store()
-    if (auth_token is not None and auth_token) or store.has_keys():
-        principal = getattr(getattr(request, "state", None), "principal", None)
-        if principal is None:  # not through AuthMiddleware (direct call): resolve here
-            auth = request.headers.get("Authorization", "")
-            # Anthropic SDKs send the key as x-api-key instead of a bearer token.
-            presented = (
-                auth[7:]
-                if auth.startswith("Bearer ")
-                else request.headers.get("x-api-key")
-            )
-            principal = api_keys.principal_for(presented, auth_token)
-        if (
-            principal is None
-            and not request.headers.get("Authorization")
-            and not request.headers.get("x-api-key")
-            and local_console_route(request, auth_token or "")
-        ):
-            return  # the console on this machine (stored keys only, no static token)
-        if principal is None:
-            raise HTTPException(
-                status_code=401,
-                detail="Invalid or missing Authorization header",
-                headers={"WWW-Authenticate": "Bearer"},
-            )
-        # An admin-scope key can do everything; an infer key only the inference routes.
-        if "admin" in principal.scopes or (
-            permission == "can_infer" and "infer" in principal.scopes
-        ):
-            return
-        raise HTTPException(
-            status_code=403,
-            detail=f"This API key lacks the 'admin' scope required for {permission}",
-        )
-    # No auth configured and not explicitly disabled. Inference stays open
-    # (matches the startup banner + the drop-in-local-server contract);
-    # privileged ops fall through to deny-by-default.
-    if permission == "can_infer" or local_operator(request):
-        return
-    logger.warning(
-        "Privileged endpoint (%s) access denied: no auth configured. "
-        "Set YUNSHU_AUTH_TOKEN or YUNSHU_AUTH_DISABLED=true to control access.",
-        permission,
-    )
-    raise HTTPException(
-        status_code=401,
-        detail="No authentication configured, and this request does not come from this machine. "
-        "Set YUNSHU_AUTH_TOKEN or YUNSHU_AUTH_DISABLED=true.",
-    )
 
 
 def _check_model_access(request: Request, model: str | None) -> None:

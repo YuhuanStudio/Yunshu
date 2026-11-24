@@ -154,7 +154,8 @@ def _token_strs(tokenizer, ids: list[int]) -> list[str]:
 @router.post("/tokenize", response_model=None)
 async def tokenize(req: TokenizeRequest, request: Request):
     """Tokenize a prompt or a chat conversation (vLLM `/tokenize` schema)."""
-    from .models import _check_model_access, _check_permission
+    from ..auth_guard import check_permission as _check_permission
+    from .models import _check_model_access
 
     _check_permission(request, "can_infer")
     model = req.model or ""
@@ -207,7 +208,8 @@ async def tokenize(req: TokenizeRequest, request: Request):
 @router.post("/detokenize", response_model=None)
 async def detokenize(req: DetokenizeRequest, request: Request):
     """Convert token IDs back to text (vLLM `/detokenize` schema)."""
-    from .models import _check_model_access, _check_permission
+    from ..auth_guard import check_permission as _check_permission
+    from .models import _check_model_access
 
     _check_permission(request, "can_infer")
     model = req.model or ""
@@ -404,7 +406,8 @@ class ApplyTemplateRequest(BaseModel):
 
 @router.post("/apply-template", response_model=None)
 async def apply_template(req: ApplyTemplateRequest, request: Request):
-    from .models import _check_model_access, _check_permission
+    from ..auth_guard import check_permission as _check_permission
+    from .models import _check_model_access
 
     _check_permission(request, "can_infer")
     if req.model:
@@ -427,7 +430,7 @@ async def apply_template(req: ApplyTemplateRequest, request: Request):
 
 @router.get("/props", response_model=None)
 async def props(request: Request):
-    from .models import _check_permission
+    from ..auth_guard import check_permission as _check_permission
 
     _check_permission(request, "can_infer")
     engine = get_engine()

@@ -8,8 +8,8 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
+from ..auth_guard import check_permission as _check_permission
 from ..chat_store import ChatStoreError, check_metadata, get_store
-from .models import _check_permission
 
 router = APIRouter(tags=["chat"])
 

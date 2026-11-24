@@ -22,8 +22,8 @@ from pydantic import BaseModel
 
 from yunshu_engine.mlx_executor import get_mlx_executor
 
+from ..auth_guard import check_permission as _check_permission
 from ..engine import get_engine, get_model_manager
-from .models import _check_permission
 
 logger = logging.getLogger(__name__)
 

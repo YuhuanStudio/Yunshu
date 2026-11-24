@@ -30,9 +30,9 @@ from yunshu_control.audit_log import log_operation, resolve_actor
 from yunshu_engine import paths
 
 from .. import downloads as dl
+from ..auth_guard import check_permission as _check_permission
 from ..engine import get_engine, get_model_manager
 from . import models as models_router
-from .models import _check_permission
 
 logger = logging.getLogger(__name__)
 

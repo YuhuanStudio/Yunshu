@@ -44,9 +44,11 @@ from ..anthropic_context_edit import (
     estimate_tokens,
 )
 from ..anthropic_context_edit import validate as validate_edits
+from ..auth_guard import check_permission as _check_permission
 from ..engine import get_engine
 from ..error_envelope import EngineStreamError
 from ..memory_refusal import anthropic_prompt_too_long
+from ..request_common import RequestCommon
 from ..responses_context import ContextError
 from ..streaming import (
     ClosingStreamingResponse,
@@ -55,7 +57,6 @@ from ..streaming import (
 )
 from ..usage_shapes import clamp_detail
 from .chat import _apply_lora_adapter, _release_lora_adapter
-from .models import _check_permission
 
 router = APIRouter(tags=["anthropic"])
 
@@ -210,7 +211,7 @@ class AnthropicTool(BaseModel):
     type: str | None = None  # Server-side tools set this; user tools omit it
 
 
-class AnthropicMessagesRequest(BaseModel):
+class AnthropicMessagesRequest(RequestCommon):
     """Anthropic Messages API request model.
 
     Native Anthropic fields: model, messages, max_tokens, temperature, top_p,
@@ -273,15 +274,6 @@ class AnthropicMessagesRequest(BaseModel):
     top_logprobs: int | None = Field(default=None, ge=0, le=20)
     logits_processors: list | None = None
 
-    @field_validator("logits_processors")
-    @classmethod
-    def _no_http_logits_processors(cls, v):
-        if v:
-            raise ValueError(
-                "cannot be sent over HTTP: processors are Python callables; omit it or send []"
-            )
-        return v
-
     # Client-forwarded field (not Anthropic spec, but commonly sent by SDKs)
     response_format: dict | None = None
     timeout: float | None = Field(
@@ -294,13 +286,6 @@ class AnthropicMessagesRequest(BaseModel):
     @classmethod
     def _effort_in_vocabulary(cls, v):
         return check_effort(v)
-
-    @model_validator(mode="before")
-    @classmethod
-    def _null_means_unset(cls, data):
-        from ..schemas.nulls import clean_request
-
-        return clean_request(cls, data)
 
     @model_validator(mode="after")
     def validate_request(self):
@@ -851,6 +836,37 @@ def _model_reasons_natively(model: str) -> bool:
     except Exception:  # noqa: BLE001 - a card problem must never break serving
         logger.debug("native reasoning lookup failed", exc_info=True)
         return False
+
+
+def _inject_thinking_instruction(messages: list[dict], req) -> bool:
+    """Add the ``<think>`` format instruction a non-native model needs when thinking is enabled.
+
+    A model whose template already opens ``<think>`` (card: reasoning.supported) reasons natively and is sent
+    nothing. /v1/messages and count_tokens both call this, so the counted prompt is the sent prompt.
+    Returns True when an instruction was added.
+    """
+    th = req.thinking
+    if not (isinstance(th, dict) and th.get("type") == "enabled"):
+        return False
+    if _model_reasons_natively(req.model):
+        return False
+    budget = th.get("budget_tokens")
+    instruction = (
+        "\n\nIMPORTANT FORMAT REQUIREMENT: You MUST begin every reply with "
+        "an opening <think> tag, write your private step-by-step reasoning, "
+        "then write a closing </think> tag, and only after that produce the "
+        "final user-facing answer. Do not skip these tags. "
+        "Example shape: <think>...reasoning...</think>final answer."
+    )
+    if isinstance(budget, int) and budget > 0:
+        instruction += (
+            f" Keep the reasoning inside <think>...</think> to roughly {budget} tokens."
+        )
+    if messages and messages[0].get("role") == "system":
+        messages[0]["content"] = (messages[0].get("content") or "") + instruction
+    else:
+        messages.insert(0, {"role": "system", "content": instruction.strip()})
+    return True
 
 
 def _thinking_switches(req) -> tuple[bool | None, int | None]:
@@ -1939,25 +1955,7 @@ async def _create_message(
         # a prompt instruction or regex grammar would only fight it. Models without
         # native reasoning get the instruction (and, without tools, the grammar).
         _native_reasoning = _model_reasons_natively(req.model)
-        if not _native_reasoning:
-            _budget = req.thinking.get("budget_tokens")
-            _think_instruction = (
-                "\n\nIMPORTANT FORMAT REQUIREMENT: You MUST begin every reply with "
-                "an opening <think> tag, write your private step-by-step reasoning, "
-                "then write a closing </think> tag, and only after that produce the "
-                "final user-facing answer. Do not skip these tags. "
-                "Example shape: <think>...reasoning...</think>final answer."
-            )
-            if isinstance(_budget, int) and _budget > 0:
-                _think_instruction += f" Keep the reasoning inside <think>...</think> to roughly {_budget} tokens."
-            if messages and messages[0].get("role") == "system":
-                messages[0]["content"] = (
-                    messages[0].get("content") or ""
-                ) + _think_instruction
-            else:
-                messages.insert(
-                    0, {"role": "system", "content": _think_instruction.strip()}
-                )
+        _inject_thinking_instruction(messages, req)
         # Always emit a thinking block (empty placeholder if the model stayed silent):
         # Anthropic returns one whenever thinking={enabled}.
         req._thinking_prompt_injected = True
@@ -3384,29 +3382,7 @@ async def count_tokens(req: AnthropicCountTokensRequest, request: Request):
     # input_tokens reflects what /messages actually sends for thinking-enabled
     # requests — it was previously omitted, under-counting by the instruction block.
     # .
-    if (
-        req.thinking
-        and isinstance(req.thinking, dict)
-        and req.thinking.get("type") == "enabled"
-    ):
-        _budget = req.thinking.get("budget_tokens")
-        _think_instruction = (
-            "\n\nIMPORTANT FORMAT REQUIREMENT: You MUST begin every reply with "
-            "an opening <think> tag, write your private step-by-step reasoning, "
-            "then write a closing </think> tag, and only after that produce the "
-            "final user-facing answer. Do not skip these tags. "
-            "Example shape: <think>...reasoning...</think>final answer."
-        )
-        if isinstance(_budget, int) and _budget > 0:
-            _think_instruction += f" Keep the reasoning inside <think>...</think> to roughly {_budget} tokens."
-        if messages and messages[0].get("role") == "system":
-            messages[0]["content"] = (
-                messages[0].get("content") or ""
-            ) + _think_instruction
-        else:
-            messages.insert(
-                0, {"role": "system", "content": _think_instruction.strip()}
-            )
+    _inject_thinking_instruction(messages, req)
 
     # Use the same conversion as /messages for accurate token counting.
     # _extract_text_from_content flattens tool_use/tool_result to text which

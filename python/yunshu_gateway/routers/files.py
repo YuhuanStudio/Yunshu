@@ -15,8 +15,8 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from yunshu_kv.disk_budget import is_enospc
 
+from ..auth_guard import check_permission as _check_permission
 from ..files_store import FileStore, FileStoreError, get_store, visible_to
-from .models import _check_permission
 from .responses import _is_admin, _resolve_owner
 
 router = APIRouter(tags=["files"])

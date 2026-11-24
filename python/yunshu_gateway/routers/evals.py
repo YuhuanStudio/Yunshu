@@ -16,12 +16,12 @@ from openai.types.evals.run_create_params import RunCreateParams
 from pydantic import TypeAdapter, ValidationError
 
 from .. import evals_runner
+from ..auth_guard import check_permission as _check_permission
 from ..conversations_store import ConversationError, check_metadata
 from ..evals_grading import METRICS
 from ..evals_store import get_store, new_id, page, public
 from ..files_store import FileStoreError
 from .conversations import _body, _err, _int_param, _io
-from .models import _check_permission
 
 router = APIRouter(tags=["evals"])
 

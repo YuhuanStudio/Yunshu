@@ -800,7 +800,8 @@ async def mcp_endpoint(request: Request):
     """
     from pydantic import ValidationError
 
-    from .models import _check_model_access, _check_permission
+    from ..auth_guard import check_permission as _check_permission
+    from .models import _check_model_access
 
     # an MCP permission/auth denial must return a JSON-RPC error object (not the
     # OpenAI HTTP envelope a JSON-RPC client can't parse). _check_permission raises
@@ -966,7 +967,7 @@ async def mcp_endpoint(request: Request):
 @router.get("/mcp/tools")
 async def mcp_tools_discovery(request: Request):
     """REST endpoint for MCP tool discovery."""
-    from .models import _check_permission
+    from ..auth_guard import check_permission as _check_permission
 
     _check_permission(request, "can_infer")
     result = await _handle_tools_list(None, None)
@@ -976,7 +977,7 @@ async def mcp_tools_discovery(request: Request):
 @router.get("/mcp/sse")
 async def mcp_sse_endpoint(request: Request):
     """MCP SSE endpoint for streaming connections."""
-    from .models import _check_permission
+    from ..auth_guard import check_permission as _check_permission
 
     _check_permission(request, "can_infer")
     import asyncio
@@ -1014,7 +1015,7 @@ async def mcp_sse_endpoint(request: Request):
 @router.get("/mcp/client/status")
 async def mcp_client_status(request: Request) -> dict:
     """Get MCP client connection status and discovered tools."""
-    from .models import _check_permission
+    from ..auth_guard import check_permission as _check_permission
 
     _check_permission(request, "can_infer")
     mcp_mgr = getattr(request.app.state, "mcp_client", None)
@@ -1029,7 +1030,7 @@ async def mcp_client_tools(request: Request) -> dict:
 
     Returns tools in both MCP format and OpenAI function format.
     """
-    from .models import _check_permission
+    from ..auth_guard import check_permission as _check_permission
 
     _check_permission(request, "can_infer")
     mcp_mgr = getattr(request.app.state, "mcp_client", None)

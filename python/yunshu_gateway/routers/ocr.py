@@ -27,7 +27,8 @@ async def extract_text_from_image(
     passed to the model (it steers output language); the response's `language`/
     `confidence` are echoed/None — no language detection is performed.
     """
-    from .models import _check_model_access, _check_permission
+    from ..auth_guard import check_permission as _check_permission
+    from .models import _check_model_access
 
     _check_permission(request, "can_infer")
     _check_model_access(request, model)

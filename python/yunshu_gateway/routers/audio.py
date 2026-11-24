@@ -549,7 +549,8 @@ async def create_speech(request: Request) -> Response:
     is accepted as an alias for "response_format".
     """
     req = await _parse_tts_request(request)
-    from .models import _check_model_access, _check_permission
+    from ..auth_guard import check_permission as _check_permission
+    from .models import _check_model_access
 
     _check_permission(request, "can_infer")
     _check_model_access(request, req.model)
@@ -666,7 +667,8 @@ async def stream_speech(req: TTSRequest, request: Request):
     /audio/speech route, since per-chunk transcoding isn't supported. Clients that
     need a compressed container should use the non-streaming endpoint.
     """
-    from .models import _check_model_access, _check_permission
+    from ..auth_guard import check_permission as _check_permission
+    from .models import _check_model_access
 
     _check_permission(request, "can_infer")
     _check_model_access(request, req.model)
@@ -858,7 +860,8 @@ async def create_transcription(
     ),
 ) -> dict:
     """Transcribe audio file (OpenAI /v1/audio/transcriptions compatible)."""
-    from .models import _check_model_access, _check_permission
+    from ..auth_guard import check_permission as _check_permission
+    from .models import _check_model_access
 
     timestamp_granularities = timestamp_granularities or timestamp_granularities_bracket
     _check_permission(request, "can_infer")
@@ -1021,7 +1024,8 @@ async def create_translation(
     Qwen3-ASR can't do it, so for those we return an honest 501 rather than
     mis-"translating" (which would just transcribe in the source language).
     """
-    from .models import _check_model_access, _check_permission
+    from ..auth_guard import check_permission as _check_permission
+    from .models import _check_model_access
 
     _check_permission(request, "can_infer")
     if not model or not model.strip():
@@ -1137,7 +1141,7 @@ async def _list_custom_as(request, fn):
 @router.get("/audio/voices")
 async def list_voices(request: Request) -> dict:
     """List available TTS voices."""
-    from .models import _check_permission
+    from ..auth_guard import check_permission as _check_permission
     from .voices import list_custom_voices
 
     _check_permission(request, "can_infer")

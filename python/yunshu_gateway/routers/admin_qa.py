@@ -29,7 +29,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 
 from yunshu_engine import settings
 
-from .models import _check_permission
+from ..auth_guard import check_permission as _check_permission
 
 router = APIRouter(tags=["yunshu-admin"])
 

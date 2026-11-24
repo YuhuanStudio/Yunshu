@@ -19,7 +19,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
 from .. import log_ring
-from .models import _check_permission
+from ..auth_guard import check_permission as _check_permission
 
 router = APIRouter(tags=["yunshu"])
 

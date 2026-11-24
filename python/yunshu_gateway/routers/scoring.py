@@ -15,7 +15,8 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, model_validator
 
-from .models import _check_model_access, _check_permission
+from ..auth_guard import check_permission as _check_permission
+from .models import _check_model_access
 
 logger = logging.getLogger(__name__)
 

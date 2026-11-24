@@ -23,8 +23,9 @@ from pydantic import BaseModel, model_validator
 
 from yunshu_engine import settings
 
+from ..auth_guard import check_permission as _check_permission
 from ..engine import get_engine, get_model_manager
-from .models import _check_model_access, _check_permission
+from .models import _check_model_access
 
 logger = logging.getLogger(__name__)
 

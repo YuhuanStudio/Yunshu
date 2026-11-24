@@ -14,8 +14,8 @@ import time
 from fastapi import APIRouter, HTTPException, Request
 from starlette.datastructures import UploadFile
 
+from ..auth_guard import check_permission as _check_permission
 from ..files_store import FileStoreError, get_store
-from .models import _check_permission
 
 router = APIRouter(tags=["audio"])
 _LIMIT = 10 * 1024 * 1024

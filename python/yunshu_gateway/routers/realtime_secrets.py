@@ -9,7 +9,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from .. import realtime_secrets as rs
-from .models import _check_permission
+from ..auth_guard import check_permission as _check_permission
 from .realtime import SessionConfig
 
 router = APIRouter(tags=["realtime"])

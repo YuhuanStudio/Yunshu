@@ -28,7 +28,8 @@ from pydantic import BaseModel, Field
 from yunshu_control.audit_log import log_operation, resolve_actor
 from yunshu_engine import paths, settings
 
-from .models import _check_permission, is_owner
+from ..auth_guard import check_permission as _check_permission
+from ..auth_guard import is_owner
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["yunshu-admin"])

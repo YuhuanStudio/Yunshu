@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from .. import api_keys
-from .models import _check_permission
+from ..auth_guard import check_permission as _check_permission
 
 router = APIRouter(tags=["yunshu-keys"])
 

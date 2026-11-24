@@ -40,10 +40,12 @@ from yunshu_engine.output_limits import (
 from yunshu_engine.tool_call_streamer import ToolCallStreamer
 from yunshu_engine.tool_format import parse_tool_output, tool_formats
 
+from ..auth_guard import check_permission as _check_permission
 from ..continuous_usage import update_usage, with_continuous_usage
 from ..engine import get_engine, get_model_manager
 from ..error_envelope import EngineStreamError, server_error_body, server_error_sse
 from ..memory_refusal import openai_prompt_too_long
+from ..request_common import RequestCommon
 from ..streaming import (
     ClosingStreamingResponse,
     extract_thinking,
@@ -56,7 +58,6 @@ from ..streaming import (
 )
 from ..usage_shapes import openai_usage
 from ..x_yunshu import apply_keep_alive
-from .models import _check_permission
 
 logger = logging.getLogger(__name__)
 
@@ -388,7 +389,7 @@ class StreamOptions(BaseModel):
     continuous_usage_stats: bool = False
 
 
-class ChatCompletionRequest(BaseModel):
+class ChatCompletionRequest(RequestCommon):
     model: str
     messages: list[ChatMessage]
     # Ollama-style: how long the model stays loaded after this request ("5m", 300, -1, 0).
@@ -473,15 +474,6 @@ class ChatCompletionRequest(BaseModel):
     lora_adapter: str | None = None  # LoRA adapter ID to apply for this request
     logits_processors: list | None = None  # User-provided custom logits processors
 
-    @field_validator("logits_processors")
-    @classmethod
-    def _no_http_logits_processors(cls, v):
-        if v:
-            raise ValueError(
-                "cannot be sent over HTTP: processors are Python callables; omit it or send []"
-            )
-        return v
-
     timeout: float | None = Field(
         default=None, ge=1.0, le=600.0
     )  # Request timeout in seconds
@@ -495,12 +487,11 @@ class ChatCompletionRequest(BaseModel):
     def _effort_in_vocabulary(cls, v):
         return check_effort(v)
 
-    @model_validator(mode="before")
     @classmethod
-    def _null_means_unset(cls, data):
-        from ..schemas.nulls import clean_request, fold_allowed_tools
+    def _after_clean(cls, data):
+        from ..schemas.nulls import fold_allowed_tools
 
-        return fold_allowed_tools(clean_request(cls, data))
+        return fold_allowed_tools(data)
 
     @model_validator(mode="after")
     def validate_request(self):
@@ -675,14 +666,6 @@ class ChatCompletionRequest(BaseModel):
         ):
             return SOURCE_REQUEST
         return default_source()
-
-    def effective_max_tokens(self) -> int:
-        """Return max_completion_tokens if set, else max_tokens (OpenAI SDK compat)."""
-        return (
-            self.max_completion_tokens
-            if self.max_completion_tokens is not None
-            else self.max_tokens
-        )
 
 
 def _parse_response_format(

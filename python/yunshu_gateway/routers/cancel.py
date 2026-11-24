@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from yunshu_gateway.auth_guard import is_admin as _is_admin
+
 """Generation cancellation endpoint — POST /v1/cancel.
 
 Both endpoints require authentication when YUNSHU_AUTH_TOKEN is set.
@@ -14,7 +16,6 @@ from pydantic import BaseModel
 router = APIRouter(tags=["cancel"])
 
 from yunshu_control.audit_log import log_operation, resolve_actor
-from yunshu_engine import settings
 
 
 class CancelRequest(BaseModel):
@@ -24,29 +25,9 @@ class CancelRequest(BaseModel):
 
 def _check_auth(request: Request) -> None:
     """Cancelling your own generation is an inference-level operation."""
-    from yunshu_gateway.routers.models import _check_permission
+    from yunshu_gateway.auth_guard import check_permission as _check_permission
 
     _check_permission(request, "can_infer")
-
-
-def _is_admin(request: Request) -> bool:
-    """cancel_all, cancelling another caller's request and listing every caller's need
-    the admin scope once keys or a token are configured; with none configured (or auth
-    disabled) the one local user is the admin. The auth middleware's legacy
-    ``role="owner"`` stamp is on every admitted request, infer-only keys included, so
-    it grants nothing here."""
-    from yunshu_gateway import api_keys
-    from yunshu_gateway.routers.models import _check_permission
-
-    if settings.get_bool("YUNSHU_AUTH_DISABLED"):
-        return True
-    if not settings.get("YUNSHU_AUTH_TOKEN") and not api_keys.get_store().has_keys():
-        return True
-    try:
-        _check_permission(request, "admin")
-    except HTTPException:
-        return False
-    return True
 
 
 @router.post("/cancel")

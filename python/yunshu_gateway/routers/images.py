@@ -163,7 +163,7 @@ class ImageGenerateRequest(BaseModel):
 @router.post("/images/generations")
 async def create_image(req: ImageGenerateRequest, request: Request) -> JSONResponse:
     """Generate images from text prompt (OpenAI /v1/images/generations compatible)."""
-    from .models import _check_permission
+    from ..auth_guard import check_permission as _check_permission
 
     _check_permission(request, "can_infer")
     manager = get_model_manager()
@@ -312,7 +312,7 @@ async def create_image(req: ImageGenerateRequest, request: Request) -> JSONRespo
 @router.post("/images/generations/stream")
 async def stream_image_generation(req: ImageGenerateRequest, request: Request):
     """Stream image generation progress as SSE events."""
-    from .models import _check_permission
+    from ..auth_guard import check_permission as _check_permission
 
     _check_permission(request, "can_infer")
     manager = get_model_manager()
@@ -519,7 +519,7 @@ async def create_image_variation(request: Request) -> JSONResponse:
     The image is decoded and used as a starting point for the generation. Multipart (the OpenAI
     SDK) or JSON with a base64 image.
     """
-    from .models import _check_permission
+    from ..auth_guard import check_permission as _check_permission
 
     _check_permission(request, "can_infer")
     req = await _image_request(request, ImageVariationsRequest)
@@ -672,7 +672,7 @@ async def create_image_edit(request: Request) -> JSONResponse:
     Combines the input image with a text prompt to generate an edited version. Multipart (the
     OpenAI SDK) or JSON with a base64 image.
     """
-    from .models import _check_permission
+    from ..auth_guard import check_permission as _check_permission
 
     _check_permission(request, "can_infer")
     req = await _image_request(request, ImageEditsRequest)

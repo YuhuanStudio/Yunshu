@@ -7,8 +7,8 @@ import json
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
+from ..auth_guard import check_permission as _check_permission
 from ..responses_context import ContextError, compact_endpoint, error_json
-from .models import _check_permission
 
 router = APIRouter(tags=["responses"])
 

@@ -47,7 +47,7 @@ def model_link(name: str) -> Path:
 
 
 def manager_for(request, permission):
-    from .routers.models import _check_permission
+    from .auth_guard import check_permission as _check_permission
 
     _check_permission(request, permission)
     manager = get_model_manager()
