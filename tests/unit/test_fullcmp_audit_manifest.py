@@ -44,6 +44,12 @@ H = "a" * 64
 
 
 def _census():
+    from tests.support.fullcmp_census_fill import fill
+
+    return fill(_census_raw())
+
+
+def _census_raw():
     tf = {
         "latest_date": "2026-11-01T23:52:33Z",
         "sha256": {"1.2.1 tarball": H, "1.1.8 tarball": H},

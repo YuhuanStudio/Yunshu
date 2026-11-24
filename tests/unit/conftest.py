@@ -34,7 +34,7 @@ _sys.path.insert(
         _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), "support"
     ),
 )
-from bench_guard import bench_missing  # noqa: E402
+from bench_guard import CENSUS, bench_missing  # noqa: E402
 from m5_gpu_gate import inside_gpuq, m5_gpu_run_here  # noqa: E402
 
 
@@ -563,7 +563,7 @@ _NEEDS_BENCH_MACHINE = frozenset(
         "test_fullcmp_submit_argv.py::test_self_check_is_clean_for_every_b1_job",
         "test_fullcmp_submit_argv.py::test_submit_argv_never_names_the_main_checkout",
         "test_fullcmp_yunshu_pb2.py::test_both_yunshu_pins_record_their_package_versions_and_differences_are_footnoted",
-        "test_fullcmp_yunshu_pb2.py::test_package_versions_are_read_from_each_pinned_venv_and_match",
+        "test_fullcmp_yunshu_pb2.py::test_each_pinned_venv_still_holds_the_packages_its_pin_recorded",
         "test_fullcmp_yunshu_pb2.py::test_pb2_pin_resolves_with_the_census_and_is_its_own_tree",
         "test_fullcmp_yunshu_pb2.py::test_preview_has_its_own_pin_file_and_the_dev0_tree_is_refused_for_it",
     }
@@ -571,8 +571,9 @@ _NEEDS_BENCH_MACHINE = frozenset(
 
 
 def pytest_collection_modifyitems(config, items):
-    # the census alone is not the bench run: a census whose pinned tree or venv was removed (the 11-17 sweep)
-    # must skip these tests with the missing path named, not run them and fail
+    # a machine without the census is not the bench machine: these tests skip there, with the missing path named. A machine WITH the
+    # census is the bench machine: a pinned tree or venv that is gone there fails the tests (never a silent skip); rebuild it with
+    # scripts/dev/fullcmp_pin_venv.py build <pin.json>
     missing = bench_missing()
     machine = missing is None
     m5_items = [item for item in items if item.get_closest_marker("m5_gpu")]
@@ -598,7 +599,9 @@ def pytest_collection_modifyitems(config, items):
         else:
             item.add_marker(pytest.mark.fullcmp_quick)
         base = f"{name}::{item.originalname}"
-        if not machine and (is_e2e or base in _NEEDS_BENCH_MACHINE):
+        if not machine and (is_e2e or base in _NEEDS_BENCH_MACHINE) and os.path.isfile(CENSUS):
+            item.add_marker(pytest.mark.usefixtures("_bench_pins_missing"))
+        elif not machine and (is_e2e or base in _NEEDS_BENCH_MACHINE):
             item.add_marker(
                 pytest.mark.skip(
                     reason="needs the benchmark machine's fullcmp-1103 run dir "
@@ -606,6 +609,15 @@ def pytest_collection_modifyitems(config, items):
                     "see docs/guides/FULLCOMPARE.md section 7"
                 )
             )
+
+
+@pytest.fixture
+def _bench_pins_missing():
+    pytest.fail(
+        f"this is the benchmark machine (census present) but a pinned tree or venv is missing: {bench_missing()}; "
+        "rebuild with scripts/dev/fullcmp_pin_venv.py build <pin.json> (docs/guides/FULLCOMPARE.md section 7)",
+        pytrace=False,
+    )
 
 
 _DRIVER_COPIES = None

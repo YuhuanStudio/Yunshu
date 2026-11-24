@@ -112,14 +112,18 @@ def test_both_yunshu_pins_record_their_package_versions_and_differences_are_foot
         assert pb2.get("package_note"), (
             "a version difference between the two venvs needs a footnote"
         )
-    assert not differs, differs
 
 
-def test_package_versions_are_read_from_each_pinned_venv_and_match():
-    pb2 = json.loads(fp.PB2_PIN_PATH.read_text())
-    dev0 = json.loads(fp.PIN_PATH.read_text())
-    got_pb2 = fp.pinned_package_versions(pb2["python_executable"])
-    got_dev0 = fp.pinned_package_versions(dev0["python_executable"])
-    assert (
-        got_pb2 == got_dev0 == {"mlx": "0.32.3", "mlx-lm": "0.32.2", "mlx-vlm": "0.7.8"}
-    )
+def test_each_pinned_venv_still_holds_the_packages_its_pin_recorded():
+    """A pin's venv must not be changed in place: the installed MLX stack equals what the pin recorded (fail closed; rebuild with scripts/dev/fullcmp_pin_venv.py)."""
+    for path in (fp.PIN_PATH, fp.PB2_PIN_PATH):
+        pin = json.loads(path.read_text())
+        got = fp.pinned_package_versions(pin["python_executable"])
+        recorded = (
+            pin["packages"]
+            if isinstance(pin["packages"], dict)
+            else json.loads(pin["packages"].replace("'", '"'))
+        )
+        assert {k: got.get(k) for k in ("mlx", "mlx-lm", "mlx-vlm")} == {
+            k: recorded[k] for k in ("mlx", "mlx-lm", "mlx-vlm")
+        }, path.name

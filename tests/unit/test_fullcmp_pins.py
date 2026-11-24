@@ -44,6 +44,12 @@ PIN = {
 
 
 def _census():
+    from tests.support.fullcmp_census_fill import fill
+
+    return fill(_census_raw())
+
+
+def _census_raw():
     def one(date, sha_key, sha_val=H):
         return {"latest_date": date, "sha256": {sha_key: sha_val}}
 
