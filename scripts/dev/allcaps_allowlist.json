@@ -461,6 +461,7 @@
  "yunshu_verify/modal.py:COS_TOL": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_verify/needlelp.py:GOLD": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_verify/pairedspeed.py:ABS_FLOOR_MS": "unreviewed: PM-SWEEP-411 baseline",
+ "yunshu_verify/pairedspeed.py:WARM_FLOOR_MS": "measured: b42 shared-nonce A/As, warm@8k level noise 7.8 ms half-width (VERIFICATION.md A/B runs)",
  "yunshu_verify/pairedspeed.py:AGENT_BODIES_ENV": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_verify/pairedspeed.py:BOOT": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_verify/pairedspeed.py:BUDGET_ALTERNATING_S": "unreviewed: PM-SWEEP-411 baseline",

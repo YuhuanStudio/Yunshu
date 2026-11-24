@@ -75,6 +75,7 @@ MODULES = (
     "long_ladder",
     "soak",
     "agent_session",
+    "agent_eval",
     "restart_case",
     "compact_history",
     "engagement_case",

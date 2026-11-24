@@ -57,6 +57,11 @@ BUDGET_S = 780.0
 BUDGET_ALTERNATING_S = 1800.0  # one arm resident at a time: every swap is a model load
 PREFIX_MIN_TOKENS = 3072  # the 2048-token checkpoint grid: a prefix shorter than 2 grid steps is not reusable (identity.LONG_PREFIX, 240 facts, is about 3.4k tokens)
 ABS_FLOOR_MS = 0.5  # a time metric whose median moved by less than this is timer granularity, never a regression
+# A warm TTFT is a few tens of ms (27B at 8K: 13 ms server total, 6-8 ms of it the CPU-side cache lookup, 3-7 ms wait_first), so a percent interval
+# is dominated by process / machine level noise: the b42 shared-nonce A/As of the same commit on both arms had warm@8k levels moving 17 -> 27 ms and one arm
+# 7 ms above the other for ten blocks (MDE 34 % = 7.8 ms), warm@1k +-0.5 ms. A warm cell therefore also judges against this absolute floor: a median move
+# is a verdict only through the percent rule; an interval whose half-width is under it is `ok` (it cannot show more than level noise), never inconclusive.
+WARM_FLOOR_MS = 8.0
 COUNT_PROMPT = "Count upward from 1, writing each number followed by a space, and keep counting without stopping."
 HEADERS = {
     "ttft_ms": "x-yunshu-ttft-ms",
@@ -655,7 +660,7 @@ def summarize(
         verdict = "regression"
     elif worse_hi < -tol_pct and not small:
         verdict = "improvement"
-    elif worse_hi <= tol_pct or (small and floor_applies):
+    elif worse_hi <= tol_pct or (small and floor_applies) or (w.kind == "ttft_warm" and half_ms < WARM_FLOOR_MS):  # a warm cell whose whole interval is under the ms floor cannot tell its effect from level noise: ok (a decided regression / improvement above still wins)
         verdict = "ok"
     else:
         verdict = "inconclusive"
@@ -1036,6 +1041,8 @@ def ready(w: Workload, row: dict, tol_pct: float = TOL_PCT) -> bool:
     mde = row.get("mde_pct")
     if row.get("verdict") == "drift":
         return True
+    if mde is not None and w.kind == "ttft_warm" and row.get("base_median") and mde / 100.0 * row["base_median"] < WARM_FLOOR_MS and row.get("n_pairs", 0) >= min_n(w):
+        return True  # the interval is already narrower than the warm floor in ms: more pairs only measure the machine's level noise
     return mde is not None and mde <= tol_pct / 2.0
 
 

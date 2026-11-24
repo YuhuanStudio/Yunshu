@@ -57,6 +57,9 @@ class Gen:
     )  # token strings from logprobs, when asked for
     logprobs: list[float] = field(default_factory=list)
     spec: dict = field(default_factory=lambda: spec_counts(None))  # x_yunshu counters
+    ttft_s: float | None = (
+        None  # streamed only: request sent -> first content / reasoning / tool-call delta
+    )
 
     @property
     def cached(self) -> int:
@@ -123,6 +126,7 @@ def chat(ctx: Ctx, body: dict, *, stream: bool = False) -> Gen:
     body = {**body, "stream": True, "stream_options": {"include_usage": True}}
     calls: dict[int, dict] = {}
     xobj = None  # the x_yunshu object rides on the usage chunk
+    t0 = time.monotonic()
     with ctx.client.stream("POST", CHAT, json=body) as r:
         if r.status_code != 200:
             raise Fail(f"POST {CHAT} (stream) -> {r.status_code}: {r.read()[:200]!r}")
@@ -134,6 +138,12 @@ def chat(ctx: Ctx, body: dict, *, stream: bool = False) -> Gen:
             g.usage = ev.get("usage") or g.usage
             for ch in ev.get("choices") or []:
                 d = ch.get("delta") or {}
+                if g.ttft_s is None and (
+                    d.get("content")
+                    or d.get("reasoning_content")
+                    or d.get("tool_calls")
+                ):
+                    g.ttft_s = time.monotonic() - t0
                 g.content += d.get("content") or ""
                 g.reasoning += d.get("reasoning_content") or ""
                 g.finish = ch.get("finish_reason") or g.finish
@@ -172,7 +182,11 @@ def thinking_off(c: dict) -> dict:
 def thinking_on(c: dict) -> dict:
     """Request fields that turn thinking on for a model whose template has a toggle and defaults it off (gemma-4), else {}."""
     r = (c.get("yunshu") or {}).get("reasoning") or {}
-    return {"enable_thinking": True} if r.get("toggle") and not r.get("default_enabled") else {}
+    return (
+        {"enable_thinking": True}
+        if r.get("toggle") and not r.get("default_enabled")
+        else {}
+    )
 
 
 def timed_stream(

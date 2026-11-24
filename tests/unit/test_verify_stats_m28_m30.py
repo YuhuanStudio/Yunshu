@@ -174,3 +174,18 @@ def test_m30_refuses_a_long_stage_when_every_recorded_metric_is_undecidable(
         {"decode_tps_c128k": [6.0, 7.0, 8.0], "ttft_cold_s@128k": [0.5] * 3},
     )
     assert cli2._underpowered_cells(_under_args(suite="speed_long")) is None
+
+
+def test_warm_ttft_judges_against_an_absolute_ms_floor():
+    """b42 A/A: 27B warm@8k levels drift 17 -> 27 ms with the same commit on both arms (MDE 34 %): not a regression, not undecided forever."""
+    w = ps.Workload("ttft_warm", 8192)
+    n = ps.min_n(w) + 8
+    base = [20.0 + (i % 5) for i in range(n)]
+    cand = [b + 4.0 * (1 if i % 2 else -1) for i, b in enumerate(base)]  # +-4 ms around the base level
+    row = ps.summarize(w, base, cand, 2.0)
+    assert row["verdict"] in ("ok", "inconclusive") and row["verdict"] != "regression"
+    assert ps.ready(w, {"mde_pct": 30.0, "base_median": 22.0, "n_pairs": n, "verdict": "inconclusive"}, 2.0)  # 6.6 ms half-width < the floor
+    assert not ps.ready(w, {"mde_pct": 50.0, "base_median": 22.0, "n_pairs": n, "verdict": "inconclusive"}, 2.0)
+    # a real 10 ms warm regression (above the floor) is still one
+    slow = [b + 10.0 for b in base]
+    assert ps.summarize(w, base, slow, 2.0)["verdict"] == "regression"

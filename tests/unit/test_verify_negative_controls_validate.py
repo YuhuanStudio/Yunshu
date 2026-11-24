@@ -22,6 +22,7 @@ def _cell(kind: str, params: dict) -> Cell:
 def test_validate_refuses_a_malformed_spec_of_every_kind():
     executors._load()
     BAD_SPECS = {
+        "agent_eval": {"mode": "nope"},
         "agent_session": {"files": 0},
         "card_probe": {},
         "chat_contract": {"mode": "nope"},
