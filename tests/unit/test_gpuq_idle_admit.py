@@ -71,3 +71,40 @@ def test_backlog_is_held_by_active_lines_until_the_gpu_has_been_idle_long_enough
     assert (
         q.gpuq_policy.idle_admit([done(700), active, active], active, NOW) is False
     )  # p>=0 never uses the bypass
+
+
+class _BusyCpu:
+    """A CPU sampler that reports foreign load: the quiet window is not satisfied."""
+
+    def sample(self, now):
+        return {"foreign_cpu_pct": 900.0, "foreign_models": []}
+
+    def blocked(self, job, sample, now):
+        job.setdefault("quiet_wait_started", now)
+        job.setdefault("quiet_since", now)
+        return True
+
+
+def test_an_idle_lane_does_not_admit_a_quiet_job_past_its_quiet_window(q, monkeypatch):
+    """A --quiet job is a timing job: the idle bypass skips the grace and the active-lines hold, but the quiet window (and its recorded reason)
+    still applies, else the job ran beside foreign CPU load with nothing on record."""
+    quiet = mk("qt", -1, quiet=True)
+    plain = mk("pl", -1)
+    monkeypatch.setattr(q, "_jobs", lambda: [done(700), quiet, plain])
+    monkeypatch.setattr(q.gpuq_policy, "_jobs", lambda: [done(700), quiet, plain])
+    gate = type("G", (), {"cpu": _BusyCpu(), "enabled": False, "cfg": {}})()
+    assert q.gpuq_policy.idle_admit([done(700), quiet], quiet, NOW) is True  # grace / active lines: bypassed
+    assert q.gpuq_policy._cpu_blocker(quiet, gate) == "cpu"
+    assert quiet["quiet_hold_reason"] and "satisfied" not in quiet["quiet_hold_reason"]  # and the hold is on record
+    assert q.gpuq_policy._cpu_blocker(plain, gate) is None  # a correctness job never waits for a quiet CPU
+
+
+def test_two_backlog_jobs_are_never_admitted_in_one_tick(q):
+    """One winner per lane per tick (the daemon starts it before the next lane / tick), and once it runs the lane is not idle: the second p<0 job gets no idle bypass."""
+    gate = type("G", (), {"enabled": False, "cfg": {}, "cpu": None})()
+    a, b = mk("a", -1), mk("b", -1, submitted=NOW - 5)
+    winner = q.gpuq_policy._admit([done(700), a, b], gate)
+    assert winner is not None and winner["id"] in ("a", "b")
+    running = dict(winner, state="running", started=NOW)
+    other = b if winner is a else a
+    assert q.gpuq_policy.idle_admit([done(700), running, other], other, NOW) is False

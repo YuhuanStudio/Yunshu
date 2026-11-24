@@ -8,6 +8,7 @@ from __future__ import annotations
 import types
 from pathlib import Path
 
+import httpx
 import openai
 import pytest
 
@@ -30,6 +31,7 @@ HARNESS_BUGS = (
     ValueError,
     IndexError,
 )
+MODEL_DEPENDENT = (TimeoutError, OSError, httpx.HTTPError)
 SOCKETS = {
     "cancel_live",
     "ws_responses",
@@ -118,7 +120,7 @@ def test_check_has_no_harness_bug(name, monkeypatch):
             raise AssertionError(
                 f"{name}: {type(e).__name__}: {e} at {mine[-1].filename}:{mine[-1].lineno}"
             ) from e
-    except Exception:  # noqa: BLE001  timeouts, HTTP errors: model-dependent
+    except MODEL_DEPENDENT:  # timeouts and transport errors against the scripted engine; anything else (a wrong status, a KeyError in the server path) fails the test
         pass
     finally:
         signal.alarm(0)

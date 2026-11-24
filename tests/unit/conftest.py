@@ -107,6 +107,9 @@ def pytest_runtest_teardown(item, nextitem):
         name = getattr(fn, "__module__", "") or ""
         if not name.startswith(("mlx_vlm", "yunshu_engine")):
             problems.append(f"{item.nodeid} left a fake _causal_conv1d_decode on Qwen3_5GatedDeltaNet ({name!r})")
+    leaked = _gateway_leaks(item)
+    if leaked:
+        problems.append(f"{item.nodeid} left gateway module attributes replaced (use monkeypatch): {', '.join(leaked)}")
     assert not problems, "; ".join(problems)
     return result
 
@@ -827,3 +830,89 @@ def _no_submit_time_interpreter_check(monkeypatch):
     from yunshu_verify import interpreter
 
     monkeypatch.setattr(interpreter, "check_enabled", False)
+
+
+_GATEWAY_GUARDED = (
+    "yunshu_gateway.routers.chat",
+    "yunshu_gateway.routers.anthropic",
+    "yunshu_gateway.routers.responses",
+    "yunshu_gateway.routers.completions",
+    "yunshu_gateway.routers.ollama",
+    "yunshu_gateway.middleware.metrics",
+)
+_GATEWAY_BASELINE: dict[str, dict] = {}
+
+
+@pytest.fixture(autouse=True)
+def _gateway_baseline():
+    """Snapshot the functions of the guarded gateway modules once per worker, before the first test touches them (the check is in
+    ``pytest_runtest_teardown``: it must run after monkeypatch has undone itself, and a fixture's teardown can come before that)."""
+    import importlib
+    import types
+
+    if not _GATEWAY_BASELINE:
+        for name in _GATEWAY_GUARDED:
+            try:
+                mod = importlib.import_module(name)
+            except Exception:  # noqa: BLE001 - a CPU-only box without the gateway extras
+                continue
+            _GATEWAY_BASELINE[name] = {
+                "__module__": mod,
+                **{k: v for k, v in vars(mod).items() if isinstance(v, (types.FunctionType, type))},
+            }
+
+
+def _gateway_leaks(item) -> list[str]:
+    """A bare ``router._record_metrics = fake`` / ``ollama._client = fake`` in a test outlives it: every later test on that xdist worker runs
+    against the fake (11-24: test_single_metrics_store counters never moved, test_api_keys_loopback saw a client without the internal header,
+    only in a full ``-n 12`` run). Replaced functions are put back and named, so the leaking test fails and the next one is clean."""
+    leaked = []
+    defs = item._fixtureinfo.name2fixturedefs
+    if any(defs.get(n) and defs[n][-1].scope != "function" for n in item.fixturenames):
+        return leaked  # a module / session fixture's own patch is still active: not a leak of this test
+    for name, base in _GATEWAY_BASELINE.items():
+        mod = _sys.modules.get(name)
+        if mod is None or mod is not base["__module__"]:
+            continue  # a test re-imported the module: its functions are new objects, not a leak
+        for k, v in base.items():
+            if k != "__module__" and getattr(mod, k, v) is not v:
+                leaked.append(f"{name}.{k} (now {getattr(mod, k, None)!r})")
+                setattr(mod, k, v)
+    return leaked
+
+
+_SKIP_BUDGET_FILE = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "skip_budget.txt")
+_FULL_SUITE_MIN_TESTS = 15000  # a run that collected fewer tests is a selection (a file, -k, m3fast), not the gate
+
+
+def skip_budget_verdict(ran: int, skipped: int, has_mlx: bool, budget: int) -> tuple[str | None, bool]:
+    """(message, fail) of the full-suite skip budget; a selection (fewer than ``_FULL_SUITE_MIN_TESTS`` tests) is never judged."""
+    if ran < _FULL_SUITE_MIN_TESTS:
+        return None, False
+    if not has_mlx:
+        return f"SKIP BUDGET: this host has no MLX, {skipped} tests skipped: NOT a valid gate run (use the M3)", False
+    if skipped > budget:
+        return f"SKIP BUDGET EXCEEDED: {skipped} skipped, budget {budget} (tests/unit/skip_budget.txt)", True
+    if skipped < budget:
+        return f"skip budget: {skipped} skipped, budget {budget}: lower tests/unit/skip_budget.txt", False
+    return None, False
+
+
+def pytest_sessionfinish(session, exitstatus):
+    """Skip budget of the full suite. An MLX-less host (CI) skips the whole round-driver / engine suite through module-level importorskip and still
+    reports a green run; a full run on a host WITH MLX (the M3) must skip no more than ``skip_budget.txt`` (lower it when skips are removed, raise it
+    only with a reason in the commit). An MLX-less full run says loudly that it is not a gate."""
+    import importlib.util
+
+    reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+    if reporter is None:
+        return
+    stats = reporter.stats
+    ran = sum(len(stats.get(k, [])) for k in ("passed", "failed", "skipped", "error", "xfailed", "xpassed"))
+    with open(_SKIP_BUDGET_FILE) as f:
+        budget = int(f.read().split()[0])
+    message, fail = skip_budget_verdict(ran, len(stats.get("skipped", [])), importlib.util.find_spec("mlx") is not None, budget)
+    if message:
+        reporter.write_line(message, red=fail)
+    if fail and session.exitstatus == 0:
+        session.exitstatus = 1

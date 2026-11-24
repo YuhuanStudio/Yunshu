@@ -89,8 +89,8 @@ def _cpu_blocker(job: dict, gate: ServingGate):
     if gate.cpu is None or not requires_quiet(job):
         return None
     now = clock.now()
-    if idle_admit(_jobs(), job, now):
-        return None  # an idle GPU has no timed job to protect from host contention
+    # no idle-admission shortcut here: a --quiet job is a timing job, and admitting it past the quiet window let it run beside foreign
+    # CPU load with no quiet_hold_reason / admission sample on record (revmerge3). It still skips the grace and the active-lines hold.
     sample = gate.cpu.sample(now)
     blocked = gate.cpu.blocked(job, sample, now)
     cpu = sample["foreign_cpu_pct"]
@@ -230,7 +230,7 @@ def m5_idle_s(jobs: list[dict], now: float) -> float:
 
 
 def idle_admit(jobs: list[dict], job: dict, now: float) -> bool:
-    """True for a p<0 backlog job on an M5 that has been idle for IDLE_ADMIT_S: it skips the grace, the active-lines and the quiet holds."""
+    """True for a p<0 backlog job on an M5 that has been idle for IDLE_ADMIT_S: it skips the grace and the active-lines holds (not the quiet window of a --quiet job)."""
     return (
         job.get("priority", 0) < 0
         and _lane(job) == "m5"

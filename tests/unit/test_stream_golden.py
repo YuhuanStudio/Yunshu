@@ -213,6 +213,16 @@ def _norm(blob: str) -> str:
     return blob
 
 
+@pytest.fixture(autouse=True)
+def _no_metrics(monkeypatch):
+    """The goldens do not record tokens. A bare ``router._record_metrics = ...`` assignment leaked past the test and silenced the recorder for
+    every later test on the xdist worker (test_single_metrics_store saw counters that never moved, 11-24)."""
+    from yunshu_gateway.routers import anthropic, chat, completions, responses
+
+    for mod in (chat, anthropic, responses, completions):
+        monkeypatch.setattr(mod, "_record_metrics", lambda *a, **k: None)
+
+
 def _run(coro_gen) -> list[str]:
     async def collect():
         return [
@@ -225,7 +235,6 @@ def _run(coro_gen) -> list[str]:
 def _chat(engine, opts):
     from yunshu_gateway.routers import chat
 
-    chat._record_metrics = lambda *a, **k: None
     req = chat.ChatCompletionRequest(
         model="m",
         messages=[{"role": "user", "content": "q"}],
@@ -251,7 +260,6 @@ def _chat(engine, opts):
 def _anth(engine, opts):
     from yunshu_gateway.routers import anthropic
 
-    anthropic._record_metrics = lambda *a, **k: None
     req = anthropic.AnthropicMessagesRequest(
         model="m",
         max_tokens=64,
@@ -268,7 +276,6 @@ def _anth(engine, opts):
 def _resp(engine, opts):
     from yunshu_gateway.routers import responses
 
-    responses._record_metrics = lambda *a, **k: None
     req = responses.ResponsesRequest(
         model="m",
         input="q",
@@ -288,7 +295,6 @@ def _resp(engine, opts):
 def _comp(engine, opts):
     from yunshu_gateway.routers import completions
 
-    completions._record_metrics = lambda *a, **k: None
     req = completions.CompletionRequest(
         model="m",
         prompt="q",

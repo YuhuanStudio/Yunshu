@@ -1,5 +1,9 @@
 """Unit tests for the backbone-agnostic serving-capability layer ."""
 
+import dataclasses
+
+import pytest
+
 from yunshu_engine.model_backend import (
     BackendCapabilities,
     BackendKind,
@@ -108,9 +112,7 @@ def test_capabilities_frozen():
     caps = derive_capabilities(BackendKind.LM, [FakeKVCache()])
     assert isinstance(caps, BackendCapabilities)
     assert isinstance(caps.cache, CacheClass)
-    # frozen dataclass — cannot mutate
-    try:
+    # frozen dataclass — cannot mutate (the AssertionError the old try/except raised was swallowed by its own `except Exception`)
+    with pytest.raises(dataclasses.FrozenInstanceError):
         caps.is_mrope = True  # type: ignore[misc]
-        raise AssertionError("expected FrozenInstanceError")
-    except Exception:
-        pass
+    assert caps.is_mrope is not True

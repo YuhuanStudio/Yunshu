@@ -76,6 +76,19 @@ class SlidingLM(TinyLM):
     def __init__(self, seed: int = 0):
         super().__init__(seed)
         self.blocks = [_SlidingBlock() for _ in self.blocks]
+        # The blocks' own init draws from the process-wide RNG state, which a thread another test left running also advances (the 11-24
+        # full-suite failure: a different model, so a reply where no draft was ever rejected). Re-draw every weight from explicit keys.
+        from mlx.utils import tree_flatten
+
+        flat = [(i, n, p) for i, b in enumerate(self.blocks) for n, p in tree_flatten(b.parameters())]
+        keys = mx.random.split(mx.random.key(1000 + seed), len(flat))
+        for k, (i, n, p) in zip(keys, flat, strict=True):
+            bound = p.shape[-1] ** -0.5
+            target = self.blocks[i]
+            *path, leaf = n.split(".")
+            for part in path:
+                target = getattr(target, part)
+            setattr(target, leaf, mx.random.uniform(-bound, bound, p.shape, key=k))
         mx.eval(self.parameters())
 
     def make_cache(self):
@@ -148,3 +161,13 @@ def test_can_trim_means_every_cache_can_roll_back():
     assert generic.rolls_back(wrapped, 2)  # the transaction can
     assert generic.rolls_back(vc.CacheList(vc.KVCache(), vc.PoolingCache(4)), 5)
     assert generic.rolls_back(vc.ArraysCache(size=2), 5)
+
+
+def test_sliding_lm_weights_do_not_depend_on_the_process_wide_rng():
+    from mlx.utils import tree_flatten
+
+    a = SlidingLM()
+    mx.random.uniform(shape=(7,))  # whatever else draws from the global state between two constructions
+    b = SlidingLM()
+    for (na, pa), (nb, pb) in zip(tree_flatten(a.blocks[0].parameters()), tree_flatten(b.blocks[0].parameters()), strict=True):
+        assert na == nb and bool(mx.all(pa == pb)), na

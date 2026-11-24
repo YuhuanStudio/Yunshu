@@ -22,7 +22,26 @@ def test_rerank_docstring_does_not_overclaim_cross_encoder():
     assert "BI-ENCODER" in src or "bi-encoder" in src.lower()
 
 
-def test_rerank_still_ranks_by_cosine_in_code():
-    # guard that the description still matches the implementation (cosine similarity)
-    src = inspect.getsource(scoring.create_rerank)
-    assert '_compute_similarity(query_emb, doc_emb, "cosine")' in src
+def test_rerank_ranks_by_cosine_not_by_dot_product(monkeypatch):
+    """The bi-encoder path must rank by cosine. The vectors are chosen so cosine and the raw dot product disagree: document 0 is long and
+    points 45 degrees off the query (dot 10, cosine 0.707), document 1 is short and nearly parallel (dot 0.9, cosine 0.994)."""
+    from fastapi.testclient import TestClient
+
+    from yunshu_gateway.main import create_app
+
+    query, docs = [1.0, 0.0], [[10.0, 10.0], [0.9, 0.1]]
+
+    async def engine(_model):
+        return object()  # neither a cross-encoder nor a VL embedding engine: the cosine path
+
+    async def embeddings(_engine, texts):
+        return [query] if texts == ["q"] else docs
+
+    monkeypatch.setattr(scoring, "_resolve_engine", engine)
+    monkeypatch.setattr(scoring, "_get_embeddings", embeddings)
+    monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
+    r = TestClient(create_app()).post("/v1/rerank", json={"model": "m", "query": "q", "documents": ["far", "near"]})
+    assert r.status_code == 200, r.text
+    got = [(x["index"], x["relevance_score"]) for x in r.json()["results"]]
+    assert [i for i, _ in got] == [1, 0]
+    assert got[0][1] == round((0.9 / (0.9**2 + 0.1**2) ** 0.5 + 1) / 2, 6)  # (cosine + 1) / 2

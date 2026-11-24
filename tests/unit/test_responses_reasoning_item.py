@@ -7,6 +7,8 @@ reasoning item can take output_index 0."""
 
 from __future__ import annotations
 
+import pytest
+
 import asyncio
 import contextlib
 import json
@@ -102,6 +104,13 @@ def test_no_reasoning_message_at_index_0(monkeypatch):
     assert added[0]["output_index"] == 0
 
 
+@pytest.fixture(autouse=True)
+def _no_metrics(monkeypatch):
+    from yunshu_gateway.routers import responses
+
+    monkeypatch.setattr(responses, "_record_metrics", lambda *a, **k: None)  # a bare assignment leaked to later tests (11-24 metrics flake)
+
+
 def _stream_events(outputs, *, tools=False):
     import asyncio
     import json
@@ -117,7 +126,6 @@ def _stream_events(outputs, *, tools=False):
             for kw in outputs:
                 yield RequestOutput(request_id="t", prompt_tokens=3, **kw)
 
-    responses._record_metrics = lambda *a, **k: None
     req = responses.ResponsesRequest(
         model="m",
         input="q",

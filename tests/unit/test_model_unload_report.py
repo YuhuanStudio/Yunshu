@@ -15,7 +15,6 @@ LOW-2: unload didn't resolve aliases/case, so unloading an id that ran chat 404'
 from __future__ import annotations
 
 import asyncio
-import inspect
 
 from yunshu_engine import (
     model_manager as MM,  # noqa: N812  # intentional short module alias
@@ -25,13 +24,39 @@ from yunshu_gateway.routers import (
 )
 
 
-def test_unload_model_returns_bool():
-    # signature + behavior: returns the locked-unload result, not None
-    src = inspect.getsource(MM.ModelManager.unload_model)
-    assert "return await self._unload_model_locked" in src
+def _app(monkeypatch, manager):
+    from fastapi.testclient import TestClient
+
+    from yunshu_gateway.main import create_app
+
+    monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
+    monkeypatch.setattr(MODELS, "get_model_manager", lambda: manager)
+    return TestClient(create_app())
 
 
-def test_unload_model_propagates_false(monkeypatch):
+class _Entry:
+    is_loaded = False
+    engine = None
+
+
+class _Manager:
+    """Only what the unload route touches; ``unloaded`` is what the locked unload answers."""
+
+    def __init__(self, unloaded):
+        self.unloaded, self.asked = unloaded, []
+
+    def resolve_model_id(self, model_id):
+        return {"ALIAS": "real-id"}.get(model_id)
+
+    def get_entry(self, model_id):
+        return _Entry() if model_id == "real-id" else None
+
+    async def unload_model(self, model_id):
+        self.asked.append(model_id)
+        return self.unloaded
+
+
+def test_unload_model_propagates_false():
     mgr = MM.ModelManager.__new__(MM.ModelManager)
     mgr._lock = asyncio.Lock()
 
@@ -48,19 +73,32 @@ def test_unload_model_propagates_false(monkeypatch):
     assert asyncio.run(mgr.unload_model("m")) is True
 
 
-def test_router_unload_409s_on_false():
-    src = inspect.getsource(MODELS.unload_model)
-    assert "_unloaded = await manager.unload_model(_resolved_id)" in src
-    assert "if not _unloaded:" in src
-    assert "status_code=409" in src
-    # resolves aliases without clobbering the inflight key
-    assert "_resolved_id = manager.resolve_model_id(model_id)" in src
+def test_router_unload_409s_when_the_manager_refuses_and_200s_when_it_unloaded(monkeypatch):
+    refusing = _Manager(unloaded=False)
+    r = _app(monkeypatch, refusing).post("/v1/models/unload/real-id")
+    assert r.status_code == 409 and "was not unloaded" in r.text
+    ok = _Manager(unloaded=True)
+    r = _app(monkeypatch, ok).post("/v1/models/unload/real-id")
+    assert r.status_code == 200 and r.json()["status"] == "unloaded" and r.json()["model"] == "real-id"
 
 
-def test_registry_stats_gated_on_auth():
-    src = (
-        inspect.getsource(MODELS.list_models)
-        if hasattr(MODELS, "list_models")
-        else inspect.getsource(MODELS)
-    )
-    assert "and _authenticated" in src or "if _authenticated:" in src
+def test_router_unload_resolves_aliases_and_keeps_the_raw_id_in_the_reply(monkeypatch):
+    mgr = _Manager(unloaded=True)
+    r = _app(monkeypatch, mgr).post("/v1/models/unload/ALIAS")
+    assert r.status_code == 200 and mgr.asked == ["real-id"] and r.json()["model"] == "ALIAS"
+    assert _app(monkeypatch, _Manager(True)).post("/v1/models/unload/nope").status_code == 404
+
+
+def test_registry_stats_are_not_public(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from yunshu_gateway.main import create_app
+
+    mgr = MM.ModelManager(max_memory_bytes=None)
+    monkeypatch.setattr(MODELS, "get_model_manager", lambda: mgr)
+    monkeypatch.setenv("YUNSHU_AUTH_TOKEN", "owner-secret")
+    client = TestClient(create_app())
+    anonymous = client.get("/v1/models")
+    assert anonymous.status_code == 200 and "registry" not in anonymous.json()
+    owner = client.get("/v1/models", headers={"Authorization": "Bearer owner-secret"})
+    assert owner.status_code == 200 and "registry" in owner.json()

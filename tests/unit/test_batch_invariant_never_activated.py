@@ -15,6 +15,25 @@ def test_no_production_code_activates_the_invariant_routes():
     assert hits == [], hits
 
 
-def test_a_family_load_turns_them_off():
-    src = (ROOT / "yunshu_engine" / "serving_kernels.py").read_text()
-    assert "set_active(False)" in src
+def test_a_verify_stack_load_turns_them_off():
+    """Static, on the syntax tree, because the load itself needs a real family: ``set_active(False)`` is a call statement of
+    ``_route_verify_stack`` that runs on EVERY path through it (a top-level statement of the function, not under an ``if`` / ``try``,
+    not in a comment, a string or another function), and ``install`` dispatches to that route for a drafter or spec family."""
+    import ast
+
+    tree = ast.parse((ROOT / "yunshu_engine" / "serving_kernels.py").read_text())
+    fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_route_verify_stack")
+    off = [
+        n
+        for n in fn.body
+        if isinstance(n, ast.Expr)
+        and isinstance(n.value, ast.Call)
+        and getattr(n.value.func, "id", None) == "set_active"
+        and [getattr(a, "value", None) for a in n.value.args] == [False]
+    ]
+    assert len(off) == 1
+    from yunshu_engine import serving_kernels as sk
+
+    assert sk.ROUTES[sk.ServingPlan.VERIFY_STACK] is sk._route_verify_stack
+    assert sk.serving_plan(False, True, False) is sk.ServingPlan.VERIFY_STACK
+    assert sk.serving_plan(False, False, True) is sk.ServingPlan.VERIFY_STACK

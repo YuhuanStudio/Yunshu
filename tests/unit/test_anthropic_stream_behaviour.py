@@ -29,6 +29,11 @@ def _events(chunks):
     return out
 
 
+@pytest.fixture(autouse=True)
+def _no_metrics(monkeypatch):
+    monkeypatch.setattr(anthropic, "_record_metrics", lambda *a, **k: None)  # a bare assignment leaked to later tests (11-24 metrics flake)
+
+
 def _run(outputs, *, tools=True, streamer=None, monkeypatch=None):
     class Engine:
         _tokenizer = None
@@ -38,7 +43,6 @@ def _run(outputs, *, tools=True, streamer=None, monkeypatch=None):
             for kw in outputs:
                 yield RequestOutput(request_id="t", prompt_tokens=3, **kw)
 
-    anthropic._record_metrics = lambda *a, **k: None
     if streamer is not None:
         monkeypatch.setattr(anthropic, "ToolCallStreamer", streamer)
     req = anthropic.AnthropicMessagesRequest(

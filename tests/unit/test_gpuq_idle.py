@@ -57,7 +57,8 @@ def test_job_json_reads_per_poll_are_bounded(gpuq, monkeypatch):
     monkeypatch.setattr(gpuq, "_read", lambda p: reads.append(p) or real(p))
     for _ in range(10):  # ten polls with nothing changed: no job file is parsed again
         rows = gpuq._jobs()
-    assert reads == [] or all("priority_caps" in str(p) for p in reads)
+    assert [p for p in reads if "priority_caps" not in str(p)] == []  # no job file is parsed again
+    assert len(reads) <= 10  # and the caps file at most once per poll, not once per job
     assert len(rows) == 301
 
 

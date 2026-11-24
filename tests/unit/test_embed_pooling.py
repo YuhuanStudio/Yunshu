@@ -11,7 +11,6 @@ its local snapshot (hf_repo_to_path) before the join, mirroring the engine's own
 
 from __future__ import annotations
 
-import inspect
 import json
 import os
 import tempfile
@@ -61,9 +60,16 @@ def test_plain_model_dir_without_pooling_config_is_mean():
     assert _engine_with_model(d)._resolve_embedding_pooling() == "MEAN"
 
 
-def test_source_resolves_repo_id_before_lookup():
-    src = inspect.getsource(TextEmbedder._resolve_embedding_pooling)
-    code = "\n".join(ln.split("#", 1)[0] for ln in src.splitlines())
-    # the raw-name join is now preceded by a repo-id → local-path resolution
-    assert "hf_repo_to_path" in code
-    assert "_os.path.isdir(cand)" in code
+def test_repo_id_resolves_to_its_local_snapshot_before_the_pooling_lookup(monkeypatch):
+    """A repo id (not a directory) is resolved with hf_repo_to_path and the CLS flag is read from THAT snapshot: before the fix every
+    repo-id-served CLS model came back MEAN."""
+    import mlx_lm.utils as mlx_utils
+
+    snapshot = _pooling_dir("pooling_mode_cls_token")
+    asked = []
+    monkeypatch.setattr(mlx_utils, "hf_repo_to_path", lambda repo: asked.append(repo) or snapshot)
+    assert _engine_with_model("BAAI/bge-base-en-v1.5")._resolve_embedding_pooling() == "CLS"
+    assert asked == ["BAAI/bge-base-en-v1.5"]
+    asked.clear()
+    assert _engine_with_model(snapshot)._resolve_embedding_pooling() == "CLS"  # a real directory is used as is
+    assert asked == []
