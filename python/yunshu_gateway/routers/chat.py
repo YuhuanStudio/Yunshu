@@ -1840,7 +1840,7 @@ async def _handle_vlm_chat(
     # resolved (won't false-reject) — only catches egregiously over-window prompts.
     _vlm_est = 0  # the guard's prompt-token estimate, reused below
     try:
-        from yunshu_control.token_counter import (
+        from yunshu_engine.tokens import (
             IMAGE_TOKEN_ESTIMATE,
             count_message_tokens,
         )

@@ -46,7 +46,6 @@ FAMILY_OWNED: dict[str, str] = {
     "yunshu_gateway/server_tools/research/rank.py": "family names are registry data / spec names; the branches moved to arch Traits (S2)",
     "yunshu_engine/engine_load.py": "the quantization_config method name 'bitnet' in the unsupported-quantization check: a quant method, not a model branch",
     "yunshu_engine/settings.py": "setting names YUNSHU_GEMMA4_ASSISTANT / YUNSHU_QWEN4_*: the settings registry names its flags",
-    "yunshu_engine/model_optimizations.py": "the Hugging Face rope_type name 'llama3' and its config keys on RopeScalingConfig: spec names, not family branches",
 }
 STEMS = re.compile(
     r"(?<![a-z0-9])(is_flash_next|is_qwen4|qwen4|qwen35|qwen3_5|flashnext|flash_next|gemma|deepseek|llama|mistral|glm)",
@@ -198,7 +197,6 @@ MOVED_FROM_ALLOW = (
     "yunshu_engine/decision_engine.py",
     "yunshu_engine/tool_format.py",
     "yunshu_gateway/server_tools/research/rank.py",
-    "yunshu_engine/model_optimizations.py",
     "yunshu_engine/settings.py",
     "yunshu_engine/engine_load.py",
 )

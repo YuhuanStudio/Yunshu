@@ -9,7 +9,6 @@ cost is the patch grid the processor produces: for Qwen-VL style models
 (``image_seq_length`` / ``mm_tokens_per_image``) charge exactly that.
 
 ``make_media_token_counter(processor, config)`` returns ``block -> tokens`` for
-``ContextWindowManager(media_token_counter=...)`` and
 ``count_message_tokens(media_counter=...)``. Unknown dimensions fall back to the
 legacy flat estimate. ``estimate_template_overhead`` measures the chat template's own
 framing so the budget can be checked against it.

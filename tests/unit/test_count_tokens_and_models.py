@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import inspect
 
-from yunshu_control.token_counter import IMAGE_TOKEN_ESTIMATE
+from yunshu_engine.tokens import IMAGE_TOKEN_ESTIMATE
 from yunshu_gateway.routers import (
     anthropic as A,  # noqa: N812  # intentional short module alias
 )

@@ -1661,21 +1661,6 @@
     },
     {
       "kind": "inspired",
-      "path": "python/yunshu_kv/block.py",
-      "repo": "https://github.com/vllm-project/vllm",
-      "clone": "reference/vllm",
-      "upstream_paths": [
-        "vllm/v1/core/block_pool.py"
-      ],
-      "commit": "924707f1",
-      "license": "Apache-2.0",
-      "why": "block pool adapted for UMA",
-      "reviewed_commit": "18c19eaf239f09bc2543637c73f3b2d05f9bf5c5",
-      "reviewed_date": "2026-10-09",
-      "review_reason": "Reviewed upstream subjects: [Bugfix][Prefix caching] Fix inconsistent hybrid Mamba prefix cache boundaries (#60533). Candidate logged for the backlog: d8fa463e hybrid Mamba prefix-cache boundary fix, compare with the local exact hybrid checkpoint boundaries. Other commits are server-scale frontend work."
-    },
-    {
-      "kind": "inspired",
       "path": "python/yunshu_engine/tool_call_grammar.py",
       "repo": "https://github.com/guidance-ai/llguidance",
       "clone": "reference/llguidance",
@@ -1757,18 +1742,6 @@
     },
     {
       "kind": "inspired",
-      "path": "python/yunshu_kv/mlx_cache.py",
-      "repo": "https://github.com/jundot/omlx",
-      "clone": "reference/omlx",
-      "upstream_paths": [
-        "omlx/cache/type_handlers.py"
-      ],
-      "commit": "deb9f00a",
-      "license": "Apache-2.0",
-      "why": "per cache-type slicing and assembly of MLX caches"
-    },
-    {
-      "kind": "inspired",
       "path": "python/yunshu_engine/spec_schedule.py",
       "repo": "https://github.com/Blaizzy/mlx-vlm",
       "clone": "reference/mlx-vlm",
@@ -1781,7 +1754,7 @@
     },
     {
       "kind": "inspired",
-      "path": "python/yunshu_engine/model_optimizations.py",
+      "path": "python/yunshu_engine/warm_prompts.py",
       "repo": "https://github.com/waybarrios/vllm-mlx",
       "clone": "reference/vllm-mlx",
       "upstream_paths": [
@@ -2213,21 +2186,6 @@
       "reviewed_commit": "68c8c09f6f6a54fe36181f9aabba9525797d1b58",
       "reviewed_date": "2026-10-04",
       "review_reason": "Keep lossy sparse prefill opt-in and local recovery policy; upstream draft attention positions and scheduler cleanup are separate correctness candidates, not justification to enable this by default."
-    },
-    {
-      "kind": "inspired",
-      "path": "python/yunshu_engine/kv_optimizations.py",
-      "repo": "https://github.com/sgl-project/sglang",
-      "clone": "reference/sglang",
-      "upstream_paths": [
-        "python/sglang/srt/mem_cache/radix_cache.py"
-      ],
-      "commit": "a0ba1968",
-      "license": "Apache-2.0",
-      "why": "radix-tree prefix matching",
-      "reviewed_commit": "97d3150a6a3c412f9445d33c7a91238e590f8b10",
-      "reviewed_date": "2026-10-15",
-      "review_reason": "sync016 source diff review: KEEP: LoRA KV event names and signed-int64 priority clamp concern SGLang radix event transport; no LoRA event/torch-int64 priority representation in this local cache."
     },
     {
       "kind": "inspired",

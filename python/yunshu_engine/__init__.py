@@ -33,9 +33,6 @@ def __getattr__(name):
         # Scheduler Mixins
         # Forward Batch (3-level batch)
         # Request Lifecycle (state machine + adaptive concurrency)
-        # Model Preprocessors
-        "PreprocessorRegistry": ".model_preprocessor",
-        "PreprocessedInput": ".model_preprocessor",
         # KV Lifecycle (unified tier management)
         # Inference Budget (token/time/cost enforcement)
     }

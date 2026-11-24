@@ -15,7 +15,7 @@ def _count(name):
 
 
 def test_empty_prompt_refusal_is_counted():
-    from yunshu_engine.context_window import EmptyPromptError, require_non_empty_prompt
+    from yunshu_engine.context_budget import EmptyPromptError, require_non_empty_prompt
 
     engagement.reset()
     require_non_empty_prompt([1])

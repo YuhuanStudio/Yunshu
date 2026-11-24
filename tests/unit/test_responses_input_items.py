@@ -31,7 +31,7 @@ def _call(rid="resp-1", actor="", **kw):
 
 @pytest.fixture(autouse=True)
 def _stub(monkeypatch):
-    import yunshu_control.audit_log as al
+    import yunshu_gateway.audit as al
 
     monkeypatch.setattr(al, "resolve_actor", lambda request: request._actor)
     monkeypatch.setattr(R, "_check_permission", lambda request, perm: None)

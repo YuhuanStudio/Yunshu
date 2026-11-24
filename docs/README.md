@@ -69,10 +69,5 @@ docs/
     reports/omlx_scheduler_gaps.md  ← competitive notes on oMLX
 ```
 
-The old machine-generated reports (REPORT.md, REGRESSION_REPORT.md, COVERAGE_MATRIX.md) and the
-wave-narrative VALIDATION_REPORT were removed in the refocus — they were stale or unreliable. `PERF_TREND.md`
-is the one honest, append-only performance log; regenerate a snapshot with:
-
-```bash
-PYTHONPATH=. uv run python scripts/perf_history.py both
-```
+`PERF_TREND.md` is the one honest, append-only performance log (measurements come from `yunshu-verify ab` and its
+paired-speed cells; append a dated entry by hand).

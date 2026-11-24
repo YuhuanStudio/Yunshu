@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import os
 
-from yunshu_kv.fingerprint import checkpoint_fingerprint
+from yunshu_engine.apc.fingerprint import checkpoint_fingerprint
 
 
 def _ckpt(tmp_path):
@@ -62,7 +62,7 @@ def test_adapter_extra_and_format_version(tmp_path, monkeypatch):
     assert checkpoint_fingerprint(d, extra={"a": 1, "b": 2}) == checkpoint_fingerprint(
         d, extra={"b": 2, "a": 1}
     )
-    import yunshu_kv.fingerprint as fp
+    import yunshu_engine.apc.fingerprint as fp
 
     monkeypatch.setattr(fp, "FORMAT_VERSION", fp.FORMAT_VERSION + 1)
     assert checkpoint_fingerprint(d) != base  # a layout change invalidates everything

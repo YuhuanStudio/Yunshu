@@ -207,7 +207,7 @@ def test_overflow_is_demoted_and_restored_exactly(tmp_path, enc):
 
 
 def test_budget_hands_overflow_to_the_mover_instead_of_deleting(tmp_path):
-    from yunshu_kv.disk_budget import DiskBudget
+    from yunshu_engine.apc.disk_budget import DiskBudget
 
     s = _store(tmp_path, soft_mb=1.0, lower=[(1e9, "raw")])
     budget = DiskBudget(

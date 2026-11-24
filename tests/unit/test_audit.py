@@ -1,4 +1,4 @@
-"""unit coverage for yunshu_control.audit_log.resolve_actor.
+"""unit coverage for yunshu_gateway.audit.resolve_actor.
 
 Single-consumer model: the multi-tenant RBAC actor resolution is gone, so
 resolve_actor always returns the constant single-owner identity.
@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 from types import SimpleNamespace
 
-from yunshu_control.audit_log import (
+from yunshu_gateway.audit import (
     _sanitize,
     log_operation,
     resolve_actor,

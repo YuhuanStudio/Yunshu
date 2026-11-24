@@ -26,9 +26,8 @@ Describe only what the code verifiably does.
 
 ## Layout & commands
 
-Flat layout: `python/{yunshu_gateway,yunshu_engine,yunshu_kv,yunshu_cli,yunshu_console,yunshu_client}/`, `frontend/`,
-`tests/`, `scripts/`, `docs/`. (`yunshu_control` stays only for `audit_log` and `token_counter`; the mesh/API/multi-tenant
-packages are gone. `yunshu_console` is the light console process and never imports MLX; `yunshu_client` is the small
+Flat layout: `python/{yunshu_gateway,yunshu_engine,yunshu_cli,yunshu_console,yunshu_client}/`, `frontend/`,
+`tests/`, `scripts/`, `docs/`. (the mesh/API/multi-tenant packages are gone; `audit` lives in `yunshu_gateway`, token counting in `yunshu_engine.tokens`. `yunshu_console` is the light console process and never imports MLX; `yunshu_client` is the small
 WebSocket client.)
 
 Settings: every `YUNSHU_*` setting goes through `python/yunshu_engine/settings.py` — never read one with

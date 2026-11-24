@@ -442,7 +442,7 @@ legacy = "verify.verify_json_mode"
 cells = ["json_mode_object"]
 note = "json_object yields one JSON object with no prose; a plain request is unaffected"
 
-# ── bench/ and realmodel/ and the regression.py entries that run them (migration of the 2026-11-16 batch) ──
+# ── bench/ and realmodel/ and the entries that run them (migration of the 2026-11-16 batch) ──
 
 [[map]]
 legacy = "realmodel.test_real_model"
@@ -490,7 +490,7 @@ legacy = "realmodel.verify_ane_embeddings"
 reason = "KEEP pending the P-058 ANE flag decision (not in the approved DROP list): needs the ANE engagement counter and the HF mean-pooled reference"
 
 [[keep]]
-legacy = "regression.validate_gemma4_spec_decode"
+legacy = "validate.validate_gemma4_spec_decode"
 reason = "cell `gemma4_spec_identity`: restart_case, drafter on then off, same output; engagement log line (needs: Gemma-4 + assistant drafter on M5; trait gemma4_assistant)"
 
 [[map]]

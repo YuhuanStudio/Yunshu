@@ -11,8 +11,8 @@ logger = logging.getLogger(__name__)
 
 from pydantic import BaseModel, model_validator
 
-from yunshu_control.audit_log import log_operation, resolve_actor
 from yunshu_engine import settings
+from yunshu_gateway.audit import log_operation, resolve_actor
 
 from ..auth_guard import check_permission as _check_permission
 from ..engine import get_engine, get_model_manager

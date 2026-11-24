@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import contextlib
 import json
-import math
 
 import pytest
 
@@ -88,52 +87,6 @@ def test_tool_call_multiple_calls_in_one_reply():
         '<tool_call>{"name":"b","arguments":{"x":1}}</tool_call>'
     )
     assert len(calls) == 2 and {_name_args(c)[0] for c in calls} == {"a", "b"}
-
-
-# ── verify_kv_quant ──
-
-
-def _kv(L=2, H=4, S=8, D=16):
-    return [
-        [
-            [
-                [math.sin(0.1 * (l + h + s + d)) * 2.0 for d in range(D)]
-                for s in range(S)
-            ]
-            for h in range(H)
-        ]
-        for l in range(L)
-    ]
-
-
-def _flat(x):
-    if isinstance(x, list):
-        return [v for e in x for v in _flat(e)]
-    return [x]
-
-
-def _round_trip(bits: int):
-    from yunshu_engine.kv_quantization import KVQuantConfig, KVQuantizer
-
-    kv = _kv()
-    q = KVQuantizer(KVQuantConfig(bits=bits, group_size=64))
-    packed, meta = q.quantize(kv)
-    deq = q.dequantize(packed, meta)
-    o, d = _flat(kv), _flat(deq)
-    rel = sum(abs(a - b) for a, b in zip(o, d, strict=False)) / (
-        sum(abs(a) for a in o) or 1.0
-    )
-    return rel, meta, len(packed)
-
-
-def test_kv_quant_round_trip_is_bounded_monotonic_and_shape_preserving():
-    r4, m4, n4 = _round_trip(4)
-    r8, m8, n8 = _round_trip(8)
-    assert r4 < 0.15, "4-bit round trip bounded"
-    assert r8 < 0.05, "8-bit round trip tighter"
-    assert r8 < r4, "8-bit more accurate than 4-bit"
-    assert m4.get("shape") == [2, 4, 8, 16] and m8.get("shape") == [2, 4, 8, 16]
-    assert n4 < n8, "4-bit packs smaller than 8-bit"
 
 
 # ── verify_image_lora_remap ──

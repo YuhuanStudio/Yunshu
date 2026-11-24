@@ -6,13 +6,12 @@ import base64
 import io
 from types import SimpleNamespace
 
-from yunshu_control.token_counter import count_message_tokens
-from yunshu_engine.context_window import ContextWindowManager
 from yunshu_engine.media_tokens import (
     check_template_overhead,
     estimate_template_overhead,
     make_media_token_counter,
 )
+from yunshu_engine.tokens import count_message_tokens
 
 
 def _qwen(patch=14, merge=2, temporal=2, min_px=56 * 56, max_px=14 * 14 * 4 * 1280):
@@ -77,22 +76,6 @@ def test_fixed_sequence_models_use_it():
 def test_unknown_geometry_falls_back_to_legacy_estimate():
     c = make_media_token_counter(None, {})
     assert c({"type": "image_url", "image_url": {"url": "http://x/y.png"}}) == 576
-
-
-def test_context_window_uses_processor_cost():
-    proc, cfg = _qwen()
-    msgs = [
-        {
-            "role": "user",
-            "content": [{"type": "image_url", "width": 224, "height": 224}],
-        }
-    ]
-    flat = ContextWindowManager(token_counter=lambda t: 0)._count_messages_tokens(msgs)
-    real = ContextWindowManager.for_processor(
-        proc, cfg, token_counter=lambda t: 0
-    )._count_messages_tokens(msgs)
-    assert flat == 576 + 4
-    assert real == 66 + 4
 
 
 def test_count_message_tokens_media_counter():

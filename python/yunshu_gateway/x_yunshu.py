@@ -196,8 +196,8 @@ class RequestInfo:
     deadline_exceeded: bool = False
     # False when the client sent ``X-Yunshu-Cache-Store: off``: lookups still run, nothing is stored.
     cache_store: bool = True
-    # What the context-window manager removed from the prompt (set by the engine through
-    # ``ContextWindowManager.publish``); None when nothing was.
+    # What a context policy removed from the prompt (set through ``context_budget.publish_report``);
+    # None when nothing was.
     context_policy: dict | None = None
     # Generations in flight (this one included) when it was admitted; serve log only.
     scheduling_priority: int = 0

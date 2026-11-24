@@ -147,7 +147,7 @@ def _resolve_owner(request) -> str:
     so stored responses can be ownership-gated on retrieval/cancel.
     """
     try:
-        from yunshu_control.audit_log import resolve_actor
+        from yunshu_gateway.audit import resolve_actor
 
         return resolve_actor(request) or ""
     except Exception:
@@ -2022,7 +2022,7 @@ async def create_response(req: ResponsesRequest, request: Request):
                 )
                 if len(messages) < len(_before):
                     # never silent: what was dropped goes to x_yunshu.context_policy
-                    from yunshu_engine.context_window import (
+                    from yunshu_engine.context_budget import (
                         publish_report,
                         removal_report,
                     )
@@ -3813,8 +3813,8 @@ def _count_prompt_tokens(
     """Tokens of the prompt the chat template renders for ``messages`` (+ native ``tools``), the way
     the engines render it: template, generation prompt, no double BOS; images at the engine's
     conservative per-image estimate."""
-    from yunshu_control.token_counter import IMAGE_TOKEN_ESTIMATE
     from yunshu_engine.special_tokens import neutralize_special_text
+    from yunshu_engine.tokens import IMAGE_TOKEN_ESTIMATE
 
     kw = {"tools": tools} if tools else {}
     kw.update(template_kwargs or {})

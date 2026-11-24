@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import ast
 import json
-import re
 from typing import Any, cast
 
 from .. import REPO_ROOT
@@ -96,16 +95,8 @@ def extract() -> list[Item]:
         )
     for f in sorted((REPO_ROOT / "scripts/verify").glob("verify_*.py")):
         items.append(_it(f"verify.{f.stem}", f"scripts/verify/{f.name}"))
-    reg = read("scripts/regression.py")
-    for script in sorted(set(re.findall(r'\[PY, "(scripts/[^"]+\.py)"', reg))):
-        if "/verify/verify_" not in script:
-            items.append(
-                _it(
-                    f"regression.{script.rsplit('/', 1)[-1][:-3]}",
-                    "scripts/regression.py",
-                    script,
-                )
-            )
+    for f in sorted((REPO_ROOT / "scripts/validate").glob("validate_*.py")):
+        items.append(_it(f"validate.{f.stem}", f"scripts/validate/{f.name}"))
     gate = parse("scripts/release/gate_checks.py")
     for n in gate.body:
         if isinstance(n, ast.FunctionDef) and [a.arg for a in n.args.args] == [

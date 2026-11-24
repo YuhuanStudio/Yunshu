@@ -13,9 +13,7 @@ Yunshu 是針對 Apple Silicon 的單節點推論引擎。單一行程同時執�
 |---|---|
 | `yunshu_gateway` | FastAPI 應用程式。`routers/` 實作 OpenAI、Anthropic、Ollama、MCP、Realtime 與 Tavily 相容介面；`schemas/` 放共用的請求正規化；`server_tools/` 執行伺服器端的網路搜尋、擷取與 MCP connector；`middleware/` 有驗證、指標、請求日誌、速率限制、斷線處理與 `x_yunshu` 擴充 |
 | `yunshu_engine` | 所有實際執行模型的部分：模態分派（LLM、VLM、OCR、ASR、TTS、圖像、embeddings）、服務路徑、取樣與限制、推測解碼、前綴快取、Metal kernel（`kernels/`）以及設定註冊表（`settings.py`） |
-| `yunshu_kv` | KV 快取的建構元件：block pool 與雜湊、序列化、壓縮、SSD 儲存與 warm 層。引擎的前綴快取就是由這些元件組成 |
 | `yunshu_cli` | `yunshu` 指令：`serve`、`chat`、`launch`、`service`、`config`、`doctor`、`cache` 等 |
-| `yunshu_control` | 少量共用輔助：稽核日誌與 token 計數 |
 
 ## 從請求到 token
 

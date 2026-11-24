@@ -1188,7 +1188,7 @@
       }
     },
     "empty_prompt_refusal": {
-      "module": "python/yunshu_engine/context_window.py",
+      "module": "python/yunshu_engine/context_budget.py",
       "what": "A prompt that renders to zero tokens is refused (EmptyPromptError, HTTP 400 empty_prompt) before any generation state",
       "cells": {
         "batch": {
@@ -1989,7 +1989,6 @@
   ],
   "orphans": {
     "python/yunshu_engine/arch/qwen35/dflash_draft.py": "Quantized DFlash context-KV fusion and the trained-selector greedy readout; unit tested, never installed (quantize_drafter does not call it). Wire or delete after an A/B; only scripts/research/{bench_dflash_precision,profile_dflash_draft}.py and its unit test use it, so it stays until that A/B is recorded.",
-    "python/yunshu_engine/kv_optimizations.py": "unwired: to be re-homed on the round driver (T5 KV quantization rows; plan step T5). Restored from history at T0 correction; no driver caller yet.",
     "python/yunshu_engine/spec_prefill.py": "unwired: to be re-homed on the round driver; NOT in the text-engine plan, needs an owner and a decision (plan T4 is the closest step). Restored from history at T0 correction."
   },
   "modules_other": {
@@ -2051,7 +2050,6 @@
     "python/yunshu_engine/cache_observation.py": "cache observation",
     "python/yunshu_engine/constrained_spec.py": "guided_spec",
     "python/yunshu_engine/keyed_sampling.py": "sampled_spec",
-    "python/yunshu_engine/kv_quantization.py": "kv_precision (text)",
     "python/yunshu_engine/grammar_constraint.py": "constrained decoding (shared)",
     "python/yunshu_engine/grammar_compile.py": "constrained decoding (shared)",
     "python/yunshu_engine/tool_call_grammar.py": "guided_spec (tool-call guide)",
@@ -4395,7 +4393,7 @@
             "Engine(self.model_path)"
           ],
           [
-            "python/yunshu_engine/context_window.py",
+            "python/yunshu_engine/context_budget.py",
             "engagement.count(\"empty_prompt_refusal\")"
           ]
         ],

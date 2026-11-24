@@ -118,7 +118,7 @@ def scan(
     if not root.is_dir():
         return rep
     valid: list[tuple[float, int, Path]] = []
-    from . import disk_budget
+    from yunshu_engine.apc import disk_budget
 
     entries = disk_budget.scan_root(root)
     for e in entries:

@@ -51,9 +51,7 @@ Yunshu is a flat monorepo (no `yunshu/` subdir):
 | Package | Directory | Responsibility |
 |---------|-----------|----------------|
 | Gateway | `python/yunshu_gateway/` | FastAPI HTTP server, OpenAI/Anthropic/MCP/Realtime routers |
-| Control | `python/yunshu_control/` | Audit log and token counting |
 | Engine | `python/yunshu_engine/` | Inference engine (text + vision + audio + image) |
-| KV | `python/yunshu_kv/` | KV prefix cache |
 | CLI | `python/yunshu_cli/` | `yunshu serve / chat / model / ...` |
 | Console server | `python/yunshu_console/` | The console process: serves the web console and docs, proxies to the engine, records history; never imports MLX |
 | Client | `python/yunshu_client/` | Minimal Python client for the text WebSocket (`/v1/stream`) |

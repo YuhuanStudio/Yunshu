@@ -16,8 +16,8 @@ from typing import Any, cast
 
 from fastapi import APIRouter, HTTPException, Request
 
-from yunshu_control.audit_log import log_operation, resolve_actor
 from yunshu_engine.arch import registry
+from yunshu_gateway.audit import log_operation, resolve_actor
 
 from ..auth_guard import check_permission as _check_permission
 from ..engine import get_model_manager

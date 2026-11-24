@@ -453,8 +453,6 @@ _YUNSHU_LOGGERS = (
     "yunshu",
     "yunshu_gateway",
     "yunshu_engine",
-    "yunshu_kv",
-    "yunshu_control",
     "yunshu_cli",
 )
 
@@ -630,7 +628,7 @@ def create_app() -> FastAPI:
             headers=getattr(exc, "headers", None),
         )
 
-    from yunshu_engine.context_window import ContextBudgetError
+    from yunshu_engine.context_budget import ContextBudgetError
 
     @app.exception_handler(ContextBudgetError)
     async def context_budget_handler(request: Request, exc: ContextBudgetError):
@@ -651,7 +649,7 @@ def create_app() -> FastAPI:
             }
         return JSONResponse(status_code=400, content=content)
 
-    from yunshu_engine.context_window import EmptyPromptError
+    from yunshu_engine.context_budget import EmptyPromptError
 
     @app.exception_handler(EmptyPromptError)
     async def empty_prompt_handler(request: Request, exc: EmptyPromptError):
@@ -682,8 +680,8 @@ def create_app() -> FastAPI:
         """
         import traceback
 
+        from yunshu_engine.apc.disk_budget import is_enospc
         from yunshu_engine.exceptions import is_resource_count_failure
-        from yunshu_kv.disk_budget import is_enospc
 
         if is_resource_count_failure(exc):
             # the Metal live-buffer maximum is held for the life of the process: say so
@@ -813,7 +811,7 @@ def create_app() -> FastAPI:
 
     # Response cache middleware: caches non-streaming responses when enabled
     if settings.get_bool("YUNSHU_RESPONSE_CACHE"):
-        from .middleware.gateway_optimizer import ResponseCacheMiddleware
+        from .middleware.response_cache import ResponseCacheMiddleware
 
         app.add_middleware(ResponseCacheMiddleware)
         logger.info("ResponseCache middleware registered (YUNSHU_RESPONSE_CACHE=1)")
@@ -1104,22 +1102,14 @@ def create_app() -> FastAPI:
 
     app.add_middleware(HostGuardMiddleware)
 
-    # ── Gateway optimizer wiring ──
-    from yunshu_engine.gateway_optimizer import (
-        get_request_coalescer,
-        get_response_cache,
-        get_streaming_buffer,
-    )
-
-    app.state.request_coalescer = get_request_coalescer()
-    app.state.streaming_buffer = get_streaming_buffer()
-
     # Auth: AuthMiddleware validates the static bearer token (YUNSHU_AUTH_TOKEN)
     # or a managed API key; the caller is the owner or ``key:<id>`` (see
     # middleware/auth.py). There is no tenant or RBAC layer.
 
     # Response cache: opt-in via YUNSHU_RESPONSE_CACHE=1
     if settings.get_bool("YUNSHU_RESPONSE_CACHE"):
+        from .response_cache import get_response_cache
+
         app.state.response_cache = get_response_cache()
         logger.info("ResponseCache enabled (YUNSHU_RESPONSE_CACHE=1)")
 

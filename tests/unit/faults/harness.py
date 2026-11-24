@@ -128,11 +128,22 @@ class FakeEngine(Engine):
         self.cancel_events.append(cancel)
         self.inflight += 1
         if self.truncate is not None:
-            from yunshu_engine.context_window import ContextWindowManager
+            from yunshu_engine.context_budget import publish_report, removal_report
 
             msgs, budget = self.truncate
-            mgr = ContextWindowManager(token_counter=lambda t: len(t.split()))
-            mgr.compute_truncation(msgs, budget, "truncate_oldest").publish()
+
+            def words(ms):
+                return sum(len(str(m.get("content", "")).split()) for m in ms)
+
+            kept = list(msgs)
+            while words(kept) > budget and len(kept) > 2:
+                del kept[1]  # the oldest turn after the system prompt
+            if len(kept) < len(msgs):
+                publish_report(
+                    removal_report(
+                        "truncate_oldest", msgs, kept, words(msgs), words(kept), budget
+                    )
+                )
         t0 = time.monotonic()
         n = 0
         reason = "stop"

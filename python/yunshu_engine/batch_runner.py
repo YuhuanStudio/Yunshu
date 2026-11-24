@@ -691,7 +691,7 @@ class BatchRunner:
         ids = input_ids.tolist() if hasattr(input_ids, "tolist") else list(input_ids)
         if not ids:
             # a zero-token prompt cannot be prefilled: refuse before anything is queued.
-            from .context_window import require_non_empty_prompt
+            from .context_budget import require_non_empty_prompt
 
             require_non_empty_prompt(ids)
         from .request_tracker import current_request_id

@@ -132,7 +132,7 @@ def namespace_orphaned(ns_dir: Path) -> str | None:
     if not local.exists():
         return "checkpoint gone"
     if sig:
-        from .fingerprint import checkpoint_fingerprint
+        from yunshu_engine.apc.fingerprint import checkpoint_fingerprint
 
         try:
             if checkpoint_fingerprint(str(path), digest_size=8) != sig:

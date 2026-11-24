@@ -26,8 +26,8 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from yunshu_control.audit_log import log_operation, resolve_actor
 from yunshu_engine import paths
+from yunshu_gateway.audit import log_operation, resolve_actor
 
 from .. import downloads as dl
 from ..auth_guard import check_permission as _check_permission

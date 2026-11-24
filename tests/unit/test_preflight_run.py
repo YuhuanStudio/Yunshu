@@ -34,7 +34,7 @@ def _git(cwd: Path, *args: str) -> str:
 
 def _repo(tmp_path: Path) -> tuple[Path, str, str]:
     root = tmp_path / "repo"
-    for pkg in ("yunshu_engine", "yunshu_gateway", "yunshu_kv"):
+    for pkg in ("yunshu_engine", "yunshu_gateway"):
         d = root / "python" / pkg
         d.mkdir(parents=True)
         (d / "__init__.py").write_text("")

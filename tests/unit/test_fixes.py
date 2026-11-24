@@ -6,26 +6,8 @@ model optimization, KV lifecycle admit/release, MemoryAwareScheduler model confi
 TieredKV _extract_kv_for_block, Anthropic cache_creation_input_tokens
 """
 
-from unittest.mock import MagicMock
 
 import pytest
-
-# ── ──────────────────────────────────────────────────────────────
-
-
-class TestWave44KVAnyImport:
-    """5. Any import in kv/manager.py and kv/block.py doesn't cause NameError."""
-
-    def test_manager_imports_ok(self):
-        import yunshu_kv.manager as m
-
-        assert m is not None
-
-    def test_block_imports_ok(self):
-        import yunshu_kv.block as b
-
-        assert hasattr(b, "KVBlock")
-
 
 # ── ──────────────────────────────────────────────────────────────
 
@@ -139,51 +121,6 @@ class TestWave45ModelsCreatedTimestamp:
 
 
 # ── ──────────────────────────────────────────────────────────────
-
-
-class TestWave46ModelOptimizationDetection:
-    """13. Model optimization detection runs on model load."""
-
-    def test_optimizers_have_stats(self):
-        from yunshu_engine.model_optimizations import (
-            AttentionOptimizer,
-            ModelWarmupManager,
-            MoEEfficiencyOptimizer,
-            RoPEScalingOptimizer,
-        )
-
-        for cls in (
-            RoPEScalingOptimizer,
-            AttentionOptimizer,
-            MoEEfficiencyOptimizer,
-            ModelWarmupManager,
-        ):
-            assert callable(cls().get_stats)
-
-
-# ── ──────────────────────────────────────────────────────────────
-
-
-class TestWave47TieredExtractKV:
-    """16. KV tiered _extract_kv_for_block uses _key_cache/_value_cache."""
-
-    def test_source_references_key_value_cache(self):
-        import inspect
-
-        from yunshu_kv.tiered import TieredKVCacheManager
-
-        src = inspect.getsource(TieredKVCacheManager._extract_kv_for_block)
-        assert "_key_cache" in src and "_value_cache" in src
-
-    def test_returns_none_without_hot_cache(self):
-        from yunshu_kv.block import KVBlock
-        from yunshu_kv.tiered import TieredKVCacheManager
-
-        hot = MagicMock()
-        hot._key_cache = None
-        hot._value_cache = None
-        mgr = TieredKVCacheManager(hot_manager=hot)
-        assert mgr._extract_kv_for_block(KVBlock(block_id=0)) is None
 
 
 class TestWave47AnthropicCacheCreation:

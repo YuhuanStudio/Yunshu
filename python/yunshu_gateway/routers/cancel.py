@@ -15,7 +15,7 @@ from pydantic import BaseModel
 
 router = APIRouter(tags=["cancel"])
 
-from yunshu_control.audit_log import log_operation, resolve_actor
+from yunshu_gateway.audit import log_operation, resolve_actor
 
 
 class CancelRequest(BaseModel):

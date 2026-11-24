@@ -13,9 +13,7 @@ The repository is a flat monorepo. Python packages live under `python/`.
 |---|---|
 | `yunshu_gateway` | FastAPI app. The routers (`routers/`) implement the OpenAI, Anthropic, Ollama, MCP, Realtime and Tavily-compatible surfaces; `schemas/` holds shared request normalization; `server_tools/` runs server-side web search, fetch and the MCP connector; `middleware/` has auth, metrics, request logging, rate limiting, disconnect handling and the `x_yunshu` extensions |
 | `yunshu_engine` | Everything that runs a model: modality dispatch (LLM, VLM, OCR, ASR, TTS, image, embeddings), the serving path, sampling and constraints, speculative decoding, the prefix caches, Metal kernels (`kernels/`) and the settings registry (`settings.py`) |
-| `yunshu_kv` | KV cache building blocks: block pool and hashing, serialization, compression, SSD stores and the warm tier. The engine's prefix caches are built from these parts |
 | `yunshu_cli` | The `yunshu` command: `serve`, `chat`, `launch`, `service`, `config`, `doctor`, `cache` and more |
-| `yunshu_control` | Small shared helpers: the audit log and token counting |
 
 ## From request to tokens
 

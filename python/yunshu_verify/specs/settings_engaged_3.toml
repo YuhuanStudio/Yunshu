@@ -4,7 +4,7 @@
 # prompt is too short to store a prefix checkpoint, and the APC log lines only appear after a store.
 # Items with no cell need another checkpoint (DFlash drafter, Gemma-4, Flash-Next), hardware (ANE), a TLS fixture, or have no log.
 
-# python/yunshu_kv/disk_budget.py:326 logs "APC disk: write skipped, ... GiB reserve" when a write would eat into the reserve.
+# python/yunshu_engine/apc/disk_budget.py:326 logs "APC disk: write skipped, ... GiB reserve" when a write would eat into the reserve.
 # At 99 percent the reserve is larger than the volume's free space, so the first APC checkpoint write is refused.
 [cell.setting_yunshu_cache_reserve_pct]
 covers = ["setting:YUNSHU_CACHE_RESERVE_PCT=*"]

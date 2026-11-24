@@ -9,7 +9,7 @@ import struct
 from typer.testing import CliRunner
 
 from yunshu_cli import cache as cache_cli
-from yunshu_kv import cache_gc
+from yunshu_engine.apc import cache_gc
 
 
 def _st(path, payload=b"x" * 64, meta=None, cut=0, extra=b""):

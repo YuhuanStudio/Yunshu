@@ -13,7 +13,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 
-from yunshu_kv.disk_budget import is_enospc
+from yunshu_engine.apc.disk_budget import is_enospc
 
 from ..auth_guard import check_permission as _check_permission
 from ..files_store import FileStore, FileStoreError, get_store, visible_to

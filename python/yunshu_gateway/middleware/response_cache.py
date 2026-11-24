@@ -1,12 +1,8 @@
 from __future__ import annotations
 
-"""Gateway optimizer middleware — ResponseCache + RequestCoalescer.
+"""Response-cache middleware: caches non-streaming chat/completions responses by content hash.
 
-Wires the gateway optimizer modules into the request lifecycle:
-- ResponseCache: caches non-streaming chat/completions responses
-- StreamingResponseBuffer: ring buffer for streaming responses
-
-Both are opt-in via YUNSHU_RESPONSE_CACHE=1 env var.
+Opt-in via YUNSHU_RESPONSE_CACHE=1; the cache itself is ``yunshu_gateway.response_cache``.
 """
 
 import asyncio

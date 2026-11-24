@@ -4,8 +4,8 @@ import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
-from yunshu_control.audit_log import resolve_actor
 from yunshu_gateway import api_keys
+from yunshu_gateway.audit import resolve_actor
 from yunshu_gateway.middleware.auth import AuthMiddleware
 from yunshu_gateway.routers.responses import _is_admin, _owns_stored
 

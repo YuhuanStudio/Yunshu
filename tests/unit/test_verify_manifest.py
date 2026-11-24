@@ -84,7 +84,7 @@ def test_legacy_items_cover_every_old_tool(items):
     assert {
         "verify",
         "route_checks",
-        "regression",
+        "validate",
         "gate",
         "fullcmp",
         "m3sweep",

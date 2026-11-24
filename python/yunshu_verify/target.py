@@ -135,7 +135,6 @@ TREE_PACKAGES = (
     "yunshu_engine",
     "yunshu_gateway",
     "yunshu_cli",
-    "yunshu_kv",
     "yunshu_verify",
 )
 

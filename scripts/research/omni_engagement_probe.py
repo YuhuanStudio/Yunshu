@@ -53,7 +53,7 @@ def verdicts(
 
 async def run(model_path: str, expect: list[str], idle_s: float) -> dict[str, Any]:
     from yunshu_engine import engagement, idle_memory
-    from yunshu_engine.context_window import EmptyPromptError
+    from yunshu_engine.context_budget import EmptyPromptError
     from yunshu_engine.kernels import sdpa_chunk
     from yunshu_engine.omni_engine import OmniEngine
 

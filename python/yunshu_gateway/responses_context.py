@@ -151,7 +151,7 @@ def _to_messages(items: list[dict], model: str = "local") -> list[dict]:
 
 
 def _count_tokens(messages: list[dict]) -> int:
-    from yunshu_control.token_counter import count_message_tokens
+    from yunshu_engine.tokens import count_message_tokens
 
     from .engine import get_engine
 

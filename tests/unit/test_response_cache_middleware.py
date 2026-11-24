@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 
-from yunshu_gateway.middleware.gateway_optimizer import ResponseCacheMiddleware
+from yunshu_gateway.middleware.response_cache import ResponseCacheMiddleware
 
 
 class FakeCache:

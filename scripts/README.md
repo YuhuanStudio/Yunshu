@@ -1,37 +1,27 @@
 # scripts/ layout
 
-Sub-scripts are grouped by role (reorg). Only the **orchestrators** live at
-the top level; everything they invoke lives in a subfolder.
+`yunshu-verify` (python/yunshu_verify) is the one entry point for verification, A/B and release gates;
+`scripts/dev/` holds the tooling the lead and CI use. Run scripts from the repo root with `PYTHONPATH=.`.
 
 ```
 scripts/
-  regression.py        # ONE entry point — runs every section, writes the unified report
-  perf_history.py      # append-only absolute-KPI snapshots + PERF_TREND (shared lib + CLI)
-  report.py            # unified regression+perf report generator (Markdown + charts)
-  coverage_matrix.py   # living coverage map (auto-derives GATED set from regression.py)
-
-  verify/      # verify_*.py — correctness GATES (must PASS for GO). Real-model + protocol.
-  bench/       # bench_*.py, sweep_*.py
-  realmodel/   # test_*.py — real-model smoke/integration drivers (test_all_modalities, …)
-  validate/    # validate_*.py — CoreML / Gemma 4 model-specific validation
-  tools/       # quality_comparison, extract_mtp_weights, build_coremltools_ane.sh
-  research/    # reference-framework matrix, soaks, kernel probes (results are kept locally)
+  gen_config_docs.py   # regenerates docs/CONFIGURATION.md from the settings registry (drift-tested)
+  gen_arch_docs.py     # regenerates the architecture tables in docs
+  dev/         # gpuq (GPU queue), m3run, ci-local, mypy_gate, research_index, tree gc, wrappers
+  verify/      # legacy verify_*.py gates still being migrated into verify cells (python/yunshu_verify/parity.toml)
+  validate/    # model-specific validation scripts (also listed as legacy items)
+  realmodel/   # real-model smoke / integration drivers (test_real_model.py is the CLAUDE.md smoke)
+  servedev/    # the serve-and-develop line
+  kldcap/      # KL-divergence reference capture (feeds abkld / refcache)
+  release/     # release gate, notes, packaging checks
+  vendor/      # vendor.json tracking (`just vendor-check`)
+  tools/       # one-off model tools (quality comparison, MTP weight extraction)
+  docs/        # console screenshot helpers
+  research/    # kernel probes, comparison harnesses, soaks, dev_probes/ (archived one-off probes)
 ```
 
 ## Conventions
 
-- **Run from the repo root** with `PYTHONPATH=.`. The harness invokes every section
-  with `cwd=<repo root>`, so scripts use repo-relative paths (`./models`, `reference/…`).
-- A script that needs the repo root computes it from its own depth, e.g. a file at
-  `scripts/bench/x.py` uses `Path(__file__).resolve().parent.parent.parent`.
-- The oMLX comparison env is **`.venvs/omlx`** (not /tmp): `OMLX_PYTHON=.venvs/omlx/bin/python`.
-
-## Common entry points
-
-```bash
-PYTHONPATH=. uv run python scripts/regression.py --tier smoke|standard|full
-PYTHONPATH=. OMLX_PYTHON=.venvs/omlx/bin/python uv run python scripts/regression.py --tier full
-PYTHONPATH=. uv run python scripts/perf_history.py both     # snapshot + render trend
-PYTHONPATH=. uv run python scripts/report.py                # unified report
-PYTHONPATH=. uv run python scripts/coverage_matrix.py       # coverage map
-```
+- Run from the repo root; scripts use repo-relative paths (`reference/...`).
+- GPU work goes through `scripts/dev/gpuq` or `yunshu-verify`; tests through `scripts/dev/m3run`.
+- The oMLX comparison env is `.venvs/omlx` (`OMLX_PYTHON=.venvs/omlx/bin/python`).

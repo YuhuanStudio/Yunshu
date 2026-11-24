@@ -20,7 +20,7 @@ def check_prefix_disk() -> Check:
             "ok",
             "off (YUNSHU_APC_DISK=0): evicted prefixes are re-prefilled",
         )
-    from yunshu_kv.disk_budget import resolve_cap_gb
+    from yunshu_engine.apc.disk_budget import resolve_cap_gb
 
     cap = resolve_cap_gb(settings.get("YUNSHU_APC_DISK_GB"), d)
     probe = d
@@ -38,7 +38,7 @@ def check_prefix_disk() -> Check:
     used = _dir_bytes(d) / 1024**3 if d.exists() else 0.0
     msg = f"{d} ({used:.1f} GiB used, cap {cap:.0f} GiB, {free:.0f} GiB free)"
     try:
-        from yunshu_kv import disk_budget
+        from yunshu_engine.apc import disk_budget
 
         per_ns: dict[str, int] = {}
         for e in disk_budget.scan_root(d):
@@ -146,7 +146,7 @@ def check_disk_budget(models_base: Path, free=None) -> list[Check]:
 
 def check_cache_integrity() -> list[Check]:
     """Corrupt / truncated / old-format cache entries and orphaned temp files."""
-    from yunshu_kv import cache_gc
+    from yunshu_engine.apc import cache_gc
 
     from ..cache import cache_targets
 

@@ -2,7 +2,7 @@
 
 from fastapi.testclient import TestClient
 
-from yunshu_engine.context_window import ContextBudgetError
+from yunshu_engine.context_budget import ContextBudgetError
 
 
 def _app():

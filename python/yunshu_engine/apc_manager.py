@@ -489,7 +489,7 @@ class SpillDiskStore(DiskBlockStore):
     # Set by the engine: ``validator(token_ids, prompt_cache) -> bool`` on a loaded
     # checkpoint (see ``check_loaded_cache``). None accepts what the format checks pass.
     validator = None
-    # The root's shared DiskBudget (yunshu_kv.disk_budget): global cap across namespaces,
+    # The root's shared DiskBudget (yunshu_engine.apc.disk_budget): global cap across namespaces,
     # free-space reserve, pause after a failed write. None keeps upstream's per-namespace cap.
     budget = None
     _disk_bytes: int  # kept by the write and evict paths
@@ -725,7 +725,7 @@ class SpillDiskStore(DiskBlockStore):
                 else:
                     self._write_layer_major_snapshot(path, payload)
         except Exception as e:
-            from yunshu_kv.disk_budget import sweep_tmp
+            from yunshu_engine.apc.disk_budget import sweep_tmp
 
             sweep_tmp(path.parent, path.stem)
             if isinstance(e, OSError):

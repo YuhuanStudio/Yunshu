@@ -404,7 +404,7 @@ def clamp_to_context(model: Any, prompt_tokens: int, max_tokens: int) -> int:
     """Refuse a prompt that fills the model's context window and cut ``max_tokens`` to what is left, so a
     reply never decodes past ``max_position_embeddings`` into RoPE-extrapolated garbage (the text fast
     path's rule). A model with no declared window (or none loaded) is unclamped."""
-    from .context_window import reject_overlong_prompt
+    from .context_budget import reject_overlong_prompt
     from .engine_policy import _resolve_model_max_ctx
 
     if model is None:
@@ -481,7 +481,7 @@ class Engine(LoadMixin):
         self._temp_files: list[str] | None = None
         self._temp_files_lock = threading.Lock()
 
-        from yunshu_control.token_counter import TokenCountCache
+        from yunshu_engine.tokens import TokenCountCache
 
         self._guard_token_counts = TokenCountCache()
 
@@ -609,10 +609,10 @@ class Engine(LoadMixin):
         """Token ids of every ``YUNSHU_WARM_PROMPTS`` entry; empty without a prefix cache to fill."""
         if self._apc_backend is None or self._tokenizer is None:
             return []
-        from .model_optimizations import ModelWarmupManager
+        from .warm_prompts import resolve_warm_prompts
 
         out = []
-        for text in ModelWarmupManager.resolve_warm_prompts():
+        for text in resolve_warm_prompts():
             ids = self._tokenizer.encode(text, add_special_tokens=False)
             if ids:
                 out.append([int(i) for i in ids])
@@ -2056,7 +2056,7 @@ class Engine(LoadMixin):
     def _apc_disk_namespace(self) -> str:
         """Directory namespace of this checkpoint's states on disk.
 
-        ``yunshu_kv.fingerprint``: the path, the weight files (names, sizes, mtimes), the
+        ``yunshu_engine.apc.fingerprint``: the path, the weight files (names, sizes, mtimes), the
         config / tokenizer / chat-template / preprocessor contents and the cache layout
         (KV precision, mlx-vlm's adapter schema and exact-cache format). Re-quantizing,
         replacing or re-tokenizing a checkpoint in place, or a layout change, selects a
@@ -2064,7 +2064,7 @@ class Engine(LoadMixin):
         """
         from mlx_vlm.apc_adapters import ADAPTER_SCHEMA_VERSION
 
-        from yunshu_kv.fingerprint import checkpoint_fingerprint
+        from yunshu_engine.apc.fingerprint import checkpoint_fingerprint
 
         return checkpoint_fingerprint(
             self._model_path,
@@ -2175,7 +2175,7 @@ class Engine(LoadMixin):
         path = paths.apc_dir()
         if path is None:
             return None
-        from yunshu_kv.disk_budget import resolve_cap_gb
+        from yunshu_engine.apc.disk_budget import resolve_cap_gb
 
         from .apc_manager import SpillDiskStore
 
@@ -2208,8 +2208,8 @@ class Engine(LoadMixin):
             logger.warning("APC disk tier unavailable at %s", path, exc_info=True)
             return None
         try:
-            from yunshu_kv import disk_budget
-            from yunshu_kv.fingerprint import checkpoint_fingerprint
+            from yunshu_engine.apc import disk_budget
+            from yunshu_engine.apc.fingerprint import checkpoint_fingerprint
 
             # one budget for the whole directory (every namespace / model together)
             budget = disk_budget.budget_for(
@@ -2245,8 +2245,8 @@ class Engine(LoadMixin):
     def _attach_lower_tiers(self, disk, primary_path, specs) -> None:
         """Profile the primary SSD and every lower tier, build the lower tiers (own budget and
         reserve per volume) and start the background mover."""
-        from yunshu_kv import disk_budget
-        from yunshu_kv.fingerprint import checkpoint_fingerprint
+        from yunshu_engine.apc import disk_budget
+        from yunshu_engine.apc.fingerprint import checkpoint_fingerprint
 
         from . import paths
         from .apc_storage import FileTier, ProfileStore, TierSpec, profile_for
@@ -3484,7 +3484,7 @@ class Engine(LoadMixin):
 
     @staticmethod
     def _non_empty_ids(ids: list[int]) -> list[int]:
-        from .context_window import require_non_empty_prompt
+        from .context_budget import require_non_empty_prompt
 
         require_non_empty_prompt(
             ids

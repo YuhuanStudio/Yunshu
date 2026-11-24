@@ -229,7 +229,7 @@ tier is in `x_yunshu.cache.reload_ms`.
 ### SSD cache disk budget
 
 Both SSD tiers keep one namespace directory per checkpoint under a root. The budget is per
-**root**, shared by every namespace (`yunshu_kv/disk_budget.py`), so old fingerprints and other
+**root**, shared by every namespace (`yunshu_engine/apc/disk_budget.py`), so old fingerprints and other
 models can no longer add up to more than the cap (a 117 GiB directory against a 64 GiB cap, and a
 full 1 TB volume, was the failure this replaces):
 

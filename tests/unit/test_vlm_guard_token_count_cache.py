@@ -4,7 +4,7 @@ import threading
 
 import pytest
 
-from yunshu_control.token_counter import (
+from yunshu_engine.tokens import (
     TokenCountCache,
     count_message_tokens,
     count_tokens,

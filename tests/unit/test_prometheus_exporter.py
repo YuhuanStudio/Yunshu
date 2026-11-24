@@ -85,7 +85,7 @@ class TestHistogramObservation:
     def test_observe_with_labels(self):
         pm = PrometheusMetrics()
         pm.observe_histogram("request_duration_seconds", 0.1, {"endpoint": "/v1/chat"})
-        pm.observe_histogram("inference_duration_seconds", 0.3, {"model": "qwen"})
+        pm.observe_histogram("request_duration_seconds", 0.3, {"model": "qwen"})
         text = pm.generate()
         assert 'endpoint="/v1/chat"' in text
         assert 'model="qwen"' in text
@@ -104,10 +104,10 @@ class TestHistogramObservation:
 
     def test_histogram_empty_labels_format(self):
         pm = PrometheusMetrics()
-        pm.observe_histogram("inference_duration_seconds", 0.05)
+        pm.observe_histogram("request_duration_seconds", 0.05)
         text = pm.generate()
-        assert "yunshu_inference_duration_seconds_sum 0.05" in text
-        assert "yunshu_inference_duration_seconds_count 1" in text
+        assert "yunshu_request_duration_seconds_sum 0.05" in text
+        assert "yunshu_request_duration_seconds_count 1" in text
 
     def test_over_range_value_only_counts_in_inf_bucket(self):
         """A value exceeding ALL finite buckets must NOT inflate any le= bucket.
@@ -171,11 +171,11 @@ class TestGaugeOperations:
 
     def test_kv_cache_gauges(self):
         pm = PrometheusMetrics()
-        pm.set_gauge("kv_cache_blocks_used", 42.0, {"model": "qwen"})
-        pm.set_gauge("kv_cache_blocks_total", 128.0, {"model": "qwen"})
+        pm.set_gauge("gateway_active_requests", 42.0, {"model": "qwen"})
+        pm.set_gauge("kv_prefix_cache_entries", 128.0, {"model": "qwen"})
         text = pm.generate()
-        assert "yunshu_kv_cache_blocks_used" in text
-        assert "yunshu_kv_cache_blocks_total" in text
+        assert "yunshu_gateway_active_requests" in text
+        assert "yunshu_kv_prefix_cache_entries" in text
 
     def test_unknown_gauge_raises(self):
         pm = PrometheusMetrics()
@@ -244,25 +244,25 @@ class TestSingleton:
 class TestMetricClassification:
     """Verify cumulative totals are Counters (not Gauges) for PromQL rate()."""
 
-    def test_chunked_prefill_chunks_processed_is_counter(self):
-        """chunked_prefill_total_chunks_processed is a cumulative counter, not a gauge."""
+    def test_prefix_cache_hits_is_counter(self):
+        """kv_prefix_cache_hits is a cumulative counter, not a gauge."""
         pm = PrometheusMetrics()
-        assert "chunked_prefill_total_chunks_processed" in pm._counters
-        assert "chunked_prefill_total_chunks_processed" not in pm._gauges
+        assert "kv_prefix_cache_hits" in pm._counters
+        assert "kv_prefix_cache_hits" not in pm._gauges
 
-    def test_chunked_prefill_active_chunks_is_gauge(self):
-        """chunked_prefill_active_chunks is a gauge (current value, not cumulative)."""
+    def test_kv_prefix_cache_entries_is_gauge(self):
+        """kv_prefix_cache_entries is a gauge (current value, not cumulative)."""
         pm = PrometheusMetrics()
-        assert "chunked_prefill_active_chunks" in pm._gauges
+        assert "kv_prefix_cache_entries" in pm._gauges
 
-    def test_chunked_prefill_counter_exposed_as_counter_type(self):
+    def test_prefix_cache_hits_exposed_as_counter_type(self):
         """The Prometheus exposition format should show TYPE counter."""
         pm = PrometheusMetrics()
-        pm.set_counter("chunked_prefill_total_chunks_processed", 42)
+        pm.set_counter("kv_prefix_cache_hits", 42)
         text = pm.generate()
-        assert "yunshu_chunked_prefill_total_chunks_processed_total" in text
+        assert "yunshu_kv_prefix_cache_hits_total" in text
         assert (
-            "# TYPE yunshu_chunked_prefill_total_chunks_processed_total counter" in text
+            "# TYPE yunshu_kv_prefix_cache_hits_total counter" in text
         )
 
 

@@ -8,7 +8,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from yunshu_kv.disk_budget import is_enospc
+from yunshu_engine.apc.disk_budget import is_enospc
 
 from ..auth_guard import check_permission as _check_permission
 from ..conversations_store import (

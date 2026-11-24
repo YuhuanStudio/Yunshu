@@ -6,7 +6,7 @@ import mlx.core as mx
 import pytest
 
 from tests.unit.test_vlm_runner_batching import FakeDriver, runner  # noqa: F401,F811
-from yunshu_engine.context_window import EmptyPromptError
+from yunshu_engine.context_budget import EmptyPromptError
 from yunshu_engine.engine import Engine
 
 

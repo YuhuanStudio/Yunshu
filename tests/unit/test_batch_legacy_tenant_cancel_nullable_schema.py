@@ -31,7 +31,7 @@ def test_simplified_middleware_stamps_owner_identity():
 def test_resolve_actor_returns_single_owner():
     # Single-consumer model: resolve_actor always returns the constant owner
     # identity (per-tenant/RBAC actor resolution removed).
-    from yunshu_control.audit_log import resolve_actor
+    from yunshu_gateway.audit import resolve_actor
 
     class _T:
         name = "acme"

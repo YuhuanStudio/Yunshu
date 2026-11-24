@@ -4,7 +4,7 @@ import asyncio
 import threading
 import time
 
-from yunshu_control.token_counter import count_message_tokens
+from yunshu_engine.tokens import count_message_tokens
 from yunshu_gateway.token_budget import count_prompt_tokens, count_prompt_tokens_async
 
 

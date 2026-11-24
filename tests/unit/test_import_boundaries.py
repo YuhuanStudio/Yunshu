@@ -104,7 +104,6 @@ def _compare(found: dict[str, list[str]], allow: dict[str, list[str]], what: str
 ENGINE_TO_GATEWAY: dict[str, list[str]] = {
     "yunshu_engine.engine": ["yunshu_gateway"],
     "yunshu_engine.model_manager": ["yunshu_gateway"],
-    "yunshu_engine.model_optimizations": ["yunshu_gateway"],
     "yunshu_engine.next_turn": ["yunshu_gateway"],
     "yunshu_engine.tracing": ["yunshu_gateway"],
 }

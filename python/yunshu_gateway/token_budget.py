@@ -17,7 +17,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
-from yunshu_control.token_counter import TokenCountCache, count_message_tokens
+from yunshu_engine.tokens import TokenCountCache, count_message_tokens
 
 logger = logging.getLogger(__name__)
 

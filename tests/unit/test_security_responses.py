@@ -32,7 +32,7 @@ def _req(actor="", role=""):
 @pytest.fixture(autouse=True)
 def _stub_actor(monkeypatch):
     """resolve_actor(request) -> request._actor (mirrors the real per-request actor)."""
-    import yunshu_control.audit_log as al
+    import yunshu_gateway.audit as al
 
     monkeypatch.setattr(
         al, "resolve_actor", lambda request: getattr(request, "_actor", "")

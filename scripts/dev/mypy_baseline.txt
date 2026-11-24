@@ -80,8 +80,6 @@
 1	python/yunshu_engine/model_manager.py	attr-defined	Module has no attribute "get_memory_info"
 4	python/yunshu_engine/model_manager.py	func-returns-value	"clear_cache" does not return a value (it only ever returns None)
 4	python/yunshu_engine/model_manager.py	func-returns-value	"synchronize" does not return a value (it only ever returns None)
-1	python/yunshu_engine/model_optimizations.py	assignment	Incompatible types in assignment (expression has type "float", variable has type "int")
-1	python/yunshu_engine/model_optimizations.py	no-redef	Name "result" already defined on line N
 1	python/yunshu_engine/mrope.py	arg-type	Argument "sections" to "MRoPEInfo" has incompatible type "tuple[int, ...]"; expected "tuple[int, int, int] | None"
 1	python/yunshu_engine/ocr_engine.py	assignment	Incompatible types in assignment (expression has type "ThreadPoolExecutor", variable has type "None")
 1	python/yunshu_engine/ocr_engine.py	attr-defined	"None" has no attribute "config"
@@ -217,20 +215,3 @@
 2	python/yunshu_gateway/streaming.py	assignment	Incompatible types in assignment (expression has type "str", target has type "None")
 1	python/yunshu_gateway/streaming.py	dict-item	Dict entry 0 has incompatible type "str": "str"; expected "str": "None"
 1	python/yunshu_gateway/ws_transport.py	assignment	Incompatible types in assignment (expression has type "Any | None", variable has type "dict[Any, Any]")
-1	python/yunshu_kv/boundary_snapshot.py	assignment	Incompatible types in assignment (expression has type "bool", target has type "str")
-1	python/yunshu_kv/boundary_snapshot.py	assignment	Incompatible types in assignment (expression has type "ndarray[tuple[()], dtype[Any]]", target has type "str")
-1	python/yunshu_kv/boundary_snapshot.py	assignment	Incompatible types in assignment (expression has type "ndarray[tuple[int], dtype[Any]]", variable has type "ndarray[tuple[()], dtype[Any]]")
-1	python/yunshu_kv/boundary_snapshot.py	str-bytes-safe	If x = b'abc' then f"{x}" or "{}".format(x) produces "b'abc'", not "abc". If this is desired behavior, use f"{x!r}" or "{!r}".format(x). Otherwise, decode the bytes
-1	python/yunshu_kv/compression.py	misc	Tuple index out of range
-2	python/yunshu_kv/manager.py	index	Value of type "None" is not indexable
-1	python/yunshu_kv/manager.py	no-redef	Name "matched_blocks" already defined on line N
-1	python/yunshu_kv/mlx_cache.py	no-any-return	Returning Any from function declared to return "int"
-2	python/yunshu_kv/radix_attention.py	assignment	Incompatible types in assignment (expression has type "RadixNode | None", variable has type "RadixNode")
-2	python/yunshu_kv/radix_attention.py	attr-defined	"RadixNode" has no attribute "_replaced_blocks"
-2	python/yunshu_kv/radix_attention.py	misc	List comprehension has incompatible type List[tuple[float, int, RadixNode]]; expected List[tuple[int, int, RadixNode]]
-1	python/yunshu_kv/serialization.py	no-any-return	Returning Any from function declared to return "bytes"
-2	python/yunshu_kv/tiered.py	assignment	Incompatible types in assignment (expression has type "dict[Any, Any]", target has type "float")
-1	python/yunshu_kv/tiered.py	no-any-return	Returning Any from function declared to return "tuple[BlockTable, PrefixMatch]"
-1	python/yunshu_kv/tiered.py	no-redef	Name "stored_block_hash" already defined on line N
-1	python/yunshu_kv/tiered.py	union-attr	Item "None" of "list[Path] | None" has no attribute "extend"
-1	python/yunshu_kv/warm_tier.py	no-any-return	Returning Any from function declared to return "bytes | None"

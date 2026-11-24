@@ -1,6 +1,6 @@
 """Token counter service tests."""
 
-from yunshu_control.token_counter import (
+from yunshu_engine.tokens import (
     count_message_tokens,
     count_tokens,
 )

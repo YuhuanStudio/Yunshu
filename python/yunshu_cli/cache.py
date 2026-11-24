@@ -27,7 +27,7 @@ def cache_targets() -> list[tuple[str, Path, int | None]]:
     out: list[tuple[str, Path, int | None]] = []
     apc = paths.apc_dir()
     if apc is not None:
-        from yunshu_kv.disk_budget import resolve_cap_gb
+        from yunshu_engine.apc.disk_budget import resolve_cap_gb
 
         gb = resolve_cap_gb(settings.get("YUNSHU_APC_DISK_GB"), apc)
         out.append(("apc", apc, int(gb * (1 << 30)) if gb and gb > 0 else None))
@@ -45,7 +45,7 @@ def _gib(n: int) -> str:
 
 
 def _run(apply: bool) -> list[dict]:
-    from yunshu_kv import cache_gc, disk_budget
+    from yunshu_engine.apc import cache_gc, disk_budget
 
     rows = []
     stale_days = float(settings.get("YUNSHU_CACHE_STALE_DAYS"))

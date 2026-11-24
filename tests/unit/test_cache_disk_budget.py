@@ -14,8 +14,8 @@ from pathlib import Path
 import mlx.core as mx
 import pytest
 
-from yunshu_kv import cache_gc, disk_budget
-from yunshu_kv.disk_budget import GIB, DiskBudget
+from yunshu_engine.apc import cache_gc, disk_budget
+from yunshu_engine.apc.disk_budget import GIB, DiskBudget
 
 BLOCK = 16
 Usage = namedtuple("Usage", "total used free")
@@ -150,7 +150,7 @@ def test_namespace_whose_checkpoint_is_gone_is_pruned(tmp_path, monkeypatch):
     live = tmp_path / "model"
     live.mkdir()
     (live / "config.json").write_text("{}")
-    from yunshu_kv.fingerprint import checkpoint_fingerprint
+    from yunshu_engine.apc.fingerprint import checkpoint_fingerprint
 
     keep = tmp_path / "keep"
     keep.mkdir()

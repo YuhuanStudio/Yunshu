@@ -25,8 +25,8 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from yunshu_control.audit_log import log_operation, resolve_actor
 from yunshu_engine import paths, settings
+from yunshu_gateway.audit import log_operation, resolve_actor
 
 from ..auth_guard import check_permission as _check_permission
 from ..auth_guard import is_owner

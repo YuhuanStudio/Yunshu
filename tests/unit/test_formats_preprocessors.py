@@ -1,64 +1,14 @@
 """Equivalence of the arch/formats preprocessor table with the pre-move detection (HEAD before this change).
 
 The OLD_* predicates are the ``detect_model`` / ``detect_family`` bodies copied verbatim from
-``git show HEAD:python/yunshu_engine/model_preprocessor.py`` and ``staged_pipeline.py``; they are the oracle.
+``staged_pipeline.py``; they are the oracle.
 """
 
 import pytest
 
-from yunshu_engine import model_preprocessor as mp
 from yunshu_engine import staged_pipeline as sp
-from yunshu_engine.arch.formats import preprocessors as pp
-
-
-def _mt(cfg):
-    return cfg.get("model_type", "").lower()
-
-
-OLD_DETECT = {
-    "qwen3_omni": lambda c: any(x in _mt(c) for x in ("qwen3_omni", "qwen2_5_omni")),
-    "cosyvoice": lambda c: "cosyvoice" in c.get("model_type", "").lower(),
-    "qwen3_tts": lambda c: c.get("model_type", "").lower() == "qwen3_tts",
-    "qwen3_asr": lambda c: c.get("model_type", "").lower() == "qwen3_asr",
-    "llava": lambda c: _mt(c) in ("llava", "llava_next", "llava_onevision"),
-    "qwen_vl": lambda c: any(
-        x in _mt(c) for x in ("qwen2_vl", "qwen2_5_vl", "qwen3_vl")
-    ),
-    "wan_video": lambda c: "wan" in c.get("model_type", "").lower(),
-    "glm_ocr": lambda c: (
-        "glm" in c.get("model_type", "").lower()
-        and "ocr" in c.get("model_type", "").lower()
-    ),
-    "deepseek_ocr": lambda c: (
-        "deepseek" in c.get("model_type", "").lower()
-        and "ocr" in c.get("model_type", "").lower()
-    ),
-    "whisper": lambda c: "whisper" in c.get("model_type", "").lower(),
-    "phi_vision": lambda c: "phi3_vision" in _mt(c) or "phi4_vision" in _mt(c),
-    "internvl": lambda c: "internvl" in _mt(c),
-    "internvl_video": lambda c: "internvl" in _mt(c) and "video" in _mt(c),
-    "cohere_vision": lambda c: "cohere2" in _mt(c) and "vision" in _mt(c),
-    "ltx_video": lambda c: "ltx" in _mt(c) and "video" in _mt(c),
-}
 
 # Old registration order of PreprocessorRegistry._register_defaults (first match wins in detect()).
-OLD_ORDER = [
-    "qwen3_omni",
-    "cosyvoice",
-    "qwen3_tts",
-    "qwen3_asr",
-    "llava",
-    "qwen_vl",
-    "wan_video",
-    "glm_ocr",
-    "deepseek_ocr",
-    "whisper",
-    "phi_vision",
-    "internvl_video",
-    "internvl",
-    "cohere_vision",
-    "ltx_video",
-]
 
 OLD_FAMILY_PATTERNS = {
     "qwen_vlm": [
@@ -148,47 +98,16 @@ MODEL_TYPES = sorted(
 )
 
 
-@pytest.mark.parametrize("model_type", MODEL_TYPES)
-def test_each_preprocessor_class_matches_old_detect(model_type):
-    cfg = {"model_type": model_type}
-    reg = mp.PreprocessorRegistry()
-    for family, p in reg._preprocessors.items():
-        assert p.detect_model(cfg) == OLD_DETECT[family](cfg), (family, model_type)
 
 
-@pytest.mark.parametrize("model_type", MODEL_TYPES)
-def test_registry_detect_first_match_order_matches_old(model_type):
-    cfg = {"model_type": model_type}
-    reg = mp.PreprocessorRegistry()
-    old = next((f for f in OLD_ORDER if OLD_DETECT[f](cfg)), None)
-    got = reg.detect(cfg)
-    assert (got.model_family if got else None) == old, model_type
 
 
-def test_registration_order_is_unchanged():
-    reg = mp.PreprocessorRegistry()
-    assert list(reg._preprocessors) == OLD_ORDER
 
 
-@pytest.mark.parametrize("bad", [None, 0])
-def test_non_string_model_type_raises_like_old(bad):
-    cfg = {"model_type": bad}
-    reg = mp.PreprocessorRegistry()
-    for family, p in reg._preprocessors.items():
-        with pytest.raises(AttributeError):
-            OLD_DETECT[family](cfg)
-        with pytest.raises(AttributeError):
-            p.detect_model(cfg)
 
 
-def test_missing_model_type_is_no_match_like_old():
-    reg = mp.PreprocessorRegistry()
-    assert reg.detect({}) is None
-    assert all(not OLD_DETECT[f]({}) for f in OLD_ORDER)
 
 
-def test_detects_every_family_key_is_declared():
-    assert set(pp.DETECT) == set(OLD_DETECT)
 
 
 @pytest.mark.parametrize(
@@ -237,6 +156,3 @@ def test_staged_patterns_are_the_table():
     )
 
 
-def test_detects_rejects_unknown_family():
-    with pytest.raises(KeyError):
-        pp.detects("no_such_family", {"model_type": "x"})

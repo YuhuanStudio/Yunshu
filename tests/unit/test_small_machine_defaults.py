@@ -8,8 +8,8 @@ from collections import namedtuple
 import pytest
 
 from yunshu_engine import apc_manager, settings
+from yunshu_engine.apc import disk_budget
 from yunshu_engine.apc_manager import auto_memory_gb
-from yunshu_kv import disk_budget
 
 GIB = 1 << 30
 # (RAM in GiB, weights in GiB of a model that machine would plausibly run)

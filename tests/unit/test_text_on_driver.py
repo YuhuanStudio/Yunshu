@@ -189,7 +189,7 @@ def test_max_tokens_is_clamped_to_the_context_window():
 
 
 def test_a_prompt_that_fills_the_context_window_is_refused():
-    from yunshu_engine.context_window import ContextBudgetError
+    from yunshu_engine.context_budget import ContextBudgetError
 
     with pytest.raises(ContextBudgetError):
         _clamp_engine(100)._clamp_to_context(100, 8)
