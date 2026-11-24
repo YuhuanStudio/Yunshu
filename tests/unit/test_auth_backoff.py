@@ -99,3 +99,26 @@ def test_loopback_is_never_throttled():
     for _ in range(lockout._FAIL_LIMIT + 5):
         assert c.get("/v1/ping").status_code == 401
     assert c.get("/v1/ping", headers={"Authorization": "Bearer tok"}).status_code == 200
+
+
+def test_metrics_endpoint_shares_the_failure_backoff():
+    """/metrics is answered by MetricsMiddleware before AuthMiddleware: a wrong token there counts toward the
+    same per-client backoff, so the endpoint cannot be used to guess the token."""
+    from yunshu_gateway.middleware.metrics import MetricsMiddleware
+
+    app = FastAPI()
+    app.state.registry = registry()
+    app.add_middleware(MetricsMiddleware)
+
+    async def with_peer(scope, receive, send):
+        if scope["type"] == "http":
+            scope["client"] = ("203.0.113.20", 5555)
+        await app(scope, receive, send)
+
+    c = TestClient(with_peer)
+    bad = {"Authorization": "Bearer nope"}
+    for _ in range(lockout._FAIL_LIMIT):
+        assert c.get("/metrics", headers=bad).status_code == 401
+    r = c.get("/metrics", headers=bad)
+    assert r.status_code == 429 and int(r.headers["Retry-After"]) >= 1
+    assert c.get("/metrics", headers={"Authorization": "Bearer tok"}).status_code == 200
