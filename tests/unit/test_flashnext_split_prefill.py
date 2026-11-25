@@ -73,6 +73,25 @@ def test_nax_engages_split_prefill_with_or_without_lane_projections(
     ]
 
 
+@pytest.mark.parametrize(
+    "mode,chunked", [("step", False), ("chunked", True)]
+)
+def test_prefill_gdn_setting_picks_the_flash_next_recurrence(
+    monkeypatch, mode, chunked
+) -> None:
+    monkeypatch.setenv("YUNSHU_PREFILL_GDN", mode)
+    calls = _wire(monkeypatch, lane=True, nax=True)
+    assert q4hooks.Qwen4Hooks().install_split_prefill(_lm()) == "split64-fn-v1"
+    assert ("gdn_install", {"chunked": chunked, "family": "qwen4"}) in calls
+
+
+def test_prefill_gdn_off_keeps_flash_next_prefill_plain(monkeypatch) -> None:
+    monkeypatch.setenv("YUNSHU_PREFILL_GDN", "off")
+    calls = _wire(monkeypatch, lane=True, nax=True)
+    assert q4hooks.Qwen4Hooks().install_split_prefill(_lm()) is None
+    assert not any(isinstance(c, tuple) for c in calls)
+
+
 def test_flash_next_installs_the_q4_gdn_prework_patch(monkeypatch) -> None:
     _wire(monkeypatch, lane=False, nax=False)
     kernels, _ = q4hooks.Qwen4Hooks().configure_serving(_lm(), None, None)

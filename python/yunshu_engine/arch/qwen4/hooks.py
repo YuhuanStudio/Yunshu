@@ -133,9 +133,12 @@ class Qwen4Hooks(SpecInstall, LoadHooks):
 
         if not nax_prefill.enable():
             return None
-        GDNWindowRecurrence.install(
-            chunked=False, family=self.family
-        )  # the recurrence stays on the per-token step kernel (chunked is 2-6% off fp32 here)
+        # YUNSHU_PREFILL_GDN picks the recurrence as on the 27B: step (default, the per-token fp32 kernel) or chunked
+        # (MLX's gated_delta_update, identity-padded to 64; its g/beta are fp32 on the pinned MLX main build)
+        chunked = {"step": False, "chunked": True}.get(settings.get("YUNSHU_PREFILL_GDN"))
+        if chunked is None:
+            return None
+        GDNWindowRecurrence.install(chunked=chunked, family=self.family)
         gdn_prefill.install_split_hooks(lm, Qwen3_5GatedDeltaNet)
         from yunshu_engine.kernels import nax_raw
 
