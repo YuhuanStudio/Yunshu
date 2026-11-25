@@ -2007,9 +2007,17 @@ class BatchRunner:
 
     def _drive_slice(self, resubmit: bool = True) -> None:
         """One scheduling slice on the MLX thread, timed into ``busy_meter``."""
-        with self.busy_meter.span():
-            self._hold_wired_limit()
-            self._drive_slice_body(resubmit)
+        try:
+            with self.busy_meter.span():
+                self._hold_wired_limit()
+                self._drive_slice_body(resubmit)
+        except Exception as exc:
+            # Anything that escapes the body's own handler (wired probe, meter) would die silently on
+            # the executor thread with ``_driving`` still set and every consumer waiting for a terminal.
+            logger.exception("batch runner slice crashed outside its handler; failing all requests")
+            self._fail_all(exc)
+            if not resubmit:
+                raise
 
     def _hold_wired_limit(self) -> None:
         """Large models (> half the working set) generate under the raised wired limit, held until
