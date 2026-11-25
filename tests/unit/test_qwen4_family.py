@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from yunshu_engine.arch.qwen4 import family as fam
+from yunshu_engine.exceptions import UnregisteredArchitectureError
 
 
 @pytest.fixture
@@ -266,5 +267,32 @@ def test_registry_load_hooks_notes_an_unregistered_qwen4_type(monkeypatch):
         "model_type": "qwen4_moe",
         "architectures": ["Qwen4ExpForConditionalGeneration"],
     }
-    registry.load_hooks(cfg)
-    assert seen == ["qwen4_moe"]
+    monkeypatch.setattr(fam, "note_unregistered_qwen4", lambda cfg: "qwen4_moe")
+    with pytest.raises(UnregisteredArchitectureError, match="QWEN4_MODEL_TYPES"):
+        registry.load_hooks(cfg)
+    assert seen == []
+
+
+def test_registered_qwen4_type_loads_hooks_without_error():
+    from yunshu_engine.arch import registry
+
+    registry.load_hooks(
+        {
+            "model_type": "qwen4_exp",
+            "architectures": ["Qwen4ExpForConditionalGeneration"],
+        }
+    )
+
+
+def test_no_qwen4_type_literal_gate_outside_the_registry():
+    # one registry: a model_type string is compared nowhere but family.py (generic gdn_flavor tables hold class names)
+    root = Path(__file__).resolve().parents[2] / "python"
+    pat = re.compile(r"""(==|!=|\bin\b|startswith\()\s*[(\[{]?\s*["']qwen4(_exp)?["']""")
+    hits = [
+        f"{p.relative_to(root)}:{i}"
+        for p in root.rglob("*.py")
+        if p.name != "family.py"
+        for i, line in enumerate(p.read_text().splitlines(), 1)
+        if pat.search(line) and not re.search(r"\b(arch|kind) ==", line)
+    ]
+    assert hits == []

@@ -96,6 +96,18 @@ class ModelInferenceError(ModelError):
     pass
 
 
+class NonFiniteStateError(ModelInferenceError):
+    """A recurrent (GDN) state holds inf / nan: it must never be published, restored or decoded from."""
+
+    def __init__(self, message: str, *, tokens: int | None = None):
+        super().__init__(message, {"tokens": tokens})
+        self.tokens = tokens
+
+
+class UnregisteredArchitectureError(ModelLoadError):
+    """A checkpoint of a known architecture whose ``model_type`` the arch registry does not name."""
+
+
 class TokenizerError(ModelError):
     pass
 

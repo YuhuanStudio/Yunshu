@@ -259,7 +259,15 @@ def load_hooks(config: dict | None) -> LoadHooks:
     # no arch serves this model_type: say so when it is a known architecture under an unregistered name
     from .qwen4.family import note_unregistered_qwen4
 
-    note_unregistered_qwen4(cfg)
+    name = note_unregistered_qwen4(cfg)
+    if name is not None:
+        from yunshu_engine.exceptions import UnregisteredArchitectureError
+
+        raise UnregisteredArchitectureError(
+            f"model_type {name!r} is a Qwen4-Exp architecture the registry does not name: add it to "
+            "QWEN4_MODEL_TYPES in python/yunshu_engine/arch/qwen4/family.py (serving it on the generic "
+            "path would silently skip its MTP, PLE, QSA and fused gates)"
+        )
     factory = getattr(load(FALLBACK), "LOAD_HOOKS", None)
     hooks = factory() if factory is not None else LoadHooks()
     hooks.before_load(cfg)

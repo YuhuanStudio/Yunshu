@@ -31,3 +31,13 @@ def test_finite_state_is_still_stored():
     assert m.store_exact_cache(ids, _cache(96)) is True
     assert len(m._exact_cache) == 1
     assert not m.stats.rejects_by_reason.get("non_finite_state")
+
+
+def test_require_finite_raises_a_typed_error():
+    from yunshu_engine.apc_manager import require_finite_recurrent_state
+    from yunshu_engine.exceptions import ModelInferenceError, NonFiniteStateError
+
+    require_finite_recurrent_state(_cache(96), tokens=96)
+    with pytest.raises(NonFiniteStateError) as e:
+        require_finite_recurrent_state(_poisoned(float("nan")), tokens=1397)
+    assert e.value.tokens == 1397 and isinstance(e.value, ModelInferenceError)

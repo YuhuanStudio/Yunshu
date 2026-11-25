@@ -49,6 +49,7 @@ from mlx_vlm.apc import _sequence_hash as _upstream_sequence_hash
 from mlx_vlm.apc_coordinator import APCCoordinator
 
 from . import engagement as _engagement
+from .exceptions import NonFiniteStateError
 from . import hit_stages
 from .prompt_ids import (
     assistant_turn_starts,
@@ -1325,6 +1326,14 @@ def recurrent_state_finite(prompt_cache) -> bool:
     if not checks:
         return True
     return bool(mx.all(mx.stack(checks)).item())
+
+
+def require_finite_recurrent_state(prompt_cache, *, tokens: int | None = None) -> None:
+    """Raise ``NonFiniteStateError`` when ``prompt_cache`` holds a non-finite recurrent state."""
+    if not recurrent_state_finite(prompt_cache):
+        raise NonFiniteStateError(
+            f"non-finite recurrent state in a {tokens}-token cache", tokens=tokens
+        )
 
 
 class _Coordinator(APCCoordinator):
@@ -2831,7 +2840,9 @@ class YunshuAPCManager(APCManager):
         if self.prefill_alignment and n % self.prefill_alignment and not _any_length:
             return False
         _engagement.count("finite_state_publish")  # the publish gate ran for this checkpoint
-        if not recurrent_state_finite(prompt_cache):
+        try:
+            require_finite_recurrent_state(prompt_cache, tokens=n)
+        except NonFiniteStateError:
             # A recurrent (GDN) state that overflowed to inf/nan in fp16 would poison every
             # request that restores it, forever: never publish it.
             self.stats.record_reject("non_finite_state", tokens=n)
