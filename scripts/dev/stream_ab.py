@@ -14,8 +14,10 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 
@@ -664,6 +666,10 @@ def collect(port, model, api, path, body):
 
 
 def run_tree(pydir, model, port):
+    # each tree gets its own empty APC directory: a checkpoint the first tree persisted would
+    # otherwise make the second tree's identical prompts cache hits
+    apc = tempfile.mkdtemp(prefix="stream_ab_apc_", dir=os.environ.get("STREAM_AB_TMP"))
+    os.environ["YUNSHU_APC_DISK_DIR"] = apc
     p = serve(pydir, model, port)
     try:
         return [collect(port, model, *c) for c in CASES]
@@ -673,6 +679,7 @@ def run_tree(pydir, model, port):
             p.wait(30)
         except Exception:
             p.kill()
+        shutil.rmtree(apc, ignore_errors=True)
 
 
 def canon(raw):
