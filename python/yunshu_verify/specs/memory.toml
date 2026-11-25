@@ -12,3 +12,16 @@ est_s = 300
 # not nightly: 5 GPU-min of the 27B Monday night (its estimate must stay under 40 min); the ladder runs on every merge and release
 tiers = ["quick", "merge", "release", "bringup"]
 rungs = [1024, 8192, 32768, 65536]
+
+# MS-006: the 128K rung alone in a fresh session (transient peak over idle, idle retained, the follow-up turn's handover, the engine's estimate
+# next to the measured peak) with the ledger on main. Release and bringup only: one 128K cold prefill on the 27B.
+[cell.memory_ladder_128k]
+covers = ["feature:idle_memory_return@batch"]
+level = "L2"
+kind = "memory_ladder"
+target = ["server"]
+requires = ["chat"]
+timing = true
+est_s = 900
+tiers = ["release", "bringup"]
+rungs = [131072]

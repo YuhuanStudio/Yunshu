@@ -258,6 +258,21 @@ mode = "concurrent"
 n = 4
 max_tokens = 32
 
+# MS-010: eight different greedy prompts, the longest about 1.8K tokens, solo then all at once; every row must keep its tokens and logprobs.
+[cell.solo_equals_concurrent_long8]
+tiers = ["release", "bringup"]
+covers = ["feature:batch_invariant_kernels@batch"]
+level = "L2"
+kind = "identity"
+target = ["server"]
+requires = ["chat"]
+cost = 2
+est_s = 120
+mode = "concurrent"
+n = 8
+span = 900
+max_tokens = 96
+
 [cell.usage_accounting]
 tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = ["route:POST /v1/chat/completions"]

@@ -33,6 +33,11 @@ async def test_tokens_arrive_from_the_executor_without_a_consumer_thread(runner,
     monkeypatch.setattr(loop, "run_in_executor", forbidden)
     got = await asyncio.wait_for(_collect(runner, 5), 5)
     assert got == [1, 2, 3, 4, 5]
+    # the terminal reaches the consumer before the slice clears its driving flag: wait for that, bounded
+    for _ in range(500):
+        if not runner.busy():
+            break
+        await asyncio.sleep(0.01)
     assert runner._pending == [] and not runner.busy()
 
 
