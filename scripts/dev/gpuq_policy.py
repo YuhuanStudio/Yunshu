@@ -9,6 +9,7 @@ import subprocess
 import threading
 from pathlib import Path
 
+import gpuq_overrun
 from gpuq_contention import (
     busy_foreign_models,
     contention_config,
@@ -833,4 +834,5 @@ def _need_gb(job: dict) -> float:
         need,
         _family_peaks(now).get(_family(job), 0.0),
         _key_peaks(now).get(_label_key(job.get("label", "")), 0.0),
+        gpuq_overrun.planned_floor(job, _jobs(), now, _family),
     )

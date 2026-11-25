@@ -499,6 +499,7 @@ def test_research_job_is_requeued_when_p0_work_does_not_fit(q, monkeypatch):
 def test_memory_need_learns_from_recent_peaks_of_the_same_family(q, monkeypatch):
     now = 500_000.0
     monkeypatch.setattr(q.clock, "now", lambda: now)
+    q.gpuq_policy._LEARNED.update(t=-1e18, kt=-1e18)  # another test file may have filled the shared cache
     job(q, "a", label="wide7-probe-1", ended=now - 3600, peak_gb=49.0)
     job(
         q,

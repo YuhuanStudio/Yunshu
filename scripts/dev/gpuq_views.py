@@ -281,6 +281,10 @@ def status() -> None:
         extra = f"  pauses={np}" if np else ""
         if j.get("peak_gb"):
             extra += f"  peak={j['peak_gb']:g}G/{float(j.get('mem_gb') or 0):g}G"
+        if j.get("overrun_gb"):
+            extra += f"  OVERRUN peak {j['overrun_gb']:g}G > declared {float(j.get('mem_gb') or 0):g}G"
+        if j.get("overrun_flag") and j["state"] == "running":
+            extra += f"  !! {j['overrun_flag']}"
         if requires_quiet(j):
             start = j.get("quiet_hold_started")
             held = (

@@ -64,6 +64,7 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gpuq_jobs  # noqa: E402,F401  (tests reach the split modules through gpuq.<module>)
 import gpuq_policy  # noqa: E402,F401
+import gpuq_overrun  # noqa: E402,F401
 import gpuq_preflight  # noqa: E402
 import gpuq_process  # noqa: E402,F401
 import gpuq_views  # noqa: E402,F401
@@ -274,6 +275,13 @@ def submit(
         jid = _new_id(label)
         if mem_gb is None:
             mem_gb = 0.0 if serving_ok else DEFAULT_MEM_GB
+        planned = gpuq_policy._need_gb({"label": label, "mem_gb": mem_gb})
+        if mem_gb > 0 and planned > mem_gb:
+            print(
+                f"gpuq: memory planned at {planned:g} GB, not the declared {mem_gb:g} GB "
+                f"(measured peaks of this label family; the declaration stays in the record)",
+                file=sys.stderr,
+            )
         timeout_s, timeout_note = gpuq_preflight.learned_timeout(
             label, timeout_min * 60, _jobs()
         )
@@ -341,8 +349,11 @@ PEAK_SAMPLE_S = 5.0
 _PEAK_T: dict[str, float] = {}
 
 
-def _sample_peak(job: dict, path: Path, pid: int | None, now: float) -> None:
-    """Record the job's peak process-tree footprint (``peak_gb``) every PEAK_SAMPLE_S."""
+def _sample_peak(
+    job: dict, path: Path, pid: int | None, now: float, pauser: Pauser | None = None
+) -> None:
+    """Record the job's peak process-tree footprint (``peak_gb``) every PEAK_SAMPLE_S; stamp a declaration
+    overrun and, while the host swaps, pause / flag a job far over its declaration (gpuq_overrun)."""
     if not pid or now - _PEAK_T.get(job["id"], 0.0) < PEAK_SAMPLE_S:
         return
     _PEAK_T[job["id"]] = now
@@ -350,6 +361,12 @@ def _sample_peak(job: dict, path: Path, pid: int | None, now: float) -> None:
     if gb is not None and gb > job.get("peak_gb", 0.0) + 0.5:
         job["peak_gb"] = round(gb, 1)
         _patch_job(path, peak_gb=job["peak_gb"])
+    try:
+        gpuq_overrun.watch(
+            job, lambda **kw: _patch_job(path, **kw), pauser, gb, now
+        )
+    except Exception as exc:  # noqa: BLE001  (a watcher bug must never stop a job)
+        print(f"gpuq: overrun watch failed: {exc}", file=sys.stderr)
 
 
 def _requeue(job: dict, path: Path) -> str:
@@ -548,7 +565,7 @@ def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
                 pauser.step(gate, serving_ok, now)
             now = clock.now()
             monitor.poll(now)
-            _sample_peak(job, path, proc.pid, now)
+            _sample_peak(job, path, proc.pid, now, pauser)
             if pauser.paused:
                 continue  # timeouts and stall detection only count active time
             deadline = job["started"] + job["timeout_s"] + pauser.total(now)
@@ -592,6 +609,7 @@ def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
         pauser.pauses[-1][1] = ended
         pauser.job["pauses"], pauser.job["paused"] = pauser.pauses, False
     job.update(state=state, rc=rc, ended=ended, paused=False, pause_reason=None)
+    gpuq_overrun.stamp(job, lambda **kw: None)  # final peak vs declaration (persisted with the job below)
     reaped = sorted(
         set(gpuq_preflight.reap(str(rc_file))) | set(_sweep_group(proc.pid))
     )
@@ -732,7 +750,7 @@ def _adopt(job: dict, path: Path, gate: ServingGate | None = None) -> None:
             pauser.step(gate, serving_ok, now)
         now = clock.now()
         monitor.poll(now)
-        _sample_peak(job, path, pid, now)
+        _sample_peak(job, path, pid, now, pauser)
         deadline = (
             job.get("started", now) + job.get("timeout_s", 1200) + pauser.total(now)
         )
