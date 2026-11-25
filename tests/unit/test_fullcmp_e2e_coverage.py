@@ -221,9 +221,9 @@ def test_genconfig_sampling_stub_run(tmp_path):
     import fullcmp_run as fr
     import tfbench as tb
 
-    stub_dir = Path(__file__).resolve().parents[1] / "support"
+    stub_dir = _support_dir()
     fr.configure(tmp_path / "raw", tmp_path / "work")
-    pin = json.loads(fr.PIN_PATH.read_text())
+    pin = _pin(fr)
     rows = [r for r in real_manifest_rows() if r.get("sampling") == "genconfig"]
     assert rows, "no genconfig rows in the real manifest"
     row = next(r for r in rows if r["ctx_tokens"] == 1024)
@@ -255,14 +255,26 @@ def test_genconfig_sampling_stub_run(tmp_path):
         assert r["top_k"] == want["top_k"] == 20
 
 
+def _support_dir() -> Path:
+    return Path(__file__).resolve().parents[1] / "support"
+
+
+def _pin(fr) -> dict:
+    return json.loads(fr.PIN_PATH.read_text())
+
+
+def _first_line(path: Path) -> dict:
+    return json.loads(path.read_text().splitlines()[0])
+
+
 def test_log_usage_sample_records_the_raw_usage_chunk_through_the_stub(tmp_path):
     """tfbench --log-usage-sample (the GPU smoke's usage evidence) writes the first request's raw usage
     chunk into part_done.usage_sample. Runs the runner's real command line plus the flag, on the stub."""
     import fullcmp_run as fr
 
-    stub_dir = Path(__file__).resolve().parents[1] / "support"
+    stub_dir = _support_dir()
     fr.configure(tmp_path / "raw", tmp_path / "work")
-    pin = json.loads(fr.PIN_PATH.read_text())
+    pin = _pin(fr)
     row = next(r for r in real_manifest_rows() if r.get("ctx_tokens") == 1024)
     row = dict(row, id=row["id"] + ".usagesample", out_len=16)
     argv = fr.cell_command(row, 0, pin) + ["--log-usage-sample"]
@@ -280,7 +292,7 @@ def test_log_usage_sample_records_the_raw_usage_chunk_through_the_stub(tmp_path)
     assert proc.returncode == 0, proc.stdout[-1500:] + proc.stderr[-3000:]
     out = Path(fr.raw_path(row["engine"], row["id"], 0))
     # finalize_session writes the end-of-cell fields (usage_sample included) into the session header
-    head = json.loads(out.read_text().splitlines()[0])
+    head = _first_line(out)
     assert head.get("part") == "session", head.keys()
     sample = head.get("usage_sample")
     assert isinstance(sample, dict) and sample, (

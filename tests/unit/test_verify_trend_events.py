@@ -3,6 +3,7 @@ a store only records what is already flagged; a flag says which runtime era / me
 
 from __future__ import annotations
 
+import contextlib
 import json
 import sys
 from pathlib import Path
@@ -96,8 +97,33 @@ def test_a_method_change_splits_the_series(tmp_path, monkeypatch):
 
 
 def test_ingest_refreshes_the_trend(tmp_path, monkeypatch):
-    """The hook: abrun's store ingest calls trend.report_regressions after the digest."""
-    import inspect
+    """The hook: abrun's store ingest calls trend.report_regressions after the digest, against its own store."""
+    from types import SimpleNamespace
 
-    src = inspect.getsource(abrun)
-    assert "trend.report_regressions(" in src.split("def ingest")[1].split("def ")[0]
+    from yunshu_verify import digest
+    from yunshu_verify.store import runs as run_tables
+
+    calls = []
+    monkeypatch.setattr(run_tables, "ingest_ab", lambda *a, **k: None)
+    monkeypatch.setattr(run_tables, "fingerprint", lambda *a, **k: {})
+    monkeypatch.setattr(digest, "build", lambda db, rid: None)
+    monkeypatch.setattr(
+        trend, "report_regressions", lambda root, repo: calls.append(root)
+    )
+    me = SimpleNamespace(
+        results=str(tmp_path / "store"),
+        run_id="r1",
+        cand=SimpleNamespace(commit="c", dirty=False),
+        base=SimpleNamespace(commit="b"),
+        a=SimpleNamespace(label="l"),
+        suite_name="s",
+        rounds_state={},
+        gpu_s=0.0,
+        entry={"id": "m"},
+        log=lambda *a: None,
+    )
+    with contextlib.suppress(
+        AttributeError
+    ):  # the per-cell records after the hook are not under test
+        abrun.Runner.ingest(me, {"stages": []}, 0.0)
+    assert calls == [tmp_path / "store"]

@@ -356,6 +356,10 @@ def test_inproc_cells_do_not_run_in_a_server_session():
     assert runner.select([inproc], target="server").run == []
 
 
+def _event_rows(path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
 def test_a_session_whose_cell_never_ran_exits_nonzero_and_names_it(
     tmp_path, monkeypatch, capsys
 ):
@@ -396,10 +400,7 @@ def test_a_session_whose_cell_never_ran_exits_nonzero_and_names_it(
         "FAILED: memory_ladder NOT_RUN: session did not run: model load failed: NameError"
         in out
     )
-    rows = [
-        json.loads(line) for line in (tmp_path / "ev.jsonl").read_text().splitlines()
-    ]
-    assert rows[-1].get("complete") is True, (
+    assert _event_rows(tmp_path / "ev.jsonl")[-1].get("complete") is True, (
         "the closing record is still written, so the queue does not rerun the job"
     )
 

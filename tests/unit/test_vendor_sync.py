@@ -86,19 +86,24 @@ def _sync(world, *argv):
     return rc, out.getvalue()
 
 
+def _local_text(world, suffix=""):
+    """The checkout's vendored copy (the tool's output, not implementation source)."""
+    return (world["root"] / f"python/pkg/mod.py{suffix}").read_text()
+
+
 def _manifest(world):
     return json.loads((world["root"] / "vendor.json").read_text())
 
 
 def test_dry_run_shows_log_diff_and_changes_nothing(world):
     new = _commit(world["up"], BASE.replace("A = 1", "A = 10"), "bump A")
-    before = (world["root"] / "python/pkg/mod.py").read_text()
+    before = _local_text(world)
     rc, out = _sync(world, "pkg/mod", "--dry-run")
     assert rc == 0
     assert "bump A" in out and "+A = 10" in out
     assert "0 conflict(s)" in out
     assert "tests/unit/test_mod.py" in out
-    assert (world["root"] / "python/pkg/mod.py").read_text() == before
+    assert _local_text(world) == before
     assert _manifest(world)["vendored"][0]["commit"] == world["pin"]
     assert new != world["pin"]
 
@@ -107,7 +112,7 @@ def test_apply_keeps_local_change_and_updates_pin(world):
     new = _commit(world["up"], BASE.replace("A = 1", "A = 10"), "bump A")
     rc, out = _sync(world, "mod")
     assert rc == 0, out
-    text = (world["root"] / "python/pkg/mod.py").read_text()
+    text = _local_text(world)
     assert (
         "A = 10" in text and "H = 80" in text and "from pkg.other import helper" in text
     )
@@ -117,13 +122,11 @@ def test_apply_keeps_local_change_and_updates_pin(world):
 
 def test_apply_conflict_writes_rej_and_stops(world):
     _commit(world["up"], BASE.replace("H = 8", "H = 88"), "bump H")
-    local = world["root"] / "python/pkg/mod.py"
-    before = local.read_text()
+    before = _local_text(world)
     rc, out = _sync(world, "pkg/mod")
     assert rc == 1 and "CONFLICT" in out
-    rej = world["root"] / "python/pkg/mod.py.rej"
-    assert "<<<<<<<" in rej.read_text()
-    assert local.read_text() == before
+    assert "<<<<<<<" in _local_text(world, ".rej")
+    assert _local_text(world) == before
     assert _manifest(world)["vendored"][0]["commit"] == world["pin"]
 
 
@@ -149,7 +152,7 @@ def test_patch_file_is_applied_with_git_apply_3way(world):
     new = _commit(world["up"], BASE.replace("A = 1", "A = 10"), "bump A")
     rc, out = _sync(world, "pkg/mod")
     assert rc == 0, out
-    text = (world["root"] / "python/pkg/mod.py").read_text()
+    text = _local_text(world)
     assert "A = 10" in text and "H = 80" in text
     assert _manifest(world)["vendored"][0]["commit"] == new
 
@@ -160,10 +163,10 @@ def test_non_active_entries_are_dry_run_only(world, status):
     manifest["vendored"][0]["status"] = status
     (world["root"] / "vendor.json").write_text(json.dumps(manifest))
     _commit(world["up"], BASE.replace("A = 1", "A = 10"), "bump A")
-    before = (world["root"] / "python/pkg/mod.py").read_text()
+    before = _local_text(world)
     rc, out = _sync(world, "pkg/mod")
     assert rc == 0 and "review only" in out and "nothing written" in out
-    assert (world["root"] / "python/pkg/mod.py").read_text() == before
+    assert _local_text(world) == before
     assert _manifest(world)["vendored"][0]["commit"] == world["pin"]
 
 

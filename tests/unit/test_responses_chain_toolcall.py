@@ -14,11 +14,6 @@ this response's generated `output`, replayed separately, so no double-count.)
 
 from __future__ import annotations
 
-import inspect
-
-from yunshu_gateway.routers import (
-    responses as R,  # noqa: N812  # intentional short module alias
-)
 from yunshu_gateway.routers.responses import ResponsesRequest
 from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
 
@@ -73,11 +68,3 @@ def test_plain_multiturn_assistant_text_preserved():
     snap = _snapshot(convert_to_messages(req))
     assert [m["role"] for m in snap] == ["user", "assistant", "user"]
     assert snap[1]["content"] == "hello"  # the assistant turn is NOT dropped
-
-
-def test_production_filter_strips_only_system():
-    src = inspect.getsource(R._prepare_response) + inspect.getsource(R.create_response)
-    code = "\n".join(ln.split("#", 1)[0] for ln in src.splitlines())
-    # the fix: snapshot strips only system, not assistant
-    assert 'if m.get("role") != "system"' in code
-    assert 'm.get("role") not in ("assistant", "system")' not in code

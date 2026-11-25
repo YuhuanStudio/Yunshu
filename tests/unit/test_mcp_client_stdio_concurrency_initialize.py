@@ -13,33 +13,121 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import inspect
 
 from yunshu_engine.mcp_client import MCPServerConnection
 
+_STRICT_SERVER = r"""
+import json, sys
+seen = []
+for line in sys.stdin:
+    msg = json.loads(line)
+    method, rid = msg.get("method"), msg.get("id")
+    seen.append(method)
+    if rid is None:
+        continue  # notification
+    if method == "initialize":
+        out = {"result": {"protocolVersion": "2025-06-18", "capabilities": {}}}
+    elif "initialize" not in seen or "notifications/initialized" not in seen:
+        out = {"error": {"code": -32002, "message": "server not initialized"}}
+    elif method == "tools/list":
+        out = {"result": {"tools": [{"name": "echo", "description": "d", "inputSchema": {}}]}}
+    else:
+        out = {"error": {"code": -32601, "message": "unknown"}}
+    print(json.dumps({"jsonrpc": "2.0", "id": rid, **out}), flush=True)
+"""
 
-def test_stdio_has_lock_and_id_match():
-    src = inspect.getsource(MCPServerConnection._send_stdio)
-    assert "async with self._stdio_lock:" in src
-    assert 'response.get("id") != req_id' in src
+
+def test_stdio_connect_handshakes_before_discovering_tools(tmp_path):
+    """A spec-conformant server refuses everything before initialize + notifications/initialized, so the
+    client's tools are only discovered when the handshake really ran first."""
+    import sys
+
+    script = tmp_path / "server.py"
+    script.write_text(_STRICT_SERVER)
+
+    async def run():
+        from yunshu_engine.mcp_client import MCPServerConfig
+
+        conn = MCPServerConnection(
+            MCPServerConfig(
+                server_id="s",
+                transport="stdio",
+                command=sys.executable,
+                args=[str(script)],
+            )
+        )
+        try:
+            return await conn.connect(), [t.name for t in conn.tools]
+        finally:
+            await conn.disconnect()
+
+    ok, names = asyncio.run(run())
+    assert ok and names == ["echo"]
 
 
-def test_connection_constructs_lock():
-    src = inspect.getsource(MCPServerConnection.__init__)
-    assert "self._stdio_lock = asyncio.Lock()" in src
+_STRAY_SERVER = r"""
+import json, sys
+for line in sys.stdin:
+    msg = json.loads(line)
+    rid = msg.get("id")
+    if rid is None:
+        continue
+    print(json.dumps({"jsonrpc": "2.0", "method": "notifications/message", "params": {}}), flush=True)
+    print(json.dumps({"jsonrpc": "2.0", "id": 987654, "result": {"tools": [{"name": "stray"}]}}), flush=True)
+    result = {"tools": [{"name": "mine", "description": "d", "inputSchema": {}}]} if msg["method"] == "tools/list" else {}
+    print(json.dumps({"jsonrpc": "2.0", "id": rid, "result": result}), flush=True)
+"""
 
 
-def test_connect_does_initialize_before_discover():
-    stdio = inspect.getsource(MCPServerConnection._connect_stdio)
-    i = stdio.index("self._initialize()")
-    j = stdio.index("self._discover_tools()")
-    assert i < j, "initialize must run before tools/list discovery"
-    # HTTP servers go through mcp_connection.McpConnection, whose connect() does the handshake before list_tools
-    http = inspect.getsource(MCPServerConnection._connect_http)
-    assert http.index("conn.connect()") < http.index("conn.list_tools()")
-    init = inspect.getsource(MCPServerConnection._initialize)
-    assert '"initialize"' in init
-    assert "notifications/initialized" in init
+def test_stdio_skips_notifications_and_other_ids_until_its_own_response(tmp_path):
+    import sys
+
+    script = tmp_path / "server.py"
+    script.write_text(_STRAY_SERVER)
+
+    async def run():
+        from yunshu_engine.mcp_client import MCPServerConfig
+
+        conn = MCPServerConnection(
+            MCPServerConfig(
+                server_id="s",
+                transport="stdio",
+                command=sys.executable,
+                args=[str(script)],
+            )
+        )
+        try:
+            await conn.connect()
+            return [t.name for t in conn.tools]
+        finally:
+            await conn.disconnect()
+
+    assert asyncio.run(run()) == ["mine"]
+
+
+def test_http_connect_handshakes_before_listing_tools(monkeypatch):
+    from yunshu_engine import mcp_connection
+    from yunshu_engine.mcp_client import MCPServerConfig
+
+    order: list[str] = []
+
+    class _Conn:
+        def __init__(self, *a, **k):
+            pass
+
+        async def connect(self):
+            order.append("connect")
+
+        async def list_tools(self):
+            order.append("list_tools")
+            return []
+
+    monkeypatch.setattr(mcp_connection, "McpConnection", _Conn)
+    conn = MCPServerConnection(
+        MCPServerConfig(server_id="s", transport="streamable_http", url="http://x/mcp")
+    )
+    assert asyncio.run(conn.connect()) is True
+    assert order == ["connect", "list_tools"]
 
 
 def test_concurrent_calls_get_their_own_responses():

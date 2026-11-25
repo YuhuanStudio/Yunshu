@@ -14,7 +14,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.support.engine_stub import chunk, loaded_engine, result
+from tests.support.engine_stub import chunk, loaded_engine
 from tests.support.gateway_registry import set_engine
 from yunshu_gateway.main import create_app
 
@@ -47,12 +47,6 @@ def engine(monkeypatch):
     eng = loaded_engine("claude-3", tokenizer=_Tok())
     monkeypatch.setattr(eng, "validate_forced_tools", lambda *a: None)
 
-    async def generate(*a, **k):
-        _bill_cache_write(k)
-        return result(
-            text=THINK_TEXT, prompt_tokens=10, completion_tokens=5, finish_reason="stop"
-        )
-
     async def generate_stream(*a, **k):
         _bill_cache_write(k)
         acc = ""
@@ -71,7 +65,6 @@ def engine(monkeypatch):
                 finish_reason="stop" if last else None,
             )
 
-    monkeypatch.setattr(eng, "generate", generate)
     monkeypatch.setattr(eng, "generate_stream", generate_stream)
     set_engine(eng)
     yield eng

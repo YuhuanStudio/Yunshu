@@ -11,7 +11,7 @@ the ASR VAD pre-gate required ~3 consecutive loud frames (streaming turn-detecti
 
 from __future__ import annotations
 
-import inspect
+import pytest
 
 from tests.support.gateway_registry import registry
 
@@ -44,11 +44,53 @@ def test_shutdown_waits_for_live_counter(monkeypatch):
     assert active.count == 0
 
 
-def test_vad_energy_fallback_in_source():
+@pytest.mark.asyncio
+@pytest.mark.parametrize("energy,reaches_model", [(5.0, True), (0.0, False)])
+async def test_a_single_frame_above_the_vad_threshold_reaches_the_model(
+    tmp_path, monkeypatch, energy, reaches_model
+):
+    """is_speech latches only after several loud frames; a one-shot file passes the gate when one frame's
+    energy is above the threshold, and is skipped when none is."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    from types import SimpleNamespace
+
+    import numpy as np
+    from mlx_audio import audio_io
+
     from yunshu_engine import asr_engine
 
-    src = inspect.getsource(asr_engine.ASREngine.transcribe)
-    assert "vad_result.energy > self._vad.threshold" in src
+    monkeypatch.setattr(
+        audio_io, "read", lambda *a, **k: (np.full(480, 0.5, dtype=np.float32), 16000)
+    )
+    p = tmp_path / "a.wav"
+    p.write_bytes(b"RIFF" + b"\x00" * 40)
+    vad = SimpleNamespace(
+        sample_rate=16000,
+        frame_duration_ms=30,
+        threshold=1.0,
+        reset=lambda: None,
+        process_frame=lambda b, sample_rate=None: SimpleNamespace(
+            is_speech=False, energy=energy
+        ),
+    )
+    calls = []
+    model = SimpleNamespace(
+        generate=lambda path, **kw: (
+            calls.append(1)
+            or SimpleNamespace(text="hi", language="en", segments=[], total_time=0.1)
+        )
+    )
+    eng = asr_engine.ASREngine.__new__(asr_engine.ASREngine)
+    eng._model, eng._vad = model, vad
+    eng._executor = ThreadPoolExecutor(max_workers=1)
+    eng._stats_lock = threading.Lock()
+    eng._transcribe_count = 0
+    eng._total_transcribe_ms = 0.0
+    out = await eng.transcribe(str(p))
+    eng._executor.shutdown(wait=True)
+    assert bool(calls) is reaches_model
+    assert (out["text"] == "hi") is reaches_model
 
 
 def test_short_loud_frame_has_energy_above_threshold():

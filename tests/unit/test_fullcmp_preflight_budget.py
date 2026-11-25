@@ -8,7 +8,6 @@ stall threshold above the window. CPU only: reads constants, starts nothing.
 
 from __future__ import annotations
 
-import inspect
 import re
 from pathlib import Path
 
@@ -48,10 +47,23 @@ def test_stall_threshold_is_above_the_silent_window():
     assert _gpuq_const("STALL_S") > 300.0 + 10.0
 
 
-def test_swap_gate_argv_requests_the_short_lane_with_that_timeout():
-    src = inspect.getsource(fr.swap_gate)
-    assert '"--short"' in src
-    assert "PREFLIGHT_TIMEOUT_MIN" in src
+def test_swap_gate_argv_requests_the_short_lane_with_that_timeout(
+    tmp_path, monkeypatch
+):
+    """The preflight is submitted to the queue's short lane with the preflight timeout (what gpuq receives)."""
+    sent = []
+    monkeypatch.setattr(fr, "INLINE", False)
+    monkeypatch.setattr(fr, "PREFLIGHT_DIR", tmp_path / "preflight")
+    monkeypatch.setattr(fr, "gpuq_env", lambda: {})
+    monkeypatch.setattr(
+        fr.subprocess,
+        "run",
+        lambda argv, **kw: sent.append(argv) or type("R", (), {"returncode": 0})(),
+    )
+    assert fr.swap_gate("b1") == 0
+    (argv,) = sent
+    assert argv[1] == "run" and argv.count("--short") == 1
+    assert argv[argv.index("--timeout") + 1] == fr.PREFLIGHT_TIMEOUT_MIN
 
 
 def test_job_wrapper_removes_the_job_homes_on_every_exit(tmp_path, monkeypatch):
