@@ -18,7 +18,6 @@ import asyncio
 import contextlib
 import json
 import logging
-import math
 import threading
 import uuid
 from collections.abc import AsyncIterator
@@ -45,6 +44,13 @@ from ..streaming import (
     validate_prefill_memory,
     with_sse_keepalive,
 )
+from ..wire.chat_dialect import (
+    InvalidStructuredOutputError,
+    invalid_output_sse,
+    json_output_error_logged,
+    tool_schema_conflict,
+    validation_extension,
+)
 from ..wire.encoders.chat import (
     ChatBody,
     ChatEncoder,
@@ -56,15 +62,11 @@ from ..wire.parsers.openai_chat import ChatCompletionRequest
 from ..wire.parsers.openai_chat import parse as _parse_chat
 from ..wire.parsers.openai_messages import (
     ToolChoiceFunction,
-    ToolDefinition,
     extract_messages,
 )
-from ..wire.parsers.tool_schema import conflict_message, tools_conflict_with_schema
+from ..wire.parsers.tool_schema import conflict_message
 from ..wire.pipeline import OutputEvents
 from ..wire.request import (
-    RequestError,
-    normalize_logit_bias,
-    parse_response_format,
     to_engine_kwargs,
 )
 from ..wire.rounds import Round, RoundMeta
@@ -187,126 +189,6 @@ router = APIRouter(tags=["chat"])
 # ── Request / Response schemas (OpenAI-compatible) ──
 
 
-
-
-
-
-def _vlm_json_output_error(content: str, schema: dict | str | None) -> str | None:
-    """Reject a completed VLM JSON response that did not meet its contract.
-
-    The decoder masks make a violation impossible for an exact grammar; if one still
-    happens it is logged and returned (the caller answers 422 with
-    ``x_yunshu.validation``), never passed through silently.
-    """
-    error = _json_output_error(content, schema)
-    if error:
-        logger.warning("structured output failed final validation: %s", error[:300])
-    return error
-
-
-def _validation_extension(error: str) -> dict:
-    return {"validation": {"valid": False, "error": error}}
-
-
-def _json_output_error(content: str, schema: dict | str | None) -> str | None:
-    if schema is None or (
-        isinstance(schema, dict) and schema.get("type") in ("regex", "choice", "cfg")
-    ):
-        return None
-    try:
-        value = json.loads(content)
-    except (TypeError, ValueError) as exc:
-        return f"Generated content is not valid JSON: {exc}"
-    if schema == "json_object":
-        return (
-            None
-            if isinstance(value, dict)
-            else "Generated content is not a JSON object"
-        )
-    if isinstance(schema, dict):
-        from jsonschema import Draft202012Validator
-
-        try:
-            Draft202012Validator(schema).validate(value)
-        except Exception as exc:
-            return f"Generated JSON does not match response_format schema: {exc.message if hasattr(exc, 'message') else exc}"
-    return None
-
-
-def _vlm_tool_schema_conflict(
-    req: ChatCompletionRequest, json_schema: dict | str | None
-) -> bool:
-    """Whether VLM cannot preserve both the tool and output-format contracts."""
-    return tools_conflict_with_schema(req.tools, req.tool_choice, json_schema)
-
-
-
-
-
-
-
-
-
-
-
-
-def _tool_choice_prefill(tool_choice: str | ToolChoiceFunction | None) -> str:
-    """Return the assistant-turn PREFILL that structurally commits the model to a
-    tool call for a forced tool_choice, or "" when no prefill applies.
-
-    `inject_tool_system_prompt` only ADVISES the model ("You MUST call the tool…"),
-    which it can ignore by emitting plain text — and "required"/named-forced then can't
-    be honored post-hoc (we can't fabricate tool arguments). Prefilling the opening
-    tool-call marker onto the assistant turn (via continue_final_message in the engine's
-    chat template) makes the model CONTINUE a tool call at generation time instead.
-    Uses the documented `<tool_call>{"name": …, "arguments": …}</tool_call>` format that
-    `inject_tool_system_prompt` already instructs the model to emit.
-
-    - "required"               → '<tool_call>\\n'  (model completes name + arguments)
-    - {"name": "X"} (forced)   → '<tool_call>\\n{"name": "X", "arguments": {'  (args only)
-    - "auto" / "none" / None    → ""  (no prefill — unchanged behavior)
-    """
-    if isinstance(tool_choice, ToolChoiceFunction):
-        # json.dumps the name so an exotic tool name can't break the JSON shape.
-        return (
-            '<tool_call>\n{"name": '
-            + json.dumps(tool_choice.function.name)
-            + ', "arguments": {'
-        )
-    if tool_choice == "required":
-        return "<tool_call>\n"
-    return ""
-
-
-def _append_tool_prefill(
-    messages: list[dict], prefill: str, engine: Any = None
-) -> list[dict]:
-    """Append the tool-call PREFILL onto a trailing assistant turn so the engine's
-    chat template keeps the assistant turn OPEN (continue_final_message) and the model
-    generates a continuation of the tool-call markup. No-op when prefill is empty.
-
-    If the last message is already an assistant string turn (e.g. a client-supplied
-    prefill), the marker is appended to it; otherwise a fresh assistant turn is added.
-    Returns a new list — the input is not mutated."""
-    if not prefill:
-        return messages
-    if engine is not None:
-        from ..usage_shapes import note_prefill
-
-        note_prefill(getattr(engine, "_tokenizer", None), prefill)
-    messages = list(messages)
-    last = messages[-1] if messages else None
-    if (
-        last is not None
-        and last.get("role") == "assistant"
-        and isinstance(last.get("content"), str)
-    ):
-        last = dict(last)
-        last["content"] = last["content"] + prefill
-        messages[-1] = last
-    else:
-        messages.append({"role": "assistant", "content": prefill})
-    return messages
 
 
 
@@ -584,7 +466,7 @@ async def _prepare_vlm_chat(
     # schema therefore makes <tool_call> impossible even when the model would
     # choose a tool under tool_choice=auto. Until a union constraint can express
     # both branches, reject this combination before loading/generating.
-    if _vlm_tool_schema_conflict(req, json_schema):
+    if tool_schema_conflict(req, json_schema):
         raise HTTPException(
             status_code=400,
             detail=f"VLM {conflict_message()}",
@@ -840,12 +722,6 @@ async def handle_vlm_chat(
     return await _chat_non_stream(req, prep, completion_id, request)
 
 
-class _InvalidStructuredOutputError(Exception):
-    def __init__(self, message: str):
-        super().__init__(message)
-        self.message = message
-
-
 async def _fold_choice(
     rnd: Round, json_schema: dict | str | None, body: ChatBody
 ) -> None:
@@ -861,9 +737,9 @@ async def _fold_choice(
         st = events.state
         enc.sync(st)
         if json_schema is not None and st.finish_reason == "stop":
-            err = _vlm_json_output_error(st.text, json_schema)
+            err = json_output_error_logged(st.text, json_schema)
             if err:
-                raise _InvalidStructuredOutputError(err)
+                raise InvalidStructuredOutputError(err)
         for chunk in enc.finish(st):
             body.add(chunk)
         prompt, completion, reasoning, cached = enc.usage_numbers(st)
@@ -931,7 +807,7 @@ async def _chat_non_stream(
         done = await run_with_disconnect_guard(request, _all(), cancel_event=cancel_evt)
     except HTTPException:
         raise
-    except _InvalidStructuredOutputError as exc:
+    except InvalidStructuredOutputError as exc:
         return JSONResponse(
             status_code=422,
             content={
@@ -939,7 +815,7 @@ async def _chat_non_stream(
                     "message": exc.message,
                     "type": "invalid_structured_output",
                 },
-                "x_yunshu": _validation_extension(exc.message),
+                "x_yunshu": validation_extension(exc.message),
             },
         )
     except Exception as exc:
@@ -1101,22 +977,6 @@ def _open_chat_stream(
     )
 
 
-def _invalid_output_sse(validation_error: str) -> str:
-    return (
-        "data: "
-        + json.dumps(
-            {
-                "error": {
-                    "message": validation_error,
-                    "type": "invalid_structured_output",
-                },
-                "x_yunshu": _validation_extension(validation_error),
-            }
-        )
-        + "\n\n"
-    )
-
-
 async def chat_round(req: ChatCompletionRequest, request: Request) -> Round:
     """One streaming chat generation, prepared but not consumed (Ollama and Gemini drive it).
 
@@ -1187,9 +1047,9 @@ async def _stream_vlm_response_multi(
             st = events.state
             enc.sync(st)
             if json_schema is not None and st.finish_reason == "stop":
-                err = _vlm_json_output_error(st.text, json_schema)
+                err = json_output_error_logged(st.text, json_schema)
                 if err:
-                    await queue.put((i, _invalid_output_sse(err).encode()))
+                    await queue.put((i, invalid_output_sse(err).encode()))
                     return
             for d in enc.finish(st):
                 await queue.put((i, d))
@@ -1294,9 +1154,9 @@ async def _stream_vlm_response(
         st = events.state
         enc.sync(st)
         if json_schema is not None and st.finish_reason == "stop":
-            validation_error = _vlm_json_output_error(st.text, json_schema)
+            validation_error = json_output_error_logged(st.text, json_schema)
             if validation_error:
-                yield _invalid_output_sse(validation_error)
+                yield invalid_output_sse(validation_error)
                 done_emitted = True
                 yield format_openai_done()
                 return

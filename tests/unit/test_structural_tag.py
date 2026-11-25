@@ -217,8 +217,8 @@ def test_token_id_rollback_does_not_reuse_other_branch_mask(monkeypatch):
 
 
 def test_vlm_auto_tools_can_use_lazy_tags_but_forced_contract_is_preserved():
-    from yunshu_gateway.routers.chat import _vlm_tool_schema_conflict
     from yunshu_gateway.routers._chat_shared import parse_response_format_or_400
+    from yunshu_gateway.wire.chat_dialect import tool_schema_conflict
     from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
     tools = [
@@ -235,10 +235,10 @@ def test_vlm_auto_tools_can_use_lazy_tags_but_forced_contract_is_preserved():
         tool_choice="auto",
     )
     parsed = parse_response_format_or_400(req.response_format, None)
-    assert not _vlm_tool_schema_conflict(req, parsed)
+    assert not tool_schema_conflict(req, parsed)
     forced = req.model_copy(update={"tool_choice": "required"})
-    assert _vlm_tool_schema_conflict(forced, parsed)
-    assert _vlm_tool_schema_conflict(req, {"type": "object"})
+    assert tool_schema_conflict(forced, parsed)
+    assert tool_schema_conflict(req, {"type": "object"})
 
 
 def test_lazy_defaults_and_native_auto_guide_do_not_conflict(monkeypatch):

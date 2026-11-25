@@ -2780,7 +2780,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/chat.py",
+       "python/yunshu_gateway/wire/chat_dialect.py",
        "json_object"
       ]
      ],
@@ -2790,7 +2790,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/chat.py",
+       "python/yunshu_gateway/wire/chat_dialect.py",
        "json_object"
       ]
      ],
@@ -6992,8 +6992,8 @@
      "forced_tool_name=_forced_name"
     ],
     [
-     "python/yunshu_gateway/routers/chat.py",
-     "def _tool_choice_prefill"
+     "python/yunshu_gateway/wire/chat_dialect.py",
+     "def tool_choice_prefill"
     ]
    ],
    "note": "Same rule (auto / none / required / named, parallel off) written in three places (chat and Anthropic as ToolCallStreamer arguments, Responses after the call is parsed; every non-stream body is the fold of its stream), plus the forced-choice prefill helper only chat owns.",

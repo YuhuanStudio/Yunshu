@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from yunshu_engine import tool_call_grammar as tcg
 from yunshu_gateway import usage_shapes
 from yunshu_gateway.routers import anthropic
-from yunshu_gateway.routers.chat import _append_tool_prefill
+from yunshu_gateway.wire.chat_dialect import append_tool_prefill
 from yunshu_gateway.wire.request import native_tool_kwargs
 
 
@@ -72,7 +72,7 @@ def test_usage_excludes_server_prefill():
     ctx_token = usage_shapes._PREFILL_TOKENS.set(0)
     try:
         eng = SimpleNamespace(_tokenizer=Tok())
-        msgs = _append_tool_prefill(
+        msgs = append_tool_prefill(
             [{"role": "user", "content": "hi"}], "<tool_call> \n", eng
         )
         assert msgs[-1]["content"].startswith("<tool_call>")

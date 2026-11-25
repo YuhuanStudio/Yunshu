@@ -449,7 +449,7 @@ class TestVLMStructuredOutputValidation:
         [("auto", True), ("required", True), ("none", False)],
     )
     def test_tool_and_schema_admission(self, tool_choice, expected):
-        from yunshu_gateway.routers.chat import _vlm_tool_schema_conflict
+        from yunshu_gateway.wire.chat_dialect import tool_schema_conflict
 
         req = ChatCompletionRequest(
             model="m",
@@ -465,11 +465,11 @@ class TestVLMStructuredOutputValidation:
             ],
             tool_choice=tool_choice,
         )
-        assert _vlm_tool_schema_conflict(req, {"type": "object"}) is expected
-        assert not _vlm_tool_schema_conflict(req, None)
+        assert tool_schema_conflict(req, {"type": "object"}) is expected
+        assert not tool_schema_conflict(req, None)
 
     def test_valid_and_invalid_schema_outputs(self):
-        from yunshu_gateway.routers.chat import _vlm_json_output_error
+        from yunshu_gateway.wire.chat_dialect import json_output_error_logged
 
         schema = {
             "type": "object",
@@ -477,15 +477,15 @@ class TestVLMStructuredOutputValidation:
             "required": ["code"],
             "additionalProperties": False,
         }
-        assert _vlm_json_output_error('{"code":"A"}', schema) is None
-        assert "does not match" in _vlm_json_output_error('{"code":"B"}', schema)
-        assert "not valid JSON" in _vlm_json_output_error("```json", schema)
+        assert json_output_error_logged('{"code":"A"}', schema) is None
+        assert "does not match" in json_output_error_logged('{"code":"B"}', schema)
+        assert "not valid JSON" in json_output_error_logged("```json", schema)
 
     def test_json_object_requires_object(self):
-        from yunshu_gateway.routers.chat import _vlm_json_output_error
+        from yunshu_gateway.wire.chat_dialect import json_output_error_logged
 
-        assert _vlm_json_output_error("{}", "json_object") is None
-        assert "not a JSON object" in _vlm_json_output_error("[]", "json_object")
+        assert json_output_error_logged("{}", "json_object") is None
+        assert "not a JSON object" in json_output_error_logged("[]", "json_object")
 
 
 class TestChatPromptLogprobsSchemaW744:

@@ -17,9 +17,9 @@ from __future__ import annotations
 
 from yunshu_engine.tool_call_streamer import ToolCallStreamer
 from yunshu_engine.tool_format import fallback_formats, parse_tool_output
-from yunshu_gateway.routers.chat import (
-    _append_tool_prefill,
-    _tool_choice_prefill,
+from yunshu_gateway.wire.chat_dialect import (
+    append_tool_prefill,
+    tool_choice_prefill,
 )
 from yunshu_gateway.wire.parsers.openai_messages import ToolChoiceFunction
 
@@ -27,17 +27,17 @@ from yunshu_gateway.wire.parsers.openai_messages import ToolChoiceFunction
 FORMATS = fallback_formats()
 
 
-# ── _tool_choice_prefill ──
+# ── tool_choice_prefill ──
 
 
 def test_required_prefills_opening_marker():
-    assert _tool_choice_prefill("required") == "<tool_call>\n"
+    assert tool_choice_prefill("required") == "<tool_call>\n"
 
 
 def test_named_function_prefills_name_and_args_open():
     tc = ToolChoiceFunction(type="function", function={"name": "get_weather"})
     assert (
-        _tool_choice_prefill(tc)
+        tool_choice_prefill(tc)
         == '<tool_call>\n{"name": "get_weather", "arguments": {'
     )
 
@@ -45,22 +45,22 @@ def test_named_function_prefills_name_and_args_open():
 def test_named_function_json_escapes_exotic_name():
     # A name with a quote can't break out of the JSON shape.
     tc = ToolChoiceFunction(type="function", function={"name": 'we"ird'})
-    pre = _tool_choice_prefill(tc)
+    pre = tool_choice_prefill(tc)
     assert pre == '<tool_call>\n{"name": "we\\"ird", "arguments": {'
 
 
 def test_auto_none_and_default_apply_no_prefill():
-    assert _tool_choice_prefill("auto") == ""
-    assert _tool_choice_prefill("none") == ""
-    assert _tool_choice_prefill(None) == ""
+    assert tool_choice_prefill("auto") == ""
+    assert tool_choice_prefill("none") == ""
+    assert tool_choice_prefill(None) == ""
 
 
-# ── _append_tool_prefill ──
+# ── append_tool_prefill ──
 
 
 def test_append_prefill_adds_assistant_turn():
     msgs = [{"role": "user", "content": "weather?"}]
-    out = _append_tool_prefill(msgs, "<tool_call>\n")
+    out = append_tool_prefill(msgs, "<tool_call>\n")
     assert out[-1] == {"role": "assistant", "content": "<tool_call>\n"}
     # input not mutated
     assert msgs == [{"role": "user", "content": "weather?"}]
@@ -71,7 +71,7 @@ def test_append_prefill_merges_into_trailing_assistant():
         {"role": "user", "content": "weather?"},
         {"role": "assistant", "content": "Sure, "},
     ]
-    out = _append_tool_prefill(msgs, "<tool_call>\n")
+    out = append_tool_prefill(msgs, "<tool_call>\n")
     assert out[-1]["content"] == "Sure, <tool_call>\n"
     assert len(out) == 2
     # input not mutated
@@ -80,7 +80,7 @@ def test_append_prefill_merges_into_trailing_assistant():
 
 def test_append_prefill_empty_is_noop():
     msgs = [{"role": "user", "content": "hi"}]
-    assert _append_tool_prefill(msgs, "") is msgs
+    assert append_tool_prefill(msgs, "") is msgs
 
 
 # ── prefill → parse pipeline (the non-streaming path's core) ──
@@ -97,7 +97,7 @@ def _parse_with_prefill(prefill: str, model_completion: str, tool_choice):
 
 def test_required_parses_call_from_completion():
     # Model, structurally committed by the prefill, emits name + arguments + close.
-    prefill = _tool_choice_prefill("required")
+    prefill = tool_choice_prefill("required")
     completion = '{"name": "get_weather", "arguments": {"city": "SF"}}\n</tool_call>'
     _raw, raw_calls, calls = _parse_with_prefill(prefill, completion, "required")
     assert raw_calls, "prefilled <tool_call> marker must let the parser see a tool call"
@@ -109,7 +109,7 @@ def test_named_function_parses_forced_name_from_args_only_completion():
     # With a named choice the NAME is prefilled, so the model returns ONLY the
     # arguments completion — yet the forced name must still appear in the call.
     tc = ToolChoiceFunction(type="function", function={"name": "get_weather"})
-    prefill = _tool_choice_prefill(tc)
+    prefill = tool_choice_prefill(tc)
     completion = '"city": "SF"}}\n</tool_call>'
     _raw, raw_calls, calls = _parse_with_prefill(prefill, completion, tc)
     assert len(calls) == 1
@@ -126,7 +126,7 @@ def test_named_function_parses_forced_name_from_args_only_completion():
 def test_prefill_markup_does_not_leak_into_content():
     # Whatever the model returns, the prefilled <tool_call> marker must be stripped
     # from user-visible content (the gateway cleans when a prefill was applied).
-    prefill = _tool_choice_prefill("required")
+    prefill = tool_choice_prefill("required")
     completion = '{"name": "get_weather", "arguments": {"city": "SF"}}\n</tool_call>'
     raw_text = prefill + completion
     _calls, cleaned = parse_tool_output(raw_text, FORMATS)
@@ -141,7 +141,7 @@ def test_streamer_seeded_with_prefill_surfaces_call():
     # The opening marker lives in the prompt, so the streamer must be seeded with it
     # before the model's continuation or it never enters tool-call state.
     streamer = ToolCallStreamer(FORMATS)
-    prefill = _tool_choice_prefill("required")
+    prefill = tool_choice_prefill("required")
     completion = '{"name": "get_weather", "arguments": {"city": "SF"}}</tool_call>'
 
     surfaced = []
@@ -160,7 +160,7 @@ def test_streamer_seeded_with_prefill_surfaces_call():
 def test_streamer_named_force_seeded_with_args_only_completion():
     tc = ToolChoiceFunction(type="function", function={"name": "get_weather"})
     streamer = ToolCallStreamer(FORMATS, forced_tool_name="get_weather")
-    prefill = _tool_choice_prefill(tc)
+    prefill = tool_choice_prefill(tc)
     completion = '"city": "SF"}}</tool_call>'
 
     surfaced = []

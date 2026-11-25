@@ -75,3 +75,18 @@ def test_non_forced_unload_needs_a_proof_of_idle(engine, unloads):
     ):  # an unload that proceeds may trip over the fake engine's missing stop()
         done = True
     assert done is unloads
+
+
+def test_model_manager_uses_only_the_resident_model_contract():
+    """The manager's own code reaches a resident engine only through ``ResidentModel`` members (plus the two
+    ``getattr`` probes of the model / LoRA manager done at unload); an ``entry.engine.<other>`` call would tie
+    it to one engine class."""
+    import re
+    from pathlib import Path
+
+    src = (
+        Path(__file__).resolve().parents[2]
+        / "python/yunshu_engine/model_manager.py"
+    ).read_text()
+    used = set(re.findall(r"(?<!\w)(?:entry|victim|v)\.engine\.(\w+)", src))
+    assert used <= {"start", "stop", "has_active_requests", "is_loaded"}, used

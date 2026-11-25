@@ -6,7 +6,8 @@ import pytest
 from fastapi import HTTPException
 
 from yunshu_engine.grammar_constraint import validate_constraint_spec
-from yunshu_gateway.routers import _chat_shared, chat
+from yunshu_gateway.routers import _chat_shared
+from yunshu_gateway.wire import chat_dialect
 
 
 @pytest.mark.parametrize(
@@ -61,11 +62,11 @@ def test_supported_constraints_pass_through():
 def test_final_validation_violation_is_logged_and_reported(caplog):
     schema = {"type": "object", "properties": {"a": {"type": "integer"}}}
     with caplog.at_level("WARNING"):
-        error = chat._vlm_json_output_error('{"a":"x"}', schema)
+        error = chat_dialect.json_output_error_logged('{"a":"x"}', schema)
     assert error and "does not match" in error
     assert "final validation" in caplog.text
-    assert chat._validation_extension(error)["validation"]["valid"] is False
-    assert chat._vlm_json_output_error('{"a":1}', schema) is None
+    assert chat_dialect.validation_extension(error)["validation"]["valid"] is False
+    assert chat_dialect.json_output_error_logged('{"a":1}', schema) is None
 
 
 def test_validate_none_and_choice():

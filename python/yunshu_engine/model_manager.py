@@ -29,13 +29,16 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum, auto
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import mlx.core as mx
 
 from .arch.formats import engine_kind
 from .memory_ledger import Kind, Lease, get_ledger, plan_fit
 from .types import EngineConfig
+
+if TYPE_CHECKING:
+    from .modality_engine import ResidentModel
 
 _lease_scope_var: contextvars.ContextVar[LeaseScope | None] = contextvars.ContextVar(
     "yunshu_lease_scope", default=None
@@ -327,7 +330,10 @@ class ModelEntry:
     model_path: str
     model_type: ModelType = ModelType.LLM
     estimated_bytes: int = 0
-    engine: Any = None  # Engine | TTSEngine | ASREngine | Engine | ImageGenEngine
+    # Whatever the manager keeps resident (Engine, a ModalityEngine, DecisionEngine). The manager itself only
+    # uses the ``ResidentModel`` contract (is_loaded / start / stop / has_active_requests); routers that
+    # need a modality's own methods read it as Any, so the field is not narrowed to the Protocol.
+    engine: Any = None
     last_access: float = 0.0
     # Ollama-style keep_alive for this model, seconds after its last use: None = the
     # server default (YUNSHU_MODEL_TTL_SECONDS), inf = keep loaded, 0 = unload when idle.
@@ -397,7 +403,7 @@ def _embedding_engine_class(model_path: str) -> Any:
     return VLEmbeddingEngine
 
 
-def idle_state(engine: Any) -> str:
+def idle_state(engine: ResidentModel | None) -> str:
     """Returns "idle", "active" or "unknown" for a resident engine (the ``ResidentModel`` probe). "unknown" (no
     ``has_active_requests``, or it raised) is never treated as idle: a non-forced unload refuses it and the
     LRU selector skips it, so an in-flight generation is never torn down."""
@@ -700,9 +706,9 @@ class ModelManager:
         # Already loaded — snapshot under lock to prevent TOCTOU with unload
         with self._sync_lock:
             if entry.is_loaded and entry.engine is not None:
-                engine = entry.engine
+                resident = entry.engine
                 entry.last_access = time.monotonic()
-                return engine
+                return resident
 
         # Check if another coroutine is already loading this model.
         # Wait on the per-model event instead of raising RuntimeError.
@@ -859,7 +865,7 @@ class ModelManager:
         self,
         model_id: str,
         entry: ModelEntry,
-        engine: Any,
+        engine: ResidentModel | None,
         counted: bool,
         owned_model: Any,
     ) -> None:
