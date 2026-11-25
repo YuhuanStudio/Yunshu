@@ -121,7 +121,8 @@ ALLOW = {
     "multiturn_hit_cost.py": "--user-words sizes the filler of each turn; the results are the response usage per turn (prompt, cached) and their differences, no length label",
     # --words sizes one fixed filler prompt repeated for warm-cache TTFT; rows record the served prompt_tokens and the
     # run asserts cached_tokens, so no length label is claimed
-    "warm_repeat_probe.py": "--words sizes a fixed filler prompt repeated for warm-cache TTFT; no length label is claimed, the rows record the served prompt_tokens and cached_tokens are asserted",
+    "bigmoe_serve_probe.py": "the 1K..32K rungs are character-sized targets (about 3.6 characters per token); every row records the served prompt_tokens next to its rung, and the report quotes those, not the rung label",
+    "warm_repeat_probe.py":"--words sizes a fixed filler prompt repeated for warm-cache TTFT; no length label is claimed, the rows record the served prompt_tokens and cached_tokens are asserted",
 }
 
 

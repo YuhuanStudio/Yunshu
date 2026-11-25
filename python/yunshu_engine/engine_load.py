@@ -685,8 +685,7 @@ class LoadMixin:
             outside_bytes=outside_metal_bytes(
                 weights, experts, layer_expert_bytes(model_path)
             ),
-            snapshot_ckpts=bool(settings.get("YUNSHU_ESTREAM_LAYER_MAJOR"))
-            and not self.is_spec_model_type(
+            snapshot_ckpts=not self.is_spec_model_type(
                 getattr(self, "_config", {}).get("model_type")
             ),
         )

@@ -700,12 +700,13 @@ class Engine(LoadMixin):
 
             st = expert_stream.stats(arenas)
             logger.info(
-                "expert streaming: session hit rate %s (%d hits, %d misses), %.1f GiB read, %d slots",
+                "expert streaming: session hit rate %s (%d hits, %d misses), %.1f GiB read, %d slots, seconds %s",
                 None if st["hit_rate"] is None else round(st["hit_rate"], 4),
                 st["hits"],
                 st["misses"],
                 st["bytes_read"] / (1 << 30),
                 sum(a.slots for a in arenas),
+                {k: round(v, 2) for k, v in st["time_s"].items()},
             )
             try:
                 saved = expert_stream.save_profile(arenas, self._model_path)
@@ -1821,7 +1822,6 @@ class Engine(LoadMixin):
             gate is not None
             and arenas
             and measure
-            and settings.get("YUNSHU_ESTREAM_LAYER_MAJOR")
         ):
             # the generic layer's layer-major prefill snapshots the cache at every checkpoint inside a step
             gate.ckpt_per_token = gate.kv_per_token

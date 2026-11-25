@@ -423,7 +423,7 @@ class RoundDriver:
         self._streamed = expert_stream.streams(
             language_model(model)
         )  # this driver's model streams its experts
-        if self._streamed and settings.get("YUNSHU_ESTREAM_LAYER_MAJOR"):
+        if self._streamed:
             # streamed experts are read once per step and layer: more spans per step, fewer reads of the same experts
             self.idle_budget = max(self.idle_budget, expert_stream.STEP_TOKENS)
         self._short_streak = 0
@@ -1730,7 +1730,7 @@ class RoundDriver:
         """A checkpoint inside a streamed prefill step does not end the step: the layer-major pass snapshots each
         layer's cache as the checkpoint's span passes it (``_snapshot_tap``). Only for what that supports: the generic
         layer, one cache per decoder layer, text rows, no drafter."""
-        if not (self._streamed and settings.get("YUNSHU_ESTREAM_LAYER_MAJOR")):
+        if not self._streamed:
             return False
         if (
             self.layer.name != "generic"
@@ -1806,8 +1806,6 @@ class RoundDriver:
         """Why this step's spans cannot run layer-major (``expert_stream.layer_major``); "" when they can. It runs one
         row's spans interleaved, so: text spans of one row, no per-row model state, scoring or drafter captures."""
         row = items[0].row
-        if not settings.get("YUNSHU_ESTREAM_LAYER_MAJOR"):
-            return "setting off"
         if self.dflash is not None:
             return "drafter captures"
         if len(items) < 2:

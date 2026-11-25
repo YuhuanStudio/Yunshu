@@ -638,20 +638,16 @@ def test_the_plan_reserves_the_snapshots_and_counts_the_recurrent_state():
     assert snap.used <= snap.limit
 
 
-def test_the_layer_major_setting_is_on_by_default_and_turns_the_inline_checkpoints_off(
-    monkeypatch,
-):
-    """YUNSHU_ESTREAM_LAYER_MAJOR: on by default; off, a checkpoint ends a streamed prefill step again (the step-ending rule)."""
+def test_layer_major_prefill_is_always_on_for_a_streamed_model_and_has_no_setting():
+    """The layer-major prefill is the only streamed path (the YUNSHU_ESTREAM_LAYER_MAJOR flag was deleted 11-25: identical
+    replies, cold 8K TTFT 64 s vs 217 s)."""
     from mlx_vlm.models.cache import KVCache
 
     from yunshu_engine import settings
 
     drv, inline = _fake_driver(2)
-    assert settings.get("YUNSHU_ESTREAM_LAYER_MAJOR") is True
     assert inline(drv, _fake_row([KVCache(), KVCache()])) is True
-    monkeypatch.setenv("YUNSHU_ESTREAM_LAYER_MAJOR", "0")
-    assert settings.get("YUNSHU_ESTREAM_LAYER_MAJOR") is False
-    assert inline(drv, _fake_row([KVCache(), KVCache()])) is False
+    assert "YUNSHU_ESTREAM_LAYER_MAJOR" not in settings.REGISTRY
 
 
 def test_streaming_is_per_model_and_unloading_gives_the_experts_back(tmp_path):
