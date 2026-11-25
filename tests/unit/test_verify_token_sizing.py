@@ -362,6 +362,7 @@ def test_the_round_spec_written_for_the_worker_carries_the_ctx_overrides(
         long_ctx=False,
         gq=GQ(),
         job_timeout_min=lambda arms, timing, fixed, spec_cells=None: (fixed, "fixed"),
+        job_mem_gb=lambda arms, timing: (8.0, "test"),
         log=lambda *a: None,
     )
     with pytest.raises(SubmitStopError):

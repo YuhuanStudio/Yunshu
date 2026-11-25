@@ -352,6 +352,8 @@ scripts/dev/yunshu-verify ab --base REF --cand REF --model ID --suite quick --la
   | `kld` / `kld-ref` / `kld-decode` | kld / kld_ref / kld_ref_decode |
   | `round_profile` | round_profile (candidate only) |
 
+The long trend run (base against candidate at 32K / 128K on 27B and Flash-Next) is `python -m yunshu_verify.longtrend plan|run --base <ref>`: it wraps `ab --suite long-speed` with base reuse on, `--chunk-min` (default 120, resume with the same command), memory declared from the peaks of earlier jobs of the same shape (`jobest.measured_mem_gb`: the v5 runs declared 70 GB and held 83-91 GB), a merged stage list (`ttft-long` is a cell of `long-speed` and never runs twice) and the planned GPU minutes per model printed first.
+
   A comma list of stages, such as `--suite identity,speed`, runs those stages in the canonical order. A name that is an old
   `yv` stage this tool does not port is refused (exit 2), never skipped.
 

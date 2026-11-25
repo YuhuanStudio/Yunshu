@@ -817,11 +817,13 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
                 timeout_min = max(fixed_min, 20.0)
                 why = "resubmitted on the long lane after a short-lane overrun"
             self.log(f"{key}: timeout {timeout_min:.1f} min ({why})")
+            mem, mem_why = self.job_mem_gb(arms, timing)
+            self.log(f"{key}: memory {mem:.0f} GB ({mem_why})")
             jid = self.gq.submit(
                 f"ab-{self.a.label[:30]}-{key}",
                 argv,
                 timeout_min=timeout_min,
-                mem_gb=queue.mem_gb(self.entry, self.a.models_dir, self.long_ctx),
+                mem_gb=mem,
                 stall_min=queue.STALL_MIN,
                 priority=self.a.priority,
                 quiet=timing,
@@ -923,6 +925,20 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
         return jobest.timeout_min(
             [list(r["cells"]) for r in arms], hist, fixed_min, declared
         )
+
+    def job_mem_gb(self, arms: list[dict], timing: bool) -> tuple[float, str]:
+        """The memory an arm-session job declares: the catalog reservation, raised to the highest peak the same job shape (model, cells,
+        arm count) held before x 1.05 (jobest.measured_mem_gb); v5-longtrend declared 70 GB and held 83-91 GB, swapping."""
+        from . import jobest
+
+        base = queue.mem_gb(self.entry, self.a.models_dir, self.long_ctx)
+        try:
+            peaks = jobest.peak_history(
+                self.dir.parent.parent, self.gq.jobs_dir, str(self.entry["id"]), timing=timing
+            )
+        except Exception:  # an unreadable store or queue dir is no history
+            return base, "history unreadable: catalog reservation"
+        return jobest.measured_mem_gb([list(r["cells"]) for r in arms], peaks, base)
 
     def chunk_used_up(self) -> bool:
         cap = getattr(self.a, "chunk_min", None)
@@ -1200,7 +1216,7 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
                 refcache.put(
                     self.reuse_root(),
                     self.reuse_key(c, rnd),
-                    {"cell": c, "events": got, "captures": caps, "label": self.a.label, "run_id": self.run_id, "base": self.base.commit, "round": rnd},
+                    {"cell": c, "events": got, "captures": caps, "label": self.a.label, "run_id": self.run_id, "base": self.base.commit, "round": rnd, "model": str(self.entry["id"])},
                 )
             except Exception as exc:  # a read-only store costs a rerun next time, nothing else
                 self.log(f"base result not stored: {exc}")

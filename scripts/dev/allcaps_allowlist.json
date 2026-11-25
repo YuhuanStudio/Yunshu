@@ -589,5 +589,8 @@
  "yunshu_verify/refequiv/contracts.py:SCHEMA": "verification-tool constant (a probe / scheduler knob of yunshu_verify, not an engine tuning setting)",
  "yunshu_verify/refequiv/contracts.py:DISPATCH_SLACK": "verification-tool constant (a probe / scheduler knob of yunshu_verify, not an engine tuning setting)",
  "yunshu_verify/refequiv/contracts.py:GPU_TOL_PCT": "verification-tool constant (a probe / scheduler knob of yunshu_verify, not an engine tuning setting)",
- "yunshu_verify/refequiv/contracts.py:BYTES_TOL_PCT": "verification-tool constant (a probe / scheduler knob of yunshu_verify, not an engine tuning setting)"
+ "yunshu_verify/refequiv/contracts.py:BYTES_TOL_PCT": "verification-tool constant (a probe / scheduler knob of yunshu_verify, not an engine tuning setting)",
+ "yunshu_verify/jobest.py:PEAK_MARGIN": "verify planner headroom over the highest measured job peak (5%); not a user setting",
+ "yunshu_verify/jobest.py:PEAK_CAP_GB": "gpuq M5 budget (about 101 GiB): the verify planner never declares more",
+ "yunshu_verify/longtrend.py:LOAD_S": "fixed planning estimate of one arm load when no history exists (same value as the ab fixed estimate)"
 }

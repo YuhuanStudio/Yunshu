@@ -1021,3 +1021,28 @@ def pytest_sessionfinish(session, exitstatus):
         reporter.write_line(message, red=fail)
     if fail and session.exitstatus == 0:
         session.exitstatus = 1
+
+
+_STDOUT_WRITER_THREADS = ("tfbench-heartbeat", "verify-heartbeat")
+
+
+@pytest.fixture(autouse=True)
+def _no_leaked_stdout_writers():
+    """A test must not leave a thread or a logging handler that prints to stdout: under xdist the next test on the worker captures it
+    (test_verify_m3sweep's dry-run read 'heartbeat 90s phase=part-decode' ahead of its JSON, because tfbench.main() ran in a test and its
+    heartbeat thread beat on). Names the heartbeat threads of tfbench and the verify runner; any root-logger StreamHandler on stdout."""
+    import logging
+    import sys
+    import threading
+
+    before = set(threading.enumerate())
+    handlers = set(logging.getLogger().handlers)
+    yield
+    alive = [t.name for t in threading.enumerate() if t not in before and t.is_alive() and t.name in _STDOUT_WRITER_THREADS]
+    assert not alive, f"the test left stdout-writing threads running: {alive}"
+    leaked = [
+        h
+        for h in logging.getLogger().handlers
+        if h not in handlers and isinstance(h, logging.StreamHandler) and getattr(h, "stream", None) in (sys.stdout, sys.__stdout__)
+    ]
+    assert not leaked, f"the test left a root-logger handler writing to stdout: {leaked}"

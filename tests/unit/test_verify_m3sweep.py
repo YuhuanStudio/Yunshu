@@ -372,7 +372,11 @@ def test_worker_refuses_to_run_outside_the_lane(monkeypatch):
 def test_dry_run_prints_the_plan_and_creates_nothing(capsys, tmp_path, monkeypatch):
     monkeypatch.setattr(m, "BUILD", tmp_path / "build")
     assert m.run(only=["units"], dry_run=True) == 0
-    plan = json.loads(capsys.readouterr().out)
+    out = capsys.readouterr().out
+    try:
+        plan = json.loads(out)
+    except ValueError as e:
+        raise AssertionError(f"stdout was not only the plan: {out[:600]!r}") from e
     assert plan[0]["key"] == "units" and plan[0]["argv"][0] == "python"
     assert not (tmp_path / "build").exists()
 

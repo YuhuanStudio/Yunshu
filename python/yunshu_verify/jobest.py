@@ -108,11 +108,9 @@ def signature(arm_cells: list[list[str]]) -> str:
     return json.dumps([list(c) for c in arm_cells])
 
 
-def job_history(results: Path, model: str, limit: int = 600, timing: bool = False) -> dict[str, list[float]]:
-    """``{signature: [gpu_s]}`` of the finished, complete, non-timing jobs (``timing=True``: the timing jobs, whose contended / paused runs
-    are left out: they were rerun and their time is not what the job costs) of ``model`` in the stored runs' state.json (a job that overran its
-    short timeout was resubmitted, and its final record is the resubmit's real time: the estimator learns from the overrun)."""
-    out: dict[str, list[float]] = {}
+def _finished_jobs(results: Path, model: str, limit: int, timing: bool, clean: bool = True):
+    """``(signature, state record)`` of the finished, complete jobs of ``model`` in the stored runs' state.json (newest first); with
+    ``timing`` the timing jobs, whose contended / paused runs are left out (they were rerun and their time is not what the job costs)."""
     states = sorted(
         (results / "ab").glob("*/state.json"),
         key=lambda p: p.stat().st_mtime,
@@ -129,7 +127,7 @@ def job_history(results: Path, model: str, limit: int = 600, timing: bool = Fals
                 or not rec.get("final")
                 or not rec.get("complete")
                 or bool(rec.get("timing")) != timing
-                or (timing and (rec.get("contended") or rec.get("paused")))
+                or (timing and clean and (rec.get("contended") or rec.get("paused")))
                 or not isinstance(rec.get("gpu_s"), (int, float))
                 or rec["gpu_s"] <= 0
             ):
@@ -140,9 +138,49 @@ def job_history(results: Path, model: str, limit: int = 600, timing: bool = Fals
                 continue
             if spec.get("model") != model:
                 continue
-            sig = signature([a.get("cells") or [] for a in spec.get("arms", [])])
-            out.setdefault(sig, []).append(float(rec["gpu_s"]))
+            yield signature([a.get("cells") or [] for a in spec.get("arms", [])]), rec
+
+
+def job_history(results: Path, model: str, limit: int = 600, timing: bool = False) -> dict[str, list[float]]:
+    """``{signature: [gpu_s]}`` of the finished, complete, non-timing jobs (``timing=True``: the timing jobs) of ``model`` in the stored
+    runs' state.json (a job that overran its short timeout was resubmitted, and its final record is the resubmit's real time: the
+    estimator learns from the overrun)."""
+    out: dict[str, list[float]] = {}
+    for sig, rec in _finished_jobs(results, model, limit, timing):
+        out.setdefault(sig, []).append(float(rec["gpu_s"]))
     return out
+
+
+PEAK_MARGIN = 1.05  # over the highest measured peak of the same job shape
+PEAK_CAP_GB = 100.0  # the gpuq budget is about 101 GiB
+
+
+def peak_history(results: Path, jobs_dir: Path, model: str, limit: int = 600, timing: bool = False) -> dict[str, list[float]]:
+    """``{signature: [peak_gb]}`` of the same finished jobs, the peak read from the gpuq record of each (``peak_gb``): what a job of
+    this shape really held, swap-affected runs included (a peak above the declaration is the evidence the declaration was low)."""
+    out: dict[str, list[float]] = {}
+    for sig, rec in _finished_jobs(results, model, limit, timing, clean=False):
+        try:
+            peak = float(json.loads((jobs_dir / f"{rec.get('job')}.json").read_text()).get("peak_gb") or 0.0)
+        except (OSError, ValueError, TypeError):
+            continue
+        if peak > 0:
+            out.setdefault(sig, []).append(peak)
+    return out
+
+
+def measured_mem_gb(arm_cells: list[list[str]], peaks: dict[str, list[float]], declared_gb: float) -> tuple[float, str]:
+    """(GB to declare, why): the larger of ``declared_gb`` and the highest measured peak of the same job shape x 1.05 (rounded up,
+    capped at the queue budget); ``declared_gb`` unchanged with no history."""
+    xs = peaks.get(signature(arm_cells)) or []
+    if not xs:
+        return declared_gb, "no peak history: catalog reservation"
+    want = min(PEAK_CAP_GB, math.ceil(max(xs) * PEAK_MARGIN))
+    if want <= declared_gb:
+        if max(xs) > declared_gb:
+            return declared_gb, f"measured peak {max(xs):.1f} GB is above the {declared_gb:.0f} GB declared and the queue budget ({len(xs)} jobs): swap risk"
+        return declared_gb, f"catalog reservation covers the measured peak {max(xs):.1f} GB ({len(xs)} jobs)"
+    return float(want), f"measured peak {max(xs):.1f} GB x {PEAK_MARGIN} over {len(xs)} jobs (catalog {declared_gb:.0f})"
 
 
 def whole_job_timeout_min(

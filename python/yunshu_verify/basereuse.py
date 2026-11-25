@@ -73,3 +73,25 @@ def age_text(rec: dict, now: float | None = None) -> str:
 
 def lookup(root: Path, key: str) -> dict[str, Any] | None:
     return refcache.get(root, key)
+
+
+def stored_rounds(root: Path, model: str, base_commit: str, cells: list[str], now: float, window_s: float) -> set[int]:
+    """Rounds of a timing series whose every base cell in ``cells`` is stored for ``model`` and this base commit and still valid: what a
+    planned run would not measure again (a planning estimate; the run itself keys on the full fingerprint)."""
+    import json
+
+    have: dict[int, set[str]] = {}
+    for f in Path(root).rglob(refcache.RECORD_NAME):
+        try:
+            rec = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if (
+            rec.get("model") != model
+            or rec.get("base") != base_commit
+            or rec.get("round") is None
+            or not valid(rec, str(rec.get("cell")), True, now, window_s)
+        ):
+            continue
+        have.setdefault(int(rec["round"]), set()).add(str(rec["cell"]))
+    return {r for r, got in have.items() if set(cells) <= got}

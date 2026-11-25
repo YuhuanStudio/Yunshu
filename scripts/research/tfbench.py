@@ -3134,17 +3134,20 @@ def _progress(phase: str | None = None) -> None:
 
 def _start_heartbeat(
     interval: float = HEARTBEAT_S, stop_after: float = HEARTBEAT_STOP_S
-) -> None:
+):
     """Daemon thread: one stdout line per interval while the main thread makes progress: phase name,
     elapsed time and the age of the last progress. A hung main thread stops the beats after stop_after
-    seconds without progress, so gpuq's stall watchdog fires instead of a daemon hiding the hang."""
+    seconds without progress, so gpuq's stall watchdog fires instead of a daemon hiding the hang.
+    Returns the stop event: main() sets it on return, so a caller that runs main() in a live process (a test) is not left with a
+    thread that prints into whatever stdout the next caller has."""
     import threading
+
+    stop = threading.Event()
 
     _PROGRESS["t0"] = time.time()
 
     def beat():
-        while True:
-            time.sleep(interval)
+        while not stop.wait(interval):
             now = time.time()
             idle = now - _PROGRESS["t"]
             if idle > stop_after:
@@ -3156,10 +3159,18 @@ def _start_heartbeat(
             )
 
     threading.Thread(target=beat, name="tfbench-heartbeat", daemon=True).start()
+    return stop
 
 
 def main():
-    _start_heartbeat()
+    stop = _start_heartbeat()
+    try:
+        return _main()
+    finally:
+        stop.set()
+
+
+def _main():
     a = parse_args()
     _progress(f"part-{a.part}")
     extra_env = dict(kv.split("=", 1) for kv in a.env)
