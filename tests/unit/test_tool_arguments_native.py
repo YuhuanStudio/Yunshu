@@ -169,10 +169,10 @@ class _Engine:
 
 @pytest.mark.parametrize("choice", [None, "auto"])
 def test_vlm_tool_plan_native_for_auto(choice):
-    from yunshu_gateway.routers.chat import _vlm_tool_plan
+    from yunshu_gateway.wire.chat_dialect import vlm_tool_plan
 
     msgs = [{"role": "user", "content": "hi"}]
-    out, native = _vlm_tool_plan(_chat_req(choice), _Engine(True), msgs)
+    out, native = vlm_tool_plan(_chat_req(choice), _Engine(True), msgs)
     assert out is msgs
     assert native and native[0]["function"]["name"] == "get_weather"
 
@@ -182,19 +182,19 @@ def test_vlm_tool_plan_native_for_auto(choice):
     ["none"],
 )
 def test_vlm_tool_plan_injects_for_forced_choice_without_grammar(choice, monkeypatch):
-    from yunshu_gateway.routers.chat import _vlm_tool_plan
+    from yunshu_gateway.wire.chat_dialect import vlm_tool_plan
 
     msgs = [{"role": "user", "content": "hi"}]
-    out, native = _vlm_tool_plan(_chat_req(choice), _Engine(True), msgs)
+    out, native = vlm_tool_plan(_chat_req(choice), _Engine(True), msgs)
     assert native is None
     assert out is not msgs and out[0]["role"] == "system"
 
 
 def test_vlm_tool_plan_none_always_injects():
-    from yunshu_gateway.routers.chat import _vlm_tool_plan
+    from yunshu_gateway.wire.chat_dialect import vlm_tool_plan
 
     msgs = [{"role": "user", "content": "hi"}]
-    out, native = _vlm_tool_plan(_chat_req("none"), _Engine(True), msgs)
+    out, native = vlm_tool_plan(_chat_req("none"), _Engine(True), msgs)
     assert native is None and out[0]["role"] == "system"
 
 
@@ -205,20 +205,20 @@ def test_vlm_tool_plan_none_always_injects():
 def test_vlm_tool_plan_forced_choice_is_native_when_grammar_enforces_it(
     choice, monkeypatch
 ):
-    from yunshu_gateway.routers.chat import _vlm_tool_plan
+    from yunshu_gateway.wire.chat_dialect import vlm_tool_plan
 
     msgs = [{"role": "user", "content": "hi"}]
-    out, native = _vlm_tool_plan(_chat_req(choice), _Engine(True), msgs)
+    out, native = vlm_tool_plan(_chat_req(choice), _Engine(True), msgs)
     assert out is msgs and native
 
 
 def test_vlm_tool_plan_injects_without_template_support():
-    from yunshu_gateway.routers.chat import _vlm_tool_plan
+    from yunshu_gateway.wire.chat_dialect import vlm_tool_plan
 
     msgs = [{"role": "user", "content": "hi"}]
-    out, native = _vlm_tool_plan(_chat_req("auto"), _Engine(False), msgs)
+    out, native = vlm_tool_plan(_chat_req("auto"), _Engine(False), msgs)
     assert native is None and out[0]["role"] == "system"
-    out, native = _vlm_tool_plan(_chat_req("auto"), object(), msgs)
+    out, native = vlm_tool_plan(_chat_req("auto"), object(), msgs)
     assert native is None
 
 

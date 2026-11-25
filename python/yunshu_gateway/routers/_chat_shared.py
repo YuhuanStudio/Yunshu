@@ -11,7 +11,6 @@ import math
 from fastapi import HTTPException
 
 from ..wire.image_url import is_safe_image_url
-from ..wire.parsers.openai_messages import ToolChoiceFunction, ToolDefinition
 from ..wire.request import RequestError, normalize_logit_bias, parse_response_format
 
 logger = logging.getLogger(__name__)
@@ -193,125 +192,6 @@ def messages_have_video(messages: list[dict]) -> bool:
                 ):
                     return True
     return False
-
-
-def inject_tool_system_prompt(
-    messages: list[dict],
-    tools: list[ToolDefinition],
-    tool_choice: str | ToolChoiceFunction | None = None,
-    parallel_tool_calls: bool = True,
-    engine=None,
-) -> list[dict]:
-    """Inject tool definitions into the system prompt.
-
-    For models without native tool calling, we inject tool descriptions
-    into the system message so the model can generate tool calls.
-
-    Supports tool_choice:
-    - "auto" (default): model decides whether to call tools
-    - "none": tools provided but model must NOT call them
-    - {"type": "function", "function": {"name": "..."}}: force specific tool
-    """
-    if not tools:
-        return messages
-
-    # tool_choice="none": inject minimal info so model knows tools exist
-    # but is instructed NOT to call them
-    if tool_choice == "none":
-        tool_prompt = (
-            "You have access to tools, but you must NOT call any tools in this response. "
-            "Respond to the user directly using your own knowledge.\n"
-        )
-        messages = list(messages)
-        system_idx = None
-        for i, msg in enumerate(messages):
-            if msg.get("role") == "system":
-                system_idx = i
-                break
-        if system_idx is not None:
-            existing = messages[system_idx].get("content", "")
-            messages[system_idx]["content"] = f"{existing}\n\n{tool_prompt}"
-        else:
-            messages.insert(0, {"role": "system", "content": tool_prompt})
-        return messages
-
-    tool_descriptions = []
-    for tool in tools:
-        func = tool.function
-        desc = {
-            "name": func.name,
-            "description": func.description or "",
-        }
-        if func.parameters:
-            desc["parameters"] = func.parameters
-        tool_descriptions.append(desc)
-
-    tool_prompt = (
-        "You have access to the following tools. When you need to call a tool, "
-        "output a tool call in the following format:\n"
-        '<tool_call>{"name": "function_name", "arguments": {...}}</tool_call>\n\n'
-    )
-    if not parallel_tool_calls:
-        tool_prompt += "You MUST make only ONE tool call per response.\n\n"
-    tool_prompt += "Available tools:\n"
-    for td in tool_descriptions:
-        tool_prompt += f"- {td['name']}: {td['description']}\n"
-        if "parameters" in td:
-            tool_prompt += f"  Parameters: {td['parameters']}\n"
-
-    # tool_choice = specific function: instruct model to call that tool
-    # The explicit `<tool_call>{...}</tool_call>` shape is the ``yunshu_json``
-    # tool format (yunshu_engine.tool_format), which every model's parse tries.
-    _tool_format_example = '\nFormat: <tool_call>{"name": "<tool_name>", "arguments": {<args_json>}}</tool_call>'
-    if isinstance(tool_choice, ToolChoiceFunction):
-        forced_name = tool_choice.function.name
-        tool_prompt += (
-            f"\nYou MUST call the tool '{forced_name}'. "
-            f"Do not respond with text — only output a tool call."
-            f"{_tool_format_example}\n"
-        )
-    elif tool_choice == "auto" or tool_choice is None:
-        tool_prompt += (
-            "\nDecide whether to call a tool based on the user's request. "
-            "If you can answer directly, do so. If you need a tool, use it."
-            f"{_tool_format_example}\n"
-        )
-    elif tool_choice == "required":
-        tool_prompt += (
-            "\nYou MUST call at least one of the provided tools. "
-            "Do NOT respond with only text — use a tool."
-            f"{_tool_format_example}\n"
-        )
-
-    messages = list(messages)  # copy
-
-    # Find existing system message and append
-    system_idx = None
-    for i, msg in enumerate(messages):
-        if msg.get("role") == "system":
-            system_idx = i
-            break
-
-    if system_idx is not None:
-        existing = messages[system_idx].get("content", "")
-        messages[system_idx]["content"] = f"{existing}\n\n{tool_prompt}"
-    else:
-        messages.insert(0, {"role": "system", "content": tool_prompt})
-
-    return messages
-
-
-def vlm_renders_tools(engine) -> bool:
-    """True when ``engine`` accepts ``tools=`` and its chat template renders
-    them natively (Engine.supports_native_tools)."""
-    check = getattr(engine, "supports_native_tools", None)
-    if not callable(check):
-        return False
-    try:
-        return bool(check())
-    except Exception:
-        logger.debug("native tool support check failed", exc_info=True)
-        return False
 
 
 def per_choice_seed(user_seed: int | None, idx: int) -> int:

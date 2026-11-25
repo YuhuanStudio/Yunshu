@@ -134,7 +134,7 @@ async def test_vlm_guard_reuses_exact_counts_without_changing_budget(
     monkeypatch.setattr(registry(), "model_manager", None)
     budgets = []
     monkeypatch.setattr(
-        chat, "_apply_token_budget", lambda req, count, e: budgets.append(count)
+        chat, "apply_token_budget", lambda req, count, e: budgets.append(count)
     )
     for _ in range(2):
         req = ChatCompletionRequest(

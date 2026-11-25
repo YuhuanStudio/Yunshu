@@ -536,7 +536,11 @@ from ..wire.parsers.responses_messages import (
 )
 from ._api_common import file_access_for
 from ._api_common import record_metrics as _record_metrics
-from ._chat_shared import normalized_logit_bias_or_400, parse_response_format_or_400, per_choice_seed
+from ._chat_shared import (
+    normalized_logit_bias_or_400,
+    parse_response_format_or_400,
+    per_choice_seed,
+)
 from .tokenize import default_thinking_kwargs, prepared_messages
 
 router = APIRouter(tags=["responses"])
@@ -1406,8 +1410,8 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
 
     # Inject tool definitions
     if req.tools:
+        from ..wire.chat_dialect import inject_tool_system_prompt
         from ..wire.parsers.openai_messages import ToolDefinition, ToolFunction
-        from ._chat_shared import inject_tool_system_prompt
 
         tools = [
             ToolDefinition(
@@ -1419,7 +1423,7 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
             )
             for t in req.tools
         ]
-        from ._chat_shared import vlm_renders_tools
+        from ..wire.chat_dialect import vlm_renders_tools
 
         if (
             req.tool_choice in (None, "auto") or _forced_by_grammar(req)
@@ -2391,8 +2395,8 @@ async def count_input_tokens(request: Request):
         return error_json(exc)
     native = None
     if req.tools:
+        from ..wire.chat_dialect import vlm_renders_tools
         from ..wire.parsers.openai_messages import ToolDefinition, ToolFunction
-        from ._chat_shared import vlm_renders_tools
 
         defs = [
             ToolDefinition(
@@ -2408,7 +2412,7 @@ async def count_input_tokens(request: Request):
         ) and vlm_renders_tools(engine):
             native = [t.model_dump() for t in defs]
         else:
-            from ._chat_shared import inject_tool_system_prompt
+            from ..wire.chat_dialect import inject_tool_system_prompt
 
             messages = inject_tool_system_prompt(
                 messages,

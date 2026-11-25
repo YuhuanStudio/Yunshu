@@ -439,7 +439,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/chat.py",
+       "python/yunshu_gateway/wire/chat_dialect.py",
        "req.max_completion_tokens"
       ]
      ],
@@ -449,7 +449,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/chat.py",
+       "python/yunshu_gateway/wire/chat_dialect.py",
        "req.max_completion_tokens"
       ]
      ],
@@ -3119,7 +3119,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/chat.py",
+       "python/yunshu_gateway/wire/chat_dialect.py",
        "req.thinking_budget"
       ]
      ],
@@ -3129,7 +3129,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/chat.py",
+       "python/yunshu_gateway/wire/chat_dialect.py",
        "req.thinking_budget"
       ]
      ],

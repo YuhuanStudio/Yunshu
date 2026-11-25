@@ -1358,7 +1358,7 @@ def test_vlm_download_input_error_returns_400(monkeypatch):
     monkeypatch.setattr(engine, "generate_stream", stream_of_generate(engine))
     monkeypatch.setattr(registry(), "engine", engine)
     monkeypatch.setattr(registry(), "model_manager", None)
-    monkeypatch.setattr(chat, "_apply_token_budget", lambda *a: None)
+    monkeypatch.setattr(chat, "apply_token_budget", lambda *a: None)
     q = ChatCompletionRequest(
         model="local", messages=[{"role": "user", "content": "video"}]
     )

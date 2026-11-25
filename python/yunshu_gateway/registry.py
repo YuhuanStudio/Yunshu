@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from yunshu_engine import settings
+from yunshu_engine.engine_protocols import ModelPool
 from yunshu_engine.model_manager import ModelManager
 
 logger = logging.getLogger(__name__)
@@ -28,7 +29,7 @@ class EngineRegistry:
         # The id /v1/models shows for the single engine when its model_name is not a
         # useful name (a Hugging Face cache snapshot shows up as its revision hash).
         self.display_model_id: str | None = None
-        self.model_manager: ModelManager | None = None
+        self.model_manager: ModelPool | None = None
         # One lock per registry (shared across all models): starting model A blocks starting model B.
         self._start_lock: asyncio.Lock | None = None
 

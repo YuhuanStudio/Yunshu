@@ -58,7 +58,7 @@ def test_default_max_tokens_does_not_encode_the_prompt(engine, monkeypatch):
         counted.append((prompt_tokens, basis))
         raise HTTPException(status_code=418, detail="stop")
 
-    monkeypatch.setattr(chat, "_apply_token_budget", stop)
+    monkeypatch.setattr(chat, "apply_token_budget", stop)
     r = _client().post(
         "/v1/chat/completions",
         json={
@@ -82,7 +82,7 @@ def test_small_window_does_not_over_clamp_from_the_bound(engine, monkeypatch):
         seen.append((prompt_tokens, basis))
         raise HTTPException(status_code=418, detail="stop")
 
-    monkeypatch.setattr(chat, "_apply_token_budget", stop)
+    monkeypatch.setattr(chat, "apply_token_budget", stop)
     r = _client().post(
         "/v1/chat/completions",
         json={
@@ -112,7 +112,7 @@ def test_explicit_max_tokens_near_the_window_still_counts_exactly(engine, monkey
         seen_exact.append(prompt_tokens)
         raise HTTPException(status_code=418, detail="stop")
 
-    monkeypatch.setattr(chat, "_apply_token_budget", stop)
+    monkeypatch.setattr(chat, "apply_token_budget", stop)
     r = _client().post(
         "/v1/chat/completions",
         json={

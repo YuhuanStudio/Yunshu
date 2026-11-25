@@ -1,8 +1,8 @@
 """A Responses forced function choice is flat ({"type": "function", "name": ...}); the injected
 tool prompt must still tell the model to call that function."""
 
-from yunshu_gateway.routers._chat_shared import inject_tool_system_prompt
 from yunshu_gateway.routers.responses import _chat_tool_choice
+from yunshu_gateway.wire.chat_dialect import inject_tool_system_prompt
 from yunshu_gateway.wire.parsers.openai_messages import ToolDefinition, ToolFunction
 
 

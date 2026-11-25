@@ -59,14 +59,19 @@ def _engine_members():
     return out
 
 
-def test_every_protocol_member_matches_engine():
+def _protocol_members(*, pool: bool) -> dict:
     tree = ast.parse((ENGINE_DIR / "engine_protocols.py").read_text())
     proto: dict = {}
     for node in tree.body:
-        if isinstance(node, ast.ClassDef):
+        if isinstance(node, ast.ClassDef) and (node.name == "ModelPool") == pool:
             for m in node.body:
                 if isinstance(m, ast.FunctionDef | ast.AsyncFunctionDef):
                     proto[m.name] = m
+    return proto
+
+
+def test_every_protocol_member_matches_engine():
+    proto = _protocol_members(pool=False)
     assert len(proto) >= 14
     engine = _engine_members()
     bad = []
@@ -79,6 +84,25 @@ def test_every_protocol_member_matches_engine():
             bad.append(f"{name}: property mismatch")
         if isinstance(spec, ast.AsyncFunctionDef) != (
             isinstance(impl, ast.AsyncFunctionDef) and not _has_yield(impl)
+        ):
+            bad.append(f"{name}: async mismatch")
+        if _params(spec) != _params(impl):
+            bad.append(f"{name}: parameters {_params(spec)} != {_params(impl)}")
+    assert bad == []
+
+
+def test_every_model_pool_member_matches_model_manager():
+    proto = _protocol_members(pool=True)
+    assert len(proto) >= 15
+    manager = _members(ENGINE_DIR / "model_manager.py", "ModelManager")
+    bad = []
+    for name, spec in proto.items():
+        impl = manager.get(name)
+        if impl is None:
+            bad.append(f"{name}: missing on ModelManager")
+            continue
+        if isinstance(spec, ast.AsyncFunctionDef) != isinstance(
+            impl, ast.AsyncFunctionDef
         ):
             bad.append(f"{name}: async mismatch")
         if _params(spec) != _params(impl):

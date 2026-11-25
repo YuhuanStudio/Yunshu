@@ -20,8 +20,9 @@ from fastapi import WebSocket, WebSocketDisconnect
 from yunshu_engine import settings
 
 from ..error_envelope import EngineStreamError
+from ..wire.parsers import realtime as realtime_parser
 from ..wire.pipeline import OutputEvents
-from ..wire.request import CanonicalRequest, to_engine_kwargs
+from ..wire.request import to_engine_kwargs
 from . import (
     audio_codec,
     events,
@@ -1266,49 +1267,6 @@ class RealtimeSession:
                 self._response_done_emitted = True
                 return
 
-            # the per-response cap is `max_response_output_tokens` (same name
-            # as the session field), NOT `max_output_tokens` — reading the wrong key
-            # silently ignored every client-supplied per-response cap. AND this path
-            # skipped the string-coercion SessionConfig.update applies, so a documented
-            # value like "inf" (or any string) flowed verbatim into stream_chat(max_tokens=)
-            # → mlx-lm compares the counter against a str → every such turn failed.
-            max_tokens = session_config._coerce_max_response_tokens(
-                config.get(
-                    "max_response_output_tokens",
-                    self.session.max_response_output_tokens,
-                ),
-                self.session.max_response_output_tokens,
-            )
-            # per-response temperature was likewise unvalidated — a non-numeric
-            # override (e.g. "high") reached the sampler and failed the turn. Fall back.
-            temperature = config.get("temperature", self.session.temperature)
-            try:
-                temperature = float(temperature)
-            except (TypeError, ValueError):
-                temperature = self.session.temperature
-            # Sampling the client never set (session.update / response.create) comes from the
-            # model's generation_config, then the API default (sampling_defaults.py).
-            from ..sampling_defaults import fill_sampling, model_path_for
-
-            _explicit = self.session._explicit_sampling
-            _smp: dict = {
-                f: (getattr(self.session, f, None) if f in _explicit else None)
-                for f in (
-                    "top_p",
-                    "top_k",
-                    "min_p",
-                    "repetition_penalty",
-                    "frequency_penalty",
-                    "presence_penalty",
-                )
-            }
-            _smp["temperature"] = (
-                temperature
-                if ("temperature" in config or "temperature" in _explicit)
-                else None
-            )
-            fill_sampling(_smp, model_path_for(self.registry, self.session.model))
-            temperature = _smp["temperature"]
             # SNAPSHOT the config this response depends on at creation time. The
             # receive loop runs concurrently with this generation task and a mid-response
             # session.update mutates self.session live — reading tools/model/voice live could
@@ -1410,26 +1368,13 @@ class RealtimeSession:
             _usage_pt = 0  # prompt tokens
             _usage_ct = 0  # completion tokens
 
-            creq = CanonicalRequest(
-                max_tokens=max_tokens,
-                temperature=temperature,
-                top_p=_smp["top_p"],
-                top_k=_smp["top_k"],
-                min_p=_smp["min_p"],
-                repetition_penalty=_smp["repetition_penalty"],
-                frequency_penalty=_smp["frequency_penalty"],
-                presence_penalty=_smp["presence_penalty"],
-                logit_bias=getattr(self.session, "logit_bias", None),
-                **{
-                    k: getattr(self.session, k, None)
-                    for k in session_config.SessionConfig.EXTRA_SAMPLERS
-                },
-                enable_thinking=getattr(self.session, "enable_thinking", False),
-                thinking_budget=config.get("thinking_budget"),
-                stop=config.get("stop") or getattr(self.session, "stop", None),
-                stop_token_ids=config.get("stop_token_ids"),
-                seed=getattr(self.session, "seed", None),
-                tool_kwargs=_native_tools or {},
+            from ..sampling_defaults import model_path_for
+
+            creq = realtime_parser.parse(
+                self.session,
+                config,
+                model_path=model_path_for(self.registry, self.session.model),
+                tool_kwargs=_native_tools,
             )
             stream = engine.generate_stream(
                 prompt=messages,

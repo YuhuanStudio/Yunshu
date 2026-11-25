@@ -8,7 +8,7 @@ Covers:
 Parsing and streaming of tool calls: test_tool_format.py.
 """
 
-from yunshu_gateway.routers._chat_shared import inject_tool_system_prompt
+from yunshu_gateway.wire.chat_dialect import inject_tool_system_prompt
 from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 from yunshu_gateway.wire.parsers.openai_messages import (
     ToolChoiceFunction,

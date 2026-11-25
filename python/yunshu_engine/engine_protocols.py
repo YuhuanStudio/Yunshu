@@ -16,6 +16,7 @@ every member in step with ``Engine`` (name, async-ness, parameter names).
 * ``EnginePromptTools`` - template rendering, token counting and native tool support
 * ``EngineStatsSource`` - the stats / cache snapshots the monitoring routes read
 * ``GatewayEngine``    - all of the above
+* ``ModelPool``        - the ``ModelManager`` surface the gateway uses (``registry.model_manager``)
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
+    from .model_manager import EngineConfig, ModelEntry, ModelType
     from .request import RequestOutput
 
 
@@ -129,3 +131,50 @@ class GatewayEngine(
     Protocol,
 ):
     """The whole surface the OpenAI / Anthropic routers rely on."""
+
+
+@runtime_checkable
+class ModelPool(Protocol):
+    """What the gateway calls on ``registry.model_manager``: resolve, lease / load, list, unload, keep-alive.
+    ``ModelManager`` satisfies it; the manager itself keeps its engines behind ``ResidentModel``."""
+
+    def register_model(
+        self,
+        model_id: str,
+        model_path: str,
+        estimated_bytes: int = 0,
+        pinned: bool = False,
+        model_type: ModelType | None = None,
+    ) -> None: ...
+
+    def unregister_model(self, model_id: str) -> bool: ...
+
+    def resolve_model_id(self, model_id: str) -> str | None: ...
+
+    def get_entry(self, model_id: str) -> ModelEntry | None: ...
+
+    def list_entries(self) -> list[ModelEntry]: ...
+
+    def list_models(self) -> list[dict]: ...
+
+    async def get_engine(
+        self, model_id: str, engine_config: EngineConfig | None = None
+    ) -> Any: ...
+
+    def cancel_load(self, model_id: str) -> bool: ...
+
+    async def unload_model(self, model_id: str, force: bool = False) -> bool: ...
+
+    def set_keep_alive(self, model_id: str, seconds: float | None) -> bool: ...
+
+    def effective_keep_alive(self, entry: ModelEntry) -> float | None: ...
+
+    def expires_in(self, entry: ModelEntry) -> float | None: ...
+
+    def fit_check(self, model_id: str) -> dict: ...
+
+    def console_impact(self, model_id: str) -> dict: ...
+
+    async def sweep_loop(self, poll_s: float = 2.0) -> None: ...
+
+    async def shutdown(self) -> None: ...

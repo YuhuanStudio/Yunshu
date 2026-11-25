@@ -132,10 +132,12 @@ async def test_chat_vlm_path_guard_counts_native_tools(monkeypatch):
     engine._config = {"max_position_embeddings": 100_000}
     monkeypatch.setattr(registry(), "engine", engine)
     monkeypatch.setattr(registry(), "model_manager", None)
-    monkeypatch.setattr(chat, "vlm_renders_tools", lambda e: True)
+    from yunshu_gateway.wire import chat_dialect
+
+    monkeypatch.setattr(chat_dialect, "vlm_renders_tools", lambda e: True)
     budgets: list[int] = []
     monkeypatch.setattr(
-        chat, "_apply_token_budget", lambda req, count, e: budgets.append(count)
+        chat, "apply_token_budget", lambda req, count, e: budgets.append(count)
     )
     for tools in (None, OPENAI_TOOLS):
         req = ChatCompletionRequest(

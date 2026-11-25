@@ -46,10 +46,14 @@ from ..streaming import (
 )
 from ..wire.chat_dialect import (
     InvalidStructuredOutputError,
+    apply_token_budget,
+    bound_clamp_room,
     invalid_output_sse,
     json_output_error_logged,
     tool_schema_conflict,
+    try_execute_mcp_tools,
     validation_extension,
+    vlm_tool_plan,
 )
 from ..wire.encoders.chat import (
     ChatBody,
@@ -74,14 +78,12 @@ from ..wire.sse_frames import SSEFramer
 from ..x_yunshu import apply_keep_alive
 from ._api_common import record_metrics as _record_metrics
 from ._chat_shared import (
-    inject_tool_system_prompt,
     messages_have_audio,
     messages_have_images,
     messages_have_video,
     parse_response_format_or_400,
     per_choice_seed,
     validate_sampling_params,
-    vlm_renders_tools,
 )
 
 if TYPE_CHECKING:
@@ -90,131 +92,10 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-# The cheap prompt-size bound may clamp a default max_tokens only while it still leaves this much
-# room for the answer; a smaller window/larger prompt pays the exact encode instead.
-_BOUND_CLAMP_MIN_ROOM = 32768
-
-
-def _apply_token_budget(
-    req: ChatCompletionRequest, prompt_tokens: int, engine, basis: str = "exact"
-) -> None:
-    """Clamp ``max_tokens`` / ``thinking_budget`` to the room the prompt leaves in the context
-    window (reported in ``x_yunshu.budget``, with ``prompt_tokens_basis`` when ``prompt_tokens``
-    is an upper bound rather than a tokenizer count); a request that fits is untouched."""
-    from ..token_budget import plan_for_engine
-
-    budget = plan_for_engine(
-        prompt_tokens,
-        req.effective_max_tokens(),
-        req.thinking_budget,
-        req.model,
-        engine,
-        source=req.max_tokens_source(),
-        basis=basis,
-    )
-    if budget is None or not budget.clamped:
-        return
-    if req.max_completion_tokens is not None:
-        req.max_completion_tokens = budget.max_tokens_granted
-    else:
-        req.max_tokens = budget.max_tokens_granted
-    req.thinking_budget = budget.thinking_budget_granted
-
-
-
-
-async def _try_execute_mcp_tools(
-    tool_calls: list[dict],
-    request: Request,
-) -> list[dict]:
-    """Execute MCP tool calls and return results list.
-
-    For each extracted tool call, checks if it matches an MCP tool
-    (via the MCPClientManager). If so, executes the tool call and
-    appends the result. Non-MCP tools are skipped.
-
-    Returns a list of {"tool_call_id": str, "output": str} dicts
-    for each executed MCP tool call.
-    """
-    results: list[dict] = []
-    mcp_mgr = getattr(request.app.state, "mcp_client", None)
-    if mcp_mgr is None or not tool_calls:
-        return results
-
-    for tc in tool_calls:
-        name = tc.get("name", "")
-        arguments = tc.get("arguments", {})
-        if isinstance(arguments, str):
-            try:
-                import json as _json
-
-                arguments = _json.loads(arguments)
-            except Exception:
-                logger.debug("operation failed", exc_info=True)
-                arguments = {}
-
-        try:
-            result = await mcp_mgr.call_tool(name, arguments)
-            results.append(
-                {
-                    "tool_call_id": tc.get("id", ""),
-                    "output": json.dumps(result)
-                    if not isinstance(result, str)
-                    else result,
-                }
-            )
-            logger.info("MCP tool executed: %s", name)
-        except KeyError:
-            # Not an MCP tool — skip (client-side tool)
-            pass
-        except Exception as e:
-            logger.warning("MCP tool execution failed for %s: %s", name, e)
-            results.append(
-                {
-                    "tool_call_id": tc.get("id", ""),
-                    "output": json.dumps({"error": str(e)}),
-                }
-            )
-
-    return results
-
-
 router = APIRouter(tags=["chat"])
 
 
-
-
-
-
 # ── Request / Response schemas (OpenAI-compatible) ──
-
-
-
-
-
-
-def _vlm_tool_plan(req, engine, messages: list[dict]):
-    """Return ``(messages, native_tools)`` for a VLM request with tools.
-
-    Native (definitions passed to the engine's chat template, messages
-    untouched) when the template renders tools and tool_choice is auto/None, or
-    a forced choice (the tool-call grammar always enforces it);
-    otherwise the generic injected tool system prompt, as before."""
-    if not req.tools:
-        return messages, None
-    forced_by_grammar = req.tool_choice not in (None, "auto", "none")
-    if (req.tool_choice in (None, "auto") or forced_by_grammar) and vlm_renders_tools(
-        engine
-    ):
-        return messages, [t.model_dump() for t in req.tools]
-    return (
-        inject_tool_system_prompt(
-            messages, req.tools, req.tool_choice, req.parallel_tool_calls
-        ),
-        None,
-    )
-
-
 
 
 # ── Endpoints ──
@@ -572,7 +453,7 @@ async def _prepare_vlm_chat(
     # tool_choice (none/required/named) keeps the injected prompt, which
     # carries those instructions.
     # (decided before the budget guards below, which must see the tools' size too)
-    messages, native_tools = _vlm_tool_plan(req, engine, messages)
+    messages, native_tools = vlm_tool_plan(req, engine, messages)
 
     # VLM/multimodal chat previously BYPASSED the context + prefill
     # guards entirely (dispatched here before the text-path validation block),
@@ -626,12 +507,11 @@ async def _prepare_vlm_chat(
                 and _max_ctx
                 and _upper < _max_ctx * 0.9
                 and req.max_tokens_source() != SOURCE_REQUEST
-                and _max_ctx - _upper
-                >= min(req.effective_max_tokens() or 0, _BOUND_CLAMP_MIN_ROOM)
+                and _max_ctx - _upper >= bound_clamp_room(req)
             ):
                 # no max_tokens from the client: the default is the window itself, so the sum above
                 # can never clear it; the prompt provably fits, so clamp the default to what is left
-                _apply_token_budget(req, _upper, engine, basis="upper_bound")
+                apply_token_budget(req, _upper, engine, basis="upper_bound")
                 _bound_checked = True
             elif _ctx_safe and _cap_safe:
                 _bound_checked = True
@@ -676,7 +556,7 @@ async def _prepare_vlm_chat(
                 _vlm_est += estimate_tools_tokens(native_tools)
             validate_context_window(_vlm_est, req.model, engine)
             validate_prefill_memory(_vlm_est)
-            _apply_token_budget(req, _vlm_est, engine)
+            apply_token_budget(req, _vlm_est, engine)
     except HTTPException:
         raise
     except Exception:
@@ -839,7 +719,7 @@ async def _chat_non_stream(
         if not calls:
             continue
         try:
-            mcp_results += await _try_execute_mcp_tools(
+            mcp_results += await try_execute_mcp_tools(
                 [
                     {
                         "id": t["id"],
@@ -848,7 +728,7 @@ async def _chat_non_stream(
                     }
                     for t in calls
                 ],
-                request,
+                getattr(request.app.state, "mcp_client", None),
             )
         except Exception:
             logger.debug("MCP tool execution failed", exc_info=True)
