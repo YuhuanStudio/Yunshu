@@ -37,8 +37,8 @@ def validate(cell: Cell) -> None:
     p = cell.params
     if not isinstance(p.get("prompt"), str) or not p["prompt"]:
         raise ValueError("reasoning_split needs a `prompt`")
-    for k in ("max_tokens", "budget"):
-        if k in p and (not isinstance(p[k], int) or p[k] < 1):
+    for k in ("max_tokens", "budget", "sampled_rows"):
+        if k in p and (not isinstance(p[k], int) or p[k] < (0 if k == "sampled_rows" else 1)):
             raise ValueError(f"{k} must be a positive integer")
 
 
@@ -220,11 +220,38 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
                 ctx, prompt, budget, req["max_tokens"], g, req.get("enable_thinking")
             )
         ev.setdefault("cases", {})[name] = info
+    rows = int(p.get("sampled_rows", 3))
+    if claimed and rows and "budget" in cases:
+        bad += sampled_rows(ctx, msgs, cases["budget"], rows, ev)
     if claimed and not any(g.reasoning.strip() for g in gens.values()):
         bad.append("the card claims reasoning but no case produced reasoning_content")
     if bad:
         raise Fail("; ".join(bad))
     return Outcome(evidence=ev)
+
+
+def check_rows(solo: list[w.Gen], conc: list[w.Gen], *, claimed: bool = True) -> list[str]:
+    """Pure: seeded sampled rows keep their split when they share a batch (each row equals its solo run, no leaks)."""
+    bad = []
+    for i, (a, b) in enumerate(zip(solo, conc, strict=True)):
+        bad += check_split(b, f"sampled row {i} (concurrent)", claimed=claimed)
+        if not (_norm_eq(a.reasoning, b.reasoning) and _norm_eq(a.content, b.content)):
+            bad.append(f"sampled row {i}: the split differs between its solo and concurrent run")
+    return bad
+
+
+def sampled_rows(ctx: Ctx, msgs: list, req: dict, rows: int, ev: dict) -> list[str]:
+    """temperature > 0 with a per-row seed, a thinking budget so the split point is hit: solo vs the same rows at once."""
+    import concurrent.futures as cf
+
+    def one(i: int) -> w.Gen:
+        return w.chat(ctx, {"messages": msgs, **req, "temperature": 0.8, "seed": 100 + i})
+
+    solo = [one(i) for i in range(rows)]
+    with cf.ThreadPoolExecutor(max_workers=rows) as pool:
+        conc = list(pool.map(one, range(rows)))
+    ev["sampled_rows"] = {"rows": rows, "reasoning_tokens": [g.reasoning_tokens for g in conc]}
+    return check_rows(solo, conc)
 
 
 def _other_apis(

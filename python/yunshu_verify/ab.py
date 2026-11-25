@@ -64,7 +64,14 @@ STAGES: dict[str, dict[str, Any]] = {
     },
     "gspec_identity": {
         "arms": ("base", "cand", "candoff"),
-        "cells": ("ab_gspec_identity", "ab_gspec_concurrent_identity"),
+        "cells": (
+            "ab_gspec_identity",
+            "ab_gspec_concurrent_identity",
+            "ab_gspec_rows_2",
+            "ab_gspec_rows_8",
+            "ab_gspec_rows_16",
+            "ab_gspec_rows_32",
+        ),
         "capture": True,
     },
     "gspec_speed": {

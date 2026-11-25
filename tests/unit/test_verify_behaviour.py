@@ -56,8 +56,15 @@ class Mock:
         self.lock = threading.Lock()
 
     # -- helpers
-    def gen_tokens(self, prompt: str, n: int = 6) -> list[str]:
+    def gen_tokens(self, prompt: str, n: int = 6, body: dict | None = None) -> list[str]:
         seed = sum(map(ord, prompt)) % 97
+        if (body or {}).get("temperature", 0) > 0:  # sampled: the seed is the stream
+            if self.bugs.get("unseeded"):
+                with self.lock:
+                    self.draws = getattr(self, "draws", 0) + 1
+                    seed += 7 * self.draws
+            else:
+                seed += 13 * int(body.get("seed", 0))
         toks = [f"t{(seed + i) % 50}" for i in range(n)]
         if self.bugs.get("concurrent_mix") and self.live > 1:
             toks[-1] = "XX"
@@ -161,7 +168,7 @@ class Mock:
         time.sleep(0.03)
         try:
             if "logprobs" in body or "nonce" in prompt or "session" in prompt:
-                toks = self.gen_tokens(prompt)
+                toks = self.gen_tokens(prompt, body=body)
                 cached = 0
                 if self.cache_hit(prompt):
                     cached = 64
@@ -375,6 +382,32 @@ def test_check_split_pure_controls():
     )
 
 
+def _g(reasoning="think a b", content="42", rt=3):
+    return w.Gen(reasoning=reasoning, content=content,
+                 usage={"completion_tokens": rt + 1, "completion_tokens_details": {"reasoning_tokens": rt}})  # fmt: skip
+
+
+def test_sampled_rows_keep_their_split_when_batched():
+    solo = [_g(), _g("other thought", "7")]
+    assert reasoning_split.check_rows(solo, [_g(), _g("other thought", "7")]) == []
+    # negative controls: a row whose reasoning moved to another row, and a leaked marker
+    bad = reasoning_split.check_rows(solo, [_g("other thought", "7"), _g()])
+    assert len(bad) == 2 and all("solo and concurrent" in b for b in bad)
+    assert any("leaked" in b for b in reasoning_split.check_rows(solo[:1], [_g(content="42 </think>")]))
+
+
+def test_sampled_rows_run_inside_the_oracle_and_reach_the_server_with_seeds():
+    seeds = []
+    m = Mock()
+    base = m.chat
+    m.chat = lambda body: (seeds.append((body.get("temperature"), body.get("seed"))), base(body))[1]
+    out = run(RS, m)
+    assert out.status == "PASS", out.reasons
+    assert out.evidence["sampled_rows"]["rows"] == 3
+    assert {s for s in seeds if s[1]} >= {(0.8, 100), (0.8, 101), (0.8, 102)}
+    assert "sampled_rows" not in run(cell("reasoning_split", prompt="p", max_tokens=64, budget=24, sampled_rows=0), Mock()).evidence
+
+
 def test_reasoning_split_spec_lint():
     assert executors.lint(cell("reasoning_split", prompt="")) != []
     assert executors.lint(RS) == []
@@ -532,6 +565,32 @@ def test_concurrent_identity_passes_and_reports_a_mix_up():
     assert run(CONC, Mock()).status == "PASS"
     out = run(CONC, Mock(concurrent_mix=True))
     assert out.status == "FAIL" and "concurrent vs solo" in " ".join(out.reasons)
+
+
+SAMPLED = cell("identity", mode="concurrent", n=4, max_tokens=6, temperature=0.8)
+
+
+def test_sampled_concurrent_identity_passes_and_reports_each_bug():
+    out = run(SAMPLED, Mock())
+    assert out.status == "PASS", out.reasons
+    out = run(SAMPLED, Mock(concurrent_mix=True))
+    assert out.status == "FAIL" and "concurrent vs solo" in " ".join(out.reasons)
+    out = run(SAMPLED, Mock(unseeded=True))  # a seed that does not pin the stream
+    assert out.status == "FAIL" and "repeated" in " ".join(out.reasons), out.reasons
+
+
+def test_sampled_rows_share_no_seed():
+    class SameSeed(Mock):
+        def gen_tokens(self, prompt, n=6, body=None):
+            return super().gen_tokens(prompt, n, {**(body or {}), "seed": 0})
+
+    out = run(cell("identity", mode="concurrent", n=2, max_tokens=6, temperature=0.8, span=0), SameSeed())
+    assert out.status == "FAIL" and "different seed" in " ".join(out.reasons), out.reasons
+
+
+def test_sampled_temperature_lint():
+    assert executors.lint(cell("identity", mode="concurrent", n=2, temperature=0)) != []
+    assert executors.lint(cell("identity", mode="concurrent", n=2, temperature=0.7)) == []
 
 
 def test_identity_spec_lint():

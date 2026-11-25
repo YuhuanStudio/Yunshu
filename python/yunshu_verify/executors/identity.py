@@ -66,7 +66,16 @@ def validate(cell: Cell) -> None:
         raise ValueError('media must be "image", "video" or "video_frames"')
     if "n" in p and not (isinstance(p["n"], int) and 2 <= p["n"] <= 32):
         raise ValueError("n must be an integer between 2 and 32")
-    for key, kind in (("stagger_s", (int, float)), ("ramp", int), ("span", int)):
+    if "temperature" in p and not (
+        isinstance(p["temperature"], (int, float)) and 0 < p["temperature"] <= 2
+    ):
+        raise ValueError("temperature must be a number in (0, 2] (omit it for greedy)")
+    for key, kind in (
+        ("stagger_s", (int, float)),
+        ("ramp", int),
+        ("span", int),
+        ("seed_base", int),
+    ):
         if key in p and (not isinstance(p[key], kind) or p[key] < 0):
             raise ValueError(f"{key} must be a non-negative number")
 
@@ -603,24 +612,44 @@ def _concurrent(cell: Cell, ctx: Ctx) -> Outcome:
     c = w.card(ctx)
     n, mx = int(cell.params.get("n", 4)), int(cell.params.get("max_tokens", 32))
     extra = w.thinking_off(c)
+    # sampled rows: temperature > 0 with a per-row seed; a seeded row must give the same tokens solo and inside a batch,
+    # and the same row repeated must reproduce itself (a row's stream may not depend on its neighbours or the run)
+    temp = cell.params.get("temperature")
+    seed_base = int(cell.params.get("seed_base", 1234))
+    per_row = [
+        {**extra, "temperature": float(temp), "seed": seed_base + i} if temp else extra
+        for i in range(n)
+    ]
     stagger = float(cell.params.get("stagger_s", 0))
     ramp, span = int(cell.params.get("ramp", 0)), int(cell.params.get("span", 300))
     prompts = [f"[session {ctx.vars.get('nonce', 'x')} request {i}] " + LONG_PREFIX[: 400 + span * i] + f"\nQuestion: what is {i + 3} times {i + 7}?"
                for i in range(n)]  # fmt: skip
     lens = [mx + ramp * i for i in range(n)]
     clear_all_tiers(ctx)
-    solo = [gen(ctx, q, m, extra) for q, m in zip(prompts, lens, strict=True)]
+    solo = [
+        gen(ctx, q, m, x) for q, m, x in zip(prompts, lens, per_row, strict=True)
+    ]
     clear_all_tiers(ctx)
     t0 = time.monotonic()
     with cf.ThreadPoolExecutor(max_workers=n) as pool:
 
         def one(i: int) -> w.Gen:
             time.sleep(stagger * i)
-            return gen(ctx, prompts[i], lens[i], extra)
+            return gen(ctx, prompts[i], lens[i], per_row[i])
 
         both = list(pool.map(one, range(n)))
     wall = time.monotonic() - t0
     bad, delta = [], 0.0
+    if temp:
+        clear_all_tiers(ctx)
+        again = gen(ctx, prompts[0], lens[0], per_row[0])
+        p, _ = same(again, solo[0], "seeded row 0 repeated vs first solo")
+        bad += p
+        other = gen(ctx, prompts[0], lens[0], {**per_row[0], "seed": seed_base + 7919})
+        if other.tokens == solo[0].tokens:
+            bad.append(
+                "a different seed sampled the same tokens (the seed does not steer the stream)"
+            )
     for i, (a, b) in enumerate(zip(solo, both, strict=True)):
         p, d = same(b, a, f"request {i} concurrent vs solo")
         bad += p

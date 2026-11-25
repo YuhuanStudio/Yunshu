@@ -1,0 +1,249 @@
+# Registered settings with no engaged-evidence cell (MS-143). A setting counts as covered when a cell spec or an ab stage names it
+# (env, covers, request body); the rest are listed here with the reason. tests/unit/test_verify_settings_evidence.py fails when a
+# setting is neither covered nor listed, when a listed setting has since gained a cell (delete its row), or when a row names no setting.
+# Category rows (`category = ...`) cover a whole category of settings that do not change served-model behaviour; the behaviour
+# categories (engine, cache, kernels, memory, model, speculative, text-engine, ...) are listed per setting.
+
+[[allow_category]]
+category = "auth"
+reason = "auth keys, tokens and header rules are exercised through the admin / auth cells by request, not by setting value; no per-setting cell"
+
+[[allow_category]]
+category = "console"
+reason = "console process (never imports MLX): covered by the console unit and frontend suites, not by an engine verify cell"
+
+[[allow_category]]
+category = "observability"
+reason = "logging / metrics / audit knobs: asserted by unit tests of the metrics and log writers; no served-model behaviour change"
+
+[[allow_category]]
+category = "server"
+reason = "gateway process options (ports, timeouts, limits): asserted by gateway unit tests and the contract cells that start a server with defaults"
+
+[[allow_category]]
+category = "server-tools"
+reason = "server-side tool runners (web, code, files): need network / sandbox; covered by server_tools unit tests with fakes, live check is MS-146"
+
+[[allow_category]]
+category = "voice"
+reason = "Realtime / TTS / ASR knobs: modality cells run with defaults only; non-default values are parked (modalities are not the identity)"
+
+[[allow]]
+name = "YUNSHU_ALLOW_AUTO_LOAD"
+reason = "multi-model / loading option: asserted by the multi-model unit tests and the multi_model spec with defaults; the value has no standing cell (gap)"
+
+[[allow]]
+name = "YUNSHU_ANE_EMBEDDINGS"
+reason = "needs the Neural Engine / CoreML and the Splash split; the M5 CI host has no cell for it (hardware-gated, no engaged evidence yet)"
+
+[[allow]]
+name = "YUNSHU_ANE_EMBEDDING_MODEL"
+reason = "needs the Neural Engine / CoreML and the Splash split; the M5 CI host has no cell for it (hardware-gated, no engaged evidence yet)"
+
+[[allow]]
+name = "YUNSHU_ANE_FFN_CACHE"
+reason = "needs the Neural Engine / CoreML and the Splash split; the M5 CI host has no cell for it (hardware-gated, no engaged evidence yet)"
+
+[[allow]]
+name = "YUNSHU_ANE_FFN_MIN_ROWS"
+reason = "needs the Neural Engine / CoreML and the Splash split; the M5 CI host has no cell for it (hardware-gated, no engaged evidence yet)"
+
+[[allow]]
+name = "YUNSHU_ANE_FFN_SHARE"
+reason = "needs the Neural Engine / CoreML and the Splash split; the M5 CI host has no cell for it (hardware-gated, no engaged evidence yet)"
+
+[[allow]]
+name = "YUNSHU_ANE_FFN_SPLIT"
+reason = "needs the Neural Engine / CoreML and the Splash split; the M5 CI host has no cell for it (hardware-gated, no engaged evidence yet)"
+
+[[allow]]
+name = "YUNSHU_ANE_FFN_TRACE"
+reason = "needs the Neural Engine / CoreML and the Splash split; the M5 CI host has no cell for it (hardware-gated, no engaged evidence yet)"
+
+[[allow]]
+name = "YUNSHU_APC_DISK_DIR"
+reason = "APC storage tier location / encoding: apc cells run the default tier; the variants have no cell yet (gap)"
+
+[[allow]]
+name = "YUNSHU_APC_DISK_ENCODING"
+reason = "APC storage tier location / encoding: apc cells run the default tier; the variants have no cell yet (gap)"
+
+[[allow]]
+name = "YUNSHU_APC_DISK_TIERS"
+reason = "APC storage tier location / encoding: apc cells run the default tier; the variants have no cell yet (gap)"
+
+[[allow]]
+name = "YUNSHU_APC_DRAFT_WINDOW_GB"
+reason = "APC memory budget: apc cells run the default budget; the variant has no cell yet (gap)"
+
+[[allow]]
+name = "YUNSHU_APC_RESERVE_GB"
+reason = "APC memory budget: apc cells run the default budget; the variant has no cell yet (gap)"
+
+[[allow]]
+name = "YUNSHU_API_KEY"
+reason = "client side (CLI) only: asserted by CLI unit tests"
+
+[[allow]]
+name = "YUNSHU_CACHE_STALE_DAYS"
+reason = "cache expiry in days: asserted by unit tests with a fake clock"
+
+[[allow]]
+name = "YUNSHU_DIFFUSION_SCHEDULER"
+reason = "image sigma schedule: modality, no cell for the non-default value"
+
+[[allow]]
+name = "YUNSHU_DRAFT_BITS"
+reason = "DFlash drafter quantization: ab candidate (output identity vs bf16 drafter), no standing cell"
+
+[[allow]]
+name = "YUNSHU_ESTREAM_CONTEXT_TOKENS"
+reason = "expert streaming plan: BIGMOE line probes on the real checkpoint, not a standing cell"
+
+[[allow]]
+name = "YUNSHU_GATEWAY_URL"
+reason = "client side (CLI) only: asserted by CLI unit tests"
+
+[[allow]]
+name = "YUNSHU_GRAMMAR_PREWARM"
+reason = "llguidance prewarm: json_schema cells run with the default"
+
+[[allow]]
+name = "YUNSHU_HF_CACHE_MODELS"
+reason = "multi-model / loading option: asserted by the multi-model unit tests and the multi_model spec with defaults; the value has no standing cell (gap)"
+
+[[allow]]
+name = "YUNSHU_HF_ENDPOINT"
+reason = "CLI download endpoint: asserted by CLI unit tests"
+
+[[allow]]
+name = "YUNSHU_JSON_SCHEMA_ENGINE"
+reason = "constrained-decoding engine choice: json_schema cells run the default engine"
+
+[[allow]]
+name = "YUNSHU_MCP_CONFIG"
+reason = "MCP client config path: needs an MCP server; covered by mcp unit tests with a fake server"
+
+[[allow]]
+name = "YUNSHU_MEDIA_INSECURE_SSL"
+reason = "media fetch limits / TLS: asserted by unit tests with a fake upstream; no served-model cell"
+
+[[allow]]
+name = "YUNSHU_MEDIA_MAX_IMAGE_BYTES"
+reason = "media fetch limits / TLS: asserted by unit tests with a fake upstream; no served-model cell"
+
+[[allow]]
+name = "YUNSHU_MEDIA_MAX_VIDEO_BYTES"
+reason = "media fetch limits / TLS: asserted by unit tests with a fake upstream; no served-model cell"
+
+[[allow]]
+name = "YUNSHU_MEMORY_ADMISSION"
+reason = "memory admission is on by default in every served cell; the off arm has no cell (gap)"
+
+[[allow]]
+name = "YUNSHU_MLX_MAX_OPS_PER_BUFFER"
+reason = "Metal buffer op cap: perf option judged by ab speed stages"
+
+[[allow]]
+name = "YUNSHU_MODEL"
+reason = "multi-model / loading option: asserted by the multi-model unit tests and the multi_model spec with defaults; the value has no standing cell (gap)"
+
+[[allow]]
+name = "YUNSHU_MODELS_DIR"
+reason = "multi-model / loading option: asserted by the multi-model unit tests and the multi_model spec with defaults; the value has no standing cell (gap)"
+
+[[allow]]
+name = "YUNSHU_MODEL_TTL_SECONDS"
+reason = "multi-model / loading option: asserted by the multi-model unit tests and the multi_model spec with defaults; the value has no standing cell (gap)"
+
+[[allow]]
+name = "YUNSHU_MTP_BLOCK_SIZE"
+reason = "draft block size: spec cells run the family default; ab candidate"
+
+[[allow]]
+name = "YUNSHU_MULTI_MODEL"
+reason = "multi-model / loading option: asserted by the multi-model unit tests and the multi_model spec with defaults; the value has no standing cell (gap)"
+
+[[allow]]
+name = "YUNSHU_NEXT_TURN_DELAY_S"
+reason = "next-turn rehearsal delay: timing option, asserted by unit tests"
+
+[[allow]]
+name = "YUNSHU_PLE_READ_THREADS"
+reason = "Flash-Next PLE SSD storage: needs the Flash-Next checkpoint with the ssd-rows table; covered by the FN ab stages by default, not per value"
+
+[[allow]]
+name = "YUNSHU_PLE_ROWS_DIR"
+reason = "Flash-Next PLE SSD storage: needs the Flash-Next checkpoint with the ssd-rows table; covered by the FN ab stages by default, not per value"
+
+[[allow]]
+name = "YUNSHU_PLE_ROW_CACHE"
+reason = "Flash-Next PLE SSD storage: needs the Flash-Next checkpoint with the ssd-rows table; covered by the FN ab stages by default, not per value"
+
+[[allow]]
+name = "YUNSHU_PLE_STORAGE"
+reason = "Flash-Next PLE SSD storage: needs the Flash-Next checkpoint with the ssd-rows table; covered by the FN ab stages by default, not per value"
+
+[[allow]]
+name = "YUNSHU_PREFILL_ATTENTION"
+reason = "Qwen3.5 prefill kernel selector: judged by ab/refequiv stages (default arm vs candidate), not by a standing cell"
+
+[[allow]]
+name = "YUNSHU_PREFILL_GDN"
+reason = "Qwen3.5 prefill kernel selector: judged by ab/refequiv stages (default arm vs candidate), not by a standing cell"
+
+[[allow]]
+name = "YUNSHU_PREFILL_MATMUL"
+reason = "Qwen3.5 prefill kernel selector: judged by ab/refequiv stages (default arm vs candidate), not by a standing cell"
+
+[[allow]]
+name = "YUNSHU_QSA_SPARSE_PREFILL"
+reason = "Flash-Next kernel option: judged by FN ab stages when changed, no standing cell"
+
+[[allow]]
+name = "YUNSHU_QUANT_CONFIG"
+reason = "in-memory affine quantization config: quant-mode cells cover the mode, not the config value"
+
+[[allow]]
+name = "YUNSHU_QWEN4_LANE"
+reason = "Flash-Next experimental kernel option (decide= pending): judged by FN ab stages when changed"
+
+[[allow]]
+name = "YUNSHU_QWEN4_PREFILL_STEP"
+reason = "Flash-Next experimental kernel option (decide= pending): judged by FN ab stages when changed"
+
+[[allow]]
+name = "YUNSHU_SPEC_COPY_ROWS"
+reason = "speculative option with a built-in default: spec on == spec off cells run the default; the variant is an ab candidate, no standing cell"
+
+[[allow]]
+name = "YUNSHU_SPEC_PROPOSER"
+reason = "speculative option with a built-in default: spec on == spec off cells run the default; the variant is an ab candidate, no standing cell"
+
+[[allow]]
+name = "YUNSHU_SPEC_TREE"
+reason = "speculative option with a built-in default: spec on == spec off cells run the default; the variant is an ab candidate, no standing cell"
+
+[[allow]]
+name = "YUNSHU_TRUST_REMOTE_CODE"
+reason = "multi-model / loading option: asserted by the multi-model unit tests and the multi_model spec with defaults; the value has no standing cell (gap)"
+
+[[allow]]
+name = "YUNSHU_VIDEO_DECODE_MB"
+reason = "video sampling bounds: apc_media video cells use the defaults; bounds asserted by unit tests only (gap)"
+
+[[allow]]
+name = "YUNSHU_VIDEO_FPS"
+reason = "video sampling bounds: apc_media video cells use the defaults; bounds asserted by unit tests only (gap)"
+
+[[allow]]
+name = "YUNSHU_VIDEO_MAX_FRAMES"
+reason = "video sampling bounds: apc_media video cells use the defaults; bounds asserted by unit tests only (gap)"
+
+[[allow]]
+name = "YUNSHU_WARM_PROMPTS"
+reason = "multi-model / loading option: asserted by the multi-model unit tests and the multi_model spec with defaults; the value has no standing cell (gap)"
+
+[[allow]]
+name = "YUNSHU_YARN_FACTOR"
+reason = "multi-model / loading option: asserted by the multi-model unit tests and the multi_model spec with defaults; the value has no standing cell (gap)"

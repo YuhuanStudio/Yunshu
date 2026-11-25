@@ -17,7 +17,11 @@ from yunshu_verify import abrun, queue  # noqa: E402
 MODEL = "qwen3.5-9b-mlx-4bit"
 
 # -- the run with a scripted queue ------------------------------------------------------------------------------------------
-GSPEC_CAPTURES = ("ab_gspec_identity", "ab_gspec_concurrent_identity")
+GSPEC_CAPTURES = (
+    "ab_gspec_identity",
+    "ab_gspec_concurrent_identity",
+    *(f"ab_gspec_rows_{n}" for n in (2, 8, 16, 32)),
+)
 
 
 class FakeGq:
@@ -175,6 +179,9 @@ GSPEC_PROMPTS = {
     "ab_gspec_identity": ("copy_code", "copy_zh", "facts_2k"),
     "ab_gspec_concurrent_identity": ("copy_code", "copy_zh", "copy_list", "facts_1k"),
 }
+for _n in (2, 8, 16, 32):  # the row-count cells: one prompt per row (the shipped names)
+    _cell = next(c for c in __import__("yunshu_verify.spec", fromlist=["x"]).load_cells() if c.id == f"ab_gspec_rows_{_n}")
+    GSPEC_PROMPTS[_cell.id] = tuple(p["name"] for p in _cell.params["prompt"])
 
 
 def spec_for(name, prompt):

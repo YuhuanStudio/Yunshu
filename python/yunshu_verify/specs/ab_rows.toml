@@ -1,0 +1,116 @@
+# MS-143: spec on == spec off at 2..32 concurrent rows. Each cell sends N different copy-heavy prompts (the drafter's best case) at once; the stage compares
+# the per-row token digests between the spec-off base arm and the drafting candidate arm, and every row must equal its solo answer.
+
+[cell.ab_gspec_rows_2]
+covers = ["feature:spec_under_concurrency@generic"]
+level = "L2"
+kind = "golden"
+target = ["server"]
+requires = ["chat"]
+tiers = ["ab"]
+est_s = 76
+mode = "digest"
+max_tokens = 96
+concurrent = true
+prompt = [
+  {name = "copy_code_00", text = "Copy the following code exactly as it is.\n\ndef f0(x, lo, hi):\n    if x < lo:\n        return lo\n    if x > hi:\n        return hi\n    return x + 0\n"},
+  {name = "copy_list_01", text = "Repeat this list three times, unchanged: apples1, pears, plums, cherries1, grapes, figs, limes, melons1, olives, peaches."},
+]
+
+[cell.ab_gspec_rows_8]
+covers = ["feature:spec_under_concurrency@generic"]
+level = "L2"
+kind = "golden"
+target = ["server"]
+requires = ["chat"]
+tiers = ["ab"]
+est_s = 124
+mode = "digest"
+max_tokens = 96
+concurrent = true
+prompt = [
+  {name = "copy_code_00", text = "Copy the following code exactly as it is.\n\ndef f0(x, lo, hi):\n    if x < lo:\n        return lo\n    if x > hi:\n        return hi\n    return x + 0\n"},
+  {name = "copy_list_01", text = "Repeat this list three times, unchanged: apples1, pears, plums, cherries1, grapes, figs, limes, melons1, olives, peaches."},
+  {name = "copy_zh_02", text = "请把下面这段话逐字重复两遍。\n\n到了中午2，市场里人声鼎沸，孩子们在摊位之间穿梭，渡轮的汽笛响了两次，宣告下一班船即将出发。"},
+  {name = "facts_03", facts = 23},
+  {name = "copy_code_04", text = "Copy the following code exactly as it is.\n\ndef f4(x, lo, hi):\n    if x < lo:\n        return lo\n    if x > hi:\n        return hi\n    return x + 4\n"},
+  {name = "copy_list_05", text = "Repeat this list three times, unchanged: apples5, pears, plums, cherries5, grapes, figs, limes, melons5, olives, peaches."},
+  {name = "copy_zh_06", text = "请把下面这段话逐字重复两遍。\n\n到了中午6，市场里人声鼎沸，孩子们在摊位之间穿梭，渡轮的汽笛响了两次，宣告下一班船即将出发。"},
+  {name = "facts_07", facts = 27},
+]
+
+[cell.ab_gspec_rows_16]
+covers = ["feature:spec_under_concurrency@generic"]
+level = "L2"
+kind = "golden"
+target = ["server"]
+requires = ["chat"]
+tiers = ["ab"]
+est_s = 188
+mode = "digest"
+max_tokens = 96
+concurrent = true
+prompt = [
+  {name = "copy_code_00", text = "Copy the following code exactly as it is.\n\ndef f0(x, lo, hi):\n    if x < lo:\n        return lo\n    if x > hi:\n        return hi\n    return x + 0\n"},
+  {name = "copy_list_01", text = "Repeat this list three times, unchanged: apples1, pears, plums, cherries1, grapes, figs, limes, melons1, olives, peaches."},
+  {name = "copy_zh_02", text = "请把下面这段话逐字重复两遍。\n\n到了中午2，市场里人声鼎沸，孩子们在摊位之间穿梭，渡轮的汽笛响了两次，宣告下一班船即将出发。"},
+  {name = "facts_03", facts = 23},
+  {name = "copy_code_04", text = "Copy the following code exactly as it is.\n\ndef f4(x, lo, hi):\n    if x < lo:\n        return lo\n    if x > hi:\n        return hi\n    return x + 4\n"},
+  {name = "copy_list_05", text = "Repeat this list three times, unchanged: apples5, pears, plums, cherries5, grapes, figs, limes, melons5, olives, peaches."},
+  {name = "copy_zh_06", text = "请把下面这段话逐字重复两遍。\n\n到了中午6，市场里人声鼎沸，孩子们在摊位之间穿梭，渡轮的汽笛响了两次，宣告下一班船即将出发。"},
+  {name = "facts_07", facts = 27},
+  {name = "copy_code_08", text = "Copy the following code exactly as it is.\n\ndef f8(x, lo, hi):\n    if x < lo:\n        return lo\n    if x > hi:\n        return hi\n    return x + 8\n"},
+  {name = "copy_list_09", text = "Repeat this list three times, unchanged: apples9, pears, plums, cherries9, grapes, figs, limes, melons9, olives, peaches."},
+  {name = "copy_zh_10", text = "请把下面这段话逐字重复两遍。\n\n到了中午10，市场里人声鼎沸，孩子们在摊位之间穿梭，渡轮的汽笛响了两次，宣告下一班船即将出发。"},
+  {name = "facts_11", facts = 31},
+  {name = "copy_code_12", text = "Copy the following code exactly as it is.\n\ndef f12(x, lo, hi):\n    if x < lo:\n        return lo\n    if x > hi:\n        return hi\n    return x + 12\n"},
+  {name = "copy_list_13", text = "Repeat this list three times, unchanged: apples13, pears, plums, cherries13, grapes, figs, limes, melons13, olives, peaches."},
+  {name = "copy_zh_14", text = "请把下面这段话逐字重复两遍。\n\n到了中午14，市场里人声鼎沸，孩子们在摊位之间穿梭，渡轮的汽笛响了两次，宣告下一班船即将出发。"},
+  {name = "facts_15", facts = 35},
+]
+
+[cell.ab_gspec_rows_32]
+covers = ["feature:spec_under_concurrency@generic"]
+level = "L2"
+kind = "golden"
+target = ["server"]
+requires = ["chat"]
+tiers = ["ab"]
+est_s = 316
+mode = "digest"
+max_tokens = 96
+concurrent = true
+prompt = [
+  {name = "copy_code_00", text = "Copy the following code exactly as it is.\n\ndef f0(x, lo, hi):\n    if x < lo:\n        return lo\n    if x > hi:\n        return hi\n    return x + 0\n"},
+  {name = "copy_list_01", text = "Repeat this list three times, unchanged: apples1, pears, plums, cherries1, grapes, figs, limes, melons1, olives, peaches."},
+  {name = "copy_zh_02", text = "请把下面这段话逐字重复两遍。\n\n到了中午2，市场里人声鼎沸，孩子们在摊位之间穿梭，渡轮的汽笛响了两次，宣告下一班船即将出发。"},
+  {name = "facts_03", facts = 23},
+  {name = "copy_code_04", text = "Copy the following code exactly as it is.\n\ndef f4(x, lo, hi):\n    if x < lo:\n        return lo\n    if x > hi:\n        return hi\n    return x + 4\n"},
+  {name = "copy_list_05", text = "Repeat this list three times, unchanged: apples5, pears, plums, cherries5, grapes, figs, limes, melons5, olives, peaches."},
+  {name = "copy_zh_06", text = "请把下面这段话逐字重复两遍。\n\n到了中午6，市场里人声鼎沸，孩子们在摊位之间穿梭，渡轮的汽笛响了两次，宣告下一班船即将出发。"},
+  {name = "facts_07", facts = 27},
+  {name = "copy_code_08", text = "Copy the following code exactly as it is.\n\ndef f8(x, lo, hi):\n    if x < lo:\n        return lo\n    if x > hi:\n        return hi\n    return x + 8\n"},
+  {name = "copy_list_09", text = "Repeat this list three times, unchanged: apples9, pears, plums, cherries9, grapes, figs, limes, melons9, olives, peaches."},
+  {name = "copy_zh_10", text = "请把下面这段话逐字重复两遍。\n\n到了中午10，市场里人声鼎沸，孩子们在摊位之间穿梭，渡轮的汽笛响了两次，宣告下一班船即将出发。"},
+  {name = "facts_11", facts = 31},
+  {name = "copy_code_12", text = "Copy the following code exactly as it is.\n\ndef f12(x, lo, hi):\n    if x < lo:\n        return lo\n    if x > hi:\n        return hi\n    return x + 12\n"},
+  {name = "copy_list_13", text = "Repeat this list three times, unchanged: apples13, pears, plums, cherries13, grapes, figs, limes, melons13, olives, peaches."},
+  {name = "copy_zh_14", text = "请把下面这段话逐字重复两遍。\n\n到了中午14，市场里人声鼎沸，孩子们在摊位之间穿梭，渡轮的汽笛响了两次，宣告下一班船即将出发。"},
+  {name = "facts_15", facts = 35},
+  {name = "copy_code_16", text = "Copy the following code exactly as it is.\n\ndef f16(x, lo, hi):\n    if x < lo:\n        return lo\n    if x > hi:\n        return hi\n    return x + 16\n"},
+  {name = "copy_list_17", text = "Repeat this list three times, unchanged: apples17, pears, plums, cherries17, grapes, figs, limes, melons17, olives, peaches."},
+  {name = "copy_zh_18", text = "请把下面这段话逐字重复两遍。\n\n到了中午18，市场里人声鼎沸，孩子们在摊位之间穿梭，渡轮的汽笛响了两次，宣告下一班船即将出发。"},
+  {name = "facts_19", facts = 39},
+  {name = "copy_code_20", text = "Copy the following code exactly as it is.\n\ndef f20(x, lo, hi):\n    if x < lo:\n        return lo\n    if x > hi:\n        return hi\n    return x + 20\n"},
+  {name = "copy_list_21", text = "Repeat this list three times, unchanged: apples21, pears, plums, cherries21, grapes, figs, limes, melons21, olives, peaches."},
+  {name = "copy_zh_22", text = "请把下面这段话逐字重复两遍。\n\n到了中午22，市场里人声鼎沸，孩子们在摊位之间穿梭，渡轮的汽笛响了两次，宣告下一班船即将出发。"},
+  {name = "facts_23", facts = 43},
+  {name = "copy_code_24", text = "Copy the following code exactly as it is.\n\ndef f24(x, lo, hi):\n    if x < lo:\n        return lo\n    if x > hi:\n        return hi\n    return x + 24\n"},
+  {name = "copy_list_25", text = "Repeat this list three times, unchanged: apples25, pears, plums, cherries25, grapes, figs, limes, melons25, olives, peaches."},
+  {name = "copy_zh_26", text = "请把下面这段话逐字重复两遍。\n\n到了中午26，市场里人声鼎沸，孩子们在摊位之间穿梭，渡轮的汽笛响了两次，宣告下一班船即将出发。"},
+  {name = "facts_27", facts = 47},
+  {name = "copy_code_28", text = "Copy the following code exactly as it is.\n\ndef f28(x, lo, hi):\n    if x < lo:\n        return lo\n    if x > hi:\n        return hi\n    return x + 28\n"},
+  {name = "copy_list_29", text = "Repeat this list three times, unchanged: apples29, pears, plums, cherries29, grapes, figs, limes, melons29, olives, peaches."},
+  {name = "copy_zh_30", text = "请把下面这段话逐字重复两遍。\n\n到了中午30，市场里人声鼎沸，孩子们在摊位之间穿梭，渡轮的汽笛响了两次，宣告下一班船即将出发。"},
+  {name = "facts_31", facts = 51},
+]

@@ -680,8 +680,8 @@ def test_spec_stage_arms_the_candidate_with_the_catalog_env(
     assert arms["candoff"]["YUNSHU_NGRAM_DEFAULT"] == "0"
     assert "base_vs_cand" in stage(v, "gspec_identity")["numbers"]
     assert (
-        stage(v, "gspec_identity")["numbers"]["base_vs_cand"]["compared"] == 3 + 4
-    )  # both cells' prompts
+        stage(v, "gspec_identity")["numbers"]["base_vs_cand"]["compared"] == 3 + 4 + 2 + 8 + 16 + 32
+    )  # every gspec cell's prompts (the row-count cells carry one prompt per row)
 
 
 def test_spec_identity_fails_when_the_drafter_never_engages(

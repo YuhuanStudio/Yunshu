@@ -81,3 +81,34 @@ max_tokens = 24
 ramp = 12
 span = 1200
 stagger_s = 0.25
+
+# MS-144: sampled rows. temperature > 0 with a per-row seed: every row's tokens equal its solo run and a repeat of row 0, and two seeds differ.
+[cell.tiny_sampled_solo_equals_concurrent_8]
+tiers = ["merge", "release", "bringup"]
+covers = ["feature:batch_invariant_kernels@batch", "feature:seeded_sampling@batch"]
+level = "L1"
+kind = "identity"
+target = ["server"]
+requires = ["tiny"]
+cost = 1
+est_s = 30
+mode = "concurrent"
+n = 8
+max_tokens = 32
+temperature = 0.8
+seed_base = 1234
+
+[cell.tiny_sampled_solo_equals_concurrent_2]
+tiers = ["merge", "release", "bringup"]
+covers = ["feature:batch_invariant_kernels@batch", "feature:seeded_sampling@batch"]
+level = "L1"
+kind = "identity"
+target = ["server"]
+requires = ["tiny"]
+cost = 1
+est_s = 20
+mode = "concurrent"
+n = 2
+max_tokens = 32
+temperature = 1.0
+seed_base = 7

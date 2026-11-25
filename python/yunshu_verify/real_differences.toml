@@ -1,0 +1,448 @@
+# MS-147 audit of test_path_census.REAL_DIFFERENCES (49 entries, 2026-11-25). `still_real`: the entry's file and qualname exist, it is not a duplicate,
+# and its pin test exists (tests/unit/test_path_census.py::test_real_differences_exist_are_not_duplicates_and_have_a_pin) -> real.
+# `pin_kind`: behaviour = the pin runs MLX on both paths; source-text = a CPU test compares kernel / plan source or class structure (shows the
+# paths differ, not that their arithmetic does); structure = neither. `names_entry`: the pin's text mentions the entry's own name; false rows are
+# `weak-pin` (the pin may cover the entry through a sibling): the owner tightens or re-words the pin. Owners are the lines that own the code area
+# (kernels / attention / gdn / moe / linear / thresholds -> PERF; speculative -> MODV2; kv / hooks -> MODM); the lead reassigns.
+# tests/unit/test_verify_real_differences.py keeps this table equal to what the tests say.
+
+[[row]]
+key = "yunshu_engine/kernels/omlx/gdn_prework.py::gdn_prework_fused"
+mechanism = "2 gdn"
+owner = "PERF"
+pin = "tests/unit/test_gdn_prework_trees.py"
+pin_kind = "source-text"
+names_entry = false
+verdict = "weak-pin"
+
+[[row]]
+key = "yunshu_engine/kernels/omlx_q4/gdn_prework.py::gdn_prework_fused"
+mechanism = "2 gdn"
+owner = "PERF"
+pin = "tests/unit/test_gdn_prework_trees.py"
+pin_kind = "source-text"
+names_entry = false
+verdict = "weak-pin"
+
+[[row]]
+key = "yunshu_engine/blocks/linear.py::row_exact"
+mechanism = "4 linear"
+owner = "PERF"
+pin = "tests/unit/test_quantized_row_kernels_contracts.py"
+pin_kind = "source-text"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/blocks/linear.py::lane_head"
+mechanism = "4 linear"
+owner = "PERF"
+pin = "tests/unit/test_quantized_row_kernels_contracts.py"
+pin_kind = "source-text"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/kernels/lane_virtual.py::grouped_linears"
+mechanism = "4 linear"
+owner = "PERF"
+pin = "tests/unit/test_quantized_row_kernels_contracts.py"
+pin_kind = "source-text"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py::router"
+mechanism = "3 moe"
+owner = "PERF"
+pin = "tests/unit/test_moe_expert_plans_differ.py"
+pin_kind = "behaviour"
+names_entry = false
+verdict = "weak-pin"
+
+[[row]]
+key = "yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py::picks"
+mechanism = "3 moe"
+owner = "PERF"
+pin = "tests/unit/test_moe_expert_plans_differ.py"
+pin_kind = "behaviour"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py::expert_gateup"
+mechanism = "3 moe"
+owner = "PERF"
+pin = "tests/unit/test_moe_expert_plans_differ.py"
+pin_kind = "behaviour"
+names_entry = false
+verdict = "weak-pin"
+
+[[row]]
+key = "yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py::expert_down_y"
+mechanism = "3 moe"
+owner = "PERF"
+pin = "tests/unit/test_moe_expert_plans_differ.py"
+pin_kind = "behaviour"
+names_entry = false
+verdict = "weak-pin"
+
+[[row]]
+key = "yunshu_engine/arch/qwen4/kernels/qwen4_gdn.py::gated_delta"
+mechanism = "2 gdn"
+owner = "PERF"
+pin = "tests/unit/test_gdn_verify_plans_differ.py"
+pin_kind = "source-text"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/arch/qwen4/kernels/qwen4_gdn.py::gated_delta_rows"
+mechanism = "2 gdn"
+owner = "PERF"
+pin = "tests/unit/test_gdn_verify_plans_differ.py"
+pin_kind = "source-text"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/arch/qwen35/tree_verify.py::_gdn_layer"
+mechanism = "2 gdn"
+owner = "PERF"
+pin = "tests/unit/test_gdn_verify_plans_differ.py"
+pin_kind = "source-text"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/blocks/attn_chain.py::qk_norm_rope"
+mechanism = "1 attention"
+owner = "PERF"
+pin = "tests/unit/test_prologue_kernels_differ.py"
+pin_kind = "source-text"
+names_entry = false
+verdict = "weak-pin"
+
+[[row]]
+key = "yunshu_engine/blocks/attn_chain.py::prepare_qkv"
+mechanism = "1 attention"
+owner = "PERF"
+pin = "tests/unit/test_prologue_kernels_differ.py"
+pin_kind = "source-text"
+names_entry = false
+verdict = "weak-pin"
+
+[[row]]
+key = "yunshu_engine/blocks/attn_chain.py::_prologue_kernel"
+mechanism = "1 attention"
+owner = "PERF"
+pin = "tests/unit/test_prologue_kernels_differ.py"
+pin_kind = "source-text"
+names_entry = false
+verdict = "weak-pin"
+
+[[row]]
+key = "yunshu_engine/arch/qwen4/kernels/qwen4_attn_prologue.py::qk_norm_rope"
+mechanism = "1 attention"
+owner = "PERF"
+pin = "tests/unit/test_prologue_kernels_differ.py"
+pin_kind = "source-text"
+names_entry = false
+verdict = "weak-pin"
+
+[[row]]
+key = "yunshu_engine/arch/qwen4/kernels/qwen4_attn_prologue.py::prepare_projected_qkv"
+mechanism = "1 attention"
+owner = "PERF"
+pin = "tests/unit/test_prologue_kernels_differ.py"
+pin_kind = "source-text"
+names_entry = false
+verdict = "weak-pin"
+
+[[row]]
+key = "yunshu_engine/arch/qwen4/kernels/qwen4_attn_prologue.py::_kernel"
+mechanism = "1 attention"
+owner = "PERF"
+pin = "tests/unit/test_prologue_kernels_differ.py"
+pin_kind = "source-text"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/kernels/sdpa_chunk.py::install"
+mechanism = "1 attention"
+owner = "PERF"
+pin = "tests/unit/test_sdpa_chunk.py"
+pin_kind = "behaviour"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/kernels/int8_tile.py::_kernel"
+mechanism = "1 attention"
+owner = "PERF"
+pin = "tests/unit/test_int8_tile_kernel.py"
+pin_kind = "behaviour"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/kernels/int8_tile.py::tile_partials_q8"
+mechanism = "1 attention"
+owner = "PERF"
+pin = "tests/unit/test_int8_tile_kernel.py"
+pin_kind = "behaviour"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/kernels/int8_tile.py::tree_attention_fused_q8"
+mechanism = "1 attention"
+owner = "PERF"
+pin = "tests/unit/test_int8_tile_kernel.py"
+pin_kind = "behaviour"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/arch/qwen35/tree_verify.py::tree_attention"
+mechanism = "1 attention"
+owner = "PERF"
+pin = "tests/unit/test_tree_attention_fused_parity.py"
+pin_kind = "behaviour"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/arch/qwen35/tree_verify.py::_tree_attention_fused"
+mechanism = "1 attention"
+owner = "PERF"
+pin = "tests/unit/test_tree_attention_fused_parity.py"
+pin_kind = "behaviour"
+names_entry = false
+verdict = "weak-pin"
+
+[[row]]
+key = "yunshu_engine/blocks/kv.py::slot_attention"
+mechanism = "1 attention"
+owner = "PERF"
+pin = "tests/unit/test_slot_attention_routes.py"
+pin_kind = "behaviour"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/round_driver/batch.py::attend"
+mechanism = "1 attention"
+owner = "PERF"
+pin = "tests/unit/test_slot_attention_routes.py"
+pin_kind = "behaviour"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/blocks/kv.py::_attention"
+mechanism = "1 attention"
+owner = "PERF"
+pin = "tests/unit/test_slot_attention_routes.py"
+pin_kind = "behaviour"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/blocks/kv.py::dense_lane_attention"
+mechanism = "1 attention"
+owner = "PERF"
+pin = "tests/unit/test_slot_attention_routes.py"
+pin_kind = "behaviour"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/kernels/ragged_attention.py::ragged_decode_attention"
+mechanism = "1 attention"
+owner = "PERF"
+pin = "tests/unit/test_slot_attention_routes.py"
+pin_kind = "behaviour"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/round_driver/mtp_head.py::MtpHead"
+mechanism = "7 speculative"
+owner = "MODV2"
+pin = "tests/unit/test_mtp_head_classes.py"
+pin_kind = "source-text"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/round_driver/mtp_head.py::MtpDrafter"
+mechanism = "7 speculative"
+owner = "MODV2"
+pin = "tests/unit/test_mtp_head_classes.py"
+pin_kind = "source-text"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/arch/qwen35/mlxvlm_mtp.py::_load_drafter_in_memory"
+mechanism = "7 speculative"
+owner = "MODV2"
+pin = "tests/unit/test_mtp_head_classes.py"
+pin_kind = "source-text"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/round_driver/dflash_row.py::DFlashDrafter"
+mechanism = "7 speculative"
+owner = "MODV2"
+pin = "tests/unit/test_dflash_row_classes.py"
+pin_kind = "source-text"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/arch/qwen35/dflash.py::DFlashBatch"
+mechanism = "7 speculative"
+owner = "MODV2"
+pin = "tests/unit/test_dflash_row_classes.py"
+pin_kind = "source-text"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/arch/qwen4/flashnext_dflash.py::FlashNextDFlash"
+mechanism = "7 speculative"
+owner = "MODV2"
+pin = "tests/unit/test_dflash_row_classes.py"
+pin_kind = "source-text"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/kernels/omlx/gdn_prework.py::apply_qwen35_gdn_prework_patch"
+mechanism = "9 hooks"
+owner = "MODM"
+pin = "tests/unit/test_gdn_prework_trees.py"
+pin_kind = "source-text"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/kernels/omlx_q4/gdn_prework.py::apply_qwen35_gdn_prework_patch"
+mechanism = "9 hooks"
+owner = "MODM"
+pin = "tests/unit/test_gdn_prework_trees.py"
+pin_kind = "source-text"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/arch/qwen35/dflash_plan.py::reorder"
+mechanism = "10 thresholds"
+owner = "PERF"
+pin = "tests/unit/test_gdn_tree_order.py"
+pin_kind = "structure"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/arch/qwen4/flashnext_dflash.py::walk_on_device"
+mechanism = "7 speculative"
+owner = "MODV2"
+pin = "tests/unit/test_walk_on_device_parity.py"
+pin_kind = "behaviour"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/arch/qwen4/flashnext.py::chain_forward"
+mechanism = "7 speculative"
+owner = "MODV2"
+pin = "tests/unit/test_verify_plans.py"
+pin_kind = "source-text"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/arch/qwen4/flashnext.py::_row_verify"
+mechanism = "7 speculative"
+owner = "MODV2"
+pin = "tests/unit/test_verify_plans.py"
+pin_kind = "source-text"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/arch/qwen35/packed_verify.py::forward"
+mechanism = "7 speculative"
+owner = "MODV2"
+pin = "tests/unit/test_verify_plans.py"
+pin_kind = "source-text"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/arch/qwen4/native_chain.py::native_chain_forward"
+mechanism = "7 speculative"
+owner = "MODV2"
+pin = "tests/unit/test_verify_plans.py"
+pin_kind = "source-text"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/round_driver/dense.py::DenseBatch"
+mechanism = "5 kv"
+owner = "MODM"
+pin = "tests/unit/test_window_contract_classes.py"
+pin_kind = "source-text"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/round_driver/generic.py::GenericBatch"
+mechanism = "5 kv"
+owner = "MODM"
+pin = "tests/unit/test_window_contract_classes.py"
+pin_kind = "source-text"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/arch/qwen4/flashnext.py::FlashNextBatch"
+mechanism = "5 kv"
+owner = "MODM"
+pin = "tests/unit/test_window_contract_classes.py"
+pin_kind = "source-text"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/kernels/int8_kv.py::Int8KVCache"
+mechanism = "5 kv"
+owner = "MODM"
+pin = "tests/unit/test_int8_codec_edges.py"
+pin_kind = "behaviour"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/kernels/int8_kv.py::to_bf16_cache"
+mechanism = "5 kv"
+owner = "MODM"
+pin = "tests/unit/test_int8_codec_edges.py"
+pin_kind = "behaviour"
+names_entry = true
+verdict = "real"
+
+[[row]]
+key = "yunshu_engine/arch/qwen35/dflash.py::DFlashBatch._quantize_cache"
+mechanism = "5 kv"
+owner = "MODM"
+pin = "tests/unit/test_int8_codec_edges.py"
+pin_kind = "behaviour"
+names_entry = false
+verdict = "weak-pin"
