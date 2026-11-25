@@ -101,6 +101,10 @@ name = "YUNSHU_ESTREAM_CONTEXT_TOKENS"
 reason = "expert streaming plan: BIGMOE line probes on the real checkpoint, not a standing cell"
 
 [[allow]]
+name = "YUNSHU_ESTREAM_WARM_LAYERS"
+reason = "expert streaming allocation: BIGMOE line probes (bigmoe_serve_probe warm arm) on the real checkpoint, not a standing cell"
+
+[[allow]]
 name = "YUNSHU_GATEWAY_URL"
 reason = "client side (CLI) only: asserted by CLI unit tests"
 

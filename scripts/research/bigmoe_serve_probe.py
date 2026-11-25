@@ -30,6 +30,8 @@ import threading
 import time
 
 import httpx
+import importlib.util
+import numpy as np
 
 PY = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python"
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -75,6 +77,47 @@ def sampler(pid: int, stop: threading.Event):
         s["t"] = time.time()
         SAMPLES.append(s)
         stop.wait(5)
+
+
+def policy():
+    """expert_policy loaded by path: it is numpy-only, the package import would pull in the whole engine."""
+    spec = importlib.util.spec_from_file_location("expert_policy", f"{REPO}/python/yunshu_engine/expert_policy.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def install_profile(model, work, profile_npz):
+    """Put a held-out routing profile where the engine of this arm (HOME=work/home) looks for its learned one."""
+    ep = policy()
+    with np.load(profile_npz) as z:
+        counts = {int(k[2:]): z[k].astype(np.float64) for k in z.files if k.startswith("c/")}
+    return str(ep.save_learned_profile(model, counts, work + "/home/.yunshu"))
+
+
+def estream_snapshot(base):
+    """The server's own expert-streaming counters (None when the debug route is not there)."""
+    try:
+        for m in httpx.get(base + "/debug/models", timeout=20).json().get("models", []):
+            st = (m.get("stats") or {}).get("expert_streaming")
+            if st:
+                return st
+    except Exception:
+        return None
+    return None
+
+
+def estream_delta(a, b):
+    if not a or not b:
+        return None
+    d = {k: b[k] - a[k] for k in ("hits", "misses", "evictions", "bytes_read")}
+    n = d["hits"] + d["misses"]
+    d["hit_rate"] = d["hits"] / n if n else None
+    d["time_s"] = {k: round(b["time_s"][k] - a["time_s"][k], 4) for k in b["time_s"]}
+    dc = d["time_s"].get("dec_calls", 0)
+    if dc:  # per decode layer call, milliseconds
+        d["per_decode_call_ms"] = {k: round(1000 * d["time_s"][k] / dc, 3) for k in ("dec_sync", "dec_post", "dec_gap")}
+    return d
 
 
 def start_server(model, work, env_extra):
@@ -137,6 +180,13 @@ def chat(base, model, prompt, tokens, spec):
                 text_sha=h.hexdigest()[:16], ttft_s=None if first is None else first - t0, decode_tok_s=dec, wall_s=time.perf_counter() - t0)
 
 
+def chat_with_stats(base, model, prompt, tokens, spec):
+    a = estream_snapshot(base)
+    x = chat(base, model, prompt, tokens, spec)
+    x["estream"] = estream_delta(a, estream_snapshot(base))
+    return x
+
+
 def row_stats(logp, offset):
     txt = open(logp).read()[offset:]
     lines = [x for x in txt.splitlines() if "row:" in x and "windows" in x]
@@ -178,6 +228,9 @@ def main():
     ap.add_argument("--sessions", type=int, default=4)
     ap.add_argument("--tokens", type=int, default=200)
     ap.add_argument("--rungs", type=int, nargs="+", default=[1024, 8192, 16384, 32768])
+    ap.add_argument("--profile", help="routing profile npz installed as the learned profile of the seeded / warm arms")
+    ap.add_argument("--warm90", type=int, default=36, help="YUNSHU_ESTREAM_WARM_LAYERS of the 90 percent arm (the head must fit)")
+    ap.add_argument("--warm", type=int, default=16, help="YUNSHU_ESTREAM_WARM_LAYERS of the warm arm")
     a = ap.parse_args()
     heartbeat()
     wired = subprocess.run(["sysctl", "-n", "iogpu.wired_limit_mb"], capture_output=True, text=True).stdout.strip()
@@ -186,12 +239,24 @@ def main():
     errors = 0
     for arm in a.arms:
         env = ({"YUNSHU_ESTREAM_RESIDENT": "0", "YUNSHU_GENERIC_HEAD": "off"} if arm == "resident"
-               else {"YUNSHU_ESTREAM_RESIDENT": "0.65", "YUNSHU_GENERIC_HEAD": "request"} if arm == "streamed65"
+               else {"YUNSHU_ESTREAM_RESIDENT": "0.65", "YUNSHU_GENERIC_HEAD": "request"} if arm.startswith("streamed65")
+               else {"YUNSHU_ESTREAM_RESIDENT": "0.90", "YUNSHU_GENERIC_HEAD": "request"} if arm == "streamed90_warm"
                else {"YUNSHU_GENERIC_HEAD": "request"})
+        env["YUNSHU_DEBUG_ROUTES"] = "true"
+        if arm == "streamed65_warm":
+            env["YUNSHU_ESTREAM_WARM_LAYERS"] = str(a.warm)
+        if arm == "streamed90_warm":
+            env["YUNSHU_ESTREAM_WARM_LAYERS"] = str(a.warm90)
         work = f"{base_dir}/{os.path.basename(a.out)}.{arm}"
         os.makedirs(work, exist_ok=True)
         r = dict(env=env, requests=[])
         res["arms"][arm] = r
+        if arm in ("streamed65_seeded", "streamed65_warm", "streamed90_warm"):
+            if not a.profile:
+                r["error"] = "arm needs --profile"
+                errors += 1
+                continue
+            r["profile_installed"] = install_profile(a.model, work, a.profile)
         SAMPLES.clear()
         try:
             proc, base, logp, load_s = start_server(a.model, work, env)
@@ -201,6 +266,21 @@ def main():
             continue
         r["load_s"] = load_s
         r["after_load"] = vm()
+        m = re.search(r"expert streaming: (\d+) layers.*\((\d+) of (\d+) slots loaded at attach, (\d+) layers filled completely\)",
+                      open(logp).read())
+        r["attach"] = dict(zip(("layers", "seeded_slots", "slots", "warm_layers"), map(int, m.groups()))) if m else None
+        seeded = arm in ("streamed65_seeded", "streamed65_warm", "streamed90_warm")
+        if seeded and (not r["attach"] or r["attach"]["seeded_slots"] == 0):
+            r["error"] = f"{arm}: the profile was not engaged at load ({r['attach']})"  # fails closed: no evidence, no result
+            errors += 1
+        if arm in ("streamed65_warm", "streamed90_warm") and (not r["attach"] or r["attach"]["warm_layers"] == 0):
+            r["error"] = f"{arm}: no layer was filled completely ({r['attach']})"
+            errors += 1
+        if r.get("error"):
+            proc.terminate()
+            proc.wait(60)
+            json.dump(res, open(a.out, "w"), indent=1)
+            continue
         try:
             st = httpx.get(base + "/v1/yunshu/status", timeout=10).json()
             r["status_memory"] = {k: st.get(k) for k in ("memory", "metal", "device") if k in st}
@@ -235,14 +315,14 @@ def main():
                     x.update(rung=rung, mode="cold_prefill")
                     r["requests"].append(x)
                     print(arm, x, flush=True)
-                if arm == "streamed65":
+                if arm.startswith("streamed65") or arm == "streamed90_warm":
                     # decode ladder: plain then spec on the same prompt (identical replies are the check)
                     for rung in (1024, 8192, 32768):
                         prompt = corpus_windows(int(rung * 3.6)) + "\n\nContinue the work: write the next step."
                         for mode in ("plain", "spec"):
                             off = len(open(logp).read())
                             try:
-                                x = chat(base, a.model, prompt, a.tokens, mode == "spec")
+                                x = chat_with_stats(base, a.model, prompt, a.tokens, mode == "spec")
                                 x["row"], x["row_line"] = row_stats(logp, off)
                             except Exception as e:
                                 x = dict(error=str(e))
@@ -258,7 +338,7 @@ def main():
                     for mode in ("plain", "spec", "plain", "spec"):
                         off = len(open(logp).read())
                         try:
-                            x = chat(base, a.model, prompt, a.tokens, mode == "spec")
+                            x = chat_with_stats(base, a.model, prompt, a.tokens, mode == "spec")
                             x["row"], x["row_line"] = row_stats(logp, off)
                         except Exception as e:
                             x = dict(error=str(e))

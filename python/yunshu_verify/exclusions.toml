@@ -4641,6 +4641,14 @@ expires = 2027-01-31
 tests = ["tests/unit/test_expert_stream.py::test_auto_share_fits_the_admission_gates_limit_at_a_108_gib_working_set"]
 
 [[exclude]]
+id = "setting:YUNSHU_ESTREAM_WARM_LAYERS=*"
+kind = "unit-tested"
+reason = "the warm-layer count only moves slots between layers of the same total (a full arena never waits for the host); the named tests assert the allocation, that a filled layer skips the sync and that outputs equal the resident ones bit for bit"
+owner = "line-bigmoe-3"
+expires = 2027-01-31
+tests = ["tests/unit/test_expert_stream_warm.py::test_warm_layer_is_full_skips_the_sync_and_keeps_the_bits", "tests/unit/test_expert_policy_warm.py::test_the_most_spread_layers_are_filled_and_the_total_is_kept"]
+
+[[exclude]]
 id = "feature:expert_stream@*"
 kind = "unimplemented-gap"
 reason = "the streamed layers are unit-tested on tiny fixtures (test_expert_stream.py, test_estream_fused.py) but no verify cell serves a switch_mlp checkpoint with YUNSHU_ESTREAM_RESIDENT set; the real-checkpoint identity run (Flash-Next oQ2.5e, 50% resident, greedy tokens equal to fully resident) is the open gate"

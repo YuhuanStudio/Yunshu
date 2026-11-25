@@ -352,13 +352,24 @@ class LayerArena:
         self.t = {
             "sync": 0.0,
             "read": 0.0,
-            "remap": 0.0,
-            "dispatch": 0.0,
-            "build": 0.0,
             "calls": 0,
             "miss_calls": 0,
             "overlap": 0,
+            # Decode only (a call of at most 16 rows): where one layer's time goes. ``dec_sync`` waits for the GPU to hand
+            # the router's picks to the host, ``dec_post`` is the host work after it (reads, slot ids, the expert call's
+            # graph), ``dec_gap`` is the host time between two layers' calls (the next layer's attention graph).
+            "dec_calls": 0,
+            "dec_sync": 0.0,
+            "dec_post": 0.0,
+            "dec_gap": 0.0,
         }
+
+    def reset_stats(self) -> None:
+        """Count from here: the loads that fill an arena before serving (seed, fill_all) are not traffic."""
+        self.hits = self.misses = self.evictions = 0
+        self.bytes_read = 0
+        self.t["read"] = 0.0
+        self.t["miss_calls"] = 0
 
     def reads(self, *results: mx.array) -> None:
         """Register lazy ``results`` that read this arena's slots. A miss loads its experts in place over slots, outside
@@ -505,6 +516,7 @@ class LayerArena:
             self.ensure(order[i : i + 32])
             mx.eval(list(self.arrays.values()))
         self.count[:] = 0  # the seed is not traffic
+        self.reset_stats()
 
     def fill_all(self, batch: int = 32) -> None:
         """Load every expert (a full arena): afterwards ``warm`` holds and calls never sync with the host."""
@@ -513,9 +525,11 @@ class LayerArena:
             mx.eval(
                 list(self.arrays.values())
             )  # materialise per batch: no pile of pending writes holding every row
+        self.reset_stats()
 
 
-_LAST_EXIT = [0.0]
+_LAST_EXIT = [0.0]  # perf_counter at the end of the last decode layer call (the gap to the next one is host graph building)
+_GAP_MAX_S = 0.05
 
 
 class StreamedSwitch:
@@ -542,13 +556,21 @@ class StreamedSwitch:
             tm["calls"] += 1
             return self.inner(x, mx.take(self.arena.map, indices).astype(indices.dtype))
         t0 = time.perf_counter()
+        gap = t0 - _LAST_EXIT[0]
         mx.eval(indices)
         host = np.asarray(indices)
         if self.arena.recorder is not None:
             self.arena.recorder(self.arena.layer, host.reshape(-1, host.shape[-1]))
         distinct = [int(e) for e in np.unique(host)]
-        tm["sync"] += time.perf_counter() - t0
+        t1 = time.perf_counter()
+        tm["sync"] += t1 - t0
         tm["calls"] += 1
+        decode = host.size <= 16 * host.shape[-1]  # at most 16 rows
+        if decode and gap < _GAP_MAX_S:  # a longer gap is the time between two tokens, not between two layers
+            tm["dec_gap"] += gap
+        if decode:
+            tm["dec_calls"] += 1
+            tm["dec_sync"] += t1 - t0
         if (
             _RUN is not None and _RUN.owns()
         ):  # prefill spans of one prompt run layer by layer (see layer_major)
@@ -557,12 +579,14 @@ class StreamedSwitch:
             self.arena.ensure(distinct)
             out = self.inner(x, mx.take(self.arena.map, indices).astype(indices.dtype))
             self.arena.reads(out)
-            if host.size <= 16 * host.shape[-1]:  # at most 16 rows
+            if decode:
                 # Decode / a short verify window: start this layer's experts on the GPU now, so the host builds the
                 # next layer's attention and router graph while they run, instead of after the next layer's sync.
                 # The result is registered above, so a later load into these slots still settles it first.
                 mx.async_eval(out)
                 tm["overlap"] += 1
+                _LAST_EXIT[0] = time.perf_counter()
+                tm["dec_post"] += _LAST_EXIT[0] - t1
             return out
         return self._staged(x, indices, distinct)
 
@@ -757,14 +781,20 @@ def dry_run(arenas: list[LayerArena] | None):
 
 
 def attach(
-    model: Any, model_dir: str | Path, slots: int | float, profile: Any = "auto"
+    model: Any,
+    model_dir: str | Path,
+    slots: int | float,
+    profile: Any = "auto",
+    warm: int = 0,
 ) -> list[LayerArena]:
     """Swap every layer's ``switch_mlp`` for a ``StreamedSwitch``. ``slots``: an int (per layer) or a fraction of E.
 
     With a routing profile beside the checkpoint (``expert_policy``), the same total number of slots is divided
     between the layers by their traffic concentration and every arena starts with its most used experts loaded;
     without one the layers get equal shares and start empty. ``profile``: "auto" reads the shipped / learned profile of
-    the checkpoint, None forces the plain policy (equal shares, empty start, LRU), a dict {layer: counts} is used as is."""
+    the checkpoint, None forces the plain policy (equal shares, empty start, LRU), a dict {layer: counts} is used as is.
+    ``warm`` (needs a profile): fill up to this many layers completely, the most spread-out ones, out of the same total
+    slots; a full arena never waits for the host (``expert_policy.warm_slots``)."""
     ExpertFiles.require()
     files = ExpertFiles(model_dir)
     found: list[
@@ -802,8 +832,11 @@ def attach(
         profile = expert_policy.load_profile(model_dir, paths.home())
     n_of = uniform
     if profile is not None and set(layers) <= set(profile):
-        n_of = expert_policy.layer_slots(
-            profile, layers, experts, floors, sum(uniform.values())
+        total = sum(uniform.values())
+        n_of = (
+            expert_policy.warm_slots(profile, layers, experts, floors, total, warm)
+            if warm > 0
+            else expert_policy.layer_slots(profile, layers, experts, floors, total)
         )
     arenas: list[LayerArena] = []
     for mod, lid, _, sw in found:

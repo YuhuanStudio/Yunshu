@@ -41,7 +41,7 @@ def test_streamed_equals_resident(tmp_path, slots, tokens):
         got = es.StreamedSwitch(streamed, arenas[0])(x, inds)
         mx.eval(want, got)
         assert mx.array_equal(want, got), f"slots={slots} tokens={tokens} step={step}"
-    assert arenas[0].misses > 0
+    assert (arenas[0].misses > 0) == (slots < E)  # a full arena was filled at attach: no traffic misses
 
 
 def test_short_read_raises(tmp_path):
@@ -114,11 +114,12 @@ def test_full_arena_is_preloaded_and_warm(tmp_path):
     resident = _build(tmp_path)
     streamed = _build_streamed(tmp_path)
     arena = es.attach(Model(streamed), tmp_path, E)[0]
-    assert arena.warm and arena.misses == E  # all experts loaded at attach
+    assert arena.warm and len(arena.slot_of) == E  # all experts loaded at attach
+    assert arena.misses == 0 and arena.bytes_read == 0  # the fill is not traffic
     x = mx.random.normal((1, 3, D)).astype(mx.bfloat16)
     inds = _routes(3, 1)[None]
     got = es.StreamedSwitch(streamed, arena)(x, inds)
-    assert mx.array_equal(resident(x, inds), got) and arena.misses == E
+    assert mx.array_equal(resident(x, inds), got) and arena.misses == 0
 
 
 def test_streamed_bytes_counts_only_the_experts_left_on_disk(tmp_path):
@@ -886,12 +887,12 @@ def test_attach_with_a_profile_seeds_the_arena_and_the_session_updates_it(tmp_pa
         1,
     }  # seeded with the most used, no misses to come
     assert (
-        arena.misses == 3 and arena.count.sum() == 0
-    )  # the seed itself is not traffic
+        arena.misses == 0 and arena.bytes_read == 0 and arena.count.sum() == 0
+    )  # the seed itself is not traffic: not counted as misses or bytes read
     x = mx.random.normal((1, 1, D)).astype(mx.bfloat16)
     inds = mx.array(np.array([[[9, 4, 1, 9]]], dtype=np.uint32))
     got = es.StreamedSwitch(streamed, arena)(x, inds)
-    assert mx.array_equal(resident(x, inds), got) and arena.misses == 3  # all hits
+    assert mx.array_equal(resident(x, inds), got) and arena.misses == 0 and arena.hits == 3  # all hits
     path = es.save_profile([arena], model)
     assert path is not None and ep.load_profile(model, tmp_path / "home")[0][9] > 0
 

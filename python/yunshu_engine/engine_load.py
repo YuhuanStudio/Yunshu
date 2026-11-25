@@ -538,13 +538,20 @@ class LoadMixin:
             from . import expert_stream
 
             self._estream_arenas = expert_stream.attach(
-                model, model_path, min(resident, 1.0)
+                model,
+                model_path,
+                min(resident, 1.0),
+                warm=int(settings.get("YUNSHU_ESTREAM_WARM_LAYERS")),
             )
             engagement.count("expert_stream")
             logger.info(
-                "expert streaming: %d layers, %.0f%% of each layer's experts resident",
+                "expert streaming: %d layers, %.0f%% of each layer's experts resident "
+                "(%d of %d slots loaded at attach, %d layers filled completely)",
                 len(self._estream_arenas),
                 100 * min(resident, 1.0),
+                sum(len(a.slot_of) for a in self._estream_arenas),
+                sum(a.slots for a in self._estream_arenas),
+                sum(1 for a in self._estream_arenas if a.warm),
             )
         from .apc_manager import total_memory_bytes
         from .weight_residency import eval_set
