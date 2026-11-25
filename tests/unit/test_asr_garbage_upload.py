@@ -19,7 +19,7 @@ class Boom(ASREngine):
     is_loaded = True
 
     async def transcribe(self, **kw):
-        raise RuntimeError("ffmpeg could not decode")
+        raise RuntimeError("could not decode")
 
 
 @pytest.fixture

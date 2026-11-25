@@ -4776,7 +4776,7 @@ class Engine(LoadMixin):
         - {"type": "video_url", "video_url": {"url": "data:video/..."}}  (base64)
         - {"type": "video_file", "video_file": {"file_id": "/path/to/video.mp4"}}
 
-        Frames are extracted using ffmpeg at the given fps, up to max_frames.
+        Frames are extracted with OpenCV at the given fps, up to max_frames.
         """
         groups = await self._video_frame_groups(messages, fps, max_frames)
         return [f for g in groups for f in g]
@@ -4946,47 +4946,13 @@ class Engine(LoadMixin):
         fps: float = 1.0,
         max_frames: int = 8,
     ) -> list[str]:
-        """Extract frames from a video file using ffmpeg."""
-        import subprocess
-
+        """Extract up to `max_frames` JPEG frames, about `fps` per second, from a video file (OpenCV)."""
         tmpdir = tempfile.mkdtemp(prefix="yunshu_video_", dir=private_media_dir())
         # LEAK fix: eager-register tmpdir into _temp_files BEFORE
         # the await call so asyncio.CancelledError from a client disconnect
         # mid-extract doesn't orphan a directory full of frames on disk.
         self._register_temp_file(tmpdir)
-        output_pattern = os.path.join(tmpdir, "frame_%04d.jpg")
-
-        cmd = [
-            "ffmpeg",
-            "-i",
-            video_path,
-            "-vf",
-            f"fps={fps}",
-            "-frames:v",
-            str(max_frames),
-            "-q:v",
-            "2",
-            "-y",
-            output_pattern,
-        ]
-
         loop = asyncio.get_running_loop()
-        why = ""
-        try:
-            await loop.run_in_executor(
-                None,
-                lambda: subprocess.run(
-                    cmd, capture_output=True, timeout=60, check=True
-                ),
-            )
-        except FileNotFoundError:
-            why = "ffmpeg is not installed"
-        except subprocess.TimeoutExpired:
-            why = "ffmpeg timed out"
-        except subprocess.CalledProcessError as e:
-            why = f"ffmpeg failed: {e.stderr.decode()[:200] if e.stderr else 'unknown'}"
-        except Exception as e:
-            why = f"ffmpeg failed: {e}"
 
         def _frames() -> list[str]:
             return sorted(
@@ -4995,22 +4961,17 @@ class Engine(LoadMixin):
                 if f.startswith("frame_") and f.endswith(".jpg")
             )
 
+        await loop.run_in_executor(
+            None, self._opencv_frames, video_path, tmpdir, fps, max_frames
+        )
         frames = _frames()
-        if not frames:
-            # OpenCV is a locked dependency: decode without ffmpeg (neither dev machine has it)
-            logger.warning("video frames: %s; trying OpenCV", why or "no frames")
-            await loop.run_in_executor(
-                None, self._opencv_frames, video_path, tmpdir, fps, max_frames
-            )
-            frames = _frames()
         if not frames:
             import shutil
 
             shutil.rmtree(tmpdir, ignore_errors=True)
             # fail loud like every media input: a video the model never saw must not be answered
             raise ValueError(
-                f"could not read any frames from the video ({why or 'empty output'}; "
-                "install ffmpeg or check the file)"
+                "could not read any frames from the video (check the file)"
             )
         # tmpdir was already eagerly registered above; don't append it a
         # second time (was a double entry in _temp_files).

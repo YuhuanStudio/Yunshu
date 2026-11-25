@@ -66,14 +66,6 @@ _AUDIO_MIME = {
     "pcm": "audio/L16",  # raw 16-bit little-endian samples (OpenAI semantics)
 }
 
-# ffmpeg codec/format args per target. None → handled specially (wav/pcm).
-_FFMPEG_FMT = {
-    "mp3": ["-f", "mp3"],
-    "opus": ["-f", "ogg", "-c:a", "libopus"],
-    "aac": ["-f", "adts", "-c:a", "aac"],
-    "flac": ["-f", "flac"],
-}
-
 
 def _looks_like_audio(data: bytes) -> bool:
     """True when the bytes start like a container the ASR loaders read (WAV, MP3, Ogg, FLAC, M4A /
@@ -136,9 +128,9 @@ def _transcode_wav(wav_bytes: bytes, fmt: str) -> tuple[bytes, str, bool]:
     Returns ``(payload, media_type, transcoded)``. Previously every
     response_format returned raw WAV bytes labelled ``audio/wav`` regardless of
     what the client asked for — a silent format mismatch (an ``mp3`` request got
-    WAV bytes). We now actually transcode via ffmpeg, fall back to ``pcm`` by
+    WAV bytes). We now actually transcode in process (PyAV), fall back to ``pcm`` by
     stripping the WAV header with the stdlib ``wave`` module, and — only when
-    ffmpeg is genuinely unavailable for a compressed format — return honest WAV
+    the encoder fails for a compressed format — return honest WAV
     with ``transcoded=False`` so the caller can flag the degradation in a header
     rather than lying about the bytes.
     """
@@ -163,41 +155,17 @@ def _transcode_wav(wav_bytes: bytes, fmt: str) -> tuple[bytes, str, bool]:
             logger.warning("pcm extraction failed; returning WAV", exc_info=True)
             return wav_bytes, _AUDIO_MIME["wav"], False
 
-    import shutil
-    import subprocess
+    from yunshu_engine.audio_codec import encode_wav
 
-    if shutil.which("ffmpeg") is None:
-        logger.warning(
-            "ffmpeg unavailable; cannot transcode WAV→%s, returning WAV", fmt
-        )
-        return wav_bytes, _AUDIO_MIME["wav"], False
     try:
-        proc = subprocess.run(
-            [
-                "ffmpeg",
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-i",
-                "pipe:0",
-                *_FFMPEG_FMT[fmt],
-                "pipe:1",
-            ],
-            input=wav_bytes,
-            capture_output=True,
-            timeout=30,
-            check=True,
-        )
-        return proc.stdout, _AUDIO_MIME[fmt], True
+        return encode_wav(wav_bytes, fmt), _AUDIO_MIME[fmt], True
     except Exception:
-        logger.warning(
-            "ffmpeg WAV→%s transcode failed; returning WAV", fmt, exc_info=True
-        )
+        logger.warning("WAV→%s transcode failed; returning WAV", fmt, exc_info=True)
         return wav_bytes, _AUDIO_MIME["wav"], False
 
 
 async def _transcode_wav_off_loop(wav_bytes: bytes, fmt: str):
-    """``_transcode_wav`` in a worker thread: the ffmpeg call is a blocking subprocess (up to 30 s) that
+    """``_transcode_wav`` in a worker thread: the encode is blocking CPU work that
     froze every other request on the event loop while a speech response was being encoded."""
     return await asyncio.to_thread(_transcode_wav, wav_bytes, fmt)
 
@@ -294,69 +262,37 @@ def _enforce_no_auto_load(manager, model: str) -> None:
 
 
 async def _extract_audio_from_video(video_path: str) -> str:
-    """Extract audio track from a video file using ffmpeg.
+    """Extract the audio track from a video file (PyAV, off the event loop).
 
     Returns path to a temporary WAV file. Caller is responsible for cleanup.
     """
+    from yunshu_engine.audio_codec import NoAudioStreamError, extract_audio_wav
+
     fd, audio_path = tempfile.mkstemp(suffix=".wav")
     os.close(fd)
-
     try:
-        proc = await asyncio.create_subprocess_exec(
-            "ffmpeg",
-            "-i",
-            video_path,
-            "-vn",
-            "-acodec",
-            "pcm_s16le",
-            "-ar",
-            "16000",
-            "-ac",
-            "1",
-            "-y",
-            audio_path,
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        _, stderr_bytes = await proc.communicate()
-        if proc.returncode != 0:
-            # Clean up the empty/invalid temp file before raising
-            with contextlib.suppress(OSError):
-                os.unlink(audio_path)
-            stderr_text = (stderr_bytes or b"").decode("utf-8", errors="replace")
-            # Detect "no audio stream" — video-only file, not a real error
-            lowered = stderr_text.lower()
-            if (
-                "does not contain any stream" in lowered
-                or "output file does not contain any stream" in lowered
-                or "stream map" in lowered
-                and "matches no streams" in lowered
-            ):
-                raise HTTPException(
-                    status_code=415,
-                    detail=(
-                        "Video file contains no audio stream — nothing to transcribe. "
-                        "Upload a video with an audio track OR extract audio to .wav first."
-                    ),
-                )
-            # Other ffmpeg failure — surface a short tail of stderr for debugging
-            tail = stderr_text.strip().splitlines()[-3:] if stderr_text else []
-            detail = "ffmpeg failed to extract audio from video"
-            if tail:
-                detail = f"{detail}: {' | '.join(tail)[:300]}"
-            raise HTTPException(status_code=415, detail=detail)
-    except FileNotFoundError:
-        # Clean up temp file before raising HTTPException
+        await asyncio.to_thread(extract_audio_wav, video_path, audio_path)
+    except NoAudioStreamError:
         with contextlib.suppress(OSError):
             os.unlink(audio_path)
         raise HTTPException(
             status_code=415,
             detail=(
-                "Video transcription requires ffmpeg — install via `brew install ffmpeg` "
-                "OR upload extracted .wav file directly."
+                "Video file contains no audio stream — nothing to transcribe. "
+                "Upload a video with an audio track OR extract audio to .wav first."
             ),
         ) from None
-
+    except (ValueError, ImportError) as e:
+        with contextlib.suppress(OSError):
+            os.unlink(audio_path)
+        raise HTTPException(
+            status_code=415,
+            detail=f"could not extract audio from the video: {str(e)[:300]}",
+        ) from None
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(audio_path)
+        raise
     return audio_path
 
 
@@ -682,7 +618,7 @@ async def create_speech(request: Request) -> Response:
         logger.error(f"TTS synthesis error: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Speech synthesis failed") from None
 
-    # Transcode to the requested format (honest WAV fallback if ffmpeg absent).
+    # Transcode to the requested format (honest WAV fallback if the encoder fails).
     payload, media_type, transcoded = await _transcode_wav_off_loop(
         wav_bytes, req.response_format
     )
@@ -965,7 +901,7 @@ async def create_transcription(
         with os.fdopen(fd, "wb") as f:
             f.write(content)
 
-        # If video file, extract audio track via ffmpeg
+        # If video file, extract the audio track (PyAV)
         if raw_suffix in _VIDEO_EXTENSIONS:
             asr_path = await _extract_audio_from_video(tmp_path)
 

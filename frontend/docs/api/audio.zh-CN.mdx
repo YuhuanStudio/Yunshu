@@ -33,7 +33,7 @@ description: OpenAI 风格的语音转文本、翻译与文本转语音端点，
 
 | 参数 | 类型 | 必填 | 说明 | 状态 |
 | --- | --- | --- | --- | --- |
-| `file` | file | 是 | 音频或视频上传，最大 25 MB。音频：`.wav .mp3 .ogg .flac .m4a .webm .aac`。视频：`.mp4 .mkv .avi .mov .wmv .ts .mts`（以 `ffmpeg` 截取音轨）。 | 支持 |
+| `file` | file | 是 | 音频或视频上传，最大 25 MB。音频：`.wav .mp3 .ogg .flac .m4a .webm .aac`。视频：`.mp4 .mkv .avi .mov .wmv .ts .mts`（以 PyAV 在进程内截取音轨）。 | 支持 |
 | `model` | string | 是 | ASR 模型 id。空字符串会返回 `400`。 | 支持 |
 | `language` | string | 否 | 传给模型的语言提示。 | 支持 |
 | `response_format` | string | 否 | `json`（默认）、`text`、`srt`、`vtt`、`verbose_json`。其他值返回 `400`。 | 支持 |
@@ -96,20 +96,20 @@ description: OpenAI 风格的语音转文本、翻译与文本转语音端点，
 | `segment_size` | integer | 否 | 50 到 2000，默认 300。只用于流式路由。 | 扩展 |
 | `instructions`、`stream_format` | | 否 | 不在结构内的 OpenAI 字段，会被忽略。 | 接受但忽略 |
 
-### 输出格式与 ffmpeg 回退
+### 输出格式
 
-引擎产生的是 WAV，其他格式由 `ffmpeg` 转码：
+引擎产生的是 WAV，其他格式由 PyAV 在进程内编码（`audio` extra，不需要系统 `ffmpeg`）：
 
 | `response_format` | Content-Type | 备注 |
 | --- | --- | --- |
 | `wav` | `audio/wav` | 不转码。 |
-| `pcm` | `audio/L16; rate=<采样率>; channels=<n>` | 去掉 WAV 标头的原始 16-bit little-endian 采样，由 Python 处理，不需要 `ffmpeg`。 |
-| `mp3` | `audio/mpeg` | 需要 `ffmpeg`。 |
-| `opus` | `audio/ogg` | Ogg 封装的 Opus；需要含 `libopus` 的 `ffmpeg`。 |
-| `aac` | `audio/aac` | ADTS 流式；需要 `ffmpeg`。 |
-| `flac` | `audio/flac` | 需要 `ffmpeg`。 |
+| `pcm` | `audio/L16; rate=<采样率>; channels=<n>` | 去掉 WAV 标头的原始 16-bit little-endian 采样，由 Python 处理。 |
+| `mp3` | `audio/mpeg` | LAME 编码器。 |
+| `opus` | `audio/ogg` | Ogg 封装的 Opus；采样率为 8、12、16、24 或 48 kHz（取最接近引擎的采样率）。 |
+| `aac` | `audio/aac` | ADTS 流式。 |
+| `flac` | `audio/flac` | 无损。 |
 
-若 `PATH` 中没有 `ffmpeg`（或转码失败），服务器不会替字节粘贴错误的标签，而是返回 `audio/wav` 的 WAV 音频，并加上响应标头 `X-Yunshu-Audio-Format-Fallback: wav`，文件名为 `.wav`。若你依赖压缩格式，请检查这个标头。安装 `ffmpeg`（例如 `brew install ffmpeg`）即可避免回退。视频转录同样依赖 `ffmpeg`，没有时请求会失败并返回 `415`。
+若编码失败，服务器不会替字节粘贴错误的标签，而是返回 `audio/wav` 的 WAV 音频，并加上响应标头 `X-Yunshu-Audio-Format-Fallback: wav`，文件名为 `.wav`。若你依赖压缩格式，请检查这个标头。视频转录以 PyAV 读取音轨；没有音轨的视频或无法解码的文件会返回 `415`。
 
 ## 语音流式
 
@@ -174,7 +174,7 @@ curl http://localhost:8000/v1/audio/transcriptions \
   -F response_format=verbose_json \
   -F "timestamp_granularities[]=word"
 
-# Speak (WAV, no ffmpeg needed)
+# Speak (WAV)
 curl http://localhost:8000/v1/audio/speech \
   -H "Content-Type: application/json" \
   -d '{"model": "local", "input": "Hello from Yunshu.", "voice": "alloy", "response_format": "wav"}' \
@@ -237,7 +237,7 @@ fs.writeFileSync("hello.wav", Buffer.from(await speech.arrayBuffer()));
 | `400` | `response_format` 不合法、`model` 或 `input` 为空、数值超出范围、`voice` 对象不合法、上传内容不是可解码的音频、自定义语音或同意记录有误。 |
 | `404` | 找不到符合 `model` 且模态正确的已加载模型。 |
 | `413` | 上传超过 25 MB（转录、翻译），或录音超过 10 MiB（语音注册）。 |
-| `415` | 上传了视频，但缺少 `ffmpeg` 或无法截取音轨。 |
+| `415` | 上传了视频，但没有音轨或音轨无法解码。 |
 | `501` | 在非 Whisper 的 ASR 模型上要求翻译。 |
 | `503` | 多模型模式下模型未加载，或语音注册缺少 `soundfile`。 |
 | `507` | GPU 内存不足。 |
@@ -253,7 +253,7 @@ fs.writeFileSync("hello.wav", Buffer.from(await speech.arrayBuffer()));
 | 逐字时间戳 | <Support status="partial">ASR 模型有产生时才有</Support> |
 | 翻译成英文 | <Support status="partial">仅 Whisper 模型；其他返回 501</Support> |
 | 语音合成 `wav` 与 `pcm` | <Support status="supported">支持</Support> |
-| 语音合成 `mp3`、`opus`、`aac`、`flac` | <Support status="partial">需要 ffmpeg，否则返回带回退标头的 WAV</Support> |
+| 语音合成 `mp3`、`opus`、`aac`、`flac` | <Support status="supported">在进程内编码（PyAV）；只有编码失败时才返回带回退标头的 WAV</Support> |
 | 流式时的压缩音频 | <Support status="unsupported">仅原始 PCM16</Support> |
 | 自定义语音 | <Support status="partial">需要支持参考音频的 TTS 模型</Support> |
 | 提示词设计语音（`type` 非 `audio_sample`） | <Support status="unsupported">返回 400</Support> |

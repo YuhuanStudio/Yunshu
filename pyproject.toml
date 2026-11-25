@@ -142,6 +142,8 @@ audio = [
     "mlx-audio>=0.6.8",
     # Voice enrollment decodes recordings directly; mlx-audio no longer pulls this in.
     "soundfile>=0.12",
+    # In-process mp3 / opus / aac / flac encoding and video audio-track extraction (wheels bundle the codecs).
+    "av>=14",
 ]
 # Native omni (Qwen3-Omni Thinker+Talker: speech-in/speech-out from ONE model)
 # — the forward-differentiation surface (/v1/omni/speech/stream + the native

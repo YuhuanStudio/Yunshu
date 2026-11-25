@@ -18,7 +18,7 @@ FORWARD_FILES = [
     "batch_runner.py",
     *sorted(p.name for p in (ENGINE / "round_driver").glob("*.py")),
 ]
-# run_in_executor first arguments that never touch the model: None = default pool (file IO, ffmpeg, SSD writes),
+# run_in_executor first arguments that never touch the model: None = default pool (file IO, SSD writes),
 # runner consumers only wait for tokens (the batch runner's own MLX work is submitted on the scoped executor)
 SAFE_FIRST_ARGS = {"None", "self._executor", "self._runner_consumers()"}
 

@@ -1,4 +1,4 @@
-"""/v1/audio/speech ran the ffmpeg transcode (a blocking subprocess, up to 30 s) on the event loop."""
+"""/v1/audio/speech ran the transcode (blocking CPU work) on the event loop."""
 
 from __future__ import annotations
 
@@ -34,4 +34,4 @@ async def test_transcode_runs_off_the_event_loop(monkeypatch):
     t.cancel()
     assert out == (b"x", "audio/mpeg", True)
     assert seen["thread"] != loop_thread
-    assert len(ticks) >= 5  # the loop kept running while ffmpeg "worked"
+    assert len(ticks) >= 5  # the loop kept running while the encode "worked"

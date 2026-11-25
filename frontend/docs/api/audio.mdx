@@ -33,7 +33,7 @@ Model families recognised as ASR are `whisper`, `qwen3_asr`, `parakeet` and `qwe
 
 | Parameter | Type | Required | Description | Status |
 | --- | --- | --- | --- | --- |
-| `file` | file | yes | Audio or video upload, at most 25 MB. Audio: `.wav .mp3 .ogg .flac .m4a .webm .aac`. Video: `.mp4 .mkv .avi .mov .wmv .ts .mts` (audio track is extracted with `ffmpeg`). | supported |
+| `file` | file | yes | Audio or video upload, at most 25 MB. Audio: `.wav .mp3 .ogg .flac .m4a .webm .aac`. Video: `.mp4 .mkv .avi .mov .wmv .ts .mts` (the audio track is extracted in process with PyAV). | supported |
 | `model` | string | yes | ASR model id. Empty string is rejected with `400`. | supported |
 | `language` | string | no | Language hint passed to the model. | supported |
 | `response_format` | string | no | `json` (default), `text`, `srt`, `vtt`, `verbose_json`. Anything else returns `400`. | supported |
@@ -96,20 +96,20 @@ Translation is a Whisper capability. If neither the loaded model path nor the re
 | `segment_size` | integer | no | 50 to 2000, default 300. Only used by the streaming route. | extension |
 | `instructions`, `stream_format` | | no | OpenAI fields that are not part of the schema; they are ignored. | accepted and ignored |
 
-### Output formats and the ffmpeg fallback
+### Output formats
 
-The engine produces WAV. Other formats are produced by transcoding with `ffmpeg`:
+The engine produces WAV. Other formats are encoded in process with PyAV (the `audio` extra; no system `ffmpeg`):
 
 | `response_format` | Content-Type | Notes |
 | --- | --- | --- |
 | `wav` | `audio/wav` | No transcoding. |
-| `pcm` | `audio/L16; rate=<sample rate>; channels=<n>` | Raw 16-bit little-endian samples with the WAV header stripped; done in Python, no `ffmpeg` needed. |
-| `mp3` | `audio/mpeg` | Needs `ffmpeg`. |
-| `opus` | `audio/ogg` | Ogg-encapsulated Opus; needs `ffmpeg` with `libopus`. |
-| `aac` | `audio/aac` | ADTS stream; needs `ffmpeg`. |
-| `flac` | `audio/flac` | Needs `ffmpeg`. |
+| `pcm` | `audio/L16; rate=<sample rate>; channels=<n>` | Raw 16-bit little-endian samples with the WAV header stripped; done in Python. |
+| `mp3` | `audio/mpeg` | LAME encoder. |
+| `opus` | `audio/ogg` | Ogg-encapsulated Opus; 8, 12, 16, 24 or 48 kHz (the nearest to the engine's rate). |
+| `aac` | `audio/aac` | ADTS stream. |
+| `flac` | `audio/flac` | Lossless. |
 
-If `ffmpeg` is not on `PATH` (or the transcode fails), the server does not mislabel bytes. It returns the WAV audio as `audio/wav` with the response header `X-Yunshu-Audio-Format-Fallback: wav` and a `.wav` filename. Check that header if you depend on a compressed format. Install `ffmpeg` (for example `brew install ffmpeg`) to avoid the fallback. Video transcription also depends on `ffmpeg`; without it the request fails with `415`.
+If the encoder fails, the server does not mislabel bytes. It returns the WAV audio as `audio/wav` with the response header `X-Yunshu-Audio-Format-Fallback: wav` and a `.wav` filename. Check that header if you depend on a compressed format. Video transcription reads the audio track with PyAV; a video without audio, or a file that cannot be decoded, fails with `415`.
 
 ## Speech streaming
 
@@ -174,7 +174,7 @@ curl http://localhost:8000/v1/audio/transcriptions \
   -F response_format=verbose_json \
   -F "timestamp_granularities[]=word"
 
-# Speak (WAV, no ffmpeg needed)
+# Speak (WAV)
 curl http://localhost:8000/v1/audio/speech \
   -H "Content-Type: application/json" \
   -d '{"model": "local", "input": "Hello from Yunshu.", "voice": "alloy", "response_format": "wav"}' \
@@ -237,7 +237,7 @@ Errors use the OpenAI envelope `{"error": {"message", "type", "param", "code"}}`
 | `400` | Bad `response_format`, empty `model`/`input`, out-of-range number, invalid `voice` object, upload that is not decodable audio, bad custom voice or consent. |
 | `404` | No loaded model of the right modality for `model`. |
 | `413` | Upload larger than 25 MB (transcription, translation) or recording larger than 10 MiB (voices). |
-| `415` | Video upload but `ffmpeg` is missing or cannot extract audio. |
+| `415` | Video upload with no audio stream, or a file whose audio cannot be decoded. |
 | `501` | Translation requested on a non-Whisper ASR model. |
 | `503` | Model not loaded in multi-model mode, or `soundfile` missing for voice enrollment. |
 | `507` | Out of GPU memory. |
@@ -253,7 +253,7 @@ Streaming failures after the response has started arrive as an `error` event rat
 | Word timestamps | <Support status="partial">when the ASR model produces them</Support> |
 | Translation to English | <Support status="partial">Whisper models only; others return 501</Support> |
 | Speech `wav` and `pcm` | <Support status="supported">supported</Support> |
-| Speech `mp3`, `opus`, `aac`, `flac` | <Support status="partial">needs ffmpeg, otherwise WAV with a fallback header</Support> |
+| Speech `mp3`, `opus`, `aac`, `flac` | <Support status="supported">encoded in process (PyAV); WAV with a fallback header only if the encoder fails</Support> |
 | Compressed audio while streaming | <Support status="unsupported">raw PCM16 only</Support> |
 | Custom voices | <Support status="partial">needs a reference-audio capable TTS model</Support> |
 | Prompt-designed voices (`type` other than `audio_sample`) | <Support status="unsupported">rejected with 400</Support> |

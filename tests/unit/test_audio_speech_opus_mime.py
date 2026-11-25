@@ -1,7 +1,7 @@
 """(MED): /v1/audio/speech response_format=opus returned Ogg-Opus bytes but labeled
 them Content-Type: audio/opus.
 
-The opus path transcodes with `-f ogg -c:a libopus`, producing an Ogg-ENCAPSULATED Opus stream
+The opus path encodes with libopus into the Ogg muxer, producing an Ogg-ENCAPSULATED Opus stream
 (magic "OggS"). The MIME for that container is audio/ogg (what OpenAI's /audio/speech returns);
 "audio/opus" denotes raw/CMAF Opus packets. Strict clients keying on Content-Type mis-handled
 the Ogg bytes. Fixed the single _AUDIO_MIME["opus"] mapping to audio/ogg.
@@ -9,12 +9,13 @@ the Ogg bytes. Fixed the single _AUDIO_MIME["opus"] mapping to audio/ogg.
 
 from __future__ import annotations
 
-from yunshu_gateway.routers.audio import _AUDIO_MIME, _FFMPEG_FMT
+from yunshu_gateway.routers.audio import _AUDIO_MIME
+from yunshu_engine import audio_codec
 
 
 def test_opus_mime_matches_its_ogg_container():
-    # the transcode uses the Ogg muxer (-f ogg) → the Content-Type must be audio/ogg
-    assert "-f" in _FFMPEG_FMT["opus"] and "ogg" in _FFMPEG_FMT["opus"]
+    # the encoder uses the Ogg muxer → the Content-Type must be audio/ogg
+    assert audio_codec._TARGETS["opus"] == ("ogg", "libopus")
     assert _AUDIO_MIME["opus"] == "audio/ogg"
 
 

@@ -240,10 +240,10 @@ class TestSaveBase64File:
         engine._cleanup_temp_files()
 
 
-# ── ffmpeg Extraction Tests ──
+# ── Frame Extraction Tests ──
 
 
-class TestFFmpegExtraction:
+class TestFrameExtraction:
     @pytest.mark.asyncio
     async def test_extract_from_nonexistent_video(self):
         engine = _make_engine()

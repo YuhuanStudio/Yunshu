@@ -99,15 +99,9 @@ def _write_mp4(path, n=8):
     w.release()
 
 
-def test_video_frames_without_ffmpeg_come_from_opencv(tmp_path, monkeypatch):
-    """Neither the M5 nor the M3 has ffmpeg: video_url used to log a warning and return no frames,
-    so the model answered about a video it never saw. OpenCV (a locked dependency) decodes it."""
-    import subprocess
-
-    def no_ffmpeg(*a, **k):
-        raise FileNotFoundError("ffmpeg")
-
-    monkeypatch.setattr(subprocess, "run", no_ffmpeg)
+def test_video_frames_come_from_opencv(tmp_path):
+    """video_url used to log a warning and return no frames, so the model answered about a video it never
+    saw. OpenCV (a locked dependency) decodes it, in process."""
     mp4 = tmp_path / "v.mp4"
     _write_mp4(mp4)
     frames = asyncio.run(
@@ -116,13 +110,7 @@ def test_video_frames_without_ffmpeg_come_from_opencv(tmp_path, monkeypatch):
     assert 1 <= len(frames) <= 4 and all(f.endswith(".jpg") for f in frames)
 
 
-def test_undecodable_video_fails_loud_not_silent(tmp_path, monkeypatch):
-    import subprocess
-
-    def no_ffmpeg(*a, **k):
-        raise FileNotFoundError("ffmpeg")
-
-    monkeypatch.setattr(subprocess, "run", no_ffmpeg)
+def test_undecodable_video_fails_loud_not_silent(tmp_path):
     bad = tmp_path / "bad.mp4"
     bad.write_bytes(b"not a video")
     with pytest.raises(ValueError, match="frames"):
