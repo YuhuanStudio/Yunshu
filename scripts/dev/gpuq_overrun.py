@@ -3,8 +3,9 @@ pushed the machine to 15.3/16 GB swap).
 
 1. A job whose measured peak exceeds its declaration is stamped ``overrun_gb`` (the peak) in its record; status shows it.
 2. Later submissions of the same label family are planned with max(declared, last overrun peak + 5%); submit prints the raise.
-3. A running job whose footprint exceeds declared + 15% while the machine swaps is paused (SIGSTOP, never killed) for
-   OVERRUN_HOLD_S and flagged loudly (``overrun_flag``) in status; a job that cannot be paused (serving_ok / cpu-only) is only flagged.
+3. A running job whose footprint exceeds declared + 15% while the machine swaps is flagged loudly (``overrun_flag``) in
+   status. It is never paused or killed: SIGSTOP keeps its memory resident (no relief) and turned timed verify cells
+   into INFRA failures (11-25, v5-longtrend-27b).
 """
 
 from __future__ import annotations
@@ -95,9 +96,4 @@ def watch(job: dict, patch, pauser, footprint_gb, now: float, swap_mb=None) -> s
     )
     job["overrun_flag"] = flag
     patch(overrun_flag=flag)
-    if pauser is None or job.get("serving_ok"):
-        return "flagged"
-    job["overrun_hold_until"] = now + OVERRUN_HOLD_S
-    patch(overrun_hold_until=job["overrun_hold_until"])
-    pauser.pause(now, "overrun")
-    return "paused"
+    return "flagged"

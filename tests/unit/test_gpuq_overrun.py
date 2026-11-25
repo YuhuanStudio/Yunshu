@@ -86,25 +86,17 @@ def test_pause_only_over_declared_plus_15_percent_and_swapping(q):
     assert o.should_pause(job, 116.0, 9000)
 
 
-def test_watch_pauses_then_resumes_after_hold_never_kills(q):
+def test_watch_flags_an_overrun_and_never_pauses_or_kills(q):
+    # SIGSTOP keeps the memory resident and broke timed verify cells (11-25): an overrun is flagged only
     o = q.gpuq_overrun
     patched = {}
     job = {"id": "j", "mem_gb": 100, "peak_gb": 118.9}
     p = FakePauser()
-    assert o.watch(job, lambda **k: patched.update(k), p, 118.9, NOW, swap_mb=15000) == "paused"
-    assert p.calls == [("pause", "overrun")] and "OVERRUN" in job["overrun_flag"]
+    assert o.watch(job, lambda **k: patched.update(k), p, 118.9, NOW, swap_mb=15000) == "flagged"
+    assert p.calls == [] and not p.paused and "OVERRUN" in job["overrun_flag"]
     assert patched["overrun_gb"] == 118.9
-    # still inside the hold: nothing happens
-    job["pause_reason"] = "overrun"
-    assert o.watch(job, lambda **k: None, p, 118.9, NOW + 10, swap_mb=15000) is None
-    assert p.paused
-    assert o.watch(job, lambda **k: None, p, 118.9, NOW + o.OVERRUN_HOLD_S + 1, swap_mb=15000) is None
-    assert p.calls[-1] == ("resume",)
-    # right after the resume it is not re-paused at the same footprint
-    job["pause_reason"] = None
-    assert o.watch(job, lambda **k: None, p, 118.9, NOW + 1000, swap_mb=15000) is None
-    # growth of another 10% pauses again
-    assert o.watch(job, lambda **k: None, p, 131.0, NOW + 1001, swap_mb=15000) == "paused"
+    assert o.watch(job, lambda **k: None, p, 131.0, NOW + 1001, swap_mb=15000) == "flagged"
+    assert p.calls == []
 
 
 def test_serving_ok_job_is_flagged_not_paused(q):
