@@ -12,6 +12,8 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
+from ..request import SAMPLER_EXTRA_FIELDS
+
 
 class GeminiRequestError(ValueError):
     """The body is not a valid generateContent request (HTTP 400, INVALID_ARGUMENT)."""
@@ -279,6 +281,11 @@ def to_chat_body(
         val = gc.get(src, gc.get(_snake(src)))
         if val is not None:
             out[dst] = val
+    # extension: llama.cpp-named extra samplers (Gemini has none), snake or camel case
+    for name in SAMPLER_EXTRA_FIELDS:
+        val = gc.get(name, gc.get(_camel(name)))
+        if val is not None:
+            out[name] = val
     stops = gc.get("stopSequences") or gc.get("stop_sequences")
     if stops:
         out["stop"] = list(stops)
@@ -316,6 +323,11 @@ def to_chat_body(
     elif level:
         out["reasoning_effort"] = str(level).lower()
     return out, opts
+
+
+def _camel(name: str) -> str:
+    head, *rest = name.split("_")
+    return head + "".join(w.capitalize() for w in rest)
 
 
 def _snake(name: str) -> str:

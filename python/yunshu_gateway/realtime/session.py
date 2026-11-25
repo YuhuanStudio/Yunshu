@@ -1420,6 +1420,10 @@ class RealtimeSession:
                 frequency_penalty=_smp["frequency_penalty"],
                 presence_penalty=_smp["presence_penalty"],
                 logit_bias=getattr(self.session, "logit_bias", None),
+                **{
+                    k: getattr(self.session, k, None)
+                    for k in session_config.SessionConfig.EXTRA_SAMPLERS
+                },
                 enable_thinking=getattr(self.session, "enable_thinking", False),
                 thinking_budget=config.get("thinking_budget"),
                 stop=config.get("stop") or getattr(self.session, "stop", None),

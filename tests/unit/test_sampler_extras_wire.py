@@ -121,3 +121,50 @@ def test_ollama_options_map_onto_the_same_fields():
         0.3,
     )
     assert "mirostat" not in _sampling({}, None, {})
+
+
+def test_gemini_generation_config_carries_the_extra_samplers():
+    from yunshu_gateway.wire.parsers import gemini as p_gemini
+
+    body = {
+        "contents": [{"role": "user", "parts": [{"text": "hi"}]}],
+        "generationConfig": {
+            "typicalP": 0.9,
+            "mirostat": 2,
+            "mirostat_tau": 4.0,
+            "dryMultiplier": 0.8,
+            "dryAllowedLength": 3,
+            "drySequenceBreakers": ["\n"],
+        },
+    }
+    out, _ = p_gemini.to_chat_body(body, model="m", stream=False)
+    assert out["typical_p"] == 0.9 and out["mirostat"] == 2
+    assert out["mirostat_tau"] == 4.0 and out["dry_multiplier"] == 0.8
+    assert out["dry_allowed_length"] == 3 and out["dry_sequence_breakers"] == ["\n"]
+    assert "dry_base" not in out and "mirostat_eta" not in out
+    plain, _ = p_gemini.to_chat_body(
+        {"contents": body["contents"], "generationConfig": {"topK": 5}},
+        model="m",
+        stream=False,
+    )
+    assert not set(SAMPLER_EXTRA_FIELDS) & set(plain)
+    ChatCompletionRequest(**out)  # the chat route accepts the result
+
+
+def test_realtime_session_update_validates_and_stores_the_extra_samplers():
+    from yunshu_gateway.realtime.session_config import SessionConfig
+
+    s = SessionConfig()
+    assert all(getattr(s, k) is None for k in SessionConfig.EXTRA_SAMPLERS)
+    changed = s.update({"typical_p": 0.8, "mirostat": 2, "dry_multiplier": 1.0})
+    assert sorted(changed) == ["dry_multiplier", "mirostat", "typical_p"]
+    assert s.typical_p == 0.8 and s.mirostat == 2
+    s.update({"typical_p": 0.0, "mirostat": 1, "dry_base": "x", "dry_allowed_length": 0})
+    assert {f for f, _ in s.last_errors} == {
+        "typical_p",
+        "mirostat",
+        "dry_base",
+        "dry_allowed_length",
+    }
+    assert s.typical_p == 0.8  # refused values leave the session unchanged
+    assert s.update({"typical_p": None}) == ["typical_p"] and s.typical_p is None

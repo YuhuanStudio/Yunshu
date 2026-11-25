@@ -149,6 +149,9 @@ class SessionConfig:
         self.frequency_penalty = 0.0
         self.presence_penalty = 0.0
         self.logit_bias: dict | None = None
+        # extra samplers (llama.cpp names, request_common.RequestCommon bounds); None = off
+        for _k in self.EXTRA_SAMPLERS:
+            setattr(self, _k, None)
         self.enable_thinking = False
         self.seed: int | None = None
         self.last_errors: list[tuple[str, str]] = []
@@ -180,7 +183,25 @@ class SessionConfig:
             "logit_bias",
             "enable_thinking",
             "seed",
+            "typical_p",
+            "mirostat",
+            "mirostat_tau",
+            "mirostat_eta",
+            "dry_multiplier",
+            "dry_base",
+            "dry_allowed_length",
+            "dry_sequence_breakers",
         }
+    )
+    EXTRA_SAMPLERS = (
+        "typical_p",
+        "mirostat",
+        "mirostat_tau",
+        "mirostat_eta",
+        "dry_multiplier",
+        "dry_base",
+        "dry_allowed_length",
+        "dry_sequence_breakers",
     )
     _SAMPLING = (
         "temperature",
@@ -266,6 +287,17 @@ class SessionConfig:
         elif key in self._SAMPLING:
             if not self._is_number(value):
                 return None, f"{key} must be a number"
+        elif key in self.EXTRA_SAMPLERS:
+            if value is None:
+                return None, None
+            from pydantic import ValidationError
+
+            from ..request_common import RequestCommon
+
+            try:  # one source of truth for the bounds: the HTTP request model
+                RequestCommon.model_validate({key: value})
+            except ValidationError as e:
+                return None, f"{key}: {e.errors()[0]['msg']}"
         elif key == "tools":
             if not isinstance(value, list) or not all(
                 isinstance(t, dict) for t in value
