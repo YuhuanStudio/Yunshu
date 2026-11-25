@@ -115,3 +115,15 @@ def test_sliding_lm_weights_do_not_depend_on_the_process_wide_rng():
         strict=True,
     ):
         assert na == nb and bool(mx.all(pa == pb)), na
+
+
+def test_a_neighbour_row_is_untouched_by_another_rows_rejected_windows():
+    """MS-023: two rows share the decode rounds; each row's rejected tails (wrapped sliding window, transactions) are
+    rolled back on its own caches, so each reply equals the plain one-row loop whatever its neighbour rejected."""
+    lm = SlidingLM()
+    ids_a, ids_b = prompt(12), prompt(30)
+    ha, hb = handle(), handle()
+    out = run(make(lm), [req(lm, ids_a, 70, ha), req(lm, ids_b, 70, hb)])
+    assert tokens(out, ha) == reference(lm, ids_a, 70)
+    assert tokens(out, hb) == reference(lm, ids_b, 70)
+    assert ha.stats.spec_drafted > ha.stats.spec_accepted or hb.stats.spec_drafted > hb.stats.spec_accepted
