@@ -9,6 +9,7 @@ from ..request import (
     cache_kwargs,
     native_tool_kwargs,
     normalize_logit_bias,
+    sampler_extras,
 )
 
 
@@ -29,6 +30,7 @@ def parse(
         presence_penalty=req.presence_penalty,
         xtc_probability=req.xtc_probability,
         xtc_threshold=req.xtc_threshold,
+        **sampler_extras(req),
         logit_bias=logit_bias
         if logit_bias is not None
         else normalize_logit_bias(req.logit_bias),

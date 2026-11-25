@@ -131,7 +131,7 @@ def estimate_s(cells: list[Cell], load_s: float) -> float:
 
 
 SWAP_LIMIT_MB = 1000.0  # a job that pushed more than 1 GB of its own memory to swap, or a host whose swap grew by more than that during it, did not measure memory or speed
-SWAP_KINDS = ("memory_ladder", "long_ladder", "speed", "soak", "round_profile")
+SWAP_KINDS = ("memory_ladder", "long_ladder", "apc_fork_below_tip", "speed", "soak", "round_profile")
 
 
 def swap_reasons(job: dict) -> list[str]:

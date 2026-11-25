@@ -299,6 +299,7 @@ class _Row:
     key: Any = None
     keyed: Any = None  # KeyedSampler of a sampled row that drafts
     base: int | None = None  # keyed-sampling seed constant (None: stateful key)
+    miro: Any = None  # MirostatV2 of a mirostat row (its ``mu``): drawn on the host, one token a step
     context: list = field(default_factory=list)
     force: list = field(default_factory=list)  # the budget's next token
     finished: bool = False
@@ -635,6 +636,12 @@ class RoundDriver:
                 (p for p in req.processors if hasattr(p, "window_row")), None
             )
         seed = getattr(req.sampling, "seed", None)
+        if req.sampling is not None and getattr(req.sampling, "mirostat", 0) == 2:
+            from .. import sampler_math
+
+            row.miro = sampler_math.MirostatV2(
+                req.sampling.mirostat_tau, req.sampling.mirostat_eta, seed
+            )
         if req.sampling is not None and keyed_sampling.supports(req.sampling):
             # Position-keyed draws, like the shared batch and the speculative lane.
             if seed is None:
@@ -1228,6 +1235,11 @@ class RoundDriver:
                 mx.array(np.array([row.base], dtype=np.uint64)),
                 mx.array([row.generated]),
             )
+        if row.miro is not None:
+            # mirostat replaces the truncating filters (llama.cpp): only the temperature scaling reaches it
+            from ..sampler_extras import mirostat_draw
+
+            return mirostat_draw(row.miro, logprobs * (1 / p.temperature))
         x = keyed_sampling.filter_logprobs(logprobs, p)
         if row.key is not None:
             row.key, sub = mx.random.split(row.key)

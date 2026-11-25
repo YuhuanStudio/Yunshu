@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..request import CanonicalRequest, native_tool_kwargs
+from ..request import CanonicalRequest, native_tool_kwargs, sampler_extras
 
 
 def parse(
@@ -24,6 +24,7 @@ def parse(
         presence_penalty=req.presence_penalty,
         xtc_probability=req.xtc_probability,
         xtc_threshold=req.xtc_threshold,
+        **sampler_extras(req),
         logit_bias=req.logit_bias
         or None,  # int keys, range-checked by the model validator
         seed=req.seed,

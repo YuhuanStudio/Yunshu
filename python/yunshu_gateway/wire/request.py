@@ -150,6 +150,14 @@ class CanonicalRequest:
     presence_penalty: float | None = None
     xtc_probability: float | None = None
     xtc_threshold: float | None = None
+    typical_p: float | None = None
+    mirostat: int | None = None
+    mirostat_tau: float | None = None
+    mirostat_eta: float | None = None
+    dry_multiplier: float | None = None
+    dry_base: float | None = None
+    dry_allowed_length: int | None = None
+    dry_sequence_breakers: list[str] | None = None
     logit_bias: dict[int, float] | None = (
         None  # validated + int-keyed (normalize_logit_bias)
     )
@@ -179,6 +187,23 @@ class CanonicalRequest:
     extra: dict[str, Any] = field(default_factory=dict)
 
 
+SAMPLER_EXTRA_FIELDS = (
+    "typical_p",
+    "mirostat",
+    "mirostat_tau",
+    "mirostat_eta",
+    "dry_multiplier",
+    "dry_base",
+    "dry_allowed_length",
+    "dry_sequence_breakers",
+)
+
+
+def sampler_extras(req: Any) -> dict[str, Any]:
+    """The typical-p / mirostat / DRY fields of a request model (``RequestCommon``), for a parser to splat."""
+    return {k: getattr(req, k, None) for k in SAMPLER_EXTRA_FIELDS}
+
+
 _PLAIN_FIELDS = (
     "temperature",
     "top_p",
@@ -190,6 +215,14 @@ _PLAIN_FIELDS = (
     "presence_penalty",
     "xtc_probability",
     "xtc_threshold",
+    "typical_p",
+    "mirostat",
+    "mirostat_tau",
+    "mirostat_eta",
+    "dry_multiplier",
+    "dry_base",
+    "dry_allowed_length",
+    "dry_sequence_breakers",
     "seed",
     "min_tokens",
     "ignore_eos",

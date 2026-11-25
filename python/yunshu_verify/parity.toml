@@ -1220,3 +1220,18 @@ note = "the parametrized test_probe runs the x_yunshu probe (CHECKS['x_yunshu'])
 
 # `[[unit]]` (tests = ["tests/unit/test_x.py::test_name"]) and `[[command]]` (command = "yunshu-verify gate --stages x") rows: see coverage.Parity.
 
+
+[[unit]]
+legacy = "unit.api_parity_wire.typical_p"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the typical_p probe (PROBES['typical_p']) for each cell: the fields must reach the engine kwargs unchanged on every route"
+
+[[unit]]
+legacy = "unit.api_parity_wire.mirostat"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the mirostat probe (PROBES['mirostat']) for each cell: the fields must reach the engine kwargs unchanged on every route"
+
+[[unit]]
+legacy = "unit.api_parity_wire.dry"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+note = "the parametrized test_probe runs the dry probe (PROBES['dry']) for each cell: the fields must reach the engine kwargs unchanged on every route"

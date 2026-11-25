@@ -4,7 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..request import CanonicalRequest, cache_kwargs, normalize_logit_bias
+from ..request import (
+    CanonicalRequest,
+    cache_kwargs,
+    normalize_logit_bias,
+    sampler_extras,
+)
 
 
 def resolve_json_schema(req) -> dict | str | None:
@@ -126,6 +131,7 @@ def parse(
         presence_penalty=req.presence_penalty,
         xtc_probability=req.xtc_probability,
         xtc_threshold=req.xtc_threshold,
+        **sampler_extras(req),
         logit_bias=normalize_logit_bias(req.logit_bias),
         seed=req.seed,
         min_tokens=req.min_tokens,

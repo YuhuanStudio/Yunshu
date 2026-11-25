@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..request import CanonicalRequest
+from ..request import CanonicalRequest, sampler_extras
 
 
 def parse(req: Any, *, json_schema: Any = None) -> CanonicalRequest:
@@ -22,6 +22,7 @@ def parse(req: Any, *, json_schema: Any = None) -> CanonicalRequest:
         presence_penalty=req.presence_penalty,
         xtc_probability=req.xtc_probability,
         xtc_threshold=req.xtc_threshold,
+        **sampler_extras(req),
         logit_bias=req.logit_bias or None,
         seed=req.seed,
         min_tokens=req.min_tokens,

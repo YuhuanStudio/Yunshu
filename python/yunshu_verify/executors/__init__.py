@@ -73,6 +73,7 @@ MODULES = (
     "ws_case",
     "stream_client_case",
     "long_ladder",
+    "apc_fork",
     "soak",
     "agent_session",
     "agent_eval",

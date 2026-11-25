@@ -659,6 +659,10 @@ class BatchRunner:
         xtc_probability: float = 0.0,
         xtc_threshold: float = 0.0,
         xtc_special_tokens: list | None = None,
+        typical_p: float = 1.0,
+        mirostat: int = 0,
+        mirostat_tau: float = 5.0,
+        mirostat_eta: float = 0.1,
         guide: Any = None,
         prompt_cache_plan: dict | None = None,
         first_delivery: threading.Event | None = None,
@@ -723,6 +727,10 @@ class BatchRunner:
                     float(xtc_probability or 0.0),
                     float(xtc_threshold or 0.0),
                     xtc_special_tokens,
+                    float(typical_p if typical_p else 1.0),
+                    int(mirostat or 0),
+                    float(mirostat_tau),
+                    float(mirostat_eta),
                 )
             ),
             use_draft=use_draft,
@@ -753,7 +761,7 @@ class BatchRunner:
             processors,
             logprobs,
             guide,
-            xtc=bool(xtc_probability),
+            xtc=bool(xtc_probability) or bool(mirostat),
             sampled=not greedy,
         )
         stats.used_draft = use_draft
@@ -2205,6 +2213,10 @@ class RowParams:
     xtc_probability: float = 0.0
     xtc_threshold: float = 0.0
     xtc_special_tokens: list | None = None
+    typical_p: float = 1.0
+    mirostat: int = 0
+    mirostat_tau: float = 5.0
+    mirostat_eta: float = 0.1
 
 
 _DONE = object()

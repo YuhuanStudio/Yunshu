@@ -49,7 +49,7 @@ from ..wire.errors import openai_error, public_failure
 from ..wire.parsers.responses import parse as _parse_responses
 from ..wire.parsers.tool_schema import conflict_message, tools_conflict_with_schema
 from ..wire.pipeline import OutputEvents
-from ..wire.request import to_engine_kwargs
+from ..wire.request import sampler_extras, to_engine_kwargs
 from ..wire.rounds import Round, RoundMeta
 
 logger = logging.getLogger(__name__)
@@ -253,6 +253,7 @@ async def _vlm_to_responses(req, messages, request, logit_bias, own_input_messag
         response_format=chat_response_format,
         xtc_probability=req.xtc_probability,
         xtc_threshold=req.xtc_threshold,
+        **sampler_extras(req),
         lora_adapter=req.lora_adapter,
         priority=req.priority,
         user=req.user,

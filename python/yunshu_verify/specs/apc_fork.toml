@@ -1,0 +1,16 @@
+# MS-020 step 1: a first-time edit BELOW the tip of a 60K prompt (the prefix cache's fork cost). The cold prompt, its exact repeat
+# (the tip reference), then the same prompt with one fact rewritten at 25 / 50 / 90 % of the notes: cached-prefix tokens reused, the
+# gap still prefilled and TTFT against the cold run. Measurement only (min_reuse_pct = 0): it decides whether a checkpoint ladder
+# (step 2) is worth building. Bringup only: four ~60K prefills on the 27B.
+
+[cell.apc_fork_below_tip]
+covers = ["feature:apc_prefix_cache@batch"]
+level = "L2"
+kind = "apc_fork_below_tip"
+target = ["server"]
+requires = ["chat"]
+tiers = ["bringup"]
+timing = true
+est_s = 1200
+tokens = 60000
+edits = [0.25, 0.5, 0.9]

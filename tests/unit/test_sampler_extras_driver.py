@@ -1,0 +1,210 @@
+"""typical-p, DRY and mirostat v2 on the round driver (generic layer, CPU tiny model): the mlx filters equal the
+numpy reference, each sampler changes the reply the way it promises, a row's reply does not depend on its
+neighbours, and defaults off leave every reply as it was."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from tests.support.shared_round_driver_generic import (  # noqa: F401,F811
+    TinyLM,
+    cpu_and_clear_log,
+    make,
+    mx,
+    prompt,
+    request,
+    run,
+    tokens,
+)
+from yunshu_engine import keyed_sampling, sampler_math
+from yunshu_engine.batch_runner import RowParams
+from yunshu_engine.sampler_extras import DryProcessor
+
+N = 40
+
+
+def _row(**kw):
+    return RowParams(1.0, 1.0, 0, 0.0, kw.pop("seed", 7), **kw)
+
+
+def _solo_and_together(specs):
+    """``specs``: ``[(prompt ids, request kwargs)]``; each row's tokens alone and with all rows in one driver."""
+    lm = TinyLM(3)
+
+    def reqs(items):
+        return [request(lm, ids, N, handle=i, **kw) for i, (ids, kw) in items]
+
+    solo = []
+    for i, (ids, kw) in enumerate(specs):
+        out = run(make(lm), reqs([(i, (ids, kw))]))
+        solo.append(tokens(out, i))
+    together = run(make(lm), reqs(list(enumerate(specs))))
+    return solo, [tokens(together, i) for i in range(len(specs))]
+
+
+# ── the mlx filters against the reference ───────────────────────────────────
+
+
+@pytest.mark.parametrize("p", [0.2, 0.6, 0.95])
+def test_typical_filter_keeps_what_the_reference_keeps(p):
+    rng = np.random.default_rng(1)
+    rows = rng.normal(size=(8, 300)) * rng.uniform(0.5, 4.0, size=(8, 1))
+    logits = mx.array(rows.astype(np.float32))
+    lp = logits - mx.logsumexp(logits, axis=-1, keepdims=True)
+    kept = np.isfinite(np.array(keyed_sampling.typical_filter(lp, p)))
+    ref = np.stack([sampler_math.typical_keep(np.array(r), p) for r in lp])
+    assert (kept == ref).all()
+
+
+def test_typical_filter_ignores_removed_tokens_and_a_shifted_row():
+    row = mx.array([[2.0, 1.0, -np.inf, 0.5, -np.inf, 0.1]])
+    shifted = row - 7.0  # rows need not be normalized
+    a = np.isfinite(np.array(keyed_sampling.typical_filter(row, 0.5)))
+    b = np.isfinite(np.array(keyed_sampling.typical_filter(shifted, 0.5)))
+    assert (a == b).all()
+    assert not a[0, 2] and not a[0, 4]
+
+
+def test_filter_logprobs_applies_typical_first_and_off_is_a_noop():
+    lp = mx.array(np.log(np.array([[0.3] + [0.1] * 7], dtype=np.float32)))
+    on = np.array(
+        keyed_sampling.filter_logprobs(
+            lp, RowParams(1.0, 1.0, 0, 0.0, 1, typical_p=0.25)
+        )
+    )
+    assert not np.isfinite(on[0, 0]) and np.isfinite(on[0, 1:]).sum() == 3
+    off = np.array(keyed_sampling.filter_logprobs(lp, RowParams(1.0, 1.0, 0, 0.0, 1)))
+    assert np.array_equal(off, np.array(lp))
+
+
+def test_typical_p_disables_the_candidate_shortcut_and_mirostat_leaves_the_keyed_sampler():
+    logits = mx.array(
+        np.concatenate([[12.0, 11.0, 10.0], np.zeros(4093)])[None].astype(np.float32)
+    )
+    big = logits - mx.logsumexp(
+        logits, axis=-1, keepdims=True
+    )  # a peaked row: the top-p mass sits in the candidates
+    plain = RowParams(1.0, 0.9, 0, 0.0, 1)
+    typical = RowParams(1.0, 0.9, 0, 0.0, 1, typical_p=0.5)
+    assert keyed_sampling.candidate_rows(big, plain) is not None
+    assert keyed_sampling.candidate_rows(big, typical) is None
+    assert keyed_sampling.supports(typical)
+    assert not keyed_sampling.supports(RowParams(1.0, 1.0, 0, 0.0, 1, mirostat=2))
+
+
+@pytest.mark.parametrize("dtype", [mx.float32, mx.bfloat16])
+def test_dry_processor_subtracts_the_reference_penalties(dtype):
+    ctx = [1, 2, 3, 4, 1, 2, 3]
+    proc = DryProcessor(0.8, 1.75, 2, breakers=[])
+    logits = mx.array(np.linspace(-1, 1, 10, dtype=np.float32)[None]).astype(dtype)
+    out = proc(mx.array(ctx), logits)
+    expect = np.array(logits.astype(mx.float32))
+    for t, v in sampler_math.dry_penalties(ctx, 0.8, 1.75, 2).items():
+        expect[0, t] -= np.float32(v)
+    assert np.allclose(
+        np.array(out.astype(mx.float32)),
+        expect,
+        atol=2e-2 if dtype == mx.bfloat16 else 1e-6,
+    )
+    assert proc(mx.array([5]), logits) is logits  # nothing to match
+
+
+# ── on the driver ──────────────────────────────────────────────────────────
+
+
+def test_defaults_off_leave_a_sampled_reply_unchanged():
+    lm = TinyLM(3)
+    ids = prompt(20)
+    base = tokens(run(make(lm), [request(lm, ids, N, handle=0, sampling=_row())]), 0)
+    explicit = tokens(
+        run(
+            make(lm),
+            [request(lm, ids, N, handle=0, sampling=_row(typical_p=1.0, mirostat=0))],
+        ),
+        0,
+    )
+    assert base == explicit
+
+
+def test_typical_p_changes_the_stream_and_is_seeded():
+    lm = TinyLM(3)
+    ids = prompt(20)
+
+    def go(**kw):
+        return tokens(
+            run(make(lm), [request(lm, ids, N, handle=0, sampling=_row(**kw))]), 0
+        )
+
+    off = go()
+    assert go(typical_p=0.05) != off
+    assert go(typical_p=0.05) == go(typical_p=0.05)
+    assert go(typical_p=0.05, seed=8) != go(typical_p=0.05, seed=7)
+
+
+def test_dry_forbids_repeating_a_trigram_a_plain_row_repeats():
+    lm = TinyLM(3)
+    ids = prompt(20)
+
+    def repeats(toks):
+        ctx = list(ids) + toks
+        return [
+            j
+            for j in range(len(ids), len(ctx))
+            if any(ctx[i - 2 : i + 1] == ctx[j - 2 : j + 1] for i in range(2, j))
+        ]
+
+    plain = tokens(run(make(lm), [request(lm, ids, N, handle=0)]), 0)
+    assert repeats(plain), (
+        "the tiny model should loop without DRY (the test would prove nothing)"
+    )
+    dry = tokens(
+        run(
+            make(lm),
+            [
+                request(
+                    lm, ids, N, handle=0, processors=[DryProcessor(1000.0, 1.75, 2, [])]
+                )
+            ],
+        ),
+        0,
+    )
+    assert dry != plain
+    assert not repeats(dry)
+
+
+def test_mirostat_with_a_tiny_target_is_greedy_and_otherwise_seeded():
+    lm = TinyLM(3)
+    ids = prompt(20)
+
+    def go(**kw):
+        return tokens(
+            run(make(lm), [request(lm, ids, N, handle=0, sampling=_row(**kw))]), 0
+        )
+
+    greedy = tokens(run(make(lm), [request(lm, ids, N, handle=0)]), 0)
+    # mu = 2 * tau = 0.02 bits and no learning: only the most likely token survives the surprise cut
+    assert go(mirostat=2, mirostat_tau=0.01, mirostat_eta=0.0) == greedy
+    a = go(mirostat=2, mirostat_tau=5.0, mirostat_eta=0.1)
+    assert a == go(mirostat=2, mirostat_tau=5.0, mirostat_eta=0.1)
+    assert a != go(mirostat=2, mirostat_tau=5.0, mirostat_eta=0.1, seed=99)
+    assert a != go()  # a different sampler than the plain draw
+
+
+def test_rows_with_different_samplers_each_equal_their_solo_run():
+    specs = [
+        (prompt(20), {"sampling": _row(typical_p=0.3, seed=1)}),
+        (prompt(33, 2), {"sampling": _row(mirostat=2, mirostat_tau=3.0, seed=2)}),
+        (prompt(12, 3), {"processors": [DryProcessor(50.0, 1.75, 2, [])]}),
+        (prompt(27, 4), {"sampling": _row(seed=4)}),
+        (
+            prompt(17, 5),
+            {
+                "sampling": _row(typical_p=0.5, seed=5),
+                "processors": [DryProcessor(5.0, 2.0, 3, [])],
+            },
+        ),
+    ]
+    solo, together = _solo_and_together(specs)
+    assert together == solo
+    assert len({tuple(s) for s in solo}) == len(specs)  # the rows really differ

@@ -4884,3 +4884,219 @@ reason = "omni_engine._neutralized defuses special-token strings in the Thinker'
 owner = "line-verify2"
 expires = 2027-01-31
 tests = ["tests/unit/test_omni_thinker_inputs.py::test_a_special_token_string_in_the_users_text_is_defused"]
+
+[[exclude]]
+id = "apicell:typical_p/chat/nonstream"
+kind = "unit-tested"
+reason = "the scripted-engine wire test asserts probe typical_p on this route and mode and the matrix cell is engaged"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+
+[[exclude]]
+id = "apicell:typical_p/chat/stream"
+kind = "unit-tested"
+reason = "the scripted-engine wire test asserts probe typical_p on this route and mode and the matrix cell is engaged"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+
+[[exclude]]
+id = "apicell:typical_p/responses/nonstream"
+kind = "unit-tested"
+reason = "the scripted-engine wire test asserts probe typical_p on this route and mode and the matrix cell is engaged"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+
+[[exclude]]
+id = "apicell:typical_p/responses/stream"
+kind = "unit-tested"
+reason = "the scripted-engine wire test asserts probe typical_p on this route and mode and the matrix cell is engaged"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+
+[[exclude]]
+id = "apicell:typical_p/responses/background"
+kind = "unit-tested"
+reason = "the scripted-engine wire test asserts probe typical_p on this route and mode and the matrix cell is engaged"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+
+[[exclude]]
+id = "apicell:typical_p/messages/nonstream"
+kind = "unit-tested"
+reason = "the scripted-engine wire test asserts probe typical_p on this route and mode and the matrix cell is engaged"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+
+[[exclude]]
+id = "apicell:typical_p/messages/stream"
+kind = "unit-tested"
+reason = "the scripted-engine wire test asserts probe typical_p on this route and mode and the matrix cell is engaged"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+
+[[exclude]]
+id = "apicell:typical_p/completions/nonstream"
+kind = "unit-tested"
+reason = "the scripted-engine wire test asserts probe typical_p on this route and mode and the matrix cell is engaged"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+
+[[exclude]]
+id = "apicell:typical_p/completions/stream"
+kind = "unit-tested"
+reason = "the scripted-engine wire test asserts probe typical_p on this route and mode and the matrix cell is engaged"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+
+[[exclude]]
+id = "apicell:mirostat/chat/nonstream"
+kind = "unit-tested"
+reason = "the scripted-engine wire test asserts probe mirostat on this route and mode and the matrix cell is engaged"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+
+[[exclude]]
+id = "apicell:mirostat/chat/stream"
+kind = "unit-tested"
+reason = "the scripted-engine wire test asserts probe mirostat on this route and mode and the matrix cell is engaged"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+
+[[exclude]]
+id = "apicell:mirostat/responses/nonstream"
+kind = "unit-tested"
+reason = "the scripted-engine wire test asserts probe mirostat on this route and mode and the matrix cell is engaged"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+
+[[exclude]]
+id = "apicell:mirostat/responses/stream"
+kind = "unit-tested"
+reason = "the scripted-engine wire test asserts probe mirostat on this route and mode and the matrix cell is engaged"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+
+[[exclude]]
+id = "apicell:mirostat/responses/background"
+kind = "unit-tested"
+reason = "the scripted-engine wire test asserts probe mirostat on this route and mode and the matrix cell is engaged"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+
+[[exclude]]
+id = "apicell:mirostat/messages/nonstream"
+kind = "unit-tested"
+reason = "the scripted-engine wire test asserts probe mirostat on this route and mode and the matrix cell is engaged"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+
+[[exclude]]
+id = "apicell:mirostat/messages/stream"
+kind = "unit-tested"
+reason = "the scripted-engine wire test asserts probe mirostat on this route and mode and the matrix cell is engaged"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+
+[[exclude]]
+id = "apicell:mirostat/completions/nonstream"
+kind = "unit-tested"
+reason = "the scripted-engine wire test asserts probe mirostat on this route and mode and the matrix cell is engaged"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+
+[[exclude]]
+id = "apicell:mirostat/completions/stream"
+kind = "unit-tested"
+reason = "the scripted-engine wire test asserts probe mirostat on this route and mode and the matrix cell is engaged"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+
+[[exclude]]
+id = "apicell:dry/chat/nonstream"
+kind = "unit-tested"
+reason = "the scripted-engine wire test asserts probe dry on this route and mode and the matrix cell is engaged"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+
+[[exclude]]
+id = "apicell:dry/chat/stream"
+kind = "unit-tested"
+reason = "the scripted-engine wire test asserts probe dry on this route and mode and the matrix cell is engaged"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+
+[[exclude]]
+id = "apicell:dry/responses/nonstream"
+kind = "unit-tested"
+reason = "the scripted-engine wire test asserts probe dry on this route and mode and the matrix cell is engaged"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+
+[[exclude]]
+id = "apicell:dry/responses/stream"
+kind = "unit-tested"
+reason = "the scripted-engine wire test asserts probe dry on this route and mode and the matrix cell is engaged"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+
+[[exclude]]
+id = "apicell:dry/responses/background"
+kind = "unit-tested"
+reason = "the scripted-engine wire test asserts probe dry on this route and mode and the matrix cell is engaged"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+
+[[exclude]]
+id = "apicell:dry/messages/nonstream"
+kind = "unit-tested"
+reason = "the scripted-engine wire test asserts probe dry on this route and mode and the matrix cell is engaged"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+
+[[exclude]]
+id = "apicell:dry/messages/stream"
+kind = "unit-tested"
+reason = "the scripted-engine wire test asserts probe dry on this route and mode and the matrix cell is engaged"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+
+[[exclude]]
+id = "apicell:dry/completions/nonstream"
+kind = "unit-tested"
+reason = "the scripted-engine wire test asserts probe dry on this route and mode and the matrix cell is engaged"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+
+[[exclude]]
+id = "apicell:dry/completions/stream"
+kind = "unit-tested"
+reason = "the scripted-engine wire test asserts probe dry on this route and mode and the matrix cell is engaged"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]

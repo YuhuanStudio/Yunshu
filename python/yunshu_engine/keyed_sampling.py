@@ -242,8 +242,12 @@ def candidate_rows(logprobs: mx.array, params: Any):
     top_k = int(params.top_k)
     by_top_k = 0 < top_k <= CAND_K
     top_p = float(params.top_p)
-    if n_vocab <= 2 * CAND_K or not (by_top_k or top_p < 1.0 or params.min_p):
-        return None
+    if (
+        n_vocab <= 2 * CAND_K
+        or not (by_top_k or top_p < 1.0 or params.min_p)
+        or typical_active(params)
+    ):
+        return None  # typical-p ranks the whole distribution: no candidate shortcut
     row = logprobs.astype(mx.float32)
     idx = mx.argpartition(-row, CAND_K - 1, axis=-1)[:, :CAND_K]
     vals = mx.take_along_axis(row, idx, axis=-1)
@@ -289,6 +293,30 @@ def top_p_filter(logprobs: mx.array, top_p: float) -> mx.array:
     return mx.where(keep, row, -mx.inf)
 
 
+def typical_active(params: Any) -> bool:
+    return 0.0 < float(getattr(params, "typical_p", 1.0) or 1.0) < 1.0
+
+
+def typical_filter(logprobs: mx.array, typical_p: float) -> mx.array:
+    """Locally typical filter (llama.cpp): keep the tokens whose surprise is closest to the entropy, in that
+    order, until the mass kept before a token passes ``typical_p``; the closest token always survives.
+    Rows need not be normalized. ``sampler_math.typical_keep`` is the numpy reference."""
+    row = logprobs.astype(mx.float32)
+    finite = row > -mx.inf
+    logp = row - mx.logsumexp(row, axis=-1, keepdims=True)
+    probs = mx.where(finite, mx.exp(logp), 0.0)
+    entropy = -mx.sum(probs * mx.where(finite, logp, 0.0), axis=-1, keepdims=True)
+    score = mx.where(finite, mx.abs(-logp - entropy), mx.inf)
+    order = mx.argsort(score, axis=-1)
+    sorted_probs = mx.take_along_axis(probs, order, axis=-1)
+    before = mx.cumsum(sorted_probs, axis=-1) - sorted_probs
+    keep_sorted = (before <= typical_p) | (mx.arange(row.shape[-1]) == 0)
+    keep = mx.put_along_axis(
+        mx.zeros(keep_sorted.shape, dtype=mx.bool_), order, keep_sorted, axis=-1
+    )
+    return mx.where(keep & finite, row, -mx.inf)
+
+
 def top_k_filter(logprobs: mx.array, top_k: int) -> mx.array:
     """Top-k filter; ``k <= 0`` or ``k >= vocab`` keeps every token (no truncation)."""
     if top_k <= 0 or top_k >= logprobs.shape[-1]:
@@ -299,12 +327,14 @@ def top_k_filter(logprobs: mx.array, top_k: int) -> mx.array:
 
 
 def filter_logprobs(logprobs: mx.array, params: Any) -> mx.array:
-    """top-p / min-p / XTC / top-k then temperature, in RowSampler's order (``[N, V]``): the one place the filter
+    """typical-p / top-p / min-p / XTC / top-k then temperature, in RowSampler's order (``[N, V]``): the one place the filter
     order is spelled (the keyed draw and the driver's stateful draw both call it). XTC is stateful-sampler only
     (``supports`` refuses it for a keyed draw)."""
     from mlx_lm.sample_utils import apply_min_p, apply_xtc
 
     row = logprobs
+    if typical_active(params):
+        row = typical_filter(row, float(params.typical_p))
     if params.top_p < 1.0:
         row = top_p_filter(row, max(float(params.top_p), 0.0))
     if params.min_p:
@@ -321,8 +351,10 @@ def filter_logprobs(logprobs: mx.array, params: Any) -> mx.array:
 
 
 def supports(params: Any) -> bool:
-    """XTC and friends stay on the stateful sampler."""
-    return not getattr(params, "xtc_probability", 0.0)
+    """XTC and mirostat (a per-row ``mu``) stay on the stateful sampler; typical-p is a pure filter of the row."""
+    return not getattr(params, "xtc_probability", 0.0) and not getattr(
+        params, "mirostat", 0
+    )
 
 
 def tree_supported(sampler: Any, greedy: bool) -> bool:

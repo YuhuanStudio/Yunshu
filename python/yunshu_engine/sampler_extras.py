@@ -1,0 +1,68 @@
+"""Per-request DRY penalty (a logits processor) and the mirostat v2 draw of a row (arithmetic in ``sampler_math``).
+
+DRY reads the whole row context (prompt + generated), so a row that carries it decodes one token a step through
+``RoundDriver._processed`` and never drafts (``windowable`` refuses a processor it does not know). Mirostat keeps
+``mu`` per row: the row leaves the position-keyed sampler (``keyed_sampling.supports``) and draws on the host.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+import mlx.core as mx
+import numpy as np
+
+from . import sampler_math
+
+
+class DryProcessor:
+    """``logits[t] -= multiplier * base ** (match - allowed_length)`` for tokens that would extend a repeat."""
+
+    def __init__(
+        self,
+        multiplier: float,
+        base: float = 1.75,
+        allowed_length: int = 2,
+        breakers: Sequence[int] = (),
+        last_n: int = -1,
+    ):
+        self.multiplier = float(multiplier)
+        self.base = float(base)
+        self.allowed_length = int(allowed_length)
+        self.breakers = tuple(int(b) for b in breakers)
+        self.last_n = int(last_n)
+
+    def __call__(self, tokens, logits: mx.array) -> mx.array:
+        ids = tokens.tolist() if hasattr(tokens, "tolist") else list(tokens)
+        pen = sampler_math.dry_penalties(
+            ids,
+            self.multiplier,
+            self.base,
+            self.allowed_length,
+            self.breakers,
+            last_n=self.last_n,
+        )
+        vocab = logits.shape[-1]
+        pen = {t: v for t, v in pen.items() if 0 <= t < vocab}
+        if not pen:
+            return logits
+        idx = mx.array(list(pen), dtype=mx.int32)
+        vals = mx.array(list(pen.values()), dtype=mx.float32).astype(logits.dtype)
+        return logits.at[..., idx].subtract(vals)
+
+
+def dry_breaker_ids(tokenizer, breakers: Sequence[str]) -> list[int]:
+    """The first token of each breaker string (llama.cpp's choice); a string that encodes to nothing is dropped."""
+    out: list[int] = []
+    for text in breakers:
+        enc = tokenizer.encode(text, add_special_tokens=False)
+        if enc:
+            out.append(int(enc[0]))
+    return out
+
+
+def mirostat_draw(state: sampler_math.MirostatV2, logprobs: mx.array) -> mx.array:
+    """One token ``[1]`` from a ``[1, V]`` temperature-scaled row (one device read)."""
+    row = logprobs.astype(mx.float32).reshape(-1)
+    tok = state.pick(np.array(row))
+    return mx.array([tok], dtype=mx.uint32)

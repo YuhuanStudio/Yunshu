@@ -1265,6 +1265,318 @@
     }
    }
   },
+  "typical_p": {
+   "what": "typical_p sampler (extension; the field lives on RequestCommon, shared by the four request models)",
+   "fields": {
+    "c": [],
+    "r": [],
+    "m": [],
+    "p": []
+   },
+   "probes": [
+    "typical_p"
+   ],
+   "cells": {
+    "chat/nonstream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/openai_chat.py",
+       "**sampler_extras(req)"
+      ]
+     ],
+     "probe": "typical_p"
+    },
+    "chat/stream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/openai_chat.py",
+       "**sampler_extras(req)"
+      ]
+     ],
+     "probe": "typical_p"
+    },
+    "responses/nonstream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/routers/responses.py",
+       "**sampler_extras(req)"
+      ]
+     ],
+     "probe": "typical_p"
+    },
+    "responses/stream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/routers/responses.py",
+       "**sampler_extras(req)"
+      ]
+     ],
+     "probe": "typical_p"
+    },
+    "responses/background": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/routers/responses.py",
+       "**sampler_extras(req)"
+      ]
+     ],
+     "probe": "typical_p"
+    },
+    "messages/nonstream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
+       "**sampler_extras(req)"
+      ]
+     ],
+     "probe": "typical_p"
+    },
+    "messages/stream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
+       "**sampler_extras(req)"
+      ]
+     ],
+     "probe": "typical_p"
+    },
+    "completions/nonstream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/completions.py",
+       "**sampler_extras(req)"
+      ]
+     ],
+     "probe": "typical_p"
+    },
+    "completions/stream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/completions.py",
+       "**sampler_extras(req)"
+      ]
+     ],
+     "probe": "typical_p"
+    }
+   }
+  },
+  "mirostat": {
+   "what": "mirostat v2: mirostat / mirostat_tau / mirostat_eta (extension, RequestCommon)",
+   "fields": {
+    "c": [],
+    "r": [],
+    "m": [],
+    "p": []
+   },
+   "probes": [
+    "mirostat"
+   ],
+   "cells": {
+    "chat/nonstream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/openai_chat.py",
+       "**sampler_extras(req)"
+      ]
+     ],
+     "probe": "mirostat"
+    },
+    "chat/stream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/openai_chat.py",
+       "**sampler_extras(req)"
+      ]
+     ],
+     "probe": "mirostat"
+    },
+    "responses/nonstream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/routers/responses.py",
+       "**sampler_extras(req)"
+      ]
+     ],
+     "probe": "mirostat"
+    },
+    "responses/stream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/routers/responses.py",
+       "**sampler_extras(req)"
+      ]
+     ],
+     "probe": "mirostat"
+    },
+    "responses/background": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/routers/responses.py",
+       "**sampler_extras(req)"
+      ]
+     ],
+     "probe": "mirostat"
+    },
+    "messages/nonstream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
+       "**sampler_extras(req)"
+      ]
+     ],
+     "probe": "mirostat"
+    },
+    "messages/stream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
+       "**sampler_extras(req)"
+      ]
+     ],
+     "probe": "mirostat"
+    },
+    "completions/nonstream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/completions.py",
+       "**sampler_extras(req)"
+      ]
+     ],
+     "probe": "mirostat"
+    },
+    "completions/stream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/completions.py",
+       "**sampler_extras(req)"
+      ]
+     ],
+     "probe": "mirostat"
+    }
+   }
+  },
+  "dry": {
+   "what": "DRY repetition penalty: dry_multiplier / dry_base / dry_allowed_length / dry_sequence_breakers (extension, RequestCommon)",
+   "fields": {
+    "c": [],
+    "r": [],
+    "m": [],
+    "p": []
+   },
+   "probes": [
+    "dry"
+   ],
+   "cells": {
+    "chat/nonstream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/openai_chat.py",
+       "**sampler_extras(req)"
+      ]
+     ],
+     "probe": "dry"
+    },
+    "chat/stream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/openai_chat.py",
+       "**sampler_extras(req)"
+      ]
+     ],
+     "probe": "dry"
+    },
+    "responses/nonstream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/routers/responses.py",
+       "**sampler_extras(req)"
+      ]
+     ],
+     "probe": "dry"
+    },
+    "responses/stream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/routers/responses.py",
+       "**sampler_extras(req)"
+      ]
+     ],
+     "probe": "dry"
+    },
+    "responses/background": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/routers/responses.py",
+       "**sampler_extras(req)"
+      ]
+     ],
+     "probe": "dry"
+    },
+    "messages/nonstream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
+       "**sampler_extras(req)"
+      ]
+     ],
+     "probe": "dry"
+    },
+    "messages/stream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
+       "**sampler_extras(req)"
+      ]
+     ],
+     "probe": "dry"
+    },
+    "completions/nonstream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/completions.py",
+       "**sampler_extras(req)"
+      ]
+     ],
+     "probe": "dry"
+    },
+    "completions/stream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/completions.py",
+       "**sampler_extras(req)"
+      ]
+     ],
+     "probe": "dry"
+    }
+   }
+  },
   "generation_control": {
    "what": "min_tokens, ignore_eos, suppress_tokens, stop_token_ids (extensions)",
    "fields": {

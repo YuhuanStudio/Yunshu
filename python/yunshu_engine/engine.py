@@ -2929,6 +2929,14 @@ class Engine(LoadMixin):
         top_n_sigma: float = 0.0,
         xtc_probability: float = 0.0,
         xtc_threshold: float = 0.0,
+        typical_p: float = 1.0,
+        mirostat: int = 0,
+        mirostat_tau: float = 5.0,
+        mirostat_eta: float = 0.1,
+        dry_multiplier: float = 0.0,
+        dry_base: float = 1.75,
+        dry_allowed_length: int = 2,
+        dry_sequence_breakers: list | None = None,
         tool_spec: dict | None = None,
         tools_declared: bool = False,
         first_delivery: threading.Event | None = None,
@@ -2974,6 +2982,23 @@ class Engine(LoadMixin):
         if TokenMaskProcessor.active(**mask_kw):
             processors.append(
                 TokenMaskProcessor(eos_ids=list(self._get_eos_ids()), **mask_kw)
+            )
+        if dry_multiplier:
+            from .sampler_extras import DryProcessor, dry_breaker_ids
+            from .sampler_math import DEFAULT_DRY_BREAKERS
+
+            processors.append(
+                DryProcessor(
+                    dry_multiplier,
+                    dry_base,
+                    dry_allowed_length,
+                    dry_breaker_ids(
+                        self._tokenizer,
+                        DEFAULT_DRY_BREAKERS
+                        if dry_sequence_breakers is None
+                        else dry_sequence_breakers,
+                    ),
+                )
             )
         if logits_processors:
             from .batch_runner import CustomLogitsProcessor
@@ -3109,6 +3134,10 @@ class Engine(LoadMixin):
             xtc_probability=xtc_probability,
             xtc_threshold=xtc_threshold,
             xtc_special_tokens=list(self._get_eos_ids()),
+            typical_p=typical_p,
+            mirostat=mirostat,
+            mirostat_tau=mirostat_tau,
+            mirostat_eta=mirostat_eta,
             guide=guide,
             ngram=spec_decode,
             first_delivery=first_delivery,
@@ -3556,6 +3585,14 @@ class Engine(LoadMixin):
             top_n_sigma=float(kwargs.get("top_n_sigma") or 0.0),
             xtc_probability=float(kwargs.get("xtc_probability") or 0.0),
             xtc_threshold=float(kwargs.get("xtc_threshold") or 0.0),
+            typical_p=float(kwargs.get("typical_p") or 1.0),
+            mirostat=int(kwargs.get("mirostat") or 0),
+            mirostat_tau=float(5.0 if kwargs.get("mirostat_tau") is None else kwargs["mirostat_tau"]),
+            mirostat_eta=float(0.1 if kwargs.get("mirostat_eta") is None else kwargs["mirostat_eta"]),
+            dry_multiplier=float(kwargs.get("dry_multiplier") or 0.0),
+            dry_base=float(1.75 if kwargs.get("dry_base") is None else kwargs["dry_base"]),
+            dry_allowed_length=int(2 if kwargs.get("dry_allowed_length") is None else kwargs["dry_allowed_length"]),
+            dry_sequence_breakers=kwargs.get("dry_sequence_breakers"),
             spec_decode=bool(kwargs.get("spec_decode"))
             or bool(settings.get("YUNSHU_NGRAM_DEFAULT"))
             or bool(getattr(self, "_generic_head_default", False)),

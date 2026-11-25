@@ -22,7 +22,7 @@ MAX_SYNC_GB = 8.0  # an unlisted checkpoint (a tiny architecture checkpoint) may
 
 # Cell kinds that make a timing / memory / device-numerics claim (or run long contexts): they stay on the M5.
 M5_ONLY_KINDS = frozenset(
-    {"speed", "memory_ladder", "long_ladder", "soak", "round_profile", "op_parity", "golden", "identity", "quality_eval", "needle"}
+    {"speed", "memory_ladder", "long_ladder", "apc_fork_below_tip", "soak", "round_profile", "op_parity", "golden", "identity", "quality_eval", "needle"}
 )
 
 

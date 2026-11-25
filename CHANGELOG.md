@@ -90,6 +90,7 @@ patch release collects them.
 
 ### Added
 
+- Per-request samplers `typical_p`, mirostat v2 (`mirostat: 2`, `mirostat_tau`, `mirostat_eta`) and DRY (`dry_multiplier`, `dry_base`, `dry_allowed_length`, `dry_sequence_breakers`) on chat, completions, Responses and Messages (Ollama `options` carry the first four), named as llama.cpp's server names them. All are off by default and a request without them is token-identical to before; each row keeps its own state, so concurrent rows with different samplers reply as they would alone. DRY and mirostat rows decode without speculation. See API_EXTENSIONS.md "Extra samplers".
 - The model contract has an `embeddings` key: vector size, pooling, normalisation, the `dimensions` option (truncate, then renormalise) and the accepted encoding formats.
 - The hourly daily-verification tick runs the reference-clone sync (`refsync.sh`) and `vendor-check` once a week and writes `<results>/daily/upstream-<day>.md` (CPU and network only, no new LaunchAgent).
 - `yunshu model starters` lists the checkpoints that passed the real-server receipt (load, chat, stream, tools) with their memory need and whether they fit this Mac; a test ties every entry to a passing row in MODEL_SUPPORT.md.

@@ -150,6 +150,10 @@ def _sampling(options: dict | None, fmt: Any, body: dict) -> dict:
         ("presence_penalty", "presence_penalty"),
         ("frequency_penalty", "frequency_penalty"),
         ("repeat_penalty", "repetition_penalty"),
+        ("typical_p", "typical_p"),
+        ("mirostat", "mirostat"),
+        ("mirostat_tau", "mirostat_tau"),
+        ("mirostat_eta", "mirostat_eta"),
     ):
         if o.get(src) is not None:
             out[dst] = o[src]

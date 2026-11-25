@@ -6,12 +6,33 @@ A protocol that folds more at the same step (OpenAI's ``allowed_tools``) overrid
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class RequestCommon(BaseModel):
+    # Extra samplers, named as llama.cpp's server names them; ``None`` = off / the engine default (the arithmetic
+    # is yunshu_engine/sampler_math.py). Every protocol that inherits this takes them as top-level fields.
+    typical_p: float | None = Field(
+        default=None, gt=0.0, le=1.0
+    )  # locally typical sampling; 1 = off
+    mirostat: Literal[0, 2] | None = (
+        None  # 2 = mirostat v2 (v1 is not offered); replaces top-k/top-p/min-p
+    )
+    mirostat_tau: float | None = Field(
+        default=None, gt=0.0, le=100.0
+    )  # target surprise, default 5.0
+    mirostat_eta: float | None = Field(
+        default=None, gt=0.0, le=10.0
+    )  # learning rate, default 0.1
+    dry_multiplier: float | None = Field(default=None, ge=0.0, le=100.0)  # 0 = DRY off
+    dry_base: float | None = Field(default=None, ge=1.0, le=16.0)  # default 1.75
+    dry_allowed_length: int | None = Field(default=None, ge=1, le=4096)  # default 2
+    dry_sequence_breakers: list[str] | None = Field(
+        default=None, max_length=64
+    )  # default \n : " *
+
     @field_validator("logits_processors", check_fields=False)
     @classmethod
     def _no_http_logits_processors(cls, v):

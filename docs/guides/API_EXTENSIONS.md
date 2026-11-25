@@ -230,6 +230,20 @@ Responses object (`response.completed` / the JSON body) reports what the server-
 `generate: false` on `POST /v1/responses` (and on the WebSocket's `response.create`) is a prewarm: the prompt is
 prefilled into the prefix cache, the response has no output and `x_yunshu.prewarm: true`.
 
+### Extra samplers
+
+`typical_p`, `mirostat`, `dry_*` are top-level request fields on chat, completions, Responses and Messages (the SDKs ignore
+them), named as llama.cpp's server names them. Unset or null means off; a request that sends none of them gets the same tokens
+as before. The arithmetic is `yunshu_engine/sampler_math.py` (numpy, the reference the tests compare against).
+
+| Field | Meaning |
+|---|---|
+| `typical_p` (0, 1] | Locally typical sampling: keep the tokens whose surprise is closest to the distribution's entropy, closest first, until the mass kept before a token exceeds `typical_p`; the closest token always stays. Applied first, before top-p / min-p / top-k. A pure filter of the row, so it keeps the position-keyed sampler (seeded draws stay path-independent) and a speculating row keeps drafting. |
+| `mirostat` 0 \| 2, `mirostat_tau` (5.0), `mirostat_eta` (0.1) | Mirostat v2 (llama.cpp's form): tokens whose surprise `-log2 p` exceeds `mu` are dropped, the rest renormalised, one drawn, then `mu -= eta * (surprise - tau)` with the surprise on the renormalised row. `mu` starts at `2 * tau` and lives on the request's row, so concurrent rows never share it. Replaces top-k / top-p / min-p (the temperature still scales the row); a request with temperature 0 is greedy and ignores it. The draw is seeded on the host, so a seeded request is reproducible, but it is not the position-keyed stream: the row never speculates. v1 is not offered (`mirostat: 1` is a 422). |
+| `dry_multiplier` (0 = off), `dry_base` (1.75), `dry_allowed_length` (2), `dry_sequence_breakers` (`["\n", ":", "\"", "*"]`) | DRY ("don't repeat yourself"): for each earlier occurrence of the last token, the length of the repeated suffix is the match length of the token that followed it; a token whose match length reaches `dry_allowed_length` loses `multiplier * base ** (length - allowed)` from its logit. The whole context (prompt and reply) is searched. A breaker string contributes its first token; a breaker ends a match, and a breaker as the last token suppresses the penalty. `[]` means no breakers. The penalty is a logits processor: the row decodes one token a step and does not speculate (like a custom processor), and it works with greedy and sampled rows alike. |
+
+Ollama's `options` accept `typical_p`, `mirostat` (0 or 2), `mirostat_tau` and `mirostat_eta`; DRY has no Ollama option.
+
 ## Known gaps
 
 | Item | State |
