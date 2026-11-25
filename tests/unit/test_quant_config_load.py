@@ -34,14 +34,27 @@ def test_parse_unparseable_returns_none():
         assert _parse_quant_config_env(bad) is None
 
 
-def test_load_passes_model_config_not_quantization_kwarg():
+def test_load_passes_model_config_not_quantization_kwarg(monkeypatch, tmp_path):
     # the loader must use the valid mlx-lm `model_config` mechanism, never the bogus
     # `quantization=` kwarg that caused the TypeError.
+    import mlx_lm.utils as mlx_utils
+
     from yunshu_engine.round_driver import textlm
 
-    src = inspect.getsource(textlm.load_text_model)
-    assert 'kwargs["quantization"]' not in src
-    assert 'model_config = {"quantization": quantization}' in src
+    calls = []
+
+    def fake_load_model(path, **kwargs):
+        calls.append(kwargs)
+        return object(), {}
+
+    monkeypatch.setattr(mlx_utils, "load_model", fake_load_model)
+    monkeypatch.setattr(textlm, "TextModelAdapter", lambda model: model)
+    q = {"bits": 4, "group_size": 32}
+    textlm.load_text_model(tmp_path, quantization=q)
+    textlm.load_text_model(tmp_path)
+    assert "quantization" not in calls[0]
+    assert calls[0]["model_config"] == {"quantization": q}
+    assert calls[1]["model_config"] == {}
 
 
 def test_mlx_lm_load_has_no_quantization_param():

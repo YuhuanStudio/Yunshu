@@ -190,6 +190,7 @@ def test_orphans_summarize():
 
 
 def test_gate_runs_agent_sessions():
+    # source-scan: release gate wiring is shell text (scripts/release/gate.sh needs the M5 GPU to run); the stage lists are imported
     import sys
 
     sys.path.insert(0, str(ROOT / "python"))

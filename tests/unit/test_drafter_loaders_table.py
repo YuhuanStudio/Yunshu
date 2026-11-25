@@ -56,6 +56,7 @@ def test_the_assistant_handle_makes_the_assistant_drafter() -> None:
 
 
 def test_draftlm_names_no_family() -> None:
+    # source-scan: structure guard, the drafter loader module stays family-free (names live in the loader table)
     import inspect
 
     src = inspect.getsource(draftlm.build_row_drafters) + inspect.getsource(

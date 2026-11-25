@@ -259,6 +259,7 @@ def test_effective_settings_route_exists_in_the_real_gateway_router_and_the_serv
     """T0 against the real router (not a fake that agrees with the code): the path the verify Server reads is served by the gateway's own yunshu
     router mounted the way main.py mounts it, answers an admin token, and ``Server._read_effective`` parses what it really returns. (main.py itself is
     not imported: it pulls in MLX, which a local pytest must not.)"""
+    # source-scan: main.py cannot be imported here (it pulls in MLX); its router mount line is checked as text, the route itself runs
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 

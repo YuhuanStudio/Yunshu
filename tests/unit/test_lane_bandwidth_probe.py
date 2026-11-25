@@ -49,6 +49,7 @@ def test_draft_fc_and_projection_names(tmp_path):
 
 
 def test_direct8_transform_preserves_arithmetic_and_eliminates_stage():
+    # source-scan: the transform rewrites Metal source text; the result compiles only on the M5 NAX GPU, so the text is what is checked
     import ast
 
     tree = ast.parse(

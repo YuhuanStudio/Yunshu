@@ -370,6 +370,7 @@ def test_an_m5_on_an_old_macos_or_without_nax_kernels_cannot_enable(monkeypatch)
 
 def test_lane_source_matches_main_qmm_abi():
     """MLX main added `typename U` after aligned_N and a `k_end` argument to qmm_t_nax_tgp_impl; the lane call must pass both."""
+    # source-scan: the lane's generated Metal source must match MLX main's qmm ABI; compiling it needs the M5 NAX GPU
     import inspect
 
     src = inspect.getsource(nax_prefill.compiled)

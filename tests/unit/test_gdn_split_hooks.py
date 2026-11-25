@@ -90,12 +90,21 @@ def test_the_install_is_idempotent_and_marks_what_it_patched() -> None:
     assert type(lm.gdn).__name__ == "FakeGDN"
 
 
-def test_the_qwen35_hook_uses_the_shared_install() -> None:
-    import inspect
+def test_the_qwen35_hook_uses_the_shared_install(monkeypatch) -> None:
+    from mlx_vlm.models.qwen3_5.language import Qwen3_5GatedDeltaNet
 
+    from yunshu_engine.arch.qwen35 import attn_split
     from yunshu_engine.arch.qwen35.hooks import Qwen35Hooks
+    from yunshu_engine.kernels import gdn_prefill
 
-    assert "install_split_hooks" in inspect.getsource(Qwen35Hooks.install_split_prefill)
+    calls: list = []
+    monkeypatch.setattr(
+        gdn_prefill, "install_split_hooks", lambda lm, cls: calls.append((lm, cls))
+    )
+    monkeypatch.setattr(attn_split, "install", lambda lm, pred: None)
+    lm = object()
+    assert Qwen35Hooks().install_split_prefill(lm) == "split64-v1"
+    assert calls == [(lm, Qwen3_5GatedDeltaNet)]
 
 
 def test_step_mode_keeps_the_per_token_kernel_in_split_prefill(monkeypatch) -> None:

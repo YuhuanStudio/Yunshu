@@ -90,13 +90,16 @@ def test_the_owned_body_routes_to_the_fused_kernels():
         assert "mx.fast.metal_kernel(" in _served_source(name), name
 
 
-def test_reorder_width_one_is_certified_with_the_general_kernel():
-    src = (ROOT / "python/yunshu_engine/arch/qwen35/dflash_plan.py").read_text()
-    fn = next(
-        n
-        for n in ast.walk(ast.parse(src))
-        if isinstance(n, ast.FunctionDef) and n.name == "reorder"
-    )
-    assert "width == 1" in ast.unparse(fn)
-    order = (ROOT / "tests/unit/test_gdn_tree_order.py").read_text()
-    assert "for width in range(1, 9)" in order
+def test_reorder_width_one_is_a_launch_avoiding_identity(monkeypatch):
+    import mlx.core as mx
+
+    from yunshu_engine.arch.qwen35 import dflash_plan
+
+    def no_launch(*a, **k):
+        raise AssertionError("width 1 must not launch the order kernel")
+
+    monkeypatch.setattr(dflash_plan, "_ORDER_KERNEL", no_launch)
+    tokens, parents = mx.array([7], dtype=mx.int32), mx.array([-1], dtype=mx.int32)
+    new_tokens, new_parents, perm = dflash_plan.reorder(tokens, parents)
+    assert new_tokens.tolist() == [7] and new_parents.tolist() == [-1]
+    assert perm.tolist() == [0]

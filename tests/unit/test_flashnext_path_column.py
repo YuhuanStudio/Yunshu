@@ -5,6 +5,7 @@ from pathlib import Path
 
 
 def test_flashnext_column_covers_every_feature_with_source_evidence():
+    # source-scan: path_matrix.json evidence needles name source text by design; this checks the matrix stays true
     root = Path(__file__).resolve().parents[2]
     matrix = json.loads((root / "python/yunshu_engine/path_matrix.json").read_text())
     column = matrix["architecture_columns"]["flashnext"]

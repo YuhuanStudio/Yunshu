@@ -35,7 +35,9 @@ def _silu_gate(gate, up):
 
 @pytest.mark.parametrize("cls", [blocks_mlp.DenseMLP, blocks_mlp.GegluDense])
 def test_native_packed_and_rows_are_the_same_computation(cls, monkeypatch):
-    monkeypatch.setattr(blocks_mlp, "_swiglu", lambda: _silu_gate)  # the family's provider is not this test's subject
+    monkeypatch.setattr(
+        blocks_mlp, "_swiglu", lambda: _silu_gate
+    )  # the family's provider is not this test's subject
     monkeypatch.setattr(blocks_mlp, "get_swiglu", lambda: _silu_gate)
     module = _module()
     block = cls(module)
@@ -50,22 +52,63 @@ def test_native_packed_and_rows_are_the_same_computation(cls, monkeypatch):
 
 def test_one_body_in_the_source():
     src = inspect.getsource(blocks_mlp)
-    assert src.count("mlp.gate_proj") == 1, "a second gate / up / down body appeared: route it through _gated"
+    assert src.count("mlp.gate_proj") == 1, (
+        "a second gate / up / down body appeared: route it through _gated"
+    )
 
 
-def test_each_form_only_chooses_its_projection_route():
-    """rows passes the row-exact ``linear`` straight through, packed projects per segment (``_project`` with spans / lane), native
-    calls the module: the replaced twin-body test (test_dense_mlp_forms_differ) pinned that the texts differ, this pins the routes."""
-    import ast
+@pytest.mark.parametrize("cls", [blocks_mlp.DenseMLP, blocks_mlp.GegluDense])
+def test_each_form_only_chooses_its_projection_route(cls, monkeypatch):
+    """rows passes the row-exact ``linear`` straight through, packed projects per segment (``_project`` with spans / lane: a
+    lane projection takes its ``prefill`` for a long segment, a short one the call), native calls the module itself; the three run
+    gate, up, down once each."""
+    monkeypatch.setattr(blocks_mlp, "_swiglu", lambda: _silu_gate)
+    monkeypatch.setattr(blocks_mlp, "get_swiglu", lambda: _silu_gate)
+    monkeypatch.setattr(blocks_mlp, "_geglu_of", lambda mlp: _silu_gate)
+    log = []
 
-    text = inspect.getsource(blocks_mlp)
-    forms = {}
-    for node in ast.parse(text).body:
-        if isinstance(node, ast.ClassDef) and node.name in ("DenseMLP", "GegluDense"):
-            for item in node.body:
-                if isinstance(item, ast.FunctionDef) and item.name in ("rows", "packed", "native"):
-                    forms[(node.name, item.name)] = ast.get_source_segment(text, item) or ""
-    for cls in ("DenseMLP", "GegluDense"):
-        assert "_gated(self.mlp," in forms[(cls, "rows")] and ", linear, x)" in forms[(cls, "rows")]
-        assert "_project(m, t, spans, lane)" in forms[(cls, "packed")]
-        assert "_direct, x)" in forms[(cls, "native")]
+    class Proj:
+        def __init__(self, name, lin):
+            self.name, self.lin = name, lin
+
+        def __call__(self, x):
+            log.append(("call", self.name))
+            return self.lin(x)
+
+        def prefill(self, parts):
+            log.append(("prefill", self.name))
+            return [self.lin(p) for p in parts]
+
+    base = _module()
+    module = SimpleNamespace(
+        **{n: Proj(n, getattr(base, f"{n}_proj")) for n in ("gate", "up", "down")}
+    )
+    module.gate_proj, module.up_proj, module.down_proj = (
+        module.gate,
+        module.up,
+        module.down,
+    )
+    block = cls(module)
+    x = mx.random.normal((1, 6, 16))
+
+    block.native(x)
+    assert log == [("call", "gate"), ("call", "up"), ("call", "down")]
+
+    log.clear()
+    seen = []
+    block.rows(x.reshape(6, 16), lambda m, t: seen.append(m.name) or m.lin(t))
+    assert (
+        seen == ["gate", "up", "down"] and log == []
+    )  # the linear, never the module's own call
+
+    log.clear()
+    block.packed(
+        x, [(0, 3), (3, 6)], [False, False]
+    )  # long segments: every projection's lane prefill
+    assert log == [("prefill", "gate"), ("prefill", "up"), ("prefill", "down")]
+
+    log.clear()
+    block.packed(
+        x, [(0, 3), (3, 6)], [True, True]
+    )  # short segments: the plain call, one per segment
+    assert log == [("call", n) for n in ("gate",) * 2 + ("up",) * 2 + ("down",) * 2]

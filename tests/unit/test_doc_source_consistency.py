@@ -170,6 +170,7 @@ def test_unknown_endpoint_is_rejected(routes):
 
 @pytest.mark.parametrize("name", ["API_SURFACE.md", "API_EXTENSIONS.md"])
 def test_memory_unit_contract_is_documented(name):
+    # source-scan: the guide's wording of the unit contract is the thing under test
     from yunshu_engine.units import GIB
 
     text = (ROOT / "docs/guides" / name).read_text()

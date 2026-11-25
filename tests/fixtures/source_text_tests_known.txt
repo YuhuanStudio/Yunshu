@@ -1,50 +1,35 @@
 # Tests that still check source text instead of behaviour (MS-124). The list only shrinks: rewrite the test to run the code, then delete its row.
-test_agent_client_compat.py::test_every_stream_that_updates_usage_carries_continuous_usage
+# test_ane.py -> needs CoreML / Neural Engine hardware to run the traced paths
 test_ane.py::test_benchmark_uses_mlpackage_not_mlmodelc
+# test_ane.py -> needs CoreML / Neural Engine hardware to run the traced paths
 test_ane.py::test_seq_length_honors_config_not_hardcoded_128
+# test_batch_realtime_history_completions_suffix_anthropic_toolchoice.py -> realtime test file: waits for the SVC line
 test_batch_realtime_history_completions_suffix_anthropic_toolchoice.py::test_anthropic_streamer_threads_forced_name_and_none_cleanup
+# test_batch_responses_cancel_gemma4_cache_eviction.py -> the queued-window cancel and terminal-write guards are not caught by any scripted route test (mutations survive); needs a deterministic isolation
 test_batch_responses_cancel_gemma4_cache_eviction.py::test_cancel_persists_and_runner_bails
-test_block_catalog.py::test_gated_attention_is_a_declared_patcher_served_block
-test_coldttft_profile.py::test_induction_transforms_the_current_loader_without_arithmetic_changes
-test_covaudit_session.py::test_gate_runs_agent_sessions
-test_device_caps.py::test_the_engine_logs_it_at_load_and_the_docs_say_it
-test_doc_source_consistency.py::test_memory_unit_contract_is_documented
-test_docs_config.py::test_configuration_pages_cover_every_stable_setting
-test_drafter_loaders_table.py::test_draftlm_names_no_family
+# test_engagement.py -> matches counter call sites across the package: structure guard, candidate for source-scan marker
 test_engagement.py::test_every_site_name_is_a_path_matrix_feature_and_has_a_counter_call
-test_expert_stream.py::test_streamed_switch_has_no_alternate_expert_call
-test_flashnext_path_column.py::test_flashnext_column_covers_every_feature_with_source_evidence
+# test_gdn_flavor.py -> install_kernels installs real model kernels (GPU)
 test_gdn_flavor.py::test_qwen4_install_kernels_registers_the_flavor
-test_gdn_mix_guards.py::test_reorder_width_one_is_certified_with_the_general_kernel
-test_gdn_split_hooks.py::test_the_qwen35_hook_uses_the_shared_install
-test_generic_gdn_families.py::test_generic_ngram_rows_draft_side_by_side_evidence
-test_generic_gdn_families.py::test_the_generic_layer_is_defined_as_the_stock_forward
-test_glmspark_tool_history.py::test_real_templates_keep_reasoning_and_empty_tool_arguments
+# test_hw_variants.py -> the route is inline in serving_kernels._route_verify_stack: needs a real model install
 test_hw_variants.py::test_sg8_fallback_is_declared_and_counted_when_lane_is_not_ready
+# test_kld_exact_gdn.py -> one absent-string pin on abkld; behaviour is the cache key (needs a reference run)
 test_kld_exact_gdn.py::test_reference_cache_key_changed_with_the_algorithm
-test_lane_bandwidth_probe.py::test_direct8_transform_preserves_arithmetic_and_eliminates_stage
-test_mlp_one_body.py::test_each_form_only_chooses_its_projection_route
-test_nax_prefill.py::test_lane_source_matches_main_qmm_abi
-test_plan_probes_attention.py::test_probe_source_does_not_read_model_type_or_module_name
-test_plan_probes_mlp.py::test_source_has_no_model_type_or_class_name_dispatch
-test_priorfix_probes.py::test_qwen_official_ids_match_published_role_template
-test_public_docs.py::test_code_block_yunshu_commands_exist
-test_quant_config_load.py::test_load_passes_model_config_not_quantization_kwarg
-test_release_family_speed.py::test_gate_has_flashnext_and_generic_speed_rows
+# test_responses_cancel_clobber.py -> the guard mutation survives test_responses_behaviour; needs a deterministic isolation
 test_responses_cancel_clobber.py::test_clobber_guard_rereads_store_before_terminal_write
+# test_round_driver_flashnext.py -> source pin on Engine._build_batch_runner (needs a full engine build)
 test_round_driver_flashnext.py::test_the_not_qwen4_gate_is_gone
+# test_round_driver_generic.py -> source pins on Engine._build_batch_runner (needs a full engine build)
 test_round_driver_generic.py::test_the_engine_builds_a_generic_driver_for_every_family_without_a_packed_layer
+# test_round_driver_int8_identity.py -> inline call in serving_kernels route (needs a real model install)
 test_round_driver_int8_identity.py::test_split_invariant_prefill_does_not_depend_on_the_kv_precision
-test_round_driver_layer_registry.py::test_c8_driver_reads_only_layer_caps_and_hooks
-test_runner_generic_rows.py::test_runner_reads_the_layer_not_a_driver_flag
+# test_segment_split_stamp.py -> needs a real driver step on a model
 test_segment_split_stamp.py::test_the_driver_stamps_the_plan_bit_on_prompt_segments
+# test_spec_off_driver_kernels.py -> engine build wiring (needs a full engine build)
 test_spec_off_driver_kernels.py::test_kernels_install_for_spec_family_even_without_a_drafter
+# test_spec_off_driver_kernels.py -> engine build wiring (needs a full engine build)
 test_spec_off_driver_kernels.py::test_spec_off_driver_decodes_through_the_verify_forward_without_a_drafter
-test_tile_for_one_predicate.py::test_no_inline_tile_predicate_remains
-test_tile_for_one_predicate.py::test_one_int8_slot_write
-test_tile_for_one_predicate.py::test_tile_for_refuses_a_non_256_head_and_the_batch_takes_the_auto_kernel
-test_verify_hermetic.py::test_effective_settings_route_exists_in_the_real_gateway_router_and_the_server_reader_parses_it
-test_verify_routes_a.py::test_cells_are_server_cells_and_listed_in_the_migration_table
-test_verify_snapshot_rule.py::test_refequiv_submits_from_the_snapshot_tree_only
+# test_verify_speed_residency_plan.py -> formula inside the speed stage method; needs the stage run
 test_verify_speed_residency_plan.py::test_speed_timeout_counts_every_residency_restart
+# test_vlm_quant_config.py -> Engine._load_vision_model needs a real VLM checkpoint
 test_vlm_quant_config.py::test_loader_uses_derived_quantization

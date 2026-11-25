@@ -121,6 +121,7 @@ def test_model_type_alone_never_selects_a_family_kind(model_type):
 
 
 def test_probe_source_does_not_read_model_type_or_module_name():
+    # source-scan: structure guard, the plan probe must never dispatch on model_type or a module name (absence in source)
     source = inspect.getsource(attention)
     tree = ast.parse(source)
     strings = {

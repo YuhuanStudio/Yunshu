@@ -68,6 +68,7 @@ def test_main_reports_could_not_measure_as_nonzero(tmp_path, monkeypatch, capsys
 
 
 def test_gate_has_flashnext_and_generic_speed_rows():
+    # source-scan: release gate wiring is shell text (scripts/release/gate.sh needs the M5 GPU to run)
     gate = (REPO / "scripts/release/gate.sh").read_text()
     assert '"flashnext|M_FLASHNEXT|' in gate and '"gemma4-e2b|M_GEMMA_E2B|' in gate
     assert re.search(r"flashnext\) family_speed \$label \$mpath identity stock", gate)

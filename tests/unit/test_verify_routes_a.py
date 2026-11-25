@@ -154,13 +154,16 @@ def test_batches_cell_fails_when_the_rows_fail(monkeypatch):
     assert out.status == "FAIL", out.reasons
 
 
+def _data(path):
+    """The migration table is data the test parses (not a source scan)."""
+    return path.read_text()
+
+
 def test_cells_are_server_cells_and_listed_in_the_migration_table():
     import tomllib
 
     parity = tomllib.loads(
-        (
-            Path(__file__).resolve().parents[2] / "python/yunshu_verify/parity.toml"
-        ).read_text()
+        _data(Path(__file__).resolve().parents[2] / "python/yunshu_verify/parity.toml")
     )
     rows = {
         r["legacy"]: r

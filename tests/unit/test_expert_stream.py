@@ -158,21 +158,42 @@ def test_over_capacity_step_runs_the_resident_call_on_staged_experts(tmp_path):
     assert streamed.gate_proj.weight.shape[0] == 6
 
 
-def test_streamed_switch_has_no_alternate_expert_call():
-    """The streamed call reaches experts only through ``self.inner`` (the resident SwitchGLU call)."""
-    import inspect
+def test_streamed_switch_has_no_alternate_expert_call(tmp_path):
+    """The streamed call reaches experts only through ``inner`` (the resident SwitchGLU call): exactly one call per step, on
+    each of the three paths (warm arena, fits the arena, staged over capacity)."""
+    resident = _build(tmp_path)
+    streamed = _build_streamed(tmp_path)
 
-    src = inspect.getsource(es.StreamedSwitch)
-    for banned in (
-        "np.isin",
-        "mx.where",
-        "gather_qmm",
-        "zeros_like",
-        "do_sort",
-        "_gather_sort",
-    ):
-        assert banned not in src, banned
-    assert src.count("self.inner(") == 3  # warm, fits the arena, staged
+    class Counting:
+        calls = 0
+
+        def __init__(self, inner):
+            self.inner = inner
+
+        def __call__(self, x, inds):
+            Counting.calls += 1
+            return self.inner(x, inds)
+
+        def __getattr__(self, name):
+            return getattr(self.inner, name)
+
+    arena = es.attach(Model(streamed), tmp_path, 6)[0]
+    sw = es.StreamedSwitch(Counting(streamed), arena)
+    for tokens in (1, 3, 40):  # 40 tokens touch more experts than the arena holds
+        x = mx.random.normal((1, tokens, D)).astype(mx.bfloat16)
+        inds = _routes(tokens, tokens)[None]
+        want = resident(x, inds)
+        Counting.calls = 0
+        got = sw(x, inds)
+        mx.eval(want, got)
+        assert Counting.calls == 1, tokens
+        assert mx.array_equal(want, got), tokens
+    streamed_full = _build_streamed(tmp_path)
+    full = es.attach(Model(streamed_full), tmp_path, E)[0]  # preloaded: the warm path
+    Counting.calls = 0
+    sw = es.StreamedSwitch(Counting(streamed_full), full)
+    sw(x, inds)
+    assert Counting.calls == 1
 
 
 def test_estream_setting_is_automatic_by_default_and_changes_nothing_when_off():
@@ -1228,7 +1249,11 @@ def test_a_short_streamed_call_starts_its_experts_on_the_gpu_and_equals_the_seri
     real = mx.async_eval
     monkeypatch.setattr(mx, "async_eval", lambda *a: (started.append(a), real(*a))[1])
     x = mx.random.normal((1, 1, D)).astype(mx.bfloat16)
-    for seed in (1, 2, 3):  # later calls miss and load over slots a started result may still read
+    for seed in (
+        1,
+        2,
+        3,
+    ):  # later calls miss and load over slots a started result may still read
         inds = _routes(1, seed)[None]
         out = sw(x, inds)
         assert mx.array_equal(out, ref(x, inds))

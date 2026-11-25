@@ -48,6 +48,7 @@ def test_induced_addresses_equal_original_for_all_packs():
 
 
 def test_induction_transforms_the_current_loader_without_arithmetic_changes():
+    # source-scan: the transform rewrites Metal source text; the result compiles only on the M5 NAX GPU, so the text is what is checked
     import ast
 
     spec = importlib.util.spec_from_file_location(

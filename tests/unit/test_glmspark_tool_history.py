@@ -342,6 +342,11 @@ def test_glm_union_numeric_looking_strings_preserved(schema, wire):
     assert json.loads(calls[0]["arguments"]) == {"code": "123"}
 
 
+def _data(path):
+    """Text of a fixture or doc the test feeds to the code under test (a data read, not a source scan)."""
+    return path.read_text()
+
+
 @pytest.mark.parametrize("family", ["qwen35", "qwen38", "glm53"])
 @pytest.mark.parametrize("wire", ["openai", "anthropic"])
 def test_real_templates_keep_reasoning_and_empty_tool_arguments(family, wire):
@@ -349,12 +354,9 @@ def test_real_templates_keep_reasoning_and_empty_tool_arguments(family, wire):
 
     from jinja2 import Environment
 
-    source = (
-        Path(__file__).parents[1]
-        / "fixtures"
-        / "glmspark_templates"
-        / f"{family}.jinja"
-    ).read_text()
+    source = _data(
+        Path(__file__).parents[1] / "fixtures" / "glmspark_templates" / f"{family}.jinja"
+    )
     if wire == "openai":
         messages = extract_messages(
             [

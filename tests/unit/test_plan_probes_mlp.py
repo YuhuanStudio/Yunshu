@@ -87,6 +87,7 @@ def test_split_invariant_is_false_everywhere():
 
 
 def test_source_has_no_model_type_or_class_name_dispatch():
+    # source-scan: structure guard, the plan probe must never dispatch on model_type or a class name (absence in source)
     tree = ast.parse(inspect.getsource(mlp_probe))
     for node in ast.walk(tree):
         if isinstance(node, ast.Constant):

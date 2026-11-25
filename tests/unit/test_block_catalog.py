@@ -118,5 +118,16 @@ def test_gated_attention_is_a_declared_patcher_served_block():
     """The 27B gated attention has no executable block class by decision (it is the model's own class routed through
     blocks.kv's patcher registry): the catalog says declared, and a family must register the patcher that serves it."""
     assert execution("attention", "gated_qk_norm_gqa", **_truth()) == "declared"
-    hooks = (REPO / "python/yunshu_engine/arch/qwen35/hooks.py").read_text()
-    assert "register_attention_patcher" in hooks
+    from mlx_vlm.models.qwen3_5.language import Qwen3_5Attention
+
+    from yunshu_engine.arch.qwen35.hooks import Qwen35Hooks
+    from yunshu_engine.blocks import kv
+
+    saved = list(kv._PATCHERS)
+    kv._PATCHERS.clear()
+    try:
+        Qwen35Hooks().install_kernels()
+        found = kv._patcher_for(Qwen3_5Attention)
+    finally:
+        kv._PATCHERS[:] = saved
+    assert found is not None and found[1] is kv.patch_qwen35_attention

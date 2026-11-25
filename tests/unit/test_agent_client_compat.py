@@ -1488,25 +1488,34 @@ def test_probe_confirmation_uses_whole_words_in_answer_text(body, word, expected
     assert probe._has_confirmation(body, word) is expected
 
 
-def test_every_stream_that_updates_usage_carries_continuous_usage():
-    """A stream that calls update_usage without the decorator drops continuous usage on every chunk
-    (release M3 sweep: the single-choice VLM chat stream, which Qwen3.5 serves, was not wrapped)."""
-    import ast
-    import inspect
+@pytest.mark.parametrize(
+    "path,body",
+    [
+        ("/v1/chat/completions", {"messages": [{"role": "user", "content": "hi"}]}),
+        ("/v1/completions", {"prompt": "hi"}),
+    ],
+)
+def test_every_stream_that_updates_usage_carries_continuous_usage(
+    monkeypatch, path, body
+):
+    """A stream that updates usage without the continuous-usage wrapper drops it on every chunk (release M3 sweep: the
+    single-choice VLM chat stream was not wrapped): every content chunk of the route carries running counts."""
+    from tests.support.wire_harness import Script, install
 
-    from yunshu_gateway.routers import chat, completions
-
-    for mod in (chat, completions):
-        tree = ast.parse(inspect.getsource(mod))
-        for fn in tree.body:  # module-level streams (nested generators run inside them)
-            if not isinstance(fn, ast.AsyncFunctionDef):
-                continue
-            calls = {
-                n.func.id
-                for n in ast.walk(fn)
-                if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
-            }
-            if "update_usage" not in calls:
-                continue
-            decorators = {d.id for d in fn.decorator_list if isinstance(d, ast.Name)}
-            assert "with_continuous_usage" in decorators, f"{mod.__name__}.{fn.name}"
+    client, _ = install(monkeypatch, Script(pieces=["a ", "b ", "c "], prompt_tokens=7))
+    r = client.post(
+        path,
+        json={
+            "model": "m",
+            "stream": True,
+            "stream_options": {"include_usage": True, "continuous_usage_stats": True},
+            **body,
+        },
+    )
+    objs = [json.loads(b[6:]) for b in r.text.split("\n\n") if b.startswith("data: {")]
+    content = [o for o in objs if o.get("choices")]
+    assert len(content) >= 3
+    assert all(o.get("usage") for o in content), content
+    assert all(o["usage"]["prompt_tokens"] == 7 for o in content[1:])
+    done = [o["usage"]["completion_tokens"] for o in content]
+    assert done == sorted(done) and done[-1] >= 3

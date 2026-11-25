@@ -7,6 +7,7 @@ import inspect
 
 
 def test_runner_reads_the_layer_not_a_driver_flag():
+    # source-scan: structure guard, the runner asks the layer's caps and never a driver-level family flag
     from yunshu_engine import batch_runner
 
     src = inspect.getsource(batch_runner)

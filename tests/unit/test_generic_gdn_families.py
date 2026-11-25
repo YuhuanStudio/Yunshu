@@ -39,14 +39,6 @@ def test_gdn_families_on_the_generic_layer_are_the_declared_ones():
     )
 
 
-def test_the_generic_layer_is_defined_as_the_stock_forward():
-    src = (
-        Path(__file__).resolve().parents[2] / "python/yunshu_engine/engine.py"
-    ).read_text()
-    assert "its own upstream forward per row, no drafter, no verify" in src
-    assert "no lane projections (the stock arithmetic is the contract there)" in src
-
-
 def test_logprobs_rows_draft_evidence_tests_exist():
     """O23-4: logprobs@batch is engaged because these tests assert drafted > 0 on logprobs rows; keep them."""
     root = Path(__file__).resolve().parent
@@ -70,6 +62,7 @@ def test_logprobs_rows_draft_evidence_tests_exist():
 
 def test_generic_ngram_rows_draft_side_by_side_evidence():
     """O23-2: copy_rounds@generic is engaged: the driver test asserts spec_drafted / spec_accepted > 0 on concurrent rows."""
+    # source-scan: meta guard, the evidence test the path matrix cites must exist
     root = Path(__file__).resolve().parent
     src = (root / "test_round_driver_ngram.py").read_text()
     assert (

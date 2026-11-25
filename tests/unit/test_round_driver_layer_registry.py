@@ -222,6 +222,7 @@ def test_c7_release_cut_out_is_the_decode_set_method():
 
 def test_c8_driver_reads_only_layer_caps_and_hooks():
     """M1 C8: driver.py has no ``self.flash`` / ``self.generic`` (row-level ``row.generic`` is per-row state)."""
+    # source-scan: structure guard, the driver reads layer caps and hooks and never names a layer kind (absence in source)
     import re
     from pathlib import Path
 

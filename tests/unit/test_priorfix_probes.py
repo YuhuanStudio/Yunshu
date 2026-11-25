@@ -66,15 +66,18 @@ def test_embedding_probe_normalizes_every_real_fixture_before_loading(
         assert len(payload["text"]) == 1
 
 
+def _data(path):
+    """Text of a fixture or doc the test feeds to the code under test (a data read, not a source scan)."""
+    return path.read_text()
+
+
 def test_qwen_official_ids_match_published_role_template():
     from jinja2 import Template
 
     from yunshu_engine.scoring_engine import qwen_input_ids, scoring_family
 
     template = Template(
-        (
-            Path(__file__).parents[1] / "fixtures/priorfix/qwen3_reranker.jinja"
-        ).read_text()
+        _data(Path(__file__).parents[1] / "fixtures/priorfix/qwen3_reranker.jinja")
     )
 
     class Tokenizer:

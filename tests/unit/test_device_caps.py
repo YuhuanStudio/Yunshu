@@ -129,6 +129,7 @@ def test_the_note_is_logged_once_per_process(monkeypatch, caplog):
 
 
 def test_the_engine_logs_it_at_load_and_the_docs_say_it():
+    # source-scan: the docs wording is the thing under test; the load-time call needs a real model load (GPU)
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[2]

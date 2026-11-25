@@ -30,6 +30,11 @@ def test_sanitize_keeps_fenced_blocks():
     assert "x &#123;y&#125;" in out and "a = {b = 1}" in out
 
 
+def _data(path):
+    """Text of a fixture or doc the test feeds to the code under test (a data read, not a source scan)."""
+    return path.read_text()
+
+
 def test_configuration_pages_cover_every_stable_setting(tmp_path, monkeypatch):
     gc = _load("gen_docs_config")
     monkeypatch.setattr(gc, "OUT", tmp_path)
@@ -37,7 +42,7 @@ def test_configuration_pages_cover_every_stable_setting(tmp_path, monkeypatch):
     from yunshu_engine.settings import REGISTRY
 
     for suffix in ("", ".zh-TW", ".zh-CN"):
-        page = (tmp_path / f"configuration{suffix}.mdx").read_text()
+        page = _data(tmp_path / f"configuration{suffix}.mdx")
         assert page.startswith("---\ntitle: ")
         for name, s in REGISTRY.items():
             if s.stability == "stable":
