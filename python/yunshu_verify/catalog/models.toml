@@ -226,7 +226,7 @@ engine = "VLM"
 family = "qwen3_5_moe"
 devices = ["m5"]
 dir = "Qwen3.5-35B-A3B-4bit"
-traits = ["chat", "vision", "apc_host"]
+traits = ["chat", "vision", "apc_host", "layer_packed", "qwen35_moe"]
 mem_gb = 30
 note = "Qwen3.5 MoE (256 routed experts, GDN hybrid): the real checkpoint for the routed-decode row; config.json keeps tie_word_embeddings at the top level only; the checkpoint carries no mtp.* tensors (no MTP drafter to measure)"
 

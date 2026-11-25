@@ -23,7 +23,7 @@ models = ["gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "qwen3.5-0.8b-mlx-bf16",
 
 [[row]]
 item = "feature:batch_invariant_kernels@batch"
-cells = ["mtp_spec_identity", "solo_equals_concurrent", "solo_equals_concurrent_long8", "tiny_layer_generic", "tiny_layer_packed", "tiny_mixed_staggered_8", "tiny_sampled_solo_equals_concurrent_2", "tiny_sampled_solo_equals_concurrent_8", "tiny_solo_equals_concurrent_16", "tiny_solo_equals_concurrent_2", "tiny_solo_equals_concurrent_32", "tiny_solo_equals_concurrent_8", "tiny_spec_on_equals_off"]
+cells = ["moe_layer_packed", "mtp_spec_identity", "solo_equals_concurrent", "solo_equals_concurrent_long8", "tiny_layer_generic", "tiny_layer_packed", "tiny_mixed_staggered_8", "tiny_sampled_solo_equals_concurrent_2", "tiny_sampled_solo_equals_concurrent_8", "tiny_solo_equals_concurrent_16", "tiny_solo_equals_concurrent_2", "tiny_solo_equals_concurrent_32", "tiny_solo_equals_concurrent_8", "tiny_spec_on_equals_off"]
 evidence = "real"
 models = ["deepseek-v4-flash", "gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "glm-5.3", "qwen2.5-3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
 

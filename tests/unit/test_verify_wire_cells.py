@@ -60,6 +60,7 @@ MODEL_ONLY |= {c.id for c in SERVER_CELLS if c.tiers == ("ab",)}
 MODEL_ONLY |= {
     c.id for c in SERVER_CELLS if c.cost == 1
 }  # T1 cells run on a tiny checkpoint of a real architecture, never on the scripted engine
+MODEL_ONLY |= {"moe_layer_packed"}  # the engine's layer log line of the real Qwen3.5-MoE checkpoint (MS-143)
 MODEL_ONLY |= {
     "apc_media_hit",
     "cache_optout_text",

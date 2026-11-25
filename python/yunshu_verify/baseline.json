@@ -25,7 +25,6 @@
   "exclusion:guide-off-copy-tree",
   "exclusion:lora-off-vlm",
   "exclusion:media-off-driver",
-  "exclusion:moe-off-driver",
   "exclusion:penalties-tree-verify",
   "exclusion:sliding-window-off-apc",
   "exclusion:tree-opt-in-mtp",

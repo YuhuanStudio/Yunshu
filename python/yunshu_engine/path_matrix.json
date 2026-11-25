@@ -2114,19 +2114,6 @@
       "why": "The DFlash fast tree applies a frequency / presence penalty per window row (keyed_sampling.tree_target_rows, the serial window_row arithmetic) when it is the request's only processor, so sampled requests with the model card's presence penalty keep the tree. logit_bias, the windowed repetition penalty, min_tokens / suppress masks, any guide or logprobs with a processor, and the MTP tree still verify on the chain under exact_verify."
     },
     {
-      "id": "moe-off-driver",
-      "a": "qwen3_5_moe",
-      "b": "RoundDriver",
-      "kind": "unimplemented",
-      "ev": [
-        [
-          "python/yunshu_engine/arch/qwen35/hooks.py",
-          "not a dense Qwen3.5-family model"
-        ]
-      ],
-      "why": "forward.supports() accepts dense decoders only."
-    },
-    {
       "id": "media-off-driver",
       "a": "image/audio/video prompts",
       "b": "RoundDriver",

@@ -85,3 +85,21 @@ def test_dequantize_of_the_codec_is_bf16_of_code_times_scale_on_the_edges():
         .astype(mx.bfloat16)
     )
     assert mx.array_equal(got, want).item()
+
+
+def test_dflash_quantize_cache_turns_only_plain_kv_caches_into_int8_row_caches():
+    """MS-147 (REAL_DIFFERENCES DFlashBatch._quantize_cache): a joining row's plain KVCache becomes the int8 row cache with the codec's
+    codes (the same ``from_kv`` the standing-cache test above relies on); anything else in the list is left as it was."""
+    from mlx_vlm.models.cache import KVCache
+
+    from yunshu_engine.arch.qwen35.dflash import DFlashBatch
+
+    kv = KVCache()
+    kv.update_and_fetch(_inputs(2, 65, 128, "normal"), _inputs(2, 65, 128, "normal"))
+    other = object()
+    cache = [kv, other]
+    DFlashBatch._quantize_cache(cache)
+    assert type(cache[0]) is Int8KVCache and cache[1] is other
+    want = Int8KVCache.from_kv(kv)
+    assert mx.array_equal(cache[0].keys, want.keys).item()
+    assert mx.array_equal(cache[0].k_scales, want.k_scales).item()

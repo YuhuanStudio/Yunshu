@@ -49,3 +49,21 @@ def test_fused_equals_unfused(name, n0):
     b = _run(parents, n0, fast=True, seed=11)
     assert a.shape == b.shape
     assert bool(mx.array_equal(a, b))
+
+
+@pytest.mark.parametrize("fast", [False, True])
+def test_tree_attention_fused_is_taken_by_fast_glue_shapes_only(monkeypatch, fast):
+    """MS-147 (REAL_DIFFERENCES _tree_attention_fused): the fused launcher is what a fast_glue window runs, and what a plain window never
+    runs, so the parity grid above compares two paths that really are distinct."""
+    from yunshu_engine.arch.qwen35 import tree_verify as tv
+
+    calls = []
+    real = tv._tree_attention_fused
+
+    def spy(*a, **k):
+        calls.append(1)
+        return real(*a, **k)
+
+    monkeypatch.setattr(tv, "_tree_attention_fused", spy)
+    _run([-1, 0, 0, 1], 65, fast=fast, seed=3)
+    assert bool(calls) == fast

@@ -56,7 +56,12 @@ def test_backfill_reads_verdict_and_refequiv_files_and_is_idempotent(tmp_path):
                     },
                     "call_counts": {"n_changed": 3},
                     "host_us_per_round": {
-                        "diff": {"median": 5.0, "lo": -1.0, "hi": 9.0}
+                        "diff": {"median": 5.0, "lo": -1.0, "hi": 9.0},
+                        "base_median": 410.0,
+                        "cand_median": 415.0,
+                        "threshold_us": 60.0,
+                        "verdict": "same",
+                        "reps": 12,
                     },
                     "serial": True,
                     "peak_gb": {"base": 90},
@@ -72,7 +77,25 @@ def test_backfill_reads_verdict_and_refequiv_files_and_is_idempotent(tmp_path):
     assert st.db.execute(
         "select status, decode_equal, serial, host_hi from refequivs"
     ).fetchone() == ("PASS", 1, 1, 9.0)
+    assert st.db.execute(
+        "select host_base_us, host_cand_us, host_threshold_us, host_verdict, host_reps from refequivs"
+    ).fetchone() == (410.0, 415.0, 60.0, "same", 12)
     assert st.db.execute("select source from env").fetchone() == ("backfill",)
+
+
+def test_an_older_store_gains_the_refequiv_host_columns(tmp_path):
+    import sqlite3
+
+    db = sqlite3.connect(tmp_path / "old.db")
+    db.execute(
+        "CREATE TABLE refequivs (run_id TEXT PRIMARY KEY, base TEXT, cand TEXT, model TEXT, mode TEXT, status TEXT, decode_equal INTEGER, "
+        "prefill_equal INTEGER, calls_changed INTEGER, host_diff_us REAL, host_lo REAL, host_hi REAL, serial INTEGER, peak_gb TEXT, "
+        "wall_s REAL, source TEXT, detail TEXT)"
+    )
+    runs.create(db)
+    cols = {r[1] for r in db.execute("PRAGMA table_info(refequivs)")}
+    assert {c for c, _ in runs.REFEQUIV_HOST_COLUMNS} <= cols
+    runs.create(db)  # idempotent
 
 
 def test_the_fingerprint_names_the_host_and_the_pins_of_a_commit(tmp_path, monkeypatch):

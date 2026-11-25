@@ -1,4 +1,4 @@
-# MS-147 audit of test_path_census.REAL_DIFFERENCES (49 entries, 2026-11-25). `still_real`: the entry's file and qualname exist, it is not a duplicate,
+# MS-147 audit of test_path_census.REAL_DIFFERENCES (49 entries, 2026-11-25; the 12 weak-pin rows tightened by verify6: each pin now has a test that names the entry). `still_real`: the entry's file and qualname exist, it is not a duplicate,
 # and its pin test exists (tests/unit/test_path_census.py::test_real_differences_exist_are_not_duplicates_and_have_a_pin) -> real.
 # `pin_kind`: behaviour = the pin runs MLX on both paths; source-text = a CPU test compares kernel / plan source or class structure (shows the
 # paths differ, not that their arithmetic does); structure = neither. `names_entry`: the pin's text mentions the entry's own name; false rows are
@@ -12,8 +12,8 @@ mechanism = "2 gdn"
 owner = "PERF"
 pin = "tests/unit/test_gdn_prework_trees.py"
 pin_kind = "source-text"
-names_entry = false
-verdict = "weak-pin"
+names_entry = true
+verdict = "real"
 
 [[row]]
 key = "yunshu_engine/kernels/omlx_q4/gdn_prework.py::gdn_prework_fused"
@@ -21,8 +21,8 @@ mechanism = "2 gdn"
 owner = "PERF"
 pin = "tests/unit/test_gdn_prework_trees.py"
 pin_kind = "source-text"
-names_entry = false
-verdict = "weak-pin"
+names_entry = true
+verdict = "real"
 
 [[row]]
 key = "yunshu_engine/blocks/linear.py::row_exact"
@@ -57,8 +57,8 @@ mechanism = "3 moe"
 owner = "PERF"
 pin = "tests/unit/test_moe_expert_plans_differ.py"
 pin_kind = "behaviour"
-names_entry = false
-verdict = "weak-pin"
+names_entry = true
+verdict = "real"
 
 [[row]]
 key = "yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py::picks"
@@ -75,8 +75,8 @@ mechanism = "3 moe"
 owner = "PERF"
 pin = "tests/unit/test_moe_expert_plans_differ.py"
 pin_kind = "behaviour"
-names_entry = false
-verdict = "weak-pin"
+names_entry = true
+verdict = "real"
 
 [[row]]
 key = "yunshu_engine/arch/qwen4/kernels/tf_flash_next/experts.py::expert_down_y"
@@ -84,8 +84,8 @@ mechanism = "3 moe"
 owner = "PERF"
 pin = "tests/unit/test_moe_expert_plans_differ.py"
 pin_kind = "behaviour"
-names_entry = false
-verdict = "weak-pin"
+names_entry = true
+verdict = "real"
 
 [[row]]
 key = "yunshu_engine/arch/qwen4/kernels/qwen4_gdn.py::gated_delta"
@@ -120,8 +120,8 @@ mechanism = "1 attention"
 owner = "PERF"
 pin = "tests/unit/test_prologue_kernels_differ.py"
 pin_kind = "source-text"
-names_entry = false
-verdict = "weak-pin"
+names_entry = true
+verdict = "real"
 
 [[row]]
 key = "yunshu_engine/blocks/attn_chain.py::prepare_qkv"
@@ -129,8 +129,8 @@ mechanism = "1 attention"
 owner = "PERF"
 pin = "tests/unit/test_prologue_kernels_differ.py"
 pin_kind = "source-text"
-names_entry = false
-verdict = "weak-pin"
+names_entry = true
+verdict = "real"
 
 [[row]]
 key = "yunshu_engine/blocks/attn_chain.py::_prologue_kernel"
@@ -138,8 +138,8 @@ mechanism = "1 attention"
 owner = "PERF"
 pin = "tests/unit/test_prologue_kernels_differ.py"
 pin_kind = "source-text"
-names_entry = false
-verdict = "weak-pin"
+names_entry = true
+verdict = "real"
 
 [[row]]
 key = "yunshu_engine/arch/qwen4/kernels/qwen4_attn_prologue.py::qk_norm_rope"
@@ -147,8 +147,8 @@ mechanism = "1 attention"
 owner = "PERF"
 pin = "tests/unit/test_prologue_kernels_differ.py"
 pin_kind = "source-text"
-names_entry = false
-verdict = "weak-pin"
+names_entry = true
+verdict = "real"
 
 [[row]]
 key = "yunshu_engine/arch/qwen4/kernels/qwen4_attn_prologue.py::prepare_projected_qkv"
@@ -156,8 +156,8 @@ mechanism = "1 attention"
 owner = "PERF"
 pin = "tests/unit/test_prologue_kernels_differ.py"
 pin_kind = "source-text"
-names_entry = false
-verdict = "weak-pin"
+names_entry = true
+verdict = "real"
 
 [[row]]
 key = "yunshu_engine/arch/qwen4/kernels/qwen4_attn_prologue.py::_kernel"
@@ -219,8 +219,8 @@ mechanism = "1 attention"
 owner = "PERF"
 pin = "tests/unit/test_tree_attention_fused_parity.py"
 pin_kind = "behaviour"
-names_entry = false
-verdict = "weak-pin"
+names_entry = true
+verdict = "real"
 
 [[row]]
 key = "yunshu_engine/blocks/kv.py::slot_attention"
@@ -444,5 +444,5 @@ mechanism = "5 kv"
 owner = "MODM"
 pin = "tests/unit/test_int8_codec_edges.py"
 pin_kind = "behaviour"
-names_entry = false
-verdict = "weak-pin"
+names_entry = true
+verdict = "real"

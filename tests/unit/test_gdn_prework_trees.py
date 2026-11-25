@@ -64,3 +64,25 @@ def _kernel_source_expr(text: str) -> str:
 def test_the_fused_prework_launchers_dispatch_different_kernel_sources():
     assert "gdn_qk_eps.render" in _kernel_source_expr(A)
     assert _kernel_source_expr(B) == "_SOURCE"
+
+
+def _function_names_called(text: str, fn: str) -> set[str]:
+    import ast
+
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, ast.FunctionDef) and node.name == fn:
+            return {
+                c.func.id
+                for c in ast.walk(node)
+                if isinstance(c, ast.Call) and isinstance(c.func, ast.Name)
+            }
+    raise AssertionError(f"def {fn} not found")
+
+
+def test_gdn_prework_fused_is_one_launcher_per_tree_and_each_builds_its_own_kernel():
+    """MS-147 (REAL_DIFFERENCES gdn_prework_fused, omlx and omlx_q4): each tree defines its own ``gdn_prework_fused`` launcher and the
+    launcher reaches the tree's own ``_kernel`` (the kernel whose source expression the test above pins as different)."""
+    for text in (A, B):
+        assert text.count("def gdn_prework_fused(") == 1
+        assert "_kernel" in _function_names_called(text, "gdn_prework_fused")
+    assert _kernel_source_expr(A) != _kernel_source_expr(B)

@@ -65,6 +65,15 @@ def fingerprint(repo: Path | None = None, commit: str | None = None) -> dict[str
     return fp
 
 
+REFEQUIV_HOST_COLUMNS = (
+    ("host_base_us", "REAL"),
+    ("host_cand_us", "REAL"),
+    ("host_threshold_us", "REAL"),
+    ("host_verdict", "TEXT"),
+    ("host_reps", "INTEGER"),
+)
+
+
 def create(db) -> None:
     db.executescript(
         """
@@ -88,6 +97,12 @@ CREATE INDEX IF NOT EXISTS ab_metrics_by ON ab_metrics (metric, run_id);
 CREATE INDEX IF NOT EXISTS ab_runs_by ON ab_runs (model, started);
 """
     )
+    # MS-147: the host-time column of a refequiv (base / cand median us per round, the threshold the CI is judged by, its verdict and
+    # the paired reps); a store created before has the table without them
+    have = {r[1] for r in db.execute("PRAGMA table_info(refequivs)")}
+    for col, typ in REFEQUIV_HOST_COLUMNS:
+        if col not in have:
+            db.execute(f"ALTER TABLE refequivs ADD COLUMN {col} {typ}")
 
 
 def _j(v: Any) -> str | None:
@@ -197,11 +212,14 @@ def ingest_refequiv(db, run_id: str, r: dict, *, source: str = "live") -> None:
     diff = host.get("diff") or {}
     cc = r.get("call_counts") or {}
     db.execute(
-        "INSERT OR REPLACE INTO refequivs VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT OR REPLACE INTO refequivs (run_id, base, cand, model, mode, status, decode_equal, prefill_equal, calls_changed, host_diff_us, "
+        "host_lo, host_hi, serial, peak_gb, wall_s, source, detail, host_base_us, host_cand_us, host_threshold_us, host_verdict, host_reps) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (run_id, r.get("base_tree"), r.get("cand_tree"), r.get("model"), r.get("mode"), r.get("status"),
          int(bool((d.get("decode") or {}).get("equal"))), int(bool((d.get("prefill") or {}).get("equal"))), cc.get("n_changed"),
          diff.get("median"), diff.get("lo"), diff.get("hi"), int(bool(r.get("serial"))), _j(r.get("peak_gb")), r.get("wall_s"), source,
-         _j({"settings": r.get("settings"), "ctx": r.get("ctx")})),
+         _j({"settings": r.get("settings"), "ctx": r.get("ctx")}),
+         host.get("base_median"), host.get("cand_median"), host.get("threshold_us"), host.get("verdict"), host.get("reps")),
     )  # fmt: skip
 
 

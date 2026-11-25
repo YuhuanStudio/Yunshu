@@ -26,3 +26,18 @@ est_s = 20
 step = [
   {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 4, temperature = 0, enable_thinking = false}, expect = [{status = 200}, {log = true, matches = "Round driver layer: packed"}]},
 ]
+
+# MS-143: the Qwen3.5-MoE receipt. The real routed-expert checkpoint (qwen3.5-35b-a3b-4bit) loads on the packed round driver layer
+# (forward.supports accepts the sparse MoE block), not on the generic per-row layer: the engine's one log line per load decides.
+[cell.moe_layer_packed]
+covers = ["feature:batch_invariant_kernels@batch"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["qwen35_moe", "layer_packed"]
+tiers = ["release", "bringup"]
+cost = 2
+est_s = 120
+step = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 900, json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 4, temperature = 0, enable_thinking = false}, expect = [{status = 200}, {log = true, matches = "Round driver layer: packed"}]},
+]

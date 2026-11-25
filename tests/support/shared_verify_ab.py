@@ -311,8 +311,27 @@ def args(tmp_path, repo, **kw):
     return SimpleNamespace(**d)
 
 
+_COVERAGE_REPORT: list = []
+_MANIFEST: list = []
+_REAL_EVALUATE_REPO = abrun.cov.evaluate_repo
+
+
+def _repo_coverage_once(items):
+    """The coverage report of the repository as it is (specs, exclusions, baseline): the same for every run_ab of a process, and about
+    a second to compute (MS-157: it was a third of each ab test). ``items`` is the manifest the caller built."""
+    if not _COVERAGE_REPORT:
+        _COVERAGE_REPORT.append(_REAL_EVALUATE_REPO(items))
+    return _COVERAGE_REPORT[0]
+
+
 def run_ab(tmp_path, repo, monkeypatch, script, gq_kw=None, **kw):
     r = repo
+    from yunshu_verify import manifest
+
+    if not _MANIFEST:
+        _MANIFEST.append(manifest.build())
+    monkeypatch.setattr(manifest, "build", lambda: _MANIFEST[0])
+    monkeypatch.setattr(abrun.cov, "evaluate_repo", _repo_coverage_once)
     a = args(
         tmp_path, repo, base=str(r), **kw
     )  # both arms the same checkout: the fake decides what each arm "measured"

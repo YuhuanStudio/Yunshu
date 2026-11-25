@@ -52,7 +52,7 @@ class Qwen35Hooks(SpecInstall, LoadHooks):
         from yunshu_engine.kernels.tensorfold.lane_qmm import ready
 
         if not forward.supports(lm):
-            logger.info("Round driver: not a dense Qwen3.5-family model")
+            logger.info("Round driver: not a Qwen3.5-family model (dense or MoE)")
             return False
         quantized = any(
             isinstance(m, nn.QuantizedLinear) for _, m in lm.named_modules()

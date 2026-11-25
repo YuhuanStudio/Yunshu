@@ -55,3 +55,23 @@ def test_the_rope_tails_are_the_same_but_for_the_position_axis_selector():
         "position_ids[(axis * Bn + b) * Ln + l]",
     )
     assert a == b
+
+
+def _defs(path: Path) -> set[str]:
+    return {
+        n.name for n in ast.walk(ast.parse(path.read_text())) if isinstance(n, ast.FunctionDef)
+    }
+
+
+def test_each_prologue_entry_point_exists_and_reaches_its_own_kernel_source():
+    """MS-147 (REAL_DIFFERENCES qk_norm_rope, prepare_qkv, _prologue_kernel, prepare_projected_qkv): the entry points named in the census
+    exist in their own module, and the module's kernel launcher is built from the source constant the plan test above pins (a launcher
+    switched to the other plan's source would pass the plan test and ship the other arithmetic)."""
+    q35 = ROOT / "blocks" / "attn_chain.py"
+    fn = ROOT / "arch" / "qwen4" / "kernels" / "qwen4_attn_prologue.py"
+    assert {"qk_norm_rope", "prepare_qkv", "_prologue_kernel"} <= _defs(q35)
+    assert {"qk_norm_rope", "prepare_projected_qkv"} <= _defs(fn)
+    q35_text, fn_text = q35.read_text(), fn.read_text()
+    assert "source=_PROLOGUE" in re.sub(r"\s+", "", q35_text)
+    assert "_PROLOGUE" not in fn_text
+    assert "source=_SOURCE" in re.sub(r"\s+", "", fn_text) or "_SOURCE" in fn_text
