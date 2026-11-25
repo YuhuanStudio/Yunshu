@@ -68,6 +68,7 @@ from ..wire.request import (
     to_engine_kwargs,
 )
 from ..wire.rounds import Round, RoundMeta
+from ..wire.sse_frames import SSEFramer
 from ..x_yunshu import apply_keep_alive
 from ._api_common import record_metrics as _record_metrics
 
@@ -744,33 +745,23 @@ def _tee_store(resp, req: ChatCompletionRequest):
 
             chunks: list[dict] = []
             clean = False
-            buf = ""
+            framer = SSEFramer()
             async for piece in inner:
                 yield piece
-                text = (
-                    piece.decode("utf-8", "replace")
-                    if isinstance(piece, bytes)
-                    else str(piece)
-                )
-                buf += text
-                while "\n\n" in buf:
-                    ev, buf = buf.split("\n\n", 1)
-                    for line in ev.splitlines():
-                        if not line.startswith("data:"):
+                for frame in framer.feed(piece):
+                    data = frame.data.strip()
+                    if data == "[DONE]":
+                        clean = True
+                    elif data:
+                        try:
+                            obj = json.loads(data)
+                        except ValueError:
                             continue
-                        data = line[5:].strip()
-                        if data == "[DONE]":
-                            clean = True
-                        elif data:
-                            try:
-                                obj = json.loads(data)
-                            except ValueError:
-                                continue
-                            if (
-                                isinstance(obj, dict)
-                                and obj.get("object") == "chat.completion.chunk"
-                            ):
-                                chunks.append(obj)
+                        if (
+                            isinstance(obj, dict)
+                            and obj.get("object") == "chat.completion.chunk"
+                        ):
+                            chunks.append(obj)
             if clean:
                 _store_completion(completion_from_chunks(chunks), req)
 

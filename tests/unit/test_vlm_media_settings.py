@@ -12,8 +12,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
-from yunshu_engine import engine as engine_mod  # noqa: E402
-from yunshu_engine import settings
+from yunshu_engine import (
+    engine_media,  # noqa: E402
+    settings,
+)
 from yunshu_engine.engine import Engine  # noqa: E402
 
 
@@ -26,7 +28,7 @@ def engine(monkeypatch):
     async def resolve(url):
         return None
 
-    monkeypatch.setattr(engine_mod, "_resolve_media_target", resolve)
+    monkeypatch.setattr(engine_media, "_resolve_media_target", resolve)
     yield e
     settings.clear_overrides()
 
@@ -43,7 +45,7 @@ def run(engine, monkeypatch, errors):
             raise err
         Path(dest).write_bytes(b"png")
 
-    monkeypatch.setattr(engine_mod.netguard, "download_to_file", download)
+    monkeypatch.setattr(engine_media.netguard, "download_to_file", download)
     out = None
     try:
         out = asyncio.run(engine._download_image("https://example.org/a.png"))

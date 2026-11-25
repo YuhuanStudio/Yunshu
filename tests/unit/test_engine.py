@@ -15,9 +15,9 @@ pytest.importorskip("mlx_vlm")
 
 from yunshu_engine.engine import (
     Engine,
-    _resolve_media_target,
     _VLMTextPromptCache,
 )
+from yunshu_engine.engine_media import _resolve_media_target
 
 
 class TestEngineInit:

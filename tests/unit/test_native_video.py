@@ -74,7 +74,7 @@ def test_resolve_videos_native_decodes_and_fallback_extends_images(monkeypatch):
 
     monkeypatch.setattr(Engine, "_video_file_paths", paths)
     monkeypatch.setattr(
-        "yunshu_engine.engine.load_video_file",
+        "yunshu_engine.engine_media.load_video_file",
         lambda proc, p: calls.append(p) or video_input.LoadedVideo(p, None),
     )
     images: list[str] = []

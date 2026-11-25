@@ -18,7 +18,7 @@ import asyncio
 
 import pytest
 
-from yunshu_engine import engine
+from yunshu_engine import engine, engine_media
 
 
 def _bare_engine():
@@ -75,8 +75,8 @@ def test_oversized_remote_image_is_rejected_without_a_second_download(
     async def resolve(url):
         return None
 
-    monkeypatch.setattr(engine.netguard, "download_to_file", download_to_file)
-    monkeypatch.setattr(engine, "_resolve_media_target", resolve)
+    monkeypatch.setattr(engine_media.netguard, "download_to_file", download_to_file)
+    monkeypatch.setattr(engine_media, "_resolve_media_target", resolve)
     monkeypatch.setenv("YUNSHU_MEDIA_INSECURE_SSL", "true" if insecure_ssl else "false")
     monkeypatch.setenv("YUNSHU_MEDIA_MAX_IMAGE_BYTES", "10")
     eng = _bare_engine()

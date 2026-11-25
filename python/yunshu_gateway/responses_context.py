@@ -30,6 +30,7 @@ from yunshu_engine import settings
 
 from .conversations_store import ConversationError, get_store, normalize_item
 from .reasoning_token import seal_compaction, unseal_compaction
+from .wire.sse_frames import SSEFramer
 
 if TYPE_CHECKING:
     from .registry import EngineRegistry
@@ -606,38 +607,39 @@ async def _stream(
     own_items: list[dict],
     compaction: dict | None,
 ) -> AsyncIterator[bytes]:
-    buf = b""
+    framer = SSEFramer()
     async for chunk in src:
-        buf += chunk.encode() if isinstance(chunk, str) else chunk
-        while b"\n\n" in buf:
-            block, buf = buf.split(b"\n\n", 1)
-            yield _patch_event(block, conv_id, own_items, compaction) + b"\n\n"
-    if buf:
-        yield _patch_event(buf, conv_id, own_items, compaction)
+        for frame in framer.feed(chunk):
+            yield _patch_event(frame.raw[:-2], conv_id, own_items, compaction) + b"\n\n"
+    tail = framer.finish()
+    if tail is not None:
+        yield _patch_event(tail.raw, conv_id, own_items, compaction)
 
 
 def _patch_event(
     block: bytes, conv_id: str | None, own_items: list[dict], compaction: dict | None
 ) -> bytes:
-    lines = block.decode("utf-8", errors="replace").split("\n")
-    for i, ln in enumerate(lines):
-        if not ln.startswith("data:"):
-            continue
-        try:
-            data = json.loads(ln[5:].strip())
-        except ValueError:
-            continue
-        resp = data.get("response") if isinstance(data, dict) else None
-        if not isinstance(resp, dict) or resp.get("object") != "response":
-            continue
-        terminal = _terminal(str(data.get("type")))
-        _finish(resp, conv_id, own_items, compaction if terminal else None)
-        if terminal:
-            if conv_id:
-                _append(conv_id, own_items, resp)
-            _restore_store(resp, conv_id, compaction)
-        lines[i] = "data: " + json.dumps(data)
-    return "\n".join(lines).encode("utf-8")
+    frames = SSEFramer().feed(block + b"\n\n")
+    if len(frames) != 1 or not frames[0].data:
+        return block
+    frame = frames[0]
+    try:
+        data = frame.json()
+    except ValueError:
+        return block
+    resp = data.get("response") if isinstance(data, dict) else None
+    if not isinstance(resp, dict) or resp.get("object") != "response":
+        return block
+    terminal = _terminal(str(data.get("type")))
+    _finish(resp, conv_id, own_items, compaction if terminal else None)
+    if terminal:
+        if conv_id:
+            _append(conv_id, own_items, resp)
+        _restore_store(resp, conv_id, compaction)
+    head = "".join(f": {c}\n" for c in frame.comments)
+    if frame.event is not None:
+        head += f"event: {frame.event}\n"
+    return (head + "data: " + json.dumps(data)).encode("utf-8")
 
 
 def _gate_conversation(request: Request, conv_id: str) -> None:

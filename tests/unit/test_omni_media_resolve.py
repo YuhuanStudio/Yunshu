@@ -73,3 +73,24 @@ def test_size_cap_raises_413(monkeypatch):
     with pytest.raises(HTTPException) as e:
         _run(_resolve_media(uri, "image", tmp))
     assert e.value.status_code == 413
+
+
+def test_http_media_goes_through_the_network_policy(monkeypatch):
+    """A004: the omni route's URL media is fetched by netguard (pinned, private ranges refused),
+    never by a bare urllib call that follows redirects anywhere."""
+    import asyncio
+
+    import pytest
+    from fastapi import HTTPException
+
+    from yunshu_gateway.routers import omni
+
+    tmp: list[str] = []
+    with pytest.raises(HTTPException) as e:
+        asyncio.run(omni._resolve_media("http://127.0.0.1:9/x.png", "image", tmp))
+    assert e.value.status_code == 400 and "SSRF blocked" in e.value.detail
+    import os
+
+    for p in tmp:
+        os.unlink(p)
+    assert not hasattr(omni, "urllib")

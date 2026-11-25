@@ -40,6 +40,7 @@ from ..wire.parsers.completions import parse as _parse_completions
 from ..wire.pipeline import OutputEvents
 from ..wire.request import to_engine_kwargs
 from ..wire.rounds import Round, RoundMeta
+from ..wire.sse_frames import SSEFramer
 from ._api_common import record_metrics as _record_metrics
 from .chat import _apply_lora_adapter, _parse_response_format, _release_lora_adapter
 
@@ -704,16 +705,7 @@ async def _stream_completion(
     # SSE line-buffer: accumulate partial data and only yield complete
     # \n\n-terminated SSE events.  Prevents clients from receiving partial
     # SSE lines when TCP chunk boundaries split an event mid-way.
-    _sse_buffer = ""
-
-    def _drain_sse_buffer():
-        """Return list of complete SSE events from the buffer, keeping any trailing partial line."""
-        nonlocal _sse_buffer
-        chunks = []
-        while "\n\n" in _sse_buffer:
-            event, _sse_buffer = _sse_buffer.split("\n\n", 1)
-            chunks.append((event + "\n\n").encode("utf-8"))
-        return chunks
+    _framer = SSEFramer()
 
     try:
         async for event in with_sse_keepalive(
@@ -721,26 +713,19 @@ async def _stream_completion(
             http_request=request,
             cancel_event=_comp_cancel_evt,
         ):
-            _sse_buffer += event
-            for chunk in _drain_sse_buffer():
-                yield chunk
-        # Flush any remaining complete event in buffer
-        for chunk in _drain_sse_buffer():
-            yield chunk
-        # If buffer still has residual content without \n\n terminator,
-        # append terminator and flush
-        if _sse_buffer.strip():
-            _sse_buffer += "\n\n"
-            for chunk in _drain_sse_buffer():
-                yield chunk
+            for frame in _framer.feed(event):
+                yield frame.raw
+        # residual content without a \n\n terminator: terminate it and flush
+        tail = _framer.finish()
+        if tail is not None:
+            yield tail.raw + b"\n\n"
     except MemoryError as mem_exc:
         if _comp_cancel_evt is not None:
             _comp_cancel_evt.set()
         # Flush any buffered partial data before error
-        if _sse_buffer.strip():
-            _sse_buffer += "\n\n"
-            for chunk in _drain_sse_buffer():
-                yield chunk
+        tail = _framer.finish()
+        if tail is not None:
+            yield tail.raw + b"\n\n"
         yield openai_error_sse(mem_exc)
         if not _done_emitted:
             yield format_openai_done().encode()
@@ -748,10 +733,9 @@ async def _stream_completion(
         if _comp_cancel_evt is not None:
             _comp_cancel_evt.set()
         # Flush any buffered partial data before error
-        if _sse_buffer.strip():
-            _sse_buffer += "\n\n"
-            for chunk in _drain_sse_buffer():
-                yield chunk
+        tail = _framer.finish()
+        if tail is not None:
+            yield tail.raw + b"\n\n"
         logger.error(f"Completions streaming error: {e}", exc_info=True)
         yield openai_error_sse(e)
         if not _done_emitted:

@@ -22,7 +22,8 @@ from yunshu_engine import settings
 from yunshu_gateway import stored_responses
 from yunshu_gateway.routers import stream_ws
 from yunshu_gateway.streaming import ClosingStreamingResponse as StreamingResponse
-from yunshu_gateway.ws_transport import SSEParser, is_delta
+from yunshu_gateway.wire.sse_frames import SSEFramer
+from yunshu_gateway.ws_transport import is_delta
 
 STATE = {"cancelled": 0, "seen_ids": [], "seen_auth": []}
 
@@ -122,10 +123,11 @@ def req(rid, **body):
 
 
 def test_sse_parser_and_delta():
-    p = SSEParser()
-    assert p.feed(b": hb\n\ndata: {") == []
+    p = SSEFramer()
+    first = p.feed(b": hb\n\ndata: {")
+    assert [(f.comments, f.data) for f in first] == [(["hb"], "")]
     frames = p.feed(b'"a": 1}\n\nevent: x\ndata: [DONE]\n\n')
-    assert frames == [(None, '{"a": 1}'), ("x", "[DONE]")]
+    assert [(f.event, f.data) for f in frames] == [(None, '{"a": 1}'), ("x", "[DONE]")]
     assert is_delta("chat.completions", {"choices": [{"delta": {"content": "a"}}]})
     assert not is_delta("chat.completions", {"choices": [{"delta": {}}]})
     assert is_delta("messages", {"type": "content_block_delta"})

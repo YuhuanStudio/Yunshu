@@ -16,7 +16,6 @@ With no speakable model available the endpoint returns 503 (no placeholder audio
 
 from __future__ import annotations
 
-import asyncio
 import base64
 import binascii
 import json
@@ -24,7 +23,6 @@ import logging
 import os
 import tempfile
 import threading
-import urllib.request
 from contextlib import suppress
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
@@ -89,15 +87,29 @@ def _write_temp_media(raw: bytes, ext: str, tmp: list[str]) -> str:
     return path
 
 
-def _download_media(url: str) -> tuple[bytes, str]:
-    """Fetch http(s) media (size-capped). Returns (bytes, content-type)."""
-    req = urllib.request.Request(url, headers={"User-Agent": "Yunshu/omni"})
-    with urllib.request.urlopen(req, timeout=20) as resp:  # noqa: S310 — scheme checked
-        mime = (resp.headers.get_content_type() or "").lower()
-        raw = resp.read(_MEDIA_MAX_BYTES + 1)
-    if len(raw) > _MEDIA_MAX_BYTES:
-        raise HTTPException(status_code=413, detail="remote media exceeds 64 MiB limit")
-    return raw, mime
+async def _download_media(url: str, kind: str, tmp: list[str]) -> str:
+    """Fetch http(s) media into a temp file through the network policy (every hop resolved,
+    checked against private ranges and pinned, redirects re-checked, one deadline, byte cap)."""
+    from yunshu_engine import netguard
+
+    suffix = os.path.splitext(urlparse(url).path)[1].lower()
+    ext = suffix if suffix in _MEDIA_EXT.values() else _media_ext("", kind)
+    fd, path = tempfile.mkstemp(suffix=ext, prefix="yunshu_omni_")
+    os.close(fd)
+    tmp.append(path)
+    try:
+        await netguard.download_to_file(
+            url,
+            path,
+            max_bytes=_MEDIA_MAX_BYTES,
+            timeout=20,
+            allow_private=False,
+            headers={"User-Agent": "Yunshu/omni"},
+        )
+    except ValueError as e:
+        status = 413 if "size limit" in str(e) else 400
+        raise HTTPException(status_code=status, detail=f"cannot fetch {kind}: {e}") from e
+    return path
 
 
 async def _resolve_media(value: str | None, kind: str, tmp: list[str]) -> str | None:
@@ -125,8 +137,7 @@ async def _resolve_media(value: str | None, kind: str, tmp: list[str]) -> str | 
             ) from e
         return _write_temp_media(raw, _media_ext(header.split(";")[0], kind), tmp)
     if urlparse(v).scheme in ("http", "https"):
-        raw, mime = await asyncio.to_thread(_download_media, v)
-        return _write_temp_media(raw, _media_ext(mime, kind), tmp)
+        return await _download_media(v, kind, tmp)
     # Plain base64 (no data: prefix) is ambiguous vs a path — require the data: URI
     # form for inline media. Otherwise it is a local file: the same rule as every other media field
     # (only under YUNSHU_MEDIA_DIR unless YUNSHU_ALLOW_LOCAL_FILES), so an open server cannot be made to read

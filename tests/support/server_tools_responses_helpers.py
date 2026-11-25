@@ -236,7 +236,7 @@ def parse_sse(raw: str) -> list[tuple[str, dict]]:
 
 def scripted_responses_round(inner):
     """``responses_loop.engine_round`` driven by a scripted Responses handler that answers with SSE bytes."""
-    from yunshu_gateway.server_tools.responses_loop import _parse_sse
+    from yunshu_gateway.wire.sse_frames import iter_json_events
     from yunshu_gateway.server_tools.round_stream import RoundStream
 
     async def engine_round(req, request):
@@ -245,7 +245,7 @@ def scripted_responses_round(inner):
             return RoundStream(response=resp)
 
         async def events():
-            async for name, ev in _parse_sse(resp.body_iterator):
+            async for name, ev in iter_json_events(resp.body_iterator, dicts_only=True):
                 yield ev if name != "__comment__" else ev + "\n\n"
 
         return RoundStream(events())

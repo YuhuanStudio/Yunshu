@@ -668,7 +668,7 @@ def stream_custom_input(response, req, request, declaration):
     Tool execution sees item.done only after the engine's terminal status is known,
     so a token-limited patch cannot be mistaken for a completed tool input.
     """
-    from .server_tools.responses_loop import _parse_sse
+    from .wire.sse_frames import iter_json_events
 
     call = {
         "type": "custom_tool_call",
@@ -694,7 +694,9 @@ def stream_custom_input(response, req, request, declaration):
 
         latest_response = {}
         try:
-            async for kind, data in _parse_sse(response.body_iterator):
+            async for kind, data in iter_json_events(
+                response.body_iterator, dicts_only=True
+            ):
                 if kind == "__comment__":
                     yield data + "\n\n"
                     continue
@@ -784,7 +786,7 @@ def stream_custom_input(response, req, request, declaration):
 
 def stream_client_calls(response, req, request, defs, formats, raw_input):
     """Keep ordinary text streaming; adapt client calls without leaking their JSON envelopes."""
-    from .server_tools.responses_loop import _parse_sse
+    from .wire.sse_frames import iter_json_events
 
     async def generate():
         from .routers.responses import _config_echo
@@ -857,7 +859,9 @@ def stream_client_calls(response, req, request, defs, formats, raw_input):
 
         latest_response = {}
         try:
-            async for kind, data in _parse_sse(response.body_iterator):
+            async for kind, data in iter_json_events(
+                response.body_iterator, dicts_only=True
+            ):
                 if kind == "__comment__":
                     yield data + "\n\n"
                     continue
@@ -959,8 +963,8 @@ def stream_client_calls(response, req, request, defs, formats, raw_input):
                                         request,
                                         declaration,
                                     )
-                                    async for raw_kind, ev in _parse_sse(
-                                        translated.body_iterator
+                                    async for raw_kind, ev in iter_json_events(
+                                        translated.body_iterator, dicts_only=True
                                     ):
                                         if raw_kind == "__comment__":
                                             yield ev + "\n\n"

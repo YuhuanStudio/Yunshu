@@ -501,7 +501,7 @@ def test_computer_schema_includes_display_and_does_not_mutate_shared_schema():
 
 
 def test_video_https_uses_guarded_download(monkeypatch, tmp_path):
-    from yunshu_engine import engine as engine_mod
+    from yunshu_engine import engine_media
     from yunshu_engine.engine import Engine
 
     engine = Engine.__new__(Engine)
@@ -521,8 +521,8 @@ def test_video_https_uses_guarded_download(monkeypatch, tmp_path):
         assert path == paths[0]
         return ["frame.png"]
 
-    monkeypatch.setattr(engine_mod, "_resolve_media_target", resolve)
-    monkeypatch.setattr(engine_mod.netguard, "download_to_file", download)
+    monkeypatch.setattr(engine_media, "_resolve_media_target", resolve)
+    monkeypatch.setattr(engine_media.netguard, "download_to_file", download)
     monkeypatch.setattr(engine, "_extract_frames_from_file", frames)
     try:
         result = asyncio.run(

@@ -26,7 +26,6 @@ import logging
 import re
 import time
 import uuid
-from collections.abc import AsyncIterator
 from typing import Any, cast
 
 from fastapi import HTTPException
@@ -716,35 +715,6 @@ def _setup_code(req, request, s: _Setup, specs: list[dict]) -> JSONResponse | No
 
     rt.container_factory = make
     return None
-
-
-# ── SSE plumbing ──────────────────────────────────────────────────────────────
-async def _parse_sse(body) -> AsyncIterator[tuple[str, Any]]:
-    buf = ""
-    async for chunk in body:
-        buf += (
-            chunk.decode("utf-8", "replace")
-            if isinstance(chunk, bytes | bytearray)
-            else chunk
-        )
-        buf = buf.replace("\r\n", "\n")
-        while "\n\n" in buf:
-            block, buf = buf.split("\n\n", 1)
-            name, data = None, []
-            for ln in block.split("\n"):
-                if ln.startswith("event:"):
-                    name = ln[6:].strip()
-                elif ln.startswith("data:"):
-                    data.append(ln[5:].strip())
-            if not data:
-                yield "__comment__", block
-                continue
-            try:
-                obj = json.loads("\n".join(data))
-            except ValueError:
-                continue
-            if isinstance(obj, dict):
-                yield name or obj.get("type", ""), obj
 
 
 def all_annotations(

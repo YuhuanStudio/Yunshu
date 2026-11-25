@@ -409,7 +409,7 @@ async def replay(body):
 
 async def stream_citations(response, documents):
     """Strip split source markers while forwarding text before generation ends."""
-    from .server_tools.responses_loop import _parse_sse
+    from .wire.sse_frames import iter_json_events
 
     buffers, has_text = {}, set()
 
@@ -469,7 +469,9 @@ async def stream_citations(response, documents):
         ]
 
     try:
-        async for kind, data in _parse_sse(response.body_iterator):
+        async for kind, data in iter_json_events(
+            response.body_iterator, dicts_only=True
+        ):
             if kind == "__comment__":
                 yield data + "\n\n"
                 continue

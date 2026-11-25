@@ -12,6 +12,7 @@ import hashlib
 import json
 from collections import OrderedDict
 
+from ..wire.sse_frames import SSEFramer
 from .body import BODY_KEY, ClientDisconnected, read_body, replay_receive
 
 # A chat body can only carry tool history if one of these literal keys/values is present
@@ -259,9 +260,9 @@ class ToolReasoningMiddleware:
                     self.cache.remember(body, m, r, caller)
                 return
             events = [
-                json.loads(line[6:])
-                for line in text.splitlines()
-                if line.startswith("data: ") and line[6:] != "[DONE]"
+                json.loads(frame.data)
+                for frame in SSEFramer().feed(text.rstrip("\n") + "\n\n")
+                if frame.data and frame.data != "[DONE]"
             ]
             if "choices" in (events[0] if events else {}):
                 choices = {}

@@ -73,6 +73,7 @@ from ..wire.parsers.tool_schema import conflict_message, tools_conflict_with_sch
 from ..wire.pipeline import OutputEvents
 from ..wire.request import RequestError, to_engine_kwargs
 from ..wire.rounds import Round, RoundMeta
+from ..wire.sse_frames import SSEFramer
 from ..x_yunshu import stamp_event
 from ._api_common import record_metrics as _record_metrics
 from .chat import _apply_lora_adapter, _release_lora_adapter
@@ -624,7 +625,7 @@ def _report_context_management(
         inner = result.body_iterator
 
         async def tagged():
-            pending = b""
+            framer = SSEFramer()
 
             def frame(name, data):
                 return (
@@ -632,19 +633,13 @@ def _report_context_management(
                 ).encode()
 
             async for chunk in inner:
-                pending += chunk.encode() if isinstance(chunk, str) else bytes(chunk)
-                while b"\n\n" in pending:
-                    raw, pending = pending.split(b"\n\n", 1)
-                    data = [
-                        ln[5:].strip()
-                        for ln in raw.splitlines()
-                        if ln.startswith(b"data:")
-                    ]
+                for fr in framer.feed(chunk):
                     try:
-                        ev = json.loads(b"\n".join(data))
+                        ev = json.loads(fr.data)
                     except ValueError:
-                        yield raw + b"\n\n"
+                        yield fr.raw
                         continue
+                    raw = fr.raw[:-2]
                     kind = ev.get("type") if isinstance(ev, dict) else None
                     if block is not None and isinstance(ev.get("index"), int):
                         ev["index"] += 1  # the compaction block took index 0
@@ -691,8 +686,9 @@ def _report_context_management(
                             "content_block_stop",
                             {"type": "content_block_stop", "index": 0},
                         )
-            if pending:
-                yield pending
+            tail = framer.finish()
+            if tail is not None:
+                yield tail.raw
 
         result.body_iterator = tagged()
     elif isinstance(result, JSONResponse) and result.status_code == 200:
@@ -820,7 +816,7 @@ async def _thinking_events(body, req: AnthropicMessagesRequest):
     clients can replay it without losing reasoning continuity. This is not a
     cryptographic Claude signature. Visible reasoning retains an empty signature.
     """
-    pending = b""
+    framer = SSEFramer()
     thinking: dict[int, dict] = {}
     hide = _hide_thinking(req)
 
@@ -828,19 +824,15 @@ async def _thinking_events(body, req: AnthropicMessagesRequest):
         return f"event: {event['type']}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n".encode()
 
     async for chunk in body:
-        pending += chunk.encode() if isinstance(chunk, str) else bytes(chunk)
-        while b"\n\n" in pending:
-            raw, pending = pending.split(b"\n\n", 1)
+        for fr in framer.feed(chunk):
+            raw = fr.raw[:-2]
             # No thinking block open and no thinking block can start in this frame: pass it
             # through without parsing (same bytes the parse path would yield).
             if not thinking and b'"thinking"' not in raw and b"\\u" not in raw:
                 yield raw + b"\n\n"
                 continue
-            payload = [
-                ln[5:].strip() for ln in raw.splitlines() if ln.startswith(b"data:")
-            ]
             try:
-                event = json.loads(b"\n".join(payload))
+                event = json.loads(fr.data)
             except (ValueError, UnicodeDecodeError):
                 yield raw + b"\n\n"
                 continue
@@ -912,8 +904,9 @@ async def _thinking_events(body, req: AnthropicMessagesRequest):
                         )
                     del thinking[index]
             yield raw + b"\n\n"
-    if pending:
-        yield pending
+    tail = framer.finish()
+    if tail is not None:
+        yield tail.raw
 
 
 async def _unlink_after(body, paths: list[str]):

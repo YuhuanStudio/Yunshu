@@ -29,6 +29,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 
 from yunshu_engine import settings
 
+from .wire.sse_frames import SSEFramer
 from .x_yunshu import sanitize_request_id
 
 logger = logging.getLogger(__name__)
@@ -168,41 +169,6 @@ class AsgiCall:
                 self._task.cancel()
                 with contextlib.suppress(BaseException):
                     await self._task
-
-
-COMMENT = "\x00comment"
-
-
-class SSEParser:
-    """Incremental text/event-stream parser -> (event, data-string) frames."""
-
-    def __init__(self) -> None:
-        self._buf = ""
-
-    def feed(self, chunk: bytes) -> list[tuple[str | None, str]]:
-        self._buf += chunk.decode("utf-8", errors="replace").replace("\r\n", "\n")
-        frames: list[tuple[str | None, str]] = []
-        while "\n\n" in self._buf:
-            raw, self._buf = self._buf.split("\n\n", 1)
-            event = None
-            data: list[str] = []
-            for line in raw.split("\n"):
-                if line.startswith(":"):
-                    text = line[1:].strip()
-                    if text.startswith("yunshu-"):
-                        frames.append((COMMENT, text))
-                    continue
-                if not line:
-                    continue
-                name, _, value = line.partition(":")
-                value = value[1:] if value.startswith(" ") else value
-                if name == "event":
-                    event = value
-                elif name == "data":
-                    data.append(value)
-            if data:
-                frames.append((event, "\n".join(data)))
-        return frames
 
 
 def is_delta(api: str, data: dict) -> bool:
@@ -597,12 +563,15 @@ class Connection:
                     await self.emit(self._wrap(job, None, payload))
             else:
                 job.request_id = job.call.headers.get("x-request-id")
-                parser = SSEParser()
+                framer = SSEFramer()
                 async for chunk in job.call.chunks():
-                    for event, data in parser.feed(chunk):
-                        if event == COMMENT:
-                            await self._x_yunshu(job, data)
+                    for frame in framer.feed(chunk):
+                        for text in frame.comments:
+                            if text.startswith("yunshu-"):
+                                await self._x_yunshu(job, text)
+                        if not frame.data:
                             continue
+                        event, data = frame.event, frame.data
                         if data.strip() == "[DONE]":
                             continue
                         try:

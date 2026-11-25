@@ -229,6 +229,7 @@ patch release collects them.
 - `/metrics` stores each cumulative series once (all 71 metric families and their names are unchanged); the three per-route request recorders are one.
 ### Fixed
 - Ollama `/api/embed` and `/api/embeddings` (and `/v1/embeddings`, `/v1/pooling`, `/v1/score`, `/v1/rerank` and `/v1/classify`) end with a 499 when the client hangs up, and a call still queued behind other GPU work is cancelled instead of run for nobody (audio and image routes already stopped their engine work; now pinned by tests).
+- The omni route's http(s) image / audio / video URLs are fetched through the network policy (every hop resolved, checked against private ranges and pinned, redirects re-checked, byte cap) instead of a bare `urllib` call that followed redirects anywhere; a refused or failed fetch answers 400 (413 over the size cap). A max_tokens-cut structured-output reply and a grammar that cannot be built are pinned by tests (length / incomplete / max_tokens; ValueError, never an unconstrained run).
 
 - Two concurrent requests that carry the same `X-Request-Id` (a retry while the first still runs) each keep their own live record: the second no longer replaces the first in the request list, so the active count, queue depth and admission see both.
 - A server-side tool call (web search / fetch, MCP connector, code, shell) is bounded by `YUNSHU_SERVER_TOOL_DEADLINE` (300 s): a call that never answers ends with a typed `unavailable` / `execution_time_exceeded` error the model reads instead of hanging the request.

@@ -34,6 +34,7 @@ from yunshu_engine import settings
 from yunshu_engine.mcp_connection import McpError
 
 from ..auth_guard import is_admin as _is_admin
+from ..wire.sse_frames import iter_json_events
 from ..x_yunshu import stamp_event
 from .round_stream import RoundStream
 from .runtime import (
@@ -729,33 +730,6 @@ def normalize_history(
 def _sse(name: str, data: dict) -> bytes:
     stamp_event(data)
     return f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n".encode()
-
-
-async def _parse_sse(body) -> AsyncIterator[tuple[str, Any]]:
-    buf = ""
-    async for chunk in body:
-        buf += (
-            chunk.decode("utf-8", "replace")
-            if isinstance(chunk, bytes | bytearray)
-            else chunk
-        )
-        buf = buf.replace("\r\n", "\n")
-        while "\n\n" in buf:
-            block, buf = buf.split("\n\n", 1)
-            name, data = None, []
-            for ln in block.split("\n"):
-                if ln.startswith("event:"):
-                    name = ln[6:].strip()
-                elif ln.startswith("data:"):
-                    data.append(ln[5:].strip())
-            if not data:
-                yield "__comment__", block
-                continue
-            try:
-                obj = json.loads("\n".join(data))
-            except ValueError:
-                continue
-            yield name or obj.get("type", ""), obj
 
 
 def _new_id(prefix: str) -> str:
@@ -1527,7 +1501,7 @@ async def assemble_message(events: AsyncIterator[bytes]) -> dict:
     buf = b""
     async for chunk in events:
         buf += chunk
-    async for name, ev in _parse_sse(_aiter([buf])):
+    async for name, ev in iter_json_events(_aiter([buf])):
         if name == "__comment__":
             continue
         t = ev.get("type")

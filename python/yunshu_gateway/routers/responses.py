@@ -43,6 +43,7 @@ from ..wire.parsers.tool_schema import conflict_message, tools_conflict_with_sch
 from ..wire.pipeline import OutputEvents
 from ..wire.request import sampler_extras, to_engine_kwargs
 from ..wire.rounds import Round, RoundMeta
+from ..wire.sse_frames import SSEFramer
 
 logger = logging.getLogger(__name__)
 
@@ -576,7 +577,7 @@ class _BgStream:
         self.dropped_max_seq: int | None = None  # highest sequence number among them
         self.done = False
         self._cond: asyncio.Condition | None = None
-        self._pending = b""
+        self._framer = SSEFramer()
 
     def _c(self) -> asyncio.Condition:
         if self._cond is None:
@@ -584,17 +585,14 @@ class _BgStream:
         return self._cond
 
     async def push(self, chunk) -> None:
-        self._pending += chunk.encode() if isinstance(chunk, str) else bytes(chunk)
         new: list[tuple[int | None, bytes]] = []
-        while b"\n\n" in self._pending:
-            raw, self._pending = self._pending.split(b"\n\n", 1)
+        for frame in self._framer.feed(chunk):
             seq = None
-            for ln in raw.splitlines():
-                if ln.startswith(b"data:") and ln[5:].strip() != b"[DONE]":
-                    with contextlib.suppress(ValueError):
-                        v = json.loads(ln[5:]).get("sequence_number")
-                        seq = v if isinstance(v, int) else None
-            new.append((seq, raw + b"\n\n"))
+            if frame.data and frame.data.strip() != "[DONE]":
+                with contextlib.suppress(ValueError, AttributeError):
+                    v = frame.json().get("sequence_number")
+                    seq = v if isinstance(v, int) else None
+            new.append((seq, frame.raw))
         if new:
             cap = settings.get_int("YUNSHU_BG_STREAM_MAX_FRAMES") or 4096
             async with self._c():
@@ -614,9 +612,9 @@ class _BgStream:
 
     async def finish(self) -> None:
         async with self._c():
-            if self._pending.strip():
-                self.frames.append((None, self._pending))
-                self._pending = b""
+            tail = self._framer.finish()
+            if tail is not None:
+                self.frames.append((None, tail.raw))
             self.done = True
             self._c().notify_all()
 
