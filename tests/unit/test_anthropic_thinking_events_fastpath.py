@@ -5,6 +5,7 @@ import json
 from types import SimpleNamespace
 
 from yunshu_gateway.routers import anthropic as anthropic_router
+from yunshu_gateway.wire import anthropic_dialect
 
 
 def _frame(event_type, data):
@@ -72,7 +73,7 @@ async def _collect(frames, display, split=False):
     return b"".join(
         [
             c
-            async for c in anthropic_router._thinking_events(
+            async for c in anthropic_dialect.thinking_events(
                 _chunks(frames, split), req
             )
         ]

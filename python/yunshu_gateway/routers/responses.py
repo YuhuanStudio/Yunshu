@@ -15,7 +15,6 @@ Supports:
 """
 import json
 import logging
-import time
 import uuid
 from collections import OrderedDict
 from dataclasses import dataclass
@@ -25,14 +24,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from yunshu_engine import settings
-from yunshu_engine.output_limits import (
-    SOURCE_REQUEST,
-    default_source,
-)
 
-from ..error_envelope import EngineStreamError
-from ..memory_refusal import openai_prompt_too_long
-from ..usage_shapes import responses_usage
 from ..wire.errors import openai_error, public_failure
 from ..wire.parsers.responses import (
     ResponseInputText,
@@ -40,10 +32,11 @@ from ..wire.parsers.responses import (
 )
 from ..wire.parsers.responses import parse as _parse_responses
 from ..wire.parsers.tool_schema import conflict_message, tools_conflict_with_schema
+from ..wire import responses_dialect as rd
+from ..wire.responses_bg import BgStream, DetachedRequest, account_background_usage
 from ..wire.pipeline import OutputEvents
-from ..wire.request import sampler_extras, to_engine_kwargs
+from ..wire.request import to_engine_kwargs
 from ..wire.rounds import Round, RoundMeta
-from ..wire.sse_frames import SSEFramer
 
 logger = logging.getLogger(__name__)
 
@@ -54,125 +47,11 @@ logger = logging.getLogger(__name__)
 # In-memory, bounded LRU; not persisted across process restarts.
 # ──────────────────────────────────────────────────────────────────────
 # previous_response_id hops replayed into a prompt; a longer chain is an error, never truncated.
-_CHAIN_MAX_HOPS = 1000
-
-
-def _forced_by_grammar(req) -> bool:
-    """A forced tool_choice (required / one function) that the tool-call grammar enforces."""
-    forced = req.tool_choice == "required" or (
-        isinstance(req.tool_choice, dict) and bool(req.tool_choice.get("name"))
-    )
-    return forced
-
-
-class _ForcedCallMissingError(EngineStreamError):
-    """A forced tool_choice produced no call: fails the response, never one choice among several."""
-
-
-def _require_forced_call(req, tool_calls, finish_reason) -> None:
-    """A forced tool_choice (required / a named function) is a guarantee: a response with no call
-    is an error that says so, never an empty message item (the guard of REL item 1)."""
-    if tool_calls or not req.tools or not _forced_by_grammar(req):
-        return
-    raise _ForcedCallMissingError(
-        "tool_choice requires a function call but the model produced none "
-        f"(finish_reason={finish_reason or 'stop'}); the output was reasoning or text only"
-    )
-
-
-def _chat_tool_choice(tool_choice: Any) -> Any:
-    """Responses names a forced function flat (``{"type": "function", "name": ...}``); the chat
-    tool prompt expects the chat shape, so a named choice becomes a ``ToolChoiceFunction``.
-    An ``allowed_tools`` choice keeps only its ``mode``."""
-    from ..wire.parsers.openai_messages import ToolChoiceFunction, ToolFunction
-
-    if not isinstance(tool_choice, dict):
-        return tool_choice
-    if tool_choice.get("name"):
-        return ToolChoiceFunction(function=ToolFunction(name=tool_choice["name"]))
-    mode = tool_choice.get("mode")
-    return mode if isinstance(mode, str) else None
-
-
-def _seal_extra(req, text: str | None) -> dict:
-    """``encrypted_content`` for a reasoning item, when the request asked for it (``include``)."""
-    if text and "reasoning.encrypted_content" in (getattr(req, "include", None) or []):
-        return {"encrypted_content": seal_reasoning(text)}
-    return {}
-
-
-def _config_echo(req: ResponsesRequest) -> dict:
-    """The request's configuration as the Response object echoes it (OpenAI shape)."""
-    reasoning = dict(req.reasoning) if isinstance(req.reasoning, dict) else {}
-    if req.reasoning_effort and "effort" not in reasoning:
-        reasoning["effort"] = req.reasoning_effort
-    text = dict(req.text) if isinstance(req.text, dict) else {}
-    text.setdefault("format", {"type": "text"})
-    return {
-        "instructions": req.instructions,
-        "temperature": req.temperature,
-        "top_p": req.top_p,
-        "max_output_tokens": req.max_output_tokens,
-        "tools": [t.model_dump(exclude_none=True) for t in (req.tools or [])],
-        "tool_choice": req.tool_choice or "auto",
-        "parallel_tool_calls": req.parallel_tool_calls,
-        "text": text,
-        "reasoning": {"effort": reasoning.get("effort"), "summary": None}
-        if reasoning
-        else {"effort": None, "summary": None},
-        "truncation": req.truncation or "disabled",
-        "store": bool(req.store),
-        "background": bool(req.background),
-        "previous_response_id": req.previous_response_id,
-        "service_tier": req.service_tier or "default",
-        "user": req.user,
-        "top_logprobs": req.top_logprobs or 0,
-        "max_tool_calls": req.max_tool_calls,
-        "prompt_cache_key": req.prompt_cache_key,
-        "safety_identifier": req.safety_identifier,
-        "metadata": req.metadata,
-    }
-
-
-def _auto_truncate(messages: list, tokens: int, limit: int, count) -> tuple[list, int]:
-    """``truncation="auto"``: drop the oldest non-system messages (and the tool results
-    that would be left without their call) until the prompt fits, keeping the last one."""
-    msgs = list(messages)
-    while tokens > limit:
-        idx = next(
-            (i for i, m in enumerate(msgs[:-1]) if m.get("role") != "system"), None
-        )
-        if idx is None:
-            break
-        del msgs[idx]
-        while idx < len(msgs) - 1 and msgs[idx].get("role") == "tool":
-            del msgs[idx]
-        tokens = count(msgs)
-    return msgs, tokens
-
-
-def _public_stored(payload: dict) -> dict:
-    """Strip internal plumbing keys (``_owner``, ``_input_messages``, …) before
-    returning a stored response to the client."""
-    return {k: v for k, v in payload.items() if not k.startswith("_")}
 
 
 import asyncio
 import contextlib
 import threading
-
-# A cut-short generation (token limit, the request's timeout, the memory guard) is
-# "incomplete", never "completed".
-_TRUNCATED_FINISH = ("length", "timeout", "memory_limit", "memory_exceeded")
-_INCOMPLETE_FINISH = (
-    *_TRUNCATED_FINISH,
-    "cancel",
-    "cancelled",
-    "abort",
-    "aborted",
-    "error",
-    "content_filter",
-)
 
 
 async def _vlm_to_responses(req, messages, request, logit_bias, own_input_messages):
@@ -185,94 +64,19 @@ async def _vlm_to_responses(req, messages, request, logit_bias, own_input_messag
     event sequence when the client asked for streaming. This trades incremental VLM
     token streaming for protocol correctness (the prior code emitted the wrong event
     family entirely). See."""
-    import json as _json
-
-    from ..wire.parsers.openai_chat import ChatCompletionRequest
-    from ..wire.parsers.openai_messages import ChatMessage, ToolDefinition, ToolFunction
     from .chat import handle_vlm_chat
 
-    chat_response_format = req.response_format or None
-    chat_messages = [
-        ChatMessage(**{"role": "user", "content": "", **m}) for m in messages
-    ]
-    # Force stream=False / n=1: we wrap a single completion into the Responses shape.
-    chat_req = ChatCompletionRequest(
-        model=req.model,
-        messages=chat_messages,
-        max_tokens=req.max_output_tokens,
-        temperature=req.temperature,
-        top_p=req.top_p,
-        top_k=req.top_k,
-        min_p=req.min_p,
-        top_n_sigma=req.top_n_sigma,
-        repetition_penalty=req.repetition_penalty,
-        frequency_penalty=req.frequency_penalty,
-        presence_penalty=req.presence_penalty,
-        min_tokens=req.min_tokens,
-        ignore_eos=req.ignore_eos,
-        suppress_tokens=req.suppress_tokens,
-        logit_bias=logit_bias,
-        seed=req.seed,
-        enable_thinking=req.enable_thinking,
-        thinking_budget=req.thinking_budget,
-        reasoning_effort=req.reasoning_effort,
-        stop=req.stop,
-        stop_token_ids=req.stop_token_ids,
-        logprobs=req.logprobs,
-        top_logprobs=req.top_logprobs,
-        spec_decode=req.spec_decode,
-        n=1,
-        stream=False,
-        stream_options=None,
-        tools=[
-            ToolDefinition(
-                function=ToolFunction(
-                    name=t.name, description=t.description, parameters=t.parameters
-                )
-            )
-            for t in req.tools
-        ]
-        if req.tools
-        else None,
-        tool_choice=_chat_tool_choice(req.tool_choice),
-        parallel_tool_calls=req.parallel_tool_calls,
-        logits_processors=req.logits_processors,
-        response_format=chat_response_format,
-        xtc_probability=req.xtc_probability,
-        xtc_threshold=req.xtc_threshold,
-        **sampler_extras(req),
-        lora_adapter=req.lora_adapter,
-        priority=req.priority,
-        user=req.user,
-        timeout=req.timeout,
-        grammar=req.grammar,
-        prompt_cache_key=req.prompt_cache_key,
-        prompt_cache_retention=req.prompt_cache_retention,
-        prompt_cache_options=req.prompt_cache_options,
+    chat_req = rd.chat_request_from_responses(req, messages, logit_bias)
+    vlm_json_schema = parse_response_format_or_400(
+        req.response_format or None, req.grammar
     )
-    vlm_json_schema = parse_response_format_or_400(chat_response_format, req.grammar)
     chat_resp = await handle_vlm_chat(
         chat_req, messages, request, json_schema=vlm_json_schema
     )
 
     # handle_vlm_chat returns a JSONResponse (non-stream forced above). Decode it.
     body = getattr(chat_resp, "body", None)
-    chat_data = _json.loads(bytes(body)) if body is not None else (chat_resp or {})
-    choice0 = (chat_data.get("choices") or [{}])[0]
-    msg = choice0.get("message", {}) or {}
-    text = msg.get("content") or ""
-    reasoning = msg.get("reasoning_content")
-    finish = choice0.get("finish_reason") or "stop"
-    usage = chat_data.get("usage", {}) or {}
-    pt = int(usage.get("prompt_tokens", 0) or 0)
-    ct = int(usage.get("completion_tokens", 0) or 0)
-    rt = int(
-        (usage.get("completion_tokens_details") or {}).get("reasoning_tokens", 0) or 0
-    )
-    cached = int(
-        (usage.get("prompt_tokens_details") or {}).get("cached_tokens", 0) or 0
-    )
-    status = "incomplete" if finish in _INCOMPLETE_FINISH else "completed"
+    chat_data = json.loads(bytes(body)) if body is not None else (chat_resp or {})
 
     # Allocate the response id (consume the background forced id, like the text path).
     forced_id = getattr(request.state, "_forced_response_id", None)
@@ -283,218 +87,29 @@ async def _vlm_to_responses(req, messages, request, logit_bias, own_input_messag
     else:
         response_id = f"resp-{uuid.uuid4().hex[:24]}"
 
-    text_s = text if getattr(req, "_custom_raw_input", False) else text.strip()
-    msg_id = f"msg-{uuid.uuid4().hex[:24]}"
-    content_parts = [{"type": "output_text", "text": text_s, "annotations": []}]
-    # reasoning is a SEPARATE output item (rs_ id) preceding the message —
-    # OpenAI Responses spec shape — not a content part of the message.
-    rs_id = f"rs-{uuid.uuid4().hex[:24]}" if reasoning else None
-    reasoning_item = (
-        {
-            "type": "reasoning",
-            "id": rs_id,
-            "summary": [{"type": "summary_text", "text": reasoning}],
-            **_seal_extra(req, reasoning),
-            "status": "completed",
-        }
-        if reasoning
-        else None
-    )
-    message_item = {
-        "type": "message",
-        "id": msg_id,
-        "role": "assistant",
-        "content": content_parts,
-        "status": "completed",
-    }
-    msg_idx = 1 if reasoning_item else 0
-    final_output = ([reasoning_item] if reasoning_item else []) + [message_item]
-    for call in msg.get("tool_calls") or []:
-        fn = call.get("function") or {}
-        final_output.append(
-            {
-                "type": "function_call",
-                "id": f"fc-{uuid.uuid4().hex[:24]}",
-                "call_id": call.get("id") or f"call_{uuid.uuid4().hex[:24]}",
-                "name": fn.get("name", ""),
-                "arguments": fn.get("arguments", "{}"),
-                "status": "completed" if status == "completed" else "incomplete",
-            }
-        )
-    payload = {
-        "id": response_id,
-        "object": "response",
-        **_config_echo(req),
-        "created_at": int(time.time()),
-        "completed_at": int(time.time()),
-        "model": req.model,
-        "status": status,
-        "output": final_output,
-        "metadata": req.metadata,
-        "usage": {
-            "input_tokens": pt,
-            "output_tokens": ct,
-            "total_tokens": pt + ct,
-            "output_tokens_details": {"reasoning_tokens": rt},
-            "input_tokens_details": {"cached_tokens": cached, "cache_write_tokens": 0},
-        },
-    }
+    out = rd.vlm_response(req, chat_data, response_id)
+    payload = out.payload
     if req.store:
-        _persist = dict(payload)
-        _persist["_input_messages"] = own_input_messages
-        _persist["previous_response_id"] = req.previous_response_id
-        _persist["_owner"] = _resolve_owner(request)
-        stored_responses.store_response(response_id, _persist)
+        stored_responses.store_response(
+            response_id,
+            rd.with_storage_keys(
+                payload,
+                own_input_messages,
+                req.previous_response_id,
+                _resolve_owner(request),
+            ),
+        )
 
     if not req.stream:
         return JSONResponse(payload)
 
-    if msg.get("tool_calls"):
+    if out.tool_calls:
         from ..responses_client_tools import replay
 
         return StreamingResponse(replay(payload), media_type="text/event-stream")
 
-    async def _replay():
-        _seq = 0
-
-        def _s():
-            nonlocal _seq
-            v = _seq
-            _seq += 1
-            return v
-
-        yield format_responses_created(response_id, req.model, seq=_s())
-        yield format_responses_in_progress(response_id, req.model, seq=_s())
-        # emit the reasoning item (output_index 0) first when present, then the
-        # message at output_index `msg_idx` (1 if reasoning, else 0).
-        if reasoning_item is not None:
-            yield format_responses_output_item_added(
-                response_id,
-                req.model,
-                item_id=rs_id,
-                output_index=0,
-                seq=_s(),
-                item_type="reasoning",
-            )
-            yield (
-                "event: response.reasoning_summary_part.added\ndata: "
-                + json.dumps(
-                    {
-                        "type": "response.reasoning_summary_part.added",
-                        "item_id": rs_id,
-                        "output_index": 0,
-                        "summary_index": 0,
-                        "part": {"type": "summary_text", "text": ""},
-                        "sequence_number": _s(),
-                    }
-                )
-                + "\n\n"
-            )
-            yield (
-                "event: response.reasoning_summary_text.delta\ndata: "
-                + json.dumps(
-                    {
-                        "type": "response.reasoning_summary_text.delta",
-                        "item_id": rs_id,
-                        "output_index": 0,
-                        "summary_index": 0,
-                        "delta": reasoning,
-                        "sequence_number": _s(),
-                    }
-                )
-                + "\n\n"
-            )
-            yield (
-                "event: response.reasoning_summary_text.done\ndata: "
-                + json.dumps(
-                    {
-                        "type": "response.reasoning_summary_text.done",
-                        "item_id": rs_id,
-                        "output_index": 0,
-                        "summary_index": 0,
-                        "text": reasoning,
-                        "sequence_number": _s(),
-                    }
-                )
-                + "\n\n"
-            )
-            yield (
-                "event: response.reasoning_summary_part.done\ndata: "
-                + json.dumps(
-                    {
-                        "type": "response.reasoning_summary_part.done",
-                        "item_id": rs_id,
-                        "output_index": 0,
-                        "summary_index": 0,
-                        "part": {"type": "summary_text", "text": reasoning},
-                        "sequence_number": _s(),
-                    }
-                )
-                + "\n\n"
-            )
-            yield (
-                "event: response.output_item.done\ndata: "
-                + json.dumps(
-                    {
-                        "type": "response.output_item.done",
-                        "output_index": 0,
-                        "item": reasoning_item,
-                        "sequence_number": _s(),
-                    }
-                )
-                + "\n\n"
-            )
-        yield format_responses_output_item_added(
-            response_id, req.model, item_id=msg_id, output_index=msg_idx, seq=_s()
-        )
-        yield format_responses_content_part_added(
-            item_id=msg_id, output_index=msg_idx, content_index=0, seq=_s()
-        )
-        if text_s:
-            yield format_responses_text_delta(
-                delta=text_s,
-                item_id=msg_id,
-                output_index=msg_idx,
-                content_index=0,
-                seq=_s(),
-            )
-        yield format_responses_text_done(
-            text=text_s, item_id=msg_id, output_index=msg_idx, content_index=0, seq=_s()
-        )
-        yield format_responses_content_part_done(
-            item_id=msg_id, text=text_s, output_index=msg_idx, content_index=0, seq=_s()
-        )
-        yield format_responses_output_item_done(
-            item_id=msg_id, text=text_s, output_index=msg_idx, seq=_s()
-        )
-        if status == "incomplete":
-            yield format_responses_incomplete(
-                response_id,
-                req.model,
-                reason="max_output_tokens" if finish in _TRUNCATED_FINISH else finish,
-                output=final_output,
-                input_tokens=pt,
-                output_tokens=ct,
-                total_tokens=pt + ct,
-                reasoning_tokens=rt,
-                cached_tokens=cached,
-                seq=_s(),
-            )
-        else:
-            yield format_responses_completed(
-                response_id,
-                req.model,
-                output=final_output,
-                input_tokens=pt,
-                output_tokens=ct,
-                total_tokens=pt + ct,
-                reasoning_tokens=rt,
-                cached_tokens=cached,
-                seq=_s(),
-            )
-
     return StreamingResponse(
-        _replay(),
+        rd.vlm_replay_events(req, out),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
@@ -504,34 +119,20 @@ from .. import stored_responses
 from ..auth_guard import check_permission as _check_permission
 from ..auth_guard import is_admin as _is_admin
 from ..auth_guard import resolve_owner as _resolve_owner
-from ..reasoning_token import reasoning_text_of, seal_reasoning
 from ..server_tools.responses_loop import (
     create_with_server_tools_responses,
     function_tools,
     has_server_tools_responses,
-    input_item_to_messages,
 )
 from ..streaming import ClosingStreamingResponse, run_with_disconnect_guard
 from ..wire.encoders.chat import format_chat_logprobs
 from ..wire.encoders.responses import (
     ResponsesBody,
     ResponsesEncoder,
-    format_responses_completed,
-    format_responses_content_part_added,
-    format_responses_content_part_done,
-    format_responses_created,
-    format_responses_failed,
-    format_responses_in_progress,
-    format_responses_incomplete,
-    format_responses_output_item_added,
-    format_responses_output_item_done,
-    format_responses_text_delta,
-    format_responses_text_done,
     responses_body,
     to_sse,
 )
 from ..wire.parsers.responses_messages import (
-    coalesce_assistant_turns,
     convert_to_messages,
 )
 from ._api_common import file_access_for
@@ -546,121 +147,16 @@ from .tokenize import default_thinking_kwargs, prepared_messages
 router = APIRouter(tags=["responses"])
 
 
-class _DetachedRequest:
-    """The request a background generation runs under: the same state, headers and body, but it
-    never reports a client disconnect (a background response outlives its HTTP request)."""
-
-    def __init__(self, request):
-        self._request = request
-
-    def __getattr__(self, name):
-        return getattr(self._request, name)
-
-    async def is_disconnected(self) -> bool:
-        return False
-
-
-class _BgStream:
-    """Every SSE frame of a background stream, kept so a client can reconnect (``GET
-    /v1/responses/{id}?stream=true&starting_after=N``) and read on from any sequence number."""
-
-    def __init__(self, owner: str):
-        self.owner = owner
-        self.frames: list[tuple[int | None, bytes]] = []
-        self.dropped = 0  # frames dropped from the front (the per-stream cap)
-        self.dropped_max_seq: int | None = None  # highest sequence number among them
-        self.done = False
-        self._cond: asyncio.Condition | None = None
-        self._framer = SSEFramer()
-
-    def _c(self) -> asyncio.Condition:
-        if self._cond is None:
-            self._cond = asyncio.Condition()
-        return self._cond
-
-    async def push(self, chunk) -> None:
-        new: list[tuple[int | None, bytes]] = []
-        for frame in self._framer.feed(chunk):
-            seq = None
-            if frame.data and frame.data.strip() != "[DONE]":
-                with contextlib.suppress(ValueError, AttributeError):
-                    v = frame.json().get("sequence_number")
-                    seq = v if isinstance(v, int) else None
-            new.append((seq, frame.raw))
-        if new:
-            cap = settings.get_int("YUNSHU_BG_STREAM_MAX_FRAMES") or 4096
-            async with self._c():
-                self.frames.extend(new)
-                over = len(self.frames) - cap
-                if over > 0:
-                    for seq, _ in self.frames[:over]:
-                        if seq is not None:
-                            self.dropped_max_seq = (
-                                seq
-                                if self.dropped_max_seq is None
-                                else max(self.dropped_max_seq, seq)
-                            )
-                    del self.frames[:over]
-                    self.dropped += over
-                self._c().notify_all()
-
-    async def finish(self) -> None:
-        async with self._c():
-            tail = self._framer.finish()
-            if tail is not None:
-                self.frames.append((None, tail.raw))
-            self.done = True
-            self._c().notify_all()
-
-    def gap_after(self, after: int | None) -> bool:
-        """True when a replay from ``after`` would miss frames the cap dropped."""
-        if self.dropped_max_seq is None:
-            return False
-        return after is None or after < self.dropped_max_seq
-
-    async def follow(self, after: int | None = None):
-        i = 0  # absolute frame index (dropped frames count)
-        while True:
-            async with self._c():
-                while i >= self.dropped + len(self.frames) and not self.done:
-                    await self._c().wait()
-                if i < self.dropped and self.gap_after(after):
-                    lost = True
-                    batch = []
-                else:
-                    lost = False
-                    batch = self.frames[max(i - self.dropped, 0) :]
-                i = self.dropped + len(self.frames)
-                finished = self.done
-            if lost:
-                yield _bg_gap_frame()
-                return
-            for seq, raw in batch:
-                if after is None or seq is None or seq > after:
-                    yield raw
-            if finished and i >= self.dropped + len(self.frames):
-                return
-
-
-_BG_STREAMS: OrderedDict[str, _BgStream] = OrderedDict()
+_BG_STREAMS: OrderedDict[str, BgStream] = OrderedDict()
 _BG_STREAMS_MAX = 64
 _bg_tasks: set = set()
-
-
-def _bg_gap_frame() -> bytes:
-    err = {
-        "type": "error",
-        "code": "stream_frames_dropped",
-        "message": "Frames this stream still owed were dropped by the per-stream cap; start over.",
-    }
-    return f"event: error\ndata: {json.dumps(err)}\n\n".encode()
 
 
 def _bg_live_count() -> int:
     return sum(1 for b in _BG_STREAMS.values() if not b.done)
 
 
-def _register_bg_stream(response_id: str, bg: _BgStream) -> None:
+def _register_bg_stream(response_id: str, bg: BgStream) -> None:
     _BG_STREAMS[response_id] = bg
     # Evict the oldest FINISHED streams only: dropping a live one makes a reconnect 404.
     for rid in list(_BG_STREAMS):
@@ -681,21 +177,6 @@ def _honor_stored_cancel(response_id: str, tracked) -> None:
         tracked.cancel_event.set()
 
 
-def _error_from_body(body: bytes) -> dict:
-    """The real error of an error JSONResponse, as ``_mark_failed`` kwargs ({} if unparseable)."""
-    try:
-        err = json.loads(body).get("error")
-    except (ValueError, AttributeError):
-        return {}
-    if not isinstance(err, dict) or not err.get("message"):
-        return {}
-    return {
-        "message": str(err["message"]),
-        "code": str(err.get("code") or "invalid_request_error"),
-        "etype": str(err.get("type") or "invalid_request_error"),
-    }
-
-
 async def _start_background_response(req: ResponsesRequest, request: Request):
     """OpenAI background mode: store a `queued` response, kick off the full
     non-stream generation in a task under the same id, and return immediately.
@@ -705,39 +186,19 @@ async def _start_background_response(req: ResponsesRequest, request: Request):
     storage, request-tracker registration → cancel works). On failure the stored
     status is flipped to ``failed`` so pollers don't hang on ``queued`` forever.
     """
-    import asyncio
 
     if req.stream and _bg_live_count() >= (
         settings.get_int("YUNSHU_BG_STREAMS_MAX_LIVE") or 64
     ):
-        return JSONResponse(
-            status_code=429,
-            content={
-                "error": {
-                    "message": "Too many background streams are running; retry when one finishes.",
-                    "type": "rate_limit_error",
-                    "code": "rate_limit_exceeded",
-                }
-            },
-        )
+        return JSONResponse(status_code=429, content=rd.BG_STREAMS_BUSY)
     response_id = f"resp-{uuid.uuid4().hex[:24]}"
     owner = _resolve_owner(request)
-    queued_payload = {
-        "id": response_id,
-        "object": "response",
-        **_config_echo(req),
-        "created_at": int(time.time()),
-        "model": req.model,
-        "status": "queued",
-        "output": [],
-        "metadata": req.metadata,
-        "_owner": owner,
-    }
+    queued_payload = rd.queued_payload(req, response_id, owner)
     stored_responses.store_response(response_id, queued_payload)
-    bg = _BgStream(owner) if req.stream else None
+    bg = BgStream(owner) if req.stream else None
     if bg is not None:
         _register_bg_stream(response_id, bg)
-    detached = _DetachedRequest(request)
+    detached = DetachedRequest(request)
 
     def _mark_failed(
         message: str = "background generation failed",
@@ -748,17 +209,7 @@ async def _start_background_response(req: ResponsesRequest, request: Request):
         if cur is not None and cur.get("status") == "cancelled":
             return  # a cancel already ended it; the engine's cancel exception is not a failure
         stored_responses.store_response(
-            response_id,
-            {
-                **{k: v for k, v in queued_payload.items()},
-                "status": "failed",
-                "completed_at": int(time.time()),
-                "error": {
-                    "message": message,
-                    "type": etype,
-                    "code": code,
-                },
-            },
+            response_id, rd.failed_payload(queued_payload, message, code, etype)
         )
 
     # The key's concurrency slot and token accounting follow the generation, not the
@@ -776,22 +227,7 @@ async def _start_background_response(req: ResponsesRequest, request: Request):
             await _generate()
         finally:
             if key_id:
-                from ..security import key_store
-
-                usage = (stored_responses.get_stored_response(response_id) or {}).get(
-                    "usage"
-                ) or {}
-                store = key_store.get_store()
-                store.release(key_id)
-                store.account(
-                    key_id,
-                    int(usage.get("input_tokens") or 0),
-                    int(usage.get("output_tokens") or 0),
-                    int(
-                        (usage.get("input_tokens_details") or {}).get("cached_tokens")
-                        or 0
-                    ),
-                )
+                account_background_usage(key_id, response_id)
 
     async def _generate():
         # Flip queued → in_progress so a poll mid-generation reflects reality.
@@ -822,7 +258,7 @@ async def _start_background_response(req: ResponsesRequest, request: Request):
                 body = bytes(getattr(res, "body", b"{}"))
                 if bg is not None:
                     await bg.push(b"event: error\ndata: " + body + b"\n\n")
-                err_info = _error_from_body(body)
+                err_info = rd.error_from_body(body)
             # create_response stores the terminal payload under response_id (store=True).
             # If it returned an error JSONResponse without storing, the entry is still
             # queued/in_progress → surface a failed status instead of hanging.
@@ -850,7 +286,7 @@ async def _start_background_response(req: ResponsesRequest, request: Request):
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache"},
         )
-    return JSONResponse(_public_stored(queued_payload))
+    return JSONResponse(rd.public_stored(queued_payload))
 
 
 async def _prewarm_response(req: ResponsesRequest, request: Request):
@@ -889,29 +325,7 @@ async def _prewarm_response(req: ResponsesRequest, request: Request):
     except Exception:
         prefilled = {}
     rid = f"resp-{uuid.uuid4().hex[:24]}"
-    usage = prefilled.get("usage") or {
-        "input_tokens": 0,
-        "output_tokens": 0,
-        "total_tokens": 0,
-        "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0},
-        "output_tokens_details": {"reasoning_tokens": 0},
-    }
-    usage = dict(usage)
-    usage["output_tokens"] = 0
-    usage["total_tokens"] = usage.get("input_tokens", 0)
-    created = int(time.time())
-    obj = {
-        "id": rid,
-        "object": "response",
-        "created_at": created,
-        "status": "completed",
-        "model": req.model,
-        "output": [],
-        "usage": usage,
-        "previous_response_id": req.previous_response_id,
-        "store": bool(req.store),
-        "x_yunshu": {"prewarm": True},
-    }
+    obj = rd.prewarm_object(req, prefilled, rid)
     stored_responses.store_response(
         rid,
         {
@@ -923,173 +337,7 @@ async def _prewarm_response(req: ResponsesRequest, request: Request):
     if not req.stream:
         return JSONResponse(obj)
 
-    async def gen():
-        started = {**obj, "status": "in_progress", "usage": None}
-        events = [
-            ("response.created", started),
-            ("response.in_progress", started),
-            ("response.completed", obj),
-        ]
-        for seq, (name, body) in enumerate(events):
-            yield (
-                f"event: {name}\ndata: "
-                + json.dumps({"type": name, "response": body, "sequence_number": seq})
-                + "\n\n"
-            ).encode()
-
-    return StreamingResponse(gen(), media_type="text/event-stream")
-
-
-def _enforce_tool_choice(req: ResponsesRequest, calls: list[dict]) -> list[dict]:
-    """The tool_choice / parallel_tool_calls / max_tool_calls contract on a finished call list
-    (chat's ``_enforce_tool_choice``): a named function keeps only its own calls,
-    ``parallel_tool_calls=false`` keeps the first, ``max_tool_calls`` caps the total."""
-    if req.tool_choice == "none":
-        return []  # tool_choice none: no call is surfaced (chat does the same)
-    named = req.tool_choice.get("name") if isinstance(req.tool_choice, dict) else None
-    if named:
-        calls = [c for c in calls if c.get("name") == named]
-    if req.parallel_tool_calls is False:
-        calls = calls[:1]
-    if req.max_tool_calls:
-        calls = calls[: req.max_tool_calls]
-    return calls
-
-
-def _apply_previous_response_chain(req, messages: list[dict], request) -> list[dict]:
-    """Replay the stored ``previous_response_id`` chain (oldest first) into ``messages``: after a leading
-    system message, before the new input. Shared by generation and ``/input_tokens``.
-    Raises ``ContextError``: 404 for an unknown / foreign id, 400 for a chain past the hop cap."""
-    if not req.previous_response_id:
-        return messages
-    from ..responses_context import ContextError
-
-    chain: list[dict] = []
-    # Walk the chain back-to-front. Limit to _CHAIN_MAX_HOPS AND track visited ids to
-    # prevent loops. : the cap alone only bounded a cycle — a repeated
-    # previous_response_id (e.g. a self-referential or A↔B pair) would still
-    # prepend the same turn up to 16 times, duplicating context. The `_seen` set
-    # stops the walk at the first repeat (completes the comment's stated intent).
-    _prev_id = req.previous_response_id
-    _seen: set[str] = set()
-    for _ in range(_CHAIN_MAX_HOPS):
-        if not _prev_id or _prev_id in _seen:
-            break
-        _seen.add(_prev_id)
-        _prev = stored_responses.get_stored_response(_prev_id)
-        # SECURITY: ownership-gate the chain parent. Without this a
-        # different API key could chain off another key's stored response id to
-        # replay (and then exfiltrate) its private input/output. Mirrors the
-        # GET /responses/{id} ownership guard. A foreign id reads as unknown.
-        if not _prev or not stored_responses.owns_stored(request, _prev):
-            # Any missing hop (evicted from the LRU, deleted mid-chain, foreign) is an
-            # error: walking on with the newest turns only would answer from a silently
-            # truncated history (the task statement is usually in the oldest turn).
-            _where = (
-                ""
-                if _prev_id == req.previous_response_id
-                else f" (an earlier response in the chain of '{req.previous_response_id}')"
-            )
-            raise ContextError(
-                404,
-                f"Previous response with id '{_prev_id}' not found{_where}. Yunshu keeps "
-                f"the {stored_responses.RESPONSE_STORE_MAX} most recent stored responses in memory and "
-                "forgets them on restart; send the conversation again in `input` without "
-                "`previous_response_id` to continue.",
-                "previous_response_not_found",
-                "previous_response_id",
-            )
-        # Build this hop's turn as a UNIT in natural
-        # order (user input(s) then the assistant reply) and prepend the whole unit.
-        # The old code prepended user input but APPENDED assistant output, so a
-        # 2-hop chain produced [u1, u2, a2, a1] instead of [u1, a1, u2, a2] —
-        # every prior assistant turn clustered at the tail in reverse. Single-hop
-        # happened to be correct, which hid it. We walk newest→oldest, so prepending
-        # each older turn-block ahead of newer ones yields chronological order.
-        _turn: list[dict] = []
-        _stored_input = _prev.get("_input_messages")
-        if _stored_input:
-            _turn.extend(_stored_input)
-        _rs_pending: list[str] = []
-        # a failed / cancelled response has no finished assistant turn to replay (its
-        # input still happened); incomplete (max_output_tokens) output is real history
-        _outputs = (
-            []
-            if _prev.get("status") in ("failed", "cancelled")
-            else _prev.get("output") or []
-        )
-        for out in _outputs:
-            if out.get("type") == "reasoning":
-                _rt = reasoning_text_of(out)
-                if _rt:
-                    _rs_pending.append(_rt)
-                continue
-            if out.get("role") == "assistant":
-                for c in out.get("content") or []:
-                    if c.get("type") == "output_text":
-                        _amsg = {"role": "assistant", "content": c.get("text", "")}
-                        if _rs_pending:
-                            _amsg["reasoning_content"] = "\n".join(_rs_pending)
-                            _rs_pending = []
-                        _turn.append(_amsg)
-            elif out.get("type") in (
-                "web_search_call",
-                "mcp_call",
-                "code_interpreter_call",
-                "shell_call",
-                "shell_call_output",
-                "custom_tool_call",
-                "local_shell_call",
-                "computer_call",
-                "tool_search_call",
-                "tool_search_output",
-                "custom_tool_call_output",
-            ):
-                _turn.extend(
-                    input_item_to_messages(out, _prev.get("_server_tool_texts"))
-                )
-            elif out.get("type") == "function_call":
-                # Replay the prior tool call (stored as a top-level item with no
-                # "role") so a chained agent loop remembers it requested the
-                # tool — previously dropped, breaking multi-turn tool use.
-                _turn.append(
-                    {
-                        "role": "assistant",
-                        "content": "",
-                        "tool_calls": [
-                            {
-                                "id": out.get("call_id", "") or out.get("id", "") or "",
-                                "type": "function",
-                                "function": {
-                                    "name": out.get("name", "") or "",
-                                    "arguments": out.get("arguments", "") or "{}",
-                                },
-                            }
-                        ],
-                    }
-                )
-        chain[0:0] = _turn
-        _prev_id = _prev.get("previous_response_id")
-    else:
-        if (
-            _prev_id
-            and _prev_id not in _seen
-            and stored_responses.get_stored_response(_prev_id)
-        ):
-            raise ContextError(
-                400,
-                f"previous_response_id chain is longer than {_CHAIN_MAX_HOPS} responses.",
-                "previous_response_chain_too_long",
-                "previous_response_id",
-            )
-    chain = coalesce_assistant_turns(chain, drop_trailing_empty=True)
-    if chain:
-        # Inject chain after any system message but before the new user input
-        if messages and messages[0].get("role") == "system":
-            messages = [messages[0]] + chain + messages[1:]
-        else:
-            messages = chain + messages
-    return messages
+    return StreamingResponse(rd.prewarm_events(obj), media_type="text/event-stream")
 
 
 @dataclass
@@ -1139,31 +387,10 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
         return await run_stateful_response(req, request, create_response)
     from ..wire.encoders.responses import RESPONSES_ECHO
 
-    RESPONSES_ECHO.set(_config_echo(req))
-    if isinstance(req.input, list):
-        from ..file_refs import FileRefError, has_file_refs, resolve_file_refs
-
-        _raw_items = [
-            i.model_dump() if hasattr(i, "model_dump") else i for i in req.input
-        ]
-        if has_file_refs(_raw_items):
-            try:
-                with file_access_for(request):
-                    _resolved = resolve_file_refs(_raw_items)
-                req = req.model_copy(
-                    update={"input": [ResponseInputText(**i) for i in _resolved]}
-                )
-            except FileRefError as exc:
-                return JSONResponse(
-                    status_code=exc.status,
-                    content={
-                        "error": {
-                            "message": exc.message,
-                            "type": "invalid_request_error",
-                            "code": "file_not_found" if exc.status == 404 else None,
-                        }
-                    },
-                )
+    RESPONSES_ECHO.set(rd.config_echo(req))
+    req, refusal = rd.resolve_input_file_refs(req, lambda: file_access_for(request))
+    if refusal is not None:
+        return JSONResponse(status_code=refusal[0], content=refusal[1])
     if req.generate is False:
         return await _prewarm_response(req, request)
     # OpenAI background mode: return a queued response immediately and run the
@@ -1174,66 +401,23 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
         return await _start_background_response(req, request)
     if has_server_tools_responses(req):
         return await create_with_server_tools_responses(req, request)
-    from ..responses_client_tools import (
-        create_client_tools,
-        declarations,
-        is_client_kind,
-    )
+    from ..responses_client_tools import create_client_tools
 
-    _client_defs = declarations(req.tools)
-    if isinstance(req.input, list):
-        for item in req.input:
-            if item.type in ("tool_search_output", "additional_tools"):
-                _client_defs.update(declarations(getattr(item, "tools", [])))
-    _loaded_previous = False
-    if req.previous_response_id:
-        previous = stored_responses.get_stored_response(req.previous_response_id)
-        _loaded_previous = bool(
-            previous
-            and stored_responses.owns_stored(request, previous)
-            and previous.get("_loaded_tools")
-        )
-    if (
-        any(is_client_kind(d) for d in _client_defs.values())
-        or _loaded_previous
-        or (
-            isinstance(req.input, list)
-            and any(
-                i.type in ("tool_search_output", "additional_tools") for i in req.input
-            )
-            and bool(_client_defs)
-        )
-    ):
+    if rd.uses_client_tools(req, request):
         return await create_client_tools(req, request, create_response)
     _fn_tools = function_tools(req.tools)
     if _fn_tools != req.tools:
         # The engine sees named functions; the outward custom schema is preserved.
         req = req.model_copy(update={"tools": _fn_tools})
     messages = convert_to_messages(req)
-    # Snapshot THIS hop's own input before previous_response_id chaining mutates
-    # `messages` (MED). Storing the post-chain `messages` as
-    # `_input_messages` made multi-hop chains replay older turns twice (the
-    # walk-back both read this hop's stored input AND followed previous_response_id
-    # to the same older response). We persist only this hop's new user input.
-    # System/instructions are excluded so they don't reappear mid-conversation
-    # when a later hop replays this turn.
-    # The old filter ALSO stripped `assistant`, which silently
-    # dropped a client-supplied assistant turn carrying `tool_calls` — leaving its
-    # `tool` result ORPHANED on chain replay (a tool message with no preceding
-    # assistant tool_calls), which corrupts the chat template (raise → plaintext
-    # fallback / 500) or makes the model answer a call it never saw. It also lost
-    # plain multi-turn assistant context. Keep this hop's own conversation turns
-    # (user/assistant/tool); only system/instructions are excluded. This hop's own
-    # input assistant turns are distinct from this response's GENERATED `output`
-    # (replayed separately below), so keeping them cannot double-count.
-    _own_input_messages = [m for m in messages if m.get("role") != "system"]
+    _own_input_messages = rd.own_input_messages(messages)
 
     # previous_response_id chaining: replay prior turns when store=true on
     # the predecessor. The Responses API contract says the chain provides
     # implicit conversation memory; without this the model sees only the
     # new turn and can't recall prior context.
     try:
-        messages = _apply_previous_response_chain(req, messages, request)
+        messages = rd.apply_previous_response_chain(req, messages, request)
     except ContextError as exc:
         return error_json(exc)
 
@@ -1277,27 +461,8 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
             # framing even for terminal errors — returning a JSON 4xx body
             # breaks SSE parsers. Emit response.failed + [DONE].
             if req.stream:
-                _err_response_id = f"resp-{uuid.uuid4().hex[:24]}"
-                _err_model = req.model
-
-                async def _model_not_found_stream():
-                    yield format_responses_created(
-                        _err_response_id, _err_model, seq=1
-                    ).encode("utf-8")
-                    yield format_responses_in_progress(
-                        _err_response_id, _err_model, seq=2
-                    ).encode("utf-8")
-                    yield format_responses_failed(
-                        _err_response_id,
-                        _err_model,
-                        error_code="model_not_found",
-                        error_message=f"Model '{_err_model}' not found",
-                        seq=3,
-                    ).encode("utf-8")
-                    yield b"data: [DONE]\n\n"
-
                 return StreamingResponse(
-                    _model_not_found_stream(),
+                    rd.model_not_found_events(req.model),
                     media_type="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
                 )
@@ -1314,74 +479,7 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
 
     # Reject prompts over the context window (400) or too large to prefill (413),
     # before generation (see chat.py).
-    try:
-        from ..streaming import validate_context_window, validate_prefill_memory
-
-        _tok = getattr(engine, "_tokenizer", None) or getattr(engine, "tokenizer", None)
-        # tool definitions (rendered natively or injected below) are not in `messages` yet
-        from ..token_budget import (
-            count_prompt_tokens,
-            count_prompt_tokens_async,
-            estimate_tools_tokens,
-        )
-
-        _tools_est = estimate_tools_tokens(req.tools)
-        _est = await count_prompt_tokens_async(messages, _tok) + _tools_est
-        if req.truncation == "auto":
-            from ..streaming import get_max_context_window
-
-            _ctx = get_max_context_window(req.model, engine)
-            if _ctx and _est > _ctx:
-                _room = _ctx - min(req.max_output_tokens, _ctx // 4)
-                _before, _est_before = messages, _est
-                messages, _est = await asyncio.to_thread(
-                    _auto_truncate,
-                    messages,
-                    _est,
-                    _room,
-                    lambda ms: count_prompt_tokens(ms, _tok) + _tools_est,
-                )
-                if len(messages) < len(_before):
-                    # never silent: what was dropped goes to x_yunshu.context_policy
-                    from yunshu_engine.context_budget import (
-                        publish_report,
-                        removal_report,
-                    )
-
-                    publish_report(
-                        removal_report(
-                            "truncation_auto",
-                            _before,
-                            messages,
-                            _est_before,
-                            _est,
-                            _room,
-                        )
-                    )
-        validate_context_window(_est, req.model, engine)
-        validate_prefill_memory(_est)
-        from ..token_budget import plan_for_engine
-
-        _tb = plan_for_engine(
-            _est,
-            req.max_output_tokens,
-            req.thinking_budget,
-            req.model,
-            engine,
-            source=(
-                SOURCE_REQUEST
-                if {"max_output_tokens", "max_completion_tokens", "max_tokens"}
-                & req.model_fields_set
-                else default_source()
-            ),
-        )
-        if _tb is not None and _tb.clamped:
-            req.max_output_tokens = _tb.max_tokens_granted
-            req.thinking_budget = _tb.thinking_budget_granted
-    except HTTPException:
-        raise
-    except Exception:
-        logger.debug("prompt-size validation skipped", exc_info=True)
+    messages, _tok = await rd.fit_prompt(req, messages, engine)
 
     # Check for VLM/audio routing
     from ._chat_shared import messages_have_audio, messages_have_images
@@ -1409,36 +507,9 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
         )
 
     # Inject tool definitions
-    if req.tools:
-        from ..wire.chat_dialect import inject_tool_system_prompt
-        from ..wire.parsers.openai_messages import ToolDefinition, ToolFunction
-
-        tools = [
-            ToolDefinition(
-                function=ToolFunction(
-                    name=t.name,
-                    description=t.description,
-                    parameters=t.parameters,
-                )
-            )
-            for t in req.tools
-        ]
-        from ..wire.chat_dialect import vlm_renders_tools
-
-        if (
-            req.tool_choice in (None, "auto") or _forced_by_grammar(req)
-        ) and vlm_renders_tools(engine):
-            # The chat template renders the tools itself (Qwen3.x): the model's own tool-call
-            # format, not an injected JSON prompt it may half-follow.
-            req._native_tools = [t.model_dump() for t in tools]
-        else:
-            messages = inject_tool_system_prompt(
-                messages,
-                tools,
-                tool_choice=_chat_tool_choice(req.tool_choice),
-                parallel_tool_calls=req.parallel_tool_calls,
-                engine=engine,
-            )
+    messages, native = rd.plan_tools(req, messages, engine)
+    if native is not None:
+        req._native_tools = native
 
     # Background mode pre-allocates the id (so the queued response returned to the
     # client and the polled/cancellable generation share one id). Consume it once.
@@ -1548,8 +619,8 @@ async def create_response(req: ResponsesRequest, request: Request):
                     cancel_event=_ns_cancel_event or threading.Event(),
                 )
                 try:
-                    await _fold_response_choice(rnd, bodies[i], _tok)
-                except _ForcedCallMissingError:
+                    await rd.fold_response_choice(rnd, bodies[i], _tok)
+                except rd.ForcedCallMissingError:
                     raise
                 except Exception as choice_exc:  # isolate this choice's failure
                     logger.warning(
@@ -1595,7 +666,7 @@ async def create_response(req: ResponsesRequest, request: Request):
         _response_payload = responses_body(
             response_id=response_id,
             model=req.model,
-            echo=_config_echo(req),
+            echo=rd.config_echo(req),
             metadata=req.metadata,
             bodies=finished,
             status=status,
@@ -1610,12 +681,16 @@ async def create_response(req: ResponsesRequest, request: Request):
             # directly and our cancel event never fired. Do not overwrite that terminal marker.
             _prior = stored_responses.get_stored_response(response_id)
             if _prior is not None and _prior.get("status") == "cancelled":
-                return JSONResponse(_public_stored(_prior))
-            _persist_payload = dict(_response_payload)
-            _persist_payload["_input_messages"] = _own_input_messages
-            _persist_payload["previous_response_id"] = req.previous_response_id
-            _persist_payload["_owner"] = _resolve_owner(request)
-            stored_responses.store_response(response_id, _persist_payload)
+                return JSONResponse(rd.public_stored(_prior))
+            stored_responses.store_response(
+                response_id,
+                rd.with_storage_keys(
+                    _response_payload,
+                    _own_input_messages,
+                    req.previous_response_id,
+                    _resolve_owner(request),
+                ),
+            )
         return JSONResponse(_response_payload)
     except HTTPException:
         raise  # let the disconnect (499) propagate, not become a 500
@@ -1623,7 +698,7 @@ async def create_response(req: ResponsesRequest, request: Request):
         if not isinstance(e, MemoryError):
             logger.error(f"Responses API generation error: {e}", exc_info=True)
         status, body = openai_error(
-            e if isinstance(e, _ForcedCallMissingError) else public_failure(e)
+            e if isinstance(e, rd.ForcedCallMissingError) else public_failure(e)
         )
         return JSONResponse(status_code=status, content=body)
     finally:
@@ -1631,31 +706,6 @@ async def create_response(req: ResponsesRequest, request: Request):
         if _ns_tracker is not None:
             with contextlib.suppress(Exception):
                 _ns_tracker.unregister(response_id)
-
-
-async def _fold_response_choice(rnd: Round, body: ResponsesBody, tok) -> None:
-    """Drive one choice's round to its end, folding the encoder's events into ``body``."""
-    enc, events = rnd.encoder, rnd.events
-    try:
-        async for ev in events:
-            for event in enc.feed(ev, events.state):
-                body.add(event)
-        for event in enc.finish(events.state):
-            body.add(event)
-        reasoning = enc.reasoning_tokens
-        if enc.thinking and reasoning == 0 and tok is not None:
-            # a model whose reasoning markup the engine does not count: the detail is derived from
-            # the reasoning text, a subset of the completion tokens
-            with contextlib.suppress(Exception):
-                reasoning = min(len(tok.encode(enc.thinking)), enc.completion_tokens)
-        body.usage = (
-            enc.prompt_tokens,
-            enc.completion_tokens,
-            reasoning,
-            enc.cached_tokens,
-        )
-    finally:
-        await rnd.aclose()
 
 
 def _open_response_stream(
@@ -1706,44 +756,14 @@ def _open_response_stream(
     # hold back tool-call markup from response.output_text.delta: streamed tokens go through a
     # ToolCallStreamer (as on chat) so the delta stream stays clean; the encoder keeps the RAW text
     # (used for end-of-stream tool extraction).
-    _resp_tool_streamer = None
-    if req.tools:
-        from yunshu_engine.tool_call_streamer import ToolCallStreamer
-
-        _tc_forced = (
-            req.tool_choice.get("name") if isinstance(req.tool_choice, dict) else None
-        )
-        from yunshu_engine.tool_format import tool_formats
-
-        _resp_tool_streamer = ToolCallStreamer(
-            tool_formats(engine),
-            forced_tool_name=_tc_forced,
-            allow_parallel=req.parallel_tool_calls,
-            max_calls=req.max_tool_calls,
-            tools=req.tools,
-        )
+    _resp_tool_streamer = rd.tool_streamer_for(req, engine)
 
     _tok = getattr(engine, "_tokenizer", None)
 
     def _resolve_calls(text, finish_reason):
-        """The end-of-stream tool calls and the visible text (a forced choice with no call fails)."""
-        tool_calls = None
-        clean_text = text
-        if req.tools:
-            from yunshu_engine.tool_format import parse_tool_output, tool_formats
-
-            # with a ToolCallStreamer, its flush() already recorded this response's outcome
-            tool_calls, _clean = parse_tool_output(
-                text,
-                tool_formats(engine),
-                req.tools,
-                record=_resp_tool_streamer is None,
-            )
-            if tool_calls:
-                clean_text = _clean
-                tool_calls = _enforce_tool_choice(req, tool_calls)
-        _require_forced_call(req, tool_calls, finish_reason)
-        return tool_calls, clean_text
+        return rd.resolve_tool_calls(
+            req, engine, _resp_tool_streamer, text, finish_reason
+        )
 
     def _logprobs_of(ev):
         if not req.logprobs:
@@ -1758,9 +778,9 @@ def _open_response_stream(
         model=req.model,
         resolve_calls=_resolve_calls,
         format_logprobs=_logprobs_of,
-        seal=lambda text: _seal_extra(req, text),
+        seal=lambda text: rd.seal_extra(req, text),
         cancelled=lambda: _cancel_evt is not None and _cancel_evt.is_set(),
-        truncated=_TRUNCATED_FINISH,
+        truncated=rd.TRUNCATED_FINISH,
     )
     events = OutputEvents(
         engine.generate_stream(
@@ -1782,42 +802,17 @@ def _open_response_stream(
         if getattr(req, "store", None) and not (
             _prior_stream is not None and _prior_stream.get("status") == "cancelled"
         ):
-            _usage_dict: dict = responses_usage(
-                enc.prompt_tokens,
-                enc.completion_tokens,
-                enc.reasoning_tokens,
-                enc.cached_tokens,
-            )
             try:
                 stored_responses.store_response(
                     response_id,
-                    {
-                        "id": response_id,
-                        "object": "response",
-                        **_config_echo(req),
-                        "created_at": int(time.time()),
-                        "completed_at": int(time.time()),
-                        "model": req.model,
-                        "status": enc.terminal_status,
-                        "output": enc.final_output,
-                        "metadata": req.metadata,
-                        "usage": _usage_dict,
-                        # Stash the raw input + predecessor id so previous_response_id
-                        # chaining can rebuild the full conversation on follow-up.
-                        "_input_messages": (
-                            own_input_messages
-                            if own_input_messages is not None
-                            else [
-                                m
-                                for m in messages
-                                if m.get("role") not in ("assistant", "system")
-                            ]
-                        ),
-                        "previous_response_id": req.previous_response_id,
-                        "_owner": _resolve_owner(request)
-                        if request is not None
-                        else "",
-                    },
+                    rd.stream_stored_payload(
+                        req,
+                        enc,
+                        response_id,
+                        own_input_messages,
+                        messages,
+                        _resolve_owner(request) if request is not None else "",
+                    ),
                 )
             except Exception:
                 logger.debug("failed to store streaming response", exc_info=True)
@@ -1908,29 +903,13 @@ async def _stream_response(
             keepalive=lambda: to_sse(enc.keepalive()),
         ):
             yield chunk.encode("utf-8") if isinstance(chunk, str) else chunk
-    except MemoryError as mem_exc:
-        if _cancel_evt is not None:
-            _cancel_evt.set()
-        prompt_body = openai_prompt_too_long(mem_exc)
-        for _d in enc.abort(
-            "context_length_exceeded" if prompt_body else "server_error",
-            prompt_body["error"]["message"]
-            if prompt_body
-            else "Insufficient GPU memory",
-        ):
-            yield to_sse(_d).encode("utf-8")
-        yield b"data: [DONE]\n\n"
-        return
     except Exception as e:
         if _cancel_evt is not None:
             _cancel_evt.set()
-        logger.error(f"Responses API streaming error: {e}", exc_info=True)
-        for _d in enc.abort(
-            "server_error",
-            str(e) if isinstance(e, EngineStreamError) else "Internal server error",
-        ):
-            yield to_sse(_d).encode("utf-8")
-        yield b"data: [DONE]\n\n"
+        if not isinstance(e, MemoryError):
+            logger.error(f"Responses API streaming error: {e}", exc_info=True)
+        for frame in rd.abort_frames(enc, e):
+            yield frame
         return
     finally:
         await rnd.aclose()
@@ -1998,108 +977,21 @@ async def get_response(
         # Return JSONResponse directly — using HTTPException with a dict
         # detail causes the global error middleware to stringify the dict
         # and re-wrap it (double-encoded error.message). See Bug-3 fix.
-        return JSONResponse(
-            status_code=404,
-            content={
-                "error": {
-                    "message": f"Response with id '{response_id}' not found",
-                    "type": "invalid_request_error",
-                    "code": "response_not_found",
-                }
-            },
-        )
+        return JSONResponse(status_code=404, content=rd.response_not_found(response_id))
     if stream:
         # Only a background response created with stream=true keeps its events to replay.
         bg = _BG_STREAMS.get(response_id)
         if bg is None:
-            return JSONResponse(
-                status_code=400,
-                content={
-                    "error": {
-                        "message": "Only responses created with background=true and "
-                        "stream=true can be streamed again.",
-                        "type": "invalid_request_error",
-                        "param": "stream",
-                        "code": "response_not_streamable",
-                    }
-                },
-            )
+            return JSONResponse(status_code=400, content=rd.NOT_STREAMABLE)
         if bg.gap_after(starting_after):
-            return JSONResponse(
-                status_code=410,
-                content={
-                    "error": {
-                        "message": "Older frames of this stream were dropped by the per-stream "
-                        "cap; starting_after is older than the oldest kept frame.",
-                        "type": "invalid_request_error",
-                        "param": "starting_after",
-                        "code": "stream_frames_dropped",
-                    }
-                },
-            )
+            return JSONResponse(status_code=410, content=rd.FRAMES_DROPPED)
         return ClosingStreamingResponse(
             bg.follow(starting_after),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache"},
         )
     # Strip internal plumbing (_owner, _input_messages) before returning.
-    return JSONResponse(_public_stored(payload))
-
-
-def _input_item_of(response_id: str, index: int, msg: dict) -> list[dict]:
-    """The stored chat-format messages of a response as Responses input items (ids are stable:
-    ``<response id>:<index>``). A tool-calling assistant turn becomes one ``function_call`` item per
-    call, a ``tool`` message a ``function_call_output``; text becomes ``input_text`` parts."""
-    role = msg.get("role", "user")
-    if role == "tool":
-        out = msg.get("content", "")
-        return [
-            {
-                "id": f"fco_{response_id}_{index}",
-                "type": "function_call_output",
-                "call_id": msg.get("tool_call_id", "") or "",
-                "output": out if isinstance(out, str) else json.dumps(out),
-                "status": "completed",
-            }
-        ]
-    items: list[dict] = []
-    content = msg.get("content")
-    parts: list[dict[str, Any]] = []
-    if isinstance(content, str) and content:
-        parts = [{"type": "input_text", "text": content}]
-    elif isinstance(content, list):
-        for p in content:
-            if isinstance(p, dict) and p.get("type") in ("text", "input_text"):
-                parts.append({"type": "input_text", "text": p.get("text", "")})
-            elif isinstance(p, dict) and p.get("type") in ("image_url", "input_image"):
-                url = p.get("image_url")
-                url = url.get("url") if isinstance(url, dict) else url
-                parts.append(
-                    {"type": "input_image", "image_url": url, "detail": "auto"}
-                )
-    if parts or not msg.get("tool_calls"):
-        items.append(
-            {
-                "id": f"msg_{response_id}_{index}",
-                "type": "message",
-                "role": role,
-                "content": parts,
-                "status": "completed",
-            }
-        )
-    for k, tc in enumerate(msg.get("tool_calls") or []):
-        fn = tc.get("function", {})
-        items.append(
-            {
-                "id": f"fc_{response_id}_{index}_{k}",
-                "type": "function_call",
-                "call_id": tc.get("id", "") or "",
-                "name": fn.get("name", ""),
-                "arguments": fn.get("arguments", "") or "{}",
-                "status": "completed",
-            }
-        )
-    return items
+    return JSONResponse(rd.public_stored(payload))
 
 
 @router.get("/responses/{response_id}/input_items", response_model=None)
@@ -2120,61 +1012,11 @@ async def list_response_input_items(
     _check_permission(request, "can_infer")
     payload = stored_responses.get_stored_response(response_id)
     if payload is None or not stored_responses.owns_stored(request, payload):
-        return JSONResponse(
-            status_code=404,
-            content={
-                "error": {
-                    "message": f"Response with id '{response_id}' not found",
-                    "type": "invalid_request_error",
-                    "code": "response_not_found",
-                }
-            },
-        )
-    if not 1 <= limit <= 100 or order not in ("asc", "desc"):
-        return JSONResponse(
-            status_code=400,
-            content={
-                "error": {
-                    "message": "limit must be 1-100 and order 'asc' or 'desc'",
-                    "type": "invalid_request_error",
-                    "param": "limit" if not 1 <= limit <= 100 else "order",
-                    "code": "invalid_value",
-                }
-            },
-        )
-    items: list[dict] = list(payload.get("_client_input_items") or [])
-    if "_client_input_items" not in payload:
-        for i, m in enumerate(payload.get("_input_messages") or []):
-            items.extend(_input_item_of(response_id, i, m))
-    if order == "desc":
-        items.reverse()
-    ids = [it["id"] for it in items]
-    for cursor, name in ((after, "after"), (before, "before")):
-        if cursor is not None and cursor not in ids:
-            return JSONResponse(
-                status_code=404,
-                content={
-                    "error": {
-                        "message": f"Item '{cursor}' not found",
-                        "type": "invalid_request_error",
-                        "param": name,
-                        "code": "item_not_found",
-                    }
-                },
-            )
-    lo = ids.index(after) + 1 if after is not None else 0
-    hi = ids.index(before) if before is not None else len(items)
-    items = items[lo:hi]
-    page = items[:limit]
-    return JSONResponse(
-        {
-            "object": "list",
-            "data": page,
-            "first_id": page[0]["id"] if page else None,
-            "last_id": page[-1]["id"] if page else None,
-            "has_more": len(items) > limit,
-        }
+        return JSONResponse(status_code=404, content=rd.response_not_found(response_id))
+    status, body = rd.input_items_page(
+        payload, response_id, limit, order, after, before
     )
+    return JSONResponse(status_code=status, content=body)
 
 
 @router.delete("/responses/{response_id}", response_model=None)
@@ -2189,16 +1031,7 @@ async def delete_response(response_id: str, request: Request):
     _check_permission(request, "can_infer")
     payload = stored_responses.get_stored_response(response_id)
     if payload is None or not stored_responses.owns_stored(request, payload):
-        return JSONResponse(
-            status_code=404,
-            content={
-                "error": {
-                    "message": f"Response with id '{response_id}' not found",
-                    "type": "invalid_request_error",
-                    "code": "response_not_found",
-                }
-            },
-        )
+        return JSONResponse(status_code=404, content=rd.response_not_found(response_id))
     stored_responses.delete_stored_response(response_id)
     return JSONResponse(
         {
@@ -2235,13 +1068,7 @@ async def cancel_response(response_id: str, request: Request):
                 # Deny as not-found to avoid leaking the id's existence.
                 return JSONResponse(
                     status_code=404,
-                    content={
-                        "error": {
-                            "message": f"Response with id '{response_id}' not found or already finished",
-                            "type": "invalid_request_error",
-                            "code": "response_not_found",
-                        }
-                    },
+                    content=rd.response_not_found(response_id, " or already finished"),
                 )
         cancelled = tracker.cancel(response_id)
     except Exception:
@@ -2254,83 +1081,18 @@ async def cancel_response(response_id: str, request: Request):
     if not cancelled and stored is None:
         return JSONResponse(
             status_code=404,
-            content={
-                "error": {
-                    "message": f"Response with id '{response_id}' not found or already finished",
-                    "type": "invalid_request_error",
-                    "code": "response_not_found",
-                }
-            },
+            content=rd.response_not_found(response_id, " or already finished"),
         )
 
     if stored is not None:
-        # a cancel for a BACKGROUND response can arrive during the `queued` window
-        # — before _runner registered with the request_tracker — so tracker.cancel found
-        # nothing (cancelled=False) and previously the request ran to completion, losing the
-        # cancel. Persist a cancel marker; _runner re-reads the stored status and bails
-        # before generating. (An already-terminal stored status is surfaced unchanged.)
-        # (also when the tracker was signalled: the reply is the cancelled response, as the
-        # hosted API returns, not the in_progress snapshot; the generation finishing later sees
-        # this marker and leaves it alone)
-        if stored.get("status") in ("queued", "in_progress"):
-            _cancel_payload = dict(stored)
-            _cancel_payload["status"] = "cancelled"
-            _cancel_payload["completed_at"] = int(time.time())
-            stored_responses.store_response(response_id, _cancel_payload)
-            return JSONResponse(_public_stored(_cancel_payload))
-        # If the response already finalized as completed/incomplete before
-        # the cancel landed, surface that terminal state.
-        return JSONResponse(_public_stored(stored))
+        reply, marker = rd.cancel_reply(stored)
+        if marker is not None:
+            stored_responses.store_response(response_id, marker)
+        return JSONResponse(reply)
 
     # In-flight: signalled but not yet finalized. Return a synthetic
     # cancelled envelope mirroring OpenAI's shape.
-    return JSONResponse(
-        {
-            "id": response_id,
-            "object": "response",
-            "created_at": int(time.time()),
-            "model": "",
-            "status": "cancelled",
-            "output": [],
-        }
-    )
-
-
-def _count_prompt_tokens(
-    tok, messages: list[dict], tools=None, template_kwargs: dict | None = None
-) -> int:
-    """Tokens of the prompt the chat template renders for ``messages`` (+ native ``tools``), the way
-    the engines render it: template, generation prompt, no double BOS; images at the engine's
-    conservative per-image estimate."""
-    from yunshu_engine.special_tokens import neutralize_special_text
-    from yunshu_engine.tokens import IMAGE_TOKEN_ESTIMATE
-
-    kw = {"tools": tools} if tools else {}
-    kw.update(template_kwargs or {})
-    messages = neutralize_special_text(messages, tok)
-    try:
-        prompt = tok.apply_chat_template(
-            messages, tokenize=False, add_generation_prompt=True, **kw
-        )
-    except Exception as exc:
-        raise HTTPException(
-            status_code=400, detail=f"chat template failed: {exc}"
-        ) from None
-    bos = getattr(tok, "bos_token", None)
-    add = not (isinstance(bos, str) and bos and prompt.startswith(bos))
-    try:
-        n = len(tok.encode(prompt, add_special_tokens=add))
-    except TypeError:
-        n = len(tok.encode(prompt))
-    images = sum(
-        1
-        for m in messages
-        if isinstance(m.get("content"), list)
-        for p in m["content"]
-        if isinstance(p, dict)
-        and p.get("type") in ("image_url", "input_image", "image")
-    )
-    return n + images * IMAGE_TOKEN_ESTIMATE
+    return JSONResponse(rd.cancelled_envelope(response_id))
 
 
 @router.post("/responses/input_tokens", response_model=None)
@@ -2345,7 +1107,6 @@ async def count_input_tokens(request: Request):
     tool_choice on an engine without native tools, and the compaction a ``context_management``
     threshold would trigger."""
     registry = request.app.state.registry
-    from pydantic import ValidationError
 
     from ..conversations_store import ConversationError
     from ..responses_context import (
@@ -2361,15 +1122,7 @@ async def count_input_tokens(request: Request):
         body = await request.json()
     except Exception:
         raise HTTPException(status_code=400, detail="invalid JSON body") from None
-    if not isinstance(body, dict):
-        raise HTTPException(status_code=400, detail="body must be a JSON object")
-    body.setdefault("model", "")
-    try:
-        req = ResponsesRequest.model_validate(body)
-    except ValidationError as exc:
-        e = exc.errors()[0]
-        loc = ".".join(str(x) for x in e.get("loc", ()))
-        raise HTTPException(status_code=400, detail=f"{loc}: {e.get('msg')}") from None
+    req = rd.count_request(body)
     tok = resolve_tokenizer(registry, str(req.model or ""))
     if needs_state(req):
         try:
@@ -2388,42 +1141,17 @@ async def count_input_tokens(request: Request):
     if fn_tools != req.tools:
         req = req.model_copy(update={"tools": fn_tools})
     try:
-        messages = _apply_previous_response_chain(
+        messages = rd.apply_previous_response_chain(
             req, convert_to_messages(req), request
         )
     except ContextError as exc:
         return error_json(exc)
-    native = None
-    if req.tools:
-        from ..wire.chat_dialect import vlm_renders_tools
-        from ..wire.parsers.openai_messages import ToolDefinition, ToolFunction
-
-        defs = [
-            ToolDefinition(
-                function=ToolFunction(
-                    name=t.name, description=t.description, parameters=t.parameters
-                )
-            )
-            for t in req.tools
-        ]
-        engine = registry.get_engine()
-        if (
-            req.tool_choice in (None, "auto") or _forced_by_grammar(req)
-        ) and vlm_renders_tools(engine):
-            native = [t.model_dump() for t in defs]
-        else:
-            from ..wire.chat_dialect import inject_tool_system_prompt
-
-            messages = inject_tool_system_prompt(
-                messages,
-                defs,
-                tool_choice=_chat_tool_choice(req.tool_choice),
-                parallel_tool_calls=req.parallel_tool_calls,
-                engine=engine,
-            )
+    messages, native = rd.plan_tools(
+        req, messages, registry.get_engine() if req.tools else None
+    )
     return {
         "object": "response.input_tokens",
-        "input_tokens": _count_prompt_tokens(
+        "input_tokens": rd.rendered_prompt_tokens(
             tok,
             prepared_messages(registry, req.model or "", messages),
             native,

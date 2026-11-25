@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-from yunshu_gateway.routers.responses import _auto_truncate, _config_echo
+from yunshu_gateway.wire.responses_dialect import auto_truncate, config_echo
 from yunshu_gateway.wire.encoders.responses import (
     RESPONSES_ECHO,
     format_responses_completed,
@@ -47,20 +47,20 @@ def test_config_echo_shape():
         text={"format": {"type": "json_object"}},
         metadata={"a": "b"},
     )
-    e = _config_echo(r)
+    e = config_echo(r)
     assert e["instructions"] == "be brief" and e["temperature"] == 0.2
     assert e["tools"][0]["name"] == "f" and e["tool_choice"] == "required"
     assert e["reasoning"]["effort"] == "low"
     assert e["text"]["format"] == {"type": "json_object"}
     assert e["truncation"] == "disabled" and e["service_tier"] == "default"
     assert e["metadata"] == {"a": "b"} and e["store"] is True
-    d = _config_echo(_req())
+    d = config_echo(_req())
     assert d["text"] == {"format": {"type": "text"}}
     assert d["tool_choice"] == "auto" and d["tools"] == []
 
 
 def test_stream_events_carry_the_echo():
-    tok = RESPONSES_ECHO.set(_config_echo(_req(instructions="x", max_tool_calls=3)))
+    tok = RESPONSES_ECHO.set(config_echo(_req(instructions="x", max_tool_calls=3)))
     try:
         ev = format_responses_created("resp-1", "m")
         body = json.loads(ev.split("data: ", 1)[1])
@@ -87,19 +87,19 @@ def test_auto_truncate_drops_oldest_and_keeps_system_and_last():
     def count(ms):
         return 10 * len(ms)
 
-    out, n = _auto_truncate(msgs, count(msgs), 30, count)
+    out, n = auto_truncate(msgs, count(msgs), 30, count)
     assert [m["role"] for m in out] == ["system", "user"] and out[-1][
         "content"
     ] == "new q"
     assert n == 20
     # a single message that alone overflows is kept (the 400 guard answers)
-    out, _ = _auto_truncate(msgs[-1:], 999, 30, count)
+    out, _ = auto_truncate(msgs[-1:], 999, 30, count)
     assert len(out) == 1
     # dropping the oldest turn keeps a later call / result pair together
-    out, _ = _auto_truncate(msgs, count(msgs), 40, count)
+    out, _ = auto_truncate(msgs, count(msgs), 40, count)
     assert [m["role"] for m in out] == ["system", "assistant", "tool", "user"]
     # a tool result whose call was dropped goes with it
-    out, _ = _auto_truncate(msgs[:1] + msgs[2:], 40, 20, count)
+    out, _ = auto_truncate(msgs[:1] + msgs[2:], 40, 20, count)
     assert [m["role"] for m in out] == ["system", "user"]
 
 

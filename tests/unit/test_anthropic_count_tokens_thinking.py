@@ -13,7 +13,6 @@ from fastapi.testclient import TestClient
 
 from tests.support.engine_stub import loaded_engine
 from tests.support.gateway_registry import set_engine
-from yunshu_gateway.routers import anthropic
 
 
 class _Tok:
@@ -29,7 +28,9 @@ class _Tok:
 
 def _count(monkeypatch, native: bool, thinking: dict | None) -> int:
     monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
-    monkeypatch.setattr(anthropic, "_model_reasons_natively", lambda _r, m: native)
+    from yunshu_gateway.wire import anthropic_dialect
+
+    monkeypatch.setattr(anthropic_dialect, "model_reasons_natively", lambda _r, m: native)
     engine = loaded_engine("claude-3")
     engine._tokenizer = _Tok()
     set_engine(engine)

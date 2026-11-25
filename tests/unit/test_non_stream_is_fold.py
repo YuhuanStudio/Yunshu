@@ -24,7 +24,7 @@ def test_completions_non_stream_folds_the_round() -> None:
 
 def test_responses_non_stream_folds_the_round() -> None:
     s = _src("responses.py")
-    assert "await _fold_response_choice(" in s
+    assert "await rd.fold_response_choice(" in s
 
 
 def test_messages_non_stream_folds_the_round() -> None:

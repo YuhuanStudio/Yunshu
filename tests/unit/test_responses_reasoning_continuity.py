@@ -7,9 +7,9 @@ from yunshu_gateway.reasoning_token import (
     seal_reasoning,
     unseal_reasoning,
 )
-from yunshu_gateway.routers import responses
 from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
+from yunshu_gateway.wire.responses_dialect import seal_extra
 
 
 def test_seal_round_trip_and_rejects_foreign_tokens():
@@ -107,10 +107,10 @@ def test_reasoning_before_an_assistant_message():
 
 
 def test_seal_extra_only_when_included():
-    assert responses._seal_extra(_req(input="x"), "text") == {}
+    assert seal_extra(_req(input="x"), "text") == {}
     r = _req(input="x", include=["reasoning.encrypted_content"])
     assert (
-        unseal_reasoning(responses._seal_extra(r, "text")["encrypted_content"])
+        unseal_reasoning(seal_extra(r, "text")["encrypted_content"])
         == "text"
     )
-    assert responses._seal_extra(r, "") == {}
+    assert seal_extra(r, "") == {}

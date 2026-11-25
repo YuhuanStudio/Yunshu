@@ -16,7 +16,10 @@ import inspect
 from yunshu_gateway.routers import (
     anthropic as A,  # noqa: N812  # intentional short module alias
 )
-from yunshu_gateway.routers.anthropic import _cacheable_prefix_token_count
+from yunshu_gateway.wire import anthropic_dialect
+from yunshu_gateway.wire.anthropic_dialect import (
+    cacheable_prefix_token_count as _cacheable_prefix_token_count,
+)
 
 
 class _Tok:
@@ -45,7 +48,7 @@ def test_helper_counts_list_prefix_but_zero_for_string():
 
 
 def test_create_message_snapshots_original_system():
-    src = inspect.getsource(A._prepare_message)
+    src = inspect.getsource(A._prepare_message) + inspect.getsource(anthropic_dialect.lift_system)
     # the original list is captured BEFORE req.system is collapsed to a string
     i_snap = src.index("req._anthropic_orig_system = req.system")
     i_join = src.index('req.system = "\\n\\n".join(_all_system)')

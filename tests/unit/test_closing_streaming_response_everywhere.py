@@ -14,7 +14,16 @@ ROUTERS = (
 )
 
 # first-argument names that only replay a finished payload / a canned error
-STATIC_BODIES = {"replay", "_replay", "frames", "gen", "_model_not_found_stream"}
+STATIC_BODIES = {
+    "replay",
+    "_replay",
+    "frames",
+    "gen",
+    "_model_not_found_stream",
+    "vlm_replay_events",
+    "model_not_found_events",
+    "prewarm_events",
+}
 
 
 def _plain_streaming_calls(path):
@@ -29,6 +38,8 @@ def _plain_streaming_calls(path):
             name = None
             if isinstance(arg, ast.Call) and isinstance(arg.func, ast.Name):
                 name = arg.func.id
+            elif isinstance(arg, ast.Call) and isinstance(arg.func, ast.Attribute):
+                name = arg.func.attr
             yield node.lineno, name
 
 

@@ -46,10 +46,10 @@ def test_schema_stream_text_is_not_truncated():
 
 def test_live_bg_stream_not_evicted():
     responses._BG_STREAMS.clear()
-    live = responses._BgStream("o")
+    live = responses.BgStream("o")
     responses._register_bg_stream("live", live)
     for i in range(responses._BG_STREAMS_MAX + 5):
-        b = responses._BgStream("o")
+        b = responses.BgStream("o")
         b.done = True
         responses._register_bg_stream(f"d{i}", b)
     assert "live" in responses._BG_STREAMS

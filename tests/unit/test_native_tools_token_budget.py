@@ -104,7 +104,9 @@ def test_anthropic_guard_counts_native_tools(engine, seen, monkeypatch):
         req._native_active = True
         return True
 
-    monkeypatch.setattr(anthropic, "_apply_native_tools", native)
+    from yunshu_gateway.wire import anthropic_dialect
+
+    monkeypatch.setattr(anthropic_dialect, "apply_native_tools", native)
     base = {
         "model": "claude-test",
         "max_tokens": 64,

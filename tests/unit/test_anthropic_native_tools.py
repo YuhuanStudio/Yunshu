@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from yunshu_gateway.routers import anthropic
+from yunshu_gateway.wire import anthropic_dialect
 from yunshu_gateway.wire.parsers.anthropic import (
     AnthropicMessagesRequest,
     native_kwargs,
@@ -42,7 +42,7 @@ class PlainEngine:
 
 def test_native_plan_for_an_engine_that_renders_tools():
     req = _req()
-    assert anthropic._apply_native_tools(req, NativeEngine()) is True
+    assert anthropic_dialect.apply_native_tools(req, NativeEngine()) is True
     tools = req._native_tools
     assert tools[0] == {
         "type": "function",
@@ -66,13 +66,13 @@ def test_native_plan_for_an_engine_that_renders_tools():
 
 def test_engine_without_native_tools_keeps_the_injected_prompt():
     req = _req()
-    assert anthropic._apply_native_tools(req, PlainEngine()) is False
+    assert anthropic_dialect.apply_native_tools(req, PlainEngine()) is False
     assert native_kwargs(req) == {}
-    msgs = anthropic._inject_tool_prompt(
+    msgs = anthropic_dialect.inject_tool_prompt(
         [{"role": "user", "content": "hi"}], "\n\nYou have access to tools"
     )
     assert msgs[0]["role"] == "system" and "access to tools" in msgs[0]["content"]
-    msgs = anthropic._inject_tool_prompt(
+    msgs = anthropic_dialect.inject_tool_prompt(
         [{"role": "system", "content": "sys"}, {"role": "user", "content": "hi"}],
         " +tools",
     )
@@ -80,12 +80,12 @@ def test_engine_without_native_tools_keeps_the_injected_prompt():
 
 
 def test_only_auto_tool_choice_is_deferred():
-    assert anthropic._tool_choice_is_auto(None)
-    assert anthropic._tool_choice_is_auto("auto")
-    assert anthropic._tool_choice_is_auto({"type": "auto"})
-    assert not anthropic._tool_choice_is_auto({"type": "any"})
-    assert not anthropic._tool_choice_is_auto({"type": "tool", "name": "Bash"})
-    assert not anthropic._tool_choice_is_auto("any")
+    assert anthropic_dialect.tool_choice_is_auto(None)
+    assert anthropic_dialect.tool_choice_is_auto("auto")
+    assert anthropic_dialect.tool_choice_is_auto({"type": "auto"})
+    assert not anthropic_dialect.tool_choice_is_auto({"type": "any"})
+    assert not anthropic_dialect.tool_choice_is_auto({"type": "tool", "name": "Bash"})
+    assert not anthropic_dialect.tool_choice_is_auto("any")
 
 
 def test_structured_outputs_map_to_constrained_decoding():

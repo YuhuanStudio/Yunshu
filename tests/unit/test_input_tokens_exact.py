@@ -179,7 +179,9 @@ def aclient(monkeypatch):
     async def resolve(_r, model):
         return NativeEngine()
 
-    monkeypatch.setattr(A, "_resolve_engine", resolve)
+    from yunshu_gateway.wire import anthropic_dialect
+
+    monkeypatch.setattr(anthropic_dialect, "resolve_engine", resolve)
     app = FastAPI()
     app.state.registry = registry()
     app.include_router(A.router, prefix="/v1")

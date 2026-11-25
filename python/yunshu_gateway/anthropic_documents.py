@@ -302,7 +302,7 @@ async def prepare_documents(req, render_pdf_images=False):
 
 async def create_documents(req, request, inner):
     registry = request.app.state.registry
-    from .routers.anthropic import _resolve_engine
+    from .wire.anthropic_dialect import resolve_engine as _resolve_engine
 
     vision = bool(getattr(registry.get_engine(), "has_vision", False))
     if registry.get_engine() is None and registry.model_manager is not None:

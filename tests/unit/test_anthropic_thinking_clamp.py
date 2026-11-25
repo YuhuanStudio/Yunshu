@@ -1,7 +1,9 @@
 """The context clamp must keep the Anthropic invariant budget_tokens < max_tokens."""
 
-from yunshu_gateway.routers.anthropic import _clamped_thinking_budget
 from yunshu_gateway.token_budget import plan
+from yunshu_gateway.wire.anthropic_dialect import (
+    clamped_thinking_budget as _clamped_thinking_budget,
+)
 
 
 def test_context_clamp_leaves_an_answer_token():

@@ -1,9 +1,9 @@
 """A Responses forced function choice is flat ({"type": "function", "name": ...}); the injected
 tool prompt must still tell the model to call that function."""
 
-from yunshu_gateway.routers.responses import _chat_tool_choice
 from yunshu_gateway.wire.chat_dialect import inject_tool_system_prompt
 from yunshu_gateway.wire.parsers.openai_messages import ToolDefinition, ToolFunction
+from yunshu_gateway.wire.responses_dialect import chat_tool_choice
 
 
 def _prompt(tool_choice):
@@ -11,7 +11,7 @@ def _prompt(tool_choice):
     msgs = inject_tool_system_prompt(
         [{"role": "user", "content": "hi"}],
         tools,
-        tool_choice=_chat_tool_choice(tool_choice),
+        tool_choice=chat_tool_choice(tool_choice),
     )
     return "\n".join(str(m.get("content")) for m in msgs)
 
@@ -28,5 +28,5 @@ def test_allowed_tools_mode_required():
 
 
 def test_strings_pass_through():
-    assert _chat_tool_choice("auto") == "auto"
-    assert _chat_tool_choice(None) is None
+    assert chat_tool_choice("auto") == "auto"
+    assert chat_tool_choice(None) is None

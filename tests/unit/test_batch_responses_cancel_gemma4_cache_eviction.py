@@ -18,10 +18,13 @@ import inspect
 def test_cancel_persists_and_runner_bails():
     from yunshu_gateway.routers import responses
 
+    from yunshu_gateway.wire import responses_dialect
+
     src = inspect.getsource(responses)
     # cancel endpoint persists status=cancelled when the tracker had no entry
-    assert 'stored.get("status") in ("queued", "in_progress")' in src
-    assert '_cancel_payload["status"] = "cancelled"' in src
+    dialect = inspect.getsource(responses_dialect.cancel_reply)
+    assert 'stored.get("status") in ("queued", "in_progress")' in dialect
+    assert '_cancel_payload["status"] = "cancelled"' in dialect
     # the background generation bails on a persisted cancel before generating
     runner_region = src[
         src.index("async def _generate") : src.index("async def _generate") + 900

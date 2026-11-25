@@ -7,10 +7,14 @@ the 3rd arg changed from a bool `has_breakpoints` to an int `cacheable_prefix_to
 prompt as cache_creation and reported input_tokens=0; now the post-breakpoint content is
 correctly plain input_tokens."""
 
-from yunshu_gateway.routers.anthropic import (
-    _anthropic_cache_usage,
-    _cacheable_prefix_token_count,
-    _extract_cache_control_hints,
+from yunshu_gateway.wire.anthropic_dialect import (
+    anthropic_cache_usage as _anthropic_cache_usage,
+)
+from yunshu_gateway.wire.anthropic_dialect import (
+    cacheable_prefix_token_count as _cacheable_prefix_token_count,
+)
+from yunshu_gateway.wire.anthropic_dialect import (
+    extract_cache_control_hints as _extract_cache_control_hints,
 )
 
 

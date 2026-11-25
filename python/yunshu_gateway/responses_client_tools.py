@@ -511,6 +511,7 @@ async def create_client_tools(req, request, inner):
 
 def finish_body(body, req, request):
     from .routers import responses as r
+    from .wire import responses_dialect as rd
 
     body["_loaded_tools"] = getattr(req, "_loaded_client_tools", {})
     body["_input_messages"] = [
@@ -526,7 +527,7 @@ def finish_body(body, req, request):
                     req.model_copy(update={"input": [item], "instructions": None})
                 )
                 for message in messages:
-                    raw_items.extend(r._input_item_of(body["id"], idx, message))
+                    raw_items.extend(rd.input_item_of(body["id"], idx, message))
             else:
                 raw = item.model_dump(exclude_none=True)
                 if item.type != "additional_tools":
@@ -534,13 +535,13 @@ def finish_body(body, req, request):
                 raw.setdefault("id", f"{body['id']}:input:{idx}")
                 raw_items.append(raw)
         body["_client_input_items"] = raw_items
-    body.update(r._config_echo(req))
+    body.update(rd.config_echo(req))
     if req.store:
         stored = stored_responses.get_stored_response(body["id"]) or {}
         stored_responses.store_response(
             body["id"], {**stored, **body, "_owner": r._resolve_owner(request)}
         )
-    return r._public_stored(body)
+    return rd.public_stored(body)
 
 
 async def replay(body):
@@ -640,7 +641,7 @@ async def replay(body):
 
 
 def stream_failure(body, req, request, exc):
-    from .routers.responses import _config_echo
+    from .wire.responses_dialect import config_echo
 
     failed = {
         "id": body.get("id") or "resp_" + uuid.uuid4().hex[:24],
@@ -648,7 +649,7 @@ def stream_failure(body, req, request, exc):
         "created_at": body.get("created_at", int(time.time())),
         "model": req.model,
         **body,
-        **_config_echo(req),
+        **config_echo(req),
         "status": "failed",
         "completed_at": int(time.time()),
         "output": [],
@@ -682,7 +683,7 @@ def stream_custom_input(response, req, request, declaration):
         call["namespace"] = declaration["namespace"]
 
     async def generate():
-        from .routers.responses import _config_echo
+        from .wire.responses_dialect import config_echo
 
         seq, pending_done = 0, None
 
@@ -762,7 +763,7 @@ def stream_custom_input(response, req, request, declaration):
                 ):
                     data = {
                         **data,
-                        "response": {**data["response"], **_config_echo(req)},
+                        "response": {**data["response"], **config_echo(req)},
                     }
                 yield event(data)
         except Exception as exc:
@@ -789,7 +790,7 @@ def stream_client_calls(response, req, request, defs, formats, raw_input):
     from .wire.sse_frames import iter_json_events
 
     async def generate():
-        from .routers.responses import _config_echo
+        from .wire.responses_dialect import config_echo
 
         seq, pending, blocked = 0, {}, set()
 
@@ -1046,7 +1047,7 @@ def stream_client_calls(response, req, request, defs, formats, raw_input):
                 ):
                     data = {
                         **data,
-                        "response": {**data["response"], **_config_echo(req)},
+                        "response": {**data["response"], **config_echo(req)},
                     }
                 yield event(data)
         except Exception as exc:

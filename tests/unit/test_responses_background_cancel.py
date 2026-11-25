@@ -41,6 +41,7 @@ async def _drive():
     from starlette.requests import Request
 
     from yunshu_gateway.routers import responses as R  # noqa: N812
+    from yunshu_gateway.wire import responses_dialect as rd
 
     app = create_app()
 
@@ -84,7 +85,7 @@ async def _drive():
                             assert json.loads(got.body)["status"] == "cancelled"
                             release.set()
         await asyncio.sleep(0.5)  # the detached runner may finish after the follower
-        final = R._public_stored(stored_responses.get_stored_response(rid))
+        final = rd.public_stored(stored_responses.get_stored_response(rid))
         return final, names
     finally:
         set_engine(None)

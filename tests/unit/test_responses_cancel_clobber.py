@@ -22,9 +22,7 @@ import inspect
 
 from yunshu_gateway import stored_responses
 from yunshu_gateway.routers import responses
-from yunshu_gateway.routers.responses import (
-    _public_stored,
-)
+from yunshu_gateway.wire.responses_dialect import public_stored
 
 
 def test_clobber_guard_rereads_store_before_terminal_write():
@@ -32,7 +30,7 @@ def test_clobber_guard_rereads_store_before_terminal_write():
     store_block = src.index("if req.store:")
     # the terminal persist call inside the store block
     persist = src.index(
-        "stored_responses.store_response(response_id, _persist_payload)", store_block
+        "rd.with_storage_keys(", store_block
     )
     guard = src.index('_prior.get("status") == "cancelled"', store_block)
     # the guard must come BEFORE the terminal store (so it can skip the clobber)
@@ -64,9 +62,9 @@ def test_terminal_cancelled_status_survives_a_later_completed_write():
     )
     prior = stored_responses.get_stored_response(rid)
     assert prior is not None and prior.get("status") == "cancelled"
-    # _public_stored must expose the cancelled status (what the client GETs) and must
+    # public_stored must expose the cancelled status (what the client GETs) and must
     # strip the private _owner key.
-    pub = _public_stored(prior)
+    pub = public_stored(prior)
     assert pub["status"] == "cancelled"
     assert "_owner" not in pub
 

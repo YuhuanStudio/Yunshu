@@ -20,6 +20,7 @@ from yunshu_gateway import stored_responses
 from yunshu_gateway.routers import (
     responses as R,  # noqa: N812  # intentional short module alias
 )
+from yunshu_gateway.wire import responses_dialect as rd
 
 
 def _req(actor="", role=""):
@@ -76,7 +77,7 @@ def test_owns_stored_unowned_is_permissive():
 
 
 def test_public_stored_strips_internal_keys():
-    pub = R._public_stored(
+    pub = rd.public_stored(
         {"id": "r1", "_owner": "alice", "_input_messages": [1], "status": "completed"}
     )
     assert pub == {"id": "r1", "status": "completed"}

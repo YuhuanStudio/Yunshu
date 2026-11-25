@@ -177,14 +177,14 @@ def test_real_qwen_file_shape():
 
 
 def test_every_generation_entry_resolves():
-    root = Path(__file__).resolve().parents[2] / "python/yunshu_gateway/routers"
+    root = Path(__file__).resolve().parents[2] / "python/yunshu_gateway"
     for fn, name in (
-        ("chat.py", "create_chat_completion"),
-        ("chat.py", "_chat_front"),
-        ("completions.py", "create_completion"),
-        ("responses.py", "_prepare_response"),
-        ("anthropic.py", "_begin"),
-        ("anthropic.py", "_prepare_message"),
+        ("routers/chat.py", "create_chat_completion"),
+        ("routers/chat.py", "_chat_front"),
+        ("routers/completions.py", "create_completion"),
+        ("routers/responses.py", "_prepare_response"),
+        ("wire/anthropic_dialect.py", "begin"),
+        ("routers/anthropic.py", "_prepare_message"),
     ):
         src = (root / fn).read_text()
         m = re.search(rf"async def {name}\(.*?\n(.*?)\n(?:async )?def ", src, re.S)

@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 from yunshu_engine import tool_call_grammar as tcg
 from yunshu_gateway import usage_shapes
-from yunshu_gateway.routers import anthropic
+from yunshu_gateway.wire import anthropic_dialect
 from yunshu_gateway.wire.chat_dialect import append_tool_prefill
 from yunshu_gateway.wire.request import native_tool_kwargs
 
@@ -58,10 +58,10 @@ def test_responses_forced_native_without_flag():
 
 
 def test_messages_forced_without_flag():
-    assert anthropic._forced_by_grammar({"type": "any"})
-    assert anthropic._forced_by_grammar({"type": "tool", "name": "x"})
-    assert not anthropic._forced_by_grammar({"type": "auto"})
-    assert not anthropic._forced_by_grammar(None)
+    assert anthropic_dialect.forced_by_grammar({"type": "any"})
+    assert anthropic_dialect.forced_by_grammar({"type": "tool", "name": "x"})
+    assert not anthropic_dialect.forced_by_grammar({"type": "auto"})
+    assert not anthropic_dialect.forced_by_grammar(None)
 
 
 def test_usage_excludes_server_prefill():
@@ -78,7 +78,7 @@ def test_usage_excludes_server_prefill():
         assert msgs[-1]["content"].startswith("<tool_call>")
         assert usage_shapes.openai_usage(10, 5)["prompt_tokens"] == 9
         assert usage_shapes.responses_usage(10, 5)["input_tokens"] == 9
-        assert anthropic._anthropic_cache_usage(10, 0)[0] == 9
+        assert anthropic_dialect.anthropic_cache_usage(10, 0)[0] == 9
     finally:
         usage_shapes._PREFILL_TOKENS.reset(ctx_token)
     assert usage_shapes.openai_usage(10, 5)["prompt_tokens"] == 10

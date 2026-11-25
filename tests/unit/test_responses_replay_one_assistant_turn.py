@@ -11,7 +11,7 @@ import jinja2
 import pytest
 
 from yunshu_gateway import stored_responses
-from yunshu_gateway.routers import responses as resp_mod
+from yunshu_gateway.wire import responses_dialect as resp_mod
 from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
 
 # Qwen-style rendering: one <|im_start|>assistant block per assistant message.
@@ -76,7 +76,7 @@ def test_chain_replay_is_one_assistant_turn(monkeypatch):
     req = resp_mod.ResponsesRequest(
         model="m", input=_outputs(), previous_response_id="r1"
     )
-    msgs = resp_mod._apply_previous_response_chain(req, convert_to_messages(req), None)
+    msgs = resp_mod.apply_previous_response_chain(req, convert_to_messages(req), None)
     assert _TEMPLATE.render(messages=msgs) == EXPECTED
 
 

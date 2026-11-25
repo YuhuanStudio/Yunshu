@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.support.gateway_registry import registry
-from yunshu_gateway.routers import anthropic as anth
+from yunshu_gateway.wire import anthropic_dialect
 
 
 @pytest.fixture
@@ -59,7 +59,7 @@ def _sent(seen) -> str:
 
 
 def test_native_reasoning_model_gets_no_injection_or_grammar(engine, monkeypatch):
-    monkeypatch.setattr(anth, "_model_reasons_natively", lambda _r, model: True)
+    monkeypatch.setattr(anthropic_dialect, "model_reasons_natively", lambda _r, model: True)
     r = _post()
     assert r.status_code == 200
     sent = _sent(engine)
@@ -70,7 +70,7 @@ def test_native_reasoning_model_gets_no_injection_or_grammar(engine, monkeypatch
 
 
 def test_non_reasoning_model_keeps_instruction_and_grammar(engine, monkeypatch):
-    monkeypatch.setattr(anth, "_model_reasons_natively", lambda _r, model: False)
+    monkeypatch.setattr(anthropic_dialect, "model_reasons_natively", lambda _r, model: False)
     r = _post()
     assert r.status_code == 200
     sent = _sent(engine)
@@ -83,12 +83,12 @@ def test_card_drives_the_native_check(monkeypatch):
 
     card = lambda supported: SimpleNamespace(reasoning={"supported": supported})  # noqa: E731
     monkeypatch.setattr(model_cards, "find_card", lambda _r, m: card(True))
-    assert anth._model_reasons_natively(registry(), "x") is True
+    assert anthropic_dialect.model_reasons_natively(registry(), "x") is True
     monkeypatch.setattr(model_cards, "find_card", lambda _r, m: card(False))
-    assert anth._model_reasons_natively(registry(), "x") is False
+    assert anthropic_dialect.model_reasons_natively(registry(), "x") is False
     # unknown placeholder name in single-model mode: fall back to the loaded engine's card
     monkeypatch.setattr(model_cards, "find_card", lambda _r, m: None)
     monkeypatch.setattr(model_cards, "engine_card", lambda _r, m=None: card(True))
-    assert anth._model_reasons_natively(registry(), "claude-sonnet-x") is True
+    assert anthropic_dialect.model_reasons_natively(registry(), "claude-sonnet-x") is True
     monkeypatch.setattr(model_cards, "engine_card", lambda _r, m=None: None)
-    assert anth._model_reasons_natively(registry(), "claude-sonnet-x") is False
+    assert anthropic_dialect.model_reasons_natively(registry(), "claude-sonnet-x") is False

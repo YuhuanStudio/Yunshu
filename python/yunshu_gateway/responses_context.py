@@ -233,7 +233,7 @@ def _msg_to_item(msg: dict) -> dict | None:
 def stored_chain_messages(prev_id: str, request: Request) -> list[dict]:
     """Chat messages of a stored ``previous_response_id`` chain, oldest first."""
     from . import stored_responses
-    from .routers.responses import _CHAIN_MAX_HOPS
+    from .wire.responses_dialect import _CHAIN_MAX_HOPS
 
     hops: list[list[dict]] = []
     seen: set[str] = set()

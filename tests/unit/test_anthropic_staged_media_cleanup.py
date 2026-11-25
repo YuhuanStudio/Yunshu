@@ -25,7 +25,6 @@ def client_and_dir(tmp_path, monkeypatch):
     from tests.support.engine_stub import loaded_engine
     from tests.support.gateway_registry import set_engine
     from yunshu_gateway.main import create_app
-    from yunshu_gateway.routers import anthropic
 
     engine = loaded_engine("test-model")
     set_engine(engine)
@@ -33,7 +32,9 @@ def client_and_dir(tmp_path, monkeypatch):
     async def _unknown(_r, model_id):
         raise HTTPException(status_code=404, detail="model not found")
 
-    monkeypatch.setattr(anthropic, "_resolve_engine", _unknown)
+    from yunshu_gateway.wire import anthropic_dialect
+
+    monkeypatch.setattr(anthropic_dialect, "resolve_engine", _unknown)
     yield TestClient(create_app(), raise_server_exceptions=False), tmp_path
     set_engine(None)
 

@@ -314,7 +314,9 @@ def test_token_counter_messages_never_reach_the_prompt_when_cache_control_is_act
     # mark_anthropic put a cache marker on it, the counter filter then missed it, and the gateway hoisted
     # every counter into the system prompt: the prompt diverged at the system end on every turn.
     from yunshu_engine.prompt_caching import mark_anthropic
-    from yunshu_gateway.routers.anthropic import _drop_token_counters
+    from yunshu_gateway.wire.anthropic_dialect import (
+        drop_token_counters as _drop_token_counters,
+    )
     from yunshu_gateway.wire.parsers.anthropic import AnthropicMessagesRequest
     from yunshu_gateway.wire.parsers.anthropic_messages import (
         convert_messages as _convert_anthropic_messages,

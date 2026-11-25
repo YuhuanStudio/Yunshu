@@ -663,7 +663,9 @@ def test_mid_conversation_system_message_with_image_request_does_not_crash(monke
     async def no_engine(_r, model_id):
         raise HTTPException(status_code=404, detail="no engine in this test")
 
-    monkeypatch.setattr(anthropic, "_resolve_engine", no_engine)
+    from yunshu_gateway.wire import anthropic_dialect
+
+    monkeypatch.setattr(anthropic_dialect, "resolve_engine", no_engine)
     app = FastAPI()
     app.state.registry = registry()
     app.include_router(anthropic.router, prefix="/v1")

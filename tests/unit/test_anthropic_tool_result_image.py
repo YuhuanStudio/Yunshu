@@ -6,7 +6,7 @@ was blind to the tool-returned image. Both must now route the image to the VLM."
 
 from __future__ import annotations
 
-from yunshu_gateway.routers.anthropic import _has_image_blocks
+from yunshu_gateway.wire.anthropic_dialect import has_image_blocks as _has_image_blocks
 from yunshu_gateway.wire.parsers.anthropic import AnthropicMessage
 from yunshu_gateway.wire.parsers.anthropic_messages import (
     convert_messages as _convert_anthropic_messages,

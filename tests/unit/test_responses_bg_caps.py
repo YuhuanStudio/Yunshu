@@ -27,7 +27,7 @@ async def _drain(bg, after=None):
 
 def test_frame_cap_drops_oldest_and_flags_gap(monkeypatch):
     monkeypatch.setenv("YUNSHU_BG_STREAM_MAX_FRAMES", "3")
-    bg = responses._BgStream("o")
+    bg = responses.BgStream("o")
 
     async def go():
         for i in range(1, 8):
@@ -46,7 +46,7 @@ def test_frame_cap_drops_oldest_and_flags_gap(monkeypatch):
 def test_reconnect_older_than_oldest_kept_frame_is_a_clear_error(monkeypatch):
     monkeypatch.setenv("YUNSHU_BG_STREAM_MAX_FRAMES", "2")
     stored_responses.clear_stored_responses()
-    bg = responses._BgStream("o")
+    bg = responses.BgStream("o")
 
     async def go():
         for i in range(1, 6):
@@ -82,9 +82,9 @@ def test_reconnect_older_than_oldest_kept_frame_is_a_clear_error(monkeypatch):
 def test_live_stream_cap_refuses_with_429(monkeypatch):
     monkeypatch.setenv("YUNSHU_BG_STREAMS_MAX_LIVE", "2")
     responses._BG_STREAMS.clear()
-    responses._BG_STREAMS["a"] = responses._BgStream("o")
-    responses._BG_STREAMS["b"] = responses._BgStream("o")
-    done = responses._BgStream("o")
+    responses._BG_STREAMS["a"] = responses.BgStream("o")
+    responses._BG_STREAMS["b"] = responses.BgStream("o")
+    done = responses.BgStream("o")
     done.done = True
     responses._BG_STREAMS["c"] = done
     assert responses._bg_live_count() == 2

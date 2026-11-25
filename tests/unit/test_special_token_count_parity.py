@@ -27,10 +27,10 @@ def _engine_ids(tok):
 
 
 def test_responses_count_matches_generation():
-    from yunshu_gateway.routers.responses import _count_prompt_tokens
+    from yunshu_gateway.wire.responses_dialect import rendered_prompt_tokens
 
     tok = _tok()
-    assert _count_prompt_tokens(tok, MSGS) == len(_engine_ids(tok))
+    assert rendered_prompt_tokens(tok, MSGS) == len(_engine_ids(tok))
 
 
 def test_apply_template_preview_matches_generation(monkeypatch):
