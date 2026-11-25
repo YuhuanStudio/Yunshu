@@ -552,13 +552,3 @@ cost = 1
 counters = ["ple_ssd_rows"]
 request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi in three words."}], max_tokens = 16, temperature = 0, enable_thinking = false}}]
 
-[cell.engaged_pil_channels_last]
-covers = ["feature:pil_channels_last@generic"]
-level = "L1"
-kind = "engagement_case"
-target = ["server"]
-requires = ["generic_host", "vision"]
-tiers = ["release", "bringup"]
-est_s = 60
-counters = ["pil_channels_last"]
-request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = [{type = "image_url", image_url = {url = "${png_uri:255,0,0,64}"}}, {type = "text", text = "Name the colour."}]}], max_tokens = 8, temperature = 0, enable_thinking = false}}]

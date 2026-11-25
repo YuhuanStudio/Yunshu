@@ -60,3 +60,16 @@ def test_decision_moves_only_with_the_prediction():
         ]
         is True
     )  # a changed kernel name is never priced
+
+
+def test_routed_cost_scales_only_the_expert_dispatches():
+    """The Flash-Next roofline read 590 % because every expert's bytes were counted; a round reads rows x top-k of n_experts."""
+    ls = lines("1000000000\t0\t1\t0:1000000000", "100000000\t0\t1\t1:100000000")
+    names = ["custom_kernel_qa_expert_gateup_abc", "custom_kernel_qa_hc_up_row_abc"]
+    f = cost.routed_fraction(512, 10, 2)
+    assert f == pytest.approx(20 / 512)
+    r = cost.routed_cost(names, ls, f)
+    assert r["expert_bytes"] == 1_000_000_000 and r["routed_bytes"] == int(1e9 * f)
+    assert r["bytes"] == int(1e9 * f) + 100_000_000  # the dense dispatch keeps its bytes
+    assert r["predicted_us"] < cost.round_cost(names, ls)["predicted_us"]
+    assert cost.routed_fraction(8, 2, 8) == 1.0 and cost.routed_fraction(0, 2, 1) == 1.0  # capped at all; unknown shape = no scaling

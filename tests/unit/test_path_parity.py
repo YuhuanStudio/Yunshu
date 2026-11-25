@@ -343,6 +343,8 @@ qwen4_gdn_fused@generic
 wired_limit_generation@batch generation_suppress_default@batch generation_suppress_default@generic grammar_dead_end_isolation@batch grammar_dead_end_isolation@generic
 """.split()
 )
+# pil_channels_last@generic (modm13): the installed mlx-vlm (>= 0.7.9) fixes PIL layout itself, so the wrapped helper is never reached
+# with a PIL image and no real run can raise the counter (job 1125-091217: +0 on gemma-4-e4b); the unit test covers the old-pin patch.
 # MODV2 (the last five): no real run can engage them on this machine. wired_limit_generation@batch: no packed checkpoint is above half the
 # working set (Flash-Next, 77 GB on disk, is 46 GiB resident against 53.7 GiB; the same BatchRunner._hold_wired_limit is proved on the generic
 # layer by GLM-5.3). generation_suppress_default: no chat checkpoint on disk declares suppress_tokens in generation_config.json (whisper only).

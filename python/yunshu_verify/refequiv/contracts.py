@@ -42,14 +42,32 @@ def key(model: str, mode: str) -> str:
     return f"{model}:{mode}"
 
 
-def span_row(trace: str, bytes_text: str, cbs: str) -> dict:
-    """Dispatches, bound bytes, GPU microseconds and the byte-roofline share of one captured window."""
+DECODE_ROWS = {"plain": 1, "mtp": 2, "dflash": 5}  # rows of one decode round's window (the upper bound of the experts each layer routes to)
+
+
+def moe_shape(model_dir: str | Path) -> tuple[int, int] | None:
+    """(n_experts, experts per token) from a checkpoint's config.json (text_config nested or flat), None for a dense model."""
+    try:
+        cfg = json.loads((Path(model_dir) / "config.json").read_text())
+    except (OSError, ValueError):
+        return None
+    for c in (cfg.get("text_config") or {}, cfg):
+        e = c.get("num_experts") or c.get("n_routed_experts") or c.get("num_local_experts")
+        k = c.get("num_experts_per_tok") or c.get("moe_top_k") or c.get("top_k_experts")
+        if e and k:
+            return int(e), int(k)
+    return None
+
+
+def span_row(trace: str, bytes_text: str, cbs: str, routed: float | None = None) -> dict:
+    """Dispatches, bound bytes, GPU microseconds and the byte-roofline share of one captured window. ``routed`` (MoE models): the share of the
+    expert weights one round reads; ``roofline_pct`` then prices only those bytes and ``bytes_all_experts`` keeps the bound-range total."""
     names = [d.name for d in td.parse_dump(trace)]
     lines = cost.parse_bytes(bytes_text)
     c = cost.round_cost(names, lines)
     g = perop.per_op(trace, cbs)
     gpu = g["gpu_us"]
-    return {
+    row = {
         "dispatches": c["dispatches"],
         "bytes": c["bytes"],
         "predicted_us": c["predicted_us"],
@@ -58,16 +76,26 @@ def span_row(trace: str, bytes_text: str, cbs: str) -> dict:
         "roofline_pct": round(100.0 * c["predicted_us"] / gpu, 1) if gpu > 0 else None,
         "top_gpu": [[k, round(v, 1)] for k, v in g["top"][:5]],
     }
+    if routed is not None and routed < 1.0:
+        r = cost.routed_cost(names, lines, routed)
+        row.update({
+            "bytes_all_experts": c["bytes"], "predicted_all_experts_us": c["predicted_us"], "expert_bytes": r["expert_bytes"],
+            "routed_fraction": round(routed, 4), "bytes": r["bytes"], "predicted_us": r["predicted_us"],
+            "roofline_pct": round(100.0 * r["predicted_us"] / gpu, 1) if gpu > 0 else None,
+        })
+    return row
 
 
-def row_from_ready(ready: dict) -> dict:
+def row_from_ready(ready: dict, moe: tuple[int, int] | None = None) -> dict:
     """The contract row of one worker's ``ready`` (fails closed when a dump the model needs is missing)."""
     out = {"mode": ready["mode"], "ctx": ready["ctx"]}
     for what in ("decode", "prefill"):
         for k in (f"{what}_trace", f"{what}_bytes", f"{what}_cbs"):
             if not ready.get(k):
                 raise RuntimeError(f"{k}: empty (the interposer build lacks the export, or nothing was captured)")
-        out[what] = span_row(ready[f"{what}_trace"], ready[f"{what}_bytes"], ready[f"{what}_cbs"])
+        # a decode round routes DECODE_ROWS x top-k experts per layer; a prefill span touches (nearly) all of them: its bytes stay as bound
+        frac = cost.routed_fraction(moe[0], moe[1], DECODE_ROWS.get(ready["mode"], 1)) if moe and what == "decode" else None
+        out[what] = span_row(ready[f"{what}_trace"], ready[f"{what}_bytes"], ready[f"{what}_cbs"], frac)
     return out
 
 
@@ -138,7 +166,7 @@ def capture(tree: str, model: str, mode: str, ctx: int, logdir: Path, spawn=None
     logdir.mkdir(parents=True, exist_ok=True)
     w = (spawn or runner.Worker)(tree, model, mode, ctx, logdir / f"contract-{mode}.log", extra_env=perop.ENV)
     try:
-        return row_from_ready(w.ready)
+        return row_from_ready(w.ready, moe_shape(model))
     finally:
         w.quit()
 

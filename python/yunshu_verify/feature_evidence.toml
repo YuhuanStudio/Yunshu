@@ -310,12 +310,6 @@ evidence = "real"
 models = ["gemma-4-e4b-it-bf16", "qwen3.5-9b-mlx-4bit"]
 
 [[row]]
-item = "feature:pil_channels_last@generic"
-cells = ["engaged_pil_channels_last"]
-evidence = "none"
-models = []
-
-[[row]]
 item = "feature:ple_ssd_rows@batch"
 cells = ["engaged_ple_ssd_rows"]
 evidence = "none"

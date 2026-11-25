@@ -109,3 +109,18 @@ def test_harvest_baselines_the_file_from_captures_without_submitting(tmp_path, m
     assert ct.problems(doc) == [] and doc["rows"]["qwen2.5-7b-instruct-4bit:plain"]["commit"] == "abcdef1234567890"
     a.write = False
     assert cr.cmd_contracts(a) == 0  # the same capture holds against its own baseline
+
+
+def test_a_moe_decode_row_prices_only_the_routed_experts_and_prefill_stays_as_bound(tmp_path):
+    trace = "custom_kernel_qa_expert_gateup_x\t1,1,1\t1,1,1\tG\t1\t2\t0\n"
+    big = "540000000000\t0\t1\t1:540000000000\n"  # 1 s of bytes at 540 GB/s
+    cbs = "0\t1\t0\t1000000\n"
+    r = {"mode": "mtp", "ctx": 1024}
+    for w in ("decode", "prefill"):
+        r |= {f"{w}_trace": trace, f"{w}_bytes": big, f"{w}_cbs": cbs}
+    (tmp_path / "config.json").write_text(json.dumps({"text_config": {"num_experts": 512, "num_experts_per_tok": 10}}))
+    assert ct.moe_shape(tmp_path) == (512, 10) and ct.moe_shape(tmp_path / "none") is None
+    row = ct.row_from_ready(r, ct.moe_shape(tmp_path))
+    d, p = row["decode"], row["prefill"]
+    assert d["bytes_all_experts"] == 540_000_000_000 and d["bytes"] == int(540e9 * 20 / 512) and d["routed_fraction"] == pytest.approx(0.0391, abs=1e-4)
+    assert d["roofline_pct"] < 5 and p["bytes"] == 540_000_000_000 and "routed_fraction" not in p

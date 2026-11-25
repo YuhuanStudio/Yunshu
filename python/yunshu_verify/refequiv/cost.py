@@ -73,6 +73,36 @@ def round_cost(
     }
 
 
+# Kernels that read the stacked expert weights of a MoE layer: their bound range is the whole [n_experts, ...] tensor, while a round reads only
+# the experts its rows route to. (Report only: the A/B delta in ``round_cost`` is unchanged, both trees bind the same ranges.)
+EXPERT_KERNELS = ("expert_gateup", "expert_down", "moe_verify_gather", "gather_qmm", "gather_mm")
+
+
+def routed_fraction(n_experts: int, top_k: int, rows: int) -> float:
+    """Upper bound of the share of a MoE layer's experts one round reads: ``rows`` x ``top_k`` distinct experts out of ``n_experts`` (never above 1)."""
+    if n_experts <= 0 or top_k <= 0 or rows <= 0:
+        return 1.0
+    return min(1.0, rows * top_k / n_experts)
+
+
+def routed_cost(names: list[str], lines: list[Line], fraction: float, bw_gbps: float = BW_GBPS, floor_us: float = FLOOR_US) -> dict:
+    """{expert_bytes, routed_bytes, bytes, predicted_us}: ``round_cost`` with the bound bytes of every expert-weight dispatch scaled to the
+    routed ``fraction`` (``bytes`` and ``predicted_us`` are the routed totals; ``expert_bytes`` is what the unscaled bound range counted)."""
+    if len(names) != len(lines):
+        raise ValueError(f"{len(names)} dispatches but {len(lines)} byte lines: the two dumps are not of the same capture")
+    expert = 0
+    total = 0
+    us_total = 0.0
+    for nm, ln in zip(names, lines, strict=True):
+        b = ln.bound
+        if any(k in nm for k in EXPERT_KERNELS):
+            expert += b
+            b = int(b * fraction)
+        total += b
+        us_total += max(b / (bw_gbps * 1e3), floor_us)
+    return {"expert_bytes": expert, "routed_bytes": int(expert * fraction), "bytes": total, "predicted_us": round(us_total, 1)}
+
+
 def compare_costs(base: dict, cand: dict, names_changed: bool) -> dict:
     """The predicted change of a round and whether it moves the decision to wall-clock pairs. A changed kernel name is never priced."""
     b, c = base["predicted_us"], cand["predicted_us"]

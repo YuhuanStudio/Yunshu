@@ -350,6 +350,15 @@ def cmd_ab(a) -> int:
         ) as e:
             print(f"yunshu-verify ab: {e}", file=sys.stderr)
             return 2
+        # the M30 refusal is decided from recorded history, so it is knowable now: refused here (stderr, no run dir, no proxy GPU job) and
+        # not inside the detached child after its refequiv probe had spent GPU time (ms180 block 3 / 4: six runs ended with only ab.log)
+        from . import refactorgate
+
+        probe = argparse.Namespace(**vars(a))
+        if refactorgate.decode_only_env_change(a.base, a.cand, a.base_env, a.cand_env):
+            probe.skip_ttft_prefill = (*refactorgate.PREFILL_KINDS, "ttft_warm")  # the proxy gate will drop them
+        if (rc := _underpowered_cells(probe)) is not None:
+            return rc
         rd = abrun.store_dir_for(a.label, cand, a.results)
         rd.mkdir(parents=True, exist_ok=True)
         pins = {

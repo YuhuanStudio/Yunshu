@@ -110,3 +110,39 @@ def test_gate_candidate_checkout_is_pinned_and_dirty_is_refused(tmp_path):
     with pytest.raises(abrun.InfraError, match="pinned snapshot"):
         abrun.resolve_arm("cand", str(d), tmp_path / "trees", pin=True)
     assert "full" in abrun.GATE_SUITES and "quick" not in abrun.GATE_SUITES
+
+
+def test_an_underpowered_decode_only_env_ab_is_refused_at_submit_not_after_the_proxy(
+    tmp_path, monkeypatch, capsys
+):
+    """ms180 block 3 / 4 vs 2 (same commit, YUNSHU_MTP_BLOCK_SIZE differs): six detached runs ended with only ab.log, refused by M30 inside the child
+    after a refequiv probe had spent GPU time. The refusal is decided from recorded history, so it happens at submit (stderr, no run dir, no process);
+    the TTFT cells the proxy would drop do not count against the run."""
+    from yunshu_verify import abrun, scoreboard, session
+
+    arm = types.SimpleNamespace(commit="a" * 40, path=tmp_path)
+    monkeypatch.setattr(abrun, "resolve_arm", lambda name, spec: arm)
+    monkeypatch.setattr(abrun, "check_base_ancestor", lambda base, cand: None)
+    refuse_spawn(monkeypatch)
+    monkeypatch.setattr(session, "catalog_entry", lambda m: {"id": "m"})
+    monkeypatch.setattr(scoreboard, "load_runs", lambda *_: [])
+    monkeypatch.setattr(
+        scoreboard,
+        "cell_mde_history",
+        lambda runs, mid: {"decode:prose": [2.2, 2.3, 2.2], "ttft_warm@1k": [5.0, 6.0, 7.0]},
+    )
+    a = args(
+        tmp_path,
+        cand_env=["YUNSHU_MTP_BLOCK_SIZE=3"],
+        speed_tol=None,
+        ctx=None,
+        drop_underpowered=False,
+        allow_underpowered=False,
+        base_not_ancestor_ok=True,
+        skip_ttft_prefill=(),
+    )
+    rc = cli.cmd_ab(a)
+    err = capsys.readouterr().err
+    assert rc == 2 and "REFUSED" in err and "decode:prose" in err
+    assert "ttft_warm" not in err, "the cell the proxy drops is not named"
+    assert not (tmp_path / "res").exists()
