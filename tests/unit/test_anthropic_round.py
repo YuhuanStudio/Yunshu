@@ -12,6 +12,7 @@ from tests.support.engine_stub import chunk, loaded_engine
 from tests.support.gateway_registry import registry, set_engine
 from yunshu_gateway.routers import anthropic
 from yunshu_gateway.wire.encoders.anthropic import to_sse
+from yunshu_gateway.wire.parsers.anthropic import AnthropicMessagesRequest
 
 BODY = {
     "model": "m",
@@ -22,7 +23,9 @@ BODY = {
 
 
 def _norm(text: str) -> str:
-    text = text.replace(": keep-alive\n\n", "")  # the route wraps the stream in a keepalive
+    text = text.replace(
+        ": keep-alive\n\n", ""
+    )  # the route wraps the stream in a keepalive
     return re.sub(r"(msg|toolu)_[0-9a-f]{24}", r"\1_ID", text)
 
 
@@ -49,7 +52,7 @@ def test_round_stream_equals_route_stream(monkeypatch):
     app.include_router(anthropic.router, prefix="/v1")
 
     @app.post("/round")
-    async def round_route(req: anthropic.AnthropicMessagesRequest, request: Request):
+    async def round_route(req: AnthropicMessagesRequest, request: Request):
         rnd = await anthropic.anthropic_round(req, request)
         assert rnd.response is None and rnd.meta.model == "m"
 

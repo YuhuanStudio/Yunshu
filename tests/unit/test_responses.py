@@ -15,7 +15,7 @@ Also covers the max_completion_tokens -> max_output_tokens aliasing.
 import pytest
 from pydantic import ValidationError
 
-from yunshu_gateway.routers.responses import ResponsesRequest
+from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 
 
 def _err_text(exc_info):

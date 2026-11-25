@@ -75,6 +75,35 @@ def assert_openai_400(r, word):
     assert err["param"] is None and err["code"] == "bad_request"
 
 
+# ── /v1/chat/completions output modalities ────────────────────────────────────────
+def chat(c, model, **extra):
+    return c.post(
+        "/v1/chat/completions",
+        json={
+            "model": model,
+            "max_tokens": 8,
+            "messages": [{"role": "user", "content": "hi"}],
+            **extra,
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"modalities": ["text", "audio"]},
+        {"audio": {"voice": "alloy", "format": "wav"}},
+    ],
+)
+def test_chat_audio_output_on_text_model_is_a_400(served, extra):
+    assert_openai_400(chat(served, "plain", **extra), "audio")
+
+
+def test_chat_text_modality_passes_the_gate(served):
+    r = chat(served, "plain", modalities=["text"])
+    assert "does not support" not in r.text
+
+
 # ── /v1/messages ─────────────────────────────────────────────────────────────────
 def test_messages_image_block_on_text_model(served):
     r = anth(served, "plain", [{"type": "text", "text": "x"}, anthropic_image()])

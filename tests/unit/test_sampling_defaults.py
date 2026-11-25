@@ -9,10 +9,13 @@ import pytest
 from tests.support.gateway_registry import registry
 from tests.support.harness_path import harness_path
 from yunshu_gateway import sampling_defaults as sd
-from yunshu_gateway.routers.anthropic import AnthropicMessage, AnthropicMessagesRequest
-from yunshu_gateway.routers.chat import ChatCompletionRequest
-from yunshu_gateway.routers.completions import CompletionRequest
-from yunshu_gateway.routers.responses import ResponsesRequest
+from yunshu_gateway.wire.parsers.anthropic import (
+    AnthropicMessage,
+    AnthropicMessagesRequest,
+)
+from yunshu_gateway.wire.parsers.completions import CompletionRequest
+from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
+from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 
 # Qwen3.8-27B-oQ4e-mtp/generation_config.json
 QWEN = {"temperature": 1.0, "top_k": 20, "top_p": 0.95}

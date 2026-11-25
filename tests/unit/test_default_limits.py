@@ -9,13 +9,13 @@ from pydantic import ValidationError
 from yunshu_engine import output_limits as ol
 from yunshu_engine import settings
 from yunshu_gateway import token_budget
-from yunshu_gateway.routers.anthropic import (
+from yunshu_gateway.wire.parsers.anthropic import (
     AnthropicMessagesRequest,
+    thinking_switches,
 )
-from yunshu_gateway.routers.chat import ChatCompletionRequest
-from yunshu_gateway.routers.completions import CompletionRequest
-from yunshu_gateway.routers.responses import ResponsesRequest
-from yunshu_gateway.wire.parsers.anthropic import thinking_switches
+from yunshu_gateway.wire.parsers.completions import CompletionRequest
+from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
+from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 
 U = [{"role": "user", "content": "hi"}]
 

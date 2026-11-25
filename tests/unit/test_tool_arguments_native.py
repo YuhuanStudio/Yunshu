@@ -149,7 +149,7 @@ def test_streamer_without_tools_keeps_strings():
 
 
 def _chat_req(tool_choice):
-    from yunshu_gateway.routers.chat import ChatCompletionRequest
+    from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
     return ChatCompletionRequest(
         model="m",

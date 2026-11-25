@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from yunshu_gateway.routers.responses import ResponsesRequest
+from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 
 
 def test_metadata_field_held_and_defaults_none():

@@ -4,7 +4,7 @@ empty-string user prompt (nothing at all to respond to) is a malformed request."
 import pytest
 from pydantic import ValidationError
 
-from yunshu_gateway.routers.chat import ChatCompletionRequest
+from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
 
 @pytest.mark.parametrize("ws", ["\n", " ", "  \t\n"])

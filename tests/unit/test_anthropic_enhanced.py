@@ -9,8 +9,17 @@ Covers:
 - System as list[dict] support
 """
 
-from yunshu_gateway.routers.anthropic import AnthropicMessage, AnthropicMessagesRequest, _extract_cache_control_hints, _has_image_blocks
-from yunshu_gateway.wire.parsers.anthropic_messages import extract_text as _extract_text_from_content
+from yunshu_gateway.routers.anthropic import (
+    _extract_cache_control_hints,
+    _has_image_blocks,
+)
+from yunshu_gateway.wire.parsers.anthropic import (
+    AnthropicMessage,
+    AnthropicMessagesRequest,
+)
+from yunshu_gateway.wire.parsers.anthropic_messages import (
+    extract_text as _extract_text_from_content,
+)
 
 # ── Image block support ──
 
@@ -162,8 +171,6 @@ class TestCacheControlHints:
 
 
 # ── Streaming tool-use deltas ──
-
-
 
 
 # ── stop_sequences ──

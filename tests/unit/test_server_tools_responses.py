@@ -23,13 +23,13 @@ from tests.support.server_tools_responses_helpers import (
 )
 from yunshu_gateway import stored_responses
 from yunshu_gateway.routers import responses
-from yunshu_gateway.routers.responses import ResponsesRequest
-from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
 from yunshu_gateway.server_tools import responses_loop, search
 from yunshu_gateway.server_tools.responses_loop import (
     annotations_for,
     function_tools,
 )
+from yunshu_gateway.wire.parsers.responses import ResponsesRequest
+from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
 
 CODEX_BODIES = (
     Path("/Users/yuhuan/Documents/YuhuanStudio/Yunshu")
@@ -742,7 +742,6 @@ def test_openai_sdk_parses_stream(make):
 
 
 def test_explicit_search_request_steers_only_the_first_round_responses():
-    from yunshu_gateway.routers import responses
     from yunshu_gateway.server_tools import responses_loop
     from yunshu_gateway.server_tools.runtime import ServerToolDef
 
@@ -750,7 +749,7 @@ def test_explicit_search_request_steers_only_the_first_round_responses():
     tools = [
         {"name": "web_search", "description": "", "parameters": {"type": "object"}}
     ]
-    req = responses.ResponsesRequest(
+    req = ResponsesRequest(
         model="m",
         input="Please search the web for yunshu",
         tools=[{"type": "web_search"}],
@@ -759,9 +758,7 @@ def test_explicit_search_request_steers_only_the_first_round_responses():
     assert first.tool_choice == {"type": "function", "name": "web_search"}
     later = responses_loop._inner_request(req, [], tools, False, defs)
     assert later.tool_choice == "auto"
-    quiet = responses.ResponsesRequest(
-        model="m", input="hello", tools=[{"type": "web_search"}]
-    )
+    quiet = ResponsesRequest(model="m", input="hello", tools=[{"type": "web_search"}])
     assert (
         responses_loop._inner_request(quiet, [], tools, True, defs).tool_choice is None
     )

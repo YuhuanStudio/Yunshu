@@ -91,7 +91,7 @@ def test_openai_block_marker_preserved_without_altering_input():
 
 def test_anthropic_automatic_uses_final_block_and_rejects_conflicting_ttl():
     from yunshu_engine.prompt_caching import mark_anthropic
-    from yunshu_gateway.routers.anthropic import AnthropicMessagesRequest
+    from yunshu_gateway.wire.parsers.anthropic import AnthropicMessagesRequest
 
     req = AnthropicMessagesRequest(
         model="local",
@@ -148,7 +148,7 @@ def test_diagnostic_marker_preserves_template_trimming():
 
 def test_moving_anthropic_breakpoint_has_twenty_block_lookback():
     from yunshu_engine.prompt_caching import mark_anthropic, strip_markers
-    from yunshu_gateway.routers.anthropic import AnthropicMessagesRequest
+    from yunshu_gateway.wire.parsers.anthropic import AnthropicMessagesRequest
     from yunshu_gateway.wire.parsers.anthropic_messages import (
         convert_messages as _convert_anthropic_messages,
     )
@@ -314,10 +314,8 @@ def test_token_counter_messages_never_reach_the_prompt_when_cache_control_is_act
     # mark_anthropic put a cache marker on it, the counter filter then missed it, and the gateway hoisted
     # every counter into the system prompt: the prompt diverged at the system end on every turn.
     from yunshu_engine.prompt_caching import mark_anthropic
-    from yunshu_gateway.routers.anthropic import (
-        AnthropicMessagesRequest,
-        _drop_token_counters,
-    )
+    from yunshu_gateway.routers.anthropic import _drop_token_counters
+    from yunshu_gateway.wire.parsers.anthropic import AnthropicMessagesRequest
     from yunshu_gateway.wire.parsers.anthropic_messages import (
         convert_messages as _convert_anthropic_messages,
     )
@@ -356,7 +354,7 @@ def test_breakpoint_on_an_image_only_tool_result_is_accepted():
     """Claude Code marks a screenshot tool result (content: one image) with cache_control. The
     Anthropic API accepts it; Yunshu answered 400 (agentcompat replay cc_image, 0.1.6 sweep)."""
     from yunshu_engine.prompt_caching import mark_anthropic
-    from yunshu_gateway.routers.anthropic import AnthropicMessagesRequest
+    from yunshu_gateway.wire.parsers.anthropic import AnthropicMessagesRequest
 
     png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
     req = AnthropicMessagesRequest(

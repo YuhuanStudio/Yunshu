@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
 import json
 
 import httpx
@@ -19,6 +18,7 @@ from yunshu_gateway.reasoning_token import seal_compaction, unseal_compaction
 from yunshu_gateway.routers import conversations as conv_router
 from yunshu_gateway.routers import responses as resp_mod
 from yunshu_gateway.routers import responses_compact
+from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
 
 SUMMARY = "GOAL: port the parser; files: a.py; open: tests"
 

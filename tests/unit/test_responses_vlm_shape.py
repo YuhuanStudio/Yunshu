@@ -15,10 +15,8 @@ from fastapi.responses import JSONResponse
 
 from tests.support.gateway_registry import registry
 from yunshu_gateway import stored_responses
-from yunshu_gateway.routers.responses import (
-    ResponsesRequest,
-    _vlm_to_responses,
-)
+from yunshu_gateway.routers.responses import _vlm_to_responses
+from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 
 
 def _fake_request():

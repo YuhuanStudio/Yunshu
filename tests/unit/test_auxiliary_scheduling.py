@@ -296,7 +296,7 @@ def test_auxiliary_waits_for_request_still_preparing(runner):
 
 
 def test_fingerprint_survives_real_gateway_schema(title):
-    from yunshu_gateway.routers.chat import ChatCompletionRequest
+    from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
     validated = ChatCompletionRequest.model_validate(title)
     assert admission.auxiliary_kind(validated.model_dump()) == "opencode_title"

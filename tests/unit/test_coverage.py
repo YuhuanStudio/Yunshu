@@ -392,7 +392,7 @@ class TestParameterForwardingCompleteness:
 
     def test_chat_completion_request_has_all_params(self):
         """ChatCompletionRequest model should have all required parameters."""
-        from yunshu_gateway.routers.chat import ChatCompletionRequest
+        from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
         fields = set(ChatCompletionRequest.model_fields.keys())
 
@@ -427,7 +427,7 @@ class TestParameterForwardingCompleteness:
 
     def test_completion_request_has_all_params(self):
         """CompletionRequest model should have all required parameters."""
-        from yunshu_gateway.routers.completions import CompletionRequest
+        from yunshu_gateway.wire.parsers.completions import CompletionRequest
 
         fields = set(CompletionRequest.model_fields.keys())
 
@@ -463,7 +463,7 @@ class TestParameterForwardingCompleteness:
 
     def test_anthropic_request_has_extended_params(self):
         """AnthropicMessagesRequest should have Yunshu-extended fields."""
-        from yunshu_gateway.routers.anthropic import AnthropicMessagesRequest
+        from yunshu_gateway.wire.parsers.anthropic import AnthropicMessagesRequest
 
         fields = set(AnthropicMessagesRequest.model_fields.keys())
 
@@ -492,7 +492,7 @@ class TestParameterForwardingCompleteness:
 
     def test_responses_request_has_all_params(self):
         """ResponsesRequest model should have all required parameters."""
-        from yunshu_gateway.routers.responses import ResponsesRequest
+        from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 
         fields = set(ResponsesRequest.model_fields.keys())
 

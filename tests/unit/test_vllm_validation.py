@@ -54,7 +54,7 @@ def test_completion_rejects(body, monkeypatch):
 
 
 def test_structured_outputs_folds_into_native_fields():
-    from yunshu_gateway.routers.chat import ChatCompletionRequest
+    from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
     base = {"model": "m", "messages": MSG}
     r = ChatCompletionRequest.model_validate(
@@ -82,7 +82,7 @@ def test_structured_outputs_folds_into_native_fields():
 
 
 def test_stream_options_with_stream_still_valid():
-    from yunshu_gateway.routers.chat import ChatCompletionRequest
+    from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
     ChatCompletionRequest.model_validate(
         {

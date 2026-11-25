@@ -1,7 +1,6 @@
 """Claude Code's display=updates and the native thinking stream envelope."""
 
 import json
-from yunshu_gateway.wire.parsers.anthropic_messages import convert_messages, split_thinking
 
 import pytest
 from fastapi import FastAPI
@@ -11,6 +10,10 @@ from fastapi.testclient import TestClient
 from tests.support.gateway_registry import registry
 from yunshu_gateway.reasoning_token import seal_reasoning, unseal_reasoning
 from yunshu_gateway.routers import anthropic as a
+from yunshu_gateway.wire.parsers.anthropic_messages import (
+    convert_messages,
+    split_thinking,
+)
 
 
 def message():

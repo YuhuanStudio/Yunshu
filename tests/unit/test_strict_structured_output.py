@@ -5,8 +5,8 @@ import copy
 
 import pytest
 
-from yunshu_gateway.routers.responses import ResponsesRequest
 from yunshu_gateway.schemas.strict import strict_schema
+from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 from yunshu_gateway.wire.request import (
     parse_response_format_unchecked as chat_parse,
 )

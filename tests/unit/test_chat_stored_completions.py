@@ -216,7 +216,8 @@ def test_store_json_response_with_memoryview_body(monkeypatch):
 def test_store_accepts_jsonresponse_memoryview_body(tmp_path, monkeypatch):
     from fastapi.responses import JSONResponse
 
-    from yunshu_gateway.routers.chat import ChatCompletionRequest, _tee_store
+    from yunshu_gateway.routers.chat import _tee_store
+    from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
     monkeypatch.setenv("YUNSHU_CHAT_COMPLETIONS_DIR", str(tmp_path))
     chat_store.reset_store()

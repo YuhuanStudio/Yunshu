@@ -12,6 +12,7 @@ from tests.support.engine_stub import chunk, loaded_engine
 from tests.support.gateway_registry import registry, set_engine
 from yunshu_gateway.routers import responses
 from yunshu_gateway.wire.encoders.responses import to_sse
+from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 
 BODY = {"model": "m", "input": "hi", "max_output_tokens": 16, "stream": True}
 
@@ -43,7 +44,7 @@ def test_round_stream_equals_route_stream(monkeypatch):
     app.include_router(responses.router, prefix="/v1")
 
     @app.post("/round")
-    async def round_route(req: responses.ResponsesRequest, request: Request):
+    async def round_route(req: ResponsesRequest, request: Request):
         rnd = await responses.responses_round(req, request)
         assert rnd.response is None and rnd.meta.model == "m"
 

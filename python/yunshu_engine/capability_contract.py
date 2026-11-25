@@ -155,6 +155,9 @@ def unsupported(card: Any, body: dict) -> list[str]:
         for f in _CONSTRAINT_FIELDS + ("logprobs",):
             if body.get(f):
                 out.append(f"{f}: a {card.kind} model does not generate text")
+    wants_audio = "audio" in (body.get("modalities") or []) or bool(body.get("audio"))
+    if wants_audio and "audio" not in set(card.output_modalities):
+        out.append("modalities: this model does not produce audio output")
     # reasoning_effort / thinking_budget on a model without a reasoning mode are
     # accepted and have no effect (the card says so): coding agents send an effort on
     # every request whatever model they point at, and a 400 would break them.

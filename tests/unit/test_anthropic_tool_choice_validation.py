@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from yunshu_gateway.routers.anthropic import AnthropicMessagesRequest
+from yunshu_gateway.wire.parsers.anthropic import AnthropicMessagesRequest
 
 
 def _req(tool_choice):

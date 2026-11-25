@@ -145,7 +145,7 @@ def declarations(tools):
 
 
 def as_function(d):
-    from .routers.responses import ResponseTool
+    from .wire.parsers.responses import ResponseTool
 
     kind = d.get("type")
     name = d.get("name") or kind

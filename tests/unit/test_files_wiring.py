@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages, extract_input_text
 import base64
 
 import pytest
@@ -14,6 +13,10 @@ from tests.support.server_tools_helpers import FakeSearch, ScriptedInner, script
 from yunshu_gateway import files_store
 from yunshu_gateway.routers import anthropic, responses
 from yunshu_gateway.server_tools import anthropic_loop, search
+from yunshu_gateway.wire.parsers.responses_messages import (
+    convert_to_messages,
+    extract_input_text,
+)
 
 
 @pytest.fixture

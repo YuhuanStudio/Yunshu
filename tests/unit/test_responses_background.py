@@ -12,7 +12,7 @@ from yunshu_gateway import stored_responses
 from yunshu_gateway.routers import (
     responses as R,  # noqa: N812  # intentional short module alias
 )
-from yunshu_gateway.routers.responses import ResponsesRequest
+from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 
 
 def _fake_request():

@@ -20,6 +20,8 @@ from yunshu_engine.request_tracker import get_request_tracker
 from yunshu_gateway import x_yunshu
 from yunshu_gateway.error_hints import add_hint, hint_for
 from yunshu_gateway.routers import yunshu as yunshu_router
+from yunshu_gateway.streaming import format_openai_done
+from yunshu_gateway.wire.encoders.chat import to_sse
 from yunshu_gateway.x_yunshu import (
     YunshuExtensionsMiddleware,
     build_stats,
@@ -98,14 +100,14 @@ def _make_app() -> FastAPI:
                 for i in range(3):
                     delta = {"content": f"t{i}"}
                     chunk = {"choices": [{"index": 0, "delta": delta}]}
-                    yield f"data: {json.dumps(chunk)}\n\n"
+                    yield to_sse(chunk)
                     await asyncio.sleep(0.01)
                     stats.generated += 1
                     stats.t_last = time.perf_counter()
                 usage = {"prompt_tokens": 1000, "completion_tokens": 4}
                 if body.get("include_usage"):
-                    yield f"data: {json.dumps({'choices': [], 'usage': usage})}\n\n"
-                yield "data: [DONE]\n\n"
+                    yield to_sse({"choices": [], "usage": usage})
+                yield format_openai_done()
 
             return StreamingResponse(events(), media_type="text/event-stream")
         finally:
@@ -412,7 +414,7 @@ def test_full_app_errors_carry_hint_and_request_id():
 
 
 def test_keep_alive_accepted_on_chat_request_model():
-    from yunshu_gateway.routers.chat import ChatCompletionRequest
+    from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
     req = ChatCompletionRequest.model_validate(
         {

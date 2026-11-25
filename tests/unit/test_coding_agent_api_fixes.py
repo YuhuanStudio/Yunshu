@@ -5,11 +5,11 @@ from types import SimpleNamespace
 import pytest
 
 from yunshu_engine.arch.generic.message_adapters import QwenMessageAdapter
-from yunshu_gateway.routers.anthropic import (
+from yunshu_gateway.wire.parsers.anthropic import (
     AnthropicMessage,
     AnthropicMessagesRequest,
+    thinking_switches,
 )
-from yunshu_gateway.wire.parsers.anthropic import thinking_switches
 
 
 def _req(thinking):

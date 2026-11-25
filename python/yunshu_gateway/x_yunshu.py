@@ -189,6 +189,7 @@ class RequestInfo:
     status: int = 0
     t_first_chunk: float | None = None  # first content event seen on the wire
     t_done: float | None = None
+    stats_sent: bool = False  # the stream carried the x_yunshu stats already
     usage: dict | None = None
     queue_position: int = 0
     queue_est_wait_ms: float = 0.0
@@ -922,6 +923,86 @@ def _has_content(obj: dict) -> bool:
     return False
 
 
+# ── stats on the wire: stamped on the typed event by the output encoders ─────────
+
+
+def _stamp_usage(info: RequestInfo, kind: str, obj: dict, usage: dict) -> dict:
+    """Put ``x_yunshu`` in a finished response's usage: top level for chat (the object carries
+    the usage), inside the usage object for Messages / Responses (extra fields there are
+    tolerated by the SDK models). Returns the stats."""
+    if "x_yunshu" in (obj if kind == "chat" else usage):
+        return (obj if kind == "chat" else usage)["x_yunshu"]  # stamped upstream
+    if kind == "chat":
+        info.usage = usage
+        info.t_done = time.perf_counter()
+        obj["x_yunshu"] = build_stats(info, usage)
+        info.stats_sent = True
+        return obj["x_yunshu"]
+    norm = normalize_usage(usage)
+    if info.stats is not None:
+        norm.pop("prompt_tokens", None)  # the engine's own count is exact
+    info.usage = norm or info.usage
+    info.t_done = time.perf_counter()
+    usage["x_yunshu"] = build_stats(info, norm)
+    info.stats_sent = True
+    return usage["x_yunshu"]
+
+
+def stamp_body(info: RequestInfo, kind: str, obj: dict) -> dict:
+    """The non-stream JSON response body (middleware, which owns the content-length)."""
+    if kind == "chat":
+        return _stamp_usage(info, kind, obj, obj.get("usage") or {})
+    return _stamp_usage(info, kind, obj, obj["usage"])
+
+
+def stamp_event(obj: dict) -> None:
+    """First-token timing and the ``x_yunshu`` stats for one stream event, in place.
+
+    Called by every protocol's SSE serializer on the event dict it is about to write, so the
+    wire carries the stats without anything re-reading finished bytes. A no-op outside a
+    tracked generation request."""
+    info = current_request_info.get()
+    if not isinstance(info, RequestInfo) or info.path not in STATS_PATHS:
+        return
+    kind = dialect(info.path)
+    t = obj.get("type")
+    if kind == "chat":
+        if info.t_first_chunk is None and _has_content(obj):
+            info.t_first_chunk = time.perf_counter()
+        if _is_usage_event(obj):
+            _stamp_usage(info, kind, obj, obj["usage"])
+    elif kind == "anthropic":
+        if info.t_first_chunk is None and t == "content_block_delta":
+            info.t_first_chunk = time.perf_counter()
+        if t == "message_delta" and isinstance(obj.get("usage"), dict):
+            _stamp_usage(info, kind, obj, obj["usage"])
+    else:
+        if info.t_first_chunk is None and t in _RESPONSES_DELTAS:
+            info.t_first_chunk = time.perf_counter()
+        if t in _RESPONSES_TERMINAL:
+            u = (obj.get("response") or {}).get("usage")
+            if isinstance(u, dict):
+                _stamp_usage(info, kind, obj, u)
+
+
+def stats_comment() -> str:
+    """The ``: yunshu-stats`` comment frame a chat stream sends just before ``[DONE]`` when no
+    usage chunk carried the stats (the client did not ask for usage); ``""`` otherwise."""
+    info = current_request_info.get()
+    if (
+        not isinstance(info, RequestInfo)
+        or info.path not in STATS_PATHS
+        or dialect(info.path) != "chat"
+        or info.stats_sent
+    ):
+        return ""
+    info.t_done = time.perf_counter()
+    info.stats_sent = True
+    return (
+        ": yunshu-stats " + json.dumps(build_stats(info), separators=(",", ":")) + "\n\n"
+    )
+
+
 class YunshuExtensionsMiddleware:
     """Pure-ASGI layer (does not buffer streams) adding the extensions listed above."""
 
@@ -1024,7 +1105,6 @@ class YunshuExtensionsMiddleware:
             "body": bytearray(),
             "done": False,
             "task": None,
-            "sent_stats": False,
             "committed": False,  # the response start has gone out
             "swallow": False,  # the deadline answered for the app: drop what it sends
             "events": 0,  # SSE events forwarded (the Responses sequence number)
@@ -1113,92 +1193,6 @@ class YunshuExtensionsMiddleware:
             )
             await resp(scope, receive, emit)
 
-        def attach(obj: dict, usage: dict) -> None:
-            """Put ``x_yunshu`` inside a usage object (extra fields there are tolerated
-            by the OpenAI / Anthropic SDK models)."""
-            norm = normalize_usage(usage)
-            if kind != "chat" and info.stats is not None:
-                norm.pop("prompt_tokens", None)  # the engine's own count is exact
-            info.usage = norm or info.usage
-            info.t_done = time.perf_counter()
-            usage["x_yunshu"] = build_stats(info, norm)
-            state["sent_stats"] = True
-
-        def handle_event(obj: dict) -> bool:
-            """First-token detection and stats injection for one SSE event; True if changed."""
-            t = obj.get("type")
-            if kind == "chat":
-                if info.t_first_chunk is None and _has_content(obj):
-                    info.t_first_chunk = time.perf_counter()
-                if _is_usage_event(obj):
-                    attach_chat(obj)
-                    return True
-            elif kind == "anthropic":
-                if info.t_first_chunk is None and t == "content_block_delta":
-                    info.t_first_chunk = time.perf_counter()
-                if t == "message_delta" and isinstance(obj.get("usage"), dict):
-                    attach(obj, obj["usage"])
-                    return True
-            else:
-                if info.t_first_chunk is None and t in _RESPONSES_DELTAS:
-                    info.t_first_chunk = time.perf_counter()
-                if t in _RESPONSES_TERMINAL:
-                    u = (obj.get("response") or {}).get("usage")
-                    if isinstance(u, dict):
-                        attach(obj, u)
-                        return True
-            return False
-
-        def attach_chat(obj: dict) -> None:
-            info.usage = obj["usage"]
-            info.t_done = time.perf_counter()
-            obj["x_yunshu"] = build_stats(info, obj["usage"])
-            state["sent_stats"] = True
-
-        def rewrite_sse(chunk: bytes) -> bytes:
-            """Stats injection + first-token detection; cheap checks first."""
-            need_parse = info.t_first_chunk is None or b'"usage"' in chunk
-            has_done = b"data: [DONE]" in chunk
-            if not (need_parse or has_done):
-                return chunk
-            try:
-                text = chunk.decode("utf-8")
-            except UnicodeDecodeError:
-                return chunk
-            out: list[str] = []
-            changed = False
-            for part in text.split("\n\n"):
-                if not part:
-                    continue
-                lines = part.split("\n")
-                di = next(
-                    (i for i, ln in enumerate(lines) if ln.startswith("data:")), -1
-                )
-                if di >= 0 and lines[di][5:].strip() != "[DONE]":
-                    try:
-                        obj = json.loads(lines[di][5:])
-                    except ValueError:
-                        out.append(part)
-                        continue
-                    if isinstance(obj, dict) and handle_event(obj):
-                        lines[di] = "data: " + json.dumps(obj, ensure_ascii=False)
-                        out.append("\n".join(lines))
-                        changed = True
-                        continue
-                elif kind == "chat" and part.strip() == "data: [DONE]":
-                    if not state["sent_stats"]:
-                        info.t_done = time.perf_counter()
-                        out.append(
-                            ": yunshu-stats "
-                            + json.dumps(build_stats(info), separators=(",", ":"))
-                        )
-                        state["sent_stats"] = True
-                        changed = True
-                out.append(part)
-            if not changed:
-                return chunk
-            return ("\n\n".join(out) + "\n\n").encode("utf-8")
-
         async def wrapped_send(message) -> None:
             if state["swallow"]:
                 return
@@ -1244,7 +1238,6 @@ class YunshuExtensionsMiddleware:
             if mode == "sse":
                 body = message.get("body", b"")
                 if body:
-                    message = {**message, "body": rewrite_sse(body)}
                     state["events"] += body.count(b"\n\n")
                 if not more:
                     state["done"] = True
@@ -1281,14 +1274,7 @@ class YunshuExtensionsMiddleware:
                         and isinstance(obj.get("usage"), dict)
                     )
                 if ok:
-                    if kind == "chat":
-                        info.usage = obj.get("usage")
-                        info.t_done = time.perf_counter()
-                        stats = build_stats(info, obj.get("usage"))
-                        obj["x_yunshu"] = stats
-                    else:
-                        attach(obj, obj["usage"])
-                        stats = obj["usage"]["x_yunshu"]
+                    stats = stamp_body(info, kind, obj)
                     body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
                     headers.extend(stats_headers(stats, info))
                 headers.extend(queue_headers(info))

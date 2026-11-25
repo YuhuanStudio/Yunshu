@@ -137,7 +137,7 @@ def test_tool_choice_is_validated_on_responses():
     """gwaudit #4: "banana" used to behave as auto; "required" with no tools is a 422 like chat."""
     from pydantic import ValidationError
 
-    from yunshu_gateway.routers.responses import ResponsesRequest
+    from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 
     for bad in ({"tool_choice": "banana"}, {"tool_choice": "required"}):
         with pytest.raises(ValidationError):

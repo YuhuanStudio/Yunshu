@@ -9,10 +9,10 @@ import pytest
 from pydantic import ValidationError
 
 from yunshu_engine.output_limits import ACCEPTED_EFFORTS, check_effort
-from yunshu_gateway.routers.anthropic import AnthropicMessagesRequest
-from yunshu_gateway.routers.chat import ChatCompletionRequest
-from yunshu_gateway.routers.completions import CompletionRequest
-from yunshu_gateway.routers.responses import ResponsesRequest
+from yunshu_gateway.wire.parsers.anthropic import AnthropicMessagesRequest
+from yunshu_gateway.wire.parsers.completions import CompletionRequest
+from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
+from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 
 MSG = [{"role": "user", "content": "hi"}]
 

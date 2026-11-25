@@ -13,6 +13,7 @@ from collections.abc import Callable
 from typing import Any
 
 from ...usage_shapes import clamp_detail
+from ...x_yunshu import stamp_event
 from ..events import Event, OutputState
 
 _TOOL_ARG_CHUNK = 4096  # input_json_delta frame size (the whole call is known; 8-char frames cost ~100x SSE sends)
@@ -48,6 +49,7 @@ def map_stop_reason(
 
 def to_sse(event: dict) -> str:
     """One stream event dict as an SSE frame (the event name is the dict's ``type``)."""
+    stamp_event(event)
     return f"event: {event['type']}\ndata: {json.dumps(event)}\n\n"
 
 

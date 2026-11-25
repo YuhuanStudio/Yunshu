@@ -13,19 +13,19 @@
  },
  "request_models": {
   "chat": [
-   "python/yunshu_gateway/routers/chat.py",
+   "python/yunshu_gateway/wire/parsers/openai_chat.py",
    "ChatCompletionRequest"
   ],
   "responses": [
-   "python/yunshu_gateway/routers/responses.py",
+   "python/yunshu_gateway/wire/parsers/responses.py",
    "ResponsesRequest"
   ],
   "messages": [
-   "python/yunshu_gateway/routers/anthropic.py",
+   "python/yunshu_gateway/wire/parsers/anthropic.py",
    "AnthropicMessagesRequest"
   ],
   "completions": [
-   "python/yunshu_gateway/routers/completions.py",
+   "python/yunshu_gateway/wire/parsers/completions.py",
    "CompletionRequest"
   ]
  },
@@ -2800,7 +2800,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/responses.py",
+       "python/yunshu_gateway/wire/parsers/responses.py",
        "json_object"
       ]
      ],
@@ -2810,7 +2810,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/responses.py",
+       "python/yunshu_gateway/wire/parsers/responses.py",
        "json_object"
       ]
      ],
@@ -2820,7 +2820,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/responses.py",
+       "python/yunshu_gateway/wire/parsers/responses.py",
        "json_object"
       ]
      ],
@@ -2889,7 +2889,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/chat.py",
+       "python/yunshu_gateway/wire/parsers/openai_chat.py",
        "guided_regex"
       ]
      ],
@@ -2899,7 +2899,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/chat.py",
+       "python/yunshu_gateway/wire/parsers/openai_chat.py",
        "guided_regex"
       ]
      ],
@@ -2959,7 +2959,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/completions.py",
+       "python/yunshu_gateway/wire/parsers/completions.py",
        "guided_regex"
       ]
      ],
@@ -2969,7 +2969,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/completions.py",
+       "python/yunshu_gateway/wire/parsers/completions.py",
        "guided_regex"
       ]
      ],
@@ -4585,7 +4585,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
        "mcp_servers"
       ]
      ],
@@ -4604,7 +4604,7 @@
      "owner": "unassigned",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
        "mcp_servers"
       ]
      ]
@@ -5529,7 +5529,7 @@
      "owner": "unassigned",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
        "metadata"
       ]
      ]
@@ -5542,7 +5542,7 @@
      "owner": "unassigned",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
        "metadata"
       ]
      ]
@@ -5964,7 +5964,7 @@
        "keep_alive"
       ],
       [
-       "python/yunshu_gateway/routers/chat.py",
+       "python/yunshu_gateway/wire/parsers/openai_chat.py",
        "logits_processors"
       ]
      ]
@@ -5981,7 +5981,7 @@
        "keep_alive"
       ],
       [
-       "python/yunshu_gateway/routers/chat.py",
+       "python/yunshu_gateway/wire/parsers/openai_chat.py",
        "logits_processors"
       ]
      ]
@@ -6028,7 +6028,7 @@
      "owner": "unassigned",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
        "logits_processors"
       ]
      ]
@@ -6041,7 +6041,7 @@
      "owner": "unassigned",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
        "logits_processors"
       ]
      ]
@@ -6058,7 +6058,7 @@
        "keep_alive"
       ],
       [
-       "python/yunshu_gateway/routers/completions.py",
+       "python/yunshu_gateway/wire/parsers/completions.py",
        "logits_processors"
       ]
      ]
@@ -6075,7 +6075,7 @@
        "keep_alive"
       ],
       [
-       "python/yunshu_gateway/routers/completions.py",
+       "python/yunshu_gateway/wire/parsers/completions.py",
        "logits_processors"
       ]
      ]
@@ -6728,6 +6728,79 @@
     }
    },
    "module": "python/yunshu_gateway/routers/batches.py"
+  },
+  "output_modalities": {
+   "what": "modalities / audio output: a model without audio output answers 400",
+   "fields": {
+    "c": [
+     "modalities",
+     "audio"
+    ],
+    "r": [],
+    "m": [],
+    "p": []
+   },
+   "probes": [],
+   "cells": {
+    "chat/nonstream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_engine/capability_contract.py",
+       "wants_audio"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_capability_contract_dialects.py",
+       "test_chat_audio_output_on_text_model_is_a_400"
+      ]
+     ]
+    },
+    "chat/stream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_engine/capability_contract.py",
+       "wants_audio"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_capability_contract_dialects.py",
+       "test_chat_audio_output_on_text_model_is_a_400"
+      ]
+     ]
+    },
+    "responses/nonstream": {
+     "s": "na",
+     "why": "not a Responses parameter"
+    },
+    "responses/stream": {
+     "s": "na",
+     "why": "not a Responses parameter"
+    },
+    "responses/background": {
+     "s": "na",
+     "why": "not a Responses parameter"
+    },
+    "messages/nonstream": {
+     "s": "na",
+     "why": "not a Messages parameter"
+    },
+    "messages/stream": {
+     "s": "na",
+     "why": "not a Messages parameter"
+    },
+    "completions/nonstream": {
+     "s": "na",
+     "why": "not a Messages parameter"
+    },
+    "completions/stream": {
+     "s": "na",
+     "why": "not a Messages parameter"
+    }
+   }
   }
  },
  "duplicates": [

@@ -6,7 +6,6 @@ model optimization, KV lifecycle admit/release, MemoryAwareScheduler model confi
 TieredKV _extract_kv_for_block, Anthropic cache_creation_input_tokens
 """
 
-
 import pytest
 
 # ── ──────────────────────────────────────────────────────────────
@@ -56,7 +55,7 @@ class TestWave45AnthropicRouter:
     """8. Anthropic router forwards top_k and thinking_budget."""
 
     def test_request_fields(self):
-        from yunshu_gateway.routers.anthropic import AnthropicMessagesRequest
+        from yunshu_gateway.wire.parsers.anthropic import AnthropicMessagesRequest
 
         r = AnthropicMessagesRequest(
             model="claude-3",
@@ -74,7 +73,7 @@ class TestWave45ResponsesAPI:
     """9. Responses API forwards all parameters."""
 
     def test_all_params(self):
-        from yunshu_gateway.routers.responses import ResponsesRequest
+        from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 
         r = ResponsesRequest(
             model="m",
@@ -138,6 +137,12 @@ class TestWave47AnthropicCacheCreation:
         client, _ = install(monkeypatch, Script(cached_tokens=4))
         body = client.post(
             "/v1/messages",
-            json={"model": "m", "max_tokens": 20, "messages": [{"role": "user", "content": "hi"}]},
+            json={
+                "model": "m",
+                "max_tokens": 20,
+                "messages": [{"role": "user", "content": "hi"}],
+            },
         ).json()
-        assert {"cache_creation_input_tokens", "cache_read_input_tokens"} <= set(body["usage"])
+        assert {"cache_creation_input_tokens", "cache_read_input_tokens"} <= set(
+            body["usage"]
+        )

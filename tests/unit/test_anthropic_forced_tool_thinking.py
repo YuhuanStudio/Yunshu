@@ -1,9 +1,9 @@
 """A forced Anthropic tool_choice turns thinking off unless the request enables it."""
 
-from yunshu_gateway.routers.anthropic import (
+from yunshu_gateway.wire.parsers.anthropic import (
     AnthropicMessagesRequest,
+    thinking_switches,
 )
-from yunshu_gateway.wire.parsers.anthropic import thinking_switches
 
 
 def _req(**kw):

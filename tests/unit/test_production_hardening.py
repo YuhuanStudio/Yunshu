@@ -302,7 +302,7 @@ class TestNPlusOneIsolation:
 
     def test_n1_is_default(self):
         """ChatCompletionRequest defaults to n=1."""
-        from yunshu_gateway.routers.chat import ChatCompletionRequest
+        from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
         req = ChatCompletionRequest(
             model="test",

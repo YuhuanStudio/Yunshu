@@ -17,6 +17,7 @@ from typing import Any
 from yunshu_engine import settings
 
 from ...usage_shapes import openai_usage
+from ...x_yunshu import stamp_event
 from ..events import Event, OutputState
 
 
@@ -136,6 +137,7 @@ def format_chat_logprobs(
 
 # ---- chunk builders (dicts; ``to_sse`` serialises) -----------------------------------------------
 def to_sse(chunk: dict) -> str:
+    stamp_event(chunk)
     return f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
 
 

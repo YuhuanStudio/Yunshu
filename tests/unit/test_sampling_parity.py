@@ -9,7 +9,7 @@ import pytest
 
 
 def test_responses_request_accepts_w735_fields():
-    from yunshu_gateway.routers.responses import ResponsesRequest
+    from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 
     req = ResponsesRequest(
         model="m",
@@ -27,7 +27,7 @@ def test_responses_request_accepts_w735_fields():
 
 
 def test_messages_request_accepts_w735_fields():
-    from yunshu_gateway.routers.anthropic import AnthropicMessagesRequest
+    from yunshu_gateway.wire.parsers.anthropic import AnthropicMessagesRequest
 
     req = AnthropicMessagesRequest(
         model="m",
@@ -43,7 +43,7 @@ def test_messages_request_accepts_w735_fields():
 def test_min_tokens_negative_rejected():
     from pydantic import ValidationError
 
-    from yunshu_gateway.routers.responses import ResponsesRequest
+    from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 
     with pytest.raises(ValidationError):
         ResponsesRequest(model="m", input="hi", min_tokens=-1)

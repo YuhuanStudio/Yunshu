@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
 from yunshu_gateway.reasoning_token import (
     reasoning_text_of,
     seal_reasoning,
     unseal_reasoning,
 )
 from yunshu_gateway.routers import responses
+from yunshu_gateway.wire.parsers.responses import ResponsesRequest
+from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
 
 
 def test_seal_round_trip_and_rejects_foreign_tokens():
@@ -51,7 +52,7 @@ def test_reasoning_text_of_prefers_sealed_then_summary_then_content():
 
 
 def _req(**kw):
-    return responses.ResponsesRequest(model="m", **kw)
+    return ResponsesRequest(model="m", **kw)
 
 
 def test_reasoning_items_ride_on_the_next_assistant_turn():

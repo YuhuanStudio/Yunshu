@@ -240,7 +240,7 @@ def test_reasoning_levels_parse():
 
 
 def test_supported_parameters_are_real_chat_request_fields():
-    from yunshu_gateway.routers.chat import ChatCompletionRequest
+    from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
     fields = set(ChatCompletionRequest.model_fields)
     assert set(TEXT_PARAMETERS) <= fields, set(TEXT_PARAMETERS) - fields

@@ -4,7 +4,7 @@ instead of dropping it into extra fields and running to the model's output limit
 import pytest
 from pydantic import ValidationError
 
-from yunshu_gateway.routers.responses import ResponsesRequest
+from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 
 
 def _req(**kw):

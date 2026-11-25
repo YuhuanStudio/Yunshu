@@ -10,6 +10,7 @@ from yunshu_engine.tokens import (
     count_message_tokens,
     count_tokens,
 )
+from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
 
 class Tokenizer:
@@ -136,7 +137,7 @@ async def test_vlm_guard_reuses_exact_counts_without_changing_budget(
         chat, "_apply_token_budget", lambda req, count, e: budgets.append(count)
     )
     for _ in range(2):
-        req = chat.ChatCompletionRequest(
+        req = ChatCompletionRequest(
             model="i8-test",
             messages=[{"role": "user", "content": "hello"}],
             stream=True,

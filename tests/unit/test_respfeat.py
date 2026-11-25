@@ -1,6 +1,5 @@
 """SDK computer actions and incremental citation contracts (CPU only)."""
 
-from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
 import asyncio
 import json
 
@@ -13,6 +12,7 @@ from tests.support.gateway_registry import registry
 from yunshu_gateway.anthropic_documents import Document, stream_citations
 from yunshu_gateway.responses_client_tools import as_function, call_item
 from yunshu_gateway.server_tools.responses_loop import input_item_to_messages
+from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
 
 
 def encode(data):

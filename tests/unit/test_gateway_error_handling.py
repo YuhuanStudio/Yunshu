@@ -31,10 +31,8 @@ class TestChatCompletionsMemoryError:
         from fastapi.responses import JSONResponse
 
         from tests.support.engine_stub import loaded_engine
-        from yunshu_gateway.routers.chat import (
-            ChatCompletionRequest,
-            create_chat_completion,
-        )
+        from yunshu_gateway.routers.chat import create_chat_completion
+        from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
         from yunshu_gateway.wire.parsers.openai_messages import ChatMessage
 
         engine = loaded_engine("test-model")
@@ -81,10 +79,10 @@ class TestAnthropicMemoryError:
     @pytest.mark.asyncio
     async def test_legacy_memory_error(self):
         """Legacy engine path: engine.generate() raises MemoryError → overloaded_error."""
-        from yunshu_gateway.routers.anthropic import (
+        from yunshu_gateway.routers.anthropic import _non_stream
+        from yunshu_gateway.wire.parsers.anthropic import (
             AnthropicMessage,
             AnthropicMessagesRequest,
-            _non_stream,
         )
 
         mock_engine = MagicMock()
@@ -114,10 +112,10 @@ class TestAnthropicMemoryError:
     @pytest.mark.asyncio
     async def test_legacy_generic_exception(self):
         """Legacy engine path: engine.generate() raises generic Exception → api_error 500."""
-        from yunshu_gateway.routers.anthropic import (
+        from yunshu_gateway.routers.anthropic import _non_stream
+        from yunshu_gateway.wire.parsers.anthropic import (
             AnthropicMessage,
             AnthropicMessagesRequest,
-            _non_stream,
         )
 
         mock_engine = MagicMock()

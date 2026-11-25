@@ -15,6 +15,7 @@ import json
 import pytest
 
 from yunshu_engine.tool_call_streamer import ToolCallStreamer
+from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 
 
 @pytest.fixture(autouse=True)
@@ -41,7 +42,7 @@ def _stream_events(outputs, *, tools=False):
             for kw in outputs:
                 yield RequestOutput(request_id="t", prompt_tokens=3, **kw)
 
-    req = responses.ResponsesRequest(
+    req = ResponsesRequest(
         model="m",
         input="q",
         stream=True,

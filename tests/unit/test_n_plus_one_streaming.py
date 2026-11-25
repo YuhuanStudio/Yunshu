@@ -84,7 +84,7 @@ class TestFormatChoiceChunk:
 class TestStreamResponseMultiRouting:
     def test_n1_uses_single_stream(self):
         """n=1 should use the standard _stream_response, not _stream_response_multi."""
-        from yunshu_gateway.routers.chat import ChatCompletionRequest
+        from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
         req = ChatCompletionRequest(
             model="test", messages=[{"role": "user", "content": "hi"}]
@@ -92,7 +92,7 @@ class TestStreamResponseMultiRouting:
         assert req.n == 1
 
     def test_n2_sets_n(self):
-        from yunshu_gateway.routers.chat import ChatCompletionRequest
+        from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
         req = ChatCompletionRequest(
             model="test",

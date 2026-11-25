@@ -10,6 +10,7 @@ from starlette.requests import Request
 
 from yunshu_gateway import stored_responses
 from yunshu_gateway.routers import responses
+from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 
 
 def _request() -> Request:
@@ -71,7 +72,7 @@ def _req(**kw):
         "generate": False,
         "store": False,
     }
-    return responses.ResponsesRequest(**{**base, **kw})
+    return ResponsesRequest(**{**base, **kw})
 
 
 async def test_prewarm_prefills_and_returns_an_empty_response(inner):

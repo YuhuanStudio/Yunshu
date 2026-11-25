@@ -12,7 +12,9 @@ from __future__ import annotations
 
 from types import SimpleNamespace as NS
 
-from yunshu_gateway.wire.parsers.anthropic_messages import convert_messages as _convert_anthropic_messages
+from yunshu_gateway.wire.parsers.anthropic_messages import (
+    convert_messages as _convert_anthropic_messages,
+)
 
 
 def _conv(msgs):

@@ -85,7 +85,7 @@ class TestStreamOptionsChatRequest:
     """Tests for stream_options in ChatCompletionRequest."""
 
     def test_stream_options_default_none(self):
-        from yunshu_gateway.routers.chat import ChatCompletionRequest
+        from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
         req = ChatCompletionRequest(
             model="test",
@@ -94,7 +94,7 @@ class TestStreamOptionsChatRequest:
         assert req.stream_options is None
 
     def test_stream_options_include_usage(self):
-        from yunshu_gateway.routers.chat import ChatCompletionRequest
+        from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
         req = ChatCompletionRequest(
             model="test",
@@ -106,7 +106,7 @@ class TestStreamOptionsChatRequest:
         assert req.stream_options.include_usage is True
 
     def test_stream_options_exclude_usage(self):
-        from yunshu_gateway.routers.chat import ChatCompletionRequest
+        from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
         req = ChatCompletionRequest(
             model="test",
@@ -122,13 +122,13 @@ class TestStreamOptionsCompletionRequest:
     """Tests for stream_options in CompletionRequest."""
 
     def test_stream_options_default_none(self):
-        from yunshu_gateway.routers.completions import CompletionRequest
+        from yunshu_gateway.wire.parsers.completions import CompletionRequest
 
         req = CompletionRequest(model="test", prompt="hello")
         assert req.stream_options is None
 
     def test_stream_options_include_usage(self):
-        from yunshu_gateway.routers.completions import CompletionRequest
+        from yunshu_gateway.wire.parsers.completions import CompletionRequest
 
         req = CompletionRequest(
             model="test",
@@ -196,4 +196,3 @@ class TestStreamFormattersStillWork:
         from yunshu_gateway.streaming import format_openai_done
 
         assert format_openai_done() == "data: [DONE]\n\n"
-

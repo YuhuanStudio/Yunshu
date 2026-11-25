@@ -8,7 +8,8 @@ import pytest
 
 from yunshu_engine.engine import Engine
 from yunshu_engine.request import RequestOutput
-from yunshu_gateway.routers.chat import ChatCompletionRequest, _stream_vlm_response
+from yunshu_gateway.routers.chat import _stream_vlm_response
+from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
 
 def _lp(n):

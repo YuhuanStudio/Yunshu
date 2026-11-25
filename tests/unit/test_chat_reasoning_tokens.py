@@ -15,7 +15,8 @@ from unittest.mock import AsyncMock, patch
 
 from tests.support.engine_stub import loaded_engine, result
 from tests.support.gateway_registry import registry
-from yunshu_gateway.routers.chat import ChatCompletionRequest, create_chat_completion
+from yunshu_gateway.routers.chat import create_chat_completion
+from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 from yunshu_gateway.wire.parsers.openai_messages import ChatMessage
 
 

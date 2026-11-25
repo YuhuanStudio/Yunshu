@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 from yunshu_gateway.routers import anthropic
-from yunshu_gateway.wire.parsers.anthropic import native_kwargs, resolve_json_schema
+from yunshu_gateway.wire.parsers.anthropic import (
+    AnthropicMessagesRequest,
+    native_kwargs,
+    resolve_json_schema,
+)
 
 
 def _req(**kw):
-    return anthropic.AnthropicMessagesRequest(
+    return AnthropicMessagesRequest(
         model="m",
         max_tokens=10,
         messages=[{"role": "user", "content": "hi"}],
@@ -91,13 +95,13 @@ def test_structured_outputs_map_to_constrained_decoding():
         "max_tokens": 10,
         "messages": [{"role": "user", "content": "x"}],
     }
-    ga = anthropic.AnthropicMessagesRequest(
+    ga = AnthropicMessagesRequest(
         **base, output_config={"format": {"type": "json_schema", "schema": schema}}
     )
     assert resolve_json_schema(ga) == schema
-    beta = anthropic.AnthropicMessagesRequest(
+    beta = AnthropicMessagesRequest(
         **base, output_format={"type": "json_schema", "schema": schema}
     )
     assert resolve_json_schema(beta) == schema
-    plain = anthropic.AnthropicMessagesRequest(**base, output_config={"effort": "high"})
+    plain = AnthropicMessagesRequest(**base, output_config={"effort": "high"})
     assert resolve_json_schema(plain) is None

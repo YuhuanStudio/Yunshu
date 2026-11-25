@@ -2,21 +2,18 @@
 
 from __future__ import annotations
 
-from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
 import asyncio
-
 import base64
 import io
 import json
 from types import SimpleNamespace
 
 import pytest
-
-from tests.support.engine_stub import stream_of_generate
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
+from tests.support.engine_stub import stream_of_generate
 from tests.support.gateway_registry import fake_request, registry
 from tests.support.harness_path import use_harness
 from tests.support.shared_agent_client_compat import fake_body  # noqa: F401,F811
@@ -32,6 +29,9 @@ from yunshu_gateway.server_tools.responses_loop import (
     function_tools,
     input_item_to_messages,
 )
+from yunshu_gateway.wire.parsers.completions import CompletionRequest
+from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
+from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
 
 
 def events(text):
@@ -391,8 +391,10 @@ def test_pdf_text_layer_and_page_citation():
 
 def test_document_route_renders_source_instead_of_base64(monkeypatch):
     from yunshu_gateway.anthropic_documents import create_documents
-    from yunshu_gateway.routers.anthropic import AnthropicMessagesRequest
-    from yunshu_gateway.wire.parsers.anthropic_messages import convert_messages as _convert_anthropic_messages
+    from yunshu_gateway.wire.parsers.anthropic import AnthropicMessagesRequest
+    from yunshu_gateway.wire.parsers.anthropic_messages import (
+        convert_messages as _convert_anthropic_messages,
+    )
 
     seen = []
 
@@ -451,7 +453,7 @@ def test_document_stream_without_citations_is_not_buffered():
     from fastapi.responses import StreamingResponse
 
     from yunshu_gateway.anthropic_documents import create_documents
-    from yunshu_gateway.routers.anthropic import AnthropicMessagesRequest
+    from yunshu_gateway.wire.parsers.anthropic import AnthropicMessagesRequest
 
     seen = []
 
@@ -485,7 +487,7 @@ def test_document_stream_without_citations_is_not_buffered():
 
 def test_computer_schema_includes_display_and_does_not_mutate_shared_schema():
     from yunshu_gateway.anthropic_client_tools import fill_client_tool_schemas
-    from yunshu_gateway.routers.anthropic import AnthropicTool
+    from yunshu_gateway.wire.parsers.anthropic import AnthropicTool
 
     tool = AnthropicTool(
         type="computer_20250124",
@@ -553,8 +555,8 @@ def test_video_https_uses_guarded_download(monkeypatch, tmp_path):
 
 def test_continuous_usage_has_counts_on_each_chunk_and_is_request_local():
     from yunshu_gateway.continuous_usage import update_usage, with_continuous_usage
-    from yunshu_gateway.routers.chat import ChatCompletionRequest
     from yunshu_gateway.streaming import format_openai_chunk
+    from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
     @with_continuous_usage
     async def stream(req):
@@ -669,7 +671,7 @@ def test_document_messages_route_ingests_document_and_returns_citation(monkeypat
 
 def test_document_tool_result_and_token_count_use_same_rendering():
     from yunshu_gateway.anthropic_documents import has_documents, prepare_documents
-    from yunshu_gateway.routers.anthropic import AnthropicMessagesRequest
+    from yunshu_gateway.wire.parsers.anthropic import AnthropicMessagesRequest
 
     q = AnthropicMessagesRequest(
         model="local",
@@ -1192,7 +1194,7 @@ def test_deferred_tool_schema_is_hidden_until_search_output_loads_it():
 
 def test_document_cache_breakpoint_follows_page_images():
     from yunshu_gateway.anthropic_documents import prepare_documents
-    from yunshu_gateway.routers.anthropic import AnthropicMessagesRequest
+    from yunshu_gateway.wire.parsers.anthropic import AnthropicMessagesRequest
 
     q = AnthropicMessagesRequest(
         model="local",
@@ -1232,7 +1234,7 @@ def test_document_cache_breakpoint_follows_page_images():
 
 def test_editor_view_limit_is_tool_configuration_and_zoom_is_opt_in():
     from yunshu_gateway.anthropic_client_tools import fill_client_tool_schemas
-    from yunshu_gateway.routers.anthropic import AnthropicTool
+    from yunshu_gateway.wire.parsers.anthropic import AnthropicTool
 
     editor = AnthropicTool(
         type="text_editor_20250728", name="editor", max_characters=10000
@@ -1312,8 +1314,8 @@ def test_invalid_client_tool_arguments_end_in_response_failed(kind, args):
 @pytest.mark.parametrize("as_bytes", [False, True])
 def test_continuous_usage_survives_keepalive_child_tasks(as_bytes):
     from yunshu_gateway.continuous_usage import update_usage, with_continuous_usage
-    from yunshu_gateway.routers.chat import ChatCompletionRequest
     from yunshu_gateway.streaming import format_openai_chunk
+    from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
     async def next_chunk(q, count):
         update_usage(q, 7, count)
@@ -1356,7 +1358,7 @@ def test_vlm_download_input_error_returns_400(monkeypatch):
     monkeypatch.setattr(registry(), "engine", engine)
     monkeypatch.setattr(registry(), "model_manager", None)
     monkeypatch.setattr(chat, "_apply_token_budget", lambda *a: None)
-    q = chat.ChatCompletionRequest(
+    q = ChatCompletionRequest(
         model="local", messages=[{"role": "user", "content": "video"}]
     )
     response = asyncio.run(
@@ -1384,7 +1386,7 @@ def test_text_completions_continuous_usage_on_real_stream_wrapper(monkeypatch):
             )
 
     monkeypatch.setattr(engine, "generate_stream", generate)
-    q = completions.CompletionRequest(
+    q = CompletionRequest(
         model="local",
         prompt="Count.",
         stream=True,

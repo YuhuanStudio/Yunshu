@@ -141,7 +141,7 @@ def _window(items: list[dict]) -> list[dict]:
 
 
 def _to_messages(items: list[dict], model: str = "local") -> list[dict]:
-    from .routers.responses import ResponseInputText, ResponsesRequest
+    from .wire.parsers.responses import ResponseInputText, ResponsesRequest
 
     req = ResponsesRequest.model_construct(
         model=model,
@@ -815,7 +815,7 @@ _PROGRESS_SECONDS = 5.0
 
 
 async def _respond(req, request, inner, items, prev_id, conv_id, own_items, compaction):
-    from .routers.responses import ResponseInputText
+    from .wire.parsers.responses import ResponseInputText
 
     new_req = req.model_copy(
         update={

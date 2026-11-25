@@ -15,8 +15,9 @@ import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from yunshu_gateway.routers.chat import ChatCompletionRequest, _validate_sampling_params
+from yunshu_gateway.routers.chat import _validate_sampling_params
 from yunshu_gateway.wire.encoders.chat import normalize_finish_reason
+from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 from yunshu_gateway.wire.parsers.openai_messages import ChatMessage, extract_messages
 
 
@@ -394,7 +395,7 @@ class TestSamplerFeatureSchemaW735:
         assert r.suppress_tokens is None
 
     def test_completion_request_accepts_new_fields(self):
-        from yunshu_gateway.routers.completions import CompletionRequest
+        from yunshu_gateway.wire.parsers.completions import CompletionRequest
 
         r = CompletionRequest(
             model="m", prompt="hi", min_tokens=4, ignore_eos=True, suppress_tokens=[5]

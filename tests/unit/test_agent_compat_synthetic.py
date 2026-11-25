@@ -7,9 +7,9 @@ from tests.support.harness_path import harness_path
 sys.path.insert(0, str(harness_path("agent_compat")))
 import synthetic_requests as sr  # noqa: E402
 
-from yunshu_gateway.routers.anthropic import AnthropicMessagesRequest  # noqa: E402
-from yunshu_gateway.routers.chat import ChatCompletionRequest  # noqa: E402
-from yunshu_gateway.routers.responses import ResponsesRequest  # noqa: E402
+from yunshu_gateway.wire.parsers.anthropic import AnthropicMessagesRequest
+from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
+from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 
 MODELS = {
     "/v1/chat/completions": ChatCompletionRequest,

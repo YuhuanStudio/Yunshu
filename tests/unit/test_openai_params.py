@@ -10,8 +10,8 @@ Tests the following parameters across Chat and Completions APIs:
 import pytest
 
 from yunshu_engine.request import SamplingParams
-from yunshu_gateway.routers.chat import ChatCompletionRequest
-from yunshu_gateway.routers.completions import CompletionRequest
+from yunshu_gateway.wire.parsers.completions import CompletionRequest
+from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
 # ── ChatCompletionRequest parameter tests ──
 

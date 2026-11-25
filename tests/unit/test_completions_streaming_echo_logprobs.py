@@ -12,22 +12,18 @@ the two paths.
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import json
+from types import SimpleNamespace
 
 from tests.support.completion_fold import fold_logprobs
 from tests.support.wire_harness import Script, install
-from yunshu_gateway.routers.completions import (
-    CompletionRequest,
-    _open_completion_stream,
-)
+from yunshu_gateway.routers.completions import _open_completion_stream
 from yunshu_gateway.wire.encoders.completions import (
     CompletionsEncoder,
     format_prompt_logprob_entries,
 )
 from yunshu_gateway.wire.events import Event
-from yunshu_gateway.wire.parsers.completions import parse
+from yunshu_gateway.wire.parsers.completions import CompletionRequest, parse
 
 
 class _Tok:
@@ -187,7 +183,13 @@ def test_streaming_echo_chunk_carries_prompt_logprobs(monkeypatch):
     client, eng = _serve(monkeypatch)
     r = client.post(
         "/v1/completions",
-        json={"model": "m", "prompt": _PROMPT, "stream": True, "echo": True, "logprobs": 1},
+        json={
+            "model": "m",
+            "prompt": _PROMPT,
+            "stream": True,
+            "echo": True,
+            "logprobs": 1,
+        },
     )
     objs = [json.loads(b[6:]) for b in r.text.split("\n\n") if b.startswith("data: {")]
     echo = objs[0]
@@ -203,7 +205,8 @@ def test_streaming_echo_chunk_carries_prompt_logprobs(monkeypatch):
 def test_streaming_echo_without_logprobs_asks_for_none(monkeypatch):
     client, eng = _serve(monkeypatch)
     r = client.post(
-        "/v1/completions", json={"model": "m", "prompt": _PROMPT, "stream": True, "echo": True}
+        "/v1/completions",
+        json={"model": "m", "prompt": _PROMPT, "stream": True, "echo": True},
     )
     objs = [json.loads(b[6:]) for b in r.text.split("\n\n") if b.startswith("data: {")]
     assert objs[0]["choices"][0]["text"] == _PROMPT

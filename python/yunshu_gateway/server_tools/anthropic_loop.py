@@ -34,6 +34,7 @@ from yunshu_engine import settings
 from yunshu_engine.mcp_connection import McpError
 
 from ..auth_guard import is_admin as _is_admin
+from ..x_yunshu import stamp_event
 from .round_stream import RoundStream
 from .runtime import (
     CODE_BASH_DESC,
@@ -726,6 +727,7 @@ def normalize_history(
 
 # ── SSE plumbing ──────────────────────────────────────────────────────────────
 def _sse(name: str, data: dict) -> bytes:
+    stamp_event(data)
     return f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n".encode()
 
 
@@ -1457,7 +1459,7 @@ def _inner_request(
     ``tool_choice`` only shapes the first round (a forced tool would otherwise loop): later rounds are
     ``auto``, and an explicit "search the web ..." in the last user turn steers round one to the tool.
     """
-    from ..routers.anthropic import AnthropicMessage, AnthropicTool
+    from ..wire.parsers.anthropic import AnthropicMessage, AnthropicTool
 
     tc = req.tool_choice
     if (

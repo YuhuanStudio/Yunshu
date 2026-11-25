@@ -245,7 +245,7 @@ def has_documents(value):
 
 
 async def prepare_documents(req, render_pdf_images=False):
-    from .routers.anthropic import AnthropicMessage
+    from .wire.parsers.anthropic import AnthropicMessage
 
     docs = []
 

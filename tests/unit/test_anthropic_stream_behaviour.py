@@ -14,6 +14,7 @@ import pytest
 
 from yunshu_engine.request import RequestOutput
 from yunshu_gateway.routers import anthropic
+from yunshu_gateway.wire.parsers.anthropic import AnthropicMessagesRequest
 
 _CALL = '{"name": "%s", "arguments": {}}'
 
@@ -31,7 +32,9 @@ def _events(chunks):
 
 @pytest.fixture(autouse=True)
 def _no_metrics(monkeypatch):
-    monkeypatch.setattr(anthropic, "_record_metrics", lambda *a, **k: None)  # a bare assignment leaked to later tests (11-24 metrics flake)
+    monkeypatch.setattr(
+        anthropic, "_record_metrics", lambda *a, **k: None
+    )  # a bare assignment leaked to later tests (11-24 metrics flake)
 
 
 def _run(outputs, *, tools=True, streamer=None, monkeypatch=None):
@@ -45,7 +48,7 @@ def _run(outputs, *, tools=True, streamer=None, monkeypatch=None):
 
     if streamer is not None:
         monkeypatch.setattr(anthropic, "ToolCallStreamer", streamer)
-    req = anthropic.AnthropicMessagesRequest(
+    req = AnthropicMessagesRequest(
         model="m",
         max_tokens=64,
         messages=[{"role": "user", "content": "q"}],

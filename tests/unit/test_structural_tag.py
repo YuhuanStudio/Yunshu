@@ -72,11 +72,9 @@ def test_trigger_constrains_and_blocks_early_eos(text):
 
 
 def test_api_folds_to_cfg_on_both_serving_paths():
-    from yunshu_gateway.routers.chat import (
-        ChatCompletionRequest,
-        _parse_response_format,
-    )
-    from yunshu_gateway.routers.completions import CompletionRequest
+    from yunshu_gateway.routers.chat import _parse_response_format
+    from yunshu_gateway.wire.parsers.completions import CompletionRequest
+    from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
     for cls in (ChatCompletionRequest, CompletionRequest):
         kwargs = (
@@ -159,7 +157,7 @@ def test_special_trigger_and_schema_marker_const():
 
 
 def test_responses_structural_tag_maps_to_same_cfg():
-    from yunshu_gateway.routers.responses import ResponsesRequest
+    from yunshu_gateway.wire.parsers.responses import ResponsesRequest
     from yunshu_gateway.wire.request import (
         parse_response_format_unchecked as _parse_response_format_unchecked,
     )
@@ -220,10 +218,10 @@ def test_token_id_rollback_does_not_reuse_other_branch_mask(monkeypatch):
 
 def test_vlm_auto_tools_can_use_lazy_tags_but_forced_contract_is_preserved():
     from yunshu_gateway.routers.chat import (
-        ChatCompletionRequest,
         _parse_response_format,
         _vlm_tool_schema_conflict,
     )
+    from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
     tools = [
         {
@@ -283,8 +281,8 @@ def test_lazy_defaults_and_native_auto_guide_do_not_conflict(monkeypatch):
 
 @pytest.mark.parametrize("endpoint", ["chat", "responses"])
 def test_lazy_forced_tool_contract_rejected_before_generation(endpoint):
-    from yunshu_gateway.routers.chat import ChatCompletionRequest
-    from yunshu_gateway.routers.responses import ResponsesRequest
+    from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
+    from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 
     if endpoint == "chat":
         cls = ChatCompletionRequest

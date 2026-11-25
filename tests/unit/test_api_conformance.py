@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from yunshu_gateway.main import create_app
-from yunshu_gateway.routers.chat import ChatCompletionRequest
+from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
 
 @pytest.fixture
@@ -129,7 +129,7 @@ def test_staged_media_lives_under_media_dir(tmp_path, monkeypatch):
 
 
 def test_responses_text_format_maps_to_response_format():
-    from yunshu_gateway.routers.responses import ResponsesRequest
+    from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 
     schema = {"type": "object", "properties": {"a": {"type": "integer"}}}
     req = ResponsesRequest(

@@ -90,6 +90,7 @@ patch release collects them.
 
 ### Added
 
+- Phi-4-mini tool calls (`<|tool_call|>[{...}]<|/tool_call|>`) are parsed, streamed and detected from the chat template. Cohere `<|START_ACTION|>`, DSML (v3.2 / v4), harmony and pythonic formats were already covered.
 - Per-request samplers `typical_p`, mirostat v2 (`mirostat: 2`, `mirostat_tau`, `mirostat_eta`) and DRY (`dry_multiplier`, `dry_base`, `dry_allowed_length`, `dry_sequence_breakers`) on chat, completions, Responses and Messages (Ollama `options` carry the first four), named as llama.cpp's server names them. All are off by default and a request without them is token-identical to before; each row keeps its own state, so concurrent rows with different samplers reply as they would alone. DRY and mirostat rows decode without speculation. See API_EXTENSIONS.md "Extra samplers".
 - The model contract has an `embeddings` key: vector size, pooling, normalisation, the `dimensions` option (truncate, then renormalise) and the accepted encoding formats.
 - The hourly daily-verification tick runs the reference-clone sync (`refsync.sh`) and `vendor-check` once a week and writes `<results>/daily/upstream-<day>.md` (CPU and network only, no new LaunchAgent).
@@ -140,6 +141,8 @@ patch release collects them.
 - Diffusion / PEFT LoRA accept quantized layers, so a 4-bit Z-Image transformer takes adapters.
 ### Changed
 
+- `/v1/chat/completions` answers `400` for `modalities: ["audio"]` or an `audio` object on a model whose card has no audio output (the field used to be ignored and the reply was text only).
+- The `x_yunshu` stats on a stream (usage chunk / `message_delta` / `response.completed`, and the `: yunshu-stats` comment before `[DONE]`) are stamped on the event by each protocol's serializer instead of a middleware that re-parsed and rewrote the finished SSE bytes. Wire content is the same except that events keep the serializer's own JSON escaping (the Messages usage event no longer switches to non-ASCII escaping).
 - Responses and Messages answer `400` when `tools` come with a structured output (`text.format` json_schema / `output_config.format` / `response_format` / `grammar`) and the tool choice is not `none`, as chat and Gemini already did: the schema mask over the whole reply made a tool call impossible and the call was dropped silently. One rule (`wire/parsers/tool_schema.py`) serves all four protocols.
 
 - Responses: `incomplete` carries only the spec reasons (`max_output_tokens`, `content_filter`). An engine-side stop the client did not ask for (finish `abort` / `cancel` / `error`) is now `status: "failed"` with a typed `error` (`server_error`), `response.failed` on a stream and a `failed` body without `incomplete_details` otherwise; a client cancel stays `cancelled`.

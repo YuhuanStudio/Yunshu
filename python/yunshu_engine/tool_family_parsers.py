@@ -145,3 +145,10 @@ def mistral(body: str, tools: Any) -> list[dict[str, str]]:
         name, args = body.split("[ARGS]", 1)
         return [_call(name.strip(), args)]
     return _calls_from(json.loads(body.strip()))
+
+
+def phi(body: str, tools: Any) -> list[dict[str, str]]:
+    """Phi-4-mini: a JSON list of ``{"name", "arguments"}`` objects between the markers."""
+    from .tool_format import _calls_from
+
+    return _calls_from(json.loads(body.strip()))

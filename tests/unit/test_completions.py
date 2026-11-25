@@ -6,7 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from tests.support.gateway_registry import registry
-from yunshu_gateway.routers.completions import CompletionRequest
+from yunshu_gateway.wire.parsers.completions import CompletionRequest
 
 
 class TestCompletionRequest:
@@ -179,13 +179,13 @@ class TestPromptLogprobsSchemaW737:
     """CompletionRequest accepts prompt_logprobs (eval/perplexity)."""
 
     def test_accepts_prompt_logprobs(self):
-        from yunshu_gateway.routers.completions import CompletionRequest
+        from yunshu_gateway.wire.parsers.completions import CompletionRequest
 
         r = CompletionRequest(model="m", prompt="hi", prompt_logprobs=5)
         assert r.prompt_logprobs == 5
 
     def test_default_none(self):
-        from yunshu_gateway.routers.completions import CompletionRequest
+        from yunshu_gateway.wire.parsers.completions import CompletionRequest
 
         r = CompletionRequest(model="m", prompt="hi")
         assert r.prompt_logprobs is None
@@ -195,7 +195,7 @@ class TestGuidedAliasesW744:
     """guided_* aliases on /v1/completions (parity with chat)."""
 
     def _r(self, **kw):
-        from yunshu_gateway.routers.completions import CompletionRequest
+        from yunshu_gateway.wire.parsers.completions import CompletionRequest
 
         return CompletionRequest(model="m", prompt="hi", **kw)
 

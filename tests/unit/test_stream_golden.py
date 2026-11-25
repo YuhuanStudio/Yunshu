@@ -25,6 +25,10 @@ from tests.support.stream_scenarios import (
     SCENARIOS,
     _Engine,
 )
+from yunshu_gateway.wire.parsers.anthropic import AnthropicMessagesRequest
+from yunshu_gateway.wire.parsers.completions import CompletionRequest
+from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
+from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 
 GOLDEN = Path(__file__).parent.parent / "fixtures" / "stream_golden.json"
 
@@ -69,7 +73,7 @@ def _run(coro_gen) -> list[str]:
 def _chat(engine, opts):
     from yunshu_gateway.routers import chat
 
-    req = chat.ChatCompletionRequest(
+    req = ChatCompletionRequest(
         model="m",
         messages=[{"role": "user", "content": "q"}],
         stream=True,
@@ -94,7 +98,7 @@ def _chat(engine, opts):
 def _anth(engine, opts):
     from yunshu_gateway.routers import anthropic
 
-    req = anthropic.AnthropicMessagesRequest(
+    req = AnthropicMessagesRequest(
         model="m",
         max_tokens=64,
         messages=[{"role": "user", "content": "q"}],
@@ -110,7 +114,7 @@ def _anth(engine, opts):
 def _resp(engine, opts):
     from yunshu_gateway.routers import responses
 
-    req = responses.ResponsesRequest(
+    req = ResponsesRequest(
         model="m",
         input="q",
         stream=True,
@@ -129,7 +133,7 @@ def _resp(engine, opts):
 def _comp(engine, opts):
     from yunshu_gateway.routers import completions
 
-    req = completions.CompletionRequest(
+    req = CompletionRequest(
         model="m",
         prompt="q",
         stream=True,

@@ -76,3 +76,16 @@ step = [
   {method = "POST", path = "/v1/batches", json = {input_file_id = "${fcomp}", endpoint = "/v1/completions", completion_window = "24h"}, expect = [{status = 200}, {json = "id", nonempty = true}], save = {bcomp = "id"}},
   {method = "GET", path = "/v1/batches/${bcomp}", poll = {until = ["completed", "failed", "cancelled", "expired"], every = 1, within = 300}, expect = [{json = "status", eq = "completed"}]},
 ]
+
+[cell.api_output_modalities_audio_refused]
+tiers = ["quick", "merge", "release", "nightly", "bringup"]
+covers = ["apicell:output_modalities/chat/nonstream", "apicell:output_modalities/chat/stream"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+est_s = 4
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 16, modalities = ["text", "audio"]}, expect = [{status = 400}]},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 16, stream = true, audio = {voice = "alloy", format = "wav"}}, expect = [{status = 400}]},
+]

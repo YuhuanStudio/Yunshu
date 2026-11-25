@@ -16,6 +16,7 @@ from tests.support.gateway_registry import fake_request, registry
 from yunshu_gateway import streaming
 from yunshu_gateway.routers import anthropic, chat, responses  # noqa: F401
 from yunshu_gateway.token_budget import estimate_tools_tokens
+from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
 BIG = "x" * 4000  # ~1000 tokens of schema text per tool
 ANTHROPIC_TOOLS = [
@@ -137,7 +138,7 @@ async def test_chat_vlm_path_guard_counts_native_tools(monkeypatch):
         chat, "_apply_token_budget", lambda req, count, e: budgets.append(count)
     )
     for tools in (None, OPENAI_TOOLS):
-        req = chat.ChatCompletionRequest(
+        req = ChatCompletionRequest(
             model="m",
             messages=[{"role": "user", "content": "hello"}],
             stream=True,

@@ -250,6 +250,7 @@ MODEL_ONLY |= {
     "realtime_secret_opens_socket",
     "ocr_served_by_a_vision_chat_model",
     "ocr_refused_by_a_text_model",
+    "api_output_modalities_audio_refused",
     "classify_trained_head",
     "mcp_sse_endpoint_event",
     "mtp_head_selected_at_load",

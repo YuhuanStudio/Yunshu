@@ -7,16 +7,13 @@ import json
 
 import pytest
 
-from yunshu_gateway.routers.responses import (
-    ResponsesRequest,
-    _auto_truncate,
-    _config_echo,
-)
+from yunshu_gateway.routers.responses import _auto_truncate, _config_echo
 from yunshu_gateway.wire.encoders.responses import (
     RESPONSES_ECHO,
     format_responses_completed,
     format_responses_created,
 )
+from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 
 
 def _req(**kw):

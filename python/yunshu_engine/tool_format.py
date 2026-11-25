@@ -528,6 +528,8 @@ HARMONY_SUFFIX = ToolFormat(
     whole=True,
     whole_prefixes=("to=", "<|channel|>"),
 )
+# Phi-4-mini: <|tool_call|>[{"name": ..., "arguments": {...}}]<|/tool_call|> (a JSON list, like Mistral's)
+PHI = ToolFormat("phi4_mini", "<|tool_call|>", "<|/tool_call|>", _families.phi)
 DSML = ToolFormat(
     "deepseek_v32",
     "<｜DSML｜function_calls>",
@@ -545,6 +547,7 @@ DSML_V4 = ToolFormat(
 # decides everything else).
 _OWN_TEMPLATE_MARKERS: tuple[tuple[str, ToolFormat], ...] = (
     ("<|tool_call_start|>", PYTHONIC_TAGGED),
+    ("<|tool_call|>", PHI),
     ("<｜DSML｜tool_calls>", DSML_V4),
     ("<｜DSML｜function_calls>", DSML),
     ("<｜tool▁calls▁begin｜>", DEEPSEEK),

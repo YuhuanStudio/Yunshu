@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
 import json
 
 import pytest
@@ -14,6 +13,7 @@ from tests.support.gateway_registry import registry
 from yunshu_gateway import conversations_store as cs
 from yunshu_gateway.routers import conversations as conv_router
 from yunshu_gateway.routers import responses as resp_mod
+from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
 
 
 def _response_obj(rid: str, text: str, status: str = "completed") -> dict:

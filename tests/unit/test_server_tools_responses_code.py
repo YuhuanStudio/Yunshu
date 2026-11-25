@@ -35,6 +35,7 @@ from yunshu_gateway.server_tools.responses_loop import (
     container_file_annotations,
     input_item_to_messages,
 )
+from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 
 _DEV = Path(
     os.environ.get(
@@ -471,7 +472,7 @@ def test_client_shell_is_a_function_and_its_call_item_validates():
     from yunshu_gateway.responses_client_tools import call_item, declarations
     from yunshu_gateway.server_tools.responses_loop import function_tools
 
-    q = responses.ResponsesRequest(
+    q = ResponsesRequest(
         model="m",
         input="x",
         tools=[{"type": "shell", "environment": {"type": "local"}}],
@@ -497,7 +498,7 @@ def test_client_shell_is_a_function_and_its_call_item_validates():
 def test_hosted_shell_is_not_a_client_function():
     from yunshu_gateway.server_tools.responses_loop import function_tools
 
-    q = responses.ResponsesRequest(model="m", input="x", tools=[SH])
+    q = ResponsesRequest(model="m", input="x", tools=[SH])
     assert function_tools(q.tools) is None
 
 

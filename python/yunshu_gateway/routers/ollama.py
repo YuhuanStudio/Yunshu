@@ -27,8 +27,9 @@ from yunshu_engine.version import yunshu_version
 
 from ..streaming import abandon_on_disconnect, fold_unless_disconnected
 from ..wire.errors import public_failure
-from ..wire.fold import canonical, parse_arguments
-from .chat import ChatCompletionRequest, chat_round
+from ..wire.fold import canonical, fold, parse_arguments
+from ..wire.parsers.openai_chat import ChatCompletionRequest
+from .chat import chat_round
 
 if TYPE_CHECKING:
     from ..registry import EngineRegistry

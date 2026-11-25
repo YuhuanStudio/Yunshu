@@ -13,6 +13,11 @@ from pathlib import Path
 
 import pytest
 
+from yunshu_gateway.wire.parsers.anthropic import AnthropicMessagesRequest
+from yunshu_gateway.wire.parsers.completions import CompletionRequest
+from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
+from yunshu_gateway.wire.parsers.responses import ResponsesRequest
+
 GOLDEN = Path(__file__).parent.parent / "fixtures" / "request_parse_golden.json"
 FN = {
     "name": "f",
@@ -169,13 +174,12 @@ SAMPLES: dict[str, dict[str, dict]] = {
 
 
 def _model_class(proto: str):
-    from yunshu_gateway.routers import anthropic, chat, completions, responses
 
     return {
-        "chat": chat.ChatCompletionRequest,
-        "completions": completions.CompletionRequest,
-        "responses": responses.ResponsesRequest,
-        "anthropic": anthropic.AnthropicMessagesRequest,
+        "chat": ChatCompletionRequest,
+        "completions": CompletionRequest,
+        "responses": ResponsesRequest,
+        "anthropic": AnthropicMessagesRequest,
     }[proto]
 
 

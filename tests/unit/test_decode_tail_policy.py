@@ -65,7 +65,7 @@ def test_chat_turn_one_has_no_history():
 
 
 def test_responses_reasoning_item_in_history_is_echoed():
-    from yunshu_gateway.routers.responses import ResponsesRequest
+    from yunshu_gateway.wire.parsers.responses import ResponsesRequest
     from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
 
     req = ResponsesRequest(
@@ -81,7 +81,7 @@ def test_responses_reasoning_item_in_history_is_echoed():
 
 
 def test_responses_history_without_reasoning_is_not_echoed():
-    from yunshu_gateway.routers.responses import ResponsesRequest
+    from yunshu_gateway.wire.parsers.responses import ResponsesRequest
     from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
 
     req = ResponsesRequest(

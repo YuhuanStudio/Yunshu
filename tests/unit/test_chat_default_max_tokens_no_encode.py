@@ -14,6 +14,7 @@ from tests.support.engine_stub import loaded_engine, stream_of_generate
 from tests.support.gateway_registry import fake_request, registry
 from yunshu_gateway import streaming
 from yunshu_gateway.routers import chat
+from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
 
 class _Tok:
@@ -149,7 +150,7 @@ async def test_vlm_non_stream_does_not_re_encode_when_engine_reports_prompt_toke
     engine.generate_stream = stream_of_generate(engine)
     monkeypatch.setattr(registry(), "engine", engine)
     monkeypatch.setattr(registry(), "model_manager", None)
-    req = chat.ChatCompletionRequest(
+    req = ChatCompletionRequest(
         model="m",
         messages=[{"role": "user", "content": "hello"}],
         max_tokens=8,
@@ -188,7 +189,7 @@ async def test_vlm_prompt_logprobs_round_trip(monkeypatch):
     engine.generate_stream = stream_of_generate(engine)
     monkeypatch.setattr(registry(), "engine", engine)
     monkeypatch.setattr(registry(), "model_manager", None)
-    req = chat.ChatCompletionRequest(
+    req = ChatCompletionRequest(
         model="m",
         messages=[{"role": "user", "content": "hello"}],
         max_tokens=8,

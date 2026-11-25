@@ -21,7 +21,8 @@ from ..wire.encoders import gemini as enc
 from ..wire.errors import ErrorInfo, classify, google_error
 from ..wire.fold import canonical
 from ..wire.parsers.gemini import GeminiRequestError, to_chat_body
-from .chat import ChatCompletionRequest, chat_round
+from ..wire.parsers.openai_chat import ChatCompletionRequest
+from .chat import chat_round
 
 logger = logging.getLogger(__name__)
 

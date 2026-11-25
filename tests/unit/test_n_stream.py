@@ -98,7 +98,7 @@ def test_vlm_stream_n3_interleaves_by_index(monkeypatch):
 
     from yunshu_engine.request import RequestOutput
     from yunshu_gateway.routers import chat
-    from yunshu_gateway.routers.chat import ChatCompletionRequest
+    from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
     from yunshu_gateway.wire.parsers.openai_messages import StreamOptions
 
     monkeypatch.setattr(chat, "_record_metrics", lambda *args: None)

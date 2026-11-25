@@ -5,7 +5,8 @@ import json
 
 from yunshu_engine.request import RequestOutput
 from yunshu_gateway.routers import chat
-from yunshu_gateway.routers.chat import ChatCompletionRequest, _stream_vlm_response
+from yunshu_gateway.routers.chat import _stream_vlm_response
+from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
 
 def test_engine_error_is_an_error_event_not_stop(monkeypatch):

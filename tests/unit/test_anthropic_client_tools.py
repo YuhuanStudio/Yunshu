@@ -11,6 +11,7 @@ from tests.support.server_tools_helpers import ScriptedInner, scripted_round
 from yunshu_gateway.anthropic_client_tools import fill_client_tool_schemas, schema_for
 from yunshu_gateway.routers import anthropic
 from yunshu_gateway.server_tools import anthropic_loop
+from yunshu_gateway.wire.parsers.anthropic import AnthropicMessagesRequest
 
 
 @pytest.mark.parametrize(
@@ -34,7 +35,7 @@ def test_unknown_types_are_left_alone(t):
 
 
 def _req(tools):
-    return anthropic.AnthropicMessagesRequest(
+    return AnthropicMessagesRequest(
         model="m",
         max_tokens=10,
         messages=[{"role": "user", "content": "x"}],

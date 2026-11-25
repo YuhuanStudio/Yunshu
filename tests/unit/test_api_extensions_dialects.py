@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from tests.support.gateway_registry import registry
 from yunshu_gateway import x_yunshu
+from yunshu_gateway.wire.encoders.responses import to_sse
 from yunshu_gateway.x_yunshu import YunshuExtensionsMiddleware, normalize_usage
 
 anthropic = pytest.importorskip("anthropic")
@@ -24,7 +25,8 @@ def _clean():
 
 
 def _sse(event: str, data: dict) -> str:
-    return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+    assert data["type"] == event
+    return to_sse(data)
 
 
 def _app() -> FastAPI:

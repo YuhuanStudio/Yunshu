@@ -2,8 +2,8 @@
 tool prompt must still tell the model to call that function."""
 
 from yunshu_gateway.routers.chat import _inject_tool_system_prompt
-from yunshu_gateway.wire.parsers.openai_messages import ToolDefinition, ToolFunction
 from yunshu_gateway.routers.responses import _chat_tool_choice
+from yunshu_gateway.wire.parsers.openai_messages import ToolDefinition, ToolFunction
 
 
 def _prompt(tool_choice):

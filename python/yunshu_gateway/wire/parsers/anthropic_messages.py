@@ -19,7 +19,7 @@ from fastapi import HTTPException
 from yunshu_engine.paths import stage_media_file
 
 if TYPE_CHECKING:
-    from ...routers.anthropic import AnthropicMessage
+    from .anthropic import AnthropicMessage
 
 logger = logging.getLogger(__name__)
 

@@ -14,7 +14,8 @@ import types
 
 import pytest
 
-from yunshu_gateway.routers.responses import ResponsesRequest, _vlm_to_responses
+from yunshu_gateway.routers.responses import _vlm_to_responses
+from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 
 
 def _fake_request():
@@ -108,7 +109,9 @@ def test_no_reasoning_message_at_index_0(monkeypatch):
 def _no_metrics(monkeypatch):
     from yunshu_gateway.routers import responses
 
-    monkeypatch.setattr(responses, "_record_metrics", lambda *a, **k: None)  # a bare assignment leaked to later tests (11-24 metrics flake)
+    monkeypatch.setattr(
+        responses, "_record_metrics", lambda *a, **k: None
+    )  # a bare assignment leaked to later tests (11-24 metrics flake)
 
 
 def _stream_events(outputs, *, tools=False):
@@ -126,7 +129,7 @@ def _stream_events(outputs, *, tools=False):
             for kw in outputs:
                 yield RequestOutput(request_id="t", prompt_tokens=3, **kw)
 
-    req = responses.ResponsesRequest(
+    req = ResponsesRequest(
         model="m",
         input="q",
         stream=True,

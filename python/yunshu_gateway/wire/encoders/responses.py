@@ -12,6 +12,7 @@ import time
 from typing import Any
 
 from ...usage_shapes import responses_usage
+from ...x_yunshu import stamp_event
 
 # ── OpenAI Responses API SSE Formatters ──
 
@@ -359,6 +360,7 @@ def responses_incomplete_event(
 
 def sse(event: dict) -> str:
     """One Responses stream event as an SSE frame (ensure_ascii off, as every response.* event is sent)."""
+    stamp_event(event)
     return f"event: {event['type']}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
 
 
@@ -426,6 +428,7 @@ def _ascii_only(event: dict) -> bool:
 def to_sse(event: dict) -> str:
     """One stream event dict as an SSE frame, byte-equal to what the route always sent."""
     if _ascii_only(event):
+        stamp_event(event)
         return f"event: {event['type']}\ndata: {json.dumps(event)}\n\n"
     return sse(event)
 

@@ -14,6 +14,7 @@ import time
 from typing import Any
 
 from ...usage_shapes import openai_usage
+from ...x_yunshu import stamp_event
 from ..events import Event, OutputState
 from .chat import normalize_finish_reason
 
@@ -70,6 +71,7 @@ def usage_chunk(
 
 
 def to_sse(chunk: dict) -> str:
+    stamp_event(chunk)
     return f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
 
 

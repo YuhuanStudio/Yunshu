@@ -32,6 +32,7 @@ from yunshu_engine import settings
 
 from .middleware.disconnect import client_disconnected
 from .usage_shapes import openai_usage
+from .x_yunshu import stamp_event, stats_comment
 
 # ── Sentinel for _safe_anext ──
 
@@ -544,12 +545,13 @@ def format_openai_chunk(
         "model": model,
         "choices": [choice],
     }
+    stamp_event(chunk)
     return f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
 
 
 def format_openai_done() -> str:
     """SSE stream termination signal."""
-    return "data: [DONE]\n\n"
+    return stats_comment() + "data: [DONE]\n\n"
 
 
 def format_openai_usage_chunk(
@@ -582,6 +584,7 @@ def format_openai_usage_chunk(
         "choices": [],
         "usage": usage,
     }
+    stamp_event(chunk)
     return f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
 
 

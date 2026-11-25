@@ -30,13 +30,13 @@ class TestCompletionsSpecDecode:
     """Verify spec_decode is forwarded in completions streaming path."""
 
     def test_completions_request_has_spec_decode(self):
-        from yunshu_gateway.routers.completions import CompletionRequest
+        from yunshu_gateway.wire.parsers.completions import CompletionRequest
 
         req = CompletionRequest(model="test", prompt="test", spec_decode=True)
         assert req.spec_decode is True
 
     def test_completions_request_has_logprobs(self):
-        from yunshu_gateway.routers.completions import CompletionRequest
+        from yunshu_gateway.wire.parsers.completions import CompletionRequest
 
         req = CompletionRequest(model="test", prompt="test", logprobs=1)
         assert req.logprobs >= 1
@@ -46,7 +46,7 @@ class TestChatRouterMultiChoiceSpecDecode:
     """Verify multi-choice streaming path accepts spec_decode."""
 
     def test_chat_request_has_spec_decode(self):
-        from yunshu_gateway.routers.chat import ChatCompletionRequest
+        from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
         req = ChatCompletionRequest(
             model="test",

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from ...reasoning_token import reasoning_text_of
 
 if TYPE_CHECKING:
-    from ...routers.responses import ResponsesRequest
+    from .responses import ResponsesRequest
 
 
 def _input_item_to_messages(item: dict, texts: dict | None = None) -> list[dict]:

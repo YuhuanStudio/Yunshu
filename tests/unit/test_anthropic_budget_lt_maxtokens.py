@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from yunshu_gateway.routers.anthropic import AnthropicMessagesRequest
+from yunshu_gateway.wire.parsers.anthropic import AnthropicMessagesRequest
 
 
 def _req(max_tokens, budget):

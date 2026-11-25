@@ -6,8 +6,8 @@ import pytest
 from openai import OpenAI
 
 from tests.support.wire_harness import Script, install
-from yunshu_gateway.routers import responses
 from yunshu_gateway.server_tools.responses_loop import function_tools
+from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 
 INPUT = "*** Begin Patch\n*** Add File: hello.txt\n+你好\n*** End Patch\n"
 TOOLS = [
@@ -65,7 +65,7 @@ def test_custom_tool_typed_sdk_and_history(monkeypatch, stream):
 
 
 def test_namespace_custom_is_not_dropped():
-    req = responses.ResponsesRequest(
+    req = ResponsesRequest(
         model="m",
         input="x",
         tools=[{"type": "namespace", "name": "editing", "tools": TOOLS}],

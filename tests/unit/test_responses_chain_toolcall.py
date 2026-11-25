@@ -14,7 +14,7 @@ this response's generated `output`, replayed separately, so no double-count.)
 
 from __future__ import annotations
 
-from yunshu_gateway.routers.responses import ResponsesRequest
+from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
 
 

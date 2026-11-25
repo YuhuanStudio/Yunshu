@@ -20,6 +20,7 @@ from tests.support.server_tools_helpers import (
 from yunshu_gateway.routers import anthropic
 from yunshu_gateway.server_tools import anthropic_loop, search
 from yunshu_gateway.server_tools.anthropic_loop import normalize_history
+from yunshu_gateway.wire.parsers.anthropic import AnthropicMessagesRequest
 
 TU = "toolu_model1"
 
@@ -288,20 +289,18 @@ def test_plain_requests_bypass_the_loop():
         "max_tokens": 5,
         "messages": [{"role": "user", "content": "x"}],
     }
-    plain = anthropic.AnthropicMessagesRequest(
+    plain = AnthropicMessagesRequest(
         **base, tools=[{"name": "f", "input_schema": {"type": "object"}}]
     )
     assert not has_server_tools(plain)
-    assert not has_server_tools(anthropic.AnthropicMessagesRequest(**base))
+    assert not has_server_tools(AnthropicMessagesRequest(**base))
     assert has_server_tools(
-        anthropic.AnthropicMessagesRequest(
+        AnthropicMessagesRequest(
             **base, tools=[{"type": "web_fetch_20250910", "name": "web_fetch"}]
         )
     )
     assert has_server_tools(
-        anthropic.AnthropicMessagesRequest(
-            **base, mcp_servers=[{"name": "a", "url": "http://x"}]
-        )
+        AnthropicMessagesRequest(**base, mcp_servers=[{"name": "a", "url": "http://x"}])
     )
 
 
@@ -610,7 +609,7 @@ def test_mcp_tool_error_and_history(make):
 
 def test_thinking_adaptive_and_extra_fields_validate():
     """Claude Code sends thinking {type: adaptive}, output_config, context_management."""
-    r = anthropic.AnthropicMessagesRequest(
+    r = AnthropicMessagesRequest(
         model="m",
         max_tokens=100,
         messages=[{"role": "user", "content": "x"}],

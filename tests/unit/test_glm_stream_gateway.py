@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 from yunshu_engine.request import RequestOutput
 from yunshu_gateway.routers import chat
+from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
 
 class _OneShotStreamer:
@@ -53,7 +54,7 @@ class _Engine:
 def test_start_chunk_synthesized_before_args_for_single_shot_tool_call(monkeypatch):
     monkeypatch.setattr(chat, "ToolCallStreamer", _OneShotStreamer)
     monkeypatch.setattr(chat, "_record_metrics", lambda *a: None)
-    req = chat.ChatCompletionRequest(
+    req = ChatCompletionRequest(
         model="m",
         messages=[{"role": "user", "content": "q"}],
         stream=True,
@@ -73,5 +74,7 @@ def test_start_chunk_synthesized_before_args_for_single_shot_tool_call(monkeypat
                 deltas.append(ch["delta"])
     calls = [c for d in deltas for c in d.get("tool_calls", [])]
     assert calls[0]["id"] == "call_1" and calls[0]["function"]["name"] == "f"
-    assert "arguments" not in calls[0]["function"] or not calls[0]["function"]["arguments"]
+    assert (
+        "arguments" not in calls[0]["function"] or not calls[0]["function"]["arguments"]
+    )
     assert calls[1]["function"]["arguments"] == '{"x": 1}'

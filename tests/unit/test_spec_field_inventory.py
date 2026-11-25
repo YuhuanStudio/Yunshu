@@ -27,16 +27,14 @@ from openai.types.responses.response_create_params import (
     ResponseCreateParamsBase as Responses,
 )  # noqa: E402
 
-from yunshu_gateway.routers.anthropic import AnthropicMessagesRequest  # noqa: E402
-from yunshu_gateway.routers.chat import ChatCompletionRequest  # noqa: E402
-from yunshu_gateway.routers.completions import CompletionRequest  # noqa: E402
-from yunshu_gateway.routers.responses import ResponsesRequest  # noqa: E402
+from yunshu_gateway.wire.parsers.anthropic import AnthropicMessagesRequest
+from yunshu_gateway.wire.parsers.completions import CompletionRequest
+from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
+from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 
 HOSTED = "hosted-platform concept with no local meaning (accepted, ignored)"
 ACCEPTED_IGNORED = {
     "chat": {
-        "audio": "audio output modality (use /v1/audio/speech or Realtime)",
-        "modalities": "text only",
         "prediction": "predicted outputs: no local speed-up path",
         "service_tier": HOSTED,
         "moderation": HOSTED,

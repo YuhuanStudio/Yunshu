@@ -22,6 +22,8 @@ TEMPLATES = {
     "pythonic": "{{ '<|tool_call_start|>' }}{{ '<|tool_call_end|>' }}",
     "deepseek": "{{ '<｜tool▁calls▁begin｜>' }}",
     # Cohere Command R7B: the upstream cohere2_moe parser is selected by this marker.
+    # Phi-4-mini: <|tool_call|>[...]<|/tool_call|>
+    "phi4_mini": "{{ '<|tool_call|>' }}{{ '<|/tool_call|>' }}",
     "cohere2_moe": "{{ '<|START_ACTION|>' }}{{ '<|END_ACTION|>' }}",
 }
 

@@ -76,7 +76,13 @@ COHERE = (
     '"parameters": {"city": "Taipei", "days": 3}}]<|END_ACTION|>'
 )
 
+PHI = (
+    '<|tool_call|>[{"name": "get_weather", "arguments": {"city": "Taipei", "days": 3}}]'
+    "<|/tool_call|>"
+)
+
 CASES = [
+    ("phi4_mini", PHI, {"city": "Taipei", "days": 3}),
     ("gemma4", GEMMA, {"city": "Taipei", "days": 3, "metric": True}),
     ("qwen3_coder", QWEN, {"city": "Taipei", "days": 3}),
     ("glm47", GLM, {"city": "Taipei", "days": 3}),

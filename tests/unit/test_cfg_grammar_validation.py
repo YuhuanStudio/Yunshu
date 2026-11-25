@@ -6,6 +6,7 @@ import pytest
 from fastapi import HTTPException
 
 from yunshu_gateway.routers import chat, responses
+from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
 _BAD_LARK = 'start: ("a"'
 
@@ -28,7 +29,7 @@ def test_good_lark_grammar_passes():
 
 def test_guided_grammar_alias_rejected_when_request_is_built():
     with pytest.raises(ValueError, match="invalid CFG grammar"):
-        chat.ChatCompletionRequest(
+        ChatCompletionRequest(
             model="m",
             messages=[{"role": "user", "content": "x"}],
             guided_grammar=_BAD_LARK,

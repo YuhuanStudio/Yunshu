@@ -35,6 +35,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from yunshu_engine import settings
 from yunshu_engine.mcp_connection import McpError
 
+from ..x_yunshu import stamp_event
 from .round_stream import RoundStream
 from .runtime import (
     CODE_INTERPRETER_DESC,
@@ -815,6 +816,7 @@ class _Run:
         self.seq += 1
         name = _t
         data = {"type": name, **fields, "sequence_number": self.seq}
+        stamp_event(data)
         return (
             f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n".encode()
         )
@@ -946,7 +948,7 @@ def _inner_request(
     defs=(),
     used_output: int = 0,
 ):
-    from ..routers.responses import ResponseInputText, ResponseTool
+    from ..wire.parsers.responses import ResponseInputText, ResponseTool
 
     base = list(req.input) if isinstance(req.input, list) else None
     if base is None:
