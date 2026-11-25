@@ -40,11 +40,8 @@ def test_mtp_detection_requires_indexed_existing_head(tmp_path):
 
 
 def test_mtp_detection_rejects_unreadable_index(tmp_path):
-    (tmp_path / "config.json").write_text(
-        json.dumps(
-            {"model_type": "qwen3_5", "text_config": {"mtp_num_hidden_layers": 1}}
-        )
-    )
+    config = {"model_type": "qwen3_5", "text_config": {"mtp_num_hidden_layers": 1}}
+    (tmp_path / "config.json").write_text(json.dumps(config))
     (tmp_path / "model.safetensors.index.json").write_text("{")
     assert not is_mtp_capable(str(tmp_path))
 
@@ -53,11 +50,8 @@ def test_unindexed_head_warns_in_doctor_and_startup(caplog, monkeypatch, tmp_pat
     from yunshu_engine.mtp_checkpoint import unindexed_mtp_warning
     from yunshu_gateway.diagnostics import check_speculative
 
-    (tmp_path / "config.json").write_text(
-        json.dumps(
-            {"model_type": "qwen3_5", "text_config": {"mtp_num_hidden_layers": 1}}
-        )
-    )
+    config = {"model_type": "qwen3_5", "text_config": {"mtp_num_hidden_layers": 1}}
+    (tmp_path / "config.json").write_text(json.dumps(config))
     (tmp_path / "model.safetensors.index.json").write_text(
         json.dumps({"weight_map": {"base.weight": "model.safetensors"}})
     )
@@ -82,7 +76,7 @@ def test_unindexed_head_warns_in_doctor_and_startup(caplog, monkeypatch, tmp_pat
         raise SelectionReachedError
 
     engine = object.__new__(Engine)
-    engine._config = json.loads((tmp_path / "config.json").read_text())
+    engine._config = config
     engine._model = SimpleNamespace(language_model=object())
     # This test exercises speculative startup selection, not VM admission.
     monkeypatch.setattr(
@@ -209,11 +203,8 @@ def test_moe_head_loads_hf_per_expert_layout(tmp_path):
 
 def _standalone_checkpoint(tmp_path, head_keys=("mtp.fc.weight",)):
     """The layout of Qwen3.5-9B-MLX-4bit: the model index lists no mtp.* key, the head is mtp-weights.safetensors."""
-    (tmp_path / "config.json").write_text(
-        json.dumps(
-            {"model_type": "qwen3_5", "text_config": {"mtp_num_hidden_layers": 1}}
-        )
-    )
+    config = {"model_type": "qwen3_5", "text_config": {"mtp_num_hidden_layers": 1}}
+    (tmp_path / "config.json").write_text(json.dumps(config))
     (tmp_path / "model.safetensors.index.json").write_text(
         json.dumps(
             {"weight_map": {"language_model.layers.0.weight": "model.safetensors"}}

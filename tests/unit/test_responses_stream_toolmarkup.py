@@ -10,6 +10,8 @@ function_call items at end-of-stream.
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from yunshu_engine.tool_call_streamer import ToolCallStreamer
@@ -19,7 +21,9 @@ from yunshu_engine.tool_call_streamer import ToolCallStreamer
 def _no_metrics(monkeypatch):
     from yunshu_gateway.routers import responses
 
-    monkeypatch.setattr(responses, "_record_metrics", lambda *a, **k: None)  # a bare assignment leaked to later tests (11-24 metrics flake)
+    monkeypatch.setattr(
+        responses, "_record_metrics", lambda *a, **k: None
+    )  # a bare assignment leaked to later tests (11-24 metrics flake)
 
 
 def _stream_events(outputs, *, tools=False):
@@ -117,3 +121,25 @@ def test_tool_streamer_passes_plain_text_through():
         if so.text:
             out.append(so.text)
     assert "".join(out) == "Hello, world!"
+
+
+def test_streamed_function_call_added_event_carries_name_and_arguments():
+    """The stream's output_item.added for a function_call reads name/arguments from the parsed call dict;
+    a getattr on the dict yields empty defaults and only the stream path broke."""
+    call = '<tool_call>{"name": "f", "arguments": {"x": 1}}</tool_call>'
+    events = _stream_events(
+        [
+            dict(new_text=call, completion_tokens=2),
+            dict(finish_reason="stop", finished=True, completion_tokens=2),
+        ],
+        tools=True,
+    )
+    added = [
+        e["item"]
+        for k, e in events
+        if k == "response.output_item.added" and e["item"]["type"] == "function_call"
+    ]
+    assert len(added) == 1
+    assert added[0]["name"] == "f"
+    assert added[0]["call_id"]
+    assert json.loads(added[0]["arguments"]) == {"x": 1}

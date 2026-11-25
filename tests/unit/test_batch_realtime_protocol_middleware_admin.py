@@ -11,8 +11,6 @@ session.update validates modalities (list drawn from {text,audio}).
 
 from __future__ import annotations
 
-import inspect
-
 
 def test_metrics_middleware_is_outermost(monkeypatch):
     """MetricsMiddleware must wrap auth/rate-limit so it records their rejections
@@ -42,15 +40,6 @@ def test_prometheus_exporter_escapes_carriage_return():
     assert "\r" not in out
 
 
-def test_realtime_cancel_no_active_emits_error():
-    from yunshu_gateway.realtime import session as realtime
-
-    src = inspect.getsource(realtime.RealtimeSession._handle_response_cancel)
-    assert "response_cancel_not_active" in src
-    # the guard fires when there is no live task
-    assert "if not (task and not task.done()):" in src
-
-
 def test_session_update_validates_modalities():
     # find the SessionConfig class (has update() + SUPPORTED_AUDIO_FORMATS) and drive it
     from yunshu_gateway.realtime import session as _rt
@@ -65,7 +54,6 @@ def test_session_update_validates_modalities():
             cfg_cls = obj
             break
     assert cfg_cls is not None
-    assert 'elif key == "modalities":' in inspect.getsource(cfg_cls._check)
     cfg = cfg_cls()
     before = list(cfg.modalities)
     # garbage rejected

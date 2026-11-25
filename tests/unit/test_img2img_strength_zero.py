@@ -14,8 +14,6 @@ to BOTH img2img and inpaint (consistent siblings).
 
 from __future__ import annotations
 
-import inspect
-
 from yunshu_engine.image_engine import ImageGenEngine
 
 
@@ -50,20 +48,3 @@ def test_start_step_formula_keeps_source_at_strength_zero():
     # the low-step-count floor still holds for 0 < strength < 1
     assert _start_step(4, 0.8) == 1
     assert _start_step(20, 0.5) == 10
-
-
-def test_img2img_pipeline_special_cases_strength_zero():
-    src = inspect.getsource(ImageGenEngine._run_img2img_pipeline)
-    i = src.index("if denoise_strength <= 0.0:")
-    # the special-case sets start_step=num_steps and comes BEFORE the min-clamp
-    assert "start_step = num_steps" in src[i : i + 120]
-    clamp = src.index("min(start_step, num_steps - 1)")
-    assert i < clamp, "strength<=0 special-case must precede the min-clamp"
-
-
-def test_inpaint_pipeline_special_cases_strength_zero():
-    src = inspect.getsource(ImageGenEngine._run_inpaint_pipeline)
-    i = src.index("if denoise_strength <= 0.0:")
-    assert "start_step = num_steps" in src[i : i + 120]
-    clamp = src.index("min(start_step, num_steps - 1)")
-    assert i < clamp

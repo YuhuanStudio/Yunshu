@@ -96,16 +96,24 @@ def test_ambiguous_or_missing_norm_anchors_fail_the_load():
             infer_direct_gamma(mixed)
 
 
-def test_model_card_speculative_follows_the_family(tmp_path):
-    from yunshu_engine import model_card
+def test_model_card_speculative_follows_the_family(tmp_path, monkeypatch):
+    from yunshu_engine import model_card, spec_select
 
-    (tmp_path / "config.json").write_text(json.dumps({"model_type": "qwen4_exp"}))
-    got = model_card._speculative("vlm", tmp_path, {"model_type": "qwen4_exp"})
-    assert got.get("available") is not None
-    import inspect
+    seen = []
+    real = spec_select.choose
 
-    from yunshu_engine.arch import registry
+    def spy(config, **kw):
+        seen.append(kw["spec_family"])
+        return real(config, **kw)
 
-    # the card asks the arch registry which model types are speculative families (model_card names no family)
-    assert "is_spec_model_type" in inspect.getsource(model_card._speculative)
-    assert registry.is_spec_model_type("qwen4_exp")
+    monkeypatch.setattr(spec_select, "choose", spy)
+    for cfg in (
+        {"model_type": "qwen4_exp"},
+        {"model_type": "wrapper", "text_config": {"model_type": "qwen4_exp"}},
+        {"model_type": "llama"},
+    ):
+        (tmp_path / "config.json").write_text(json.dumps(cfg))
+        got = model_card._speculative("vlm", tmp_path, cfg)
+        assert got.get("available") is not None
+    # the card asks the arch registry (it names no family): top-level and nested types count, others do not
+    assert seen == [True, True, False]

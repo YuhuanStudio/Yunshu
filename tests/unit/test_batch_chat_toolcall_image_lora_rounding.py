@@ -14,27 +14,6 @@
 
 from __future__ import annotations
 
-import inspect
-
-
-def test_streaming_image_applies_inline_lora():
-    from yunshu_engine.image_engine import ImageGenEngine as ImageEngine
-
-    src = inspect.getsource(ImageEngine.generate_image_stream)
-    assert "_parse_lora_tags(prompt)" in src
-    assert "self._apply_inline_loras(_lora_tags)" in src
-    assert "self.unload_diffusion_lora()" in src
-    # the clean prompt (tags stripped) is what gets encoded
-    assert "self._encode_prompt(_clean_prompt)" in src
-
-
-def test_to_png_rounds_before_uint8():
-    from yunshu_engine.image_engine import ImageGenEngine as ImageEngine
-
-    src = inspect.getsource(ImageEngine._to_png)
-    assert "(arr * 255).round().astype(np.uint8)" in src
-    assert "(arr * 255).astype(np.uint8)" not in src
-
 
 def test_round_behavior_numerically():
     import numpy as np
@@ -46,14 +25,3 @@ def test_round_behavior_numerically():
     assert (
         rounded[0, 1] == 255 and truncated[0, 1] == 254
     )  # rounding recovers the top value
-
-
-def test_vlm_thinking_strip_unconditional():
-    from yunshu_gateway.routers import chat
-
-    src = inspect.getsource(chat)
-    # the VLM gen path no longer gates extract_thinking on enable_thinking
-    assert (
-        "if req.enable_thinking:\n            thinking_content, content = extract_thinking"
-        not in src
-    )

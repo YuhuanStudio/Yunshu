@@ -16,15 +16,6 @@ from __future__ import annotations
 import inspect
 
 
-def test_completions_no_suffix_append():
-    from yunshu_gateway.routers import completions
-
-    src = inspect.getsource(completions)
-    # the wrong appends are gone
-    assert "text = text + req.suffix" not in src
-    assert "text=req.suffix," not in src
-
-
 def test_anthropic_streamer_threads_forced_name_and_none_cleanup():
     from yunshu_gateway.routers import anthropic
 

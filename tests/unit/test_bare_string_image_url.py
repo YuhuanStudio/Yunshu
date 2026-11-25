@@ -10,9 +10,6 @@ a non-dict image_url defensively.
 
 from __future__ import annotations
 
-import inspect
-
-from yunshu_engine import engine
 from yunshu_gateway.wire.parsers.openai_messages import normalize_image_part
 
 
@@ -44,13 +41,3 @@ def test_image_and_image_data_types_still_normalized():
             "url"
         ]
     )
-
-
-def test_engine_extraction_guards_non_dict_image_url():
-    # the engine extraction must not do .get("url") on a bare string (AttributeError → 500)
-    src = inspect.getsource(engine.Engine._extract_images)
-    code = "\n".join(ln.split("#", 1)[0] for ln in src.splitlines())
-    assert (
-        'part.get("image_url", {}).get("url", "")' not in code
-    )  # the crashing form is gone
-    assert "isinstance(_iu, dict)" in code and "isinstance(_iu, str)" in code

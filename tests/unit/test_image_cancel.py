@@ -4,12 +4,11 @@ generate() once swallowed cancel_event, so /images/variations and /images/edits 
 diffusion after a disconnect; the sweep missed controlnet / inpaint. The sync pipelines are replaced by a
 closure that polls the cancel flag it is handed the way a denoise step does (no MLX): the engine must hand it
 a flag that turns true when the caller's cancel_event is set, early or while it runs, for every entry point.
-The per-step check inside the real denoise loop needs a GPU and stays a source test below."""
+The per-step check inside the denoise loop is in test_image_pipeline_behaviour.py and test_image_denoise_loop.py."""
 
 from __future__ import annotations
 
 import asyncio
-import inspect
 import threading
 import time
 
@@ -96,14 +95,3 @@ def test_without_a_cancel_event_the_pipeline_runs_to_the_end(monkeypatch):
     monkeypatch.setattr(eng, "_run_img2img_pipeline", lambda *a, **kw: b"png")
     out = asyncio.run(eng.generate(image=b"x"))
     assert out == [b"png"]
-
-
-def test_img2img_pipeline_checks_cancel_flag_per_step():
-    src = inspect.getsource(ImageGenEngine._run_img2img_pipeline)
-    assert "cancel_flag=None" in src
-    # the per-step check lives in the one shared denoise loop, which this pipeline calls
-    # with its flag and start step
-    assert "cancel_flag=cancel_flag" in src and "start_step=start_step" in src
-    loop = inspect.getsource(ImageGenEngine._step)
-    j = loop.index("self._transformer(")
-    assert "cancel_flag.is_set()" in loop[:j]

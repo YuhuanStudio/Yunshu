@@ -20,12 +20,23 @@ import probe_peak as pp  # noqa: E402
 
 
 def test_module_does_not_import_mlx():
-    # the helpers and their tests must run on a machine with no GPU stack
-    import inspect
+    # the helpers and their tests must run on a machine with no GPU stack: a fresh interpreter imports the
+    # module and no mlx module may be loaded afterwards
+    import subprocess
+    import sys
 
-    src = inspect.getsource(pp)
-    top = src.split("def measure(")[0]
-    assert "import mlx" not in top
+    code = (
+        "import sys; sys.path.insert(0, sys.argv[1]); import probe_peak; "
+        "bad = sorted(m for m in sys.modules if m == 'mlx' or m.startswith('mlx.')); "
+        "print(bad); sys.exit(1 if bad else 0)"
+    )
+    out = subprocess.run(
+        [sys.executable, "-I", "-c", code, str(Path(pp.__file__).parent)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert out.returncode == 0, out.stdout + out.stderr
 
 
 def test_stats_odd_and_even_median():

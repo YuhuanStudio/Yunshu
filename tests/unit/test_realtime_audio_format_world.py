@@ -47,3 +47,46 @@ def test_per_response_format_does_not_stick_to_the_session(monkeypatch):
         )
         second = _audio_bytes(sock.respond(modalities=["audio"]))
     assert sum(map(len, first)) == 320 and sum(map(len, second)) == 1920
+
+
+def _speak_at(monkeypatch, rate, **response):
+    tts = ScriptedTTS(samples=960)
+    tts.sample_rate = rate
+    with realtime_world(ScriptedEngine("Hello there."), monkeypatch, tts=tts) as sock:
+        sock.say("hi")
+        return sum(
+            map(len, _audio_bytes(sock.respond(modalities=["audio"], **response)))
+        )
+
+
+def test_a_48khz_tts_is_resampled_to_24khz_pcm16(monkeypatch):
+    # 960 samples at 48 kHz are 20 ms = 480 samples at 24 kHz (one chunk off by a rate assumption is
+    # 960 samples = 1920 bytes)
+    assert abs(_speak_at(monkeypatch, 48000) - 960) <= 4
+
+
+def test_a_48khz_tts_is_resampled_to_8khz_g711(monkeypatch):
+    assert (
+        abs(_speak_at(monkeypatch, 48000, output_audio_format="g711_ulaw") - 160) <= 2
+    )
+
+
+class _NonStreamTTS:
+    """An engine with only ``synthesize`` (a full WAV), at a given rate."""
+
+    is_loaded = True
+
+    def __init__(self, rate):
+        self.sample_rate = rate
+
+    async def synthesize(self, text, voice=None):
+        return b"\x01\x00" * 960
+
+
+def test_a_non_streaming_48khz_tts_is_resampled_too(monkeypatch):
+    with realtime_world(
+        ScriptedEngine("Hello there."), monkeypatch, tts=_NonStreamTTS(48000)
+    ) as sock:
+        sock.say("hi")
+        n = sum(map(len, _audio_bytes(sock.respond(modalities=["audio"]))))
+    assert abs(n - 960) <= 4

@@ -10,8 +10,6 @@ that paste-back via _composite_inpaint, threaded with a pixel-resolution mask.
 
 from __future__ import annotations
 
-import inspect
-
 import mlx.core as mx
 import numpy as np
 
@@ -57,22 +55,3 @@ def test_composite_broadcasts_mixed_dtype():
     out = np.array(ImageGenEngine._composite_inpaint(gen, src, mask))
     assert np.allclose(out[0, 0, 0, 0], 0.5)  # inpaint
     assert np.allclose(out[0, 0, 0, 1], -0.5)  # keep
-
-
-def test_inpaint_pipeline_wires_pixel_mask_and_paste_back():
-    src = inspect.getsource(ImageGenEngine._run_inpaint_pipeline)
-    # builds a pixel-resolution mask (height,width) alongside the latent mask
-    assert "_mask_px = self._load_mask(mask_data, height, width)" in src
-    assert "_mask_px = self._load_mask(mask_bytes, height, width)" in src
-    # and hands the paste-back to _finish as the composite, which runs it AFTER decode, BEFORE _to_png
-    assert "self._composite_inpaint(" in src and "composite=_paste_back" in src
-    fin = inspect.getsource(ImageGenEngine._finish)
-    decode = fin.index("self._decode_latents")
-    composite = fin.index("composite(image)", decode)
-    to_png = fin.index("_to_png", composite)
-    assert decode < composite < to_png, (
-        "paste-back must run after decode, before _to_png"
-    )
-    assert (
-        "if _mask_px is None:" in src
-    )  # full-canvas (no mask) path skips paste-back

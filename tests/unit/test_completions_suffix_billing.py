@@ -40,3 +40,22 @@ def test_suffix_changes_neither_the_text_nor_the_billed_tokens(monkeypatch):
     assert with_suffix["usage"] == plain["usage"]
     assert with_suffix["choices"][0]["text"] == plain["choices"][0]["text"]
     assert "0123456789" not in with_suffix["choices"][0]["text"]
+
+
+def test_a_streamed_completion_never_carries_the_suffix(monkeypatch):
+    import json
+
+    client, _ = install(monkeypatch, Script(pieces=["one", " two", " three"]))
+    r = client.post(
+        "/v1/completions",
+        json={"model": "m", "prompt": "hi", "stream": True, "suffix": "SUFFIX-CONTEXT"},
+    )
+    assert r.status_code == 200, r.text
+    frames = [
+        json.loads(line[6:])
+        for line in r.text.splitlines()
+        if line.startswith("data: ") and line != "data: [DONE]"
+    ]
+    text = "".join(c["text"] for f in frames for c in f.get("choices", []))
+    assert text == "one two three"
+    assert "SUFFIX" not in r.text
