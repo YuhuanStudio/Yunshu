@@ -51,7 +51,64 @@ def windows(corpus: Path, kind: str, count: int, tok, size: int):
     return out[:count]
 
 
+async def run(a) -> tuple[list, dict, list]:
+    """Load through the engine (its loader honours per-module quantization / fused-projection checkpoints that a
+    bare mlx_vlm.load cannot read, e.g. GLM-5.3 oQ2e), then replay every session through ``Engine.generate``."""
+    import os
+
+    os.environ["YUNSHU_ESTREAM_RESIDENT"] = str(a.fraction)
+    os.environ["YUNSHU_DRAFT"] = "off"
+    os.environ["YUNSHU_GENERIC_HEAD"] = "off"
+    from yunshu_engine.engine import Engine
+
+    eng = Engine(a.model)
+    await eng.start()
+    try:
+        arenas = getattr(eng, "_estream_arenas", None)
+        if not arenas:
+            raise SystemExit("the engine did not stream experts (no arenas)")
+        for arena in arenas:
+            arena.recorder = record
+        layers = [arena.layer for arena in arenas]
+        tok = eng._tokenizer
+        corpus = Path(a.corpus)
+        sessions = []
+        for kind, n in (("agent", a.agent), ("code", a.code), ("prose", a.prose)):
+            sessions += [
+                (kind, sid, text)
+                for sid, text in windows(corpus, kind, n, tok, a.window)
+            ]
+        meta_s = {}
+        for kind, sid, text in sessions:
+            prompt = (
+                "Here is a fragment of a working session:\n\n" + text +
+                "\n\nContinue the work: write the next step."
+            )
+            key = f"{kind}/{sid}".replace("/", "_")
+            CUR[0] = key
+            t0 = time.time()
+            out = await eng.generate(
+                messages=[{"role": "user", "content": prompt}],
+                max_tokens=a.decode,
+                temperature=0.0,
+            )
+            CUR[0] = None
+            meta_s[key] = dict(
+                kind=kind,
+                tokens=out.get("completion_tokens"),
+                total_s=time.time() - t0,
+            )
+            print(key, meta_s[key], flush=True)
+        num_experts = {str(x.layer): x.num_experts for x in arenas}
+        return layers, meta_s, num_experts
+    finally:
+        CUR[0] = None
+        await eng.stop()
+
+
 def main() -> int:
+    import asyncio
+
     ap = argparse.ArgumentParser()
     ap.add_argument("model")
     ap.add_argument("out")
@@ -64,56 +121,8 @@ def main() -> int:
     ap.add_argument("--prose", type=int, default=8)
     a = ap.parse_args()
     out = a.out if a.out.endswith(".npz") else a.out + ".npz"
-
     heartbeat()
-    from mlx_vlm import load
-    from mlx_vlm.generate import stream_generate
-
-    from yunshu_engine import expert_stream as es
-
-    model, processor = load(a.model, lazy=True, strict=False)
-    arenas = es.attach(model, a.model, a.fraction)
-    for arena in arenas:
-        arena.recorder = record
-    import mlx.core as mx
-
-    mx.eval(model.parameters())
-    layers = [arena.layer for arena in arenas]
-    tok = getattr(processor, "tokenizer", processor)
-    corpus = Path(a.corpus)
-    sessions = []
-    for kind, n in (("agent", a.agent), ("code", a.code), ("prose", a.prose)):
-        sessions += [
-            (kind, sid, text) for sid, text in windows(corpus, kind, n, tok, a.window)
-        ]
-    meta_s = {}
-    for kind, sid, text in sessions:
-        prompt = (
-            "Here is a fragment of a working session:\n\n" + text +
-            "\n\nContinue the work: write the next step."
-        )
-        if getattr(tok, "chat_template", None):
-            prompt = tok.apply_chat_template(
-                [{"role": "user", "content": prompt}],
-                tokenize=False,
-                add_generation_prompt=True,
-            )
-        key = f"{kind}/{sid}".replace("/", "_")
-        CUR[0] = key
-        t0 = time.time()
-        n = 0
-        first = None
-        for _ in stream_generate(
-            model, processor, prompt, max_tokens=a.decode, temperature=0.0
-        ):
-            if first is None:
-                first = time.time() - t0
-            n += 1
-        CUR[0] = None
-        meta_s[key] = dict(
-            kind=kind, tokens=n, ttft_s=first, total_s=time.time() - t0
-        )
-        print(key, meta_s[key], flush=True)
+    layers, meta_s, num_experts = asyncio.run(run(a))
 
     arrays, top_k = {}, {}
     for key in meta_s:
@@ -135,7 +144,7 @@ def main() -> int:
         model=a.model,
         sessions=meta_s,
         layers=layers,
-        num_experts={str(x.layer): x.num_experts for x in arenas},
+        num_experts=num_experts,
         top_k={str(k): v for k, v in top_k.items()},
         window=a.window,
         decode=a.decode,

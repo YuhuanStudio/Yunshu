@@ -1213,3 +1213,26 @@ def test_arena_addresses_alias_every_dtype(dtype):
     mx.eval(list(arrays.values()))
     addr = es._arena_addresses(arrays)
     assert set(addr) == {("p", "k")} and addr[("p", "k")] != 0
+
+
+def test_a_short_streamed_call_starts_its_experts_on_the_gpu_and_equals_the_serial_result(
+    tmp_path, monkeypatch
+):
+    """Decode-sized calls async_eval their result (the host builds the next layer meanwhile); the values equal the
+    resident switch's, a wider call is not started early, and a later load over the slots still sees correct bytes."""
+    ref = _build(tmp_path)
+    streamed = _build_streamed(tmp_path)
+    arena = es.attach(Model(streamed), tmp_path, 4, profile=None)[0]
+    sw = es.StreamedSwitch(streamed, arena)
+    started = []
+    real = mx.async_eval
+    monkeypatch.setattr(mx, "async_eval", lambda *a: (started.append(a), real(*a))[1])
+    x = mx.random.normal((1, 1, D)).astype(mx.bfloat16)
+    for seed in (1, 2, 3):  # later calls miss and load over slots a started result may still read
+        inds = _routes(1, seed)[None]
+        out = sw(x, inds)
+        assert mx.array_equal(out, ref(x, inds))
+    assert len(started) == 3 and arena.t["overlap"] == 3
+    wide = 17
+    sw(mx.random.normal((1, wide, D)).astype(mx.bfloat16), _routes(wide, 4)[None])
+    assert len(started) == 3

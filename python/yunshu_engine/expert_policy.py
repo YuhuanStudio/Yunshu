@@ -203,3 +203,45 @@ def seed_order(counts: np.ndarray) -> list[int]:
     """Experts of a layer by descending use (the ones that were never used are left out)."""
     order = np.argsort(-counts, kind="stable")
     return [int(e) for e in order if counts[e] > 0]
+
+
+class OnlineProfile:
+    """Folds routing counts into the engine's learned profile while serving, not only at shutdown: ``fold`` takes the
+    cumulative per-layer counts of a session and merges only what is new since the last fold (so a periodic fold and the
+    final one never count a pick twice); ``due`` says when ``interval_s`` has passed since the last fold. Numpy only, the
+    clock is injectable."""
+
+    def __init__(
+        self,
+        model_dir: str | Path,
+        home: str | Path,
+        interval_s: float = 300.0,
+        clock: Any = None,
+    ) -> None:
+        import time
+
+        self.model_dir, self.home = Path(model_dir), Path(home)
+        self.interval_s = interval_s
+        self._clock = clock or time.monotonic
+        self._base: dict[int, np.ndarray] = {}
+        self._last = self._clock()
+        self.saves = 0
+
+    def due(self) -> bool:
+        return self._clock() - self._last >= self.interval_s
+
+    def fold(self, counts: dict[int, np.ndarray]) -> Path | None:
+        delta = {}
+        for layer, cur in counts.items():
+            d = cur - self._base.get(layer, 0.0)
+            if d.sum() > 0:
+                delta[layer] = d.astype(np.float64)
+        self._last = self._clock()
+        if not delta:
+            return None
+        merged = merge_counts(load_profile(self.model_dir, self.home), delta)
+        path = save_learned_profile(self.model_dir, merged, self.home)
+        for layer in delta:
+            self._base[layer] = counts[layer].astype(np.float64).copy()
+        self.saves += 1
+        return path

@@ -32,7 +32,7 @@ import time
 import httpx
 
 PY = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python"
-REPO = "/Volumes/P5Plus/yunshu-build/wt/line-bigmoe-1"
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CORPUS = "/Volumes/P5Plus/yunshu-build/kld-corpus/v1"
 SAMPLES: list[dict] = []
 
@@ -186,6 +186,7 @@ def main():
     errors = 0
     for arm in a.arms:
         env = ({"YUNSHU_ESTREAM_RESIDENT": "0", "YUNSHU_GENERIC_HEAD": "off"} if arm == "resident"
+               else {"YUNSHU_ESTREAM_RESIDENT": "0.65", "YUNSHU_GENERIC_HEAD": "request"} if arm == "streamed65"
                else {"YUNSHU_GENERIC_HEAD": "request"})
         work = f"{base_dir}/{os.path.basename(a.out)}.{arm}"
         os.makedirs(work, exist_ok=True)
@@ -234,6 +235,21 @@ def main():
                     x.update(rung=rung, mode="cold_prefill")
                     r["requests"].append(x)
                     print(arm, x, flush=True)
+                if arm == "streamed65":
+                    # decode ladder: plain then spec on the same prompt (identical replies are the check)
+                    for rung in (1024, 8192, 32768):
+                        prompt = corpus_windows(int(rung * 3.6)) + "\n\nContinue the work: write the next step."
+                        for mode in ("plain", "spec"):
+                            off = len(open(logp).read())
+                            try:
+                                x = chat(base, a.model, prompt, a.tokens, mode == "spec")
+                                x["row"], x["row_line"] = row_stats(logp, off)
+                            except Exception as e:
+                                x = dict(error=str(e))
+                                errors += 1
+                            x.update(rung=rung, mode="ladder_" + mode)
+                            r["requests"].append(x)
+                            print(arm, x, flush=True)
                 text = open(f"{CORPUS}/agent-8k-0.txt").read()
                 step = max(len(text) // max(a.sessions, 1), 1)
                 for i in range(a.sessions):

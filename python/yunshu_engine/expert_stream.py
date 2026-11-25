@@ -332,6 +332,8 @@ class LayerArena:
         )  # storage address of each arena tensor: misses load straight into the slots
         self.hits = self.misses = self.evictions = 0
         self.bytes_read = 0
+        self.online: Any = None  # expert_policy.OnlineProfile shared by the model's arenas (set by attach)
+        self.autosave: Callable[[], None] | None = None
         self.count = np.zeros(
             self.num_experts
         )  # how often each expert was routed to (the routing profile of this session)
@@ -355,6 +357,7 @@ class LayerArena:
             "build": 0.0,
             "calls": 0,
             "miss_calls": 0,
+            "overlap": 0,
         }
 
     def reads(self, *results: mx.array) -> None:
@@ -433,6 +436,8 @@ class LayerArena:
         )
         self.warm = len(self.slot_of) == self.num_experts
         self.bytes_read += nread
+        if self.autosave is not None:
+            self.autosave()
         return {e: self.slot_of[e] for e in wanted}
 
     def chunks(self, picks: mx.array):
@@ -552,6 +557,12 @@ class StreamedSwitch:
             self.arena.ensure(distinct)
             out = self.inner(x, mx.take(self.arena.map, indices).astype(indices.dtype))
             self.arena.reads(out)
+            if host.size <= 16 * host.shape[-1]:  # at most 16 rows
+                # Decode / a short verify window: start this layer's experts on the GPU now, so the host builds the
+                # next layer's attention and router graph while they run, instead of after the next layer's sync.
+                # The result is registered above, so a later load into these slots still settles it first.
+                mx.async_eval(out)
+                tm["overlap"] += 1
             return out
         return self._staged(x, indices, distinct)
 
@@ -803,23 +814,40 @@ def attach(
             arena.seed(profile[lid])
         mod.switch_mlp = StreamedSwitch(sw, arena)
         arenas.append(arena)
+    from . import paths
+
+    online = expert_policy.OnlineProfile(model_dir, paths.home())
+    for arena in arenas:
+        arena.online = online
+        arena.autosave = lambda: autosave(arenas)
     return arenas
 
 
-def save_profile(arenas: list[LayerArena], model_dir: str | Path) -> Path | None:
+def save_profile(
+    arenas: list[LayerArena], model_dir: str | Path, online: Any = None
+) -> Path | None:
     """Fold this session's routing counts into the engine's learned profile for this checkpoint (older use fades),
     stored under the engine's state dir, never beside the model: the next load of it starts from what the traffic
-    actually used. None when nothing was routed through the arenas."""
+    actually used. None when nothing was routed through the arenas. ``online`` (an ``expert_policy.OnlineProfile``,
+    the one ``attach`` made) keeps periodic folds and this one from counting a pick twice."""
     from . import paths
 
-    new = {a.layer: a.count.copy() for a in arenas if a.count.sum() > 0}
-    if not new:
-        return None
-    home = paths.home()
-    merged = expert_policy.merge_counts(
-        expert_policy.load_profile(model_dir, home), new
-    )
-    return expert_policy.save_learned_profile(model_dir, merged, home)
+    if online is None and arenas:
+        online = arenas[0].online
+    if online is None:
+        online = expert_policy.OnlineProfile(model_dir, paths.home())
+    return online.fold({a.layer: a.count for a in arenas if a.count.sum() > 0})
+
+
+def autosave(arenas: list[LayerArena]) -> None:
+    """Fold the routing counts into the learned profile when the interval has passed (called from the miss path, so a
+    server that is killed rather than stopped still learned from its traffic). An I/O failure is dropped."""
+    online = arenas[0].online if arenas else None
+    if online is not None and online.due():
+        try:
+            online.fold({a.layer: a.count for a in arenas if a.count.sum() > 0})
+        except OSError:
+            online._last = online._clock()
 
 
 def stats(arenas: list[LayerArena]) -> dict:
@@ -832,5 +860,8 @@ def stats(arenas: list[LayerArena]) -> dict:
         "hit_rate": hits / (hits + miss) if hits + miss else None,
         "evictions": sum(a.evictions for a in arenas),
         "bytes_read": sum(a.bytes_read for a in arenas),
+        "slots": sum(a.slots for a in arenas),
+        "resident": sum(len(a.slot_of) for a in arenas),
+        "profile_saves": arenas[0].online.saves if arenas[0].online else 0,
         "time_s": {k: sum(a.t[k] for a in arenas) for k in arenas[0].t},
     }

@@ -5197,6 +5197,11 @@ class Engine(LoadMixin):
             stats["apc"] = snap
         elif getattr(self, "_apc_refusal", None):
             stats["apc_refusal"] = self._apc_refusal
+        arenas = getattr(self, "_estream_arenas", None)
+        if arenas:
+            from . import expert_stream
+
+            stats["expert_streaming"] = expert_stream.stats(arenas)
         try:
             stats["pipeline"] = self._pipeline.get_stats()
         except Exception:
