@@ -32,12 +32,17 @@ from yunshu_engine.arch.qwen35.dflash_plan import plan_tree as plan_window_tree
 from yunshu_engine.arch.qwen35.forward import logits
 from yunshu_engine.arch.qwen35.packed_verify import Window, forward
 from yunshu_engine.blocks import window_store
-from yunshu_engine.blocks.head import top_logprobs_device
 from yunshu_engine.blocks.speculative import DRIVER_MAX_ROWS, Proposal, accept
 from yunshu_engine.constrained_spec import masks_every_row
 from yunshu_engine.copy_drafter import CopyDrafter
 from yunshu_engine.round_driver.allocate import dflash_room, fair_nodes
 from yunshu_engine.round_driver.decode_set import DecodeSet
+from yunshu_engine.round_driver.spec_round import (
+    count_round,
+    emit_path,
+    feed_copier,
+    observe_round,
+)
 from yunshu_engine.round_driver.stage_profile import RoundProfile
 
 if TYPE_CHECKING:
@@ -156,7 +161,9 @@ class DFlashBatch(DecodeSet):
 
     def join(self, rows):
         for row in rows:
-            engagement.count("ragged_kv")  # the row's keys are per-row-length ragged KV (tree verify reads each row to its own length)
+            engagement.count(
+                "ragged_kv"
+            )  # the row's keys are per-row-length ragged KV (tree verify reads each row to its own length)
             if self.kv_format == "int8":
                 self._quantize_cache(row.cache)
             if not self.can_draft:
@@ -306,7 +313,7 @@ class DFlashBatch(DecodeSet):
 
     def _step_rows_inner(self, driver, rows) -> list[Event]:
         from yunshu_engine import gpu_window
-        from yunshu_engine.round_driver.contracts import Item, PerRow
+        from yunshu_engine.round_driver.contracts import Item
 
         t_start = time.perf_counter()
         prof = self.prof
@@ -515,18 +522,16 @@ class DFlashBatch(DecodeSet):
                 )
                 path = list(accepted.path)
                 committed = list(accepted.tokens)
-                used = 0
-                for p, token in zip(path, committed, strict=True):
-                    emit_extra = extra[p] if isinstance(extra, PerRow) else extra
-                    if r.req.logprobs and lp is not None:
-                        emit_extra = [lp[p, token]]
-                        if r.req.top_logprobs:
-                            emit_extra += list(
-                                top_logprobs_device(lp[p : p + 1], r.req.top_logprobs)
-                            )
-                    used += driver._emit(r, [int(token)], emit_extra, events)
-                    if r.finished or r.force or (b not in forced and _plain_guided(r)):
-                        break
+                used = emit_path(
+                    driver,
+                    r,
+                    path,
+                    committed,
+                    extra,
+                    lp,
+                    events,
+                    stop_plain=b not in forced and _plain_guided(r),
+                )
                 kept = path[:used]
                 if budget is not None and b == 0:
                     landed = [row - 1 for row in path[1:]]
@@ -538,17 +543,7 @@ class DFlashBatch(DecodeSet):
                         (time.perf_counter() - t_start) * 1000,
                         first=r.generated - used == 1,
                     )
-                st = self.stats.setdefault(
-                    id(r),
-                    dict(rounds=0, nodes=0, used=0, copy=0, copy_used=0, hist=[0] * 17),
-                )
-                st["rounds"] += 1
-                st["hist"][min(16, max(0, used - 1))] += 1
-                st["nodes"] += n
-                st["used"] += used
-                if b in copies:
-                    st["copy"] += 1
-                    st["copy_used"] += used
+                count_round(self.stats, r, n, used, b in copies)
                 gpu_window.mark("dflash.tree_commit")
                 self.hold(
                     r,
@@ -558,28 +553,11 @@ class DFlashBatch(DecodeSet):
                 self.commit_window(r, kept)
                 gpu_window.mark("dflash.post_commit")
                 committed_rows.add(id(r))
-                copier = self.copiers.get(id(r))
-                if copier is not None:
-                    copier.extend(committed[:used])
-                    if b in copies and n:
-                        copier.observe_copy(n, max(0, used - 1))
-                    else:
-                        copier.observe_model(used)
+                feed_copier(self.copiers, r, committed, used, n, b in copies)
                 self._diag["nodes"] += n
                 self._diag["used"] += used
-                if n:
-                    # Tree ranks are not chain depths; only aggregate counters
-                    # use these statistics (the MTP acceptance EMA stays separate).
-                    driver.drafted += n
-                    driver.accepted += max(0, used - 1)
-                    st = getattr(r.req.handle, "stats", None)
-                    if st is not None:
-                        from yunshu_engine.spec_metrics import observe
-
-                        st.spec_drafted += n
-                        st.spec_accepted += max(0, used - 1)
-                        st.spec_rounds += 1
-                        observe(st, max(0, used - 1), n)
+                # Tree ranks are not chain depths; only aggregate counters use these statistics
+                observe_round(driver, r, n, used)
                 if vocab is not None:
                     vocab.learn(committed[:used])
                 self._tail_add(r, res, None if b in gpu_walked else kept, used)

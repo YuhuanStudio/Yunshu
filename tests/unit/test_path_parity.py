@@ -338,7 +338,7 @@ def test_new_features_work_on_the_real_traffic_paths():
 # the list may only shrink, and a NEW engaged cell without evidence fails.
 UNPROVEN_ENGAGED = frozenset(
     """
-lane_linear@batch ple_ssd_rows@batch ple_ssd_rows@generic qwen4_fused_hc@generic sdpa_chunk_pre_nax@generic pil_channels_last@generic
+ple_ssd_rows@generic qwen4_fused_hc@generic sdpa_chunk_pre_nax@generic pil_channels_last@generic
 qwen4_gdn_fused@generic
 wired_limit_generation@batch generation_suppress_default@batch generation_suppress_default@generic grammar_dead_end_isolation@batch grammar_dead_end_isolation@generic
 """.split()

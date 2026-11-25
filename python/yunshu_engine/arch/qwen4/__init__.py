@@ -46,7 +46,7 @@ MEASURED_DRAFT: dict[str, tuple[str, str]] = dict.fromkeys(
     QWEN4_MODEL_TYPES,
     (
         "mtp",
-        "triage-fn-mtp-vs-dflash3-258c14457298: Flash-Next decode prose 58.1 (DFlash2) vs 76.6 (MTP) tok/s, code 65.1 vs 82.75, zh 55.9 vs 76.55",
+        "triage-fn-mtp-vs-dflash3-258c14457298: Flash-Next decode prose 58.1 (DFlash2) vs 76.6 (MTP) tok/s, code 65.1 vs 82.75, zh 55.9 vs 76.55; an engine workaround, not a model fact: the drafter card (SGLang) has DFlash2 above MTP (1.63-1.82x vs 1.35-1.59x over AR), our per-row verify cost (~4.8 ms/row) inverts it, so re-measure this entry once PERF lands the multi-row verify fix",
     ),
 )
 

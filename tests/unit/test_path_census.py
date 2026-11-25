@@ -381,6 +381,7 @@ BUDGET_BY_MECHANISM: dict[str, int] = {
 # with the mechanism it implements ("other" = not a census mechanism: infrastructure, probes, vendored caches).
 KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/kernels/group_sums.py": "other",  # clear_group_sums: verify-kernel scratch reset (no arithmetic)
+    "yunshu_engine/kernels/select.py": "other",  # kernel selector: eligibility predicates behind one door with counted decline reasons (MODM B1, no arithmetic)
     "yunshu_engine/kernels/gdn_flavor.py": "other",  # registry the arch fills with its GDN class names (infrastructure; kernels name no family class)
     "yunshu_engine/blocks/protocol.py": "other",  # block protocol types (data, no arithmetic)
     "yunshu_engine/blocks/catalog.py": "other",  # block catalog data (structure, invariance, status)
@@ -645,8 +646,8 @@ COPIES: dict[tuple[str, str], tuple[int, str]] = {
         "TRACKED: the two files' Metal prework source (_SOURCE, the Qwen3.5 RMS / Qwen4 L2 kernel) is one text twice (the q8 launcher renders gdn_qk_eps into it, the q4 one does not); the Qwen4 half of the q8 file and the Qwen3.5 half of the q4 file are deleted (PARITY.tsv)",
     ),
     ("arch/qwen35/dflash.py", "arch/qwen4/flashnext_dflash.py"): (
-        63,
-        "TRACKED: the Qwen3.5 and Flash-Next DFlash drafters share their draft-step scaffolding; F12 audit decides the shared helper (57 -> 63: the Flash-Next step names its host segments in the GPU window / round profile with the Qwen3.5 batch's own mark lines, 3158b590c; temporary: the duplicate goes away with the shared speculative block, MS-182)",
+        53,
+        "TRACKED: the Qwen3.5 and Flash-Next DFlash drafters share their draft-step scaffolding; F12 audit decides the shared helper (63 -> 53 by main's own edits, measured by the scan at modm12; 57 -> 63: the Flash-Next step names its host segments in the GPU window / round profile with the Qwen3.5 batch's own mark lines, 3158b590c; temporary: the duplicate goes away with the shared speculative block, MS-182)",
     ),
     ("kernels/tensorfold/lane_widen.py", "kernels/tensorfold/lane_widen_m5.py"): (
         50,

@@ -25,6 +25,8 @@ ARCH_MAY_IMPORT = {
     "allocate",
     "stage_profile",
     "ngram",
+    # the shared emit/commit tail of one speculative round (MS-182): the family drafters feed it
+    "spec_round",
     # an adapter binds the layer implementation it names
     "dense",
     "generic",

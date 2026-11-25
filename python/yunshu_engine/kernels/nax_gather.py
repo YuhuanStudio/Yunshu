@@ -22,7 +22,7 @@ from typing import Any
 import mlx.core as mx
 
 from ..blocks.owned import ClassSwaps
-from . import install_registry, nax_prefill
+from . import install_registry, nax_prefill, select
 
 _SWAPS = ClassSwaps()  # the expert projections this module swapped, for ``uninstall``
 
@@ -43,16 +43,28 @@ def stock_is_fixed(rows: int, experts: int) -> bool:
     return rows >= 4 * experts
 
 
+def _rule(shape: tuple, dtype: Any, quant: Any, device: frozenset, **extra: Any) -> str | None:
+    (rows, k, n), (bits, group) = shape, quant
+    if "nax" not in device:
+        return "no-nax"
+    if rows <= 0:
+        return "rows"
+    if bits not in BITS:
+        return "bits"
+    if group not in GROUPS:
+        return "group"
+    if k % BK or k % group:
+        return "k-tile"
+    if n % 8:
+        return "n-width"
+    return None
+
+
+select.register("nax.gather", "tile", _rule)
+
+
 def eligible(rows: int, k: int, n: int, bits: int, group: int) -> bool:
-    return bool(
-        nax_prefill.enabled()
-        and rows > 0
-        and bits in BITS
-        and group in GROUPS
-        and k % BK == 0
-        and k % group == 0
-        and n % 8 == 0
-    )
+    return select.accepts("nax.gather", "tile", (rows, k, n), None, (bits, group), nax_prefill.device_caps())
 
 
 @cache

@@ -5100,3 +5100,11 @@ reason = "the scripted-engine wire test asserts probe dry on this route and mode
 owner = "line-verify2"
 expires = 2027-01-31
 tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+
+[[exclude]]
+id = "kernel:select"
+kind = "unit-tested"
+reason = "the kernel selector: eligibility rules registered by op and impl with counted decline reasons; the rules are shape predicates (no arithmetic), proved equal to the predicates they replaced on a shape grid and by refequiv"
+owner = "line-modm"
+expires = 2027-01-31
+tests = ["tests/unit/test_kernel_select_nax.py::test_rules_equal_the_predicates_they_replaced", "tests/unit/test_kernel_select_nax_lane.py::test_lane_rules_equal_the_predicates_they_replaced"]

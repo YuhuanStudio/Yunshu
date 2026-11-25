@@ -18,7 +18,7 @@ from typing import Any, cast
 import mlx.core as mx
 
 from .. import engagement
-from . import gpu_probe, scope
+from . import gpu_probe, scope, select
 
 
 @cache
@@ -270,18 +270,83 @@ def arithmetic_id() -> str:
     return "nax-lane-" + hashlib.sha256(source.encode()).hexdigest()[:16]
 
 
+def device_caps() -> frozenset:
+    """The capabilities ``kernels.select`` rules read, from the process state: ``"nax"`` while the NAX prefill kernels are enabled."""
+    return _CAPS_NAX if enabled() else _CAPS_NONE
+
+
+_CAPS_NAX = frozenset({"nax"})
+_CAPS_NONE: frozenset = frozenset()
+
+
+def _atom_rule(shape: tuple, dtype: Any, quant: Any, device: frozenset, *, tiled: bool = False, **extra: Any) -> str | None:
+    (m, k, n), (bits, group) = shape, quant
+    if "nax" not in device:
+        return "no-nax"
+    if not 512 < m <= 8192:
+        return "rows"
+    if m % 128:
+        return "rows-align"
+    if k % 64:
+        return "k-tile"
+    if not 256 <= n < 100_000:
+        return "n-range"
+    if n % 64:
+        return "n-width"
+    if bits not in LANE_BITS:
+        return "bits"
+    if group != 64:
+        return "group"
+    if not tiled:
+        return "untiled"
+    return None
+
+
+select.register("nax.lane", "atom", _atom_rule)
+
+
+def _tail_rule(shape: tuple, dtype: Any, quant: Any, device: frozenset, *, tiled: bool = False, **extra: Any) -> str | None:
+    """Short stock-QMM tails: 513..2048 rows, padded up to whole 128-row atoms, then the atom rule on the padded count."""
+    m, k, n = shape
+    if not 512 < m <= 2048:
+        return "tail-rows"
+    return _atom_rule((((m + 127) // 128) * 128, k, n), dtype, quant, device, tiled=tiled)
+
+
+def _split_rule(shape: tuple, dtype: Any, quant: Any, device: frozenset, *, tiled: bool = False, **extra: Any) -> str | None:
+    """Same qualified weights as full atoms, for any prompt length 1..8192 (the atom rule on a 640-row stand-in)."""
+    m, k, n = shape
+    if not 0 < m <= 8192:
+        return "split-rows"
+    return _atom_rule((640, k, n), dtype, quant, device, tiled=tiled)
+
+
+def _narrow_rule(shape: tuple, dtype: Any, quant: Any, device: frozenset, **extra: Any) -> str | None:
+    (m, k, n), (bits, group) = shape, quant
+    if "nax" not in device:
+        return "no-nax"
+    if not 512 < m <= 8192:
+        return "rows"
+    if m % 128:
+        return "rows-align"
+    if k % 64:
+        return "k-tile"
+    if not 0 < n < 256:
+        return "n-range"
+    if bits not in LANE_BITS:
+        return "bits"
+    if group != 64:
+        return "group"
+    return None
+
+
+select.register("nax.lane", "tail", _tail_rule)
+select.register("nax.lane", "split", _split_rule)
+select.register("nax.lane", "narrow", _narrow_rule)
+
+
 def eligible(m: int, k: int, n: int, bits: int, group: int, tiled: bool) -> bool:
-    return bool(
-        _enabled
-        and 512 < m <= 8192
-        and m % 128 == 0
-        and k % 64 == 0
-        and 256 <= n < 100_000
-        and n % 64 == 0
-        and bits in LANE_BITS
-        and group == 64
-        and tiled
-    )
+    return select.accepts("nax.lane", "atom", (m, k, n), None, (bits, group), device_caps(), tiled=tiled)
 
 
 def tail_eligible(m: int, k: int, n: int, bits: int, group: int, tiled: bool) -> bool:
@@ -290,9 +355,7 @@ def tail_eligible(m: int, k: int, n: int, bits: int, group: int, tiled: bool) ->
     Keep <=512 rows on the invariant lane arithmetic. Only the row loader is
     padded; canonical prompt spans and the reduction order stay unchanged.
     """
-    return 512 < m <= 2048 and eligible(
-        ((m + 127) // 128) * 128, k, n, bits, group, tiled
-    )
+    return select.accepts("nax.lane", "tail", (m, k, n), None, (bits, group), device_caps(), tiled=tiled)
 
 
 def tail_matmul(x: mx.array, weight: mx.array, sbt: mx.array, *, bits: int) -> mx.array:
@@ -316,7 +379,7 @@ def tail_matmul(x: mx.array, weight: mx.array, sbt: mx.array, *, bits: int) -> m
 
 def split_eligible(m: int, k: int, n: int, bits: int, group: int, tiled: bool) -> bool:
     """Same qualified weights as full NAX atoms, for any positive prompt length."""
-    return 0 < m <= 8192 and eligible(640, k, n, bits, group, tiled)
+    return select.accepts("nax.lane", "split", (m, k, n), None, (bits, group), device_caps(), tiled=tiled)
 
 
 def split_matmul(
@@ -335,15 +398,7 @@ def split_matmul(
 
 
 def narrow_eligible(m: int, k: int, n: int, bits: int, group: int) -> bool:
-    return bool(
-        _enabled
-        and 512 < m <= 8192
-        and m % 128 == 0
-        and k % 64 == 0
-        and 0 < n < 256
-        and bits in LANE_BITS
-        and group == 64
-    )
+    return select.accepts("nax.lane", "narrow", (m, k, n), None, (bits, group), device_caps())
 
 
 def tile_rows(m: int, k: int) -> int:

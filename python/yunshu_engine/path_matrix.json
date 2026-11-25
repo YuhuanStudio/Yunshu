@@ -356,15 +356,15 @@
           ],
           "run": [
             {
-              "run": "20261123-043109-113a9281-qwen3.8-flash-next-oq2.5e-mtp",
+              "run": "20261125-012217-911ea964-b44-ms136-2b-reason-qwen3.5-2b-mlx-bf16",
               "cell": "reasoning_split_oracle",
-              "model": "qwen3.8-flash-next-oq2.5e-mtp",
+              "model": "qwen3.5-2b-mlx-bf16",
               "status": "PASS"
             },
             {
-              "run": "20261123-042106-113a9281-qwen3.8-27b-oq4e-mtp",
+              "run": "20261123-043109-113a9281-qwen3.8-flash-next-oq2.5e-mtp",
               "cell": "reasoning_split_oracle",
-              "model": "qwen3.8-27b-oq4e-mtp",
+              "model": "qwen3.8-flash-next-oq2.5e-mtp",
               "status": "PASS"
             }
           ]
@@ -459,15 +459,15 @@
           ],
           "run": [
             {
-              "run": "20261123-150815-b8ffe92c-verify2-b22-mtpid-qwen3.8-27b-oq4e-mtp",
-              "cell": "mtp_spec_identity",
+              "run": "20261125-082333-29f1c858-b50-ms006-ms010-qwen3.8-27b-oq4e-mtp",
+              "cell": "solo_equals_concurrent_long8",
               "model": "qwen3.8-27b-oq4e-mtp",
               "status": "PASS"
             },
             {
-              "run": "20261123-135334-cf838f2c-modv2-b28-tiny-mixed-tiny-qwen35",
-              "cell": "tiny_mixed_staggered_8",
-              "model": "tiny-qwen35",
+              "run": "20261123-150815-b8ffe92c-verify2-b22-mtpid-qwen3.8-27b-oq4e-mtp",
+              "cell": "mtp_spec_identity",
+              "model": "qwen3.8-27b-oq4e-mtp",
               "status": "PASS"
             }
           ]
@@ -493,6 +493,14 @@
               "python/yunshu_engine/arch/qwen35/dflash_fast.py",
               "out = self._swiglu_down(feed_forward, x)"
             ]
+          ],
+          "run": [
+            {
+              "run": "20261125-091211-6a8b8655-modm11-f24-lane-qwen3.8-27b-oq4e-mtp",
+              "cell": "engaged_lane_linear",
+              "model": "qwen3.8-27b-oq4e-mtp",
+              "status": "PASS"
+            }
           ]
         },
         "generic": {
@@ -696,14 +704,14 @@
           "why": "the driver restores and stores exact hybrid checkpoints for every request it serves (every request of every model)",
           "run": [
             {
-              "run": "20261124-211300-c12d675c-modv2-int2-fnb",
-              "cell": "apc_hit_equals_cold",
+              "run": "20261125-060249-8eb6d03f-b47-qwen3.8-flash-next-oq2.5e-mtp",
+              "cell": "agent_eval_tasks",
               "model": "qwen3.8-flash-next-oq2.5e-mtp",
               "status": "PASS"
             },
             {
-              "run": "20261124-211300-c12d675c-modv2-int2-fnb",
-              "cell": "apc_restore_p6",
+              "run": "20261125-060249-8eb6d03f-b47-qwen3.8-flash-next-oq2.5e-mtp",
+              "cell": "agent_eval_chains",
               "model": "qwen3.8-flash-next-oq2.5e-mtp",
               "status": "PASS"
             }
@@ -720,13 +728,13 @@
           ],
           "run": [
             {
-              "run": "20261124-211236-c12d675c-modv2-int2-g3",
+              "run": "20261125-045315-08b08468-b43-ledger2-gemma-4-e4b-it-bf16",
               "cell": "apc_hit_equals_cold",
-              "model": "gemma-3-1b-it-4bit",
+              "model": "gemma-4-e4b-it-bf16",
               "status": "PASS"
             },
             {
-              "run": "20261124-211234-c12d675c-modv2-int2-q3b",
+              "run": "20261125-013729-6433fd1a-s9deps2-qwen2.5-3b-instruct-4bit",
               "cell": "apc_hit_equals_cold",
               "model": "qwen2.5-3b-instruct-4bit",
               "status": "PASS"
@@ -1077,7 +1085,15 @@
               "install_parallel_reads("
             ]
           ],
-          "why": "PLE rows are read per row inside the packed Flash-Next step (history in the row's own ArraysCache)"
+          "why": "PLE rows are read per row inside the packed Flash-Next step (history in the row's own ArraysCache)",
+          "run": [
+            {
+              "run": "20261125-053657-ce905184-tiny-flashnext",
+              "cell": "engaged_ple_ssd_rows",
+              "model": "tiny-flashnext",
+              "status": "PASS"
+            }
+          ]
         },
         "generic": {
           "s": "engaged",
@@ -1853,13 +1869,13 @@
           ],
           "run": [
             {
-              "run": "20261124-211236-c12d675c-modv2-int2-g3",
+              "run": "20261125-045315-08b08468-b43-ledger2-gemma-4-e4b-it-bf16",
               "cell": "apc_hit_equals_cold",
-              "model": "gemma-3-1b-it-4bit",
+              "model": "gemma-4-e4b-it-bf16",
               "status": "PASS"
             },
             {
-              "run": "20261124-211234-c12d675c-modv2-int2-q3b",
+              "run": "20261125-013729-6433fd1a-s9deps2-qwen2.5-3b-instruct-4bit",
               "cell": "apc_hit_equals_cold",
               "model": "qwen2.5-3b-instruct-4bit",
               "status": "PASS"
@@ -2182,6 +2198,7 @@
     "python/yunshu_engine/spec_prefill.py": "unwired, decision 2026-11-24 (F21): kept, not deleted (CLAUDE.md KEPT clause); attention-sparse prefill is LOSSY, so it would be a stable user option with a lossless default and its own APC arithmetic namespace; needs a line owner, tracked as POST row F21-specprefill in modv2/HANDOFF."
   },
   "modules_other": {
+    "python/yunshu_engine/kernels/select.py": "one kernel selector select(op, shape, dtype, quant, device) -> (impl, reason): the eligibility predicates of the NAX gather / raw / lane kernels registered behind one door with a counted decline reason (MODM B1; same answers as the former predicates, no arithmetic).",
     "python/yunshu_engine/kernels/group_sums.py": "clear_group_sums: resets the per-step group-sum scratch of the omlx verify kernels (moved from the deleted layer classes by the adapter cutover; no arithmetic).",
     "python/yunshu_engine/kernels/gdn_flavor.py": "Registry the arch fills with its GDN / verifier class names so the shared omlx kernels name no family class and import no arch; no arithmetic.",
     "python/yunshu_engine/mtp_checkpoint.py": "native-MTP checkpoint detection (reads config and the safetensors index; no arithmetic, no fast/slow alternative)",

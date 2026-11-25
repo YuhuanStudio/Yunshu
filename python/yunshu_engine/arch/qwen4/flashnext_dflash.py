@@ -25,11 +25,16 @@ from yunshu_engine import engagement, keyed_sampling
 from yunshu_engine.arch.qwen4 import flashnext
 from yunshu_engine.arch.qwen35 import dflash_ring, dflash_tree
 from yunshu_engine.arch.qwen35.dflash import DFlashBatch, _plain_guided
-from yunshu_engine.blocks.head import top_logprobs_device
 from yunshu_engine.blocks.speculative import Proposal, accept
 from yunshu_engine.constrained_spec import masks_every_row
 from yunshu_engine.copy_drafter import CopyDrafter
 from yunshu_engine.round_driver.allocate import fair_nodes
+from yunshu_engine.round_driver.spec_round import (
+    count_round,
+    emit_path,
+    feed_copier,
+    observe_round,
+)
 from yunshu_engine.spec_schedule import CHAIN_PRIOR, NodeBudget
 
 if TYPE_CHECKING:
@@ -196,11 +201,13 @@ class FlashNextDFlash(DFlashBatch):
     def _step_rows(self, driver, rows) -> list[Event]:
         from yunshu_engine import gpu_window
         from yunshu_engine.arch.qwen35.tree_verify import TreeShape
-        from yunshu_engine.round_driver.contracts import Item, PerRow
+        from yunshu_engine.round_driver.contracts import Item
 
         prof = self.prof  # the round profile / GPU window hooks the Qwen3.5 batch has (round_profile suite evidence)
         if not prof.on:
-            gpu_window.tick(capture_kernels=False)  # timeline-only mode must never replay kernels on live cache buffers
+            gpu_window.tick(
+                capture_kernels=False
+            )  # timeline-only mode must never replay kernels on live cache buffers
         prof.begin()
         t_start = time.perf_counter()
         rooms = []
@@ -230,7 +237,9 @@ class FlashNextDFlash(DFlashBatch):
         nodes = fair_nodes(rooms, budget=flashnext.PACK_ROWS, turn=self.turn)
         self.turn += 1
         prof.mark("plan")
-        gpu_window.mark("dflash.plan")  # the GPU window charges idle time to the host segment named after its opening mark
+        gpu_window.mark(
+            "dflash.plan"
+        )  # the GPU window charges idle time to the host segment named after its opening mark
         live = [b for b, n in enumerate(nodes) if n and b not in forced]
         copies = {b: c for b, c in copies.items() if b in live}
         chains: dict[int, mx.array] = {}
@@ -342,51 +351,23 @@ class FlashNextDFlash(DFlashBatch):
                 accepted = accept(toks[0], Proposal(tuple(toks[1:])), targets)
                 path = list(accepted.path)
                 committed = list(accepted.tokens)
-                used = 0
-                for p, token in zip(path, committed, strict=True):
-                    emit_extra = extra[p] if isinstance(extra, PerRow) else extra
-                    if r.req.logprobs and lp is not None:
-                        emit_extra = [lp[p, token]]
-                        if r.req.top_logprobs:
-                            emit_extra += list(
-                                top_logprobs_device(lp[p : p + 1], r.req.top_logprobs)
-                            )
-                    used += driver._emit(r, [int(token)], emit_extra, events)
-                    if r.finished or r.force or (b not in forced and _plain_guided(r)):
-                        break
+                used = emit_path(
+                    driver,
+                    r,
+                    path,
+                    committed,
+                    extra,
+                    lp,
+                    events,
+                    stop_plain=b not in forced and _plain_guided(r),
+                )
                 self.hold(r, res, None)
                 self.commit_window(r, range(used))
                 committed_rows.add(id(r))
                 drafted = len(toks) - 1
-                st = self.stats.setdefault(
-                    id(r),
-                    dict(rounds=0, nodes=0, used=0, copy=0, copy_used=0, hist=[0] * 17),
-                )
-                st["rounds"] += 1
-                st["hist"][min(16, max(0, used - 1))] += 1
-                st["nodes"] += drafted
-                st["used"] += used
-                if b in copies:
-                    st["copy"] += 1
-                    st["copy_used"] += used
-                copier = self.copiers.get(id(r))
-                if copier is not None:
-                    copier.extend(committed[:used])
-                    if b in copies and drafted:
-                        copier.observe_copy(drafted, max(0, used - 1))
-                    else:
-                        copier.observe_model(used)
-                if drafted:
-                    driver.drafted += drafted
-                    driver.accepted += max(0, used - 1)
-                    stats = getattr(r.req.handle, "stats", None)
-                    if stats is not None:
-                        from yunshu_engine.spec_metrics import observe
-
-                        stats.spec_drafted += drafted
-                        stats.spec_accepted += max(0, used - 1)
-                        stats.spec_rounds += 1
-                        observe(stats, max(0, used - 1), drafted)
+                count_round(self.stats, r, drafted, used, b in copies)
+                feed_copier(self.copiers, r, committed, used, drafted, b in copies)
+                observe_round(driver, r, drafted, used)
                 vocab = getattr(self.draft, "_draft_vocab", None)
                 if vocab is not None:
                     vocab.learn(committed[:used])

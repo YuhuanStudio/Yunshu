@@ -18,7 +18,7 @@ import mlx.core as mx
 import mlx.nn as nn
 
 from ..blocks.owned import ClassSwaps
-from . import gdn_prefill, install_registry, nax_prefill
+from . import gdn_prefill, install_registry, nax_prefill, select
 
 _SWAPS = ClassSwaps()  # the projections this module swapped, for ``uninstall``
 
@@ -46,19 +46,32 @@ def config_for(n: int, k: int, bits: int, group: int) -> tuple[int, int, int, in
     return SMALL_TILE if n < SMALL_N else BIG_TILE
 
 
-def eligible(m: int, k: int, n: int, bits: int, group: int) -> bool:
+def _rule(shape: tuple, dtype: Any, quant: Any, device: frozenset, **extra: Any) -> str | None:
     """The shapes the fixed tile takes: K a multiple of the K tile and of the group, a width the stock kernel
     instantiates; narrow outputs (below one 16-column fragment) stay on the stock matmul."""
-    return bool(
-        nax_prefill.enabled()
-        and m > 0
-        and bits in BITS
-        and group in GROUPS
-        and k % BK == 0
-        and k % group == 0
-        and n >= 16
-        and n % 8 == 0
-    )
+    (m, k, n), (bits, group) = shape, quant
+    if "nax" not in device:
+        return "no-nax"
+    if m <= 0:
+        return "rows"
+    if bits not in BITS:
+        return "bits"
+    if group not in GROUPS:
+        return "group"
+    if k % BK or k % group:
+        return "k-tile"
+    if n < 16:
+        return "n-narrow"
+    if n % 8:
+        return "n-width"
+    return None
+
+
+select.register("nax.raw", "tile", _rule)
+
+
+def eligible(m: int, k: int, n: int, bits: int, group: int) -> bool:
+    return select.accepts("nax.raw", "tile", (m, k, n), None, (bits, group), nax_prefill.device_caps())
 
 
 def _tgp_impl_has_k_end(header: str) -> bool:
