@@ -408,14 +408,10 @@ def format_responses_incomplete(*args, **kwargs) -> str:
 
 # ── the stream encoder ───────────────────────────────────────────────────────
 
-_INTERRUPTED = {
-    "cancel": "cancelled",
-    "cancelled": "cancelled",
-    "abort": "cancelled",
-    "aborted": "cancelled",
-    "error": "error",
-    "content_filter": "content_filter",
-}
+# an engine-side stop the client did not ask for is a failure (a client cancel is the ``_cancelled`` branch);
+# ``incomplete`` carries only the spec reasons (``max_output_tokens``, ``content_filter``)
+_INTERRUPTED = {"content_filter": "content_filter"}
+_ENGINE_STOPPED = ("cancel", "cancelled", "abort", "aborted", "error")
 
 
 def _ascii_only(event: dict) -> bool:
@@ -817,6 +813,22 @@ class ResponsesEncoder:
             reasoning_tokens=self.reasoning_tokens,
             cached_tokens=self.cached_tokens,
         )
+        if not self._cancelled() and last_finish in _ENGINE_STOPPED:
+            self.terminal_status = "failed"
+            out.append(
+                responses_failed_event(
+                    self.response_id,
+                    self.model,
+                    error_code="server_error",
+                    error_message=f"generation stopped by the engine (finish_reason={last_finish})",
+                    input_tokens=usage["input_tokens"],
+                    output_tokens=usage["output_tokens"],
+                    total_tokens=usage["total_tokens"],
+                    reasoning_tokens=usage["reasoning_tokens"],
+                    seq=self.next_seq(),
+                )
+            )
+            return out
         if self._cancelled():
             reason = "cancelled"
         elif last_finish in self._truncated:
@@ -867,6 +879,7 @@ class ResponsesBody:
         self.output: list[dict] = []
         self.status = "completed"
         self.incomplete_details: dict | None = None
+        self.error: dict | None = None
         self.usage: tuple[int, int, int, int] = (0, 0, 0, 0)
         self._lp: list[Any] = []
         self.done = False
@@ -880,6 +893,11 @@ class ResponsesBody:
             self.output = resp.get("output") or []
             self.status = resp.get("status") or self.status
             self.incomplete_details = resp.get("incomplete_details")
+            self.done = True
+        elif kind == "response.failed":
+            resp = event["response"]
+            self.status = "failed"
+            self.error = resp.get("error")
             self.done = True
 
     @property
@@ -934,6 +952,8 @@ def responses_body(
         "metadata": metadata,
         "usage": responses_usage(prompt, completion, reasoning, cached),
     }
+    if status == "failed":
+        body["error"] = next((b.error for b in bodies if b.error), None)
     if status == "incomplete":
         last = bodies[-1].incomplete_details if bodies else None
         if last:
