@@ -64,3 +64,61 @@ async def test_cancelled_waiter_does_not_release_a_still_running_closure():
 @pytest.mark.asyncio
 async def test_object_without_a_gate_uses_the_bare_executor():
     assert await engine_run_on_mlx(object(), lambda: 3) == 3
+
+
+@pytest.mark.asyncio
+async def test_run_engine_work_admits_through_the_ledger_and_counts_busy():
+    """One engine-side seam: the ledger lease is held (GPU-busy) while the closure runs, the engine is held
+    against unload, and an engine-less object still runs."""
+    from yunshu_engine.engine_work import run_engine_work
+    from yunshu_engine.memory_ledger import get_ledger
+
+    eng = _Eng()
+    started, release = threading.Event(), threading.Event()
+
+    def work():
+        started.set()
+        release.wait(5)
+        return 11
+
+    task = asyncio.ensure_future(run_engine_work(eng, work, workspace=1024))
+    await asyncio.get_running_loop().run_in_executor(None, started.wait, 5)
+    led = get_ledger()
+    assert eng.has_active_requests() and led.busy()
+    release.set()
+    assert await task == 11
+    await asyncio.sleep(0.05)
+    assert not eng.has_active_requests()
+    assert await run_engine_work(object(), lambda: 3) == 3
+
+
+@pytest.mark.asyncio
+async def test_llm_engine_run_on_mlx_is_ledger_admitted():
+    from yunshu_engine import active_tracking
+    from yunshu_engine.engine import Engine
+
+    eng = Engine.__new__(Engine)
+    eng._active_count = 0
+    eng._lease_holders = {}
+    eng._lease_seq = 0
+    import threading as _t
+
+    eng._active_count_lock = _t.RLock()
+    seen = []
+
+    real = active_tracking._admitted
+
+    import contextlib
+
+    @contextlib.asynccontextmanager
+    async def spy(engine, estimate):
+        seen.append(estimate)
+        async with real(engine, estimate):
+            yield
+
+    active_tracking._admitted = spy
+    try:
+        assert await eng.run_on_mlx(lambda: 5, workspace=2048) == 5
+    finally:
+        active_tracking._admitted = real
+    assert seen == [2048]

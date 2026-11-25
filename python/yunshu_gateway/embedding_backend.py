@@ -48,12 +48,9 @@ async def engine_run_on_mlx(engine, fn, *args):
     """Run ``fn`` on the MLX thread through the owning engine, so its in-flight count covers the call and
     an unload waits for it. An object that is not a resident engine (a test double, the ANE path) has no
     gate to hold and goes to the bare executor."""
-    own = getattr(engine, "run_on_mlx", None)
-    if callable(own):
-        return await own(fn, *args)
-    from yunshu_engine.mlx_executor import run_on_mlx
+    from yunshu_engine.engine_work import run_engine_work
 
-    return await run_on_mlx(fn, *args)
+    return await run_engine_work(engine, fn, *args)
 
 
 def l2_normalize(v: list[float]) -> list[float]:

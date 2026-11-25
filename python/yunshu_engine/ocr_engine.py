@@ -42,6 +42,8 @@ class OCREngine(ModalityEngine):
     import, and the image-token estimate.
     """
 
+    needs_kv = True  # decodes through an Engine (its KV; ResidentModel)
+
     def __init__(self, model_path: str, shared_vlm: Any = None) -> None:
         """``shared_vlm``: an already-loaded Engine for the same checkpoint (the
         model manager passes one when it serves that checkpoint as a VLM). The OCR

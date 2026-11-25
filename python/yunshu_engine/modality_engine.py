@@ -14,28 +14,9 @@ import asyncio
 import gc
 import logging
 import threading
-from typing import Protocol, runtime_checkable
-
 from .active_tracking import ActiveRequestMixin
 
 logger = logging.getLogger(__name__)
-
-
-@runtime_checkable
-class ResidentModel(Protocol):
-    """What the ModelManager needs from any engine it keeps resident: load, release, and an honest
-    "is a request in flight" probe (a non-forced unload and LRU eviction only act on an engine that
-    proves idle). ``Engine``, ``DecisionEngine`` and every ``ModalityEngine`` satisfy it; it is the
-    contract, not a base class (``ModalityEngine`` stays lifecycle only and never grows a ``run()``)."""
-
-    @property
-    def is_loaded(self) -> bool: ...
-
-    async def start(self) -> None: ...
-
-    async def stop(self) -> None: ...
-
-    def has_active_requests(self) -> bool: ...
 
 
 class ModalityEngine(ActiveRequestMixin):
@@ -49,6 +30,9 @@ class ModalityEngine(ActiveRequestMixin):
     ``_load_async`` / ``_release_async`` default to the two sync hooks on the executor / the loop;
     an engine that owns another async resource (OCR owns an ``Engine``) overrides them.
     """
+
+    #: a forward-only / denoiser model keeps no KV next to its weights (OCREngine, which wraps a VLM, overrides)
+    needs_kv: bool = False
 
     def __init__(self, model_path: str) -> None:
         from .mlx_executor import get_mlx_executor

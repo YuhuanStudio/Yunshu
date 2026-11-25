@@ -19,10 +19,7 @@ def accepts_language(fn) -> bool:
 
 
 async def run_on_mlx(fn, *args):
-    """Run ``fn`` on the engine's single MLX executor thread (all MLX work is serialized
-    there); where MLX is not installed there is nothing to serialize against."""
-    try:
-        from yunshu_engine.mlx_executor import run_on_mlx
-    except ImportError:
-        return fn(*args)
-    return await run_on_mlx(fn, *args)
+    """Run ``fn`` on the engine's single MLX executor thread (the Silero VAD has no resident engine)."""
+    from yunshu_engine.engine_work import run_unowned
+
+    return await run_unowned(fn, *args)

@@ -6,7 +6,11 @@ smallest protocol instead of the concrete class, and ``tests/unit/test_engine_pr
 every member in step with ``Engine`` (name, async-ness, parameter names).
 
 * ``EngineIdentity``   - which model this is and whether it is resident
-* ``EngineLifecycle``  - start / stop / in-flight probe (same contract as ``ResidentModel``)
+* ``ResidentModel``    - what the ModelManager keeps resident: load (``start``), unload (``stop``), in-flight
+  probe and ``needs_kv``; the three lifecycle idioms (``Engine`` / ``LoadMixin``, ``ModalityEngine``,
+  ``DecisionEngine``) conform, ``OmniEngine`` and ``TextEmbedder`` are not resident models (they borrow a
+  served engine's weights)
+* ``EngineLifecycle``  - start / stop / in-flight probe (the ``ResidentModel`` minus residency data)
 * ``EngineGeneration`` - generate / generate_stream (the chat, completions, responses and
   anthropic routers' calls)
 * ``EnginePromptTools`` - template rendering, token counting and native tool support
@@ -39,6 +43,26 @@ class EngineIdentity(Protocol):
 
 @runtime_checkable
 class EngineLifecycle(Protocol):
+    async def start(self) -> None: ...
+
+    async def stop(self) -> None: ...
+
+    def has_active_requests(self) -> bool: ...
+
+
+@runtime_checkable
+class ResidentModel(Protocol):
+    """What the ModelManager needs from any engine it keeps resident: ``start`` loads it, ``stop`` unloads it,
+    an honest "is a request in flight" probe (a non-forced unload and LRU eviction only act on an engine that
+    proves idle), and ``needs_kv`` (True when it keeps a KV cache beside its weights; the same fact as
+    ``ModelType.needs_kv``, which the load-time check reads before an engine exists). A contract, not a base
+    class."""
+
+    @property
+    def is_loaded(self) -> bool: ...
+
+    needs_kv: bool
+
     async def start(self) -> None: ...
 
     async def stop(self) -> None: ...

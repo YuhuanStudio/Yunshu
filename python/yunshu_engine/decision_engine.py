@@ -555,6 +555,7 @@ class DecisionEngine:
     """Serves ``decide()`` for a Clef-style checkpoint on the single MLX thread."""
 
     supports_multimodal = False  # set from the checkpoint's config in start()
+    needs_kv = False  # encoder + trained head: no persistent KV (ResidentModel)
 
     def __init__(self, model_path: str, config: Any = None):
         self._model_path = model_path

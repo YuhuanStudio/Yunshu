@@ -38,7 +38,7 @@ from .memory_ledger import Kind, Lease, get_ledger, plan_fit
 from .types import EngineConfig
 
 if TYPE_CHECKING:
-    from .modality_engine import ResidentModel
+    from .engine_protocols import ResidentModel
 
 _lease_scope_var: contextvars.ContextVar[LeaseScope | None] = contextvars.ContextVar(
     "yunshu_lease_scope", default=None

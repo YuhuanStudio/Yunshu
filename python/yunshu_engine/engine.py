@@ -181,6 +181,8 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
     docs/archive/legacy_vlm_loop/README.md.
     """
 
+    needs_kv = True  # decodes autoregressively: a KV cache beside the weights (ResidentModel)
+
     _text_mode: bool = (
         False  # set per instance by __init__; a bare instance is a vision engine
     )
@@ -587,17 +589,24 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             )
             return self._lease_seq
 
-    async def run_on_mlx(self, fn, *args):
-        """Run ``fn(*args)`` on the MLX thread holding this engine's idle gate (see ``run_leased``): the way
-        the gateway does pooling / cache work on a served model without racing an unload."""
+    async def run_on_mlx(self, fn, *args, workspace: int = 0):
+        """Run ``fn(*args)`` on the MLX thread as this engine's request: admitted through the memory ledger
+        (``workspace`` bytes beyond the weights, 0 = counted GPU-busy only) and holding the idle gate until the
+        closure finishes (see ``run_leased``), so a router's pooling / cache work cannot race an unload."""
+        from .active_tracking import _ADMITTED, _admitted
         from .mlx_executor import run_leased
 
-        return await run_leased(
-            lambda: self._take_active_lease("mlx"),
-            lambda token: self._release_active_lease(token=token),
-            fn,
-            *args,
-        )
+        async with (
+            contextlib.nullcontext()
+            if id(self) in _ADMITTED.get()
+            else _admitted(self, max(0, workspace))
+        ):
+            return await run_leased(
+                lambda: self._take_active_lease("mlx"),
+                lambda token: self._release_active_lease(token=token),
+                fn,
+                *args,
+            )
 
     def active_lease_holders(self) -> list[str]:
         """The requests holding the idle gate (what, seconds held), oldest first."""

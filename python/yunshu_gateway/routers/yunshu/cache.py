@@ -23,7 +23,7 @@ _CLEAR_SETTLE_S = 2.0
 
 async def _cache_data(registry: EngineRegistry) -> dict:
 
-    from yunshu_engine.mlx_executor import run_on_mlx
+    from yunshu_engine.engine_work import run_unowned
 
     from ..monitoring import _collect_engines
 
@@ -49,7 +49,7 @@ async def _cache_data(registry: EngineRegistry) -> dict:
             "scope": "apc",
         }
 
-    return await run_on_mlx(collect)
+    return await run_unowned(collect)
 
 
 @router.get("/yunshu/cache", response_model=CacheView)
@@ -71,7 +71,7 @@ async def clear_resident_apc(request: Request) -> dict:
     registry = request.app.state.registry
     import asyncio
 
-    from yunshu_engine.mlx_executor import run_on_mlx
+    from yunshu_engine.engine_work import run_unowned
 
     from ..monitoring import _collect_engines
 
@@ -142,4 +142,4 @@ async def clear_resident_apc(request: Request) -> dict:
         }
 
     await settle()
-    return await run_on_mlx(clear)
+    return await run_unowned(clear)
