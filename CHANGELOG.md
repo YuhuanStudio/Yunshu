@@ -137,6 +137,8 @@ patch release collects them.
 - Diffusion / PEFT LoRA accept quantized layers, so a 4-bit Z-Image transformer takes adapters.
 ### Changed
 
+- Responses and Messages answer `400` when `tools` come with a structured output (`text.format` json_schema / `output_config.format` / `response_format` / `grammar`) and the tool choice is not `none`, as chat and Gemini already did: the schema mask over the whole reply made a tool call impossible and the call was dropped silently. One rule (`wire/parsers/tool_schema.py`) serves all four protocols.
+
 - Responses: `incomplete` carries only the spec reasons (`max_output_tokens`, `content_filter`). An engine-side stop the client did not ask for (finish `abort` / `cancel` / `error`) is now `status: "failed"` with a typed `error` (`server_error`), `response.failed` on a stream and a `failed` body without `incomplete_details` otherwise; a client cancel stays `cancelled`.
 
 - One `MemoryLedger` (`yunshu_engine/memory_ledger.py`) replaces the model manager's weights tracker, `ProcessMemoryEnforcer`, the gateway's memory-pressure read, the post-load pressure check and the runner-owned idle timer: loaded models hold weights leases, one `plan_fit` serves the load, `fit_check` and the console preview, and one eviction policy and one idle-return timer cover every model kind (a server that only serves images or speech now trims its buffer pool when idle). LLM admission arithmetic is unchanged (`HostAdmission`, moved verbatim).

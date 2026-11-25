@@ -67,6 +67,7 @@ from ..wire.parsers.openai_messages import (
     ToolDefinition,
     extract_messages,
 )
+from ..wire.parsers.tool_schema import conflict_message, tools_conflict_with_schema
 from ..wire.pipeline import OutputEvents
 from ..wire.request import (
     RequestError,
@@ -602,15 +603,7 @@ def _vlm_tool_schema_conflict(
     req: ChatCompletionRequest, json_schema: dict | str | None
 ) -> bool:
     """Whether VLM cannot preserve both the tool and output-format contracts."""
-    from yunshu_engine.structural_tag import is_lazy_constraint
-
-    if is_lazy_constraint(json_schema):
-        from yunshu_engine.tool_call_grammar import is_forced
-
-        # Lazy tags express free prose and tool payloads in the same grammar.
-        # Forced choices still need their independent native tool guarantee.
-        return bool(req.tools) and is_forced(req.tool_choice)
-    return json_schema is not None and bool(req.tools) and req.tool_choice != "none"
+    return tools_conflict_with_schema(req.tools, req.tool_choice, json_schema)
 
 
 def _has_images(messages: list[dict]) -> bool:
@@ -1221,7 +1214,7 @@ async def _prepare_vlm_chat(
     if _vlm_tool_schema_conflict(req, json_schema):
         raise HTTPException(
             status_code=400,
-            detail="VLM tool calls and response_format / grammar cannot be combined yet",
+            detail=f"VLM {conflict_message()}",
         )
 
     if isinstance(json_schema, dict) and json_schema.get("type") not in (

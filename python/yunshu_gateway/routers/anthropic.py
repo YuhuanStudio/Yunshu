@@ -61,12 +61,13 @@ from ..wire.encoders.anthropic import (
 from ..wire.encoders.anthropic import to_sse as anthropic_sse
 from ..wire.errors import anthropic_error, public_failure
 from ..wire.parsers.anthropic import parse as _parse_anthropic
-from ..wire.parsers.anthropic import thinking_switches
+from ..wire.parsers.anthropic import resolve_json_schema, thinking_switches
 from ..wire.parsers.anthropic_messages import (
     convert_messages,
     extract_text,
     unlink_staged,
 )
+from ..wire.parsers.tool_schema import conflict_message, tools_conflict_with_schema
 from ..wire.pipeline import OutputEvents
 from ..wire.request import RequestError, to_engine_kwargs
 from ..wire.rounds import Round, RoundMeta
@@ -968,6 +969,8 @@ def _anthropic_error(status: int, kind: str, message: str) -> JSONResponse:
 @router.post("/messages", response_model=None)
 async def create_message(req: AnthropicMessagesRequest, request: Request):
     """Run the Messages endpoint; unlink staged images unless a stream owns them."""
+    if tools_conflict_with_schema(req.tools, req.tool_choice, resolve_json_schema(req)):
+        raise HTTPException(status_code=400, detail=conflict_message())
     early, applied_edits, compaction = await _begin(req, request)
     if early is not None:
         return early

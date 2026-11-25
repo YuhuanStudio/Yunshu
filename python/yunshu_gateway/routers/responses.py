@@ -47,6 +47,7 @@ from ..request_common import RequestCommon
 from ..usage_shapes import responses_usage
 from ..wire.errors import openai_error, public_failure
 from ..wire.parsers.responses import parse as _parse_responses
+from ..wire.parsers.tool_schema import conflict_message, tools_conflict_with_schema
 from ..wire.pipeline import OutputEvents
 from ..wire.request import to_engine_kwargs
 from ..wire.rounds import Round, RoundMeta
@@ -1572,6 +1573,8 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
         return error_json(exc)
 
     json_schema = _parse_response_format(req.response_format, req.grammar)
+    if tools_conflict_with_schema(req.tools, req.tool_choice, json_schema):
+        raise HTTPException(status_code=400, detail=conflict_message())
 
     _logit_bias = _normalized_logit_bias(req)
 
