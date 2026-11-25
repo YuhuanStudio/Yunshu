@@ -50,11 +50,3 @@ def test_create_message_snapshots_original_system():
     i_snap = src.index("req._anthropic_orig_system = req.system")
     i_join = src.index('req.system = "\\n\\n".join(_all_system)')
     assert i_snap < i_join
-
-
-def test_all_usage_sites_use_original_and_streaming_not_bool():
-    src = inspect.getsource(A)
-    # all cacheable-count calls use the snapshot, never the collapsed req.system directly
-    assert src.count('getattr(req, "_anthropic_orig_system", req.system)') >= 1
-    # streaming no longer caps the cache-creation count at bool(breakpoints)
-    assert "bool(kv_cache_breakpoints))" not in src

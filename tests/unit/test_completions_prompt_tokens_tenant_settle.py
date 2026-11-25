@@ -11,7 +11,6 @@ TenantManager stack — out of scope for the single-consumer refocus.)
 from __future__ import annotations
 
 
-
 def test_completions_bills_each_prompt_once_and_every_choice(monkeypatch):
     from tests.support.wire_harness import Script, install
 

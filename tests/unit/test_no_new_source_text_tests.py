@@ -14,19 +14,25 @@ from tests.support.source_text_scan import offenders
 ROOT = Path(__file__).resolve().parents[2]
 KNOWN = {
     line.strip()
-    for line in (ROOT / "tests/fixtures/source_text_tests_known.txt").read_text().splitlines()
+    for line in (ROOT / "tests/fixtures/source_text_tests_known.txt")
+    .read_text()
+    .splitlines()
     if line.strip() and not line.startswith("#")
 }
 
 
 def test_no_new_source_text_tests():
     new = offenders(ROOT / "tests/unit") - KNOWN
-    assert not new, f"source-text tests (run the code instead, or mark a structure guard with '# source-scan: reason'): {sorted(new)}"
+    assert not new, (
+        f"source-text tests (run the code instead, or mark a structure guard with '# source-scan: reason'): {sorted(new)}"
+    )
 
 
 def test_the_known_list_only_shrinks():
     gone = KNOWN - offenders(ROOT / "tests/unit")
-    assert not gone, f"fixed or removed, delete these rows from tests/fixtures/source_text_tests_known.txt: {sorted(gone)}"
+    assert not gone, (
+        f"fixed or removed, delete these rows from tests/fixtures/source_text_tests_known.txt: {sorted(gone)}"
+    )
 
 
 def test_the_detector_finds_a_source_grep_and_honours_the_marker(tmp_path):
