@@ -6,7 +6,6 @@ instead of silently ignoring input or producing garbage text.
 
 from __future__ import annotations
 
-import contextlib
 import os
 from typing import TYPE_CHECKING
 
@@ -21,35 +20,16 @@ EMBEDDING_ONLY_MESSAGE = (
 )
 
 
-def _local_model_dir(name: str) -> str:
-    if not name or os.path.isdir(name):
-        return name
-    try:
-        from mlx_lm.utils import hf_repo_to_path
-
-        return str(hf_repo_to_path(name))
-    except Exception:
-        return name
-
-
 def is_embedding_only(engine) -> bool:
-    """True when the engine serves a sentence-embedding checkpoint.
-
-    A sentence-transformers export ships ``1_Pooling/config.json`` next to the
-    weights; chat checkpoints never do. The result is cached on the engine.
-    """
-    cached = getattr(engine, "_embedding_only", None)
-    if isinstance(cached, bool):
-        return cached
+    """True when the engine serves a sentence-embedding checkpoint (a ``1_Pooling/config.json`` next to the weights)."""
+    flag = getattr(engine, "is_embedding_only", None)
+    if isinstance(flag, bool):
+        return flag
     # Engine.model_name is the path's basename, which names no directory; the full path does.
     name = getattr(engine, "_model_path", None) or getattr(engine, "model_name", None)
-    result = False
-    if isinstance(name, str) and name:
-        base = _local_model_dir(name)
-        result = os.path.isfile(os.path.join(base, "1_Pooling", "config.json"))
-    with contextlib.suppress(Exception):
-        engine._embedding_only = result
-    return result
+    from yunshu_engine.checkpoint_kind import is_embedding_checkpoint
+
+    return is_embedding_checkpoint(name)
 
 
 def reject_embedding_only(engine, model: str | None = None) -> None:

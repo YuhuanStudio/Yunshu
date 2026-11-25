@@ -215,8 +215,7 @@ def _discover_models(manager: ModelManager, models_dir: str) -> None:
 def _needs_start(engine: Engine) -> bool:
     if hasattr(engine, "is_loaded") and not engine.is_loaded:
         return True
-    if hasattr(engine, "_running") and not engine._running:
-        return True
-    if hasattr(engine, "is_running") and callable(engine.is_running):
-        return not engine.is_running()
+    if hasattr(engine, "is_running"):
+        running = engine.is_running
+        return not (running() if callable(running) else running)
     return False

@@ -81,7 +81,7 @@ def _with_dict_tool_arguments(messages: list[dict]) -> list[dict]:
     for m in messages:
         calls = m.get("tool_calls") if isinstance(m, dict) else None
         if isinstance(calls, list):
-            m = {**m, "tool_calls": Engine._normalize_vlm_tool_calls(calls)}
+            m = {**m, "tool_calls": Engine.normalize_tool_calls(calls)}
         out.append(m)
     return out
 
@@ -99,7 +99,7 @@ def _owning_engine(registry: EngineRegistry, tokenizer):
         if (
             eng is not None
             and getattr(eng, "_tokenizer", None) is tokenizer
-            and hasattr(eng, "_template_messages")
+            and hasattr(eng, "template_messages")
         ):
             return eng
     return None
@@ -123,7 +123,7 @@ def _template_input(
             messages = [
                 {**m, "content": _flatten_content(m.get("content"))} for m in messages
             ]
-        return cast("list[dict]", eng._template_messages(messages))
+        return cast("list[dict]", eng.template_messages(messages))
     from yunshu_engine.special_tokens import neutralize_special_text
 
     return neutralize_special_text(

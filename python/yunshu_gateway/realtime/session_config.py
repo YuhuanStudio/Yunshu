@@ -45,9 +45,9 @@ def _is_valid_realtime_voice(value: object) -> bool:
     if v in _OPENAI_STD_VOICES:
         return True
     try:
-        from yunshu_engine.omni_engine import _OMNI_SPEAKERS, _VOICE_ALIASES
+        from yunshu_engine.omni_engine import is_valid_speaker
 
-        return v in _OMNI_SPEAKERS or v in _VOICE_ALIASES
+        return is_valid_speaker(v)
     except Exception:
         return False
 

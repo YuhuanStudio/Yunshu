@@ -165,10 +165,9 @@ async def register_local(req: RegisterLocalRequest, request: Request) -> dict:
         import importlib.metadata
         import re
 
-        from yunshu_engine.model_manager import _MODEL_TYPE_REMAP
+        from yunshu_engine.model_manager import canonical_model_type
 
-        kind = config["model_type"].lower().replace("-", "_")
-        kind = _MODEL_TYPE_REMAP.get(kind, kind)
+        kind = canonical_model_type(config["model_type"].lower().replace("-", "_"))
         if not re.fullmatch(r"[a-z0-9_]+", kind):
             raise ValueError("invalid model_type")
         supported = False

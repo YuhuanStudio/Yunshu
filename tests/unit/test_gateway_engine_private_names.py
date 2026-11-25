@@ -11,35 +11,7 @@ GATEWAY = Path(__file__).resolve().parents[2] / "python" / "yunshu_gateway"
 ENGINE_NAMES = {"engine", "eng", "Engine", "executor"}
 
 # (gateway file, kind, name) -> owner of the fix: make the engine name public, or add an engine method
-KNOWN = {
-    (
-        "middleware/request_logging.py",
-        "import",
-        "yunshu_engine.memory_admission._sysctl_bytes",
-    ),
-    (
-        "realtime/session_config.py",
-        "import",
-        "yunshu_engine.omni_engine._OMNI_SPEAKERS",
-    ),
-    (
-        "realtime/session_config.py",
-        "import",
-        "yunshu_engine.omni_engine._VOICE_ALIASES",
-    ),
-    ("routers/omni.py", "import", "yunshu_engine.omni_engine._VOICE_ALIASES"),
-    (
-        "routers/yunshu/model_ops.py",
-        "import",
-        "yunshu_engine.model_manager._MODEL_TYPE_REMAP",
-    ),
-    ("model_guards.py", "attr", "engine._embedding_only"),
-    ("registry.py", "attr", "engine._running"),
-    ("routers/chat.py", "attr", "engine._format_prompt"),
-    ("routers/embeddings.py", "attr", "engine._get_hidden_size"),
-    ("routers/tokenize.py", "attr", "Engine._normalize_vlm_tool_calls"),
-    ("routers/tokenize.py", "attr", "eng._template_messages"),
-}
+KNOWN: set[tuple[str, str, str]] = set()
 
 
 def _offenders() -> set[tuple[str, str, str]]:

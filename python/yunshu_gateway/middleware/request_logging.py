@@ -34,10 +34,9 @@ _TOTAL_MEMORY: int | None = None
 def _total_memory() -> int:
     global _TOTAL_MEMORY
     if _TOTAL_MEMORY is None:
-        from yunshu_engine.memory_admission import _sysctl_bytes
+        from yunshu_engine.memory_admission import total_memory_bytes
 
-        raw = _sysctl_bytes("hw.memsize", 8)
-        _TOTAL_MEMORY = int.from_bytes(raw, "little") if raw else 0
+        _TOTAL_MEMORY = total_memory_bytes()
     return _TOTAL_MEMORY
 
 

@@ -22,7 +22,7 @@ class _FakeEngine:
     def __init__(self, hidden):
         self._hidden = hidden
 
-    def _get_hidden_size(self):
+    def hidden_size(self):
         return self._hidden
 
 

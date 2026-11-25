@@ -408,7 +408,7 @@ async def _embed_and_format(registry: EngineRegistry, req: EmbeddingRequest) -> 
                     break
             if _native_dim is None:
                 try:
-                    _native_dim = engine._get_hidden_size()
+                    _native_dim = engine.hidden_size()
                 except Exception:
                     _native_dim = None
             _dim = req.dimensions or _native_dim or 768

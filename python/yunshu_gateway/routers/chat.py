@@ -1667,7 +1667,7 @@ def _open_chat_stream(
             return prompt_estimate
         if tok:
             try:
-                return len(tok.encode(engine._format_prompt(messages)))
+                return engine.count_prompt_tokens(messages)
             except Exception:
                 logger.debug("operation failed", exc_info=True)
         return 0
