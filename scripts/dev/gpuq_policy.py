@@ -18,6 +18,7 @@ from gpuq_contention import (
 )
 from gpuq_jobs import (
     DEFAULT_MEM_GB,
+    _archived,
     _is_short,
     _jobs,
     _lane,
@@ -793,7 +794,7 @@ def _family_peaks(now: float) -> dict[str, float]:
     """Largest peak footprint per label family over LEARN_WINDOW_S (cached 30 s)."""
     if now - _LEARNED["t"] > 30:
         peaks: dict[str, float] = {}
-        for j in _jobs():
+        for j in _jobs() + _archived():
             fam, gb = _family(j), float(j.get("peak_gb") or 0.0)
             if (
                 fam
@@ -813,7 +814,7 @@ def _key_peaks(now: float) -> dict[str, float]:
     measurement reached (70 GB declared, 84.7 reached) is raised to the measured value for wait-mem planning."""
     if now - _LEARNED.get("kt", -1e18) > 30:
         peaks: dict[str, float] = {}
-        for j in _jobs():
+        for j in _jobs() + _archived():
             gb = float(j.get("peak_gb") or 0.0)
             if gb and now - j.get("ended", j.get("started", 0.0)) < KEY_PEAK_WINDOW_S:
                 k = _label_key(j.get("label", ""))
@@ -834,5 +835,5 @@ def _need_gb(job: dict) -> float:
         need,
         _family_peaks(now).get(_family(job), 0.0),
         _key_peaks(now).get(_label_key(job.get("label", "")), 0.0),
-        gpuq_overrun.planned_floor(job, _jobs(), now, _family),
+        gpuq_overrun.planned_floor(job, _jobs() + _archived(), now, _family),
     )

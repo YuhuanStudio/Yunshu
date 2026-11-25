@@ -20,6 +20,7 @@ class Paths:
     root: Path
     jobs: Path
     logs: Path
+    archive: Path  # finished jobs older than GPUQ_ARCHIVE_DAYS (jobs/archive/<id>.json, same records)
     tmps: Path  # per-job temp dirs (Core ML compiles, pytest, HF, MLX scratch), removed when the job ends
 
     def __init__(self) -> None:
@@ -31,6 +32,7 @@ class Paths:
         ).expanduser()
         self.jobs = self.root / "jobs"
         self.logs = self.root / "logs"
+        self.archive = self.jobs / "archive"
         self.tmps = self.root / "tmp"
 
 
@@ -47,6 +49,18 @@ class Clock:
 
 
 clock = Clock()
+
+
+def job_path(jid: str) -> Path:
+    """The record of a job by id: the live file, else the archived one (live path when neither exists)."""
+    live = paths.jobs / f"{jid}.json"
+    old = paths.archive / f"{jid}.json"
+    return old if not live.exists() and old.exists() else live
+
+
+def job_files(directory: Path) -> list[Path]:
+    """Every job record file of a jobs directory: live ones and the archive/ subdirectory's, sorted by name."""
+    return sorted([*directory.glob("*.json"), *(directory / "archive").glob("*.json")], key=lambda p: p.name)
 
 
 def _read(path: Path) -> dict:

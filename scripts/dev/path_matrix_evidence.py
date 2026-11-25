@@ -85,7 +85,7 @@ def store_runs(db: Path, cell_ids: list[str], models: set[str] | None = None) ->
 def job_ids(gpuq: Path) -> dict[str, str]:
     """label (and id) -> job id for every job that finished done with rc 0 (a cited job that failed proves nothing)."""
     out: dict[str, str] = {}
-    for f in (gpuq / "jobs").glob("*.json"):
+    for f in [*(gpuq / "jobs").glob("*.json"), *(gpuq / "jobs" / "archive").glob("*.json")]:
         try:
             j = json.loads(f.read_text())
         except (OSError, ValueError):

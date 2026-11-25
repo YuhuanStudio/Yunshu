@@ -124,7 +124,7 @@ def load_cells(runs, jobs):
     for _, run, event, contaminated in chosen.values():
         job_id = event.get("job", "")
         try:
-            job = json.loads((jobs / (job_id + ".json")).read_text())
+            job = json.loads(next(p for p in (jobs / (job_id + ".json"), jobs / "archive" / (job_id + ".json")) if p.exists() or p.parent.name == "archive").read_text())
             if job.get("state") != "done" or job.get("rc") != 0:
                 raise ValueError("job incomplete/failed or missing exit status")
             if (

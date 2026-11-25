@@ -89,7 +89,7 @@ def _cause(log_dir: Path, job: dict) -> str:
 
 def load_jobs(gpuq_dir: Path, day: str) -> list[dict]:
     out = []
-    for f in sorted((gpuq_dir / "jobs").glob(f"{day}-*.json")):
+    for f in sorted([*(gpuq_dir / "jobs").glob(f"{day}-*.json"), *(gpuq_dir / "jobs" / "archive").glob(f"{day}-*.json")]):
         try:
             d = json.loads(f.read_text())
         except (OSError, ValueError):

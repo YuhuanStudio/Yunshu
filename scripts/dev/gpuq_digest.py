@@ -35,6 +35,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
+from gpuq_state import job_files
+
 BAD_STATES = ("failed", "lost", "stalled", "timeout", "cancelled")
 FINAL = BAD_STATES + ("done",)
 OUT_FLAGS = ("--out", "--output")
@@ -151,7 +153,7 @@ def write_marker(root: Path, t: float) -> None:
 
 def load_jobs(root: Path) -> list:
     jobs = []
-    for f in sorted((root / "jobs").glob("*.json")):
+    for f in job_files(root / "jobs"):
         try:
             jobs.append(json.loads(f.read_text()))
         except (OSError, ValueError):

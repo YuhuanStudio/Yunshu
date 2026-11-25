@@ -23,6 +23,8 @@ import sys
 import time
 from pathlib import Path
 
+from gpuq_state import job_files
+
 BAD = ("failed", "lost", "stalled", "timeout", "cancelled")
 SHA = re.compile(r"(?:^|-)([0-9a-f]{7,12})(?:-|$)")
 
@@ -36,7 +38,7 @@ def parse_since(text: str, now: float) -> float:
 
 def load_jobs(directory: Path) -> list:
     jobs = []
-    for f in sorted(directory.glob("*.json")):
+    for f in job_files(directory):
         try:
             j = json.loads(f.read_text())
         except (OSError, ValueError):

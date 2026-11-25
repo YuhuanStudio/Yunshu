@@ -9,11 +9,11 @@ import time
 from pathlib import Path
 
 from gpuq_contention import contention_config, requires_quiet
-from gpuq_jobs import FINAL, SHORT_MIN, _jobs, _lane_short, _run_s
+from gpuq_jobs import FINAL, SHORT_MIN, _archived, _jobs, _lane_short, _run_s
 from gpuq_policy import SHORT_SHARE, interleave_budget
 from gpuq_process import _draining
 from gpuq_serving import load_serving_config
-from gpuq_state import POLL_S, _daemon_running, _read, clock, paths
+from gpuq_state import POLL_S, _daemon_running, _read, clock, job_path, paths
 
 _NOISE = ("gpuq:", "[transformers]", "Traceback", "  File ")
 
@@ -66,7 +66,7 @@ def _output_issues(job: dict) -> list[str]:
 def wait(ids: list[str], max_seconds: float | None = None) -> int:
     deadline = None if max_seconds is None else time.monotonic() + max_seconds
     while True:
-        jobs = [(jid, _read(paths.jobs / f"{jid}.json")) for jid in ids]
+        jobs = [(jid, _read(job_path(jid))) for jid in ids]
         pending = any(j and j.get("state") not in FINAL for _, j in jobs)
         if not pending or (deadline is not None and time.monotonic() >= deadline):
             break
@@ -118,7 +118,7 @@ def stats(hours: float = 24.0) -> None:
     and the minutes they burned. The number to drive down."""
     now = clock.now()
     lines: dict[str, list[float]] = {}
-    for j in _jobs():
+    for j in (_jobs() + _archived()):
         st, en = j.get("started"), j.get("ended")
         if not st or not en or now - en > hours * 3600:
             continue
@@ -134,7 +134,7 @@ def stats(hours: float = 24.0) -> None:
         row[3] += mins if bad else 0.0
     total = [sum(r[i] for r in lines.values()) for i in range(4)]
     inter = sum(
-        _run_s(j, now, now - hours * 3600) for j in _jobs() if j.get("interleaved")
+        _run_s(j, now, now - hours * 3600) for j in (_jobs() + _archived()) if j.get("interleaved")
     )
     print(f"short-lane interleaved: {inter / 60:.1f} min")
     print(
@@ -272,7 +272,7 @@ def status() -> None:
             "queue by line (pending+running, est = declared timeout): "
             + "; ".join(f"{k} {p + r} jobs ~{m:.0f} min" for k, p, r, m in depth)
         )
-    for w in timeout_warnings(rows):
+    for w in timeout_warnings(rows + _archived()):
         print(w)
     for j in active + recent[-15:]:
         t0 = j.get("started", j["submitted"])

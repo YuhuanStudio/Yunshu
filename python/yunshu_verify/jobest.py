@@ -161,7 +161,7 @@ def peak_history(results: Path, jobs_dir: Path, model: str, limit: int = 600, ti
     out: dict[str, list[float]] = {}
     for sig, rec in _finished_jobs(results, model, limit, timing, clean=False):
         try:
-            peak = float(json.loads((jobs_dir / f"{rec.get('job')}.json").read_text()).get("peak_gb") or 0.0)
+            peak = float(json.loads(next(p for p in (jobs_dir / f"{rec.get('job')}.json", jobs_dir / "archive" / f"{rec.get('job')}.json") if p.exists() or p.parent.name == "archive").read_text()).get("peak_gb") or 0.0)
         except (OSError, ValueError, TypeError):
             continue
         if peak > 0:

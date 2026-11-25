@@ -1463,10 +1463,12 @@ JOB_OF_ID: dict[
 def job_record(jid: str, env: dict | None = None) -> dict:
     """gpuq's own record of a job ($GPUQ_DIR/jobs/<id>.json): state and rc. {} when unreadable."""
     root = Path((env or gpuq_env()).get("GPUQ_DIR", GPUQ_DIR_DEFAULT))
-    try:
-        return json.loads((root / "jobs" / f"{jid}.json").read_text())
-    except (OSError, ValueError):
-        return {}
+    for d in (root / "jobs", root / "jobs" / "archive"):  # finished jobs older than GPUQ_ARCHIVE_DAYS are archived
+        try:
+            return json.loads((d / f"{jid}.json").read_text())
+        except (OSError, ValueError):
+            continue
+    return {}
 
 
 def job_summary(

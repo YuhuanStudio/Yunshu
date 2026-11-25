@@ -14,6 +14,7 @@ from pathlib import Path
 
 from gpuq_contention import DEFAULTS
 from gpuq_swap import memory_verdict
+from gpuq_state import job_files
 
 
 def review(job):
@@ -57,7 +58,7 @@ def main():
     args = parser.parse_args()
     rows = [
         review(json.loads(p.read_text()))
-        for p in sorted(args.jobs.glob("*.json"))
+        for p in job_files(args.jobs)
         if any(p.name.startswith(x) for x in args.prefix)
     ]
     args.output.write_text(

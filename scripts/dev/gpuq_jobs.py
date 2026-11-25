@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from gpuq_contention import job_lock
-from gpuq_state import _read, _write, paths
+from gpuq_state import _read, _write, clock, paths
 
 DEFAULT_MEM_GB = 24.0
 
@@ -58,18 +58,21 @@ def _job_protos() -> tuple[int, list]:
     if c["dir"] != str(paths.jobs) or c["key"] != key or now - c["t"] > JOBS_RESCAN_S:
         files = {} if c["dir"] != str(paths.jobs) else c["files"]
         fresh = {}
-        for p in paths.jobs.glob("*.json"):
-            try:
-                st = p.stat()
-            except OSError:
-                continue
-            sig = (st.st_mtime_ns, st.st_size)
-            old = files.get(p.name)
-            if old is not None and old[0] == sig:
-                fresh[p.name] = old
-            elif data := _read(p):
-                raw = None if data.get("state") in FINAL else json.dumps(data)
-                fresh[p.name] = (sig, data, raw)
+        with os.scandir(paths.jobs) as it:
+            for e in it:
+                if not e.name.endswith(".json") or not e.is_file():
+                    continue
+                try:
+                    st = e.stat()
+                except OSError:
+                    continue
+                sig = (st.st_mtime_ns, st.st_size)
+                old = files.get(e.name)
+                if old is not None and old[0] == sig:
+                    fresh[e.name] = old
+                elif data := _read(paths.jobs / e.name):
+                    raw = None if data.get("state") in FINAL else json.dumps(data)
+                    fresh[e.name] = (sig, data, raw)
         if c["dir"] != str(paths.jobs) or {k: v[0] for k, v in fresh.items()} != {
             k: v[0] for k, v in files.items()
         }:
@@ -104,6 +107,69 @@ def _jobs() -> list[dict]:
     for j in _SORTED["rows"]:
         out.append(dict(j) if j.get("state") in FINAL else json.loads(json.dumps(j)))
     return out
+
+
+ARCHIVE_DAYS = float(os.environ.get("GPUQ_ARCHIVE_DAYS", 7))  # finished jobs older than this move to jobs/archive/
+HISTORY_DAYS = float(os.environ.get("GPUQ_HISTORY_DAYS", 30))  # the archive is read back this far by history readers
+_ARCHIVE_EVERY_S = 3600.0
+_ARCHIVED: dict = {"dir": None, "key": None, "t": 0.0, "files": {}, "rows": []}
+
+
+def archive_old(now: float | None = None, days: float | None = None) -> int:
+    """Move finished jobs that ended more than ``days`` (GPUQ_ARCHIVE_DAYS, default 7) ago, with their lock files,
+    from jobs/ into jobs/archive/. The record is unchanged; the live scan, every poll and every list the daemon builds
+    shrink to the recent jobs. ``_archived`` (history readers), ``job_path`` and ``job_files`` still reach archived records. Returns the count."""
+    now = clock.now() if now is None else now
+    cutoff = now - (ARCHIVE_DAYS if days is None else days) * 86400
+    _job_protos()
+    moved = 0
+    for name, (_sig, data, _raw) in list(_JOBS_CACHE["files"].items()):
+        if data.get("state") not in FINAL:
+            continue
+        ended = data.get("ended") or data.get("started") or data.get("submitted") or now
+        if ended >= cutoff:
+            continue
+        paths.archive.mkdir(parents=True, exist_ok=True)
+        try:
+            os.replace(paths.jobs / name, paths.archive / name)
+        except OSError:
+            continue
+        (paths.jobs / (name + ".lock")).unlink(missing_ok=True)
+        moved += 1
+    if moved:
+        _JOBS_CACHE["t"] = 0.0  # rescan: the directory changed under the cache
+    return moved
+
+
+def _archived(now: float | None = None) -> list[dict]:
+    """Archived jobs that ended within HISTORY_DAYS (read-only dicts, parsed once; the archive is immutable)."""
+    now = clock.now() if now is None else now
+    try:
+        key = paths.archive.stat().st_mtime_ns
+    except OSError:
+        return []
+    c = _ARCHIVED
+    if c["dir"] != str(paths.archive) or c["key"] != key or time.monotonic() - c["t"] > _ARCHIVE_EVERY_S:
+        old = {} if c["dir"] != str(paths.archive) else c["files"]
+        floor = now - HISTORY_DAYS * 86400
+        fresh = {}
+        with os.scandir(paths.archive) as it:
+            for e in it:
+                if not e.name.endswith(".json"):
+                    continue
+                if e.name in old:
+                    fresh[e.name] = old[e.name]
+                    continue
+                try:
+                    if e.stat().st_mtime < floor:  # a record is last written when the job ends
+                        continue
+                except OSError:
+                    continue
+                if data := _read(paths.archive / e.name):
+                    fresh[e.name] = data
+        rows = [d for d in fresh.values() if (d.get("ended") or d.get("started") or now) >= floor]
+        c.update(dir=str(paths.archive), key=key, t=time.monotonic(), files=fresh, rows=rows)
+    return c["rows"]
 
 
 def _owner(job: dict) -> str:

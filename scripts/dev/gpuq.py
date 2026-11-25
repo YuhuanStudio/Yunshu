@@ -81,7 +81,9 @@ from gpuq_jobs import (  # noqa: E402
     DEFAULT_MEM_GB,
     SHORT_MIN,
     _cap_priority,
+    _archived,
     _jobs,
+    archive_old,
     _lane_short,
     _long,
     _patch_job,
@@ -116,6 +118,7 @@ from gpuq_state import (  # noqa: E402
     _read,
     _write,
     clock,
+    job_path,
     paths,
 )
 from gpuq_views import result_summary, stats, status, wait  # noqa: E402
@@ -285,7 +288,7 @@ def submit(
             )
             mem_gb = planned
         timeout_s, timeout_note = gpuq_preflight.learned_timeout(
-            label, timeout_min * 60, _jobs()
+            label, timeout_min * 60, _jobs() + _archived()
         )
         if short and timeout_s > SHORT_MIN * 60:
             timeout_s, timeout_note = SHORT_MIN * 60, "capped at the short-lane limit"
@@ -1064,6 +1067,7 @@ def daemon() -> None:
         _jobs()
     )  # a stale file from a dead daemon goes before anything runs
     idle_since = clock.now()
+    archived_at = -1e18
     gate = ServingGate()
     gate.cpu = QuietGate()
     workers: dict[str, threading.Thread] = {}
@@ -1085,6 +1089,10 @@ def daemon() -> None:
         if errors:
             raise errors[0]
         gate.configure(load_serving_config())
+        if time.monotonic() - archived_at > 3600:  # old finished records leave the live scan (GPUQ_ARCHIVE_DAYS)
+            archived_at = time.monotonic()
+            if n := archive_old():
+                _dlog("archived finished jobs", n=n)
         sync_console_pause(_jobs())
         if not adopted:
             by_lane: dict[str, list[dict]] = {}
@@ -1271,6 +1279,9 @@ def main() -> int:
     wp.add_argument("ids", nargs="+")
     sub.add_parser("status")
     sub.add_parser("restart")
+    sub.add_parser("archive", help="move finished jobs older than --days into jobs/archive/").add_argument(
+        "--days", type=float, default=None, help="default GPUQ_ARCHIVE_DAYS (7)"
+    )
     sub.add_parser("stats").add_argument("--hours", type=float, default=24.0)
     sub.add_parser("log").add_argument("id")
     sub.add_parser("cancel").add_argument("id")
@@ -1339,14 +1350,16 @@ def main() -> int:
             sys.stdout.write(path.read_text())
         else:
             # A pending job has no log yet; say so instead of raising FileNotFoundError.
-            state = _read(paths.jobs / f"{a.id}.json").get("state", "unknown")
+            state = _read(job_path(a.id)).get("state", "unknown")
             print(f"no log yet (job {state})")
     elif a.op == "stats":
         stats(a.hours)
+    elif a.op == "archive":
+        print(f"archived {archive_old(days=a.days)} finished jobs into {paths.archive}")
     elif a.op == "restart":
         sys.exit(restart())
     elif a.op == "cancel":
-        path = paths.jobs / f"{a.id}.json"
+        path = job_path(a.id)
         _patch_job(path, cancel=True)
     elif a.op == "reprioritize":
         # only queued work moves; a job that already started keeps the priority it ran with

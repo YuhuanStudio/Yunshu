@@ -249,7 +249,7 @@ class CpuSampler:
                     # its total CPU time. It can use several cores in that interval.
                     pct = seconds * 100 / dt
                 pcts[p] = pct
-                if p not in self.owned and nice < 10:
+                if p not in self.owned and p != os.getpid() and nice < 10:
                     consumers.append(dict(pid=p, name=name, cpu_pct=round(pct, 2)))
             row["foreign_cpu_pct"] = round(sum(p["cpu_pct"] for p in consumers), 2)
             row["top_cpu"] = sorted(consumers, key=lambda p: -p["cpu_pct"])[:8]
