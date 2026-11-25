@@ -72,3 +72,35 @@ def test_denoise_hooks_and_transformer_kwargs():
     )
     assert seen == [(0, 7.0)]
     assert tr.calls[0]["controlnet"] == "cn"
+
+
+def test_step_advances_one_row_and_denoise_is_the_loop_over_it():
+    tr = _Scripted()
+    eng = _engine(tr)
+    sig = mx.array([1.0, 0.5, 0.25, 0.0])
+    row = eng._init_row(mx.zeros((2,)), sig, None, 3, start_step=1)
+    assert not row.done and row.step == 1
+    eng._step(row)
+    assert row.step == 2 and float(row.latents[0]) == pytest.approx(-0.25)
+    eng._step(row)
+    assert row.done and len(tr.calls) == 2
+    # the thin loop reaches the same latents
+    tr2 = _Scripted()
+    out = _engine(tr2)._denoise(mx.zeros((2,)), sig, None, 3, start_step=1)
+    assert float(out[0]) == pytest.approx(float(row.latents[0]))
+
+
+def test_finish_decodes_composites_and_encodes():
+    eng = _engine(_Scripted())
+    seen = {}
+
+    class _Vae:
+        def decode(self, lat):
+            seen["decoded"] = True
+            return lat
+
+    eng._vae = _Vae()
+    eng._to_png = lambda image: bytes([int(image[0])])
+    assert eng._finish(mx.array([3.0]), 64, 64) == b"\x03"
+    assert eng._finish(mx.array([3.0]), 64, 64, composite=lambda im: im + 1) == b"\x04"
+    assert seen["decoded"]

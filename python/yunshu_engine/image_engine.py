@@ -31,6 +31,7 @@ import logging
 import secrets
 import threading
 import time
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -138,6 +139,27 @@ def put_terminal(q, item) -> None:
                 q.get_nowait()
             except queue.Empty:
                 pass
+
+
+@dataclass
+class DenoiseRow:
+    """One image in flight: the latents, the schedule and the hooks that carry it from its start step to the
+    last. ``ImageGenEngine._init_row`` builds it, ``_step`` advances it by one Euler step, ``_finish`` turns
+    its latents into pixels; ``_denoise`` is the loop over ``_step``."""
+
+    latents: Any
+    sigmas: Any
+    cap_feats: Any
+    num_steps: int
+    step: int = 0
+    cancel_flag: Any = None
+    after_step: Any = None
+    on_step: Any = None
+    transformer_kwargs: dict = field(default_factory=dict)
+
+    @property
+    def done(self) -> bool:
+        return self.step >= self.num_steps
 
 
 class ImageGenEngine(ModalityEngine):
@@ -688,10 +710,7 @@ class ImageGenEngine(ModalityEngine):
         _clean_prompt, _lora_tags = _parse_lora_tags(prompt)
 
         def _decode(lat):
-            # Same auto-tiling as the non-streaming pipeline for large images.
-            if width * height > 1024 * 1024:
-                return self._vae.decode_tiled(lat, tile_size_px=512, overlap_px=64)
-            return self._vae.decode(lat)
+            return self._decode_latents(lat, width, height)
 
         def _put_terminal(item):
             put_terminal(_thread_queue, item)
@@ -903,7 +922,7 @@ class ImageGenEngine(ModalityEngine):
         mx.eval(cap_feats)
         return cap_feats
 
-    def _denoise(
+    def _init_row(
         self,
         latents,
         sigmas,
@@ -915,35 +934,73 @@ class ImageGenEngine(ModalityEngine):
         after_step=None,
         on_step=None,
         **transformer_kwargs,
-    ):
-        """The one flow-matching Euler step loop shared by text-to-image, img2img, inpaint,
-        ControlNet and the preview stream (they differ only in the start latents, the
-        start step and these hooks). `cancel_flag` is checked before every step and raises
-        CancelledError (executor work cannot be killed by task.cancel; this flag is the
-        only way to stop it). `after_step(denoised, t)` may rewrite the advanced latents
-        (inpaint's RePaint composite). `on_step(latents, t)` runs after the step is
+    ) -> DenoiseRow:
+        """The row of one image at its start step. The start latents are the caller's (pure noise, a
+        noised source, a noised source with a mask): they are all the pipelines differ in. `cancel_flag` is
+        checked before every step and raises CancelledError (executor work cannot be killed by
+        task.cancel; this flag is the only way to stop it). `after_step(denoised, t)` may rewrite the
+        advanced latents (inpaint's RePaint composite). `on_step(latents, t)` runs after the step is
         evaluated (stream previews). Extra kwargs go to the transformer (controlnet)."""
-        for t in range(start_step, num_steps):
-            if cancel_flag is not None and cancel_flag.is_set():
-                raise asyncio.CancelledError("image generation cancelled")
-            sigma_t = sigmas[t].reshape((1,))
-            timestep = mx.ones_like(sigma_t) - sigma_t
-            noise_pred = self._transformer(
-                x=latents,
-                timestep=timestep,
-                sigmas=sigmas,
-                cap_feats=cap_feats,
-                **transformer_kwargs,
-            )
-            # Euler step: x_{t+1} = x_t + (sigma_{t+1} - sigma_t) * noise
-            dt = sigmas[t + 1] - sigmas[t]
-            latents = latents + noise_pred * dt
-            if after_step is not None:
-                latents = after_step(latents, t)
-            mx.eval(latents)
-            if on_step is not None:
-                on_step(latents, t)
-        return latents
+        return DenoiseRow(
+            latents,
+            sigmas,
+            cap_feats,
+            num_steps,
+            start_step,
+            cancel_flag,
+            after_step,
+            on_step,
+            transformer_kwargs,
+        )
+
+    def _step(self, row: DenoiseRow) -> None:
+        """One flow-matching Euler step of one row (text-to-image, img2img, inpaint, ControlNet and the
+        preview stream all run it)."""
+        if row.cancel_flag is not None and row.cancel_flag.is_set():
+            raise asyncio.CancelledError("image generation cancelled")
+        t = row.step
+        sigmas = row.sigmas
+        sigma_t = sigmas[t].reshape((1,))
+        timestep = mx.ones_like(sigma_t) - sigma_t
+        noise_pred = self._transformer(
+            x=row.latents,
+            timestep=timestep,
+            sigmas=sigmas,
+            cap_feats=row.cap_feats,
+            **row.transformer_kwargs,
+        )
+        # Euler step: x_{t+1} = x_t + (sigma_{t+1} - sigma_t) * noise
+        dt = sigmas[t + 1] - sigmas[t]
+        latents = row.latents + noise_pred * dt
+        if row.after_step is not None:
+            latents = row.after_step(latents, t)
+        mx.eval(latents)
+        row.latents = latents
+        row.step = t + 1
+        if row.on_step is not None:
+            row.on_step(latents, t)
+
+    def _decode_latents(self, latents, width: int, height: int):
+        """VAE decode, tiled for large images to reduce peak memory (not evaluated)."""
+        if width * height > 1024 * 1024:
+            return self._vae.decode_tiled(latents, tile_size_px=512, overlap_px=64)
+        return self._vae.decode(latents)
+
+    def _finish(self, latents, width: int, height: int, composite=None) -> bytes:
+        """Latents as PNG bytes; `composite(image)` edits the decoded pixels first (inpaint's
+        paste-back of the kept region)."""
+        image = self._decode_latents(latents, width, height)
+        if composite is not None:
+            image = composite(image)
+        mx.eval(image)
+        return self._to_png(image)
+
+    def _denoise(self, latents, sigmas, cap_feats, num_steps: int, **kw):
+        """Run a row from its start step to the last and return the latents: the loop over `_step`."""
+        row = self._init_row(latents, sigmas, cap_feats, num_steps, **kw)
+        while not row.done:
+            self._step(row)
+        return row.latents
 
     def _run_pipeline(
         self,
@@ -984,15 +1041,8 @@ class ImageGenEngine(ModalityEngine):
             control_scale=control_scale,
         )
 
-        # 6. VAE decode (auto-tile for large images to reduce peak memory)
-        if width * height > 1024 * 1024:
-            image = self._vae.decode_tiled(latents, tile_size_px=512, overlap_px=64)
-        else:
-            image = self._vae.decode(latents)
-        mx.eval(image)
-
-        # 7. Convert to PNG
-        return self._to_png(image)
+        # 6+7. VAE decode (auto-tile for large images to reduce peak memory) and PNG
+        return self._finish(latents, width, height)
 
     def _load_image_to_tensor(
         self, image_data: bytes, target_wh: tuple[int, int] | None = None
@@ -1128,14 +1178,8 @@ class ImageGenEngine(ModalityEngine):
             start_step=start_step,
             cancel_flag=cancel_flag,
         )
-        # 7. VAE decode (auto-tile for large images)
-        if width * height > 1024 * 1024:
-            image = self._vae.decode_tiled(latents, tile_size_px=512, overlap_px=64)
-        else:
-            image = self._vae.decode(latents)
-        mx.eval(image)
-
-        return self._to_png(image)
+        # 7. VAE decode (auto-tile for large images) and PNG
+        return self._finish(latents, width, height)
 
     def _run_inpaint_pipeline(
         self,
@@ -1286,12 +1330,8 @@ class ImageGenEngine(ModalityEngine):
             cancel_flag=cancel_flag,
             after_step=_repaint,
         )
-        # 8. VAE decode (auto-tile for large images)
-        if width * height > 1024 * 1024:
-            image = self._vae.decode_tiled(latents, tile_size_px=512, overlap_px=64)
-        else:
-            image = self._vae.decode(latents)
 
+        # 8. VAE decode (auto-tile for large images), paste-back, PNG
         # Pixel-space paste-back of the SOURCE in the KEPT (unmasked) region. The
         # kept latents end at the clean VAE encoding (final sigma_next=0 from the trailing
         # schedule 0), so decode(latents) returns decode(encode(source)) there — a LOSSY VAE
@@ -1300,11 +1340,12 @@ class ImageGenEngine(ModalityEngine):
         # _load_mask docstrings). Composite the decoded result with the source in PIXEL space
         # (both in VAE [-1,1], shape (1,3,H,W); mask 1=inpaint/0=keep) so only the masked
         # region uses the freshly generated pixels and the kept region stays faithful.
-        if _mask_px is not None:
-            image = self._composite_inpaint(image, image_tensor, _mask_px)
-        mx.eval(image)
+        def _paste_back(image):
+            if _mask_px is None:
+                return image
+            return self._composite_inpaint(image, image_tensor, _mask_px)
 
-        return self._to_png(image)
+        return self._finish(latents, width, height, composite=_paste_back)
 
     @staticmethod
     def _composite_inpaint(
