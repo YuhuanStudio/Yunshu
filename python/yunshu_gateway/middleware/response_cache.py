@@ -82,7 +82,9 @@ class ResponseCacheMiddleware:
             # A body that references stored state (uploaded files, earlier responses,
             # conversations) can change meaning without the body changing (file expiry
             # or deletion, store edits), and a HIT would skip the route's validation.
-            if any(m in body for m in _STATEFUL_MARKERS):
+            # Scan the decoded form too: a JSON escape (u005f for "_") hides a key from a raw byte scan.
+            _decoded = json.dumps(body_json, ensure_ascii=False).encode("utf-8")
+            if any(m in body or m in _decoded for m in _STATEFUL_MARKERS):
                 await self.app(scope, receive, send)
                 return
             # The engine generation (which loaded model instance serves the request) is

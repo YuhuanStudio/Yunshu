@@ -25,8 +25,9 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from yunshu_engine.version import yunshu_version
 
+from ..streaming import fold_unless_disconnected
 from ..wire.errors import public_failure
-from ..wire.fold import canonical, fold, parse_arguments
+from ..wire.fold import canonical, parse_arguments
 from .chat import ChatCompletionRequest, chat_round
 
 if TYPE_CHECKING:
@@ -327,7 +328,9 @@ async def _run_chat(request: Request, body: dict, *, generate: bool):
     if not stream:
         events = canonical(rnd.events, rnd.encoder)
         try:
-            done = await fold(events)
+            done = await fold_unless_disconnected(request, events)
+            if done is None:
+                return Response(status_code=499)
         except Exception as exc:
             raise public_failure(exc) from exc
         finally:

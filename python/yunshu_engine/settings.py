@@ -326,6 +326,7 @@ _add("YUNSHU_MCP_CONNECTOR", "bool", True, "Serve the MCP connector: Anthropic m
 _add("YUNSHU_MCP_CONNECTOR_ALLOW_PRIVATE", "bool", False, "Let the MCP connector reach private, loopback and link-local MCP servers named in a request (Anthropic mcp_servers / Responses {type: mcp}). Off (default): only public addresses, so an inference caller cannot probe the LAN or this Mac. MCP servers you configure yourself (YUNSHU_MCP_SERVERS / YUNSHU_MCP_CONFIG) are unaffected.", "server-tools")
 _add("YUNSHU_MCP_CONNECTOR_TIMEOUT", "float", 30.0, "Seconds an MCP connector call (initialize, tools/list, tools/call) may take, DNS included.", "server-tools", minimum=1.0)
 _add("YUNSHU_MCP_CONNECTOR_MAX_BYTES", "int", 8 * 1024 * 1024, "Largest single reply (JSON body, or one SSE event) an MCP connector server may send, after decompression.", "server-tools", minimum=1024)
+_add("YUNSHU_SERVER_TOOL_DEADLINE", "float", 300.0, "Wall-clock seconds one server-side tool call (web search / fetch, MCP connector, code execution, shell) may take in total, whatever its own timeouts do. Past it the call ends with a typed error (`unavailable`, or `execution_time_exceeded` for code tools) that the model reads, and the request carries on.", "server-tools", minimum=1.0)
 _add("YUNSHU_SERVER_TOOL_MAX_ITERATIONS", "int", 8, "Most generate, run-tool, continue rounds one request may take.", "server-tools", minimum=1)
 _add("YUNSHU_MODEL_ALIASES", "json", None, "Multi-model mode: map the model names agents ask for (claude-sonnet-4-5, opus, gpt-5) onto a served model, as a JSON object {pattern: served model id}; patterns are exact names, prefix* or * (first match wins; a real model name always wins). Single-model mode answers to every name already.", "server-tools")
 
@@ -466,6 +467,7 @@ _LIVE = frozenset(
         "YUNSHU_MCP_CONNECTOR_ALLOW_PRIVATE",
         "YUNSHU_MCP_CONNECTOR_TIMEOUT",
         "YUNSHU_MCP_CONNECTOR_MAX_BYTES",
+        "YUNSHU_SERVER_TOOL_DEADLINE",
         "YUNSHU_SERVER_TOOL_MAX_ITERATIONS",
         "YUNSHU_MODEL_ALIASES",
         "YUNSHU_LOG_MAX_MB",

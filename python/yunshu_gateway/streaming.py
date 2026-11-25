@@ -586,3 +586,17 @@ def format_openai_usage_chunk(
 
 
 # ── Anthropic SSE Formatter ──
+
+
+async def fold_unless_disconnected(http_request, events):
+    """``fold(events)`` for a non-stream response, abandoned when the client hangs up.
+
+    Returns ``None`` after a disconnect (the caller closes the events, which stops the engine
+    through the round's cancel); the Ollama and Gemini non-stream routes fold a stream the
+    route itself never reads from, so nothing else would notice the client is gone.
+    """
+    from .wire.fold import fold
+
+    return await run_with_disconnect_guard(
+        http_request, fold(events), poll_interval=0.2
+    )

@@ -85,54 +85,60 @@ def is_inference_path(path: str) -> bool:
     return path in INFERENCE_PATHS
 
 
-def _bad_content_length(path: str, content_length: str) -> JSONResponse:
-    # Fail closed: a malformed / negative Content-Length cannot be bounded.
-    msg = f"Invalid Content-Length header: {content_length!r}"
+def _native_error(path: str, status: int, msg: str, code: str) -> JSONResponse | None:
+    """The refusal in the dialect of a protocol with its own error shape (None: OpenAI shape)."""
     if path.startswith("/tavily/"):
-        return JSONResponse(status_code=400, content={"detail": {"error": msg}})
+        return JSONResponse(status_code=status, content={"detail": {"error": msg}})
     if path in ANTHROPIC_PATHS:
         return JSONResponse(
-            status_code=400,
+            status_code=status,
             content={
                 "type": "error",
                 "error": {"type": "invalid_request_error", "message": msg},
             },
         )
+    if path.startswith("/v1beta/"):
+        return JSONResponse(
+            status_code=status,
+            content={
+                "error": {"code": status, "message": msg, "status": "INVALID_ARGUMENT"}
+            },
+        )
+    if path.startswith("/api/"):
+        return JSONResponse(status_code=status, content={"error": msg})
+    return None
+
+
+def _refusal(path: str, status: int, msg: str, code: str) -> JSONResponse:
+    native = _native_error(path, status, msg, code)
+    if native is not None:
+        return native
     return JSONResponse(
-        status_code=400,
+        status_code=status,
         content={
-            "error": {
-                "message": msg,
-                "type": "invalid_request_error",
-                "code": "invalid_content_length",
-            }
+            "error": {"message": msg, "type": "invalid_request_error", "code": code}
         },
+    )
+
+
+def _bad_content_length(path: str, content_length: str) -> JSONResponse:
+    # Fail closed: a malformed / negative Content-Length cannot be bounded.
+    return _refusal(
+        path,
+        400,
+        f"Invalid Content-Length header: {content_length!r}",
+        "invalid_content_length",
     )
 
 
 def _too_large(path: str, size: int | str, max_size: int) -> JSONResponse:
     if path.startswith("/tavily/"):
-        return JSONResponse(
-            status_code=413, content={"detail": {"error": "Request body too large"}}
-        )
-    msg = f"Request body too large: {size} bytes (max {max_size})"
-    if path in ANTHROPIC_PATHS:
-        return JSONResponse(
-            status_code=413,
-            content={
-                "type": "error",
-                "error": {"type": "invalid_request_error", "message": msg},
-            },
-        )
-    return JSONResponse(
-        status_code=413,
-        content={
-            "error": {
-                "message": msg,
-                "type": "invalid_request_error",
-                "code": "request_too_large",
-            }
-        },
+        return _refusal(path, 413, "Request body too large", "request_too_large")
+    return _refusal(
+        path,
+        413,
+        f"Request body too large: {size} bytes (max {max_size})",
+        "request_too_large",
     )
 
 

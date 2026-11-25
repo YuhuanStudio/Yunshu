@@ -225,6 +225,10 @@ patch release collects them.
 - `/metrics` stores each cumulative series once (all 71 metric families and their names are unchanged); the three per-route request recorders are one.
 ### Fixed
 
+- Two concurrent requests that carry the same `X-Request-Id` (a retry while the first still runs) each keep their own live record: the second no longer replaces the first in the request list, so the active count, queue depth and admission see both.
+- A server-side tool call (web search / fetch, MCP connector, code, shell) is bounded by `YUNSHU_SERVER_TOOL_DEADLINE` (300 s): a call that never answers ends with a typed `unavailable` / `execution_time_exceeded` error the model reads instead of hanging the request.
+- An oversized or bad-Content-Length request to a Gemini (`/v1beta`) or Ollama (`/api`) route is refused 413 / 400 in that protocol's own error shape (it was the OpenAI shape).
+- A non-stream Ollama `/api/chat` / `/api/generate` or Gemini `generateContent` request whose client hangs up now stops the generation (it ran to `max_tokens`, holding the serial executor); the response cache also no longer serves a hit for a body whose file reference key is written with a JSON escape.
 - GLM-OCR and other mRoPE vision models on the generic layer no longer fail on an image prompt longer than the prefill chunk (a 2048 px page, 5334 prompt tokens: "shape mismatch (3,5334) into (3,2048)"): the position index of the whole prompt is built once and sliced per chunk.
 - `/v1/messages` stop sequences come from the engine (which already trims the string and counts exactly): with several `stop_sequences` the response `stop_sequence` names the one that fired (it was `null`), and streamed `output_tokens` is the engine's exact count, as on the OpenAI routes; the gateway-side stop scan is deleted.
 - A `response_format` JSON schema (and regex / choice / grammar) on Gemma 3 no longer answers HTTP 500 "Invalid buffer size": its tokenizer has one id more than the model head (262145 against 262144 logits) and the constraint mask is now built at the tokenizer width and cut to the head.

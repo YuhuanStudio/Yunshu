@@ -158,3 +158,21 @@ def test_chat_and_completions_never_share_an_entry():
         assert len(calls) == 2
 
     asyncio.run(run())
+
+
+def test_escaped_file_reference_key_still_bypasses_cache():
+    """A key spelled with a JSON escape (file\\u005fid) is the same key; a raw byte scan would miss it."""
+    calls: list = []
+    cache = FakeCache()
+    app = _App(cache)
+    mw = ResponseCacheMiddleware(_downstream(calls))
+    body = b'{"model": "m", "messages": [], "temperature": 0, "x": {"file\\u005fid": "file-abc"}}'
+
+    async def run():
+        await _call(mw, app, body)
+        await asyncio.sleep(0)
+        await _call(mw, app, body)
+
+    asyncio.run(run())
+    assert len(calls) == 2
+    assert cache.store == {}

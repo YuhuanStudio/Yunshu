@@ -234,7 +234,8 @@ class _Registry:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._seq = 0
-        self._active: dict[str, RequestInfo] = {}
+        # keyed by the record itself: a client may repeat an X-Request-Id while the first attempt still runs
+        self._active: dict[int, RequestInfo] = {}
         self._recent: collections.deque[dict] = collections.deque(maxlen=512)
         self._dropped = 0  # finished rows pushed out of the full ring (oldest first)
         self._listeners: list[Callable[[], None]] = []
@@ -253,23 +254,23 @@ class _Registry:
 
     def add(self, info: RequestInfo) -> None:
         with self._lock:
-            self._active[info.request_id] = info
+            self._active[id(info)] = info
         self._notify()
 
     def remove(self, info: RequestInfo) -> None:
         with self._lock:
-            if self._active.get(info.request_id) is info:
-                del self._active[info.request_id]
+            self._active.pop(id(info), None)
         self._notify()
 
     def get(self, request_id: str) -> RequestInfo | None:
         with self._lock:
-            info = self._active.get(request_id)
-            if info is not None:
-                return info
-            for i in self._active.values():
-                if i.engine_request_id == request_id:
-                    return i
+            live = list(self._active.values())
+        for i in reversed(live):  # a repeated id names the newest request
+            if i.request_id == request_id:
+                return i
+        for i in reversed(live):
+            if i.engine_request_id == request_id:
+                return i
         return None
 
     def active(self) -> list[RequestInfo]:

@@ -528,3 +528,28 @@ async def test_fetch_validators_are_sent_to_the_first_url_only(monkeypatch):
     )
     assert r.text == "hello"
     assert seen == {"/a": '"v1"', "/b": None}
+
+
+@pytest.mark.parametrize("kind", ["mcp", "web_search"])
+async def test_a_tool_call_past_its_deadline_ends_with_a_typed_error(monkeypatch, kind):
+    """A tool that never answers must end as an error outcome the model reads, not hang the request."""
+    import asyncio
+
+    monkeypatch.setenv("YUNSHU_SERVER_TOOL_DEADLINE", "1")
+
+    class Hung:
+        async def call_tool(self, *a, **k):
+            await asyncio.sleep(3600)
+
+    async def never(*a, **k):
+        await asyncio.sleep(3600)
+
+    d = ServerToolDef(
+        fname="t", kind=kind, description="", schema={}, server_name="s", tool_name="x"
+    )
+    rt = ServerToolRuntime([d])
+    rt._mcp["s"] = Hung()
+    monkeypatch.setattr(rt, "_search", never)
+    out = await asyncio.wait_for(rt.execute("t", {"query": "q"}), timeout=10)
+    assert out.is_error and out.error_code == "unavailable"
+    assert "deadline" in out.text

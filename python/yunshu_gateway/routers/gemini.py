@@ -14,11 +14,12 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 
+from ..streaming import fold_unless_disconnected
 from ..wire.encoders import gemini as enc
 from ..wire.errors import ErrorInfo, classify, google_error
-from ..wire.fold import canonical, fold
+from ..wire.fold import canonical
 from ..wire.parsers.gemini import GeminiRequestError, to_chat_body
 from .chat import ChatCompletionRequest, chat_round
 
@@ -82,7 +83,9 @@ async def post_model_action(target: str, request: Request):
         events = canonical(rnd.events, rnd.encoder)
         if not stream:
             try:
-                done = await fold(events)
+                done = await fold_unless_disconnected(request, events)
+                if done is None:
+                    return Response(status_code=499)
             finally:
                 await events.aclose()
                 await rnd.aclose()

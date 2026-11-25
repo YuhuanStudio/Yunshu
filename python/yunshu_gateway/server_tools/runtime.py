@@ -585,19 +585,30 @@ class ServerToolRuntime:
             _log_failure(fname, args, out)
             return out
         self.uses[fname] = used + 1
+        deadline = float(settings.get("YUNSHU_SERVER_TOOL_DEADLINE"))
         try:
-            if d.kind == "web_search":
-                out = await self._search(d, args)
-            elif d.kind == "web_fetch":
-                out = await self._fetch(d, args)
-            elif d.kind == "code_execution":
-                out = await self._code(d, args)
-            elif d.kind == "code_interpreter":
-                out = await self._code_interpreter(d, args)
-            elif d.kind == "shell":
-                out = await self._shell(d, args)
-            else:
-                out = await self._mcp_call(d, args)
+            # One wall-clock backstop over everything the call does, beyond each tool's own timeouts.
+            async with asyncio.timeout(deadline):
+                if d.kind == "web_search":
+                    out = await self._search(d, args)
+                elif d.kind == "web_fetch":
+                    out = await self._fetch(d, args)
+                elif d.kind == "code_execution":
+                    out = await self._code(d, args)
+                elif d.kind == "code_interpreter":
+                    out = await self._code_interpreter(d, args)
+                elif d.kind == "shell":
+                    out = await self._shell(d, args)
+                else:
+                    out = await self._mcp_call(d, args)
+        except TimeoutError:
+            msg = f"the tool call exceeded its {deadline:g} s deadline"
+            code = (
+                "execution_time_exceeded"
+                if d.kind in ("code_execution", "code_interpreter", "shell")
+                else "unavailable"
+            )
+            out = ToolOutcome(d.kind, f"Error: {msg}", True, code, msg)
         except Exception as e:  # noqa: BLE001 - a tool must never break the generation loop
             out = ToolOutcome(
                 d.kind, f"Error: {type(e).__name__}: {e}", True, "unavailable", str(e)
