@@ -109,6 +109,10 @@ def test_count_diff_and_speed_gate():
     assert not td.needs_speed_pairs(True, False, "same")[0]
 
 
+def _text(path):
+    return path.read_text()
+
+
 def test_mutants_edit_only_a_copy_and_fail_loudly_when_the_anchor_moves(tmp_path):
     from yunshu_verify.refequiv import mutants as mu
 
@@ -125,9 +129,7 @@ def test_mutants_edit_only_a_copy_and_fail_loudly_when_the_anchor_moves(tmp_path
     f.parent.mkdir(parents=True)
     f.write_text(src)
     out = mu.make_mutant(tree, tmp_path / "m", "noop_kernel")
-    assert (
-        "x = x + 0" in (out / mu.REL).read_text() and "x = x + 0" not in f.read_text()
-    )
+    assert "x = x + 0" in _text(out / mu.REL) and "x = x + 0" not in _text(f)
 
 
 def test_one_shot_cache_refresh_does_not_decide_but_a_per_round_change_does():

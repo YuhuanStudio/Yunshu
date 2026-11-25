@@ -9,17 +9,7 @@ misrepresent the method (the project's documented anti-overclaim discipline).
 
 from __future__ import annotations
 
-import inspect
-
 from yunshu_gateway.routers import scoring
-
-
-def test_rerank_docstring_does_not_overclaim_cross_encoder():
-    src = inspect.getsource(scoring)
-    # the false "cross-encoder reranking" claim must be gone
-    assert "cross-encoder reranking" not in src.lower()
-    # and the honest method must be named
-    assert "BI-ENCODER" in src or "bi-encoder" in src.lower()
 
 
 def test_rerank_ranks_by_cosine_not_by_dot_product(monkeypatch):

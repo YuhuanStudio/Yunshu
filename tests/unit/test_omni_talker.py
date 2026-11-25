@@ -272,14 +272,9 @@ def test_a_cancelled_turn_stops_after_the_thinker_and_runs_no_talker(monkeypatch
 
 
 def test_the_engine_holds_no_stream_path_and_no_single_flight_lock():
-    import inspect
-
-    from yunshu_engine import omni_engine
-
-    src = inspect.getsource(omni_engine)
-    assert "generate_stream" not in src
-    assert "_busy" not in src and "_make_gen" not in src
-    assert not hasattr(OmniEngine(model=_FakeModel(), processor=None), "_busy")
+    engine = OmniEngine(model=_FakeModel(), processor=None)
+    for name in ("generate_stream", "_busy", "_make_gen"):
+        assert not hasattr(engine, name), name
 
 
 def test_a_cancel_between_talker_chunks_closes_the_generator(monkeypatch):

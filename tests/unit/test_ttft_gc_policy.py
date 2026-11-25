@@ -86,6 +86,12 @@ def test_index_gc_preserves_incremental_copy_proposals():
         candidate.extend([token])
 
 
+def _load_json(path):
+    import json
+
+    return json.loads(path.read_bytes())
+
+
 def test_probe_process_installs_requested_policy_without_loading_mlx(tmp_path):
     import json
     import os
@@ -115,5 +121,5 @@ def test_probe_process_installs_requested_policy_without_loading_mlx(tmp_path):
     )
     assert child.returncode == 0, child.stderr
     runtime = list(tmp_path.glob("runtime.*.json"))
-    assert runtime and json.loads(runtime[0].read_text())["copy_index_gc"] == "defer"
+    assert runtime and _load_json(runtime[0])["copy_index_gc"] == "defer"
     assert "policy engaged: defer" in child.stderr

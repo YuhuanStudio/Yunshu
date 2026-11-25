@@ -78,12 +78,17 @@ def test_every_site_name_is_a_path_matrix_feature_and_has_a_counter_call():
         )
 
 
-def test_the_status_route_reports_the_counters():
-    import asyncio
+def test_the_status_route_reports_the_counters(monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
 
-    from yunshu_gateway.routers.yunshu import status as ys
+    from tests.support.gateway_registry import registry
+    from yunshu_gateway.routers.yunshu import router
 
     engagement.count("one_token_greedy")
-    src = Path(ys.__file__).read_text()
-    assert '"optimizations": engagement.snapshot()' in src
-    assert asyncio.iscoroutinefunction(ys.status)
+    app = FastAPI()
+    app.state.registry = registry()
+    app.include_router(router, prefix="/v1")
+    monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
+    body = TestClient(app).get("/v1/yunshu/status").json()
+    assert body["optimizations"]["one_token_greedy"]["count"] == 1

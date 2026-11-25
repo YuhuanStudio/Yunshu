@@ -166,20 +166,31 @@ def test_gemma4_thinking_defaults_off_in_both_entry_points():
     assert eng._default_enable_thinking(None) is None
 
 
-def test_gateway_rejects_lora_for_vlm():
-    import inspect
+def test_gateway_rejects_lora_for_vlm(monkeypatch):
+    """An engine without an adapter bank (every vision model) answers 400 to a LoRA request, never a base-model answer."""
+    from fastapi.testclient import TestClient
 
-    from yunshu_gateway.routers import chat
+    from tests.support.engine_stub import loaded_engine
+    from tests.support.gateway_registry import set_engine
+    from yunshu_gateway.main import create_app
 
-    src = inspect.getsource(chat._prepare_vlm_chat)
-    assert "is not supported for multimodal" in src
-    assert "status_code=400" in src
-    import re
-
-    # a call site only: the def line of _apply_lora_adapter itself takes an `engine` parameter
-    assert not re.search(
-        r"(?<!def )_apply_lora_adapter\(engine", inspect.getsource(chat)
-    )
+    monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
+    engine = loaded_engine("vlm")
+    engine._lora_manager = None
+    set_engine(engine)
+    try:
+        r = TestClient(create_app(), raise_server_exceptions=False).post(
+            "/v1/chat/completions",
+            json={
+                "model": "vlm",
+                "messages": [{"role": "user", "content": "hi"}],
+                "lora_adapter": "a1",
+            },
+        )
+    finally:
+        set_engine(None)
+    assert r.status_code == 400, r.text
+    assert "not supported for multimodal" in r.text
 
 
 def test_restorable_sliding_window_family_gets_checkpoint_apc(monkeypatch):

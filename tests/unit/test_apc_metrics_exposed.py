@@ -124,9 +124,18 @@ def test_memory_admission_reaches_metrics(monkeypatch):
     assert "yunshu_memory_pressure_shed_bytes_total" in text
 
 
-def test_metrics_middleware_populates_memory_admission():
-    import inspect
-
-    from yunshu_gateway.middleware import metrics
-
-    assert "_populate_memory_admission_metrics" in inspect.getsource(metrics)
+def test_metrics_endpoint_serves_memory_admission(monkeypatch):
+    # MetricsMiddleware answers /metrics before the router, so it must populate the admission series itself
+    monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "1")
+    snap = {"holds": 3, "held_now": 2, "available_bytes": 9 * 2**30}
+    engine = SimpleNamespace(memory_admission_snapshot=lambda: snap)
+    monkeypatch.setattr(registry(), "engine", engine, raising=False)
+    monkeypatch.setattr(registry(), "model_manager", None, raising=False)
+    reset_prometheus_metrics()
+    app = FastAPI()
+    app.state.registry = registry()
+    app.add_middleware(MetricsMiddleware)
+    body = TestClient(app).get("/metrics").text
+    reset_prometheus_metrics()
+    assert 'yunshu_memory_admission_holds_total{model_id="default"} 3' in body
+    assert 'yunshu_memory_admission_held{model_id="default"} 2' in body

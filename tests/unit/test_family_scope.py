@@ -48,11 +48,15 @@ def test_scoped_executor_runs_jobs_in_the_family_scope():
 
 
 def test_the_engine_executor_is_scoped():
-    import inspect
+    from types import SimpleNamespace
 
-    from yunshu_engine import engine
+    from yunshu_engine.engine import Engine
 
-    assert "ScopedExecutor(" in inspect.getsource(engine.Engine.__init__)
+    eng = Engine("scope-test")
+    assert scope.current() is None
+    eng._hooks = SimpleNamespace(family="qwen4")
+    assert eng._executor.submit(scope.current).result() == "qwen4"
+
 
 
 def test_chunked_recurrence_is_per_family(monkeypatch):

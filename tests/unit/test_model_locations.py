@@ -120,6 +120,10 @@ def test_write_config_value_validates(tmp_path):
         settings.write_config_value("YUNSHU_NOT_A_SETTING", "1")
 
 
+def _config_text():
+    return settings.user_config_path().read_text()
+
+
 def test_cli_config_set_unset(tmp_path, monkeypatch):
     from typer.testing import CliRunner
 
@@ -130,7 +134,7 @@ def test_cli_config_set_unset(tmp_path, monkeypatch):
     runner = CliRunner()
     r = runner.invoke(app, ["config", "set", "models_dir", str(tmp_path / "x")])
     assert r.exit_code == 0, r.output
-    assert "YUNSHU_MODELS_DIR" in settings.user_config_path().read_text()
+    assert "YUNSHU_MODELS_DIR" in _config_text()
     assert settings.get("YUNSHU_MODELS_DIR") == str(tmp_path / "x")
 
     r = runner.invoke(app, ["config", "set", "kv_precision", "fp4"])

@@ -456,12 +456,6 @@ def test_surfaces_card_log_doctor(named):
     assert _effective_sampling(d)["thinking"]["top_k"]["value"] == 20
 
 
-def test_old_hardcoded_default_gone():
-    root = Path(__file__).resolve().parents[2] / "python/yunshu_gateway/routers"
-    for fn in ("chat.py", "anthropic.py"):
-        assert "default=0.7" not in (root / fn).read_text().split("temperature")[1][:80]
-
-
 def test_modes_check_script_finds_sampling():
     import importlib.util
 

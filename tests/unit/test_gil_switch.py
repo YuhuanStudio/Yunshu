@@ -36,9 +36,30 @@ def test_zero_after_nonzero_restores_the_original_interval():
         sys.setswitchinterval(old)
 
 
-def test_engine_load_applies_the_setting():
-    import inspect
+def test_engine_load_applies_the_setting(monkeypatch, tmp_path):
+    """The post-load step re-reads YUNSHU_GIL_SWITCH_MS: a load with the setting at 0.5 ms leaves that switch interval."""
+    from types import SimpleNamespace
 
+    from yunshu_engine.arch import plan_build
     from yunshu_engine.engine import Engine
 
-    assert "gil_switch.apply()" in inspect.getsource(Engine._finish_engine_load)
+    old = sys.getswitchinterval()
+    monkeypatch.setattr(gil_switch, "_original", None)
+    eng = Engine("gil-test", text_mode=True)
+    eng._model = object()
+    eng._config = {}
+    eng._model_path = str(tmp_path)
+    monkeypatch.setattr(eng, "_quantize_language_model", lambda: None)
+    monkeypatch.setattr(plan_build, "register_checkpoint_config", lambda *a: None)
+    monkeypatch.setattr(
+        eng, "_build_batch_runner", lambda path: SimpleNamespace(gc_guard=None)
+    )
+    try:
+        sys.setswitchinterval(0.005)
+        settings.set_override("YUNSHU_GIL_SWITCH_MS", "0.5")
+        eng._finish_engine_load(tmp_path)
+        assert abs(sys.getswitchinterval() - 0.0005) < 1e-9
+    finally:
+        settings.clear_overrides()
+        monkeypatch.setattr(gil_switch, "_original", None)
+        sys.setswitchinterval(old)

@@ -2,6 +2,11 @@ import importlib.util
 from pathlib import Path
 
 
+def _written(path):
+    """What the hook wrote to its output file."""
+    return path.read_text()
+
+
 def test_summarize():
     p = (
         Path(__file__).resolve().parents[2]
@@ -42,7 +47,7 @@ def test_runner_trace_logs_stats_timestamps(tmp_path, monkeypatch):
     s.prefill_total = 7
     s.t_submit = 1.5
     s.t_first = 2.5
-    lines = out.read_text().splitlines()
+    lines = _written(out).splitlines()
     assert len(lines) == 2 and "t_submit" in lines[0] and "t_first" in lines[1]
     assert "pt=7" in lines[0]
     import sys
@@ -80,7 +85,7 @@ def test_apc_trace_times_calls_and_profiles_slow_ones(tmp_path, monkeypatch):
 
     m.patch_apc(types.SimpleNamespace(_Coordinator=_Coordinator))
     assert _Coordinator().lookup() == [1]
-    text = out.read_text()
+    text = _written(out)
     assert "apc.lookup" in text and "apc.checkpoint_lengths" in text
     assert "|" in text  # the slow outer call carries a profile
     import sys
@@ -105,7 +110,7 @@ def test_timeline_wrapper_logs_label_duration_and_start(tmp_path, monkeypatch):
     m.wrap_tl(holder, "f", "x.f")
     m.wrap_tl(holder, "missing", "x.missing")  # absent attributes are skipped
     assert holder.f() == 5
-    line = out.read_text().strip()
+    line = _written(out).strip()
     assert line.startswith("x.f ") and " at " in line
     import sys
 
@@ -141,7 +146,7 @@ def test_timeline_wrapper_keeps_static_and_class_methods(tmp_path, monkeypatch):
     assert r.static(1) == ("static", 1) and Runner.static(2) == ("static", 2)
     assert r.klass(3) == ("Runner", 3)
     assert r.method(4) == ("method", 4)
-    labels = [ln.split()[0] for ln in out.read_text().splitlines()]
+    labels = [ln.split()[0] for ln in _written(out).splitlines()]
     assert labels == ["Runner.static", "Runner.static", "Runner.klass", "Runner.method"]
     import sys
 
@@ -176,7 +181,7 @@ def test_pool_trace_logs_takes_and_offers(tmp_path, monkeypatch):
     assert mod.take_restore_buffer(A(), 16) is None
     assert mod.take_restore_buffer(A(), 4) is not None
     assert mod.offer_arrays([A(), A()]) is True
-    text = out.read_text()
+    text = _written(out)
     assert "pool.take miss" in text and "pool.take hit" in text
     assert "pool.offer taken bytes=200 limit=123" in text
     import sys
@@ -207,7 +212,7 @@ def test_layer_checksum_probe_logs_input_and_output_sums(tmp_path, monkeypatch):
     m.patch_layersum(types.SimpleNamespace(Qwen3_5DecoderLayer=Layer))
     Layer()(mx.ones((1, 4, 3)))
     Layer()(mx.ones((1, 1, 3)))  # a single row is not logged
-    lines = out.read_text().splitlines()
+    lines = _written(out).splitlines()
     assert len(lines) == 1
     assert "rows=4" in lines[0] and "in=12" in lines[0] and "out=24" in lines[0]
     import sys

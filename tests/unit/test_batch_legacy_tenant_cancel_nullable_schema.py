@@ -14,18 +14,26 @@ completions dropped min_tokens/ignore_eos/suppress_tokens on the non-batched +
 
 from __future__ import annotations
 
-import inspect
-
 
 def test_simplified_middleware_stamps_owner_identity():
     """The auth middleware stamps the caller's actor on current_actor: the owner for the
     static token / auth-disabled mode, key:<id> for a managed key (see test_key_ownership).
     This keeps request_tracker ownership / engine_core dedup working."""
+    from types import SimpleNamespace
+
+    from yunshu_engine.request_tracker import current_actor
     from yunshu_gateway.middleware import auth as auth_mw
 
-    src = inspect.getsource(auth_mw)
-    assert "current_actor.set(actor)" in src
-    assert 'actor, role = _owner_identity(), "owner"' in src
+    request = SimpleNamespace(state=SimpleNamespace())
+    auth_mw._stamp_identity(request)
+    assert current_actor.get() == "owner"
+    assert (request.state.actor, request.state.role) == ("owner", "owner")
+
+    key = SimpleNamespace(key_id="k1", scopes={"chat"})
+    request = SimpleNamespace(state=SimpleNamespace())
+    auth_mw._stamp_identity(request, key)
+    assert current_actor.get() == "key:k1"
+    assert (request.state.actor, request.state.role) == ("key:k1", "key")
 
 
 def test_resolve_actor_returns_single_owner():

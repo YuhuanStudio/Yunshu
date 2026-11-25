@@ -366,14 +366,44 @@ class TestImageVariationsDenoise:
         req = ImageVariationsRequest(image="x", denoise_strength=0.3)
         assert req.denoise_strength == 0.3
 
-    def test_variations_handler_passes_denoise_to_engine(self):
-        """The handler must forward denoise_strength into img_engine.generate."""
-        import inspect
+    def test_variations_handler_passes_denoise_to_engine(self, monkeypatch):
+        """The route must forward denoise_strength into img_engine.generate (recorded call through the real route)."""
+        import base64
+        from types import SimpleNamespace
 
-        from yunshu_gateway.routers import images
+        from fastapi.testclient import TestClient
 
-        src = inspect.getsource(images.create_image_variation)
-        assert "denoise_strength=req.denoise_strength" in src
+        from tests.support.gateway_registry import registry
+        from yunshu_engine.image_engine import ImageGenEngine
+        from yunshu_gateway.main import create_app
+
+        seen = []
+        eng = ImageGenEngine("/models/test-image")
+        eng._transformer = object()
+
+        async def generate(*a, **kw):
+            seen.append(kw)
+            return [b"png"]
+
+        monkeypatch.setattr(eng, "generate", generate)
+        entry = SimpleNamespace(model_id="img", engine=eng, is_loaded=True)
+        monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
+        monkeypatch.setattr(registry(), "engine", None)
+        monkeypatch.setattr(
+            registry(), "model_manager", SimpleNamespace(list_entries=lambda: [entry])
+        )
+        r = TestClient(create_app()).post(
+            "/v1/images/variations",
+            json={
+                "image": base64.b64encode(b"x").decode(),
+                "model": "img",
+                "size": "256x256",
+                "n": 1,
+                "denoise_strength": 0.3,
+            },
+        )
+        assert r.status_code == 200, r.text
+        assert [kw["denoise_strength"] for kw in seen] == [0.3]
 
 
 class TestImageRequestValidation:
