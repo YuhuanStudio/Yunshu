@@ -499,8 +499,7 @@ scripts/dev/yunshu-verify gate --ref REF --priority P --root /Volumes/Micron/yun
 * `scripts/dev/release_check [REF]` is the release wrapper. It runs `ci-local` through gpuq first; when that passes it
   launches the blocking checks at once and waits for all of them: `gate`, `m3sweep`, `agentcompat`, and `agentbench`
   (priority -3, non-blocking, collected later). It then writes `verdict.json` under `/Volumes/P5Plus/yunshu-build/release-check/<sha>/`.
-  **Not yet switched:** its gate row still calls `scripts/dev/yv gate` and reads `verify/runs/gate-<sha12>/verdict.json`,
-  both from the retired tool. Until it is changed to the command above and the new verdict path, run the gate command directly.
+  Its gate row runs `yunshu-verify gate` (scripts/dev/release_check:86) and reads `<out>/verify/gate/gate-<sha12>/verdict.json` (line 277).
 * Verdict: `<store>/gate/gate-<sha12>/verdict.json` (`overall`, `exit_code`, one entry per stage with its status, reasons and
   job) and `verdict.md` (Chinese summary). The store is `$YUNSHU_VERIFY_RESULTS`, default
   `/Volumes/P5Plus/yunshu-build/verify-results`. Each stage also appends `<stage>.jsonl`, and its check rows sit in

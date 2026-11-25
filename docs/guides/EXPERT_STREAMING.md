@@ -70,8 +70,7 @@ Qwen3.8-Flash-Next oQ2.5e on an M5, 1K prompt, page cache off, checkpoint on the
 | 100% preloaded (`1.0`) | 48.9 | not measured |
 
 Prefill TTFT: 3-4 s resident, 16-28 s with streaming. Prefill reads every expert the prompt routes to, so its
-cost depends on disk bandwidth, not on the decode hit rate. Reading speed depends on the disk: the P5Plus measured 1.4-3 GB/s; packed records halve
-the read time compared with per-tensor reads. Numbers from other disks, other prompts or other checkpoints
+cost depends on disk bandwidth, not on the decode hit rate. Reading speed depends on the disk: the P5Plus measured 1.4-3 GB/s. Numbers from other disks, other prompts or other checkpoints
 are not implied.
 
 ## Limitations

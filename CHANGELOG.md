@@ -100,8 +100,7 @@ patch release collects them.
 - Gemini API: `POST /v1beta/models/{model}:generateContent` / `:streamGenerateContent` (SSE or JSON array) / `:countTokens` and `GET /v1beta/models`. Tools, system instruction, JSON schema output, thinking config, image / audio / video parts, `usageMetadata` with thoughts counted apart; the key can be sent as `x-goog-api-key` or `?key=`. Runs on the same chat route as every other API, so auth, quotas, the prefix cache and constrained decoding are shared.
 - MoE expert streaming (`YUNSHU_ESTREAM_RESIDENT`, experimental, off by default): a fraction of each MoE layer's routed
   experts stays resident in a slot arena (LRU) and the rest are read with `pread` from the checkpoint's safetensors when
-  the router picks them. Memory admission counts only the resident share. Optional `expert_stream.pack(model_dir)` writes
-  one contiguous record per expert (a sibling `<model>.estream-pack`; the original checkpoint is never modified). Qwen3.8-Flash-Next oQ2.5e (M5, 1K prompt, page cache off, P5Plus):
+  the router picks them (Metal IO straight into free slots; no pack step, no fallback reader). Memory admission counts only the resident share. Qwen3.8-Flash-Next oQ2.5e (M5, 1K prompt, page cache off, P5Plus):
   resident 48 tok/s at 77.6 GiB; 75% resident 21.5 tok/s at 67.7 GiB; 50% resident 13.2 tok/s at 57.3 GiB; prefill TTFT
   3-4 s resident versus 16-28 s streamed. Streamed layers run the same fused router + expert kernels (or the resident
   `SwitchGLU` call) on the arena's slots, so output equals the resident run: round-driver A/B at 75% resident on
@@ -138,6 +137,10 @@ patch release collects them.
 - `yunshu-verify gpu --device auto|m5|m3` runs a check on the M3 helper when every model is on its allowlist and no selected cell makes a timing, memory, golden, identity or quality claim (it falls back to the M5 and prints why); `yunshu-verify costs` reports GPU minutes per gate kind, model and phase with failure causes and queue wait; `yunshu-verify recalibrate-est --model ID` lists the cells whose stored time estimate the recorded runs would change.
 - Realtime sessions: `session.update` is validated against an allow-list, malformed or binary frames and failing handlers no longer end a session, `response.cancel` by id works, GA `turn_detection` `create_response` / `interrupt_response` are honoured, WebRTC calls get the same key, model and quota checks as the WebSocket, the WebSocket key subprotocol works on `/v1/responses` and `/v1/stream`, and the live-secret limit is per key.
 - Per-request LoRA keeps working on block-bound layers (the adapter written at request time is seen by the dense decode and the blocks); a served check on Qwen2.5-3B with a rank-8 adapter equals the pre-block build and differs from the base model.
+- `YUNSHU_YARN_FACTOR` (default 1, lossy quality option, read at model load): YaRN context extension for Qwen3.5 / Qwen3.5-MoE (factor 4 takes Qwen3.8-27B from 262144 to 1048576 tokens); every rotary module including the MTP head is scaled, checkpoints that already declare rope scaling and other families are refused.
+- Expert streaming learns which experts to keep: seed + LRU residency merges the misses online, engine stats show hits / misses / bytes read, and `YUNSHU_ESTREAM_WARM_LAYERS` (experimental, default 0) fills the most spread layers' arenas completely so they skip the per-layer host sync. Replies are identical; DeepSeek-V4-Flash at 90% resident with 36 warm layers decodes 30.7 tok/s plain / 32.1 with DSpark (fully resident 35.8).
+- `YUNSHU_PREFILL_GDN` now also selects the Flash-Next split-prefill GDN recurrence (default `step` unchanged).
+- `scripts/research/prefill_phase_profile.py` decomposes cold prefill per phase (GEMM, attention, tail).
 - Diffusion / PEFT LoRA accept quantized layers, so a 4-bit Z-Image transformer takes adapters.
 ### Changed
 
