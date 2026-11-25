@@ -150,15 +150,12 @@ class TestAnthropicMemoryError:
 
 
 class TestStreamingLoRACleanup:
-    """Verify _release_lora_adapter is called in the finally block during streaming."""
+    """Verify release_lora_adapter is called in the finally block during streaming."""
 
     @pytest.mark.asyncio
     async def test_lora_cleanup_on_stream_exception(self):
-        """When stream_generate raises mid-stream, _release_lora_adapter is still called."""
-        from yunshu_gateway.routers.chat import (
-            _apply_lora_adapter,
-            _release_lora_adapter,
-        )
+        """When stream_generate raises mid-stream, release_lora_adapter is still called."""
+        from yunshu_gateway.routers._chat_shared import apply_lora_adapter, release_lora_adapter
 
         # Build a mock engine with a LoRA manager. _self_manages_lora=False simulates a
         # VLM/legacy engine where the gateway still applies/releases (BatchedEngine
@@ -171,7 +168,7 @@ class TestStreamingLoRACleanup:
         mock_engine.get_lora_manager = MagicMock(return_value=mock_lora_mgr)
 
         # Apply adapter
-        adapter_id = _apply_lora_adapter(mock_engine, "test-adapter")
+        adapter_id = apply_lora_adapter(mock_engine, "test-adapter")
         assert adapter_id == "test-adapter"
 
         # Simulate an exception occurring, then cleanup in finally block
@@ -179,45 +176,45 @@ class TestStreamingLoRACleanup:
             try:
                 raise RuntimeError("Stream interrupted")
             finally:
-                _release_lora_adapter(mock_engine, adapter_id)
+                release_lora_adapter(mock_engine, adapter_id)
 
         # Verify the adapter was released even though exception occurred
         mock_lora_mgr.release_adapter.assert_called_once_with("test-adapter")
 
     @pytest.mark.asyncio
     async def test_lora_cleanup_no_adapter(self):
-        """_release_lora_adapter with None adapter_id does nothing (no error)."""
-        from yunshu_gateway.routers.chat import _release_lora_adapter
+        """release_lora_adapter with None adapter_id does nothing (no error)."""
+        from yunshu_gateway.routers._chat_shared import release_lora_adapter
 
         mock_engine = MagicMock()
         mock_lora_mgr = MagicMock()
         mock_engine.get_lora_manager = MagicMock(return_value=mock_lora_mgr)
 
         # Should not raise and should not call unload
-        _release_lora_adapter(mock_engine, None)
+        release_lora_adapter(mock_engine, None)
         mock_lora_mgr.release_adapter.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_lora_cleanup_engine_no_manager(self):
-        """_release_lora_adapter when engine has no LoRA manager (get_lora_manager returns None)."""
-        from yunshu_gateway.routers.chat import _release_lora_adapter
+        """release_lora_adapter when engine has no LoRA manager (get_lora_manager returns None)."""
+        from yunshu_gateway.routers._chat_shared import release_lora_adapter
 
         mock_engine = MagicMock()
         mock_engine.get_lora_manager = MagicMock(return_value=None)
 
         # Should not raise
-        _release_lora_adapter(mock_engine, "some-adapter")
+        release_lora_adapter(mock_engine, "some-adapter")
 
     @pytest.mark.asyncio
     async def test_apply_lora_adapter_failure(self):
-        """_apply_lora_adapter raises 404 when a requested adapter can't be acquired.
+        """apply_lora_adapter raises 404 when a requested adapter can't be acquired.
 
         A requested-but-unknown adapter must NOT silently fall through to base-model
         output (the caller asked for fine-tuned weights and would have no way to know
         they got the wrong model)."""
         from fastapi import HTTPException
 
-        from yunshu_gateway.routers.chat import _apply_lora_adapter
+        from yunshu_gateway.routers._chat_shared import apply_lora_adapter
 
         mock_engine = MagicMock()
         mock_engine._self_manages_lora = False  # exercise the gateway-applies path
@@ -226,16 +223,16 @@ class TestStreamingLoRACleanup:
         mock_engine.get_lora_manager = MagicMock(return_value=mock_lora_mgr)
 
         with pytest.raises(HTTPException) as exc:
-            _apply_lora_adapter(mock_engine, "bad-adapter")
+            apply_lora_adapter(mock_engine, "bad-adapter")
         assert exc.value.status_code == 404
 
     @pytest.mark.asyncio
     async def test_apply_lora_adapter_none_input(self):
-        """_apply_lora_adapter returns None when adapter_id is None."""
-        from yunshu_gateway.routers.chat import _apply_lora_adapter
+        """apply_lora_adapter returns None when adapter_id is None."""
+        from yunshu_gateway.routers._chat_shared import apply_lora_adapter
 
         mock_engine = MagicMock()
-        result = _apply_lora_adapter(mock_engine, None)
+        result = apply_lora_adapter(mock_engine, None)
         assert result is None
 
     @pytest.mark.asyncio
@@ -244,19 +241,16 @@ class TestStreamingLoRACleanup:
         must NOT acquire/apply on the event loop — it returns the id and the engine applies
         it inside its executor closure (serialized with generation). For a non-self-managing
         engine (VLM/legacy) the gateway still applies."""
-        from yunshu_gateway.routers.chat import (
-            _apply_lora_adapter,
-            _release_lora_adapter,
-        )
+        from yunshu_gateway.routers._chat_shared import apply_lora_adapter, release_lora_adapter
 
         # Self-managing engine → gateway defers (no acquire/release here).
         self_mgr = MagicMock()
         self_mgr._self_manages_lora = True
         lm = MagicMock()
         self_mgr.get_lora_manager = MagicMock(return_value=lm)
-        assert _apply_lora_adapter(self_mgr, "adapter-X") == "adapter-X"
+        assert apply_lora_adapter(self_mgr, "adapter-X") == "adapter-X"
         lm.acquire_adapter.assert_not_called()
-        _release_lora_adapter(self_mgr, "adapter-X")
+        release_lora_adapter(self_mgr, "adapter-X")
         lm.release_adapter.assert_not_called()
 
         # Non-self-managing engine → gateway still applies/releases.
@@ -265,9 +259,9 @@ class TestStreamingLoRACleanup:
         lm2 = MagicMock()
         lm2.acquire_adapter = MagicMock(return_value=True)
         legacy.get_lora_manager = MagicMock(return_value=lm2)
-        assert _apply_lora_adapter(legacy, "adapter-Y") == "adapter-Y"
+        assert apply_lora_adapter(legacy, "adapter-Y") == "adapter-Y"
         lm2.acquire_adapter.assert_called_once_with("adapter-Y")
-        _release_lora_adapter(legacy, "adapter-Y")
+        release_lora_adapter(legacy, "adapter-Y")
         lm2.release_adapter.assert_called_once_with("adapter-Y")
 
 

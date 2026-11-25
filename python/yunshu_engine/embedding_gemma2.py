@@ -569,6 +569,42 @@ class EmbeddingGemma2:
 # ── media loading (path / URL / data URI / bytes) ────────────────────────────────────────
 
 
+def _fetch_remote_media(url: str) -> bytes:
+    """An http(s) media value, fetched through ``netguard.download_to_file`` (DNS resolved once per
+    hop and pinned, private / reserved addresses refused, redirects re-checked, size capped by
+    ``YUNSHU_MEDIA_MAX_IMAGE_BYTES``). Runs the async download on its own loop in a worker thread,
+    so it is safe from both executor threads and a thread that already has a running loop."""
+    import asyncio
+    import tempfile
+    from concurrent.futures import ThreadPoolExecutor
+
+    from . import netguard, settings
+
+    with tempfile.TemporaryDirectory(prefix="yunshu-emb-media-") as d:
+        dest = os.path.join(d, "media")
+
+        def run() -> None:
+            asyncio.run(
+                netguard.download_to_file(
+                    url,
+                    dest,
+                    max_bytes=settings.get("YUNSHU_MEDIA_MAX_IMAGE_BYTES"),
+                    timeout=30,
+                    allow_private=False,
+                    verify=True,
+                    headers={"User-Agent": "Yunshu/1.0"},
+                )
+            )
+
+        try:
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pool.submit(run).result()
+            with open(dest, "rb") as f:
+                return f.read()
+        except (ValueError, OSError) as e:
+            raise ValueError(f"cannot fetch {url[:60]!r}: {e}") from None
+
+
 def _read_bytes(x) -> bytes:
     import base64
 
@@ -579,13 +615,7 @@ def _read_bytes(x) -> bytes:
     if x.startswith("data:"):
         return base64.b64decode(x.split(",", 1)[1])
     if x.startswith(("http://", "https://")):
-        import urllib.request
-
-        try:
-            with urllib.request.urlopen(x, timeout=30) as r:  # noqa: S310
-                return bytes(r.read())
-        except OSError as e:
-            raise ValueError(f"cannot fetch {x[:60]!r}: {e}") from None
+        return _fetch_remote_media(x)
     try:
         with open(x[7:] if x.startswith("file://") else x, "rb") as f:
             return f.read()

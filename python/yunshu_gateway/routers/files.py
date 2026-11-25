@@ -58,7 +58,7 @@ def anthropic_file(m: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-async def _read_upload(store: FileStore, upload: Any) -> bytes:
+async def read_upload(store: FileStore, upload: Any) -> bytes:
     buf = bytearray()
     while True:
         chunk = await upload.read(_CHUNK)
@@ -103,7 +103,7 @@ async def create_file(request: Request):
             return ea
         expires_after = ea
     try:
-        data = await _read_upload(store, upload)
+        data = await read_upload(store, upload)
         if not data and not anth:
             return error_response(
                 request, 400, "The uploaded file is empty", param="file"

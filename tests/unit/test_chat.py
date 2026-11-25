@@ -15,7 +15,7 @@ import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from yunshu_gateway.routers.chat import _validate_sampling_params
+from yunshu_gateway.routers._chat_shared import validate_sampling_params
 from yunshu_gateway.wire.encoders.chat import normalize_finish_reason
 from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 from yunshu_gateway.wire.parsers.openai_messages import ChatMessage, extract_messages
@@ -224,50 +224,50 @@ class TestChatRequestValidation:
 
 
 class TestSamplingParamsValidation:
-    """_validate_sampling_params edge cases."""
+    """validate_sampling_params edge cases."""
 
     def test_max_tokens_zero_allowed(self):
         """max_tokens=0 should not raise."""
-        _validate_sampling_params(temperature=0.7, max_tokens=0, top_p=1.0)
+        validate_sampling_params(temperature=0.7, max_tokens=0, top_p=1.0)
 
     def test_max_tokens_negative_rejected(self):
         """Negative max_tokens should raise 422."""
         with pytest.raises(HTTPException) as exc_info:
-            _validate_sampling_params(temperature=0.7, max_tokens=-1, top_p=1.0)
+            validate_sampling_params(temperature=0.7, max_tokens=-1, top_p=1.0)
         assert exc_info.value.status_code == 422
 
     def test_max_tokens_one_allowed(self):
         """max_tokens=1 should not raise."""
-        _validate_sampling_params(temperature=0.7, max_tokens=1, top_p=1.0)
+        validate_sampling_params(temperature=0.7, max_tokens=1, top_p=1.0)
 
     def test_temperature_zero_allowed(self):
         """temperature=0 should not raise (deterministic)."""
-        _validate_sampling_params(temperature=0, max_tokens=100, top_p=1.0)
+        validate_sampling_params(temperature=0, max_tokens=100, top_p=1.0)
 
     def test_temperature_above_two_rejected(self):
         """temperature > 2 should raise 422."""
         with pytest.raises(HTTPException) as exc_info:
-            _validate_sampling_params(temperature=2.1, max_tokens=100, top_p=1.0)
+            validate_sampling_params(temperature=2.1, max_tokens=100, top_p=1.0)
         assert exc_info.value.status_code == 422
 
     def test_top_p_zero_accepted(self):
         """top_p=0 is now ACCEPTED (matches Pydantic Field
         ge=0.0, le=1.0). Prior behavior was inconsistent — Pydantic
         accepted then validator rejected ."""
-        _validate_sampling_params(temperature=0.7, max_tokens=100, top_p=0)
-        _validate_sampling_params(temperature=0.7, max_tokens=100, top_p=0.0)
+        validate_sampling_params(temperature=0.7, max_tokens=100, top_p=0)
+        validate_sampling_params(temperature=0.7, max_tokens=100, top_p=0.0)
 
     def test_top_p_nan_rejected(self):
         """NEW: NaN/Inf rejected even though numerically [0,1]."""
         with pytest.raises(HTTPException) as exc_info:
-            _validate_sampling_params(
+            validate_sampling_params(
                 temperature=0.7, max_tokens=100, top_p=float("nan")
             )
         assert exc_info.value.status_code == 422
 
     def test_top_p_inf_rejected(self):
         with pytest.raises(HTTPException) as exc_info:
-            _validate_sampling_params(
+            validate_sampling_params(
                 temperature=0.7, max_tokens=100, top_p=float("inf")
             )
         assert exc_info.value.status_code == 422
@@ -436,10 +436,10 @@ class TestGuidedAliasesW736:
         assert r.grammar == {"type": "regex", "pattern": "a+"}  # native wins
 
     def test_guided_regex_flows_through_parse(self):
-        from yunshu_gateway.routers.chat import _parse_response_format
+        from yunshu_gateway.routers._chat_shared import parse_response_format_or_400
 
         r = self._req(guided_regex="x+")
-        parsed = _parse_response_format(r.response_format, r.grammar)
+        parsed = parse_response_format_or_400(r.response_format, r.grammar)
         assert parsed == {"type": "regex", "pattern": "x+"}
 
 

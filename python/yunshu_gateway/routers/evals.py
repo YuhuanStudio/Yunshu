@@ -22,7 +22,7 @@ from ..evals_answer_match import validate as validate_answer_match
 from ..evals_grading import METRICS
 from ..evals_store import get_store, new_id, page, public
 from ..files_store import FileStoreError
-from .conversations import _body, _err, _int_param, _io
+from .conversations import json_object_body, conversation_error_response, conversation_int_param, run_store_io
 
 router = APIRouter(tags=["evals"])
 
@@ -34,9 +34,9 @@ def endpoint(fn):
         try:
             return await fn(request, *args, **kwargs)
         except ConversationError as exc:
-            return _err(exc)
+            return conversation_error_response(exc)
         except FileStoreError as exc:
-            return _err(ConversationError(exc.status, exc.message, exc.code))
+            return conversation_error_response(ConversationError(exc.status, exc.message, exc.code))
 
     return wrapped
 
@@ -187,7 +187,7 @@ def query(request: Request, default="asc") -> dict:
     if order not in ("asc", "desc"):
         invalid("order must be asc or desc", "order")
     return dict(
-        limit=_int_param(request, "limit", 20, 1, 100),
+        limit=conversation_int_param(request, "limit", 20, 1, 100),
         order=order,
         after=request.query_params.get("after"),
     )
@@ -196,10 +196,10 @@ def query(request: Request, default="asc") -> dict:
 @router.post("/evals")
 @endpoint
 async def create_eval(request: Request):
-    body = await _body(request)
+    body = await json_object_body(request)
     sdk_body(without_extensions(body), EvalCreateParams)
     validate_eval(body)
-    return await _io(
+    return await run_store_io(
         get_store().create_eval,
         {
             k: body[k]
@@ -212,7 +212,7 @@ async def create_eval(request: Request):
 @router.get("/evals")
 @endpoint
 async def list_evals(request: Request):
-    rows = await _io(get_store().rows, "eval")
+    rows = await run_store_io(get_store().rows, "eval")
     order_by = request.query_params.get("order_by", "created_at")
     if order_by not in ("created_at", "updated_at"):
         invalid("order_by must be created_at or updated_at", "order_by")
@@ -223,13 +223,13 @@ async def list_evals(request: Request):
 @router.get("/evals/{eval_id}")
 @endpoint
 async def get_eval(request: Request, eval_id: str):
-    return public(await _io(get_store().get_eval, eval_id))
+    return public(await run_store_io(get_store().get_eval, eval_id))
 
 
 @router.post("/evals/{eval_id}")
 @endpoint
 async def update_eval(request: Request, eval_id: str):
-    body = await _body(request)
+    body = await json_object_body(request)
     changes: dict = {}
     if "metadata" in body:
         changes["metadata"] = check_metadata(body["metadata"])
@@ -237,16 +237,16 @@ async def update_eval(request: Request, eval_id: str):
         if not isinstance(body["name"], str):
             invalid("name must be a string")
         changes["name"] = body["name"]
-    await _io(get_store().get_eval, eval_id)
+    await run_store_io(get_store().get_eval, eval_id)
     changes["updated_at"] = int(time.time())
-    return public(await _io(get_store().change, eval_id, **changes))
+    return public(await run_store_io(get_store().change, eval_id, **changes))
 
 
 @router.delete("/evals/{eval_id}")
 @endpoint
 async def delete_eval(request: Request, eval_id: str):
     store = get_store()
-    children = await _io(store.delete_eval, eval_id)
+    children = await run_store_io(store.delete_eval, eval_id)
     for rid in children:
         await evals_runner.cancel(rid)
     return dict(object="eval.deleted", deleted=True, eval_id=eval_id)
@@ -256,8 +256,8 @@ async def delete_eval(request: Request, eval_id: str):
 @endpoint
 async def create_run(request: Request, eval_id: str):
     store = get_store()
-    ev = await _io(store.get_eval, eval_id)
-    body = sdk_body(await _body(request), RunCreateParams)
+    ev = await run_store_io(store.get_eval, eval_id)
+    body = sdk_body(await json_object_body(request), RunCreateParams)
     ds = body.get("data_source")
     if (
         not isinstance(ds, dict)
@@ -283,7 +283,7 @@ async def create_run(request: Request, eval_id: str):
         invalid("stored_completions limit must be 1–10000")
     if not isinstance(ds.get("sampling_params", {}), dict):
         invalid("sampling_params must be an object")
-    rows = await _io(evals_runner.source_rows, ds["source"], ev["_config"])
+    rows = await run_store_io(evals_runner.source_rows, ds["source"], ev["_config"])
     meta = check_metadata(body.get("metadata"))
     if "name" in body and not isinstance(body["name"], str):
         invalid("name must be a string")
@@ -309,7 +309,7 @@ async def create_run(request: Request, eval_id: str):
         _criteria=ev["testing_criteria"],
         _outputs=[],
     )
-    await _io(store.create_run, rec)
+    await run_store_io(store.create_run, rec)
     headers = {
         k: v
         for k, v in request.headers.items()
@@ -323,8 +323,8 @@ async def create_run(request: Request, eval_id: str):
 @endpoint
 async def list_runs(request: Request, eval_id: str):
     store = get_store()
-    await _io(store.get_eval, eval_id)
-    rows = [r for r in await _io(store.rows, "evalrun") if r["eval_id"] == eval_id]
+    await run_store_io(store.get_eval, eval_id)
+    rows = [r for r in await run_store_io(store.rows, "evalrun") if r["eval_id"] == eval_id]
     status = request.query_params.get("status")
     if status:
         if status not in ("queued", "in_progress", "completed", "canceled", "failed"):
@@ -336,17 +336,17 @@ async def list_runs(request: Request, eval_id: str):
 @router.get("/evals/{eval_id}/runs/{run_id}")
 @endpoint
 async def get_run(request: Request, eval_id: str, run_id: str):
-    return public(await _io(get_store().run, eval_id, run_id))
+    return public(await run_store_io(get_store().run, eval_id, run_id))
 
 
 @router.post("/evals/{eval_id}/runs/{run_id}/cancel")
 @endpoint
 async def cancel_run(request: Request, eval_id: str, run_id: str):
     store = get_store()
-    rec = await _io(store.run, eval_id, run_id)
+    rec = await run_store_io(store.run, eval_id, run_id)
     if rec["status"] in ("queued", "in_progress"):
         await evals_runner.cancel(run_id)
-        rec = await _io(store.change, run_id, status="canceled")
+        rec = await run_store_io(store.change, run_id, status="canceled")
     return public(rec)
 
 
@@ -354,16 +354,16 @@ async def cancel_run(request: Request, eval_id: str, run_id: str):
 @endpoint
 async def delete_run(request: Request, eval_id: str, run_id: str):
     store = get_store()
-    await _io(store.run, eval_id, run_id)
+    await run_store_io(store.run, eval_id, run_id)
     await evals_runner.cancel(run_id)
-    await _io(store.delete, run_id)
+    await run_store_io(store.delete, run_id)
     return dict(object="eval.run.deleted", deleted=True, run_id=run_id)
 
 
 @router.get("/evals/{eval_id}/runs/{run_id}/output_items")
 @endpoint
 async def list_output_items(request: Request, eval_id: str, run_id: str):
-    rec = await _io(get_store().run, eval_id, run_id)
+    rec = await run_store_io(get_store().run, eval_id, run_id)
     rows = rec["_outputs"]
     status = request.query_params.get("status")
     if status:
@@ -378,7 +378,7 @@ async def list_output_items(request: Request, eval_id: str, run_id: str):
 async def get_output_item(
     request: Request, eval_id: str, run_id: str, output_item_id: str
 ):
-    rec = await _io(get_store().run, eval_id, run_id)
+    rec = await run_store_io(get_store().run, eval_id, run_id)
     for row in rec["_outputs"]:
         if row["id"] == output_item_id:
             return row

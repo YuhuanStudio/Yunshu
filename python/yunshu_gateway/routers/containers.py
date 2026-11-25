@@ -34,7 +34,7 @@ from ..sandbox import files as cfiles
 from ..sandbox.containers import MEMORY_LIMITS
 from ..sandbox.srt import host_allowed, parse_allowlist
 from ._api_common import auth, int_param, paginate_ids
-from .files import _read_upload
+from .files import read_upload
 
 router = APIRouter(tags=["containers"])
 
@@ -356,7 +356,7 @@ async def create_container_file(container_id: str, request: Request):
         upload = form.get("file")
         if upload is not None and not isinstance(upload, str):
             try:
-                data = await _read_upload(get_store(), upload)
+                data = await read_upload(get_store(), upload)
             except FileStoreError as exc:
                 return _err(exc.status, exc.message, exc.code)
             fp = form.get("file_path")

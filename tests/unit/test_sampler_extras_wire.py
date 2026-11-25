@@ -6,16 +6,19 @@ from __future__ import annotations
 import pydantic
 import pytest
 
-from yunshu_gateway.routers.anthropic import AnthropicMessage, AnthropicMessagesRequest
-from yunshu_gateway.routers.chat import ChatCompletionRequest
-from yunshu_gateway.routers.completions import CompletionRequest
 from yunshu_gateway.routers.ollama import _sampling
-from yunshu_gateway.routers.responses import ResponsesRequest
 from yunshu_gateway.wire.parsers import anthropic as p_anthropic
 from yunshu_gateway.wire.parsers import completions as p_completions
 from yunshu_gateway.wire.parsers import openai_chat as p_chat
 from yunshu_gateway.wire.parsers import responses as p_responses
+from yunshu_gateway.wire.parsers.anthropic import (
+    AnthropicMessage,
+    AnthropicMessagesRequest,
+)
+from yunshu_gateway.wire.parsers.completions import CompletionRequest
+from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 from yunshu_gateway.wire.parsers.openai_messages import ChatMessage
+from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 from yunshu_gateway.wire.request import SAMPLER_EXTRA_FIELDS, to_engine_kwargs
 
 FIELDS = {

@@ -5,14 +5,14 @@ from __future__ import annotations
 import pytest
 from fastapi import HTTPException
 
-from yunshu_gateway.routers import chat, responses
+from yunshu_gateway.routers import _chat_shared, chat
 from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
 _BAD_LARK = 'start: ("a"'
 
 
 @pytest.mark.parametrize(
-    "parse", [chat._parse_response_format, responses._parse_response_format]
+    "parse", [_chat_shared.parse_response_format_or_400]
 )
 @pytest.mark.parametrize("bad", [_BAD_LARK, "start: undefined_rule\n", "x ::= y"])
 def test_bad_lark_grammar_is_400_at_validation(parse, bad):
@@ -24,7 +24,7 @@ def test_bad_lark_grammar_is_400_at_validation(parse, bad):
 
 def test_good_lark_grammar_passes():
     spec = {"type": "cfg", "grammar": 'start: "a" | "b"\n'}
-    assert chat._parse_response_format(None, spec) == spec
+    assert _chat_shared.parse_response_format_or_400(None, spec) == spec
 
 
 def test_guided_grammar_alias_rejected_when_request_is_built():

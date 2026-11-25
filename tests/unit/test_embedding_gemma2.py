@@ -269,3 +269,35 @@ def test_one_tower_per_dtype_policy(tmp_path, monkeypatch):
     published.clear()
     eg.EmbeddingGemma2(str(tmp_path), dtype="float32")
     assert not published and built
+
+
+def test_remote_media_goes_through_netguard_and_refuses_private_hosts(monkeypatch):
+    from yunshu_engine import netguard
+
+    for url in (
+        "http://127.0.0.1:9/x.png",
+        "http://10.0.0.5/x.png",
+        "http://169.254.169.254/latest/meta-data",
+        "http://[::1]/x.png",
+    ):
+        with pytest.raises(ValueError, match="SSRF blocked"):
+            eg._read_bytes(url)
+
+    seen = {}
+
+    async def fake(url, dest, **kw):
+        seen.update(url=url, **kw)
+        with open(dest, "wb") as f:
+            f.write(b"payload")
+        return 7
+
+    monkeypatch.setattr(netguard, "download_to_file", fake)
+    assert eg._read_bytes("https://example.com/a.png") == b"payload"
+    assert seen["allow_private"] is False and seen["max_bytes"] > 0
+
+
+def test_embedding_gemma2_has_no_bare_http_client():
+    import pathlib
+
+    src = pathlib.Path(eg.__file__).read_text()
+    assert "urllib.request" not in src and "urlopen" not in src  # source-scan: SSRF policy lives in netguard

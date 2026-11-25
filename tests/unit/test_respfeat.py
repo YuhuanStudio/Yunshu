@@ -356,7 +356,7 @@ def test_computer_sdk_testclient_roundtrip(stream, monkeypatch):
 
     from tests.support.shared_agent_client_compat import fake_body
     from yunshu_gateway.responses_client_tools import create_client_tools, replay
-    from yunshu_gateway.routers import responses as r
+    from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 
     app = FastAPI()
     app.state.registry = registry()
@@ -376,7 +376,7 @@ def test_computer_sdk_testclient_roundtrip(stream, monkeypatch):
         return StreamingResponse(replay(body)) if q.stream else JSONResponse(body)
 
     @app.post("/v1/responses")
-    async def route(q: r.ResponsesRequest, request: Request):
+    async def route(q: ResponsesRequest, request: Request):
         return await create_client_tools(q, request, inner)
 
     with TestClient(app) as http:

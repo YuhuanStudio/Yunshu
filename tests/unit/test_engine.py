@@ -13,10 +13,8 @@ import pytest
 
 pytest.importorskip("mlx_vlm")
 
-from yunshu_engine.engine import (
-    Engine,
-    _VLMTextPromptCache,
-)
+from yunshu_engine.engine import Engine
+from yunshu_engine.engine_prompt import _VLMTextPromptCache
 from yunshu_engine.engine_media import _resolve_media_target
 
 

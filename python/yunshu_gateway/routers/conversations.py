@@ -37,7 +37,7 @@ def error_response(
     )
 
 
-async def _io(fn, *args, **kwargs):
+async def run_store_io(fn, *args, **kwargs):
     """Run one whole store operation (its own process-lock RMW) off the event loop. A full
     disk is a 507 the client can act on, not an opaque 500; the store removes its temp file."""
     try:
@@ -52,11 +52,11 @@ async def _io(fn, *args, **kwargs):
         ) from exc
 
 
-def _err(exc: ConversationError) -> JSONResponse:
+def conversation_error_response(exc: ConversationError) -> JSONResponse:
     return error_response(exc.status, exc.message, exc.code, exc.param)
 
 
-async def _body(request: Request) -> dict:
+async def json_object_body(request: Request) -> dict:
     raw = await request.body()
     if not raw.strip():
         return {}
@@ -75,7 +75,7 @@ async def _body(request: Request) -> dict:
     return data
 
 
-def _int_param(request: Request, name: str, default: int, lo: int, hi: int) -> int:
+def conversation_int_param(request: Request, name: str, default: int, lo: int, hi: int) -> int:
     raw = request.query_params.get(name)
     if raw is None:
         return default
@@ -94,22 +94,22 @@ def _int_param(request: Request, name: str, default: int, lo: int, hi: int) -> i
 
 async def _gate(request: Request, conversation_id: str) -> None:
     """A conversation another infer key owns reads as not found."""
-    await _io(get_store().check_access, conversation_id, *actor(request))
+    await run_store_io(get_store().check_access, conversation_id, *actor(request))
 
 
 @router.post("/conversations")
 async def create_conversation(request: Request):
     _check_permission(request, "can_infer")
     try:
-        body = await _body(request)
-        return await _io(
+        body = await json_object_body(request)
+        return await run_store_io(
             get_store().create,
             body.get("items"),
             body.get("metadata"),
             resolve_owner(request),
         )
     except ConversationError as exc:
-        return _err(exc)
+        return conversation_error_response(exc)
 
 
 @router.get("/conversations/{conversation_id}")
@@ -117,9 +117,9 @@ async def get_conversation(conversation_id: str, request: Request):
     _check_permission(request, "can_infer")
     try:
         await _gate(request, conversation_id)
-        return await _io(get_store().get, conversation_id)
+        return await run_store_io(get_store().get, conversation_id)
     except ConversationError as exc:
-        return _err(exc)
+        return conversation_error_response(exc)
 
 
 @router.post("/conversations/{conversation_id}")
@@ -127,14 +127,14 @@ async def update_conversation(conversation_id: str, request: Request):
     _check_permission(request, "can_infer")
     try:
         await _gate(request, conversation_id)
-        body = await _body(request)
+        body = await json_object_body(request)
         if "metadata" not in body:
             raise ConversationError(
                 400, "metadata is required", "missing_required_parameter", "metadata"
             )
-        return await _io(get_store().update_metadata, conversation_id, body["metadata"])
+        return await run_store_io(get_store().update_metadata, conversation_id, body["metadata"])
     except ConversationError as exc:
-        return _err(exc)
+        return conversation_error_response(exc)
 
 
 @router.delete("/conversations/{conversation_id}")
@@ -142,9 +142,9 @@ async def delete_conversation(conversation_id: str, request: Request):
     _check_permission(request, "can_infer")
     try:
         await _gate(request, conversation_id)
-        await _io(get_store().delete, conversation_id)
+        await run_store_io(get_store().delete, conversation_id)
     except ConversationError as exc:
-        return _err(exc)
+        return conversation_error_response(exc)
     return {"id": conversation_id, "object": "conversation.deleted", "deleted": True}
 
 
@@ -153,17 +153,17 @@ async def create_items(conversation_id: str, request: Request):
     _check_permission(request, "can_infer")
     try:
         await _gate(request, conversation_id)
-        body = await _body(request)
+        body = await json_object_body(request)
         items = body.get("items")
         if not isinstance(items, list):
             raise ConversationError(
                 400, "items is required", "missing_required_parameter", "items"
             )
-        added = await _io(
+        added = await run_store_io(
             get_store().add_items, conversation_id, items, cap=MAX_CREATE_ITEMS
         )
     except ConversationError as exc:
-        return _err(exc)
+        return conversation_error_response(exc)
     return {
         "object": "list",
         "data": added,
@@ -178,13 +178,13 @@ async def list_items(conversation_id: str, request: Request):
     _check_permission(request, "can_infer")
     try:
         await _gate(request, conversation_id)
-        limit = _int_param(request, "limit", 20, 1, 100)
+        limit = conversation_int_param(request, "limit", 20, 1, 100)
         order = request.query_params.get("order", "desc")
         if order not in ("asc", "desc"):
             raise ConversationError(
                 400, "order must be 'asc' or 'desc'", "invalid_value", "order"
             )
-        return await _io(
+        return await run_store_io(
             get_store().list_items,
             conversation_id,
             limit=limit,
@@ -192,7 +192,7 @@ async def list_items(conversation_id: str, request: Request):
             after=request.query_params.get("after"),
         )
     except ConversationError as exc:
-        return _err(exc)
+        return conversation_error_response(exc)
 
 
 @router.get("/conversations/{conversation_id}/items/{item_id}")
@@ -200,9 +200,9 @@ async def get_item(conversation_id: str, item_id: str, request: Request) -> Any:
     _check_permission(request, "can_infer")
     try:
         await _gate(request, conversation_id)
-        return await _io(get_store().get_item, conversation_id, item_id)
+        return await run_store_io(get_store().get_item, conversation_id, item_id)
     except ConversationError as exc:
-        return _err(exc)
+        return conversation_error_response(exc)
 
 
 @router.delete("/conversations/{conversation_id}/items/{item_id}")
@@ -210,6 +210,6 @@ async def delete_item(conversation_id: str, item_id: str, request: Request):
     _check_permission(request, "can_infer")
     try:
         await _gate(request, conversation_id)
-        return await _io(get_store().delete_item, conversation_id, item_id)
+        return await run_store_io(get_store().delete_item, conversation_id, item_id)
     except ConversationError as exc:
-        return _err(exc)
+        return conversation_error_response(exc)

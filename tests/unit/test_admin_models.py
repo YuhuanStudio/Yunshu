@@ -424,7 +424,7 @@ def test_local_inventory_scan_is_cached_between_polls(env, monkeypatch):
     )
     monkeypatch.setattr(am, "_inv_cache", None)
     calls = []
-    real = am._scan_disk
+    real = am.scan_disk
 
     import yunshu_engine.model_discovery as cm
 

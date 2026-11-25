@@ -76,7 +76,7 @@ from ..wire.rounds import Round, RoundMeta
 from ..wire.sse_frames import SSEFramer
 from ..x_yunshu import stamp_event
 from ._api_common import record_metrics as _record_metrics
-from .chat import _apply_lora_adapter, _release_lora_adapter
+from ._chat_shared import apply_lora_adapter, release_lora_adapter
 
 router = APIRouter(tags=["anthropic"])
 
@@ -945,9 +945,9 @@ async def _prepare_message(
     # Files API references ({"source": {"type": "file", "file_id": ...}}) become inline sources.
     if has_file_refs([m.content for m in req.messages]) or has_file_refs(req.system):
         try:
-            from .responses import _file_access
+            from ._api_common import file_access_for
 
-            with _file_access(request):
+            with file_access_for(request):
                 req = req.model_copy(
                     update={
                         "messages": [
@@ -1335,7 +1335,7 @@ async def _prepare_message(
             },
         )
 
-    loaded_adapter = _apply_lora_adapter(engine, req.lora_adapter)
+    loaded_adapter = apply_lora_adapter(engine, req.lora_adapter)
     return _Prepared(
         engine=engine,
         messages=messages,
@@ -1417,7 +1417,7 @@ async def _create_message(
             message_id=message_id,
         )
     finally:
-        _release_lora_adapter(engine, loaded_adapter)
+        release_lora_adapter(engine, loaded_adapter)
         if _ns_tracker is not None:
             with contextlib.suppress(Exception):
                 _ns_tracker.unregister(message_id)
@@ -1627,7 +1627,7 @@ def _open_stream(
     def _close() -> None:
         if caller_owns:
             return
-        _release_lora_adapter(engine, lora_adapter)
+        release_lora_adapter(engine, lora_adapter)
         if _anth_tracker is not None:
             try:
                 _anth_tracker.unregister(message_id)
@@ -1743,7 +1743,7 @@ async def anthropic_round(req: AnthropicMessagesRequest, request: Request) -> Ro
             prepared.kv_cache_breakpoints,
         )
     except BaseException:
-        _release_lora_adapter(prepared.engine, prepared.lora_adapter)
+        release_lora_adapter(prepared.engine, prepared.lora_adapter)
         unlink_staged(temp_files)
         raise
 
@@ -1805,9 +1805,9 @@ async def count_tokens(req: AnthropicCountTokensRequest, request: Request):
     from ..file_refs import has_file_refs, resolve_file_refs
 
     if has_file_refs([m.content for m in req.messages]):
-        from .responses import _file_access
+        from ._api_common import file_access_for
 
-        with _file_access(request):
+        with file_access_for(request):
             req = req.model_copy(
                 update={
                     "messages": [

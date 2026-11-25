@@ -56,8 +56,8 @@ def tok(monkeypatch):
     tok = _tok()
     tok.chat_template = TEMPLATE
     monkeypatch.setattr(models, "_check_permission", lambda *a, **k: None)
-    monkeypatch.setattr(models, "_check_model_access", lambda *a, **k: None)
-    monkeypatch.setattr(tokenize, "_resolve_tokenizer", lambda _r, m: tok)
+    monkeypatch.setattr(models, "check_model_access", lambda *a, **k: None)
+    monkeypatch.setattr(tokenize, "resolve_tokenizer", lambda _r, m: tok)
     return tok
 
 

@@ -18,6 +18,8 @@ from ..auth_guard import check_permission as _check_permission
 from ..auth_guard import resolve_owner
 from ..files_store import FileStoreError, get_store
 
+from ._api_common import file_access_for
+
 router = APIRouter(tags=["audio"])
 _LIMIT = 10 * 1024 * 1024
 _MIMES = {
@@ -125,12 +127,6 @@ def get_record(identifier, prefix):
         raise HTTPException(404, "Local voice or consent not found or expired") from exc
 
 
-def _file_access(request):
-    from .responses import _file_access as fa
-
-    return fa(request)
-
-
 def public(record):
     return {k: v for k, v in record.items() if not k.startswith("_")}
 
@@ -175,7 +171,7 @@ async def create_voice(request: Request):
         name = form.get("name")
         if not isinstance(name, str) or not 1 <= len(name.strip()) <= 256:
             raise HTTPException(400, "name must contain 1–256 characters")
-        with _file_access(request):
+        with file_access_for(request):
             consent = get_record(form.get("consent"), "cons_")
         ref_text = form.get("ref_text")
         if ref_text is not None and (

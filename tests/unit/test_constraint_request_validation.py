@@ -6,11 +6,11 @@ import pytest
 from fastapi import HTTPException
 
 from yunshu_engine.grammar_constraint import validate_constraint_spec
-from yunshu_gateway.routers import chat, responses
+from yunshu_gateway.routers import _chat_shared, chat
 
 
 @pytest.mark.parametrize(
-    "parse", [chat._parse_response_format, responses._parse_response_format]
+    "parse", [_chat_shared.parse_response_format_or_400]
 )
 @pytest.mark.parametrize(
     "response_format,grammar,needle",
@@ -43,8 +43,8 @@ def test_unsupported_constraint_is_400(parse, response_format, grammar, needle):
 
 
 def test_supported_constraints_pass_through():
-    assert chat._parse_response_format({"type": "json_object"}) == "json_object"
-    assert chat._parse_response_format(
+    assert _chat_shared.parse_response_format_or_400({"type": "json_object"}) == "json_object"
+    assert _chat_shared.parse_response_format_or_400(
         None, {"type": "regex", "pattern": r"\d{3}-\d{4}"}
     ) == {"type": "regex", "pattern": r"\d{3}-\d{4}"}
     schema = {
@@ -52,7 +52,7 @@ def test_supported_constraints_pass_through():
         "properties": {"a": {"type": "integer"}},
         "required": ["a"],
     }
-    got = chat._parse_response_format(
+    got = _chat_shared.parse_response_format_or_400(
         {"type": "json_schema", "json_schema": {"name": "n", "schema": schema}}
     )
     assert got["properties"] == schema["properties"]

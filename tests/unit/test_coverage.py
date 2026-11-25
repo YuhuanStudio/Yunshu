@@ -573,16 +573,16 @@ class TestResponseFormatParsing:
     """Test response_format / grammar parsing across routers."""
 
     def test_chat_parse_json_object(self):
-        from yunshu_gateway.routers.chat import _parse_response_format
+        from yunshu_gateway.routers._chat_shared import parse_response_format_or_400
 
-        result = _parse_response_format({"type": "json_object"})
+        result = parse_response_format_or_400({"type": "json_object"})
         assert result == "json_object"
 
     def test_chat_parse_json_schema(self):
-        from yunshu_gateway.routers.chat import _parse_response_format
+        from yunshu_gateway.routers._chat_shared import parse_response_format_or_400
 
         schema = {"type": "object", "properties": {"name": {"type": "string"}}}
-        result = _parse_response_format(
+        result = parse_response_format_or_400(
             {
                 "type": "json_schema",
                 "json_schema": {"name": "test", "schema": schema},
@@ -591,43 +591,43 @@ class TestResponseFormatParsing:
         assert result == schema
 
     def test_chat_parse_grammar_json(self):
-        from yunshu_gateway.routers.chat import _parse_response_format
+        from yunshu_gateway.routers._chat_shared import parse_response_format_or_400
 
         schema = {"type": "object"}
-        result = _parse_response_format(
+        result = parse_response_format_or_400(
             None, grammar={"type": "json", "schema": schema}
         )
         assert result == schema
 
     def test_chat_parse_grammar_regex(self):
-        from yunshu_gateway.routers.chat import _parse_response_format
+        from yunshu_gateway.routers._chat_shared import parse_response_format_or_400
 
         grammar = {"type": "regex", "pattern": "[0-9]+"}
-        result = _parse_response_format(None, grammar=grammar)
+        result = parse_response_format_or_400(None, grammar=grammar)
         assert result == grammar
 
     def test_chat_parse_none(self):
-        from yunshu_gateway.routers.chat import _parse_response_format
+        from yunshu_gateway.routers._chat_shared import parse_response_format_or_400
 
-        assert _parse_response_format(None) is None
+        assert parse_response_format_or_400(None) is None
 
     def test_chat_parse_text_type(self):
-        from yunshu_gateway.routers.chat import _parse_response_format
+        from yunshu_gateway.routers._chat_shared import parse_response_format_or_400
 
-        result = _parse_response_format({"type": "text"})
+        result = parse_response_format_or_400({"type": "text"})
         assert result is None
 
     def test_responses_parse_json_object(self):
-        from yunshu_gateway.routers.responses import _parse_response_format
+        from yunshu_gateway.routers._chat_shared import parse_response_format_or_400
 
-        result = _parse_response_format({"type": "json_object"})
+        result = parse_response_format_or_400({"type": "json_object"})
         assert result == "json_object"
 
     def test_responses_parse_json_schema(self):
-        from yunshu_gateway.routers.responses import _parse_response_format
+        from yunshu_gateway.routers._chat_shared import parse_response_format_or_400
 
         schema = {"type": "object"}
-        result = _parse_response_format(
+        result = parse_response_format_or_400(
             {
                 "type": "json_schema",
                 "json_schema": {"schema": schema},
@@ -636,15 +636,15 @@ class TestResponseFormatParsing:
         assert result == schema
 
     def test_responses_parse_grammar_json_no_schema(self):
-        from yunshu_gateway.routers.responses import _parse_response_format
+        from yunshu_gateway.routers._chat_shared import parse_response_format_or_400
 
-        result = _parse_response_format(None, grammar={"type": "json"})
+        result = parse_response_format_or_400(None, grammar={"type": "json"})
         assert result == "json_object"
 
     def test_responses_parse_none(self):
-        from yunshu_gateway.routers.responses import _parse_response_format
+        from yunshu_gateway.routers._chat_shared import parse_response_format_or_400
 
-        assert _parse_response_format(None) is None
+        assert parse_response_format_or_400(None) is None
 
     def test_anthropic_resolve_json_schema_direct(self):
         from yunshu_gateway.wire.parsers.anthropic import resolve_json_schema

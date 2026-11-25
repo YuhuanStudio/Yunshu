@@ -7,26 +7,26 @@ from __future__ import annotations
 
 import pathlib
 
-from yunshu_gateway.routers.chat import _per_choice_seed
+from yunshu_gateway.routers._chat_shared import per_choice_seed
 
 
 def test_per_choice_seed_distinct_for_explicit_seed():
-    seeds = [_per_choice_seed(42, i) for i in range(5)]
+    seeds = [per_choice_seed(42, i) for i in range(5)]
     assert len(set(seeds)) == 5  # every choice independent
     assert seeds == [42, 43, 44, 45, 46]
 
 
 def test_per_choice_seed_distinct_for_none():
     # No user seed → fresh per-choice (avoids the @mx.compile PRNG-trap collapse).
-    assert _per_choice_seed(None, 0) != _per_choice_seed(None, 1)
+    assert per_choice_seed(None, 0) != per_choice_seed(None, 1)
 
 
 def test_responses_n_loop_uses_per_choice_seed():
-    """The engine call in the Responses n>1 loop must call _per_choice_seed,
+    """The engine call in the Responses n>1 loop must call per_choice_seed,
     not pass req.seed verbatim."""
     root = pathlib.Path(__file__).resolve().parents[2]
     src = (root / "python/yunshu_gateway/routers/responses.py").read_text()
     # The site inside `for choice_idx in range(req.n)` use the helper.
-    # ruff may split _per_choice_seed(req.seed, choice_idx) across lines,
+    # ruff may split per_choice_seed(req.seed, choice_idx) across lines,
     # so count all calls to the helper (must be exactly 1).
-    assert src.count("_per_choice_seed(") == 1
+    assert src.count("per_choice_seed(") == 1

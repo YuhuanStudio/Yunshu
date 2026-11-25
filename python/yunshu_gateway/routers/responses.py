@@ -101,13 +101,6 @@ def _seal_extra(req, text: str | None) -> dict:
     return {}
 
 
-def _file_access(request):
-    """Context manager: file references in this request resolve only to files the caller may see."""
-    from ..files_store import file_access
-
-    return file_access(_resolve_owner(request), _is_admin(request))
-
-
 def _config_echo(req: ResponsesRequest) -> dict:
     """The request's configuration as the Response object echoes it (OpenAI shape)."""
     reasoning = dict(req.reasoning) if isinstance(req.reasoning, dict) else {}
@@ -196,7 +189,7 @@ async def _vlm_to_responses(req, messages, request, logit_bias, own_input_messag
 
     from ..wire.parsers.openai_chat import ChatCompletionRequest
     from ..wire.parsers.openai_messages import ChatMessage, ToolDefinition, ToolFunction
-    from .chat import _handle_vlm_chat
+    from .chat import handle_vlm_chat
 
     chat_response_format = req.response_format or None
     chat_messages = [
@@ -257,12 +250,12 @@ async def _vlm_to_responses(req, messages, request, logit_bias, own_input_messag
         prompt_cache_retention=req.prompt_cache_retention,
         prompt_cache_options=req.prompt_cache_options,
     )
-    vlm_json_schema = _parse_response_format(chat_response_format, req.grammar)
-    chat_resp = await _handle_vlm_chat(
+    vlm_json_schema = parse_response_format_or_400(chat_response_format, req.grammar)
+    chat_resp = await handle_vlm_chat(
         chat_req, messages, request, json_schema=vlm_json_schema
     )
 
-    # _handle_vlm_chat returns a JSONResponse (non-stream forced above). Decode it.
+    # handle_vlm_chat returns a JSONResponse (non-stream forced above). Decode it.
     body = getattr(chat_resp, "body", None)
     chat_data = _json.loads(bytes(body)) if body is not None else (chat_resp or {})
     choice0 = (chat_data.get("choices") or [{}])[0]
@@ -541,12 +534,9 @@ from ..wire.parsers.responses_messages import (
     coalesce_assistant_turns,
     convert_to_messages,
 )
+from ._api_common import file_access_for
 from ._api_common import record_metrics as _record_metrics
-from .chat import (
-    _normalized_logit_bias,
-    _parse_response_format,
-    _per_choice_seed,
-)
+from ._chat_shared import normalized_logit_bias_or_400, parse_response_format_or_400, per_choice_seed
 from .tokenize import default_thinking_kwargs, prepared_messages
 
 router = APIRouter(tags=["responses"])
@@ -1154,7 +1144,7 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
         ]
         if has_file_refs(_raw_items):
             try:
-                with _file_access(request):
+                with file_access_for(request):
                     _resolved = resolve_file_refs(_raw_items)
                 req = req.model_copy(
                     update={"input": [ResponseInputText(**i) for i in _resolved]}
@@ -1243,11 +1233,11 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
     except ContextError as exc:
         return error_json(exc)
 
-    json_schema = _parse_response_format(req.response_format, req.grammar)
+    json_schema = parse_response_format_or_400(req.response_format, req.grammar)
     if tools_conflict_with_schema(req.tools, req.tool_choice, json_schema):
         raise HTTPException(status_code=400, detail=conflict_message())
 
-    _logit_bias = _normalized_logit_bias(req)
+    _logit_bias = normalized_logit_bias_or_400(req)
 
     # Structured tracing
     from yunshu_engine.tracing import get_inference_tracer, get_structured_logger
@@ -1390,16 +1380,16 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
         logger.debug("prompt-size validation skipped", exc_info=True)
 
     # Check for VLM/audio routing
-    from .chat import _has_audio, _has_images
+    from ._chat_shared import messages_have_audio, messages_have_images
 
-    has_media = _has_images(messages) or _has_audio(messages)
+    has_media = messages_have_images(messages) or messages_have_audio(messages)
     from yunshu_engine.engine import Engine
 
     # A streamed media turn on the VLM engine takes the token-streaming path below: the
     # engine reads the media from the message list. The bridge buffers the whole answer
     # (first output only after the last token), so it keeps the rest.
     if has_media and not isinstance(engine, Engine):
-        # previously this returned `_handle_vlm_chat(...)` verbatim — a
+        # previously this returned `handle_vlm_chat(...)` verbatim — a
         # Chat-Completions object (object="chat.completion", choices[].message) for
         # non-stream and chat.completion.chunk SSE events for stream. That breaks
         # every OpenAI Responses SDK client (wrong object type, wrong output shape,
@@ -1417,7 +1407,7 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
     # Inject tool definitions
     if req.tools:
         from ..wire.parsers.openai_messages import ToolDefinition, ToolFunction
-        from .chat import _inject_tool_system_prompt
+        from ._chat_shared import inject_tool_system_prompt
 
         tools = [
             ToolDefinition(
@@ -1429,16 +1419,16 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
             )
             for t in req.tools
         ]
-        from .chat import _vlm_renders_tools
+        from ._chat_shared import vlm_renders_tools
 
         if (
             req.tool_choice in (None, "auto") or _forced_by_grammar(req)
-        ) and _vlm_renders_tools(engine):
+        ) and vlm_renders_tools(engine):
             # The chat template renders the tools itself (Qwen3.x): the model's own tool-call
             # format, not an injected JSON prompt it may half-follow.
             req._native_tools = [t.model_dump() for t in tools]
         else:
-            messages = _inject_tool_system_prompt(
+            messages = inject_tool_system_prompt(
                 messages,
                 tools,
                 tool_choice=_chat_tool_choice(req.tool_choice),
@@ -1457,9 +1447,9 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
         response_id = f"resp-{uuid.uuid4().hex[:24]}"
 
     # LoRA adapter lifecycle
-    from .chat import _apply_lora_adapter
+    from ._chat_shared import apply_lora_adapter
 
-    loaded_adapter = _apply_lora_adapter(engine, req.lora_adapter)
+    loaded_adapter = apply_lora_adapter(engine, req.lora_adapter)
     return _PreparedResponse(
         engine=engine,
         req=req,
@@ -1488,11 +1478,11 @@ async def create_response(req: ResponsesRequest, request: Request):
     _own_input_messages = prepared.own_input_messages
     _tok, slog = prepared.tok, prepared.slog
     trace_id, tracer = prepared.trace_id, prepared.tracer
-    from .chat import _release_lora_adapter
+    from ._chat_shared import release_lora_adapter
 
     if req.stream:
         if req.n > 1:
-            _release_lora_adapter(engine, loaded_adapter)
+            release_lora_adapter(engine, loaded_adapter)
             raise HTTPException(
                 status_code=400,
                 detail="n>1 is not supported with stream=True for the Responses API. "
@@ -1541,7 +1531,7 @@ async def create_response(req: ResponsesRequest, request: Request):
 
         async def _all() -> bool:
             for i in range(req.n):
-                sub = req.model_copy(update={"seed": _per_choice_seed(req.seed, i)})
+                sub = req.model_copy(update={"seed": per_choice_seed(req.seed, i)})
                 rnd = _open_response_stream(
                     engine,
                     sub,
@@ -1633,7 +1623,7 @@ async def create_response(req: ResponsesRequest, request: Request):
         )
         return JSONResponse(status_code=status, content=body)
     finally:
-        _release_lora_adapter(engine, loaded_adapter)
+        release_lora_adapter(engine, loaded_adapter)
         if _ns_tracker is not None:
             with contextlib.suppress(Exception):
                 _ns_tracker.unregister(response_id)
@@ -1683,9 +1673,9 @@ def _open_response_stream(
 
     With ``cancel_event`` the caller owns the request's tracker entry, adapter and metrics (a
     non-stream response folds one round per choice): ``close()`` releases none of them."""
-    from .chat import _release_lora_adapter
+    from ._chat_shared import release_lora_adapter
 
-    _logit_bias = _normalized_logit_bias(req)
+    _logit_bias = normalized_logit_bias_or_400(req)
     creq = _parse_responses(
         req, engine, json_schema=json_schema, logit_bias=_logit_bias
     )
@@ -1838,7 +1828,7 @@ def _open_response_stream(
             with contextlib.suppress(Exception):
                 _tracker.unregister(_stream_id)
         if loaded_adapter is not None:
-            _release_lora_adapter(engine, loaded_adapter)
+            release_lora_adapter(engine, loaded_adapter)
         if not _done["recorded"] and (
             enc.prompt_tokens > 0 or enc.completion_tokens > 0
         ):
@@ -1949,14 +1939,14 @@ async def responses_round(req: ResponsesRequest, request: Request) -> Round:
     ``events`` when the request is answered early (a refusal, stateful rewrite, server tools); otherwise
     iterate ``events`` through ``encoder.start`` / ``feed`` / ``finish``, call ``complete()`` after the
     last event and ``await aclose()``. A cancelled or failed stream: ``encoder.abort(...)``."""
-    from .chat import _release_lora_adapter
+    from ._chat_shared import release_lora_adapter
 
     req = req.model_copy(update={"stream": True})
     prepared = await _prepare_response(req, request)
     if not isinstance(prepared, _PreparedResponse):
         return Round(response=prepared)
     if prepared.req.n > 1:
-        _release_lora_adapter(prepared.engine, prepared.loaded_adapter)
+        release_lora_adapter(prepared.engine, prepared.loaded_adapter)
         raise HTTPException(
             status_code=400,
             detail="n>1 is not supported with stream=True for the Responses API.",
@@ -1973,7 +1963,7 @@ async def responses_round(req: ResponsesRequest, request: Request) -> Round:
             prepared.own_input_messages,
         )
     except BaseException:
-        _release_lora_adapter(prepared.engine, prepared.loaded_adapter)
+        release_lora_adapter(prepared.engine, prepared.loaded_adapter)
         raise
 
 
@@ -2360,7 +2350,7 @@ async def count_input_tokens(request: Request):
         error_json,
         needs_state,
     )
-    from .tokenize import _resolve_tokenizer
+    from .tokenize import resolve_tokenizer
 
     _check_permission(request, "can_infer")
     try:
@@ -2376,7 +2366,7 @@ async def count_input_tokens(request: Request):
         e = exc.errors()[0]
         loc = ".".join(str(x) for x in e.get("loc", ()))
         raise HTTPException(status_code=400, detail=f"{loc}: {e.get('msg')}") from None
-    tok = _resolve_tokenizer(registry, str(req.model or ""))
+    tok = resolve_tokenizer(registry, str(req.model or ""))
     if needs_state(req):
         try:
             items, prev_id = count_state_items(req, request)
@@ -2402,7 +2392,7 @@ async def count_input_tokens(request: Request):
     native = None
     if req.tools:
         from ..wire.parsers.openai_messages import ToolDefinition, ToolFunction
-        from .chat import _vlm_renders_tools
+        from ._chat_shared import vlm_renders_tools
 
         defs = [
             ToolDefinition(
@@ -2415,12 +2405,12 @@ async def count_input_tokens(request: Request):
         engine = registry.get_engine()
         if (
             req.tool_choice in (None, "auto") or _forced_by_grammar(req)
-        ) and _vlm_renders_tools(engine):
+        ) and vlm_renders_tools(engine):
             native = [t.model_dump() for t in defs]
         else:
-            from .chat import _inject_tool_system_prompt
+            from ._chat_shared import inject_tool_system_prompt
 
-            messages = _inject_tool_system_prompt(
+            messages = inject_tool_system_prompt(
                 messages,
                 defs,
                 tool_choice=_chat_tool_choice(req.tool_choice),

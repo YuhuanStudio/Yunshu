@@ -179,7 +179,7 @@ def test_admin_endpoint_status_start_and_remove(pack, monkeypatch):
 
     monkeypatch.setattr(admin_prepare, "_resolve", lambda _r, model_id: pack)
     monkeypatch.setattr(admin_prepare, "_check_permission", lambda r, p: None)
-    monkeypatch.setattr(admin_prepare, "_loaded_paths", lambda _r: {})
+    monkeypatch.setattr(admin_prepare, "loaded_paths", lambda _r: {})
     app = FastAPI()
     app.state.registry = registry()
     app.include_router(admin_prepare.router, prefix="/v1")

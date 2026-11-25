@@ -72,7 +72,7 @@ def test_trigger_constrains_and_blocks_early_eos(text):
 
 
 def test_api_folds_to_cfg_on_both_serving_paths():
-    from yunshu_gateway.routers.chat import _parse_response_format
+    from yunshu_gateway.routers._chat_shared import parse_response_format_or_400
     from yunshu_gateway.wire.parsers.completions import CompletionRequest
     from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
@@ -83,7 +83,7 @@ def test_api_folds_to_cfg_on_both_serving_paths():
             else {"model": "test", "prompt": "hi"}
         )
         req = cls(**kwargs, response_format=SPEC)
-        spec = _parse_response_format(req.response_format, None)
+        spec = parse_response_format_or_400(req.response_format, None)
         assert spec["type"] == "cfg"
     folded = fold_structured_outputs(
         {"structured_outputs": {"structural_tag": json.dumps(SPEC)}}
@@ -217,10 +217,8 @@ def test_token_id_rollback_does_not_reuse_other_branch_mask(monkeypatch):
 
 
 def test_vlm_auto_tools_can_use_lazy_tags_but_forced_contract_is_preserved():
-    from yunshu_gateway.routers.chat import (
-        _parse_response_format,
-        _vlm_tool_schema_conflict,
-    )
+    from yunshu_gateway.routers.chat import _vlm_tool_schema_conflict
+    from yunshu_gateway.routers._chat_shared import parse_response_format_or_400
     from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
     tools = [
@@ -236,7 +234,7 @@ def test_vlm_auto_tools_can_use_lazy_tags_but_forced_contract_is_preserved():
         response_format=SPEC,
         tool_choice="auto",
     )
-    parsed = _parse_response_format(req.response_format, None)
+    parsed = parse_response_format_or_400(req.response_format, None)
     assert not _vlm_tool_schema_conflict(req, parsed)
     forced = req.model_copy(update={"tool_choice": "required"})
     assert _vlm_tool_schema_conflict(forced, parsed)

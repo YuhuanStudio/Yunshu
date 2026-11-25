@@ -20,7 +20,7 @@ from yunshu_engine.arch import registry
 from yunshu_gateway.audit import log_operation, resolve_actor
 
 from ..auth_guard import check_permission as _check_permission
-from .admin_models import _loaded_paths, _scan_disk
+from .admin_models import loaded_paths, scan_disk
 
 if TYPE_CHECKING:
     from ..registry import EngineRegistry
@@ -34,10 +34,10 @@ def _resolve(engine_registry: EngineRegistry, model_id: str) -> Path:
         entry = manager.get_entry(manager.resolve_model_id(model_id) or model_id)
         if entry is not None:
             return Path(entry.model_path)
-    for row in _scan_disk(False):
+    for row in scan_disk(False):
         if row["name"] == model_id:
             return Path(row["path"])
-    for path, (registered, _loaded) in _loaded_paths(engine_registry).items():
+    for path, (registered, _loaded) in loaded_paths(engine_registry).items():
         if registered == model_id:
             return Path(path)
     raise HTTPException(404, f"model '{model_id}' not found")
@@ -101,7 +101,7 @@ async def prepare_cancel_or_remove(model_id: str, request: Request) -> dict[str,
     if job is not None and job.state() == "running":
         await asyncio.to_thread(job.cancel)
         return await asyncio.to_thread(_view, path)
-    if _loaded_paths(engine_registry).get(str(path.resolve()), (None, False))[1]:
+    if loaded_paths(engine_registry).get(str(path.resolve()), (None, False))[1]:
         raise HTTPException(
             409, "unload the model first: it may be reading the prepared copy"
         )

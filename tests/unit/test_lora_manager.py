@@ -3,36 +3,36 @@
 
 class TestGrammarParameter:
     def test_parse_grammar_json_schema(self):
-        from yunshu_gateway.routers.chat import _parse_response_format
+        from yunshu_gateway.routers._chat_shared import parse_response_format_or_400
 
         grammar = {
             "type": "json",
             "schema": {"type": "object", "properties": {"name": {"type": "string"}}},
         }
-        result = _parse_response_format(None, grammar)
+        result = parse_response_format_or_400(None, grammar)
         assert isinstance(result, dict)
         assert result["type"] == "object"
 
     def test_parse_grammar_json_no_schema(self):
-        from yunshu_gateway.routers.chat import _parse_response_format
+        from yunshu_gateway.routers._chat_shared import parse_response_format_or_400
 
         grammar = {"type": "json"}
-        result = _parse_response_format(None, grammar)
+        result = parse_response_format_or_400(None, grammar)
         assert result == "json_object"
 
     def test_grammar_overrides_response_format(self):
-        from yunshu_gateway.routers.chat import _parse_response_format
+        from yunshu_gateway.routers._chat_shared import parse_response_format_or_400
 
         grammar = {"type": "json", "schema": {"type": "string"}}
         rf = {"type": "json_object"}
-        result = _parse_response_format(rf, grammar)
+        result = parse_response_format_or_400(rf, grammar)
         # Grammar takes priority
         assert result == {"type": "string"}
 
     def test_no_grammar_no_response_format(self):
-        from yunshu_gateway.routers.chat import _parse_response_format
+        from yunshu_gateway.routers._chat_shared import parse_response_format_or_400
 
-        result = _parse_response_format(None, None)
+        result = parse_response_format_or_400(None, None)
         assert result is None
 
 

@@ -66,7 +66,7 @@ def test_xtc_stays_on_the_stateful_sampler():
 # ── R23: one per-choice seed derivation for every route ──────────────────────────────
 import pathlib  # noqa: E402
 
-from yunshu_gateway.routers.chat import _per_choice_seed  # noqa: E402
+from yunshu_gateway.routers._chat_shared import per_choice_seed  # noqa: E402
 
 _ROUTERS = pathlib.Path(__file__).resolve().parents[2] / "python/yunshu_gateway/routers"
 
@@ -74,12 +74,12 @@ _ROUTERS = pathlib.Path(__file__).resolve().parents[2] / "python/yunshu_gateway/
 @pytest.mark.parametrize("seed", [0, 7, -1, -(2**63), 2**63 - 1])
 def test_choice_zero_keeps_the_callers_seed(seed):
     # n=1 and choice 0 of an n>1 request must draw the same stream.
-    assert _per_choice_seed(seed, 0) == seed
+    assert per_choice_seed(seed, 0) == seed
 
 
 @pytest.mark.parametrize("seed", [0, -1, 2**63 - 2, 2**63 - 1])
 def test_choice_seeds_stay_signed_64_and_distinct(seed):
-    seeds = [_per_choice_seed(seed, i) for i in range(8)]
+    seeds = [per_choice_seed(seed, i) for i in range(8)]
     assert len(set(seeds)) == 8
     assert all(-(2**63) <= s < 2**63 for s in seeds)
 

@@ -709,46 +709,46 @@ class TestSamplingParamsJsonSchema:
 
 
 class TestResponseFormatParsing:
-    """Test the _parse_response_format helper in the chat router."""
+    """Test the parse_response_format_or_400 helper in the chat router."""
 
     def test_none_input(self):
-        from yunshu_gateway.routers.chat import _parse_response_format
+        from yunshu_gateway.routers._chat_shared import parse_response_format_or_400
 
-        assert _parse_response_format(None) is None
+        assert parse_response_format_or_400(None) is None
 
     def test_json_object_type(self):
-        from yunshu_gateway.routers.chat import _parse_response_format
+        from yunshu_gateway.routers._chat_shared import parse_response_format_or_400
 
-        result = _parse_response_format({"type": "json_object"})
+        result = parse_response_format_or_400({"type": "json_object"})
         assert result == "json_object"
 
     def test_json_schema_type_with_schema(self):
-        from yunshu_gateway.routers.chat import _parse_response_format
+        from yunshu_gateway.routers._chat_shared import parse_response_format_or_400
 
         schema = {"type": "object", "properties": {"x": {"type": "number"}}}
-        result = _parse_response_format(
+        result = parse_response_format_or_400(
             {"type": "json_schema", "json_schema": {"name": "test", "schema": schema}}
         )
         assert result == schema
 
     def test_json_schema_type_without_schema(self):
-        from yunshu_gateway.routers.chat import _parse_response_format
+        from yunshu_gateway.routers._chat_shared import parse_response_format_or_400
 
-        result = _parse_response_format(
+        result = parse_response_format_or_400(
             {"type": "json_schema", "json_schema": {"name": "test"}}
         )
         assert result == "json_object"
 
     def test_unknown_type_returns_none(self):
-        from yunshu_gateway.routers.chat import _parse_response_format
+        from yunshu_gateway.routers._chat_shared import parse_response_format_or_400
 
-        result = _parse_response_format({"type": "text"})
+        result = parse_response_format_or_400({"type": "text"})
         assert result is None
 
     def test_empty_dict_returns_none(self):
-        from yunshu_gateway.routers.chat import _parse_response_format
+        from yunshu_gateway.routers._chat_shared import parse_response_format_or_400
 
-        result = _parse_response_format({})
+        result = parse_response_format_or_400({})
         assert result is None
 
 

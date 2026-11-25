@@ -228,6 +228,8 @@ patch release collects them.
 - Qwen3.5's `qwen35_yarn_rope` and `qwen35_dual_chunk` patches no longer claim to be applied: they only set flags nothing read. Long-context YaRN is a separate line; do not rely on either name.
 - `/metrics` stores each cumulative series once (all 71 metric families and their names are unchanged); the three per-route request recorders are one.
 ### Fixed
+
+- EmbeddingGemma 2 media given by an http(s) URL is fetched through the shared network policy (DNS resolved once per hop and pinned, private and reserved addresses refused, redirects re-checked, size capped by `YUNSHU_MEDIA_MAX_IMAGE_BYTES`) instead of a bare `urllib` request that followed redirects anywhere.
 - Ollama `/api/embed` and `/api/embeddings` (and `/v1/embeddings`, `/v1/pooling`, `/v1/score`, `/v1/rerank` and `/v1/classify`) end with a 499 when the client hangs up, and a call still queued behind other GPU work is cancelled instead of run for nobody (audio and image routes already stopped their engine work; now pinned by tests).
 - The omni route's http(s) image / audio / video URLs are fetched through the network policy (every hop resolved, checked against private ranges and pinned, redirects re-checked, byte cap) instead of a bare `urllib` call that followed redirects anywhere; a refused or failed fetch answers 400 (413 over the size cap). A max_tokens-cut structured-output reply and a grammar that cannot be built are pinned by tests (length / incomplete / max_tokens; ValueError, never an unconstrained run).
 

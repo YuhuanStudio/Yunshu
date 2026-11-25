@@ -145,7 +145,8 @@ class FenceCache:
 def install():
     import mlx.core as mx
 
-    from yunshu_engine.engine import Engine, _VLMTextPromptCache
+    from yunshu_engine.engine import Engine
+    from yunshu_engine.engine_prompt import _VLMTextPromptCache
 
     original = Engine._tokenize_with_cache
     original_clear = _VLMTextPromptCache.clear

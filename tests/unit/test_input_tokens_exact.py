@@ -78,7 +78,7 @@ WEATHER_CHAT = {
 @pytest.fixture
 def client(monkeypatch, tmp_path):
     monkeypatch.setattr(R, "_check_permission", lambda request, perm: None)
-    monkeypatch.setattr(T, "_resolve_tokenizer", lambda _r, model: FakeTok())
+    monkeypatch.setattr(T, "resolve_tokenizer", lambda _r, model: FakeTok())
     monkeypatch.setattr(registry(), "engine", NativeEngine())
     monkeypatch.setenv("YUNSHU_CONVERSATIONS_DIR", str(tmp_path / "convs"))
     cs.reset_store()

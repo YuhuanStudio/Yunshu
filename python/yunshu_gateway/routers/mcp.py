@@ -731,7 +731,7 @@ async def mcp_endpoint(request: Request):
     from pydantic import ValidationError
 
     from ..auth_guard import check_permission as _check_permission
-    from .models import _check_model_access
+    from .models import check_model_access
 
     # an MCP permission/auth denial must return a JSON-RPC error object (not the
     # OpenAI HTTP envelope a JSON-RPC client can't parse). _check_permission raises
@@ -806,13 +806,13 @@ async def mcp_endpoint(request: Request):
                 _gen_model = _args.get("model") if isinstance(_args, dict) else None
                 if not _gen_model:
                     # an omitted model makes _tool_generate serve the DEFAULT
-                    # engine; gate THAT model's id (else _check_model_access no-ops on the
+                    # engine; gate THAT model's id (else check_model_access no-ops on the
                     # empty string and a key scoped away from the default drives it).
                     try:
                         _gen_model = getattr(registry.get_engine(), "model_name", None)
                     except Exception:
                         _gen_model = None
-                _check_model_access(request, _gen_model)
+                check_model_access(request, _gen_model)
             elif _p.get("name") in ("synthesize_speech", "generate_image"):
                 # SECURITY: these modality tools resolve the first loaded
                 # TTS/Image engine with NO access check, so a key scoped away from that
@@ -836,14 +836,14 @@ async def mcp_endpoint(request: Request):
                                 break
                 except Exception:
                     _mid = None
-                _check_model_access(request, _mid)
+                check_model_access(request, _mid)
         elif req.method == "resources/read" and isinstance(req.params, dict):
             # resources/read returns full per-model metadata for an arbitrary
             # yunshu://models/<id> URI behind only can_infer — gate the resolved model id so
             # a key scoped away from it can't read its status/size/load-error.
             _uri = req.params.get("uri", "")
             if isinstance(_uri, str) and _uri.startswith("yunshu://models/"):
-                _check_model_access(request, _uri.replace("yunshu://models/", "", 1))
+                check_model_access(request, _uri.replace("yunshu://models/", "", 1))
     except HTTPException as _acc_err:
         if is_notification:
             return Response(status_code=204)

@@ -210,15 +210,15 @@ def test_adopter_gets_rebased_stats_so_replay_is_no_speed():
 
 
 def test_server_made_seed_is_not_identity():
-    from yunshu_gateway.routers.chat import _per_choice_seed
+    from yunshu_gateway.routers._chat_shared import per_choice_seed
 
     m = [{"role": "user", "content": "x"}]
     a = oa.request_key("m", m, {"seed": None, "temperature": 0.7})
-    b = oa.request_key("m", m, {"seed": _per_choice_seed(None, 0), "temperature": 0.7})
-    c = oa.request_key("m", m, {"seed": _per_choice_seed(None, 0), "temperature": 0.7})
+    b = oa.request_key("m", m, {"seed": per_choice_seed(None, 0), "temperature": 0.7})
+    c = oa.request_key("m", m, {"seed": per_choice_seed(None, 0), "temperature": 0.7})
     assert a == b == c
     assert a != oa.request_key("m", m, {"seed": 5, "temperature": 0.7})
-    assert _per_choice_seed(7, 0) == 7
+    assert per_choice_seed(7, 0) == 7
 
 
 def test_omitted_defaults_match_spelled_out_defaults():

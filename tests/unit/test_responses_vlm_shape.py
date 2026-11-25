@@ -42,7 +42,7 @@ def _patch_vlm(monkeypatch, content="a photo of a cat", reasoning=None, finish="
 
     from yunshu_gateway.routers import chat as chat_mod
 
-    monkeypatch.setattr(chat_mod, "_handle_vlm_chat", _fake)
+    monkeypatch.setattr(chat_mod, "handle_vlm_chat", _fake)
 
 
 def test_nonstream_returns_response_object_and_stores(monkeypatch):
@@ -154,7 +154,7 @@ def test_vlm_bridge_preserves_computer_roundtrip_metadata(monkeypatch):
             }
         )
 
-    monkeypatch.setattr(chat, "_handle_vlm_chat", fake)
+    monkeypatch.setattr(chat, "handle_vlm_chat", fake)
     req = ResponsesRequest(
         model="local",
         store=False,
@@ -222,7 +222,7 @@ def test_computer_screenshot_sdk_reaches_vlm_bridge(monkeypatch):
             }
         )
 
-    monkeypatch.setattr(chat, "_handle_vlm_chat", fake)
+    monkeypatch.setattr(chat, "handle_vlm_chat", fake)
     app = FastAPI()
     app.state.registry = registry()
 

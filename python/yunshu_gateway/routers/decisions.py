@@ -38,7 +38,7 @@ from yunshu_engine.decision_engine import (
 )
 
 from ..auth_guard import check_permission as _check_permission
-from .models import _check_model_access
+from .models import check_model_access
 
 if TYPE_CHECKING:
     from ..registry import EngineRegistry
@@ -440,7 +440,7 @@ async def _serve(request: Request, parse, translate, render, bad_status: int):
         raise HTTPException(bad_status, _validation_message(e)) from None
     except ValueError as e:
         raise HTTPException(bad_status, str(e)) from None
-    _check_model_access(request, req.model)
+    check_model_access(request, req.model)
 
     from yunshu_engine.decision_engine import DecisionEngine
 

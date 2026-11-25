@@ -2,7 +2,7 @@
 
 (1) It grabbed the FIRST loaded OCREngine (and first loaded VLM fallback), ignoring the
     requested `model` — with two OCR models loaded, a request for B was served by A.
-(2) _check_model_access(model) at the top is a no-op when `model` is empty (the default),
+(2) check_model_access(model) at the top is a no-op when `model` is empty (the default),
     and the resolved engine was never re-checked → a model-scoped key could OCR through a
     model it cannot access by omitting `model`. Now: select by model_id, and re-check the
     RESOLVED model against the key's scope (both the OCREngine and VLM-fallback paths)."""
@@ -104,7 +104,7 @@ def _recording_access(monkeypatch) -> list:
     from yunshu_gateway.routers import models
 
     checked: list = []
-    monkeypatch.setattr(models, "_check_model_access", lambda _r, m: checked.append(m))
+    monkeypatch.setattr(models, "check_model_access", lambda _r, m: checked.append(m))
     return checked
 
 

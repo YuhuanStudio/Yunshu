@@ -84,7 +84,7 @@ def test_responses_input_tokens(client, monkeypatch):
         def encode(self, text, add_special_tokens=True):
             return text.split()
 
-    monkeypatch.setattr(tok, "_resolve_tokenizer", lambda _r, model: T())
+    monkeypatch.setattr(tok, "resolve_tokenizer", lambda _r, model: T())
     r = client.post(
         "/v1/responses/input_tokens",
         json={

@@ -3,7 +3,7 @@
 import asyncio
 import threading
 
-from yunshu_engine.engine import _ThreadSafeQueue
+from yunshu_engine.engine_generate import _ThreadSafeQueue
 from yunshu_engine.request import RequestOutput
 
 

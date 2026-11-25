@@ -11,7 +11,8 @@ import concurrent.futures
 import threading
 import time
 
-from yunshu_engine.engine import Engine, RequestOutput
+from yunshu_engine.engine import Engine
+from yunshu_engine.request import RequestOutput
 from yunshu_engine.request_tracker import RequestTracker
 
 

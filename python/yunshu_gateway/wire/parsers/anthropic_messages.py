@@ -323,9 +323,9 @@ def _convert_impl(
                         # Anthropic url source: scheme-validate before pass-through
                         # to prevent SSRF (mirror the check in chat.py).
                         _src_url = source["url"]
-                        from ...routers.chat import _is_safe_image_url
+                        from ..image_url import is_safe_image_url
 
-                        if not _is_safe_image_url(_src_url):
+                        if not is_safe_image_url(_src_url):
                             raise HTTPException(
                                 status_code=400,
                                 detail=f"Image URL blocked by SSRF protection: '{_src_url[:80]}'",
@@ -427,9 +427,9 @@ def _convert_image_block(
     elif source_type == "url" and source.get("url"):
         # Anthropic url source: scheme-validate before pass-through (SSRF).
         _src_url = source["url"]
-        from ...routers.chat import _is_safe_image_url
+        from ..image_url import is_safe_image_url
 
-        if not _is_safe_image_url(_src_url):
+        if not is_safe_image_url(_src_url):
             raise HTTPException(
                 status_code=400,
                 detail=f"Image URL blocked by SSRF protection: '{_src_url[:80]}'",

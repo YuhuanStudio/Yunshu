@@ -6,7 +6,7 @@ configured token locks everything. This guards the startup banner's promise
 import pytest
 from fastapi import HTTPException
 
-from yunshu_gateway.routers.models import _check_permission
+from yunshu_gateway.auth_guard import check_permission as _check_permission
 
 
 class _Req:

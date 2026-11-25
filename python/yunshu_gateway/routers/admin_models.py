@@ -182,7 +182,7 @@ _inv_lock = threading.Lock()
 _inv_cache: tuple[float, str, list[dict]] | None = None
 
 
-def _scan_disk(refresh: bool) -> list[dict]:
+def scan_disk(refresh: bool) -> list[dict]:
     """Directory sizes walk every file, so the scan is cached for a few seconds."""
     global _inv_cache
     base = str(paths.models_dir())
@@ -203,7 +203,7 @@ def _scan_disk(refresh: bool) -> list[dict]:
     return rows
 
 
-def _loaded_paths(registry: EngineRegistry) -> dict[str, tuple[str, bool]]:
+def loaded_paths(registry: EngineRegistry) -> dict[str, tuple[str, bool]]:
     """resolved model path -> (registered id, loaded)."""
     out: dict[str, tuple[str, bool]] = {}
     manager = registry.model_manager
@@ -270,8 +270,8 @@ async def local_models(
         from yunshu_engine.model_discovery import dir_size as _dir_size
         from yunshu_engine.model_discovery import model_type_name as _detect_model_type
 
-        rows = list(_scan_disk(refresh))
-        loaded = _loaded_paths(registry)
+        rows = list(scan_disk(refresh))
+        loaded = loaded_paths(registry)
         known = {str(Path(r["path"]).resolve()) for r in rows}
         # A model started from an explicit path lives outside the models dir and the
         # Hugging Face cache; it is still the model the console must show as loaded.

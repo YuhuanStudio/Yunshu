@@ -132,7 +132,7 @@ async def test_chat_vlm_path_guard_counts_native_tools(monkeypatch):
     engine._config = {"max_position_embeddings": 100_000}
     monkeypatch.setattr(registry(), "engine", engine)
     monkeypatch.setattr(registry(), "model_manager", None)
-    monkeypatch.setattr(chat, "_vlm_renders_tools", lambda e: True)
+    monkeypatch.setattr(chat, "vlm_renders_tools", lambda e: True)
     budgets: list[int] = []
     monkeypatch.setattr(
         chat, "_apply_token_budget", lambda req, count, e: budgets.append(count)
@@ -145,7 +145,7 @@ async def test_chat_vlm_path_guard_counts_native_tools(monkeypatch):
             max_tokens=99_000,
             tools=tools,
         )
-        response = await chat._handle_vlm_chat(
+        response = await chat.handle_vlm_chat(
             req, [{"role": "user", "content": "hello"}], fake_request()
         )
         await response.body_iterator.aclose()

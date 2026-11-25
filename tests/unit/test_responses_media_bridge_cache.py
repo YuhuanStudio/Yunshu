@@ -25,7 +25,7 @@ def test_bridge_forwards_prompt_cache_fields(monkeypatch):
             }
         )
 
-    monkeypatch.setattr(chat, "_handle_vlm_chat", fake)
+    monkeypatch.setattr(chat, "handle_vlm_chat", fake)
     req = resp_mod.ResponsesRequest(
         model="m",
         input="hi",

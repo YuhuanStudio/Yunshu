@@ -71,6 +71,16 @@ from ..wire.rounds import Round, RoundMeta
 from ..wire.sse_frames import SSEFramer
 from ..x_yunshu import apply_keep_alive
 from ._api_common import record_metrics as _record_metrics
+from ._chat_shared import (
+    inject_tool_system_prompt,
+    messages_have_audio,
+    messages_have_images,
+    messages_have_video,
+    parse_response_format_or_400,
+    per_choice_seed,
+    validate_sampling_params,
+    vlm_renders_tools,
+)
 
 if TYPE_CHECKING:
     from ..registry import EngineRegistry
@@ -109,35 +119,6 @@ def _apply_token_budget(
     req.thinking_budget = budget.thinking_budget_granted
 
 
-def _validate_sampling_params(
-    temperature: float, max_tokens: int, top_p: float
-) -> None:
-    """Validate sampling parameters that the Pydantic Field constraints may not fully catch.
-
-    Returns normally if valid, raises HTTPException(422) if invalid.
-
-    Note: max_tokens=0 passes here because /v1/completions takes it (echo-only scoring); the
-    chat request model rejects it with a 400 before this runs.
-    """
-    if temperature < 0 or temperature > 2:
-        raise HTTPException(
-            status_code=422,
-            detail=f"temperature must be in [0, 2], got {temperature}",
-        )
-    if max_tokens < 0 or max_tokens > 1048576:
-        raise HTTPException(
-            status_code=422,
-            detail=f"max_tokens must be in [0, 1048576], got {max_tokens}",
-        )
-    # Pydantic Field declares `ge=0.0, le=1.0` (both inclusive)
-    # — was inconsistent with this check which rejected 0.0. Accept the full
-    # [0, 1] range to match Pydantic and OpenAI behavior. Filter NaN/Inf.
-
-    if math.isnan(top_p) or math.isinf(top_p) or top_p < 0 or top_p > 1:
-        raise HTTPException(
-            status_code=422,
-            detail=f"top_p must be in [0, 1], got {top_p}",
-        )
 
 
 async def _try_execute_mcp_tools(
@@ -199,90 +180,15 @@ async def _try_execute_mcp_tools(
 router = APIRouter(tags=["chat"])
 
 
-def _apply_lora_adapter(engine, adapter_id: str | None) -> str | None:
-    """Apply a LoRA adapter to the engine for this request.
-
-    Returns the adapter_id if loaded, None if not applicable.
-    The caller must call _release_lora_adapter() after generation.
-
-    Uses acquire_adapter/release_adapter (ref-counted) instead of
-    load_adapter/unload_adapter to prevent concurrent-request eviction.
-    """
-    if not adapter_id:
-        return None
-    # A requested adapter that doesn't exist must be a hard error — NEVER silently
-    # fall through to base-model output as a 200 OK (the caller asked for a fine-tuned
-    # model and would have no way to know they got the wrong weights). Both paths below
-    # raise HTTPException(404) when the adapter isn't registered/acquirable.
-    lora_mgr = getattr(engine, "get_lora_manager", lambda: None)()
-    # LoRA concurrency keystone: for engines that self-manage LoRA (Engine),
-    # do NOT acquire/apply here on the event loop — the engine acquires+applies inside its
-    # executor closure, serialized with generation, so the model is never mutated off-thread
-    # while another request generates. Just validate existence and pass the id through.
-    # VLM/legacy engines (no flag) acquire here.
-    if getattr(engine, "_self_manages_lora", False):
-        # Validate the adapter is registered up-front so a typo/unknown id 404s instead of
-        # silently generating on the base model inside the executor closure.
-        if lora_mgr is not None and not lora_mgr.is_registered(adapter_id):
-            raise HTTPException(
-                status_code=404,
-                detail=f"LoRA adapter '{adapter_id}' is not registered",
-            )
-        return adapter_id
-    if lora_mgr is None:
-        raise HTTPException(
-            status_code=400,
-            detail=f"LoRA adapter '{adapter_id}' requested but this engine has no LoRA manager",
-        )
-    if lora_mgr.acquire_adapter(adapter_id):
-        return adapter_id
-    raise HTTPException(
-        status_code=404,
-        detail=f"LoRA adapter '{adapter_id}' could not be acquired (not registered?)",
-    )
 
 
-def _release_lora_adapter(engine, adapter_id: str | None) -> None:
-    """Release a LoRA adapter after generation completes.
-
-    Uses release_adapter (decrements ref count) instead of unload_adapter.
-    The adapter stays loaded for reuse until LRU eviction or explicit unload.
-    """
-    if not adapter_id:
-        return
-    # Self-managing engines release inside their executor closure (keystone).
-    if getattr(engine, "_self_manages_lora", False):
-        return
-    # Runs in the `finally` of every response path, after or instead of the terminal event: a
-    # raise here turned a finished completion into a 500 / a stream cut after [DONE] (mlx2
-    # 3dc6f0f). A release that fails is logged; the response still reaches the client.
-    try:
-        lora_mgr = getattr(engine, "get_lora_manager", lambda: None)()
-        if lora_mgr is not None:
-            lora_mgr.release_adapter(adapter_id)
-    except Exception:
-        logger.warning("LoRA adapter release failed for %s", adapter_id, exc_info=True)
 
 
 # ── Request / Response schemas (OpenAI-compatible) ──
 
 
-def _parse_response_format(
-    response_format: dict | None, grammar: dict | None = None
-) -> dict | str | None:
-    """The request's constraint spec; an unsupported construct is a 400."""
-    try:
-        return parse_response_format(response_format, grammar)
-    except RequestError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-def _normalized_logit_bias(req) -> dict[int, float] | None:
-    """Validated int-keyed logit_bias for handlers that do not run a pydantic validator (400)."""
-    try:
-        return normalize_logit_bias(req.logit_bias)
-    except RequestError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 def _vlm_json_output_error(content: str, schema: dict | str | None) -> str | None:
@@ -334,246 +240,27 @@ def _vlm_tool_schema_conflict(
     return tools_conflict_with_schema(req.tools, req.tool_choice, json_schema)
 
 
-def _has_images(messages: list[dict]) -> bool:
-    """Check if any message contains image content.
-
-    Handles all OpenAI image content types:
-    - image_url (with url field — http/https/data URLs)
-    - image (with image_url or data field — some models)
-    - image_data (base64 inline)
-    """
-    for msg in messages:
-        content = msg.get("content", "")
-        if isinstance(content, list):
-            for part in content:
-                if isinstance(part, dict):
-                    ptype = part.get("type", "")
-                    if ptype in ("image_url", "image", "image_data"):
-                        # Validate URL scheme + host for image_url to prevent SSRF.
-                        # Some SDKs send the bare-string form
-                        # {"image_url": "https://…"} (not the {"url": …} object). The old
-                        # `.get("image_url", {}).get("url")` then called .get on a str →
-                        # AttributeError → opaque 500. Coerce the string form first.
-                        _iu = part.get("image_url", {})
-                        if isinstance(_iu, str):
-                            _iu = {"url": _iu}
-                        url = part.get("url", "") or (
-                            _iu.get("url", "") if isinstance(_iu, dict) else ""
-                        )
-                        if url and not _is_safe_image_url(url):
-                            url_low = url.lower()
-                            _safe = ("http://", "https://", "data:")
-                            if not any(url_low.startswith(s) for s in _safe):
-                                _msg = f"Image URL must use http, https, or data scheme, got '{url[:80]}'"
-                            else:
-                                _msg = f"Image URL blocked by SSRF protection (private/internal host): '{url[:80]}'"
-                            raise HTTPException(status_code=400, detail=_msg)
-                        return True
-    return False
 
 
-def _is_safe_image_url(url: str) -> bool:
-    """Check if an image URL uses a safe scheme and does not target internal hosts.
-
-    Blocks SSRF attacks by rejecting:
-    - Non-http/https/data schemes
-    - Private IPs (10.x, 172.16-31.x, 192.168.x)
-    - Loopback (127.x, localhost)
-    - Link-local (169.254.x, fe80::)
-    - Cloud metadata (169.254.169.254)
-
-    NB: uses urllib.parse instead of a custom regex so port-bearing
-    URLs like http://127.0.0.1:8000/ are also classified correctly
-    (the earlier regex greedily captured "127.0.0.1:8000" as the IP
-    and then failed ipaddress.ip_address(), silently allowing the URL).
-    """
-    if not url:
-        return True
-    _SAFE_SCHEMES = ("http", "https", "data")
-    url_stripped = url.strip()
-    url_lower = url_stripped.lower()
-    if url_lower.startswith("data:"):
-        return True  # data: URLs are inline, no network fetch
-    from urllib.parse import urlparse
-
-    try:
-        parsed = urlparse(url_stripped)
-    except Exception:
-        return False
-    if parsed.scheme.lower() not in _SAFE_SCHEMES:
-        return False
-    # urlparse handles IPv6 brackets, port stripping, userinfo, etc.
-    hostname = (parsed.hostname or "").lower()
-    if not hostname:
-        return False
-    # Block obvious internal hostnames
-    if hostname in ("localhost", "localhost.localdomain", "ip6-localhost"):
-        return False
-    # IPv6 link-local hostnames carry a "%zone" suffix
-    hostname_for_ip = hostname.split("%", 1)[0]
-    import ipaddress
-
-    try:
-        ip = ipaddress.ip_address(hostname_for_ip)
-        if (
-            ip.is_private
-            or ip.is_loopback
-            or ip.is_link_local
-            or ip.is_reserved
-            or ip.is_multicast
-            or ip.is_unspecified
-        ):
-            return False
-    except ValueError:
-        pass  # hostname, not IP — allow
-    return True
 
 
-def _has_audio(messages: list[dict]) -> bool:
-    """Check if any message contains audio content."""
-    for msg in messages:
-        content = msg.get("content", "")
-        if isinstance(content, list):
-            for part in content:
-                if isinstance(part, dict) and part.get("type") in (
-                    "input_audio",
-                    "audio_url",
-                ):
-                    return True
-    return False
 
 
-def _has_video(messages: list[dict]) -> bool:
-    """Check if any message contains video content."""
-    for msg in messages:
-        content = msg.get("content", "")
-        if isinstance(content, list):
-            for part in content:
-                if isinstance(part, dict) and part.get("type") in (
-                    "video_url",
-                    "video_file",
-                ):
-                    return True
-    return False
 
 
-def _inject_tool_system_prompt(
-    messages: list[dict],
-    tools: list[ToolDefinition],
-    tool_choice: str | ToolChoiceFunction | None = None,
-    parallel_tool_calls: bool = True,
-    engine=None,
-) -> list[dict]:
-    """Inject tool definitions into the system prompt.
-
-    For models without native tool calling, we inject tool descriptions
-    into the system message so the model can generate tool calls.
-
-    Supports tool_choice:
-    - "auto" (default): model decides whether to call tools
-    - "none": tools provided but model must NOT call them
-    - {"type": "function", "function": {"name": "..."}}: force specific tool
-    """
-    if not tools:
-        return messages
-
-    # tool_choice="none": inject minimal info so model knows tools exist
-    # but is instructed NOT to call them
-    if tool_choice == "none":
-        tool_prompt = (
-            "You have access to tools, but you must NOT call any tools in this response. "
-            "Respond to the user directly using your own knowledge.\n"
-        )
-        messages = list(messages)
-        system_idx = None
-        for i, msg in enumerate(messages):
-            if msg.get("role") == "system":
-                system_idx = i
-                break
-        if system_idx is not None:
-            existing = messages[system_idx].get("content", "")
-            messages[system_idx]["content"] = f"{existing}\n\n{tool_prompt}"
-        else:
-            messages.insert(0, {"role": "system", "content": tool_prompt})
-        return messages
-
-    tool_descriptions = []
-    for tool in tools:
-        func = tool.function
-        desc = {
-            "name": func.name,
-            "description": func.description or "",
-        }
-        if func.parameters:
-            desc["parameters"] = func.parameters
-        tool_descriptions.append(desc)
-
-    tool_prompt = (
-        "You have access to the following tools. When you need to call a tool, "
-        "output a tool call in the following format:\n"
-        '<tool_call>{"name": "function_name", "arguments": {...}}</tool_call>\n\n'
-    )
-    if not parallel_tool_calls:
-        tool_prompt += "You MUST make only ONE tool call per response.\n\n"
-    tool_prompt += "Available tools:\n"
-    for td in tool_descriptions:
-        tool_prompt += f"- {td['name']}: {td['description']}\n"
-        if "parameters" in td:
-            tool_prompt += f"  Parameters: {td['parameters']}\n"
-
-    # tool_choice = specific function: instruct model to call that tool
-    # The explicit `<tool_call>{...}</tool_call>` shape is the ``yunshu_json``
-    # tool format (yunshu_engine.tool_format), which every model's parse tries.
-    _tool_format_example = '\nFormat: <tool_call>{"name": "<tool_name>", "arguments": {<args_json>}}</tool_call>'
-    if isinstance(tool_choice, ToolChoiceFunction):
-        forced_name = tool_choice.function.name
-        tool_prompt += (
-            f"\nYou MUST call the tool '{forced_name}'. "
-            f"Do not respond with text — only output a tool call."
-            f"{_tool_format_example}\n"
-        )
-    elif tool_choice == "auto" or tool_choice is None:
-        tool_prompt += (
-            "\nDecide whether to call a tool based on the user's request. "
-            "If you can answer directly, do so. If you need a tool, use it."
-            f"{_tool_format_example}\n"
-        )
-    elif tool_choice == "required":
-        tool_prompt += (
-            "\nYou MUST call at least one of the provided tools. "
-            "Do NOT respond with only text — use a tool."
-            f"{_tool_format_example}\n"
-        )
-
-    messages = list(messages)  # copy
-
-    # Find existing system message and append
-    system_idx = None
-    for i, msg in enumerate(messages):
-        if msg.get("role") == "system":
-            system_idx = i
-            break
-
-    if system_idx is not None:
-        existing = messages[system_idx].get("content", "")
-        messages[system_idx]["content"] = f"{existing}\n\n{tool_prompt}"
-    else:
-        messages.insert(0, {"role": "system", "content": tool_prompt})
-
-    return messages
 
 
 def _tool_choice_prefill(tool_choice: str | ToolChoiceFunction | None) -> str:
     """Return the assistant-turn PREFILL that structurally commits the model to a
     tool call for a forced tool_choice, or "" when no prefill applies.
 
-    `_inject_tool_system_prompt` only ADVISES the model ("You MUST call the tool…"),
+    `inject_tool_system_prompt` only ADVISES the model ("You MUST call the tool…"),
     which it can ignore by emitting plain text — and "required"/named-forced then can't
     be honored post-hoc (we can't fabricate tool arguments). Prefilling the opening
     tool-call marker onto the assistant turn (via continue_final_message in the engine's
     chat template) makes the model CONTINUE a tool call at generation time instead.
     Uses the documented `<tool_call>{"name": …, "arguments": …}</tool_call>` format that
-    `_inject_tool_system_prompt` already instructs the model to emit.
+    `inject_tool_system_prompt` already instructs the model to emit.
 
     - "required"               → '<tool_call>\\n'  (model completes name + arguments)
     - {"name": "X"} (forced)   → '<tool_call>\\n{"name": "X", "arguments": {'  (args only)
@@ -622,17 +309,6 @@ def _append_tool_prefill(
     return messages
 
 
-def _vlm_renders_tools(engine) -> bool:
-    """True when ``engine`` accepts ``tools=`` and its chat template renders
-    them natively (Engine.supports_native_tools)."""
-    check = getattr(engine, "supports_native_tools", None)
-    if not callable(check):
-        return False
-    try:
-        return bool(check())
-    except Exception:
-        logger.debug("native tool support check failed", exc_info=True)
-        return False
 
 
 def _vlm_tool_plan(req, engine, messages: list[dict]):
@@ -645,39 +321,18 @@ def _vlm_tool_plan(req, engine, messages: list[dict]):
     if not req.tools:
         return messages, None
     forced_by_grammar = req.tool_choice not in (None, "auto", "none")
-    if (req.tool_choice in (None, "auto") or forced_by_grammar) and _vlm_renders_tools(
+    if (req.tool_choice in (None, "auto") or forced_by_grammar) and vlm_renders_tools(
         engine
     ):
         return messages, [t.model_dump() for t in req.tools]
     return (
-        _inject_tool_system_prompt(
+        inject_tool_system_prompt(
             messages, req.tools, req.tool_choice, req.parallel_tool_calls
         ),
         None,
     )
 
 
-def _per_choice_seed(user_seed: int | None, idx: int) -> int:
-    """Per-choice seed for n>1 sampling.
-
-    When the caller provides a seed, derive a stable per-choice seed (`seed + idx`)
-    so n>1 with the same seed is reproducible across runs. When the caller
-    does NOT provide a seed, manufacture a fresh time-based seed for each
-    choice — otherwise all n iterations would share `seed=None`, and the
-    mlx-lm `categorical_sampling` `@mx.compile` cache traps the first call's
-    PRNG state, producing identical token streams for choices 2..n. This is
-    the same family of bug seen for VLM determinism.
-    """
-    if user_seed is not None:
-        # Choice 0 keeps the caller's seed (so n=1 and choice 0 of n>1 are the same stream);
-        # the others add the index and wrap in the signed 64-bit range the API accepts.
-        v = (int(user_seed) + int(idx)) & ((1 << 64) - 1)
-        return v - (1 << 64) if v >= 1 << 63 else v
-    import time as _t
-
-    from yunshu_engine.orphan_adoption import AutoSeed
-
-    return AutoSeed((_t.time_ns() + int(idx) * 1_000_003) & ((1 << 63) - 1))
 
 
 # ── Endpoints ──
@@ -781,7 +436,7 @@ def _tee_store(resp, req: ChatCompletionRequest):
 
 async def _create_chat_completion(req: ChatCompletionRequest, request: Request):
     messages, json_schema = await _chat_front(req, request)
-    return await _handle_vlm_chat(req, messages, request, json_schema=json_schema)
+    return await handle_vlm_chat(req, messages, request, json_schema=json_schema)
 
 
 async def _chat_front(
@@ -802,7 +457,7 @@ async def _chat_front(
     _enforce_capability_contract(registry, req)
     await defer_auxiliary()
     apply_keep_alive(registry, req.model, req.keep_alive)
-    _validate_sampling_params(req.temperature, req.effective_max_tokens(), req.top_p)
+    validate_sampling_params(req.temperature, req.effective_max_tokens(), req.top_p)
 
     # Validate stop strings: reject empty strings (would match immediately)
     if req.stop:
@@ -844,13 +499,13 @@ async def _chat_front(
 
     set_request_echo(chat_echoes_reasoning(req.messages))
     messages = extract_messages(req.messages)
-    has_images = _has_images(messages)
-    has_audio = _has_audio(messages)
-    has_video = _has_video(messages)
+    has_images = messages_have_images(messages)
+    has_audio = messages_have_audio(messages)
+    has_video = messages_have_video(messages)
 
     # Route to VLM/Omni engine if images, audio, or video are present
     if has_images or has_audio or has_video:
-        json_schema = _parse_response_format(req.response_format, req.grammar)
+        json_schema = parse_response_format_or_400(req.response_format, req.grammar)
         return messages, json_schema
 
     # Check if the target model is a VLM/Omni (route through VLM handler)
@@ -858,7 +513,7 @@ async def _chat_front(
     if manager is not None:
         entry = manager.get_entry(req.model)
         if entry is not None and entry.model_type.name in ("VLM", "LLM"):
-            json_schema = _parse_response_format(req.response_format, req.grammar)
+            json_schema = parse_response_format_or_400(req.response_format, req.grammar)
             return messages, json_schema
 
     # Single-model mode (no manager): the global Engine (a VLM/omni or a text-only model on
@@ -870,7 +525,7 @@ async def _chat_front(
             raise HTTPException(
                 status_code=503, detail="No model loaded (set YUNSHU_MODEL)"
             )
-        json_schema = _parse_response_format(req.response_format, req.grammar)
+        json_schema = parse_response_format_or_400(req.response_format, req.grammar)
         return messages, json_schema
 
     # Text-only models run on the round driver inside Engine, like every other chat model;
@@ -1148,7 +803,7 @@ async def _prepare_vlm_chat(
     return _ChatPrepared(engine, messages, native_tools, json_schema, _vlm_est)
 
 
-async def _handle_vlm_chat(
+async def handle_vlm_chat(
     req: ChatCompletionRequest,
     messages: list[dict],
     request: Request,
@@ -1243,7 +898,7 @@ async def _chat_non_stream(
     bodies = [ChatBody(index=i, want_logprobs=bool(req.logprobs)) for i in range(n)]
 
     async def _one(i: int) -> None:
-        sub = req.model_copy(update={"n": 1, "seed": _per_choice_seed(req.seed, i)})
+        sub = req.model_copy(update={"n": 1, "seed": per_choice_seed(req.seed, i)})
         rnd = _open_chat_stream(
             prep.engine,
             prep.messages,
@@ -1511,7 +1166,7 @@ async def _stream_vlm_response_multi(
         tracker = None
 
     async def pump(i: int) -> None:
-        sub = req.model_copy(update={"n": 1, "seed": _per_choice_seed(req.seed, i)})
+        sub = req.model_copy(update={"n": 1, "seed": per_choice_seed(req.seed, i)})
         rnd = _open_chat_stream(
             engine,
             messages,

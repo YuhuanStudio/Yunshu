@@ -231,7 +231,7 @@ async def test_rerank_multimodal_rejected_on_cosine_fallback(monkeypatch):
         app = fake_request().app
 
     monkeypatch.setattr(scoring, "_check_permission", lambda *a, **k: None)
-    monkeypatch.setattr(scoring, "_check_model_access", lambda *a, **k: None)
+    monkeypatch.setattr(scoring, "check_model_access", lambda *a, **k: None)
     with pytest.raises(HTTPException) as ei:
         await scoring.create_rerank(req, _Req())
     assert ei.value.status_code == 400

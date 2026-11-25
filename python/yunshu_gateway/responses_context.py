@@ -149,7 +149,7 @@ def _to_messages(items: list[dict], model: str = "local") -> list[dict]:
         input=[ResponseInputText(**i) for i in items],
         instructions=None,
     )
-    from .routers.responses import convert_to_messages
+    from .wire.parsers.responses_messages import convert_to_messages
 
     return convert_to_messages(req)
 

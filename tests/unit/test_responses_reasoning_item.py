@@ -47,7 +47,7 @@ def _patch_vlm(monkeypatch, content, reasoning):
 
     from yunshu_gateway.routers import chat as chat_mod
 
-    monkeypatch.setattr(chat_mod, "_handle_vlm_chat", _fake)
+    monkeypatch.setattr(chat_mod, "handle_vlm_chat", _fake)
 
 
 def _collect_sse(monkeypatch, content="the answer", reasoning="thinking..."):

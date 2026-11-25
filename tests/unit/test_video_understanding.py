@@ -53,7 +53,7 @@ def _make_engine():
 
 class TestVideoDetection:
     def test_has_video_with_video_url(self):
-        from python.yunshu_gateway.routers.chat import _has_video
+        from python.yunshu_gateway.routers._chat_shared import messages_have_video
 
         messages = [
             {
@@ -64,10 +64,10 @@ class TestVideoDetection:
                 ],
             }
         ]
-        assert _has_video(messages) is True
+        assert messages_have_video(messages) is True
 
     def test_has_video_with_video_file(self):
-        from python.yunshu_gateway.routers.chat import _has_video
+        from python.yunshu_gateway.routers._chat_shared import messages_have_video
 
         messages = [
             {
@@ -78,16 +78,16 @@ class TestVideoDetection:
                 ],
             }
         ]
-        assert _has_video(messages) is True
+        assert messages_have_video(messages) is True
 
     def test_no_video_text_only(self):
-        from python.yunshu_gateway.routers.chat import _has_video
+        from python.yunshu_gateway.routers._chat_shared import messages_have_video
 
         messages = [{"role": "user", "content": "Hello"}]
-        assert _has_video(messages) is False
+        assert messages_have_video(messages) is False
 
     def test_no_video_image_only(self):
-        from python.yunshu_gateway.routers.chat import _has_video
+        from python.yunshu_gateway.routers._chat_shared import messages_have_video
 
         messages = [
             {
@@ -100,10 +100,10 @@ class TestVideoDetection:
                 ],
             }
         ]
-        assert _has_video(messages) is False
+        assert messages_have_video(messages) is False
 
     def test_has_video_mixed_content(self):
-        from python.yunshu_gateway.routers.chat import _has_video
+        from python.yunshu_gateway.routers._chat_shared import messages_have_video
 
         messages = [
             {
@@ -118,7 +118,7 @@ class TestVideoDetection:
                 ],
             }
         ]
-        assert _has_video(messages) is True
+        assert messages_have_video(messages) is True
 
 
 # ── Frame Extraction Tests ──

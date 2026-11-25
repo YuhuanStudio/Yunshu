@@ -121,7 +121,8 @@ def test_vlm_tokenization_reuses_only_fenced_prefix_and_clear_drops_it(
 ):
     import mlx.core as mx
 
-    from yunshu_engine.engine import Engine, _VLMTextPromptCache
+    from yunshu_engine.engine import Engine
+    from yunshu_engine.engine_prompt import _VLMTextPromptCache
 
     engine = Engine.__new__(Engine)
     engine._tokenizer = tokenizer

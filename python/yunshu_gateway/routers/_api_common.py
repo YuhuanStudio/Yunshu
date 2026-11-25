@@ -113,3 +113,11 @@ def record_metrics(prompt_tokens: int, completion_tokens: int) -> None:
         get_metrics().record_inference()
     except Exception:
         logger.debug("metrics recording failed", exc_info=True)
+
+
+def file_access_for(request: Request):
+    """Context manager: file references in this request resolve only to files the caller may see."""
+    from ..auth_guard import is_admin, resolve_owner
+    from ..files_store import file_access
+
+    return file_access(resolve_owner(request), is_admin(request))

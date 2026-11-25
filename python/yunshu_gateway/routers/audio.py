@@ -516,10 +516,10 @@ async def create_speech(request: Request) -> Response:
     registry = request.app.state.registry
     req = await _parse_tts_request(request)
     from ..auth_guard import check_permission as _check_permission
-    from .models import _check_model_access
+    from .models import check_model_access
 
     _check_permission(request, "can_infer")
-    _check_model_access(request, req.model)
+    check_model_access(request, req.model)
     manager = registry.model_manager
     # single-model mode has no manager; _select_audio_engine resolves the global
     # engine, and a missing audio model 404s below.
@@ -570,10 +570,10 @@ async def create_speech(request: Request) -> Response:
             detail=f"Unsupported response_format '{req.response_format}'. "
             f"Allowed: {', '.join(_OPENAI_SUPPORTED)}.",
         )
-    from .responses import _file_access
+    from ._api_common import file_access_for
     from .voices import resolve_voice
 
-    with _file_access(request):
+    with file_access_for(request):
         req = resolve_voice(req, tts_engine)
     try:
         # VoiceDesign models require 'instruct' for voice description
@@ -641,10 +641,10 @@ async def stream_speech(req: TTSRequest, request: Request):
     """
     registry = request.app.state.registry
     from ..auth_guard import check_permission as _check_permission
-    from .models import _check_model_access
+    from .models import check_model_access
 
     _check_permission(request, "can_infer")
-    _check_model_access(request, req.model)
+    check_model_access(request, req.model)
     manager = registry.model_manager
     # single-model mode has no manager; _select_audio_engine resolves the global
     # engine, and a missing audio model 404s below.
@@ -669,10 +669,10 @@ async def stream_speech(req: TTSRequest, request: Request):
             ),
         )
 
-    from .responses import _file_access
+    from ._api_common import file_access_for
     from .voices import resolve_voice
 
-    with _file_access(request):
+    with file_access_for(request):
         req = resolve_voice(req, tts_engine)
 
     # advertise the model's REAL output rate (was hardcoded 24000
@@ -828,7 +828,7 @@ async def create_transcription(
     """Transcribe audio file (OpenAI /v1/audio/transcriptions compatible)."""
     registry = request.app.state.registry
     from ..auth_guard import check_permission as _check_permission
-    from .models import _check_model_access
+    from .models import check_model_access
 
     timestamp_granularities = timestamp_granularities or timestamp_granularities_bracket
     _check_permission(request, "can_infer")
@@ -846,7 +846,7 @@ async def create_transcription(
             status_code=400,
             detail=f"response_format must be one of {sorted(_VALID_ASR_FORMATS)}, got '{response_format}'",
         )
-    _check_model_access(request, model)
+    check_model_access(request, model)
 
     manager = registry.model_manager
     # single-model mode has no manager; _select_audio_engine resolves the global
@@ -997,7 +997,7 @@ async def create_translation(
     """
     registry = request.app.state.registry
     from ..auth_guard import check_permission as _check_permission
-    from .models import _check_model_access
+    from .models import check_model_access
 
     _check_permission(request, "can_infer")
     if not model or not model.strip():
@@ -1010,7 +1010,7 @@ async def create_translation(
             status_code=400,
             detail=f"response_format must be one of {sorted(_VALID_ASR_FORMATS)}, got '{response_format}'",
         )
-    _check_model_access(request, model)
+    check_model_access(request, model)
 
     manager = registry.model_manager
     _enforce_no_auto_load(manager, model)
@@ -1108,9 +1108,9 @@ async def create_translation(
 
 
 async def _list_custom_as(request, fn):
-    from .responses import _file_access
+    from ._api_common import file_access_for
 
-    with _file_access(request):
+    with file_access_for(request):
         return await asyncio.to_thread(fn)
 
 

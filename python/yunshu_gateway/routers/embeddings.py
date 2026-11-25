@@ -27,7 +27,7 @@ from ..auth_guard import check_permission as _check_permission
 from ..embedding_backend import engine_run_on_mlx
 from ..streaming import abandon_on_disconnect
 from ._limits import require_text
-from .models import _check_model_access
+from .models import check_model_access
 
 if TYPE_CHECKING:
     from ..registry import EngineRegistry
@@ -203,7 +203,7 @@ async def create_embedding(req: EmbeddingRequest, request: Request):
     """Generate embeddings for the given input text(s)."""
     registry = request.app.state.registry
     _check_permission(request, "can_infer")
-    _check_model_access(request, req.model)
+    check_model_access(request, req.model)
     return JSONResponse(await _embed_and_format(registry, req))
 
 

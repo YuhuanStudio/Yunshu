@@ -159,13 +159,13 @@ async def tokenize(req: TokenizeRequest, request: Request):
     """Tokenize a prompt or a chat conversation (vLLM `/tokenize` schema)."""
     registry = request.app.state.registry
     from ..auth_guard import check_permission as _check_permission
-    from .models import _check_model_access
+    from .models import check_model_access
 
     _check_permission(request, "can_infer")
     model = req.model or ""
     if model:
-        _check_model_access(request, model)
-    tokenizer = _resolve_tokenizer(registry, model)
+        check_model_access(request, model)
+    tokenizer = resolve_tokenizer(registry, model)
     if req.messages is not None:
         kwargs = default_thinking_kwargs(registry, model, req.chat_template_kwargs)
         msgs = prepared_messages(
@@ -216,13 +216,13 @@ async def detokenize(req: DetokenizeRequest, request: Request):
     """Convert token IDs back to text (vLLM `/detokenize` schema)."""
     registry = request.app.state.registry
     from ..auth_guard import check_permission as _check_permission
-    from .models import _check_model_access
+    from .models import check_model_access
 
     _check_permission(request, "can_infer")
     model = req.model or ""
     if model:
-        _check_model_access(request, model)
-    tokenizer = _resolve_tokenizer(registry, model)
+        check_model_access(request, model)
+    tokenizer = resolve_tokenizer(registry, model)
     try:
         try:
             text = tokenizer.decode(
@@ -349,7 +349,7 @@ def prepared_messages(
         return messages
 
 
-def _resolve_tokenizer(registry: EngineRegistry, model_id: str):
+def resolve_tokenizer(registry: EngineRegistry, model_id: str):
     """Resolve tokenizer by model ID with case-insensitive and prefix-stripping fallbacks."""
     manager = registry.model_manager
     if manager is not None:
@@ -421,12 +421,12 @@ class ApplyTemplateRequest(BaseModel):
 async def apply_template(req: ApplyTemplateRequest, request: Request):
     registry = request.app.state.registry
     from ..auth_guard import check_permission as _check_permission
-    from .models import _check_model_access
+    from .models import check_model_access
 
     _check_permission(request, "can_infer")
     if req.model:
-        _check_model_access(request, req.model)
-    tokenizer = _resolve_tokenizer(registry, req.model or "")
+        check_model_access(request, req.model)
+    tokenizer = resolve_tokenizer(registry, req.model or "")
     try:
         prompt = tokenizer.apply_chat_template(
             prepared_messages(
@@ -455,7 +455,7 @@ async def props(request: Request):
     engine = registry.get_engine()
     if engine is None or not engine.is_loaded:
         raise HTTPException(503, "No model is loaded")
-    tokenizer = _resolve_tokenizer(registry, getattr(engine, "model_name", "") or "")
+    tokenizer = resolve_tokenizer(registry, getattr(engine, "model_name", "") or "")
     return {
         "default_generation_settings": {
             "n_ctx": _resolve_context_limit(

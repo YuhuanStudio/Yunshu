@@ -119,7 +119,7 @@ def normalize_image_part(part: dict) -> dict:
     The gateway accepts three image content types
     (image_url / image / image_data) and routes any of them to the VLM vision
     path, but the engine's _extract_images / _build_vlm_messages handle ONLY
-    ``image_url``. So an ``image`` or ``image_data`` part passed _has_images()
+    ``image_url``. So an ``image`` or ``image_data`` part passed messages_have_images()
     (→ routed to the VLM) but was then silently dropped → the model answered
     about an image it never saw (hallucination, the same failure class fixed for
     the file:// branch). Convert the other two types here so the engine sees a
@@ -147,7 +147,7 @@ def normalize_image_part(part: dict) -> dict:
         url = part.get("data", "")
     if not url:
         # An image/image_data part with NO usable url/image_url/data was
-        # still routed to the VLM (it has an image type, so _has_images → True), then
+        # still routed to the VLM (it has an image type, so messages_have_images → True), then
         # silently dropped by _extract_images (which only matches image_url) → the
         # model hallucinates / image order shifts. Fail loud instead (mirrors the
         # fail-loud invariant for unloadable media).

@@ -1,6 +1,6 @@
 """Prefill-forced tool_choice.
 
-`_inject_tool_system_prompt` only ADVISES the model to call a tool ("You MUST call
+`inject_tool_system_prompt` only ADVISES the model to call a tool ("You MUST call
 the tool…"); a model can ignore that and emit plain text, and "required"/named-forced
 then can't be honored post-hoc (we can't fabricate arguments). The fix PREFILLS the
 assistant turn with the opening `<tool_call>` marker (via the engine's

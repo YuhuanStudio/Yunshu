@@ -7,7 +7,7 @@ data:audio subtype.
 (HIGH): the ANE traced wrapper bakes MEAN pooling; a CLS/LAST model served via ANE was
   silently mean-pooled (wrong embedding space). Refuse ANE compilation for non-mean models so
   they use the correct MLX path.
-a bare-string image_url part ({"image_url": "https://…"}) crashed _has_images with an
+a bare-string image_url part ({"image_url": "https://…"}) crashed messages_have_images with an
   AttributeError → opaque 500 (now coerced → clean handling).
 a subtype-less data:audio URL raised IndexError → 500 (image fix not swept to
   audio).

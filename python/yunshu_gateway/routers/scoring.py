@@ -23,7 +23,7 @@ from ..embedding_backend import (
 )
 from ..streaming import abandon_on_disconnect
 from ._limits import reject_overlong, require_text
-from .models import _check_model_access
+from .models import check_model_access
 
 if TYPE_CHECKING:
     from ..registry import EngineRegistry
@@ -294,7 +294,7 @@ class ClassifyRequest(BaseModel):
 async def create_pooling(req: PoolingRequest, request: Request):
     registry = request.app.state.registry
     _check_permission(request, "can_infer")
-    _check_model_access(request, req.model)
+    check_model_access(request, req.model)
     texts = req.input if isinstance(req.input, list) else [req.input]
 
     engine = await _resolve_engine(registry, req.model)
@@ -376,7 +376,7 @@ async def create_pooling(req: PoolingRequest, request: Request):
 async def create_score(req: ScoreRequest, request: Request):
     registry = request.app.state.registry
     _check_permission(request, "can_infer")
-    _check_model_access(request, req.model)
+    check_model_access(request, req.model)
     texts_a = req.text_1 if isinstance(req.text_1, list) else [req.text_1]
     texts_b = req.text_2 if isinstance(req.text_2, list) else [req.text_2]
 
@@ -581,7 +581,7 @@ async def _rerank_cross_encoder(
 async def create_rerank(req: RerankRequest, request: Request):
     registry = request.app.state.registry
     _check_permission(request, "can_infer")
-    _check_model_access(request, req.model)
+    check_model_access(request, req.model)
     # Truncate long text documents; {text/image} objects pass through untouched.
     truncated_docs = []
     for doc in req.documents:
@@ -717,7 +717,7 @@ async def create_rerank(req: RerankRequest, request: Request):
 async def classify_input(req: ClassifyRequest, request: Request):
     registry = request.app.state.registry
     _check_permission(request, "can_infer")
-    _check_model_access(request, req.model)
+    check_model_access(request, req.model)
     """Classify input text using a model's hidden states.
 
     Returns class probabilities computed from the model's pooled

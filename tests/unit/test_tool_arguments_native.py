@@ -240,7 +240,8 @@ class _CapturingTokenizer:
 
 
 def _engine():
-    from yunshu_engine.engine import Engine, _VLMTextPromptCache
+    from yunshu_engine.engine import Engine
+    from yunshu_engine.engine_prompt import _VLMTextPromptCache
 
     eng = Engine.__new__(Engine)
     eng._tokenizer = _CapturingTokenizer()

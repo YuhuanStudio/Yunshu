@@ -1687,7 +1687,7 @@ def _persist(req, request, run: _Run):
     if not req.store or run.final is None:
         return
     from .. import stored_responses
-    from ..routers.responses import _resolve_owner
+    from ..auth_guard import resolve_owner as _resolve_owner
     from ..wire.parsers.responses_messages import convert_to_messages
 
     payload = dict(run.final)

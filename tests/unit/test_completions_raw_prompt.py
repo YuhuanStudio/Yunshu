@@ -33,7 +33,7 @@ def _engine(tok):
     eng = Engine.__new__(Engine)
     eng._tokenizer = tok
     eng._model_name = "test-model"
-    from yunshu_engine.engine import _VLMTextPromptCache
+    from yunshu_engine.engine_prompt import _VLMTextPromptCache
 
     eng._text_prompt_cache = _VLMTextPromptCache(max_entries=8)
     return eng

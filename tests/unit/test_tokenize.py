@@ -4,7 +4,7 @@ Tests:
 - POST /v1/detokenize happy path, empty tokens, unknown model -> 404
 - POST /v1/token_count happy path
 - _resolve_context_limit fallback (unknown model -> 0)
-- _resolve_tokenizer 404 path
+- resolve_tokenizer 404 path
 """
 
 from __future__ import annotations
@@ -222,7 +222,7 @@ class TestResolveContextLimit:
 
 
 class TestResolveTokenizer:
-    """Direct tests for _resolve_tokenizer fallbacks."""
+    """Direct tests for resolve_tokenizer fallbacks."""
 
     def test_resolve_tokenizer_exact_match(self, monkeypatch):
         import yunshu_gateway.routers.tokenize as tok_mod
@@ -231,7 +231,7 @@ class TestResolveTokenizer:
         mgr.register("exact", FakeEngine())
         monkeypatch.setattr(registry(), "model_manager", mgr)
         monkeypatch.setattr(registry(), "engine", None)
-        tok = tok_mod._resolve_tokenizer(registry(), "exact")
+        tok = tok_mod.resolve_tokenizer(registry(), "exact")
         assert isinstance(tok, FakeTokenizer)
 
     def test_resolve_tokenizer_case_insensitive(self, monkeypatch):
@@ -242,7 +242,7 @@ class TestResolveTokenizer:
         monkeypatch.setattr(registry(), "model_manager", mgr)
         monkeypatch.setattr(registry(), "engine", None)
         # Lower-case lookup must succeed via the case-insensitive fallback
-        tok = tok_mod._resolve_tokenizer(registry(), "qwen3-7b")
+        tok = tok_mod.resolve_tokenizer(registry(), "qwen3-7b")
         assert isinstance(tok, FakeTokenizer)
 
     def test_resolve_tokenizer_404_when_missing(self, monkeypatch):
@@ -253,7 +253,7 @@ class TestResolveTokenizer:
         monkeypatch.setattr(registry(), "model_manager", FakeModelManager())
         monkeypatch.setattr(registry(), "engine", None)
         with pytest.raises(HTTPException) as ei:
-            tok_mod._resolve_tokenizer(registry(), "no-model")
+            tok_mod.resolve_tokenizer(registry(), "no-model")
         assert ei.value.status_code == 404
 
 

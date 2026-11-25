@@ -42,7 +42,7 @@ from ..wire.request import to_engine_kwargs
 from ..wire.rounds import Round, RoundMeta
 from ..wire.sse_frames import SSEFramer
 from ._api_common import record_metrics as _record_metrics
-from .chat import _apply_lora_adapter, _parse_response_format, _release_lora_adapter
+from ._chat_shared import apply_lora_adapter, parse_response_format_or_400, release_lora_adapter
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +57,7 @@ from ..streaming import (
     validate_prefill_memory,
 )
 from ..x_yunshu import apply_keep_alive
-from .chat import _per_choice_seed, _validate_sampling_params
+from ._chat_shared import per_choice_seed, validate_sampling_params
 
 router = APIRouter(tags=["completions"])
 
@@ -135,7 +135,7 @@ async def create_completion(req: CompletionRequest, request: Request):
 
     enforce_completion(registry, req)
     apply_keep_alive(registry, req.model, req.keep_alive)
-    _validate_sampling_params(req.temperature, req.effective_max_tokens(), req.top_p)
+    validate_sampling_params(req.temperature, req.effective_max_tokens(), req.top_p)
 
     # Fast path: max_tokens=0 returns prompt_tokens only (OpenAI API behavior).
     _effective_mt = req.effective_max_tokens()
@@ -303,7 +303,7 @@ async def create_completion(req: CompletionRequest, request: Request):
         logger.debug("completions context window validation failed", exc_info=True)
 
     # Extract JSON schema from response_format or grammar (shared with chat router)
-    json_schema = _parse_response_format(req.response_format, req.grammar)
+    json_schema = parse_response_format_or_400(req.response_format, req.grammar)
     creq = _parse_completions(req, json_schema=json_schema)
 
     completion_id = f"cmpl-{uuid.uuid4().hex[:24]}"
@@ -347,7 +347,7 @@ async def create_completion(req: CompletionRequest, request: Request):
         )
 
     # Non-streaming: the fold of the same rounds the stream runs
-    loaded_adapter = _apply_lora_adapter(engine, req.lora_adapter)
+    loaded_adapter = apply_lora_adapter(engine, req.lora_adapter)
     try:
         return await _completion_non_stream(
             engine,
@@ -360,7 +360,7 @@ async def create_completion(req: CompletionRequest, request: Request):
             loaded_adapter,
         )
     finally:
-        _release_lora_adapter(engine, loaded_adapter)
+        release_lora_adapter(engine, loaded_adapter)
 
 
 def _open_completion_stream(
@@ -402,7 +402,7 @@ def _open_completion_stream(
         creq,
         raw_prompt=True,  # a /v1/completions string is not a chat turn: no template
         prompt_logprobs=plp,
-        seed=_per_choice_seed(req.seed, seed_index),
+        seed=per_choice_seed(req.seed, seed_index),
         cancel_event=cancel_event,
         lora_adapter=lora_adapter,
     )
@@ -689,7 +689,7 @@ async def _stream_completion(
 
     metrics_recorded = False
     _done_emitted = False
-    loaded_adapter = _apply_lora_adapter(engine, req.lora_adapter)
+    loaded_adapter = apply_lora_adapter(engine, req.lora_adapter)
     # Register with request tracker for cancellation support
     _tracker = None
     _tracker_gen = None
@@ -741,7 +741,7 @@ async def _stream_completion(
         if not _done_emitted:
             yield format_openai_done().encode()
     finally:
-        _release_lora_adapter(engine, loaded_adapter)
+        release_lora_adapter(engine, loaded_adapter)
         if _tracker is not None:
             with contextlib.suppress(Exception):
                 _tracker.unregister(completion_id)

@@ -155,7 +155,7 @@ async def test_vlm_non_stream_does_not_re_encode_when_engine_reports_prompt_toke
         messages=[{"role": "user", "content": "hello"}],
         max_tokens=8,
     )
-    response = await chat._handle_vlm_chat(
+    response = await chat.handle_vlm_chat(
         req, [{"role": "user", "content": "hello"}], fake_request()
     )
     assert response.status_code == 200
@@ -195,6 +195,6 @@ async def test_vlm_prompt_logprobs_round_trip(monkeypatch):
         max_tokens=8,
         prompt_logprobs=0,
     )
-    response = await chat._handle_vlm_chat(req, req.messages, fake_request())
+    response = await chat.handle_vlm_chat(req, req.messages, fake_request())
     assert response.status_code == 200
     assert json.loads(response.body)["choices"][0]["prompt_logprobs"] == scores

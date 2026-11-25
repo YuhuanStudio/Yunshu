@@ -28,7 +28,7 @@ async def test_cross_encoder_scores_pairs_and_instruction(monkeypatch):
     engine = SimpleNamespace(is_reranker=True, rerank=AsyncMock(return_value=[0.75]))
     monkeypatch.setattr(scoring, "_resolve_engine", AsyncMock(return_value=engine))
     monkeypatch.setattr(scoring, "_check_permission", lambda *a: None)
-    monkeypatch.setattr(scoring, "_check_model_access", lambda *a: None)
+    monkeypatch.setattr(scoring, "check_model_access", lambda *a: None)
     r = scoring.ScoreRequest(
         model="m",
         queries="q",
@@ -50,7 +50,7 @@ async def test_bi_encoder_instruction_is_not_prepended(monkeypatch):
     embeddings = AsyncMock(return_value=[[1.0, 0.0]])
     monkeypatch.setattr(scoring, "get_embeddings", embeddings)
     monkeypatch.setattr(scoring, "_check_permission", lambda *a: None)
-    monkeypatch.setattr(scoring, "_check_model_access", lambda *a: None)
+    monkeypatch.setattr(scoring, "check_model_access", lambda *a: None)
     await scoring.create_score(
         scoring.ScoreRequest(
             model="m", queries="q", documents="d", instruction="retrieve"

@@ -29,10 +29,10 @@ async def extract_text_from_image(
     """
     registry = request.app.state.registry
     from ..auth_guard import check_permission as _check_permission
-    from .models import _check_model_access
+    from .models import check_model_access
 
     _check_permission(request, "can_infer")
-    _check_model_access(request, model)
+    check_model_access(request, model)
     content = await file.read()
     if len(content) > 10 * 1024 * 1024:  # 10 MB
         raise HTTPException(status_code=413, detail="Image file too large (max 10MB)")
@@ -132,10 +132,10 @@ async def extract_text_from_image(
 
         if ocr_engine is not None:
             # SECURITY: re-check the RESOLVED model against the key's scope.
-            # _check_model_access(model) above is a no-op when model is empty (the
+            # check_model_access(model) above is a no-op when model is empty (the
             # default), so without this a model-scoped key could OCR through a model it
             # cannot access simply by omitting `model`. Mirror isolation.
-            _check_model_access(request, ocr_model_id)
+            check_model_access(request, ocr_model_id)
             # disconnect guard sets cancel_event and frees the handler promptly on client
             # disconnect (None on disconnect → empty result, discarded anyway).
             result = (
@@ -226,9 +226,9 @@ async def extract_text_from_image(
             )
 
         # SECURITY: re-check the RESOLVED fallback VLM against the key's scope
-        # (the empty-model default made the top-of-handler _check_model_access a no-op,
+        # (the empty-model default made the top-of-handler check_model_access a no-op,
         # so a scoped key could OCR through any loaded VLM by omitting `model`).
-        _check_model_access(request, vlm_model_id)
+        check_model_access(request, vlm_model_id)
 
         # Build OpenAI-style chat message with single image + extraction prompt.
         # GLM-OCR-family models respond to "Text Recognition:" / "Formula Recognition:"

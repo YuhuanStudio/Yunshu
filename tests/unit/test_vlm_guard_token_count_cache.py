@@ -143,7 +143,7 @@ async def test_vlm_guard_reuses_exact_counts_without_changing_budget(
             stream=True,
             max_tokens=250,
         )
-        response = await chat._handle_vlm_chat(
+        response = await chat.handle_vlm_chat(
             req, [{"role": "user", "content": "hello"}], fake_request()
         )
         await response.body_iterator.aclose()

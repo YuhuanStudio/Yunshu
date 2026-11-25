@@ -31,6 +31,7 @@ from yunshu_gateway.server_tools.responses_loop import (
 )
 from yunshu_gateway.wire.parsers.completions import CompletionRequest
 from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
+from yunshu_gateway.wire.parsers.responses import ResponseInputText, ResponsesRequest
 from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
 
 
@@ -41,7 +42,7 @@ def events(text):
 
 
 def req(**kwargs):
-    return r.ResponsesRequest(
+    return ResponsesRequest(
         model="local", input="Use the tool.", max_output_tokens=128, **kwargs
     )
 
@@ -278,7 +279,7 @@ def test_loaded_search_tools_are_promoted_without_recursion():
         seen.append(q)
         return JSONResponse(fake_body([]))
 
-    q = r.ResponsesRequest(
+    q = ResponsesRequest(
         model="local",
         input=[
             {
@@ -584,7 +585,7 @@ def test_apply_template_and_props_routes(monkeypatch):
 
     monkeypatch.setattr(
         tokenize,
-        "_resolve_tokenizer",
+        "resolve_tokenizer",
         lambda _r, _: SimpleNamespace(
             chat_template="template",
             apply_chat_template=lambda messages, **kw: (
@@ -765,7 +766,7 @@ def test_local_shell_legacy_output_id_is_call_id():
 
 
 def test_search_call_json_arguments_validate_as_response_input():
-    q = r.ResponsesRequest(
+    q = ResponsesRequest(
         model="local",
         input=[
             {
@@ -879,7 +880,7 @@ def test_multimodal_responses_keep_function_tools_and_calls(monkeypatch):
             }
         )
 
-    monkeypatch.setattr(chat, "_handle_vlm_chat", fake)
+    monkeypatch.setattr(chat, "handle_vlm_chat", fake)
     q = req(
         tools=[{"type": "function", "name": "read"}],
         tool_choice={"type": "function", "name": "read"},
@@ -907,7 +908,7 @@ def test_multimodal_responses_forward_raw_custom_grammar(monkeypatch):
             }
         )
 
-    monkeypatch.setattr(chat, "_handle_vlm_chat", fake)
+    monkeypatch.setattr(chat, "handle_vlm_chat", fake)
     q = req(grammar={"type": "cfg", "grammar": 'start: "PATCH\\n"'}, store=False)
     q._custom_raw_input = True
     request = SimpleNamespace(state=SimpleNamespace())
@@ -1175,7 +1176,7 @@ def test_deferred_tool_schema_is_hidden_until_search_output_loads_it():
     q = q.model_copy(
         update={
             "input": [
-                r.ResponseInputText(
+                ResponseInputText(
                     type="tool_search_output", call_id="call_s", tools=[tool]
                 )
             ],
@@ -1247,7 +1248,7 @@ def test_editor_view_limit_is_tool_configuration_and_zoom_is_opt_in():
 
 
 def test_function_output_content_array_preserves_images():
-    q = r.ResponsesRequest(
+    q = ResponsesRequest(
         model="local",
         input=[
             {
@@ -1362,7 +1363,7 @@ def test_vlm_download_input_error_returns_400(monkeypatch):
         model="local", messages=[{"role": "user", "content": "video"}]
     )
     response = asyncio.run(
-        chat._handle_vlm_chat(q, [{"role": "user", "content": "video"}], fake_request())
+        chat.handle_vlm_chat(q, [{"role": "user", "content": "video"}], fake_request())
     )
     assert response.status_code == 400
     assert json.loads(response.body)["error"]["type"] == "invalid_request_error"

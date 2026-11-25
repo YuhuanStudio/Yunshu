@@ -19,7 +19,7 @@ from ..auth_guard import check_permission as _check_permission
 router = APIRouter(tags=["models"])
 
 
-def _check_model_access(request: Request, model: str | None) -> None:
+def check_model_access(request: Request, model: str | None) -> None:
     """No-op model-access gate (retained as a stable call seam).
 
     There is no per-key model isolation (single-owner model: every
