@@ -220,6 +220,12 @@ def corpus_windows(chars):
     return text[:chars]
 
 
+def share_arm(arm):
+    """'ds90' -> 0.90: seeded profile, RESIDENT share 90 percent (the share only; there is no warm-layer setting)."""
+    m = re.fullmatch(r"ds(\d+)", arm)
+    return int(m.group(1)) / 100 if m else None
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("model")
@@ -228,9 +234,7 @@ def main():
     ap.add_argument("--sessions", type=int, default=4)
     ap.add_argument("--tokens", type=int, default=200)
     ap.add_argument("--rungs", type=int, nargs="+", default=[1024, 8192, 16384, 32768])
-    ap.add_argument("--profile", help="routing profile npz installed as the learned profile of the seeded / warm arms")
-    ap.add_argument("--warm90", type=int, default=36, help="YUNSHU_ESTREAM_WARM_LAYERS of the 90 percent arm (the head must fit)")
-    ap.add_argument("--warm", type=int, default=16, help="YUNSHU_ESTREAM_WARM_LAYERS of the warm arm")
+    ap.add_argument("--profile", help="routing profile npz installed as the learned profile of the seeded arms")
     a = ap.parse_args()
     heartbeat()
     wired = subprocess.run(["sysctl", "-n", "iogpu.wired_limit_mb"], capture_output=True, text=True).stdout.strip()
@@ -240,18 +244,15 @@ def main():
     for arm in a.arms:
         env = ({"YUNSHU_ESTREAM_RESIDENT": "0", "YUNSHU_GENERIC_HEAD": "off"} if arm == "resident"
                else {"YUNSHU_ESTREAM_RESIDENT": "0.65", "YUNSHU_GENERIC_HEAD": "request"} if arm.startswith("streamed65")
-               else {"YUNSHU_ESTREAM_RESIDENT": "0.90", "YUNSHU_GENERIC_HEAD": "request"} if arm == "streamed90_warm"
+               else {"YUNSHU_ESTREAM_RESIDENT": f"{share_arm(arm):.2f}", "YUNSHU_GENERIC_HEAD": "request",
+                     } if share_arm(arm)
                else {"YUNSHU_GENERIC_HEAD": "request"})
         env["YUNSHU_DEBUG_ROUTES"] = "true"
-        if arm == "streamed65_warm":
-            env["YUNSHU_ESTREAM_WARM_LAYERS"] = str(a.warm)
-        if arm == "streamed90_warm":
-            env["YUNSHU_ESTREAM_WARM_LAYERS"] = str(a.warm90)
         work = f"{base_dir}/{os.path.basename(a.out)}.{arm}"
         os.makedirs(work, exist_ok=True)
         r = dict(env=env, requests=[])
         res["arms"][arm] = r
-        if arm in ("streamed65_seeded", "streamed65_warm", "streamed90_warm"):
+        if arm == "streamed65_seeded" or share_arm(arm):
             if not a.profile:
                 r["error"] = "arm needs --profile"
                 errors += 1
@@ -269,12 +270,9 @@ def main():
         m = re.search(r"expert streaming: (\d+) layers.*\((\d+) of (\d+) slots loaded at attach, (\d+) layers filled completely\)",
                       open(logp).read())
         r["attach"] = dict(zip(("layers", "seeded_slots", "slots", "warm_layers"), map(int, m.groups()))) if m else None
-        seeded = arm in ("streamed65_seeded", "streamed65_warm", "streamed90_warm")
+        seeded = arm == "streamed65_seeded" or bool(share_arm(arm))
         if seeded and (not r["attach"] or r["attach"]["seeded_slots"] == 0):
             r["error"] = f"{arm}: the profile was not engaged at load ({r['attach']})"  # fails closed: no evidence, no result
-            errors += 1
-        if arm in ("streamed65_warm", "streamed90_warm") and (not r["attach"] or r["attach"]["warm_layers"] == 0):
-            r["error"] = f"{arm}: no layer was filled completely ({r['attach']})"
             errors += 1
         if r.get("error"):
             proc.terminate()
@@ -315,7 +313,7 @@ def main():
                     x.update(rung=rung, mode="cold_prefill")
                     r["requests"].append(x)
                     print(arm, x, flush=True)
-                if arm.startswith("streamed65") or arm == "streamed90_warm":
+                if arm.startswith("streamed65") or share_arm(arm):
                     # decode ladder: plain then spec on the same prompt (identical replies are the check)
                     for rung in (1024, 8192, 32768):
                         prompt = corpus_windows(int(rung * 3.6)) + "\n\nContinue the work: write the next step."

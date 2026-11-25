@@ -1,4 +1,4 @@
-"""Warm layers (YUNSHU_ESTREAM_WARM_LAYERS) and the decode timers of the streamed switch: bits equal the resident ones."""
+"""Full arenas and the decode timers of the streamed switch: bits equal the resident ones."""
 
 import mlx.core as mx
 import mlx.nn as nn
@@ -40,14 +40,7 @@ def _counts():
     return {0: np.array([80.0, 20] + [0] * (E - 2)), 1: np.ones(E)}
 
 
-def test_warm_layer_is_full_skips_the_sync_and_keeps_the_bits(tmp_path):
-    resident = _pair()
-    _checkpoint(tmp_path)
-    model = _Two(*_pair())
-    arenas = es.attach(model, tmp_path, 12, profile=_counts(), warm=1)
-    by = {a.layer: a for a in arenas}
-    assert by[1].slots == E and by[1].warm and by[0].slots == 8 and not by[0].warm  # same 24 slots, layer 1 filled
-    assert sum(a.slots for a in arenas) == 24
+def _run(model, resident):
     for step in range(6):
         x = mx.random.normal((1, 1, D)).astype(mx.bfloat16)
         r = np.random.RandomState(step)
@@ -57,15 +50,25 @@ def test_warm_layer_is_full_skips_the_sync_and_keeps_the_bits(tmp_path):
             got = model.layers[layer].mlp.switch_mlp(x, inds)
             mx.eval(want, got)
             assert mx.array_equal(want, got), f"layer {layer} step {step}"
-    assert by[0].t["dec_calls"] == 6 and by[0].t["dec_sync"] > 0.0  # a streamed decode call is timed
-    assert by[1].t["calls"] == 6 and by[1].t["dec_calls"] == 0 and by[1].t["sync"] == 0.0  # a warm one never waits
 
 
-def test_warm_zero_attaches_the_concentration_allocation(tmp_path):
+def test_full_arena_skips_the_sync_and_keeps_the_bits(tmp_path):
     _checkpoint(tmp_path)
-    a = es.attach(_Two(*_pair()), tmp_path, 12, profile=_counts(), warm=0)
-    b = es.attach(_Two(*_pair()), tmp_path, 12, profile=_counts())
-    assert [x.slots for x in a] == [x.slots for x in b]
+    model = _Two(*_pair())
+    arenas = es.attach(model, tmp_path, E, profile=None)  # every expert resident: slot ids come from the device map
+    assert all(a.slots == E and a.warm for a in arenas)
+    _run(model, _pair())
+    for a in arenas:
+        assert a.t["calls"] == 6 and a.t["dec_calls"] == 0 and a.t["sync"] == 0.0  # a full arena never waits
+
+
+def test_streamed_layer_times_its_decode_calls_and_keeps_the_bits(tmp_path):
+    _checkpoint(tmp_path)
+    model = _Two(*_pair())
+    arenas = es.attach(model, tmp_path, 8, profile=None)
+    assert all(a.slots == 8 and not a.warm for a in arenas)
+    _run(model, _pair())
+    assert all(a.t["dec_calls"] == 6 and a.t["dec_sync"] > 0.0 for a in arenas)  # a streamed decode call is timed
 
 
 def test_loading_the_seed_is_not_counted_as_traffic(tmp_path):

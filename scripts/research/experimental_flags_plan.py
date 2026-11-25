@@ -37,15 +37,6 @@ EVIDENCE = {
         ],
         "Speed A/B queued; KLD vs reference and peak memory at 8192 are the open items before a default.",
     ),
-    "YUNSHU_ESTREAM_WARM_LAYERS": (
-        "estream",
-        "pending",
-        [
-            "scripts/research/bigmoe_alloc_replay.py (CPU replay on the DeepSeek-V4-Flash trace, leave-one-source-out)",
-            "scripts/research/bigmoe_serve_probe.py arms streamed65_seeded / streamed65_warm (gpuq bigmoe-ds65-seeded)",
-        ],
-        "Replay: at 65 percent resident, seeded sizing by traffic concentration leaves about 6 misses per token and every layer syncing; filling the most spread layers moves syncs against misses. The live arms decide the layer count.",
-    ),
 }
 
 
@@ -87,19 +78,6 @@ def plan():
                 "<Qwen3.8-27B checkpoint>",
                 "--out",
                 "/Volumes/P5Plus/yunshu-build/codex/audit-flags/apc_seam.json",
-            ]
-        if area == "estream":
-            job = [
-                job[0],
-                "scripts/research/bigmoe_serve_probe.py",
-                "<DeepSeek-V4-Flash checkpoint>",
-                "/Volumes/P5Plus/yunshu-build/bigmoe/run1125c/serve_ds_seeded.json",
-                "--arms",
-                "streamed65_seeded",
-                "streamed65_warm",
-                "streamed65",
-                "--profile",
-                "/Volumes/P5Plus/yunshu-build/bigmoe/run1125c/ds_profile_heldout.npz",
             ]
         if area == "k02":
             job = ["sh", "/Volumes/P5Plus/yunshu-build/codex/k02_matrix.sh"]

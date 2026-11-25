@@ -541,7 +541,6 @@ class LoadMixin:
                 model,
                 model_path,
                 min(resident, 1.0),
-                warm=int(settings.get("YUNSHU_ESTREAM_WARM_LAYERS")),
             )
             engagement.count("expert_stream")
             logger.info(

@@ -199,41 +199,6 @@ def layer_slots(
     return dict(zip(layers, allocate(total, need, lo, hi), strict=False))
 
 
-def warm_slots(
-    counts: dict[int, np.ndarray],
-    layers: list[int],
-    experts: dict[int, int],
-    floors: dict[int, int],
-    total: int,
-    warm: int,
-) -> dict[int, int]:
-    """Slots per layer for ``total`` slots with up to ``warm`` layers filled completely. A full arena never waits for the
-    host (every expert is resident, slot ids come from the device map), so these layers cost what a resident layer costs.
-    The filled ones are the layers whose traffic is most spread out (most experts needed to cover it: they miss most when
-    sized by concentration); the other layers are sized by ``layer_slots`` over the remaining slots. The total never
-    exceeds ``total``: when the remaining layers could not keep their floors, fewer layers are filled."""
-    lo = {layer: min(floors[layer], experts[layer]) for layer in layers}
-    spread = sorted(
-        layers,
-        key=lambda ly: (
-            -(cover_k(counts[ly], lo[ly], experts[ly]) if ly in counts else experts[ly]),
-            ly,
-        ),
-    )
-    n = max(0, min(warm, len(layers)))
-    while n > 0:
-        full = spread[:n]
-        left = total - sum(experts[ly] for ly in full)
-        if left >= sum(lo[ly] for ly in layers if ly not in full):
-            break
-        n -= 1
-    out = {ly: experts[ly] for ly in spread[:n]}
-    rest = [ly for ly in layers if ly not in out]
-    if rest:
-        out.update(layer_slots(counts, rest, experts, floors, total - sum(out.values())))
-    return out
-
-
 def seed_order(counts: np.ndarray) -> list[int]:
     """Experts of a layer by descending use (the ones that were never used are left out)."""
     order = np.argsort(-counts, kind="stable")

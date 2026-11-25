@@ -785,16 +785,13 @@ def attach(
     model_dir: str | Path,
     slots: int | float,
     profile: Any = "auto",
-    warm: int = 0,
 ) -> list[LayerArena]:
     """Swap every layer's ``switch_mlp`` for a ``StreamedSwitch``. ``slots``: an int (per layer) or a fraction of E.
 
     With a routing profile beside the checkpoint (``expert_policy``), the same total number of slots is divided
     between the layers by their traffic concentration and every arena starts with its most used experts loaded;
     without one the layers get equal shares and start empty. ``profile``: "auto" reads the shipped / learned profile of
-    the checkpoint, None forces the plain policy (equal shares, empty start, LRU), a dict {layer: counts} is used as is.
-    ``warm`` (needs a profile): fill up to this many layers completely, the most spread-out ones, out of the same total
-    slots; a full arena never waits for the host (``expert_policy.warm_slots``)."""
+    the checkpoint, None forces the plain policy (equal shares, empty start, LRU), a dict {layer: counts} is used as is."""
     ExpertFiles.require()
     files = ExpertFiles(model_dir)
     found: list[
@@ -833,11 +830,7 @@ def attach(
     n_of = uniform
     if profile is not None and set(layers) <= set(profile):
         total = sum(uniform.values())
-        n_of = (
-            expert_policy.warm_slots(profile, layers, experts, floors, total, warm)
-            if warm > 0
-            else expert_policy.layer_slots(profile, layers, experts, floors, total)
-        )
+        n_of = expert_policy.layer_slots(profile, layers, experts, floors, total)
     arenas: list[LayerArena] = []
     for mod, lid, _, sw in found:
         arena = LayerArena(files, lid, n_of[lid], sw)

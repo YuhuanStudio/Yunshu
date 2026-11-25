@@ -2364,7 +2364,6 @@
     "YUNSHU_GENERIC_HEAD": "draft_family_coverage",
     "YUNSHU_ESTREAM_RESIDENT": "expert_stream",
     "YUNSHU_ESTREAM_CONTEXT_TOKENS": "expert_stream",
-    "YUNSHU_ESTREAM_WARM_LAYERS": "expert_stream",
     "YUNSHU_VIDEO_FPS": "media_input",
     "YUNSHU_VIDEO_MAX_FRAMES": "media_input",
     "YUNSHU_VIDEO_DECODE_MB": "media_input",
