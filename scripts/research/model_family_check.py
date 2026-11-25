@@ -245,6 +245,12 @@ def main(argv=None):
     ap.add_argument("--model", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--no-vision", action="store_true")
+    ap.add_argument(
+        "--timeout",
+        type=float,
+        default=None,
+        help="seconds to wait for the model to load and serve (default: 90 s + 6 s per GiB of weights; a big MoE needs more)",
+    )
     a = ap.parse_args(argv)
     from m3sweep_jobs import routes_make_ctx, start_server, write
 
@@ -260,7 +266,9 @@ def main(argv=None):
     srv = None
     t0 = time.monotonic()
     try:
-        srv = start_server(a.model, "family", ["YUNSHU_APC_DISK=0"])
+        srv = start_server(
+            a.model, "family", ["YUNSHU_APC_DISK=0"], timeout=a.timeout
+        )
         cells["load"] = {"status": "pass", "seconds": round(time.monotonic() - t0, 1)}
         ctx = routes_make_ctx(srv, "", "vlm")
         card = ctx.http.get(f"/v1/models/{srv.model_id}").json()

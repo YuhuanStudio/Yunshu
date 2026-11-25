@@ -19,7 +19,7 @@ import uuid
 from pathlib import Path
 from typing import Any, cast
 
-from . import REPO_ROOT, diag, paths, runner
+from . import REPO_ROOT, diag, paths, power, runner
 from .executors import Ctx, Outcome
 from .runner import Emit
 from .sources.models import load_catalog
@@ -316,14 +316,26 @@ def run_model(
                     **multi_vars,
                 },
             )
-            statuses += runner.execute(
-                runner.Plan(cells, []),
-                ctx,
-                emit,
-                run_id=run_id,
-                session_id=sid,
-                model=entry["id"],
-            )
+            power_sampler = power.PowerSampler(notes=rec.notes)
+            power_sampler.start()
+            try:
+                statuses += runner.execute(
+                    runner.Plan(cells, []),
+                    ctx,
+                    emit,
+                    run_id=run_id,
+                    session_id=sid,
+                    model=entry["id"],
+                )
+            finally:
+                power.flush(
+                    power_sampler.stop(),
+                    None,
+                    run_id=run_id,
+                    source="session",
+                    model=entry["id"],
+                    error=power_sampler.error,
+                )
             diag.flush(
                 rec,
                 None,

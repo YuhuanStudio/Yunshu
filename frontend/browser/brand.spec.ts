@@ -270,7 +270,7 @@ test("the Playground's assistant avatar is the tile", async ({ page }) => {
 test("brand block next to Yunxin's (picture only)", async ({ page }) => {
   test.skip(!SHOTS, "set BRAND_SHOTS to write the picture");
   const yunxin =
-    "/Users/yuhuan/Documents/YuhuanStudio/Yunxin/frontend/public/favicon.ico";
+    process.env.YUNXIN_FAVICON ?? "/nonexistent/yunxin-favicon.ico";
   test.skip(!existsSync(yunxin), "Yunxin checkout not present");
   const icon = `data:image/x-icon;base64,${readFileSync(yunxin).toString("base64")}`;
   for (const theme of ["light", "dark"] as const) {

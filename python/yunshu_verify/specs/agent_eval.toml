@@ -3,6 +3,9 @@
 # TTFT is reported, never judged, so the cells are not timing cells (they may run on the helper Mac for correctness).
 # The KV-quant chain cell is lossy by design (YUNSHU_KV_QUANT_BITS=8): its own cell, its own metric names (…@kv8), never merged
 # with the lossless numbers; it restarts the server with the setting (cells with the same env share one server).
+# min_pass 0.9 (11-25, first real runs b47): Qwen3.8-27B and Flash-Next both scored 12/12 on all six cells (valid tool calls 20/20 and
+# 45/45, no leaked markup, no out-of-order calls, chain depths 2/3/4/6 all 3/3, kv8 identical to lossless; TTFT median 0.42-0.76 s).
+# 0.9 on 12 generated tasks tolerates exactly one failed task (0.917) and fails two (0.833); qwen2.5-3b scored 0.58 / 0.67 and still fails.
 
 [cell.agent_eval_tasks]
 covers = ["feature:apc_prefix_cache@batch"]
@@ -14,6 +17,7 @@ tiers = ["release", "bringup"]
 est_s = 240
 mode = "tasks"
 tasks = 12
+min_pass = 0.9
 
 [cell.agent_eval_chains]
 covers = ["feature:apc_prefix_cache@batch"]
@@ -27,6 +31,7 @@ mode = "chains"
 depths = [2, 3, 4, 6]
 chains_per_depth = 3
 pad_tokens = 300
+min_pass = 0.9
 
 [cell.agent_eval_chains_kv8]
 covers = ["setting:YUNSHU_KV_QUANT_BITS=*"]
@@ -40,4 +45,5 @@ mode = "chains"
 depths = [2, 3, 4, 6]
 chains_per_depth = 3
 pad_tokens = 300
+min_pass = 0.9
 env = { YUNSHU_KV_QUANT_BITS = "8" }

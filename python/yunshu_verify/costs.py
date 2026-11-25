@@ -114,6 +114,41 @@ def minutes(job: dict) -> tuple[float, float]:
     return max(0.0, en - st - paused) / 60, wait
 
 
+def line_of(job: dict) -> str:
+    """Who submitted a job: its YV_LINE (branch), else GPUQ_OWNER, else the snapshot / cwd directory name (same rule as `gpuq status`)."""
+    env = job.get("env") if isinstance(job.get("env"), dict) else {}
+    return (
+        env.get("YV_LINE")
+        or env.get("GPUQ_OWNER")
+        or Path(job.get("cwd") or "?").name
+        or "?"
+    )
+
+
+def by_line(jobs: list[dict]) -> dict[str, dict[str, float]]:
+    """Per submitting line: jobs, useful GPU-min (done with rc 0), failed, cancelled, other (running or unfinished), and the useful share."""
+    out: dict[str, dict[str, float]] = defaultdict(
+        lambda: {"jobs": 0, "useful": 0.0, "failed": 0.0, "cancelled": 0.0, "other": 0.0}
+    )
+    for j in jobs:
+        r = out[line_of(j)]
+        run, _ = minutes(j)
+        state = j.get("state")
+        r["jobs"] += 1
+        if state == "done" and j.get("rc") in (0, None):
+            r["useful"] += run
+        elif state in ("failed", "stalled") or (state == "done"):
+            r["failed"] += run
+        elif state == "cancelled":
+            r["cancelled"] += run
+        else:
+            r["other"] += run
+    for r in out.values():
+        tot = r["useful"] + r["failed"] + r["cancelled"] + r["other"]
+        r["useful_share"] = r["useful"] / tot if tot else 0.0
+    return dict(sorted(out.items(), key=lambda kv: -(kv[1]["useful"] + kv[1]["failed"] + kv[1]["cancelled"] + kv[1]["other"])))
+
+
 def table(jobs: list[dict], log_dir: Path, model_ids: list[str]) -> dict[str, Any]:
     rows: dict[tuple[str, str], dict] = defaultdict(
         lambda: {
@@ -177,6 +212,7 @@ def table(jobs: list[dict], log_dir: Path, model_ids: list[str]) -> dict[str, An
         )
     }
     return {
+        "lines": by_line(jobs),
         "rows": {
             f"{k[0]} | {k[1]}": v
             for k, v in sorted(
@@ -210,6 +246,17 @@ def render(t: dict[str, Any], day: str) -> str:
         k, m = name.split(" | ")
         lines.append(
             f"| {k} | {m} | {r['jobs']} | {r['done']:.0f} | {r['failed']:.0f} | {r['cancelled']:.0f} | {r['wait']:.0f} | {r['base_remeasured']:.0f} |"
+        )
+    lines += [
+        "",
+        "By submitting line (YV_LINE, else GPUQ_OWNER, else tree directory), GPU-min:",
+        "",
+        "| line | jobs | useful | failed | cancelled | other | useful share |",
+        "|---|---:|---:|---:|---:|---:|---:|",
+    ]
+    for name, r in t.get("lines", {}).items():
+        lines.append(
+            f"| {name} | {r['jobs']:.0f} | {r['useful']:.0f} | {r['failed']:.0f} | {r['cancelled']:.0f} | {r['other']:.0f} | {100 * r['useful_share']:.0f}% |"
         )
     lines += ["", "Failure causes (jobs, GPU-min):", ""]
     lines += [f"- {c}: {n} jobs, {m:.0f} min" for c, n, m in t["causes"]]

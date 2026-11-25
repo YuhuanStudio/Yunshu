@@ -40,7 +40,7 @@ KNOBS = {
     "seed": 18,
     "max_tokens": 256,
     "rules": 150,
-    "min_pass": 0.8,
+    "min_pass": 0.9,
     "min_valid": 0.95,
     "chains_per_depth": 3,
     "pad_tokens": 300,

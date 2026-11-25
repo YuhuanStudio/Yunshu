@@ -23,7 +23,7 @@ const themes = arg("--themes", "dark,light").split(",");
 const vps = arg("--vps", "1440,390").split(",").map(Number);
 const wantCls = rest.includes("--cls");
 const ENGINE_PORT = 18993;
-const PY = process.env.PYTHON ?? "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python";
+const PY = process.env.PYTHON ?? "python3";
 const here = new URL(".", import.meta.url).pathname;
 const engineScript = resolve(here, "../../browser/support/fake_engine.py");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

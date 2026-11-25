@@ -745,7 +745,7 @@ def _fullcmp_driver_sandbox(request, monkeypatch, tmp_path_factory):
         monkeypatch.setattr(mod, "PREFLIGHT_DIR", sandbox / "preflight")
 
 
-_REAL_QUEUE = "/Volumes/P5Plus/yunshu-gpuq"
+from yunshu_verify.paths import GPUQ_DIR_DEFAULT as _REAL_QUEUE  # noqa: E402
 
 
 @pytest.fixture(autouse=True)

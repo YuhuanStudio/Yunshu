@@ -71,3 +71,18 @@ def test_gpu_idle_needs_nothing_running_jobs_waiting_and_a_long_idle():
     assert (
         costs.gpu_idle([{**done, "ended": NOW - 100}, waiting], NOW) is None
     )  # idle only 100 s
+
+
+def test_by_line_splits_useful_failed_cancelled_per_submitting_line():
+    def j(line, state, rc, mins, **kw):
+        env = {"YV_LINE": line} if line else {}
+        return {"env": env, "cwd": "/x/snapshots/abc123", "state": state, "rc": rc, "submitted": 500, "started": 1000, "ended": 1000 + mins * 60, "pauses": [], **kw}
+
+    t = costs.by_line(
+        [j("line-a", "done", 0, 30), j("line-a", "failed", 1, 10), j("line-a", "cancelled", None, 5), j(None, "done", 0, 20)]
+    )
+    a = t["line-a"]
+    assert (a["jobs"], a["useful"], a["failed"], a["cancelled"]) == (3, 30, 10, 5)
+    assert abs(a["useful_share"] - 30 / 45) < 1e-9
+    assert t["abc123"]["useful"] == 20  # no YV_LINE: the snapshot directory names it
+    assert "line-a" in costs.render({"total": costs.table([], __import__("pathlib").Path("."), [])["total"], "rows": {}, "causes": [], "lines": t}, "1125")

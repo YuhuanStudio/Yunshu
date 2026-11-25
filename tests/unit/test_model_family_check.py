@@ -57,3 +57,19 @@ def test_reasoning_split_problems():
     assert mf.judge({**_ok(), "reasoning": {"status": "fail", "detail": "x"}}) == [
         "reasoning: x"
     ]
+
+
+def test_timeout_flag_is_accepted_and_reaches_the_server_wait(monkeypatch, tmp_path):
+    """MS-144 / G-02: the DeepSeek-V4 / GLM-5.3 family checks pass --timeout; the argparse rejected it (rc=2)."""
+    import m3sweep_jobs
+
+    seen = {}
+
+    def boom(model, label, sets=(), online=False, token=None, timeout=None):
+        seen["timeout"] = timeout
+        raise RuntimeError("stop here")
+
+    monkeypatch.setattr(m3sweep_jobs, "start_server", boom)
+    out = tmp_path / "fam.json"
+    mf.main(["--model", "/x/DSV4", "--out", str(out), "--timeout", "5400"])
+    assert seen["timeout"] == 5400.0

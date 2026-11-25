@@ -174,6 +174,35 @@ def line_depth(jobs: list[dict], now: float) -> list[tuple[str, int, int, float]
     return sorted(((k, v[0], v[1], v[2]) for k, v in acc.items()), key=lambda r: -r[3])
 
 
+TIMEOUT_WARN_FACTOR = float(os.environ.get("GPUQ_TIMEOUT_WARN_FACTOR", 4))
+TIMEOUT_WARN_MIN_N = int(os.environ.get("GPUQ_TIMEOUT_WARN_MIN_N", 3))
+TIMEOUT_WARN_MIN_S = float(os.environ.get("GPUQ_TIMEOUT_WARN_MIN_S", 1200))
+
+
+def timeout_warnings(jobs: list[dict], limit: int = 5) -> list[str]:
+    """Pending / running jobs whose declared timeout is far above what jobs with the same label (sha and stamp tokens dropped) really
+    ran: more than TIMEOUT_WARN_FACTOR x the slowest of >= TIMEOUT_WARN_MIN_N successful runs, and over TIMEOUT_WARN_MIN_S. An inflated timeout
+    inflates the queue estimate and the memory / drain accounting, so it is shown, never changed."""
+    from gpuq_policy import _label_key
+
+    hist: dict[str, list[float]] = {}
+    for j in jobs:
+        if j.get("state") == "done" and j.get("rc") == 0 and j.get("started") and j.get("ended"):
+            hist.setdefault(_label_key(j.get("label", "")), []).append(float(j["ended"]) - float(j["started"]))
+    out = []
+    for j in jobs:
+        if j.get("state") not in ("pending", "running") or j.get("cancel"):
+            continue
+        h = hist.get(_label_key(j.get("label", "")), [])
+        t = float(j.get("timeout_s") or 0)
+        if len(h) >= TIMEOUT_WARN_MIN_N and t >= TIMEOUT_WARN_MIN_S and t > TIMEOUT_WARN_FACTOR * max(h):
+            out.append(
+                f"timeout warning: {j['id']} declares {t / 60:.0f} min, {len(h)} earlier runs of this label took at most {max(h) / 60:.0f} min "
+                f"(median {sorted(h)[len(h) // 2] / 60:.0f}); the queue estimate counts the declared value"
+            )
+    return out[:limit]
+
+
 def status() -> None:
     now = clock.now()
     rows = _jobs()
@@ -243,6 +272,8 @@ def status() -> None:
             "queue by line (pending+running, est = declared timeout): "
             + "; ".join(f"{k} {p + r} jobs ~{m:.0f} min" for k, p, r, m in depth)
         )
+    for w in timeout_warnings(rows):
+        print(w)
     for j in active + recent[-15:]:
         t0 = j.get("started", j["submitted"])
         age = (j.get("ended") or now) - t0

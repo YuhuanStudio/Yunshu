@@ -290,3 +290,9 @@ def test_the_shipped_cells_are_registered_and_valid():
         dict(ids["agent_eval_chains_kv8"].env) == {"YUNSHU_KV_QUANT_BITS": "8"}
         and not ids["agent_eval_chains"].env
     )
+
+
+def test_min_pass_default_matches_spec_floor():
+    """The floor set from the b47 real runs (27B + Flash-Next 12/12): 0.9 tolerates one failed task of 12, fails two."""
+    assert ae.KNOBS["min_pass"] == 0.9
+    assert 11 / 12 >= ae.KNOBS["min_pass"] > 10 / 12

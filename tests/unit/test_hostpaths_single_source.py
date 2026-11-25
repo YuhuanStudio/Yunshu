@@ -65,3 +65,17 @@ def test_verify_package_names_no_machine_path_outside_paths_py():
                 if LITERAL.search(line):
                     bad.append(f"{p.relative_to(REPO)}:{n}")
     assert not bad, bad
+
+
+def test_frontend_scripts_and_unit_conftest_name_no_machine_path():
+    """MS-152: the frontend motion/brand helpers and the unit conftest take machine paths from env / paths.py."""
+    bad = []
+    for rel in (
+        "frontend/scripts/motion/evidence.mjs",
+        "frontend/browser/brand.spec.ts",
+        "tests/unit/conftest.py",
+    ):
+        for n, line in enumerate((REPO / rel).read_text().splitlines(), 1):
+            if LITERAL.search(line):
+                bad.append(f"{rel}:{n}")
+    assert not bad, bad

@@ -225,3 +225,18 @@ def test_queue_depth_by_line(q):
         j("f", "pending", "line-a", 999, cancel=True),
     ]
     assert v.line_depth(jobs, NOW) == [("line-a", 2, 0, 90.0), ("line-b", 0, 1, 60.0), ("own", 1, 0, 5.0)]
+
+
+def test_timeout_warning_when_declared_far_above_label_history():
+    import gpuq_views as v
+
+    def done(i, mins):
+        return {"id": i, "label": "ab-speed-27b", "state": "done", "rc": 0, "started": 1000, "ended": 1000 + mins * 60}
+
+    hist = [done("a", 8), done("b", 10), done("c", 9)]
+    big = {"id": "p", "label": "ab-speed-27b", "state": "pending", "timeout_s": 120 * 60}
+    ok = {"id": "q", "label": "ab-speed-27b", "state": "pending", "timeout_s": 30 * 60}
+    new = {"id": "r", "label": "never-seen", "state": "pending", "timeout_s": 600 * 60}
+    w = v.timeout_warnings(hist + [big, ok, new])
+    assert len(w) == 1 and "p declares 120 min" in w[0] and "at most 10 min" in w[0]
+    assert v.timeout_warnings(hist[:2] + [big]) == []  # fewer than 3 samples

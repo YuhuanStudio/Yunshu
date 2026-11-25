@@ -218,7 +218,7 @@ def routes_online() -> bool:
     return os.environ.get("YUNSHU_ROUTES_OFFLINE") != "1"
 
 
-def start_server(model, label, sets=(), online=False, token=None):
+def start_server(model, label, sets=(), online=False, token=None, timeout=None):
     from covaudit_session import Srv
 
     home = Path(os.environ.get("HOME", "/tmp")) / f"m3sweep-{label}"
@@ -232,7 +232,7 @@ def start_server(model, label, sets=(), online=False, token=None):
     srv = Srv(
         model, str(ROOT / "python"), home, log, list(sets), online=online, token=token
     )
-    srv.wait_ready()
+    srv.wait_ready(timeout)
     return srv
 
 
