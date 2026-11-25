@@ -275,13 +275,15 @@ def submit(
         jid = _new_id(label)
         if mem_gb is None:
             mem_gb = 0.0 if serving_ok else DEFAULT_MEM_GB
+        mem_requested = mem_gb
         planned = gpuq_policy._need_gb({"label": label, "mem_gb": mem_gb})
         if mem_gb > 0 and planned > mem_gb:
             print(
-                f"gpuq: memory planned at {planned:g} GB, not the declared {mem_gb:g} GB "
-                f"(measured peaks of this label family; the declaration stays in the record)",
+                f"gpuq: memory raised to {planned:g} GB at submit (declared {mem_gb:g} GB; measured peaks "
+                f"of this label family); status, admission and the overrun watch use {planned:g} GB",
                 file=sys.stderr,
             )
+            mem_gb = planned
         timeout_s, timeout_note = gpuq_preflight.learned_timeout(
             label, timeout_min * 60, _jobs()
         )
@@ -311,6 +313,7 @@ def submit(
                 "short": bool(short),
                 "serving_ok": serving_ok,
                 "mem_gb": mem_gb,
+                "mem_requested_gb": mem_requested,
                 "outputs": [
                     str(Path(p).expanduser().resolve()) for p in (outputs or [])
                 ],

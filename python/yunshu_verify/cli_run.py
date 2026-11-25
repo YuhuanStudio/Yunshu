@@ -420,3 +420,26 @@ def cmd_gate(a) -> int:
     except InfraError as exc:  # the tool or the queue broke: exit 2 like `ab`, never a traceback with exit 1
         print(f"yunshu-verify gate: infra error: {exc}")
         return 2
+
+
+def cmd_release(a) -> int:
+    """The release tier as one resumable plan: model sessions (gpu --tier release) plus the gate's serve-27b / soak stages; --dry-run lists them."""
+    from . import release
+    from .gpuq import InfraError
+
+    tree = runner.git_state()[0]
+    plan = release.build_plan(
+        tree, models=a.models, priority=a.priority, label=a.label, models_dir=a.models_dir, results=a.results,
+    )
+    print("\n".join(release.render(plan)))
+    if a.dry_run or plan.problems:
+        return 2 if plan.problems else 0
+    root = ResultStore(a.results).root
+    try:
+        return release.run_plan(
+            plan, release.state_path(root, tree), release.subprocess_runner(root / "release" / f"rel-{tree[:12]}" / "logs"),
+            retry_failed=a.retry_failed, log=lambda m: print(f"[release] {m}", flush=True),
+        )
+    except InfraError as exc:
+        print(f"yunshu-verify release: infra error: {exc}")
+        return 2

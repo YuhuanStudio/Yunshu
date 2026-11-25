@@ -314,6 +314,22 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="always run the base arm (default: its deterministic captures come from the reference cache when one exists for this checkpoint, base commit and device class)",
     )
+    ab_.add_argument(
+        "--no-base-reuse",
+        action="store_true",
+        help="always run every base cell (default: a base cell already measured with the same checkpoint, base tree, runtime, device class, cell parameters, settings and round is not run again: its stored result is used and the run prints 'base reused from <run>')",
+    )
+    ab_.add_argument(
+        "--base-reuse-h",
+        type=float,
+        default=24.0,
+        help="how long a stored base TIMING result stays valid (hours); deterministic captures do not expire",
+    )
+    ab_.add_argument(
+        "--chunk-min",
+        type=float,
+        help="stop this invocation before queueing a job once it used this many GPU minutes (exit 75, no verdict): the finished jobs are kept and the same command resumes, so a multi-hour run is a chain of bounded chunks",
+    )
     ab_.add_argument("--label", required=True, help="names the run directory")
     ab_.add_argument(
         "--env",
@@ -510,6 +526,18 @@ def main(argv: list[str] | None = None) -> int:
         help="hard timeout for gate.sh jobs (not the long suite); use measured runtimes",
     )
     gt.set_defaults(fn=C.cmd_gate)
+    rl = sub.add_parser(
+        "release",
+        help="the release tier as one resumable plan: the five focus models' release-tier sessions and the gate's serve-27b / soak stages; --dry-run lists jobs, GPU minutes and memory",
+    )
+    rl.add_argument("--dry-run", action="store_true", help="print the plan (jobs, estimated GPU minutes, memory, focus coverage) and run nothing")
+    rl.add_argument("--models", choices=("focus", "all"), default="focus", help="focus: the models MS-136 names; all: every M5 catalog model with release cells")
+    rl.add_argument("--retry-failed", action="store_true", help="rerun jobs that failed on this tree (default: they stay failed, passed ones are skipped)")
+    rl.add_argument("--priority", type=int, default=0)
+    rl.add_argument("--label", default="rel", help="gpuq job label prefix")
+    rl.add_argument("--models-dir")
+    rl.add_argument("--results", metavar="DIR")
+    rl.set_defaults(fn=C.cmd_release)
     pr = sub.add_parser(
         "probe",
         help="a candidate-only probe script as one gpuq job (console, toolparse, lane_bandwidth, qwen4_mtp, searchrank, telemetry, telemetry-tiny, client_compat)",

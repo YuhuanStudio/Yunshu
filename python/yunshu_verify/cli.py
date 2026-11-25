@@ -61,6 +61,7 @@ from .cli_run import (
     cmd_gate,
     cmd_gpu,
     cmd_nightly,
+    cmd_release,
     cmd_run,
     cmd_session,
 )
@@ -97,6 +98,7 @@ __all__ = [
     "cmd_manifest",
     "cmd_migrate_status",
     "cmd_nightly",
+    "cmd_release",
     "cmd_optmatrix",
     "cmd_preflight",
     "cmd_probe",

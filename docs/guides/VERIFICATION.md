@@ -58,6 +58,8 @@ scripts/dev/yunshu-verify ab-reprioritize RUN PRIORITY   # move the run's queued
 # other gates and probes
 scripts/dev/yunshu-verify preflight --base REF --cand REF   # CPU only: changed python/ modules with no unit test (runs nothing)
 scripts/dev/yunshu-verify gate [--fresh] [--stages LIST] [--priority 0] [--ref REF]   # release gate through gpuq, one job per stage
+scripts/dev/yunshu-verify release [--dry-run] [--models focus|all] [--retry-failed]   # the release tier as one resumable plan (model sessions + gate serve-27b / soak); --dry-run lists jobs, GPU minutes, memory
+scripts/dev/yunshu-verify ab ... [--chunk-min N] [--no-base-reuse] [--base-reuse-h 24]   # N GPU min per invocation (exit 75 = resume with the same command); stored base cells are reused ("base reused from <run>")
 scripts/dev/yunshu-verify probe NAME [--cand REF] [--model DIR] [--priority 3]   # one candidate-only probe script as a gpuq job
 
 # results

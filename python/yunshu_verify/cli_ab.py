@@ -522,6 +522,8 @@ def cmd_ab_status(a) -> int:
     print(
         f"{st.get('label')} {'running' if alive else 'NOT RUNNING (rerun the same command to resume)'}; jobs {len(jobs)} ({sum(1 for j in jobs.values() if j.get('final'))} finished)"
     )
+    if st.get("status") == "chunk_paused":
+        print(f"CHUNK PAUSED (no verdict yet): {st.get('chunk_note')}; rerun the same command to continue")
     return 0
 
 

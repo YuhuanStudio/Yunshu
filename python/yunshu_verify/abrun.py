@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-from . import REPO_ROOT, ab, diag, paths, queue, report, runner, target, tokensize
+from . import REPO_ROOT, ab, basereuse, diag, paths, queue, refcache, report, runner, target, tokensize
 from . import coverage as cov
 from .abplan import (  # noqa: F401  (re-exported: tests and callers use abrun.<name>)
     _OFF_VALUES,
@@ -522,6 +522,13 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=Server) -
                 )
 
 
+class ChunkPause(Exception):
+    """The run used its per-invocation GPU-minute cap (``--chunk-min``): the finished jobs stay in state.json and the same command resumes.
+    The run then exits 75 (EX_TEMPFAIL), no verdict."""
+
+    exit_code = 75
+
+
 class _OwnServerOnlyError(Exception):
     """An arm whose cells all start their own servers needs no session server."""
 
@@ -567,6 +574,7 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
         self.gpu_s = 0.0
         self.loads = 0
         self.jobs: list[str] = []
+        self.reused: list[dict] = []
         self.next_round = (
             0  # the next round number for a confirmation (after the planned rounds)
         )
@@ -884,9 +892,18 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
     ) -> tuple[float, str]:
         """A correctness job (no timing cell) declares what its cells really took before (jobest), so a 2 min identity job lands in the
         queue's short lane instead of waiting behind the long speed jobs; a timing job and a cell without history keep the fixed estimate."""
-        if timing:
-            return fixed_min, "timing job: fixed estimate"
         from . import jobest
+
+        if timing:
+            try:  # a timing job declares what the same job shape (model, cells, arms) really took, not the fixed 1.5x guess
+                hit = jobest.whole_job_timeout_min(
+                    [list(r["cells"]) for r in arms],
+                    jobest.job_history(self.dir.parent.parent, str(self.entry["id"]), timing=True),
+                    fixed_min,
+                )
+            except Exception:  # an unreadable store is no history
+                hit = None
+            return (hit[0], "timing job, " + hit[1]) if hit else (fixed_min, "timing job: fixed estimate")
 
         try:
             whole = jobest.whole_job_timeout_min(
@@ -907,6 +924,10 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
             [list(r["cells"]) for r in arms], hist, fixed_min, declared
         )
 
+    def chunk_used_up(self) -> bool:
+        cap = getattr(self.a, "chunk_min", None)
+        return bool(cap) and self.gpu_s / 60 >= float(cap)
+
     def over_budget(self) -> bool:
         return bool(self.a.budget_min) and self.gpu_s / 60 > float(self.a.budget_min)
 
@@ -921,6 +942,26 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
         if ref:  # the base's deterministic captures are a cached reference: this A/B loads the candidate only
             arms = [r for r in arms if r["name"] != "base"]
             self.log(f"reference cache hit: the base arm is not run ({ref['key']})")
+        reuse = self.reuse_lookup(arms, rnd) if tag == "a" and not ref else None
+        if reuse:
+            arms = [
+                {**r, "cells": [c for c in r["cells"] if c not in reuse["cells"]]}
+                if r["name"] == "base"
+                else r
+                for r in arms
+            ]
+            arms = [r for r in arms if r["cells"]]
+            for c, rec in sorted(reuse["cells"].items()):
+                self.log(
+                    f"base reused from {rec.get('label')} / {rec.get('run_id')} ({basereuse.age_text(rec)}): round {rnd} cell {c} not run"
+                )
+            self.reused.extend(
+                {"cell": c, "round": rnd, "from": rec.get("run_id"), "label": rec.get("label")}
+                for c, rec in sorted(reuse["cells"].items())
+            )
+            if not arms:  # every cell of the round came from the store
+                self.accept_reuse(st, reuse, rnd, None)
+                return
         timing = any(self.is_timing(c) for r in arms for c in r["cells"])
         for attempt in range(1, 2 + ab.TIMING_RETRIES):
             if self.over_budget():
@@ -930,6 +971,10 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
                 return
             key = f"{tag}{rnd}.a{attempt}"
             fresh = not self.state["jobs"].get(key, {}).get("final")
+            if fresh and self.chunk_used_up():
+                raise ChunkPause(
+                    f"{self.gpu_s / 60:.1f} GPU min used (--chunk-min {self.a.chunk_min}) before {key}"
+                )
             rec = self.submit(key, arms, rnd, timing)
             if fresh:
                 self.gpu_s += rec["gpu_s"]
@@ -956,6 +1001,12 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
                     )
             elif rnd == 0 and tag == "a":
                 self.ref_store(planned, evs, rec["capture_dir"])
+            fresh_evs = evs
+            if reuse:
+                evs = [*reuse["events"], *evs]
+                self.write_captures(rec["capture_dir"], reuse["captures"])
+            if tag == "a" and not (timing and (rec["contended"] or rec["paused"])):
+                self.reuse_store(arms, fresh_evs, rec["capture_dir"], rnd)
             if st["capture"] is None and any(
                 not self.is_timing(e["cell_id"]) for e in evs if e["t"] == "cell"
             ):
@@ -1062,6 +1113,99 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
         except Exception as exc:  # a read-only or absent cache disk costs a load next time, nothing else
             self.log(f"reference cache not written: {exc}")
 
+    # -- base reuse (basereuse.py): per cell of the base arm, stored by fingerprint, timing cells valid for a window
+    def reuse_on(self) -> bool:
+        return not getattr(self.a, "no_base_reuse", True) and not self.base.dirty
+
+    def reuse_root(self) -> Path:
+        return Path(getattr(self.a, "base_reuse_dir", None) or basereuse.ROOT)
+
+    def reuse_window_s(self) -> float:
+        return float(getattr(self.a, "base_reuse_h", None) or basereuse.TIMING_WINDOW_S / 3600) * 3600
+
+    def reuse_key(self, cell: str, rnd: int) -> str:
+        from . import abkld, refcache
+
+        timing = self.is_timing(cell)
+        params = json.dumps(
+            {
+                "params": self.cells[cell].params,
+                "ctx": round_cell_overrides(self.a.ctx).get(cell),
+                "rounds": self.rounds if timing else None,
+            },
+            sort_keys=True,
+            default=str,
+        )
+        settings = {k: str(v) for k, v in {**self.env, **self.base_env}.items()}
+        return basereuse.cell_key(
+            model_identity=abkld.checkpoint_identity(self.model_dir),
+            tree=refcache.tree_id(self.base.path) or self.base.commit,
+            device=refcache.device_class(),
+            runtime=refcache.runtime_id(self.base.python),
+            cell=cell,
+            params_sha=hashlib.sha256(params.encode()).hexdigest(),
+            settings=settings,
+            rnd=rnd if timing else None,
+        )
+
+    def reuse_lookup(self, arms: list[dict], rnd: int) -> dict | None:
+        """The stored base results of this round's base cells: {"cells": {cell: record}, "events": [...], "captures": {...}} or None."""
+        row = next((r for r in arms if r["name"] == "base"), None)
+        if not row or not self.reuse_on():
+            return None
+        cells, events, caps, arm_evs = {}, [], {}, {}
+        for c in row["cells"]:
+            try:
+                rec = basereuse.lookup(self.reuse_root(), self.reuse_key(c, rnd))
+            except Exception:  # an unreadable store is a miss, never an error
+                continue
+            if basereuse.valid(rec, c, self.is_timing(c), time.time(), self.reuse_window_s()):
+                cells[c] = rec
+                events += [e for e in rec["events"] if e.get("t") != "arm"]
+                arm_evs.update({json.dumps(e, sort_keys=True): e for e in rec["events"] if e.get("t") == "arm"})
+                caps.update(rec.get("captures") or {})
+        if not cells:
+            return None
+        return {"cells": cells, "events": events + list(arm_evs.values()), "captures": caps}
+
+    @staticmethod
+    def write_captures(capture_dir: str, caps: dict) -> None:
+        if not caps:
+            return
+        Path(capture_dir).mkdir(parents=True, exist_ok=True)
+        for name, data in caps.items():
+            (Path(capture_dir) / name).write_text(json.dumps(data), encoding="utf-8")
+
+    def accept_reuse(self, st: dict, reuse: dict, rnd: int, rec: dict | None) -> None:
+        """A round whose base cells all came from the store and which has no job of its own."""
+        cd = str(self.dir / "captures" / f"a{rnd}.reused")
+        self.write_captures(cd, reuse["captures"])
+        st["timing"] = reuse["events"]
+        if st["capture"] is None:
+            st["capture"], st["capture_dir"] = reuse["events"], cd
+
+    def reuse_store(self, arms: list[dict], evs: list[dict], capture_dir: str, rnd: int) -> None:
+        """Keep every base cell of a clean finished job that passed."""
+        row = next((r for r in arms if r["name"] == "base"), None)
+        if not row or not self.reuse_on():
+            return
+        for c in row["cells"]:
+            got = basereuse.base_events(evs, c)
+            if not basereuse.storable(got, c):
+                continue
+            caps = {}
+            for f in Path(capture_dir).glob(f"base.{c}.json"):
+                caps[f.name] = json.loads(f.read_text())
+            try:
+                refcache.put(
+                    self.reuse_root(),
+                    self.reuse_key(c, rnd),
+                    {"cell": c, "events": got, "captures": caps, "label": self.a.label, "run_id": self.run_id, "base": self.base.commit, "round": rnd},
+                )
+            except Exception as exc:  # a read-only store costs a rerun next time, nothing else
+                self.log(f"base result not stored: {exc}")
+                return
+
     # -- the run
     def run(self) -> int:
         rc = self.setup()
@@ -1074,6 +1218,13 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
         )
         try:
             stages = self.execute()
+        except ChunkPause as e:
+            self.state.update(status="chunk_paused", chunk_note=str(e))
+            save_state(self.dir, self.state)
+            self.log(
+                f"chunk paused: {e}; finished jobs are kept, rerun the same command to continue (no verdict yet)"
+            )
+            return ChunkPause.exit_code
         except InfraError as e:
             infra = str(e)
         except Exception as e:  # noqa: BLE001 - the tool's own bug is an infra error, never a pass
@@ -1101,6 +1252,7 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
             "dropped_underpowered": list(getattr(self.a, "drop_cells", None) or ()),
             "proxy_skipped": list(getattr(self.a, "skip_ttft_prefill", None) or ()),
             "loads": self.loads,
+            "base_reused": self.reused,
             "jobs": self.jobs,
             "rounds": sum(
                 1 for r in self.rounds_state.values() if r["timing"] is not None

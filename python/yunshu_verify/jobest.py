@@ -108,8 +108,9 @@ def signature(arm_cells: list[list[str]]) -> str:
     return json.dumps([list(c) for c in arm_cells])
 
 
-def job_history(results: Path, model: str, limit: int = 600) -> dict[str, list[float]]:
-    """``{signature: [gpu_s]}`` of the finished, complete, non-timing jobs of ``model`` in the stored runs' state.json (a job that overran its
+def job_history(results: Path, model: str, limit: int = 600, timing: bool = False) -> dict[str, list[float]]:
+    """``{signature: [gpu_s]}`` of the finished, complete, non-timing jobs (``timing=True``: the timing jobs, whose contended / paused runs
+    are left out: they were rerun and their time is not what the job costs) of ``model`` in the stored runs' state.json (a job that overran its
     short timeout was resubmitted, and its final record is the resubmit's real time: the estimator learns from the overrun)."""
     out: dict[str, list[float]] = {}
     states = sorted(
@@ -127,7 +128,8 @@ def job_history(results: Path, model: str, limit: int = 600) -> dict[str, list[f
                 not isinstance(rec, dict)
                 or not rec.get("final")
                 or not rec.get("complete")
-                or rec.get("timing")
+                or bool(rec.get("timing")) != timing
+                or (timing and (rec.get("contended") or rec.get("paused")))
                 or not isinstance(rec.get("gpu_s"), (int, float))
                 or rec["gpu_s"] <= 0
             ):

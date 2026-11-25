@@ -125,11 +125,20 @@ def test_status_shows_overrun_and_flag(q, monkeypatch, capsys):
     assert j  # rendering is exercised end-to-end by test_gpuq status tests
 
 
-def test_submit_prints_the_raise(q, monkeypatch, capsys):
+def test_submit_records_the_raised_memory(q, monkeypatch, capsys):
     done = {"id": "a", "label": "bigmoe-bisect-ds2", "mem_gb": 100, "peak_gb": 118.9,
             "overrun_gb": 118.9, "state": "done", "ended": NOW - 60}
     fake_jobs(monkeypatch, q, [done])
-    src = Path(q.__file__).read_text()
-    assert "memory planned at" in src
-    planned = q.gpuq_policy._need_gb({"label": "bigmoe-new", "mem_gb": 100})
-    assert planned > 100
+    monkeypatch.setattr(q, "_jobs", lambda: [done])
+    monkeypatch.setattr(q, "_ensure_daemon", lambda: None)
+    monkeypatch.setattr(q, "_poke_daemon", lambda: None)
+    jid = q.submit(["true"], "bigmoe-bisect-ds3", 1, 0, mem_gb=100, quiet=True, device="m5")
+    rec = q._read_job(jid) if hasattr(q, "_read_job") else __import__("json").loads((q.paths.jobs / f"{jid}.json").read_text())
+    assert rec["mem_gb"] == pytest.approx(124.8, abs=0.05)  # the declared value itself is raised
+    assert rec["mem_requested_gb"] == 100
+    assert "memory raised to" in capsys.readouterr().err
+    # no overrun history: the declaration is untouched
+    fake_jobs(monkeypatch, q, [])
+    monkeypatch.setattr(q, "_jobs", lambda: [])
+    jid = q.submit(["true"], "perf-new", 1, 0, mem_gb=100, quiet=True, device="m5")
+    assert __import__("json").loads((q.paths.jobs / f"{jid}.json").read_text())["mem_gb"] == 100
