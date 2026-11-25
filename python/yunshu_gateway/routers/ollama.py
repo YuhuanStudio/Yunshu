@@ -25,7 +25,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from yunshu_engine.version import yunshu_version
 
-from ..streaming import fold_unless_disconnected
+from ..streaming import abandon_on_disconnect, fold_unless_disconnected
 from ..wire.errors import public_failure
 from ..wire.fold import canonical, parse_arguments
 from .chat import ChatCompletionRequest, chat_round
@@ -460,6 +460,7 @@ async def generate(request: Request):
 
 @router.post("/embed")
 @_wrap
+@abandon_on_disconnect
 async def embed(request: Request):
     registry = request.app.state.registry
     body = await _json_body(request)
@@ -490,6 +491,7 @@ async def embed(request: Request):
 
 @router.post("/embeddings")
 @_wrap
+@abandon_on_disconnect
 async def embeddings_legacy(request: Request):
     registry = request.app.state.registry
     body = await _json_body(request)

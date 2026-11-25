@@ -600,3 +600,29 @@ async def fold_unless_disconnected(http_request, events):
     return await run_with_disconnect_guard(
         http_request, fold(events), poll_interval=0.2
     )
+
+
+def abandon_on_disconnect(handler):
+    """Route decorator: a handler whose whole body is engine work ends with a 499 when the client hangs up.
+
+    The embeddings and scoring routes run one blocking call on the MLX thread; a call still queued behind
+    other GPU work is cancelled, and one already running stops holding the request open."""
+    import functools
+
+    from fastapi import HTTPException
+
+    @functools.wraps(handler)
+    async def guarded(*args, **kwargs):
+        request = kwargs.get("request") or next(
+            (a for a in args if hasattr(a, "is_disconnected")), None
+        )
+        if request is None:
+            return await handler(*args, **kwargs)
+        out = await run_with_disconnect_guard(
+            request, handler(*args, **kwargs), poll_interval=0.2
+        )
+        if out is None:
+            raise HTTPException(status_code=499, detail="Client disconnected")
+        return out
+
+    return guarded

@@ -21,6 +21,7 @@ from ..embedding_backend import (
     fallback_embeddings,
     get_embeddings,
 )
+from ..streaming import abandon_on_disconnect
 from ._limits import reject_overlong, require_text
 from .models import _check_model_access
 
@@ -289,6 +290,7 @@ class ClassifyRequest(BaseModel):
 
 
 @router.post("/pooling", response_model=None)
+@abandon_on_disconnect
 async def create_pooling(req: PoolingRequest, request: Request):
     registry = request.app.state.registry
     _check_permission(request, "can_infer")
@@ -370,6 +372,7 @@ async def create_pooling(req: PoolingRequest, request: Request):
 
 
 @router.post("/score", response_model=None)
+@abandon_on_disconnect
 async def create_score(req: ScoreRequest, request: Request):
     registry = request.app.state.registry
     _check_permission(request, "can_infer")
@@ -574,6 +577,7 @@ async def _rerank_cross_encoder(
 
 
 @router.post("/rerank", response_model=None)
+@abandon_on_disconnect
 async def create_rerank(req: RerankRequest, request: Request):
     registry = request.app.state.registry
     _check_permission(request, "can_infer")
@@ -709,6 +713,7 @@ async def create_rerank(req: RerankRequest, request: Request):
 
 
 @router.post("/classify", response_model=None)
+@abandon_on_disconnect
 async def classify_input(req: ClassifyRequest, request: Request):
     registry = request.app.state.registry
     _check_permission(request, "can_infer")

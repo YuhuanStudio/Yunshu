@@ -32,7 +32,7 @@ from tests.support.shared_round_driver_generic import (  # noqa: E402
     run,
     tokens,
 )
-from tests.support.shared_round_driver_ngram import handle, req  # noqa: E402
+from tests.support.shared_round_driver_ngram import handle, req, tick_clock  # noqa: E402, F401, F811
 from yunshu_engine.round_driver import generic  # noqa: E402
 
 
@@ -127,3 +127,27 @@ def test_a_neighbour_row_is_untouched_by_another_rows_rejected_windows():
     assert tokens(out, ha) == reference(lm, ids_a, 70)
     assert tokens(out, hb) == reference(lm, ids_b, 70)
     assert ha.stats.spec_drafted > ha.stats.spec_accepted or hb.stats.spec_drafted > hb.stats.spec_accepted
+
+
+def test_which_windows_draft_does_not_depend_on_the_machines_speed(monkeypatch):
+    """The drafter's window depth follows the measured cost of a step per window length, so a machine whose windows run
+    slower than plain steps (a loaded CPU) silences drafting and the drafted / rejected counts above would flake. The
+    fixture clock makes the cost flat; a hostile cost (every window 50x a plain step) shows the dependence is real."""
+    from yunshu_engine.round_driver.ngram import NgramDrafter
+
+    lm = SlidingLM()
+    ids = prompt(12)
+    flat = handle()
+    run(make(lm), [req(lm, ids, 70, flat)])
+    assert flat.stats.spec_drafted > flat.stats.spec_accepted > 0
+
+    orig = NgramDrafter.observe_step
+
+    def hostile(self, length, seconds):
+        return orig(self, length, seconds * (50 if length > 1 else 1))
+
+    monkeypatch.setattr(NgramDrafter, "observe_step", hostile)
+    slow = handle()
+    out = run(make(lm), [req(lm, ids, 70, slow)])
+    assert tokens(out, slow) == reference(lm, ids, 70)  # speed never changes the reply
+    assert slow.stats.spec_drafted < flat.stats.spec_drafted

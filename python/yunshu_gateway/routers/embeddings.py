@@ -25,6 +25,7 @@ from yunshu_engine import settings
 
 from ..auth_guard import check_permission as _check_permission
 from ..embedding_backend import engine_run_on_mlx
+from ..streaming import abandon_on_disconnect
 from ._limits import require_text
 from .models import _check_model_access
 
@@ -197,6 +198,7 @@ def messages_to_item(messages: list[dict]) -> dict:
 
 
 @router.post("/embeddings", response_model=None)
+@abandon_on_disconnect
 async def create_embedding(req: EmbeddingRequest, request: Request):
     """Generate embeddings for the given input text(s)."""
     registry = request.app.state.registry

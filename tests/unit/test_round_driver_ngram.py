@@ -28,7 +28,7 @@ from tests.support.shared_round_driver_generic import (  # noqa: E402
     run,
     tokens,
 )
-from tests.support.shared_round_driver_ngram import handle, req  # noqa: E402, F401, F811
+from tests.support.shared_round_driver_ngram import handle, req, tick_clock  # noqa: E402, F401, F811
 from yunshu_engine.round_driver.ngram import MAX_COOL, NgramDrafter  # noqa: E402
 
 
