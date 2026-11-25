@@ -133,3 +133,47 @@ est_s = 60
 step = [
   {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = "Count from one to twenty."}], max_tokens = 64, temperature = 0, logprobs = true, top_logprobs = 2, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}, {log = "step", not_contains = "without drafting"}]},
 ]
+
+[cell.apc_restart_restore_32k]
+covers = ["feature:apc_prefix_cache@batch"]
+level = "L1"
+kind = "restart_case"
+target = ["server"]
+requires = ["restart_host"]
+tiers = ["release", "bringup"]
+est_s = 600
+env = {VERIFY_OWN_SERVER = "1"}
+# MS-001: the disk-tier restore at the length that matters (about 32K tokens, 2300 facts), on the PRODUCTION reserve settings (no lowered reserve:
+# the spill must not be skipped by the default free-space reserve). Clean stop (SIGTERM): resident checkpoints persist at shutdown, the next start restores them.
+# The second start must answer identically (text and logprobs) with cached_tokens > 25000; its TTFT is in the phase-1 server log (turn-stages line).
+facts_vars = {head = [1, 2300]}
+phases = [
+  {env = {YUNSHU_APC_DISK = "1"}, stop = "term", step = [
+    {method = "POST", path = "/v1/chat/completions", timeout = 900, json = {model = "${model}", messages = [{role = "system", content = "${head}"}, {role = "user", content = "Which shelf holds volume 1500?"}], max_tokens = 24, temperature = 0, logprobs = true, top_logprobs = 2, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}], save = {first = "choices.0.message.content", first_lp = "choices.0.logprobs.content"}}
+  ]},
+  {env = {YUNSHU_APC_DISK = "1"}, stop = "kill", step = [
+    {method = "POST", path = "/v1/chat/completions", timeout = 900, json = {model = "${model}", messages = [{role = "system", content = "${head}"}, {role = "user", content = "Which shelf holds volume 1500?"}], max_tokens = 24, temperature = 0, logprobs = true, top_logprobs = 2, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", eq = "${first}"}, {json = "choices.0.logprobs.content", eq = "${first_lp}"}, {json = "usage.prompt_tokens_details.cached_tokens", gt = 25000}]}
+  ]},
+]
+
+[cell.apc_restart_after_crash_32k]
+covers = ["feature:apc_prefix_cache@batch"]
+level = "L1"
+kind = "restart_case"
+target = ["server"]
+requires = ["restart_host"]
+tiers = ["release", "bringup"]
+est_s = 600
+env = {VERIFY_OWN_SERVER = "1"}
+# MS-001: the disk-tier restore at the length that matters (about 32K tokens, 2300 facts), on the PRODUCTION reserve settings (no lowered reserve:
+# the spill must not be skipped by the default free-space reserve). SIGKILL after the write-behind settled (YUNSHU_APC_PERSIST=store writes at store time): the next start restores.
+# The second start must answer identically (text and logprobs) with cached_tokens > 25000; its TTFT is in the phase-1 server log (turn-stages line).
+facts_vars = {head = [1, 2300]}
+phases = [
+  {env = {YUNSHU_APC_DISK = "1"}, stop = "kill", settle = {glob = "exact_*", within = 300}, step = [
+    {method = "POST", path = "/v1/chat/completions", timeout = 900, json = {model = "${model}", messages = [{role = "system", content = "${head}"}, {role = "user", content = "Which shelf holds volume 1500?"}], max_tokens = 24, temperature = 0, logprobs = true, top_logprobs = 2, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}], save = {first = "choices.0.message.content", first_lp = "choices.0.logprobs.content"}}
+  ]},
+  {env = {YUNSHU_APC_DISK = "1"}, stop = "kill", step = [
+    {method = "POST", path = "/v1/chat/completions", timeout = 900, json = {model = "${model}", messages = [{role = "system", content = "${head}"}, {role = "user", content = "Which shelf holds volume 1500?"}], max_tokens = 24, temperature = 0, logprobs = true, top_logprobs = 2, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.content", eq = "${first}"}, {json = "choices.0.logprobs.content", eq = "${first_lp}"}, {json = "usage.prompt_tokens_details.cached_tokens", gt = 25000}]}
+  ]},
+]

@@ -5,7 +5,7 @@
 
 [[row]]
 item = "feature:apc_prefix_cache@batch"
-cells = ["agent_eval_chains", "agent_eval_tasks", "agent_session_read", "apc_fork_below_tip", "apc_hit_equals_cold", "apc_isolation", "apc_media_hit_equals_cold", "apc_restart_after_crash", "apc_restart_restore", "apc_restore_identity_restart", "apc_restore_p6", "apc_restore_variant_refusal", "apc_split_sweep", "followup_hit_equals_cold", "long_ladder_64k_1m", "prefix_hit_engaged", "prefix_hit_equals_cold", "seeded_cold_equals_warm", "split_cuts_equal_cold"]
+cells = ["agent_eval_chains", "agent_eval_tasks", "agent_session_read", "apc_fork_below_tip", "apc_hit_equals_cold", "apc_isolation", "apc_media_hit_equals_cold", "apc_restart_after_crash", "apc_restart_after_crash_32k", "apc_restart_restore", "apc_restart_restore_32k", "apc_restore_identity_restart", "apc_restore_p6", "apc_restore_variant_refusal", "apc_split_sweep", "followup_hit_equals_cold", "long_ladder_64k_1m", "prefix_hit_engaged", "prefix_hit_equals_cold", "seeded_cold_equals_warm", "split_cuts_equal_cold"]
 evidence = "real"
 models = ["deepseek-v4-flash", "gemma-3-1b-it-4bit", "gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "glm-5.3", "qwen2.5-3b-instruct-4bit", "qwen2.5-7b-instruct-4bit", "qwen3-1.7b-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
 
