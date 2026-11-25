@@ -30,7 +30,7 @@ def _ledger(
         read=lambda: _host(avail_gib),
         active_bytes=lambda: active,
         working_set=lambda: 100 * GIB,
-        submit=lambda fn: fn(),
+        submit=lambda fn: None,  # idle collect / trim / beat never run MLX work here
     )
     ledger.ceiling_free = lambda: None if free_gib is None else int(free_gib * GIB)  # type: ignore[method-assign]
     ledger.reclaimable_bytes = lambda: 0  # type: ignore[method-assign]

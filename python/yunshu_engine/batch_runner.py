@@ -1096,44 +1096,41 @@ class BatchRunner:
             )
         return int(salt)
 
+    def _build_aux_driver(self):
+        """The priority<0 driver: the main driver's recipe minus the prefix cache. It takes the same layer family and
+        init arguments (the prefill-only admission room), the same bound blocks, the same drafters and draft width,
+        so an auxiliary row is admitted and drafted like a primary one."""
+        from .round_driver.composed import ComposedLayer
+        from .round_driver.driver import RoundDriver
+
+        main = self.driver
+        if main is None:
+            raise RuntimeError("batch runner: no round driver was built for this model")
+        aux_layer = ComposedLayer(
+            main.layer.adapter, main.lm, share_bound=main.layer, **main.layer.init_kw
+        )
+        return RoundDriver(
+            self.model,
+            layer=aux_layer,
+            plan=main.plan,
+            drafter=self.drafter if self.draft_kind == "mtp" else None,
+            dflash_drafter=self.drafter if self.draft_kind == "dflash" else None,
+            plain_verify=self.drafter is None,
+            stop_tokens=self.stop_tokens,
+            chunk=main.chunk,
+            row_drafters=main.row_drafters,
+            max_draft=main.max_draft,
+            apc=None,
+            kv_format=main.kv_format,
+        )
+
     def _admit_driver(self, job: _Job, use_apc: bool) -> None:
         from .round_driver.driver import Request
 
         driver = self.driver
         if job.priority < 0:
             if self._aux_driver is None:
-                from .round_driver.composed import ComposedLayer
-                from .round_driver.driver import RoundDriver
-
-                # the main driver's recipe minus the prefix cache: the same layer family and init arguments
-                # (the prefill-only admission room), the same bound blocks, the same drafters and draft width
-                main = self.driver
-                aux_layer = (
-                    None
-                    if main is None
-                    else ComposedLayer(
-                        main.layer.adapter,
-                        main.lm,
-                        share_bound=main.layer,
-                        **main.layer.init_kw,
-                    )
-                )
-                self._aux_driver = RoundDriver(
-                    self.model,
-                    layer=aux_layer,
-                    plan=None if main is None else main.plan,
-                    drafter=self.drafter if self.draft_kind == "mtp" else None,
-                    dflash_drafter=self.drafter
-                    if self.draft_kind == "dflash"
-                    else None,
-                    plain_verify=self.drafter is None,
-                    stop_tokens=self.stop_tokens,
-                    chunk=main.chunk,
-                    row_drafters=main.row_drafters,
-                    max_draft=main.max_draft,
-                    apc=None,
-                    kv_format=self.driver.kv_format,
-                )
+                self._aux_driver = self._build_aux_driver()
             driver = self._aux_driver
         job.driver = driver
         driver.finish_hook = self._driver_store_decode

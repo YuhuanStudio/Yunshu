@@ -100,6 +100,9 @@ class StatsMixin:
                 stats["phases"] = c
             except Exception:
                 logger.debug("phase counts unavailable", exc_info=True)
+        from . import fallbacks
+
+        stats["fallbacks"] = fallbacks.counts()  # silent-fallback rule: counted, next to the logged first one
         snap = self.apc_snapshot()
         if snap is not None:
             stats["apc"] = snap

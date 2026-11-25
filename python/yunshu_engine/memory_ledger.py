@@ -397,7 +397,11 @@ class MemoryLedger:
             await self._make_room(int(estimate))
             lease = self.reserve(owner, Kind.WORKSPACE, estimate)
             with self.activity():
-                yield lease
+                try:
+                    yield lease
+                finally:
+                    # before the scope closes: the idle schedule arms only when no workspace lease is left
+                    lease.release()
         finally:
             if lease is not None:
                 lease.release()

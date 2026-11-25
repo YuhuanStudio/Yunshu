@@ -117,3 +117,15 @@ async def test_an_unestimated_entry_point_still_counts_as_busy_for_the_idle_time
     probe_cls = type("P2", (_Probe,), {"body": body})
     await probe_cls(0).body()
     assert ran.is_set() and not ledger.busy()
+
+
+@pytest.mark.asyncio
+async def test_a_finished_non_llm_request_arms_the_one_idle_return_schedule(monkeypatch):
+    """MS-017: an image / speech / embedding engine returns the buffer pool through the process-wide IdleMemory
+    (cancelled while it runs, armed when the request ends), not through a runner."""
+    events: list[str] = []
+    idle = get_ledger().idle()
+    monkeypatch.setattr(idle, "activity", lambda: events.append("activity"))
+    monkeypatch.setattr(idle, "drained", lambda: events.append("drained"))
+    await _Probe(estimate=1 << 20).inner(1)
+    assert events == ["activity", "drained"]

@@ -279,6 +279,16 @@ class TestGetStats:
         stats = engine.get_stats()
         assert stats["num_requests_processed"] == 5
 
+    def test_stats_carry_the_fallback_counts(self):
+        from yunshu_engine import fallbacks
+
+        fallbacks.reset()
+        fallbacks.record("apc_standing_failed", "x")
+        fallbacks.record("apc_standing_failed", "x")
+        got = Engine("/models/test").get_stats()["fallbacks"]
+        fallbacks.reset()
+        assert got["apc_standing_failed"]["count"] == 2
+
 
 class TestVLMTextPromptCache:
     """Tests for _VLMTextPromptCache — LRU tokenization result cache."""

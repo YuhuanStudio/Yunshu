@@ -348,3 +348,37 @@ def test_auxiliary_default_resolves_loaded_model_alias(title, monkeypatch, quali
         assert info.scheduling_priority == (-1 if qualified else 0)
     finally:
         current_request_info.reset(token)
+
+
+def test_auxiliary_driver_is_the_main_recipe_minus_the_prefix_cache(runner, monkeypatch):
+    """MS-014: the priority<0 driver keeps the main layer's init arguments (the prefill-only admission room), the
+    row drafters, draft width and plan, shares the bound blocks, and has no APC."""
+    from yunshu_engine.round_driver import composed
+    from yunshu_engine.round_driver import driver as rd
+
+    made = {}
+
+    class Layer:
+        def __init__(self, adapter, lm, **kw):
+            made["layer"] = (adapter, lm, kw)
+
+    class Driver:
+        def __init__(self, model, **kw):
+            made["driver"] = kw
+
+    monkeypatch.setattr(composed, "ComposedLayer", Layer)
+    monkeypatch.setattr(rd, "RoundDriver", Driver)
+    room = object()
+    main_layer = SimpleNamespace(adapter="adapter", init_kw={"prefill_only_room": room})
+    runner.driver = SimpleNamespace(
+        layer=main_layer, lm="lm", plan="plan", chunk=512, row_drafters="rows",
+        max_draft=5, kv_format="bf16",
+    )
+    runner.drafter, runner.draft_kind = None, None
+    runner._build_aux_driver()
+    adapter, lm, kw = made["layer"]
+    assert (adapter, lm) == ("adapter", "lm")
+    assert kw["prefill_only_room"] is room and kw["share_bound"] is main_layer
+    d = made["driver"]
+    assert d["apc"] is None and d["row_drafters"] == "rows" and d["max_draft"] == 5
+    assert d["plan"] == "plan" and d["chunk"] == 512 and d["plain_verify"] is True

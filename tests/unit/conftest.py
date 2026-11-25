@@ -188,9 +188,12 @@ def _clear_module_caches():
 def _fresh_memory_ledger():
     """The memory ledger is process-wide state (leases, the residency budget, busy sources, the idle timer): every test
     starts and ends with a new one, so a lease or a budget a test leaves behind cannot change the next test's admission."""
-    from yunshu_engine.memory_ledger import reset_ledger
+    from yunshu_engine.memory_ledger import get_ledger, reset_ledger
 
     reset_ledger()
+    # a request that ends arms the idle schedule; its collect / trim / wired-limit beat must not run MLX work or
+    # leave the process-wide wired-limit state behind in a unit test
+    get_ledger()._submit = lambda fn: None
     yield
     reset_ledger()
 
