@@ -18,6 +18,7 @@ from gpuq_contention import (
 )
 from gpuq_jobs import (
     DEFAULT_MEM_GB,
+    FINAL,
     _archived,
     _is_short,
     _jobs,
@@ -478,20 +479,32 @@ def commits_behind(sha: str, now: float) -> int | None:
     return n
 
 
-def superseded_reason(job: dict, jobs: list[dict], now: float) -> str | None:
-    line, sha, key = _line(job), _tree_sha(job), _label_key(job.get("label", ""))
+def _newer_tree_index(jobs: list[dict]) -> dict:
+    """(line, label key) -> up to two newest live submissions on distinct trees: [(submitted, id, tree), ...]."""
+    idx: dict = {}
+    for j in jobs:
+        line = _line(j)
+        if not line or j.get("state") == "cancelled" or j.get("cancel"):
+            continue
+        ent = idx.setdefault((line, _label_key(j.get("label", ""))), [])
+        item = (float(j.get("submitted") or 0), j["id"], _tree_sha(j))
+        ent.append(item)
+        ent.sort(key=lambda e: -e[0])
+        # keep the newest, then the newest on a different tree than it
+        keep = ent[:1] + [e for e in ent[1:] if e[2] != ent[0][2]][:1]
+        ent[:] = keep
+    return idx
+
+
+def superseded_reason(job: dict, jobs: list[dict], now: float, index: dict | None = None) -> str | None:
+    line, sha = _line(job), _tree_sha(job)
     if line:
-        for j in jobs:
-            if (
-                j is not job
-                and _line(j) == line
-                and j.get("state") != "cancelled"
-                and not j.get("cancel")
-                and float(j.get("submitted") or 0) > float(job.get("submitted") or 0)
-                and _label_key(j.get("label", "")) == key
-                and _tree_sha(j) != sha
-            ):
-                return f"line {line} submitted {j['id']} on a newer tree"
+        if index is None:
+            index = _newer_tree_index(jobs)
+        t = float(job.get("submitted") or 0)
+        for sub, jid, tree in index.get((line, _label_key(job.get("label", ""))), ()):
+            if jid != job.get("id") and sub > t and tree != sha:
+                return f"line {line} submitted {jid} on a newer tree"
     if sha and _MEASURE.search(job.get("label", "")):
         n = commits_behind(sha, now)
         if n is not None and n > STALE_COMMITS:
@@ -501,6 +514,7 @@ def superseded_reason(job: dict, jobs: list[dict], now: float) -> str | None:
 
 def reap_superseded(jobs: list[dict], now: float) -> None:
     """Cancel starving backlog jobs whose tree is superseded (they never earn the starvation admission)."""
+    index = None
     for j in jobs:
         if (
             j.get("state") == "pending"
@@ -508,7 +522,9 @@ def reap_superseded(jobs: list[dict], now: float) -> None:
             and j.get("priority", 0) < 0
             and now - j.get("submitted", now) >= STARVE_S
         ):
-            why = superseded_reason(j, jobs, now)
+            if index is None:
+                index = _newer_tree_index(jobs)
+            why = superseded_reason(j, jobs, now, index)
             if why:
                 j.update(cancel=True, cancel_reason="superseded: " + why)
                 _patch_job(
@@ -792,7 +808,8 @@ def _preempting(jobs: list[dict]) -> list[dict]:
 
 
 KEY_PEAK_WINDOW_S = 30 * 24 * 3600
-_LEARNED: dict = {"t": -1e18, "peaks": {}, "floors": {}}
+_LEARNED: dict = {"t": -1e18, "peaks": {}, "floors": {}, "cold": True}
+LEARNED_FILE_S = 120.0  # a cold process trusts learned.json this young
 _NUM_TOK = re.compile(r"^r?\d+$")
 _SUFFIX_TOK = re.compile(r"^([a-z]{2,})\d+$")
 
@@ -812,6 +829,27 @@ def _workload(job: dict) -> str:
 def _learn(now: float) -> dict:
     """Largest peak and last overrun floor per workload over KEY_PEAK_WINDOW_S, one pass over the live + archived
     jobs, cached 30 s (``_need_gb`` runs per pending job per poll)."""
+    if _LEARNED.pop("cold", False):  # a cold process (submit): reuse the daemon's recent result instead of parsing the archive
+        saved = _read(paths.root / "learned.json")
+        try:
+            saved_t = float(saved.get("t")) if isinstance(saved, dict) else None
+        except (TypeError, ValueError):
+            saved_t = None
+        if (
+            saved_t is not None
+            and saved_t <= now + 5
+            and now - saved_t <= LEARNED_FILE_S
+            and isinstance(saved.get("peaks"), dict)
+            and isinstance(saved.get("floors"), dict)
+            # a job that ended after the file was written, or a live one carrying a peak / overrun stamp, is
+            # something to learn from that the file lacks: recompute
+            and not any(
+                (j.get("ended") or 0) > saved_t
+                or (j.get("state") not in FINAL and (j.get("overrun_gb") or j.get("peak_gb")))
+                for j in _jobs()
+            )
+        ):
+            _LEARNED.update(t=now, peaks=saved["peaks"], floors=saved["floors"])
     if now - _LEARNED["t"] > 30:
         peaks: dict[str, float] = {}
         last: dict[str, tuple[float, float]] = {}
@@ -828,6 +866,10 @@ def _learn(now: float) -> dict:
                 last[k] = (t, ov)
         floors = {k: round(v[1] * gpuq_overrun.OVERRUN_MARGIN, 1) for k, v in last.items()}
         _LEARNED.update(t=now, peaks=peaks, floors=floors)
+        try:
+            _write(paths.root / "learned.json", {"t": now, "peaks": peaks, "floors": floors})
+        except OSError:
+            pass
     return _LEARNED
 
 

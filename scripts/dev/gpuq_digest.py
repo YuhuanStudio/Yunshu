@@ -151,9 +151,9 @@ def write_marker(root: Path, t: float) -> None:
         tmp.unlink(missing_ok=True)
 
 
-def load_jobs(root: Path) -> list:
+def load_jobs(root: Path, since: float | None = None) -> list:
     jobs = []
-    for f in job_files(root / "jobs"):
+    for f in job_files(root / "jobs", None if since is None else since - 3600):
         try:
             jobs.append(json.loads(f.read_text()))
         except (OSError, ValueError):
@@ -178,7 +178,7 @@ def collect(root: Path, since: float, until: float, label_prefix: str = "") -> d
     """Finished jobs with ended in (since, until], plus problems, grouped by family."""
     fams: dict = {}
     problems = []
-    for j in load_jobs(root):
+    for j in load_jobs(root, since):
         if not j.get("label", "").startswith(label_prefix):
             continue
         if j.get("state") not in FINAL:

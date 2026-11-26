@@ -82,6 +82,7 @@ from gpuq_jobs import (  # noqa: E402
     SHORT_MIN,
     _cap_priority,
     _archived,
+    _archived_recent,
     _jobs,
     archive_old,
     _lane_short,
@@ -269,32 +270,34 @@ def submit(
     paths.jobs.mkdir(parents=True, exist_ok=True)
     paths.logs.mkdir(parents=True, exist_ok=True)
     # Serialize label admission and id allocation across all submitters.
+    # Memory planning and the learned timeout read job history and need no lock: only the duplicate-label check and
+    # id allocation are serialised across submitters (a cold history scan inside submit.lock held every submitter).
+    mem_requested = mem_gb
+    planned = gpuq_policy._need_gb({"label": label, "mem_gb": mem_gb, "workload": workload})
+    if mem_gb > 0 and planned > mem_gb:
+        print(
+            f"gpuq: memory raised to {planned:g} GB at submit (declared {mem_gb:g} GB; measured peaks "
+            f"of this workload, capped at the machine budget); status, admission and the overrun watch use {planned:g} GB",
+            file=sys.stderr,
+        )
+        mem_gb = planned
+    timeout_s, timeout_note = gpuq_preflight.learned_timeout(
+        label, timeout_min * 60, _jobs() + _archived_recent(7)
+    )
+    if short and timeout_s > SHORT_MIN * 60:
+        timeout_s, timeout_note = SHORT_MIN * 60, "capped at the short-lane limit"
+    if timeout_note:
+        print(f"gpuq: timeout {timeout_note}", file=sys.stderr)
     with open(paths.root / "submit.lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        # the duplicate check must see every submit that finished before we got the lock, not a cache built earlier
+        gpuq_jobs._JOBS_CACHE["t"] = gpuq_jobs._JOBS_CACHE["t_full"] = 0.0
         if any(
             j.get("label") == label and j.get("state") in ("pending", "running")
             for j in _jobs()
         ):
             raise ValueError(f"duplicate active label: {label}")
         jid = _new_id(label)
-        if mem_gb is None:
-            mem_gb = 0.0 if serving_ok else DEFAULT_MEM_GB
-        mem_requested = mem_gb
-        planned = gpuq_policy._need_gb({"label": label, "mem_gb": mem_gb, "workload": workload})
-        if mem_gb > 0 and planned > mem_gb:
-            print(
-                f"gpuq: memory raised to {planned:g} GB at submit (declared {mem_gb:g} GB; measured peaks "
-                f"of this workload, capped at the machine budget); status, admission and the overrun watch use {planned:g} GB",
-                file=sys.stderr,
-            )
-            mem_gb = planned
-        timeout_s, timeout_note = gpuq_preflight.learned_timeout(
-            label, timeout_min * 60, _jobs() + _archived()
-        )
-        if short and timeout_s > SHORT_MIN * 60:
-            timeout_s, timeout_note = SHORT_MIN * 60, "capped at the short-lane limit"
-        if timeout_note:
-            print(f"gpuq: timeout {timeout_note}", file=sys.stderr)
         _write(
             paths.jobs / f"{jid}.json",
             {
@@ -1093,10 +1096,11 @@ def daemon() -> None:
             archived_at = time.monotonic()
             if n := archive_old():
                 _dlog("archived finished jobs", n=n)
-        sync_console_pause(_jobs())
+        tick = _jobs()  # one snapshot per tick; only a lane that re-reads state after a change takes another
+        sync_console_pause(tick)
         if not adopted:
             by_lane: dict[str, list[dict]] = {}
-            for j in _adoption_order(_jobs()):
+            for j in _adoption_order(tick):
                 by_lane.setdefault(j.get("device", "m5"), []).append(j)
 
             def adopt_lane(lane, rows):
@@ -1122,6 +1126,7 @@ def daemon() -> None:
                 workers[lane] = worker
                 worker.start()
             adopted = True
+            tick = _jobs()  # adoption ran inside the loop above on other threads: re-read once
         workers = {lane: t for lane, t in workers.items() if t.is_alive()}
         if gate.cpu is not None and "m5" in workers:
             # Keep the quiet-window sampler running while a job holds the lane (carry-over); an
@@ -1129,7 +1134,7 @@ def daemon() -> None:
             running = next(
                 (
                     j.get("pid")
-                    for j in _jobs()
+                    for j in tick
                     if j["state"] == "running"
                     and j.get("device", "m5") == "m5"
                     and j.get("pid")
@@ -1141,12 +1146,13 @@ def daemon() -> None:
         if gate.enabled and "m5" not in workers:
             gate.poll()
             gate.acknowledge(True)
-        for j in _jobs():
+        for j in tick:
             if j["state"] == "pending" and j.get("cancel"):
                 _release_quiet_hold(j, clock.now())
                 _patch_job(
                     paths.jobs / f"{j['id']}.json", state="cancelled", ended=clock.now()
                 )
+                j["state"] = "cancelled"
         # Reserve/mark each winner before evaluating the next lane (any runs once).
         for lane in ("m5", "m3"):
             if (
@@ -1158,7 +1164,7 @@ def daemon() -> None:
                 continue
             if lane == "m3" and not _m3_owner_idle():
                 continue
-            jobs = _jobs()
+            jobs = tick if lane == "m5" else _jobs()  # m3 takes its own copy: m5 admission annotates its rows
             eligible = [j for j in jobs if j.get("device", "m5") in {lane, "any"}]
             if lane == "m5":
                 job = _admit(eligible, gate)
@@ -1181,10 +1187,14 @@ def daemon() -> None:
             worker.join(timeout=0.001)
             if errors:
                 raise errors[0]
-        if workers or any(j["state"] == "pending" for j in _jobs()):
+        if workers or any(j["state"] == "pending" for j in tick):
             idle_since = clock.now()
         elif clock.now() - idle_since > IDLE_EXIT_S:
-            return
+            # the tick snapshot is older than admission: a submit that landed since must not be left without a daemon
+            if any(j["state"] == "pending" for j in _jobs()):
+                idle_since = clock.now()
+            else:
+                return
         wake_seen = _wake_wait(POLL_S, wake_seen)
 
 

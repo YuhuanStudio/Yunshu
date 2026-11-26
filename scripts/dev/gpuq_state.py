@@ -58,9 +58,21 @@ def job_path(jid: str) -> Path:
     return old if not live.exists() and old.exists() else live
 
 
-def job_files(directory: Path) -> list[Path]:
-    """Every job record file of a jobs directory: live ones and the archive/ subdirectory's, sorted by name."""
-    return sorted([*directory.glob("*.json"), *(directory / "archive").glob("*.json")], key=lambda p: p.name)
+def job_files(directory: Path, since: float | None = None) -> list[Path]:
+    """Every job record file of a jobs directory: live ones and the archive/ subdirectory's, sorted by name.
+    With ``since`` (epoch seconds) an archived record last written before it is left out without being opened: a
+    finished job's file is written when it ends, so a reader of a recent window never parses the old archive."""
+    archived = (directory / "archive").glob("*.json")
+    if since is not None:
+        archived = (p for p in archived if _mtime(p) >= since)
+    return sorted([*directory.glob("*.json"), *archived], key=lambda p: p.name)
+
+
+def _mtime(path: Path) -> float:
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return 0.0
 
 
 def _read(path: Path) -> dict:

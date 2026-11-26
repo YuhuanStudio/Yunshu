@@ -41,7 +41,7 @@ def _cap_priority(job: dict, caps: dict[str, int]) -> dict:
 # so an unchanged directory mtime means no file changed: the daemon polls every 2 s
 # and re-reading ~2000 files each time cost it half a core (counted as foreign CPU
 # by quiet timing jobs). A full rescan still happens every JOBS_RESCAN_S.
-_JOBS_CACHE: dict = {"dir": None, "key": None, "t": 0.0, "files": {}}
+_JOBS_CACHE: dict = {"dir": None, "key": None, "t": 0.0, "t_full": 0.0, "files": {}}
 
 JOBS_RESCAN_S = 30.0
 
@@ -58,9 +58,16 @@ def _job_protos() -> tuple[int, list]:
     if c["dir"] != str(paths.jobs) or c["key"] != key or now - c["t"] > JOBS_RESCAN_S:
         files = {} if c["dir"] != str(paths.jobs) else c["files"]
         fresh = {}
+        # A job write bumps the directory mtime. Between the periodic full rescans only names that are new or
+        # unfinished are stat'ed: a finished record is immutable (a rare in-place edit is seen by the next rescan).
+        full = c["dir"] != str(paths.jobs) or now - c["t_full"] > JOBS_RESCAN_S
         with os.scandir(paths.jobs) as it:
             for e in it:
                 if not e.name.endswith(".json") or not e.is_file():
+                    continue
+                old = files.get(e.name)
+                if not full and old is not None and old[2] is None:
+                    fresh[e.name] = old
                     continue
                 try:
                     st = e.stat()
@@ -77,7 +84,7 @@ def _job_protos() -> tuple[int, list]:
             k: v[0] for k, v in files.items()
         }:
             c["version"] = c.get("version", 0) + 1
-        c.update(dir=str(paths.jobs), key=key, t=now, files=fresh)
+        c.update(dir=str(paths.jobs), key=key, t=now, t_full=now if full else c["t_full"], files=fresh)
     return c.get("version", 0), [(d, raw) for _, d, raw in c["files"].values()]
 
 
@@ -137,7 +144,7 @@ def archive_old(now: float | None = None, days: float | None = None) -> int:
         (paths.jobs / (name + ".lock")).unlink(missing_ok=True)
         moved += 1
     if moved:
-        _JOBS_CACHE["t"] = 0.0  # rescan: the directory changed under the cache
+        _JOBS_CACHE["t"] = _JOBS_CACHE["t_full"] = 0.0  # rescan: the directory changed under the cache
     return moved
 
 
@@ -169,6 +176,36 @@ def _archived(now: float | None = None) -> list[dict]:
                     fresh[e.name] = data
         rows = [d for d in fresh.values() if (d.get("ended") or d.get("started") or now) >= floor]
         c.update(dir=str(paths.archive), key=key, t=time.monotonic(), files=fresh, rows=rows)
+    return c["rows"]
+
+
+_ARCHIVED_RECENT: dict = {"dir": None, "key": None, "days": None, "t": 0.0, "rows": []}
+
+
+def _archived_recent(days: float, now: float | None = None) -> list[dict]:
+    """Archived jobs written within ``days`` (a record is last written when its job ends). Only files that recent are
+    parsed, so a short-window reader (submit: the 7-day timeout history) does not parse the 30-day archive cold."""
+    now = clock.now() if now is None else now
+    try:
+        key = paths.archive.stat().st_mtime_ns
+    except OSError:
+        return []
+    c = _ARCHIVED_RECENT
+    if (c["dir"], c["key"], c["days"]) != (str(paths.archive), key, days) or time.monotonic() - c["t"] > _ARCHIVE_EVERY_S:
+        floor = now - days * 86400
+        rows = []
+        with os.scandir(paths.archive) as it:
+            for e in it:
+                if not e.name.endswith(".json"):
+                    continue
+                try:
+                    if e.stat().st_mtime < floor:
+                        continue
+                except OSError:
+                    continue
+                if data := _read(paths.archive / e.name):
+                    rows.append(data)
+        c.update(dir=str(paths.archive), key=key, days=days, t=time.monotonic(), rows=rows)
     return c["rows"]
 
 

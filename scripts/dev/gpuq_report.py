@@ -36,9 +36,9 @@ def parse_since(text: str, now: float) -> float:
     return now - float(m.group(1)) * {"m": 60, "h": 3600, "d": 86400}[m.group(2)]
 
 
-def load_jobs(directory: Path) -> list:
+def load_jobs(directory: Path, since: float | None = None) -> list:
     jobs = []
-    for f in job_files(directory):
+    for f in job_files(directory, since):
         try:
             j = json.loads(f.read_text())
         except (OSError, ValueError):
@@ -192,11 +192,12 @@ def main(argv: list) -> int:
         print("GPUQ_DIR not set", file=sys.stderr)
         return 2
     now = time.time()
-    jobs = load_jobs(Path(a.dir) / "jobs")
-    if not jobs:
+    since = parse_since(a.since, now)
+    jobs = load_jobs(Path(a.dir) / "jobs", since - 3600)  # archived records older than the window are never parsed
+    if not jobs and not job_files(Path(a.dir) / "jobs"):
         print("no job records: refusing to report", file=sys.stderr)
         return 1
-    r = build(jobs, parse_since(a.since, now), now, a.label_prefix)
+    r = build(jobs, since, now, a.label_prefix)
     print(json.dumps(r, indent=1) if a.json else render(r))
     return 0
 
