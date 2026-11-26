@@ -25,6 +25,8 @@ import httpx
 from yunshu_engine import settings
 from yunshu_engine.netguard import domain_matches
 
+from ..memory_ledger import register_host_structure
+
 _query_log_context = contextvars.ContextVar("yunshu_search_query_log", default=False)
 
 
@@ -578,6 +580,14 @@ def _filter(rows, allowed, blocked):
 
 
 _search_cache: OrderedDict[tuple, tuple[float, str, list[SearchResult]]] = OrderedDict()
+_SEARCH_CACHE_MAX = 128
+
+
+def _search_cache_probe() -> dict:
+    return {"entries": len(_search_cache), "max_entries": _SEARCH_CACHE_MAX, "bytes": None, "max_bytes": None}
+
+
+register_host_structure("web_search_cache", _search_cache_probe)
 
 _override: SearchProvider | None = None  # tests inject a fake provider here
 
@@ -731,7 +741,7 @@ async def run_search(
             copy.deepcopy(out),
         )
         _search_cache.move_to_end(cache_key)
-        while len(_search_cache) > 128:
+        while len(_search_cache) > _SEARCH_CACHE_MAX:
             _search_cache.popitem(last=False)
     if do_enrich and out:
         from .research.pipeline import enrich

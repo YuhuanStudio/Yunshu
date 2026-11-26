@@ -20,6 +20,7 @@ from yunshu_engine.output_limits import (
     SOURCE_REQUEST,
     SOURCE_SPEC_DEFAULT,
 )
+from yunshu_engine.sse_frames import SSEFramer
 from yunshu_engine.tracing import get_inference_tracer, get_structured_logger
 
 from ..continuous_usage import update_usage, with_continuous_usage
@@ -40,9 +41,12 @@ from ..wire.parsers.completions import parse as _parse_completions
 from ..wire.pipeline import OutputEvents
 from ..wire.request import to_engine_kwargs
 from ..wire.rounds import Round, RoundMeta
-from ..wire.sse_frames import SSEFramer
 from ._api_common import record_metrics as _record_metrics
-from ._chat_shared import apply_lora_adapter, parse_response_format_or_400, release_lora_adapter
+from ._chat_shared import (
+    apply_lora_adapter,
+    parse_response_format_or_400,
+    release_lora_adapter,
+)
 
 logger = logging.getLogger(__name__)
 

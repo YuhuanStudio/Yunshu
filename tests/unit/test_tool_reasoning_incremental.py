@@ -5,8 +5,8 @@ import json
 
 import pytest
 
+from yunshu_engine.sse_frames import SSEFramer
 from yunshu_gateway.middleware import tool_reasoning as tr
-from yunshu_gateway.wire.sse_frames import SSEFramer
 
 
 def _chat_stream(n):

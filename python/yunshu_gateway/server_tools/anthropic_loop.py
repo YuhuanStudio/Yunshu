@@ -32,9 +32,9 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from yunshu_engine import settings
 from yunshu_engine.mcp_connection import McpError
+from yunshu_engine.sse_frames import SSEFramer
 
 from ..auth_guard import is_admin as _is_admin
-from ..wire.sse_frames import SSEFramer
 from ..x_yunshu import stamp_event
 from .round_stream import RoundStream
 from .runtime import (

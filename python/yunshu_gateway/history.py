@@ -169,6 +169,12 @@ class Sampler:
     def __init__(self, interval_s: float, hours: float):
         self.interval_s = float(interval_s)
         self.ring = HistoryRing(math.ceil(hours * 3600.0 / self.interval_s))
+        from .memory_ledger import register_host_structure
+
+        ring = self.ring
+        register_host_structure(
+            "history_ring", lambda: {"entries": len(ring), "max_entries": ring.capacity, "bytes": ring.nbytes, "max_bytes": ring.nbytes}
+        )
         self.errors = 0
         self.last_error: str | None = None
         self._task: asyncio.Task | None = None

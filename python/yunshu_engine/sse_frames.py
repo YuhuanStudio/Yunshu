@@ -56,6 +56,11 @@ class SSEFramer:
             del buf[:pos]  # one shift per feed, not per frame
         return out
 
+    @property
+    def pending_len(self) -> int:
+        """Size of the unterminated trailing frame, without copying it."""
+        return len(self._buf)
+
     def pending(self) -> bytes:
         """Bytes of an unterminated trailing frame."""
         return bytes(self._buf)

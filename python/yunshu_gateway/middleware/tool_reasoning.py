@@ -12,7 +12,8 @@ import hashlib
 import json
 from collections import OrderedDict
 
-from ..wire.sse_frames import SSEFramer
+from yunshu_engine.sse_frames import SSEFramer
+
 from .body import BODY_KEY, ClientDisconnected, read_body, replay_receive
 
 # A chat body can only carry tool history if one of these literal keys/values is present
@@ -249,6 +250,17 @@ class ToolReasoningMiddleware:
     def __init__(self, app):
         self.app = app
         self.cache = ToolReasoningCache()
+        import weakref
+
+        from ..memory_ledger import register_host_structure
+
+        ref = weakref.ref(self.cache)
+
+        def probe():
+            c = ref()
+            return None if c is None else {"entries": len(c.data), "max_entries": c.entries, "bytes": c.size, "max_bytes": c.max_bytes}
+
+        register_host_structure("tool_reasoning_cache", probe)
 
     async def __call__(self, scope, receive, send):
         if (

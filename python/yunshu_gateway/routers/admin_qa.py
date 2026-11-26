@@ -205,20 +205,24 @@ def trends(
 ) -> dict:
     """The measured values of every (cell, metric, model) over the most recent runs that produced them, oldest first."""
     _check_permission(request, "admin")
-    sql = (
-        "SELECT m.cell_id, m.name, m.unit, m.kind, m.value, c.model, r.run_id, r.commit_sha, r.started "
+    inner = (
+        "SELECT m.cell_id, m.name, m.unit, m.kind, m.value, c.model, r.run_id, r.commit_sha, r.started, "
+        "ROW_NUMBER() OVER (PARTITION BY m.cell_id, m.name, COALESCE(c.model, '') ORDER BY r.started DESC) AS rn "
         "FROM metrics m JOIN runs r ON r.run_id=m.run_id "
         "JOIN cells c ON c.run_id=m.run_id AND c.cell_id=m.cell_id WHERE m.value IS NOT NULL"
     )
     args: list[Any] = []
     if model:
-        sql += " AND c.model=?"
+        inner += " AND c.model=?"
         args.append(model)
     if kind:
-        sql += " AND m.kind=?"
+        inner += " AND m.kind=?"
         args.append(kind)
+    # the newest `limit` points of each series are cut in SQL: the whole history of every metric is never loaded
+    sql = f"SELECT * FROM ({inner}) WHERE rn <= ?"
+    args.append(limit)
     with closing(_db()) as db:
-        rows = _rows(db, sql + " ORDER BY r.started DESC", *args)
+        rows = _rows(db, sql + " ORDER BY started DESC", *args)
     series: dict[tuple[str, str, str], dict[str, Any]] = {}
     for r in (
         rows

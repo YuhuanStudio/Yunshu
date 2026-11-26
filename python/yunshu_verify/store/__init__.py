@@ -8,7 +8,7 @@ import sqlite3
 from pathlib import Path
 
 from .. import paths
-from .schema import EVENTS, JSON_COLUMNS, SCHEMA_VERSION, STATUSES, TABLES
+from .schema import EVENTS, INDEXES, JSON_COLUMNS, SCHEMA_VERSION, STATUSES, TABLES
 
 DEFAULT_ROOT = str(paths.RESULTS)
 ROOT_ENV = "YUNSHU_VERIFY_RESULTS"
@@ -29,6 +29,8 @@ class ResultStore:
     def _create(self) -> None:
         for name, cols in TABLES.items():
             self.db.execute(f"CREATE TABLE IF NOT EXISTS {name} ({cols})")
+        for stmt in INDEXES:
+            self.db.execute(stmt)
         self.db.execute(
             "INSERT OR IGNORE INTO meta VALUES ('schema_version', ?)",
             (str(SCHEMA_VERSION),),

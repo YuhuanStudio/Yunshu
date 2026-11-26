@@ -36,9 +36,14 @@ def count_tokens(text: str, tokenizer=None) -> int:
 
 
 class TokenCountCache:
-    """Exact text counts for one loaded tokenizer, with bounded LRU text storage."""
+    """Exact text counts for one loaded tokenizer, with bounded LRU text storage.
 
-    def __init__(self, max_entries: int = 128, max_text_bytes: int = 2 << 20) -> None:
+    Sized for the history of a long agentic session: every request counts every message again, and a
+    cache smaller than the history (the old 128 entries / 2 MiB) misses on every message of every
+    request (an LRU scanned in order by a loop longer than itself never hits). 4096 messages and
+    32 MiB of text (charged four bytes per character) hold a 262K-token transcript."""
+
+    def __init__(self, max_entries: int = 4096, max_text_bytes: int = 32 << 20) -> None:
         self._counts: OrderedDict[str, int] = OrderedDict()
         self._tokenizer: Any = None
         self._text_bytes = 0

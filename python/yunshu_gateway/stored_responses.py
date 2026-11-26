@@ -10,10 +10,18 @@ import threading
 from collections import OrderedDict
 
 from .auth_guard import is_admin, resolve_owner
+from .memory_ledger import register_host_structure
 
 RESPONSE_STORE_MAX = 1024
 _response_store: OrderedDict[str, dict] = OrderedDict()
 _response_store_lock = threading.Lock()
+
+
+def _probe() -> dict:
+    return {"entries": len(_response_store), "max_entries": RESPONSE_STORE_MAX, "bytes": None, "max_bytes": None}
+
+
+register_host_structure("stored_responses", _probe)
 
 
 def store_response(response_id: str, payload: dict) -> None:

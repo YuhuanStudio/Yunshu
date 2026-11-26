@@ -39,6 +39,14 @@ TABLES = {
     "meta": "key TEXT PRIMARY KEY, value TEXT",
 }
 
+# Every lookup the console and the CLI make is by run, or by cell and metric: without these each one scans the whole table.
+INDEXES = (
+    "CREATE INDEX IF NOT EXISTS metrics_by_run ON metrics (run_id, cell_id)",
+    "CREATE INDEX IF NOT EXISTS metrics_by_cell ON metrics (cell_id, name)",
+    "CREATE INDEX IF NOT EXISTS sessions_by_run ON sessions (run_id)",
+    "CREATE INDEX IF NOT EXISTS runs_by_started ON runs (started)",
+)
+
 # event type -> (table, columns taken from the event; missing keys become NULL)
 EVENTS = {
     "run": (

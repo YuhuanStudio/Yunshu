@@ -409,7 +409,7 @@ async def replay(body):
 
 async def stream_citations(response, documents):
     """Strip split source markers while forwarding text before generation ends."""
-    from .wire.sse_frames import iter_json_events
+    from yunshu_engine.sse_frames import iter_json_events
 
     buffers, has_text = {}, set()
 

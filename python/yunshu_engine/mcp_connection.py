@@ -31,6 +31,7 @@ from yunshu_engine.netguard import (
     resolve_target,
     same_origin,
 )
+from yunshu_engine.sse_frames import SSEFramer
 
 PROTOCOL_VERSION = "2025-06-18"
 
@@ -60,14 +61,11 @@ class McpCallResult:
     raw: dict
 
 
-def _sse_messages(text: str):
-    for block in text.replace("\r\n", "\n").split("\n\n"):
-        data = [ln[5:].strip() for ln in block.splitlines() if ln.startswith("data:")]
-        if data:
-            try:
-                yield json.loads("\n".join(data))
-            except ValueError:
-                continue
+def _frame_messages(frame):
+    """The JSON-RPC message of one SSE frame (none for a comment, a non-JSON ``data:`` or an empty frame)."""
+    if frame.data:
+        with contextlib.suppress(ValueError):
+            yield json.loads(frame.data)
 
 
 def _reply_for(msg, rid: int) -> dict | None:
@@ -351,18 +349,19 @@ class McpConnection:
                 self._sid = r.headers["mcp-session-id"]
             ctype = r.headers.get("content-type", "").lower()
             if "text/event-stream" in ctype:
-                buf = ""
+                framer = SSEFramer()
                 async for chunk in r.aiter_text():
-                    buf = (buf + chunk).replace("\r\n", "\n")
-                    if len(buf) > self.max_bytes:
-                        raise self._too_large()
-                    while "\n\n" in buf:
-                        block, buf = buf.split("\n\n", 1)
-                        for msg in _sse_messages(block + "\n\n"):
+                    for frame in framer.feed(chunk):
+                        if len(frame.raw) > self.max_bytes:
+                            raise self._too_large()
+                        for msg in _frame_messages(frame):
                             hit = _reply_for(msg, rid)
                             if hit is not None:
                                 return _unwrap(hit)
-                for msg in _sse_messages(buf):
+                    if framer.pending_len > self.max_bytes:
+                        raise self._too_large()
+                tail = framer.finish()
+                for msg in _frame_messages(tail) if tail else ():
                     hit = _reply_for(msg, rid)
                     if hit is not None:
                         return _unwrap(hit)
@@ -388,14 +387,8 @@ class McpConnection:
     async def _open_legacy(self):
         ready: asyncio.Future = asyncio.get_running_loop().create_future()
 
-        def handle(block: str):
-            ev, data = None, []
-            for line in block.split("\n"):
-                if line.startswith("event:"):
-                    ev = line[6:].strip()
-                elif line.startswith("data:"):
-                    data.append(line[5:].strip())
-            payload = "\n".join(data)
+        def handle(frame):
+            ev, payload = frame.event, frame.data.strip()
             if ev == "endpoint" and not ready.done():
                 ready.set_result(payload)
             elif payload:
@@ -424,14 +417,14 @@ class McpConnection:
                         raise McpError(
                             f"MCP SSE endpoint returned HTTP {r.status_code}"
                         )
-                    buf = ""
+                    framer = SSEFramer()
                     async for chunk in r.aiter_text():
-                        buf = (buf + chunk).replace("\r\n", "\n")
-                        if len(buf) > self.max_bytes:
+                        for frame in framer.feed(chunk):
+                            if len(frame.raw) > self.max_bytes:
+                                raise self._too_large()
+                            handle(frame)
+                        if framer.pending_len > self.max_bytes:
                             raise self._too_large()
-                        while "\n\n" in buf:
-                            block, buf = buf.split("\n\n", 1)
-                            handle(block)
             except McpError as e:
                 err = e
             except Exception as e:  # noqa: BLE001

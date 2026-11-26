@@ -27,10 +27,10 @@ from fastapi import Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from yunshu_engine import settings
+from yunshu_engine.sse_frames import SSEFramer
 
 from .conversations_store import ConversationError, get_store, normalize_item
 from .reasoning_token import seal_compaction, unseal_compaction
-from .wire.sse_frames import SSEFramer
 
 if TYPE_CHECKING:
     from .registry import EngineRegistry

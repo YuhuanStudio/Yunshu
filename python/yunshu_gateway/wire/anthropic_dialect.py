@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from yunshu_engine.sse_frames import SSEFramer
+
 from ..anthropic_context_edit import (
     ContextEditError,
     apply_edits,
@@ -32,7 +34,6 @@ from .parsers.anthropic_messages import (
     unlink_staged,
 )
 from .request import RequestError
-from .sse_frames import SSEFramer
 
 if TYPE_CHECKING:
     from yunshu_engine.engine_protocols import GatewayEngine

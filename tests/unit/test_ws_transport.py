@@ -19,10 +19,10 @@ from starlette.websockets import WebSocketDisconnect
 
 from tests.support.gateway_registry import registry
 from yunshu_engine import settings
+from yunshu_engine.sse_frames import SSEFramer
 from yunshu_gateway import stored_responses
 from yunshu_gateway.routers import stream_ws
 from yunshu_gateway.streaming import ClosingStreamingResponse as StreamingResponse
-from yunshu_gateway.wire.sse_frames import SSEFramer
 from yunshu_gateway.ws_transport import is_delta
 
 STATE = {"cancelled": 0, "seen_ids": [], "seen_auth": []}

@@ -8,8 +8,7 @@ import contextlib
 import json
 
 from yunshu_engine import settings
-
-from .sse_frames import SSEFramer
+from yunshu_engine.sse_frames import SSEFramer
 
 
 class DetachedRequest:

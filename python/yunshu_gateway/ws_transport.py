@@ -28,8 +28,8 @@ from typing import Any
 from fastapi import WebSocket, WebSocketDisconnect
 
 from yunshu_engine import settings
+from yunshu_engine.sse_frames import SSEFramer
 
-from .wire.sse_frames import SSEFramer
 from .x_yunshu import sanitize_request_id
 
 logger = logging.getLogger(__name__)

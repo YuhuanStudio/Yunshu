@@ -45,6 +45,35 @@ def put(
         units.put_gb(out, key, n_bytes, digits)
 
 
+# ── host-side structures ────────────────────────────────────────────────
+
+_HOST_STRUCTURES: dict[str, Any] = {}
+_HOST_LOCK = threading.Lock()
+
+
+def register_host_structure(name: str, probe: Any) -> None:
+    """Make an in-memory structure of the gateway visible in the ledger. ``probe()`` returns
+    ``{"entries", "max_entries", "bytes", "max_bytes"}`` from counters the structure keeps (``None`` where it
+    has none: a ``max_bytes`` of ``None`` says the structure is bounded by entry count only). Registering a
+    name again replaces it, so a rebuilt structure never leaves a stale probe behind."""
+    with _HOST_LOCK:
+        _HOST_STRUCTURES[name] = probe
+
+
+def host_structures() -> list[dict[str, Any]]:
+    with _HOST_LOCK:
+        probes = list(_HOST_STRUCTURES.items())
+    out = []
+    for name, probe in probes:
+        try:
+            row = probe()
+        except Exception:  # noqa: BLE001 - a probe of a dying structure must not break the ledger
+            continue
+        if row is not None:
+            out.append({"name": name, **row})
+    return sorted(out, key=lambda r: r["name"])
+
+
 # ── host (OS) ───────────────────────────────────────────────────────────
 
 _libc: Any = None
@@ -524,6 +553,7 @@ def collect(manager: Any, engine: Any, display_id: str | None = None) -> dict[st
             }
         ),
         "owners": owners,
+        "host_structures": host_structures(),
         "leases": get_ledger().snapshot(),
         "idle": get_ledger().idle().counters(),
         "native_owners": native_owners,

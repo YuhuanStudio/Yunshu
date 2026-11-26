@@ -669,7 +669,7 @@ def stream_custom_input(response, req, request, declaration):
     Tool execution sees item.done only after the engine's terminal status is known,
     so a token-limited patch cannot be mistaken for a completed tool input.
     """
-    from .wire.sse_frames import iter_json_events
+    from yunshu_engine.sse_frames import iter_json_events
 
     call = {
         "type": "custom_tool_call",
@@ -787,7 +787,7 @@ def stream_custom_input(response, req, request, declaration):
 
 def stream_client_calls(response, req, request, defs, formats, raw_input):
     """Keep ordinary text streaming; adapt client calls without leaking their JSON envelopes."""
-    from .wire.sse_frames import iter_json_events
+    from yunshu_engine.sse_frames import iter_json_events
 
     async def generate():
         from .wire.responses_dialect import config_echo

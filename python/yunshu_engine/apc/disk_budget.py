@@ -22,6 +22,7 @@ Nothing here touches what a cache file contains.
 from __future__ import annotations
 
 import contextlib
+import heapq
 import json
 import logging
 import re
@@ -32,8 +33,8 @@ import weakref
 from collections.abc import Callable
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
-from typing import Any
 from pathlib import Path
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -249,7 +250,11 @@ class DiskBudget:
         self.recheck_s = float(recheck_s)
         self.label = label
         self._lock = threading.RLock()
-        self._entries: list[_Entry] | None = None
+        # path -> entry, the running total and a lazy oldest-first heap, so a write or an eviction costs O(log files)
+        self._entries: dict[Path, _Entry] | None = None
+        self._total = 0
+        self._heap: list[tuple[float, int, Path]] = []
+        self._seq = 0
         self._scanned = 0.0
         self._paused_at: float | None = None
         self._warned = False
@@ -273,13 +278,34 @@ class DiskBudget:
             if protected is not None:
                 self._protected[ns] = _weak(protected)
 
-    def _scan(self, force: bool = False) -> list[_Entry]:
+    def _install(self, entries: list[_Entry]) -> None:
+        """Replace the table with ``entries`` (a full scan, or what is left after a namespace removal)."""
+        self._entries = {e.path: e for e in entries}
+        self._total = sum(e.size for e in self._entries.values())
+        self._seq = 0
+        self._heap = []
+        for e in self._entries.values():
+            self._seq += 1
+            self._heap.append((e.mtime, self._seq, e.path))
+        heapq.heapify(self._heap)
+
+    def _ensure(self, force: bool = False) -> dict[Path, _Entry]:
         with self._lock:
             now = time.monotonic()
             if force or self._entries is None or now - self._scanned > self.SCAN_TTL_S:
-                self._entries = scan_root(self.root)
+                self._install(scan_root(self.root))
                 self._scanned = now
+            assert self._entries is not None
             return self._entries
+
+    def _scan(self, force: bool = False) -> list[_Entry]:
+        with self._lock:
+            return list(self._ensure(force).values())
+
+    def _forget(self, path: Path) -> None:
+        e = self._entries.pop(path, None) if self._entries is not None else None
+        if e is not None:
+            self._total -= e.size
 
     def note_written(self, path: Path, size: int | None = None) -> None:
         with self._lock:
@@ -291,13 +317,17 @@ class DiskBudget:
                     size = path.stat().st_size
                 except OSError:
                     return
-            self._entries = [e for e in self._entries if e.path != path]
-            self._entries.append(
-                _Entry(path, int(size), time.time(), _ns_of(self.root, path))
-            )
+            self._forget(path)
+            e = _Entry(path, int(size), time.time(), _ns_of(self.root, path))
+            self._entries[path] = e
+            self._total += e.size
+            self._seq += 1
+            heapq.heappush(self._heap, (e.mtime, self._seq, path))
 
     def used(self) -> int:
-        return sum(e.size for e in self._scan())
+        with self._lock:
+            self._ensure()
+            return self._total
 
     def reserve(self) -> int:
         return reserve_bytes(self.root, self.reserve_pct, self.reserve_min_bytes)
@@ -410,7 +440,7 @@ class DiskBudget:
                 self.evictions += sum(1 for e in entries if e.ns == ns)
             if removed:
                 gone = {r[0] for r in removed}
-                self._entries = [e for e in entries if e.ns not in gone]
+                self._install([e for e in entries if e.ns not in gone])
                 logger.info(
                     "%s: removed %d stale namespace(s), %.1f GiB",
                     self.label,
@@ -435,25 +465,28 @@ class DiskBudget:
             cap = self.effective_cap()
             if cap is None:
                 return before - self.used()
-            entries = self._scan()
-            total = sum(e.size for e in entries)
-            if total > cap:
+            self._ensure()
+            if self._total > cap:
                 busy = set(protect)
                 for fn in self._protected.values():
                     with contextlib.suppress(Exception):
                         busy |= fn() or set()
-                gone: set[Path] = set()
-                for e in sorted(entries, key=lambda e: e.mtime):
-                    if total <= cap:
-                        break
+                kept: list[tuple[float, int, Path]] = []
+                while self._total > cap and self._heap:
+                    item = heapq.heappop(self._heap)
+                    e = self._entries.get(item[2]) if self._entries is not None else None
+                    if e is None or e.mtime != item[0]:
+                        continue  # superseded or already gone: a stale heap item
                     if e.path in busy:
+                        kept.append(item)
                         continue
                     if self._drop(e):
-                        total -= e.size
-                        gone.add(e.path)
-                if gone:
-                    self._entries = [x for x in entries if x.path not in gone]
-            return before - total
+                        self._forget(e.path)
+                    else:
+                        kept.append(item)
+                for item in kept:
+                    heapq.heappush(self._heap, item)
+            return before - self._total
 
     def status(self) -> BudgetStatus:
         entries = self._scan(force=True)

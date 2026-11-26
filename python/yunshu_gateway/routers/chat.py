@@ -30,6 +30,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from yunshu_engine.output_limits import (
     SOURCE_REQUEST,
 )
+from yunshu_engine.sse_frames import SSEFramer
 from yunshu_engine.tool_call_streamer import ToolCallStreamer
 from yunshu_engine.tool_format import tool_formats
 
@@ -74,7 +75,6 @@ from ..wire.request import (
     to_engine_kwargs,
 )
 from ..wire.rounds import Round, RoundMeta
-from ..wire.sse_frames import SSEFramer
 from ..x_yunshu import apply_keep_alive
 from ._api_common import record_metrics as _record_metrics
 from ._chat_shared import (

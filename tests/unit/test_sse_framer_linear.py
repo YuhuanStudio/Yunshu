@@ -2,7 +2,7 @@
 
 import random
 
-from yunshu_gateway.wire.sse_frames import SSEFramer
+from yunshu_engine.sse_frames import SSEFramer
 
 
 def _old_frames(data: bytes):

@@ -245,6 +245,12 @@ patch release collects them.
 
 - Checkpoints no engine can serve are refused at load with a clear error instead of misbehaving later: diffusion language models (`diffusion_gemma`, `llada2_moe`, `nemotron_labs_diffusion`, `sdar`; mlx-vlm installs them, but the autoregressive round driver would decode garbage) name their model type and say diffusion LMs are not supported yet, and a flat-layout image checkpoint (Lance / Wan, no `transformer/` directory) is rejected at load instead of registering an engine whose `generate()` raised `NotImplementedError`. The error shows in the model card `error` field and the server start-up reason.
 
+- Outer-layer complexity: an APC checkpoint write and its eviction cost O(log files) instead of walking every cached file;
+  MCP connector SSE replies are framed once instead of re-scanned per chunk; the token-count cache holds a long agent
+  history (a transcript longer than 128 messages used to be re-tokenized on every request); the code executor drops a
+  deleted container's lock; the verify store reads the stored run files once per process and indexes its metrics, and
+  `/v1/yunshu/qa/trends` cuts each series in SQL. The memory ledger lists the gateway's bounded structures as
+  `host_structures`.
 - Gateway scaling: the SSE decoder is linear for one huge feed and for a large frame split across chunks, tool-call reasoning folds each chunk as it arrives (a 16k-event stream stalled the event loop for 17 s), the chat store keeps an in-memory index, and stored conversations keep their items in JSONL with a small header. Tests count operations at n / 4n / 16n.
 - DRY sampling indexes its n-grams, so the per-step cost no longer grows with the context (equal to the reference penalties on random inputs).
 - Concurrent MoE decode rows are stacked only up to the routed-experts module's own sort threshold (read from its source: 64 in mlx-lm, 32 in mistral_large4, 6 in minimax_m3_vl) instead of a fixed 64, so the stacked and the one-row call always take the same gather kernel; a module whose threshold cannot be read is not stacked. mlx-lm models are unchanged.

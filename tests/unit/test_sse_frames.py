@@ -1,10 +1,10 @@
-"""The one SSE frame decoder (wire/sse_frames.py) and the guard that nothing else splits SSE bytes."""
+"""The one SSE frame decoder (yunshu_engine/sse_frames.py) and the guard that nothing else splits SSE bytes."""
 
 import asyncio
 import pathlib
 import re
 
-from yunshu_gateway.wire.sse_frames import SSEFramer, iter_json_events
+from yunshu_engine.sse_frames import SSEFramer, iter_json_events
 
 ROOT = pathlib.Path(__file__).resolve().parents[2] / "python" / "yunshu_gateway"
 

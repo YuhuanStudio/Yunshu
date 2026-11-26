@@ -22,6 +22,7 @@ from .containers import (
     Container,
     ContainerManager,
     get_manager,
+    on_delete,
 )
 from .repl import ReplError, ReplOutcome, get_pool
 from .result import ExecResult, clip, model_text
@@ -98,6 +99,10 @@ class CodeExecutor:
 
     def _lock(self, cid: str) -> asyncio.Lock:
         return self._locks.setdefault(cid, asyncio.Lock())
+
+    def forget(self, cid: str) -> None:
+        """A deleted container's lock goes with it (one lock per container ever used would otherwise stay for the process lifetime)."""
+        self._locks.pop(cid, None)
 
     def _env(self, c: Container, out_dir: Path) -> dict[str, str]:
         py_bin = os.path.join(sys.base_prefix, "bin")
@@ -410,4 +415,5 @@ def get_executor() -> CodeExecutor:
     global _executor
     if _executor is None:
         _executor = CodeExecutor()
+        on_delete(_executor.forget)
     return _executor

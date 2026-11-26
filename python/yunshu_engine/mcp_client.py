@@ -429,8 +429,12 @@ class MCPClientManager:
     def get_tools_as_openai(self) -> list[dict]:
         """Get all tools in OpenAI function format."""
         result = []
+        first: dict[int, dict[str, Any]] = {}  # per server: tool name -> its first tool (one pass, not a scan per name)
         for tool_name, conn in self._tool_index.items():
-            tool = next((t for t in conn.tools if t.name == tool_name), None)
+            by_name = first.get(id(conn))
+            if by_name is None:
+                by_name = first[id(conn)] = {t.name: t for t in reversed(conn.tools)}
+            tool = by_name.get(tool_name)
             if tool:
                 result.append(
                     {

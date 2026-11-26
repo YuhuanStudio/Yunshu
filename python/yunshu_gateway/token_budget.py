@@ -19,6 +19,8 @@ from typing import Any
 
 from yunshu_engine.tokens import TokenCountCache, count_message_tokens
 
+from .memory_ledger import register_host_structure
+
 logger = logging.getLogger(__name__)
 
 
@@ -82,6 +84,18 @@ class TokenBudget:
 # Per-text exact counts shared by the gateway's prompt guards: an agent's history repeats
 # every earlier turn, so a new request re-encodes only what it adds.
 _PROMPT_COUNTS = TokenCountCache()
+
+
+def _prompt_counts_probe() -> dict[str, Any]:
+    return {
+        "entries": len(_PROMPT_COUNTS._counts),
+        "max_entries": _PROMPT_COUNTS._max_entries,
+        "bytes": _PROMPT_COUNTS._text_bytes,
+        "max_bytes": _PROMPT_COUNTS._max_text_bytes,
+    }
+
+
+register_host_structure("prompt_token_counts", _prompt_counts_probe)
 
 
 def count_prompt_tokens(messages: list, tokenizer: Any, **kwargs: Any) -> int:

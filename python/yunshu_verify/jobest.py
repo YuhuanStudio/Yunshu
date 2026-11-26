@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import json
 import math
+from collections import OrderedDict
 from pathlib import Path
+from typing import Any
 
 MIN_SAMPLES = 3
 SAFETY = 1.5  # over the p90 of the measured seconds
@@ -17,9 +19,56 @@ FLOOR_MIN = 3.0
 OVERHEAD_S = 60.0  # job start, tree sync, result write
 
 
+_CACHE_MAX = 8192
+_cache: OrderedDict[tuple[Path, str], tuple[tuple[int, int], Any]] = OrderedDict()
+
+
+def _stat_key(path: Path) -> tuple[int, int]:
+    st = path.stat()
+    return st.st_mtime_ns, st.st_size
+
+
+def _cached(path: Path, parse, tag: str = ""):
+    """``parse(path)`` of a stored run file, kept while the file is unchanged (mtime and size): a verify run submits many jobs, each of
+    which used to re-read and re-parse the same hundreds of files. Raises OSError / ValueError like the read itself."""
+    key = _stat_key(path)
+    ck = (path, tag)
+    hit = _cache.get(ck)
+    if hit is not None and hit[0] == key:
+        _cache.move_to_end(ck)
+        return hit[1]
+    value = parse(path)
+    _cache[ck] = (key, value)
+    while len(_cache) > _CACHE_MAX:
+        _cache.popitem(last=False)
+    return value
+
+
+def _read_json(path: Path):
+    return json.loads(path.read_text())
+
+
 def p90(xs: list[float]) -> float:
     s = sorted(xs)
     return s[min(len(s) - 1, int(0.9 * len(s)))]
+
+
+def _events_of(path: Path, model: str) -> tuple[list[float], list[tuple[str, float]]]:
+    """``(load seconds, (cell id, wall seconds))`` of one events file for ``model``."""
+    loads: list[float] = []
+    cells: list[tuple[str, float]] = []
+    for ln in path.read_text().splitlines():
+        try:
+            e = json.loads(ln)
+        except ValueError:
+            continue
+        if e.get("model") != model:
+            continue
+        if e.get("t") == "session" and e.get("status") == "done" and isinstance(e.get("load_s"), (int, float)):
+            loads.append(float(e["load_s"]))
+        elif e.get("t") == "cell" and e.get("status") in ("PASS", "FAIL") and isinstance(e.get("wall_s"), (int, float)):
+            cells.append((str(e.get("cell_id")), float(e["wall_s"])))
+    return loads, cells
 
 
 def history(results: Path, model: str, limit: int = 400) -> dict:
@@ -33,28 +82,12 @@ def history(results: Path, model: str, limit: int = 400) -> dict:
     )[:limit]
     for f in files:
         try:
-            lines = f.read_text().splitlines()
+            f_loads, f_cells = _cached(f, lambda p, m=model: _events_of(p, m), model)
         except OSError:
             continue
-        for ln in lines:
-            try:
-                e = json.loads(ln)
-            except ValueError:
-                continue
-            if e.get("model") != model:
-                continue
-            if (
-                e.get("t") == "session"
-                and e.get("status") == "done"
-                and isinstance(e.get("load_s"), (int, float))
-            ):
-                loads.append(float(e["load_s"]))
-            elif (
-                e.get("t") == "cell"
-                and e.get("status") in ("PASS", "FAIL")
-                and isinstance(e.get("wall_s"), (int, float))
-            ):
-                cells.setdefault(str(e.get("cell_id")), []).append(float(e["wall_s"]))
+        loads += f_loads
+        for cell, wall in f_cells:
+            cells.setdefault(cell, []).append(wall)
     return {"cells": cells, "loads": loads}
 
 
@@ -120,7 +153,7 @@ def _finished_jobs(results: Path, model: str, limit: int, timing: bool, clean: b
     )[:limit]
     for f in states:
         try:
-            jobs = json.loads(f.read_text()).get("jobs") or {}
+            jobs = _cached(f, _read_json).get("jobs") or {}
         except (OSError, ValueError):
             continue
         for key, rec in jobs.items():
@@ -135,7 +168,7 @@ def _finished_jobs(results: Path, model: str, limit: int, timing: bool, clean: b
             ):
                 continue
             try:
-                spec = json.loads((f.parent / f"{key}.spec.json").read_text())
+                spec = _cached(f.parent / f"{key}.spec.json", _read_json)
             except (OSError, ValueError):
                 continue
             if spec.get("model") != model:
@@ -163,7 +196,7 @@ def peak_history(results: Path, jobs_dir: Path, model: str, limit: int = 600, ti
     out: dict[str, list[float]] = {}
     for sig, rec in _finished_jobs(results, model, limit, timing, clean=False):
         try:
-            peak = float(json.loads(next(p for p in (jobs_dir / f"{rec.get('job')}.json", jobs_dir / "archive" / f"{rec.get('job')}.json") if p.exists() or p.parent.name == "archive").read_text()).get("peak_gb") or 0.0)
+            peak = float(_cached(next(p for p in (jobs_dir / f"{rec.get('job')}.json", jobs_dir / "archive" / f"{rec.get('job')}.json") if p.exists() or p.parent.name == "archive"), _read_json).get("peak_gb") or 0.0)
         except (OSError, ValueError, TypeError):
             continue
         if peak > 0:

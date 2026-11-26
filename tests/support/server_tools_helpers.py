@@ -323,7 +323,7 @@ def scripted_round(inner):
     """``anthropic_loop.engine_round`` driven by a scripted Messages handler that answers with SSE bytes.
 
     The bytes are parsed into the wire dicts the loop consumes (what AnthropicEncoder yields in production)."""
-    from yunshu_gateway.wire.sse_frames import iter_json_events
+    from yunshu_engine.sse_frames import iter_json_events
     from yunshu_gateway.server_tools.round_stream import RoundStream
 
     async def engine_round(req, request):

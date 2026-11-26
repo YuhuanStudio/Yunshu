@@ -31,6 +31,22 @@ class _CacheEntry:
     size_bytes: int = 0
 
 
+def _register_probe(cache: "ResponseCache") -> None:
+    import weakref
+
+    from .memory_ledger import register_host_structure
+
+    ref = weakref.ref(cache)
+
+    def probe():
+        c = ref()
+        if c is None:
+            return None
+        return {"entries": len(c._entries), "max_entries": c._max_entries, "bytes": c._total_memory, "max_bytes": c._max_memory}
+
+    register_host_structure("response_cache", probe)
+
+
 class ResponseCache:
     """Content-hash based response cache for non-streaming requests.
 
@@ -74,6 +90,7 @@ class ResponseCache:
         self._lru: OrderedDict[str, None] = OrderedDict()
         self._lock = asyncio.Lock()
         self._total_memory = 0
+        _register_probe(self)
 
         # Stats
         self._hits = 0
