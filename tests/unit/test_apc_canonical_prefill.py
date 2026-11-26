@@ -4,7 +4,7 @@ import pytest
 
 mx = pytest.importorskip("mlx.core")
 
-from tests.support.shared_apc_manager import _cache, _coordinator, _mgr  # noqa: E402
+from tests.support.apc_manager_support import _cache, _coordinator, _mgr  # noqa: E402
 
 
 @pytest.fixture(autouse=True)

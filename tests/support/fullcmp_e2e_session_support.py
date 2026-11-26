@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT / "tests" / "support"))
 import fullcmp_manifest as fm  # noqa: E402
 import fullcmp_run as fr  # noqa: E402
 
-from tests.support.shared_fullcmp_e2e import _run_audit  # noqa: E402
+from tests.support.fullcmp_e2e_support import _run_audit  # noqa: E402
 
 ENGINES_UNDER_TEST = ("yunshu", "tf-1.2.1")
 

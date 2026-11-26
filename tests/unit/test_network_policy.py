@@ -11,7 +11,7 @@ import threading
 import httpx
 import pytest
 
-from tests.support.shared_network_policy import fake_dns  # noqa: F401,F811
+from tests.support.network_policy_support import fake_dns  # noqa: F401,F811
 from yunshu_engine import mcp_connection as mcp_connector
 from yunshu_engine import netguard
 from yunshu_engine.mcp_connection import McpConnection, McpError

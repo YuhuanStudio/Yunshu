@@ -205,7 +205,10 @@ def compare(
             thr = max(
                 thr, abs(spread["lo"]), abs(spread["hi"])
             )  # two engine processes of one tree differed by 30 % (11-20, 27B), far over PROCESS_SPREAD
-    verdict_host = td.host_verdict(ci, thr)
+    # a CI beyond the floor is a host change; with no second process of the base to tell a per-process offset from a change, the floor is
+    # the measured process spread of one tree (PROCESS_SPREAD) instead
+    host_floor = floor_us if spread is not None else max(floor_us, PROCESS_SPREAD * statistics.median(b))
+    verdict_host = td.host_verdict(ci, thr, host_floor, spread)
     costs = cost_of(traces, base_ready, cand_ready)
     equal = all(t["equal"] for t in traces.values())
     run_pairs, why = td.needs_speed_pairs(equal, counts["equal"], verdict_host)

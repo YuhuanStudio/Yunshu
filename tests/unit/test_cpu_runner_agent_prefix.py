@@ -17,7 +17,7 @@ pytest.importorskip("transformers")
 pytest.importorskip("gguf")
 
 from tests.support.cpu_models import build_qwen35_dir, qwen_vocab_gguf, session_dir  # noqa: E402
-from tests.support.shared_apc_manager_e2e import _processor, _run  # noqa: E402
+from tests.support.apc_manager_e2e_support import _processor, _run  # noqa: E402
 from yunshu_engine.apc_manager import YunshuAPCManager  # noqa: E402
 from yunshu_engine.batch_runner import BatchRunner  # noqa: E402
 from yunshu_engine.engine import Engine  # noqa: E402

@@ -7,11 +7,11 @@ from types import SimpleNamespace
 import pytest
 
 from tests.support.driver_layers import layer_for
-from tests.support.shared_round_driver_flashnext_dflash import dflash, mx  # noqa: F401,F811
+from tests.support.round_driver_flashnext_dflash_support import dflash, mx  # noqa: F401,F811
 
 pytest.importorskip("mlx_vlm.models.qwen4_exp.language")
 
-from tests.support.shared_round_driver_flashnext import (  # noqa: E402,F401
+from tests.support.round_driver_flashnext_support import (  # noqa: E402,F401
     CHUNK,
     PROMPTS,
     _media_request,

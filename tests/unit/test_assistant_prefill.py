@@ -7,7 +7,7 @@ continue_final_message=True; the normal case is byte-identical to before."""
 
 from __future__ import annotations
 
-from tests.support.shared_assistant_prefill import _engine, _RecordingTokenizer  # noqa: F401,F811
+from tests.support.assistant_prefill_support import _engine, _RecordingTokenizer  # noqa: F401,F811
 
 
 def test_trailing_assistant_uses_continue_final_message():

@@ -8,7 +8,7 @@ import pytest
 
 mx = pytest.importorskip("mlx.core")
 
-from tests.support.shared_round_driver_generic import TinyLM, _Out, make, prompt_kwargs  # noqa: E402
+from tests.support.round_driver_generic_support import TinyLM, _Out, make, prompt_kwargs  # noqa: E402
 from yunshu_engine.round_driver import driver as drv  # noqa: E402
 
 

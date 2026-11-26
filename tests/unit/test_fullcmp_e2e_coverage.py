@@ -34,7 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "support"))
 
 import fullcmp_manifest as fm  # noqa: E402
 
-from tests.support.shared_fullcmp_e2e_coverage import cell_type_key, profile_type_key  # noqa: E402, F401, F811
+from tests.support.fullcmp_e2e_coverage_support import cell_type_key, profile_type_key  # noqa: E402, F401, F811
 
 COVERAGE_MODULES = (
     "test_fullcmp_e2e",

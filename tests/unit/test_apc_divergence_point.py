@@ -3,7 +3,7 @@
 import mlx.core as mx
 import pytest
 
-from tests.support.shared_apc_manager import _coordinator, _mgr
+from tests.support.apc_manager_support import _coordinator, _mgr
 
 
 @pytest.fixture(autouse=True)

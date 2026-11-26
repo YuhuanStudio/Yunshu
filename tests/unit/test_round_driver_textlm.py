@@ -12,7 +12,7 @@ import json
 
 import pytest
 
-from tests.support.shared_round_driver_textlm import (  # noqa: F401,F811
+from tests.support.round_driver_textlm_support import (  # noqa: F401,F811
     ARGS,
     VOCAB,
     make,

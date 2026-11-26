@@ -3,8 +3,8 @@
 
 import pytest
 
-from tests.support.shared_round_driver_dflash import target  # noqa: F401  (fixture)
-from tests.support.shared_round_driver_one_forward import _joined  # noqa: F401,F811
+from tests.support.round_driver_dflash_support import target  # noqa: F401  (fixture)
+from tests.support.round_driver_one_forward_support import _joined  # noqa: F401,F811
 
 mx = pytest.importorskip("mlx.core")
 

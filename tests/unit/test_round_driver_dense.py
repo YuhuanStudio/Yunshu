@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.support.shared_round_driver_dense import (  # noqa: F401,F811
+from tests.support.round_driver_dense_support import (  # noqa: F401,F811
     FEEDS,
     PROMPTS,
     VOCAB,
@@ -22,7 +22,7 @@ from tests.support.shared_round_driver_dense import (  # noqa: F401,F811
 
 pytest.importorskip("mlx_lm")
 
-from tests.support.shared_round_driver_textlm import prompt, request  # noqa: E402
+from tests.support.round_driver_textlm_support import prompt, request  # noqa: E402
 from yunshu_engine.arch import registry  # noqa: E402
 from yunshu_engine.round_driver import (
     dense,  # noqa: E402

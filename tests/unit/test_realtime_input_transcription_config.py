@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from tests.support.gateway_registry import registry
-from tests.support.shared_realtime_gaps import _session
+from tests.support.realtime_gaps_support import _session
 from yunshu_gateway.realtime import wire_ga as ga
 
 

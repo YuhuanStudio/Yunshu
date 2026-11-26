@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
-from tests.support.shared_refequiv_runner import LAYER, FakeWorker  # noqa: F401,F811
+from tests.support.refequiv_runner_support import LAYER, FakeWorker  # noqa: F401,F811
 from yunshu_verify.refequiv import runner  # noqa: E402
 
 
@@ -239,9 +239,10 @@ def test_worker_pins_the_depth_model_to_its_priors(monkeypatch):
     assert c.points == {} and d.chain_ms == 0.0
 
 
-def test_a_few_percent_of_process_to_process_host_spread_is_not_unclear(tmp_path):
-    """slice2 dflash 11-20: the same tree against itself differed by 2 ms of 19; the in-process noise alone called it unclear."""
-    r = run({"base_us": 1060.0}, tmp_path)
+def test_a_shift_inside_the_floor_is_not_unclear(tmp_path):
+    """A 10 us shift (floor 20 us) is noise; a few percent offset that the control base process does not share is a host change (11-26, was
+    'same' under a 10 % floor with a 3107 us threshold)."""
+    r = run({"base_us": 1010.0}, tmp_path)
     assert (
         r["status"] == "PASS"
         and r["host_us_per_round"]["verdict"] == "same"
@@ -304,6 +305,11 @@ def test_changed_launch_shape_with_flat_prediction_skips_speed_pairs():
     assert r["speed_pairs"] is False and "cost model" in r["speed_pairs_reason"]
 
 
+def test_a_few_percent_shift_the_base_control_does_not_share_is_slower(tmp_path):
+    r = run({"base_us": 1060.0}, tmp_path)
+    assert r["host_us_per_round"]["verdict"] == "slower" and r["speed_pairs"]
+
+
 def test_default_modes_always_include_an_unpinned_arm():
     """b62827a40 switched Flash-Next's DEFAULT drafter DFlash -> MTP, and refequiv (mtp pinned on both trees) saw identical traces and skipped the
     TTFT cells. A model without the dflash trait now also gets the `default` mode, which pins nothing."""
@@ -317,3 +323,17 @@ def test_default_modes_always_include_an_unpinned_arm():
 
     src = inspect.getsource(worker)
     assert '"default"' in src and 'args.mode == "mtp"' in src  # only mtp pins the drafter
+
+
+def test_a_small_ci_excluding_zero_is_slower_when_a_second_base_process_shows_the_spread_is_smaller():
+    """Flash-Next 11-26: +478 us/round, CI [+133, +1157], threshold 3107 was 'same'. With a measured process spread below the shift it is slower."""
+    tr = "k\t4,1,1\t32,1,1\tG\t1\t2\t0\n" * 3
+    ready = {"decode_trace": tr, "prefill_trace": tr, "decode_counts": {}, "decode_bytes": "", "prefill_bytes": ""}
+
+    def runs(offset):
+        return [{"host_us": [20000.0 + offset + (i % 3) * 20.0 + j for j in range(8)], "wall_us": [1.0] * 8} for i in range(12)]
+
+    base, cand = runs(0.0), runs(478.0)
+    proc = (runs(0.0), runs(5.0))
+    r = runner.compare(ready, ready, base, cand, proc_runs=proc)
+    assert r["host_us_per_round"]["verdict"] == "slower" and r["status"] == "FAIL" and r["speed_pairs"]

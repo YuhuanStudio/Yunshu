@@ -7,8 +7,8 @@ from types import SimpleNamespace
 import pytest
 
 from tests.support.gateway_registry import registry
-from tests.support.shared_vlm_runner_batching import FakeDriver  # noqa: F401
-from tests.support.shared_vlm_runner_batching import runner as _runner  # noqa: F401
+from tests.support.vlm_runner_batching_support import FakeDriver  # noqa: F401
+from tests.support.vlm_runner_batching_support import runner as _runner  # noqa: F401
 from yunshu_engine import batch_runner as vbr
 from yunshu_gateway import admission
 

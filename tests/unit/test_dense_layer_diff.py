@@ -12,7 +12,7 @@ pytest.importorskip("mlx_lm")
 use_harness()
 import dense_layer_diff as probe  # noqa: E402
 
-from tests.support.shared_round_driver_dense import cpu_device, tiny_dense  # noqa: E402, F401
+from tests.support.round_driver_dense_support import cpu_device, tiny_dense  # noqa: E402, F401
 
 
 def test_dense_batch_matches_the_model_stage_by_stage_on_a_tiny_model():

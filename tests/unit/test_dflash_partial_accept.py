@@ -195,7 +195,7 @@ def _run_round(lm, monkeypatch, prompts, accepts, *, tokens=40):
     """Run to a decode round, script one round to accept accepts[k] drafts per row, check every row.
 
     Returns each row's post-round snapshot (keyed by handle) for cross-scenario comparison."""
-    from tests.support.shared_round_driver_dflash import _draft, _run
+    from tests.support.round_driver_dflash_support import _draft, _run
     from yunshu_engine.arch.qwen35 import dflash as rd
     from yunshu_engine.arch.qwen35 import mtp_lane
     from yunshu_engine.arch.qwen35 import tree_verify as tv

@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from tests.support.driver_layers import layer_for
-from tests.support.shared_round_driver import N, _tiny
+from tests.support.round_driver_support import N, _tiny
 
 mx = pytest.importorskip("mlx.core")
 

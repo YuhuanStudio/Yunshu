@@ -70,6 +70,7 @@ def test_a_declared_refactor_runs_refequiv_first_and_skips_speed(monkeypatch):
     cli, calls = _fake(
         monkeypatch, "refactor: split", [{"status": "PASS", "speed_pairs": False}]
     )
+    monkeypatch.setattr(rg, "runtime_may_differ", lambda *a, **k: False)
     a = _ns()
     assert cli._refactor_gate(a) is None and len(calls) == 1
     assert a.suite == "smoke,identity"
@@ -79,6 +80,7 @@ def test_a_failed_refequiv_ends_the_run_and_an_ordinary_commit_skips_the_gate(
     monkeypatch,
 ):
     cli, calls = _fake(monkeypatch, "refactor: split", [{"status": "FAIL"}], rc=1)
+    monkeypatch.setattr(rg, "runtime_may_differ", lambda *a, **k: False)
     assert cli._refactor_gate(_ns()) == 1
     cli, calls = _fake(monkeypatch, "perf: faster", [])
     a = _ns()
@@ -89,6 +91,17 @@ def test_a_failed_refequiv_ends_the_run_and_an_ordinary_commit_skips_the_gate(
     )
     cli, calls = _fake(monkeypatch, "refactor: x", [])
     assert cli._refactor_gate(_ns(cand_env=["A=1"])) is None and calls == []
+
+
+def test_a_requested_speed_suite_is_not_replaced_by_refequiv_when_the_runtime_may_differ(monkeypatch):
+    """11-26: base and cand many commits / an MLX version apart: refequiv said 'different' and the speed cells never ran."""
+    cli, calls = _fake(monkeypatch, "refactor: split", [{"status": "FAIL"}], rc=1)
+    monkeypatch.setattr(rg, "runtime_may_differ", lambda *a, **k: True)
+    a = _ns()
+    assert cli._refactor_gate(a) is None and calls == [] and a.suite == "smoke,identity,speed"
+    # a suite with no speed stage still gets the gate, and --refactor asks for it explicitly
+    assert cli._refactor_gate(_ns(suite="smoke,identity")) == 1 and len(calls) == 1
+    assert cli._refactor_gate(_ns(refactor=True)) == 1 and len(calls) == 2
 
 
 def _res(status="PASS", pairs=False, decode=True, prefill=True):

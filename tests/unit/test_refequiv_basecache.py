@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from tests.support.shared_refequiv_runner import FakeWorker
+from tests.support.refequiv_runner_support import FakeWorker
 from yunshu_verify.refequiv import basecache, runner
 from yunshu_verify.refequiv.basecache import BaseCache
 

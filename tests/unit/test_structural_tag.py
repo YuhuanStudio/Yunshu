@@ -5,7 +5,7 @@ import json
 import pytest
 from llguidance import LLMatcher, LLTokenizer, TokenizerWrapper
 
-from tests.support.shared_structural_tag import ByteTokenizer  # noqa: F401,F811
+from tests.support.structural_tag_support import ByteTokenizer  # noqa: F401,F811
 from tests.support.async_events import agen, drain
 from yunshu_gateway.schemas.structured_outputs import (
     fold_structured_outputs,

@@ -37,7 +37,7 @@ def chk(exp, status=200, headers=None, body=BODY, text="hello", raw=None):
     )
 
 
-from tests.support.shared_verify_runner import Resp  # noqa: E402, F401, F811
+from tests.support.verify_runner_support import Resp  # noqa: E402, F401, F811
 from yunshu_verify.executors import binary as _binary  # noqa: E402
 
 _TONE = _binary.build(

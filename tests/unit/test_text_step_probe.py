@@ -12,7 +12,7 @@ pytest.importorskip("mlx_lm")
 use_harness()
 import text_step_probe as probe  # noqa: E402
 
-from tests.support.shared_round_driver_textlm import tiny_model  # noqa: E402
+from tests.support.round_driver_textlm_support import tiny_model  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -52,7 +52,7 @@ def test_step_split_reports_host_and_gpu_time_per_step():
 
 
 def test_the_dense_variants_run_a_dense_batch_and_decode_the_requested_tokens():
-    from tests.support.shared_round_driver_dense import tiny_dense
+    from tests.support.round_driver_dense_support import tiny_dense
 
     model = tiny_dense()
     ids = probe.prompt_ids(24, 64)

@@ -5,7 +5,7 @@ import mlx.nn as nn
 import numpy as np
 from mlx_lm.models.switch_layers import SwitchGLU
 
-from tests.support.shared_expert_stream import D, E, H, K, Layer
+from tests.support.expert_stream_support import D, E, H, K, Layer
 from yunshu_engine import expert_stream as es
 
 

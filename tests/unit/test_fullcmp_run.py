@@ -17,7 +17,7 @@ from tests.support.harness_path import harness_path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fullcmp_pin_io import stub_pin_io  # noqa: E402
 
-from tests.support.shared_fullcmp_run import PIN, row  # noqa: F401,F811
+from tests.support.fullcmp_run_support import PIN, row  # noqa: F401,F811
 
 
 @pytest.fixture(autouse=True)

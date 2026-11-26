@@ -9,7 +9,7 @@ from yunshu_engine.arch import registry
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm")
 
-from tests.support.shared_round_driver_generic import TinyLM  # noqa: E402
+from tests.support.round_driver_generic_support import TinyLM  # noqa: E402
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -38,7 +38,7 @@ def test_select_adapter_is_the_first_matching_probe_in_order():
     from mlx_vlm.models.qwen3_5.language import LanguageModel
     from scripts.research.phaseb_verify import tiny_config
 
-    from tests.support.shared_round_driver_flashnext import make_tiny
+    from tests.support.round_driver_flashnext_support import make_tiny
 
     flash_lm, _head = make_tiny()
     for lm in (TinyLM(), LanguageModel(tiny_config()), flash_lm):

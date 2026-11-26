@@ -17,7 +17,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
-from tests.support.shared_verify_ab import (  # noqa: F401,F811
+from tests.support.verify_ab_support import (  # noqa: F401,F811
     BASE_SCRIPT,
     PROBE_OK,
     FakeGq,

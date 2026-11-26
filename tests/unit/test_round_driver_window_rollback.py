@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.support.shared_round_driver_generic import (  # noqa: F401,F811
+from tests.support.round_driver_generic_support import (  # noqa: F401,F811
     DIM,
     HEADS,
     TinyLM,
@@ -20,11 +20,11 @@ from tests.support.shared_round_driver_generic import (  # noqa: F401,F811
     _Out,
     cpu_and_clear_log,
 )
-from tests.support.shared_round_driver_window_rollback import WINDOW, SlidingLM, mx  # noqa: F401,F811
+from tests.support.round_driver_window_rollback_support import WINDOW, SlidingLM, mx  # noqa: F401,F811
 
 pytest.importorskip("mlx_vlm")
 
-from tests.support.shared_round_driver_generic import (  # noqa: E402
+from tests.support.round_driver_generic_support import (  # noqa: E402
     LOG,
     make,
     prompt,
@@ -32,7 +32,7 @@ from tests.support.shared_round_driver_generic import (  # noqa: E402
     run,
     tokens,
 )
-from tests.support.shared_round_driver_ngram import handle, req, tick_clock  # noqa: E402, F401, F811
+from tests.support.round_driver_ngram_support import handle, req, tick_clock  # noqa: E402, F401, F811
 from yunshu_engine.round_driver import generic  # noqa: E402
 
 

@@ -4,7 +4,7 @@ through the orphan window and replay to a regenerate."""
 import asyncio
 import threading
 
-from tests.support.shared_orphan_adoption import FakeEngine, _take
+from tests.support.orphan_adoption_support import FakeEngine, _take
 from yunshu_engine import orphan_adoption as oa
 from yunshu_engine.request_tracker import RequestTracker
 

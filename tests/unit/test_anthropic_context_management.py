@@ -5,7 +5,7 @@ import json
 import pytest
 
 from tests.support.gateway_registry import registry
-from tests.support.shared_anthropic_version_2026 import server  # noqa: F401
+from tests.support.anthropic_version_2026_support import server  # noqa: F401
 from yunshu_gateway.anthropic_context_edit import (
     CLEARED_PLACEHOLDER,
     ContextEditError,

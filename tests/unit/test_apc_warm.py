@@ -9,7 +9,7 @@ from mlx_vlm.apc import _sequence_hash  # noqa: E402
 from mlx_vlm.models.cache import ArraysCache, KVCache  # noqa: E402
 
 from tests.support.driver_runner import driver_runner  # noqa: E402
-from tests.support.shared_apc_warm import _tiny_model, mx  # noqa: F401,F811
+from tests.support.apc_warm_support import _tiny_model, mx  # noqa: F401,F811
 from yunshu_engine.apc_manager import SpillDiskStore, YunshuAPCManager  # noqa: E402
 from yunshu_engine.apc_warm import WarmTier  # noqa: E402
 

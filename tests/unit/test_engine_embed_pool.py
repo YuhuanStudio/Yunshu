@@ -2,7 +2,7 @@
 
 import pytest
 
-from tests.support.shared_engine_embed_pool import _make_loaded_engine  # noqa: F401,F811
+from tests.support.engine_embed_pool_support import _make_loaded_engine  # noqa: F401,F811
 from yunshu_engine.text_embedder import TextEmbedder
 
 

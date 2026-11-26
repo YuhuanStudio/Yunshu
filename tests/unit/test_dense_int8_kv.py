@@ -14,8 +14,8 @@ pytest.importorskip("mlx_lm")
 if not mx.metal.is_available():
     pytest.skip("int8 KV kernels need the Metal GPU", allow_module_level=True)
 
-from tests.support.shared_round_driver_dense import FEEDS, PROMPTS, tiny_dense  # noqa: E402
-from tests.support.shared_round_driver_textlm import prompt  # noqa: E402,F401
+from tests.support.round_driver_dense_support import FEEDS, PROMPTS, tiny_dense  # noqa: E402
+from tests.support.round_driver_textlm_support import prompt  # noqa: E402,F401
 from yunshu_engine.round_driver import dense, textlm  # noqa: E402
 
 
@@ -97,8 +97,8 @@ def test_a_cut_out_int8_row_keeps_codes_and_scales():
 def test_the_generic_layer_holds_int8_kv_and_rows_stay_independent():
     """The generic layer (the model's own forward per row) stores int8 codes + scales and gives the model bf16;
     a row's tokens do not depend on the rows beside it, and the first token (prefill, bf16) equals the bf16 run."""
-    from tests.support.shared_round_driver_textlm import make as make_generic  # noqa: E402,F401
-    from tests.support.shared_round_driver_textlm import request, run  # noqa: E402,F401
+    from tests.support.round_driver_textlm_support import make as make_generic  # noqa: E402,F401
+    from tests.support.round_driver_textlm_support import request, run  # noqa: E402,F401
     from yunshu_engine.arch import registry
     from yunshu_engine.kernels.int8_kv import DequantKVCache
     from yunshu_engine.round_driver import driver as drv

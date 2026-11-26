@@ -12,8 +12,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1] / "python"))
 
-from tests.support import shared_verify_ab as tv  # noqa: E402
-from tests.support.shared_verify_ab import repo  # noqa: E402,F401  (the fixture)
+from tests.support import verify_ab_support as tv  # noqa: E402
+from tests.support.verify_ab_support import repo  # noqa: E402,F401  (the fixture)
 from yunshu_verify import abrun, basereuse, refcache  # noqa: E402
 
 

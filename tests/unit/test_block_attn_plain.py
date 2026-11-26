@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.support.shared_block_attn_plain import (  # noqa: F401,F811
+from tests.support.block_attn_plain_support import (  # noqa: F401,F811
     cpu_device,  # noqa: F401,F811
     inputs,
     mx,

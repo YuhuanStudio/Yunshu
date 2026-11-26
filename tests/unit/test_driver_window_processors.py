@@ -9,7 +9,7 @@ mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_lm")
 
 
-from tests.support.shared_driver_window_processors import EOS, PROMPT, SETS, V  # noqa: E402, F401, F811
+from tests.support.driver_window_processors_support import EOS, PROMPT, SETS, V  # noqa: E402, F401, F811
 from yunshu_engine.round_driver.driver import (  # noqa: E402
     RoundDriver,
     window_processed,

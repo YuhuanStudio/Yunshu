@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from tests.support.gateway_registry import registry
-from tests.support.shared_api_keys import H
+from tests.support.api_keys_support import H
 from yunshu_gateway.auth_guard import check_permission
 from yunshu_gateway.middleware.auth import AuthMiddleware
 from yunshu_gateway.middleware.live_cors import LiveCORSMiddleware

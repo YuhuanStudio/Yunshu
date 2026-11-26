@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from tests.support import shared_anthropic_mid_system as _mid
+from tests.support import anthropic_mid_system_support as _mid
 from yunshu_engine.tool_arguments import coerce_tool_arguments, tool_schemas
 
 _captured_messages = _mid._captured_messages
@@ -104,7 +104,7 @@ UNDECLARED = (
 
 
 def test_undeclared_tool_markup_never_reaches_content():
-    from tests.support.shared_tool_format import _formats
+    from tests.support.tool_format_support import _formats
     from yunshu_engine.tool_format import parse_tool_output
 
     tools = [

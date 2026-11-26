@@ -139,3 +139,20 @@ def test_one_shot_cache_refresh_does_not_decide_but_a_per_round_change_does():
     assert d["equal"] and d["one_shot"] == {"settings.py:_config_path": (1, 0)}
     d = td.count_diff({"layer": 64}, {"layer": 64, "_mutant_noop": 4})
     assert not d["equal"] and "_mutant_noop" in d["changed"]
+
+
+def test_ci_excluding_zero_beyond_the_floor_is_a_host_regression_whatever_the_threshold():
+    # Flash-Next 11-26: +478 us/round, CI [+133, +1157], threshold 3107 -> was judged "same"
+    ci = {"lo": 133.0, "median": 478.0, "hi": 1157.0}
+    assert td.host_verdict(ci, 3107.0) == "slower"
+    assert td.host_verdict({"lo": -1157.0, "median": -478.0, "hi": -133.0}, 3107.0) == "faster"
+    # inside the floor it stays noise
+    assert td.host_verdict({"lo": -5.0, "median": 3.0, "hi": 15.0}, 3107.0) == "same"
+    assert td.host_verdict({"lo": 10.0, "median": 15.0, "hi": 19.0}, 3107.0) == "same"
+
+
+def test_a_ci_inside_the_process_spread_is_unclear_not_slower():
+    ci = {"lo": 133.0, "median": 478.0, "hi": 1157.0}
+    spread = {"lo": -900.0, "median": 0.0, "hi": 900.0}
+    assert td.host_verdict(ci, 3107.0, spread=spread) == "unclear"
+    assert td.host_verdict({"lo": 1000.0, "median": 1200.0, "hi": 1500.0}, 3107.0, spread=spread) == "slower"

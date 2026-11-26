@@ -93,8 +93,8 @@ def test_a_projection_that_does_not_qualify_runs_one_stock_call_per_row():
 def test_a_bf16_dense_row_beside_others_equals_its_solo_run_bit_for_bit(bias):
     """The identity gate on the real kernels: four rows decoding together on the dense layer give every row the tokens and logprobs of
     its solo run, and spec on == spec off (n-gram windows)."""
-    from tests.support.shared_round_driver_dense import VOCAB, make
-    from tests.support.shared_round_driver_textlm import prompt
+    from tests.support.round_driver_dense_support import VOCAB, make
+    from tests.support.round_driver_textlm_support import prompt
     from tests.unit.test_round_driver_dense import _Handle, _ngram_request, _run
 
     mx.set_default_device(mx.gpu)

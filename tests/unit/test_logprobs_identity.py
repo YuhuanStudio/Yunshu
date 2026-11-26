@@ -15,7 +15,7 @@ import pytest
 
 mx = pytest.importorskip("mlx.core")
 
-from tests.support.shared_round_driver_dflash import (  # noqa: E402,F401
+from tests.support.round_driver_dflash_support import (  # noqa: E402,F401
     _run,
     restore_probe_lane_mode,
     target,
@@ -88,7 +88,7 @@ def test_packed_rows_tokens_do_not_depend_on_logprobs(target, rows):  # noqa: F8
 
 
 def _bf16_generic_lm():
-    from tests.support.shared_round_driver_generic import TinyLM, _Out
+    from tests.support.round_driver_generic_support import TinyLM, _Out
 
     class Bf16LM(TinyLM):
         def __call__(self, *args, **kwargs):
@@ -105,7 +105,7 @@ def _bf16_generic_lm():
 
 
 def _decode_generic(logprobs: bool, sampled: bool) -> list[list[int]]:
-    from tests.support import shared_round_driver_generic as g
+    from tests.support import round_driver_generic_support as g
 
     lm = _bf16_generic_lm()
     d = g.make(lm)
@@ -134,7 +134,7 @@ def test_generic_layer_tokens_do_not_depend_on_logprobs(sampled):
 
 
 def _decode_dense(dense_layer: bool, logprobs: bool, sampled: bool) -> list[list[int]]:
-    from tests.support import shared_round_driver_dense as dn
+    from tests.support import round_driver_dense_support as dn
     from yunshu_engine.round_driver import driver as drv
     from yunshu_engine.round_driver import textlm
 
@@ -153,7 +153,7 @@ def _decode_dense(dense_layer: bool, logprobs: bool, sampled: bool) -> list[list
         )
         sampling = None
         if sampled:
-            from tests.support.shared_round_driver_generic import _params
+            from tests.support.round_driver_generic_support import _params
 
             sampling = _params(seed=5 + i)
         d.add(

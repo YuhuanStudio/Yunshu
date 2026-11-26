@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 
 from tests.support.driver_layers import layer_for
-from tests.support.shared_round_driver import (  # noqa: F401,F811
+from tests.support.round_driver_support import (  # noqa: F401,F811
     one_atom_prefill_segments,
     restore_probe_lane_mode,
 )
@@ -26,7 +26,7 @@ pytest.importorskip("llguidance")
 pytest.importorskip("mlx_vlm")
 tokenizers = pytest.importorskip("tokenizers")
 
-from tests.support.shared_round_driver import _tiny  # noqa: E402
+from tests.support.round_driver_support import _tiny  # noqa: E402
 from yunshu_engine.batch_runner import ConstraintProcessor  # noqa: E402
 from yunshu_engine.constrained_spec import ConstraintGuide  # noqa: E402
 from yunshu_engine.grammar_constraint import ConstraintFactory  # noqa: E402

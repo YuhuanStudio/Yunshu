@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.support.shared_family_branch_guard import (  # noqa: F401,F811
+from tests.support.family_branch_guard_support import (  # noqa: F401,F811
     STEMS,
     _known_stems,
     _scan,

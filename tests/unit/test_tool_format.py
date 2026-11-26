@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.support.shared_tool_format import TEMPLATES, _formats, _tok  # noqa: F401,F811
+from tests.support.tool_format_support import TEMPLATES, _formats, _tok  # noqa: F401,F811
 from yunshu_engine.tool_call_streamer import ToolCallStreamer
 from yunshu_engine.tool_format import (
     DEEPSEEK,

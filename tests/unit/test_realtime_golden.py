@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.support.shared_realtime_audio import _make_session
+from tests.support.realtime_audio_support import _make_session
 from yunshu_gateway.realtime.conversation import ConversationItem
 
 GOLDEN = Path(__file__).parent.parent / "fixtures" / "realtime_golden.json"

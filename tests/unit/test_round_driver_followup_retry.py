@@ -14,7 +14,7 @@ batch copied them (no copy: the checkpoint is their only holder, not also the re
 import pytest
 
 from tests.support.driver_layers import layer_for
-from tests.support.shared_round_driver import _tiny
+from tests.support.round_driver_support import _tiny
 
 mx = pytest.importorskip("mlx.core")
 

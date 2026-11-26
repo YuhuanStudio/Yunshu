@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.support.shared_realtime_audio import _make_session
+from tests.support.realtime_audio_support import _make_session
 
 
 @pytest.mark.asyncio

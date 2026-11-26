@@ -22,7 +22,7 @@ import fullcmp_audit as fa  # noqa: E402
 import fullcmp_engaged as fe  # noqa: E402
 import fullcmp_manifest as fm  # noqa: E402
 
-from tests.support.shared_fullcmp_audit import _fake_run, _qcell, quiet_record  # noqa: E402, F401, F811
+from tests.support.fullcmp_audit_support import _fake_run, _qcell, quiet_record  # noqa: E402, F401, F811
 
 PY = "/tree/.venv/bin/python"
 MODEL = "Qwen3.8-27B"

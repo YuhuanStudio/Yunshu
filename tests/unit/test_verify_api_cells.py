@@ -77,7 +77,7 @@ def test_the_wire_exclusions_are_what_covers_the_legacy_apicells():
 
 
 def _wire_checks():
-    from tests.support.shared_api_parity_wire import CHECKS
+    from tests.support.api_parity_wire_support import CHECKS
 
     return CHECKS
 

@@ -9,7 +9,7 @@ lives in its own caches."""
 import pytest
 
 from tests.support.driver_layers import layer_for
-from tests.support.shared_round_driver_flashnext import (  # noqa: F401,F811  # noqa: F401,F811
+from tests.support.round_driver_flashnext_support import (  # noqa: F401,F811  # noqa: F401,F811
     CHUNK,
     PROMPTS,
     _media_request,
@@ -208,7 +208,7 @@ def test_the_not_qwen4_gate_is_gone():
 
 
 def _kinds():
-    from tests.support.shared_driver_plain_rows import _processors
+    from tests.support.driver_plain_rows_support import _processors
 
     for name, procs in _processors().items():
         for logprobs in (False, True):
@@ -717,8 +717,8 @@ def test_flash_prompt_logprobs(tiny):
 def test_forced_runs_use_windows_on_every_flash_layer(
     tiny, monkeypatch, backend, drafting
 ):
-    from tests.support.shared_round_driver_flashnext_dflash import make_dflash
-    from tests.support.shared_round_driver_generic import _ForcedGuide
+    from tests.support.round_driver_flashnext_dflash_support import make_dflash
+    from tests.support.round_driver_generic_support import _ForcedGuide
     from yunshu_engine import settings
 
     lm, head = tiny

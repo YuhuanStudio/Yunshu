@@ -10,7 +10,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from tests.support.shared_api_keys import make_app
+from tests.support.api_keys_support import make_app
 from yunshu_gateway.middleware.rate_limit import RateLimitMiddleware
 from yunshu_gateway.security import key_store
 

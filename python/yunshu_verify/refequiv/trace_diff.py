@@ -185,12 +185,16 @@ def threshold_from_noise(aa_ci: dict, floor_us: float = 20.0, k: float = 2.0) ->
     return cast("float", max(floor_us, k * half + abs(aa_ci["median"])))
 
 
-def host_verdict(ci: dict, threshold_us: float) -> str:
-    """'same' when the whole CI sits inside +-threshold, 'slower'/'faster' when the whole CI is beyond it, else 'unclear'."""
-    if ci["lo"] > threshold_us:
-        return "slower"
-    if ci["hi"] < -threshold_us:
-        return "faster"
+def host_verdict(ci: dict, threshold_us: float, floor_us: float = 20.0, spread: dict | None = None) -> str:
+    """'slower'/'faster' when the whole CI sits beyond the small ``floor_us`` on one side of zero (a CI that excludes zero by more than the
+    floor is a host-time change however loose the noise threshold is), unless ``spread`` (the CI of one tree against its own second
+    process) reaches as far: then the difference is what two processes of one tree differ by and the verdict is 'unclear'. 'same' when the
+    whole CI sits inside +-threshold, else 'unclear'."""
+    reach = max(abs(spread["lo"]), abs(spread["hi"])) if spread else 0.0
+    if ci["lo"] > floor_us:
+        return "unclear" if ci["lo"] <= reach else "slower"
+    if ci["hi"] < -floor_us:
+        return "unclear" if -ci["hi"] <= reach else "faster"
     if ci["lo"] >= -threshold_us and ci["hi"] <= threshold_us:
         return "same"
     return "unclear"

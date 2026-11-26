@@ -7,7 +7,7 @@ import pytest
 mx = pytest.importorskip("mlx.core")
 
 from tests.support.driver_layers import layer  # noqa: E402
-from tests.support.shared_round_driver_textlm import prompt  # noqa: E402
+from tests.support.round_driver_textlm_support import prompt  # noqa: E402
 from yunshu_engine.round_driver import driver as drv  # noqa: E402
 from yunshu_engine.round_driver import (  # noqa: E402
     textlm,  # noqa: E402

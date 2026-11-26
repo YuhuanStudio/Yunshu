@@ -9,7 +9,7 @@ test_mtp_lane_keyed_tokens_and_logprobs`` at 251483464^) on the round driver.
 import pytest
 
 from tests.support.driver_layers import layer_for
-from tests.support.shared_round_driver import (  # noqa: E402,F401
+from tests.support.round_driver_support import (  # noqa: E402,F401
     _tiny,
     one_atom_prefill_segments,
     restore_probe_lane_mode,

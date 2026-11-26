@@ -55,3 +55,11 @@ def test_the_tier_markers_partition_a_sample_of_the_collected_tests():
         others = [f for t, fs in by.items() if t != tier for f in fs]
         if others:
             assert _collected("-m", tier, *others) == 0, tier
+
+
+def test_ci_runs_every_hosted_tier_as_its_own_job():
+    """MS-153: the CI unit job is a matrix over the tiers (gpu needs real models and runs through gpuq), selected by the tier marker."""
+    text = (REPO / ".github/workflows/ci.yml").read_text()
+    assert "tier: [cpu, mlx, e2e]" in text
+    assert '-m "${{ matrix.tier }} and not serial"' in text and '-m "${{ matrix.tier }} and serial"' in text
+    assert set(tiers.TIERS) - {"gpu"} == {"cpu", "mlx", "e2e"}

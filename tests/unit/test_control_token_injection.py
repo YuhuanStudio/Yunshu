@@ -11,7 +11,7 @@ pytest.importorskip("tokenizers")
 pytest.importorskip("transformers")
 
 
-from tests.support.shared_control_token_injection import CHATML, MSGS, _tok, _vlm  # noqa: F401,F811
+from tests.support.control_token_injection_support import CHATML, MSGS, _tok, _vlm  # noqa: F401,F811
 from yunshu_engine.special_tokens import neutralize_special_text
 
 

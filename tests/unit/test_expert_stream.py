@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from mlx_lm.models.switch_layers import SwitchGLU
 
-from tests.support.shared_expert_stream import (  # noqa: F401,F811
+from tests.support.expert_stream_support import (  # noqa: F401,F811
     D,
     E,
     H,

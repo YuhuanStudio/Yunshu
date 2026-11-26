@@ -13,7 +13,7 @@ import pytest
 
 from tests.support.engine_outputs import engine_out
 from tests.support.gateway_registry import registry
-from tests.support.shared_realtime_gaps import _session  # noqa: F401,F811
+from tests.support.realtime_gaps_support import _session  # noqa: F401,F811
 from yunshu_engine import settings
 from yunshu_gateway.realtime import conversation, wire_ga
 from yunshu_gateway.realtime import session as rt

@@ -146,6 +146,19 @@ def _refactor_gate(a) -> int | None:
             "yunshu-verify ab: refequiv gate skipped (the arms differ by environment, not only by code)"
         )
         return None
+    stages = ab.parse_suite(a.suite)[1]
+    if (
+        not getattr(a, "refactor", False)
+        and any(s in refactorgate.SPEED_STAGES for s in stages)
+        and refactorgate.runtime_may_differ(a.base, a.cand)
+    ):
+        # an identical dispatch trace proves nothing about speed when the kernels / MLX build under it may differ, and a different one
+        # ends the run with no speed measured: a requested speed suite runs its cells (--refactor asks for the gate)
+        print(
+            "yunshu-verify ab: refequiv gate skipped (a speed suite was requested and the arms may differ in runtime: kernels, lock or native source); "
+            "the speed cells run as asked (--refactor forces the gate)"
+        )
+        return None
     skip = _impact_skip(a)
     if skip is not None:
         return _no_verdict("impact says the change cannot affect this model") if skip != -1 else None

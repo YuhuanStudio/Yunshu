@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.support.shared_round_driver_generic import (  # noqa: F401,F811
+from tests.support.round_driver_generic_support import (  # noqa: F401,F811
     DEPTH,
     DIM,
     LOG,

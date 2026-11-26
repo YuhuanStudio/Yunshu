@@ -14,12 +14,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.support.shared_round_driver_generic import cpu_and_clear_log  # noqa: F401,F811
+from tests.support.round_driver_generic_support import cpu_and_clear_log  # noqa: F401,F811
 
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm")
 
-from tests.support.shared_round_driver_generic import (  # noqa: E402
+from tests.support.round_driver_generic_support import (  # noqa: E402
     LOG,
     TinyLM,
     make,

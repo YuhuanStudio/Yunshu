@@ -41,7 +41,7 @@ def test_round_readback_ignores_stale_drafts_when_row_is_forced():
 
 
 def test_decode_transaction_uses_one_packed_read_for_two_rows(monkeypatch):
-    from tests.support.shared_round_driver_generic import TinyLM, make, request, run
+    from tests.support.round_driver_generic_support import TinyLM, make, request, run
 
     original = driver.round_readback
     calls = []
@@ -71,7 +71,7 @@ def test_decode_transaction_uses_one_packed_read_for_two_rows(monkeypatch):
 
 
 def test_pipelined_plain_rows_match_the_transaction_path(monkeypatch):
-    from tests.support.shared_round_driver_generic import TinyLM, make, request, run
+    from tests.support.round_driver_generic_support import TinyLM, make, request, run
 
     lm = TinyLM()
 

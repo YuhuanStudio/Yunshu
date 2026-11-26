@@ -20,7 +20,7 @@ import random
 
 import pytest
 
-from tests.support.shared_window_rollback_fuzz import (  # noqa: F401,F811
+from tests.support.window_rollback_fuzz_support import (  # noqa: F401,F811
     HD,
     VOCAB,
     Net,

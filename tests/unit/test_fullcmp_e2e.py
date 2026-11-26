@@ -18,7 +18,7 @@ import sys
 
 import pytest
 
-from tests.support.shared_fullcmp_e2e import FAKE_JOB_ID, ROOT, SCRIPTS, _run_audit  # noqa: F401,F811
+from tests.support.fullcmp_e2e_support import FAKE_JOB_ID, ROOT, SCRIPTS, _run_audit  # noqa: F401,F811
 
 sys.path.insert(0, str(SCRIPTS))
 sys.path.insert(0, str(ROOT / "scripts" / "dev"))
@@ -29,7 +29,7 @@ import fullcmp_manifest as fm  # noqa: E402
 import fullcmp_run as fr  # noqa: E402
 import gpuq_preflight  # noqa: E402
 
-from tests.support.shared_fullcmp_e2e_coverage import cell_type_key  # noqa: E402
+from tests.support.fullcmp_e2e_coverage_support import cell_type_key  # noqa: E402
 
 # the smoke chain runs the smoke-core code row (cold, warm, turn2) through the whole wrapper chain
 COVERED_CELL_TYPES = {

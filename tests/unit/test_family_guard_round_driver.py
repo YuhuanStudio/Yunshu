@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.support.shared_family_branch_guard import _known_stems, _scan
+from tests.support.family_branch_guard_support import _known_stems, _scan
 
 PY = Path(__file__).resolve().parents[2] / "python"
 ROUND_DRIVER = PY / "yunshu_engine" / "round_driver"

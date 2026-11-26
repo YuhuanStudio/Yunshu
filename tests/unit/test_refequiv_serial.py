@@ -1,6 +1,6 @@
 """refequiv keeps at most one worker resident for a model whose two copies do not fit the job (11-23: Flash-Next, 190 GB host swap, job stopped)."""
 
-from tests.support.shared_refequiv_runner import FakeWorker
+from tests.support.refequiv_runner_support import FakeWorker
 from yunshu_verify.refequiv import runner
 
 

@@ -17,7 +17,7 @@ from types import SimpleNamespace
 import pytest
 
 from tests.support.driver_layers import layer_for
-from tests.support.shared_round_driver import (  # noqa: F401,F811
+from tests.support.round_driver_support import (  # noqa: F401,F811
     one_atom_prefill_segments,
     restore_probe_lane_mode,
 )
@@ -25,8 +25,8 @@ from tests.support.shared_round_driver import (  # noqa: F401,F811
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm")
 
-from tests.support.shared_round_driver import PROMPTS, N, _run, _tiny  # noqa: E402
-from tests.support.shared_round_driver_generic import (  # noqa: E402
+from tests.support.round_driver_support import PROMPTS, N, _run, _tiny  # noqa: E402
+from tests.support.round_driver_generic_support import (  # noqa: E402
     VOCAB,
     TinyLM,
     make,

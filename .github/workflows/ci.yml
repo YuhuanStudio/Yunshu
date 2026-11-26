@@ -169,8 +169,10 @@ jobs:
   # Silicon. To save the quota, it does NOT run on ordinary pushes — only when you
   # publish a release or trigger it manually from the Actions tab. Day-to-day,
   # verify locally with `just test`.
+  # One job per tier (tests/support/tiers.py: cpu / mlx / e2e; the gpu tier needs real models and runs only through gpuq), so a red job says
+  # which kind of test broke. The tiers sum to the whole suite (tests/unit/test_tier_markers.py).
   test-unit:
-    name: Unit Tests (macOS, py${{ matrix.python }})
+    name: Unit Tests (${{ matrix.tier }}, macOS, py${{ matrix.python }})
     if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
     needs: lint
     runs-on: macos-15
@@ -178,6 +180,7 @@ jobs:
       fail-fast: false
       matrix:
         python: ["3.13", "3.14"]
+        tier: [cpu, mlx, e2e]
     steps:
       - uses: actions/checkout@v4
 
@@ -193,16 +196,16 @@ jobs:
       - name: Install dependencies (core + dev only — e2e needs models)
         run: uv sync --python ${{ matrix.python }} --dev --extra vision --extra compression
 
-      - name: Run unit tests
+      - name: Run unit tests (${{ matrix.tier }} tier)
         env:
           YUNSHU_FAIL_LOG_DIR: ${{ runner.temp }}/test-failures
-        run: uv run pytest tests/unit -q --tb=short -p scripts.dev.pytest_failsave -n auto --dist loadfile -m "not serial" && uv run pytest tests/unit -q --tb=short -p scripts.dev.pytest_failsave -m serial
+        run: uv run pytest tests/unit -q --tb=short -p scripts.dev.pytest_failsave -n auto --dist loadfile -m "${{ matrix.tier }} and not serial" && uv run pytest tests/unit -q --tb=short -p scripts.dev.pytest_failsave -m "${{ matrix.tier }} and serial"
 
       - name: Upload failed-test reports (id, full traceback, captured output)
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: test-failures-${{ matrix.python }}
+          name: test-failures-${{ matrix.tier }}-${{ matrix.python }}
           path: ${{ runner.temp }}/test-failures/
           if-no-files-found: ignore
           retention-days: 14

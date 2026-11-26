@@ -10,7 +10,7 @@ pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_lm")
 
 
-from tests.support.shared_driver_plain_rows import _processors  # noqa: F401,F811
+from tests.support.driver_plain_rows_support import _processors  # noqa: F401,F811
 from yunshu_engine import batch_runner as vbr  # noqa: E402
 from yunshu_engine import constrained_spec as cs  # noqa: E402
 from yunshu_engine import tool_call_grammar as tcg  # noqa: E402

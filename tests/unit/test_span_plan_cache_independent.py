@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import mlx.core as mx
 import pytest
 
-from tests.support.shared_apc_manager import _coordinator, _mgr, _prompt
+from tests.support.apc_manager_support import _coordinator, _mgr, _prompt
 
 
 @pytest.fixture(autouse=True)

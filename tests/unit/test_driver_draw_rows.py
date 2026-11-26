@@ -13,7 +13,7 @@ pytest.importorskip("mlx_lm")
 pytest.importorskip("llguidance")
 
 sys.path.insert(0, str(Path(__file__).parent))
-from tests.support.shared_driver_window_processors import PROMPT, SETS, V  # noqa: E402
+from tests.support.driver_window_processors_support import PROMPT, SETS, V  # noqa: E402
 from yunshu_engine import constrained_spec as cs  # noqa: E402
 from yunshu_engine.round_driver.contracts import Item, PerRow  # noqa: E402
 from yunshu_engine.round_driver.driver import RoundDriver, _Row  # noqa: E402

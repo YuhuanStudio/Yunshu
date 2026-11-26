@@ -3,8 +3,8 @@
 import mlx.core as mx
 import pytest
 
-from tests.support.shared_round_driver_dflash import restore_probe_lane_mode, target  # noqa: F401
-from tests.support.shared_round_driver_one_forward import _joined
+from tests.support.round_driver_dflash_support import restore_probe_lane_mode, target  # noqa: F401
+from tests.support.round_driver_one_forward_support import _joined
 from yunshu_engine.arch.qwen35 import tree_verify as tv
 
 

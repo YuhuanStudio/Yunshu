@@ -34,9 +34,9 @@ import fullcmp_manifest as fm  # noqa: E402
 import fullcmp_run as fr  # noqa: E402
 import fullcmp_stub_session as sess  # noqa: E402
 
-from tests.support.shared_fullcmp_e2e import FAKE_JOB_ID, _run_audit  # noqa: E402
-from tests.support.shared_fullcmp_e2e_coverage import cell_type_key  # noqa: E402
-from tests.support.shared_fullcmp_e2e_session import (  # noqa: E402, F401, F811
+from tests.support.fullcmp_e2e_support import FAKE_JOB_ID, _run_audit  # noqa: E402
+from tests.support.fullcmp_e2e_coverage_support import cell_type_key  # noqa: E402
+from tests.support.fullcmp_e2e_session_support import (  # noqa: E402, F401, F811
     ENGINES_UNDER_TEST,
     _audit_clean,
     _decode,

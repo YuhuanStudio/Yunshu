@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from mlx_lm.models.switch_layers import SwitchGLU
 
-from tests.support.shared_expert_stream import D, E, H, K
+from tests.support.expert_stream_support import D, E, H, K
 from yunshu_engine import expert_policy, expert_stream as es
 from tests.unit.test_expert_prune import _checkpoint, _switches
 

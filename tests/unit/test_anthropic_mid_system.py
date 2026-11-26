@@ -1,7 +1,7 @@
 """Instruction priority is preserved by canonical system hoisting."""
 # ruff: noqa: F811
 
-from tests.support.shared_anthropic_mid_system import _captured_messages, _engine  # noqa: F401,F811
+from tests.support.anthropic_mid_system_support import _captured_messages, _engine  # noqa: F401,F811
 from yunshu_engine.message_adapter import keeps_mid_conversation_system
 
 

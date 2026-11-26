@@ -6,7 +6,7 @@ import pytest
 
 mx = pytest.importorskip("mlx.core")
 
-from tests.support.shared_apc_write_behind import _cache, _disk_mgr, _files, _ids  # noqa: E402
+from tests.support.apc_write_behind_support import _cache, _disk_mgr, _files, _ids  # noqa: E402
 
 
 def test_clear_ssd_does_not_let_a_queued_write_come_back(tmp_path):

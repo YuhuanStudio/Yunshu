@@ -5,12 +5,12 @@ from __future__ import annotations
 
 import pytest
 
-from tests.support.shared_round_driver_dense import cpu_device  # noqa: F401,F811
+from tests.support.round_driver_dense_support import cpu_device  # noqa: F401,F811
 
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_lm")
 
-from tests.support.shared_round_driver_dense import (  # noqa: E402
+from tests.support.round_driver_dense_support import (  # noqa: E402
     FEEDS,
     PROMPTS,
     VOCAB,

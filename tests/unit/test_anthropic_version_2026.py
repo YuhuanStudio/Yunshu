@@ -5,7 +5,7 @@ import anthropic
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.support.shared_anthropic_version_2026 import server  # noqa: F401,F811
+from tests.support.anthropic_version_2026_support import server  # noqa: F401,F811
 from yunshu_gateway.anthropic_version import (
     is_strict,
     validate_messages,

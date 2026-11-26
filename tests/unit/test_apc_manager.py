@@ -5,7 +5,7 @@ import time
 import pytest
 from mlx_vlm.models.cache import ArraysCache, KVCache  # noqa: E402
 
-from tests.support.shared_apc_manager import (  # noqa: F401,F811
+from tests.support.apc_manager_support import (  # noqa: F401,F811
     IM_START,
     USER,
     _cache,
@@ -1237,7 +1237,7 @@ def test_checkpoints_never_land_before_or_inside_media_tokens():
     image/video/audio span, nor before one (the suffix would re-embed media)."""
     from mlx_vlm.apc import media_safe_prefix_min
 
-    from tests.support.shared_apc_manager import _coordinator
+    from tests.support.apc_manager_support import _coordinator
 
     media = {5000, 5001}
     m = _mgr(prefill_alignment=64)

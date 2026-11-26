@@ -10,7 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tests.support.driver_layers import layer_for
-from tests.support.shared_round_driver import _tiny  # noqa: E402
+from tests.support.round_driver_support import _tiny  # noqa: E402
 
 _GENERATE_STEP_AT_IMPORT = __import__(
     "mlx_lm.generate", fromlist=["generate_step"]

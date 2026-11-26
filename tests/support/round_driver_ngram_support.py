@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.support.shared_round_driver_generic import prompt_kwargs
+from tests.support.round_driver_generic_support import prompt_kwargs
 from yunshu_engine.round_driver import driver as drv  # noqa: E402
 from yunshu_engine.round_driver import generic as _generic  # noqa: E402
 

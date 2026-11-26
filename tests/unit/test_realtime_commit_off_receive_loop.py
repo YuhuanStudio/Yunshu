@@ -16,7 +16,7 @@ from types import SimpleNamespace
 import pytest
 
 from tests.support.gateway_registry import registry
-from tests.support.shared_realtime_audio import _make_session
+from tests.support.realtime_audio_support import _make_session
 
 
 class _SlowASR:

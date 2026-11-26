@@ -12,13 +12,13 @@ from __future__ import annotations
 
 import pytest
 
-from tests.support.shared_round_driver_generic import cpu_and_clear_log, prompt_kwargs  # noqa: F401,F811
+from tests.support.round_driver_generic_support import cpu_and_clear_log, prompt_kwargs  # noqa: F401,F811
 
 pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm")
 mx = pytest.importorskip("mlx.core")
 
-from tests.support.shared_round_driver_generic import (  # noqa: E402
+from tests.support.round_driver_generic_support import (  # noqa: E402
     LOG,
     TinyLM,
     _params,
@@ -28,7 +28,7 @@ from tests.support.shared_round_driver_generic import (  # noqa: E402
     run,
     tokens,
 )
-from tests.support.shared_round_driver_ngram import handle, req, tick_clock  # noqa: E402, F401, F811
+from tests.support.round_driver_ngram_support import handle, req, tick_clock  # noqa: E402, F401, F811
 from yunshu_engine.round_driver.ngram import MAX_COOL, NgramDrafter  # noqa: E402
 
 

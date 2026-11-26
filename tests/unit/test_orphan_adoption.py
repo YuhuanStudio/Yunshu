@@ -4,7 +4,7 @@ import asyncio
 import threading
 from types import SimpleNamespace
 
-from tests.support.shared_orphan_adoption import FakeEngine, _take  # noqa: F401,F811
+from tests.support.orphan_adoption_support import FakeEngine, _take  # noqa: F401,F811
 from yunshu_engine import orphan_adoption as oa
 from yunshu_engine.request import RequestOutput
 

@@ -1,6 +1,6 @@
 """Anthropic Messages prefill: a trailing assistant text turn reaches the template as an open turn."""
 
-from tests.support.shared_assistant_prefill import _engine, _RecordingTokenizer
+from tests.support.assistant_prefill_support import _engine, _RecordingTokenizer
 from yunshu_gateway.wire.parsers.anthropic import AnthropicMessage
 from yunshu_gateway.wire.parsers.anthropic_messages import (
     convert_messages as _convert_anthropic_messages,

@@ -4,7 +4,7 @@ import importlib
 
 import pytest
 
-from tests.support.shared_patchset_installs import _keep_process_patches  # noqa: F401,F811
+from tests.support.patchset_installs_support import _keep_process_patches  # noqa: F401,F811
 
 
 @pytest.mark.parametrize(

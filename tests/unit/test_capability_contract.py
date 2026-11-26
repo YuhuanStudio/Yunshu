@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.support.gateway_registry import registry
-from tests.support.shared_capability_contract import TEXT_CFG, VLM_CFG, _write_model  # noqa: F401,F811
+from tests.support.capability_contract_support import TEXT_CFG, VLM_CFG, _write_model  # noqa: F401,F811
 from yunshu_engine import capability_contract
 from yunshu_engine.model_card import build_model_card
 from yunshu_engine.model_manager import ModelManager

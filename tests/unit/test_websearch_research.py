@@ -563,7 +563,7 @@ async def test_strong_plain_snippet_is_not_demoted_because_robots_block(monkeypa
 
 
 async def test_guarded_fetch_never_sends_ambient_cookies(monkeypatch):
-    from tests.support.shared_network_policy import fake_dns
+    from tests.support.network_policy_support import fake_dns
     from yunshu_gateway.server_tools import webfetch
 
     fake_dns(monkeypatch, "93.184.216.34")

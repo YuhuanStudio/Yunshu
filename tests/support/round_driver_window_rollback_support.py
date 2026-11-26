@@ -8,7 +8,7 @@ mx = pytest.importorskip("mlx.core")
 
 nn = pytest.importorskip("mlx.nn")
 
-from tests.support.shared_round_driver_generic import (  # noqa: E402
+from tests.support.round_driver_generic_support import (  # noqa: E402
     DIM,
     HEADS,
     LOG,

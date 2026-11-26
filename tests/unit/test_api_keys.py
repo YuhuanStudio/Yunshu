@@ -9,7 +9,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.support.shared_api_keys import H, make_app  # noqa: F401,F811
+from tests.support.api_keys_support import H, make_app  # noqa: F401,F811
 from yunshu_common.keys import hash_secret
 from yunshu_gateway.security import key_store
 from yunshu_gateway.security.principal import Principal, QuotaExceededError

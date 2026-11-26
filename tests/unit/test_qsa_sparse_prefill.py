@@ -4,7 +4,7 @@ import mlx.core as mx
 import numpy as np
 import pytest
 
-from tests.support.shared_qsa_sparse_prefill import (  # noqa: F401,F811
+from tests.support.qsa_sparse_prefill_support import (  # noqa: F401,F811
     BLOCK,
     KV,
     TOPK,

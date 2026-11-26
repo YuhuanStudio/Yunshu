@@ -8,7 +8,7 @@ mx = pytest.importorskip("mlx.core")
 
 from mlx_vlm.models.cache import ArraysCache, KVCache  # noqa: E402
 
-from tests.support.shared_apc_write_behind import (  # noqa: E402,F401
+from tests.support.apc_write_behind_support import (  # noqa: E402,F401
     _cache,
     _disk_mgr,
     _files,

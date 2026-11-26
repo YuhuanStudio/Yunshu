@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.support.shared_realtime_gaps import _session
+from tests.support.realtime_gaps_support import _session
 from yunshu_gateway.realtime import wire_ga as ga
 
 

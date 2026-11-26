@@ -7,7 +7,7 @@ with drafts that are all accepted (oracle) or all rejected (random head)."""
 import pytest
 
 from tests.support.driver_layers import layer_for
-from tests.support.shared_round_driver import (  # noqa: F401,F811  # noqa: F401,F811
+from tests.support.round_driver_support import (  # noqa: F401,F811  # noqa: F401,F811
     PROMPTS,
     N,
     _run,
@@ -1020,7 +1020,7 @@ def test_packed_prompt_logprobs(tiny):
 
 @pytest.mark.parametrize("drafting", [False, True])
 def test_forced_windows_on_packed_mtp_layer_equal_serial(tiny, monkeypatch, drafting):
-    from tests.support.shared_round_driver_generic import _ForcedGuide
+    from tests.support.round_driver_generic_support import _ForcedGuide
     from yunshu_engine import settings
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 

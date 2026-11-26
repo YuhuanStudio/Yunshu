@@ -7,7 +7,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from tests.support.shared_round_driver_generic import (  # noqa: F401,F811
+from tests.support.round_driver_generic_support import (  # noqa: F401,F811
     TinyLM,
     cpu_and_clear_log,
     make,

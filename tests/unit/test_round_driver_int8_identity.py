@@ -7,7 +7,7 @@ comparison at 40-key contexts hides summation-order differences).
 import pytest
 
 from tests.support.driver_layers import layer_for
-from tests.support.shared_round_driver_dflash import _draft, target  # noqa: F401  (fixtures)
+from tests.support.round_driver_dflash_support import _draft, target  # noqa: F401  (fixtures)
 from yunshu_engine.blocks import span as _span
 
 mx = pytest.importorskip("mlx.core")
@@ -113,7 +113,7 @@ def test_split_invariant_prefill_does_not_depend_on_the_kv_precision():
 def test_long_mtp_rows_spec_on_equals_spec_off_and_solo_equals_beside(fmt):
     """MTP rows (DecodeBatch) and the plain-verify batch read int8 KV through one arithmetic: spec on
     == spec off at several 512-key chunks, solo == beside other rows."""
-    from tests.support.shared_round_driver import _tiny
+    from tests.support.round_driver_support import _tiny
     from yunshu_engine.kernels.ragged_attention import tile_ready
 
     if not mx.metal.is_available() or not tile_ready():
@@ -138,7 +138,7 @@ def test_mtp_spec_off_server_decodes_in_the_same_batch_as_spec_on():
     """Server-level spec off for an MTP model is the MTP batch without drafting: same forward, so the
     per-token hidden state of a plain round equals the spec-on window's first row (the tiny MTP head's
     logprobs are nan, so hidden states are compared)."""
-    from tests.support.shared_round_driver import PROMPTS, _tiny
+    from tests.support.round_driver_support import PROMPTS, _tiny
     from yunshu_engine.arch.qwen35.decode_batch import DecodeBatch
     from yunshu_engine.kernels.ragged_attention import tile_ready
     from yunshu_engine.round_driver import driver as drv
@@ -166,7 +166,7 @@ def test_static_token_bans_keep_the_mtp_row_drafting_and_equal_plain_decode():
     """ignore_eos / suppress_tokens on an MTP row: it still drafts (the ban is applied to every verify
     row, as main's lane does), banned tokens never appear, and the tokens equal a plain row with the
     same processor."""
-    from tests.support.shared_round_driver import PROMPTS, _tiny
+    from tests.support.round_driver_support import PROMPTS, _tiny
     from yunshu_engine.batch_runner import TokenMaskProcessor
     from yunshu_engine.kernels.ragged_attention import tile_ready
     from yunshu_engine.round_driver.driver import Request, RoundDriver

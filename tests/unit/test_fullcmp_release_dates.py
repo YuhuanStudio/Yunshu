@@ -162,7 +162,7 @@ def _load_runner():
 def test_runner_dry_run_refuses_an_engine_without_release_date(
     tmp_path, monkeypatch, capsys
 ):
-    from tests.support.shared_fullcmp_run import PIN, row
+    from tests.support.fullcmp_run_support import PIN, row
 
     stub_pin_io(monkeypatch)
     run = _load_runner()

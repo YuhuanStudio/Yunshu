@@ -4,7 +4,7 @@
 import pytest
 
 from tests.support.driver_layers import layer_for
-from tests.support.shared_round_driver import PROMPTS, N, _tiny
+from tests.support.round_driver_support import PROMPTS, N, _tiny
 
 mx = pytest.importorskip("mlx.core")
 

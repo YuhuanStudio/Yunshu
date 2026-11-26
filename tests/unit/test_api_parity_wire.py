@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.support.shared_api_parity_wire import CHECKS  # noqa: F401,F811
+from tests.support.api_parity_wire_support import CHECKS  # noqa: F401,F811
 from tests.support.wire_clients import Clients, run
 from tests.support.wire_harness import Script, install
 

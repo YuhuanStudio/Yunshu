@@ -8,7 +8,7 @@ from typing import Any, cast
 
 import pytest
 
-from tests.support.shared_span_plans import _atoms, _row, aligned_cut, aligned_run  # noqa: F401,F811
+from tests.support.span_plans_support import _atoms, _row, aligned_cut, aligned_run  # noqa: F401,F811
 from yunshu_engine.blocks import span
 
 

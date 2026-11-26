@@ -7,7 +7,7 @@ import mlx.core as mx
 import pytest
 
 from tests.support.harness_path import harness_path
-from tests.support.shared_qwen4_mtp import tiny_config  # noqa: F401,F811
+from tests.support.qwen4_mtp_support import tiny_config  # noqa: F401,F811
 from yunshu_engine.arch.formats.model_patches import sanitize_qwen4_checkpoint
 from yunshu_engine.arch.qwen4.mtp import configure_lane, load_native_head
 

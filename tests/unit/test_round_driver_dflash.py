@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from tests.support.driver_layers import layer_for
-from tests.support.shared_round_driver_dflash import (  # noqa: F401,F811
+from tests.support.round_driver_dflash_support import (  # noqa: F401,F811
     _draft,
     _run,
     mx,
@@ -118,7 +118,7 @@ def test_more_than_node_budget_still_advances_every_row(monkeypatch):
 
 
 def test_dflash_apc_hit_matches_cold_and_uses_target_layout_salt(target):
-    from tests.support.shared_round_driver_apc import _manager
+    from tests.support.round_driver_apc_support import _manager
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
     apc = _manager()
@@ -145,7 +145,7 @@ def test_dflash_apc_hit_matches_cold_and_uses_target_layout_salt(target):
 def test_apc_hit_restores_the_drafters_context_window(target):
     """A prefix hit seeds the drafter with the window stored beside the checkpoint (the lane
     does this; without it a follow-up turn drafts from the uncached suffix only)."""
-    from tests.support.shared_round_driver_apc import _manager
+    from tests.support.round_driver_apc_support import _manager
     from yunshu_engine.blocks import window_store as win
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
@@ -612,7 +612,7 @@ def test_packed_rows_copy_round_keeps_32_row_budget(target, monkeypatch):
 
 @pytest.mark.parametrize("draft", [False, True])
 def test_forced_runs_on_packed_rows_match_serial(target, monkeypatch, draft):
-    from tests.support.shared_round_driver_generic import _ForcedGuide
+    from tests.support.round_driver_generic_support import _ForcedGuide
     from yunshu_engine import settings
 
     original = settings.get

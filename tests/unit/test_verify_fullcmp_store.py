@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 
-from tests.support.shared_verify_fullcmp_store import raw, two_engines  # noqa: F401,F811
+from tests.support.verify_fullcmp_store_support import raw, two_engines  # noqa: F401,F811
 from yunshu_verify import publicdata
 from yunshu_verify.store import ResultStore, fullcmp
 

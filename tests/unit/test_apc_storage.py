@@ -605,7 +605,7 @@ def _driver_runner(model, proc, mgr, salt):
 
 # ── manager level: provenance + token identity ───────────────────────────
 def test_manager_reports_device_and_stays_token_identical(tmp_path):
-    from tests.support.shared_apc_warm import _tiny_model
+    from tests.support.apc_warm_support import _tiny_model
     from yunshu_engine.batch_runner import RunStats
 
     class Stop:
@@ -682,7 +682,7 @@ def test_agent_sessions_leave_one_or_two_checkpoints_each_on_the_ssd(tmp_path):
     """Three interleaved growing sessions through the real runner, RAM too small to hold them:
     restored checkpoints are superseded in RAM, and their SSD copies must still be dropped when
     the session's next checkpoint is written (the generation of a RAM-superseded entry is kept)."""
-    from tests.support.shared_apc_warm import _tiny_model
+    from tests.support.apc_warm_support import _tiny_model
     from yunshu_engine.apc_manager import SpillDiskStore
     from yunshu_engine.batch_runner import RunStats
 

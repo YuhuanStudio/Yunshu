@@ -95,7 +95,7 @@ def _runner(monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
     from types import SimpleNamespace
 
-    from tests.support.shared_vlm_runner_batching import FakeDriver
+    from tests.support.vlm_runner_batching_support import FakeDriver
     from yunshu_engine import batch_runner as vbr
 
     rn = vbr.BatchRunner(SimpleNamespace(language_model=object()), processor=None)

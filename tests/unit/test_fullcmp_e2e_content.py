@@ -36,7 +36,7 @@ import fullcmp_run as fr  # noqa: E402
 import fullcmp_stub_content as stub  # noqa: E402
 import tfbench as tb  # noqa: E402
 
-from tests.support.shared_fullcmp_e2e_coverage import cell_type_key  # noqa: E402
+from tests.support.fullcmp_e2e_coverage_support import cell_type_key  # noqa: E402
 
 CHAIN_ENGINES = ("yunshu", "tf-1.2.1")
 FAMILY_SWEEPS = ("kind", "thinking", "image")

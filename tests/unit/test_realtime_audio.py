@@ -9,7 +9,7 @@ import base64
 import pytest
 
 from tests.support.gateway_registry import registry
-from tests.support.shared_realtime_audio import MockWebSocket, _make_session  # noqa: F401,F811
+from tests.support.realtime_audio_support import MockWebSocket, _make_session  # noqa: F401,F811
 from yunshu_gateway.realtime.conversation import Conversation, ConversationItem
 from yunshu_gateway.realtime.events import RealtimeEvent
 from yunshu_gateway.realtime.session import RealtimeSession
