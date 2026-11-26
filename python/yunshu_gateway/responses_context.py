@@ -230,8 +230,28 @@ def _msg_to_item(msg: dict) -> dict | None:
     }
 
 
+def missing_chain_hop_error(root_id: str, hop_id: str) -> ContextError:
+    """The 404 for a ``previous_response_id`` chain hop that is gone (evicted, deleted, foreign)."""
+    from . import stored_responses
+
+    where = "" if hop_id == root_id else f" (an earlier response in the chain of '{root_id}')"
+    return ContextError(
+        404,
+        f"Previous response with id '{hop_id}' not found{where}. Yunshu keeps "
+        f"the {stored_responses.RESPONSE_STORE_MAX} most recent stored responses (within "
+        "`YUNSHU_RESPONSES_STORE_MAX_BYTES`) in memory and "
+        "forgets them on restart; send the conversation again in `input` without "
+        "`previous_response_id` to continue.",
+        "previous_response_not_found",
+        "previous_response_id",
+    )
+
+
 def stored_chain_messages(prev_id: str, request: Request) -> list[dict]:
-    """Chat messages of a stored ``previous_response_id`` chain, oldest first."""
+    """Chat messages of a stored ``previous_response_id`` chain, oldest first.
+
+    A missing hop raises the same 404 as the request path: summarizing a truncated history
+    would report success on the wrong conversation."""
     from . import stored_responses
     from .wire.responses_dialect import _CHAIN_MAX_HOPS
 
@@ -244,7 +264,7 @@ def stored_chain_messages(prev_id: str, request: Request) -> list[dict]:
         seen.add(pid)
         p = stored_responses.get_stored_response(pid)
         if not p or not stored_responses.owns_stored(request, p):
-            break
+            raise missing_chain_hop_error(prev_id, pid)
         turn = list(p.get("_input_messages") or [])
         for out in p.get("output") or []:
             if out.get("role") == "assistant":

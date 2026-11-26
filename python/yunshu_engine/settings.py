@@ -392,6 +392,7 @@ _add("YUNSHU_HF_ENDPOINT", "str", None, "Hugging Face Hub endpoint for `yunshu s
 APPLIES_CLASSES = ("live", "reload", "restart")
 _LIVE = frozenset(
     {
+        "YUNSHU_RESPONSES_STORE_MAX_BYTES",
         "YUNSHU_VIDEO_FPS",
         "YUNSHU_VIDEO_MAX_FRAMES",
         "YUNSHU_VIDEO_DECODE_MB",
@@ -611,7 +612,6 @@ _RESTART = frozenset(
         "YUNSHU_EVALS_DIR",
         "YUNSHU_CHAT_COMPLETIONS_DIR",
         "YUNSHU_CHAT_COMPLETIONS_MAX",
-        "YUNSHU_RESPONSES_STORE_MAX_BYTES",
         "YUNSHU_MEDIA_MAX_VIDEO_BYTES",
         "YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT",
         "YUNSHU_WEB_SEARCH_HEALTH_FILE",

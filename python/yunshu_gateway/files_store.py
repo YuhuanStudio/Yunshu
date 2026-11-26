@@ -115,6 +115,7 @@ def guess_mime(
 # Files younger than this are never garbage-collected: a put() writes the blob and then
 # its metadata, so a fresh blob without metadata may simply be in flight.
 GC_GRACE_SECONDS = 600
+_RACY_NS = 2_000_000_000  # a record this fresh is not cached: a same-size rewrite inside the timestamp granularity would be missed
 
 
 class FileStore:
@@ -127,8 +128,8 @@ class FileStore:
             None  # blob bytes, walked once and then moved by put / delete / gc
         )
         self._json_cache: dict[
-            Path, tuple[int, int, dict]
-        ] = {}  # parsed records by (mtime_ns, size)
+            Path, tuple[tuple[int, int, int, int], dict]
+        ] = {}  # parsed records by (mtime_ns, size, inode, ctime_ns)
         for sub in ("blobs", "meta", "batches"):
             (self.root / sub).mkdir(parents=True, exist_ok=True)
         with contextlib.suppress(OSError):
@@ -161,16 +162,20 @@ class FileStore:
         except OSError:
             self._json_cache.pop(p, None)
             return None
+        sig = (st.st_mtime_ns, st.st_size, st.st_ino, st.st_ctime_ns)
         hit = self._json_cache.get(p)
-        if hit is not None and hit[0] == st.st_mtime_ns and hit[1] == st.st_size:
-            return dict(hit[2])
+        if hit is not None and hit[0] == sig:
+            return dict(hit[1])
         try:
             rec = json.loads(p.read_text())
         except (OSError, json.JSONDecodeError):
             return None
         if not isinstance(rec, dict):
             return None
-        self._json_cache[p] = (st.st_mtime_ns, st.st_size, rec)
+        if time.time_ns() - st.st_mtime_ns > _RACY_NS:  # a file written within the timestamp granularity may be rewritten unseen
+            self._json_cache[p] = (sig, rec)
+        else:
+            self._json_cache.pop(p, None)
         return dict(rec)
 
     def _records(self, d: Path, pattern: str) -> list[dict]:

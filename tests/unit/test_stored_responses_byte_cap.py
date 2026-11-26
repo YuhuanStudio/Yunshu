@@ -71,3 +71,29 @@ def test_evicted_previous_response_id_is_404(monkeypatch):
         rd.apply_previous_response_chain(req, [], None)
     assert ei.value.status == 404 and ei.value.code == "previous_response_not_found"
     assert "YUNSHU_RESPONSES_STORE_MAX_BYTES" in ei.value.message
+
+
+def test_running_background_responses_are_never_evicted(monkeypatch):
+    monkeypatch.setenv("YUNSHU_RESPONSES_STORE_MAX_BYTES", "10000")
+    sr.store_response("job", {**_big(3000), "status": "queued"})
+    sr.store_response("job2", {**_big(3000), "status": "in_progress"})
+    for i in range(6):
+        sr.store_response(f"done{i}", {**_big(3000), "status": "completed"})
+    assert sr.get_stored_response("job") is not None and sr.get_stored_response("job2") is not None
+    assert sr.get_stored_response("done5") is not None
+
+
+def test_running_responses_survive_the_entry_cap(monkeypatch):
+    monkeypatch.setattr(sr, "RESPONSE_STORE_MAX", 3)
+    sr.store_response("job", {"status": "in_progress"})
+    for i in range(5):
+        sr.store_response(f"d{i}", {"status": "completed"})
+    assert sr.get_stored_response("job") is not None
+    assert sr.get_stored_response("d4") is not None
+    assert _row()["entries"] == 3
+
+
+def test_the_byte_cap_is_applied_live_and_registered_as_live():
+    from yunshu_engine import settings
+
+    assert settings.REGISTRY["YUNSHU_RESPONSES_STORE_MAX_BYTES"].applies == "live"

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import threading
 import time
 from collections.abc import Callable, Collection
@@ -79,13 +80,18 @@ class QuotaLedger:
         self._write_lock = threading.Lock()
         self.archive_path = usage_path.with_name("keys-usage-days.jsonl")
         self._flush_thread: threading.Thread | None = None
+        self._archive_cache: tuple[tuple[int, int, int, int], dict[tuple[str, str], dict[str, int]]] | None = None
+        # archive lines carry the id of the move that wrote them; only moves up to this id are committed by the main file
+        self._committed_move = 0
         self._load()
+        self._drop_uncommitted()
 
     def _load(self) -> None:
         try:
             data = json.loads(self.usage_path.read_text())
         except (OSError, ValueError):
             return
+        self._committed_move = int(data.get("last_move_id") or 0)
         for kid, d in (data.get("keys") or {}).items():
             st = self._state.setdefault(kid, _State())
             st.last_used = d.get("last_used")
@@ -125,6 +131,7 @@ class QuotaLedger:
                 ]
                 payload = {
                     "version": 1,
+                    "last_move_id": self._committed_move,
                     "keys": {
                         kid: {
                             "last_used": st.last_used,
@@ -137,24 +144,71 @@ class QuotaLedger:
                 }
                 self._dirty = False
                 self._last_flush = time.monotonic()
+            move = 0
             if old:
+                move = self._committed_move + 1
                 try:
                     with self.archive_path.open("a", encoding="ascii") as f:
                         for kid, day, row in old:
-                            f.write(json.dumps({"key": kid, "day": day, **row}) + "\n")
+                            f.write(json.dumps({"key": kid, "day": day, "move": move, **row}) + "\n")
+                    payload["last_move_id"] = move
                 except (
                     OSError
                 ):  # keep them in the main file until the archive is writable
-                    with self._lock:
-                        for kid, day, row in old:
-                            st = self._state.get(kid)
-                            if st is not None:
-                                st.days.setdefault(day, row)
-                                payload["keys"][kid]["days"][day] = row
-            with contextlib.suppress(OSError):
+                    move = 0
+                    self._restore(old, payload)
+                    self._drop_uncommitted()  # a partial append is void
+            try:
                 self._write(self.usage_path, payload)
+            except OSError:
+                if move:  # the move is not committed: its archive lines are void and the days stay live
+                    self._restore(old, payload)
+                    self._drop_uncommitted()
+                return
+            self._committed_move = payload["last_move_id"]
+
+    def _restore(self, old: list, payload: dict) -> None:
+        with self._lock:
+            for kid, day, row in old:
+                st = self._state.get(kid)
+                if st is not None:
+                    cur = st.days.setdefault(day, {})
+                    if cur is not row:
+                        for m, v in row.items():
+                            cur[m] = cur.get(m, 0) + v
+                    payload["keys"][kid]["days"][day] = dict(cur)
+
+    def _drop_uncommitted(self) -> None:
+        """Remove archive lines of a move the main file never committed (a crash between the append and the main write)."""
+        try:
+            lines = self.archive_path.read_text(encoding="ascii").splitlines()
+        except OSError:
+            return
+        keep = []
+        for ln in lines:
+            try:
+                if int(json.loads(ln).get("move") or 0) > self._committed_move:
+                    continue
+            except (ValueError, TypeError, AttributeError):
+                pass
+            keep.append(ln)
+        if len(keep) != len(lines):
+            with contextlib.suppress(OSError):
+                tmp = self.archive_path.with_name(self.archive_path.name + ".tmp")
+                tmp.write_text("".join(ln + "\n" for ln in keep), encoding="ascii")
+                os.replace(tmp, self.archive_path)
 
     def _archived(self) -> dict[tuple[str, str], dict[str, int]]:
+        """The archived days; a day archived twice (a late increment re-created it) adds up. The parse is cached by the file's
+        (mtime_ns, size, inode); callers must not mutate the result."""
+        try:
+            stt = self.archive_path.stat()
+            sig = (stt.st_mtime_ns, stt.st_size, stt.st_ino, self._committed_move)
+        except OSError:
+            self._archive_cache = None
+            return {}
+        if self._archive_cache is not None and self._archive_cache[0] == sig:
+            return self._archive_cache[1]
         out: dict[tuple[str, str], dict[str, int]] = {}
         try:
             lines = self.archive_path.read_text(encoding="ascii").splitlines()
@@ -163,8 +217,13 @@ class QuotaLedger:
         for ln in lines:
             with contextlib.suppress(ValueError, TypeError, KeyError):
                 d = json.loads(ln)
-                row = {m: int(v) for m, v in d.items() if m not in ("key", "day")}
-                out[(d["key"], d["day"])] = row
+                if int(d.get("move") or 0) > self._committed_move:
+                    continue  # an uncommitted move: its days are still in the main file
+                row = {m: int(v) for m, v in d.items() if m not in ("key", "day", "move")}
+                cur = out.setdefault((d["key"], d["day"]), {})
+                for m, v in row.items():
+                    cur[m] = cur.get(m, 0) + v
+        self._archive_cache = (sig, out)
         return out
 
     def _write(self, path: Path, payload: dict) -> None:
@@ -291,30 +350,35 @@ class QuotaLedger:
         """Per-day rows ``{key, name, day, requests, prompt_tokens, completion_tokens, cached_tokens, errors}``;
         ``names`` maps the existing key ids to their display names."""
         rows: list[dict[str, Any]] = []
-        with (
-            self._write_lock,
-            self._lock,
-        ):  # a flush is not between "left the state" and "in the archive"
+        with self._write_lock:  # a flush is not between "left the state" and "in the archive"
             by_key: dict[str, dict[str, dict[str, int]]] = {}
-            for (k, day), row in self._archived().items():
+            for (k, day), row in self._archived().items():  # parsed outside the accounting lock
                 by_key.setdefault(k, {})[day] = row
-            for kid, st in self._state.items():
-                if kid not in names or (key_id and kid != key_id):
+            with self._lock:
+                live = {
+                    kid: {day: dict(d) for day, d in st.days.items()}
+                    for kid, st in self._state.items()
+                    if kid in names and not (key_id and kid != key_id)
+                }
+        for kid, days in live.items():
+            merged = {day: dict(d) for day, d in by_key.get(kid, {}).items()}
+            for day, d in days.items():
+                cur = merged.setdefault(day, {})
+                for m, v in d.items():
+                    cur[m] = cur.get(m, 0) + v
+            for day, d in sorted(merged.items()):
+                if since and day < since:
                     continue
-                merged = by_key.get(kid, {}) | st.days
-                for day, d in sorted(merged.items()):
-                    if since and day < since:
-                        continue
-                    rows.append(
-                        {
-                            "key": kid,
-                            "name": names[kid],
-                            "day": day,
-                            "requests": d.get("requests", 0),
-                            "prompt_tokens": d.get("prompt_tokens", 0),
-                            "completion_tokens": d.get("completion_tokens", 0),
-                            "cached_tokens": d.get("cached_tokens", 0),
-                            "errors": d.get("errors", 0),
-                        }
-                    )
+                rows.append(
+                    {
+                        "key": kid,
+                        "name": names[kid],
+                        "day": day,
+                        "requests": d.get("requests", 0),
+                        "prompt_tokens": d.get("prompt_tokens", 0),
+                        "completion_tokens": d.get("completion_tokens", 0),
+                        "cached_tokens": d.get("cached_tokens", 0),
+                        "errors": d.get("errors", 0),
+                    }
+                )
         return rows

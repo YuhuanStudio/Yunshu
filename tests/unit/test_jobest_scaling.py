@@ -1,7 +1,9 @@
 """jobest: a verify run asks for the same history once per job; the stored run files are parsed once, not once per ask."""
 
 import json
+import os
 import pathlib
+import time
 
 import pytest
 
@@ -26,6 +28,10 @@ def _store(root, n):
 def test_repeated_asks_read_no_files(tmp_path, monkeypatch, n):
     getattr(jobest, "_cache", {}).clear()
     _store(tmp_path, n)
+    old = time.time() - 3600  # files younger than the timestamp granularity are deliberately not cached
+    for f in tmp_path.rglob("*"):
+        if f.is_file():
+            os.utime(f, (old, old))
     reads = [0]
     real = pathlib.Path.read_text
 
@@ -44,3 +50,27 @@ def test_repeated_asks_read_no_files(tmp_path, monkeypatch, n):
     f = next((tmp_path / "ab").glob("run00000/state.json"))
     f.write_text(json.dumps({"jobs": {}}))  # a changed file is re-read
     assert sum(len(v) for v in jobest.job_history(tmp_path, "m", limit=10_000).values()) == 3 * (n - 1)
+
+
+def test_a_same_size_rewrite_with_the_mtime_put_back_is_never_served_stale(tmp_path):
+    jobest._cache.clear()
+    p = tmp_path / "f.json"
+    p.write_text('{"a": 1}')
+    old = time.time() - 3600
+    os.utime(p, (old, old))
+    assert jobest._cached(p, jobest._read_json) == {"a": 1}
+    m = p.stat().st_mtime_ns
+    p.write_text('{"a": 2}')
+    os.utime(p, ns=(m, m))  # same mtime, same size: only the ctime shows the change
+    assert jobest._cached(p, jobest._read_json) == {"a": 2}
+
+
+def test_a_file_written_this_instant_is_not_cached(tmp_path):
+    jobest._cache.clear()
+    p = tmp_path / "f.json"
+    p.write_text('{"a": 1}')
+    jobest._cached(p, jobest._read_json)
+    m = p.stat().st_mtime_ns
+    p.write_text('{"a": 2}')
+    os.utime(p, ns=(m, m))
+    assert jobest._cached(p, jobest._read_json) == {"a": 2}

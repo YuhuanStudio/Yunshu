@@ -116,3 +116,71 @@ def test_rows_per_run_do_not_grow_with_the_manifest(tmp_path, n):
     store = ResultStore(tmp_path / str(n))
     _write_run(store, "r", _rep(n * 10), {"cell1": ["PASS"]}, 1.0)
     assert store.db.execute("SELECT COUNT(*) FROM coverage").fetchone()[0] <= 1 + n * 10 // 50  # mapped items only
+
+
+def test_reindex_with_a_missing_coverage_set_fails_and_leaves_the_index_untouched(tmp_path):
+    store = ResultStore(tmp_path)
+    _write_run(store, "r0", _rep(), {"cell1": ["PASS"]}, 1.0)
+    before = cv.run_statuses(store.db, "r0")
+    runs_before = store.db.execute("SELECT COUNT(*) FROM runs").fetchone()[0]
+    for f in (tmp_path / "coverage_sets").glob("*.json"):
+        f.unlink()
+    with pytest.raises(FileNotFoundError, match="index unchanged"):
+        store.reindex()
+    assert store.db.execute("SELECT COUNT(*) FROM runs").fetchone()[0] == runs_before == 1
+    assert cv.run_statuses(store.db, "r0") == before
+
+
+def test_reindex_rolls_back_when_ingest_fails_midway(tmp_path):
+    store = ResultStore(tmp_path)
+    _write_run(store, "r0", _rep(), {"cell1": ["PASS"]}, 1.0)
+    before = cv.run_statuses(store.db, "r0")
+    (tmp_path / "runs" / "a0").mkdir()  # sorts before r0, so the tables are already emptied when it fails
+    (tmp_path / "runs" / "a0" / "events.jsonl").write_text(json.dumps({"t": "no_such_event"}) + "\n")
+    with pytest.raises(KeyError):
+        store.reindex()
+    assert cv.run_statuses(store.db, "r0") == before
+
+
+def _meta(store, key):
+    return store.db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+
+
+def test_a_locked_vacuum_does_not_crash_open_and_is_retried_on_the_next_open(tmp_path, monkeypatch):
+    rep = _rep()
+    runs = [("a", 1.0, {"cell1": ["PASS"]}), ("b", 2.0, {})]
+    _legacy_store(tmp_path, rep, runs)
+    calls = []
+
+    def locked(self):
+        calls.append(1)
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(ResultStore, "_vacuum", locked, raising=False)
+    store = ResultStore(tmp_path)  # must not raise
+    assert _meta(store, "coverage_layout") and _meta(store, "coverage_vacuum") == ("pending",) and calls == [1]
+    for rid, _, by_cell in runs:
+        assert cv.run_statuses(store.db, rid) == _naive(rep, by_cell)
+    store.close()
+    monkeypatch.undo()
+    store = ResultStore(tmp_path)  # the pending vacuum runs now and clears the marker
+    assert _meta(store, "coverage_vacuum") is None and _meta(store, "coverage_layout")
+
+
+def test_migration_is_one_transaction_flag_commits_with_the_fold(tmp_path, monkeypatch):
+    from yunshu_verify.store import coverage_sets
+
+    rep = _rep()
+    _legacy_store(tmp_path, rep, [("a", 1.0, {"cell1": ["PASS"]})])
+    real = coverage_sets.compress_legacy
+
+    def boom(db):
+        real(db)
+        raise RuntimeError("crash after the fold")
+
+    monkeypatch.setattr(coverage_sets, "compress_legacy", boom)
+    with pytest.raises(RuntimeError):
+        ResultStore(tmp_path)
+    monkeypatch.undo()
+    store = ResultStore(tmp_path)  # nothing half-applied: the fold is redone and answers are intact
+    assert cv.run_statuses(store.db, "a") == _naive(rep, {"cell1": ["PASS"]})

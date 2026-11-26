@@ -194,7 +194,7 @@ def apply_previous_response_chain(req, messages: list[dict], request) -> list[di
     Raises ``ContextError``: 404 for an unknown / foreign id, 400 for a chain past the hop cap."""
     if not req.previous_response_id:
         return messages
-    from ..responses_context import ContextError
+    from ..responses_context import ContextError, missing_chain_hop_error
 
     chain: list[dict] = []
     # Walk the chain back-to-front. Limit to _CHAIN_MAX_HOPS AND track visited ids to
@@ -217,21 +217,7 @@ def apply_previous_response_chain(req, messages: list[dict], request) -> list[di
             # Any missing hop (evicted from the LRU, deleted mid-chain, foreign) is an
             # error: walking on with the newest turns only would answer from a silently
             # truncated history (the task statement is usually in the oldest turn).
-            _where = (
-                ""
-                if _prev_id == req.previous_response_id
-                else f" (an earlier response in the chain of '{req.previous_response_id}')"
-            )
-            raise ContextError(
-                404,
-                f"Previous response with id '{_prev_id}' not found{_where}. Yunshu keeps "
-                f"the {stored_responses.RESPONSE_STORE_MAX} most recent stored responses (within "
-                "`YUNSHU_RESPONSES_STORE_MAX_BYTES`) in memory and "
-                "forgets them on restart; send the conversation again in `input` without "
-                "`previous_response_id` to continue.",
-                "previous_response_not_found",
-                "previous_response_id",
-            )
+            raise missing_chain_hop_error(req.previous_response_id, _prev_id)
         # Build this hop's turn as a UNIT in natural
         # order (user input(s) then the assistant reply) and prepend the whole unit.
         # The old code prepended user input but APPENDED assistant output, so a

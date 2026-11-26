@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import time
 from collections import OrderedDict
 from pathlib import Path
 from typing import Any
@@ -20,12 +21,15 @@ OVERHEAD_S = 60.0  # job start, tree sync, result write
 
 
 _CACHE_MAX = 8192
-_cache: OrderedDict[tuple[Path, str], tuple[tuple[int, int], Any]] = OrderedDict()
+_cache: OrderedDict[tuple[Path, str], tuple[tuple[int, int, int, int], Any]] = OrderedDict()
 
 
-def _stat_key(path: Path) -> tuple[int, int]:
+_RACY_NS = 2_000_000_000  # a file this fresh is not cached: an in-place rewrite inside the timestamp granularity would be missed
+
+
+def _stat_key(path: Path) -> tuple[int, int, int, int]:
     st = path.stat()
-    return st.st_mtime_ns, st.st_size
+    return st.st_mtime_ns, st.st_size, st.st_ino, st.st_ctime_ns
 
 
 def _cached(path: Path, parse, tag: str = ""):
@@ -38,6 +42,9 @@ def _cached(path: Path, parse, tag: str = ""):
         _cache.move_to_end(ck)
         return hit[1]
     value = parse(path)
+    if time.time_ns() - key[0] <= _RACY_NS:
+        _cache.pop(ck, None)
+        return value
     _cache[ck] = (key, value)
     while len(_cache) > _CACHE_MAX:
         _cache.popitem(last=False)

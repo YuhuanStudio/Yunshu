@@ -40,14 +40,35 @@ class ResultStore:
         self.db.commit()
 
     def _migrate_coverage(self) -> None:
-        """A store from before coverage sets holds one row per manifest item per run: fold them, then VACUUM to return the space."""
-        if self.db.execute("SELECT 1 FROM meta WHERE key='coverage_layout'").fetchone():
-            return
-        removed = coverage_sets.compress_legacy(self.db)
-        self.db.execute("INSERT OR REPLACE INTO meta VALUES ('coverage_layout', 'sets')")
+        """A store from before coverage sets holds one row per manifest item per run: fold them (one exclusive transaction,
+        flag set in the same commit), then VACUUM to return the space. VACUUM is separate and idempotent: a locked database
+        leaves ``coverage_vacuum`` pending for the next open instead of failing the constructor or losing the vacuum."""
         self.db.commit()
-        if removed:
-            self.db.execute("VACUUM")
+        if not self.db.execute("SELECT 1 FROM meta WHERE key='coverage_layout'").fetchone():
+            try:
+                self.db.execute("BEGIN IMMEDIATE")
+            except sqlite3.OperationalError:
+                return  # another writer is migrating (or holds the db): the next open retries; readers fall back to coverage rows
+            try:
+                if not self.db.execute("SELECT 1 FROM meta WHERE key='coverage_layout'").fetchone():
+                    removed = coverage_sets.compress_legacy(self.db)
+                    self.db.execute("INSERT OR REPLACE INTO meta VALUES ('coverage_layout', 'sets')")
+                    if removed:
+                        self.db.execute("INSERT OR REPLACE INTO meta VALUES ('coverage_vacuum', 'pending')")
+                self.db.commit()
+            except BaseException:
+                self.db.rollback()
+                raise
+        if self.db.execute("SELECT 1 FROM meta WHERE key='coverage_vacuum'").fetchone():
+            try:
+                self._vacuum()
+            except sqlite3.OperationalError:
+                return  # still pending
+            self.db.execute("DELETE FROM meta WHERE key='coverage_vacuum'")
+            self.db.commit()
+
+    def _vacuum(self) -> None:
+        self.db.execute("VACUUM")
 
     def _ingest(self, event: dict) -> None:
         if event["t"] == "coverage_defaults":
@@ -84,19 +105,35 @@ class ResultStore:
         self.db.commit()
 
     def reindex(self) -> int:
-        """Rebuild every table from the event files; returns the number of events read."""
-        for name in TABLES:
-            if name != "meta":
-                self.db.execute(f"DELETE FROM {name}")
-        n = 0
+        """Rebuild every table from the event files; returns the number of events read.
+
+        All events are read and every coverage set they reference is checked before anything is touched; a missing
+        ``coverage_sets/<id>.json`` raises ``FileNotFoundError`` with the index unchanged. The rebuild is then one
+        transaction, rolled back on any error."""
+        events = []
         for f in sorted((self.root / "runs").glob("*/events.jsonl")):
             for line in f.read_text(encoding="utf-8").splitlines():
                 if line.strip():
-                    self._ingest(json.loads(line))
-                    n += 1
-        coverage_sets.compress_legacy(self.db)  # per-item coverage events of runs written before coverage sets
-        self.db.commit()
-        return n
+                    events.append(json.loads(line))
+        missing = sorted(
+            {e["set_id"] for e in events if e["t"] == "coverage_defaults" and not coverage_sets.set_file(self.root, e["set_id"]).exists()}
+        )
+        if missing:
+            raise FileNotFoundError(
+                f"reindex refused, index unchanged: coverage_sets/ is missing {', '.join(missing)} (restore the files; they are not rebuildable from events.jsonl)"
+            )
+        try:
+            for name in TABLES:
+                if name != "meta":
+                    self.db.execute(f"DELETE FROM {name}")
+            for e in events:
+                self._ingest(e)
+            coverage_sets.compress_legacy(self.db)  # per-item coverage events of runs written before coverage sets
+            self.db.commit()
+        except BaseException:
+            self.db.rollback()
+            raise
+        return len(events)
 
     def backfill(self, repo: Path | None = None) -> dict[str, int]:
         """Fill the normalized A/B and refequiv tables from the verdict files already on disk (idempotent)."""

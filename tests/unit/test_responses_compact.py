@@ -515,3 +515,34 @@ def test_streaming_auto_compaction_sends_bytes_before_summary_returns(env, monke
     assert b"".join(chunks).count(b": compacting") >= 2
     assert inner.calls and inner.calls[0].context_management is None
     assert gate == {}
+
+
+def _store_chain_of_three_with_middle_evicted():
+    for rid, prev, q in (("r1", None, "task statement"), ("r2", "r1", "mid"), ("r3", "r2", "last")):
+        stored_responses.store_response(
+            rid,
+            {"id": rid, "output": [], "previous_response_id": prev,
+             "_input_messages": [{"role": "user", "content": q}], "_owner": ""},
+        )
+    stored_responses.delete_stored_response("r2")
+
+
+def test_compact_with_evicted_ancestor_is_404_not_truncated_summary(env):
+    client, _, summaries = env
+    _store_chain_of_three_with_middle_evicted()
+    r = client.post(
+        "/v1/responses/compact", json={"model": "m", "previous_response_id": "r3", "input": "x"}
+    )
+    assert r.status_code == 404 and summaries == []
+
+
+def test_threshold_with_evicted_ancestor_is_404_not_truncated_summary(env, monkeypatch):
+    client, inner, summaries = env
+    _store_chain_of_three_with_middle_evicted()
+    monkeypatch.setattr(ctx, "_count_tokens", lambda _r, _m: 999)
+    r = client.post(
+        "/v1/responses",
+        json={"model": "m", "input": "now", "previous_response_id": "r3",
+              "context_management": _threshold(5)},
+    )
+    assert r.status_code == 404 and summaries == []

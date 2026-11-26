@@ -21,6 +21,7 @@ _sizes: dict[str, int] = {}
 _total_bytes = 0
 _evicted_by_bytes = 0
 _response_store_lock = threading.Lock()
+_RUNNING = ("queued", "in_progress")
 
 
 def _max_bytes() -> int:
@@ -53,10 +54,22 @@ def _drop(response_id: str) -> None:
     _total_bytes -= _sizes.pop(response_id, 0)
 
 
+def _evict_oldest_idle(keep: str) -> bool:
+    """Drop the least recently used response that is not running; False if every one is."""
+    for rid, payload in _response_store.items():
+        if rid == keep or payload.get("status") in _RUNNING:
+            continue
+        _drop(rid)
+        del _response_store[rid]
+        return True
+    return False
+
+
 def store_response(response_id: str, payload: dict) -> None:
     """Insert/refresh a stored response; evict least recently used ones past the entry and byte caps.
 
-    The newest response always stays, even when it alone is above the byte cap."""
+    The newest response always stays, even when it alone is above the byte cap, and a queued /
+    in_progress one is never evicted (its payload is the only record while it generates)."""
     global _total_bytes, _evicted_by_bytes
     size = _payload_bytes(payload)
     cap = _max_bytes()
@@ -66,10 +79,9 @@ def store_response(response_id: str, payload: dict) -> None:
         _response_store.move_to_end(response_id)
         _sizes[response_id] = size
         _total_bytes += size
-        while len(_response_store) > RESPONSE_STORE_MAX:
-            _drop(_response_store.popitem(last=False)[0])
-        while cap and _total_bytes > cap and len(_response_store) > 1:
-            _drop(_response_store.popitem(last=False)[0])
+        while len(_response_store) > RESPONSE_STORE_MAX and _evict_oldest_idle(response_id):
+            pass
+        while cap and _total_bytes > cap and len(_response_store) > 1 and _evict_oldest_idle(response_id):
             _evicted_by_bytes += 1
 
 
