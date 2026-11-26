@@ -12,6 +12,6 @@ ssh -i "$KEY" -o BatchMode=yes "$HOST" "mkdir -p '$REPO/.m3-home/srt'"
 rsync -a --delete "${E[@]}" "$SRC/node_modules" "$SRC/package.json" "$HOST:$REPO/.m3-home/srt/"
 rsync -a "${E[@]}" "$NODE" "$HOST:$REPO/.m3-home/srt/node_modules/.bin/node"
 ssh -i "$KEY" -o BatchMode=yes "$HOST" "'$REPO/.m3-home/srt/node_modules/.bin/node' --version"
-# the Qwen vocab-only GGUF for the CPU-lane tests (opt-in: pass QWEN_VOCAB_GGUF=<repo>/.m3-home/vocab/ggml-vocab-qwen2.gguf; those tests currently fail on Metal, see HANDOFF)
+# the Qwen vocab-only GGUF for the CPU-lane tests (m3run exports QWEN_VOCAB_GGUF when this file exists)
 ssh -i "$KEY" -o BatchMode=yes "$HOST" "mkdir -p '$REPO/.m3-home/vocab'"
 rsync -a "${E[@]}" "${VOCAB_SRC:-$YVP_BUILD_ROOT/vocab/ggml-vocab-qwen2.gguf}" "$HOST:$REPO/.m3-home/vocab/"

@@ -67,8 +67,8 @@ def build_tokenizer(dst: Path, template: str = "qwen38"):
     (dst / "vocab.json").write_text(json.dumps(vocab, ensure_ascii=False))
     (dst / "merges.txt").write_text("#version: 0.2\n" + "\n".join(merges) + "\n")
     tok = Qwen2TokenizerFast(
-        vocab_file=str(dst / "vocab.json"),
-        merges_file=str(dst / "merges.txt"),
+        vocab=str(dst / "vocab.json"),
+        merges=str(dst / "merges.txt"),
         eos_token="<|im_end|>",
         pad_token="<|endoftext|>",
         additional_special_tokens=control,
@@ -146,9 +146,11 @@ def build_qwen3_dir(dst: Path, vocab_size: int = 151936, seed: int = 0) -> Path:
     return dst
 
 
-def qwen35_config(vocab_size: int = 151936, layers: int = 4) -> dict:
+def qwen35_config(vocab_size: int = 151936, layers: int = 4, lane_shape: bool = False) -> dict:
     """The Qwen3.5 layout (gated-delta-net layers + a full attention layer every 4th, M-RoPE,
-    vision tower with spatial merge) at toy width. Ids follow the Qwen tokenizer's vocabulary."""
+    vision tower with spatial merge) at toy width. Ids follow the Qwen tokenizer's vocabulary.
+    ``lane_shape``: the GDN head dims the packed layer's fused kernels are built for (128 / 128), so the
+    round driver serves the model on its packed layer (the generic layer otherwise)."""
     return dict(
         model_type="qwen3_5",
         architectures=["Qwen3_5ForConditionalGeneration"],
@@ -165,8 +167,8 @@ def qwen35_config(vocab_size: int = 151936, layers: int = 4) -> dict:
             intermediate_size=512,
             linear_num_value_heads=4,
             linear_num_key_heads=2,
-            linear_key_head_dim=64,
-            linear_value_head_dim=64,
+            linear_key_head_dim=128 if lane_shape else 64,
+            linear_value_head_dim=128 if lane_shape else 64,
             linear_conv_kernel_dim=4,
             num_hidden_layers=layers,
             num_attention_heads=4,
@@ -224,9 +226,10 @@ def build_qwen35_dir(
     template: str = "qwen35",
     mtp: bool = False,
     repeater: bool = False,
+    lane_shape: bool = False,
 ) -> Path:
     """A tiny random hybrid ``qwen3_5`` VLM checkpoint dir (mlx-vlm layout) that Engine loads:
-    fp32 by default, because bf16 prefill is span-dependent on the CPU stack. ``mtp=True`` adds
+    fp32 by default (the packed layer's kernels take bf16 only: pass ``dtype=mx.bfloat16, lane_shape=True`` for it). ``mtp=True`` adds
     the native MTP head (``mtp.*`` tensors + an index listing them), as Qwen3.5 checkpoints ship.
     ``repeater=True`` zeroes every block's output projections and ties the head to the embeddings,
     so greedy decode repeats the last token: drafts get accepted, which random weights never do."""
@@ -234,7 +237,7 @@ def build_qwen35_dir(
     from mlx.utils import tree_flatten
     from mlx_vlm.models.qwen3_5 import qwen3_5
 
-    cfg = qwen35_config(layers=layers)
+    cfg = qwen35_config(layers=layers, lane_shape=lane_shape)
     if mtp:
         cfg["text_config"]["mtp_num_hidden_layers"] = 1
     mx.random.seed(seed)
@@ -312,6 +315,8 @@ def build_dflash2_dir(dst: Path, target: dict | None = None, seed: int = 5) -> P
         rope_theta=10000.0,
         tie_word_embeddings=True,
         num_target_layers=text["num_hidden_layers"],
+        layer_types=["sliding_attention"],  # the packed DFlash lane needs a bounded context window
+        sliding_window=128,
         dflash_config=dict(
             block_size=8,
             mask_token_id=text["vocab_size"] - 1,

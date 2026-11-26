@@ -194,8 +194,8 @@ def supports(language_model: Any) -> bool:
         return False
     # The ragged kernels take bf16 queries only and have no stock fallback once a cache is
     # ragged, so an fp16/fp32 checkpoint keeps stock caches.
-    dtypes = [_projection_dtype(m) for m in _attention_modules(language_model)]
-    ok = all(d is None or d == mx.bfloat16 for d in dtypes)
+    wrong = non_bf16_attention(language_model)
+    ok = wrong is None
     if not ok:
         from .. import fallbacks
 
@@ -203,10 +203,19 @@ def supports(language_model: Any) -> bool:
         fallbacks.record(
             "ragged_kv_off",
             lambda: (
-                f"ragged KV off: attention computes in {next(d for d in dtypes if d is not None and d != mx.bfloat16)}, the kernels take bf16"
+                f"ragged KV off: attention computes in {wrong}, the kernels take bf16"
             ),
         )
     return ok
+
+
+def non_bf16_attention(language_model: Any) -> Any:
+    """The first attention compute dtype that is not bf16 (the packed attention kernels take bf16 only), or None."""
+    for module in _attention_modules(language_model):
+        dtype = _projection_dtype(module)
+        if dtype is not None and dtype != mx.bfloat16:
+            return dtype
+    return None
 
 
 def _projection_dtype(attention: Any) -> Any:

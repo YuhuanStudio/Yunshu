@@ -21,6 +21,7 @@ pytest.importorskip("gguf")
 from tests.support.cpu_models import (
     build_dflash2_dir,
     build_qwen35_dir,
+    qwen35_config,
     qwen_vocab_gguf,
     session_dir,
 )
@@ -201,6 +202,7 @@ def _argsort_top_logprobs(log_probs, k):
 
 def test_top_logprobs_device_path_equals_the_upstream_argsort(model_dir, monkeypatch):
     from yunshu_engine.blocks import head as text_logprobs
+    from yunshu_engine.round_driver import driver as round_driver
 
     assert text_logprobs.device_topk_supported(), "the device path runs on this device"
     msgs = agent_conversation(1)
@@ -212,7 +214,8 @@ def test_top_logprobs_device_path_equals_the_upstream_argsort(model_dir, monkeyp
             calls.append(k)
             return _argsort_top_logprobs(lp, k)
 
-        monkeypatch.setattr(text_logprobs, "top_logprobs_device", spy)
+        # the round driver binds the function by name (``from ..blocks.head import top_logprobs_device``)
+        monkeypatch.setattr(round_driver, "top_logprobs_device", spy)
         upstream = chat(client, msgs, logprobs=True, top_logprobs=5, max_tokens=8)
     assert calls, "the runner asked the (replaced) device path for top-k"
     assert_same(device, upstream)
@@ -225,9 +228,8 @@ def test_top_logprobs_device_path_equals_the_upstream_argsort(model_dir, monkeyp
 def test_batched_row_equals_the_row_alone_and_a_dead_end_fails_only_its_row(
     model_dir, cpu_bitmask, monkeypatch
 ):
-    import importlib
+    from yunshu_engine.round_driver.driver import RoundDriver
 
-    ar = importlib.import_module("mlx_vlm.generate.ar")
     pa, pb = agent_conversation(1), user("a completely different prompt " * 6)
     # llguidance refuses every unsatisfiable schema when compiling it, so a real runtime dead end
     # cannot be built from a schema; the guide of the one constrained request is made to dead-end
@@ -264,14 +266,14 @@ def test_batched_row_equals_the_row_alone_and_a_dead_end_fails_only_its_row(
     }
     with serve(model_dir, **COLD) as (client, _):
         widest = [0]
-        step = ar.GenerationBatch._step
+        step = RoundDriver._decode_step
 
         def watching(self):
-            widest[0] = max(widest[0], len(self.uids))
+            widest[0] = max(widest[0], len(self.rows))
             return step(self)
 
         mp = pytest.MonkeyPatch()
-        mp.setattr(ar.GenerationBatch, "_step", watching)
+        mp.setattr(RoundDriver, "_decode_step", watching)
         try:
             alone_a = chat(client, pa, **dict(LP, max_tokens=24))
             alone_b = chat(client, pb, **dict(LP, max_tokens=24))
@@ -394,7 +396,11 @@ def test_mtp_lane_runs_on_cpu_and_spec_on_equals_off(head):
     always predicts right (the accept path with its GDN state replay). Both must give exactly
     the plain-decode tokens AND logprobs."""
     path = build_qwen35_dir(
-        session_dir(f"qwen35-mtp-{head}"), mtp=True, repeater=head == "repeater"
+        session_dir(f"qwen35-mtp-{head}"),
+        dtype=mx.bfloat16,
+        lane_shape=True,
+        mtp=True,
+        repeater=head == "repeater",
     )
     on, off = _spec_on_off(path, {"YUNSHU_MTP": 1}, {"YUNSHU_MTP": 0})
     spec = _speculative(on)
@@ -408,10 +414,13 @@ def test_mtp_lane_runs_on_cpu_and_spec_on_equals_off(head):
     assert snapshot(on) == snapshot(off), "spec on != spec off"
 
 
-def test_dflash_lane_runs_on_cpu_and_spec_on_equals_off(model_dir):
-    drafter = build_dflash2_dir(session_dir("dflash2"))
+def test_dflash_lane_runs_on_cpu_and_spec_on_equals_off():
+    lane_dir = build_qwen35_dir(
+        session_dir("qwen35-lane"), dtype=mx.bfloat16, lane_shape=True
+    )
+    drafter = build_dflash2_dir(session_dir("dflash2"), target=qwen35_config(lane_shape=True))
     on, off = _spec_on_off(
-        model_dir,
+        lane_dir,
         {"YUNSHU_DRAFT": str(drafter), "YUNSHU_DRAFT_BITS": 0},
         {"YUNSHU_DRAFT": "off"},
     )

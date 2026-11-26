@@ -54,6 +54,19 @@ class Qwen35Hooks(SpecInstall, LoadHooks):
         if not forward.supports(lm):
             logger.info("Round driver: not a Qwen3.5-family model (dense or MoE)")
             return False
+        from yunshu_engine.blocks.kv import non_bf16_attention
+
+        wrong = non_bf16_attention(lm)
+        if wrong is not None:
+            # the packed forward's attention (tile / ragged kernels) reads bf16 and has no other-dtype variant
+            from yunshu_engine import fallbacks
+
+            fallbacks.record(
+                "packed_layer_dtype",
+                f"packed layer off: attention computes in {wrong}, the Qwen3.5 kernels take bf16 (serving on the generic layer)",
+            )
+            logger.info("Round driver: packed layer needs bf16 attention (%s)", wrong)
+            return False
         quantized = any(
             isinstance(m, nn.QuantizedLinear) for _, m in lm.named_modules()
         )

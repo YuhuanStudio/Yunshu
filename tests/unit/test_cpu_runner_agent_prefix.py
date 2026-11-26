@@ -18,8 +18,8 @@ pytest.importorskip("gguf")
 
 from tests.support.cpu_models import build_qwen35_dir, qwen_vocab_gguf, session_dir  # noqa: E402
 from tests.support.apc_manager_e2e_support import _processor, _run  # noqa: E402
+from tests.support.driver_runner import driver_runner  # noqa: E402
 from yunshu_engine.apc_manager import YunshuAPCManager  # noqa: E402
-from yunshu_engine.batch_runner import BatchRunner  # noqa: E402
 from yunshu_engine.engine import Engine  # noqa: E402
 
 pytestmark = [
@@ -79,13 +79,13 @@ def test_each_turn_restores_the_previous_prompt_and_equals_a_cold_run(engine):
         head_marker=(im_start, user),
         prefill_alignment=64,
     )
-    runner = BatchRunner(
+    runner = driver_runner(
         engine._model,
         processor=_processor(),
         apc_manager=manager,
         apc_semantic_hash=0,
     )
-    cold = BatchRunner(engine._model, processor=_processor())
+    cold = driver_runner(engine._model, processor=_processor())
     turns = [_ids(engine, n) for n in (0, 1, 2, 3)]
     gen = len(tok.encode("<|im_start|>assistant\n<think>\n", add_special_tokens=False))
     for a, b in zip(turns, turns[1:], strict=False):

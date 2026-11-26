@@ -1,7 +1,7 @@
 """Serve a local checkpoint directory through the real gateway app (TestClient) on CPU.
 
-``serve()`` runs the production lifespan: ``instantiate_engine`` picks BatchedEngine or Engine
-from the checkpoint's config, exactly as ``yunshu serve -m <dir>`` does."""
+``serve()`` runs the production lifespan: ``instantiate_engine`` builds the Engine
+for the checkpoint, exactly as ``yunshu serve -m <dir>`` does."""
 
 from __future__ import annotations
 
@@ -15,7 +15,6 @@ from fastapi.testclient import TestClient
 
 @contextlib.contextmanager
 def serve(model_dir, **env) -> Iterator[tuple[TestClient, object]]:
-    from tests.support.gateway_registry import registry
     from yunshu_gateway import lifespan as gl
     from yunshu_gateway import main as gm
 
@@ -25,12 +24,11 @@ def serve(model_dir, **env) -> Iterator[tuple[TestClient, object]]:
     for key, value in env.items():
         mp.setenv(key, str(value))
     mp.setattr(gl, "DEFAULT_MODEL", str(model_dir))
-    registry().engine = None
+    app = gm.create_app()
     try:
-        with TestClient(gm.create_app()) as client:
-            yield client, registry().get_engine()
+        with TestClient(app) as client:
+            yield client, app.state.registry.get_engine()
     finally:
-        registry().engine = None
         mp.undo()
 
 
