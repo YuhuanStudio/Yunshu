@@ -31,6 +31,7 @@ sys.path.insert(
 )  # servers.py lives with the agentic harness
 os.environ.setdefault("AGENTIC_YUNSHU_SRC", str(HERE.parents[2] / "python"))
 
+import agent_outcome  # noqa: E402
 import census  # noqa: E402
 import fake_searxng  # noqa: E402
 import servers  # noqa: E402
@@ -101,6 +102,7 @@ SCENARIOS = {
         cfg=None,
         prompt="Create a file named hello.txt containing exactly the text hi-there, then run ls to confirm it exists.",
         check_files={"hello.txt": "hi-there"},
+        tools_used=1,
     ),
     "cc_image": dict(
         agent="claude",
@@ -114,6 +116,7 @@ SCENARIOS = {
         cfg=None,
         prompt="Run the shell command `echo yunshu-ok` with the bash tool and tell me its output.",
         expect=["yunshu-ok"],
+        tools_used=1,
     ),
 }
 
@@ -467,14 +470,27 @@ def main():
                 f = work / fname
                 ok = ok and f.is_file() and want in f.read_text(errors="replace")
                 text += f" [file {fname}: {'ok' if f.is_file() and want in f.read_text(errors='replace') else 'MISSING/WRONG'}]"
+            # a text answer that merely contains the expected words is not a tool run
+            n_tools = agent_outcome.tool_events(sc["agent"], so)
+            if sc.get("tools_used") and n_tools is not None:
+                ok = ok and n_tools >= sc["tools_used"]
             results[name] = dict(
                 ok=ok,
                 secs=round(time.time() - t0, 1),
                 rc=proc.returncode,
                 answer=text[:400],
+                tool_events=n_tools,
             )
+            label = "PASS" if ok else "FAIL"
+            if not ok and sc.get("tools_used"):
+                ev = agent_outcome.model_limited(
+                    run / "requests.jsonl", sc["agent"], so
+                )
+                if ev:
+                    results[name].update(outcome="model_limited", evidence=ev)
+                    label = "MODEL-LIMITED"
             print(
-                f"{name}: {'PASS' if ok else 'FAIL'} {results[name]['secs']}s rc={proc.returncode} :: {text[:160]!r}",
+                f"{name}: {label} {results[name]['secs']}s rc={proc.returncode} :: {text[:160]!r}",
                 flush=True,
             )
             dst = out / name
@@ -485,9 +501,11 @@ def main():
             (dst / "stdout.txt").write_text(so)
             (dst / "stderr.txt").write_text(se)
         (out / "results.json").write_text(json.dumps(results, indent=1))
-        failed = [n for n, r in results.items() if not r.get("ok")]
+        limited = [n for n, r in results.items() if r.get("outcome") == "model_limited"]
+        failed = [n for n, r in results.items() if not r.get("ok") and n not in limited]
         print(
-            f"e2e_agents: {len(results) - len(failed)}/{len(results)} passed, failed: {failed}",
+            f"e2e_agents: {len(results) - len(failed) - len(limited)}/{len(results)} passed, "
+            f"model-limited: {limited}, failed: {failed}",
             flush=True,
         )
         if not results or failed:

@@ -66,7 +66,12 @@ async def engine_round(req, request) -> RoundStream:
 
     rnd = await responses_round(req, request)
     if rnd.response is not None:
-        return RoundStream(response=rnd.response)
+        body = getattr(rnd.response, "body_iterator", None)
+        if body is None:
+            return RoundStream(response=rnd.response)
+        # A client-tools round (freeform custom / namespace tools beside the server tool) answers with
+        # an ordinary Responses stream, not an error: read its events like any other round.
+        return RoundStream(_stream_events(body))
     enc, events = rnd.encoder, rnd.events
 
     async def source():
@@ -100,6 +105,19 @@ async def engine_round(req, request) -> RoundStream:
         source(), http_request=request, cancel_event=rnd.meta.cancel_event
     )
     return RoundStream(kept, rnd=rnd)
+
+
+async def _stream_events(body):
+    """The wire dicts of an SSE body iterator (a keep-alive comment stays a string)."""
+    from yunshu_engine.sse_frames import iter_json_events
+
+    try:
+        async for name, ev in iter_json_events(body, dicts_only=True):
+            yield ev if name != "__comment__" else str(ev)
+    finally:
+        close = getattr(body, "aclose", None)
+        if close is not None:
+            await close()
 
 
 _MARK = re.compile(r"\[(\d{1,3}(?:\s*,\s*\d{1,3})*)\]")

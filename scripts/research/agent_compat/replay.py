@@ -23,6 +23,8 @@ import httpx
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import census  # noqa: E402  (sets sys.path for the agentic harness)
+import fake_searxng  # noqa: E402
+import replay_failure  # noqa: E402
 import servers  # noqa: E402
 import stream_check  # noqa: E402
 
@@ -110,6 +112,11 @@ def main():
         default="",
         help="use an already running server instead of starting one",
     )
+    ap.add_argument(
+        "--server-log",
+        default="",
+        help="with --url: the file the server's log is written to (read here, sliced per request)",
+    )
     ap.add_argument("--max-tokens", type=int, default=48)
     ap.add_argument(
         "--per-session",
@@ -128,7 +135,12 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     srv = None
     url = a.url
+    log_path = a.server_log or (None if a.url else out / "server.log")
+    stub = None
     if not url:
+        # a server this replay starts answers web_search from the local stub, never from the internet
+        stub, stub_settings = fake_searxng.stub_env()
+        os.environ.update(stub_settings)
         port = servers.free_ports(1)[0]
         srv = servers.Server("yunshu", a.model, port, out / "server.log")
         srv.start()
@@ -179,6 +191,8 @@ def main():
                         )
                         res.append(rec)
                         continue
+                    ev, text = None, ""
+                    log_from = replay_failure.log_size(log_path)
                     try:
                         req = c.build_request(
                             r["method"],
@@ -235,6 +249,16 @@ def main():
                             ] + rec.get("problems", [])
                     except Exception as e:
                         rec.update(status=-1, error=repr(e)[:300])
+                    time.sleep(
+                        0.3
+                    )  # the server flushes its response_done line just after the last byte
+                    replay_failure.attach(
+                        rec,
+                        ev,
+                        text,
+                        log_path,
+                        (log_from, replay_failure.log_size(log_path)),
+                    )
                     res.append(rec)
                     print(
                         f"{n}[{i}] {r['method']} {r['path'][:60]} -> {rec['status']}",
@@ -248,7 +272,10 @@ def main():
                 r["session"],
                 r["i"],
                 r["path"],
-                r.get("error") or r["problems"],
+                r.get("error") or r.get("problems"),
+                json.dumps((r.get("failure") or {}).get("errors") or r.get("failure"))[
+                    :600
+                ],
                 flush=True,
             )
         print(f"replay: {len(res)} requests, {len(bad)} with problems", flush=True)
@@ -257,6 +284,8 @@ def main():
     finally:
         if srv:
             srv.kill()
+        if stub:
+            stub.shutdown()
 
 
 if __name__ == "__main__":

@@ -88,3 +88,54 @@ def test_control_identity_prevents_foreign_stop():
     )
     t.join()
     assert replies == [b"ready mine\n"]
+
+
+def test_served_model_searches_only_the_local_stub(tmp_path, monkeypatch):
+    seen = {}
+
+    class Dead:
+        pid = 0
+
+        def poll(self):
+            return 1
+
+    def popen(cmd, env=None, **kw):
+        seen["env"] = env
+        return Dead()
+
+    monkeypatch.setattr(m3_serve.subprocess, "Popen", popen)
+    monkeypatch.setattr(m3_serve.os, "killpg", lambda *a: None)
+    rc = m3_serve.main(
+        [
+            "--model",
+            "x",
+            "--port",
+            "18994",
+            "--control-port",
+            "18995",
+            "--out",
+            str(tmp_path / "o"),
+        ]
+    )
+    assert rc == 1
+    env = seen["env"]
+    assert env["YUNSHU_WEB_SEARCH_PROVIDER"] == "searxng"
+    assert env["YUNSHU_SEARXNG_URL"].startswith("http://127.0.0.1:")
+    assert env["YUNSHU_WEB_FETCH_ALLOW_PRIVATE"] == "1"
+
+
+def test_search_stub_answers_from_its_corpus():
+    import json
+    import urllib.request
+
+    import fake_searxng
+
+    srv, settings = fake_searxng.stub_env()
+    try:
+        with urllib.request.urlopen(
+            settings["YUNSHU_SEARXNG_URL"] + "/search?q=yunshu&format=json"
+        ) as r:
+            hits = json.load(r)["results"]
+        assert hits and all(h["url"].startswith("http://127.0.0.1:") for h in hits)
+    finally:
+        srv.shutdown()

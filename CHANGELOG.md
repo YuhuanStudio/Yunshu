@@ -253,6 +253,9 @@ patch release collects them.
 - `/metrics` stores each cumulative series once (all 71 metric families and their names are unchanged); the three per-route request recorders are one.
 ### Fixed
 
+- Responses: a request with the hosted `web_search` tool and freeform custom or namespace tools (every Codex
+  request that enables web search) answered `response.failed` ("generation failed") instead of running. The server-tool
+  loop discarded the client-tools round's stream as if it were an error; it now reads it like any other round.
 - Checkpoints no engine can serve are refused at load with a clear error instead of misbehaving later: diffusion language models (`diffusion_gemma`, `llada2_moe`, `nemotron_labs_diffusion`, `sdar`; mlx-vlm installs them, but the autoregressive round driver would decode garbage) name their model type and say diffusion LMs are not supported yet, and a flat-layout image checkpoint (Lance / Wan, no `transformer/` directory) is rejected at load instead of registering an engine whose `generate()` raised `NotImplementedError`. The error shows in the model card `error` field and the server start-up reason.
 
 - Outer-layer complexity: an APC checkpoint write and its eviction cost O(log files) instead of walking every cached file;

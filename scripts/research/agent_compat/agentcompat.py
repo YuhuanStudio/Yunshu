@@ -20,6 +20,7 @@ import argparse
 import contextlib
 import json
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -257,8 +258,37 @@ PRIORITY = -1
 LOCK_QUEUE_MIN = 180
 
 
+def m3_log_tail(job: str, dest: Path, lines: int = 40) -> list[str]:
+    """The M3 server's log of a failed stage (the gpuq job log, live while it runs): kept whole under `dest`, its tail
+    returned for the verdict, so a failing request is never judged without the server's own words."""
+    text = run([str(GPUQ), "log", job], capture_output=True).stdout or ""
+    dest.write_text(text[-400000:])
+    return text.splitlines()[-lines:] or ["(the gpuq job log is empty)"]
+
+
+def job_log_path(job: str) -> Path | None:
+    """The file gpuq mirrors a job's output to (written live): $GPUQ_DIR/logs/<job>.log, GPUQ_DIR as the gpuq wrapper
+    resolves it (the environment, else scripts/research/local.env)."""
+    d = os.environ.get("GPUQ_DIR")
+    if not d:
+        env = REPO / "scripts/research/local.env"
+        m = (
+            re.search(r"^GPUQ_DIR=(.+)$", env.read_text(), re.M)
+            if env.is_file()
+            else None
+        )
+        d = m.group(1).strip() if m else ""
+    p = Path(d) / "logs" / f"{job}.log" if d else None
+    return p if p and p.is_file() else None
+
+
+def markup_failures(server_log: str) -> int:
+    """Requests the server logged with unparsed tool-call markup (response_done ... tool_markup_failed=N, N > 0)."""
+    return len(re.findall(r"tool_markup_failed=[1-9]", server_log))
+
+
 def with_m3_server(out: Path, tag: str, model: str, minutes: float, work) -> dict:
-    """One bounded M3 serve job (<= ~20 min) behind an ssh -L forward; `work(url, tunnel)` runs the M5-side clients."""
+    """One bounded M3 serve job (<= ~20 min) behind an ssh -L forward; `work(url, tunnel, job)` runs the M5-side clients."""
     sha = run(
         ["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"], capture_output=True
     ).stdout.strip()
@@ -377,9 +407,13 @@ def with_m3_server(out: Path, tag: str, model: str, minutes: float, work) -> dic
                     break
             time.sleep(5)
         if not ready:
-            return dict(ok=False, why=f"M3 server not ready in {LOCK_QUEUE_MIN + 30} min (lock queue included)", **res)
+            return dict(
+                ok=False,
+                why=f"M3 server not ready in {LOCK_QUEUE_MIN + 30} min (lock queue included)",
+                **res,
+            )
         print(f"server ready after {time.time() - t0:.0f}s", flush=True)
-        res.update(work(url, tunnel))
+        res.update(work(url, tunnel, job))
     finally:
         if ready:
             with contextlib.suppress(Exception):
@@ -413,7 +447,7 @@ def stage_m3(out: Path, model: str, minutes: float, scenarios: str) -> dict:
     mdir.mkdir(parents=True, exist_ok=True)
     census_dir = out / "census"
 
-    def replay(url, tunnel):
+    def replay(url, tunnel, job):
         rc, text = run_watched(
             [
                 PY,
@@ -426,6 +460,7 @@ def stage_m3(out: Path, model: str, minutes: float, scenarios: str) -> dict:
                 str(mdir / "replay"),
                 "--per-session",
                 "2",
+                *(["--server-log", str(jl)] if (jl := job_log_path(job)) else []),
             ],
             tunnel,
             minutes * 60 - 60,
@@ -435,11 +470,15 @@ def stage_m3(out: Path, model: str, minutes: float, scenarios: str) -> dict:
         tail = [
             ln for ln in text.splitlines() if ln.startswith(("PROBLEM", "replay:"))
         ][-40:]
+        if rc != 0:
+            tail += ["--- M3 server log tail ---"] + m3_log_tail(
+                job, mdir / "replay_server.log"
+            )
         return dict(
             ok=rc == 0, rc=rc, tail=tail, why="" if rc == 0 else f"replay rc={rc}"
         )
 
-    def agents(url, tunnel):
+    def agents(url, tunnel, job):
         env = {
             **os.environ,
             "AGENTIC_CLIS": str(CLIS_LATEST),
@@ -468,11 +507,22 @@ def stage_m3(out: Path, model: str, minutes: float, scenarios: str) -> dict:
         tail = [
             ln
             for ln in text.splitlines()
-            if "PASS" in ln or "FAIL" in ln or ln.startswith("e2e_agents:")
+            if "PASS" in ln
+            or "FAIL" in ln
+            or "LIMITED" in ln
+            or ln.startswith("e2e_agents:")
         ][-20:]
-        return dict(
-            ok=rc == 0, rc=rc, tail=tail, why="" if rc == 0 else f"agents rc={rc}"
-        )
+        why = "" if rc == 0 else f"agents rc={rc}"
+        if rc != 0 or "MODEL-LIMITED" in text:
+            log = mdir / "agents_server.log"
+            tail += ["--- M3 server log tail ---"] + m3_log_tail(job, log)
+            if rc == 0 and markup_failures(log.read_text()):
+                # "the model answered in text" is void when the server saw tool markup it could not parse
+                why = (
+                    "model-limited claim void: the server logged tool_markup_failed > 0"
+                )
+        limited = re.findall(r"^(\w+): MODEL-LIMITED", text, re.M)
+        return dict(ok=not why, rc=rc, tail=tail, why=why, model_limited=limited)
 
     a = with_m3_server(out, "replay", model, minutes, replay)
     b = with_m3_server(out, "agents", model, minutes, agents)

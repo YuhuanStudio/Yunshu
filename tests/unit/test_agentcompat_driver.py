@@ -71,3 +71,17 @@ def test_replay_thin_keeps_last_request():
 
     assert replay.thin(list(range(6)), 2) == [0, 5]
     assert replay.thin(list(range(6)), 0) == list(range(6))
+
+
+def test_m3_log_tail_keeps_the_whole_job_log(tmp_path, monkeypatch):
+    class R:
+        stdout = "\n".join(f"l{i}" for i in range(100))
+
+    seen = []
+    monkeypatch.setattr(ac, "run", lambda cmd, **kw: seen.append(cmd) or R())
+    dest = tmp_path / "s.log"
+    tail = ac.m3_log_tail("job-1", dest, lines=3)
+    assert tail == ["l97", "l98", "l99"]
+    assert dest.read_text().endswith("l99") and seen[0][-2:] == ["log", "job-1"]
+    R.stdout = ""
+    assert ac.m3_log_tail("job-1", dest) == ["(the gpuq job log is empty)"]

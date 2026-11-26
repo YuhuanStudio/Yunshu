@@ -167,6 +167,10 @@ match softmax(filtered logits / T), none fall outside the filtered support, and 
   client's own catalog. The window it works with is the real one (`/context`).
 - The non-streaming Responses `web_search` SDK check is model-dependent: a small model sometimes answers without calling
   the tool (same inner request as the streamed one, which searched). The server-side loop is the same code for both.
+- Qwen3.5-9B answers opencode's `oc_edit` / `oc_bash` tasks with a markdown code block instead of a tool call (tools offered,
+  `tool_choice` auto, no tool-call markup in the response, `tool_markup_failed=0` on the server). The M3 stage records those
+  cells as `MODEL-LIMITED` with that evidence (`agent_outcome.py`); the claim is void when the server logged unparsed tool markup.
+- The compat lanes run the served model's `web_search` against a local SearXNG stub (`fake_searxng.stub_env`), never the internet.
 - Codex `/status` needs a completed turn before it prints token usage; the capture only shows the header and `/model`.
 
 ## Server-side tools

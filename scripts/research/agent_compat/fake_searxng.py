@@ -91,6 +91,19 @@ def make_server(port: int = 0) -> ThreadingHTTPServer:
     return srv
 
 
+def stub_env() -> tuple[ThreadingHTTPServer, dict[str, str]]:
+    """Start the stub on a free loopback port in a daemon thread and return it with the server settings that make it
+    the only search backend (so a compat run never reaches the internet) and let web_fetch follow its loopback pages."""
+    srv = make_server(0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}"
+    return srv, {
+        "YUNSHU_WEB_SEARCH_PROVIDER": "searxng",
+        "YUNSHU_SEARXNG_URL": url,
+        "YUNSHU_WEB_FETCH_ALLOW_PRIVATE": "1",
+    }
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=18998)

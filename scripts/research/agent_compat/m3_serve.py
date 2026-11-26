@@ -25,6 +25,9 @@ import time
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fake_searxng  # noqa: E402
+
 
 def wait_stop(
     control: socket.socket,
@@ -98,7 +101,14 @@ def main(argv=None) -> int:
         str(a.port),
         *a.extra,
     ]
-    env = {**os.environ, "HF_HUB_OFFLINE": "1", "NO_PROXY": "127.0.0.1"}
+    # the compat lanes judge Yunshu, not the network: the served model's web_search runs against the local stub
+    stub, stub_settings = fake_searxng.stub_env()
+    env = {
+        **os.environ,
+        "HF_HUB_OFFLINE": "1",
+        "NO_PROXY": "127.0.0.1",
+        **stub_settings,
+    }
     proc = subprocess.Popen(cmd, env=env, start_new_session=True)
     reason, ready_s, model_id = "start-failed", None, None
     try:
@@ -130,6 +140,7 @@ def main(argv=None) -> int:
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(proc.pid, signal.SIGKILL)
         control.close()
+        stub.shutdown()
     row = dict(
         complete=reason == "stop",
         success=reason == "stop",
