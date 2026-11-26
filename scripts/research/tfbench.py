@@ -288,6 +288,8 @@ def spec_request(engine, extra_env, model=None):
 def engaged_spec_mode_line(engine, log):
     """(engaged mode, the log line it was parsed from), read from the initialized runner, not
     the earlier selection/fallback message. (None, None) when the log shows no mode."""
+    if engine in bench_engines.FN_TF_ENGINES:
+        engine = engine[len("fn-") :]  # the Flash-Next recipes of tf-1.3.4 / splash-1.7.1 print the same evidence lines
     if engine == "yunshu":
         found = list(
             re.finditer(
@@ -746,7 +748,7 @@ class Srv:
             # registry engines: evidence from the log (and a status probe) must match the expected mode
             self.probe = self.probe_text()
             self.engaged_spec_mode = bench_engines.detect_mode(
-                self.engine, log, self.probe
+                self.engine, log, self.probe, final=final
             )
             if os.environ.get("TFB_SKIP_ENGAGED") == "1":
                 self.engaged_spec_mode = self.engaged_spec_mode or "unchecked"
@@ -2583,6 +2585,124 @@ def part_conc(s, out, a):
             )
 
 
+class ConcDecodeNotWarm(RuntimeError):
+    """A decode-only concurrency record whose prefill was not warm or whose streams did not overlap: it would measure
+    prefill or a serialised queue, not batched decode, so it is refused (fail closed)."""
+
+
+CONC_DECODE_MIN_CACHED = 0.9  # every request's cached tokens / prompt tokens
+CONC_DECODE_MAX_TTFT_FRAC = 0.25  # slowest first token / wall of the timed pass
+
+
+def conc_decode_verdict(rs, wall, n):
+    """(fields, problems) of one decode-only concurrency pass from its n request results. Pure: the refusal rules
+    live here so a test can feed them numbers."""
+    problems = []
+    for i, r in enumerate(rs):
+        pt, cached = r.get("pt") or 0, r.get("cached") or 0
+        if pt <= 0 or cached < CONC_DECODE_MIN_CACHED * pt:
+            problems.append(
+                f"request {i} was not warm: cached {cached} of {pt} prompt tokens (< {CONC_DECODE_MIN_CACHED:.0%}); "
+                "the cell would include prefill"
+            )
+    ttfts = [r["ttft_s"] for r in rs]
+    totals = [r["total_s"] for r in rs]
+    max_ttft = max(ttfts)
+    if wall <= 0 or max_ttft > CONC_DECODE_MAX_TTFT_FRAC * wall:
+        problems.append(
+            f"slowest first token {max_ttft:.3f}s is {max_ttft / wall:.0%} of the {wall:.3f}s pass "
+            f"(> {CONC_DECODE_MAX_TTFT_FRAC:.0%}): prefill-bound, not decode-only"
+        )
+    overlap = min(totals) - max_ttft
+    if overlap <= 0:
+        problems.append(
+            f"no decode overlap: the fastest request ended ({min(totals):.3f}s) before the slowest first token "
+            f"({max_ttft:.3f}s), so the streams were serialised, not batched"
+        )
+    decs = [r["dec_tps"] for r in rs]
+    fields = {
+        "sum_dec_tps": round(sum(decs), 2),
+        "decode_overlap_s": round(overlap, 4),
+        "max_ttft_s": round(max_ttft, 4),
+        "ttft_frac_of_wall": round(max_ttft / wall, 4) if wall > 0 else None,
+        "cached_frac_min": round(
+            min((r.get("cached") or 0) / max(1, r.get("pt") or 1) for r in rs), 4
+        ),
+    }
+    return fields, problems
+
+
+def part_conc_decode(s, out, a):
+    """Decode-only concurrency (c4 / c8 after a warm prefill), so batching differences show: today's conc cells send
+    n cold distinct prompts and are prefill-bound (every engine lands at 37-45 tok/s). Per level and trial: (1) the n
+    distinct prompts are sent one by one with max_tokens 1 (warm prefill, untimed), (2) one solo reference decode of
+    prompt 0 (cached), (3) all n are sent together and timed. The record is refused unless every request hit the cache,
+    the slowest first token is a small share of the pass and the streams overlapped (conc_decode_verdict).
+    part=conc_decode rows carry sum_dec_tps (sum of per-request decode rates over the overlap), agg_tps (tokens over
+    the pass wall) and gain = sum_dec_tps / solo_dec_tps (flagged gain_in_range when within 0.8..n x 1.15: a value
+    outside is a measurement error to look at, not a result)."""
+    ns = [int(x) for x in (a.conc_ns or "4,8").split(",")]
+    variant = getattr(a, "prompt_variant", 0)
+    for n in (2,) if a.smoke else ns:
+        for trial in range(1 if a.smoke else a.conc_trials):
+            texts = [
+                "Say hello."
+                if a.smoke
+                else concurrent_prompt(
+                    i, trial, a.conc_ctx, variant, run=f"cd{n}v{variant}"
+                )
+                for i in range(n)
+            ]
+            mt = 16 if a.smoke else a.conc_tokens
+            for t in texts:  # warm prefill: one at a time, one token
+                send(s.url, req(s.model, t, 1))
+            solo = send(s.url, req(s.model, texts[0], mt))
+            t0 = time.perf_counter()
+            with cf.ThreadPoolExecutor(n) as ex:
+                rs = list(ex.map(lambda t: send(s.url, req(s.model, t, mt)), texts))
+            wall = time.perf_counter() - t0
+            for r in rs:
+                if not a.smoke:
+                    check_decode_len(r, a.conc_tokens, f"conc_decode n={n} trial={trial}")
+                    check_decode_len(solo, a.conc_tokens, "conc_decode solo reference")
+                r.pop("_text")
+            solo.pop("_text")
+            fields, problems = conc_decode_verdict(rs, wall, n)
+            if problems and not a.smoke:
+                raise ConcDecodeNotWarm(
+                    f"conc_decode n={n} trial={trial}: " + "; ".join(problems)
+                )
+            tot = sum(r["ct"] for r in rs)
+            gain = fields["sum_dec_tps"] / solo["dec_tps"] if solo["dec_tps"] else None
+            emit(
+                out,
+                part="conc_decode",
+                n=n,
+                trial=trial,
+                wall_s=round(wall, 6),
+                total_tokens=tot,
+                agg_tps=round(tot / wall, 1),
+                solo_dec_tps=solo["dec_tps"],
+                gain=round(gain, 3) if gain else None,
+                gain_in_range=bool(gain and 0.8 <= gain <= n * 1.15),
+                warm_prefill="sequential max_tokens=1 per prompt",
+                **fields,
+                **conc_aggregates([r["dec_tps"] for r in rs]),
+                per_req_dec=[r["dec_tps"] for r in rs],
+                ttfts=[r["ttft_s"] for r in rs],
+                cached=[r["cached"] for r in rs],
+                pts=[r["pt"] for r in rs],
+                cts=[r["ct"] for r in rs],
+                shas=[r["sha"] for r in rs],
+                total_s=[r["total_s"] for r in rs],
+                finish=[r["finish"] for r in rs],
+                ctx=a.conc_ctx,
+                max_tokens=mt,
+                temperature=rs[0]["temperature"],
+                harness=HARNESS_ID,
+            )
+
+
 def mixed_short_text(index, trial, short_ctx, variant=0):
     """A short request of a mixed trial. Its run names the mixed cell and the variant, like the conc sweeps:
     without it, the variant-0 and variant-1 mixed cells on one server share the short prompts' heads."""
@@ -2897,6 +3017,16 @@ def cell_name(out_path, rep):
     return stem[: -len(suffix)] if stem.endswith(suffix) else stem
 
 
+def direction_only() -> bool:
+    """A direction run under fullcmp_run --direction-only: the quiet / contention gates RECORD instead of refusing; the cell is never publishable evidence."""
+    return os.environ.get("TFB_DIRECTION_ONLY") == "1"
+
+
+def gates_waived() -> bool:
+    """Wiring checks bypass the host gates; direction runs record them (snapshots are still taken and written)."""
+    return wiring_only() or direction_only()
+
+
 def wiring_only() -> bool:
     """A wiring check (engine starts, engaged-mode line shows) under fullcmp_run --wiring-only: no timing evidence, quiet gates bypassed."""
     return os.environ.get("TFB_WIRING_ONLY") == "1"
@@ -2958,6 +3088,7 @@ def fullcmp_header(
         harness_dirty=False,
         # fullcmp_run --wiring-only: the quiet-machine and contention gates were bypassed; the audit and the results store reject the cell
         wiring_only=wiring_only(),
+        direction_only=direction_only(),
         home=str(s.home),
         job_id=job_id or fp.resolve_job_id(environ),
         job_start_s=job_start_s,
@@ -3056,7 +3187,7 @@ def run_part_or_unsupported(fn, s, out, a):
     try:
         fn(s, out, a)
     except Exception as exc:
-        if a.parallel > 1 and a.part in ("conc", "mixed") and server_exited(s):
+        if a.parallel > 1 and a.part in ("conc", "conc_decode", "mixed") and server_exited(s):
             rc = s.proc.poll()
             unsupported_at_n_row(
                 out,
@@ -3180,6 +3311,7 @@ def _main():
     if a.part not in (
         "decode",
         "conc",
+        "conc_decode",
         "agent",
         "ca",
         "needle",
@@ -3191,7 +3323,7 @@ def _main():
         "mixed",
     ):
         raise ValueError(
-            "supported parts: decode, conc, agent, ca, needle, conc32, arrive, promote, forced, corpus, mixed"
+            "supported parts: decode, conc, conc_decode, agent, ca, needle, conc32, arrive, promote, forced, corpus, mixed"
         )
     if a.dry_run:
         if a.part == "decode" and not a.smoke:
@@ -3200,7 +3332,7 @@ def _main():
                     decode_prompt(
                         kind, ctx, a.long_ask, getattr(a, "prompt_variant", 0)
                     )
-        elif a.part == "conc":
+        elif a.part in ("conc", "conc_decode"):
             concurrent_prompt(0, 0, a.conc_ctx, getattr(a, "prompt_variant", 0))
         elif a.part in ("agent", "ca"):
             for directory in (BODIES, BODIES2):
@@ -3239,7 +3371,7 @@ def _main():
     if fullcmp:
         # Fail closed before anything runs: identifiers, the gpuq job, a quiet GPU, a fresh file.
         job_id = fp.check_required_env(os.environ)
-        if was_contended() and not wiring_only():
+        if was_contended() and not gates_waived():
             raise fp.ProvenanceError("GPU contended before the cell started (fullcmp)")
         if os.path.exists(a.out) and os.path.getsize(a.out) > 0:
             raise fp.ProvenanceError(
@@ -3253,7 +3385,7 @@ def _main():
     if (
         quiet_refused(quiet_pre)
         and not os.environ.get("TFB_STUB_SERVER")
-        and not wiring_only()
+        and not gates_waived()
     ):
         # The host is busy before this cell: refuse BEFORE the server starts and before the raw file is
         # created, so the driver can rerun this cell in the same slot (exit 3 = quiet refusal).
@@ -3275,7 +3407,7 @@ def _main():
             parallel=a.parallel,
         )
     except Exception as exc:
-        if not (fullcmp and a.parallel > 1 and a.part in ("conc", "mixed")):
+        if not (fullcmp and a.parallel > 1 and a.part in ("conc", "conc_decode", "mixed")):
             raise
         # the engine does not come up at N slots / streams (OOM, refusal of the flag): this cell is
         # 'unsupported at N (measured: <error>)'; the job continues with its next cell, never at a lower N
@@ -3385,6 +3517,7 @@ def _main():
                         "decode": part_decode,
                         "arrive": part_arrive,
                         "conc": part_conc,
+                        "conc_decode": part_conc_decode,
                         "agent": part_agent,
                         "needle": part_needle,
                         "conc32": part_conc32,
@@ -3522,7 +3655,7 @@ def _main():
             )
             if fullcmp:
                 # The GPU must have stayed exclusive to this cell until its last request.
-                if was_contended() and not wiring_only():
+                if was_contended() and not gates_waived():
                     raise fp.ProvenanceError("GPU contended during the cell (fullcmp)")
                 end_fields = {
                     "server_log_end": log_end,

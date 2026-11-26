@@ -56,6 +56,12 @@ DEFAULT_WAIT_S = 30.0
 TOP_N = 5
 # Command lines of the harness's own infrastructure (never counted as foreign).
 HARNESS_MARKERS = ("gpuq", "fullcmp", "tfbench")
+# Command-line words that name an interactive agent session (Claude Code, Codex, opencode ...). A holder whose own
+# command or ancestor carries one is ATTRIBUTED to that session in the record; it is never exempted (2026-11-26: node
+# processes of agent sessions held 139-151% CPU and the gate said only "node").
+AGENT_MARKERS = ("claude", "codex", "opencode", "gemini", "cursor", "aider")
+CHAIN_DEPTH = 6
+CMD_CHARS = 160
 PS_FORMAT = "pid=,ppid=,pcpu=,etime=,time=,command="
 GATE_EXIT_BUSY = 3
 
@@ -141,6 +147,39 @@ def harness_pids(procs: dict[int, dict], me: int | None = None) -> set[int]:
     return keep
 
 
+def lineage(procs: dict[int, dict], pid: int, depth: int = CHAIN_DEPTH) -> list[str]:
+    """Display names of the parent chain of `pid` (parent first, up to `depth`, stopping below pid 1)."""
+    chain: list[str] = []
+    seen = {pid}
+    cur = procs.get(pid, {}).get("ppid", 0)
+    while cur > 1 and cur in procs and cur not in seen and len(chain) < depth:
+        seen.add(cur)
+        chain.append(display_name(procs[cur]["command"]))
+        cur = procs[cur]["ppid"]
+    return chain
+
+
+def attribute(procs: dict[int, dict], pid: int) -> dict:
+    """Who a foreign process belongs to: `owner` is "agent-session" when its command or an ancestor command names an
+    agent tool (AGENT_MARKERS), else "other"; `session` names the first marker found; `via` is the parent chain."""
+    row = procs[pid]
+    texts = [row["command"]]
+    cur, seen = row["ppid"], {pid}
+    while cur > 1 and cur in procs and cur not in seen and len(seen) <= CHAIN_DEPTH:
+        seen.add(cur)
+        texts.append(procs[cur]["command"])
+        cur = procs[cur]["ppid"]
+    lowered = [t.lower() for t in texts]
+    for marker in AGENT_MARKERS:
+        if any(marker in t for t in lowered):
+            return {
+                "owner": "agent-session",
+                "session": marker,
+                "via": lineage(procs, pid),
+            }
+    return {"owner": "other", "session": None, "via": lineage(procs, pid)}
+
+
 def display_name(command: str) -> str:
     first = command.split()[0] if command.split() else command
     return os.path.basename(first) or first
@@ -195,6 +234,7 @@ def check(
     first: dict[int, float] = {}
     last: dict[int, float] = {}
     rows: dict[int, dict] = {}
+    owners: dict[int, dict] = {}
     loads: list[float] = []
     t0 = clock()
     at = time.time()
@@ -207,6 +247,7 @@ def check(
             first.setdefault(pid, row["cpu_s"])
             last[pid] = row["cpu_s"]
             rows[pid] = row
+            owners[pid] = attribute(procs, pid)
         loads.append(loadavg_fn())
         if i < steps:
             sleep(interval_s)
@@ -217,10 +258,20 @@ def check(
     total = sum(pct.values())
     ranked = sorted(pct, key=lambda p: (-pct[p], p))
     holders = [
-        {"pid": p, "name": display_name(rows[p]["command"]), "pct": round(pct[p], 2)}
+        {
+            "pid": p,
+            "name": display_name(rows[p]["command"]),
+            "pct": round(pct[p], 2),
+            "cmd": rows[p]["command"][:CMD_CHARS],
+            **owners[p],
+        }
         for p in ranked
         if pct[p] > 0.0
     ]
+    by_owner: dict[str, float] = {}
+    for h in holders:
+        key = h["session"] if h["owner"] == "agent-session" else "other"
+        by_owner[key] = round(by_owner.get(key, 0.0) + h["pct"], 2)
     violators = [
         h
         for h in holders
@@ -241,6 +292,7 @@ def check(
         "max_total_pct": max_total_pct,
         "total_foreign_pct": round(total, 2),
         "holders": holders,
+        "by_owner": by_owner,
         "violators": violators,
         "top": top,
         "load_avg": {
@@ -271,7 +323,15 @@ def describe_holders(record: dict) -> str:
     shown = named + rest
     if not shown:
         return "no foreign holder"
-    return ", ".join(f"{h['name']} (pid {h['pid']}, {h['pct']:.1f}%)" for h in shown)
+    return ", ".join(_holder_text(h) for h in shown)
+
+
+def _holder_text(h: dict) -> str:
+    text = f"{h['name']} (pid {h['pid']}, {h['pct']:.1f}%"
+    if h.get("owner") == "agent-session":
+        via = " < ".join(h.get("via") or [])
+        text += f", agent session {h.get('session')}" + (f" via {via}" if via else "")
+    return text + ")"
 
 
 def gate(
@@ -308,6 +368,31 @@ def gate(
     return final
 
 
+def record_contention(
+    max_single_pct: float = DEFAULT_MAX_SINGLE_PCT,
+    max_total_pct: float = DEFAULT_MAX_TOTAL_PCT,
+    window_s: float = DEFAULT_WINDOW_S,
+    *,
+    log=None,
+    **kw,
+) -> dict:
+    """The direction-run gate (fullcmp_run --direction-only): ONE check, no retries and no waiting, whose verdict is
+    recorded instead of refused. The record keeps every holder with its attribution, `contended` (true when the
+    host would have failed the real gate) and `direction_only`. A measurement failure still raises QuietError:
+    no snapshot, no cell (fail closed)."""
+    rec = check(max_single_pct, max_total_pct, window_s, **kw)
+    rec["attempt"] = 1
+    rec["attempts"] = [rec["total_foreign_pct"]]
+    rec["passed"] = True  # nothing is refused; `contended` carries the verdict
+    rec["contended"] = not rec["ok"]
+    rec["direction_only"] = True
+    if log is not None:
+        Path(log).parent.mkdir(parents=True, exist_ok=True)
+        with open(log, "a") as fh:
+            fh.write(json.dumps(rec) + "\n")
+    return rec
+
+
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
@@ -326,6 +411,12 @@ def main(argv=None) -> int:
     sub.choices["gate"].add_argument("--retries", type=int, default=DEFAULT_RETRIES)
     sub.choices["gate"].add_argument("--wait-s", type=float, default=DEFAULT_WAIT_S)
     sub.choices["gate"].add_argument("--log", type=Path, default=None)
+    sub.choices["gate"].add_argument(
+        "--record-only",
+        action="store_true",
+        help="direction run: one check, record the holders and the contended verdict, exit 0 even on a busy host "
+        "(a failed measurement still exits 1)",
+    )
     a = ap.parse_args(argv)
     if a.cmd == "gate" and os.environ.get("TFB_STUB_SERVER"):
         # A stub run (the e2e tests) runs no engine whose CPU use this host check could judge, and the
@@ -350,6 +441,17 @@ def main(argv=None) -> int:
             rec = check(a.max_single_pct, a.max_total_pct, a.window_s)
             print(json.dumps(rec, indent=2))
             return 0 if rec["ok"] else GATE_EXIT_BUSY
+        if a.record_only:
+            rec = record_contention(
+                a.max_single_pct, a.max_total_pct, a.window_s, log=a.log
+            )
+            print(
+                f"quiet machine (direction run, recorded not refused): "
+                f"{'CONTENDED' if rec['contended'] else 'quiet'}, foreign CPU {rec['total_foreign_pct']:.1f}%; "
+                f"holders: {describe_holders(rec)}",
+                flush=True,
+            )
+            return 0
         rec = gate(
             a.max_single_pct,
             a.max_total_pct,

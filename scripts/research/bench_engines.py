@@ -74,6 +74,15 @@ FN_GGUF = "/Volumes/Micron/yunshu-refsync/gguf-flashnext/UD-IQ4_XS/Qwen3.8-Flash
 FN_GGUF_MTP = (
     "/Volumes/Micron/yunshu-refsync/gguf-flashnext/MTP/mtp-Qwen3.8-Flash-Next-Q8_0.gguf"
 )
+# 2026-11-26: Flash-Next recipes for TensorFold 1.3.4 and Splash 1.7.1 (direction runs, registry only, not audited). Both load the SAME local
+# MLX pack, TensorFold/Qwen3.8-Flash-Next-MLX-2bit-MTP (a 2-bit pack, NOT Jundot's oQ2.5e: different weights), with the family's DFlash2
+# drafter incoai/Qwen3.8-Flash-Next-DFlash2. Splash does not need a GGUF for this: 1.7.1 serves an MLX directory (its suggested-models list
+# names mlx-community/Qwen3.8-Flash-Next-4bit), exactly as its 27B recipe serves the TensorFold MLX pack. No Flash-Next GGUF exists locally,
+# so fn-llamacpp-mtp cannot run (see missing_paths).
+FN_TF_MODEL = "/Volumes/Micron/models/TensorFold/Qwen3.8-Flash-Next-MLX-2bit-MTP"
+FN_TF_REPO = "TensorFold/Qwen3.8-Flash-Next-MLX-2bit-MTP"
+FN_DRAFTER = "/Volumes/Micron/models/incoai/Qwen3.8-Flash-Next-DFlash2"
+FN_TF_ENGINES = frozenset({"fn-tf-1.3.4", "fn-splash-1.7.1"})
 TF_NATIVE_BIN = str(
     ENVS / "tensorfold-1.0.7/tensorfold-1.0.7-macos-arm64/bin/tensorfold-native"
 )
@@ -413,6 +422,30 @@ ENGINES: dict[str, Engine] = {
             40.0,
         ),
         Engine(
+            "fn-tf-1.3.4",
+            "TensorFold 1.3.4 (Flash-Next)",
+            "dflash",
+            "different",
+            FN_TF_MODEL,
+            FN_DRAFTER,
+            "external",
+            "TensorFold/Qwen3.8-Flash-Next-MLX-2bit-MTP (2-bit, NOT oQ2.5e) + the Flash-Next DFlash2 drafter; tf-1.3.4 recipe (native Flash Next engine), direction runs only",
+            1.0,
+            90.0,
+        ),
+        Engine(
+            "fn-splash-1.7.1",
+            "Splash 1.7.1 (Flash-Next)",
+            "dflash",
+            "different",
+            FN_TF_MODEL,
+            FN_DRAFTER,
+            "external",
+            "the same MLX pack as fn-tf-1.3.4 through launcher.py serve --model-dir + the Flash-Next DFlash2 drafter; splash-1.7.1 recipe, direction runs only",
+            1.1,
+            90.0,
+        ),
+        Engine(
             "fn-llamacpp-mtp",
             "llama.cpp b11565 (Flash-Next MTP)",
             "mtp",
@@ -695,6 +728,8 @@ WEIGHTS_CENSUS_KEY = {
     "tf-1.3.4": "qwen3.8-27b-4bit-tensorfold",
     "splash-1.7.1": "qwen3.8-27b-4bit-tensorfold",
     "llama-cpp-b12651": "qwen3.8-27b-gguf-unsloth",
+    "fn-tf-1.3.4": "qwen3.8-flash-next-mlx-2bit-tensorfold",
+    "fn-splash-1.7.1": "qwen3.8-flash-next-mlx-2bit-tensorfold",
 }
 DEFAULT_WEIGHTS_KEY = (
     "qwen3.8-27b-4bit-jundot"  # CHECKPOINT: Yunshu, oMLX, mlx-lm, mlx-vlm, mlx-serve
@@ -717,6 +752,8 @@ def served_model_dir(engine: str, default: str) -> str:
     """Directory of the safetensors the launch serves (for MLX engines); default for the rest."""
     if engine in ("kapitsa-0.2.26", "kapitsa-0.2.31"):
         return KAPITSA_MODEL_DIR
+    if engine in FN_TF_ENGINES:
+        return FN_TF_MODEL
     if engine in ("tf-1.2.1", "tf-1.1.8", "splash-1.5.0", "tf-1.3.4", "splash-1.7.1"):
         return TF_NATIVE_MODEL
     return default
@@ -1081,8 +1118,9 @@ def build_launch(
         elif engine == "mtplx-latest":
             launch.cmd[0] = MTPLX_BIN_LATEST
         return launch
-    if engine in ("splash-1.5.0", "splash-1.7.1"):
-        new = engine == "splash-1.7.1"
+    if engine in ("splash-1.5.0", "splash-1.7.1", "fn-splash-1.7.1"):
+        new = engine in ("splash-1.7.1", "fn-splash-1.7.1")
+        fn = engine == "fn-splash-1.7.1"
         # Splash 1.5.0 HTTP server: its launcher serves the local TensorFold MLX directory
         # (--model-dir, offline) with the local DFlash2 drafter. No HF snapshot links needed.
         return Launch(
@@ -1091,12 +1129,12 @@ def build_launch(
                 SPLASH_LAUNCHER_171 if new else SPLASH_LAUNCHER_150,
                 "serve",
                 "--model",
-                "TensorFold/Qwen3.8-27B-MLX-4bit",
+                FN_TF_REPO if fn else "TensorFold/Qwen3.8-27B-MLX-4bit",
                 "--model-dir",
-                TF_NATIVE_MODEL,
+                FN_TF_MODEL if fn else TF_NATIVE_MODEL,
                 "--offline",
                 "--draft-model",
-                DRAFTER,
+                FN_DRAFTER if fn else DRAFTER,
                 "--host",
                 "127.0.0.1",
                 "--port",
@@ -1208,13 +1246,13 @@ def build_launch(
             [
                 TF_NATIVE_BIN_BY_ENGINE[engine],
                 "serve",
-                TF_NATIVE_MODEL,
+                FN_TF_MODEL if engine in FN_TF_ENGINES else TF_NATIVE_MODEL,
                 "--host",
                 "127.0.0.1",
                 "--port",
                 p,
                 "--drafter",
-                DRAFTER,
+                FN_DRAFTER if engine in FN_TF_ENGINES else DRAFTER,
                 "--no-update-check",
                 "--no-thinking",
                 "--parallel",
@@ -1550,7 +1588,9 @@ PARALLEL_FLAG = {
     "llama-cpp-b12061": "-np",
     "llama-cpp-b12651": "-np",
     "tf-1.3.4": "--parallel",
+    "fn-tf-1.3.4": "--parallel",
     "splash-1.7.1": "--max-concurrent-requests",
+    "fn-splash-1.7.1": "--max-concurrent-requests",
     "omlx-0.8.3": "--max-concurrent-requests",
     "omlx-0.7.3": "--max-concurrent-requests",
     "omlx-0.7.3rc1": "--max-concurrent-requests",
@@ -1578,22 +1618,33 @@ OMLX_BIN_BY_ENGINE = {
 OMLX_A8_OFF_ENGINES = frozenset({"omlx-0.7.4.dev1", "omlx-0.8.3"})
 # model_settings.py SETTINGS_VERSION of the wheel (0.8.3: 3); absent = the 0.7.4.dev1 file version 2
 OMLX_SETTINGS_VERSION = {"omlx-0.8.3": 3}
-TF_DISK_CACHE_ENGINES = frozenset({"tf-1.3.4"})
-TF_NATIVE_FAMILY = ("tf-native", "tf-1.2.1", "tf-1.1.8", "tf-1.3.4")
+TF_DISK_CACHE_ENGINES = frozenset({"tf-1.3.4", "fn-tf-1.3.4"})
+TF_NATIVE_FAMILY = (
+    "tf-native",
+    "tf-1.2.1",
+    "tf-1.1.8",
+    "tf-1.3.4",
+    "fn-tf-1.3.4",
+)
 TF_NATIVE_BIN_BY_ENGINE = {
     "tf-native": TF_NATIVE_BIN,
     "tf-1.2.1": TF_121_BIN,
     "tf-1.1.8": TF_118_BIN,
     "tf-1.3.4": TF_134_BIN,
+    "fn-tf-1.3.4": TF_134_BIN,
 }
 
 
 # ---- engaged-speculative-mode detection (fail closed) -----------------------------------------------
 
 
-def detect_mode(engine: str, log: str, probe_text: str | None = None) -> str | None:
+def detect_mode(
+    engine: str, log: str, probe_text: str | None = None, *, final: bool = True
+) -> str | None:
     """The speculative mode a started server actually runs, from its log (and a status probe), or None
-    when there is no evidence. Callers compare against Engine.expected_mode and refuse to measure."""
+    when there is no evidence. Callers compare against Engine.expected_mode and refuse to measure.
+    `final` is False for the startup check (no request has been served yet): an engine whose proof is a per-request
+    line (llama.cpp b12651) then accepts its own wiring line; the check after the requests is always final."""
     e = ENGINES[engine]
     if e.kind == "yunshu":
         modes = re.findall(r"Batch runner: [^\n]*?draft=(dflash|mtp|off)\b", log)
@@ -1610,14 +1661,17 @@ def detect_mode(engine: str, log: str, probe_text: str | None = None) -> str | N
             else None
         )
     if engine == "llama-cpp-b12651":
-        # --spec-type draft-dflash2: engaged = the /props probe names the type AND a reply drafted tokens (the
-        # per-request 'draft acceptance' line, generated > 0); a loaded drafter alone is not evidence
+        # --spec-type draft-dflash2. The server names the implementation it wired at start ("adding speculative
+        # implementation 'draft-dflash2'", real b12651 log); a reply that drafted tokens (the per-request 'draft
+        # acceptance' line, generated > 0) proves it ran. /props is NOT evidence: its speculative.types reads "none" on
+        # this build while the drafter runs (2026-11-24 wiring smoke). A loaded drafter alone is not engagement, so the
+        # startup check (no request yet) takes the wiring line and every check after the requests needs the drafted reply.
+        wired = re.search(r"adding speculative implementation 'draft-dflash2'", log)
         drafted = re.search(
             r"draft acceptance\s*=\s*[0-9.]+\s*\(\s*\d+ accepted /\s*([1-9]\d*) generated",
             log,
         )
-        configured = re.search(r"draft-dflash2", probe_text or "")
-        return "dflash" if drafted and (configured or probe_text is None) else None
+        return "dflash" if wired and (drafted or not final) else None
     if engine == "llamacpp-dflash":
         # b11565 logs "adding speculative implementation 'draft-dflash'" when the drafter is wired
         wired = re.search(r"adding speculative implementation 'draft-dflash'", log)
@@ -1639,6 +1693,7 @@ def detect_mode(engine: str, log: str, probe_text: str | None = None) -> str | N
         "splash-latest": "splash",
         "splash-1.5.0": "splash",
         "splash-1.7.1": "splash",
+        "fn-splash-1.7.1": "splash",
         "omlx-0.8.3": "omlx",
         "omlx-0.7.3": "omlx",
         "omlx-0.7.3rc1": "omlx",
@@ -1768,6 +1823,8 @@ STATIC_VERSIONS = {
     "tf-1.3.4": ("1.3.4", None),
     "splash-1.5.0": ("1.5.0", None),
     "splash-1.7.1": ("1.7.1", None),
+    "fn-splash-1.7.1": ("1.7.1", None),
+    "fn-tf-1.3.4": ("1.3.4", None),
     "omlx-0.8.3": ("0.8.3", None),
     "llama-cpp-b12651": ("b12651", None),
     "omlx-0.7.3": ("0.7.3", None),
@@ -1852,6 +1909,13 @@ def required_paths(engine: str) -> list[str]:
             TF_NATIVE_MODEL + "/config.json",
             DRAFTER + "/config.json",
             TF_134_BIN,
+        ],
+        "fn-tf-1.3.4": [FN_TF_MODEL + "/config.json", FN_DRAFTER + "/config.json", TF_134_BIN],
+        "fn-splash-1.7.1": [
+            SPLASH_PY_171,
+            SPLASH_LAUNCHER_171,
+            FN_TF_MODEL + "/config.json",
+            FN_DRAFTER + "/config.json",
         ],
         "splash-1.7.1": [
             SPLASH_PY_171,

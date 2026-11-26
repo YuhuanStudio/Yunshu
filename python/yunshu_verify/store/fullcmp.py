@@ -62,6 +62,8 @@ def ingest_file(db, path: Path) -> int | str | None:
     sess = next((r for r in rows if r.get("part") == "session"), None)
     if sess and sess.get("wiring_only"):
         return "wiring_only"  # a wiring check (quiet gates bypassed) is no timing evidence: never stored, so never public
+    if sess and sess.get("direction_only"):
+        return "direction_only"  # a direction run (quiet gate recorded, not enforced) ranks engines: never stored, so never public
     if not sess or not any(
         r.get("part") == "part_done" and r.get("complete") for r in rows
     ):
@@ -101,8 +103,8 @@ def ingest_root(db, raw_root: Path, gpuq_dir: Path | None = None) -> dict[str, i
         if f.name.endswith((".telemetry.jsonl",)) or ".superseded" in f.name:
             continue
         got = ingest_file(db, f)
-        if got == "wiring_only":
-            counts["wiring_only"] = counts.get("wiring_only", 0) + 1
+        if got in ("wiring_only", "direction_only"):
+            counts[got] = counts.get(got, 0) + 1
             continue
         if got is None:
             counts["incomplete"] += 1

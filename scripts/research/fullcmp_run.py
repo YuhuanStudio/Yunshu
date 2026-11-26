@@ -109,6 +109,10 @@ RAW_ROOT = host.FULLCMP_ROOT / "raw"
 # --wiring-only: a wiring check (does the engine start, does its engaged-mode line show) bypasses the quiet-machine gates. Every cell record carries
 # wiring_only=true, the audit refuses such a cell and the results store never ingests it: it is no timing evidence, never a timed cell.
 WIRING_ONLY = False
+# --direction-only: a direction run (one rep, ranking evidence) on a host that does not pass the quiet gate. The gate still RUNS and
+# RECORDS (holders with attribution, contended verdict) in the batch record and every cell header, nothing is refused for
+# contention, and every cell carries direction_only=true: the audit refuses it and the results store never ingests it.
+DIRECTION_ONLY = False
 HOME_ROOT = host.FULLCMP_ROOT / "home"
 MODEL_PATH = host.FLAGSHIP_MODEL
 
@@ -604,6 +608,7 @@ def cell_env(
         f"TFB_OBSERVE={'1' if profile else '0'}",
         f"TFB_HARNESS_COMMIT={HARNESS_COMMIT}",
         *(["TFB_WIRING_ONLY=1"] if WIRING_ONLY else []),
+        *(["TFB_DIRECTION_ONLY=1"] if DIRECTION_ONLY else []),
         f"TFB_HARNESS_TREE={HARNESS_TREE}",
     ]
     if profile:
@@ -798,6 +803,7 @@ def quiet_gate_argv(label: str) -> list[str]:
         HARNESS_PY,
         str(QUIET),
         "gate",
+        *(["--record-only"] if DIRECTION_ONLY else []),
         "--log",
         str(QUIET_DIR / f"{label}.jsonl"),
     ]
@@ -2212,6 +2218,13 @@ def main(argv=None) -> int:
         help="wiring check only (engine starts, engaged-mode line shows): bypass the quiet-machine gates; every cell record carries "
         "wiring_only=true, the audit and the results store reject it. Needs --raw-root (never the production raw root)",
     )
+    ap.add_argument(
+        "--direction-only",
+        action="store_true",
+        help="direction run: the quiet gate runs and RECORDS (attributed holders, contended verdict) instead of refusing; every cell "
+        "record carries direction_only=true, the audit and the results store reject it (it ranks, it never publishes). "
+        "Needs --raw-root (never the production raw root); not with --wiring-only",
+    )
     ap.add_argument("--manifest", required=True, type=Path)
     ap.add_argument("--engines", default="", help="comma list of manifest engine ids")
     ap.add_argument(
@@ -2310,8 +2323,12 @@ def main(argv=None) -> int:
     if a.wiring_only and a.raw_root is None:
         print("refusing: --wiring-only needs its own --raw-root (never the production raw root)", file=sys.stderr)
         return 2
-    global WIRING_ONLY
+    if a.direction_only and (a.raw_root is None or a.wiring_only):
+        print("refusing: --direction-only needs its own --raw-root (never the production raw root) and excludes --wiring-only", file=sys.stderr)
+        return 2
+    global WIRING_ONLY, DIRECTION_ONLY
     WIRING_ONLY = bool(a.wiring_only)
+    DIRECTION_ONLY = bool(a.direction_only)
     configure(a.raw_root, a.work_dir)
     # Every job of this invocation runs from one frozen snapshot of the harness at HEAD, never the
     # live worktree (2026-11-04: a harness edit landed mid-batch and a NameError killed a job).
@@ -2490,8 +2507,17 @@ def main(argv=None) -> int:
     quiet = (
         {"passed": True, "total_foreign_pct": 0.0, "wiring_only": True}
         if WIRING_ONLY
+        else fullcmp_quiet.record_contention(log=QUIET_DIR / f"{a.batch}_batch.jsonl")
+        if DIRECTION_ONLY
         else fullcmp_quiet.gate(log=QUIET_DIR / f"{a.batch}_batch.jsonl")
     )
+    if DIRECTION_ONLY:
+        print(
+            f"DIRECTION ONLY: the quiet gate is recorded, not enforced ({'CONTENDED' if quiet['contended'] else 'quiet'}, foreign CPU "
+            f"{quiet['total_foreign_pct']:.1f}%; holders: {fullcmp_quiet.describe_holders(quiet)}); "
+            "the cells are marked direction_only and are no publishable evidence",
+            flush=True,
+        )
     if WIRING_ONLY:
         print("WIRING ONLY: the quiet-machine gates are bypassed; the cells are marked wiring_only and are no timing evidence", flush=True)
     if not quiet["passed"]:
@@ -2541,6 +2567,14 @@ def main(argv=None) -> int:
             print(str(exc), file=sys.stderr)
             return 2
     failed = still_incomplete
+    if DIRECTION_ONLY:
+        # a direction run ranks engines: no audit (it refuses direction_only cells), no quiet requeue (nothing was refused for
+        # contention) and no rep 3 (one rep by design); a cell that did not finish still fails the run
+        print(
+            f"{a.batch}: direction run, {len(ids)} jobs done; audit, quiet requeue and rep 3 skipped (cells are direction_only)",
+            flush=True,
+        )
+        return 1 if failed else 0
     batches = audited_batches(a.batch)
     manifest_path = AUDIT_DIR / f"{a.batch}_audit_manifest.json"
     AUDIT_DIR.mkdir(parents=True, exist_ok=True)

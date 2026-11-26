@@ -6,6 +6,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from tests.support.harness_path import use_harness
 
 use_harness()
@@ -180,19 +182,67 @@ def test_the_detect_mode_of_each_repinned_engine_matches_its_predecessor():
     }
     for eng, log in logs.items():
         assert be.detect_mode(eng, log) == be.ENGINES[eng].expected_mode, eng
-    ll = "slot 0 | task 1 | draft acceptance = 0.75 (    3 accepted /     4 generated)"
-    assert (
-        be.detect_mode("llama-cpp-b12651", ll, '{"speculative.types":"draft-dflash2"}')
-        == "dflash"
+    ll = (
+        "0.01.753.195 I common_speculative_impl_draft_dflash: adding speculative implementation 'draft-dflash2'\n"
+        "slot 0 | task 1 | draft acceptance = 0.75 (    3 accepted /     4 generated)"
     )
-    assert (
-        be.detect_mode("llama-cpp-b12651", ll, '{"speculative.types":"draft-mtp"}')
-        is None
-    )
-    assert (
-        be.detect_mode("llama-cpp-b12651", "nothing drafted", '{"x":"draft-dflash2"}')
-        is None
-    )
+    assert be.detect_mode("llama-cpp-b12651", ll) == "dflash"
+    # /props reads speculative.types "none" on this build while the drafter runs: it is not evidence either way
+    assert be.detect_mode("llama-cpp-b12651", ll, '{"speculative.types":"none"}') == "dflash"
+    assert be.detect_mode("llama-cpp-b12651", "nothing drafted") is None
+
+
+# 2026-11-26 direction run: all 4 llama.cpp jobs died at server start with "expected spec mode 'dflash', engaged None": the start
+# check wanted a per-request 'draft acceptance' line before any request had been served. Real b12651 start lines (log of job
+# fullcmp1126d-llama-cpp-b12651-A):
+B12651_START = (
+    "0.01.597.520 I common_speculative_init_result: loading draft model '/m/Qwen3.8-27B-DFlash2-Q8_0.gguf'\n"
+    "0.01.753.195 I common_speculative_impl_draft_dflash: adding speculative implementation 'draft-dflash2'\n"
+    "0.01.753.196 I common_speculative_impl_draft_dflash: - n_max=7, n_min=0, p_min=0.00\n"
+    "0.01.770.234 I srv  server_on_li: listening on http://127.0.0.1:18992\n"
+)
+B12651_DRAFTED = (
+    "0.17.294.519 I slot print_timing: id  0 | task 0 | draft acceptance = 0.50000 (    7 accepted /    14 generated), mean len =  4.50\n"
+)
+
+
+def test_b12651_startup_check_accepts_the_wiring_line_and_the_final_check_needs_a_drafted_reply():
+    assert be.detect_mode("llama-cpp-b12651", B12651_START, final=False) == "dflash"
+    be.check_engaged("llama-cpp-b12651", "dflash")
+    # no request served yet: the final check refuses (fail closed), the start check does not
+    assert be.detect_mode("llama-cpp-b12651", B12651_START) is None
+    assert be.detect_mode("llama-cpp-b12651", B12651_START + B12651_DRAFTED) == "dflash"
+    zero = B12651_START + "draft acceptance = 0.0 (0 accepted / 0 generated)\n"
+    assert be.detect_mode("llama-cpp-b12651", zero) is None
+
+
+def test_b12651_a_server_that_wired_another_implementation_is_never_dflash():
+    mtp = B12651_START.replace("draft-dflash2", "draft-mtp")
+    assert be.detect_mode("llama-cpp-b12651", mtp, final=False) is None
+    assert be.detect_mode("llama-cpp-b12651", "listening", final=False) is None
+
+
+def test_the_srv_startup_check_passes_final_false_to_the_detector(tmp_path):
+    import tfbench
+
+    class S:
+        engine = "llama-cpp-b12651"
+        probe = None
+        log = tmp_path / "server.log"
+
+        def evidence_log(self):
+            return B12651_START, 0
+
+        def probe_text(self):
+            return '{"speculative.types":"none"}'
+
+        _is_yunshu = staticmethod(lambda e: False)
+
+    s = S()
+    tfbench.Srv.verify_spec_mode(s)  # startup: no request yet
+    assert s.engaged_spec_mode == "dflash"
+    with pytest.raises(RuntimeError, match="expected spec mode 'dflash', engaged None"):
+        tfbench.Srv.verify_spec_mode(s, final=True)
 
 
 def test_the_new_rows_equal_the_predecessor_rows_but_for_engine_and_version():

@@ -405,3 +405,102 @@ def test_module_has_no_kill_path():
     src = Path(q.__file__).read_text()
     assert "os.kill" not in src and "killpg" not in src and "send_signal" not in src
     assert os.path.basename(q.__file__) == "fullcmp_quiet.py"
+
+
+# ---------------------------------------------------------------------------
+# attribution and the direction-run record (2026-11-26: agent node processes held 139-151% and the gate said "node")
+# ---------------------------------------------------------------------------
+
+
+AGENT_TREE = {
+    # a Claude Code session (pid 700) under a shell (699) with two node children burning CPU
+    699: (1, 0.0, "/bin/zsh -l"),
+    700: (699, 0.0, "/usr/local/bin/claude --resume"),
+    701: (700, 140.0, "node /opt/agent/run.js --worker"),
+    702: (700, 30.0, "node /opt/agent/run.js --other"),
+    800: (1, 45.0, "/usr/bin/some-daemon"),
+}
+
+
+def test_holders_are_attributed_to_their_agent_session(monkeypatch):
+    rec = run_check(steady(AGENT_TREE), monkeypatch=monkeypatch)
+    by_pid = {h["pid"]: h for h in rec["holders"]}
+    assert by_pid[701]["owner"] == "agent-session" and by_pid[701]["session"] == "claude"
+    assert by_pid[701]["via"] == ["claude", "zsh"]
+    assert by_pid[701]["cmd"].startswith("node /opt/agent/run.js")
+    assert by_pid[800]["owner"] == "other" and by_pid[800]["session"] is None
+    assert rec["by_owner"]["claude"] == pytest.approx(170.0, abs=1.0)
+    assert rec["by_owner"]["other"] == pytest.approx(45.0, abs=1.0)
+
+
+def test_attribution_never_exempts_an_agent_process(monkeypatch):
+    rec = run_check(steady(AGENT_TREE), monkeypatch=monkeypatch)
+    assert rec["ok"] is False
+    assert {v["pid"] for v in rec["violators"]} == {701, 702, 800}
+
+
+def test_describe_holders_names_the_agent_session(monkeypatch):
+    rec = run_check(steady(AGENT_TREE), monkeypatch=monkeypatch)
+    text = q.describe_holders(rec)
+    assert "node (pid 701" in text and "agent session claude via claude < zsh" in text
+
+
+def test_record_contention_records_a_busy_host_and_does_not_refuse(
+    monkeypatch, tmp_path
+):
+    host = FakeHost(steady(AGENT_TREE))
+    monkeypatch.setattr(q.os, "getpid", lambda: ME)
+    log = tmp_path / "q.jsonl"
+    rec = q.record_contention(
+        20.0,
+        150.0,
+        10.0,
+        run_ps_fn=host.ps,
+        loadavg_fn=host.load,
+        clock=host.clock,
+        sleep=host.sleep,
+        log=log,
+    )
+    assert rec["passed"] is True and rec["contended"] is True
+    assert rec["direction_only"] is True and rec["ok"] is False
+    assert rec["attempts"] == [rec["total_foreign_pct"]]
+    logged = json.loads(log.read_text().splitlines()[0])
+    assert logged["holders"][0]["pid"] == 701 and logged["contended"] is True
+
+
+def test_record_contention_on_a_quiet_host_is_not_contended(monkeypatch):
+    host = FakeHost(steady({}))
+    monkeypatch.setattr(q.os, "getpid", lambda: ME)
+    rec = q.record_contention(
+        run_ps_fn=host.ps,
+        loadavg_fn=host.load,
+        clock=host.clock,
+        sleep=host.sleep,
+    )
+    assert rec["contended"] is False and rec["direction_only"] is True
+
+
+def test_record_contention_still_fails_when_the_measurement_fails():
+    def broken():
+        raise q.QuietError("ps failed")
+
+    with pytest.raises(q.QuietError):
+        q.record_contention(run_ps_fn=broken)
+
+
+def test_cli_record_only_exits_zero_on_a_busy_host_and_gate_does_not(
+    monkeypatch, capsys
+):
+    busy = {
+        "ok": False,
+        "total_foreign_pct": 300.0,
+        "max_total_pct": 150.0,
+        "max_single_pct": 20.0,
+        "holders": [],
+        "violators": [],
+    }
+    monkeypatch.setattr(q, "check", lambda *a, **k: dict(busy))
+    monkeypatch.setattr(q.time, "sleep", lambda s: None)
+    assert q.main(["gate", "--record-only"]) == 0
+    assert "direction run" in capsys.readouterr().out
+    assert q.main(["gate", "--retries", "0"]) == q.GATE_EXIT_BUSY
