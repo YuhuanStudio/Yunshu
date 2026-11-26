@@ -304,7 +304,7 @@ def test_dry_index_equals_the_full_scan_at_every_step(seed):
             seq[:done], mult, base, allowed, brk, last_n=last_n
         )
         got = idx.penalties(mult, base, allowed, brk, last_n=last_n)
-        assert got == want and list(got) == list(want)
+        assert got == want  # the dict order has no effect: the processor subtracts at unique ids
 
 
 def test_dry_processor_grows_its_index_and_reindexes_a_new_context():

@@ -53,7 +53,22 @@ class DryProcessor:
         return idx
 
     def __call__(self, tokens, logits: mx.array) -> mx.array:
-        pen = self._sync(tokens).penalties(
+        return self._apply(self._sync(tokens), logits)
+
+    def follow_context(self, context: list[int], logits: mx.array) -> mx.array:
+        """A later step: the index grows by the tokens committed since the last call (several when a step was
+        skipped, e.g. thinking-budget forced tokens), so the driver does not rebuild the whole prompt +
+        generated array every token. A context shorter than the index (a different row) re-indexes."""
+        idx = self._index
+        if idx is None or len(idx) > len(context):
+            idx = self._index = sampler_math.DryIndex()
+            idx.extend(context)
+        else:
+            idx.extend(context[len(idx) :])
+        return self._apply(idx, logits)
+
+    def _apply(self, idx: sampler_math.DryIndex, logits: mx.array) -> mx.array:
+        pen = idx.penalties(
             self.multiplier,
             self.base,
             self.allowed_length,

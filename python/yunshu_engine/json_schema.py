@@ -597,6 +597,36 @@ _TEXT_BUFFER_CAP = 65536  # trim once buffer exceeds 64 KB
 _TEXT_BUFFER_MARGIN = 256  # keep this much lookback before the active token
 
 
+class _AppendOverlay:
+    """The decoded text of a constraint plus what a token replay appended, without copying the base: the
+    replay of a candidate token (``_token_accepted``) appends a char at a time and then throws the result away,
+    so ``+=`` must cost the length of the chars, not of the whole buffer. Supports exactly what ``advance`` and
+    the state machine do with the buffer: ``len``, ``+=`` and slices."""
+
+    __slots__ = ("base", "extra", "n")
+
+    def __init__(self, base: str) -> None:
+        self.base = base
+        self.extra: list[str] = []
+        self.n = len(base)
+
+    def __len__(self) -> int:
+        return self.n
+
+    def __iadd__(self, text: str) -> "_AppendOverlay":
+        self.extra.append(text)
+        self.n += len(text)
+        return self
+
+    def __getitem__(self, key: slice) -> str:
+        start, stop, _ = key.indices(self.n)
+        nb = len(self.base)
+        tail = "".join(self.extra)
+        if start >= nb:
+            return tail[start - nb : stop - nb]
+        return self.base[start : min(stop, nb)] + tail[: max(0, stop - nb)]
+
+
 class JsonSchemaConstraint:
     """State machine that tracks JSON structure during generation.
 
@@ -626,7 +656,7 @@ class JsonSchemaConstraint:
             _repair_json_schema(schema) if schema is not None else cast(dict, None)
         )
         self._state = JsonState.START
-        self._text_buffer = ""  # decoded text so far
+        self._text_buffer: Any = ""  # decoded text so far (a str; an _AppendOverlay during a token replay)
         self._schema_stack: list[tuple[JsonState, dict]] = []
         # Stack of (return_state, sub_schema) for nested structures
         # When we enter an object/array, we push where to return when done
@@ -2267,6 +2297,8 @@ class JsonSchemaConstraint:
             self._number_exponent_digit,
             self._is_integer,
         )
+        # replay on an overlay: a char costs its own length, not a copy of the whole buffer
+        self._text_buffer = _AppendOverlay(self._text_buffer)
         try:
             for ch in token_text:
                 ec = self._get_expected_chars()

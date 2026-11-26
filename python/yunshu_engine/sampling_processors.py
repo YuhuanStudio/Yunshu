@@ -136,9 +136,22 @@ class CustomLogitsProcessor:
         if not callable(fn):
             raise ValueError("logits_processors entries must be callable")
         self._fn = fn
+        self._ids: list[int] | None = None
 
     def __call__(self, tokens: Any, logits: mx.array) -> mx.array:
-        return cast(mx.array, self._fn([int(t) for t in tokens.tolist()], logits))
+        self._ids = [int(t) for t in tokens.tolist()]
+        return cast(mx.array, self._fn(list(self._ids), logits))
+
+    def follow_context(self, context: list[int], logits: mx.array) -> mx.array:
+        """A later step: the host list grows by the tokens committed since the last call (several when a step
+        was skipped), with no whole-context device array per token. ``fn`` gets its own copy of the list, so
+        keeping or changing it cannot corrupt the history."""
+        ids = self._ids
+        if ids is None or len(ids) > len(context):
+            ids = self._ids = [int(t) for t in context]
+        else:
+            ids.extend(int(t) for t in context[len(ids) :])
+        return cast(mx.array, self._fn(list(ids), logits))
 
 
 class TokenMaskProcessor:

@@ -703,43 +703,63 @@ def openai_tools(tools: Any) -> list[dict] | None:
     return out or None
 
 
-def _inside_string(text: str, *, pythonic: bool = False) -> bool:
-    """Whether a potential closing marker is inside JSON/Python string data."""
-    quote = ""
-    i = 0
-    while i < len(text):
+def _scan_string(
+    text: str, i: int, quote: str, stop: int, *, pythonic: bool = False
+) -> tuple[int, str]:
+    """Advance the string scan over ``text[i:stop]`` from the state ``(i, quote)`` (``quote`` is the open
+    string's delimiter, empty outside a string). The scan is a left-to-right machine, so resuming from the
+    returned state over a longer ``stop`` equals scanning the longer text from the start."""
+    while i < stop:
         if quote:
             if text[i] == "\\":
                 i += 2
                 continue
-            if text.startswith(quote, i):
+            if text.startswith(quote, i, stop):
                 i += len(quote)
                 quote = ""
                 continue
         elif text[i] == '"' or pythonic and text[i] == "'":
             quote = text[i]
-            if pythonic and text.startswith(quote * 3, i):
+            if pythonic and text.startswith(quote * 3, i, stop):
                 quote *= 3
             i += len(quote)
             continue
         i += 1
-    return bool(quote)
+    return i, quote
 
 
-def _span_end(text: str, fmt: ToolFormat, body_start: int) -> tuple[int, int] | None:
+def _inside_string(text: str, *, pythonic: bool = False) -> bool:
+    """Whether a potential closing marker is inside JSON/Python string data."""
+    return bool(_scan_string(text, 0, "", len(text), pythonic=pythonic)[1])
+
+
+def _span_end(
+    text: str, fmt: ToolFormat, body_start: int, memo: dict | None = None
+) -> tuple[int, int] | None:
     """(body_end, span_end) of a call whose body starts at ``body_start``, or
-    None when its end marker has not arrived yet."""
+    None when its end marker has not arrived yet.
+
+    ``memo`` (the streamer's, valid while ``text`` only grows at the end and ``body_start`` stays) keeps per
+    end marker where the search resumes (an occurrence inside a string stays inside it) and the string-scan
+    state at that point, so a token costs the new text, not a rescan of the whole open call."""
     if fmt.end:
         ends = []
         for marker in (fmt.end, *fmt.alternate_ends):
-            idx = text.find(marker, body_start)
+            key = (fmt.name, marker, body_start)
+            st = memo.get(key) if memo is not None else None
+            if st is None:
+                st = [body_start, body_start, ""]  # search from, scan position, scan quote
+                if memo is not None:
+                    memo[key] = st
+            idx = text.find(marker, st[0])
             while idx >= 0:
                 quoted = False
                 rule = fmt.span
                 if rule.quote:
-                    quoted = _inside_string(
-                        text[body_start:idx], pythonic=rule.quote == "pythonic"
+                    st[1], st[2] = _scan_string(
+                        text, st[1], st[2], idx, pythonic=rule.quote == "pythonic"
                     )
+                    quoted = bool(st[2])
                 if rule.raw_parameter:
                     prefix = text[body_start:idx]
                     quoted = prefix.rfind(rule.raw_parameter[0]) > prefix.rfind(
@@ -748,7 +768,10 @@ def _span_end(text: str, fmt: ToolFormat, body_start: int) -> tuple[int, int] | 
                 if not quoted:
                     ends.append((idx, marker))
                     break
-                idx = text.find(marker, idx + len(marker))
+                st[0] = idx + len(marker)
+                idx = text.find(marker, st[0])
+            if idx < 0:  # no occurrence starts before the last len(marker) - 1 chars: resume there
+                st[0] = max(st[0], len(text) - len(marker) + 1)
         if not ends:
             return None
         idx, marker = min(ends)
@@ -794,7 +817,12 @@ _CALL_LOOK = re.compile(r"\s*(?:<function=|<parameter=|<\w+>|[\[{])")
 
 
 def parse_block(
-    text: str, marker_at: int, group: Sequence[ToolFormat], tools: Any, final: bool
+    text: str,
+    marker_at: int,
+    group: Sequence[ToolFormat],
+    tools: Any,
+    final: bool,
+    memo: dict | None = None,
 ) -> tuple[list[Call], int, bool] | None:
     """Parse the call whose start marker sits at ``marker_at``.
 
@@ -811,7 +839,7 @@ def parse_block(
     unreadable: tuple[str, int] | None = None
     for fmt in group:
         body_start = marker_at + len(fmt.start)
-        span = _span_end(text, fmt, body_start)
+        span = _span_end(text, fmt, body_start, memo)
         if span is None:
             if not final:
                 open_span = True

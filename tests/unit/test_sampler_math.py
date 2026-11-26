@@ -222,3 +222,59 @@ def test_mirostat_steers_the_surprise_to_tau():
         p /= p.sum()
         surprises.append(-math.log2(p[tok]))
     assert abs(float(np.mean(surprises[1000:])) - 4.0) < 1.0
+
+
+# ── DRY index: equal to the full scan, and the per-token cost follows matches not occurrences ─────────────────
+
+
+@pytest.mark.parametrize("seed", range(60))
+def test_dry_index_equals_dry_penalties_on_random_and_repetitive_sequences(seed):
+    rng = np.random.default_rng(seed)
+    if seed % 2:
+        period = [int(x) for x in rng.integers(0, 6, size=int(rng.integers(1, 9)))]
+        seq = (period * 40)[: int(rng.integers(5, 200))]
+        for at in rng.integers(0, len(seq), size=3):  # a few noise tokens break the loop
+            seq[int(at)] = int(rng.integers(0, 6))
+    else:
+        seq = rng.integers(0, int(rng.choice([3, 8, 30])), size=int(rng.integers(2, 150))).tolist()
+    allowed = int(rng.integers(0, 6))
+    base = float(rng.choice([0.5, 1.0, 1.75, 4.0]))
+    mult = float(rng.choice([0.8, 1.0]))
+    brk = rng.choice(8, size=int(rng.integers(0, 3)), replace=False).tolist()
+    last_n = int(rng.choice([-1, 7, 33, 500]))
+    idx = sm.DryIndex()
+    done = 0
+    while done < len(seq):
+        step = 1 if done else int(rng.integers(1, len(seq) + 1))
+        idx.extend(seq[done : done + step])
+        done += step
+        want = sm.dry_penalties(seq[:done], mult, base, allowed, brk, last_n=last_n)
+        assert idx.penalties(mult, base, allowed, brk, last_n=last_n) == want
+
+
+class _CountingList(list):
+    reads = 0
+
+    def __getitem__(self, i):
+        type(self).reads += 1
+        return super().__getitem__(i)
+
+
+def _dry_reads_per_step(n: int) -> int:
+    """Element reads of one ``penalties`` call at context length n: the last token (0) occurs at every other
+    position but no 2-gram ending in it repeats, so there is no match to penalize."""
+    ids = []
+    for k in range(n // 2):
+        ids += [1000 + k, 0]
+    idx = sm.DryIndex()
+    idx.extend(ids)
+    idx.penalties(0.8, 1.75, 2)  # first call builds the index
+    idx.ids = _CountingList(idx.ids)
+    _CountingList.reads = 0
+    assert idx.penalties(0.8, 1.75, 2) == {}
+    return _CountingList.reads
+
+
+def test_dry_step_cost_does_not_grow_with_the_occurrences_of_the_last_token():
+    reads = [_dry_reads_per_step(n) for n in (400, 1600, 6400)]
+    assert reads[2] <= reads[0] + 8, reads

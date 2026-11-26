@@ -66,7 +66,7 @@ from .. import (
 from ..blocks.head import row_logprobs, top_logprobs_device
 from ..blocks.speculative import Proposal, accept, commit_rows
 from ..cache_prefill import reserve_prompt_kv
-from ..constrained_spec import forced_tokens
+from ..constrained_spec import PENALTY_CONTEXT, forced_tokens
 from ..constraint_eos import GrammarDeadEndError
 from ..kernels import preempt
 from ..prompt_ids import ids_array
@@ -1220,6 +1220,11 @@ class RoundDriver:
         for p in row.req.processors:
             if not first and hasattr(p, "process_last_token"):
                 lg = p.process_last_token(row.context[-1], lg)
+            elif not first and hasattr(p, "follow_context"):
+                lg = p.follow_context(row.context, lg)
+            elif _mlx_closure(p):
+                # mlx-lm's closures read at most the last PENALTY_CONTEXT tokens (``windowable``)
+                lg = p(mx.array(row.context[-PENALTY_CONTEXT:]), lg)
             else:
                 lg = p(mx.array(row.context), lg)
         return lg

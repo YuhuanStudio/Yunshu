@@ -327,6 +327,19 @@ def _arena_addresses(arrays: dict) -> dict[tuple[str, str], int]:
     return out
 
 
+def _lru_victims(slot_of: "OrderedDict[int, int]", pin: set[int], count: int) -> list[int]:
+    """The ``count`` least recently used experts that are not pinned, in LRU order (one pass over the arena)."""
+    out: list[int] = []
+    if count <= 0:
+        return out
+    for v in slot_of:
+        if v not in pin:
+            out.append(v)
+            if len(out) == count:
+                return out
+    raise StreamError(f"{count} experts to load but only {len(out)} unpinned slots to evict")
+
+
 class LayerArena:
     """``slots`` expert slots of one layer plus the expert -> slot table and an LRU order."""
 
@@ -452,17 +465,11 @@ class LayerArena:
         self.misses += len(missing)
         # Plan the slots on copies: the mapping changes only after the read and the write have succeeded.
         free = list(self.free)
-        victims: list[int] = []
         targets: list[int] = []
-        for _ in missing:
-            if free:
-                targets.append(free.pop())
-            else:
-                victim = next(
-                    v for v in self.slot_of if v not in pin and v not in victims
-                )
-                victims.append(victim)
-                targets.append(self.slot_of[victim])
+        for _ in range(min(len(free), len(missing))):
+            targets.append(free.pop())
+        victims = _lru_victims(self.slot_of, pin, len(missing) - len(targets))
+        targets += [self.slot_of[v] for v in victims]
         if self.unregistered:
             raise StreamError(
                 f"layer {self.layer}: a chunk's result was not registered with arena.reads() before the next load"

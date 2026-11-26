@@ -90,6 +90,7 @@ class ToolCallStreamer:
 
     def reset(self) -> None:
         self._buf = ""
+        self._span_memo: dict = {}  # where the open call's end-marker scan resumes (see tool_format._span_end)
         self._state = StreamState.WHOLE if self._whole else StreamState.TEXT
         self._counter = 0
         self._accepted = 0
@@ -131,6 +132,7 @@ class ToolCallStreamer:
                     except Exception:  # noqa: BLE001
                         continue
                     self._buf = ""
+                    self._span_memo.clear()
                     for call in calls:
                         self._emit_call(call, out)
                     return out
@@ -143,14 +145,18 @@ class ToolCallStreamer:
                 if text:
                     out.append(StreamOutput(text=text))
                 self._buf = self._buf[len(self._buf) - keep :]
+                self._span_memo.clear()
                 self._state = StreamState.TEXT
                 break
             at, _marker, group = found
             if at:
                 out.append(StreamOutput(text=self._buf[:at]))
                 self._buf = self._buf[at:]
+                self._span_memo.clear()
             self._state = StreamState.TOOL_CALL
-            parsed = parse_block(self._buf, 0, group, self._tools, final=final)
+            parsed = parse_block(
+                self._buf, 0, group, self._tools, final=final, memo=self._span_memo
+            )
             if parsed is None:
                 break  # end marker not here yet
             calls, end, dropped = parsed
@@ -162,6 +168,7 @@ class ToolCallStreamer:
             elif not dropped:
                 out.append(StreamOutput(text=self._buf[:end]))
             self._buf = self._buf[end:]
+            self._span_memo.clear()
             self._state = StreamState.TEXT
         return out
 

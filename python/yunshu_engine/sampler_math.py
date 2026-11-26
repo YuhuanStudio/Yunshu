@@ -99,12 +99,17 @@ def dry_penalties(
 
 class DryIndex:
     """The context of one row with a token -> positions index, grown a token at a time: ``penalties`` equals
-    ``dry_penalties`` on the same context, but only walks the earlier occurrences of the last token (and
-    their match lengths) instead of the whole context."""
+    ``dry_penalties`` on the same context. Only a match of at least ``allowed_length`` tokens is penalized, so
+    for ``allowed_length`` >= 2 the walk starts from an index of the ``allowed_length``-grams (the positions
+    where the last ``allowed_length`` tokens occurred before) and extends only those; the cost of a step is
+    the number of real matches and their length, not the number of occurrences of the last token."""
 
     def __init__(self) -> None:
         self.ids: list[int] = []
         self.pos: dict[int, list[int]] = {}
+        self._gram_n = 0  # gram length of ``_grams`` (0: not built)
+        self._grams: dict[tuple[int, ...], list[int]] = {}
+        self._gram_done = 0  # positions < this are in ``_grams``
 
     def __len__(self) -> int:
         return len(self.ids)
@@ -143,12 +148,26 @@ class DryIndex:
             else n
         )
         longest: dict[int, int] = {}
-        occ = self.pos[last]
+        gram = int(allowed_length)
+        if gram >= 2:
+            if n < gram or any(ids[total - 1 - k] in brk for k in range(1, gram)):
+                return {}  # no match of ``allowed_length`` can end here
+            if gram != self._gram_n:
+                self._gram_n, self._grams, self._gram_done = gram, {}, 0
+            grams = self._grams
+            for j in range(max(self._gram_done, gram - 1), total):
+                grams.setdefault(tuple(ids[j - gram + 1 : j + 1]), []).append(j)
+            self._gram_done = total
+            occ = grams[tuple(ids[total - gram :])]
+            first = gram
+        else:
+            occ = self.pos[last]
+            first = 1
         for k in range(len(occ) - 2, -1, -1):  # earlier occurrences, newest first
             i = occ[k]
-            if i < start:
+            if i - first + 1 < start:
                 break
-            length = 1
+            length = first
             while (
                 length < cap
                 and i - length >= start
