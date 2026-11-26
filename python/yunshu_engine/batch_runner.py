@@ -2160,11 +2160,12 @@ class BatchRunner:
                 if self.driver is not None:
                     try:
                         (job.driver or self.driver).remove(job)
-                    except Exception:
+                    except Exception as exc2:
                         logger.warning(
                             "driver.remove failed while failing the active requests",
                             exc_info=True,
                         )
+                        fallbacks.record("driver_remove_failed", repr(exc2))
             self._driver_jobs.clear()
         if not resubmit:
             return

@@ -114,6 +114,7 @@ ALLOW = {
     "fn_dispatch_census.py": "profiling probe: filler prompt cut to --ctx tokens, no length-labelled result",
     "fn_host_profile.py": "profiling probe: filler prompt cut to --ctx tokens, no length-labelled result",
     "fn_prelude_profile.py": "profiling probe: filler prompt cut to --ctx tokens, no length-labelled result",
+    "host_step_profile.py": "profiling probe: filler prompt cut to --ctx tokens, no length-labelled result",
     # the matched string is the footprint CLI's --swapped flag (a process option), not a length argument
     "swap_probe.py": "the matched string is the footprint CLI's --swapped flag (a process option), not a prompt length",
     # --user-words sizes the filler of each follow-up turn; no length is labelled. The results are the usage fields per turn

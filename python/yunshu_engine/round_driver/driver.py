@@ -982,8 +982,9 @@ class RoundDriver:
             ok = row.apc.republish_restore_point(
                 row.req.ids[:prefix], out, extra_hash=row.salt
             )
-        except Exception:
+        except Exception as exc:
             logger.warning("restore point republish failed", exc_info=True)
+            fallbacks.record("restore_republish_failed", lambda exc=exc: repr(exc))
             return
         logger.info(
             "round driver: restore point of a standing resume %s (%d tokens, no copy)",
@@ -1009,8 +1010,9 @@ class RoundDriver:
                 layers,
                 sum(int(x.nbytes) for x in layers),
             )
-        except Exception:  # an optimisation only: a miss leaves the suffix-only context
+        except Exception as exc:  # an optimisation only: a miss leaves the suffix-only context
             logger.debug("drafter window store failed", exc_info=True)
+            fallbacks.record("drafter_window_store_failed", lambda exc=exc: repr(exc))
 
     def _seed_window(self, row: _Row) -> None:
         if self.dflash is None or not self.dflash.can_draft or row.hit <= 0:
@@ -1056,9 +1058,10 @@ class RoundDriver:
                 )
                 if not stored:  # APC stores only its own plan's points: a decline is as normal as in the step-ending path
                     expert_stream.LAYER_MAJOR["declined"] += 1
-            except Exception:
+            except Exception as exc:
                 expert_stream.LAYER_MAJOR["skipped"] += 1
                 logger.warning("APC checkpoint store failed", exc_info=True)
+                fallbacks.record("apc_store_failed", lambda exc=exc: repr(exc))
             return
         # A lone row captures its checkpoint as lazy detached arrays and the copy is
         # evaluated by flush_checkpoints after its first token is out (the runner's
@@ -1691,8 +1694,9 @@ class RoundDriver:
                 )  # as the step picks it
                 end = self.layer.span_end(row, row.done, budget, atom=self.atom)
                 pf.submit_span(ids, row.done, end)
-        except Exception:  # noqa: BLE001 - a speed feature: the step reads its rows itself
+        except Exception as exc:  # noqa: BLE001 - a speed feature: the step reads its rows itself
             logger.warning("PLE prefetch at admission failed", exc_info=True)
+            fallbacks.record("ple_prefetch_failed", lambda exc=exc: repr(exc))
 
     def _ple_lookahead(self, pf, items: list, budget: int) -> None:
         """Start reading the PLE rows of the spans this prompt prefills next (a wrong guess costs
@@ -1747,8 +1751,9 @@ class RoundDriver:
                     hidden[it.at : it.at + it.count],
                     [c[it.at : it.at + it.count] for c in captures],
                 )
-            except Exception:  # an optimisation only: the next repeat runs the forward
+            except Exception as exc:  # an optimisation only: the next repeat runs the forward
                 logger.debug("round driver replay store failed", exc_info=True)
+                fallbacks.record("replay_store_failed", lambda exc=exc: repr(exc))
                 replay.clear()
 
     def _ckpt_inline(self, row: _Row) -> bool:
@@ -1792,7 +1797,8 @@ class RoundDriver:
                     clone_cache_entry(c, min_capacity_tokens=None, eval_targets=[])
                     is not None
                 )
-            except Exception:
+            except Exception as exc:
+                fallbacks.record("snapshot_probe_failed", lambda exc=exc: repr(exc))
                 ok = False
             if not ok:
                 logger.info(
