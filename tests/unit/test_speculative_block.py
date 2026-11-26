@@ -1,5 +1,7 @@
 """The shared draft -> verify -> accept contract (blocks/speculative.py)."""
 
+import pytest
+
 from yunshu_engine.blocks.speculative import Drafter, Proposal, accepted_length
 from yunshu_engine.round_driver.ngram import NgramDrafter
 
@@ -103,3 +105,23 @@ def test_flash_next_batch_is_a_window_transaction():
     from yunshu_engine.blocks.speculative import WindowTransaction
 
     assert isinstance(object.__new__(FlashNextBatch), WindowTransaction)
+
+
+def test_window_spans_lay_the_rows_back_to_back():
+    from yunshu_engine.blocks.speculative import window_spans
+
+    assert window_spans([2, 1, 3]) == [(0, 2), (2, 3), (3, 6)]
+    assert window_spans([]) == []
+
+
+def test_check_rows_names_the_caller_and_the_defect():
+    from yunshu_engine.blocks.speculative import check_rows
+
+    shared = object()
+    with pytest.raises(ValueError, match="demo needs matching nonempty tokens and caches"):
+        check_rows([], [], "demo")
+    with pytest.raises(ValueError, match="demo needs matching nonempty tokens and caches"):
+        check_rows([1, 2], [shared], "demo")
+    with pytest.raises(ValueError, match="demo needs independent caches"):
+        check_rows([1, 2], [shared, shared], "demo")
+    check_rows([1, 2], [object(), object()], "demo")

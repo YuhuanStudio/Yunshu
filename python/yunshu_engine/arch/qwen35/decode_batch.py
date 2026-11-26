@@ -13,7 +13,8 @@ from typing import Any, cast
 import mlx.core as mx
 
 from yunshu_engine.arch.qwen35 import tree_verify as tv
-from yunshu_engine.blocks.mlp import layer_mlps
+from yunshu_engine.arch.qwen35 import window_layers as wl
+from yunshu_engine.blocks.speculative import window_spans
 from yunshu_engine.round_driver.batch import MAX_WINDOW, KVPlan, Pack, Slots, attend
 from yunshu_engine.round_driver.decode_set import DecodeSet
 
@@ -180,49 +181,34 @@ class DecodeBatch(DecodeSet):
         # one-token round here is therefore the same bits as a DFlash-batch plain-verify round, so spec
         # on == spec off holds whichever batch a row is in.
         verifier = self.verifier
-        mlps = layer_mlps(self.lm)
         x = model.embed_tokens(tokens)[None]  # [1, N, D]
         recs: list[dict] = [
             {} for _ in lens
         ]  # per row: layer -> GDN record the commit replays
-        for i, layer in enumerate(model.layers):
-            xn = layer.input_layernorm(x)
+
+        def mix(i, layer, xn):
             if self.linear[i]:
-                r = self._gdn(verifier, layer.linear_attn, xn, i, lens, recs)
-            else:
-                r = attend(layer.self_attn, xn[0], self.slots, i, plan, pack, verifier)[
-                    None
-                ]
-            h = x + r
-            x = h + mlps.at(i, layer).verified(
-                verifier, layer.post_attention_layernorm(h)
-            )
+                return self._gdn(verifier, layer.linear_attn, xn, i, lens, recs)
+            return attend(layer.self_attn, xn[0], self.slots, i, plan, pack, verifier)[
+                None
+            ]
+
+        x = wl.decoder_loop(self.lm, x, verifier, mix)
         self._last = {"recs": recs, "lens": lens, "T": T}
         return cast(mx.array, model.norm(x)[0])
 
     def _gdn(self, verifier, g, xn, i, lens, recs) -> mx.array:
         """One GDN layer over the rows' windows, row by row through ``tree_verify._gdn_layer`` (a chain
         window); the state advance is the commit's replay, as in the DFlash batch."""
-        projected = verifier._linears(
-            (g.in_proj_qkv, g.in_proj_z, g.in_proj_b, g.in_proj_a), xn
-        )
-        mixed, at = [], 0
-        for b, w in enumerate(lens):
-            out, rec = tv._gdn_layer(
-                verifier,
-                g,
-                xn[:, at : at + w],
-                (self.conv[i][b], self.state[i][b]),
-                _chain_shape(w),
-                projected=tuple(p[:, at : at + w] for p in projected),
-                project_output=False,
-            )
+        rows = [
+            ((self.conv[i][b], self.state[i][b]), _chain_shape(w), s, e)
+            for b, (w, (s, e)) in enumerate(zip(lens, window_spans(lens), strict=True))
+        ]
+
+        def record(b, rec):
             recs[b][i] = rec
-            mixed.append(out)
-            at += w
-        return cast(
-            mx.array, verifier._linear(g.out_proj, mx.concatenate(mixed, axis=1))
-        )
+
+        return wl.gdn_rows(verifier, g, xn, rows, record)
 
     def drop_open(self) -> None:
         """The forward's GDN state advance is the commit's replay: nothing was touched, drop the record

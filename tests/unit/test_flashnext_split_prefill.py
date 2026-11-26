@@ -73,9 +73,7 @@ def test_nax_engages_split_prefill_with_or_without_lane_projections(
     ]
 
 
-@pytest.mark.parametrize(
-    "mode,chunked", [("step", False), ("chunked", True)]
-)
+@pytest.mark.parametrize("mode,chunked", [("step", False), ("chunked", True)])
 def test_prefill_gdn_setting_picks_the_flash_next_recurrence(
     monkeypatch, mode, chunked
 ) -> None:
@@ -110,9 +108,9 @@ def test_span_scope_is_a_noop_until_split_is_engaged() -> None:
 
 
 def test_span_scope_picks_the_tail_or_the_prefill_scope_by_rows() -> None:
-    with flashnext._span_scope(flashnext.TAIL_ROWS, True):
+    with flashnext._span_scope(gdn_prefill.TAIL_ROWS, True):
         assert gdn_prefill.in_tail() and not gdn_prefill.in_prefill()
-    with flashnext._span_scope(flashnext.TAIL_ROWS + 1, True):
+    with flashnext._span_scope(gdn_prefill.TAIL_ROWS + 1, True):
         assert gdn_prefill.in_prefill() and not gdn_prefill.in_tail()
     assert not gdn_prefill.in_prefill_math()
 
@@ -259,3 +257,11 @@ def test_a_family_without_the_hook_gets_no_split_chain(monkeypatch) -> None:
     )
     assert "split_prefill" not in (kernels or {})
     assert not any(c in ("hooks", "nax_raw") for c in calls)
+
+
+def test_shared_span_scope_enters_its_scope_even_without_split() -> None:
+    """The packed Qwen3.5 layer asks gdn_prefill.span_scope directly: split off still marks tail / prefill math."""
+    with gdn_prefill.span_scope(gdn_prefill.TAIL_ROWS, False):
+        assert gdn_prefill.in_tail()
+    with gdn_prefill.span_scope(gdn_prefill.TAIL_ROWS + 1, False):
+        assert gdn_prefill.in_prefill()

@@ -89,6 +89,16 @@ def tail_scope(split: bool):
         _TAIL.reset(token)
 
 
+# A prompt span of at most this many rows is the prompt tail (the 27B lane's rule): the decode / verify arithmetic.
+TAIL_ROWS = 48
+
+
+def span_scope(rows: int, split: bool):
+    """The scope of a prompt span of ``rows`` rows on a packed GDN layer: the tail scope for a short tail, the prefill
+    scope otherwise (``split``: the segment's split-invariant bit). The one place the tail threshold is decided."""
+    return tail_scope(split) if rows <= TAIL_ROWS else prefill_scope(split)
+
+
 def in_tail() -> bool:
     return _TAIL.get()
 

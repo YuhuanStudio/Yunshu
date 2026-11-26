@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import mlx.core as mx
 
-from yunshu_engine.blocks.speculative import DRIVER_MAX_ROWS
+from yunshu_engine.blocks.speculative import DRIVER_MAX_ROWS, check_rows, window_spans
 
 
 def native_chain_forward(lm, tokens, caches, *, native):
@@ -20,10 +20,7 @@ def native_chain_forward(lm, tokens, caches, *, native):
     """
     from mlx_vlm.speculative.cache_state import start_speculative_cache
 
-    if not tokens or len(tokens) != len(caches):
-        raise ValueError("native chain requires matching nonempty tokens and caches")
-    if len({id(c) for c in caches}) != len(caches):
-        raise ValueError("native chain requires independent caches")
+    check_rows(tokens, caches, "native chain")
     if any(
         t.ndim != 2 or t.shape[0] != 1 or not 1 <= t.shape[1] <= DRIVER_MAX_ROWS
         for t in tokens
@@ -55,10 +52,7 @@ def native_chain_forward(lm, tokens, caches, *, native):
         def _linears(self, linears, x):
             return [self._linear(linear, x) for linear in linears]
 
-    spans, at = [], 0
-    for t in tokens:
-        spans.append((at, at + t.shape[1]))
-        at += t.shape[1]
+    spans = window_spans([t.shape[1] for t in tokens])
     model = lm.model
     hidden = mx.tile(
         model.embed_tokens(mx.concatenate(tokens, axis=1)), (1, 1, model.args.hc_count)

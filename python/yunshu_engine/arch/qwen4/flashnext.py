@@ -30,8 +30,9 @@ import mlx.core as mx
 
 from yunshu_engine.arch.qwen4.family import is_qwen4_module_name, qwen4_first_module
 from yunshu_engine.blocks import span
-from yunshu_engine.blocks.mlp import block_for
-from yunshu_engine.blocks.speculative import DRIVER_MAX_ROWS
+from yunshu_engine.blocks.draft_chain import draft_chain
+from yunshu_engine.blocks.mlp import layer_mlps
+from yunshu_engine.blocks.speculative import DRIVER_MAX_ROWS, check_rows, window_spans
 from yunshu_engine.round_driver import contracts
 from yunshu_engine.round_driver.decode_set import DecodeSet
 
@@ -110,23 +111,13 @@ def prefill(
         return _prefill(language_model, seg, capture_ids, captured)
 
 
-# a span of at most this many rows is the prompt tail (the 27B lane's rule): the decode / verify arithmetic
-TAIL_ROWS = 48
-
-
 def _span_scope(rows: int, split: bool):
     """The split-invariant prefill scope of a span of ``rows`` rows (a no-op until split mode is engaged)."""
     import contextlib
 
     from yunshu_engine.kernels import gdn_prefill
 
-    if not split:
-        return contextlib.nullcontext()
-    return (
-        gdn_prefill.tail_scope(True)
-        if rows <= TAIL_ROWS
-        else gdn_prefill.prefill_scope(True)
-    )
+    return gdn_prefill.span_scope(rows, True) if split else contextlib.nullcontext()
 
 
 def _prefill(language_model: Any, seg: Any, capture_ids, captured) -> mx.array:
@@ -288,29 +279,6 @@ def _fused_ready(lm: Any, dtype: Any) -> bool:
     )
 
 
-_MLP_BLOCKS: dict[int, tuple[Any, list]] = {}
-
-
-def _mlp_blocks(lm: Any) -> list:
-    """Each layer's MLP block, resolved once per language model (the table keeps the model alive, so its id
-    is not reused while the entry exists)."""
-    hit = _MLP_BLOCKS.get(id(lm))
-    if hit is None or hit[0] is not lm:
-        hit = (lm, [block_for(layer.mlp) for layer in lm.model.layers])
-        _MLP_BLOCKS[id(lm)] = hit
-    return hit[1]
-
-
-def forget_mlp_blocks(model: Any) -> None:
-    """Drop the MLP-block table entry of a model when its engine stops: the table holds the language model strongly (that keeps its
-    id from being reused), so without this a stopped engine's weights stay resident for the life of the process (49 GiB on Flash-Next)."""
-    lm = getattr(model, "language_model", model)
-    for key in [
-        k for k, (held, _) in _MLP_BLOCKS.items() if held is lm or held is model
-    ]:
-        _MLP_BLOCKS.pop(key, None)
-
-
 def _prepare(lm: Any, tokens: list, caches: list, media: list | None = None):
     """Per row: the position ids and a speculative cache transaction (``_speculative_verify``'s prologue).
 
@@ -420,11 +388,8 @@ def fused_chain_forward(
     model = lm.model
     streams = model.args.hc_count
     widths = [int(t.shape[1]) for t in tokens]
-    spans, at = [], 0
-    for w in widths:
-        spans.append((at, at + w))
-        at += w
-    total = at
+    spans = window_spans(widths)
+    total = spans[-1][1]
     positions, transactions = _prepare(lm, tokens, caches, media)
     try:
         ids = mx.concatenate(tokens, axis=1)
@@ -466,8 +431,8 @@ def fused_chain_forward(
         capture = set(capture_ids)
         packed_gdn = getattr(fwd, "_gated_delta_rows", None) if len(spans) > 1 else None
         features: list = []
-        blocks = _mlp_blocks(lm)
-        for index, layer in enumerate(model.layers):
+        blocks = layer_mlps(lm).current(model.layers)
+        for index, (layer, block) in enumerate(zip(model.layers, blocks, strict=True)):
             hn, ssp = norm(h, pending)
             if "ple" in layer:
                 stream = hn.reshape(1, total, width)
@@ -522,7 +487,6 @@ def fused_chain_forward(
                 branch = parts[0] if len(parts) == 1 else mx.concatenate(parts, axis=1)
             hn2, ssp2 = norm(hn, ("plain", (branch.reshape(total, dims),), inject))
             mixed, inject2 = project(hn2, ssp2, layer.mlp_hyper_connection)
-            block = blocks[index]
             fused = block.fused(mixed)
             if fused is None:
                 branch2 = block.verified(fwd, mixed.reshape(1, total, dims))
@@ -551,14 +515,6 @@ def fused_chain_forward(
         for transaction in transactions:
             transaction.abort()
         raise
-
-
-def _check_chain_rows(tokens: list, caches: list) -> None:
-    """The rows of one chain verify: one window per cache, no cache shared between rows."""
-    if not tokens or len(tokens) != len(caches):
-        raise ValueError("chain forward needs matching nonempty tokens and caches")
-    if len({id(c) for c in caches}) != len(caches):
-        raise ValueError("chain forward needs independent caches")
 
 
 def _abort_all(transactions: list) -> None:
@@ -611,7 +567,7 @@ def chain_forward(
     projections (``native_chain.native_chain_forward``). A row's bits are the same whichever rows share the call."""
     from yunshu_engine.arch.qwen4.native_chain import native_chain_forward
 
-    _check_chain_rows(tokens, caches)
+    check_rows(tokens, caches, "chain forward")
     if capture_ids:
         if _fused_ready(lm, _compute_dtype(lm)):
             if sum(int(t.shape[1]) for t in tokens) > PACK_ROWS:
@@ -697,10 +653,7 @@ class FlashNextBatch(DecodeSet):
         lens = [int(n) for n in lens]
         if len(lens) != len(self.rows) or max(lens) > PACK_ROWS:
             raise ValueError("Flash-Next decode window is at most PACK_ROWS positions")
-        starts, at = [], 0
-        for n in lens:
-            starts.append(at)
-            at += n
+        starts = [s for s, _ in window_spans(lens)]
         results: list = [None] * len(lens)
         try:
             for pack in self.packs(lens):
@@ -1015,51 +968,40 @@ class FlashNextHead:
         """``heads`` [B, hc * D]: each row's head HC state at its last absorbed position (``first`` [B]
         int32: the greedy token already read out of it). Returns each row's greedy drafts as lazy int32
         arrays; chain entries are written past ``hn`` and cut by the next absorb."""
-        empty = mx.zeros((0,), dtype=mx.int32)
-        live = [b for b, d in enumerate(depths) if d > 0]
-        if not live:
-            return [empty for _ in rows]
-        sel = mx.array(live, dtype=mx.int32)
-        hid = heads[sel]
-        tok = self.readout(hid) if first is None else first[sel]
-        steps = [tok]
-        for j in range(1, max(depths[b] for b in live)):
+
+        def step(j, lrows, hid, tok):
             if self._fused_ok():
-                caches = [self.caches[id(rows[b])] for b in live]
-                for cache, b in zip(caches, live, strict=True):
-                    self._sync(cache, rows[b].hn + j - 1)
+                caches = [self.caches[id(r)] for r in lrows]
+                for cache, r in zip(caches, lrows, strict=True):
+                    self._sync(cache, r.hn + j - 1)
                 mixed, state = self._fused_steps(
                     caches,
                     tok[:, None],
                     hid[:, None],
-                    [rows[b].req.rope_delta for b in live],
+                    [r.req.rope_delta for r in lrows],
                 )
-                hid = state[:, 0]
-                tok = mx.argmax(self._mix_logits(mixed[:, 0]), axis=-1).astype(mx.int32)
-                steps.append(tok)
-                continue
+                return state[:, 0], mx.argmax(
+                    self._mix_logits(mixed[:, 0]), axis=-1
+                ).astype(mx.int32)
             states, toks = [], []
-            for i, b in enumerate(live):
-                cache = self.caches[id(rows[b])]
-                self._sync(cache, rows[b].hn + j - 1)
+            for i, r in enumerate(lrows):
+                cache = self.caches[id(r)]
+                self._sync(cache, r.hn + j - 1)
                 mixed, state = self._step(
                     cache,
                     tok[i : i + 1][None],
                     hid[i : i + 1][None],
-                    rows[b].req.rope_delta,
+                    r.req.rope_delta,
                 )
                 states.append(state[0, 0])
                 toks.append(
                     mx.argmax(self._mix_logits(mixed[0]), axis=-1).astype(mx.int32)
                 )
-            hid = mx.stack(states)
-            tok = mx.concatenate(toks)
-            steps.append(tok)
-        table = mx.stack(steps, axis=1)
-        out = [empty for _ in rows]
-        for i, b in enumerate(live):
-            out[b] = table[i, : depths[b]]
-        return out
+            return mx.stack(states), mx.concatenate(toks)
+
+        return draft_chain(
+            rows, heads, depths, first, lambda hid, _rows: self.readout(hid), step
+        )
 
 
 __all__ = [

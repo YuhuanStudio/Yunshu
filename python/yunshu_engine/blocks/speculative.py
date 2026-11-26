@@ -132,6 +132,23 @@ def accept(pending: int, proposal: Proposal, target: Sequence[int]) -> Accepted:
     return Accepted(tuple(path), tuple(tokens))
 
 
+def window_spans(widths: Sequence[int]) -> list[tuple[int, int]]:
+    """``(start, end)`` of every row's window inside the rows' windows laid back to back."""
+    spans, at = [], 0
+    for w in widths:
+        spans.append((at, at + int(w)))
+        at += int(w)
+    return spans
+
+
+def check_rows(tokens: Sequence[Any], caches: Sequence[Any], who: str) -> None:
+    """The rows of one packed verify: one window per cache, no cache shared between rows."""
+    if not tokens or len(tokens) != len(caches):
+        raise ValueError(f"{who} needs matching nonempty tokens and caches")
+    if len({id(c) for c in caches}) != len(caches):
+        raise ValueError(f"{who} needs independent caches")
+
+
 def commit_rows(batch: Any, used: Sequence[int]) -> None:
     """Close one round: every row of ``batch`` keeps its first ``used[b]`` window positions (``commit_window``
     per row), then the batch ends the window (``end_window``)."""

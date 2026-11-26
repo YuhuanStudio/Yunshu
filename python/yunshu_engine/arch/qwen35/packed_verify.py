@@ -14,9 +14,9 @@ from typing import Any
 import mlx.core as mx
 
 from yunshu_engine.arch.qwen35 import tree_verify as tv
+from yunshu_engine.arch.qwen35 import window_layers as wl
 from yunshu_engine.blocks import attn_chain
-from yunshu_engine.blocks.mlp import layer_mlps
-from yunshu_engine.blocks.speculative import DRIVER_MAX_ROWS
+from yunshu_engine.blocks.speculative import DRIVER_MAX_ROWS, check_rows, window_spans
 
 
 @dataclass
@@ -37,8 +37,7 @@ def forward(lm, windows: list[Window], capture_ids=(), *, verifier):
     """
     if not windows:
         return []
-    if len({id(w.cache) for w in windows}) != len(windows):
-        raise ValueError("packed verify requires independent caches")
+    check_rows([w.tokens for w in windows], [w.cache for w in windows], "packed verify")
     total = sum(w.shape.width for w in windows)
     if total > DRIVER_MAX_ROWS and len(windows) > 1:
         raise ValueError("packed verify exceeds the shared node budget")
@@ -61,14 +60,12 @@ def forward(lm, windows: list[Window], capture_ids=(), *, verifier):
         raise ValueError("packed verify requires row-invariant lane projections")
     model = lm.model
     h = model.embed_tokens(mx.concatenate([w.tokens for w in windows], axis=1))
-    offsets, at = [], 0
+    offsets = window_spans([w.shape.width for w in windows])
     results, contexts, positions = [], [], []
-    for w in windows:
+    for w, (s, e) in zip(windows, offsets, strict=True):
         n0 = tv.ragged_kv._lane_length(w.cache[model.fa_idx])
         if n0 is None:
             raise ValueError("packed verify needs single-row lane caches")
-        offsets.append((at, at + w.shape.width))
-        at += w.shape.width
         base = n0 + w.rope_delta
         positions.append(
             mx.broadcast_to(
@@ -76,64 +73,55 @@ def forward(lm, windows: list[Window], capture_ids=(), *, verifier):
             )
         )
         contexts.append(tv.RoundContext(w.shape, n0))
-        results.append(tv.TreeResult(w.shape, n0, h[:, offsets[-1][0] : at]))
+        results.append(tv.TreeResult(w.shape, n0, h[:, s:e]))
     capture = set(capture_ids)
-    mlps = layer_mlps(lm)
-    try:
-        for i, layer in enumerate(model.layers):
-            normed = layer.input_layernorm(h)
-            if layer.is_linear:
-                g = layer.linear_attn
-                projected = verifier._linears(
-                    (g.in_proj_qkv, g.in_proj_z, g.in_proj_b, g.in_proj_a), normed
-                )
-                mixed = []
-                for w, res, (s, e) in zip(windows, results, offsets, strict=True):
-                    out, rec = tv._gdn_layer(
-                        verifier,
-                        g,
-                        normed[:, s:e],
-                        w.cache[i],
-                        w.shape,
-                        projected=tuple(p[:, s:e] for p in projected),
-                        project_output=False,
-                    )
-                    res.records[i] = rec
-                    mixed.append(out)
-                r = verifier._linear(g.out_proj, mx.concatenate(mixed, axis=1))
-            else:
-                a = layer.self_attn
-                q, k, v = verifier._linears((a.q_proj, a.k_proj, a.v_proj), normed)
-                mixed = []
-                for b, (w, res, (s, e)) in enumerate(
-                    zip(windows, results, offsets, strict=True)
-                ):
-                    queries, _, _, gate, _ = attn_chain.prepare_qkv(
-                        a,
-                        q[:, s:e],
-                        k[:, s:e],
-                        v[:, s:e],
-                        w.cache[i],
-                        positions[b],
-                    )
-                    # Record immediately: a later mixer/submission failure must
-                    # undo this append even before its output projection exists.
-                    res.records[i] = ("kv",)
-                    out = tv.tree_attention(
-                        queries, w.cache[i], a.scale, w.shape, res.n0, contexts[b]
-                    )
-                    mixed.append(attn_chain.gated_output(out, gate))
-                r = verifier._linear(a.o_proj, mx.concatenate(mixed, axis=1))
-            # The lane's fused add/RMS has the same arithmetic as these ops.
-            h = h + r
-            h = h + mlps.at(i, layer).verified(
-                verifier, layer.post_attention_layernorm(h)
+    n_layers = len(model.layers)
+
+    def mix(i, layer, normed):
+        if layer.is_linear:
+
+            def record(b, rec):
+                results[b].records[i] = rec
+
+            return wl.gdn_rows(
+                verifier,
+                layer.linear_attn,
+                normed,
+                [
+                    (w.cache[i], w.shape, s, e)
+                    for w, (s, e) in zip(windows, offsets, strict=True)
+                ],
+                record,
             )
-            if i in capture:
-                for res, (s, e) in zip(results, offsets, strict=True):
-                    res.captured.append(h[:, s:e])
-            if (i == 0 or (i + 1) % 4 == 0) and i + 1 < len(model.layers):
-                mx.async_eval(h)
+        a = layer.self_attn
+        q, k, v = verifier._linears((a.q_proj, a.k_proj, a.v_proj), normed)
+        mixed = []
+        for b, (w, res, (s, e)) in enumerate(
+            zip(windows, results, offsets, strict=True)
+        ):
+            queries, _, _, gate, _ = attn_chain.prepare_qkv(
+                a, q[:, s:e], k[:, s:e], v[:, s:e], w.cache[i], positions[b]
+            )
+            # Record immediately: a later mixer/submission failure must
+            # undo this append even before its output projection exists.
+            res.records[i] = ("kv",)
+            out = tv.tree_attention(
+                queries, w.cache[i], a.scale, w.shape, res.n0, contexts[b]
+            )
+            mixed.append(attn_chain.gated_output(out, gate))
+        return verifier._linear(a.o_proj, mx.concatenate(mixed, axis=1))
+
+    submits = tv.submit_points(n_layers)
+
+    def after(i, h):
+        if i in capture:
+            for res, (s, e) in zip(results, offsets, strict=True):
+                res.captured.append(h[:, s:e])
+        if i in submits:
+            mx.async_eval(h)
+
+    try:
+        h = wl.decoder_loop(lm, h, verifier, mix, after)
         h = model.norm(h)
         for res, (s, e) in zip(results, offsets, strict=True):
             res.hidden = h[:, s:e]

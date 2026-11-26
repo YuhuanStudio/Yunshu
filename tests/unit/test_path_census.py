@@ -420,6 +420,7 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/arch/qwen4/kernels/tf_flash_next/threads.py": "other",
     "yunshu_engine/arch/qwen4/kernels/tf_hc_forward.py": "other",
     "yunshu_engine/blocks/attn_chain.py": "1 attention",
+    "yunshu_engine/blocks/draft_chain.py": "7 speculative",  # the one greedy draft chain of the per-row MTP heads (MODM-A s3)
     "yunshu_engine/blocks/attn_mla.py": "1 attention",  # MLAAttention (MODM M-6, not yet wired)
     "yunshu_engine/blocks/attn_plain.py": "1 attention",  # PlainGQA over slot_attention (MODM M-6, not yet wired)
     "yunshu_engine/blocks/attn_qk_norm.py": "1 attention",  # QKNormGQA (MODM M-6, not yet wired)

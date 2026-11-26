@@ -1,0 +1,65 @@
+"""The layer loop and the GDN mixer shared by the packed Qwen3.5 verify (``packed_verify.forward``) and the packed decode
+step (``DecodeBatch.forward``): both run every row's window through the decoder with one projection / feed-forward call per
+layer over the concatenated windows and a per-row mixer (the row's own GDN state or KV). They differ only in where a row's
+KV and GDN state live and in what happens after a layer, so those are the two arguments; the arithmetic and the dispatch
+order are one implementation (``tree_forward`` keeps its own loop: its fused residual add + RMSNorm is a different dispatch).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from typing import Any
+
+import mlx.core as mx
+
+from yunshu_engine.arch.qwen35 import tree_verify as tv
+from yunshu_engine.blocks.mlp import layer_mlps
+
+
+def decoder_loop(
+    lm: Any,
+    h: mx.array,
+    verifier: Any,
+    mix: Callable[[int, Any, mx.array], mx.array],
+    after: Callable[[int, mx.array], None] | None = None,
+) -> mx.array:
+    """``h`` [1, N, D] through every layer; ``mix(i, layer, normed)`` is the layer's sequence mixer output (the
+    out-projected residual branch); ``after(i, h)`` runs once the layer's output is built (capture, early submission).
+    Returns the hidden state before the final norm."""
+    layers = lm.model.layers
+    for i, (layer, block) in enumerate(zip(layers, layer_mlps(lm).current(layers), strict=True)):
+        h = h + mix(i, layer, layer.input_layernorm(h))
+        h = h + block.verified(verifier, layer.post_attention_layernorm(h))
+        if after is not None:
+            after(i, h)
+    return h
+
+
+def gdn_rows(
+    verifier: Any,
+    g: Any,
+    normed: mx.array,
+    rows: Sequence[tuple[Any, Any, int, int]],
+    on_record: Callable[[int, Any], None],
+) -> mx.array:
+    """One GDN layer over the rows' windows: the four input projections once over all of ``normed``, each row's
+    recurrence through ``tree_verify._gdn_layer`` on its ``(cache, shape, start, end)`` span, the out projection once
+    over the concatenated rows. ``on_record(row, record)`` is called as each row finishes (a later failure must still be
+    able to undo the rows already advanced)."""
+    projected = verifier._linears(
+        (g.in_proj_qkv, g.in_proj_z, g.in_proj_b, g.in_proj_a), normed
+    )
+    mixed = []
+    for b, (cache, shape, s, e) in enumerate(rows):
+        out, rec = tv._gdn_layer(
+            verifier,
+            g,
+            normed[:, s:e],
+            cache,
+            shape,
+            projected=tuple(p[:, s:e] for p in projected),
+            project_output=False,
+        )
+        on_record(b, rec)
+        mixed.append(out)
+    return verifier._linear(g.out_proj, mx.concatenate(mixed, axis=1))

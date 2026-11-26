@@ -32,6 +32,7 @@ GDN caches and appends the window's keys to the attention caches;
 
 from __future__ import annotations
 
+import functools
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -42,6 +43,7 @@ import mlx.core as mx
 from yunshu_engine import gpu_window
 from yunshu_engine.blocks import attn_chain
 from yunshu_engine.blocks import kv as ragged_kv
+from yunshu_engine.blocks.mlp import layer_mlps
 from yunshu_engine.kernels import arming, gdn_replay
 from yunshu_engine.kernels import ragged_attention as ra
 from yunshu_engine.kernels.omlx import gdn_prework as gp
@@ -981,6 +983,8 @@ def _tree_forward(
     res = TreeResult(shape=shape, n0=n0, hidden=h)
     capture = set(capture_ids)
     layers = model.layers
+    blocks = layer_mlps(lm).current(layers)
+    submits = submit_points(len(layers))
     nxt_norm = {i: layers[i + 1].input_layernorm for i in range(len(layers) - 1)}
     normed = layers[0].input_layernorm(h)
     prof = _profile_on()
@@ -992,7 +996,7 @@ def _tree_forward(
 
         gpu_window.stage_begin()
         t0 = time.perf_counter()
-    for i, (layer, c) in enumerate(zip(layers, cache, strict=True)):
+    for i, (layer, c, block) in enumerate(zip(layers, cache, blocks, strict=True)):
         if layer.is_linear:
             r, rec = _gdn_layer(verifier, layer.linear_attn, normed, c, shape)
             if prof:
@@ -1022,7 +1026,7 @@ def _tree_forward(
             normed = post(h)
         if prof:
             t0 = _tick("residual_norm_ms", normed, t0)
-        ff = verifier._feed_forward(layer.mlp, normed)
+        ff = block.verified(verifier, normed)
         if prof:
             t0 = _tick("mlp_ms", ff, t0)
         nxt = nxt_norm.get(i)
@@ -1039,7 +1043,7 @@ def _tree_forward(
         # Submit the unchanged graph while later layers are being built. The
         # first layer starts the drafter/verify dependency promptly; four-layer
         # chunks avoid a separate submission for every decoder layer.
-        if not prof and (i == 0 or (i + 1) % 4 == 0) and i + 1 < len(layers):
+        if not prof and i in submits:
             try:
                 mx.async_eval(h, normed)
                 if i == 0:
@@ -1053,6 +1057,13 @@ def _tree_forward(
     if prof:
         _tick("final_norm_ms", res.hidden, t0)
     return res
+
+
+@functools.lru_cache(maxsize=8)
+def submit_points(n_layers: int) -> frozenset[int]:
+    """Where a verify forward submits its unchanged graph while later layers are being built: after the first layer (it
+    starts the drafter / verify dependency promptly) and every fourth layer after, never after the last."""
+    return frozenset(i for i in range(n_layers - 1) if i == 0 or (i + 1) % 4 == 0)
 
 
 def tree_forward(*args, **kwargs) -> TreeResult:

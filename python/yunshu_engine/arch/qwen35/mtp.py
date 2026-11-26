@@ -25,6 +25,7 @@ from typing import Any, cast
 import mlx.core as mx
 
 from yunshu_engine.blocks import attn_chain
+from yunshu_engine.blocks.draft_chain import draft_chain
 from yunshu_engine.round_driver.batch import KVPlan, Slots, attend
 
 
@@ -222,32 +223,20 @@ class MTPHead:
         it). Returns each row's ``depth`` greedy drafts as lazy int32 arrays
         (chain entries are written past ``hn`` and overwritten by the next
         absorb); nothing is evaluated here."""
-        empty = mx.zeros((0,), dtype=mx.int32)
-        live = [b for b, d in enumerate(depths) if d > 0]
-        if not live:
-            return [empty for _ in rows]
-        sel = mx.array(live, dtype=mx.int32)
-        lrows = [rows[b] for b in live]
-        hid = heads[sel]
-        if first is None:
-            tok = self.readout(hid, len(lrows) == 1 and len(self.rows) == 1)
-        else:
-            tok = first[sel]
-        steps = [tok]
-        for j in range(1, max(depths[b] for b in live)):
+
+        def readout(hid, lrows):
+            return self.readout(hid, len(lrows) == 1 and len(self.rows) == 1)
+
+        def step(j, lrows, hid, tok):
             saved = [r.hn for r in lrows]
             for r in lrows:
                 r.hn += j - 1
             hid = self._run(lrows, 1, self.embed(tok), hid)[:, 0]
             for r, n in zip(lrows, saved, strict=True):
                 r.hn = n
-            tok = self.readout(hid, len(lrows) == 1 and len(self.rows) == 1)
-            steps.append(tok)
-        table = mx.stack(steps, axis=1)  # [live, deepest]
-        out = [empty for _ in rows]
-        for i, b in enumerate(live):
-            out[b] = table[i, : depths[b]]
-        return out
+            return hid, readout(hid, lrows)
+
+        return draft_chain(rows, heads, depths, first, readout, step)
 
 
 __all__ = ["MTPHead"]

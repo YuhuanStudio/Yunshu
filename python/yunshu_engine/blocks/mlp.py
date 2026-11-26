@@ -91,18 +91,20 @@ def block_for(mlp: Any) -> DenseMLP | RoutedMoE:
 
 class LayerMLPs:
     """One MLP block per decoder layer, built once per language model: the packed Qwen3.5 decode / verify loops ask
-    ``at(i, layer)`` instead of building ``block_for(layer.mlp)`` per layer per step. A layer whose ``mlp`` module was
+    ``current(layers)`` once per forward instead of building ``block_for(layer.mlp)`` per layer per step. A layer whose ``mlp`` module was
     replaced since (a swap-in wrapper) gets its block rebuilt on the next ask, so a block never serves a module that is
     no longer the layer's."""
 
     def __init__(self, layers: Any) -> None:
         self._blocks = [block_for(layer.mlp) for layer in layers]
 
-    def at(self, index: int, layer: Any) -> DenseMLP | RoutedMoE:
-        block = self._blocks[index]
-        if block.mlp is not layer.mlp:
-            block = self._blocks[index] = block_for(layer.mlp)
-        return block
+    def current(self, layers: Any) -> list[DenseMLP | RoutedMoE]:
+        """The per-layer blocks, checked once for the whole stack (the caller iterates the list: no per-layer lookup)."""
+        blocks = self._blocks
+        for index, layer in enumerate(layers):
+            if blocks[index].mlp is not layer.mlp:
+                blocks[index] = block_for(layer.mlp)
+        return blocks
 
 
 _ATTR = "_yunshu_mlp_blocks"

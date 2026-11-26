@@ -145,9 +145,34 @@ def test_layer_mlps_build_once_and_follow_a_swapped_module():
     lm = SimpleNamespace(model=SimpleNamespace(layers=layers))
     bound = blocks.layer_mlps(lm)
     assert blocks.layer_mlps(lm) is bound
-    first = bound.at(0, layers[0])
-    assert isinstance(first, blocks.DenseMLP) and bound.at(0, layers[0]) is first
-    assert isinstance(bound.at(1, layers[1]), blocks.RoutedMoE)
+    first = bound.current(layers)[0]
+    assert isinstance(first, blocks.DenseMLP) and bound.current(layers)[0] is first
+    assert isinstance(bound.current(layers)[1], blocks.RoutedMoE)
     layers[0].mlp = Dense()  # a swapped-in module: the block is rebuilt for it, never reused
-    again = bound.at(0, layers[0])
+    again = bound.current(layers)[0]
     assert again is not first and again.mlp is layers[0].mlp
+
+
+def test_layer_mlps_do_not_keep_the_language_model_alive():
+    """HWV-4: a process-level table of MLP blocks held a stopped engine's weights (49 GiB); the blocks live on the model."""
+    import gc
+    import weakref
+
+    class LM:
+        pass
+
+    lm = LM()
+    lm.model = SimpleNamespace(layers=[SimpleNamespace(mlp=Dense())])
+    blocks.layer_mlps(lm)
+    ref = weakref.ref(lm)
+    del lm
+    gc.collect()
+    assert ref() is None
+
+
+def test_submit_points_match_the_rule():
+    from yunshu_engine.arch.qwen35 import tree_verify as tv
+
+    for n in (1, 2, 5, 64):
+        want = {i for i in range(n) if (i == 0 or (i + 1) % 4 == 0) and i + 1 < n}
+        assert tv.submit_points(n) == want
