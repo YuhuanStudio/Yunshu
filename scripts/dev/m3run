@@ -205,6 +205,7 @@ run() {
   [ ! -e "\$gonemark" ] || exit 76   # the client went away during the checkout or sync: do not start the command
   export HOME=$(q1 "$REPO")/.m3-home UV_CACHE_DIR=$(q1 "$REPO")/.uv-cache TMPDIR=\$jtmp M3_MODELS=$(q1 "$REPO")/.m3-home/models
   export GPUQ_DEVICE=m3 PYTHONUNBUFFERED=1
+  [ ! -x $(q1 "$REPO")/.m3-home/srt/node_modules/.bin/srt ] || export YUNSHU_TEST_SRT_BIN=$(q1 "$REPO")/.m3-home/srt/node_modules/.bin PATH=$(q1 "$REPO")/.m3-home/srt/node_modules/.bin:\$PATH   # scripts/dev/m3_provision_srt.sh: srt + a standalone node
   export PATH=$(q1 "$REPO")/.venv/bin:\$PATH PYTHONPATH=\$PWD/python
   t_cmd0=\$(date +%s)
   rc=0

@@ -197,7 +197,11 @@ def test_extension_grader_is_validated_and_scored_over_the_routes(env):  # noqa:
 
 
 def test_python_tests_run_in_the_sandbox_not_in_process(tmp_path, monkeypatch):
-    dev = Path("/Volumes/P5Plus/yunshu-build/srt/node_modules/.bin")
+    dev = Path(
+        os.environ.get(
+            "YUNSHU_TEST_SRT_BIN", "/Volumes/P5Plus/yunshu-build/srt/node_modules/.bin"
+        )
+    )
     if (dev / "srt").exists():
         monkeypatch.setenv("PATH", f"{dev}:/opt/homebrew/bin:" + os.environ["PATH"])
     info = find_srt()

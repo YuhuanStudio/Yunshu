@@ -11,7 +11,9 @@ from scripts.research import prompt_len as pl
 from tests.support.harness_path import harness_path
 from tests.support.host_paths import unreadable_reason
 
-SMALL = Path("/Volumes/P5Plus/models/Qwen3.5-0.8B-MLX-bf16")
+from tests.support.model_paths import model_dir
+
+SMALL = model_dir("Qwen3.5-0.8B-MLX-bf16")
 _SMALL_REASON = unreadable_reason(SMALL)
 needs_tok = pytest.mark.skipif(
     _SMALL_REASON is not None,

@@ -25,11 +25,6 @@ TEMPLATES = FIXTURES / "glmspark_templates"
 
 
 def qwen_vocab_gguf() -> Path | None:
-    # transformers builds a tokenizer from a GGUF only through torch, which Yunshu does not install
-    import importlib.util
-
-    if importlib.util.find_spec("torch") is None:
-        return None
     for cand in (os.environ.get("QWEN_VOCAB_GGUF"), str(DEFAULT_GGUF)):
         if cand and Path(cand).is_file():
             return Path(cand)
@@ -44,14 +39,40 @@ def fetch_qwen_vocab() -> Path:
     return DEFAULT_GGUF
 
 
+def _gguf_vocab(path: Path) -> tuple[dict[str, int], list[str], list[str]]:
+    """(token -> id, merges, control tokens) read from a vocab-only GGUF with the ``gguf`` package (no torch)."""
+    from gguf import GGUFReader
+
+    fields = GGUFReader(str(path)).fields
+
+    def strings(key: str) -> list[str]:
+        f = fields[key]
+        return [bytes(f.parts[i]).decode("utf-8") for i in f.data]
+
+    tokens = strings("tokenizer.ggml.tokens")
+    tt = fields["tokenizer.ggml.token_type"]
+    types = [int(tt.parts[i][0]) for i in tt.data]
+    control = [t for t, ty in zip(tokens, types, strict=True) if ty == 3]
+    return {t: i for i, t in enumerate(tokens)}, strings("tokenizer.ggml.merges"), control
+
+
 def build_tokenizer(dst: Path, template: str = "qwen38"):
     """Write a Qwen2 fast tokenizer (+ the repo's qwen chat template) into ``dst``."""
-    from transformers import AutoTokenizer
+    from transformers import AutoTokenizer, Qwen2TokenizerFast
 
     gguf = qwen_vocab_gguf()
     assert gguf is not None, "Qwen vocab GGUF not found"
-    tok = AutoTokenizer.from_pretrained(str(gguf.parent), gguf_file=gguf.name)
+    vocab, merges, control = _gguf_vocab(gguf)
     dst.mkdir(parents=True, exist_ok=True)
+    (dst / "vocab.json").write_text(json.dumps(vocab, ensure_ascii=False))
+    (dst / "merges.txt").write_text("#version: 0.2\n" + "\n".join(merges) + "\n")
+    tok = Qwen2TokenizerFast(
+        vocab_file=str(dst / "vocab.json"),
+        merges_file=str(dst / "merges.txt"),
+        eos_token="<|im_end|>",
+        pad_token="<|endoftext|>",
+        additional_special_tokens=control,
+    )
     tok.save_pretrained(str(dst))
     if template:
         (dst / "chat_template.jinja").write_text(

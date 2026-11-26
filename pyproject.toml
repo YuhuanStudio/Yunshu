@@ -196,6 +196,7 @@ yunshu = "yunshu_cli:main"
 [dependency-groups]
 dev = [
     "anthropic>=2.0.0",
+    "gguf>=0.10.0",
     "google-genai>=1.0.0",
     "matplotlib>=3.10.9",
     "mypy>=2.0.0",

@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 @contextlib.contextmanager
 def serve(model_dir, **env) -> Iterator[tuple[TestClient, object]]:
     from tests.support.gateway_registry import registry
+    from yunshu_gateway import lifespan as gl
     from yunshu_gateway import main as gm
 
     mp = pytest.MonkeyPatch()
@@ -23,7 +24,7 @@ def serve(model_dir, **env) -> Iterator[tuple[TestClient, object]]:
     mp.setenv("YUNSHU_DRAIN_TIMEOUT", "0")
     for key, value in env.items():
         mp.setenv(key, str(value))
-    mp.setattr(gm, "DEFAULT_MODEL", str(model_dir))
+    mp.setattr(gl, "DEFAULT_MODEL", str(model_dir))
     registry().engine = None
     try:
         with TestClient(gm.create_app()) as client:

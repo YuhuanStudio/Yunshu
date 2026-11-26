@@ -131,13 +131,10 @@ def test_plain_text_renders_byte_identical_to_before(tok, monkeypatch, path):
     after = _render(path, tok, msgs)
     assert special_tokens.neutralize_special_text(msgs, tok) is msgs
     monkeypatch.setattr(special_tokens, "neutralize_special_text", lambda m, t: m)
-    # both renderers import the name at module level: patch their bindings too
-    import yunshu_engine.engine_templates as et
+    # the renderer imports the name at module level: patch its binding too
+    import yunshu_engine.engine_prompt as ep
 
-    import yunshu_engine.engine as ve
-
-    monkeypatch.setattr(et, "neutralize_special_text", lambda m, t: m)
-    monkeypatch.setattr(ve, "neutralize_special_text", lambda m, t: m)
+    monkeypatch.setattr(ep, "neutralize_special_text", lambda m, t: m)
     assert _render(path, tok, msgs) == after
 
 

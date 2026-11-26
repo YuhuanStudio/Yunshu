@@ -109,7 +109,17 @@ def test_wrong_replies_score_zero_and_categories_follow_the_item_field(served):
     }
 
 
-def test_humaneval_runs_the_items_tests_in_the_sandbox(served):
+def test_humaneval_runs_the_items_tests_in_the_sandbox(served, monkeypatch):
+    import os
+    from pathlib import Path
+
+    dev = Path(
+        os.environ.get(
+            "YUNSHU_TEST_SRT_BIN", "/Volumes/P5Plus/yunshu-build/srt/node_modules/.bin"
+        )
+    )
+    if (dev / "srt").exists():
+        monkeypatch.setenv("PATH", f"{dev}:/opt/homebrew/bin:" + os.environ["PATH"])
     from yunshu_gateway.sandbox.srt import find_srt
 
     info = find_srt()
