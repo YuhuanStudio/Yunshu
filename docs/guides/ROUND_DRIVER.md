@@ -104,7 +104,7 @@ same prompt as 512 / 1024 / 2048 / 4096-token spans gives identical hidden state
 - Memory admission (`YUNSHU_MEMORY_ADMISSION`, on) is one ledger for every host, not only the LLM / VLM runner: the image,
   speech, ASR, embedding and rerank engines go through it too. A held request's reason is in `x_yunshu.reasons.queue`, the
   console queue and `/metrics`; the first request of an idle server is always admitted. At load the APC budget shrinks to
-  fit weights + reserve + minimum KV, and a load that cannot fit even then is refused with the reason.
+  fit weights + reserve + minimum KV, and a load that cannot fit even then is refused with the reason. A non-LLM request that has waited 120 s (`MemoryLedger.HOLD_MAX_S`) for memory still held by running work is refused with `503` `memory_busy` and `Retry-After: 5` (`error.x_yunshu` `{reason, retry_after_s}`; `overloaded_error` on Messages routes) instead of waiting without end. The LLM runner reports the KV its running requests have not yet materialized, so an image / speech / embedding request admitted next to them waits for that room (one direction only: the LLM runner's own admission does not count another host's reserved-but-unallocated workspace). `GET /v1/yunshu/memory` `admission` counts verdicts per request (`admit`, `hold`, `refuse`; a re-check of a held request is not counted again).
 - A held reply cache (the previous turn's decode cache kept for an immediate follow-up) is released when a request needs
   the room and releasing it makes the request fit; the idle timer holds a token, not the caches, so the release frees them.
 - Prefill order: prompts at most `SHORT_FIRST` (512) rows from their end run first, and a prompt up to 3x shorter than the
@@ -244,7 +244,11 @@ off) are GPU checks, not CPU-test claims. No receipt for them is recorded in thi
 A model that has no packed layer (Gemma, the Qwen-VL / Omni families, ...) is served by the same driver through
 `round_driver/generic.py`, on the model's own upstream forward and the stock arithmetic: prefill runs per row on the row's own cache;
 every decoding row makes the same upstream call a lone request makes, on its own cache, one call per row per round
-(`GenericBatch.forward`). Batched stock kernels (projections at M=rows, attention over left padding) are not row-invariant, so batching
+(`GenericBatch.forward`). A Qwen3.5-family checkpoint whose attention computes in a dtype other than bf16 (an fp32 model, for
+example) takes this layer too: the packed layer's attention kernels (`tree_verify` tile, ragged) only compile for bf16, and an
+fp32 checkpoint failed with a Metal compile error. `Qwen35Hooks.wants_round_driver` logs "packed layer needs bf16 attention (<dtype>)"
+and records the `packed_layer_dtype` fallback (`GET /debug/kernel-fallbacks`, needs `YUNSHU_DEBUG_ROUTES=1`; no speculative
+decode on that model because the generic layer has no drafter). Batched stock kernels (projections at M=rows, attention over left padding) are not row-invariant, so batching
 them changed a row's output beside other rows; per-row calls keep solo == concurrent, greedy and seeded.
 
 - known gap: concurrent throughput of small generic families is below the old (non-identical) batched path

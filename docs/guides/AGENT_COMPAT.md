@@ -125,7 +125,7 @@ Last full rerun: current main plus the fixes listed under "Found and fixed by th
 | Mid-conversation system messages (per-turn notes) | works (text and image turns) | works (`developer` items) | n/a | works | unit; the image-turn case was broken, see below |
 | Thinking / reasoning blocks in the native shape | works (`thinking` blocks, `adaptive` accepted) | works (`reasoning` items, `encrypted_content` round-trip) | works (`reasoning_content`) | works | unit, SDK |
 | Effort control | works (`output_config.effort` -> template `reasoning_effort`) | works (`reasoning.effort` via catalog levels) | works (`reasoning_effort`) | works | unit, launch |
-| Web search, server-side | works (WebSearch tool, fake SearXNG fact found) | works (`web_search`, fact found) | n/a (client tool) | works (Messages, Responses, streamed and not) | E2E, SDK |
+| Web search, server-side | works (WebSearch tool, fake SearXNG fact found) | works (`web_search`, fact found) | n/a (client tool) | works (Messages, Responses, streamed and not; a Responses request that also carries Codex custom / namespace tools runs the same loop) | E2E, SDK |
 | Web fetch | client-side in the CLI | n/a | n/a | works (server-side, public page and SSRF-guarded loopback) | SDK |
 | MCP | client-side, works (tiny MCP server, answer 42) | client-side, works (answer 42) | n/a | server-side connector works (Messages, Responses) | E2E, SDK |
 | Images (tool result / input) | works after the fix (Read of a PNG, answer "red") | n/a in exec | n/a | works | E2E |

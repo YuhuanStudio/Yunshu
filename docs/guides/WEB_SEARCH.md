@@ -9,6 +9,10 @@ Coding agents can request server-side search through Responses `web_search` /
 `web_fetch_20250910`. Results use their dialect's tool-result and citation structures.
 See [agent compatibility](AGENT_COMPAT.md) for client coverage and limitations.
 
+A Responses request may carry `web_search` together with the client's own freeform custom or namespace tools (every Codex request
+that enables web search). The server-tool loop reads such a round like any other Responses stream; it used to discard it and end
+the response with `response.failed` ("generation failed").
+
 ## Select providers
 
 `YUNSHU_WEB_SEARCH_PROVIDER=auto` runs lightweight DuckDuckGo HTML, Wikipedia and

@@ -69,6 +69,18 @@ Yunshu builds on MLX and includes custom and vendored Metal kernels. They compil
 there is no separate kernel build step. Adopt a kernel only with a same-checkpoint end-to-end
 A/B and output checks. Performance priorities are decode, cold/cached TTFT and prefix reuse.
 
+Whether a fast kernel may take a call (shape, dtype, quantization, device capability) is one registry,
+`python/yunshu_engine/kernels/select.py`. A kernel module registers a rule once with
+`select.register(op, impl, rule)`; a rule is a pure function returning `None` to accept or a short constant
+reason to decline, and call sites ask `select.accepts(op, impl, shape, dtype, quant, ...)` or
+`select.select(op, ...)` instead of keeping a private `eligible()` / `supported()` predicate. Every decline is
+counted as the engagement counter `select.decline.<op>.<impl>.<reason>` (`select.declines()` returns them); a
+call that no impl of an op takes also records a `select_<op>` fallback, shown by `GET /debug/kernel-fallbacks` (with `YUNSHU_DEBUG_ROUTES=1`);
+asking for an unregistered `(op, impl)` counts an `unregistered` decline. Reasons are constants because they
+become counter names. `tests/unit/test_eligibility_registry.py` replays recorded decision tables
+(`tests/fixtures/eligibility/`, written by `scripts/research/elig_oracle.py record`) and checks that every
+call site queries a registered rule, so a new gate belongs in the registry, not in a private function.
+
 ## Commit & PR conventions
 
 We follow [Conventional Commits](https://www.conventionalcommits.org/):
@@ -123,6 +135,7 @@ Triage uses the [label vocabulary](.github/LABELS.md).
 | Every `YUNSHU_*` setting is registered and documented | `python/yunshu_engine/settings.py`, `scripts/gen_config_docs.py`, the configuration-doc test |
 | Machine paths live in one module | `tests/unit/test_hostpaths_single_source.py` |
 | Gateway code does not reach into engine private names | `tests/unit/test_gateway_engine_private_names.py` (known list only shrinks) |
+| A fast kernel's eligibility is a rule in `kernels/select.py`, never a private predicate; every decline is counted | `tests/unit/test_eligibility_registry.py` |
 | Every shipped feature is indexed and linked from the READMEs | `tests/unit/test_feature_index.py` |
 | Upstream copies, patches and pins are registered and checked | `vendor.json`, `just vendor-check`, run weekly by the daily verification tick ([guide](docs/guides/VENDOR_SYNC.md#weekly-check)) |
 | Lossless optimizations are never deleted for being small, and a lossy option never becomes the default | review rule; the settings registry carries `decide=` / `added=` for experimental flags |
@@ -157,6 +170,7 @@ for a free port. Never stop a user's server to make a test fit.
 `gpuq submit --gate` moves a gate ahead of same-priority backlog. Declared short
 jobs (`--timeout` <=10 minutes or `--short`) may interleave between long cells,
 without preempting active work. See `scripts/dev/gpuq --help` for current options.
+On the M3 helper, `scripts/dev/m3_provision_srt.sh` installs the `srt` sandbox CLI and a standalone Node into the helper checkout's git-excluded `.m3-home/` and copies the Qwen vocab-only GGUF; `m3run` then exports `YUNSHU_TEST_SRT_BIN` and `QWEN_VOCAB_GGUF` when those files exist, so the code-execution tests and the CPU-lane tests (a tiny Qwen tokenizer built from that GGUF by `tests/support/cpu_models.py`) run there instead of skipping. The suite carries a skip budget (the run fails with `SKIP BUDGET EXCEEDED` above it); the remaining skips are hardware-only (M5 GPU / NAX / gpuq-only) or need M5-only data.
 Documentation-only changes can use `scripts/dev/yunshu-verify preflight --base <parent> --cand <commit>` without GPU jobs (CPU only; it maps the changed modules to unit tests).
 
 For release planning, `scripts/dev/release_check <commit-sha> --dry-run` prints the

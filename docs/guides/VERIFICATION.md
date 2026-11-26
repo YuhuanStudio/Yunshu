@@ -54,6 +54,8 @@ scripts/dev/yunshu-verify ab --base REF --cand REF --model ID --suite NAME --lab
 scripts/dev/yunshu-verify ab-status RUN             # state of a run (running, or not running and how to resume)
 scripts/dev/yunshu-verify ab-wait RUN               # block until the verdict; exit code = the verdict's
 scripts/dev/yunshu-verify ab-reprioritize RUN PRIORITY   # move the run's queued jobs to another priority
+scripts/dev/yunshu-verify ab-orphans [--resume NAME]   # runs whose orchestrator died with no verdict; --resume relaunches one from its resume.json
+scripts/dev/yunshu-verify blocks [--model ID] [--tree REF] [--priority 3] [--check | --write] [--commit HEX]   # per-block performance contracts (see Per-block contracts)
 
 # other gates and probes
 scripts/dev/yunshu-verify preflight --base REF --cand REF   # CPU only: changed python/ modules with no unit test (runs nothing)
@@ -412,6 +414,23 @@ The long trend run (base against candidate at 32K / 128K on 27B and Flash-Next) 
 * **State and results.** `<store>/ab/<label>-<candidate key, first 21 characters>/` holds `state.json`, the event files,
   `verdict.json` and `verdict.md` (a Chinese summary and an English PERF_TREND block), and `ab.log` for a detached run.
   A run that ends without a PASS / FAIL verdict prints `NO VERDICT: <reason>` and exits 4.
+  A submission the CLI refuses (no `--suite` or `--quick`, fewer than 2 paired reps, another parameter set under the same
+  label, an underpowered cell plan) submits nothing to gpuq, prints the reason, ends its output (and a detached run's `ab.log`)
+  with a `REJECTED: nothing was submitted to gpuq (...)` line and exits 2; `ab-status` and `ab-wait` read that line as a
+  refusal, not as a run still in progress.
+  A suite that mixes the speculation stages (`gspec_identity`, `gspec_speed`; they arm the drafter and run alone) with other
+  stages is submitted as two runs, `<label>` (the other stages) and `<label>-spec` (the spec stages), each with its own
+  verdict; both names are printed and the exit code is the first non-zero. `--arith-change-ok` adds `kld_ref` only to a run
+  that has non-spec stages.
+  Every run writes `resume.json` (the full arguments, each arm pinned to its commit) in its run directory before the first
+  job is submitted. A detached orchestrator runs in its own session, ignores SIGHUP and has no stdin, so the launching shell
+  or agent exiting does not stop it. When one dies anyway, `ab-orphans` lists the runs under `<store>/ab/` that have no
+  verdict, a dead orchestrator pid and unfinished jobs (their gpuq jobs may still be queued or running), with the
+  unfinished-job count; it exits 1 when there are any. `ab-orphans --resume NAME` relaunches the named run from its
+  `resume.json` (a run without one prints "retype the original command").
+  When base and candidate resolve to the same git tree (the same commit, or different commits with identical content), the
+  prefill-proxy `refequiv` step is skipped with `refequiv skipped: same tree (the arms differ by environment only)`: an
+  environment-only A/B queues no dispatch-trace GPU job; the speed stages still run.
   The nightly housekeeping appends a compact `docs/reports/PERF_TREND.md` entry for each merged A/B run that has a measured
   speed or concurrency verdict (once per run, 14 days back): date, model, label, base -> candidate, merged commit, a
   base / candidate / delta / noise table of the cells that moved beyond noise (the three largest moves for a flat run) and
@@ -482,6 +501,41 @@ Both arms run in the harness interpreter, so base and candidate must run on the 
 compile its Metal kernels against the new MLX: compare commits from the same side of the swap). Draft depth is pinned in the worker
 (`CostCurve.observe` and `chain_ms` neutralised), and a function called at most once per window (a lazy cache refresh) never decides the
 call counts.
+
+## Per-block performance contracts (`blocks`)
+
+`yunshu-verify blocks` measures where a decode round and a prefill span spend GPU time, per block, and holds that against a
+baselined contract (MS-138).
+
+```bash
+scripts/dev/yunshu-verify blocks [--model ID]... [--tree main] [--priority 3]   # one capture job per model (gpuq)
+scripts/dev/yunshu-verify blocks --check [--commit HEX]                         # CPU: attribute the captures, compare with the contract
+scripts/dev/yunshu-verify blocks --write [--commit HEX]                         # re-baseline (say why in the commit)
+```
+
+* **Capture.** One gpuq job per model (`--tree` is pinned to its commit; priority 3; the Flash-Next job reserves 72 GB) loads
+  the model once per plan cell with one op per command buffer and writes the raw dispatch trace, bound-byte and command-buffer
+  dumps of one decode round and one prefill span per cell under `<results>/blocks/<commit>/<model>/`. The plans
+  (`refequiv/blocks.py` `PLANS`): Qwen3.8-27B oQ4e-mtp and Flash-Next oQ2.5e-mtp at `mtp` and `off` (drafting off) for 1K and 32K
+  contexts (the 32K prefill cell is the 8th chunk, which attends a non-empty KV), and Qwen2.5-7B-Instruct-4bit (the generic
+  dense family) `off` at 1K and 16K. Raw dumps are kept so the attribution can be improved on the CPU without another GPU job.
+* **Attribution.** A command buffer holds one op, so every dispatch has its own GPU interval. Dispatches are assigned to a block
+  by their position in the layer (the norm / core-kernel / norm sequence of each decoder layer): `embed`, `attention`, `gdn` (and
+  its replay tail), `mlp` or `moe`, `norm_residual` (fused add + RMSNorm counts here), `head` and `sampler`. Attribution fails
+  closed when no core kernel is recognised or more than 3 % of the round's time stays in no named block; the layer count of each
+  kind (27B: 16 attention + 48 GDN, Flash-Next 12 + 36, Qwen2.5-7B 28) is part of the contract.
+* **Contract.** `python/yunshu_verify/block_contracts.json` holds the baseline rows. `--check` prints `holds` or
+  `breaks the contract` per row (exit 1 on a break or a capture error); a block fails when its dispatch count or layer count
+  differs, its GPU time exceeds the baseline by 10 % (plus 30 us) or its bound bytes by 5 %, and an improvement is listed with
+  a hint to re-baseline. `--write` re-baselines the rows and regenerates `docs/reports/BLOCK_ROOFLINE.md` (never edit that file
+  by hand).
+* **Reading `roofline %`.** Predicted time prices every dispatch at `max(bound bytes / 540 GB/s, 3 us)`; 100 is the byte
+  roofline, and a low value is time the bytes do not explain (compute, latency, serialisation). Times are one op per command
+  buffer, so they are attribution time, not the served round time, and blocks of many tiny dispatches (`norm_residual`,
+  `sampler`, `embed`) read far from the roofline there: read their gap as a dispatch-count cost. MoE decode counts only the
+  selected experts' bytes (that byte model is still to be rechecked, so the Flash-Next `moe` figure is provisional). Prefill is compute-bound, so its
+  byte roofline is a floor, not a target. At baseline the farthest from roofline in decode were the 27B `gdn` block (65-66 %,
+  14 ms), the 27B `mtp` `mlp` (84-87 %) and the Flash-Next `moe` (60-62 %).
 
 ## Release gate
 

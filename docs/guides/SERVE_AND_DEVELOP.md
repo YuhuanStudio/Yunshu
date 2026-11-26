@@ -138,6 +138,17 @@ window, but never resets a reserved slot's deadline; time waiting behind other G
 toward the CPU admission timeout. It writes a single CPU summary to the log at completion;
 monitoring never adds log heartbeats that could mask a stalled command.
 
+Priority aging and starvation. A pending job at priority >= 0 gains one effective priority step per `GPUQ_AGE_S`
+(default 30 min) waited, up to the highest priority currently waiting, at most `GPUQ_AGE_MAX_LIFT` steps (default 2) and never
+above its lead cap (`priority_caps.json`). A p1 job behind a p3 stream therefore reaches p3 after 60 min and then wins on submit
+time, while a job more than two levels below another is never beaten by aging alone, however long it waited: unbounded aging
+had erased priority in a saturated queue (2026-11-27: 55 early-submitted p1 agentbench jobs aged to the top and ran before
+every later p4 merge gate, which waited 4-8 h). Bounded old work still keeps a share: a p >= 0 job that has waited over
+`GPUQ_AGE_STARVE_S` (default 2 h) without aging to the top gets one admission per lane per `GPUQ_AGE_STARVE_WINDOW_S`
+(default 1 h), recorded as `aged_admit` on the job; backlog jobs (p < 0) have their own path (`GPUQ_STARVE_S` 4 h,
+`GPUQ_STARVE_WINDOW_S` 6 h, `starved_admit`) and are considered first. `gpuq status` shows an aged pending job with its
+effective priority, for example `p1(eff p3)`. These are daemon-environment queue settings, not engine flags.
+
 Only jobs explicitly submitted with `--quiet` must have foreign CPU below 90% of all cores (1620% on an 18-core Mac) for
 20 continuous seconds before starting. Selection first applies priority, aging and owner fairness,
 ignoring CPU admission (serving and memory admission still apply). A selected quiet job reserves the
@@ -248,6 +259,12 @@ Pre-Q02 running jobs have no earlier CPU samples and are flagged for remeasureme
 the PID holding `daemon.lock`, and start the replacement with `/usr/bin/python3` (Python 3.9). Keep all job,
 log, lock, and output files in place. These commands are for the lead to execute; workers must not restart the
 live daemon during measurement.
+
+`gpuq restart` drains first (nothing new starts) and waits only for running **local** jobs: unpaused ones with a live pid. While it
+waits, `gpuq status` prints how long the drain has lasted and names each job the restart waits for with its label and run time. A
+running laptop (m3) job is not waited for, because its worker thread, ssh session and result rsync live in the daemon and the
+replacement daemon's adoption would stop it and mark it lost. The restart therefore refuses with exit code 2, naming the job, before
+the drain file is written; `gpuq restart --abandon-remote` restarts anyway and loses those jobs.
 
 ```bash
 cd /Users/yuhuan/Documents/YuhuanStudio/Yunshu

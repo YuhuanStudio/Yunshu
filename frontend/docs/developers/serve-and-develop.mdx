@@ -49,6 +49,7 @@ stateDiagram-v2
 
 - Without configured server URLs or an explicit reserve there is no serving gate, serial memory admission and no serving pause.
 - Priority preemption still checks memory: measured available memory minus the new job's `mem_gb` must leave `reserve_gb`. Unknown memory prevents preemption, and a blocked high-priority job is shown as `wait-mem`.
+- Priority aging is bounded. A pending priority >= 0 job gains one effective step per `GPUQ_AGE_S` (30 min) waited, up to the highest waiting priority, at most `GPUQ_AGE_MAX_LIFT` (2) steps and never above its lead cap, so a job more than two levels below another is not beaten by aging alone (unbounded aging once let 55 old p1 jobs run ahead of every later p4 merge gate). A job that waited over `GPUQ_AGE_STARVE_S` (2 h) without reaching the top gets one admission per lane per `GPUQ_AGE_STARVE_WINDOW_S` (1 h), recorded as `aged_admit`. `gpuq status` shows `p1(eff p3)` for an aged job.
 - An active label (pending, running or paused) is exclusive; the same label cannot be submitted twice concurrently. Submission never deletes earlier logs, pause records, return codes or output files.
 
 ### Measurement integrity

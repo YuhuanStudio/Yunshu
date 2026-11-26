@@ -74,7 +74,7 @@ arrives while `YUNSHU_QUEUE_LIMIT` (default 64) requests are in flight gets `429
 `Retry-After` (the queue's estimated wait, 1-60 s) and `error.x_yunshu` = `{reason: "queue_full",
 queue_depth, queue_limit, retry_after_s}`; while MLX memory is above `YUNSHU_MEMORY_PRESSURE_REJECT`
 (default 0.95 of the Metal working set) *and other requests are running* it gets `503`
-(`memory_pressure`). An idle server never refuses on memory: waiting would not help. Each dialect
+(`memory_pressure`). An idle server never refuses on memory: waiting would not help. Image, speech and embedding requests (not generation) that wait 120 s behind running work get `503` `memory_busy` with `Retry-After: 5` and `error.x_yunshu` `{reason: "memory_busy", retry_after_s}`. Each dialect
 gets its own error type (`rate_limit_error` / `overloaded_error` on Messages; `rate_limit_error` /
 `server_error` with `code` on the OpenAI routes), and the OpenAI / Anthropic SDKs already retry both
 statuses and honour `Retry-After`.

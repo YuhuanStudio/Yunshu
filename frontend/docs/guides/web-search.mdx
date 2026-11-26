@@ -12,6 +12,8 @@ Coding agents and SDK clients can ask Yunshu to search the web or fetch a page w
 
 See [Server tools](/docs/api/server-tools) for the request and response shapes, and [Coding agents and SDKs](/docs/guides/agents) for which agents use them.
 
+A Responses request may carry `web_search` together with the client's own freeform custom or namespace tools (every Codex request that enables web search). The server-tool loop reads such a round like any other Responses stream; it used to discard it and end the response with `response.failed` ("generation failed").
+
 <Callout type="warn">
 Web search is not offline inference. With the default settings the **query text, and your IP address, leave the machine** to reach DuckDuckGo, Wikipedia and any provider you configured. Queries are written by the model and can contain context from the conversation. Fetched URLs are visible to the origin sites. No conversation history and no client credentials are forwarded, and provider keys go only to their own search APIs. To keep everything local, set `YUNSHU_WEB_SEARCH_PROVIDER=none`.
 </Callout>

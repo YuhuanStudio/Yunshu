@@ -63,7 +63,7 @@ Yunshu 提供的所有能力，分組列出。每一列連到有範例與限制�
 | [大型 MoE 載入（部分）](docs/guides/INFERENCE.md) | 社群 DeepSeek-V4-Flash 權重包的位元與 group size 由張量形狀推得；載入前有容納檢查 |
 | [MoE 專家串流（實驗性）](docs/guides/EXPERT_STREAMING.md) | 每個 MoE 層只常駐部分路由專家，其餘依需要從 checkpoint 讀取；可選的有損冷專家裁剪，預設關閉 |
 | [YaRN 長上下文](docs/guides/YARN.md) | `YUNSHU_YARN_FACTOR` 在載入時擴展 Qwen3.5 系列 checkpoint 的 rope 範圍；品質選項，預設關閉 |
-| [記憶體准入](docs/guides/ROUND_DRIVER.md) | 主機沒有餘裕容納請求的 KV 與 prefill 工作區時，請求在佇列等待；壓力下前綴快取退到 SSD；每個請求回報被擋的原因；閒置時每個引擎歸還只為下一個請求保留的記憶體（`GET /v1/yunshu/memory` 的 `idle`） |
+| [記憶體准入](docs/guides/ROUND_DRIVER.md) | 主機沒有餘裕容納請求的 KV 與 prefill 工作區時，請求在佇列等待；壓力下前綴快取退到 SSD；每個請求回報被擋的原因；閒置時每個引擎歸還只為下一個請求保留的記憶體（`GET /v1/yunshu/memory` 的 `idle`）；非 LLM 請求在執行中工作後面被擋 120 秒會以 `503 memory_busy` 加 `Retry-After` 拒絕，判定次數計入 `admission` |
 | [Neural Engine FFN 分擔（實驗、有損）](docs/guides/ANE_FFN_SPLIT.md) | 選用：27B prefill 時，把每層稠密 FFN 的 W8A8 一部分交給 Apple Neural Engine 與 GPU 並行（Splash 方案）；冷 TTFT 約降 5 至 10% |
 | [Round driver](docs/guides/ROUND_DRIVER.md) | 每個 mlx-vlm 模型都由這裡服務；Qwen3.5 系列（稠密與 MoE）與 Qwen3.8-Flash-Next 的多列推測解碼：並行請求也會做草稿（MTP 鏈、DFlash2 樹；複製鏈僅限稠密與 MoE Qwen3.5，Flash-Next 沒有複製草稿器；MoE 在真實 checkpoint 上的一致性尚未實測），推測開啟與關閉輸出相同 |
 | [模型支援](docs/guides/MODEL_SUPPORT.md) | 各系列哪些是調校、通用與已驗證；沒有引擎能服務的 checkpoint（擴散語言模型、平面佈局的圖像 checkpoint）在載入時就被拒絕並說明原因 |

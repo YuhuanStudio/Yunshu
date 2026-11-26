@@ -83,7 +83,7 @@
       "id": "memory-admission",
       "group": "inference",
       "title": "Memory admission",
-      "summary": "a request waits in the queue while the host has no headroom for its KV and prefill workspace; the prefix cache sheds to SSD under pressure; the held reason is reported per request; idle engines return what they keep only for the next request",
+      "summary": "a request waits in the queue while the host has no headroom for its KV and prefill workspace; the prefix cache sheds to SSD under pressure; the held reason is reported per request; idle engines return what they keep only for the next request; a non-LLM request held 120 s behind running work is refused with 503 memory_busy",
       "doc": "docs/guides/ROUND_DRIVER.md",
       "status": "stable"
     },

@@ -12,6 +12,8 @@ description: 伺服器端的 web_search 與 web_fetch 工具、背後的搜尋�
 
 請求與回應的格式見[伺服器工具](/docs/api/server-tools)；哪些代理會用到這些工具見[程式代理與 SDK](/docs/guides/agents)。
 
+Responses 請求可同時帶有 `web_search` 與用戶端自己的自由格式 custom 或 namespace 工具（每個啟用網頁搜尋的 Codex 請求都是如此）。伺服器工具迴圈會把這樣的一輪當作一般的 Responses 串流讀取；先前它會丟棄該輪並以 `response.failed`（「generation failed」）結束回應。
+
 <Callout type="warn">
 網路搜尋不是離線推論。使用預設設定時，**查詢文字與你的 IP 位址會離開這台機器**，送往 DuckDuckGo、Wikipedia 以及你設定的任何搜尋來源。查詢由模型產生，可能包含對話中的內容；被擷取的 URL 對來源網站是可見的。對話歷史與用戶端憑證不會被轉送，供應商的 key 只會送給該供應商自己的搜尋 API。若要完全留在本機，請設定 `YUNSHU_WEB_SEARCH_PROVIDER=none`。
 </Callout>

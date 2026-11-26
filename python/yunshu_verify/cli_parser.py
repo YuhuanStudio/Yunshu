@@ -252,7 +252,7 @@ def main(argv: list[str] | None = None) -> int:
     bl_.add_argument("--tree", default="main", help="git ref or checkout to measure (pinned to its commit)")
     bl_.add_argument("--priority", type=int, default=3)
     bl_.add_argument("--check", action="store_true", help="submit nothing: attribute the captures of --commit and check them against python/yunshu_verify/block_contracts.json")
-    bl_.add_argument("--write", action="store_true", help="like --check, then re-baseline the contract file and docs/reports/BLOCK_TABLE.md from the captures (say why in the commit)")
+    bl_.add_argument("--write", action="store_true", help="like --check, then re-baseline the contract file and docs/reports/BLOCK_ROOFLINE.md from the captures (say why in the commit)")
     bl_.add_argument("--commit", help="captured commit (8 hex) under <results>/blocks/ (default: the newest)")
     bl_.add_argument("--models-dir")
     bl_.add_argument("--results")
