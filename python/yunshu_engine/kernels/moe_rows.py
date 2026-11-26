@@ -1,3 +1,5 @@
+# Upstream (derived): ml-explore/mlx-lm + Blaizzy/mlx-vlm (MIT) switch_layers / minimax_m3_vl / mistral_large4 routed-expert calls (the sort threshold is read from their source)
+# Patches upstream symbols read via inspect.getsource (see vendor.json kind=patches; `just vendor-check` flags source changes)
 """Decode rows through one batched sparse-MoE block (generic layer; MODM MS-047 / MS-049).
 
 The generic layer runs each decode row as its own upstream forward (``row_lockstep`` interleaves the rows as greenlets and

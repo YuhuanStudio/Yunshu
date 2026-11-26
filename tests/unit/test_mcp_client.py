@@ -177,3 +177,29 @@ async def test_http_servers_use_the_one_connection_class(monkeypatch):
     http = conn._http
     await conn.disconnect()
     assert http.closed and conn._http is None
+
+
+class TestMCPConfigFormat:
+    """YUNSHU_MCP_CONFIG is JSON only; the setting text must say so and a YAML file must be refused, not half-read."""
+
+    def test_setting_text_names_json_only(self):
+        from yunshu_engine import settings
+
+        assert "YAML" not in settings.REGISTRY["YUNSHU_MCP_CONFIG"].description
+
+    def test_yaml_file_is_refused(self, tmp_path, caplog):
+        from yunshu_engine.mcp_client import MCPClientManager
+
+        path = tmp_path / "mcp.yaml"
+        path.write_text("mcpServers:\n  a:\n    command: x\n")
+        with caplog.at_level("ERROR"):
+            assert MCPClientManager()._parse_config_file(path) == []
+        assert "must be JSON" in caplog.text
+
+    def test_json_file_with_servers_key(self, tmp_path):
+        from yunshu_engine.mcp_client import MCPClientManager
+
+        path = tmp_path / "mcp.json"
+        path.write_text(json.dumps({"servers": [{"id": "a", "command": "x"}]}))
+        configs = MCPClientManager()._parse_config_file(path)
+        assert [c.server_id for c in configs] == ["a"]

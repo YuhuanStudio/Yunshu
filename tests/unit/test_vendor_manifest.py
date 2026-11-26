@@ -58,3 +58,15 @@ def test_retired_stock_loop_installers_are_not_listed_as_live_patches():
     }
     stale = [e for e in MANIFEST["patches"] if e["path"] in retired]
     assert not stale, [(e["path"], e["symbol"]) for e in stale]
+
+
+def test_modules_reading_upstream_source_are_pinned():
+    """A module that reads upstream source at runtime (inspect.getsource) breaks silently when that source changes, so
+    vendor.json must pin the symbols it reads (kind=patches)."""
+    pinned = {e["path"] for e in MANIFEST["patches"]}
+    reading = {
+        str(p.relative_to(ROOT))
+        for p in (ROOT / "python").rglob("*.py")
+        if "inspect.getsource(" in p.read_text() and p.name != "real_differences.py"
+    }
+    assert not (reading - pinned)

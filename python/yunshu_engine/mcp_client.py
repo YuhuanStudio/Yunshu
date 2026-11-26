@@ -413,7 +413,10 @@ class MCPClientManager:
                 )
             return configs
         except Exception as e:
-            logger.error(f"Failed to parse MCP config from {path}: {e}", exc_info=True)
+            logger.error(
+                f"Failed to parse MCP config from {path} (the file must be JSON; YAML is not supported): {e}",
+                exc_info=True,
+            )
             return []
 
     async def call_tool(self, tool_name: str, arguments: dict) -> Any:

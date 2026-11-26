@@ -266,7 +266,7 @@ still wins at runtime (reported as `overridden`).
 
 | Setting | Type | Default | Applies | Description |
 |---|---|---|---|---|
-| `YUNSHU_MCP_CONFIG` | path | unset | restart | MCP client config file (JSON/YAML) listing tool servers. |
+| `YUNSHU_MCP_CONFIG` | path | unset | restart | MCP client config file (JSON, with a `mcpServers` or `servers` key) listing tool servers. |
 | `YUNSHU_MCP_SERVERS` | json | unset | restart | MCP tool servers as a JSON array (alternative to YUNSHU_MCP_CONFIG). |
 
 ### server-tools

@@ -290,7 +290,7 @@ _add("YUNSHU_ANE_EMBEDDINGS", "bool", False, "Compute embeddings on the Apple Ne
 _add("YUNSHU_ANE_EMBEDDING_MODEL", "str", "intfloat/e5-small-v2", "Embedding model used on the ANE path.", "embeddings")
 
 # ── MCP ────────────────────────────────────────────────────────────────
-_add("YUNSHU_MCP_CONFIG", "path", None, "MCP client config file (JSON/YAML) listing tool servers.", "mcp")
+_add("YUNSHU_MCP_CONFIG", "path", None, "MCP client config file (JSON, with a `mcpServers` or `servers` key) listing tool servers.", "mcp")
 _add("YUNSHU_MCP_SERVERS", "json", None, "MCP tool servers as a JSON array (alternative to YUNSHU_MCP_CONFIG).", "mcp", secret=True, host_access=True)
 
 # ── server-side tools (web search / web fetch / MCP connector) ──────────

@@ -206,7 +206,7 @@ def serve(
     mcp_config: str | None = typer.Option(
         None,
         "--mcp-config",
-        help="Path to MCP configuration file (JSON/YAML).",
+        help="Path to the MCP configuration file (JSON; `mcpServers` or `servers` key).",
     ),
     hf_endpoint: str | None = typer.Option(
         None,
