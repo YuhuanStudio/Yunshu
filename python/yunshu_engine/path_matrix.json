@@ -77,7 +77,7 @@
         },
         "generic": {
           "s": "engaged",
-          "why": "generic rows draft n-gram / suffix proposals verified as one upstream window, concurrent rows side by side (NgramDrafter.lone_only is False; each row has its own cache, rollback is trim or a cache transaction: sliding window, pooled KV, recurrent state). Engagement: spec_drafted and spec_accepted > 0 on every concurrent row, equal to solo and to spec off (tests/unit/test_round_driver_ngram.py::test_concurrent_rows_draft_side_by_side_and_equal_solo_and_spec_off). The window is one upstream T>1 forward, so by user decision 2026-11-07 (option A) it is an opt-in (spec_decode / YUNSHU_NGRAM_DEFAULT), greedy rows only, with its own APC namespace: not bitwise equal to T=1 stock decode",
+          "why": "generic rows draft n-gram / suffix proposals verified as one upstream window, concurrent rows side by side (NgramDrafter.lone_only is False; each row has its own cache, rollback is trim or a cache transaction: sliding window, pooled KV, recurrent state). Engagement: spec_drafted and spec_accepted > 0 on every concurrent row, equal to solo and to spec off (tests/unit/test_round_driver_ngram.py::test_concurrent_rows_draft_side_by_side_and_equal_solo_and_spec_off). The window is one upstream T>1 forward on the one-token arithmetic (window_rows / hc_rows / window_ssm), so it is bitwise equal to plain decode (gspec_identity PASS on DS-V4, Gemma-4, Nemotron, Qwen3-Omni, Qwen2.5; T1 scripts/research/generic_spec_window_probe.py on tiny GLM-5.3 with its MTP head); spec stays an opt-in (spec_decode / YUNSHU_NGRAM_DEFAULT), greedy rows only, with its own APC namespace",
           "ev": [
             [
               "python/yunshu_engine/round_driver/generic.py",

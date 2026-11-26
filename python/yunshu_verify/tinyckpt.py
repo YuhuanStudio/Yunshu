@@ -100,7 +100,7 @@ PROFILES: dict[str, dict] = {
         "text": {"num_hidden_layers": 8, "num_kv_shared_layers": 2},
     },
     # GLM-5.3 Flash (glm5_next): KDA linear layers + DSA sparse layers, hyper-connections, dense first layers, routed + shared experts. The MTP head
-    # has no checkpoint-key-compatible class in mlx-vlm, so the tiny has none (its rows draft with nothing): spec-off structure only.
+    # is left out of this one (see ``glm5_mtp`` for the same checkpoint with its head): spec-off structure only.
     "glm5": {
         "source": str(paths.MODELS_PRIMARY) + "/Jundot/GLM-5.3-Flash-oQ2e-mtp",
         "builder": "header",
@@ -142,6 +142,11 @@ PROFILES: dict[str, dict] = {
 
 # The QSA indexer with the official Qwen4-Exp head count (vllm-sail#362: 8 heads; the local checkpoint has 4). Same source and layout as
 # ``flashnext``; only ``indexer_n_heads`` changes, so the indexer's q projection is (8 + 1) * 128 rows instead of (4 + 1) * 128.
+# the same GLM-5.3 architecture with the checkpoint's own one-layer MTP head (``language_model.mtp.0.*``, real tensor layout, tiny expert axis):
+# the generic layer's MtpHead renames it into the upstream ``glm5_next_mtp`` drafter, so spec decode has a head to run on a T1 checkpoint
+PROFILES["glm5_mtp"] = {
+    **{k: v for k, v in PROFILES["glm5"].items() if k != "ignore"},
+}
 PROFILES["flashnext_idx8"] = {
     **PROFILES["flashnext"],
     "text": {**PROFILES["flashnext"]["text"], "indexer_n_heads": 8},

@@ -463,3 +463,23 @@ def test_a_star_ignore_entry_is_a_substring_and_the_nople_profile_uses_it():
     assert tinyckpt.check_against_real(tiny, real, 8) != []
     assert tinyckpt.check_against_real(tiny, real, 8, ignore=("*.ple.",)) == []
     assert tinyckpt.PROFILES["flashnext_nople"]["ignore"] == ("*.ple.",)
+
+
+def test_glm5_mtp_profile_keeps_the_checkpoints_own_head_and_glm5_still_leaves_it_out():
+    """The generic layer drafts from ``language_model.mtp.0.*`` (round_driver/mtp_head.py); the GLM-5.3 T1 checkpoint that carries
+    it is its own profile, the older one (other lines' cells) keeps ignoring the head."""
+    prof, plain = t.PROFILES["glm5_mtp"], t.PROFILES["glm5"]
+    assert "glm5_mtp" in t.arch_names()
+    assert "ignore" not in prof and plain["ignore"] == ("language_model.mtp.",)
+    assert prof["builder"] == "header" and prof["source"] == plain["source"]
+    assert prof["text"] == plain["text"]
+    real = {
+        "language_model.model.layers.0.mlp.gate_proj.weight": ("U32", [8, 8]),
+        "language_model.mtp.0.eh_proj.weight": ("BF16", [8, 16]),
+        "language_model.mtp.0.block.self_attn.q_a_proj.weight": ("U32", [8, 8]),
+    }
+    layers = prof["text"]["num_hidden_layers"]
+    assert t.check_against_real(real, real, layers, ignore=prof.get("ignore", ())) == []
+    headless = {k: v for k, v in real.items() if ".mtp." not in k}
+    assert len(t.check_against_real(headless, real, layers, ignore=prof.get("ignore", ()))) == 2
+    assert t.check_against_real(headless, real, layers, ignore=plain["ignore"]) == []

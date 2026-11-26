@@ -6,12 +6,11 @@ emitted tokens, ending with the pending token) proposes the tokens that followed
 match, the driver feeds ``[pending, *drafts]`` as one window and keeps the prefix whose top-1 equals
 the draft (``RoundDriver._decode_step``, the same verification as every other window).
 
-Guarantee (user decision 2026-11-07, option A): on the generic layer a window is one upstream T>1
-forward, so the guarantee is the old verifier's: every kept token is the model's own top-1 over that
-window; it is NOT bitwise equal to T=1 decode on stock kernels (a near-tie may round differently).
-That is why n-gram speculation there is a documented opt-in (per-request ``spec_decode`` or
-``YUNSHU_NGRAM_DEFAULT``), greedy rows only, and why its replies are cached under their own APC
-namespace. Packed Qwen3.5 / Flash-Next rows never take this drafter: their windows are
+Guarantee: on the generic layer a window is one upstream T>1 forward whose positions take the one-token
+arithmetic (``kernels.window_rows`` / ``hc_rows`` / ``window_ssm``), so every kept token and logprob equals plain
+decode, solo and beside other rows (result files: the gspec-spec-* ab runs; T1:
+scripts/research/generic_spec_window_probe.py). Speculation stays an opt-in (per-request ``spec_decode`` or
+``YUNSHU_NGRAM_DEFAULT``), greedy rows only, and its replies are cached under their own APC namespace. Packed Qwen3.5 / Flash-Next rows never take this drafter: their windows are
 batch-invariant tree verifies (DFlash copy drafts, MTP) and stay on that path.
 """
 
