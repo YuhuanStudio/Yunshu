@@ -203,6 +203,25 @@ def write_state(path: Path, st: dict) -> None:
     os.replace(tmp, path)
 
 
+def plan_digest(plan: Plan) -> str:
+    """What a recorded pass is a pass OF: the jobs, their cells and the model / results dirs. Priority and label do not change the evidence."""
+    import hashlib
+
+    def argv(j: Job) -> list[str]:
+        out, skip = [], False
+        for a in j.argv:
+            if skip:
+                skip = False
+            elif a in ("--priority", "--label", "--label-prefix"):
+                skip = True
+            else:
+                out.append(a)
+        return out
+
+    rows = [[j.id, j.kind, j.model, j.cells, argv(j)] for j in plan.jobs]
+    return hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()[:16]
+
+
 def pending(plan: Plan, st: dict, retry_failed: bool = False) -> list[Job]:
     """Jobs still to run: everything not passed on this tree (a failed one only with ``retry_failed``, else it blocks the run)."""
     out = []
@@ -228,8 +247,12 @@ def run_plan(
         log("plan has problems; nothing was run")
         return 2
     st = read_state(state_file)
+    digest = plan_digest(plan)
+    if st.get("jobs") and st.get("plan") != digest:  # another --models / --results / cell set on the same sha: those passes prove another plan
+        log("the plan differs from the recorded one (models / cells / dirs); earlier passes are discarded")
+        st = {"jobs": {}}
     st.setdefault("jobs", {})
-    st.update(tree=plan.tree)
+    st.update(tree=plan.tree, plan=digest)
     for j in plan.jobs:
         rec = st["jobs"].get(j.id) or {}
         if rec.get("status") == "running":  # an interrupted run: the job's own resume (gpuq job / gate stage persistence) takes over

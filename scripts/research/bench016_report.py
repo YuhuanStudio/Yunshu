@@ -79,7 +79,7 @@ def collect(manifest: dict, state: dict, queue: Path) -> dict:
             continue
         engine, depth, rep = match[1], int(match[2]), int(match[3])
         try:
-            receipt = json.loads((queue / "jobs" / f"{entry['id']}.json").read_text())
+            receipt = json.loads(next(q for q in (queue / "jobs" / f"{entry['id']}.json", queue / "jobs" / "archive" / f"{entry['id']}.json") if q.exists() or q.parent.name == "archive").read_text())
             rows = b.bs.read_rows(Path(entry["out"]))
             job = SimpleNamespace(
                 engine=engine,

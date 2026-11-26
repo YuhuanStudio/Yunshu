@@ -46,6 +46,7 @@ class KldStages(StageHost):
                 out=out,
                 expect_complete=expect_complete,
                 cwd=self.queue_tree(),
+                workload=str(self.entry["id"]),
             )
             rec = {"job": jid, "events": str(out)}
             self.state["jobs"][key] = rec

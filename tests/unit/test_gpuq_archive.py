@@ -20,6 +20,7 @@ def gpuq(tmp_path, monkeypatch):
     import gpuq as module
 
     module = importlib.reload(module)
+    monkeypatch.setattr(module.gpuq_overrun, "budget_gb", lambda r: 1e9)  # the host's RAM must not decide a test
     monkeypatch.setattr(module.clock, "now", lambda: NOW)
     module.paths.jobs.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(module.gpuq_policy, "HOLD_MAX_S", 0)
@@ -56,7 +57,7 @@ def test_archive_moves_only_old_finished_jobs(gpuq):
 
 
 def test_history_readers_reach_archived_jobs(gpuq):
-    done(gpuq, "a-old", 9, label="x-old-run", peak_gb=40.0, overrun_gb=50.0)
+    done(gpuq, "a-old", 9, label="x-run-7", peak_gb=40.0, overrun_gb=50.0)
     done(gpuq, "a-ancient", 90, label="x-ancient", peak_gb=99.0)
     gpuq.archive_old()
     assert gpuq.job_path("a-old") == gpuq.paths.archive / "a-old.json"
@@ -66,8 +67,8 @@ def test_history_readers_reach_archived_jobs(gpuq):
     assert "a-old" in ids and "a-ancient" not in ids  # history window is 30 days
     assert "a-old" not in {j["id"] for j in gpuq._jobs()}
     # peak / overrun learning still sees the archived run
-    gpuq.gpuq_policy._LEARNED.update(t=-1e18, kt=-1e18)
-    assert gpuq.gpuq_policy._need_gb({"label": "x-new", "mem_gb": 1.0}) >= 50.0 * 1.05 - 0.1
+    gpuq.gpuq_policy._LEARNED.update(t=-1e18)
+    assert gpuq.gpuq_policy._need_gb({"label": "x-run-8", "mem_gb": 1.0}) >= 50.0 * 1.05 - 0.1
     from gpuq_state import job_files
 
     assert [p.name for p in job_files(gpuq.paths.jobs)] == ["a-ancient.json", "a-old.json"]

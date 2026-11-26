@@ -176,6 +176,7 @@ def submit(
     short: bool = False,
     precheck: str | None = None,
     allow_spaced_args: bool = False,
+    workload: str | None = None,
 ) -> str:
     # Refused before anything is queued: a label is one token, and an argv element that is several
     # arguments glued together (zsh does not word-split $VAR) fails in 0 s after its queue wait.
@@ -279,11 +280,11 @@ def submit(
         if mem_gb is None:
             mem_gb = 0.0 if serving_ok else DEFAULT_MEM_GB
         mem_requested = mem_gb
-        planned = gpuq_policy._need_gb({"label": label, "mem_gb": mem_gb})
+        planned = gpuq_policy._need_gb({"label": label, "mem_gb": mem_gb, "workload": workload})
         if mem_gb > 0 and planned > mem_gb:
             print(
                 f"gpuq: memory raised to {planned:g} GB at submit (declared {mem_gb:g} GB; measured peaks "
-                f"of this label family); status, admission and the overrun watch use {planned:g} GB",
+                f"of this workload, capped at the machine budget); status, admission and the overrun watch use {planned:g} GB",
                 file=sys.stderr,
             )
             mem_gb = planned
@@ -317,6 +318,7 @@ def submit(
                 "serving_ok": serving_ok,
                 "mem_gb": mem_gb,
                 "mem_requested_gb": mem_requested,
+                "workload": workload,
                 "outputs": [
                     str(Path(p).expanduser().resolve()) for p in (outputs or [])
                 ],
@@ -356,7 +358,7 @@ _PEAK_T: dict[str, float] = {}
 
 
 def _sample_peak(
-    job: dict, path: Path, pid: int | None, now: float, pauser: Pauser | None = None
+    job: dict, path: Path, pid: int | None, now: float
 ) -> None:
     """Record the job's peak process-tree footprint (``peak_gb``) every PEAK_SAMPLE_S; stamp a declaration
     overrun and, while the host swaps, pause / flag a job far over its declaration (gpuq_overrun)."""
@@ -368,9 +370,7 @@ def _sample_peak(
         job["peak_gb"] = round(gb, 1)
         _patch_job(path, peak_gb=job["peak_gb"])
     try:
-        gpuq_overrun.watch(
-            job, lambda **kw: _patch_job(path, **kw), pauser, gb, now
-        )
+        gpuq_overrun.watch(job, lambda **kw: _patch_job(path, **kw), gb, now)
     except Exception as exc:  # noqa: BLE001  (a watcher bug must never stop a job)
         print(f"gpuq: overrun watch failed: {exc}", file=sys.stderr)
 
@@ -571,7 +571,7 @@ def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
                 pauser.step(gate, serving_ok, now)
             now = clock.now()
             monitor.poll(now)
-            _sample_peak(job, path, proc.pid, now, pauser)
+            _sample_peak(job, path, proc.pid, now)
             if pauser.paused:
                 continue  # timeouts and stall detection only count active time
             deadline = job["started"] + job["timeout_s"] + pauser.total(now)
@@ -756,7 +756,7 @@ def _adopt(job: dict, path: Path, gate: ServingGate | None = None) -> None:
             pauser.step(gate, serving_ok, now)
         now = clock.now()
         monitor.poll(now)
-        _sample_peak(job, path, pid, now, pauser)
+        _sample_peak(job, path, pid, now)
         deadline = (
             job.get("started", now) + job.get("timeout_s", 1200) + pauser.total(now)
         )
@@ -1230,6 +1230,11 @@ def main() -> int:
             help="bypass the production-idle gate and serving pauses (CPU-only jobs)",
         )
         p.add_argument(
+            "--workload",
+            default=None,
+            help="what the job measures besides its label (the model of a verify A/B job): memory is learned per label stem + workload",
+        )
+        p.add_argument(
             "--mem-gb",
             type=float,
             default=None,
@@ -1332,6 +1337,7 @@ def main() -> int:
                 short=a.short,
                 precheck=a.precheck,
                 allow_spaced_args=a.allow_spaced_args,
+                workload=a.workload,
             )
         except ValueError as e:
             print(f"gpuq: {e}", file=sys.stderr)

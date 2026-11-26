@@ -427,13 +427,16 @@ def cmd_release(a) -> int:
     from . import release
     from .gpuq import InfraError
 
-    tree = runner.git_state()[0]
+    tree, _branch, dirty = runner.git_state()
     plan = release.build_plan(
         tree, models=a.models, priority=a.priority, label=a.label, models_dir=a.models_dir, results=a.results,
     )
     print("\n".join(release.render(plan)))
     if a.dry_run or plan.problems:
         return 2 if plan.problems else 0
+    if dirty:  # the jobs run against the live checkout: a pass on uncommitted edits is not a pass of this commit
+        print("yunshu-verify release: the working tree has uncommitted changes; commit or stash them (a pass would be recorded for HEAD, not for these edits)")
+        return 2
     root = ResultStore(a.results).root
     try:
         return release.run_plan(

@@ -380,15 +380,8 @@ def cmd_ab(a) -> int:
                 continue
             args.append(argv[i])
             i += 1
-        log = open(rd / "ab.log", "a")  # noqa: SIM115
-        p = subprocess.Popen(
-            [sys.executable, "-m", "yunshu_verify", "ab", *args],
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-            env=dict(os.environ, PYTHONPATH=f"{REPO_ROOT / 'python'}:{REPO_ROOT}"),
-            cwd=str(REPO_ROOT),
-        )
+        (rd / "resume.json").write_text(json.dumps(args))  # ab-wait resumes a chunk-paused run with exactly these arguments
+        p = _spawn_ab(rd, args)
         print(
             f"detached pid {p.pid}; run dir {rd}\nfollow: yunshu-verify ab-status {rd}   yunshu-verify ab-wait {rd}"
         )
@@ -527,6 +520,21 @@ def cmd_ab_status(a) -> int:
     return 0
 
 
+def _spawn_ab(rd: Path, args: list[str]) -> subprocess.Popen:
+    log = open(rd / "ab.log", "a")  # noqa: SIM115
+    return subprocess.Popen(
+        [sys.executable, "-m", "yunshu_verify", "ab", *args],
+        stdout=log,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+        env=dict(os.environ, PYTHONPATH=f"{REPO_ROOT / 'python'}:{REPO_ROOT}"),
+        cwd=str(REPO_ROOT),
+    )
+
+
+MAX_CHUNK_RESUMES = 60  # ab-wait relaunches a chunk-paused run this many times at most (a run's own budget normally ends it long before)
+
+
 def cmd_ab_wait(a) -> int:
     d = _ab_dir(a.run)
     why = never_queued(d)
@@ -539,6 +547,7 @@ def cmd_ab_wait(a) -> int:
             print(f"REFUSED: {why}")
             return 2
     t0 = time.monotonic()
+    resumes, child = 0, None
     while True:
         v = d / "verdict.json"
         if v.exists():
@@ -548,9 +557,27 @@ def cmd_ab_wait(a) -> int:
             if (d / "state.json").exists()
             else {}
         )
+        if child is not None:
+            if child.poll() is None:
+                time.sleep(10)  # our relaunched chunk is alive: never start a second process on the same run dir
+                continue
+            if child.returncode not in (0, abrun.ChunkPause.exit_code) and not v.exists():
+                print(f"yunshu-verify ab-wait: the resumed chunk died (rc {child.returncode}) without a verdict; see {d / 'ab.log'}")
+                return 2
+            child = None  # it ended: a verdict, or another chunk pause (the state says which)
+            continue
         try:
             os.kill(int(st.get("pid") or 0), 0)
         except (OSError, ValueError):
+            if st.get("status") == "chunk_paused" and (d / "resume.json").exists():
+                # a --chunk-min chunk ended (exit 75): the run is not over, the next chunk is the same command
+                if resumes >= MAX_CHUNK_RESUMES:
+                    print(f"yunshu-verify ab-wait: {resumes} chunks resumed, stopping; rerun: yunshu-verify ab-wait {d}")
+                    return 2
+                resumes += 1
+                child = _spawn_ab(d, json.loads((d / "resume.json").read_text()))
+                print(f"yunshu-verify ab-wait: chunk {resumes} paused ({st.get('chunk_note', '')}); resumed as pid {child.pid}", flush=True)
+                continue
             if st or time.monotonic() - t0 > 120:
                 print(
                     "yunshu-verify ab-wait: the run process is gone without a verdict; rerun the same command to resume"

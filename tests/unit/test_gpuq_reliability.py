@@ -22,6 +22,7 @@ def q(tmp_path, monkeypatch):
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module.gpuq_overrun, "budget_gb", lambda r: 1e9)  # the host's RAM must not decide a test
     # A private clock: patching sleep/monotonic on the shared time module would also patch other threads.
     module.time = types.SimpleNamespace(**vars(time))
     monkeypatch.setattr(module.gpuq_views, "time", types.SimpleNamespace(**vars(time)))
@@ -496,21 +497,21 @@ def test_research_job_is_requeued_when_p0_work_does_not_fit(q, monkeypatch):
     assert len([j for j in q._jobs() if j.get("label") == "rapidmlx-matrix"]) == 2
 
 
-def test_memory_need_learns_from_recent_peaks_of_the_same_family(q, monkeypatch):
+def test_memory_need_learns_from_recent_peaks_of_the_same_workload(q, monkeypatch):
     now = 500_000.0
     monkeypatch.setattr(q.clock, "now", lambda: now)
-    q.gpuq_policy._LEARNED.update(t=-1e18, kt=-1e18)  # another test file may have filled the shared cache
+    q.gpuq_policy._LEARNED.update(t=-1e18)  # another test file may have filled the shared cache
     job(q, "a", label="wide7-probe-1", ended=now - 3600, peak_gb=49.0)
     job(
         q,
         "b",
         label="wide7-old-2",
-        ended=now - q.gpuq_policy.LEARN_WINDOW_S - 1,
+        ended=now - q.gpuq_policy.KEY_PEAK_WINDOW_S - 1,
         peak_gb=90.0,
     )
     job(q, "c", label="prefill6-x", ended=now - 60, peak_gb=70.0)
-    assert q.gpuq_policy._need_gb(dict(label="wide7-api-3", mem_gb=24.0)) == 49.0
-    assert q.gpuq_policy._need_gb(dict(label="wide7-api-3", mem_gb=60.0)) == 60.0
+    assert q.gpuq_policy._need_gb(dict(label="wide7-probe-3", mem_gb=24.0)) == 49.0
+    assert q.gpuq_policy._need_gb(dict(label="wide7-probe-3", mem_gb=60.0)) == 60.0
     assert q.gpuq_policy._need_gb(dict(label="lab-tiny", mem_gb=24.0)) == 24.0
     assert q.gpuq_policy._need_gb(dict(label="wide7-cpu", mem_gb=0.0)) == 0.0
 

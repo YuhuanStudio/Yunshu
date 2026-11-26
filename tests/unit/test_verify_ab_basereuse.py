@@ -21,8 +21,15 @@ def arms_of(gq, i):
     return [a["name"] for a in gq.submits[i]["spec"]["arms"]]
 
 
+TOOL = {"id": "tool:1", "device": "m5|M5 Max|137438953472|18"}
+
+
 def run(tmp_path, repo, monkeypatch, label, suite="identity", script=None, **kw):  # noqa: F811
     monkeypatch.setattr(refcache, "device_class", lambda: "m5")
+    monkeypatch.setattr(refcache, "device_exact", lambda: TOOL["device"])
+    real_tree_id = refcache.tree_id
+    # the invoking tool tree (a dev checkout is dirty here); the base tree keeps its real identity
+    monkeypatch.setattr(refcache, "tree_id", lambda p: TOOL["id"] if str(p) in (str(abrun.REPO_ROOT), str(abrun.queue.TREE)) else real_tree_id(p))
     (tmp_path / label).mkdir(exist_ok=True)
     logs: list[str] = []
     monkeypatch.setattr(abrun.Runner, "canary", lambda self, tag: {"matmul_ms": 2.5, "copy_gbps": 480.0})
@@ -60,6 +67,7 @@ def test_disabled_or_other_device_or_other_settings_runs_the_base(tmp_path, repo
     _, _, gq, _, _ = run(tmp_path, repo, monkeypatch, "env", env=["YUNSHU_KV_BITS=8"])
     assert "base" in arms_of(gq, 0), "another base setting is another fingerprint"
     monkeypatch.setattr(refcache, "device_class", lambda: "m3")
+    monkeypatch.setattr(refcache, "device_exact", lambda: "m3|M3 Max|1|1")
     (tmp_path / "dev").mkdir()
     _, _, gq, _ = tv.run_ab(
         tmp_path / "dev", repo, monkeypatch, {**tv.BASE_SCRIPT}, suite="identity", label="dev",
@@ -68,11 +76,32 @@ def test_disabled_or_other_device_or_other_settings_runs_the_base(tmp_path, repo
     assert "base" in arms_of(gq, 0)
 
 
+def test_a_changed_verify_tool_or_exact_device_runs_the_base_again(tmp_path, repo, monkeypatch):  # noqa: F811
+    # review 4: a tightened cell (same base commit) must not replay an old PASS; "m5" alone also covers other M5 chips / RAM sizes
+    run(tmp_path, repo, monkeypatch, "first")
+    TOOL["id"] = "tool:2"
+    try:
+        _, _, gq, _, _ = run(tmp_path, repo, monkeypatch, "tool", script={**tv.BASE_SCRIPT})
+        assert "base" in arms_of(gq, 0), "another verify tool tree is another fingerprint"
+        TOOL["device"] = "m5|M5 Pro|68719476736|15"
+        _, _, gq, _, _ = run(tmp_path, repo, monkeypatch, "dev", script={**tv.BASE_SCRIPT})
+        assert "base" in arms_of(gq, 0), "another exact device is another fingerprint"
+    finally:
+        TOOL.update(id="tool:1", device="m5|M5 Max|137438953472|18")
+
+
+def test_timing_base_is_not_replayed_without_a_requested_window(tmp_path, repo, monkeypatch):  # noqa: F811
+    sc = {**tv.BASE_SCRIPT, "metrics": tv.metrics(80, 80.5, (0.01, -0.01, 0.0))}
+    run(tmp_path, repo, monkeypatch, "first", suite="speed_long", script=sc)
+    _, v2, gq2, _, _ = run(tmp_path, repo, monkeypatch, "second", suite="speed_long", script=sc)
+    assert any("base" in arms_of(gq2, i) for i in range(len(gq2.submits))), "paired timing: the base is measured next to the candidate"
+
+
 def test_timing_base_is_reused_inside_its_window_and_not_after(tmp_path, repo, monkeypatch):  # noqa: F811
     sc = {**tv.BASE_SCRIPT, "metrics": tv.metrics(80, 80.5, (0.01, -0.01, 0.0))}
     c1, v1, gq1, _, _ = run(tmp_path, repo, monkeypatch, "first", suite="speed_long", script=sc)
     assert c1 == 0 and len(gq1.submits) == 3
-    c2, v2, gq2, _, _ = run(tmp_path, repo, monkeypatch, "second", suite="speed_long", script=sc)
+    c2, v2, gq2, _, _ = run(tmp_path, repo, monkeypatch, "second", suite="speed_long", script=sc, base_reuse_h=24.0)
     assert c2 == 0 and v2["overall"] == v1["overall"]
     assert all("base" not in arms_of(gq2, i) for i in range(len(gq2.submits))), "the base's timing rounds come from the store"
     assert len(v2["base_reused"]) >= 3
@@ -81,7 +110,7 @@ def test_timing_base_is_reused_inside_its_window_and_not_after(tmp_path, repo, m
         d = json.loads(f.read_text())
         d["created"] -= 48 * 3600
         f.write_text(json.dumps(d))
-    _, _, gq3, _, _ = run(tmp_path, repo, monkeypatch, "third", suite="speed_long", script=sc)
+    _, _, gq3, _, _ = run(tmp_path, repo, monkeypatch, "third", suite="speed_long", script=sc, base_reuse_h=24.0)
     assert any("base" in arms_of(gq3, i) for i in range(len(gq3.submits)))
 
 
@@ -96,7 +125,9 @@ def raw_runner(tmp_path, repo, monkeypatch, gq, **kw):  # noqa: F811
     """A Runner on a shared results dir that can be run again (tv.run_ab reads a verdict, which a chunk pause does not write)."""
     from yunshu_verify import manifest
 
-    monkeypatch.setattr(manifest, "build", lambda: tv._MANIFEST[0] if tv._MANIFEST else tv._MANIFEST.append(manifest.build()) or tv._MANIFEST[0])
+    if not tv._MANIFEST:  # the real build, taken before it is patched (a lambda calling manifest.build recursed when this ran first)
+        tv._MANIFEST.append(manifest.build())
+    monkeypatch.setattr(manifest, "build", lambda: tv._MANIFEST[0])
     monkeypatch.setattr(abrun.cov, "evaluate_repo", tv._repo_coverage_once)
     monkeypatch.setattr(abrun, "resolve_model_dir", lambda entry, dirs: tmp_path)
     monkeypatch.setattr(abrun.queue, "resolve_model_dir", lambda entry, dirs: tmp_path)
@@ -141,13 +172,13 @@ def test_basereuse_key_helpers():
     assert not basereuse.storable([], "c")
 
 
-def _fake_results(root: Path, n: int, gpu_s: float, **rec_kw) -> None:
+def _fake_results(root: Path, n: int, gpu_s: float, shape: dict | None = None, **rec_kw) -> None:
     from yunshu_verify import jobest
 
     for i in range(n):
         d = root / "ab" / f"hist{i}"
         d.mkdir(parents=True)
-        (d / "a0.a1.spec.json").write_text(json.dumps({"model": "m", "arms": [{"cells": ["x"]}, {"cells": ["x"]}]}))
+        (d / "a0.a1.spec.json").write_text(json.dumps({"model": "m", **({"shape": shape} if shape else {}), "arms": [{"cells": ["x"]}, {"cells": ["x"]}]}))
         (d / "state.json").write_text(json.dumps({"jobs": {"a0.a1": {"final": True, "complete": True, "timing": True, "gpu_s": gpu_s, **rec_kw}}}))
     assert jobest.signature([["x"], ["x"]])
 
@@ -163,6 +194,20 @@ def test_timing_job_timeout_comes_from_measured_history(tmp_path):
     assert jobest.whole_job_timeout_min([["y"], ["x"]], hist, 240.0) is None
 
 
+def test_timing_history_of_another_length_is_another_shape(tmp_path):
+    from yunshu_verify import jobest
+
+    _fake_results(tmp_path, 4, 600.0)
+    for i in range(4):  # the same cells, run with --long-pairs and another ctx: 4x as long
+        spec = tmp_path / "ab" / f"hist{i}" / "a0.a1.spec.json"
+        spec.write_text(json.dumps({"model": "m", "shape": {"ctx": 8192, "long_pairs": 0, "rounds": 3}, "arms": [{"cells": ["x"]}, {"cells": ["x"]}]}))
+    short = {"ctx": 8192, "long_pairs": 0, "rounds": 3}
+    hist = jobest.job_history(tmp_path, "m", timing=True, shaped=True)
+    assert jobest.whole_job_timeout_min([["x"], ["x"]], hist, 240.0, short)
+    assert jobest.whole_job_timeout_min([["x"], ["x"]], hist, 240.0, {**short, "long_pairs": 5}) is None, "a longer run has no history of its own"
+    assert jobest.whole_job_timeout_min([["x"], ["x"]], hist, 240.0, {**short, "ctx": 131072}) is None
+
+
 def test_contended_timing_runs_do_not_inflate_the_declared_timeout(tmp_path):
     from yunshu_verify import jobest
 
@@ -174,9 +219,10 @@ def test_runner_declares_the_measured_timeout_for_timing_jobs(tmp_path, repo, mo
     gq = tv.FakeGq({**tv.BASE_SCRIPT, "metrics": tv.metrics()})
     rn = raw_runner(tmp_path, repo, monkeypatch, gq, no_base_reuse=True)
     rn.setup()
-    _fake_results(tmp_path / "res", 4, 600.0)
+    _fake_results(tmp_path / "res", 4, 600.0, shape=rn.job_shape())
     arms = [{"name": "base", "cells": ["x"]}, {"name": "cand", "cells": ["x"]}]
     rn.entry["id"] = "m"
     t, why = rn.job_timeout_min(arms, True, 240.0)
     assert t == pytest.approx(13.0) and "timing job, whole-job p95" in why
     assert rn.job_timeout_min([{"name": "base", "cells": ["nope"]}], True, 240.0) == (240.0, "timing job: fixed estimate")
+

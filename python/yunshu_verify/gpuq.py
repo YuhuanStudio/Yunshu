@@ -105,6 +105,7 @@ class Gpuq:
         cwd: Path | None = None,
         device: str = "",
         supersede: bool = False,
+        workload: str = "",
     ) -> str:
         """Queue one job. ``supersede``: a newer head replaces its own older gate, so after this job is queued every job
         of the same line (cwd) and the same label up to the commit shas that has not started is cancelled."""
@@ -136,6 +137,8 @@ class Gpuq:
             cmd.append("--gate")
         if device:
             cmd += ["--device", device]
+        if workload:
+            cmd += ["--workload", workload]
         if out is not None:
             cmd += ["--out", str(out)]
             if expect_complete:
@@ -177,6 +180,8 @@ class Gpuq:
 
     def job(self, jid: str) -> Job:
         p = self.jobs_dir / f"{jid}.json"
+        if not p.exists() and (self.jobs_dir / "archive" / f"{jid}.json").exists():
+            p = self.jobs_dir / "archive" / f"{jid}.json"  # finished jobs older than GPUQ_ARCHIVE_DAYS moved there
         for _ in range(5):
             try:
                 return Job(json.loads(p.read_text()))

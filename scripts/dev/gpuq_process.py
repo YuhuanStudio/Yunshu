@@ -159,8 +159,6 @@ class Pauser:
 
     def step(self, gate: ServingGate, serving_ok: bool, now: float) -> None:
         """Stop on production traffic; continue after the idle-resume window."""
-        if self.paused and self.job.get("pause_reason") == "overrun":
-            return  # gpuq_overrun owns this pause (memory overrun while swapping); it resumes after its hold
         if serving_ok or not gate.enabled:
             self.resume(now)
         elif self.paused:

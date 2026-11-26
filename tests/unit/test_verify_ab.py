@@ -1953,6 +1953,28 @@ def test_a_short_lane_overrun_is_resubmitted_once_on_the_long_lane_not_a_failed_
     assert gq.submits[1]["kw"]["timeout_min"] >= 20.0
 
 
+def test_a_timing_job_that_overruns_its_learned_timeout_is_resubmitted_with_the_fixed_estimate(
+    tmp_path, repo, monkeypatch
+):
+    """review 8: a candidate that is genuinely slower overruns p95 x 1.3; that must reach a speed verdict, not end INFRA at the learned timeout."""
+    orig_wait = FakeGq.wait
+
+    def killed_wait(self, jid):
+        j = orig_wait(self, jid)
+        if jid == "job0":
+            j.d.update(state="timeout", rc=-2, timeout_s=3000.0)  # long lane: not the short-lane rule
+            j.state, j.rc = "timeout", -2
+        return j
+
+    monkeypatch.setattr(FakeGq, "wait", killed_wait)
+    monkeypatch.setattr(abrun.Runner, "job_timeout_min", lambda self, *a, **k: (50.0, "timing job, whole-job p95 1500 s x 1.3 over 4 runs"))
+    code, v, gq, rn = run_ab(
+        tmp_path, repo, monkeypatch, {**BASE_SCRIPT, "metrics": metrics(80, 80.5, (0.01, -0.01, 0.0))}, gq_kw={"incomplete": (0,)},
+    )
+    assert code == 0 and v["overall"] == "PASS", v
+    assert gq.submits[0]["kw"]["timeout_min"] == 50.0 and gq.submits[1]["kw"]["timeout_min"] >= 20.0
+
+
 def test_a_stage_whose_cells_were_all_not_applicable_is_inconclusive_never_pass_or_infra(
     tmp_path, repo, monkeypatch
 ):

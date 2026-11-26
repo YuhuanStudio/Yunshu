@@ -373,3 +373,31 @@ def test_a_model_whose_drafter_does_not_draft_is_not_applicable_not_a_fail():
     assert ab.spec_cell_gate({"a": None}, spec_on=True, na_reason=ab.no_draft_reason)[0]
     assert "no_draft" in session.catalog_entry("qwen3.5-2b-mlx-bf16")["traits"]
     assert "mtp_head" not in session.catalog_entry("qwen3.5-2b-mlx-bf16")["traits"]
+
+
+def test_no_draft_trait_needs_evidence_on_disk(tmp_path, monkeypatch):
+    """review 7: the static trait must not mask a drafter that appears (head tensors or a matching DFlash drafter) and then stops drafting."""
+    from types import SimpleNamespace
+
+    from yunshu_engine import mtp_checkpoint, spec_select
+    from yunshu_verify.abstages_identity import IdentityStages
+
+    (tmp_path / "config.json").write_text('{"num_hidden_layers": 24, "hidden_size": 2048}')
+    host = IdentityStages.__new__(IdentityStages)
+    host.entry = {"traits": ["chat", "no_draft"]}
+    host.model_dir = tmp_path
+    host.a = SimpleNamespace(models_dir=None)
+    monkeypatch.setattr(mtp_checkpoint, "ships_mtp_tensors", lambda p: False)
+    monkeypatch.setattr(spec_select, "find_dflash_drafter", lambda cfg, d=None: None)
+    assert host.no_draft_reason() == ab.no_draft_reason  # no head, no drafter: proven not applicable
+    monkeypatch.setattr(spec_select, "find_dflash_drafter", lambda cfg, d=None: "/m/Qwen3.5-2B-DFlash")
+    assert host.no_draft_reason() is None  # a drafter appeared: never-drafted is a FAIL again
+    monkeypatch.setattr(spec_select, "find_dflash_drafter", lambda cfg, d=None: None)
+    monkeypatch.setattr(mtp_checkpoint, "ships_mtp_tensors", lambda p: True)
+    assert host.no_draft_reason() is None
+    host.entry = {"traits": ["chat"]}
+    assert host.no_draft_reason() is None
+    host.entry = {"traits": ["no_draft"]}
+    host.model_dir = tmp_path / "missing"  # evidence unreadable: fail closed
+    monkeypatch.setattr(mtp_checkpoint, "ships_mtp_tensors", lambda p: False)
+    assert host.no_draft_reason() is None

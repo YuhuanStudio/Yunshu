@@ -103,12 +103,14 @@ def p95(xs: list[float]) -> float:
     return s[min(len(s) - 1, math.ceil(0.95 * len(s)) - 1)]
 
 
-def signature(arm_cells: list[list[str]]) -> str:
-    """The job's shape: arm count and each arm's cell list (a base/cand/candoff identity job differs from a two-arm one)."""
-    return json.dumps([list(c) for c in arm_cells])
+def signature(arm_cells: list[list[str]], shape: dict | None = None) -> str:
+    """The job's shape: arm count and each arm's cell list (a base/cand/candoff identity job differs from a two-arm one). ``shape`` (timing
+    jobs: ctx overrides, long pairs, rounds) makes a run with other lengths another shape; without it the key is the plain cell list."""
+    base = [list(c) for c in arm_cells]
+    return json.dumps([base, shape]) if shape else json.dumps(base)
 
 
-def _finished_jobs(results: Path, model: str, limit: int, timing: bool, clean: bool = True):
+def _finished_jobs(results: Path, model: str, limit: int, timing: bool, clean: bool = True, shaped: bool = False):
     """``(signature, state record)`` of the finished, complete jobs of ``model`` in the stored runs' state.json (newest first); with
     ``timing`` the timing jobs, whose contended / paused runs are left out (they were rerun and their time is not what the job costs)."""
     states = sorted(
@@ -138,15 +140,15 @@ def _finished_jobs(results: Path, model: str, limit: int, timing: bool, clean: b
                 continue
             if spec.get("model") != model:
                 continue
-            yield signature([a.get("cells") or [] for a in spec.get("arms", [])]), rec
+            yield signature([a.get("cells") or [] for a in spec.get("arms", [])], (spec.get("shape") or None) if shaped else None), rec
 
 
-def job_history(results: Path, model: str, limit: int = 600, timing: bool = False) -> dict[str, list[float]]:
+def job_history(results: Path, model: str, limit: int = 600, timing: bool = False, shaped: bool = False) -> dict[str, list[float]]:
     """``{signature: [gpu_s]}`` of the finished, complete, non-timing jobs (``timing=True``: the timing jobs) of ``model`` in the stored
     runs' state.json (a job that overran its short timeout was resubmitted, and its final record is the resubmit's real time: the
     estimator learns from the overrun)."""
     out: dict[str, list[float]] = {}
-    for sig, rec in _finished_jobs(results, model, limit, timing):
+    for sig, rec in _finished_jobs(results, model, limit, timing, shaped=shaped):
         out.setdefault(sig, []).append(float(rec["gpu_s"]))
     return out
 
@@ -190,9 +192,10 @@ def whole_job_timeout_min(
     arm_cells: list[list[str]],
     jobs: dict[str, list[float]],
     fallback_min: float,
+    shape: dict | None = None,
 ) -> tuple[float, str] | None:
     """p95 of the same job shape x 1.3 (floor 3 min, never above ``fallback_min``), or None with fewer than ``MIN_SAMPLES`` samples."""
-    xs = jobs.get(signature(arm_cells)) or []
+    xs = jobs.get(signature(arm_cells, shape)) or []
     if len(xs) < MIN_SAMPLES:
         return None
     t = max(FLOOR_MIN, p95(xs) * WHOLE_SAFETY / 60)

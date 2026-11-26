@@ -66,13 +66,22 @@ BACKLOG_ACTIVE_S = float(os.environ.get("GPUQ_BACKLOG_ACTIVE_S", 900))
 IDLE_ADMIT_S = float(os.environ.get("GPUQ_IDLE_ADMIT_S", 600))
 
 
+def _admit_gb(job: dict, reserve_gb: float) -> float:
+    """The memory admission asks for: the stored ``mem_gb``, but a raise above what the submitter declared (``mem_requested_gb``) never exceeds
+    the budget, so records written before the cap (or on a bigger machine) cannot wait for memory no idle host has."""
+    need, req = float(job.get("mem_gb") or 0), job.get("mem_requested_gb")
+    if req is None or need <= float(req):
+        return need
+    return max(float(req), min(need, gpuq_overrun.budget_gb(reserve_gb)))
+
+
 def mem_blocked(job: dict, gate: ServingGate, free=free_memory_gb) -> bool:
     """True when starting `job` would leave less than the production reserve free.
 
     Only active with a serving config (or an explicit reserve_gb); otherwise the queue is unchanged."""
     if not gate.enabled and "reserve_gb" not in gate.cfg:
         return False
-    need = float(job.get("mem_gb") or 0)
+    need = _admit_gb(job, gate.reserve_gb)
     if need <= 0:
         return False
     avail = free()
@@ -735,7 +744,7 @@ def _m3_eligible(j: dict) -> bool:
         not j.get("cancel")
         and not j.get("quiet")
         and not j.get("m3_refused")
-        and float(j.get("mem_gb", DEFAULT_MEM_GB)) <= 28
+        and float(j["mem_requested_gb"] if j.get("mem_requested_gb") is not None else j.get("mem_gb", DEFAULT_MEM_GB)) <= 28
     )
 
 
@@ -782,58 +791,66 @@ def _preempting(jobs: list[dict]) -> list[dict]:
     ]
 
 
-LEARN_WINDOW_S = 48 * 3600
-_LEARNED: dict = {"t": -1e18, "peaks": {}}
+KEY_PEAK_WINDOW_S = 30 * 24 * 3600
+_LEARNED: dict = {"t": -1e18, "peaks": {}, "floors": {}}
+_NUM_TOK = re.compile(r"^r?\d+$")
+_SUFFIX_TOK = re.compile(r"^([a-z]{2,})\d+$")
 
 
-def _family(job: dict) -> str:
-    return (job.get("label") or "").split("-", 1)[0]
+def _workload(job: dict) -> str:
+    """Stable key of the workload a job repeats: the label without shas / run counters, plus the submitter's
+    ``workload`` (the model for verify A/B jobs). The first label token is NOT enough: every verify job is ``ab-...``,
+    so one 27B A/B at 85 GB made 0.8B A/B jobs reserve 85 GB."""
+    toks = [t for t in (job.get("label") or "").split("-") if not (_SHA_TOK.match(t) or _NUM_TOK.match(t))]
+    if toks and (m := _SUFFIX_TOK.match(toks[-1])):
+        toks[-1] = m[1]  # a trailing run counter (bigmoe-bisect-ds2 -> ds)
+    stem = "-".join(toks)
+    wl = job.get("workload")
+    return f"{stem}|{wl}" if wl else stem
 
 
-def _family_peaks(now: float) -> dict[str, float]:
-    """Largest peak footprint per label family over LEARN_WINDOW_S (cached 30 s)."""
+def _learn(now: float) -> dict:
+    """Largest peak and last overrun floor per workload over KEY_PEAK_WINDOW_S, one pass over the live + archived
+    jobs, cached 30 s (``_need_gb`` runs per pending job per poll)."""
     if now - _LEARNED["t"] > 30:
         peaks: dict[str, float] = {}
+        last: dict[str, tuple[float, float]] = {}
         for j in _jobs() + _archived():
-            fam, gb = _family(j), float(j.get("peak_gb") or 0.0)
-            if (
-                fam
-                and gb
-                and now - j.get("ended", j.get("started", 0.0)) < LEARN_WINDOW_S
-            ):
-                peaks[fam] = max(peaks.get(fam, 0.0), gb)
-        _LEARNED.update(t=now, peaks=peaks)
-    return _LEARNED["peaks"]
-
-
-KEY_PEAK_WINDOW_S = 30 * 24 * 3600
-
-
-def _key_peaks(now: float) -> dict[str, float]:
-    """Largest peak per full label key (shas stripped) over KEY_PEAK_WINDOW_S: a declaration below what the same
-    measurement reached (70 GB declared, 84.7 reached) is raised to the measured value for wait-mem planning."""
-    if now - _LEARNED.get("kt", -1e18) > 30:
-        peaks: dict[str, float] = {}
-        for j in _jobs() + _archived():
+            t = j.get("ended", j.get("started", 0.0))
+            if now - t >= KEY_PEAK_WINDOW_S:
+                continue
+            k = _workload(j)
             gb = float(j.get("peak_gb") or 0.0)
-            if gb and now - j.get("ended", j.get("started", 0.0)) < KEY_PEAK_WINDOW_S:
-                k = _label_key(j.get("label", ""))
+            if k and gb:
                 peaks[k] = max(peaks.get(k, 0.0), gb)
-        _LEARNED.update(kt=now, kpeaks=peaks)
-    return _LEARNED.get("kpeaks", {})
+            ov = float(j.get("overrun_gb") or 0.0)
+            if k and ov and t > last.get(k, (-1e18, 0.0))[0]:
+                last[k] = (t, ov)
+        floors = {k: round(v[1] * gpuq_overrun.OVERRUN_MARGIN, 1) for k, v in last.items()}
+        _LEARNED.update(t=now, peaks=peaks, floors=floors)
+    return _LEARNED
+
+
+def _reserve_gb() -> float:
+    from gpuq_serving import DEFAULT_RESERVE_GB, load_serving_config
+
+    try:
+        return float(load_serving_config().get("reserve_gb", DEFAULT_RESERVE_GB))
+    except Exception:  # noqa: BLE001
+        return DEFAULT_RESERVE_GB
 
 
 def _need_gb(job: dict) -> float:
-    """Memory a job needs: its declaration, raised to the largest peak footprint a
-    recent job from the same label family (the worker prefix) actually reached.
-    Declarations are often stale (a 27B probe declared 24 GB and used 49)."""
+    """Memory a job needs: its declaration, raised to the largest peak footprint the same workload actually reached
+    (declarations go stale: a 27B probe declared 24 GB and used 49) or to its last overrun peak + 5%. The raise is
+    capped at the machine budget (total - production reserve): a number no admission can satisfy would block the job
+    forever; a declaration above the budget is kept as declared."""
     need = float(job.get("mem_gb", DEFAULT_MEM_GB))
     if need <= 0:
         return need
-    now = clock.now()
-    return max(
-        need,
-        _family_peaks(now).get(_family(job), 0.0),
-        _key_peaks(now).get(_label_key(job.get("label", "")), 0.0),
-        gpuq_overrun.planned_floor(job, _jobs() + _archived(), now, _family),
-    )
+    learned = _learn(clock.now())
+    k = _workload(job)
+    raised = max(learned["peaks"].get(k, 0.0), learned["floors"].get(k, 0.0))
+    if raised <= need:
+        return need
+    return max(need, min(raised, gpuq_overrun.budget_gb(_reserve_gb())))

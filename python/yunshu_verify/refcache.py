@@ -45,6 +45,21 @@ def device_class() -> str:
     return m.group(1).lower() if m else "unknown"
 
 
+def device_exact() -> str:
+    """The exact machine of a measurement: chip brand, RAM and core count (``m5`` alone also covers an M5 Pro, Max and Ultra of any RAM
+    size, which measure differently); never raises."""
+
+    def sysctl(name: str) -> str:
+        try:
+            out = subprocess.run(["sysctl", "-n", name], capture_output=True, text=True, timeout=10, check=False).stdout
+        except Exception:
+            return "?"
+        return out.strip() if isinstance(out, str) and out.strip() else "?"
+
+    brand = sysctl("machdep.cpu.brand_string")
+    return f"{device_class()}|{brand}|{sysctl('hw.memsize')}|{sysctl('hw.ncpu')}"
+
+
 _RUNTIME_PROBE = (
     "import importlib.metadata as m, json\n"
     "out = {}\n"

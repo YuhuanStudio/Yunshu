@@ -790,6 +790,7 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
                 "log_dir": str(d / "logs"),
             }
             spec["cells"] = round_cell_overrides(self.a.ctx)
+            spec["shape"] = self.job_shape()
             spec_file = d / f"{key}.spec.json"
             spec_file.write_text(json.dumps(spec, indent=1))
             (d / "captures" / key).mkdir(parents=True, exist_ok=True)
@@ -816,6 +817,7 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
             if force_long:
                 timeout_min = max(fixed_min, 20.0)
                 why = "resubmitted on the long lane after a short-lane overrun"
+            learned = "p95" in why and not force_long
             self.log(f"{key}: timeout {timeout_min:.1f} min ({why})")
             mem, mem_why = self.job_mem_gb(arms, timing)
             self.log(f"{key}: memory {mem:.0f} GB ({mem_why})")
@@ -830,11 +832,13 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
                 out=events,
                 expect_complete=True,
                 cwd=tree,
+                workload=str(self.entry["id"]),
             )
             rec = {
                 "job": jid,
                 "events": str(events),
                 "timing": timing,
+                "timeout_learned": learned,
                 "arms": [r["name"] for r in arms],
                 "capture_dir": str(d / "captures" / key),
             }
@@ -850,9 +854,10 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
             j.state == "timeout"
             and not force_long
             and not queue.complete(evs)
-            and float(j.d.get("timeout_s") or 1e9) <= 600
+            and (float(j.d.get("timeout_s") or 1e9) <= 600 or rec.get("timeout_learned"))
         ):
-            # the queue killed a short-lane job at its declared timeout: that is the estimate being wrong, not a failed verdict
+            # the queue killed a job at its declared timeout (short lane, or a p95-learned one that a genuinely slower candidate overruns): that
+            # is the estimate being wrong, not a failed verdict; the resubmit declares the fixed estimate so a slow candidate gets its speed verdict
             self.log(
                 f"{key}: OVERRAN its {j.d.get('timeout_s', 0) / 60:.1f} min short-lane timeout "
                 f"({queue.job_gpu_s(j.d):.0f} s run); resubmitting once on the long lane"
@@ -901,6 +906,10 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
                 f"job {j.id} was cancelled by the operator (gpuq cancel); the run stops and does not resubmit it"
             )
 
+    def job_shape(self) -> dict:
+        """What besides the cell list sets a timing job's length: ctx overrides, long pairs and rounds (stored in the job spec)."""
+        return {"ctx": self.a.ctx, "long_pairs": getattr(self.a, "long_pairs", 0) or 0, "rounds": self.rounds}
+
     def job_timeout_min(
         self, arms: list[dict], timing: bool, fixed_min: float, spec_cells=None
     ) -> tuple[float, str]:
@@ -910,10 +919,12 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
 
         if timing:
             try:  # a timing job declares what the same job shape (model, cells, arms) really took, not the fixed 1.5x guess
+                shape = self.job_shape()
                 hit = jobest.whole_job_timeout_min(
                     [list(r["cells"]) for r in arms],
-                    jobest.job_history(self.dir.parent.parent, str(self.entry["id"]), timing=True),
+                    jobest.job_history(self.dir.parent.parent, str(self.entry["id"]), timing=True, shaped=True),
                     fixed_min,
+                    shape,
                 )
             except Exception:  # an unreadable store is no history
                 hit = None
@@ -1143,21 +1154,35 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
 
     # -- base reuse (basereuse.py): per cell of the base arm, stored by fingerprint, timing cells valid for a window
     def reuse_on(self) -> bool:
-        return not getattr(self.a, "no_base_reuse", True) and not self.base.dirty
+        return not getattr(self.a, "no_base_reuse", True) and not self.base.dirty and self.tool_id() is not None
 
     def reuse_root(self) -> Path:
         return Path(getattr(self.a, "base_reuse_dir", None) or basereuse.ROOT)
 
     def reuse_window_s(self) -> float:
-        return float(getattr(self.a, "base_reuse_h", None) or basereuse.TIMING_WINDOW_S / 3600) * 3600
+        """A stored TIMING base is replayed only when the caller asks for a window (--base-reuse-h, as the long trend does): paired with a
+        candidate measured now it loses the interleaved-pair drift control, so by default only deterministic cells are reused."""
+        return float(getattr(self.a, "base_reuse_h", None) or 0.0) * 3600
+
+    def tool_id(self) -> str | None:
+        """The verify tool that PRODUCES the cell results (cell steps, expectations, thresholds, corpora run from the invoking tree, not the
+        base tree): a tightened cell must not replay an old PASS. None for a dirty / non-git tool tree: nothing is reused from or stored for it."""
+        if not hasattr(self, "_tool_id"):
+            self._tool_id = refcache.tree_id(queue.TREE or REPO_ROOT)
+            if self._tool_id is None and not getattr(self.a, "no_base_reuse", True):
+                self.log("base reuse is off: the verify tool tree has uncommitted changes or is not a git checkout (run from a committed tree / the queue snapshot)")
+        return cast("str | None", self._tool_id)
 
     def reuse_key(self, cell: str, rnd: int) -> str:
         from . import abkld, refcache
 
         timing = self.is_timing(cell)
+        spec = self.cells[cell]
         params = json.dumps(
             {
-                "params": self.cells[cell].params,
+                "params": spec.params,
+                # everything that decides the cell's result besides the params: its executor, level, env, target, timing flag, where-filters
+                "cell": [spec.kind, spec.level, spec.env, spec.target, spec.timing, spec.where, spec.where_not],
                 "ctx": round_cell_overrides(self.a.ctx).get(cell),
                 "rounds": self.rounds if timing else None,
             },
@@ -1167,8 +1192,8 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
         settings = {k: str(v) for k, v in {**self.env, **self.base_env}.items()}
         return basereuse.cell_key(
             model_identity=abkld.checkpoint_identity(self.model_dir),
-            tree=refcache.tree_id(self.base.path) or self.base.commit,
-            device=refcache.device_class(),
+            tree=(refcache.tree_id(self.base.path) or self.base.commit) + "+tool:" + str(self.tool_id()),
+            device=refcache.device_exact(),
             runtime=refcache.runtime_id(self.base.python),
             cell=cell,
             params_sha=hashlib.sha256(params.encode()).hexdigest(),

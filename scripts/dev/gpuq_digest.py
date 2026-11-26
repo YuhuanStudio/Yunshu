@@ -194,7 +194,7 @@ def collect(root: Path, since: float, until: float, label_prefix: str = "") -> d
             issues.append(
                 "contended: CPU timing is not trustworthy; rerun after contention"
             )
-        peak, declared = float(j.get("peak_gb") or 0), float(j.get("mem_gb") or 0)
+        peak, declared = float(j.get("peak_gb") or 0), float(j.get("mem_requested_gb") or j.get("mem_gb") or 0)
         if declared > 0 and peak > declared + 1:
             issues.append(
                 "memory under-declared: peak %.1f GB > declared %.1f GB (wait-mem plans from the declaration; "

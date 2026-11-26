@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any, cast
 
 from . import ab
@@ -188,8 +190,21 @@ class IdentityStages(StageHost):
         return "tiny" in (self.entry.get("traits") or ())
 
     def no_draft_reason(self) -> str | None:
-        """The catalog says this model has no drafter that drafts (``no_draft``): never-drafted is not applicable there, with the reason in the verdict."""
-        return ab.no_draft_reason if "no_draft" in (self.entry.get("traits") or ()) else None
+        """Never-drafted is not applicable only when the catalog says the model has no drafter (``no_draft``) AND the checkpoint on disk
+        proves it: no MTP head tensors and no matching DFlash drafter in the models dir / HF cache. A drafter that appeared later and stopped
+        drafting is a failure, not a trait; evidence that cannot be gathered is no evidence."""
+        if "no_draft" not in (self.entry.get("traits") or ()):
+            return None
+        try:
+            from yunshu_engine import mtp_checkpoint, spec_select
+
+            cfg = json.loads((Path(self.model_dir) / "config.json").read_text())
+            md = getattr(self.a, "models_dir", None)
+            if mtp_checkpoint.ships_mtp_tensors(str(self.model_dir)) or spec_select.find_dflash_drafter(cfg, Path(md) if md else None):
+                return None
+        except Exception:  # noqa: BLE001 - unreadable evidence fails closed
+            return None
+        return ab.no_draft_reason
 
     def spec_check(self, cells, spec_on: bool, counts_of, fail: list[str]) -> dict:
         """The speculation counters of one arm, gated per cell (a failure names its cell when there are several)."""

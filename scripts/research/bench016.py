@@ -320,7 +320,7 @@ def controller(manifest: dict, path: Path) -> int:
                 subprocess.run(
                     [GPUQ, "wait", "--max-seconds", "55", jid], env=env, check=False
                 )
-                receipt = json.loads((QUEUE / "jobs" / f"{jid}.json").read_text())
+                receipt = json.loads(next(q for q in (QUEUE / "jobs" / f"{jid}.json", QUEUE / "jobs" / "archive" / f"{jid}.json") if q.exists() or q.parent.name == "archive").read_text())
                 if receipt["state"] not in ACTIVE:
                     break
             subprocess.run(

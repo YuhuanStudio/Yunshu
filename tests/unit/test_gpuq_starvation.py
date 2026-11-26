@@ -189,7 +189,8 @@ def test_measured_peak_raises_need_for_same_label(q, monkeypatch):
     done = mk("d", -1, state="done", started=NOW - 3000, ended=NOW - 100, peak_gb=84.7, mem_gb=70, label="ab-pub-live-27b-speed-speed.pairs")
     nxt = mk("n", -1, mem_gb=70, label="ab-pub-live-27b-speed-speed.pairs")
     monkeypatch.setattr(q.gpuq_policy, "_jobs", lambda: [done, nxt])
-    q.gpuq_policy._LEARNED.update(t=-1e18, kt=-1e18)
+    monkeypatch.setattr(q.gpuq_overrun, "budget_gb", lambda r: 500.0)  # the real machine's RAM must not decide the test
+    q.gpuq_policy._LEARNED.update(t=-1e18)
     assert q.gpuq_policy._need_gb(nxt) == 84.7
 
 

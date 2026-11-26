@@ -80,7 +80,7 @@ def test_run_resumes_skips_passed_and_stops_nothing_on_a_failure(tmp_path):
 def test_an_interrupted_job_runs_again_and_state_is_per_tree(tmp_path):
     p = plan()
     sf = release.state_path(tmp_path, p.tree)
-    release.write_state(sf, {"jobs": {p.jobs[0].id: {"status": "passed"}, p.jobs[1].id: {"status": "running"}}})
+    release.write_state(sf, {"plan": release.plan_digest(p), "jobs": {p.jobs[0].id: {"status": "passed"}, p.jobs[1].id: {"status": "running"}}})
     ran: list[str] = []
     assert release.run_plan(p, sf, lambda j: (ran.append(j.id) or (0, "")), log=lambda m: None) == 0
     assert p.jobs[0].id not in ran and p.jobs[1].id in ran
@@ -98,3 +98,35 @@ def test_cli_dry_run_prints_the_plan_and_runs_nothing(capsys, monkeypatch):
     assert cli_parser.main(["release", "--dry-run"]) == 0
     out = capsys.readouterr().out
     assert "release plan for tree" in out and "session:" in out and "PROBLEM" not in out
+
+
+def test_a_changed_plan_on_the_same_sha_does_not_reuse_passes(tmp_path):
+    p = plan()
+    sf = release.state_path(tmp_path, p.tree)
+    assert release.run_plan(p, sf, lambda j: (0, "ok"), log=lambda m: None) == 0
+    q = plan()
+    q.jobs[0].argv = [*q.jobs[0].argv, "--results", "/elsewhere"]
+    ran: list[str] = []
+    assert release.run_plan(q, sf, lambda j: (ran.append(j.id) or (0, "ok")), log=lambda m: None) == 0
+    assert ran == [j.id for j in q.jobs], "a different plan reruns everything"
+
+
+def test_a_changed_priority_keeps_the_passes(tmp_path):
+    p = plan()
+    sf = release.state_path(tmp_path, p.tree)
+    assert release.run_plan(p, sf, lambda j: (0, "ok"), log=lambda m: None) == 0
+    r = plan(priority=7, label="other")
+    ran: list[str] = []
+    assert release.run_plan(r, sf, lambda j: (ran.append(j.id) or (0, "ok")), log=lambda m: None) == 0 and ran == []
+
+
+def test_release_refuses_a_dirty_tree(capsys, monkeypatch):
+    from yunshu_verify import cli_parser, queue, runner
+    from yunshu_verify import release as rel
+
+    monkeypatch.setattr(queue, "_load_estimate", lambda e, d: 60.0)
+    monkeypatch.setattr(queue, "mem_gb", lambda e, d, long=False, rung=0: 30.0)
+    monkeypatch.setattr(runner, "git_state", lambda: ("a" * 40, "main", 1))
+    monkeypatch.setattr(rel, "run_plan", lambda *a, **k: (_ for _ in ()).throw(AssertionError("a dirty tree must not run")))
+    assert cli_parser.main(["release"]) == 2
+    assert "uncommitted" in capsys.readouterr().out
