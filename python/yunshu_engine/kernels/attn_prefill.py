@@ -33,7 +33,7 @@ import mlx.core as mx
 
 from yunshu_engine.kernels import install_registry
 
-from . import gdn_prefill, scope
+from . import gdn_prefill, scope, select
 from .patching import PatchSet
 
 _PATCHES = PatchSet()
@@ -186,22 +186,33 @@ def eligible(
 ) -> bool:
     """Pure shape/dtype test; the caller has already checked mask/sinks/cache kind. ``split``: the call is a split-invariant
     prompt segment (the entry reads ``gdn_prefill.split_math()`` once and passes it down): even one query row takes the kernel."""
+    return select.accepts("attn.prefill", "tile", (q_shape, k_shape), dtype, scale, split=split)
+
+
+def _rule(shape: tuple, dtype: Any, quant: Any, device: frozenset, *, split: bool = False) -> str | None:
+    q_shape, k_shape = shape
     if len(q_shape) != 4 or len(k_shape) != 4:
-        return False
+        return "rank"
     b, h, rows, d = q_shape
     bk, hk, keys, dk = k_shape
-    return bool(
-        b == 1
-        and bk == 1
-        and d == BD
-        and dk == BD
-        and hk > 0
-        and h % hk == 0
-        and rows >= (1 if split else MIN_ROWS)
-        and keys >= rows
-        and dtype == mx.bfloat16
-        and abs(scale - _SCALE) < 1e-12
-    )
+    if b != 1 or bk != 1:
+        return "batch"
+    if d != BD or dk != BD:
+        return "head-dim"
+    if hk <= 0 or h % hk:
+        return "heads"
+    if rows < (1 if split else MIN_ROWS):
+        return "rows"
+    if keys < rows:
+        return "keys"
+    if dtype != mx.bfloat16:
+        return "dtype"
+    if abs(quant - _SCALE) >= 1e-12:
+        return "scale"
+    return None
+
+
+select.register("attn.prefill", "tile", _rule)
 
 
 _COUNTED_SKIPS = ("shape", "kv-dtype-shape")

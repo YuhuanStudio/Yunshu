@@ -148,3 +148,15 @@ def test_flashnext_chain_forward_passes_its_native_class(monkeypatch) -> None:
     assert (
         seen["native"] is qwen4_first_module("language").Qwen4ExpBatchInvariantForward
     )
+
+
+def test_driver_reads_layer_caps_not_the_layer_name() -> None:
+    """MS-050: a driver decision is a ``layer.caps`` field (manifest data), never ``layer.name == "<adapter>"``."""
+    import re
+
+    rx = re.compile(r"\blayer\.name\s*(==|!=|in\b|not in\b)")
+    bad = {
+        p.name: [i + 1 for i, line in enumerate(p.read_text().splitlines()) if rx.search(line)]
+        for p in ROUND_DRIVER.glob("*.py")
+    }
+    assert not {k: v for k, v in bad.items() if v}

@@ -29,6 +29,7 @@ class Feature(StrEnum):
     ROW_ADAPTERS = (
         "row_adapters"  # a row may carry its own LoRA adapter (one model call per row)
     )
+    UPSTREAM_ROWS = "upstream_rows"  # rows run the model's own upstream forward (layer-major streamed pass, inline checkpoints)
 
 
 class Block(StrEnum):
@@ -348,6 +349,7 @@ def caps_view(manifest: dict[Feature, Support]) -> dict[str, bool]:
         "fn_trace": manifest[Feature.FN_TRACE].supported,
         "kv_int8": manifest[Feature.KV_INT8].supported,
         "row_adapters": manifest[Feature.ROW_ADAPTERS].supported,
+        "upstream_rows": manifest[Feature.UPSTREAM_ROWS].supported,
     }
 
 

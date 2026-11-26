@@ -19,6 +19,7 @@ MANIFEST: dict[F, Support] = {
     F.ROW_ADAPTERS: no(
         "packed rows share one forward; LoRA is rejected for the packed layer"
     ),
+    F.UPSTREAM_ROWS: no("the packed forward, not the model's upstream one"),
 }
 
 # Empirical resident size: ~160 MiB + 130 KiB per token (within 0.6% of three measured points).

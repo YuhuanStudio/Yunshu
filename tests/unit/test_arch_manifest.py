@@ -64,11 +64,8 @@ def test_registry_imports_no_arch_package() -> None:
 
 # Blocks engaged by exactly one arch today (shrink-only: adopt the block in another arch, then remove the entry).
 OUTLIER_ALLOWLIST = {
-    "lane_matmul",
     "fused_swiglu_xsum",
     "attn_prep",
-    "int8_kv",
-    "slot_kv",
     "gdn_rows",
 }
 
@@ -91,5 +88,8 @@ def test_model_specific_blocks_only_shrink() -> None:
     found = {b.value for b in mf.outliers(per_arch)}
     assert found <= OUTLIER_ALLOWLIST, (
         f"new model-specific block(s): {found - OUTLIER_ALLOWLIST}"
+    )
+    assert found >= OUTLIER_ALLOWLIST, (
+        f"adopted by a second arch: delete from OUTLIER_ALLOWLIST: {OUTLIER_ALLOWLIST - found}"
     )
     assert "outliers (one arch only)" in mf.report(per_arch)

@@ -76,13 +76,7 @@ def test_packed_projection_gate_admits_moe_only_with_engaged_mtp(monkeypatch):
 
     monkeypatch.setattr("yunshu_engine.kernels.omlx.is_nax_available", lambda: True)
 
-    class Lang:
-        pass
-
-    Lang.__module__ = "mlx_vlm.models.qwen3_5_moe.language"
-    assert not pl.enabled(Lang())
-    assert pl.enabled(Lang(), mtp_engaged=True)
-    Lang.__module__ = "mlx_vlm.models.qwen3_5.language"
-    assert pl.enabled(Lang())
-    Lang.__module__ = "mlx_vlm.models.gemma4.language"
-    assert not pl.enabled(Lang(), mtp_engaged=True)
+    assert not pl.enabled(packed=True, moe=True)
+    assert pl.enabled(packed=True, moe=True, mtp_engaged=True)
+    assert pl.enabled(packed=True, moe=False)
+    assert not pl.enabled(packed=False, moe=False, mtp_engaged=True)

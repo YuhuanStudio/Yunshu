@@ -624,7 +624,7 @@ class RoundDriver:
             if st is not None:
                 st.spec_mode = row.ngram.mode
             engagement.count("draftlm_spec" if row.ngram.mode == "draft-lm" else "ngram_spec")
-        if self.layer.name == "generic" and (draft or row.ngram is not None):
+        if self.layer.caps.upstream_rows and (draft or row.ngram is not None):
             engagement.count(
                 "draft_family_coverage"
             )  # only a row a drafter was built for: a plain row never counts
@@ -1745,7 +1745,7 @@ class RoundDriver:
         if not self._streamed:
             return False
         if (
-            self.layer.name != "generic"
+            not self.layer.caps.upstream_rows
             or self.dflash is not None
             or row.mtp_cache is not None
         ):

@@ -101,7 +101,7 @@ CHECKPOINT_ALIASES = {
    - `SPEC_MTP`, `SPEC_DFLASH`, `SPEC_NGRAM`: which drafters it takes. **These are the speculation selection.**
      `registry.is_spec_model_type` returns true when SPEC_MTP or SPEC_DFLASH is supported. `engine` asks it
      (`Engine.is_spec_model_type`, `engine.py:~2371`; `spec_family` at `~2835`). `_SPEC_MODEL_TYPES` no longer exists.
-   - `KV_INT8`, `SPLIT_INVARIANT_PREFILL`, `REPLAY_SLOTS`, `SLOT_DECODE`, `LAZY_HEAD`, `PER_TOKEN_ROWS`, `ROW_ADAPTERS`:
+   - `KV_INT8`, `SPLIT_INVARIANT_PREFILL`, `REPLAY_SLOTS`, `SLOT_DECODE`, `LAZY_HEAD`, `PER_TOKEN_ROWS`, `ROW_ADAPTERS`, `UPSTREAM_ROWS`:
      what the packed layers rely on. The generic layer declares most of them `no` (`arch/generic/__init__.py`).
 3. **Blocks.** `BLOCKS` declares all of `Block` (`manifest.py`, `validate_blocks`). Current declarations: generic engages
    none (`arch/generic/__init__.py`); qwen35 engages all eight; qwen4 engages

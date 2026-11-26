@@ -15,6 +15,7 @@ MANIFEST: dict[F, Support] = {
         "windows run in the slot buffers; a rejected tail is dropped by the row's key count"
     ),
     F.SPLIT_INVARIANT_PREFILL: no("upstream prefill: grid spans only"),
+    F.UPSTREAM_ROWS: no("decoding rows run one forward on ragged slot KV (DenseBatch)"),
 }
 
 _NOT = "dense decode runs the model's own ops around the shared blocks"

@@ -207,8 +207,8 @@ KERNEL_ALLOW: dict[str, tuple[int, str]] = {
         "PATCH: Qwen3_5RMSNormGated and its language module",
     ),
     "yunshu_engine/kernels/omlx/packed_linear.py": (
-        6,
-        "OWN: kernel names omlx_qwen35_packed_*; one module-name branch is listed in KERNEL_BRANCH_ALLOW",
+        4,
+        "OWN: kernel names omlx_qwen35_packed_*",
     ),
     "yunshu_engine/kernels/omlx/verify_linear.py": (
         5,
@@ -249,12 +249,7 @@ KERNEL_ALLOW: dict[str, tuple[int, str]] = {
     ),
 }
 # Family-name BRANCHES (comparison / startswith / match against a family string) in kernels/ and blocks/: file -> (lines, reason).
-KERNEL_BRANCH_ALLOW: dict[str, tuple[int, str]] = {
-    "yunshu_engine/kernels/omlx/packed_linear.py": (
-        1,
-        "a branch on the module path ('qwen3_5' / 'qwen35' in module) choosing the patch target: to move behind the layer's declared module",
-    ),
-}
+KERNEL_BRANCH_ALLOW: dict[str, tuple[int, str]] = {}
 KERNEL_DIRS = ("yunshu_engine/kernels/", "yunshu_engine/blocks/")
 
 

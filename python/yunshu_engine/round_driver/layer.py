@@ -42,6 +42,8 @@ class LayerCaps:
     kv_int8: bool = False  # the decode set can hold int8 KV (YUNSHU_KV_PRECISION=int8)
     # a row may carry its own LoRA adapter (``Request.adapter``): the layer calls the model once per row
     row_adapters: bool = False
+    # rows run the model's own upstream forward: the layer-major streamed pass snapshots checkpoints inline, draft coverage is counted
+    upstream_rows: bool = False
 
 
 @dataclass

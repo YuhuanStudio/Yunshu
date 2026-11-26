@@ -27,6 +27,7 @@ MANIFEST: dict[F, Support] = {
     F.ROW_ADAPTERS: yes(
         "one model call per row, the row's own LoRA delta (round_driver/lora.py)"
     ),
+    F.UPSTREAM_ROWS: yes("the model's own upstream forward per row"),
 }
 
 from ..manifest import Block as B

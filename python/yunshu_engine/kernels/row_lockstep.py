@@ -21,6 +21,8 @@ from typing import Any
 
 import mlx.core as mx
 
+from . import select
+
 try:
     import greenlet
 except ImportError:  # pragma: no cover - a declared dependency
@@ -83,8 +85,20 @@ def kernel_source(rows: int) -> str:
     """
 
 
+def _rule(shape: tuple, dtype: Any, quant: Any, device: frozenset, **extra: Any) -> str | None:
+    n, k = shape
+    if k % 128:
+        return "k-tile"
+    if n % TM or n < TM:
+        return "n-tile"
+    return None
+
+
+select.register("lockstep.rows_matmul", "rows", _rule)
+
+
 def supported(n: int, k: int) -> bool:
-    return k % 128 == 0 and n % TM == 0 and n >= TM
+    return select.accepts("lockstep.rows_matmul", "rows", (n, k), None, None)
 
 
 def rows_matmul(w: mx.array, x: mx.array) -> mx.array:

@@ -315,7 +315,7 @@ def max_tensor_slice_offset(n: int, k: int, bits: int, *, tiled: bool = False, n
 
 
 def slice_offset_ok(n: int, k: int, bits: int, *, tiled: bool = False, nt: int = NT) -> bool:
-    """False when the lane kernel's tensor slices would reach SLICE_OFFSET_LIMIT: route to stock."""
+    """False when the lane kernel's tensor slices would reach SLICE_OFFSET_LIMIT: route to stock. A direct check: it runs per projection on the decode path, where a selector call would add Python calls per round."""
     return max_tensor_slice_offset(n, k, bits, tiled=tiled, nt=nt) < SLICE_OFFSET_LIMIT
 
 

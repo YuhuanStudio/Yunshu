@@ -33,6 +33,7 @@ MANIFEST: dict[F, Support] = {
         "Flash-Next rows share one forward; LoRA is rejected for this layer"
     ),
     F.FN_TRACE: yes("fn_span log lines"),
+    F.UPSTREAM_ROWS: no("the Flash-Next chain forward, not the model's upstream one"),
 }
 
 from ..manifest import Block as B

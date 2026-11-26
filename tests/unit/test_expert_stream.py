@@ -573,7 +573,7 @@ def _fake_driver(layers, streamed=True):
     from yunshu_engine.round_driver.driver import RoundDriver
 
     drv = SimpleNamespace(
-        layer=SimpleNamespace(name="generic", apc_view=lambda c: c),
+        layer=SimpleNamespace(name="generic", caps=SimpleNamespace(upstream_rows=True), apc_view=lambda c: c),
         dflash=None,
         _streamed=streamed,
         lm=SimpleNamespace(model=SimpleNamespace(layers=[None] * layers)),

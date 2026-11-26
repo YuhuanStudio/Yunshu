@@ -31,6 +31,7 @@ drift from the code. An unsupported entry always carries its reason.
 | `per_token_rows` | yes | yes | no | no |
 | `fn_trace` | no | yes | no | no |
 | `row_adapters` | no | no | yes | yes |
+| `upstream_rows` | no | no | yes | no |
 
 ### qwen35
 
@@ -42,6 +43,7 @@ drift from the code. An unsupported entry always carries its reason.
 - `identity_logits`: no, the layer returns hidden rows; the lane head makes logits
 - `fn_trace`: no, Flash-Next telemetry only
 - `row_adapters`: no, packed rows share one forward; LoRA is rejected for the packed layer
+- `upstream_rows`: no, the packed forward, not the model's upstream one
 
 ### qwen4
 
@@ -55,6 +57,7 @@ drift from the code. An unsupported entry always carries its reason.
 - `identity_logits`: no, the layer returns hidden rows; HC mix + head make logits
 - `row_adapters`: no, Flash-Next rows share one forward; LoRA is rejected for this layer
 - `fn_trace`: yes, fn_span log lines
+- `upstream_rows`: no, the Flash-Next chain forward, not the model's upstream one
 
 ### generic
 
@@ -69,6 +72,7 @@ drift from the code. An unsupported entry always carries its reason.
 - `per_token_rows`: no, prefill returns the logits of the prompt-ending span only
 - `fn_trace`: no, Flash-Next telemetry only
 - `row_adapters`: yes, one model call per row, the row's own LoRA delta (round_driver/lora.py)
+- `upstream_rows`: yes, the model's own upstream forward per row
 
 ### dense
 
@@ -83,6 +87,7 @@ drift from the code. An unsupported entry always carries its reason.
 - `per_token_rows`: no, prefill returns the logits of the prompt-ending span only
 - `fn_trace`: no, Flash-Next telemetry only
 - `row_adapters`: yes, one model call per row, the row's own LoRA delta (round_driver/lora.py)
+- `upstream_rows`: no, decoding rows run one forward on ragged slot KV (DenseBatch)
 
 ## Shared blocks
 
