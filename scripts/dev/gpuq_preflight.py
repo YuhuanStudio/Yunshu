@@ -330,6 +330,20 @@ def kind(label: str) -> frozenset[str]:
     return frozenset(t for t in toks if t and not _NOISE.match(t) and t not in _GENERIC)
 
 
+def program(cmd: list | None) -> str | None:
+    """What a job runs, from its command: the ``-m`` module (plus its subcommand word for yunshu_verify) or the script's file name; None
+    when unknown. ``env K=V python -m yunshu_verify session ...`` -> 'yunshu_verify session'; ``python scripts/x/probe.py a`` -> 'probe.py'."""
+    toks = [str(t) for t in cmd or []]
+    for i, t in enumerate(toks):
+        if t == "-m" and i + 1 < len(toks):
+            nxt = toks[i + 2] if i + 2 < len(toks) else ""
+            sub = nxt if toks[i + 1] == "yunshu_verify" and not nxt.startswith("-") else ""
+            return f"{toks[i + 1]} {sub}".strip()
+        if t.endswith((".py", ".sh")) and "=" not in t.split("/")[-1]:
+            return os.path.basename(t)
+    return None
+
+
 def active_seconds(job: dict) -> float | None:
     st, en = job.get("started"), job.get("ended")
     if not st or not en:
@@ -339,11 +353,19 @@ def active_seconds(job: dict) -> float | None:
 
 
 def learned_timeout(
-    label: str, requested_s: float, history: list[dict], now: float | None = None
+    label: str,
+    requested_s: float,
+    history: list[dict],
+    now: float | None = None,
+    cmd: list | None = None,
 ) -> tuple[float, str | None]:
     """Raise ``requested_s`` to 1.5x the longest active run of the same kind of job
     in the last 7 days when it is below 1.3x of it (a timed-out run counts as 1.5x
-    what it got). Returns (timeout_s, note or None)."""
+    what it got). A history job that runs another program than ``cmd`` is a different
+    kind of work whatever its label tokens share (a 57 min verify session once raised
+    every 9 min refequiv of the same model to 86 min, out of the short lane).
+    Returns (timeout_s, note or None)."""
+    mine = program(cmd)
     want = kind(label)
     if not want:
         return requested_s, None
@@ -361,6 +383,9 @@ def learned_timeout(
             continue
         have = kind(j.get("label") or "")
         if not have or not (want <= have or have <= want):
+            continue
+        theirs = program(j.get("cmd"))
+        if mine and theirs and mine != theirs:
             continue
         secs = active_seconds(j)
         if secs and state == "timeout":

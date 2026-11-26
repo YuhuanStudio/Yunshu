@@ -78,7 +78,7 @@ scripts/dev/yunshu-verify ab --base REF --cand REF --model ID --suite quick   # 
 scripts/dev/yunshu-verify ab-status RUN / ab-wait RUN / ab-reprioritize RUN P   # follow, wait (exit code = the verdict's: 0 only for PASS; a run that ends without a PASS / FAIL verdict, e.g. an impact skip or every stage dropped, exits 4) or re-queue an A/B run
 scripts/dev/yunshu-verify m3sweep [--only KEY,...] [--commit REF] [--dry-run]   # the helper Mac's correctness sweep (see "M3 sweep")
 scripts/dev/yunshu-verify runs                     # recent runs and verdicts
-scripts/dev/gpuq ledger --days 7                   # per-day GPU-min by purpose: useful / re-measure / failed / cancelled (= `yunshu-verify costs --ledger 7`)
+scripts/dev/gpuq ledger --days 7 --causes          # per-day GPU-min by purpose: useful / control / re-measure (exact: an earlier run measured the same arm) / discarded (contended timing) / verdict FAIL / failed / cancelled, and the top 10 causes of lost minutes (= `yunshu-verify costs --ledger 7`, `--causes 7`)
 scripts/dev/yunshu-verify reindex                  # rebuild the sqlite index from the event files
 ```
 

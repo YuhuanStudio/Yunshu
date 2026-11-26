@@ -305,6 +305,8 @@ def status() -> None:
                 else j.get("waiting") or "GPU priority/fairness"
             )
             extra += f"  held={held:.0f}/{limit:g}s ({reason})"
+            if j.get("quiet_deferrals"):
+                extra += f"  deferred {j['quiet_deferrals']}x for: {j.get('quiet_defer_reason')}"
         if _lane_short(j):
             extra += "  short" + (" interleaved" if j.get("interleaved") else "")
         print(

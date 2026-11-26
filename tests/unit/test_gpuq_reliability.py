@@ -942,3 +942,16 @@ def test_job_end_sweeps_a_background_child_that_ignored_sigint(q, tmp_path):
 def test_sweep_group_never_signals_the_daemons_own_group(q):
     assert q._sweep_group(os.getpgid(0)) == []
     assert q._sweep_group(1) == []
+
+
+def test_a_requeued_verify_session_resumes_instead_of_restarting(q):
+    """gpuq stopped 9 p-1 `yunshu_verify session` jobs 20-38 min in (196 GPU-min in 7 days); the copy re-ran every cell from zero."""
+    session = ["env", "PYTHONPATH=/x", "/v/bin/python3", "-m", "yunshu_verify", "session", "--model", "m", "--events", "/e.jsonl"]
+    low = job(q, "low", state="running", priority=-1, cmd=session)
+    plain = job(q, "plain", state="running", priority=-1, cmd=["python", "scripts/research/probe.py", "a"])
+    clone = q._read(q.paths.jobs / f"{q._requeue(low, q.paths.jobs / 'low.json')}.json")
+    assert clone["cmd"] == [*session, "--skip-done"]
+    other = q._read(q.paths.jobs / f"{q._requeue(plain, q.paths.jobs / 'plain.json')}.json")
+    assert other["cmd"] == ["python", "scripts/research/probe.py", "a"]  # only a verify session knows --skip-done
+    again = job(q, "again", state="running", priority=-1, cmd=[*session, "--skip-done"])
+    assert q._read(q.paths.jobs / f"{q._requeue(again, q.paths.jobs / 'again.json')}.json")["cmd"].count("--skip-done") == 1

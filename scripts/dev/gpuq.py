@@ -282,7 +282,7 @@ def submit(
         )
         mem_gb = planned
     timeout_s, timeout_note = gpuq_preflight.learned_timeout(
-        label, timeout_min * 60, _jobs() + _archived_recent(7)
+        label, timeout_min * 60, _jobs() + _archived_recent(7), cmd=cmd
     )
     if short and timeout_s > SHORT_MIN * 60:
         timeout_s, timeout_note = SHORT_MIN * 60, "capped at the short-lane limit"
@@ -399,6 +399,9 @@ def _requeue(job: dict, path: Path) -> str:
         "contention_config",
     ]
     clone = {k: raw[k] for k in keep if k in raw}
+    cmd = list(clone.get("cmd") or [])
+    if gpuq_preflight.program(cmd) == "yunshu_verify session" and "--skip-done" not in cmd:
+        clone["cmd"] = [*cmd, "--skip-done"]  # the copy skips the cells the stopped run already recorded: a 20-38 min session restarted from zero
     jid = _new_id(raw.get("label") or "requeued")
     clone.update(
         id=jid,
@@ -1306,13 +1309,15 @@ def main() -> int:
     sub.add_parser("_daemon")
     sub.add_parser("digest", add_help=False)  # flags handled by gpuq_digest.py
     sub.add_parser("report", add_help=False)  # flags handled by gpuq_report.py
-    sub.add_parser("ledger", help="per-day GPU-min by purpose: useful / re-measure / failed / cancelled (--days N, default 7)")
+    sub.add_parser("ledger", help="per-day GPU-min by purpose: useful / control / re-measure / discarded / verdict FAIL / failed / cancelled (--days N, default 7; --causes lists the top 10 reasons)")
     if sys.argv[1:2] == ["ledger"]:
         sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
         from yunshu_verify import costs  # noqa: PLC0415
 
         days = int(sys.argv[3]) if sys.argv[2:3] == ["--days"] and len(sys.argv) > 3 else 7
         print(costs.render_ledger(costs.ledger(paths.jobs.parent, days)), end="")
+        if "--causes" in sys.argv:
+            print("\nTop causes of lost GPU-min:\n\n" + costs.render_causes(costs.causes(paths.jobs.parent, days)), end="")
         return 0
     if sys.argv[1:2] == ["report"]:
         sys.path.insert(0, str(Path(__file__).resolve().parent))

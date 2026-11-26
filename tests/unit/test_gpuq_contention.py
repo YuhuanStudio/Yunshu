@@ -634,6 +634,7 @@ def test_daemon_reserves_quiet_winner_instead_of_starting_nonquiet_work(
     q, monkeypatch, cpu, window, max_wait, cap, expected, timeout
 ):
     ticks = [100.0]
+    monkeypatch.setattr(q.gpuq_policy, "MAX_QUIET_DEFERRALS", 0)  # this test is about the timeout itself; deferral has its own test
     monkeypatch.setattr(q.clock, "now", lambda: ticks[0])
     monkeypatch.setattr(q.time, "time", lambda: ticks[0])
     monkeypatch.setenv("GPUQ_QUIET_HOLD_MAX_S", str(cap))
@@ -674,6 +675,50 @@ def test_daemon_reserves_quiet_winner_instead_of_starting_nonquiet_work(
     monkeypatch.setattr(q, "_execute", execute)
     with pytest.raises(Finished):
         q.daemon()
+
+
+@pytest.mark.parametrize("regular_priority", [0, 1, 3])
+def test_quiet_timeout_defers_a_timing_job_behind_the_next_job_at_most_three_times(q, monkeypatch, regular_priority):
+    """A timing job whose quiet wait timed out used to start under interference (371 GPU-min in 7 days, all discarded)."""
+    ticks = [100.0]
+    monkeypatch.setattr(q.clock, "now", lambda: ticks[0])
+    monkeypatch.setattr(q.time, "time", lambda: ticks[0])
+    monkeypatch.setenv("GPUQ_QUIET_HOLD_MAX_S", "10")
+    quiet = q.submit(["true"], "quiet-winner", 3, 0, quiet=True, cpu_config=dict(window_s=20, max_wait_s=10))
+    ticks[0] += 1
+    regular = q.submit(["true"], "regular", regular_priority, 0)
+    ticks[0] = 100
+    busy = dict(pid=7, cpu_pct=80.0, cmd="python -c something")
+    monkeypatch.setattr(helper().QuietGate, "sample", lambda self, now: {**sample(500, now), "foreign_models": [busy]})
+    monkeypatch.setattr(q.time, "sleep", lambda seconds: ticks.__setitem__(0, ticks[0] + seconds))
+    order = []
+
+    class Finished(BaseException):
+        pass
+
+    def execute(job, path, gate):
+        order.append(job["id"])
+        if job["id"] == quiet:
+            job["done_marker"] = True
+            raise Finished
+        q._patch_job(path, state="done", rc=0, ended=ticks[0])  # the regular job finishes; the next one may be deferred again
+
+    monkeypatch.setattr(q, "_execute", execute)
+    with pytest.raises(Finished):
+        q.daemon()
+    assert order[0] == regular  # the timing job stepped aside once
+    rec = q._read(q.paths.jobs / f"{quiet}.json")
+    assert rec["quiet_deferrals"] == 1 and "python -c something" in rec["quiet_defer_reason"]
+
+
+def test_a_timing_job_with_nothing_else_pending_starts_flagged_and_status_names_the_process(q, monkeypatch, capsys):
+    pol = q.gpuq_policy
+    now = 500.0
+    job = dict(id="a", label="t", state="pending", priority=1, quiet=True, quiet_timeout=True, quiet_hold_reason="busy")
+    assert pol._defer_for_quiet(job, [job], {"a": None}, now) is None
+    other = dict(id="b", label="o", state="pending", priority=0, submitted=1)
+    job["quiet_deferrals"] = pol.MAX_QUIET_DEFERRALS
+    assert pol._defer_for_quiet(job, [job, other], {"a": None, "b": None}, now) is None  # bounded: then it starts
 
 
 def test_reserved_quiet_deadline_survives_poll_gap():
@@ -718,6 +763,16 @@ def test_status_reports_quiet_hold_duration_limit_and_reason(q, monkeypatch, cap
     text = capsys.readouterr().out
     assert "held=42/300s" in text
     assert "foreign CPU 500.0% >= 150.0%" in text
+
+
+def test_status_names_the_process_a_timing_job_was_deferred_for(q, monkeypatch, capsys):
+    jid = q.submit(["true"], "held", 1, 0, quiet=True)
+    q._patch_job(q.paths.jobs / (jid + ".json"), waiting="cpu", quiet_deferrals=2,
+                 quiet_defer_reason="foreign model process 7 busy 80.0% (python -c x)")
+    monkeypatch.setattr(q.clock, "now", lambda: 142)
+    monkeypatch.setattr(q, "_daemon_running", lambda: True)
+    q.status()
+    assert "deferred 2x for: foreign model process 7 busy 80.0% (python -c x)" in capsys.readouterr().out
 
 
 def test_priority_pause_reserves_quiet_winner(q, monkeypatch):

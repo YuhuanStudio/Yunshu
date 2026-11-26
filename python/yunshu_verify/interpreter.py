@@ -12,7 +12,9 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-probe = "import mlx_vlm, mlx_lm"  # CPU only: importing the packages touches no GPU
+# locate the packages without importing them: the import took seconds of CPU and showed up as a "foreign model process" that held gpuq's
+# quiet window of every timing job (an A/B driver runs this at each submit)
+probe = "import importlib.util as u, sys; sys.exit(any(u.find_spec(m) is None for m in ('mlx_vlm', 'mlx_lm')))"
 submitting = (
     "ab",
     "refequiv",

@@ -609,6 +609,7 @@ def main(argv: list[str] | None = None) -> int:
     co.add_argument("--publish", action="store_true")
     co.add_argument("--idle", action="store_true")
     co.add_argument("--ledger", type=int, nargs="?", const=7, metavar="DAYS")
+    co.add_argument("--causes", type=int, nargs="?", const=7, metavar="DAYS")
     co.set_defaults(
         fn=lambda a: __import__("yunshu_verify.costs", fromlist=["main"]).main(
             a.raw_argv

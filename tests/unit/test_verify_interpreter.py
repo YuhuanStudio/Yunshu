@@ -63,3 +63,10 @@ def test_the_fix_names_the_main_checkout_interpreter_when_it_has_one(tmp_path, m
     subprocess.run(["git", "-C", str(main), "commit", "-q", "--allow-empty", "-m", "x"], check=True, env=env)
     subprocess.run(["git", "-C", str(main), "worktree", "add", "-q", str(wt)], check=True)
     assert interpreter.main_checkout_python(wt) == str(main / ".venv/bin/python")
+
+
+def test_the_probe_does_not_import_the_model_packages():
+    """The old probe imported mlx_vlm + mlx_lm: seconds of CPU that gpuq saw as a busy foreign model process during timing jobs."""
+    assert "find_spec" in interpreter.probe and "import mlx_vlm" not in interpreter.probe
+    import subprocess, sys
+    assert subprocess.run([sys.executable, "-c", interpreter.probe]).returncode in (0, 1)

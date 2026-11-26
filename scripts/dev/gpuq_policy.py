@@ -125,6 +125,8 @@ def _cpu_blocker(job: dict, gate: ServingGate):
     else:
         reason = f"quiet window {now - job['quiet_since']:.0f}/{cfg['window_s']:g}s"
     job["quiet_hold_reason"] = reason
+    if blocked:
+        job["quiet_last_blocker"] = reason  # what held it last: the interfering process, for the deferral note
     if not blocked:
         job["cpu_admission_sample"] = sample
     _patch_job(
@@ -137,6 +139,7 @@ def _cpu_blocker(job: dict, gate: ServingGate):
                 "quiet_timeout",
                 "quiet_last_poll",
                 "quiet_hold_reason",
+                "quiet_last_blocker",
             )
             if k in job
         },
@@ -401,7 +404,51 @@ def _admit(jobs: list[dict], gate: ServingGate, preempt=False) -> dict | None:
             # and no second filler starts before it has waited FILLER_WAIT_S again.
             _release_quiet_hold(winner, now)
             return filler
+    if not preempt and winner is not None and winner["waiting"] is None:
+        other = _defer_for_quiet(winner, pending, blockers, now)
+        if other is not None:
+            return other
     return winner if winner is not None and winner["waiting"] is None else None
+
+
+# A timing job whose quiet wait timed out is not started under interference (11-20..11-26: 33 jobs, 371 GPU-min, every one discarded by the A/B
+# driver as untrusted timing): it steps aside for the next runnable pending job and gets a fresh quiet window, at most this many times; after
+# that it starts and is flagged contended as before. Status names the interfering process of the last deferral.
+MAX_QUIET_DEFERRALS = int(os.environ.get("GPUQ_QUIET_DEFERRALS", 3))
+
+
+def _defer_for_quiet(winner: dict, pending: list[dict], blockers: dict, now: float) -> dict | None:
+    if not (requires_quiet(winner) and winner.get("quiet_timeout")) or winner.get("quiet_deferrals", 0) >= MAX_QUIET_DEFERRALS:
+        return None
+    cands = [
+        j for j in pending
+        if j is not winner and blockers.get(j["id"]) is None and j.get("device", "m5") in {"m5", "any"} and not j.get("quiet_timeout")
+    ]
+    if not cands:
+        return None  # nothing else to run: waiting would idle the GPU, start (flagged) as before
+    cands.sort(key=lambda j: (-j.get("priority", 0), j.get("submitted", 0)))
+    n = winner.get("quiet_deferrals", 0) + 1
+    winner.update(
+        quiet_deferrals=n,
+        quiet_defer_reason=winner.get("quiet_last_blocker") or winner.get("quiet_hold_reason"),
+        quiet_timeout=False,
+        quiet_since=None,
+        quiet_wait_started=now,
+        quiet_hold_started=None,
+        waiting="cpu",
+    )
+    _patch_job(
+        paths.jobs / f"{winner['id']}.json",
+        quiet_deferrals=n,
+        quiet_defer_reason=winner["quiet_defer_reason"],
+        quiet_timeout=False,
+        quiet_since=None,
+        quiet_wait_started=now,
+        quiet_hold_started=None,
+        waiting="cpu",
+    )
+    _dlog("quiet deferral", job=winner["id"], n=n, behind=cands[0]["id"], why=winner["quiet_defer_reason"])
+    return cands[0]
 
 
 # Aging step. A waiting job at priority >= 0 gains +1 per AGE_S waited, up to the highest priority

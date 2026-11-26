@@ -9,6 +9,7 @@ was submitted after it (a newer head replaced it). Nothing here measures anythin
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 from collections import Counter, defaultdict
@@ -16,9 +17,6 @@ from pathlib import Path
 from typing import Any
 
 from . import paths
-
-# the share of a job's run time that re-measures an already-measured tree (the base and its control), by gate kind
-BASE_SHARE = {"refequiv": 2 / 3, "ab": 1 / 2, "yv": 0.0}
 
 KINDS = (
     ("refequiv", re.compile(r"refequiv")),
@@ -149,7 +147,10 @@ def by_line(jobs: list[dict]) -> dict[str, dict[str, float]]:
     return dict(sorted(out.items(), key=lambda kv: -(kv[1]["useful"] + kv[1]["failed"] + kv[1]["cancelled"] + kv[1]["other"])))
 
 
-def table(jobs: list[dict], log_dir: Path, model_ids: list[str]) -> dict[str, Any]:
+def table(jobs: list[dict], log_dir: Path, model_ids: list[str], results: Path | None = None) -> dict[str, Any]:
+    idx = arm_index(results)
+    seen: dict = {}
+    jobs = sorted(jobs, key=lambda j: j.get("started") or j.get("submitted") or 0.0)
     rows: dict[tuple[str, str], dict] = defaultdict(
         lambda: {
             "jobs": 0,
@@ -180,10 +181,8 @@ def table(jobs: list[dict], log_dir: Path, model_ids: list[str]) -> dict[str, An
         r["wait"] += wait
         if state == "done" and j.get("rc") == 0:
             r["done"] += run
-            r["base_remeasured"] += run * BASE_SHARE.get(key[0], 0.0)
-        elif state in ("failed", "stalled") or (
-            state == "done" and j.get("rc") not in (0, None)
-        ):
+            r["base_remeasured"] += _split(j, idx, seen)[2]
+        elif is_failure(j):
             r["failed"] += run
             r["n_failed"] += 1
             c = _cause(log_dir, j)
@@ -236,7 +235,7 @@ def render(t: dict[str, Any], day: str) -> str:
         "",
         f"{tot['jobs']:.0f} jobs, {gpu:.0f} GPU-min: done {tot['done']:.0f} ({pct(tot['done'])}), failed {tot['failed']:.0f} ({pct(tot['failed'])}, "
         f"{tot['n_failed']:.0f} jobs), cancelled {tot['cancelled']:.0f} ({tot['n_cancelled']:.0f} jobs, {tot['n_superseded']:.0f} superseded by a newer job of the same gate and model), "
-        f"other {tot['other']:.0f}. Queue wait summed {tot['wait']:.0f} min. Base re-measurement inside successful gates (estimated from their structure): "
+        f"other {tot['other']:.0f}. Queue wait summed {tot['wait']:.0f} min. Re-measurement inside successful gates (a reference arm or paired job an earlier run had already measured, exact): "
         f"{tot['base_remeasured']:.0f} GPU-min ({pct(tot['base_remeasured'])}).",
         "",
         "| gate | model | jobs | done | failed | cancelled | wait | base re-measured |",
@@ -263,51 +262,283 @@ def render(t: dict[str, Any], day: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def day_ledger(jobs: list[dict]) -> dict[str, float]:
-    """One day's GPU-min by purpose: ``useful`` (done, rc 0, minus the base re-measure share of its gate), ``remeasure`` (that share: the base
-    arm / control of a gate that an earlier job already measured), ``failed`` (failed or stalled), ``cancelled``, ``other`` (still running)."""
-    out = {"jobs": 0, "useful": 0.0, "remeasure": 0.0, "failed": 0.0, "cancelled": 0.0, "other": 0.0}
+BASE_ARMS = ("base",)  # arm names that are the reference side of a comparison (base, basepin, basectl)
+
+def _arm_seconds(events: Path) -> dict[str, float]:
+    """Seconds per arm of one job: the session load times plus the cell wall times its events record."""
+    out: dict[str, float] = defaultdict(float)
+    try:
+        lines = events.read_text().splitlines()
+    except OSError:
+        return {}
+    for ln in lines:
+        try:
+            e = json.loads(ln)
+        except ValueError:
+            continue
+        if e.get("t") == "session" and isinstance(e.get("load_s"), (int, float)):
+            out[str(e.get("arm"))] += float(e["load_s"])
+        elif e.get("t") == "cell" and isinstance(e.get("wall_s"), (int, float)):
+            out[str(e.get("arm"))] += float(e["wall_s"])
+    return dict(out)
+
+
+def arm_index(results: Path | None = None) -> dict[str, dict]:
+    """``{gpuq job id: {"run", "arms": [{"name", "share", "key"}]}}`` from the A/B run directories' state.json / spec / events.
+
+    ``share`` is the arm's part of the job's run time (measured seconds from the events; equal parts for a paired timing job), ``key`` names
+    what the arm measured: tree, interpreter, model, settings and cells (a paired job: all its arms' trees), so two arms of different runs with
+    one key measured the same thing twice."""
+    root = (results or paths.RESULTS) / "ab"
+    out: dict[str, dict] = {}
+    for sf in root.glob("*/state.json"):
+        try:
+            st = json.loads(sf.read_text())
+        except (OSError, ValueError):
+            continue
+        for name, rec in (st.get("jobs") or {}).items():
+            if not isinstance(rec, dict) or not rec.get("job") or not rec.get("events"):
+                continue
+            try:
+                spec = json.loads(Path(str(rec["events"]).replace(".events.jsonl", ".spec.json")).read_text())
+            except (OSError, ValueError):
+                continue
+            arms = [a for a in spec.get("arms") or [] if isinstance(a, dict) and a.get("name")]
+            if not arms:
+                continue
+            model = str(spec.get("model") or st.get("model"))
+            stem = name.split(".r")[0] if name.startswith("speed") else name
+            pair = name.startswith("speed.pairs")  # a paired timing job interleaves its arms: they share its seconds equally
+            secs = {} if pair else _arm_seconds(Path(rec["events"]))
+            tot = sum(secs.get(a["name"], 0.0) for a in arms)
+            trees = tuple(str(a.get("tree")) for a in arms)
+            rows = []
+            for a in arms:
+                share = 1 / len(arms) if pair or tot <= 0 else secs.get(a["name"], 0.0) / tot
+                key = (
+                    (trees if pair else str(a.get("tree"))),
+                    str(a.get("python")),
+                    model,
+                    json.dumps(a.get("env"), sort_keys=True),
+                    json.dumps(a.get("proc_env"), sort_keys=True),
+                    tuple(sorted(a.get("cells") or [])),
+                    (stem, json.dumps([spec.get("workloads"), spec.get("shape"), spec.get("tol_pct")], sort_keys=True)) if pair else "",
+                )
+                rows.append({"name": a["name"], "share": share, "key": key})
+            # the driver does not trust the timing of a contended / paused job and reruns it: the minutes bought nothing
+            out[str(rec["job"])] = {"run": st.get("run_id"), "arms": rows, "discard": bool(rec.get("timing") and (rec.get("contended") or rec.get("paused")))}
+    return out
+
+
+AA_LABEL = re.compile(r"(^|-)aap?\d*(-|$)")
+REFEQUIV_LABEL = re.compile(r"refequiv-(?P<model>.+)-(?P<base>[0-9a-f]{7})-(?P<cand>[0-9a-f]{7})(?P<cfg>-[0-9a-f]{6})?$")
+REFEQUIV_CONTROL = 2 / 3  # base arm + base control of a live refequiv: the part a cached base replaces
+
+
+def _refequiv_live_share(job: dict) -> float:
+    """The part of a refequiv job's wall time spent in modes that measured their base live (a mode served from the base cache ran no base and
+    no control): from the result file named by --out, else all of it."""
+    cmd = [str(t) for t in job.get("cmd") or []]
+    try:
+        res = json.loads(Path(cmd[cmd.index("--out") + 1]).read_text())
+        modes = [r for r in res if isinstance(r, dict) and r.get("wall_s")]
+        total = sum(r["wall_s"] for r in modes)
+        return sum(r["wall_s"] for r in modes if r.get("base_cache") != "hit") / total if total else 1.0
+    except (ValueError, IndexError, OSError, TypeError):
+        return 1.0
+
+
+def _split(job: dict, idx: dict[str, dict], seen: dict) -> tuple[float, float, float]:
+    """(useful, control, remeasure) minutes of a finished, successful job. ``control`` is the reference side the comparison needs;
+    ``remeasure`` is a reference arm / paired job / refequiv base that an earlier successful job of ANOTHER run already measured
+    (same tree, settings, model, cells: the reference cache or base reuse should have served it). ``seen`` carries the keys of the
+    earlier successful jobs and is updated here."""
+    run, _ = minutes(job)
+    rec = idx.get(str(job.get("id")))
+    if rec and rec.get("discard"):
+        return 0.0, 0.0, 0.0  # counted as ``discarded`` by day_ledger
+    if rec:
+        useful = control = remeasure = 0.0
+        new = []
+        for a in rec["arms"]:
+            m = run * a["share"]
+            first = seen.get(a["key"])
+            if first is not None and first != rec["run"]:
+                remeasure += m
+            elif a["name"].startswith(BASE_ARMS):
+                control += m
+            else:
+                useful += m
+            new.append(a["key"])
+        for k in new:
+            seen.setdefault(k, rec["run"])
+        if AA_LABEL.search(job.get("label", "")):  # an A/A repeats the same tree on purpose: it measures the noise floor
+            control, remeasure = control + remeasure, 0.0
+        return useful, control, remeasure
+    m = REFEQUIV_LABEL.search(job.get("label", ""))
+    if m and "refequiv" in job.get("label", ""):
+        k = ("refequiv", m["model"], m["base"], m["cfg"])
+        ctl = run * _refequiv_live_share(job) * REFEQUIV_CONTROL
+        if k in seen:
+            return run - ctl, 0.0, ctl
+        seen[k] = job.get("id")
+        return run - ctl, ctl, 0.0
+    return run, 0.0, 0.0
+
+
+FAIL_CLASSES = ("verdict", "infra", "timeout", "harness", "preempted", "superseded", "cancelled", "other")
+
+# (class, regex over the log tail): the first hit wins. A job that ran to a verdict FAIL measured something; the rest burned GPU for nothing.
+CLASS_RULES = (
+    ("verdict", re.compile(r"trace: DIFFERENT|dispatch trace differs|RESULT FAIL|\bDIFFERS\b|!= solo|hit != cold|cand-base median|\bFAIL \(|\d+ failed, \d+ passed")),
+    ("infra", re.compile(r"INFRA|ReadTimeout|RemoteProtocolError|not ready after|load failed|cannot be served|stream produced no token|out of memory|OOM|Insufficient Memory|kIOGPU|port \d+ is not free")),
+    ("harness", re.compile(r"refusing to submit|unrecognized arguments|the following arguments are required|unknown probe|FileNotFoundError|ModuleNotFoundError|No module named|cannot construct served length|empty capture|only \d+ of \d+ windows|only \d+ paired reps|NOT_RUN|usage:")),
+)
+
+
+def classify(job: dict, log_dir: Path, superseded: bool = False) -> tuple[str, str]:
+    """``(class, cause)`` of a job that did not succeed. Classes: verdict (ran to a FAIL answer), infra (server / transport / memory), timeout
+    (declared timeout or no-output stall), harness (a precondition the tool could have checked before loading), preempted (stopped by gpuq
+    for memory), superseded (a newer job of the same gate replaced it), cancelled (by hand), other."""
+    state = job.get("state")
+    if state == "cancelled":
+        if job.get("cancel_reason") == "memory for p>=0 work":
+            return "preempted", "stopped by gpuq for p>=0 memory (requeued)"
+        if superseded or str(job.get("cancel_reason", "")).startswith("sibling"):
+            return "superseded", "a newer job of the same gate replaced it"
+        return "cancelled", "cancelled by hand"
+    cause = _cause(log_dir, job)
+    if state in ("timeout", "stalled", "lost"):
+        return "timeout", f"{state} after {minutes(job)[0]:.0f} min (declared {(job.get('timeout_s') or 0) / 60:.0f} min, stall {(job.get('stall_s') or 0) / 60:.0f} min)"
+    tail = ""
+    with contextlib.suppress(OSError):
+        text = (log_dir / f"{job['id']}.log").read_text(errors="replace")[-12000:]
+        tail = "\n".join([ln for ln in text.splitlines() if not ln.startswith("gpuq:")][-60:])  # the end of the log: earlier lines are progress and skips
+    for klass, rx in CLASS_RULES:
+        hit = next((ln for ln in reversed(tail.splitlines()) if rx.search(ln)), None)
+        if hit:
+            return klass, hit.strip()[:90]
+    return "other", cause
+
+
+def is_failure(job: dict) -> bool:
+    state = job.get("state")
+    return state in ("failed", "stalled", "timeout", "lost") or (state == "done" and job.get("rc") not in (0, None))
+
+
+LEDGER_COLS = ("useful", "control", "remeasure", "discarded", "verdict", "failed", "cancelled", "other")
+
+
+def day_ledger(jobs: list[dict], idx: dict[str, dict] | None = None, seen: dict | None = None, log_dir: Path | None = None) -> dict[str, float]:
+    """One day's GPU-min by purpose: ``useful`` (successful, new work), ``control`` (the reference side a comparison needs), ``remeasure``
+    (a reference / paired job / refequiv base that an earlier job of another run had already measured: exact, from the run records),
+    ``verdict`` (the job ran to a FAIL answer: it measured), ``failed`` (failed, stalled, timed out, lost: infra, timeout, harness),
+    ``cancelled`` (preempted, superseded, by hand), ``other`` (still running). Jobs must come in start order so ``seen`` finds the first."""
+    idx = idx if idx is not None else {}
+    seen = seen if seen is not None else {}
+    out = {"jobs": 0, **{k: 0.0 for k in LEDGER_COLS}}
     for j in jobs:
         run, _ = minutes(j)
-        state = j.get("state")
         out["jobs"] += 1
-        if state == "done" and j.get("rc") in (0, None):
-            share = BASE_SHARE.get(kind_of(j.get("label", "")), 0.0)
-            out["remeasure"] += run * share
-            out["useful"] += run * (1 - share)
-        elif state in ("failed", "stalled", "done"):
-            out["failed"] += run
-        elif state == "cancelled":
+        if j.get("state") == "done" and j.get("rc") in (0, None):
+            u, c, r = _split(j, idx, seen)
+            if (idx.get(str(j.get("id"))) or {}).get("discard"):
+                out["discarded"] += run
+            out["useful"] += u
+            out["control"] += c
+            out["remeasure"] += r
+        elif is_failure(j):
+            klass = classify(j, log_dir, False)[0] if log_dir else "other"
+            out["verdict" if klass == "verdict" else "failed"] += run
+        elif j.get("state") == "cancelled":
             out["cancelled"] += run
         else:
             out["other"] += run
     return out
 
 
-def ledger(gpuq_dir: Path, days: int = 7) -> dict[str, dict[str, float]]:
-    """The last ``days`` days that have jobs (job ids start with MMDD), oldest first, each as ``day_ledger``."""
+def _days(gpuq_dir: Path, days: int) -> list[str]:
     names = {
         f.name[:4]
         for d in (gpuq_dir / "jobs", gpuq_dir / "jobs" / "archive")
         for f in d.glob("*-*.json")
     }
-    return {d: day_ledger(load_jobs(gpuq_dir, d)) for d in sorted(names)[-days:]}
+    return sorted(names)[-days:]
+
+
+def window_jobs(gpuq_dir: Path, days: int) -> list[dict]:
+    """The jobs of the last ``days`` days that have jobs, in start order."""
+    jobs = [j for d in _days(gpuq_dir, days) for j in load_jobs(gpuq_dir, d)]
+    return sorted(jobs, key=lambda j: j.get("started") or j.get("submitted") or 0.0)
+
+
+def ledger(gpuq_dir: Path, days: int = 7, results: Path | None = None) -> dict[str, dict[str, float]]:
+    """The last ``days`` days that have jobs (job ids start with MMDD), oldest first, each as ``day_ledger``; "an earlier job already
+    measured it" looks across the whole window, in start order."""
+    idx = arm_index(results)
+    seen: dict = {}
+    by_day: dict[str, list[dict]] = defaultdict(list)
+    for j in window_jobs(gpuq_dir, days):
+        by_day[j["id"][:4]].append(j)
+    return {d: day_ledger(by_day.get(d, []), idx, seen, gpuq_dir / "logs") for d in _days(gpuq_dir, days)}
 
 
 def render_ledger(led: dict[str, dict[str, float]]) -> str:
-    """The waste made visible: every day's GPU-min split useful / re-measure / failed / cancelled, with the wasted share."""
+    """The waste made visible: every day's GPU-min split by purpose, with the wasted share (re-measure + discarded + failed + cancelled).
+    ``discarded`` is a timing job whose host was contended or paused (the driver reruns it); ``verdict`` (a job that ended in a FAIL answer) and ``control`` (the reference side) are measurements, not waste."""
     rows = [
-        "| day | jobs | GPU-min | useful | re-measure (est.) | failed | cancelled | other | wasted |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+        "| day | jobs | GPU-min | useful | control | re-measure | discarded | verdict FAIL | failed | cancelled | other | wasted |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
-    for d, r in led.items():
-        tot = r["useful"] + r["remeasure"] + r["failed"] + r["cancelled"] + r["other"]
-        waste = r["remeasure"] + r["failed"] + r["cancelled"]
+    tot_all = dict.fromkeys(("jobs", *LEDGER_COLS), 0.0)
+    for d, r in [*led.items(), ("total", None)]:
+        if r is None:
+            r = tot_all
+        else:
+            for k in tot_all:
+                tot_all[k] += r[k]
+        tot = sum(r[k] for k in LEDGER_COLS)
+        waste = r["remeasure"] + r["discarded"] + r["failed"] + r["cancelled"]
         rows.append(
-            f"| {d} | {r['jobs']:.0f} | {tot:.0f} | {r['useful']:.0f} | {r['remeasure']:.0f} | {r['failed']:.0f} | "
-            f"{r['cancelled']:.0f} | {r['other']:.0f} | {100 * waste / tot if tot else 0:.0f}% |"
+            f"| {d} | {r['jobs']:.0f} | {tot:.0f} | {r['useful']:.0f} | {r['control']:.0f} | {r['remeasure']:.0f} | {r['discarded']:.0f} | {r['verdict']:.0f} | "
+            f"{r['failed']:.0f} | {r['cancelled']:.0f} | {r['other']:.0f} | {100 * waste / tot if tot else 0:.0f}% |"
         )
     return "\n".join(rows) + "\n"
+
+
+def label_stem(label: str) -> str:
+    """The label without digits / hashes, so runs of one gate group together."""
+    return re.sub(r"[0-9a-f]{7,}|\d+", "N", label)[:48]
+
+
+def causes(gpuq_dir: Path, days: int = 7, top: int = 10) -> list[dict]:
+    """The top ``top`` reasons GPU minutes were lost in the window: failed, stalled, timed out and cancelled jobs, grouped by (class, cause,
+    label stem), ranked by GPU minutes. A verdict FAIL is listed (it cost GPU) but flagged ``measured``."""
+    jobs = window_jobs(gpuq_dir, days)
+    last_sub: dict[tuple[str, str], float] = {}
+    for j in jobs:
+        key = (kind_of(j.get("label", "")), label_stem(j.get("label", "")))
+        last_sub[key] = max(last_sub.get(key, 0.0), j.get("submitted") or 0.0)
+    groups: dict[tuple[str, str, str], list[float]] = defaultdict(lambda: [0, 0.0])
+    for j in jobs:
+        if not (is_failure(j) or j.get("state") == "cancelled"):
+            continue
+        run, _ = minutes(j)
+        key = (kind_of(j.get("label", "")), label_stem(j.get("label", "")))
+        sup = j.get("state") == "cancelled" and last_sub[key] > (j.get("submitted") or 0.0)
+        klass, cause = classify(j, gpuq_dir / "logs", sup)
+        g = groups[(klass, re.sub(r"\d+", "N", cause)[:70], key[1])]
+        g[0] += 1
+        g[1] += run
+    ranked = sorted(groups.items(), key=lambda kv: -kv[1][1])[:top]
+    return [{"class": k[0], "cause": k[1], "stem": k[2], "jobs": v[0], "min": round(v[1], 1)} for k, v in ranked]
+
+
+def render_causes(rows: list[dict]) -> str:
+    out = ["| # | GPU-min | jobs | class | cause | label stem |", "|---:|---:|---:|---|---|---|"]
+    for i, r in enumerate(rows, 1):
+        out.append(f"| {i} | {r['min']:.0f} | {r['jobs']} | {r['class']} | {r['cause']} | {r['stem']} |")
+    return "\n".join(out) + "\n"
 
 
 def gpu_idle(jobs: list[dict], now: float, min_idle_s: float = 600.0) -> dict | None:
@@ -349,7 +580,15 @@ def main(argv: list[str] | None = None) -> int:
         nargs="?",
         const=7,
         metavar="DAYS",
-        help="per-day GPU-min by purpose (useful / re-measure / failed / cancelled) for the last DAYS days (default 7)",
+        help="per-day GPU-min by purpose (useful / control / re-measure / verdict FAIL / failed / cancelled) for the last DAYS days (default 7)",
+    )
+    ap.add_argument(
+        "--causes",
+        type=int,
+        nargs="?",
+        const=7,
+        metavar="DAYS",
+        help="top 10 causes of lost GPU-min over the last DAYS days (class, cause, label stem; default 7)",
     )
     ap.add_argument("--gpuq-dir", default=None)
     ap.add_argument(
@@ -361,6 +600,10 @@ def main(argv: list[str] | None = None) -> int:
     import os
 
     gq = Path(a.gpuq_dir or os.environ.get("GPUQ_DIR") or paths.GPUQ_DIR_DEFAULT)
+    if a.causes:
+        rows = causes(gq, a.causes)
+        print(json.dumps(rows, indent=1) if a.json else render_causes(rows))
+        return 0
     if a.ledger:
         led = ledger(gq, a.ledger)
         print(json.dumps(led, indent=1) if a.json else render_ledger(led))
