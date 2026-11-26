@@ -8,9 +8,11 @@ The full tokenization determines seams; a token straddling a seam is replayed.
 from __future__ import annotations
 
 import copy
+import itertools
 import json
+import os
 import uuid
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 
 
 def ttl(control: dict) -> int:
@@ -182,6 +184,49 @@ def strip_markers(value, markers):
     return value
 
 
+def _tool_ends(prompt: str, tools: list[dict]) -> list[int | None]:
+    """End offset of each tool's rendered JSON definition (None when the template has none).
+
+    Every ``{`` is decoded at most once for all tools (``raw_decode(prompt, at)`` parses in place,
+    ``str.find`` jumps between braces), and only successful decodes are revisited by later tools.
+    """
+    decoder = json.JSONDecoder()
+    parsed: list[tuple[int, object, int]] = []  # (start, object, length) of every JSON object
+    starts: list[int] = []
+    scan = 0  # next offset to look for a '{' from
+    ends: list[int | None] = []
+    cursor = 0
+    for tool in tools:
+        wanted = (tool, tool.get("function"))
+        end = None
+        scan = max(scan, cursor)
+        k = bisect_left(starts, cursor)
+        while True:
+            while k < len(parsed):
+                _, obj, n = parsed[k]
+                if obj == wanted[0] or obj == wanted[1]:
+                    end = starts[k] + n
+                    break
+                k += 1
+            if end is not None:
+                break
+            at = prompt.find("{", scan)
+            if at < 0:
+                scan = len(prompt)
+                break
+            scan = at + 1
+            try:
+                obj, stop = decoder.raw_decode(prompt, at)
+            except ValueError:
+                continue
+            parsed.append((at, obj, stop - at))
+            starts.append(at)
+        if end is not None:
+            cursor = end
+        ends.append(end)
+    return ends
+
+
 def tool_boundaries(
     prompt: str, tools: list[dict], controls: dict[int, int]
 ) -> list[tuple[int, int]]:
@@ -190,28 +235,20 @@ def tool_boundaries(
     Accept either OpenAI's function wrapper or the function itself; compare
     parsed objects so escaping, whitespace and key order cannot fool us.
     """
-    decoder = json.JSONDecoder()
-    found = {}
-    cursor = 0
-    for i, tool in enumerate(tools):
-        for at in range(cursor, len(prompt)):
-            if prompt[at] != "{":
-                continue
-            try:
-                obj, n = decoder.raw_decode(prompt[at:])
-            except ValueError:
-                continue
-            if obj == tool or obj == tool.get("function"):
-                cursor = at + n
-                if i in controls:
-                    found[i] = (cursor, controls[i])
-                break
-        else:
-            if i in controls:
-                raise ValueError(
-                    "tool cache breakpoint is absent from rendered template"
-                )
-    return list(found.values())
+    return _tool_boundaries_from(_tool_ends(prompt, tools), controls)
+
+
+def _tool_boundaries_from(
+    ends: list[int | None], controls: dict[int, int]
+) -> list[tuple[int, int]]:
+    found = []
+    for i, end in enumerate(ends):
+        if i not in controls:
+            continue
+        if end is None:
+            raise ValueError("tool cache breakpoint is absent from rendered template")
+        found.append((end, controls[i]))
+    return found
 
 
 def token_boundaries(prompt, char_points, tokenizer, ids, *, return_map=False):
@@ -231,15 +268,15 @@ def token_boundaries(prompt, char_points, tokenizer, ids, *, return_map=False):
             pass
     points = []
     endpoint_map = {}
+    reach = None
+    if offsets is not None:
+        # Prefix only: a special token with offset (0,0) later in the sequence must never jump
+        # over intervening uncached content. The running maximum of (start, end) is monotone, so
+        # the count of leading tokens inside a character endpoint is one bisect, not a walk.
+        reach = list(itertools.accumulate((max(a, b) for a, b in offsets), max))
     for char_end, duration in char_points:
-        if offsets is not None:
-            # Prefix only: a special token with offset (0,0) later in the
-            # sequence must never jump over intervening uncached content.
-            n = 0
-            for i, (start, end) in enumerate(offsets):
-                if end > char_end or start > char_end:
-                    break
-                n = i + 1
+        if reach is not None:
+            n = bisect_right(reach, char_end)
         else:
             # No substring count: retain only IDs identical to the full render.
             try:
@@ -277,6 +314,50 @@ def _json_object_end_after(text: str, at: int) -> int | None:
     return best
 
 
+def _marker_occurrences(text: str, markers) -> dict[str, list[int]]:
+    """Every start offset of every marker in one pass over ``text``.
+
+    Markers are ``nonce + index + "END"``: the shared prefix is searched with ``str.find`` and the
+    marker at each hit is looked up by length, so the cost is linear in the text plus the markers
+    instead of one scan of the whole text per marker."""
+    out: dict[str, list[int]] = {m: [] for m in markers}
+    if not out:
+        return out
+    names = list(out)
+    prefix = os.path.commonprefix(names)
+    if len(prefix) < 8:
+        for m in names:
+            at = text.find(m)
+            while at >= 0:
+                out[m].append(at)
+                at = text.find(m, at + len(m))
+        return out
+    sizes = sorted({len(m) for m in names})
+    at = text.find(prefix)
+    while at >= 0:
+        for size in sizes:
+            hit = text[at : at + size]
+            if hit in out:
+                out[hit].append(at)
+                at = text.find(prefix, at + size)
+                break
+        else:
+            at = text.find(prefix, at + 1)
+    return out
+
+
+def _strip_found(text: str, occurrences: dict[str, list[int]], markers) -> str:
+    """``strip_markers(text, markers)`` from the offsets ``_marker_occurrences`` already found."""
+    cuts = sorted((at, len(m)) for m, occ in occurrences.items() for at in occ)
+    parts = []
+    last = 0
+    for at, size in cuts:
+        parts.append(text[last:at])
+        last = at + size
+    parts.append(text[last:])
+    return "".join(parts)
+
+
 def rendered_boundaries(
     prompt,
     marked_prompt,
@@ -292,14 +373,20 @@ def rendered_boundaries(
     chars = []
     write_chars = set()
     marker_chars = {}
-    positions = {m: marked_prompt.find(m) for m in markers}
+    occurrences = _marker_occurrences(marked_prompt, markers)
+    positions = {m: (occ[0] if occ else -1) for m, occ in occurrences.items()}
+    placed = sorted(
+        (pos, len(m)) for m, pos in positions.items() if pos >= 0
+    )
+    placed_at = [pos for pos, _ in placed]
+    placed_len = list(itertools.accumulate(size for _, size in placed))
     for marker, duration in markers.items():
         at = positions[marker]
-        if at < 0 or marked_prompt.count(marker) != 1:
+        if at < 0 or len(occurrences[marker]) != 1:
             raise ValueError(
                 "cache breakpoint was removed or duplicated by rendered template"
                 f" (marker {list(markers).index(marker) + 1} of {len(markers)}, "
-                f"found {marked_prompt.count(marker)} times)"
+                f"found {len(occurrences[marker])} times)"
             )
         end = at
         if (marker_ends or {}).get(marker) == "tool_use":
@@ -312,24 +399,24 @@ def rendered_boundaries(
                     raise ValueError(
                         "tool_use cache endpoint is absent from rendered template"
                     )
-        end -= sum(len(m) for m, pos in positions.items() if 0 <= pos < end)
+        k = bisect_left(placed_at, end)  # markers rendered before this endpoint
+        end -= placed_len[k - 1] if k else 0
         chars.append((end, duration))
         marker_chars[marker] = end
         if selection is None or marker in selection.get("write_markers", markers):
             write_chars.add(end)
-    stripped = strip_markers(marked_prompt, markers)
-    if stripped != prompt:
+    if _strip_found(marked_prompt, occurrences, markers) != prompt:
         raise ValueError("cache diagnostic render differs from original prompt")
     if len(chars) != len(markers):
         raise ValueError("cache breakpoint was removed by the rendered template")
-    tool_chars = tool_boundaries(prompt, tools or [], tool_controls or {})
+    tool_ends = _tool_ends(prompt, tools or [])
+    tool_chars = _tool_boundaries_from(tool_ends, tool_controls or {})
     chars.extend(tool_chars)
     selected_tools = (selection or {}).get("write_tools", tool_controls or {})
     write_chars.update(
         n
-        for n, _ in tool_boundaries(
-            prompt,
-            tools or [],
+        for n, _ in _tool_boundaries_from(
+            tool_ends,
             {i: d for i, d in (tool_controls or {}).items() if i in selected_tools},
         )
     )

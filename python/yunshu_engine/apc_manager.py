@@ -49,14 +49,15 @@ from mlx_vlm.apc import _sequence_hash as _upstream_sequence_hash
 from mlx_vlm.apc_coordinator import APCCoordinator
 
 from . import engagement as _engagement
-from .exceptions import NonFiniteStateError
 from . import hit_stages
+from .exceptions import NonFiniteStateError
 from .prompt_ids import (
     assistant_turn_starts,
     head_boundary_index,
     ids_array,
     semantic_boundary_set,
 )
+from .token_prefix import starts_with
 
 logger = logging.getLogger(__name__)
 
@@ -1379,6 +1380,46 @@ class _Coordinator(APCCoordinator):
             n = safe
         return 0
 
+    def _bump_req_gen(self) -> None:
+        """Invalidate the ``_request_state`` memo. Called AFTER the dict changed: a memo written
+        between a bump and its mutation would carry the old state under the new generation."""
+        self.__dict__["_req_gen"] = self.__dict__.get("_req_gen", 0) + 1
+
+    def _request_state(self, full_ids):
+        """(store opted out, queued policy) of the prompt being prefilled.
+
+        Both are dict probes keyed by the whole prompt (two O(P) hashes and an O(P) tuple compare), and a
+        stride-mode prefill asks once per stride boundary: memoized on the prompt object and invalidated by
+        every ``set_request`` / ``release_request`` / ``set_store_off`` / ``release_store_off``."""
+        gen = self.__dict__.get("_req_gen", 0)
+        memo = self.__dict__.get("_req_memo")
+        if memo is not None and memo[0] is full_ids and memo[1] == gen:
+            return memo[2], memo[3]
+        off = tuple(full_ids) in self.__dict__.get("_store_off", ())
+        policy = self.request(full_ids)
+        self.__dict__["_req_memo"] = (full_ids, gen, off, policy)
+        return off, policy
+
+    def store_declines(self, length: int, ids=None) -> bool:
+        """True when ``store_checkpoint`` would refuse a checkpoint of ``length`` tokens before copying
+        anything: not aligned, the request opted out, or not one of the plan's store points. Costs no
+        token copy or hash, so the driver can ask at every stride boundary (``ids``: the request key
+        when no plan was begun for this prompt)."""
+        alignment = self.manager.prefill_alignment
+        if alignment and length % alignment:
+            return True
+        full_ids = getattr(self, "_current_ids", None)
+        if full_ids is None:
+            full_ids = ids
+        if full_ids is None:
+            return False
+        off, policy = self._request_state(full_ids)
+        if off:
+            return True
+        if policy is not None:
+            return length not in {n for n, _ in policy.get("writes", policy["points"])}
+        return bool(getattr(self, "_split_lengths", False)) and length not in self._store_lengths
+
     def set_request(self, token_ids, policy):
         if policy is None:
             return
@@ -1386,6 +1427,7 @@ class _Coordinator(APCCoordinator):
         # descriptors. Identical tokens may have different write/retention intent.
         policies = self.__dict__.setdefault("_requests", {})
         policies.setdefault(tuple(token_ids), collections.deque()).append(policy)
+        self._bump_req_gen()
 
     def set_store_off(self, token_ids):
         """A request with these tokens opted out of storing (``X-Yunshu-Cache-Store: off``).
@@ -1397,6 +1439,7 @@ class _Coordinator(APCCoordinator):
         counts = self.__dict__.setdefault("_store_off", {})
         key = tuple(token_ids)
         counts[key] = counts.get(key, 0) + 1
+        self._bump_req_gen()
 
     def release_store_off(self, token_ids):
         counts = self.__dict__.get("_store_off", {})
@@ -1406,6 +1449,7 @@ class _Coordinator(APCCoordinator):
             counts[key] = left
         else:
             counts.pop(key, None)
+        self._bump_req_gen()
 
     def request(self, token_ids):
         pending = self.__dict__.get("_requests", {}).get(tuple(token_ids))
@@ -1423,6 +1467,7 @@ class _Coordinator(APCCoordinator):
                 break
         if not pending:
             policies.pop(tokens, None)
+        self._bump_req_gen()
 
     def lookup(self, token_ids, **kwargs):
         policy = self.request(token_ids)
@@ -1821,30 +1866,19 @@ class _Coordinator(APCCoordinator):
             self.manager.observation.request_id = self.manager.__dict__.get(
                 "_console_generations", {}
             ).get(getattr(self, "_request_generation", None))
-        tokens = tuple(token_ids)
-        if (
-            self.manager.prefill_alignment
-            and len(tokens) % self.manager.prefill_alignment
-        ):
+        tokens = None
+        if getattr(self, "_current_ids", None) is None:
+            tokens = tuple(token_ids)  # no plan was begun: the stored ids are the request key
+        if self.store_declines(len(token_ids), tokens):
             return False
+        if tokens is None:
+            tokens = tuple(token_ids)
         full_ids = getattr(self, "_current_ids", tokens)
-        if tuple(full_ids) in self.__dict__.get("_store_off", ()):
-            return False
-        policy = self.request(full_ids)
+        _, policy = self._request_state(full_ids)
         signature = ()
         if policy is not None:
-            if len(tokens) not in {
-                n for n, _ in policy.get("writes", policy["points"])
-            }:
-                return False
             points = self.checkpoint_lengths(full_ids, set(), begin=False)
             signature = tuple(p for p in points if p < len(tokens) and p % 2048)
-        if (
-            policy is None
-            and getattr(self, "_split_lengths", False)
-            and len(token_ids) not in self._store_lengths
-        ):
-            return False  # deterministic forward boundary, not an extra snapshot
         from mlx_vlm.apc import _cache_nbytes
         from mlx_vlm.apc_adapters import clone_cache_entry
         from mlx_vlm.models.cache import (
@@ -2256,6 +2290,9 @@ class YunshuAPCManager(APCManager):
         self._last_shared_keys: list[int] = []
         self._nbytes_memo: dict[int, tuple[weakref.ReferenceType[Any], int]] = {}
         self._anchors: dict[int, int] = {}  # retained superseded checkpoint -> length
+        # anchor -> (last token, middle token) of its prefix: _supersede compares these with the
+        # new request before hashing the whole prefix, so an unrelated anchor costs two index ops
+        self._anchor_sig: dict[int, tuple[int, int]] = {}
         # token ids of the latest next-turn rehearsal (engine._rehearse); its checkpoints
         # (RAM, and the SSD writes that finish later) are added without superseding the
         # previous request's
@@ -2557,7 +2594,7 @@ class YunshuAPCManager(APCManager):
                 if (
                     entry.extra_hash == extra_hash
                     and hot_best < n <= max_len
-                    and tokens[:n] == entry.token_ids
+                    and starts_with(tokens, entry.token_ids)
                 ):
                     hot_best = n
         found = warm.find(tokens, extra_hash, max_len, max(min_prefix_tokens, hot_best))
@@ -2966,6 +3003,7 @@ class YunshuAPCManager(APCManager):
         with self._plock:
             protected = set(self._head_keys) | set(self._retention)
             anchors = dict(self._anchors)
+            anchor_sig = dict(self._anchor_sig)
         chain: dict[int, int] = {}  # candidate key -> length
         dropped_by_filter: dict[int, int] = {}
         with self.lock:
@@ -2976,7 +3014,7 @@ class YunshuAPCManager(APCManager):
                     or len(stored) >= len(tokens)
                     or key in protected
                     or self._born.get(key, gen) >= gen
-                    or tokens[: len(stored)] != stored
+                    or not starts_with(tokens, stored)
                 ):
                     continue
                 chain[key] = len(stored)
@@ -2993,6 +3031,9 @@ class YunshuAPCManager(APCManager):
                 del chain[k]
         for key, n in anchors.items():
             if key not in chain and key not in protected and n < len(tokens):
+                sig = anchor_sig.get(key)
+                if sig is not None and sig != (tokens[n - 1], tokens[n // 2]):
+                    continue
                 if _sequence_hash(tokens[:n], extra_hash, self.block_size) == key:
                     chain[key] = n
         keep = set(thin_chain(chain, len(tokens)))
@@ -3020,11 +3061,19 @@ class YunshuAPCManager(APCManager):
         with self._plock:
             for key in chain:
                 if key in keep:
-                    self._anchors[key] = chain[key]
+                    # kept past RAM eviction on purpose: an anchor also protects its warm / SSD copy from the disk supersede (the signature makes it O(1) here; _BORN_KEEP bounds the count)
+                    n = chain[key]
+                    self._anchors[key] = n
+                    self._anchor_sig[key] = (tokens[n - 1], tokens[n // 2])
                 else:
                     self._anchors.pop(key, None)
+                    self._anchor_sig.pop(key, None)
             if len(self._anchors) > _BORN_KEEP:
                 self._anchors = dict(list(self._anchors.items())[-_BORN_KEEP:])
+            if len(self._anchor_sig) > len(self._anchors):
+                self._anchor_sig = {
+                    k: v for k, v in self._anchor_sig.items() if k in self._anchors
+                }
             held = set(self._head_keys) | set(self._retention) | set(self._anchors)
         if self.warm is not None:
             dropped += self.warm.supersede(tokens, extra_hash, gen, held)
@@ -3087,6 +3136,7 @@ class YunshuAPCManager(APCManager):
         with self._plock:
             for key in keys:
                 self._anchors.pop(key, None)
+                self._anchor_sig.pop(key, None)
 
     def _drop_anchor(self) -> bool:
         """Evict the retained anchor that owns the most bytes (ties: the shortest).
@@ -3113,6 +3163,7 @@ class YunshuAPCManager(APCManager):
             self._exact_cache.pop(key, None)
         with self._plock:
             self._anchors.pop(key, None)
+            self._anchor_sig.pop(key, None)
         return True
 
     def enforce_anchor_budget(self) -> int:
@@ -3263,7 +3314,7 @@ class YunshuAPCManager(APCManager):
                     or n > limit
                     or n >= len(donor_tokens)
                     or entry.extra_hash != extra_hash
-                    or donor_tokens[:n] != entry.token_ids
+                    or not starts_with(donor_tokens, entry.token_ids)
                 ):
                     continue
                 viewed = 0
@@ -3391,7 +3442,7 @@ class YunshuAPCManager(APCManager):
                     and n > best
                     and allowed(n)
                     and entry.extra_hash == extra_hash
-                    and tokens[:n] == entry.token_ids
+                    and starts_with(tokens, entry.token_ids)
                 ):
                     best = n
         if self.warm is not None:
@@ -3435,7 +3486,7 @@ class YunshuAPCManager(APCManager):
                 len(e.token_ids)
                 for e in self._exact_cache.values()
                 if len(e.token_ids) <= len(tokens)
-                and tokens[: len(e.token_ids)] == e.token_ids
+                and starts_with(tokens, e.token_ids)
             )
             total = len(self._exact_cache)
         dead = [
@@ -3892,6 +3943,7 @@ class YunshuAPCManager(APCManager):
                 self._head_keys.clear()
                 self._retention.clear()
                 self._anchors.clear()
+                self._anchor_sig.clear()
                 self._kv_share.clear()
                 self._roots.clear()
                 self._head_prefixes.clear()
@@ -3942,6 +3994,7 @@ class YunshuAPCManager(APCManager):
         super().clear()
         self._nbytes_memo.clear()
         self._anchors.clear()
+        self._anchor_sig.clear()
         self._kv_share.clear()
         self._roots.clear()
         self._last_hit = None

@@ -1037,6 +1037,12 @@ class RoundDriver:
             return  # X-Yunshu-Cache-Store: off, or no cache for this row (its checkpoints are plan cuts only): the plan and lookup stay an ordinary request's
         self._store_window(row, end)
         assert row.cache is not None
+        declines = getattr(row.apc, "store_declines", None)
+        if declines is not None and declines(end):
+            # a stride boundary outside the plan: refused before the ids are sliced, tupled and hashed
+            if snap is not None:
+                expert_stream.LAYER_MAJOR["declined"] += 1
+            return
         caches = list(self.layer.apc_view(row.cache)) if snap is None else list(snap[0])
         if row.mtp_cache is not None:
             caches += row.mtp_cache

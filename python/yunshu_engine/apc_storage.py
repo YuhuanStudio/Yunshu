@@ -48,6 +48,7 @@ from typing import Any
 import numpy as np
 
 from .apc_manager import SpillDiskStore
+from .token_prefix import starts_with
 
 logger = logging.getLogger(__name__)
 
@@ -729,7 +730,7 @@ class FileTier:
                 continue
             if best is not None and n <= best[1]:
                 continue
-            if tokens[:n] == e.tokens:
+            if starts_with(tokens, e.tokens):
                 best = (h, n, e)
         return best
 
@@ -1232,7 +1233,7 @@ class TieredDiskStore(SpillDiskStore):
                     and e.extra_hash == extra_hash
                     and 0 < len(e.tokens) < len(tokens)
                 ):
-                    if tokens[: len(e.tokens)] == e.tokens:
+                    if starts_with(tokens, e.tokens):
                         out.append(h)
         return out
 

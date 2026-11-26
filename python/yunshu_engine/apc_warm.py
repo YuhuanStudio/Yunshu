@@ -33,6 +33,8 @@ from typing import Any
 import mlx.core as mx
 import numpy as np
 
+from .token_prefix import starts_with
+
 logger = logging.getLogger(__name__)
 
 MODES = ("off", "lossless", "int8", "int4")
@@ -458,7 +460,7 @@ class WarmTier:
                 continue
             if best is not None and n <= best[1]:
                 continue
-            if tokens[:n] == stored:
+            if starts_with(tokens, stored):
                 best = (key, n, where)
         return best
 
@@ -583,7 +585,7 @@ class WarmTier:
                     and n < len(tokens)
                     and k not in keep
                     and i.born < gen
-                    and tokens[:n] == i.entry_tokens
+                    and starts_with(tokens, i.entry_tokens)
                 ):
                     i.cancelled = True
                     del self._inflight[k]
@@ -595,7 +597,7 @@ class WarmTier:
                 and n < len(tokens)
                 and k not in keep
                 and e.born < gen
-                and tokens[:n] == e.token_ids
+                and starts_with(tokens, e.token_ids)
             ):
                 del self.entries[k]
                 self.bytes -= e.nbytes
