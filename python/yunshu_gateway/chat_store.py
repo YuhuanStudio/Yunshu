@@ -10,6 +10,7 @@ One JSON file per completion, atomic writes, the oldest completions are evicted 
 
 from __future__ import annotations
 
+import bisect
 import copy
 import json
 import re
@@ -75,12 +76,39 @@ class ChatCompletionStore:
     def __init__(self, root: Path, max_items: int):
         self.root = root
         self.max_items = max_items
+        self._names: list[str] | None = None
+        self._by_id: dict[str, str] | None = None
+        self._stamp: int | None = None
 
     # -- files --
-    def _files(self) -> list[Path]:
+    def _scan(self) -> list[str]:
         if not self.root.is_dir():
             return []
-        return sorted(p for p in self.root.glob("*.json") if "_" in p.name)
+        return sorted(p.name for p in self.root.glob("*.json") if "_" in p.name)
+
+    def _index(self) -> list[str]:
+        """The stored file names, oldest first. Built once and kept in step with save / delete; a change made by
+        someone else (the directory mtime moved) rebuilds it, so save / get / list never glob or sort per call."""
+        try:
+            stamp = self.root.stat().st_mtime_ns
+        except OSError:
+            stamp = None
+        if self._names is None or stamp != self._stamp:
+            self._names = self._scan()
+            self._by_id = {}
+            for n in self._names:
+                self._by_id.setdefault(n.split("_", 1)[1][: -len(".json")], n)
+            self._stamp = stamp
+        return self._names
+
+    def _touched(self) -> None:
+        try:
+            self._stamp = self.root.stat().st_mtime_ns
+        except OSError:
+            self._stamp = None
+
+    def _files(self) -> list[Path]:
+        return [self.root / n for n in self._index()]
 
     def records(self) -> list[dict]:
         """Every readable stored record (``{"completion": ..., "messages": [...]}``), oldest first, for readers that
@@ -106,10 +134,10 @@ class ChatCompletionStore:
     def _path_of(self, cid: str) -> Path | None:
         if not _ID_RE.match(cid or ""):
             return None
-        for p in self._files():
-            if p.name.split("_", 1)[1] == f"{cid}.json":
-                return p
-        return None
+        self._index()
+        assert self._by_id is not None
+        name = self._by_id.get(cid)
+        return self.root / name if name else None
 
     def _load(self, p: Path) -> dict:
         return cast(dict, json.loads(p.read_text()))
@@ -131,13 +159,23 @@ class ChatCompletionStore:
             self.root.mkdir(parents=True, exist_ok=True)
             # created (seconds) then the store time in ns: completions of one second list in the
             # order they were stored, not in random id order
+            self._index()
+            assert self._names is not None and self._by_id is not None
+            name = f"{created:012d}-{time.time_ns():020d}_{cid}.json"
             self._write(
-                self.root / f"{created:012d}-{time.time_ns():020d}_{cid}.json",
+                self.root / name,
                 {"completion": comp, "messages": input_messages(messages)},
             )
-            files = self._files()
-            for old in files[: max(0, len(files) - self.max_items)]:
-                old.unlink(missing_ok=True)
+            bisect.insort(self._names, name)
+            self._by_id.setdefault(cid, name)
+            drop = max(0, len(self._names) - self.max_items)
+            for old in self._names[:drop]:
+                (self.root / old).unlink(missing_ok=True)
+                oid = old.split("_", 1)[1][: -len(".json")]
+                if self._by_id.get(oid) == old:
+                    del self._by_id[oid]
+            del self._names[:drop]
+            self._touched()
 
     def get(self, cid: str) -> dict:
         with _lock:
@@ -155,6 +193,7 @@ class ChatCompletionStore:
             rec = self._load(p)
             rec["completion"]["metadata"] = meta
             self._write(p, rec)
+            self._touched()
             return cast(dict, rec["completion"])
 
     def delete(self, cid: str) -> None:
@@ -163,6 +202,7 @@ class ChatCompletionStore:
             if p is None:
                 raise _not_found(cid)
             p.unlink(missing_ok=True)
+            self._names = None  # rebuilt on next use (a second record with the same id may now show)
 
     @staticmethod
     def _page(
@@ -197,6 +237,8 @@ class ChatCompletionStore:
         model: str | None = None,
         metadata: dict[str, str] | None = None,
     ) -> dict:
+        if not model and not metadata:
+            return self._list_page(limit=limit, order=order, after=after)
         with _lock:
             comps = [self._load(p)["completion"] for p in self._files()]
         if model:
@@ -212,6 +254,31 @@ class ChatCompletionStore:
         return self._page(
             comps, [c["id"] for c in comps], limit=limit, order=order, after=after
         )
+
+    def _list_page(self, *, limit: int, order: str, after: str | None) -> dict:
+        """An unfiltered page: the order comes from the index, only the page's files are read."""
+        with _lock:
+            names = list(self._index())
+            if order == "desc":
+                names.reverse()
+            ids = [n.split("_", 1)[1][: -len(".json")] for n in names]
+            if after:
+                if after not in ids:
+                    raise ChatStoreError(
+                        400, f"after id '{after[:80]}' not found", "invalid_value", "after"
+                    )
+                i = ids.index(after) + 1
+                names = names[i:]
+            rows = [self._load(self.root / n)["completion"] for n in names[: limit + 1]]
+        more = len(rows) > limit
+        rows = rows[:limit]
+        return {
+            "object": "list",
+            "data": rows,
+            "first_id": rows[0]["id"] if rows else None,
+            "last_id": rows[-1]["id"] if rows else None,
+            "has_more": more,
+        }
 
     def list_messages(
         self, cid: str, *, limit: int = 20, order: str = "asc", after: str | None = None

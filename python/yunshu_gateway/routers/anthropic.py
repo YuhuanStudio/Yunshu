@@ -271,44 +271,6 @@ async def _prepare_message(
     # before we attempt generation (chat.py). Covers stream +
     # non-stream (before the stream branch below).
     try:
-        from ..streaming import validate_context_window, validate_prefill_memory
-        from ..token_budget import count_prompt_tokens_async
-
-        _pf_tok = getattr(engine, "_tokenizer", None) or getattr(
-            engine, "tokenizer", None
-        )
-        _pf_est = await count_prompt_tokens_async(messages, _pf_tok)
-        if getattr(req, "_native_active", False):
-            # native tool schemas are rendered by the template, outside `messages`
-            from ..token_budget import estimate_tools_tokens
-
-            _pf_est += estimate_tools_tokens(req.tools)
-        validate_context_window(_pf_est, req.model, engine)
-        validate_prefill_memory(_pf_est)
-        from ..token_budget import plan_for_engine
-
-        _th = req.thinking.get("budget_tokens") if req.thinking else None
-        _tb = plan_for_engine(_pf_est, req.max_tokens, _th, req.model, engine)
-        if _tb is not None and _tb.clamped:
-            # prompt + thinking + answer must fit the window: grant what is left
-            req.max_tokens = _tb.max_tokens_granted
-            if _th is not None and req.thinking is not None:
-                req.thinking = {
-                    **req.thinking,
-                    # the validator's own rule: budget_tokens < max_tokens
-                    "budget_tokens": ad.clamped_thinking_budget(
-                        _tb.thinking_budget_granted, req.max_tokens
-                    ),
-                }
-    except HTTPException as e:
-        return ad.anthropic_error(e.status_code, "invalid_request_error", e.detail)
-    except Exception:
-        logger.debug("anthropic prefill validation skipped", exc_info=True)
-
-    # Reject prompts over the context window (400) or too large to prefill (413),
-    # before we attempt generation (chat.py). Covers stream +
-    # non-stream (before the stream branch below).
-    try:
         await ad.check_prefill(req, messages, engine)
     except HTTPException as e:
         return ad.anthropic_error(e.status_code, "invalid_request_error", e.detail)

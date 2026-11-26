@@ -95,6 +95,7 @@ class ToolCallStreamer:
         self._counter = 0
         self._accepted = 0
         self._failed_blocks = 0
+        self._json_open = False  # an open call whose end is the end of its JSON value (Mistral)
 
     @property
     def state(self) -> StreamState:
@@ -106,6 +107,8 @@ class ToolCallStreamer:
         if not token:
             return []
         self._buf += token
+        if self._json_open and "}" not in token and "]" not in token:
+            return []  # a JSON-ended call cannot complete without a closing bracket: no re-parse
         return self._drain(final=False)
 
     def flush(self) -> list[StreamOutput]:
@@ -156,6 +159,9 @@ class ToolCallStreamer:
             self._state = StreamState.TOOL_CALL
             parsed = parse_block(
                 self._buf, 0, group, self._tools, final=final, memo=self._span_memo
+            )
+            self._json_open = parsed is None and all(
+                f.span.json_end and not f.end for f in group
             )
             if parsed is None:
                 break  # end marker not here yet

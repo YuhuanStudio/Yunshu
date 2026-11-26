@@ -150,6 +150,101 @@ class ToolReasoningCache:
         return body if out is None else out
 
 
+class StreamFold:
+    """Folds an SSE response into the assistant message(s) it carries, one chunk at a time.
+
+    Chat chunks and Anthropic events are applied as their frames complete; text and tool arguments
+    accumulate in lists, so a whole response costs O(bytes) and nothing is left to do at the end."""
+
+    def __init__(self) -> None:
+        self.framer = SSEFramer()
+        self.dead = False  # a malformed event: the response never populates the cache
+        self.kind: str | None = None
+        self.choices: dict = {}
+        self.finished: set = set()
+        self.blocks: dict = {}
+        self.parts: dict = {}
+        self.complete = False
+        self.stopped = False
+
+    def feed(self, chunk: bytes) -> None:
+        if self.dead:
+            return
+        try:
+            for frame in self.framer.feed(chunk):
+                if frame.data and frame.data != "[DONE]":
+                    self._event(json.loads(frame.data))
+        except (ValueError, KeyError, TypeError, AttributeError):
+            self.dead = True
+
+    def _event(self, event) -> None:
+        if self.kind is None:
+            self.kind = "chat" if "choices" in event else "messages"
+        if self.kind == "chat":
+            for choice in event.get("choices", []):
+                index = choice.get("index", 0)
+                m = self.choices.setdefault(
+                    index,
+                    {"role": "assistant", "content": [], "reasoning_content": [], "tool_calls": []},
+                )
+                delta = choice.get("delta", {})
+                m["content"].append(delta.get("content") or "")
+                m["reasoning_content"].append(
+                    delta.get("reasoning_content") or delta.get("reasoning") or ""
+                )
+                for tc in delta.get("tool_calls") or []:
+                    i = tc.get("index", 0)
+                    while len(m["tool_calls"]) <= i:
+                        m["tool_calls"].append(
+                            {"id": "", "type": "function", "function": {"name": "", "arguments": []}}
+                        )
+                    call = m["tool_calls"][i]
+                    call["id"] += tc.get("id") or ""
+                    fn = tc.get("function", {})
+                    call["function"]["name"] += fn.get("name") or ""
+                    call["function"]["arguments"].append(fn.get("arguments") or "")
+                if choice.get("finish_reason") == "tool_calls":
+                    self.finished.add(index)
+            return
+        t = event.get("type")
+        if t == "content_block_start":
+            self.blocks[event["index"]] = event["content_block"]
+        elif t == "content_block_delta":
+            b = self.blocks[event["index"]]
+            d = event["delta"]
+            for src, dst in (("thinking", "thinking"), ("text", "text"), ("partial_json", "_json")):
+                if src in d:
+                    self.parts.setdefault((event["index"], dst), []).append(d[src])
+        elif t == "message_delta":
+            self.complete = event.get("delta", {}).get("stop_reason") == "tool_use"
+        elif t == "message_stop":
+            self.stopped = True
+
+    def finish(self):
+        """``(kind, state)`` once the stream is complete and well formed, else None."""
+        if self.dead:
+            return None
+        try:
+            for frame in self.framer.feed(b"\n\n"):  # an unterminated last frame still counts
+                if frame.data and frame.data != "[DONE]":
+                    self._event(json.loads(frame.data))
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return None
+        if self.kind is None:
+            return None
+        if self.kind == "chat":
+            for m in self.choices.values():
+                m["content"] = "".join(m["content"])
+                m["reasoning_content"] = "".join(m["reasoning_content"])
+                for call in m["tool_calls"]:
+                    call["function"]["arguments"] = "".join(call["function"]["arguments"])
+            return "chat", {"choices": self.choices, "finished": self.finished}
+        for (index, dst), parts in self.parts.items():
+            b = self.blocks[index]
+            b[dst] = b.get(dst, "") + "".join(parts)
+        return "messages", {"blocks": self.blocks, "complete": self.complete, "stopped": self.stopped}
+
+
 class ToolReasoningMiddleware:
     def __init__(self, app):
         self.app = app
@@ -215,25 +310,60 @@ class ToolReasoningMiddleware:
         # Observing bytes must never delay or change the streamed response. A bounded
         # capture keeps failures/cancelled streams out and avoids unbounded buffering.
         response = bytearray()
+        fold = StreamFold() if body and body.get("stream") else None
+        seen = 0
         status = 0
         capture = True
 
         async def observe(event):
-            nonlocal status, capture
+            nonlocal status, capture, seen
             if event["type"] == "http.response.start":
                 status = event["status"]
             elif event["type"] == "http.response.body" and body and status == 200:
+                chunk = event.get("body", b"")
                 if capture:
-                    response.extend(event.get("body", b""))
-                if len(response) > self.cache.max_bytes:
+                    seen += len(chunk)
+                    if fold is not None:
+                        fold.feed(chunk)  # frames are folded as they arrive; only the folded state is kept
+                    else:
+                        response.extend(chunk)
+                if seen > self.cache.max_bytes:
                     capture = False
                     response.clear()
                 if capture and not event.get("more_body"):
-                    self._remember_response(body, bytes(response), caller)
+                    if fold is not None:
+                        self._remember_stream(body, fold, caller)
+                    else:
+                        self._remember_response(body, bytes(response), caller)
             await send(event)
 
         scope[BODY_KEY] = raw
         await self.app(scope, replay_receive(raw, wire_receive), observe)
+
+    def _remember_stream(self, body, fold, caller):
+        try:
+            result = fold.finish()
+            if result is None:
+                return
+            kind, state = result
+            if kind == "chat":
+                for index in state["finished"]:
+                    m = state["choices"][index]
+                    self.cache.remember(body, m, m["reasoning_content"], caller)
+            elif state["complete"] and state["stopped"]:
+                blocks = state["blocks"]
+                for b in blocks.values():
+                    if "_json" in b:
+                        b["input"] = json.loads(b.pop("_json"))
+                m = {"role": "assistant", "content": list(blocks.values())}
+                r = "\n".join(
+                    b.get("thinking", "")
+                    for b in blocks.values()
+                    if b.get("type") == "thinking"
+                )
+                self.cache.remember(body, m, r, caller)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return  # malformed/incomplete responses never populate the cache
 
     def _remember_response(self, body, raw, caller):
         try:
@@ -259,84 +389,8 @@ class ToolReasoningMiddleware:
                     )
                     self.cache.remember(body, m, r, caller)
                 return
-            events = [
-                json.loads(frame.data)
-                for frame in SSEFramer().feed(text.rstrip("\n") + "\n\n")
-                if frame.data and frame.data != "[DONE]"
-            ]
-            if "choices" in (events[0] if events else {}):
-                choices = {}
-                finished = set()
-                for event in events:
-                    for choice in event.get("choices", []):
-                        index = choice.get("index", 0)
-                        m = choices.setdefault(
-                            index,
-                            {
-                                "role": "assistant",
-                                "content": "",
-                                "reasoning_content": "",
-                                "tool_calls": [],
-                            },
-                        )
-                        delta = choice.get("delta", {})
-                        m["content"] += delta.get("content") or ""
-                        m["reasoning_content"] += (
-                            delta.get("reasoning_content")
-                            or delta.get("reasoning")
-                            or ""
-                        )
-                        for tc in delta.get("tool_calls") or []:
-                            i = tc.get("index", 0)
-                            while len(m["tool_calls"]) <= i:
-                                m["tool_calls"].append(
-                                    {
-                                        "id": "",
-                                        "type": "function",
-                                        "function": {"name": "", "arguments": ""},
-                                    }
-                                )
-                            call = m["tool_calls"][i]
-                            call["id"] += tc.get("id") or ""
-                            for k in ("name", "arguments"):
-                                call["function"][k] += (
-                                    tc.get("function", {}).get(k) or ""
-                                )
-                        if choice.get("finish_reason") == "tool_calls":
-                            finished.add(index)
-                for index in finished:
-                    m = choices[index]
-                    self.cache.remember(body, m, m["reasoning_content"], caller)
-            else:
-                blocks = {}
-                complete = False
-                for event in events:
-                    if event.get("type") == "content_block_start":
-                        blocks[event["index"]] = event["content_block"]
-                    elif event.get("type") == "content_block_delta":
-                        b = blocks[event["index"]]
-                        d = event["delta"]
-                        for src, dst in (
-                            ("thinking", "thinking"),
-                            ("text", "text"),
-                            ("partial_json", "_json"),
-                        ):
-                            if src in d:
-                                b[dst] = b.get(dst, "") + d[src]
-                    elif event.get("type") == "message_delta":
-                        complete = (
-                            event.get("delta", {}).get("stop_reason") == "tool_use"
-                        )
-                if complete and any(e.get("type") == "message_stop" for e in events):
-                    for b in blocks.values():
-                        if "_json" in b:
-                            b["input"] = json.loads(b.pop("_json"))
-                    m = {"role": "assistant", "content": list(blocks.values())}
-                    r = "\n".join(
-                        b.get("thinking", "")
-                        for b in blocks.values()
-                        if b.get("type") == "thinking"
-                    )
-                    self.cache.remember(body, m, r, caller)
+            fold = StreamFold()
+            fold.feed(text.encode())
+            self._remember_stream(body, fold, caller)
         except (ValueError, KeyError, TypeError, AttributeError):
             return  # malformed/incomplete responses never populate the cache

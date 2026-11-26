@@ -28,27 +28,41 @@ class SSEFramer:
     """Incremental decoder: ``feed(bytes | str)`` -> the complete frames now available."""
 
     def __init__(self) -> None:
-        self._buf = b""
+        self._buf = bytearray()  # CRLF-normalised; only the unterminated tail is kept between feeds
+        self.copies = 0  # bytes copied into frames (a linear-cost witness for tests)
+        self.scanned = 0  # bytes searched for a frame end
 
     def feed(self, chunk: bytes | bytearray | str) -> list[Frame]:
-        self._buf += chunk.encode() if isinstance(chunk, str) else bytes(chunk)
+        new = chunk.encode() if isinstance(chunk, str) else bytes(chunk)
+        lone_lf = new.startswith(b"\n")  # judged on the raw bytes, before CRLF folding
+        new = new.replace(b"\r\n", b"\n")
+        buf = self._buf
+        if buf.endswith(b"\r") and lone_lf:
+            del buf[-1:]  # a CRLF split across two feeds
+        self.scanned += len(new) + 1
+        start = max(0, len(buf) - 1)  # a "\n\n" may straddle the old tail and the new bytes
+        buf += new
         out: list[Frame] = []
+        pos = 0
         while True:
-            norm = self._buf.replace(b"\r\n", b"\n")
-            if b"\n\n" not in norm:
-                self._buf = norm
-                return out
-            raw, rest = norm.split(b"\n\n", 1)
-            self._buf = rest
+            i = buf.find(b"\n\n", max(pos, start))
+            if i < 0:
+                break
+            raw = bytes(buf[pos:i])
+            self.copies += len(raw)
             out.append(_decode(raw, raw + b"\n\n"))
+            pos = i + 2
+        if pos:
+            del buf[:pos]  # one shift per feed, not per frame
+        return out
 
     def pending(self) -> bytes:
         """Bytes of an unterminated trailing frame."""
-        return self._buf
+        return bytes(self._buf)
 
     def finish(self) -> Frame | None:
         """The unterminated trailing frame (kept as is), or None."""
-        rest, self._buf = self._buf, b""
+        rest, self._buf = bytes(self._buf), bytearray()
         return _decode(rest, rest) if rest.strip() else None
 
 

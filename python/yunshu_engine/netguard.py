@@ -167,8 +167,10 @@ async def download_to_file(
     verify: bool = True,
     headers: dict | None = None,
     max_redirects: int = 3,
+    info: dict | None = None,
 ) -> int:
     """Download ``url`` into ``dest`` under the network policy and return the byte count.
+    ``info``, when given, receives ``content_type`` (the final response's bare media type, lower-case).
 
     One deadline covers DNS, every redirect hop and the body. Each hop is resolved, checked and
     pinned. Caller headers are sent only to the original origin. Raises ``ValueError`` (message contains "size limit" for an
@@ -220,6 +222,13 @@ async def download_to_file(
                     ):
                         raise ValueError(
                             f"remote file exceeds size limit ({clen} > {max_bytes} bytes)"
+                        )
+                    if info is not None:
+                        info["content_type"] = (
+                            resp.headers.get("Content-Type", "")
+                            .split(";")[0]
+                            .strip()
+                            .lower()
                         )
                     written = 0
                     with open(dest, "wb") as fh:

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import re
 import secrets
 import threading
@@ -29,6 +30,7 @@ from yunshu_engine import settings
 
 from .stores._jsonstore import (
     StoreError,
+    atomic_write,
     atomic_write_json,
 )
 from .stores._jsonstore import check_metadata as _check_metadata
@@ -140,6 +142,10 @@ def normalize_item(item: Any) -> dict:
     return it
 
 
+def _line(item: dict) -> bytes:
+    return json.dumps(item, ensure_ascii=False).encode() + b"\n"
+
+
 class ConversationStore:
     def __init__(self, root: Path, max_items: int = 10000):
         self.root = Path(root)
@@ -176,6 +182,40 @@ class ConversationStore:
 
     def _save(self, rec: dict) -> None:
         atomic_write_json(self._path(rec["id"]), rec)
+
+    # A conversation written by this version keeps its small header (id, owner, metadata, item count) in
+    # <id>.json and its items in <id>.items, one JSON object per line, so a turn appends lines instead of
+    # re-reading and re-writing everything. A file that still has an inline "items" list is read as before and
+    # moved to the split layout on its next write.
+    def _items_path(self, conv_id: str) -> Path:
+        return self.root / f"{conv_id}.items"
+
+    def _read_items(self, rec: dict) -> list[dict]:
+        if "items" in rec:
+            return list(rec["items"])
+        items: list[dict] = []
+        try:
+            raw = self._items_path(rec["id"]).read_bytes()
+        except FileNotFoundError:
+            return items
+        for line in raw.split(b"\n"):
+            if line:
+                try:
+                    items.append(json.loads(line))
+                except ValueError:
+                    break  # torn last line from a crash
+        return items
+
+    @staticmethod
+    def _count(rec: dict) -> int:
+        return len(rec["items"]) if "items" in rec else int(rec.get("item_count", 0))
+
+    def _write_items(self, rec: dict, items: list[dict]) -> None:
+        """Replace the items of ``rec`` (header rewritten without an inline list)."""
+        atomic_write(self._items_path(rec["id"]), b"".join(_line(i) for i in items))
+        rec.pop("items", None)
+        rec["item_count"] = len(items)
+        self._save(rec)
 
     @staticmethod
     def public(rec: dict) -> dict:
@@ -220,12 +260,11 @@ class ConversationStore:
             "object": "conversation",
             "created_at": int(time.time()),
             "metadata": meta,
-            "items": norm,
         }
         if owner:
             rec["owner"] = owner
         with _lock:
-            self._save(rec)
+            self._write_items(rec, norm)
         return self.public(rec)
 
     def get(self, conv_id: str) -> dict:
@@ -253,6 +292,7 @@ class ConversationStore:
             if not path.exists():
                 raise ConversationNotFound(conv_id)
             path.unlink()
+            self._items_path(conv_id).unlink(missing_ok=True)
 
     # -- items ---------------------------------------------------------------
     def add_items(
@@ -273,21 +313,35 @@ class ConversationStore:
         norm = [normalize_item(i) for i in items]
         with _lock:
             rec = self._load(conv_id)
-            if len(rec["items"]) + len(norm) > self.max_items:
+            if self._count(rec) + len(norm) > self.max_items:
                 raise ConversationError(
                     400,
                     f"a conversation can hold at most {self.max_items} items",
                     "too_many_items",
                     "items",
                 )
-            rec["items"].extend(norm)
-            self._save(rec)
+            if "items" in rec:  # legacy inline layout: split it now
+                self._write_items(rec, rec["items"] + norm)
+            else:
+                path = self._items_path(conv_id)
+                size = path.stat().st_size if path.exists() else 0
+                try:  # a failed append (full disk) leaves the file as it was
+                    with open(path, "ab") as fh:
+                        fh.write(b"".join(_line(i) for i in norm))
+                        fh.flush()
+                        os.fsync(fh.fileno())
+                    rec["item_count"] = self._count(rec) + len(norm)
+                    self._save(rec)
+                except BaseException:
+                    with open(path, "r+b") as fh:
+                        fh.truncate(size)
+                    raise
         return norm
 
     def all_items(self, conv_id: str) -> list[dict]:
-        """Every item, oldest first (a copy)."""
+        """Every item, oldest first (parsed fresh from disk: the caller owns the list)."""
         with _lock:
-            return copy.deepcopy(self._load(conv_id)["items"])
+            return self._read_items(self._load(conv_id))
 
     def list_items(
         self,
@@ -327,11 +381,11 @@ class ConversationStore:
     def delete_item(self, conv_id: str, item_id: str) -> dict:
         with _lock:
             rec = self._load(conv_id)
-            kept = [it for it in rec["items"] if it["id"] != item_id]
-            if len(kept) == len(rec["items"]):
+            items = self._read_items(rec)
+            kept = [it for it in items if it["id"] != item_id]
+            if len(kept) == len(items):
                 raise ItemNotFound(item_id)
-            rec["items"] = kept
-            self._save(rec)
+            self._write_items(rec, kept)
             return self.public(rec)
 
 

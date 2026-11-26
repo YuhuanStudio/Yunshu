@@ -553,3 +553,21 @@ async def test_a_tool_call_past_its_deadline_ends_with_a_typed_error(monkeypatch
     out = await asyncio.wait_for(rt.execute("t", {"query": "q"}), timeout=10)
     assert out.is_error and out.error_code == "unavailable"
     assert "deadline" in out.text
+
+
+async def test_a_tools_own_timeout_is_not_labelled_a_deadline(monkeypatch):
+    """A TimeoutError raised inside the tool (its own wait_for / DNS) is reported as that error, not as our backstop."""
+    import asyncio
+
+    monkeypatch.setenv("YUNSHU_SERVER_TOOL_DEADLINE", "30")
+
+    async def own_timeout(*a, **k):
+        raise TimeoutError("dns lookup timed out")
+
+    d = ServerToolDef(fname="t", kind="code_execution", description="", schema={}, server_name="s", tool_name="x")
+    rt = ServerToolRuntime([d])
+    monkeypatch.setattr(rt, "_code", own_timeout)
+    out = await rt.execute("t", {"code": "1"})
+    assert out.is_error and "deadline" not in out.text
+    assert "TimeoutError" in out.text and "dns lookup timed out" in out.text
+    assert out.error_code == "unavailable"

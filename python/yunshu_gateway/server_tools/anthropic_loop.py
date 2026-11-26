@@ -34,7 +34,7 @@ from yunshu_engine import settings
 from yunshu_engine.mcp_connection import McpError
 
 from ..auth_guard import is_admin as _is_admin
-from ..wire.sse_frames import iter_json_events
+from ..wire.sse_frames import SSEFramer
 from ..x_yunshu import stamp_event
 from .round_stream import RoundStream
 from .runtime import (
@@ -1498,28 +1498,50 @@ async def assemble_message(events: AsyncIterator[bytes]) -> dict:
     jbuf: dict[int, str] = {}
     usage: dict = {}
     extra: dict = {}
-    buf = b""
-    async for chunk in events:
-        buf += chunk
-    async for name, ev in iter_json_events(_aiter([buf])):
+    framer = SSEFramer()
+    parts: dict[tuple[int, str], list[str]] = {}
+    error: StreamError | None = None
+
+    def _frames():
+        # no concatenation and no whole-stream pass: each chunk is framed as it arrives
+        async def gen():
+            async for chunk in events:
+                if error is not None:
+                    continue  # let the producer finish, as before, then raise
+                for fr in framer.feed(chunk):
+                    if not fr.data:
+                        continue
+                    try:
+                        obj = json.loads(fr.data.strip())
+                    except ValueError:
+                        continue
+                    name = fr.event or (obj.get("type", "") if isinstance(obj, dict) else "")
+                    yield name, obj
+
+        return gen()
+
+    async for name, ev in _frames():
         if name == "__comment__":
             continue
         t = ev.get("type")
         if t == "error" or name == "error":
-            raise StreamError(ev.get("error") or {})
+            error = StreamError(ev.get("error") or {})
+            continue
         if t == "message_start":
             msg = dict(ev["message"])
         elif t == "content_block_start":
             blocks[ev["index"]] = dict(ev["content_block"])
             jbuf[ev["index"]] = ""
+            parts.pop((ev["index"], "text"), None)
+            parts.pop((ev["index"], "thinking"), None)
         elif t == "content_block_delta":
             i, dl = ev["index"], ev["delta"]
             b = blocks[i]
             dt = dl.get("type")
             if dt == "text_delta":
-                b["text"] = b.get("text", "") + dl["text"]
+                parts.setdefault((i, "text"), []).append(dl["text"])
             elif dt == "thinking_delta":
-                b["thinking"] = b.get("thinking", "") + dl["thinking"]
+                parts.setdefault((i, "thinking"), []).append(dl["thinking"])
             elif dt == "signature_delta":
                 b["signature"] = dl["signature"]
             elif dt == "input_json_delta":
@@ -1538,16 +1560,15 @@ async def assemble_message(events: AsyncIterator[bytes]) -> dict:
             msg["stop_sequence"] = ev["delta"].get("stop_sequence")
             usage = ev.get("usage", {})
             extra = ev.get("x_yunshu", {})
+    if error is not None:
+        raise error
+    for (i, key), chunks in parts.items():
+        blocks[i][key] = blocks[i].get(key, "") + "".join(chunks)
     msg["content"] = [blocks[i] for i in sorted(blocks)]
     msg["usage"] = {**msg.get("usage", {}), **usage}
     if extra:
         msg["x_yunshu"] = extra
     return msg
-
-
-async def _aiter(items):
-    for x in items:
-        yield x
 
 
 async def create_with_server_tools(req, request):

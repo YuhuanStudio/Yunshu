@@ -479,7 +479,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
+       "python/yunshu_gateway/wire/anthropic_dialect.py",
        "req.max_tokens"
       ]
      ],
@@ -489,7 +489,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
+       "python/yunshu_gateway/wire/anthropic_dialect.py",
        "req.max_tokens"
       ]
      ],
@@ -4275,7 +4275,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
+       "python/yunshu_gateway/wire/anthropic_dialect.py",
        "validate_context_window"
       ]
      ],
@@ -4285,7 +4285,7 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/anthropic.py",
+       "python/yunshu_gateway/wire/anthropic_dialect.py",
        "validate_context_window"
       ]
      ],

@@ -1323,6 +1323,17 @@ class RealtimeSession:
             if _snap_out_fmt not in self.session.SUPPORTED_AUDIO_FORMATS:
                 _snap_out_fmt = self.session.output_audio_format
 
+            # sampling is read from the live session here, BEFORE the send_event awaits below: a
+            # session.update landing during them must not change this in-flight response.
+            from ..sampling_defaults import model_path_for
+
+            creq = realtime_parser.parse(
+                self.session,
+                config,
+                model_path=model_path_for(self.registry, _snap_model),
+                tool_kwargs=_native_tools,
+            )
+
             # emit the required OpenAI-Realtime lifecycle events that announce the
             # output item + content part. SDK clients register the output item from
             # response.output_item.added (carrying output_index + the item shell); without it
@@ -1368,14 +1379,6 @@ class RealtimeSession:
             _usage_pt = 0  # prompt tokens
             _usage_ct = 0  # completion tokens
 
-            from ..sampling_defaults import model_path_for
-
-            creq = realtime_parser.parse(
-                self.session,
-                config,
-                model_path=model_path_for(self.registry, self.session.model),
-                tool_kwargs=_native_tools,
-            )
             stream = engine.generate_stream(
                 prompt=messages,
                 **to_engine_kwargs(creq, cancel_event=self._engine_cancel()),

@@ -588,7 +588,7 @@ class ServerToolRuntime:
         deadline = float(settings.get("YUNSHU_SERVER_TOOL_DEADLINE"))
         try:
             # One wall-clock backstop over everything the call does, beyond each tool's own timeouts.
-            async with asyncio.timeout(deadline):
+            async with asyncio.timeout(deadline) as _deadline:
                 if d.kind == "web_search":
                     out = await self._search(d, args)
                 elif d.kind == "web_fetch":
@@ -601,7 +601,14 @@ class ServerToolRuntime:
                     out = await self._shell(d, args)
                 else:
                     out = await self._mcp_call(d, args)
-        except TimeoutError:
+        except TimeoutError as e:
+            if not _deadline.expired():  # the tool's own timeout, not our backstop
+                out = ToolOutcome(
+                    d.kind, f"Error: {type(e).__name__}: {e}", True, "unavailable", str(e)
+                )
+                out.elapsed = time.monotonic() - t0
+                _log_failure(fname, args, out)
+                return out
             msg = f"the tool call exceeded its {deadline:g} s deadline"
             code = (
                 "execution_time_exceeded"

@@ -97,6 +97,7 @@ async def _download_media(url: str, kind: str, tmp: list[str]) -> str:
     fd, path = tempfile.mkstemp(suffix=ext, prefix="yunshu_omni_")
     os.close(fd)
     tmp.append(path)
+    info: dict = {}
     try:
         await netguard.download_to_file(
             url,
@@ -105,7 +106,15 @@ async def _download_media(url: str, kind: str, tmp: list[str]) -> str:
             timeout=20,
             allow_private=False,
             headers={"User-Agent": "Yunshu/omni"},
+            info=info,
         )
+        # the response's Content-Type decides the suffix (a signed / CDN URL often has none)
+        typed = _MEDIA_EXT.get(info.get("content_type", ""))
+        if typed and typed != ext:
+            final = os.path.splitext(path)[0] + typed
+            os.replace(path, final)
+            tmp[tmp.index(path)] = final
+            path = final
     except ValueError as e:
         status = 413 if "size limit" in str(e) else 400
         raise HTTPException(status_code=status, detail=f"cannot fetch {kind}: {e}") from e

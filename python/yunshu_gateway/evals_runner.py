@@ -356,7 +356,7 @@ async def process(store: EvalStore, rid: str, app, headers: dict):
     try:
         rec = store.get(rid)
         rec["status"] = "in_progress"
-        store.save_progress(rec)
+        await asyncio.to_thread(store.save_progress, rec)
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
             base_url="http://yunshu.local",
@@ -416,7 +416,7 @@ async def process(store: EvalStore, rid: str, app, headers: dict):
                         code="evaluation_error", message=str(exc)[:1000]
                     )
                 record_item(rec, item)
-                store.save_progress(rec)
+                await asyncio.to_thread(store.save_progress, rec, item)
                 await asyncio.sleep(0.01)
         store.change(rid, status="completed")
     except asyncio.CancelledError:

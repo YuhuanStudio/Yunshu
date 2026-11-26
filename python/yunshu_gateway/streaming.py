@@ -621,6 +621,13 @@ def abandon_on_disconnect(handler):
         )
         if request is None:
             return await handler(*args, **kwargs)
+        # A handler that reads its own body (Ollama /api/embed) must not race the disconnect poll,
+        # whose non-blocking receive() would swallow a chunk of a slow upload: read it first.
+        if hasattr(request, "body"):
+            try:
+                await request.body()
+            except Exception:
+                raise HTTPException(status_code=499, detail="Client disconnected") from None
         out = await run_with_disconnect_guard(
             request, handler(*args, **kwargs), poll_interval=0.2
         )
