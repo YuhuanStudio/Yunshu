@@ -1,0 +1,106 @@
+# MCP
+
+
+Yunshu takes part in the Model Context Protocol in three ways. It serves MCP itself, it connects to MCP tool
+servers you configure, and it runs MCP servers that a request names. All three are optional. The JSON-RPC
+method table and the full route list are in [API_SURFACE.md](API_SURFACE.md).
+
+## 1. Serve MCP (`/v1/mcp`)
+
+`POST /v1/mcp` takes JSON-RPC 2.0 messages. Supported methods: `initialize`, `notifications/initialized`,
+`tools/list`, `tools/call`, `resources/list`, `resources/read`, `prompts/list`, `prompts/get` and `ping`.
+Requests without an `id` are notifications and get no response body.
+
+The tools exposed are:
+
+| Tool | Purpose |
+|---|---|
+| `generate` | Text generation. The `model` argument names the served model; a key scoped to other models cannot reach it. Output is capped at 8192 tokens. |
+| `synthesize_speech` | Text to speech. |
+| `generate_image` | Image generation. |
+
+Auth follows the rest of the server: with `YUNSHU_AUTH_TOKEN` set, send `Authorization: Bearer <token>`. An
+MCP permission or auth denial comes back as a JSON-RPC error object, not an HTTP error envelope.
+
+Other read routes on the same surface:
+
+- `GET /v1/mcp/tools` returns the same result as `tools/list`.
+- `GET /v1/mcp/sse` opens an SSE stream that starts with an endpoint event.
+
+Example:
+
+```bash
+curl -s http://127.0.0.1:8000/v1/mcp \
+  -H 'Content-Type: application/json' \
+  -d '{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}'
+```
+
+## 2. Connect to MCP tool servers (`YUNSHU_MCP_CONFIG`)
+
+Yunshu can start MCP tool servers at boot and offer their tools to the models. Either point
+`YUNSHU_MCP_CONFIG` at a JSON file, or pass the servers inline with `YUNSHU_MCP_SERVERS`. The file wins when it
+exists and lists servers; the inline array is used only when no file server loads.
+
+```json
+{
+  "mcpServers": {
+    "files": {
+      "transport": "stdio",
+      "command": "uvx",
+      "args": ["mcp-server-filesystem", "/Users/me/notes"]
+    },
+    "remote": {
+      "transport": "streamable_http",
+      "url": "https://mcp.example.com/mcp",
+      "headers": {"Authorization": "Bearer <token>"}
+    }
+  }
+}
+```
+
+Each server takes `transport` (`stdio` by default, or `sse` / `streamable_http`), `command` and `args` for stdio,
+`url` and `headers` for HTTP, and `enabled` (default `true`). The file may also use `servers` as its key, and a
+JSON array in place of the object.
+
+`YUNSHU_MCP_SERVERS` takes the same entries as a JSON array, with `id` or `name` as the server id.
+
+```bash
+YUNSHU_MCP_CONFIG=~/mcp.json yunshu serve -m /path/to/model
+```
+
+Two places use the connected tools:
+
+- `GET /v1/mcp/client/status` reports the connected server count and tool count. `GET /v1/mcp/client/tools`
+  lists the discovered tools in MCP form and in OpenAI function form.
+- On a non-streaming `POST /v1/chat/completions`, a tool call that names a connected MCP tool is executed on the
+  server. Its results are returned in `mcp_tool_results` as `{tool_call_id, output}` objects. Calls to tools the
+  client declares itself are left for the client.
+
+Stdio servers run on this machine with your user's rights. Keep `YUNSHU_MCP_CONFIG` and the headers in it
+private; `YUNSHU_MCP_SERVERS` is a secret setting and is read-only over HTTP unless
+`YUNSHU_ADMIN_WRITE_EXEC_SETTINGS` is set.
+
+## 3. Run MCP servers named in a request (MCP connector)
+
+Anthropic `mcp_servers` (with the `mcp-client` beta and `mcp_toolset`) and OpenAI Responses `{type: "mcp"}` tools
+are executed by this server. It connects to the named servers over streamable HTTP or SSE, lists their tools and
+runs the calls inside the generation loop. Result blocks are `mcp_tool_use` and `mcp_tool_result`.
+
+Settings that govern the connector:
+
+| Setting | Default | Effect |
+|---|---|---|
+| `YUNSHU_MCP_CONNECTOR` | on | Serve the connector at all. |
+| `YUNSHU_MCP_CONNECTOR_ALLOW_PRIVATE` | off | Off: only public addresses. On: private, loopback and link-local servers named in a request are reachable. Servers from `YUNSHU_MCP_CONFIG` are not affected. |
+| `YUNSHU_MCP_CONNECTOR_TIMEOUT` | 30 s | Per connector call, DNS included. |
+| `YUNSHU_MCP_CONNECTOR_MAX_BYTES` | 8 MiB | Largest single reply from a connector server. |
+| `YUNSHU_SERVER_TOOL_DEADLINE` | 300 s | Total wall time for one server-side tool call. |
+
+Keep `ALLOW_PRIVATE` off unless the servers in your requests are on your own network. With it off, an inference
+caller cannot make this machine probe the LAN.
+
+## Related
+
+- [API_SURFACE.md](API_SURFACE.md): per-route status for `/v1/mcp` and the Anthropic and Responses connector shapes.
+- [TAVILY.md](TAVILY.md): the Tavily-compatible `/tavily/mcp` endpoint, a separate MCP surface for search.
+- [AUTH_AND_KEYS.md](AUTH_AND_KEYS.md): tokens, scoped keys and the admin-only settings writes.

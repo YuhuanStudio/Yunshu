@@ -17,15 +17,18 @@ pin their measured source independently of release status. Start at the top-leve
 - [guides/FIRST_RUN.md](guides/FIRST_RUN.md): install, choose a cached or small model, readiness, first chat/API request and upgrades
 - [guides/CLIENTS.md](guides/CLIENTS.md): connecting OpenAI / Anthropic SDKs, coding agents, Open
   WebUI
+- [guides/GEMINI_OLLAMA.md](guides/GEMINI_OLLAMA.md): Gemini API (`/v1beta`, google-genai, Gemini CLI) and Ollama API (`/api`) clients
 - [guides/SERVICE.md](guides/SERVICE.md): running in the background (launchd), uninstalling
 - [guides/TROUBLESHOOTING.md](guides/TROUBLESHOOTING.md)
 - [guides/INFERENCE.md](guides/INFERENCE.md): speculative decoding, prefix cache, structured output, lossy memory options, large MoE
+- [guides/YARN.md](guides/YARN.md): long context by YaRN for Qwen3.5-family checkpoints (`YUNSHU_YARN_FACTOR`)
 - [guides/MULTIMODAL.md](guides/MULTIMODAL.md): media input, speech, Realtime, OCR, images, embeddings, rerank
 - [guides/AUTH_AND_KEYS.md](guides/AUTH_AND_KEYS.md): token, API keys and quotas, settings writes, CORS, protections
 - [guides/DECISIONS.md](guides/DECISIONS.md): typed decisions and supported checkpoints
 - [guides/EVALS.md](guides/EVALS.md): local eval definitions, runs and graders
 - [guides/WEB_SEARCH.md](guides/WEB_SEARCH.md): search/fetch configuration and privacy
 - [guides/TAVILY.md](guides/TAVILY.md): Tavily-compatible retrieval and research
+- [guides/MCP.md](guides/MCP.md): MCP server at `/v1/mcp`, configured MCP tool servers and the request-named MCP connector
 - [guides/TELEMETRY.md](guides/TELEMETRY.md): local host power/thermal/memory sampling
 - [guides/API_SURFACE.md](guides/API_SURFACE.md) and [guides/API_EXTENSIONS.md](guides/API_EXTENSIONS.md): per-route coverage and Yunshu extensions
 - [CONSOLE.md](CONSOLE.md): the web console, page by page with screenshots
