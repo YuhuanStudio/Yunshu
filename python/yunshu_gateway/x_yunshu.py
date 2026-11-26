@@ -49,6 +49,7 @@ from typing import TYPE_CHECKING, Any
 
 from yunshu_engine import settings
 from yunshu_engine.request_tracker import current_request_id, current_request_info
+from yunshu_engine.serving.work_scheduler import POLICY
 
 if TYPE_CHECKING:
     from .registry import EngineRegistry
@@ -409,12 +410,8 @@ def queue_snapshot(info: RequestInfo) -> tuple[int, float]:
         for i in registry.active()
         if i is not info
         and (i.stats is None or not i.stats.t_first)  # a decoding request is not ahead
-        and (
-            i.scheduling_priority > info.scheduling_priority
-            or (
-                i.scheduling_priority == info.scheduling_priority
-                and i.arrived <= info.arrived
-            )
+        and POLICY.is_ahead(
+            info.scheduling_priority, info.arrived, i.scheduling_priority, i.arrived
         )
     ]
     wait = sum(_remaining_prefill_s(i.stats) for i in ahead)

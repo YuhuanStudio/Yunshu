@@ -1789,6 +1789,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             lambda _want: runner.release_held_decode(),
             order=2,
         )
+        runner.register_committed_source(f"llm:{owner}")
         if apc is not None:
             runner.register_ledger_source(
                 f"apc_ram:{owner}", apc.resident_bytes, apc.shed_ram, order=1

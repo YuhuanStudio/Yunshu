@@ -385,6 +385,15 @@ class MemoryAdmissionError(MemoryError):
     Metal memory and take every running request with it): refused with the numbers."""
 
 
+class MemoryBusyError(MemoryAdmissionError):
+    """A non-LLM request waited ``MemoryLedger.HOLD_MAX_S`` for headroom that running work still holds: refused so the
+    client can retry (503 + ``Retry-After``), not a request that can never fit."""
+
+    def __init__(self, detail: str, retry_after_s: int) -> None:
+        super().__init__(detail)
+        self.retry_after_s = retry_after_s
+
+
 class PromptTooLongError(MemoryAdmissionError):
     """The prompt alone does not fit: ``fits_tokens`` is the longest prompt that would, with the
     same max_tokens. Clients see this as the spec's context overflow, not a memory error."""

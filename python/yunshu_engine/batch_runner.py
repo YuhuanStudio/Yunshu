@@ -43,10 +43,9 @@ from .sampling_processors import (  # noqa: F401
     LogitBiasProcessor,
     TokenMaskProcessor,
 )
+from . import token_prefix
 from .serving.busy_time import BusyMeter
-from .serving.work_scheduler import (
-    AGING_S,
-)
+from .serving.work_scheduler import POLICY
 from .text_logit_processors import GeneratedTokenPenalty
 
 logger = logging.getLogger(__name__)
@@ -994,7 +993,9 @@ class BatchRunner:
             if not driver_guide:
                 job.processors.insert(pos, ToolCallProcessor(job.guide))
 
-        use_apc = self.apc_manager is not None and job.priority >= 0
+        use_apc = self.apc_manager is not None and not POLICY.is_auxiliary(
+            job.priority
+        )
         if job.cache_plan is not None and job.cache_plan.get("writes") == []:
             use_apc = False
         if use_apc and self._apc_admit is not None:
@@ -1101,7 +1102,7 @@ class BatchRunner:
         return int(salt)
 
     def _build_aux_driver(self):
-        """The priority<0 driver: the main driver's recipe minus the prefix cache. It takes the same layer family and
+        """The auxiliary driver: the main driver's recipe minus the prefix cache. It takes the same layer family and
         init arguments (the prefill-only admission room), the same bound blocks, the same drafters and draft width,
         so an auxiliary row is admitted and drafted like a primary one."""
         from .round_driver.composed import ComposedLayer
@@ -1132,7 +1133,7 @@ class BatchRunner:
         from .round_driver.driver import Request
 
         driver = self.driver
-        if job.priority < 0:
+        if POLICY.is_auxiliary(job.priority):
             if self._aux_driver is None:
                 self._aux_driver = self._build_aux_driver()
             driver = self._aux_driver
@@ -1615,12 +1616,18 @@ class BatchRunner:
         )
         self._ledger_owners.append(owner)
 
+    def register_committed_source(self, owner: str) -> None:
+        self.ledger.register_committed_source(owner, self.committed_now)
+        self._committed_owner = owner
+
     def close(self) -> None:
         """The engine is unloading: stop the idle timers (each holds this runner, hence the model) and drop the held reply cache."""
         self.ledger.remove_busy_source(self._busy_token)
         self.ledger.unregister_idle_releaser(self._idle_owner)
         for owner in self._ledger_owners:
             self.ledger.unregister_source(owner)
+        if (committed := self.__dict__.pop("_committed_owner", None)) is not None:
+            self.ledger.unregister_committed_source(committed, self.committed_now)
         self._ledger_owners.clear()
         self.__dict__.pop(
             "_decode_pending", None
@@ -1748,7 +1755,7 @@ class BatchRunner:
     def _observe_prefill(self, job: _Job) -> None:
         """Tell the storage tiers how fast prefill really is (their cost model compares a
         restore against it); only a request that prefilled alone and a lot counts."""
-        if job.priority < 0:
+        if POLICY.is_auxiliary(job.priority):
             return  # auxiliary prompts must not train the agent APC cost model
         disk = getattr(self.apc_manager, "disk", None)
         observe = getattr(disk, "observe_prefill", None)
@@ -1838,6 +1845,15 @@ class BatchRunner:
                 total += max(0, j.mem_est - done)
         return total
 
+    def committed_now(self) -> int:
+        """Not-yet-materialized bytes of the requests running now: what the ledger tells every other host's
+        admission to count as taken (see ``MemoryLedger.register_committed_source``)."""
+        if self.memory_gate is None:
+            return 0
+        # _driver_jobs is mutated on the MLX thread without the runner lock; list() of a dict view is atomic under the GIL
+        running = [j for j in list(self._driver_jobs.values()) if not j.terminal]
+        return self._committed_bytes(running)
+
     def _memory_wait(self, job: _Job, active: list) -> bool:
         """Hold ``job`` in the queue (True) while the host has no headroom for it. The first
         request of an idle runner is always admitted; the reason is reported through
@@ -1878,8 +1894,12 @@ class BatchRunner:
                     state,
                     _mem_state(),
                 )
-            decision = gate.decide(
-                job.mem_est, self._committed_bytes(running), any_active=bool(running)
+            decision = self.ledger.judge(
+                job.mem_est,
+                self._committed_bytes(running),
+                bool(running),
+                host=gate,
+                repeat=bool(job.mem_held_at),
             )
         except Exception as exc:
             logger.warning(
@@ -1975,8 +1995,19 @@ class BatchRunner:
                     )
                 )
                 eligible = [n for n in eligible if n in requested]
+            if not eligible:
+                continue
+            # the two prompts are immutable: their common prefix is measured once per pair, not sliced per point per slice
+            memo = job.__dict__.setdefault("_prefix_lcp", {})
+            hit = memo.get(id(producer))
+            if hit is None or hit[0] is not producer:
+                hit = memo[id(producer)] = (
+                    producer,
+                    token_prefix.common_prefix_len(job.ids, producer.ids),
+                )
+            shared = hit[1]
             for n in reversed(eligible):
-                if job.ids[:n] != producer.ids[:n]:
+                if n > shared:
                     continue
                 # Demand uses an existing canonical position and matching
                 # earlier split plan, never invents a recurrent checkpoint.
@@ -2076,20 +2107,21 @@ class BatchRunner:
                 # A call still preparing on the MLX executor has no row yet.
                 # Conservatively treat it as primary until its metadata arrives.
                 preparing = self.inflight() > len(active) + len(self._pending)
-                primary = preparing or any(
-                    j.priority >= 0 for j in [*active, *self._pending]
+                primary = POLICY.interactive_present(
+                    (j.priority for j in [*active, *self._pending]), preparing
                 )
                 now = time.perf_counter()
-                # background (priority < 0) requests wait while interactive work exists, until they age
+                # background (auxiliary) requests wait while interactive work exists, until they age
                 pending = [
                     j
                     for j in self._pending
-                    if j.priority >= 0 or not primary or now - j.last_service >= AGING_S
+                    if POLICY.may_start(j.priority, now - j.last_service, primary)
                 ]
                 selected_ids = {id(j) for j in pending}
                 self._pending = [j for j in self._pending if id(j) not in selected_ids]
                 auxiliary = sum(
-                    j.priority < 0 for j in [*active, *self._pending, *pending]
+                    POLICY.is_auxiliary(j.priority)
+                    for j in [*active, *self._pending, *pending]
                 )
             for job in cancelled_pending:
                 engagement.count("cancel")
@@ -2101,8 +2133,8 @@ class BatchRunner:
                 self._emit(job, _DONE)
             alone = (
                 len(pending) == 1
-                and not any(j.priority >= 0 for j in active)
-                and (not active or pending[0].priority >= 0)
+                and not POLICY.interactive_present(j.priority for j in active)
+                and (not active or not POLICY.is_auxiliary(pending[0].priority))
                 and self.inflight() - auxiliary <= 1
             )
             self._prefix_producers = [

@@ -21,3 +21,21 @@ def starts_with(tokens, stored) -> bool:
     ):
         return False
     return tokens[:n] == stored
+
+
+_CHUNK = 1024
+
+
+def common_prefix_len(a, b) -> int:
+    """Length of the longest common prefix of two token sequences, in O(that length) with copies of at most
+    ``_CHUNK`` tokens: ``a[:n] == b[:n]`` holds exactly when ``n <= common_prefix_len(a, b)`` (and ``n`` fits both)."""
+    limit = min(len(a), len(b))
+    i = 0
+    while i < limit:
+        j = min(i + _CHUNK, limit)
+        if a[i:j] != b[i:j]:
+            while a[i] == b[i]:
+                i += 1
+            return i
+        i = j
+    return limit

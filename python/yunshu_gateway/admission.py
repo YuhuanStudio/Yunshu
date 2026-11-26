@@ -23,6 +23,9 @@ from typing import TYPE_CHECKING, Any
 
 from yunshu_engine import settings
 from yunshu_engine.memory_ledger import get_ledger
+from yunshu_engine.serving.work_scheduler import (
+    POLICY,
+)
 
 if TYPE_CHECKING:
     from .registry import EngineRegistry
@@ -95,23 +98,21 @@ def admit(in_flight: int, est_wait_ms: float | None = None) -> Refusal | None:
                 "retry_after_s": retry,
             },
         )
-    threshold = float(settings.get("YUNSHU_MEMORY_PRESSURE_REJECT") or 0.0)
-    if threshold > 0 and in_flight > 0:
-        pressure = get_ledger().pressure()
-        if pressure is not None and pressure >= threshold:
-            return Refusal(
-                503,
-                "memory_pressure",
-                f"The server is under memory pressure ({pressure:.0%} of the Metal "
-                f"working set in use) with {in_flight} request(s) running; retry in {retry} s",
-                retry,
-                {
-                    "reason": "memory_pressure",
-                    "memory_pressure": round(pressure, 3),
-                    "queue_depth": in_flight,
-                    "retry_after_s": retry,
-                },
-            )
+    pressure = get_ledger().pressure_refusal(in_flight)
+    if pressure is not None:
+        return Refusal(
+            503,
+            "memory_pressure",
+            f"The server is under memory pressure ({pressure:.0%} of the Metal "
+            f"working set in use) with {in_flight} request(s) running; retry in {retry} s",
+            retry,
+            {
+                "reason": "memory_pressure",
+                "memory_pressure": round(pressure, 3),
+                "queue_depth": in_flight,
+                "retry_after_s": retry,
+            },
+        )
     return None
 
 
@@ -201,7 +202,7 @@ def classify_request(registry: EngineRegistry, body: dict[str, Any]) -> None:
         "YUNSHU_AUXILIARY_SCHEDULING", qualified=qualified
     ):
         kind = auxiliary_kind(body)
-        info.scheduling_priority = -1 if kind else 0
+        info.scheduling_priority = POLICY.AUXILIARY_PRIORITY if kind else 0
         info.auxiliary_kind = kind
         info.queue_position, info.queue_est_wait_ms = queue_snapshot(info)
 
@@ -220,19 +221,20 @@ async def defer_auxiliary() -> None:
     from .x_yunshu import RequestInfo, registry
 
     info = current_request_info.get()
-    if not isinstance(info, RequestInfo) or info.scheduling_priority >= 0:
-        return
-    from yunshu_engine.serving.work_scheduler import AGING_S
-
-    await asyncio.sleep(0.5)
-    while any(
-        other is not info and other.scheduling_priority >= 0
-        for other in registry.active()
+    if not isinstance(info, RequestInfo) or not POLICY.is_auxiliary(
+        info.scheduling_priority
     ):
-        if (
-            info.cancel_requested
-            or info.deadline_exceeded
-            or time.perf_counter() - info.arrived >= AGING_S
-        ):
+        return
+    await asyncio.sleep(POLICY.DEFER_GRACE_S)
+    while not POLICY.may_start(
+        info.scheduling_priority,
+        time.perf_counter() - info.arrived,
+        POLICY.interactive_present(
+            other.scheduling_priority
+            for other in registry.active()
+            if other is not info
+        ),
+    ):
+        if info.cancel_requested or info.deadline_exceeded:
             return
-        await asyncio.sleep(0.01)
+        await asyncio.sleep(POLICY.DEFER_POLL_S)

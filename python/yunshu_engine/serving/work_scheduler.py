@@ -9,6 +9,7 @@ delivery before FIFO protection resumes; new arrivals cannot repeat the bypass.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 AGING_S = 10.0
@@ -91,3 +92,44 @@ class Work:
             service,
             self.arrived,
         )
+
+
+class Policy:
+    """The one place that says who may start and who is ahead. The gateway (``defer_auxiliary``, the queue
+    position it reports) and the batch runner's slice loop both ask these functions; nothing else spells the rule."""
+
+    # Priority below zero is auxiliary (captured companion traffic such as a title request).
+    AUXILIARY_PRIORITY = -1
+    # The captured client launches the title before the agent turn: this long a gateway-side wait keeps that
+    # race out of the non-preemptible first prefill; then the poll interval until interactive work is idle.
+    DEFER_GRACE_S = 0.5
+    DEFER_POLL_S = 0.01
+
+    @staticmethod
+    def is_auxiliary(priority: int) -> bool:
+        return priority < 0
+
+    @staticmethod
+    def may_start(priority: int, waited_s: float, interactive_present: bool) -> bool:
+        """Interactive work always starts; auxiliary work waits while interactive work exists, until it has
+        waited ``AGING_S`` (counted from arrival at the gateway, from the last service in the runner)."""
+        return priority >= 0 or not interactive_present or waited_s >= AGING_S
+
+    @staticmethod
+    def interactive_present(priorities: Iterable[int], preparing: bool = False) -> bool:
+        """True when any interactive request is queued or running; a call still preparing (no row yet) counts
+        as interactive until its metadata arrives."""
+        return preparing or any(p >= 0 for p in priorities)
+
+    @staticmethod
+    def is_ahead(
+        priority: int, arrived: float, other_priority: int, other_arrived: float
+    ) -> bool:
+        """True when a request of (``other_priority``, ``other_arrived``) is served before one of
+        (``priority``, ``arrived``): higher priority first, then arrival order."""
+        return other_priority > priority or (
+            other_priority == priority and other_arrived <= arrived
+        )
+
+
+POLICY = Policy()

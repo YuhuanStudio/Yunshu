@@ -288,3 +288,156 @@ def test_another_hosts_busy_flag_defers_the_idle_return():
     time.sleep(0.3)
     assert seen == []  # the pool is not trimmed under the runner's request
     ledger.close()
+
+
+def test_a_host_with_its_own_estimator_reports_committed_bytes_to_every_other_host():
+    ledger = _ledger(avail_gib=20.0, free_gib=20.0)
+    ledger.admission().reserve = int(6.4 * GIB)  # the default reserve depends on the machine
+    live = {"n": 14 * GIB}
+    ledger.register_committed_source("llm:m", lambda: live["n"])
+    assert ledger.committed_bytes() == 14 * GIB
+    # the LLM rows still have 14 GiB to grow into: a 6 GiB image request is held while one runs ...
+    assert not ledger.judge(6 * GIB, ledger.committed_bytes(), True).admit
+    live["n"] = 0  # ... and admitted once they have materialized or finished
+    assert ledger.judge(6 * GIB, ledger.committed_bytes(), True).admit
+    ledger.unregister_committed_source("llm:m")
+    assert ledger.committed_bytes() == 0
+
+
+def test_a_failing_committed_source_counts_as_zero():
+    ledger = _ledger()
+
+    def boom() -> int:
+        raise RuntimeError
+
+    ledger.register_committed_source("llm:m", boom)
+    assert ledger.committed_bytes() == 0
+
+
+def test_judge_counts_a_refusal_for_the_llm_gate_and_for_the_ledger_alike():
+    ledger = _ledger(free_gib=4.0)
+    assert ledger.judge(20 * GIB, 0, False).refuse
+    assert ledger.refusals == 1
+    gate = ledger.admission()  # any HostAdmission-shaped host goes through the same call
+    assert ledger.judge(20 * GIB, 0, False, host=gate).refuse
+    assert ledger.refusals == 2
+    assert ledger.judge(1 * GIB, 0, False).admit and ledger.refusals == 2
+
+
+def test_pressure_refusal_only_with_running_requests_and_over_threshold(monkeypatch):
+    from yunshu_engine import settings
+
+    ledger = _ledger(active=96 * GIB)  # 96% of the 100 GiB working set
+    monkeypatch.setattr(
+        settings, "get", lambda k, *a, **kw: 0.95 if k == "YUNSHU_MEMORY_PRESSURE_REJECT" else None
+    )
+    assert ledger.pressure_refusal(0) is None  # an idle server never refuses
+    assert ledger.pressure_refusal(2) == pytest.approx(0.96)
+    assert _ledger(active=50 * GIB).pressure_refusal(2) is None
+
+
+def test_only_the_ledger_calls_the_host_admission_decision():
+    import pathlib
+    import re
+
+    root = pathlib.Path(__file__).resolve().parents[2] / "python"
+    hits = [
+        str(p.relative_to(root))
+        for p in root.rglob("*.py")
+        if p.name != "memory_ledger.py"
+        and "yunshu_verify" not in p.parts
+        and re.search(r"\b(gate|admission\(\)|host)\.decide\(", p.read_text())
+    ]
+    assert hits == []
+
+
+def test_judge_counts_every_verdict_by_kind():
+    ledger = _ledger(avail_gib=20.0, free_gib=20.0)
+    ledger.admission().reserve = int(6.4 * GIB)
+    ledger.judge(1 * GIB, 0, False)  # admit
+    ledger.judge(14 * GIB, 0, True)  # held: live headroom under the reserve
+    ledger.judge(40 * GIB, 0, False)  # refused: cannot fit alone
+    assert ledger.verdicts == {"admit": 1, "hold": 1, "refuse": 1}
+
+
+def test_driver_jobs_snapshot_survives_a_mutating_mlx_thread():
+    import threading
+    from types import SimpleNamespace
+
+    from yunshu_engine.batch_runner import BatchRunner
+
+    r = BatchRunner.__new__(BatchRunner)
+    r.memory_gate = SimpleNamespace(kv_per_token=1)
+    r._lock = threading.Lock()
+    r.ledger = MemoryLedger()
+    stop = threading.Event()
+    r._driver_jobs = {}
+
+    def churn():  # the MLX thread: rows join and leave without the runner lock
+        i = 0
+        while not stop.is_set():
+            r._driver_jobs[i] = SimpleNamespace(
+                terminal=False, mem_est=0, stats=SimpleNamespace(cached_tokens=0, prefill_done=0, generated=0)
+            )
+            r._driver_jobs.pop(i - 50, None)
+            i += 1
+
+    t = threading.Thread(target=churn)
+    t.start()
+    try:
+        for _ in range(3000):
+            r.committed_now()  # a "dictionary changed size" here would raise
+    finally:
+        stop.set()
+        t.join()
+
+
+def test_close_of_a_replaced_runner_keeps_the_new_runners_committed_source():
+    ledger = _ledger()
+    old, new = (lambda: 1), (lambda: 2)
+    ledger.register_committed_source("llm:m", old)
+    ledger.register_committed_source("llm:m", new)  # the reloaded engine's runner
+    ledger.unregister_committed_source("llm:m", old)  # the old runner closes late
+    assert ledger.committed_bytes() == 2
+    ledger.unregister_committed_source("llm:m", new)
+    assert ledger.committed_bytes() == 0
+
+
+@pytest.mark.asyncio
+async def test_a_non_llm_hold_ends_in_a_retryable_refusal_and_is_counted_once():
+    from yunshu_engine.memory_admission import MemoryBusyError
+
+    ledger = _ledger(avail_gib=20.0, free_gib=20.0)
+    ledger.admission().reserve = int(6.4 * GIB)
+    ledger.HOLD_MAX_S = 0.2
+    ledger.register_committed_source("llm:m", lambda: 14 * GIB)  # running rows still growing into the room
+    ledger.add_busy_source(lambda: True)  # something is running, so a hold, never an idle refusal
+    with pytest.raises(MemoryBusyError) as e:
+        async with ledger.request("img", 6 * GIB):
+            raise AssertionError("must not run")
+    assert e.value.retry_after_s == ledger.RETRY_AFTER_S
+    assert ledger.busy_refusals == 1 and ledger.refusals == 0
+    assert ledger.verdicts["hold"] == 1  # a request, not the ~4 polls it made
+    assert ledger.total(Kind.WORKSPACE) == 0
+
+
+def test_a_busy_refusal_is_a_503_with_retry_after():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from yunshu_engine.memory_admission import MemoryBusyError
+    from yunshu_gateway.error_handlers import install_error_handlers
+    from yunshu_gateway.wire.errors import classify
+
+    app = FastAPI()
+    install_error_handlers(app)
+
+    @app.get("/boom")
+    async def boom():
+        raise MemoryBusyError("held", 5)
+
+    r = TestClient(app).get("/boom")
+    assert r.status_code == 503 and r.headers["retry-after"] == "5"
+    assert r.json()["error"]["code"] == "memory_busy"
+    info = classify(MemoryBusyError("held", 5))
+    assert (info.status, info.retryable, info.kind) == (503, True, "memory_busy")

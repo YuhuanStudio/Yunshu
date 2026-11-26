@@ -176,9 +176,11 @@ def _job(n_ids=1000, max_tokens=100):
 
 def _runner(gate):
     from yunshu_engine.batch_runner import BatchRunner
+    from yunshu_engine.memory_ledger import MemoryLedger
 
     r = BatchRunner.__new__(BatchRunner)
     r.memory_gate = gate
+    r.ledger = MemoryLedger()
     r._last_shed = 0.0
     return r
 
@@ -812,3 +814,20 @@ def test_held_bytes_count_the_arrays_of_a_cache_without_nbytes():
         None,
     )
     assert r.held_decode_bytes() == 2 * GIB
+
+
+def test_runner_reports_its_running_requests_commitment_to_the_ledger():
+    import threading
+
+    r = _runner(make_gate(host(40.0)))
+    r._lock = threading.Lock()
+    job = _job(20_000, 1000)
+    job.mem_est = 3 * GIB
+    r._driver_jobs = {1: job}
+    r.register_committed_source("llm:test")
+    r.__dict__.setdefault("_ledger_owners", [])
+    # reservation minus what the KV already occupies (nothing yet), seen by any other host's admission
+    assert r.ledger.committed_bytes() == 3 * GIB
+    job.terminal = True
+    assert r.ledger.committed_bytes() == 0
+    assert _runner(None).committed_now() == 0

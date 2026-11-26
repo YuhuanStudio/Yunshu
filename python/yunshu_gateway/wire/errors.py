@@ -36,7 +36,11 @@ def classify(exc: BaseException) -> ErrorInfo:
     """The status and message a client should see for ``exc``."""
     from fastapi import HTTPException
 
-    from yunshu_engine.memory_admission import MemoryAdmissionError, PromptTooLongError
+    from yunshu_engine.memory_admission import (
+        MemoryAdmissionError,
+        MemoryBusyError,
+        PromptTooLongError,
+    )
 
     from ..error_envelope import EngineStreamError
 
@@ -52,6 +56,8 @@ def classify(exc: BaseException) -> ErrorInfo:
             prompt_tokens=exc.prompt_tokens,
             fits_tokens=exc.fits_tokens,
         )
+    if isinstance(exc, MemoryBusyError):
+        return ErrorInfo(503, str(exc), True, kind="memory_busy")
     if isinstance(exc, MemoryAdmissionError):
         return ErrorInfo(
             507, f"Request refused, it cannot fit in memory: {exc}", kind="memory_limit"

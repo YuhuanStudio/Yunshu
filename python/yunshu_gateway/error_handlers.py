@@ -166,6 +166,29 @@ def install_error_handlers(app: FastAPI) -> None:
             }
         return JSONResponse(status_code=400, content=content)
 
+    from yunshu_engine.memory_admission import MemoryBusyError
+
+    @app.exception_handler(MemoryBusyError)
+    async def memory_busy_handler(request: Request, exc: MemoryBusyError):
+        """A non-LLM request waited out the memory hold: retryable, so 503 with Retry-After (the queue-full shape)."""
+        headers = {"Retry-After": str(exc.retry_after_s)}
+        if request.url.path in ANTHROPIC_PATHS:
+            content = {
+                "type": "error",
+                "error": {"type": "overloaded_error", "message": str(exc)},
+            }
+        else:
+            content = {
+                "error": {
+                    "message": str(exc),
+                    "type": "server_error",
+                    "param": None,
+                    "code": "memory_busy",
+                    "x_yunshu": {"reason": "memory_busy", "retry_after_s": exc.retry_after_s},
+                }
+            }
+        return JSONResponse(status_code=503, content=content, headers=headers)
+
     from yunshu_engine.context_budget import EmptyPromptError
 
     @app.exception_handler(EmptyPromptError)

@@ -44,6 +44,7 @@ from .memory_admission import (
     Decision,
     HostAdmission,
     MemoryAdmissionError,
+    MemoryBusyError,
     ceiling_free_bytes,
     default_reserve_bytes,
     gate_limit,
@@ -159,6 +160,9 @@ def plan_fit(
 class MemoryLedger:
     # How often a held non-LLM request re-checks the headroom while it waits.
     HOLD_POLL_S = 0.05
+    # a non-LLM request held this long behind running work is refused (503 + Retry-After) instead of hanging
+    HOLD_MAX_S = 120.0
+    RETRY_AFTER_S = 5
     # One enforcement pass never evicts more models than this.
     MAX_EVICTIONS_PER_PASS = 10
 
@@ -175,7 +179,7 @@ class MemoryLedger:
         self._leases: list[Lease] = []
         self._sources: dict[str, _Source] = {}
         self._busy_sources: dict[int, Callable[[], bool]] = {}
-        self._committed: dict[str, int] = {}
+        self._committed: dict[str, Callable[[], int]] = {}
         self._scopes = 0
         self._read = read
         self._clock = clock
@@ -188,6 +192,9 @@ class MemoryLedger:
         self.budget_bytes: int | None = None
         self.holds = 0
         self.refusals = 0
+        self.busy_refusals = 0
+        # every judge() verdict by kind (admit / hold / refuse): the evidence that each host passes the one decision point
+        self.verdicts = {"admit": 0, "hold": 0, "refuse": 0}
         self.enforcements = 0
 
     # ------------------------------------------------------------ accounts
@@ -340,13 +347,21 @@ class MemoryLedger:
     def _reclaimable_total(self) -> int:
         return self.reclaimable_bytes()
 
-    def set_committed(self, owner: str, nbytes: int) -> None:
-        """A host that does its own admission (the LLM runner) reports the part of its admitted requests that
-        has not been materialized yet, so other hosts' admission counts it as taken."""
+    def register_committed_source(
+        self, owner: str, nbytes: Callable[[], int]
+    ) -> None:
+        """A host that does its own estimate-based admission (the LLM runner) reports, live, the part of its
+        admitted requests that has not been materialized yet, so every other host's admission counts it as taken."""
         with self._lock:
-            if nbytes > 0:
-                self._committed[owner] = int(nbytes)
-            else:
+            self._committed[owner] = nbytes
+
+    def unregister_committed_source(
+        self, owner: str, nbytes: Callable[[], int] | None = None
+    ) -> None:
+        """Drop ``owner``'s source; with ``nbytes`` only while it is still that callable (a reloaded engine's new
+        runner registers under the same owner, and the old runner's close must not remove it)."""
+        with self._lock:
+            if nbytes is None or self._committed.get(owner) == nbytes:
                 self._committed.pop(owner, None)
 
     def committed_bytes(self, exclude: str | None = None) -> int:
@@ -356,18 +371,55 @@ class MemoryLedger:
                 for lz in self._leases
                 if lz.kind == Kind.WORKSPACE and lz.owner != exclude
             )
-            held = sum(v for k, v in self._committed.items() if k != exclude)
+            sources = [fn for k, fn in self._committed.items() if k != exclude]
+        held = 0
+        for fn in sources:
+            try:
+                held += max(0, int(fn()))
+            except Exception:  # noqa: BLE001
+                logger.warning("committed source failed", exc_info=True)
         return leased + held
 
-    def admit(self, owner: str, estimate: int) -> Decision:
+    def judge(
+        self,
+        estimate: int,
+        committed: int,
+        any_active: bool,
+        host: HostAdmission | None = None,
+        repeat: bool = False,
+    ) -> Decision:
+        """The one admission decision of the process. ``host`` is the arithmetic of a host that owns an
+        estimator (the LLM runner's ``MemoryGate``); the default is the ledger's own view. Every host, LLM or
+        not, is judged here, so a refusal is counted and worded in one place. ``repeat``: a re-check of a request
+        already held, which is not counted again (verdicts count requests, not polls)."""
+        decision = (host or self.admission()).decide(
+            int(estimate), committed, any_active
+        )
+        kind = "refuse" if decision.refuse else "admit" if decision.admit else "hold"
+        with self._lock:
+            if not (repeat and kind == "hold"):
+                self.verdicts[kind] += 1
+            if decision.refuse:
+                self.refusals += 1
+        return decision
+
+    def pressure_refusal(self, in_flight: int) -> float | None:
+        """The pressure ratio when a new generation request must be refused (503) for it, else None: the
+        threshold is ``YUNSHU_MEMORY_PRESSURE_REJECT``, and an idle server (``in_flight == 0``) never refuses
+        because waiting would not help."""
+        threshold = float(settings.get("YUNSHU_MEMORY_PRESSURE_REJECT") or 0.0)
+        if threshold <= 0 or in_flight <= 0:
+            return None
+        pressure = self.pressure()
+        return pressure if pressure is not None and pressure >= threshold else None
+
+    def admit(self, owner: str, estimate: int, repeat: bool = False) -> Decision:
         """One admission decision for ``estimate`` bytes of transient work by ``owner`` (any non-LLM host).
         Admit, hold (``reason == "memory"``) or refuse (``refuse``): a refusal only when nothing else is
         running and the work cannot fit even alone, exactly the LLM gate's rule."""
         if not settings.get("YUNSHU_MEMORY_ADMISSION") or estimate <= 0:
             return Decision(True)
-        return self.admission().decide(
-            int(estimate), self.committed_bytes(), self.busy()
-        )
+        return self.judge(estimate, self.committed_bytes(), self.busy(), repeat=repeat)
 
     @contextlib.asynccontextmanager
     async def request(self, owner: str, estimate: int):
@@ -377,21 +429,29 @@ class MemoryLedger:
         untiled by its shape alone)."""
         lease = None
         held_logged = False
+        held_at = 0.0
         try:
             while True:
-                decision = self.admit(owner, estimate)
+                decision = self.admit(owner, estimate, repeat=held_logged)
                 if decision.admit:
                     break
                 if decision.refuse:
-                    self.refusals += 1
                     raise MemoryAdmissionError(decision.detail)
                 if await self.areclaim(int(estimate)) > 0:
                     continue
                 if not held_logged:
                     held_logged = True
+                    held_at = self._clock()
                     self.holds += 1
                     logger.warning(
                         "Memory admission: %s held (%s)", owner, decision.detail
+                    )
+                if self._clock() - held_at >= self.HOLD_MAX_S:
+                    self.busy_refusals += 1
+                    raise MemoryBusyError(
+                        f"{owner} waited {self.HOLD_MAX_S:.0f} s for memory held by running work "
+                        f"({decision.detail}); retry in {self.RETRY_AFTER_S} s",
+                        self.RETRY_AFTER_S,
                     )
                 await asyncio.sleep(self.HOLD_POLL_S)
             await self._make_room(int(estimate))
