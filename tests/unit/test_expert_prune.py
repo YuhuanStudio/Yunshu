@@ -269,3 +269,65 @@ def test_calibration_tap_records_picks_and_router_weight_times_output_norm(tmp_p
     state["cat"] = "code"
     mx.eval(model.layers[0].mlp(x[:, :1])[0])
     assert cal.rows[("code", "d", 0)] == 1  # a single row is a decode step
+
+
+def test_calibration_tap_sees_a_gate_that_calls_itself_per_token(tmp_path):
+    """mlx_vlm's DeepSeek gate (hash layers too) runs a short chunk token by token through ``self(...)``: the tap must
+    record the outermost call (the whole chunk), not the last inner token (the run died with "did not see this call")."""
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location(
+        "bigmoe_calibrate", Path(__file__).resolve().parents[2] / "scripts/research/bigmoe_calibrate.py"
+    )
+    bc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bc)
+
+    class TokenwiseGate(Gate):
+        def __call__(self, x):
+            if 1 < x.shape[1] <= 8:
+                parts = [self(x[:, i : i + 1]) for i in range(x.shape[1])]
+                return tuple(mx.concatenate(p, axis=1) for p in zip(*parts))
+            return super().__call__(x)
+
+    _checkpoint(tmp_path)
+    model = _model()
+    model.layers[0].mlp.gate.__class__ = TokenwiseGate
+    arenas = es.attach(model, tmp_path, 1.0, profile=_profile())
+    cal = bc.Calib({a.layer: a.num_experts for a in arenas})
+    state = {"cat": "code", "calls": 0}
+    bc.install_saliency(model, arenas, cal, state)
+    x = mx.random.normal((1, 5, D)).astype(mx.bfloat16)
+    mx.eval(model.layers[0].mlp(x)[0])
+    assert state["calls"] == 1 and cal.rows[("code", "p", 0)] == 5 and cal.c[("code", "p", 0)].sum() == 5 * K
+
+
+def test_calibration_tap_matches_interleaved_calls_by_their_picks(tmp_path):
+    """Layer-major prefill runs several spans through one layer interleaved: both routers answer before either switch
+    call. Each call must get its own router weights (not "the last router call's", which has the same shape here)."""
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location(
+        "bigmoe_calibrate", Path(__file__).resolve().parents[2] / "scripts/research/bigmoe_calibrate.py"
+    )
+    bc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bc)
+    _checkpoint(tmp_path)
+    model = _model()
+    arenas = es.attach(model, tmp_path, 1.0, profile=_profile())
+    cal = bc.Calib({a.layer: a.num_experts for a in arenas})
+    state = {"cat": "code", "calls": 0}
+    bc.install_saliency(model, arenas, cal, state)
+    moe = model.layers[0].mlp
+    x1, x2 = (mx.random.normal((1, 5, D)).astype(mx.bfloat16) for _ in range(2))
+    i1, w1 = moe.gate(x1)
+    i2, w2 = moe.gate(x2)  # the second span's router before the first span's switch call
+    o1, o2 = moe.switch_mlp(x1, i1), moe.switch_mlp(x2, i2)
+    want = np.zeros(E)
+    for i, w, o in ((i1, w1, o1), (i2, w2, o2)):
+        norms = np.asarray(mx.sqrt(mx.sum(mx.square(o.astype(mx.float32)), axis=-1)))
+        np.add.at(want, np.asarray(i).reshape(-1), (np.asarray(w) * norms).reshape(-1))
+    assert state["calls"] == 2 and np.allclose(cal.s[("code", "p", 0)], want, rtol=1e-4)
+    with pytest.raises(RuntimeError, match="did not see"):  # a switch call with picks no router produced
+        moe.switch_mlp(x1, mx.array(np.asarray(i1)))

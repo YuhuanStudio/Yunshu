@@ -36,6 +36,7 @@ import numpy as np
 REPO = Path("/Users/yuhuan/Documents/YuhuanStudio/Yunshu")
 KLD_DIR = Path("/Volumes/P5Plus/yunshu-build/kld-corpus/v1")
 DATASETS = Path("/Volumes/P5Plus/datasets")
+AGENTBENCH = Path("/Volumes/P5Plus/yunshu-build/agentbench/runs")
 MIX = {"agent": 0.35, "code": 0.25, "prose": 0.15, "zh": 0.15, "qa": 0.10}
 CJK = re.compile(r"[㐀-鿿]")
 SHINGLE, STRIDE = 80, 40
@@ -114,13 +115,18 @@ def category_texts(cat: str, rng: random.Random) -> list[tuple[str, str]]:
         return f"\n\n### {p.name}\n" + p.read_text(errors="ignore")
 
     if cat == "agent":
-        best: dict[Path, Path] = {}
-        for f in sorted((REPO / "docs/research/runs").glob("*/artifacts/*/bodies/*-req.json")):
-            if f.parent not in best or f.stat().st_size > best[f.parent].stat().st_size:
-                best[f.parent] = f
-        for f in best.values():
+        # every recorded request (a conversation at that point; paragraph deduplication drops what repeats), the replies,
+        # and the agent-bench transcripts (opencode / Claude Code runs: tool calls, tool output, reasoning)
+        runs = REPO / "docs/research/runs"
+        for f in sorted(runs.glob("*/artifacts/*/bodies/*-req.json")):
             if 1500 < f.stat().st_size < 3_000_000:
                 items.append((f.parent.parent.name, _render_request(f)))
+        for f in sorted(runs.glob("*/artifacts/*/bodies/*-resp.txt")):
+            if 500 < f.stat().st_size < 3_000_000:
+                items.append((f.parent.parent.name, "\n\n[assistant]\n" + f.read_text(errors="ignore")))
+        for f in sorted((AGENTBENCH).glob("*/*.jsonl")):
+            if 1500 < f.stat().st_size < 3_000_000:
+                items.append((f.name, "\n\n" + f.read_text(errors="ignore").replace("\\n", "\n\n")))
     elif cat == "code":
         paths = files("python/**/*.py", "tests/**/*.py", "scripts/**/*.py", "frontend/src/**/*.ts", "frontend/src/**/*.tsx",
                       skip=("node_modules", ".venv"))
@@ -238,13 +244,16 @@ class Calib:
 
 def install_saliency(model, arenas, cal: Calib, state: dict) -> None:
     """Tap every routed layer's router (it returns (picks, weights)) and hook every arena: each streamed call then adds
-    its picks and router weight x ||expert output|| to ``cal`` under ``state["cat"]`` (None: not recording). The weights
-    and the expert outputs of one call must line up with its picks, else the run fails (never a silent skip)."""
+    its picks and router weight x ||expert output|| to ``cal`` under ``state["cat"]`` (None: not recording). A hook call is
+    matched to its router result by the identity of the picks array (the router's own output goes to the switch
+    unchanged): layer-major prefill interleaves several spans' calls on one layer, so "the last router call" is not
+    this call's. The weights and the expert outputs of one call must line up with its picks, else the run fails."""
     import mlx.core as mx
 
     from yunshu_engine.expert_stream import StreamedSwitch
 
-    last: dict[int, tuple] = {}
+    pending: dict[int, list[tuple]] = {}  # layer -> router results (picks, weights) not yet seen by the arena hook
+    busy: set[int] = set()
     tapped = 0
     for _, mod in model.named_modules():
         sw = getattr(mod, "switch_mlp", None)
@@ -252,8 +261,18 @@ def install_saliency(model, arenas, cal: Calib, state: dict) -> None:
             gate, base = mod.gate, type(mod.gate)
 
             def call(self, *args, _layer=sw.arena.layer, _base=base, **kw):
-                r = _base.__call__(self, *args, **kw)
-                last[_layer] = r
+                # DeepSeek's gate (hash layers 0-2 included) answers a short chunk (1 < L <= DECODE_BLOCK_SIZE) by calling
+                # itself once per token (mlx_vlm ``tokenwise``): only the outermost call holds the whole chunk's picks.
+                if _layer in busy:
+                    return _base.__call__(self, *args, **kw)
+                busy.add(_layer)
+                try:
+                    r = _base.__call__(self, *args, **kw)
+                finally:
+                    busy.discard(_layer)
+                lst = pending.setdefault(_layer, [])
+                lst.append(r)
+                del lst[:-256]  # a router call that never reaches its switch (probes) must not pile up
                 return r
 
             gate.__class__ = type(base.__name__, (base,), {"__call__": call})
@@ -262,11 +281,16 @@ def install_saliency(model, arenas, cal: Calib, state: dict) -> None:
         raise RuntimeError(f"gates tapped {tapped} != arenas {len(arenas)}")
 
     def hook(layer, inds, out):
+        lst = pending.get(layer, [])
+        at = next((j for j, q in enumerate(lst) if q[0] is inds), None)
+        r = None if at is None else lst.pop(at)  # recorded or not, this router result is consumed
         if state["cat"] is None:
             return
-        r = last.pop(layer, None)
         if r is None or r[1].shape != inds.shape:
-            raise RuntimeError(f"layer {layer}: the router tap did not see this call")
+            raise RuntimeError(
+                f"layer {layer}: the router tap did not see this call (picks {tuple(inds.shape)}, "
+                f"{len(lst)} router results pending, matched: {r is not None})"
+            )
         k = inds.shape[-1]
         n = inds.size // k
         w = r[1].reshape(n, k)

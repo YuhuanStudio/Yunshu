@@ -159,6 +159,7 @@
  "yunshu_engine/expert_policy.py:COVER": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_engine/expert_policy.py:PROFILE_HORIZON": "picks per layer the learned routing profile remembers before older use fades (a fold-rate constant of the online profile, not a per-model tuning value)",
  "yunshu_engine/expert_policy.py:PROFILE_SUFFIX": "unreviewed: PM-SWEEP-411 baseline",
+ "yunshu_engine/expert_policy.py:PROFILE_HORIZON": "picks per layer the learned routing profile remembers before older use fades (a fold-rate constant of the online profile, not a per-model tuning value)",
  "yunshu_engine/expert_stream.py:APC_GRID": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_engine/expert_stream.py:MIN_RESIDENT": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_engine/expert_stream.py:STEP_TOKENS": "unreviewed: PM-SWEEP-411 baseline",
