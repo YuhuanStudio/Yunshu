@@ -4,6 +4,10 @@
 counters (per-day usage, the rolling window, ``last_used``); it is flushed at most every ``FLUSH_S`` seconds and at
 exit, on a background thread so the event loop never waits for the disk. The ledger knows keys only by id and the
 quotas it is handed: the key file belongs to ``key_store``.
+
+A finished day (older than ``HOT_DAYS``) never changes again: it moves out of ``keys-usage.json`` into the append-only
+``keys-usage-days.jsonl`` next to it, so a flush rewrites a file whose size does not grow with the years of history;
+``usage`` merges the two.
 """
 
 from __future__ import annotations
@@ -24,6 +28,7 @@ from .principal import QuotaExceededError
 BUCKET_S = 300
 N_BUCKETS = 288  # 24 h
 FLUSH_S = 30.0
+HOT_DAYS = 2  # days newer than this stay in keys-usage.json; older ones are appended to keys-usage-days.jsonl once
 
 
 def _day(t: float) -> str:
@@ -72,6 +77,7 @@ class QuotaLedger:
         self._last_flush = time.monotonic()
         # usage writes run off the event loop: one at a time, in snapshot order
         self._write_lock = threading.Lock()
+        self.archive_path = usage_path.with_name("keys-usage-days.jsonl")
         self._flush_thread: threading.Thread | None = None
         self._load()
 
@@ -110,6 +116,13 @@ class QuotaLedger:
                 if not (self._dirty or force):
                     return
                 live = self._live_ids()
+                cutoff = _day(time.time() - HOT_DAYS * 86400)
+                old = [
+                    (kid, day, st.days.pop(day))
+                    for kid, st in self._state.items()
+                    if kid in live
+                    for day in [d for d in st.days if d < cutoff]
+                ]
                 payload = {
                     "version": 1,
                     "keys": {
@@ -124,8 +137,35 @@ class QuotaLedger:
                 }
                 self._dirty = False
                 self._last_flush = time.monotonic()
+            if old:
+                try:
+                    with self.archive_path.open("a", encoding="ascii") as f:
+                        for kid, day, row in old:
+                            f.write(json.dumps({"key": kid, "day": day, **row}) + "\n")
+                except (
+                    OSError
+                ):  # keep them in the main file until the archive is writable
+                    with self._lock:
+                        for kid, day, row in old:
+                            st = self._state.get(kid)
+                            if st is not None:
+                                st.days.setdefault(day, row)
+                                payload["keys"][kid]["days"][day] = row
             with contextlib.suppress(OSError):
                 self._write(self.usage_path, payload)
+
+    def _archived(self) -> dict[tuple[str, str], dict[str, int]]:
+        out: dict[tuple[str, str], dict[str, int]] = {}
+        try:
+            lines = self.archive_path.read_text(encoding="ascii").splitlines()
+        except OSError:
+            return out
+        for ln in lines:
+            with contextlib.suppress(ValueError, TypeError, KeyError):
+                d = json.loads(ln)
+                row = {m: int(v) for m, v in d.items() if m not in ("key", "day")}
+                out[(d["key"], d["day"])] = row
+        return out
 
     def _write(self, path: Path, payload: dict) -> None:
         atomic_write_json(path, payload, private=True, ensure_ascii=True, indent=1)
@@ -251,11 +291,18 @@ class QuotaLedger:
         """Per-day rows ``{key, name, day, requests, prompt_tokens, completion_tokens, cached_tokens, errors}``;
         ``names`` maps the existing key ids to their display names."""
         rows: list[dict[str, Any]] = []
-        with self._lock:
+        with (
+            self._write_lock,
+            self._lock,
+        ):  # a flush is not between "left the state" and "in the archive"
+            by_key: dict[str, dict[str, dict[str, int]]] = {}
+            for (k, day), row in self._archived().items():
+                by_key.setdefault(k, {})[day] = row
             for kid, st in self._state.items():
                 if kid not in names or (key_id and kid != key_id):
                     continue
-                for day, d in sorted(st.days.items()):
+                merged = by_key.get(kid, {}) | st.days
+                for day, d in sorted(merged.items()):
                     if since and day < since:
                         continue
                     rows.append(

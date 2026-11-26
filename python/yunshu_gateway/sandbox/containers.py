@@ -81,6 +81,7 @@ def valid_id(value: str) -> bool:
 
 
 _dir_size = dir_bytes
+RESCAN_S = 30.0  # a running process writes behind the file APIs: one background walk per this many seconds
 
 
 class ContainerManager:
@@ -96,6 +97,12 @@ class ContainerManager:
         self.max_total_bytes = max_total_bytes
         self.clock = clock
         self._lock = threading.RLock()
+        # bytes per container: moved by the sandbox's own file APIs (note_delta), corrected by a bounded-rate
+        # background walk and by a fresh walk before any quota decision that would delete
+        self._sizes: dict[str, int] = {}
+        self._last_rescan = time.monotonic()
+        self._rescanning = False
+        self.rescan_s = RESCAN_S
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         with contextlib.suppress(OSError):
             os.chmod(self.root, 0o700)
@@ -181,6 +188,7 @@ class ContainerManager:
             if owner:
                 extra["owner"] = owner
             self._write_meta(cid, now, now, keep=False, **extra)
+            self._sizes[cid] = 0
             return self._load(cid)
 
     def list(self, prefix: str | None = None) -> list[Container]:
@@ -243,8 +251,51 @@ class ContainerManager:
                 with contextlib.suppress(Exception):
                     hook(cid)
             shutil.rmtree(self.root / cid, ignore_errors=True)
+            self._sizes.pop(cid, None)
             with contextlib.suppress(OSError):
                 self._meta(cid).unlink()
+
+    def note_delta(self, cid: str, delta: int) -> None:
+        """A file API changed this container's files by ``delta`` bytes."""
+        with self._lock:
+            if cid in self._sizes:
+                self._sizes[cid] = max(0, self._sizes[cid] + delta)
+
+    def _size(self, cid: str) -> int:
+        if (
+            cid not in self._sizes
+        ):  # first sight (a container from before this process started)
+            self._sizes[cid] = _dir_size(self.root / cid)
+        return self._sizes[cid]
+
+    def rescan(self, names: list[str] | None = None) -> None:
+        """Walk the containers' trees (all live ones by default) and replace the counters."""
+        if names is None:
+            names = [
+                d.name
+                for d in self.root.iterdir()
+                if not d.name.startswith(".") and valid_id(d.name)
+            ]
+        sizes = {n: _dir_size(self.root / n) for n in names}
+        with self._lock:
+            for n, v in sizes.items():
+                if (self.root / n).is_dir():
+                    self._sizes[n] = v
+            self._last_rescan = time.monotonic()
+
+    def _rescan_later(self, names: list[str]) -> None:
+        """At most one background walk at a time, at most one per ``rescan_s``."""
+        if self._rescanning or time.monotonic() - self._last_rescan < self.rescan_s:
+            return
+        self._rescanning = True
+
+        def run() -> None:
+            try:
+                self.rescan(names)
+            finally:
+                self._rescanning = False
+
+        threading.Thread(target=run, name="container-rescan", daemon=True).start()
 
     def gc(self) -> int:
         """Delete expired containers, orphans, then the oldest until the cap holds. Returns count."""
@@ -270,8 +321,18 @@ class ContainerManager:
                 if not (self.root / m.stem).is_dir():
                     with contextlib.suppress(OSError):
                         m.unlink()
-            sizes = {n: _dir_size(self.root / n) for _, n in live}
-            total = sum(sizes.values())
+            names = [n for _, n in live]
+            for stale in [n for n in self._sizes if n not in set(names)]:
+                del self._sizes[stale]
+            total = sum(self._size(n) for n in names)
+            if total > self.max_total_bytes:
+                self.rescan(
+                    names
+                )  # the cached counters may be behind a running process
+                total = sum(self._sizes[n] for n in names)
+            else:
+                self._rescan_later(names)
+            sizes = {n: self._sizes[n] for n in names}
             for _last, name in sorted(live):
                 if total <= self.max_total_bytes:
                     break
@@ -312,3 +373,12 @@ def get_manager() -> ContainerManager:
 def reset_manager() -> None:
     global _mgr
     _mgr = None
+
+
+def note_delta(container_path, delta: int) -> None:
+    """Tell the process-wide manager that files under ``container_path`` changed by ``delta`` bytes."""
+    m = _mgr
+    if m is not None and delta:
+        p = Path(container_path)
+        if p.parent == m.root or p.parent.resolve() == m.root.resolve():
+            m.note_delta(p.name, delta)

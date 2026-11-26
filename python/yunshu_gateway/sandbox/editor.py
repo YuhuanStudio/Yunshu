@@ -12,7 +12,7 @@ import stat as stat_mod
 from pathlib import Path
 
 from . import files as cfiles
-from .containers import Container
+from .containers import Container, note_delta
 from .result import ExecResult
 
 MAX_EDITOR_READ_BYTES = (
@@ -58,14 +58,19 @@ def read_fd(fd: int) -> bytes:
     return b"".join(chunks)[: MAX_EDITOR_READ_BYTES + 1]
 
 
-def replace_fd(fd: int, data: bytes) -> ExecResult | None:
-    """Overwrite the regular file behind ``fd`` (None on success)."""
-    if not stat_mod.S_ISREG(os.fstat(fd).st_mode):
+def replace_fd(fd: int, data: bytes, root: Path | None = None) -> ExecResult | None:
+    """Overwrite the regular file behind ``fd`` (None on success); ``root`` is the container's directory."""
+    st = os.fstat(fd)
+    if not stat_mod.S_ISREG(st.st_mode):
         return ExecResult(False, "invalid_tool_input", text="not a regular file")
     os.ftruncate(fd, 0)
-    view = memoryview(data)
-    while view:
-        view = view[os.write(fd, view) :]
+    try:
+        view = memoryview(data)
+        while view:
+            view = view[os.write(fd, view) :]
+    finally:
+        if root is not None:
+            note_delta(root, os.fstat(fd).st_size - st.st_size)
     return None
 
 
@@ -106,7 +111,7 @@ def edit(
         except OSError as err:
             return _refused("write to", err)
         try:
-            bad = replace_fd(fd, text.encode())
+            bad = replace_fd(fd, text.encode(), root)
         finally:
             os.close(fd)
         if bad:
@@ -210,7 +215,7 @@ def edit(
     except OSError as err:
         return _refused("write to", err)
     try:
-        bad = replace_fd(wfd, text.replace(old, new, 1).encode())
+        bad = replace_fd(wfd, text.replace(old, new, 1).encode(), root)
     finally:
         os.close(wfd)
     if bad:

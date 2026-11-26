@@ -9,6 +9,7 @@ Orama's BM25 formula (k=1.2, b=.75, d=.5); no embedding model is loaded for retr
 from __future__ import annotations
 
 import asyncio
+import bisect
 import json
 import math
 import re
@@ -156,6 +157,25 @@ class ChunkIndex:
             f: sum(map(len, rows)) / max(1, len(rows))
             for f, rows in self.fields.items()
         }
+        # a prefix term is answered from a sorted vocabulary (bisect) and per-word postings, not by testing
+        # every word of every chunk
+        self.postings: dict[str, dict[str, list[tuple[int, int]]]] = {}
+        for f, rows in self.fields.items():
+            post: dict[str, list[tuple[int, int]]] = {}
+            for i, words in enumerate(rows):
+                for pos, w in enumerate(words):
+                    post.setdefault(w, []).append((i, pos))
+            self.postings[f] = post
+        self.vocab = {f: sorted(p) for f, p in self.postings.items()}
+        self.all_vocab = sorted(self.doc_freq)
+
+    @staticmethod
+    def with_prefix(vocab: list[str], term: str) -> list[str]:
+        lo = bisect.bisect_left(vocab, term)
+        hi = lo
+        while hi < len(vocab) and vocab[hi].startswith(term):
+            hi += 1
+        return vocab[lo:hi]
 
     def search(self, question: str, limit: int = 8) -> list[dict]:
         """Orama-parity BM25 candidates, re-ranked by weighted term coverage."""
@@ -171,6 +191,7 @@ class ChunkIndex:
             slug = self.chunks[i].get("slug", "")
             page[slug] = max(page.get(slug, 0.0), sc)
         weights = {t: self.term_weight(t) for t in terms}
+        longer = {t: set(self.with_prefix(self.all_vocab, t)) for t in terms}
         total = sum(weights.values()) or 1.0
         rescored = []
         for i, sc in pool:
@@ -179,7 +200,7 @@ class ChunkIndex:
             for t in terms:
                 if t in have:
                     cov += weights[t]
-                elif any(w.startswith(t) for w in have):
+                elif not have.isdisjoint(longer[t]):
                     cov += weights[t] * PREFIX_CREDIT
             slug = self.chunks[i].get("slug", "")
             value = sc / top + PAGE_WEIGHT * page[slug] / top
@@ -196,21 +217,27 @@ class ChunkIndex:
         scores = [0.0] * n
         for field, boost in FIELDS.items():
             avg = self.averages[field] or 1
-            for i, words in enumerate(self.fields[field]):
-                score = 0.0
-                for term in terms:
-                    # Orama default prefix matching, threshold=1 (union).
-                    matches = [w for w in words if w.startswith(term)]
-                    for word in matches:
+            rows = self.fields[field]
+            # per chunk, the contributions in (term, position) order: the sum is the one the full scan made
+            hits: dict[int, list[tuple[int, int, float]]] = {}
+            for ti, term in enumerate(terms):
+                # Orama default prefix matching, threshold=1 (union).
+                for word in self.with_prefix(self.vocab[field], term):
+                    count = self.counts[field][word]
+                    idf = math.log(1 + (n - count + 0.5) / (count + 0.5))
+                    for i, pos in self.postings[field][word]:
+                        words = rows[i]
                         tf = 1 / max(1, len(words))
-                        count = self.counts[field][word]
-                        idf = math.log(1 + (n - count + 0.5) / (count + 0.5))
                         bm25 = (
                             idf
                             * (0.5 + tf * 2.2)
                             / (tf + 1.2 * (0.25 + 0.75 * len(words) / avg))
                         )
-                        score += bm25 * boost
+                        hits.setdefault(i, []).append((ti, pos, bm25 * boost))
+            for i, contributions in hits.items():
+                score = 0.0
+                for _ti, _pos, value in sorted(contributions):
+                    score += value
                 scores[i] += score
         ranked = sorted(range(n), key=lambda i: (-scores[i], i))
         return [(i, scores[i]) for i in ranked if scores[i] > 0]

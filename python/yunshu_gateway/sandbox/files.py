@@ -9,6 +9,7 @@ OpenAI's ``/mnt/data`` is the working directory: ``/mnt/data/a/b.csv`` is ``work
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import hashlib
 import os
@@ -16,7 +17,7 @@ import stat as stat_mod
 from dataclasses import dataclass
 from pathlib import Path
 
-from .containers import Container
+from .containers import Container, note_delta
 
 MNT = "/mnt/data"
 MAX_DEPTH = 8
@@ -199,6 +200,10 @@ def write_file(
         raise FileOpError("too_large", f"File exceeds {max_bytes} bytes.")
     parts = rel.split("/")
     dfd = _walk(c, parts, create=True)
+    old = 0
+    with contextlib.suppress(OSError):
+        st0 = os.stat(parts[-1], dir_fd=dfd, follow_symlinks=False)
+        old = st0.st_size if stat_mod.S_ISREG(st0.st_mode) else 0
     try:
         try:
             fd = os.open(
@@ -218,6 +223,7 @@ def write_file(
                 view = view[n:]
         finally:
             os.close(fd)
+            note_delta(c.path, len(data) - old)
     finally:
         os.close(dfd)
     return len(data)
@@ -266,6 +272,7 @@ def delete_file(c: Container, rel: str) -> None:
             if stat_mod.S_ISDIR(st.st_mode):
                 raise FileOpError("not_found", "No such file.")
             os.unlink(parts[-1], dir_fd=dfd)
+            note_delta(c.path, -st.st_size)
         except FileNotFoundError:
             raise FileOpError("not_found", "No such file.") from None
     finally:

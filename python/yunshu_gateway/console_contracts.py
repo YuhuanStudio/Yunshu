@@ -58,7 +58,9 @@ class CacheEvent(BaseModel):
 class CacheView(BaseModel):
     object: str
     data: list[CacheEntry]
-    count: int
+    count: int  # the total number of entries; ``data`` is the page at ``offset`` of at most ``limit``
+    offset: int = 0
+    limit: int = 0
     events: list[CacheEvent]
     event_capacity: int
     models: list[str]

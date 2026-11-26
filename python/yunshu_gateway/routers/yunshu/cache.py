@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 
 from ...auth_guard import check_permission as _check_permission
 from ...console_contracts import CacheClear, CacheView
@@ -21,7 +21,13 @@ logger = logging.getLogger(__name__)
 _CLEAR_SETTLE_S = 2.0
 
 
-async def _cache_data(registry: EngineRegistry) -> dict:
+PAGE_DEFAULT = 500  # entries per answer; ``count`` is always the total
+PAGE_MAX = 5000
+
+
+async def _cache_data(
+    registry: EngineRegistry, limit: int = PAGE_DEFAULT, offset: int = 0
+) -> dict:
 
     from yunshu_engine.engine_work import run_unowned
 
@@ -41,8 +47,10 @@ async def _cache_data(registry: EngineRegistry) -> dict:
                 events.extend({"model": model, **row} for row in snap["events"])
         return {
             "object": "yunshu.cache",
-            "data": entries,
+            "data": entries[offset : offset + limit],
             "count": len(entries),
+            "offset": offset,
+            "limit": limit,
             "events": sorted(events, key=lambda row: row["t"], reverse=True)[:512],
             "event_capacity": 512,
             "models": models,
@@ -53,11 +61,15 @@ async def _cache_data(registry: EngineRegistry) -> dict:
 
 
 @router.get("/yunshu/cache", response_model=CacheView)
-async def cache_entries(request: Request) -> dict:
-    """APC entries and bounded lifecycle events; no prompt tokens are exposed."""
+async def cache_entries(
+    request: Request,
+    limit: int = Query(PAGE_DEFAULT, ge=1, le=PAGE_MAX),
+    offset: int = Query(0, ge=0),
+) -> dict:
+    """A page of APC entries (``count`` is the total) and bounded lifecycle events; no prompt tokens are exposed."""
     registry = request.app.state.registry
     _check_permission(request, "can_manage_models")
-    return await _cache_data(registry)
+    return await _cache_data(registry, limit, offset)
 
 
 @router.post("/yunshu/cache/clear", response_model=CacheClear)

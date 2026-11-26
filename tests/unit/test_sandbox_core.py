@@ -142,6 +142,7 @@ def test_container_gc_orphans_and_capacity(mgr):
     (a.work / "big").write_bytes(b"x" * 5000)
     (b.work / "big").write_bytes(b"x" * 5000)
     mgr.get(b.id)  # b is now the most recently used
+    mgr.rescan()  # direct writes (a running process) reach the counters by the periodic walk
     mgr.max_total_bytes = 6000
     assert mgr.gc() == 1
     assert not a.path.exists() and b.path.exists()

@@ -123,6 +123,12 @@ class FileStore:
         self.max_bytes = int(max_bytes)
         self.ttl_days = ttl_days
         self.max_total_bytes = 0  # 0 = unlimited
+        self._total: int | None = (
+            None  # blob bytes, walked once and then moved by put / delete / gc
+        )
+        self._json_cache: dict[
+            Path, tuple[int, int, dict]
+        ] = {}  # parsed records by (mtime_ns, size)
         for sub in ("blobs", "meta", "batches"):
             (self.root / sub).mkdir(parents=True, exist_ok=True)
         with contextlib.suppress(OSError):
@@ -130,11 +136,52 @@ class FileStore:
 
     # -- housekeeping --------------------------------------------------------
     def total_bytes(self) -> int:
-        total = 0
-        for p in (self.root / "blobs").iterdir():
-            with contextlib.suppress(OSError):
-                total += p.stat().st_size
-        return total
+        if self._total is None:
+            total = 0
+            for p in (self.root / "blobs").iterdir():
+                with contextlib.suppress(OSError):
+                    total += p.stat().st_size
+            self._total = total
+        return self._total
+
+    def _blob_gone(self, fid: str) -> None:
+        """Unlink a blob and take its size off the running total."""
+        try:
+            size = self._blob(fid).stat().st_size
+        except OSError:
+            return
+        self._blob(fid).unlink(missing_ok=True)
+        if self._total is not None:
+            self._total = max(0, self._total - size)
+
+    def _record(self, p: Path) -> dict | None:
+        """A JSON record, parsed again only when the file changed."""
+        try:
+            st = p.stat()
+        except OSError:
+            self._json_cache.pop(p, None)
+            return None
+        hit = self._json_cache.get(p)
+        if hit is not None and hit[0] == st.st_mtime_ns and hit[1] == st.st_size:
+            return dict(hit[2])
+        try:
+            rec = json.loads(p.read_text())
+        except (OSError, json.JSONDecodeError):
+            return None
+        if not isinstance(rec, dict):
+            return None
+        self._json_cache[p] = (st.st_mtime_ns, st.st_size, rec)
+        return dict(rec)
+
+    def _records(self, d: Path, pattern: str) -> list[dict]:
+        out, seen = [], set()
+        for p in d.glob(pattern):
+            seen.add(p)
+            if (rec := self._record(p)) is not None:
+                out.append(rec)
+        for gone in [k for k in self._json_cache if k.parent == d and k not in seen]:
+            del self._json_cache[gone]
+        return out
 
     def gc(self) -> int:
         """Remove crash leftovers and expired files; returns how many entries went.
@@ -182,6 +229,8 @@ class FileStore:
                     self._blob(fid).unlink(missing_ok=True)
                     p.unlink(missing_ok=True)
                     removed += 1
+            if removed:
+                self._total = None  # recomputed by the next quota check
         return removed
 
     # -- paths -------------------------------------------------------------
@@ -240,10 +289,12 @@ class FileStore:
                         "storage_quota_exceeded",
                     )
             atomic_write(self._blob(fid), data)
+            if self._total is not None:
+                self._total += len(data)
             try:
                 atomic_write(self._meta(fid), json.dumps(meta).encode())
             except BaseException:
-                self._blob(fid).unlink(missing_ok=True)
+                self._blob_gone(fid)
                 raise
         return meta
 
@@ -281,17 +332,13 @@ class FileStore:
             m = self._meta(fid)
             if not m.exists():
                 raise FileNotFound(file_id)
-            self._blob(fid).unlink(missing_ok=True)
+            self._blob_gone(fid)
             m.unlink(missing_ok=True)
 
     def list(self, purpose: str | None = None) -> list[dict[str, Any]]:
         """All live files, newest first (ties broken by id for stable paging)."""
         out = []
-        for p in (self.root / "meta").glob("file_*.json"):
-            try:
-                meta = json.loads(p.read_text())
-            except (OSError, json.JSONDecodeError):
-                continue
+        for meta in self._records(self.root / "meta", "file_*.json"):
             if meta.get("expires_at") and meta["expires_at"] <= time.time():
                 with contextlib.suppress(FileStoreError):
                     self.delete(meta["id"])
@@ -330,11 +377,7 @@ class FileStore:
 
     def list_batches(self, api: str) -> list[dict[str, Any]]:
         out = []
-        for p in (self.root / "batches").glob("*.json"):
-            try:
-                rec = json.loads(p.read_text())
-            except (OSError, json.JSONDecodeError):
-                continue
+        for rec in self._records(self.root / "batches", "*.json"):
             if rec.get("api") == api:
                 out.append(rec)
         out.sort(key=lambda r: (r["created_at"], r["id"]), reverse=True)
