@@ -3,6 +3,7 @@
 from types import SimpleNamespace
 
 import mlx.core as mx
+import mlx.nn as nn
 import numpy as np
 import pytest
 
@@ -38,7 +39,7 @@ def test_identification_requires_both_vm_identifiers(monkeypatch, name, arch, ex
 def test_virtual_runner_uses_cold_stock_path(monkeypatch):
     monkeypatch.setattr(hardware, "is_paravirtual_metal", lambda: True)
     eng = Engine.__new__(Engine)
-    eng._model = SimpleNamespace(language_model=object())
+    eng._model = SimpleNamespace(language_model=nn.Module())
     eng._processor = object()
     eng._executor = None
     eng._get_eos_ids = lambda: [2]

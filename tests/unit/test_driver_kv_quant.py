@@ -79,7 +79,7 @@ def _row(tokens=70, max_tokens=16):
 
 @pytest.mark.parametrize("fmt,bits", [("q2", 2), ("q3", 3), ("q4", 4)])
 def test_generic_batch_quantizes_a_row_when_it_joins(fmt, bits):
-    batch = generic.GenericBatch(object(), fmt)
+    batch = generic.GenericBatch(nn.Module(), fmt)
     row = _row()
     batch.join([row])
     assert (
@@ -99,7 +99,7 @@ def test_generic_batch_quantizes_a_row_when_it_joins(fmt, bits):
 def test_generic_batch_auto_leaves_a_small_row_lossless_and_bf16_never_quantizes():
     for fmt in ("auto", "bf16"):
         row = _row()
-        generic.GenericBatch(object(), fmt).join([row])
+        generic.GenericBatch(nn.Module(), fmt).join([row])
         assert type(row.cache[0]) is KVCache
         assert not getattr(row, "kv_quantized", False)
 
@@ -107,7 +107,7 @@ def test_generic_batch_auto_leaves_a_small_row_lossless_and_bf16_never_quantizes
 def test_generic_batch_auto_quantizes_once_the_row_reaches_the_gate(monkeypatch):
     monkeypatch.setattr(quant_kv, "AUTO_GATE_BYTES", 1024)
     row = _row()
-    generic.GenericBatch(object(), "auto").join([row])
+    generic.GenericBatch(nn.Module(), "auto").join([row])
     assert (
         isinstance(row.cache[0], quant_kv.QuantRowCache) and row.cache[0].kv_bits == 8
     )
@@ -116,7 +116,7 @@ def test_generic_batch_auto_quantizes_once_the_row_reaches_the_gate(monkeypatch)
 
 def test_unknown_kv_format_is_refused():
     with pytest.raises(ValueError):
-        generic.GenericBatch(object(), "q5")
+        generic.GenericBatch(nn.Module(), "q5")
 
 
 def test_text_kv_format_carries_every_documented_option(tmp_path):

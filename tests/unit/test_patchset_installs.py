@@ -11,11 +11,6 @@ from tests.support.patchset_installs_support import _keep_process_patches  # noq
     ("mod_name", "target_path", "attr"),
     [
         ("preempt", "mlx_vlm.models.qwen3_5.language:Qwen3_5DecoderLayer", "__call__"),
-        (
-            "hc_rows",
-            "mlx_vlm.models.deepseek_v4.hyper_connection:HyperConnection",
-            "apply_branch",
-        ),
         ("cache_restore", "mlx_vlm.apc_adapters", "clone_cache_entry"),
         ("window_rows", "mlx.nn.layers.quantized:QuantizedLinear", "__call__"),
         ("window_rows", "mlx.nn:Linear", "__call__"),

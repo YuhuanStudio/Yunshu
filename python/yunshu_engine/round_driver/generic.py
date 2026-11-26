@@ -582,7 +582,7 @@ class GenericBatch(DecodeSet):
             raise ValueError(f"generic round driver: unknown KV format {kv_format!r}")
         from ..kernels import hc_rows, moe_rows, window_rows, window_ssm
 
-        hc_rows.install()
+        hc_rows.install(language_model)
         window_rows.install()
         window_rows.mark(language_model)
         window_ssm.mark(language_model)

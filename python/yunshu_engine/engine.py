@@ -1187,7 +1187,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             gdn=arithmetic_id.gdn_id(plan),
             single_row=single_row,
             grid=grid,
-            ane=ane_ffn_runtime.kernel_suffix(),
+            ane=ane_ffn_runtime.kernel_suffix(lm) if lm is not None else "",
         )
 
     def _install_apc_identity(self, lm) -> None:

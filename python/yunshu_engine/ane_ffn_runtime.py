@@ -1,9 +1,10 @@
-# Patches upstream mlx-vlm 0.7.8 mlx_vlm.models.qwen3_5.language.Qwen3_5MLP.__call__ (vendor.json kind=patches), on each class the family declares
+# Patches upstream mlx-vlm 0.7.8 mlx_vlm.models.qwen3_5.language.Qwen3_5MLP.__call__ through an owned per-model override (vendor.json kind=patches)
 """Serving hook of the Splash-style ANE FFN split (YUNSHU_ANE_FFN_SPLIT=splash).
 
 The split itself lives in ``yunshu_engine.ane`` (derived from Splash 1.4.0, Apache-2.0). This
-module wires it into a Qwen3.5-family prefill: it patches the dense MLP's ``__call__`` (a class
-patch, registered in vendor.json as an mlx-vlm patch), keeps the per-layer order of one prompt
+module wires it into a Qwen3.5-family prefill: the dense MLP modules of THIS model own an ``__call__`` that asks
+their runtime (``blocks.owned``; the upstream class is not patched, so two models in one process never share a
+runtime or see each other's split; MS-059), keeps the per-layer order of one prompt
 step, validates the step after its last layer and, when the Neural Engine's work failed, restores
 the caches and runs the step again on the GPU alone. Only single-row prompt steps of at least
 the calibrated rows take the split; decode, speculative verify and short tails run as before.
@@ -13,17 +14,17 @@ from __future__ import annotations
 
 import contextlib
 import logging
-import threading
 import time
+import weakref
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from yunshu_engine.blocks import owned
+
 logger = logging.getLogger(__name__)
 
-_RUNTIME: Runtime | None = None
-_PATCHED: set[type] = set()
-_LOCK = threading.Lock()
+_RUNTIMES: weakref.WeakSet[Runtime] = weakref.WeakSet()  # live runtimes: the model's MLP modules hold the strong reference
 
 
 class AneChunkFailed(RuntimeError):  # noqa: N818
@@ -181,26 +182,35 @@ class Runtime:
         }
 
 
-def current() -> Runtime | None:
-    return _RUNTIME
+class AneFfnMLP:
+    """Mixin of an owned dense MLP: the split FFN of its runtime during a guarded prompt step, else the model's own call."""
+
+    OWNED_BY = "ane_ffn_runtime"
+    _ane_runtime: Runtime | None = None
+
+    def __call__(self, x):
+        rt = self._ane_runtime
+        if rt is not None and rt.engaged:
+            out = rt.run(self, x)
+            if out is not None:
+                return out
+        return super().__call__(x)  # type: ignore[misc]
 
 
-def _patch_mlp_class(cls) -> None:
-    with _LOCK:
-        if cls in _PATCHED:
-            return
-        original = cls.__call__
+def bind(runtime: Runtime, mlps: list) -> Runtime:
+    """Give ``mlps`` (one model's dense MLPs, in layer order) their layer index and ``runtime``, and own their call."""
+    for index, mlp in enumerate(mlps):
+        mlp._ane_index = index
+        mlp._ane_runtime = runtime
+        owned.own(mlp, AneFfnMLP)
+    _RUNTIMES.add(runtime)
+    return runtime
 
-        def _patched_call(self, x):
-            rt = _RUNTIME
-            if rt is not None and rt.engaged:
-                out = rt.run(self, x)
-                if out is not None:
-                    return out
-            return original(self, x)
 
-        cls.__call__ = _patched_call
-        _PATCHED.add(cls)
+def runtime_of(language_model: Any) -> Runtime | None:
+    """The split runtime this model's dense MLPs belong to (None: the GPU runs its FFN alone)."""
+    layers = getattr(getattr(language_model, "model", None), "layers", None) or ()
+    return getattr(getattr(layers[0], "mlp", None), "_ane_runtime", None) if layers else None
 
 
 def install(
@@ -217,7 +227,6 @@ def install(
     `targets` are the MLP classes the family declares (``LoadHooks.ane_ffn_targets``). Returns the Runtime,
     or None with the reason logged when the GPU runs the FFN alone.
     """
-    global _RUNTIME
     from yunshu_engine.ane import ffn_startup
     from yunshu_engine.ane.ffn_split import layer_from_module
 
@@ -257,26 +266,23 @@ def install(
     if outcome.kind != "split" or outcome.split is None:
         logger.info("The GPU runs the prefill FFN alone: %s", outcome.reason)
         return None
-    for index, mlp in enumerate(mlps):
-        mlp._ane_index = index
-    for cls in targets:
-        _patch_mlp_class(cls)
-    _RUNTIME = Runtime(outcome.split, outcome.reason)
-    _RUNTIME.extra_bytes = max(mx.get_active_memory() - before, 0)
+    runtime = bind(Runtime(outcome.split, outcome.reason), mlps)
+    runtime.extra_bytes = max(mx.get_active_memory() - before, 0)
     logger.info(
         "Neural Engine FFN split %s; %.2f GiB resident beyond the model",
         outcome.reason,
-        _RUNTIME.extra_bytes / 2**30,
+        runtime.extra_bytes / 2**30,
     )
-    return _RUNTIME
+    return runtime
 
 
 def uninstall() -> None:
-    global _RUNTIME
-    rt, _RUNTIME = _RUNTIME, None
-    if rt is not None:
+    """Close every live runtime and put the model's own class back on the MLPs it owns."""
+    for rt in list(_RUNTIMES):
         with contextlib.suppress(Exception):
             rt.split.close()
+    _RUNTIMES.clear()
+    owned.release(AneFfnMLP.OWNED_BY)
 
 
 # ---- prompt-step guard ----------------------------------------------------------------
@@ -300,10 +306,9 @@ def _restore(saved) -> None:
             setattr(entry, name, list(value) if name == "cache" else value)
 
 
-def guarded(prompt_cache, step: Callable[[], Any]):
-    """Run one prompt step with the split engaged; on an ANE failure restore the caches and
-    run the step again on the GPU alone."""
-    rt = _RUNTIME
+def guarded(rt: Runtime | None, prompt_cache, step: Callable[[], Any]):
+    """Run one prompt step of the model whose runtime is ``rt`` with the split engaged; on an ANE failure restore the
+    caches and run the step again on the GPU alone."""
     if rt is None or rt.retired:
         return step()
     rt.ensure_loaded()
@@ -326,11 +331,13 @@ def guarded(prompt_cache, step: Callable[[], Any]):
 
 
 def release_idle() -> bool:
-    """The engine went idle: let the Neural Engine give its program's memory back."""
-    rt = _RUNTIME
-    return bool(rt is not None and rt.release())
+    """The engine went idle: let the Neural Engine give every live runtime's program memory back."""
+    released = False
+    for rt in list(_RUNTIMES):
+        released = rt.release() or released
+    return released
 
 
-def kernel_suffix() -> str:
+def kernel_suffix(language_model: Any) -> str:
     """Part of the APC kernel id: states computed with the split differ from the GPU's alone."""
-    return "+ane-ffn-splash-v1" if _RUNTIME is not None else ""
+    return "+ane-ffn-splash-v1" if runtime_of(language_model) is not None else ""

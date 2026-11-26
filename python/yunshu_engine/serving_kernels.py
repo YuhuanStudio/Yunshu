@@ -248,7 +248,7 @@ def _route_verify_stack(c: _Setup) -> None:
         if runtime and settings.get("YUNSHU_ANE_FFN_TRACE"):
             runtime.trace = True
             runtime.split.profile(True)
-        kernels["ane_ffn_split"] = ane_ffn_runtime.kernel_suffix() if runtime else None
+        kernels["ane_ffn_split"] = ane_ffn_runtime.kernel_suffix(lm) if runtime else None
     # Serving decode and verify run the row-invariant lane / window kernels of the round driver; batch_invariant
     # keeps ``installed`` + the providers (guided rows' serial scope, the tree-verify gate).
     if draft_kind == "dflash" and drafter is not None:

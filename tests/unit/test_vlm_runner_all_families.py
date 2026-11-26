@@ -5,6 +5,7 @@ import importlib
 from types import SimpleNamespace
 
 import mlx.core as mx
+import mlx.nn as nn
 
 from tests.support.async_events import agen, drain
 from yunshu_engine.batch_runner import BatchRunner, RunStats
@@ -14,7 +15,7 @@ from yunshu_engine.engine import Engine
 def test_non_qwen_family_gets_runner_without_speculative_decode(monkeypatch):
     eng = Engine.__new__(Engine)
     eng._config = {"model_type": "gemma4"}
-    eng._model = SimpleNamespace(language_model=object())
+    eng._model = SimpleNamespace(language_model=nn.Module())
     eng._processor = object()
     eng._apc_backend = None
     eng._apc_semantic_hash = None
@@ -65,7 +66,7 @@ def test_prepare_media_forwards_audio_features(monkeypatch):
 
     model = SimpleNamespace(
         config=SimpleNamespace(image_token_index=None),
-        language_model=object(),
+        language_model=nn.Module(),
         get_input_embeddings=get_input_embeddings,
     )
     runner = BatchRunner(model, processor=object())
@@ -200,7 +201,7 @@ def test_restorable_sliding_window_family_gets_checkpoint_apc(monkeypatch):
 
     eng = Engine("/models/gemma-4-e2b-it-4bit")
     eng._config = {"model_type": "gemma4"}
-    lm = SimpleNamespace(make_cache=lambda: [RotatingKVCache(max_size=8), KVCache()])
+    lm = SimpleNamespace(named_modules=lambda: [], make_cache=lambda: [RotatingKVCache(max_size=8), KVCache()])
     eng._model = SimpleNamespace(language_model=lm)
     eng._processor = object()
     eng._mx_large_model = False
@@ -232,7 +233,7 @@ def test_media_salt_includes_geometry_and_audio_mask_but_not_text_length(monkeyp
     monkeypatch.setattr(utils, "prepare_inputs", lambda *a, **k: dict(raw))
     model = SimpleNamespace(
         config=SimpleNamespace(image_token_index=None),
-        language_model=object(),
+        language_model=nn.Module(),
         get_input_embeddings=lambda *a, **k: SimpleNamespace(to_dict=lambda: {}),
     )
     runner = BatchRunner(model, processor=object(), apc_manager=object())

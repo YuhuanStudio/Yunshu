@@ -3023,7 +3023,7 @@
       "signature": "(self, x)",
       "license": "MIT",
       "commit": "v0.7.3",
-      "why": "class patch routing the dense FFN of qualified prompt steps through the ANE split",
+      "why": "per-model owned override (blocks.owned, not a class patch) routing the dense FFN of qualified prompt steps through the ANE split",
       "source_sha256": "12fd2f91b3f33ce97435c567a8f458cde3d4ecde9da0f77a4c7cc374c25a298f",
       "installed_version": "0.8.1"
     },
@@ -3188,7 +3188,7 @@
       "signature": "(self, x, norm, branch, *args, **kwargs)",
       "license": "MIT",
       "commit": "v0.7.12",
-      "why": "window hyper-connection collapse/norm/expand per position (row-invariant spec verify on DeepSeek-V4 / GLM-5.3)",
+      "why": "per-model owned override (blocks.owned, not a class patch) of the window hyper-connection collapse/norm/expand per position (row-invariant spec verify on DeepSeek-V4 / GLM-5.3)",
       "source_sha256": "6f3d701347d914ddc8239967de3608bfb62098b45e58b83f33e67f0092ec0450",
       "installed_version": "0.8.1"
     },

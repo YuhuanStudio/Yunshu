@@ -216,7 +216,7 @@ def main():
     out = dict(model=a.model, k=k, ctx=len(ids), arms={})
     out["arms"]["stock"] = run_arm("stock", False, False)
     out["arms"]["stock_tokenwise_moe"] = run_arm("stock_tokenwise_moe", False, True)
-    hc_rows.install()
+    hc_rows.install(lm)
     window_rows.install()
     window_rows.mark(lm)
     out["arms"]["window"] = run_arm("window", True, False)

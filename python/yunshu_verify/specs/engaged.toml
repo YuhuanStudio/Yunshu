@@ -572,3 +572,18 @@ request = [
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "List ten fruits."}], max_tokens = 48, temperature = 0, enable_thinking = false}},
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Name four colours and four animals."}], max_tokens = 48, temperature = 0, enable_thinking = false}},
 ]
+
+# MS-059: a window of a hyper-connection model (DeepSeek-V4, GLM-5.3) runs the model-owned one-token sublayer path (kernels/hc_rows.py);
+# n-gram windows make multi-token windows, the counter rises once per window sublayer call.
+[cell.engaged_hc_rows]
+covers = ["kernel:hc_rows"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["hyper_connection"]
+tiers = ["merge", "release", "bringup"]
+cost = 1
+est_s = 90
+env = {YUNSHU_NGRAM_DEFAULT = "1"}
+counters = ["hc_rows"]
+request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Repeat this line four times: the quick brown fox jumps over the lazy dog."}], max_tokens = 64, temperature = 0, enable_thinking = false}}]

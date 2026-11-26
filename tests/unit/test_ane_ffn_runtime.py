@@ -122,7 +122,6 @@ def test_out_of_order_layer_falls_back_without_calling_the_split():
 def test_failed_validation_raises_and_guard_restores_and_reruns(monkeypatch):
     split = FakeSplit(fail_finish=True)
     rt = rt_mod.Runtime(split, "r")
-    monkeypatch.setattr(rt_mod, "_RUNTIME", rt)
 
     class Cache:
         def __init__(self):
@@ -140,22 +139,17 @@ def test_failed_validation_raises_and_guard_restores_and_reruns(monkeypatch):
             run_layers(rt, 1024)
         return "ok"
 
-    assert rt_mod.guarded([cache], step) == "ok"
+    assert rt_mod.guarded(rt, [cache], step) == "ok"
     assert runs == [True, False]  # rerun on the GPU alone
     assert (cache.offset, cache.cache) == (12, ["x", "y"])  # second run's own writes
     assert rt.failures == 1 and rt.engaged is False
 
 
-def test_guard_is_transparent_without_runtime_or_after_retirement(monkeypatch):
-    monkeypatch.setattr(rt_mod, "_RUNTIME", None)
-    assert rt_mod.guarded([], lambda: 3) == 3
+def test_guard_is_transparent_without_runtime_or_after_retirement():
+    assert rt_mod.guarded(None, [], lambda: 3) == 3
     split = FakeSplit()
     split._retired = True
-    monkeypatch.setattr(rt_mod, "_RUNTIME", rt_mod.Runtime(split, "r"))
-    assert rt_mod.guarded([], lambda: 4) == 4
-    assert rt_mod.kernel_suffix().startswith("+ane-ffn")
-    monkeypatch.setattr(rt_mod, "_RUNTIME", None)
-    assert rt_mod.kernel_suffix() == ""
+    assert rt_mod.guarded(rt_mod.Runtime(split, "r"), [], lambda: 4) == 4
 
 
 def test_setting_is_registered_off_by_default():
@@ -170,47 +164,23 @@ def test_idle_release_unloads_and_the_next_step_reloads(monkeypatch):
     split = FakeSplit()
     split.pool = FakePool()
     rt = rt_mod.Runtime(split, "r")
-    monkeypatch.setattr(rt_mod, "_RUNTIME", rt)
+    monkeypatch.setattr(rt_mod, "_RUNTIMES", rt_mod.weakref.WeakSet([rt]))
     assert (
         rt_mod.release_idle() is True and split.pool.state == "unloaded" and rt.released
     )
     assert rt_mod.release_idle() is False  # already released
-    assert rt_mod.guarded([], lambda: "ok") == "ok"
+    assert rt_mod.guarded(rt, [], lambda: "ok") == "ok"
     assert split.pool.state == "loaded" and not rt.released
 
 
-def test_failed_reload_retires_to_the_gpu(monkeypatch):
+def test_failed_reload_retires_to_the_gpu():
     split = FakeSplit()
     split.pool = FakePool(ok=False)
     rt = rt_mod.Runtime(split, "r")
     rt.released = True
-    monkeypatch.setattr(rt_mod, "_RUNTIME", rt)
     split.retired = lambda: split.pool.retired_why is not None
-    assert rt_mod.guarded([], lambda: "gpu") == "gpu"
+    assert rt_mod.guarded(rt, [], lambda: "gpu") == "gpu"
     assert split.pool.retired_why == "its program did not load again"
-
-
-def test_patch_reaches_declared_classes_only(monkeypatch):
-    class Target:
-        def __call__(self, x):
-            return ("gpu", x)
-
-    class NonTarget:
-        def __call__(self, x):
-            return ("gpu", x)
-
-    class Engaged:
-        engaged = True
-
-        def run(self, module, x):
-            return ("ane", x)
-
-    monkeypatch.setattr(rt_mod, "_PATCHED", set())
-    monkeypatch.setattr(rt_mod, "_RUNTIME", Engaged())
-    rt_mod._patch_mlp_class(Target)
-    rt_mod._patch_mlp_class(Target)  # idempotent: no double wrap
-    assert Target().__call__(1) == ("ane", 1)
-    assert NonTarget().__call__(1) == ("gpu", 1)
 
 
 def test_install_without_declared_targets_leaves_the_gpu_alone(tmp_path):
@@ -223,4 +193,40 @@ def test_install_without_declared_targets_leaves_the_gpu_alone(tmp_path):
     assert rt_mod.install(lm, tmp_path, "m") is None
     assert rt_mod.install(lm, tmp_path, "m", targets=()) is None
     assert rt_mod.install(lm, tmp_path, "m", targets=(int,)) is None
-    assert rt_mod.current() is None
+    assert rt_mod.runtime_of(lm) is None
+    assert rt_mod.kernel_suffix(lm) == ""
+
+
+class Dense:
+    """Stands for the model's dense MLP class (shared by both models below)."""
+
+    def __call__(self, x):
+        return ("gpu", x)
+
+
+class RunsSplit:
+    def __init__(self, name):
+        self.name, self.engaged = name, True
+
+    def run(self, module, x):
+        return (self.name, module._ane_index, x)
+
+
+def test_two_models_in_one_process_never_share_a_runtime():
+    """MS-059: the split is bound to the modules of one model, not patched onto the upstream class."""
+    a, b = [Dense() for _ in range(2)], [Dense() for _ in range(2)]
+    stock = Dense.__dict__["__call__"]
+    ra = rt_mod.bind(RunsSplit("A"), a)
+    assert Dense.__dict__["__call__"] is stock  # the class is untouched
+    assert type(b[0]) is Dense and b[0](1) == ("gpu", 1)  # B is not A's
+    assert [m(7) for m in a] == [("A", 0, 7), ("A", 1, 7)]
+    rt_mod.bind(RunsSplit("B"), b)  # a second model with its own split does not take A's layers
+    assert [m(7) for m in b] == [("B", 0, 7), ("B", 1, 7)]
+    assert [m(7) for m in a] == [("A", 0, 7), ("A", 1, 7)]
+    ra.engaged = False  # A's step is not a guarded one: its modules run the model's own call, B's split is unaffected
+    assert a[0](3) == ("gpu", 3) and b[0](3) == ("B", 0, 3)
+    from yunshu_engine.blocks import owned
+
+    rt_mod.uninstall()
+    assert owned.release(rt_mod.AneFfnMLP.OWNED_BY) == 0
+    assert all(type(m) is Dense for m in a + b)

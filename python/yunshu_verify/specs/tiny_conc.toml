@@ -112,3 +112,19 @@ n = 2
 max_tokens = 32
 temperature = 1.0
 seed_base = 7
+
+# MS-059: with n-gram windows on, every row's hyper-connection sublayers run the model-owned window path (kernels/hc_rows.py);
+# four concurrent rows must still equal their solo runs. The engaged_hc_rows cell shares this env group and proves the window path ran.
+[cell.tiny_ngram_solo_equals_concurrent_4]
+tiers = ["merge", "release", "bringup"]
+covers = ["kernel:hc_rows"]
+level = "L1"
+kind = "identity"
+target = ["server"]
+requires = ["tiny", "hyper_connection"]
+cost = 1
+est_s = 30
+env = {YUNSHU_NGRAM_DEFAULT = "1"}
+mode = "concurrent"
+n = 4
+max_tokens = 48
