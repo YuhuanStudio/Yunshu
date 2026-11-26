@@ -24,6 +24,7 @@ class Fake:
         self.served = 0
         self.idled = False
         self.pool = 0  # the allocator pool a request leaves, until the next idle trim
+        self.status_calls = 0
         self.bugs, self.active, self.peak, self.log = (
             bugs,
             20 * GIB,
@@ -74,6 +75,15 @@ class Fake:
             return httpx.Response(200, json=CARD)
         if p == "/v1/yunshu/memory":
             return httpx.Response(200, json=self.ledger())
+        if p == "/v1/yunshu/status":
+            # the engine's idle-trim counter: the first look is before the trim, the trim has run by
+            # look number ``trim_after_polls`` + 1 (a drain delayed by an SSD write-behind: later)
+            self.status_calls += 1
+            ran = self.status_calls > self.bugs.get("trim_after_polls", 1)
+            return httpx.Response(
+                200,
+                json={"optimizations": {"idle_memory_return": {"count": int(ran)}}},
+            )
         if p == "/debug/memory-census":
             h = [
                 {
@@ -210,6 +220,32 @@ def test_ten_percent_undercount_of_a_large_rung_fails(tmp_path):
 def test_small_absolute_undercount_passes(tmp_path):
     # 9B 8K measured 1.84 vs estimated 1.52 GiB: 17% but 0.3 GiB, under the floor
     go(tmp_path, {"est": 0.7, "peak_rise": 1}, rungs=[1024, 8192])
+
+
+def test_the_idle_wait_outlasts_a_drain_that_the_response_did_not_end(
+    tmp_path, monkeypatch
+):
+    """11-26: the runner drained 11 s after the last reply (SSD write-behind), so a fixed 35 s sleep ended before the
+    30 s trim was due. The cell waits for the engine's trim counter, not for the clock alone."""
+    f = Fake(tmp_path, trim_after_polls=4, pool_gib=5)
+    slept = []
+
+    def sleep(sec):
+        slept.append(sec)
+        if f.status_calls > 4:  # the trim ran: the pool goes back
+            f.pool = 0
+
+    monkeypatch.setattr(ml.time, "sleep", sleep)
+    client = httpx.Client(transport=httpx.MockTransport(f.handle), base_url="http://t")
+    ctx = Ctx(
+        client=client,
+        model={"id": "m"},
+        vars={"model": "m", "server_log": str(f.log), "nonce": "n"},
+    )
+    out = executors.executor("memory_ladder")(cell(), ctx)
+    assert f.status_calls >= 5
+    assert out.status == "PASS", out
+    assert slept.count(1.0) >= 3  # polled while the trim was not yet due
 
 
 def test_retained_memory_after_idle_fails(tmp_path):

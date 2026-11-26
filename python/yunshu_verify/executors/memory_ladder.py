@@ -61,6 +61,7 @@ KNOBS = {
     "idle_slack_gib": 1.5,
     "cache_slack_gib": 4.0,
     "pool_return_gib": 0.25,
+    "drain_s": 180.0,  # how long past idle_s the cell waits for the engine's idle trim to have run
     "idle_s": None,  # None: the engine's idle trim (idle_memory.IDLE_TRIM_S) + 5 s, so the cell measures the returned state
     "timeout": 900.0,
     "max_tokens": 32,
@@ -224,6 +225,32 @@ def idle_wait(k: dict) -> float:
     from yunshu_engine.idle_memory import IDLE_TRIM_S
 
     return IDLE_TRIM_S + 5.0
+
+
+def idle_trims(ctx: Ctx) -> int:
+    """How many idle trims (the allocator-pool release) the engine has run: its engagement counter."""
+    r = ctx.client.get("/v1/yunshu/status")
+    if r.status_code != 200:
+        raise Fail(f"GET /v1/yunshu/status -> {r.status_code}")
+    return int(
+        ((r.json().get("optimizations") or {}).get("idle_memory_return") or {}).get(
+            "count"
+        )
+        or 0
+    )
+
+
+def wait_for_trim(ctx: Ctx, trims_before: int, idle_s: float, drain_s: float) -> None:
+    """Quiet time that settles the engine: ``idle_s`` from the last response, then, if the trim has not run yet, until it
+    has (bounded). The engine's idle clock starts when its runner drains, not when the client has the last reply: a 128K
+    prefix's write-behind to the SSD tier (13 s on 11-26) keeps the runner busy after the response, so a fixed sleep can end
+    before the trim is even due and read the pool the request left (11-26 b61 / b62: 5.9 GiB 'above baseline', returned by the
+    trim that was due 6 s after the follow-up arrived). Nothing here waits for a state the engine does not reach: past the
+    allowance the snapshot is taken and the cell fails on what it sees."""
+    time.sleep(idle_s)
+    end = time.monotonic() + drain_s
+    while idle_trims(ctx) <= trims_before and time.monotonic() < end:
+        time.sleep(1.0)
 
 
 def settled_snapshot(ctx: Ctx, idle_s: float, warm: dict | None = None) -> dict:
@@ -410,7 +437,10 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
                 row["estimate_gib"] = est
             seen_peak = max(seen_peak, after["peak"])
         evidence["rungs"][rung] = row
-    time.sleep(idle_wait(k))
+    trims_before = idle_trims(
+        ctx
+    )  # read straight after the last reply, before the engine's trim is due
+    wait_for_trim(ctx, trims_before, idle_wait(k), float(k["drain_s"]))
     idle = snapshot(ctx)
     unowned, top = census_unowned_gib(ctx)
     other_growth = (idle["other"] - base["other"]) / GIB
