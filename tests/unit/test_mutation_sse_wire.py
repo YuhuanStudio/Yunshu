@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from yunshu_gateway.wire.sse_frames import SSEFramer
+from yunshu_engine.sse_frames import SSEFramer
 
 
 def test_multi_data_lines_are_joined_with_a_newline():
