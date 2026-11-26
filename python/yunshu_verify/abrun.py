@@ -553,6 +553,27 @@ def ab_args(**kw):
     return SimpleNamespace(**d)
 
 
+def reject(msg: str) -> int:
+    """A submission refused before any gpuq job: the reason, then a last REJECTED line (ab.log of such a run must end with it) and exit 2."""
+    print(f"yunshu-verify ab: {msg}", file=sys.stderr, flush=True)
+    print(f"REJECTED: nothing was submitted to gpuq ({msg})", file=sys.stderr, flush=True)
+    return 2
+
+
+def pin_args(argv: list[str], pins: dict[str, str]) -> list[str]:
+    """``argv`` with each pinned flag's value replaced (``--flag v`` and ``--flag=v``)."""
+    out, i = [], 0
+    while i < len(argv):
+        flag = argv[i].split("=", 1)[0]
+        if flag in pins:
+            out.append(f"{flag}={pins[flag]}")
+            i += 1 if "=" in argv[i] else 2
+            continue
+        out.append(argv[i])
+        i += 1
+    return out
+
+
 class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
     """One A/B run: submits the rounds, keeps the state, judges the stages, writes the verdict and the store rows."""
 
@@ -587,8 +608,8 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
         a = self.a
         try:
             self.suite_name, self.stages = ab.parse_suite(a.suite)
-            if getattr(
-                a, "arith_change_ok", False
+            if getattr(a, "arith_change_ok", False) and not all(
+                x in ab.GSPEC_STAGES for x in self.stages
             ):  # the identity difference is excused only by the reference check
                 self.stages = [
                     s for s in self.stages if s not in ("kld_ref", "kld_ref_decode")
@@ -635,16 +656,14 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
                 ]
             self.model_dir = resolve_model_dir(self.entry, dirs)
         except (ValueError, KeyError, FileNotFoundError, InfraError) as e:
-            print(f"yunshu-verify ab: {e}", file=sys.stderr)
-            return 2
+            return reject(str(e))
         self.long_ctx = any(
             s in ("speed_long", "speed_ttft_long", "memory_long", "longqa")
             for s in self.stages
         )  # 32K-128K sessions reserve more memory
         self.rounds = int(a.reps or ab.DEFAULT_ROUNDS)
         if self.rounds < 2 and any(ab.STAGES[s].get("timing") for s in self.stages):
-            print("yunshu-verify ab: speed needs at least 2 paired rounds (--reps)")
-            return 2
+            return reject("speed needs at least 2 paired rounds (--reps)")
         self.spec_off = not a.no_spec_off or bool(
             getattr(a, "spec_mode_change_ok", False)
         )
@@ -670,10 +689,9 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
         )
         self.state = read_state(self.dir)
         if self.state and self.state.get("fingerprint") != fp:
-            print(
-                f"yunshu-verify ab: {self.dir} holds a run with other parameters (base/cand/env/suite/model/reps); use another --label"
+            return reject(
+                f"{self.dir} holds a run with other parameters (base/cand/env/suite/model/reps); use another --label"
             )
-            return 2
         self.run_id = self.state.get("run_id") or runner.new_run_id(
             self.cand.commit, a.label
         )
@@ -693,8 +711,21 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
         )
         self.state.setdefault("jobs", {})
         (self.dir / "verdict.json").unlink(missing_ok=True)
+        self.write_resume()
         save_state(self.dir, self.state)
         return None
+
+    def write_resume(self) -> None:
+        """resume.json (the exact arguments, arms pinned to their commits) exists before the first job is submitted, whoever launched the run."""
+        rj = self.dir / "resume.json"
+        argv = getattr(self.a, "raw_argv", None)
+        if rj.exists() or not argv:
+            return
+        pins = {
+            "--base": self.base.commit if not Path(self.a.base).is_dir() else str(self.base.path),
+            "--cand": self.cand.commit if not Path(self.a.cand).is_dir() else str(self.cand.path),
+        }
+        rj.write_text(json.dumps(pin_args([x for x in argv if x != "--detach"], pins)))
 
     def apply_spec_hints(self) -> None:
         """The spec stages run the candidate with the catalog row's ``cand_env`` (an explicit --cand-env wins) and never beside other stages."""

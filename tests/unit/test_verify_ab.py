@@ -536,7 +536,7 @@ def test_resume_reuses_finished_rounds_and_a_changed_parameter_is_refused(
         ).run()
         == 2
     )
-    assert "other parameters" in capsys.readouterr().out
+    assert "other parameters" in capsys.readouterr().err
 
 
 def test_budget_exhausted_is_inconclusive(tmp_path, repo, monkeypatch):

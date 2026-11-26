@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -315,14 +316,56 @@ def _underpowered_cells(a) -> int | None:
     return None if getattr(a, "allow_underpowered", False) else 2
 
 
+def _spec_split(a) -> tuple[list[str], list[str]] | None:
+    """(other stages, spec stages) when the suite mixes the spec stages (they arm the drafter and run alone) with others, else None."""
+    try:
+        stages = ab.parse_suite(a.suite)[1]
+    except ValueError:
+        return None
+    gs = [s for s in stages if s in ab.GSPEC_STAGES]
+    return ([s for s in stages if s not in gs], gs) if gs and len(gs) != len(stages) else None
+
+
+def _swap_flags(argv: list[str], **new: str) -> list[str]:
+    """``argv`` without --quick and the given --flag values, then those flags set."""
+    drop = {"--" + k.replace("_", "-") for k in new} | {"--quick"}
+    out, i = [], 0
+    while i < len(argv):
+        flag = argv[i].split("=", 1)[0]
+        if flag in drop:
+            i += 1 if "=" in argv[i] else 2
+            continue
+        out.append(argv[i])
+        i += 1
+    return [*out, *(f"--{k.replace('_', '-')}={v}" for k, v in new.items())]
+
+
+def _submit_split(a, rest: list[str], spec: list[str]) -> int:
+    """A suite mixing gspec_* with other stages is two runs: ``<label>`` (the other stages) and ``<label>-spec`` (the spec stages, their own
+    verdict). Both names are printed; the exit code is the first non-zero of the two (a detached submission returns once both are queued)."""
+    argv = list(a.raw_argv if hasattr(a, "raw_argv") else sys.argv[2:])
+    print(
+        f"yunshu-verify ab: suite {a.suite} mixes the spec stages with others; submitting two runs: "
+        f"{a.label} ({','.join(rest)}) and {a.label}-spec ({','.join(spec)}), each with its own verdict"
+    )
+    rc = 0
+    for label, stages in ((a.label, rest), (f"{a.label}-spec", spec)):
+        ns = argparse.Namespace(**vars(a))
+        ns.suite, ns.quick, ns.label = ",".join(stages), False, label
+        ns.raw_argv = _swap_flags(argv, suite=ns.suite, label=label)
+        rc = rc or cmd_ab(ns)
+    return rc
+
+
 def cmd_ab(a) -> int:
     """Base against candidate: paired interleaved rounds, one server load per arm per round, one verdict (docs/guides/VERIFICATION.md)."""
     import subprocess
 
     a.suite = a.suite or ("quick" if a.quick else None)
     if not a.suite:
-        print("yunshu-verify ab: --suite or --quick is required", file=sys.stderr)
-        return 2
+        return abrun.reject("--suite or --quick is required")
+    if (parts := _spec_split(a)) is not None:
+        return _submit_split(a, *parts)
     try:  # M30 power gate: a configuration that cannot reach significance is refused before anything is queued
         power = ab.power_problems(
             int(getattr(a, "reps", None) or ab.DEFAULT_ROUNDS),
@@ -331,8 +374,7 @@ def cmd_ab(a) -> int:
     except ValueError:
         power = []  # an unknown suite is reported by the run itself
     if power:
-        print("yunshu-verify ab: " + "; ".join(power), file=sys.stderr)
-        return 2
+        return abrun.reject("; ".join(power))
     if a.detach:
         try:  # a submission that cannot run is refused here, on stderr, before any run directory or process exists (not in a log nobody reads)
             ab.parse_suite(a.suite)
@@ -364,8 +406,7 @@ def cmd_ab(a) -> int:
             abrun.InfraError,
             subprocess.CalledProcessError,
         ) as e:
-            print(f"yunshu-verify ab: {e}", file=sys.stderr)
-            return 2
+            return abrun.reject(str(e))
         # the M30 refusal is decided from recorded history, so it is knowable now: refused here (stderr, no run dir, no proxy GPU job) and
         # not inside the detached child after its refequiv probe had spent GPU time (ms180 block 3 / 4: six runs ended with only ab.log)
         from . import refactorgate
@@ -381,21 +422,8 @@ def cmd_ab(a) -> int:
             "--base": base.commit if not Path(a.base).is_dir() else str(base.path),
             "--cand": cand.commit if not Path(a.cand).is_dir() else str(cand.path),
         }
-        args, i, argv = (
-            [],
-            0,
-            [x for x in sys.argv[2:] if x != "--detach"]
-            if sys.argv[1:2] == ["ab"]
-            else a.raw_argv,
-        )
-        while i < len(argv):
-            flag = argv[i].split("=", 1)[0]
-            if flag in pins:
-                args.append(f"{flag}={pins[flag]}")
-                i += 1 if "=" in argv[i] else 2
-                continue
-            args.append(argv[i])
-            i += 1
+        argv = a.raw_argv if hasattr(a, "raw_argv") else sys.argv[2:]
+        args = abrun.pin_args([x for x in argv if x != "--detach"], pins)
         (rd / "resume.json").write_text(json.dumps(args))  # ab-wait resumes a chunk-paused run with exactly these arguments
         p = _spawn_ab(rd, args)
         print(
@@ -495,7 +523,7 @@ def never_queued(d: Path) -> str | None:
         return None
     log = d / "ab.log"
     lines = log.read_text(errors="replace").splitlines() if log.exists() else []
-    refusals = [x for x in lines if x.startswith("yunshu-verify ab:")]
+    refusals = [x for x in lines if x.startswith(("yunshu-verify ab:", "REJECTED:"))]
     return (
         refusals[-1]
         if refusals
@@ -536,13 +564,57 @@ def cmd_ab_status(a) -> int:
     return 0
 
 
+def find_orphans(root: Path) -> list[dict]:
+    """Runs under ``root/ab`` with no verdict, a dead orchestrator and a state that started: what ``ab-orphans`` lists (and ``--resume`` relaunches)."""
+    out = []
+    for d in sorted((root / "ab").glob("*/state.json")):
+        st = json.loads(d.read_text())
+        if (d.parent / "verdict.json").exists() or st.get("status") in ("done", "chunk_paused"):
+            continue
+        try:
+            os.kill(int(st.get("pid") or 0), 0)
+            continue
+        except PermissionError:
+            continue
+        except (OSError, ValueError):
+            pass
+        jobs = st.get("jobs", {})
+        out.append(
+            {
+                "dir": d.parent,
+                "label": st.get("label"),
+                "pending": sum(1 for j in jobs.values() if not j.get("final")),
+                "resume": (d.parent / "resume.json").exists(),
+            }
+        )
+    return out
+
+
+def cmd_ab_orphans(a) -> int:
+    """Runs whose orchestrator is dead while no verdict exists (their gpuq jobs may still be queued or running)."""
+    orphans = find_orphans(Path(a.results) if a.results else a_root())
+    for o in orphans:
+        print(
+            f"ORPHAN {o['dir']} label {o['label']} unfinished jobs {o['pending']} "
+            + (f"resume: yunshu-verify ab-orphans --resume {o['dir'].name}" if o["resume"] else "NO resume.json: retype the original command")
+        )
+        if a.resume and a.resume in (o["dir"].name, str(o["dir"])) and o["resume"]:
+            p = _spawn_ab(o["dir"], json.loads((o["dir"] / "resume.json").read_text()))
+            print(f"resumed {o['dir'].name} as pid {p.pid}")
+    if not orphans:
+        print("no orphaned runs")
+    return 1 if orphans and not a.resume else 0
+
+
 def _spawn_ab(rd: Path, args: list[str]) -> subprocess.Popen:
     log = open(rd / "ab.log", "a")  # noqa: SIM115
     return subprocess.Popen(
         [sys.executable, "-m", "yunshu_verify", "ab", *args],
         stdout=log,
         stderr=subprocess.STDOUT,
-        start_new_session=True,
+        stdin=subprocess.DEVNULL,
+        start_new_session=True,  # its own session: the launching shell or agent exiting cannot take the orchestrator down
+        preexec_fn=lambda: signal.signal(signal.SIGHUP, signal.SIG_IGN),  # noqa: PLW1509
         env=dict(os.environ, PYTHONPATH=f"{REPO_ROOT / 'python'}:{REPO_ROOT}"),
         cwd=str(REPO_ROOT),
     )
@@ -559,7 +631,7 @@ def cmd_ab_wait(a) -> int:
     ):  # a detached run writes its refusal to ab.log within seconds; one that never queued must not be waited on
         time.sleep(3)
         why = never_queued(d)
-        if why is not None and why.startswith("yunshu-verify ab:"):
+        if why is not None and why.startswith(("yunshu-verify ab:", "REJECTED:")):
             print(f"REFUSED: {why}")
             return 2
     t0 = time.monotonic()

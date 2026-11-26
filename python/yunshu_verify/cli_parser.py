@@ -490,6 +490,10 @@ def main(argv: list[str] | None = None) -> int:
     pw.add_argument("--spec", required=True)
     pw.add_argument("--events", required=True)
     pw.set_defaults(fn=C.cmd_speed_pairs_worker)
+    ao = sub.add_parser("ab-orphans", help="A/B runs whose orchestrator died before a verdict (jobs may still be in gpuq); --resume NAME relaunches one")
+    ao.add_argument("--resume", metavar="NAME")
+    ao.add_argument("--results", metavar="DIR")
+    ao.set_defaults(fn=C.cmd_ab_orphans)
     for name, fn_, doc in (
         ("ab-status", C.cmd_ab_status, "state of an A/B run"),
         (
