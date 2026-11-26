@@ -47,6 +47,7 @@ from .cli_info import (
 from .cli_refequiv import (
     cmd_cold_ab,
     cmd_cold_ab_worker,
+    cmd_blocks,
     cmd_contracts,
     cmd_hol_probe,
     cmd_refequiv,
@@ -104,6 +105,7 @@ __all__ = [
     "cmd_probe",
     "cmd_recalibrate_est",
     "cmd_refactor_parity",
+    "cmd_blocks",
     "cmd_contracts",
     "cmd_hol_probe",
     "cmd_refequiv",

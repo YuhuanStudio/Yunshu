@@ -242,6 +242,90 @@ def cmd_cold_ab(a) -> int:
     return 0 if verdict == "PASS" else 1
 
 
+def _blocks_check(a, bk) -> int:
+    """Attribute the raw captures of one commit and check them against the stored per-block contract (``--write``: re-baseline it)."""
+    from .refequiv import contracts as ct
+
+    base = Path(a.results or default_root()) / "blocks"
+    commit = a.commit or max((d.name for d in base.iterdir() if d.is_dir()), key=lambda n: (base / n).stat().st_mtime, default=None)
+    if not commit or not (base / commit).is_dir():
+        print(f"blocks: no captures under {base} (run `yunshu-verify blocks` first)", file=sys.stderr)
+        return 2
+
+    def moe_of(mid: str):
+        entry = session.catalog_entry(mid)
+        d = next((d / entry["dir"] for d in session.model_dirs(a.models_dir) if (d / entry["dir"]).exists()), None)
+        return ct.moe_shape(d) if d else None
+
+    rows, errs = bk.harvest(base / commit, moe_of)
+    doc = bk.load()
+    bad = len(errs)
+    for e in errs:
+        print(f"blocks: FAILED {e}", file=sys.stderr)
+    for k, row in sorted(rows.items()):
+        if a.model and k.split(":")[0] not in a.model:
+            continue
+        if a.write:
+            doc["rows"][k] = bk.baseline(row, commit)
+            print(f"{k}: baselined at {commit}")
+        elif k not in doc["rows"]:
+            print(f"{k}: no contract row yet (run with --write)")
+        else:
+            why = bk.check(doc["rows"][k], row)
+            for w in why:
+                print(f"{k}: REGRESSION {w}")
+            for w in bk.improvements(doc["rows"][k], row):
+                print(f"{k}: improved {w} (re-baseline with --write)")
+            bad += bool(why)
+            print(f"{k}: {'breaks the contract' if why else 'holds'}")
+    if a.write and not bad:
+        faults = bk.problems(doc)
+        if faults:
+            print("blocks: refusing to write a malformed contract:", *faults, sep="\n  ", file=sys.stderr)
+            return 1
+        bk.FILE.write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n")
+        bk.DOC.write_text(bk.render_table(doc))
+        print(f"wrote {bk.FILE} and {bk.DOC}")
+    return 1 if bad else 0
+
+
+def cmd_blocks(a) -> int:
+    """MS-138: submit one raw per-block capture job per model (gpuq, one op per command buffer, every cell of the model's plan)."""
+    from .refequiv import blocks as bk
+    from .refequiv.runner import streamed_footprint
+
+    if a.check or a.write:
+        return _blocks_check(a, bk)
+    wanted = [m for m in bk.PLANS if not a.model or m in a.model]
+    if not wanted:
+        print(f"blocks: no plan for {a.model}; plans: {sorted(bk.PLANS)}", file=sys.stderr)
+        return 2
+    try:
+        arm = abrun.resolve_arm("cand", a.tree, pin=True)
+        target.preflight_tree(arm.path, arm.python)
+    except abrun.InfraError as exc:
+        print(f"blocks: {exc}", file=sys.stderr)
+        return 2
+    if queue.TREE is None:
+        queue.TREE = queue.snapshot_tree()
+    g = Gpuq()
+    for mid in wanted:
+        entry = session.catalog_entry(mid)
+        model_dir = next((d / entry["dir"] for d in session.model_dirs(a.models_dir) if (d / entry["dir"]).exists()), None)
+        if model_dir is None:
+            print(f"blocks: {mid}: checkpoint {entry['dir']} not found", file=sys.stderr)
+            continue
+        mem, env = streamed_footprint(entry)
+        mem = max(mem, bk.MEM_GB.get(mid, 0.0))
+        outdir = Path(a.results or default_root()) / "blocks" / arm.commit[:8] / mid
+        plan = ",".join(f"{m}:{c}:{n}" for m, c, n in bk.PLANS[mid])
+        argv = [sys.executable, "-m", "yunshu_verify.refequiv.blocks", "capture", "--tree", str(arm.path), "--model", str(model_dir), "--plan", plan, "--out-dir", str(outdir)]
+        jid = g.submit(f"verify2-blocks-{mid}-{arm.commit[:7]}", ["env", f"PYTHONPATH={queue.TREE}/python", *[f"{k}={v}" for k, v in env.items()], *argv],
+                       timeout_min=60, mem_gb=mem, priority=a.priority, quiet=True, supersede=True)  # fmt: skip
+        print(f"blocks {mid}: gpuq job {jid} -> {outdir}", flush=True)
+    return 0
+
+
 def cmd_contracts(a) -> int:
     """MS-138: capture the per-block performance contract rows (one gpuq job per model and mode, one op per command buffer) and check them against
     docs/reports/BLOCK_CONTRACTS.json (--check, the default) or re-baseline the file from them (--write)."""

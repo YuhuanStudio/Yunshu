@@ -244,6 +244,19 @@ def main(argv: list[str] | None = None) -> int:
     ct_.add_argument("--models-dir")
     ct_.add_argument("--results")
     ct_.set_defaults(fn=C.cmd_contracts)
+    bl_ = sub.add_parser(
+        "blocks",
+        help="per-block contract captures (attention / mixer / MLP / norm / head / sampler per model): one gpuq job per model writes raw dumps under <results>/blocks/<commit>/",
+    )
+    bl_.add_argument("--model", action="append", help="catalog model id (default: every plan)")
+    bl_.add_argument("--tree", default="main", help="git ref or checkout to measure (pinned to its commit)")
+    bl_.add_argument("--priority", type=int, default=3)
+    bl_.add_argument("--check", action="store_true", help="submit nothing: attribute the captures of --commit and check them against python/yunshu_verify/block_contracts.json")
+    bl_.add_argument("--write", action="store_true", help="like --check, then re-baseline the contract file and docs/reports/BLOCK_TABLE.md from the captures (say why in the commit)")
+    bl_.add_argument("--commit", help="captured commit (8 hex) under <results>/blocks/ (default: the newest)")
+    bl_.add_argument("--models-dir")
+    bl_.add_argument("--results")
+    bl_.set_defaults(fn=C.cmd_blocks)
     hp = sub.add_parser(
         "hol-probe",
         help="head-of-line probe: the longest stall of a streaming 27B decode while an image / TTS / rerank / ASR request runs (one gpuq job)",
