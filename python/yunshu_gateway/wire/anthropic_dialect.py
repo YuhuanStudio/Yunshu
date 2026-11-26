@@ -35,6 +35,8 @@ from .request import RequestError
 from .sse_frames import SSEFramer
 
 if TYPE_CHECKING:
+    from yunshu_engine.engine_protocols import GatewayEngine
+
     from ..registry import EngineRegistry
 
 logger = logging.getLogger(__name__)
@@ -236,7 +238,7 @@ def inject_tool_prompt(messages: list[dict], tool_prompt: str) -> list[dict]:
     return messages
 
 
-def apply_native_tools(req, engine) -> bool:
+def apply_native_tools(req, engine: GatewayEngine) -> bool:
     """Hand the tool definitions to a chat template that renders them itself.
 
     Qwen3.x's template writes tools and calls in its own format (``<tool_call><function=...>``);
@@ -840,7 +842,7 @@ async def resolve_engine(registry: EngineRegistry, model_id: str):
     return engine
 
 
-def canonical(req, engine, **kw):
+def canonical(req, engine: GatewayEngine, **kw):
     """The request's canonical form; a bad field is a 400 invalid_request_error."""
     try:
         return _parse_anthropic(req, engine, **kw)
@@ -1108,7 +1110,7 @@ def plan_tool_prompt(req, messages: list[dict]) -> list[dict]:
     return messages
 
 
-async def check_prefill(req, messages: list[dict], engine) -> None:
+async def check_prefill(req, messages: list[dict], engine: GatewayEngine) -> None:
     """Reject a prompt over the context window (400) or too large to prefill (413); clamp the output
     and thinking budgets to what is left of the window."""
     try:

@@ -257,10 +257,6 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
     def is_loaded(self) -> bool:
         return self._model is not None
 
-    @property
-    def is_running(self) -> bool:
-        return self._running
-
     def has_active_requests(self) -> bool:
         return self._active_count > 0
 

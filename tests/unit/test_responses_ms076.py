@@ -83,3 +83,24 @@ def test_unknown_previous_response_id_is_a_typed_404_before_any_stream(monkeypat
 def test_stream_engine_failure_is_a_failed_event_not_a_dropped_stream(monkeypatch):
     r = _post(monkeypatch, Script(pieces=["a", "b"], error_after=1), True)
     assert r.status_code == 200 and _events(r.text)[-1]["type"] == "response.failed"
+
+
+def test_prefill_wait_is_filled_with_in_progress_events_not_silence(monkeypatch):
+    # A long prefill (Codex waits ~60 s for the first token) must show real response.in_progress
+    # traffic with rising sequence numbers before the first delta, not just SSE comments.
+    from yunshu_gateway import streaming
+
+    real = streaming.with_sse_keepalive
+
+    def fast(gen, **kw):
+        return real(gen, **{**kw, "interval": 0.05, "disconnect_poll": 0.05})
+
+    monkeypatch.setattr(streaming, "with_sse_keepalive", fast)
+    r = _post(monkeypatch, Script(pieces=["a"], delay=0.5), True)
+    evs = _events(r.text)
+    kinds = [e["type"] for e in evs]
+    first_delta = kinds.index("response.output_text.delta")
+    waits = [e for e in evs[:first_delta] if e["type"] == "response.in_progress"]
+    assert len(waits) >= 3  # the start frame plus at least two keep-alive status events
+    seqs = [e["sequence_number"] for e in waits]
+    assert seqs == sorted(set(seqs))

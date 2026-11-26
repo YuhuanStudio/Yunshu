@@ -11,7 +11,7 @@ import logging
 import time
 import uuid
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 
@@ -44,6 +44,9 @@ from .parsers.responses import ResponseInputText, ResponsesRequest
 from .parsers.responses_messages import coalesce_assistant_turns
 from .request import sampler_extras
 from .rounds import Round
+
+if TYPE_CHECKING:
+    from yunshu_engine.engine_protocols import GatewayEngine
 
 logger = logging.getLogger(__name__)
 
@@ -815,7 +818,7 @@ def input_items_page(
     }
 
 
-async def fit_prompt(req, messages: list, engine) -> tuple[list, Any]:
+async def fit_prompt(req, messages: list, engine: GatewayEngine) -> tuple[list, Any]:
     """Reject a prompt over the context window (400) or too large to prefill (413) before generation,
     apply ``truncation="auto"`` and the token budget. Returns the (possibly truncated) messages and
     the engine's tokenizer."""
@@ -909,7 +912,7 @@ async def model_not_found_events(model: str):
     yield b"data: [DONE]\n\n"
 
 
-def plan_tools(req, messages: list, engine) -> tuple[list, list | None]:
+def plan_tools(req, messages: list, engine: GatewayEngine) -> tuple[list, list | None]:
     """Where the request's function tools go: ``(messages, native)``. ``native`` is the definition list
     the chat template renders itself (Qwen3.x: the model's own tool-call format, not an injected JSON
     prompt it may half-follow); otherwise the tool prompt is injected into ``messages``."""
@@ -1008,7 +1011,7 @@ def stream_stored_payload(
     }
 
 
-def tool_streamer_for(req, engine):
+def tool_streamer_for(req, engine: GatewayEngine):
     """Holds tool-call markup back from ``response.output_text.delta`` (a ToolCallStreamer, as on chat) so
     the delta stream stays clean; the encoder keeps the RAW text (end-of-stream tool extraction)."""
     if not req.tools:
@@ -1028,7 +1031,7 @@ def tool_streamer_for(req, engine):
     )
 
 
-def resolve_tool_calls(req, engine, streamer, text, finish_reason):
+def resolve_tool_calls(req, engine: GatewayEngine, streamer, text, finish_reason):
     """The end-of-stream tool calls and the visible text (a forced choice with no call fails)."""
     tool_calls = None
     clean_text = text

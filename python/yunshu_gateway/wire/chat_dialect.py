@@ -5,11 +5,14 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .parsers.openai_chat import ChatCompletionRequest
 from .parsers.openai_messages import ToolChoiceFunction, ToolDefinition
 from .parsers.tool_schema import tools_conflict_with_schema
+
+if TYPE_CHECKING:
+    from yunshu_engine.engine_protocols import GatewayEngine
 
 logger = logging.getLogger(__name__)
 
@@ -235,7 +238,7 @@ async def try_execute_mcp_tools(
     return results
 
 
-def vlm_tool_plan(req, engine, messages: list[dict]):
+def vlm_tool_plan(req, engine: GatewayEngine, messages: list[dict]):
     """Return ``(messages, native_tools)`` for a VLM request with tools.
 
     Native (definitions passed to the engine's chat template, messages
@@ -363,7 +366,7 @@ def inject_tool_system_prompt(
     return messages
 
 
-def vlm_renders_tools(engine) -> bool:
+def vlm_renders_tools(engine: GatewayEngine) -> bool:
     """True when ``engine`` accepts ``tools=`` and its chat template renders
     them natively (Engine.supports_native_tools)."""
     check = getattr(engine, "supports_native_tools", None)
