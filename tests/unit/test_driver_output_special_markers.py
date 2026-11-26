@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+from tests.support.async_events import drain
 from yunshu_engine.batch_runner import RunStats
 from yunshu_engine.engine import Engine
 
@@ -34,8 +35,9 @@ class _Batch:
     def __init__(self, tokens):
         self._tokens = tokens
 
-    def iter_tokens(self, input_ids, **kwargs):
-        yield from self._tokens
+    async def aiter_tokens(self, input_ids, **kwargs):
+        for token in self._tokens:
+            yield token
 
 
 def _engine(monkeypatch, tokens, pieces):
@@ -73,7 +75,7 @@ def _run(eng):
         cancel_event=None,
         stats=RunStats(),
     )
-    return "".join(event[0] for event in events)
+    return "".join(event[0] for event in drain(events))
 
 
 def test_a_non_stop_special_marker_is_not_shown_as_text(monkeypatch):

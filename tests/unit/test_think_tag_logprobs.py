@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.support.async_events import drain
 from yunshu_engine.batch_runner import RunStats
 from yunshu_engine.engine import Engine
 
@@ -34,7 +35,7 @@ class _Batch:
     def __init__(self, tokens):
         self.tokens = tokens
 
-    def iter_tokens(self, input_ids, stats=None, **kwargs):
+    async def aiter_tokens(self, input_ids, stats=None, **kwargs):
         for n, t in enumerate(self.tokens):
             stats.last_logprob = {
                 "token_id": t,
@@ -58,7 +59,7 @@ def _events(monkeypatch, tokens, max_tokens=16, logprobs=True):
     )
     monkeypatch.setattr(eng, "_tool_guide", lambda spec, open_: None, raising=False)
     monkeypatch.setattr(eng, "_generation_suppress_ids", lambda: [], raising=False)
-    return list(
+    return drain(
         eng._runner_events_impl(
             [1, 2, 3], max_tokens=max_tokens, temperature=0.0, top_p=1.0, top_k=0, min_p=0.0, seed=None, stop=None, stop_token_ids=None,
             repetition_penalty=1.0, frequency_penalty=0.0, presence_penalty=0.0, logit_bias=None, json_schema=None, enable_thinking=True,

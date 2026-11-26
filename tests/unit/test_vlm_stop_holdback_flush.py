@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import mlx.core as mx
 
+from tests.support.async_events import agen, drain
 from yunshu_engine.engine import Engine
 
 TEXT = {10: "ok ", 11: "ST", 12: "O"}  # "STO" is a prefix of the stop string "STOP"
@@ -30,13 +31,14 @@ class Tok:
 
 
 def _events(tokens, max_tokens, eos=2):
-    def iter_tokens(ids, **kw):
+    @agen
+    def aiter_tokens(ids, **kw):
         yield from tokens
 
     eng = SimpleNamespace(
         _tokenizer=Tok(),
         _config={},
-        _batch_runner=SimpleNamespace(iter_tokens=iter_tokens),
+        _batch_runner=SimpleNamespace(aiter_tokens=aiter_tokens),
         _get_eos_ids=lambda: [eos],
         _generation_suppress_ids=lambda: [],
         _reasoning_markers=lambda: (None, None, None, None, None),
@@ -44,7 +46,7 @@ def _events(tokens, max_tokens, eos=2):
         _tool_guide=lambda spec, in_think: None,
         _build_text_constraint=lambda schema: None,
     )
-    out = list(
+    out = drain(
         Engine._runner_events_impl(
             eng,
             mx.array([1]),

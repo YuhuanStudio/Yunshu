@@ -7,6 +7,7 @@ Length, cancel, user stops, malformed calls and quoted examples stay reasoning.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 
@@ -29,76 +30,109 @@ def _complete_calls(text: str) -> bool:
     return True
 
 
-def recover_tool_events(events, *, observation_id, formats, tools):
-    marker = "<tool_call>"
-    pending = ""
-    candidate = False
-    disabled = False
-    names = {tool["function"]["name"] for tool in openai_tools(tools)}
+class _Recovery:
+    """The recovery state machine: ``feed`` one event, get the events to emit; ``finish`` at the end of the stream."""
 
-    def text_event(text, state="reasoning"):
-        return text, None, state, None, last_thinking, None
+    def __init__(self, observation_id, formats, tools):
+        self.observation_id = observation_id
+        self.formats = formats
+        self.tools = tools
+        self.marker = "<tool_call>"
+        self.pending = ""
+        self.candidate = False
+        self.disabled = False
+        self.done = False  # the terminal event passed
+        self.names = {tool["function"]["name"] for tool in openai_tools(tools)}
+        self.last_thinking = 0
 
-    last_thinking = 0
-    for event in events:
-        text, token, state, finish, last_thinking, lp = event
-        if disabled:
-            yield event
-            continue
+    def _text_event(self, text, state="reasoning"):
+        return text, None, state, None, self.last_thinking, None
+
+    def feed(self, event) -> list:
+        out: list = []
+        text, token, state, finish, self.last_thinking, lp = event
+        if self.disabled:
+            return [event]
         if finish is not None:
             # The detokenizer's last partial bytes may arrive on the EOS event.
-            if candidate:
-                pending += text
+            if self.candidate:
+                self.pending += text
                 text = ""
             rescued = False
             if (
-                candidate
+                self.candidate
                 and finish == "stop"
-                and token == observation_id
-                and _complete_calls(pending)
+                and token == self.observation_id
+                and _complete_calls(self.pending)
             ):
-                calls, remainder = parse_tool_output(pending, formats, tools)
+                calls, remainder = parse_tool_output(
+                    self.pending, self.formats, self.tools
+                )
                 rescued = (
                     bool(calls)
                     and not remainder.strip()
-                    and all(c["name"] in names for c in calls)
+                    and all(c["name"] in self.names for c in calls)
                 )
-            if pending:
-                yield text_event(pending, "normal" if rescued else "reasoning")
-            yield text, token, state, finish, last_thinking, lp
-            return
+            if self.pending:
+                out.append(
+                    self._text_event(self.pending, "normal" if rescued else "reasoning")
+                )
+            out.append((text, token, state, finish, self.last_thinking, lp))
+            self.done = True
+            return out
         if state != "reasoning":
-            if text and pending:
-                yield text_event(pending)
-                pending = ""
-                candidate = False
-            yield event
-            continue
-        pending += text
-        if not candidate:
-            at = pending.find(marker)
+            if text and self.pending:
+                out.append(self._text_event(self.pending))
+                self.pending = ""
+                self.candidate = False
+            out.append(event)
+            return out
+        self.pending += text
+        if not self.candidate:
+            at = self.pending.find(self.marker)
             if at >= 0:
-                head, pending = pending[:at], pending[at:]
-                candidate = True
+                head, self.pending = self.pending[:at], self.pending[at:]
+                self.candidate = True
             else:
                 # Hold only the marker's possible suffix across tokenizer chunks.
                 keep = next(
                     (
                         n
-                        for n in range(min(len(pending), len(marker) - 1), 0, -1)
-                        if pending.endswith(marker[:n])
+                        for n in range(
+                            min(len(self.pending), len(self.marker) - 1), 0, -1
+                        )
+                        if self.pending.endswith(self.marker[:n])
                     ),
                     0,
                 )
-                head, pending = (
-                    (pending[:-keep], pending[-keep:]) if keep else (pending, "")
+                head, self.pending = (
+                    (self.pending[:-keep], self.pending[-keep:])
+                    if keep
+                    else (self.pending, "")
                 )
-            yield head, token, state, finish, last_thinking, lp
+            out.append((head, token, state, finish, self.last_thinking, lp))
         else:
-            yield "", token, state, finish, last_thinking, lp
-        if len(pending) > 1024 * 1024:
-            yield text_event(pending)
-            pending = ""
-            disabled = True
-    if pending:
-        yield text_event(pending)
+            out.append(("", token, state, finish, self.last_thinking, lp))
+        if len(self.pending) > 1024 * 1024:
+            out.append(self._text_event(self.pending))
+            self.pending = ""
+            self.disabled = True
+        return out
+
+    def finish(self) -> list:
+        if self.done or not self.pending:
+            return []
+        return [self._text_event(self.pending)]
+
+
+async def recover_tool_events(events, *, observation_id, formats, tools):
+    """The recovery over an async event stream (see ``_Recovery``)."""
+    r = _Recovery(observation_id, formats, tools)
+    async with contextlib.aclosing(events):
+        async for event in events:
+            for out in r.feed(event):
+                yield out
+            if r.done:
+                return
+    for out in r.finish():
+        yield out

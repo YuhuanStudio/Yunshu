@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import mlx.core as mx
 
+from tests.support.async_events import agen, drain
 from yunshu_engine.engine import Engine
 
 THINK, END_THINK, EOS = 20, 21, 2
@@ -29,13 +30,14 @@ class Tok:
 
 
 def _events(tokens):
-    def iter_tokens(ids, **kw):
+    @agen
+    def aiter_tokens(ids, **kw):
         yield from tokens
 
     eng = SimpleNamespace(
         _tokenizer=Tok(),
         _config={},
-        _batch_runner=SimpleNamespace(iter_tokens=iter_tokens),
+        _batch_runner=SimpleNamespace(aiter_tokens=aiter_tokens),
         _get_eos_ids=lambda: [EOS],
         _generation_suppress_ids=lambda: [],
         _reasoning_markers=lambda: (THINK, END_THINK, "<think>", "</think>", False),
@@ -43,7 +45,7 @@ def _events(tokens):
         _tool_guide=lambda spec, in_think: None,
         _build_text_constraint=lambda schema: None,
     )
-    return list(
+    return drain(
         Engine._runner_events_impl(
             eng,
             mx.array([1]),

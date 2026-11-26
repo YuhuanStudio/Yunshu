@@ -501,6 +501,9 @@ def test_metal_oom_is_a_memory_refusal_not_an_internal_error():
 def test_stream_turns_a_metal_oom_into_the_admission_refusal_text():
     from types import SimpleNamespace
 
+    import asyncio
+
+    from tests.support.async_events import agen
     from yunshu_engine.engine import Engine
 
     sent = []
@@ -510,8 +513,8 @@ def test_stream_turns_a_metal_oom_into_the_admission_refusal_text():
         raise RuntimeError(METAL_OOM)
         yield  # pragma: no cover
 
-    eng = SimpleNamespace(_runner_events=boom)
-    Engine._stream_vlm_runner_text(eng, [1, 2, 3], "req1", queue)
+    eng = SimpleNamespace(_runner_events=agen(boom))
+    asyncio.run(Engine._stream_vlm_runner_text(eng, [1, 2, 3], "req1", queue))
     assert sent and sent[-1].error is not None
     rebuilt = ma.memory_limit_error(sent[-1].error)
     assert isinstance(rebuilt, ma.MemoryAdmissionError)

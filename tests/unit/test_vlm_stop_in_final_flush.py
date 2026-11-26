@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.support.async_events import agen, drain
 from yunshu_engine.text_utils import StopHoldbackBuffer
 
 mx = pytest.importorskip("mlx.core")
@@ -34,13 +35,14 @@ class Tok:
 
 
 def _run(tokens, max_tokens=50):
-    def iter_tokens(ids, **kw):
+    @agen
+    def aiter_tokens(ids, **kw):
         yield from tokens
 
     eng = SimpleNamespace(
         _tokenizer=Tok(),
         _config={},
-        _batch_runner=SimpleNamespace(iter_tokens=iter_tokens),
+        _batch_runner=SimpleNamespace(aiter_tokens=aiter_tokens),
         _get_eos_ids=lambda: [EOS],
         _generation_suppress_ids=lambda: [],
         _reasoning_markers=lambda: (None, None, "", "", False),
@@ -49,7 +51,7 @@ def _run(tokens, max_tokens=50):
         _build_text_constraint=lambda schema: None,
     )
     stats = SimpleNamespace(finish_reason=None, stop_string_hit=False)
-    events = list(
+    events = drain(
         Engine._runner_events_impl(
             eng,
             mx.array([1]),

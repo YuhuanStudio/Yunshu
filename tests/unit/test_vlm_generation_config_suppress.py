@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import mlx.core as mx
 
+from tests.support.async_events import agen, drain
 from yunshu_engine.batch_runner import TokenMaskProcessor
 from yunshu_engine.engine import Engine
 
@@ -36,7 +37,8 @@ def _engine(tmp_path, suppress):
         )
     seen = {}
 
-    def iter_tokens(ids, **kw):
+    @agen
+    def aiter_tokens(ids, **kw):
         seen.update(kw)
         yield 7
 
@@ -44,7 +46,7 @@ def _engine(tmp_path, suppress):
         _model_path=str(tmp_path),
         _tokenizer=Tok(),
         _config={},
-        _batch_runner=SimpleNamespace(iter_tokens=iter_tokens),
+        _batch_runner=SimpleNamespace(aiter_tokens=aiter_tokens),
         _get_eos_ids=lambda: [2],
         _reasoning_markers=lambda: (None, None, None, None, None),
         _tool_call_marker_id=lambda: None,
@@ -76,7 +78,7 @@ def _run(eng, **over):
         stats=SimpleNamespace(),
     )
     kw.update(over)
-    return list(Engine._runner_events_impl(eng, mx.array([1, 2, 3]), **kw))
+    return drain(Engine._runner_events_impl(eng, mx.array([1, 2, 3]), **kw))
 
 
 def _masked(seen):

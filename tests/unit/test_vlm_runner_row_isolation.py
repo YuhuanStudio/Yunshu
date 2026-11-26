@@ -8,6 +8,7 @@ import mlx.core as mx
 import pytest
 
 from tests.support.shared_vlm_runner_batching import FakeDriver, runner  # noqa: F401,F811
+from tests.support.async_events import agen, drain
 from yunshu_engine import batch_runner as vbr
 
 
@@ -163,7 +164,8 @@ def _production_guide_kwargs():
 
     seen = {}
 
-    def iter_tokens(ids, **kw):
+    @agen
+    def aiter_tokens(ids, **kw):
         seen.update(kw)
         return iter(())
 
@@ -179,8 +181,8 @@ def _production_guide_kwargs():
     eng._tool_guide = lambda *_: None
     eng._generation_suppress_ids = lambda: None
     eng._build_text_constraint = lambda _: Dead()
-    eng._batch_runner = SimpleNamespace(iter_tokens=iter_tokens)
-    list(
+    eng._batch_runner = SimpleNamespace(aiter_tokens=aiter_tokens)
+    drain(
         eng._runner_events_impl(
             [1, 2, 3],
             max_tokens=5,

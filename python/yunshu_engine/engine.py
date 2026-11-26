@@ -25,7 +25,6 @@ Architecture:
 
 import asyncio
 import collections
-import concurrent.futures
 import contextlib
 import gc
 import json
@@ -62,10 +61,6 @@ _DISPOSALS: set[asyncio.Future] = (
 )  # releases of cancelled starts still in flight (strong refs)
 
 
-
-
-
-
 def note_missing_mtp_head(problem: str | None) -> None:
     """A speculative family whose checkpoint has no usable MTP head (and no DFlash drafter) decodes plain: logged and
     counted as the fallback ``mtp_head_missing`` (EN-135), never silent."""
@@ -75,12 +70,6 @@ def note_missing_mtp_head(problem: str | None) -> None:
         "Checkpoint has no detectable MTP head (and no DFlash drafter): %s", problem
     )
     fallbacks.record("mtp_head_missing", problem)
-
-
-
-
-
-
 
 
 def apc_prefill_stride(
@@ -103,8 +92,6 @@ def apc_prefill_stride(
 
         engagement.count("prefill_stride_rule")
     return step if grid else 0
-
-
 
 
 def generic_draft_mode(drafters, ngram_default: bool) -> str | None:
@@ -181,7 +168,9 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
     docs/archive/legacy_vlm_loop/README.md.
     """
 
-    needs_kv = True  # decodes autoregressively: a KV cache beside the weights (ResidentModel)
+    needs_kv = (
+        True  # decodes autoregressively: a KV cache beside the weights (ResidentModel)
+    )
 
     _text_mode: bool = (
         False  # set per instance by __init__; a bare instance is a vision engine
@@ -394,7 +383,6 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         prompts = self._warm_prompt_ids()
         if not prompts:
             return
-        loop = asyncio.get_running_loop()
         for ids in prompts:
             params = self._runner_kwargs(
                 max_tokens=1,
@@ -423,7 +411,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 **params,
             )
             try:
-                await loop.run_in_executor(self._runner_consumers(), call)
+                await call()
                 logger.info("Warm prompt prefilled: %d tokens", len(ids))
             except Exception:
                 logger.warning("Warm prompt prefill failed", exc_info=True)
@@ -620,12 +608,6 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         with self._active_count_lock:
             self._active_count = max(0, self._active_count - 1)
             self._lease_holders.pop(token, None) if token else None
-
-
-
-
-
-
 
     # -- next-turn rehearsal (YUNSHU_NEXT_TURN_PREFILL) ---------------------------------
 
@@ -885,7 +867,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             started = True
             t0 = time.perf_counter()
             extras: dict = call.keywords["extras"]
-            outcome = await loop.run_in_executor(self._runner_consumers(), call)
+            outcome = await call()
             cached = int(outcome[5]) if outcome and len(outcome) > 5 else -1
             cancelled = ev.is_set()
             next_turn.record(
@@ -1061,11 +1043,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             reserve_gb=settings.get("YUNSHU_MEMORY_RESERVE_GB"),
         )
         arenas = getattr(self, "_estream_arenas", None)
-        if (
-            gate is not None
-            and arenas
-            and measure
-        ):
+        if gate is not None and arenas and measure:
             # the generic layer's layer-major prefill snapshots the cache at every checkpoint inside a step
             gate.ckpt_per_token = gate.kv_per_token
             gate.ckpt_fixed = int(getattr(measured, "fixed", 0) or 0)
@@ -2072,7 +2050,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             self._tool_call_marker_cache = cached
         return None if cached is None else int(cached)
 
-    def _runner_events(self, input_ids, **kw):
+    async def _runner_events(self, input_ids, **kw):
         """``_runner_events_impl`` plus the optional generated-vs-delivered capture
         (``YUNSHU_DEBUG_STREAM_CAPTURE``)."""
         tools = kw.pop("tool_recovery_tools", None)
@@ -2093,7 +2071,9 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                     )
         path = settings.get_str("YUNSHU_DEBUG_STREAM_CAPTURE")
         if not path:
-            yield from events
+            async with contextlib.aclosing(events):
+                async for event in events:
+                    yield event
             return
         ids: list[int] = []
         pieces: list[str] = []
@@ -2109,13 +2089,14 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 tracker = self._roundtrip_tracker = RoundTripTracker()
             round_trip = tracker.observe_prompt(prompt_list)
         try:
-            for event in events:
-                text, token, _state, finish_reason = event[:4]
-                if token is not None:
-                    ids.append(int(token))
-                pieces.append(text)
-                finish = finish_reason or finish
-                yield event
+            async with contextlib.aclosing(events):
+                async for event in events:
+                    text, token, _state, finish_reason = event[:4]
+                    if token is not None:
+                        ids.append(int(token))
+                    pieces.append(text)
+                    finish = finish_reason or finish
+                    yield event
         finally:
             with contextlib.suppress(Exception):
                 row = {
@@ -2148,7 +2129,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
     def _clamp_to_context(self, prompt_tokens: int, max_tokens: int) -> int:
         return clamp_to_context(self._model, prompt_tokens, max_tokens)
 
-    def _runner_events_impl(
+    async def _runner_events_impl(
         self,
         input_ids: mx.array,
         *,
@@ -2256,7 +2237,12 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             from .batch_runner import CustomLogitsProcessor
 
             processors.extend(CustomLogitsProcessor(p) for p in logits_processors)
-        constraint = self._build_text_constraint(json_schema)
+        # grammar compiles run off the event loop (a cached grammar returns at once)
+        constraint = (
+            await asyncio.to_thread(self._build_text_constraint, json_schema)
+            if json_schema is not None
+            else self._build_text_constraint(json_schema)
+        )
         from .structured_report import backend_name, report
 
         stats.structured_output = report(
@@ -2331,7 +2317,11 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         tool_marker = (
             self._tool_call_marker_id() if (tool_spec or tools_declared) else None
         )
-        guide = self._tool_guide(tool_spec, in_think)
+        guide = (
+            await asyncio.to_thread(self._tool_guide, tool_spec, in_think)
+            if tool_spec
+            else None
+        )
         if constraint_guide is not None and constrains_initial_output(json_schema):
             # Generation starts inside an open <think>: the grammar binds after the close.
             from .reasoning_gate import ThinkGatedGuide, make_gate
@@ -2354,73 +2344,127 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 CombinedGuide(constraint_guide, guide) if guide else constraint_guide
             )
         if lora_adapter:
-            self._load_lora_adapter(lora_adapter)
-        for token in self._batch_runner.iter_tokens(
-            input_ids,
-            adapter=lora_adapter,
-            max_tokens=max_tokens,
-            temperature=temperature,
-            top_p=top_p,
-            top_k=top_k,
-            min_p=min_p,
-            seed=seed,
-            logits_processors=processors,
-            prompt_kwargs=prompt_kwargs,
-            apc_semantic_hash=apc_semantic_hash,
-            prompt_cache_plan=prompt_cache_plan,
-            cancel_event=cancel_event,
-            stats=stats,
-            logprobs=bool(logprobs),
-            top_logprobs=int(top_logprobs or 0),
-            prompt_logprobs=prompt_logprobs,
-            thinking_budget=(
-                thinking_budget
-                if enable_thinking is not False
-                and think_start is not None
-                and not constrains_initial_output(json_schema)
-                else None
-            ),
-            prompt_preopens_thinking=in_think,
-            thinking_start_token=open_text,
-            thinking_end_token=close_text,
-            xtc_probability=xtc_probability,
-            xtc_threshold=xtc_threshold,
-            xtc_special_tokens=list(self._get_eos_ids()),
-            typical_p=typical_p,
-            mirostat=mirostat,
-            mirostat_tau=mirostat_tau,
-            mirostat_eta=mirostat_eta,
-            guide=guide,
-            ngram=spec_decode,
-            first_delivery=first_delivery,
-        ):
-            count += 1
-            stats.consumed = count
-            lp = stats.last_logprob if logprobs else None
-            if token in stop_ids:
-                tail, _ = drain_tail(in_think)
-                # EOS inside an open <think> ends the reasoning: its tail is reasoning
-                yield (
-                    tail,
-                    token,
-                    "reasoning" if in_think else "normal",
-                    "stop",
-                    thinking_tokens,
-                    lp,
-                )
-                return
-            if think_start is not None and token in (think_start, think_end):
-                # The tags only switch state; they are never shown as text.
-                in_think = token == think_start
-                label_buf = "" if (channel and in_think) else None
+            await self._load_lora_adapter(lora_adapter)
+        async with contextlib.aclosing(
+            self._batch_runner.aiter_tokens(
+                input_ids,
+                adapter=lora_adapter,
+                max_tokens=max_tokens,
+                temperature=temperature,
+                top_p=top_p,
+                top_k=top_k,
+                min_p=min_p,
+                seed=seed,
+                logits_processors=processors,
+                prompt_kwargs=prompt_kwargs,
+                apc_semantic_hash=apc_semantic_hash,
+                prompt_cache_plan=prompt_cache_plan,
+                cancel_event=cancel_event,
+                stats=stats,
+                logprobs=bool(logprobs),
+                top_logprobs=int(top_logprobs or 0),
+                prompt_logprobs=prompt_logprobs,
+                thinking_budget=(
+                    thinking_budget
+                    if enable_thinking is not False
+                    and think_start is not None
+                    and not constrains_initial_output(json_schema)
+                    else None
+                ),
+                prompt_preopens_thinking=in_think,
+                thinking_start_token=open_text,
+                thinking_end_token=close_text,
+                xtc_probability=xtc_probability,
+                xtc_threshold=xtc_threshold,
+                xtc_special_tokens=list(self._get_eos_ids()),
+                typical_p=typical_p,
+                mirostat=mirostat,
+                mirostat_tau=mirostat_tau,
+                mirostat_eta=mirostat_eta,
+                guide=guide,
+                ngram=spec_decode,
+                first_delivery=first_delivery,
+            )
+        ) as tokens:
+            async for token in tokens:
+                count += 1
+                stats.consumed = count
+                lp = stats.last_logprob if logprobs else None
+                if token in stop_ids:
+                    tail, _ = drain_tail(in_think)
+                    # EOS inside an open <think> ends the reasoning: its tail is reasoning
+                    yield (
+                        tail,
+                        token,
+                        "reasoning" if in_think else "normal",
+                        "stop",
+                        thinking_tokens,
+                        lp,
+                    )
+                    return
+                if think_start is not None and token in (think_start, think_end):
+                    # The tags only switch state; they are never shown as text.
+                    in_think = token == think_start
+                    label_buf = "" if (channel and in_think) else None
+                    state = "reasoning" if in_think else "normal"
+                    if lp is not None and count < max_tokens:
+                        # a generated token owns one logprobs entry (OpenAI) though the tag shows no text: report it on its own event
+                        yield "", token, state, None, thinking_tokens, lp
+                    if count >= max_tokens:
+                        tail, hit = drain_tail(in_think)
+                        yield (
+                            tail,
+                            token,
+                            state,
+                            "stop" if hit else "length",
+                            thinking_tokens,
+                            lp,
+                        )
+                        return
+                    continue
+                if in_think and tool_marker is not None and token == tool_marker:
+                    # Qwen3.5-family models sometimes open a tool call inside the reasoning
+                    # block without closing it. The call marker ends reasoning implicitly
+                    # (vLLM Qwen3ReasoningParser, SGLang Qwen3 detector), else the call is
+                    # delivered as reasoning text and the client never sees it.
+                    in_think = False
+                if in_think:
+                    thinking_tokens += 1
                 state = "reasoning" if in_think else "normal"
-                if lp is not None and count < max_tokens:
-                    # a generated token owns one logprobs entry (OpenAI) though the tag shows no text: report it on its own event
-                    yield "", token, state, None, thinking_tokens, lp
+                detok.add_token(token)
+                # the same marker strip the fast path applies to output text (engine_text)
+                segment = _clean_special_tokens(detok.last_segment)
+                if stop_strings and not in_think:
+                    fed.append(len(segment))
+                    text = holdback.feed(segment)
+                    if holdback.contains_stop():
+                        stopped_text = holdback.take_stopped()
+                        stop_fired()
+                        yield (
+                            text + stopped_text,
+                            token,
+                            state,
+                            "stop",
+                            thinking_tokens,
+                            lp,
+                        )
+                        return
+                else:
+                    text = segment
+                if label_buf is not None and in_think:
+                    # Hold the channel label back until its line ends, then drop it.
+                    label_buf += text
+                    if "\n" not in label_buf and len(label_buf) < 32:
+                        text = ""
+                    else:
+                        head = label_buf.lstrip()
+                        if head.startswith("thought"):
+                            head = head[len("thought") :].lstrip("\n")
+                        text, label_buf = head, None
                 if count >= max_tokens:
                     tail, hit = drain_tail(in_think)
                     yield (
-                        tail,
+                        text + tail,
                         token,
                         state,
                         "stop" if hit else "length",
@@ -2428,58 +2472,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                         lp,
                     )
                     return
-                continue
-            if in_think and tool_marker is not None and token == tool_marker:
-                # Qwen3.5-family models sometimes open a tool call inside the reasoning
-                # block without closing it. The call marker ends reasoning implicitly
-                # (vLLM Qwen3ReasoningParser, SGLang Qwen3 detector), else the call is
-                # delivered as reasoning text and the client never sees it.
-                in_think = False
-            if in_think:
-                thinking_tokens += 1
-            state = "reasoning" if in_think else "normal"
-            detok.add_token(token)
-            # the same marker strip the fast path applies to output text (engine_text)
-            segment = _clean_special_tokens(detok.last_segment)
-            if stop_strings and not in_think:
-                fed.append(len(segment))
-                text = holdback.feed(segment)
-                if holdback.contains_stop():
-                    stopped_text = holdback.take_stopped()
-                    stop_fired()
-                    yield (
-                        text + stopped_text,
-                        token,
-                        state,
-                        "stop",
-                        thinking_tokens,
-                        lp,
-                    )
-                    return
-            else:
-                text = segment
-            if label_buf is not None and in_think:
-                # Hold the channel label back until its line ends, then drop it.
-                label_buf += text
-                if "\n" not in label_buf and len(label_buf) < 32:
-                    text = ""
-                else:
-                    head = label_buf.lstrip()
-                    if head.startswith("thought"):
-                        head = head[len("thought") :].lstrip("\n")
-                    text, label_buf = head, None
-            if count >= max_tokens:
-                tail, hit = drain_tail(in_think)
-                yield (
-                    text + tail,
-                    token,
-                    state,
-                    "stop" if hit else "length",
-                    thinking_tokens,
-                    lp,
-                )
-                return
-            yield text, token, state, None, thinking_tokens, lp
+                yield text, token, state, None, thinking_tokens, lp
         if stats.finish_reason == "cancel":
             yield "", None, "normal", "cancel", thinking_tokens, None
             return
@@ -2504,7 +2497,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         """The per-row adapter bank of a text model (None: this engine has no adapters)."""
         return getattr(self, "_lora_manager", None)
 
-    def _load_lora_adapter(self, adapter_id: str | None) -> None:
+    async def _load_lora_adapter(self, adapter_id: str | None) -> None:
         """Load a requested adapter on the MLX thread (it wraps the model's projections), once; a request for
         an unknown adapter is an error, never base-model output."""
         if not adapter_id:
@@ -2519,9 +2512,11 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         if executor is None:
             bank.load_adapter(adapter_id)
         else:
-            executor.submit(bank.load_adapter, adapter_id).result()
-
-
+            await asyncio.get_running_loop().run_in_executor(
+                self._executor,  # type: ignore[arg-type]  # ScopedExecutor
+                bank.load_adapter,
+                adapter_id,
+            )
 
     def _track_pipeline(self, kwargs, messages, image_paths, audio_paths) -> None:
         try:
@@ -2569,7 +2564,6 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 f"model {self.model_name!r} has no mlx_vlm processor; media input "
                 "cannot be prepared (see load-time logs)"
             )
-
 
     def _runner_input(
         self,
@@ -2797,11 +2791,21 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             xtc_threshold=float(kwargs.get("xtc_threshold") or 0.0),
             typical_p=float(kwargs.get("typical_p") or 1.0),
             mirostat=int(kwargs.get("mirostat") or 0),
-            mirostat_tau=float(5.0 if kwargs.get("mirostat_tau") is None else kwargs["mirostat_tau"]),
-            mirostat_eta=float(0.1 if kwargs.get("mirostat_eta") is None else kwargs["mirostat_eta"]),
+            mirostat_tau=float(
+                5.0 if kwargs.get("mirostat_tau") is None else kwargs["mirostat_tau"]
+            ),
+            mirostat_eta=float(
+                0.1 if kwargs.get("mirostat_eta") is None else kwargs["mirostat_eta"]
+            ),
             dry_multiplier=float(kwargs.get("dry_multiplier") or 0.0),
-            dry_base=float(1.75 if kwargs.get("dry_base") is None else kwargs["dry_base"]),
-            dry_allowed_length=int(2 if kwargs.get("dry_allowed_length") is None else kwargs["dry_allowed_length"]),
+            dry_base=float(
+                1.75 if kwargs.get("dry_base") is None else kwargs["dry_base"]
+            ),
+            dry_allowed_length=int(
+                2
+                if kwargs.get("dry_allowed_length") is None
+                else kwargs["dry_allowed_length"]
+            ),
             dry_sequence_breakers=kwargs.get("dry_sequence_breakers"),
             spec_decode=bool(kwargs.get("spec_decode"))
             or bool(settings.get("YUNSHU_NGRAM_DEFAULT"))
@@ -2815,28 +2819,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
 
         validate_forced_tools(self, tools, choice, parallel)
 
-
-
-
     # ── Prompt Formatting ──
-
-
-
-
-    def _runner_consumers(self):
-        """Threads that wait for batched-runner tokens (never MLX work)."""
-        pool = getattr(self, "_runner_consumer_pool", None)
-        if pool is None:
-            pool = self._runner_consumer_pool = concurrent.futures.ThreadPoolExecutor(
-                max_workers=64, thread_name_prefix="engine-consumer"
-            )
-        return pool
-
-
-
-
-
-
 
     @property
     def tokenizer(self) -> Any:
@@ -2862,8 +2845,6 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
 
             cached = self._embedding_only = is_embedding_checkpoint(self._model_path)
         return cached
-
-
 
     def _config_value(self, *keys: str) -> Any:
         """First of ``keys`` found in the checkpoint config, its ``text_config`` or the Thinker's ``text_config``."""
@@ -2894,10 +2875,4 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 return v
         return 0
 
-
-
-
-
     # ── Helpers ──
-
-

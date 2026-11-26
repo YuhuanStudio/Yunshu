@@ -6,6 +6,7 @@ from unittest.mock import MagicMock
 import mlx.core as mx
 import pytest
 
+from tests.support.async_events import agen, drain
 from yunshu_engine import batch_runner, constrained_spec
 from yunshu_engine.engine import Engine
 
@@ -13,7 +14,8 @@ from yunshu_engine.engine import Engine
 def _run(monkeypatch, *, schema, enable_thinking, budget):
     seen = {}
 
-    def iter_tokens(ids, **kw):
+    @agen
+    def aiter_tokens(ids, **kw):
         seen.update(kw)
         return iter(())
 
@@ -25,7 +27,7 @@ def _run(monkeypatch, *, schema, enable_thinking, budget):
     eng._tokenizer.detokenizer.last_segment = ""
     eng._tool_guide.return_value = None
     eng._reasoning_markers.return_value = (5, 6, "<think>", "</think>", False)
-    eng._batch_runner.iter_tokens = iter_tokens
+    eng._batch_runner.aiter_tokens = aiter_tokens
     monkeypatch.setattr(batch_runner, "ConstraintProcessor", MagicMock())
     monkeypatch.setattr(
         constrained_spec, "ConstraintGuide", MagicMock(return_value=MagicMock(words=2))
@@ -51,7 +53,7 @@ def _run(monkeypatch, *, schema, enable_thinking, budget):
         cancel_event=None,
         stats=MagicMock(),
     )
-    list(gen)
+    drain(gen)
     return seen
 
 

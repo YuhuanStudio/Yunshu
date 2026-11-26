@@ -45,8 +45,6 @@ def _engine(monkeypatch, *, on=True):
     eng._apc_prefill_stride = 0
     eng._tokenizer = _Tok()
     eng._executor = concurrent.futures.ThreadPoolExecutor(1)
-    pool = concurrent.futures.ThreadPoolExecutor(1)
-    eng._runner_consumers = lambda: pool
     eng._chatml_head_marker = lambda: (IM, 1)
     eng._tokenize_with_cache = lambda messages, **kw: _Arr(
         [9, 1, 3, 4, 9, 2, 3, 5, 9, 1, 3, 6, 9, 2, 3]
@@ -58,7 +56,7 @@ def _engine(monkeypatch, *, on=True):
     eng._resolve_prompt_cache_plan = lambda *a, **k: None
     calls = []
 
-    def runner(ids, **kw):
+    async def runner(ids, **kw):
         calls.append((list(ids.tolist() if hasattr(ids, "tolist") else ids), kw))
         return ("", 0, 1, True, False, 0)
 
@@ -148,7 +146,7 @@ def test_counters_record_started_and_completed_tokens(monkeypatch):
     eng, calls = _engine(monkeypatch)
     before = next_turn.snapshot()
 
-    def runner(ids, extras=None, **kw):
+    async def runner(ids, extras=None, **kw):
         extras["prompt_tokens"] = 8
         return ("", 0, 1, True, False, 0)
 
@@ -169,7 +167,7 @@ def test_cancelled_rehearsal_is_counted(monkeypatch):
     eng, calls = _engine(monkeypatch)
     before = next_turn.snapshot()
 
-    def runner(ids, extras=None, cancel_event=None, **kw):
+    async def runner(ids, extras=None, cancel_event=None, **kw):
         cancel_event.set()
         raise asyncio.CancelledError()
 
@@ -287,9 +285,12 @@ def test_follow_up_adopts_a_running_rehearsal_and_a_diverging_request_cancels(
     release = threading.Event()
     seen = {}
 
-    def runner(ids, extras=None, cancel_event=None, **kw):
+    async def runner(ids, extras=None, cancel_event=None, **kw):
         seen["ev"] = cancel_event
-        release.wait(2)
+        for _ in range(400):
+            if release.is_set():
+                break
+            await asyncio.sleep(0.005)
         return ("", 0, 1, True, False, 0)
 
     eng._generate_vlm_runner_text = runner

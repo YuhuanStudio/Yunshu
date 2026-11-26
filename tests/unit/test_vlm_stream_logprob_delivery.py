@@ -6,6 +6,7 @@ import queue
 
 import pytest
 
+from tests.support.async_events import agen
 from yunshu_engine.engine import Engine
 from yunshu_engine.request import RequestOutput
 from yunshu_gateway.routers.chat import _stream_vlm_response
@@ -115,6 +116,7 @@ def test_vlm_sse_reports_each_input_once_including_buffered_and_final_tokens(
 def test_runner_bridge_keeps_logprobs_when_detokenizer_has_no_text():
     engine = Engine.__new__(Engine)
 
+    @agen
     def events(ids, *, stats, **kwargs):
         for n, text in enumerate(["", "ok", ""]):
             stats.generated = n + 1
@@ -122,7 +124,7 @@ def test_runner_bridge_keeps_logprobs_when_detokenizer_has_no_text():
 
     engine._runner_events = events
     outputs = queue.Queue()
-    engine._stream_vlm_runner_text([1], "test", outputs, logprobs=True)
+    asyncio.run(engine._stream_vlm_runner_text([1], "test", outputs, logprobs=True))
     records = []
     while not outputs.empty():
         output = outputs.get_nowait()

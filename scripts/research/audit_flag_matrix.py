@@ -173,13 +173,13 @@ def launcher(port):
         module.search_tree = search
     events, guide = Engine._runner_events, Engine._tool_guide
 
-    def trace(self, ids, **kw):
+    async def trace(self, ids, **kw):
         tokens, complete = [], False
         first = last = None
         input_digest = prompt_digest(ids)
         start = count[0]
         try:
-            for event in events(self, ids, **kw):
+            async for event in events(self, ids, **kw):
                 if event[1] is not None:
                     tokens.append(int(event[1]))
                     last = time.perf_counter()

@@ -108,14 +108,20 @@ def test_raw_receipt_uses_ids_and_plain_switch(caplog):
     calls = []
 
     class Runner:
-        def iter_tokens(self, input_ids, **kwargs):
+        async def aiter_tokens(self, input_ids, **kwargs):
             calls.append(kwargs)
-            yield from [42, 7, 999]
+            for token in (42, 7, 999):
+                yield token
 
     trace.install_receipts(Runner, plain=True)
     # name the logger: an earlier test (the e2e app) can leave "yunshu_engine" at INFO, which drops these DEBUG lines
     with caplog.at_level(logging.DEBUG, logger="yunshu_engine"):
-        assert list(Runner().iter_tokens([1, 2])) == [42, 7, 999]
+        import asyncio
+
+        async def collect():
+            return [t async for t in Runner().aiter_tokens([1, 2])]
+
+        assert asyncio.run(collect()) == [42, 7, 999]
     assert calls == [{"allow_draft": False}]
     assert "Raw token receipt: count=3 sha256=" in caplog.text
     assert "token_ids" not in caplog.text

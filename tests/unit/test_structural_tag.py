@@ -6,6 +6,7 @@ import pytest
 from llguidance import LLMatcher, LLTokenizer, TokenizerWrapper
 
 from tests.support.shared_structural_tag import ByteTokenizer  # noqa: F401,F811
+from tests.support.async_events import agen, drain
 from yunshu_gateway.schemas.structured_outputs import (
     fold_structured_outputs,
     structural_tag_grammar,
@@ -332,17 +333,18 @@ def test_vlm_runner_preserves_thinking_budget_only_for_lazy_tags(lazy):
     eng._build_text_constraint = lambda _: SimpleNamespace(rollback=lambda: None)
     calls = []
 
+    @agen
     def iterate(*args, **kwargs):
         calls.append(kwargs)
         return iter([])
 
-    eng._batch_runner = SimpleNamespace(iter_tokens=iterate)
+    eng._batch_runner = SimpleNamespace(aiter_tokens=iterate)
     schema = (
         {"type": "cfg", "grammar": structural_tag_grammar(SPEC)}
         if lazy
         else {"type": "object"}
     )
-    list(
+    drain(
         eng._runner_events_impl(
             np.array([1]),
             max_tokens=16,

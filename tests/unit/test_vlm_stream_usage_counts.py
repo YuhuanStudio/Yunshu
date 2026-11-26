@@ -3,10 +3,12 @@ token is flagged for TTFT even when the runner is already past it."""
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 
 import mlx.core as mx
 
+from tests.support.async_events import agen
 from yunshu_engine.engine import Engine
 
 TEXT = {10: "ok ", 11: "ST", 12: "OP", 13: " after", 14: "fooST", 15: "OPx"}
@@ -45,7 +47,8 @@ def _stream(tokens, stop=("STOP",)):
         holder["stats"] = stats
         return Engine._runner_events_impl(eng, ids, stats=stats, **kw)
 
-    def iter_tokens(ids, **kw):
+    @agen
+    def aiter_tokens(ids, **kw):
         stats = holder["stats"]
         stats.first_token_s = 0.25
         for i, token in enumerate(tokens, 1):
@@ -61,11 +64,12 @@ def _stream(tokens, stop=("STOP",)):
         _tool_call_marker_id=lambda: None,
         _tool_guide=lambda spec, in_think: None,
         _build_text_constraint=lambda schema: None,
-        _batch_runner=SimpleNamespace(iter_tokens=iter_tokens),
+        _batch_runner=SimpleNamespace(aiter_tokens=aiter_tokens),
         _runner_events=runner_events,
     )
     q = Q()
-    Engine._stream_vlm_runner_text(
+    asyncio.run(
+        Engine._stream_vlm_runner_text(
         eng,
         mx.array([1, 2, 3]),
         "r",
@@ -86,7 +90,7 @@ def _stream(tokens, stop=("STOP",)):
         enable_thinking=None,
         thinking_budget=None,
         cancel_event=None,
-    )
+    ))
     return q.items
 
 

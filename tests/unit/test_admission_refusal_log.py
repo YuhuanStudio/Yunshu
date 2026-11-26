@@ -4,10 +4,12 @@ The refusal is driven through the real streaming runner (`_stream_vlm_runner_tex
 the batch runner's event generator replaced by one that raises the admission error.
 """
 
+import asyncio
 import logging
 
 import mlx.core as mx
 
+from tests.support.async_events import agen
 from yunshu_engine.engine import Engine
 from yunshu_engine.memory_admission import MemoryAdmissionError, PromptTooLongError
 
@@ -28,9 +30,11 @@ def _refuse_through_runner(caplog, exc: BaseException):
         raise exc
         yield  # makes this a generator
 
-    engine._runner_events = refused
+    engine._runner_events = agen(refused)
     queue = _Queue()
-    engine._stream_vlm_runner_text(mx.array([1, 2, 3]), "req_abc123", queue)
+    asyncio.run(
+        engine._stream_vlm_runner_text(mx.array([1, 2, 3]), "req_abc123", queue)
+    )
     return [r for r in caplog.records if r.name.startswith("yunshu_engine")], queue
 
 

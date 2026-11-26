@@ -45,16 +45,16 @@ def install(proxy):
 
 def install_receipts(runner, *, plain=False):
     """Hash raw generated IDs at the existing host publication boundary."""
-    original = runner.iter_tokens
+    original = runner.aiter_tokens
     logger = logging.getLogger("yunshu_engine.shortdecode_tokens")
 
-    def capture(self, input_ids, **kwargs):
+    async def capture(self, input_ids, **kwargs):
         digest = hashlib.sha256()
         count = 0
         if plain:
             kwargs["allow_draft"] = False
         try:
-            for token in original(self, input_ids, **kwargs):
+            async for token in original(self, input_ids, **kwargs):
                 digest.update(struct.pack("<I", int(token)))
                 count += 1
                 yield token
@@ -66,7 +66,7 @@ def install_receipts(runner, *, plain=False):
                 plain,
             )
 
-    runner.iter_tokens = capture
+    runner.aiter_tokens = capture
 
 
 def main():

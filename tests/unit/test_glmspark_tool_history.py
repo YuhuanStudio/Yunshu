@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from tests.support.async_events import agen, drain
 from yunshu_engine.engine import Engine
 from yunshu_engine.tool_arguments import coerce_tool_arguments, tool_schemas
 from yunshu_gateway.wire.parsers.anthropic import AnthropicMessage
@@ -448,8 +449,8 @@ def test_glm_think_call_only_rescued_on_observation_eos(
     events = [("check city ", 1, "reasoning", None, 1, None)]
     events += [(c, i + 2, "reasoning", None, i + 2, None) for i, c in enumerate(call)]
     events.append(("", terminal, "normal", finish, len(call) + 1, None))
-    engine._runner_events_impl = lambda *a, **kw: iter(events)
-    output = list(engine._runner_events([1], tool_recovery_tools=[tool]))
+    engine._runner_events_impl = agen(lambda *a, **kw: iter(events))
+    output = drain(engine._runner_events([1], tool_recovery_tools=[tool]))
     reasoning = "".join(e[0] for e in output if e[2] == "reasoning")
     visible = "".join(e[0] for e in output if e[2] != "reasoning")
     split = extract_thinking("<think>" + reasoning + "</think>" + visible, "glm53")
@@ -515,9 +516,9 @@ def test_thinkcall_unknown_incomplete_or_prose_stays_reasoning(tail):
         (tail, 1, "reasoning", None, 1, None),
         ("", 99, "normal", "stop", 1, None),
     ]
-    out = list(
+    out = drain(
         recover_tool_events(
-            events,
+            agen(lambda: iter(events))(),
             observation_id=99,
             formats=formats,
             tools=[{"name": "ping", "input_schema": {}}],

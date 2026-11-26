@@ -10,6 +10,7 @@ from unittest.mock import MagicMock
 
 import mlx.core as mx
 
+from tests.support.async_events import agen, drain
 from yunshu_engine.engine import Engine
 
 THINK, END, TOOL, EOS = 5, 6, 7, 1
@@ -30,7 +31,8 @@ class _Detok:
 
 
 def _events(tokens, *, tool_spec=None, tools_declared=False, prompt_opens_think=True):
-    def iter_tokens(ids, **kw):
+    @agen
+    def aiter_tokens(ids, **kw):
         return iter(tokens)
 
     eng = MagicMock()
@@ -42,9 +44,9 @@ def _events(tokens, *, tool_spec=None, tools_declared=False, prompt_opens_think=
     eng._tool_guide.return_value = None
     eng._reasoning_markers.return_value = (THINK, END, "<think>", "</think>", False)
     eng._tool_call_marker_id.return_value = TOOL
-    eng._batch_runner.iter_tokens = iter_tokens
+    eng._batch_runner.aiter_tokens = aiter_tokens
     ids = [2, THINK] if prompt_opens_think else [2, 3]
-    return list(
+    return drain(
         Engine._runner_events_impl(
             eng,
             mx.array(ids),

@@ -277,11 +277,11 @@ def test_warm_prompts_are_prefilled_through_the_runner(monkeypatch):
     )()
     eng._executor = None
     calls = []
-    eng._generate_vlm_runner_text = lambda ids, **kw: calls.append(
-        (ids, kw["max_tokens"])
-    )
+    async def generate(ids, **kw):
+        calls.append((ids, kw["max_tokens"]))
+
+    eng._generate_vlm_runner_text = generate
     eng._runner_kwargs = lambda **kw: {"max_tokens": kw["max_tokens"]}
-    eng._runner_consumers = lambda: None
     monkeypatch.setenv("YUNSHU_WARM_PROMPTS", "hello||hi there")
     asyncio.run(eng._warm_prompt_prefill())
     assert calls == [([5, 7], 1), ([8, 7], 1)]

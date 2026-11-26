@@ -35,11 +35,11 @@ logger = logging.getLogger("yunshu_engine.engine")
 
 
 class _RunnerCall(functools.partial):
-    """A runner request prepared on the MLX thread, to be consumed off it.
+    """A runner request prepared on the MLX thread, to be awaited on the event loop.
 
-    The batch runner's driver needs the (single) MLX executor, so the request
-    must wait for its tokens on another thread; ``_generate_sync`` /
-    ``_stream_sync`` return this instead of generating inline.
+    The batch runner's driver needs the (single) MLX executor, so the request is
+    prepared there and its tokens are consumed by ``BatchRunner.aiter_tokens``
+    (no thread waits for them); calling this returns the coroutine that does so.
     """
 
 
@@ -58,7 +58,7 @@ _UNSET: Any = object()  # "argument not given" (None is a real value for an orph
 class _ThreadSafeQueue:
     """Wraps asyncio.Queue for the MLX/consumer threads.
 
-    ``put_blocking`` bounds data by the async consumer. ``put_nowait`` carries the terminal
+    ``put_bounded`` bounds data by the async consumer. ``put_nowait`` carries the terminal
     items (end sentinel, error): it never drops one when the queue is full, it parks it
     behind the data and delivers it, in order, as soon as the consumer makes room.
     """
@@ -98,22 +98,23 @@ class _ThreadSafeQueue:
             if self._backlog:
                 self._backlog.popleft()
 
-    def put_blocking(self, item, cancel):
-        """Bound the runner's producer by the async consumer, including slow clients."""
+    async def put_bounded(self, item, cancel) -> bool:
+        """Bound the runner's producer by the async consumer, including slow clients (event-loop thread):
+        False when ``cancel`` is set while the queue stays full."""
+        if not self._q.full():  # room: no Task / waiter / timer per token (single loop thread, order kept)
+            self._q.put_nowait(item)
+            return True
+        put = asyncio.ensure_future(self._q.put(item))
         try:
-            future = asyncio.run_coroutine_threadsafe(self._q.put(item), self._loop)
-        except RuntimeError:
-            return False
-        while True:
-            try:
-                future.result(timeout=0.05)
-                return True
-            except TimeoutError:
+            while True:
+                done, _ = await asyncio.wait({put}, timeout=0.05)
+                if done:
+                    return put.exception() is None
                 if cancel is not None and cancel.is_set():
-                    future.cancel()
                     return False
-            except Exception:
-                return False
+        finally:
+            if not put.done():
+                put.cancel()
 
 
 def _log_stream_failure(exc: BaseException, req_id: str, prompt_tokens: int) -> None:
@@ -497,14 +498,11 @@ class GenerateMixin:
                 _safe_queue.put_nowait(None)
                 return
 
-            def _consume():
-                try:
-                    call()
-                finally:
-                    with contextlib.suppress(Exception):
-                        _safe_queue.put_nowait(None)
-
-            await loop.run_in_executor(self._runner_consumers(), _consume)
+            try:
+                await call()
+            finally:
+                with contextlib.suppress(Exception):
+                    _safe_queue.put_nowait(None)
 
         stream_task = asyncio.ensure_future(_stream_job())
 
@@ -650,7 +648,7 @@ class GenerateMixin:
                     ]
         self._cleanup_temp_files(_mine)
 
-    def _generate_vlm_runner_text(
+    async def _generate_vlm_runner_text(
         self, input_ids: mx.array, extras: dict | None = None, **params
     ):
         """Non-streaming runner path; returns the legacy 6-tuple."""
@@ -662,12 +660,15 @@ class GenerateMixin:
         thinking = 0
         lps: list[dict] = []
         reasoning: list[str] = []
-        for event in self._runner_events(input_ids, stats=stats, **params):
-            text, _token, state, finish, thinking, lp = event
-            if text:
-                (reasoning if state == "reasoning" else parts).append(text)
-            if lp is not None:
-                lps.append(lp)
+        async with contextlib.aclosing(
+            self._runner_events(input_ids, stats=stats, **params)
+        ) as events:
+            async for event in events:
+                text, _token, state, finish, thinking, lp = event
+                if text:
+                    (reasoning if state == "reasoning" else parts).append(text)
+                if lp is not None:
+                    lps.append(lp)
         if reasoning:
             # The router splits reasoning from content on the think tags,
             # which the event stream itself never shows.
@@ -690,7 +691,7 @@ class GenerateMixin:
             stats.cached_tokens,
         )
 
-    def _stream_vlm_runner_text(
+    async def _stream_vlm_runner_text(
         self, input_ids: mx.array, req_id: str, queue: Any, **params
     ) -> None:
         """Streaming runner path with bounded delivery to the async consumer."""
@@ -698,55 +699,58 @@ class GenerateMixin:
 
         stats = RunStats()
         cancel_event = params.get("cancel_event")
-        put = getattr(queue, "put_blocking", None)
+        put = getattr(queue, "put_bounded", None)
 
-        def deliver(output: RequestOutput) -> bool:
+        async def deliver(output: RequestOutput) -> bool:
             if put is not None:
-                return put(output, cancel_event)
+                return await put(output, cancel_event)
             queue.put_nowait(output)
             return True
 
         prompt_tokens = len(input_ids)
         first_sent = False
         try:
-            for text, token, state, finish, thinking, lp in self._runner_events(
-                input_ids, stats=stats, **params
-            ):
-                reason = {"budget": "stop"}.get(finish, finish)
-                if not (text or reason or lp is not None):
-                    continue
-                # the first token's own event can carry no text (a think tag, a partial
-                # character) and the runner can already be past token 1: flag the first
-                # event that has a token, once
-                first = token is not None and not first_sent
-                first_sent = first_sent or token is not None
-                ok = deliver(
-                    RequestOutput(
-                        request_id=req_id,
-                        new_text=text,
-                        new_token_ids=[token] if token is not None else [],
-                        finish_reason=reason,
-                        finished=reason is not None,
-                        completion_tokens=_completion_count(stats),
-                        prompt_tokens=prompt_tokens,
-                        cached_tokens=stats.cached_tokens,
-                        current_state=state,
-                        reasoning_tokens=thinking,
-                        ttft_ms=round(stats.first_token_s * 1000, 1) if first else 0.0,
-                        prompt_logprobs=stats.prompt_logprobs
-                        if not first_sent or first
-                        else None,
-                        logprobs=[lp] if lp is not None else None,
-                        stopped_by_stop_sequence=bool(
-                            reason == "stop" and stats.stop_string_hit
-                        ),
-                        matched_stop=stats.stop_string
-                        if reason == "stop" and stats.stop_string_hit
-                        else None,
+            async with contextlib.aclosing(
+                self._runner_events(input_ids, stats=stats, **params)
+            ) as events:
+                async for text, token, state, finish, thinking, lp in events:
+                    reason = {"budget": "stop"}.get(finish, finish)
+                    if not (text or reason or lp is not None):
+                        continue
+                    # the first token's own event can carry no text (a think tag, a partial
+                    # character) and the runner can already be past token 1: flag the first
+                    # event that has a token, once
+                    first = token is not None and not first_sent
+                    first_sent = first_sent or token is not None
+                    ok = await deliver(
+                        RequestOutput(
+                            request_id=req_id,
+                            new_text=text,
+                            new_token_ids=[token] if token is not None else [],
+                            finish_reason=reason,
+                            finished=reason is not None,
+                            completion_tokens=_completion_count(stats),
+                            prompt_tokens=prompt_tokens,
+                            cached_tokens=stats.cached_tokens,
+                            current_state=state,
+                            reasoning_tokens=thinking,
+                            ttft_ms=round(stats.first_token_s * 1000, 1)
+                            if first
+                            else 0.0,
+                            prompt_logprobs=stats.prompt_logprobs
+                            if not first_sent or first
+                            else None,
+                            logprobs=[lp] if lp is not None else None,
+                            stopped_by_stop_sequence=bool(
+                                reason == "stop" and stats.stop_string_hit
+                            ),
+                            matched_stop=stats.stop_string
+                            if reason == "stop" and stats.stop_string_hit
+                            else None,
+                        )
                     )
-                )
-                if not ok or reason is not None:
-                    return
+                    if not ok or reason is not None:
+                        return
         except Exception as exc:
             exc = metal_oom_refusal(exc) or exc
             _log_stream_failure(exc, req_id, prompt_tokens)

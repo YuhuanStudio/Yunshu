@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import mlx.core as mx
 
+from tests.support.async_events import agen, drain
 from yunshu_engine.batch_runner import RunStats
 from yunshu_engine.engine import Engine
 
@@ -38,14 +39,15 @@ def _events(prompt_tail, generated):
     eng._tokenizer = _Tok()
     eng._get_eos_ids = lambda: [EOS]
 
-    def iter_tokens(input_ids, stats, **_):
+    @agen
+    def aiter_tokens(input_ids, stats, **_):
         stats.prompt_tokens = int(input_ids.shape[0])
         for t in generated:
             stats.generated += 1
             yield t
 
-    eng._batch_runner = SimpleNamespace(iter_tokens=iter_tokens)
-    return list(
+    eng._batch_runner = SimpleNamespace(aiter_tokens=aiter_tokens)
+    return drain(
         eng._runner_events(
             mx.array([5, 6] + prompt_tail),
             max_tokens=32,

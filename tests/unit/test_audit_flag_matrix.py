@@ -213,3 +213,31 @@ def test_audit_drafter_follows_the_target_not_the_27b(tmp_path, monkeypatch):
     assert audit.drafter_for(small) == "mtp"
     assert audit.tree_drafters(small) == ["mtp"]
     assert audit.tree_drafters(big) == ["mtp", str(drafter)]
+
+
+def test_launcher_trace_wraps_the_async_runner_events(monkeypatch, capsys):
+    import asyncio
+    import sys
+    import types
+
+    from yunshu_engine.arch.qwen35 import dflash_tree
+    from yunshu_engine.engine import Engine
+
+    async def events(self, ids, **kw):
+        yield "a", 7, "normal", None, 0, None
+        yield "", None, "normal", "stop", 0, None
+
+    monkeypatch.setitem(
+        sys.modules, "uvicorn", types.SimpleNamespace(run=lambda *a, **k: None)
+    )
+    monkeypatch.setattr(Engine, "_runner_events", events)
+    monkeypatch.setattr(Engine, "_tool_guide", lambda self, *a, **k: None)
+    monkeypatch.setattr(dflash_tree, "search_tree", dflash_tree.search_tree)
+    audit.launcher(1)
+
+    async def run():
+        return [e async for e in Engine._runner_events(None, [1, 2])]
+
+    assert len(asyncio.run(run())) == 2
+    out = capsys.readouterr().out
+    assert "AUDIT_TRACE" in out and '"complete": true' in out

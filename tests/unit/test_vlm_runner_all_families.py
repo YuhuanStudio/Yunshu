@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import mlx.core as mx
 
+from tests.support.async_events import agen, drain
 from yunshu_engine.batch_runner import BatchRunner, RunStats
 from yunshu_engine.engine import Engine
 
@@ -117,14 +118,15 @@ def test_gemma_channel_reasoning_split_and_label_dropped():
     eng._get_eos_ids = lambda: [EOS]
     passed = {}
 
-    def iter_tokens(input_ids, stats, **kw):
+    @agen
+    def aiter_tokens(input_ids, stats, **kw):
         passed.update(kw)
         for t in (OPEN, 10, 11, 12, 13, CLOSE, 14, EOS):
             stats.generated += 1
             yield t
 
-    eng._batch_runner = SimpleNamespace(iter_tokens=iter_tokens)
-    events = list(
+    eng._batch_runner = SimpleNamespace(aiter_tokens=aiter_tokens)
+    events = drain(
         eng._runner_events(
             [5, 6],
             max_tokens=32,
