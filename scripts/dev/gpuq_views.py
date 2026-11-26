@@ -10,7 +10,7 @@ from pathlib import Path
 
 from gpuq_contention import contention_config, requires_quiet
 from gpuq_jobs import FINAL, SHORT_MIN, _archived, _jobs, _lane_short, _run_s
-from gpuq_policy import SHORT_SHARE, interleave_budget
+from gpuq_policy import SHORT_SHARE, _eff_priority, _waiting_top, interleave_budget
 from gpuq_process import _alive, _draining
 from gpuq_serving import load_serving_config
 from gpuq_state import POLL_S, _daemon_running, _read, clock, job_path, paths
@@ -238,6 +238,14 @@ def drain_line(jobs: list[dict], now: float) -> str:
     return head + "; the restart waits for " + ", ".join(parts)
 
 
+def prio_note(j: dict, now: float, wt: int) -> str:
+    """'(eff pN)' on a pending job that aging has lifted above its declared priority."""
+    if j.get("state") != "pending":
+        return ""
+    e = _eff_priority(j, now, wt)
+    return f"(eff p{e})" if e != j.get("priority", 0) else ""
+
+
 def status() -> None:
     now = clock.now()
     rows = _jobs()
@@ -309,6 +317,7 @@ def status() -> None:
         )
     for w in timeout_warnings(rows + _archived()):
         print(w)
+    wt = _waiting_top(pending)
     for j in active + recent[-15:]:
         t0 = j.get("started", j["submitted"])
         age = (j.get("ended") or now) - t0
@@ -345,5 +354,5 @@ def status() -> None:
         if _lane_short(j):
             extra += "  short" + (" interleaved" if j.get("interleaved") else "")
         print(
-            f"{display_state(j):>9}  device={j.get('device', 'm5')}  {age:6.0f}s  p{j.get('priority', 0)}  {j['id']}{extra}"
+            f"{display_state(j):>9}  device={j.get('device', 'm5')}  {age:6.0f}s  p{j.get('priority', 0)}{prio_note(j, now, wt)}  {j['id']}{extra}"
         )

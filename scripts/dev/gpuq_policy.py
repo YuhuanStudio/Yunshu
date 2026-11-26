@@ -451,11 +451,20 @@ def _defer_for_quiet(winner: dict, pending: list[dict], blockers: dict, now: flo
     return cands[0]
 
 
-# Aging step. A waiting job at priority >= 0 gains +1 per AGE_S waited, up to the highest priority
-# currently waiting (_waiting_top), so a p1 behind a p3 stream reaches p3 after 2 * AGE_S = 60 min and
-# then wins on submit time. A stream of p3 jobs (round-robin, short-first, line holding) cannot park
-# p1/p2 work for hours (2026-11-17: p1/p2 merge gates and A/A runs waited 2.5-3.7 h). Env: GPUQ_AGE_S.
+# Aging (bounded). A waiting job at priority >= 0 gains +1 per AGE_S waited, up to the highest priority currently
+# waiting (_waiting_top) and by at most AGE_MAX_LIFT steps. So a p1 behind a p3 stream reaches p3 after 2 * AGE_S =
+# 60 min and then wins on submit time (2026-11-17: p1/p2 merge gates and A/A runs waited 2.5-3.7 h behind p3 streams).
+# The lift is bounded because unbounded aging erased priority in a saturated queue (2026-11-27: every job reached the
+# top, FIFO then ran 55 early p1 agentbench jobs for hours while ~10 later p4 merge gates waited 4-8 h): a job more
+# than AGE_MAX_LIFT levels below another is never beaten by aging alone, whatever it has waited. The bound keeps the
+# 11-17 intent (two levels cover p1/p2 gates behind p3/p4 streams of other lines) and lets later high-priority work
+# through. Old low-priority work is not starved forever: after AGE_STARVE_S a job that aging cannot lift to the top
+# gets ONE admission per lane per AGE_STARVE_WINDOW_S (see starved_job, the same path as p<0 backlog).
+# Env: GPUQ_AGE_S, GPUQ_AGE_MAX_LIFT, GPUQ_AGE_STARVE_S, GPUQ_AGE_STARVE_WINDOW_S.
 AGE_S = float(os.environ.get("GPUQ_AGE_S", 30 * 60))
+AGE_MAX_LIFT = int(os.environ.get("GPUQ_AGE_MAX_LIFT", 2))
+AGE_STARVE_S = float(os.environ.get("GPUQ_AGE_STARVE_S", 2 * 3600))
+AGE_STARVE_WINDOW_S = float(os.environ.get("GPUQ_AGE_STARVE_WINDOW_S", 3600))
 
 
 def _waiting_top(pending: list[dict]) -> int:
@@ -581,38 +590,49 @@ def reap_superseded(jobs: list[dict], now: float) -> None:
 
 
 def starved_job(jobs: list[dict], pending: list[dict], now: float) -> dict | None:
-    """The one pending backlog job that earns a starvation admission now, or None."""
-    cands = [
-        j
-        for j in pending
-        if j.get("priority", 0) < 0
-        and j.get("state") == "pending"
-        and not j.get("cancel")
-        and now - j.get("submitted", now) >= STARVE_S
-    ]
-    if not cands:
-        return None
-    job = min(cands, key=lambda j: j["submitted"])
-    lane = _lane(job)
-    for j in jobs:
-        if j.get("starved_admit") and _lane(j) == lane:
-            last = max(float(j.get("started") or 0), float(j.get("ended") or 0))
-            if j.get("state") == "running" or now - last < STARVE_WINDOW_S:
-                return None
-    return job
+    """The one pending job that earns a starvation admission now, or None. A backlog job (p < 0) after STARVE_S
+    (one per lane per STARVE_WINDOW_S); a p >= 0 job after AGE_STARVE_S that bounded aging leaves below the
+    waiting top (one per lane per AGE_STARVE_WINDOW_S, its own counter). Backlog goes first."""
+    wt = _waiting_top(pending)
+    for aged in (False, True):
+        cands = [
+            j
+            for j in pending
+            if j.get("state") == "pending"
+            and not j.get("cancel")
+            and (
+                (j.get("priority", 0) >= 0 and _eff_priority(j, now, wt) < wt
+                 and now - j.get("submitted", now) >= AGE_STARVE_S)
+                if aged
+                else (j.get("priority", 0) < 0 and now - j.get("submitted", now) >= STARVE_S)
+            )
+        ]
+        if not cands:
+            continue
+        job = min(cands, key=lambda j: j["submitted"])
+        lane = _lane(job)
+        mark, window = ("aged_admit", AGE_STARVE_WINDOW_S) if aged else ("starved_admit", STARVE_WINDOW_S)
+        for j in jobs:
+            if j.get(mark) and _lane(j) == lane:
+                last = max(float(j.get("started") or 0), float(j.get("ended") or 0))
+                if j.get("state") == "running" or now - last < window:
+                    break
+        else:
+            return job
+    return None
 
 
 def _eff_priority(
     job: dict, now: float | None = None, ceiling: int | None = None
 ) -> int:
-    """Effective priority. A pending job at priority >= 0 ages one step per AGE_S waited, up to
-    `ceiling` (the queue passes _waiting_top) and never above its lead cap (priority_caps.json).
+    """Effective priority. A pending job at priority >= 0 ages one step per AGE_S waited, at most AGE_MAX_LIFT
+    steps, up to `ceiling` (the queue passes _waiting_top) and never above its lead cap (priority_caps.json).
     Backlog (priority < 0) keeps its one-step lift to 0 after AGE_S, so p-1 work is not starved
     forever by a stream of p0 jobs while deep backlog (p-3) stays behind interactive work."""
     p = job.get("priority", 0)
     if p >= 0 and job.get("state") == "pending":
         t = now or clock.now()
-        steps = int(max(0.0, t - job.get("submitted", t)) // AGE_S)
+        steps = min(int(max(0.0, t - job.get("submitted", t)) // AGE_S), AGE_MAX_LIFT)
         limit = job.get("priority_cap", math.inf)
         if ceiling is not None:
             limit = min(limit, max(p, ceiling))
@@ -694,6 +714,8 @@ def _pick(jobs: list[dict], eligible=None, interleave=False) -> dict | None:
 
     def eff(j):
         if j is starved:
+            if j.get("priority", 0) >= 0:
+                return wt  # aged starvation admission: runs now, one per lane per window
             return max(_eff_priority(j, now, wt), STARVE_PRIORITY)
         return _eff_priority(j, now, wt)
 
@@ -726,7 +748,7 @@ def _pick(jobs: list[dict], eligible=None, interleave=False) -> dict | None:
         ),
     )
     if winner is starved:
-        winner["starved_admit"] = True
+        winner["aged_admit" if winner.get("priority", 0) >= 0 else "starved_admit"] = True
     if interleave:
         every = [j for j in jobs if j["state"] == "pending" and not j.get("cancel")]
         if eligible is not None:

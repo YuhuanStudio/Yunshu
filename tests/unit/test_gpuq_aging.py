@@ -85,11 +85,51 @@ def test_lead_cap_is_a_hard_ceiling_for_aging():
     fresh_p2 = job("p2", 1, 2, "b")
     assert gpuq._eff_priority(capped, None, 2) == 1
     assert gpuq._eff_priority(capped, None, 3) == 1
-    assert gpuq._pick([capped, fresh_p2])["id"] == "p2"
+    # aging never lifts it; only the starvation share (after AGE_STARVE_S) admits it ahead of p2
+    young = job("capped-y", 3 * age, 1, "a", priority_cap=1)
+    assert gpuq._pick([young, fresh_p2])["id"] == "p2"
     capped0 = job("capped0", 50 * age, 0, "a", priority_cap=0)
     assert gpuq._eff_priority(capped0, None, 5) == 0
 
 
-def test_uncapped_p1_is_not_bounded_without_a_ceiling():
+def test_aging_lift_is_bounded_even_without_a_ceiling():
     age = gpuq.gpuq_policy.AGE_S
-    assert gpuq._eff_priority(job("p1", 3 * age, 1, "a")) == 4
+    assert gpuq._eff_priority(job("p1", 50 * age, 1, "a")) == 1 + gpuq.gpuq_policy.AGE_MAX_LIFT
+
+
+def test_1127_saturated_p1_queue_does_not_park_later_p4_gates():
+    """2026-11-27: 55 early p1 agentbench jobs (aged for hours) beat ~10 later p4 gates because every job aged to the top."""
+    pol = gpuq.gpuq_policy
+    # waited past the starvation share is covered below; here they are old but inside AGE_STARVE_S
+    old = [job(f"ab{i}", pol.AGE_STARVE_S - 600 - i, 1, "bench") for i in range(55)]
+    p4 = [job(f"g{i}", 600 + i, 4, "gate") for i in range(10)]
+    assert gpuq._pick([*old, *p4])["id"].startswith("g")
+    assert gpuq._eff_priority(old[0], None, 4) == 1 + pol.AGE_MAX_LIFT < 4
+
+
+def test_1127_old_p1_still_runs_within_the_bound():
+    """The bounded share: after AGE_STARVE_S one old p1 is admitted per lane per window, then the p4 stream resumes."""
+    pol = gpuq.gpuq_policy
+    now = time.time()
+    old = job("old", pol.AGE_STARVE_S + 60, 1, "bench")
+    stream = [job(f"g{i}", 10 + i, 4, "gate") for i in range(5)]
+    assert gpuq._pick([old, *stream])["id"] == "old"
+    assert old.get("aged_admit")
+    old2 = job("old2", pol.AGE_STARVE_S + 30, 1, "bench")
+    done = dict(old, state="done", started=now - 100, ended=now - 10)
+    assert gpuq._pick([done, old2, *stream])["id"].startswith("g")  # window not over
+    done["ended"] = now - pol.AGE_STARVE_WINDOW_S - 5
+    done["started"] = done["ended"] - 100
+    assert gpuq._pick([done, old2, *stream])["id"] == "old2"
+    young = job("young", pol.AGE_STARVE_S - 600, 1, "bench")
+    assert gpuq._pick([young, *stream])["id"].startswith("g")
+
+
+def test_status_shows_effective_priority():
+    import gpuq_views
+
+    j = job("aged", 3 * gpuq.gpuq_policy.AGE_S, 1, "a")
+    top = job("top", 1, 3, "b")
+    wt = gpuq.gpuq_policy._waiting_top([j, top])
+    assert gpuq_views.prio_note(j, time.time(), wt) == "(eff p3)"
+    assert gpuq_views.prio_note(top, time.time(), wt) == ""
