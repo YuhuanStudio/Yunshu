@@ -122,7 +122,7 @@ from gpuq_state import (  # noqa: E402
     job_path,
     paths,
 )
-from gpuq_views import result_summary, stats, status, wait  # noqa: E402
+from gpuq_views import remote_running, restart_blockers, result_summary, stats, status, wait  # noqa: E402
 
 paths.configure()  # the queue directory is read from $GPUQ_DIR on every import (a test reloads this module per directory)
 
@@ -981,21 +981,27 @@ def _m3_owner_idle(now: float | None = None, probe=None) -> bool:
     return ok
 
 
-def restart(max_wait_s: float = 4 * 3600) -> int:
+def restart(max_wait_s: float = 4 * 3600, abandon_remote: bool = False) -> int:
     """Restart the daemon without touching a timing measurement: stop dispatching,
-    wait until no unpaused job is running, then replace the daemon. Restarting under
-    a quiet job adds CPU noise to it; a paused backlog job is simply adopted."""
+    wait until no unpaused local job is running, then replace the daemon. Restarting under
+    a quiet job adds CPU noise to it; a paused backlog job is simply adopted.
+    A laptop (m3) job is not waited for: its worker, ssh session and result rsync live in the
+    daemon, and the new daemon's adoption stops it and marks it lost. So a running m3 job
+    makes the restart refuse (rc 2) unless abandon_remote says to lose it."""
+    remote = remote_running(_jobs()) if _daemon_running() else []
+    if remote and not abandon_remote:
+        print(
+            "gpuq: restart refused: laptop job(s) "
+            + ", ".join(f"{j['id']} ({j.get('label') or '-'})" for j in remote)
+            + " run inside the daemon and cannot survive a restart (adoption would stop them and mark them lost). "
+            "Wait for them, or pass --abandon-remote to lose them."
+        )
+        return 2
     (paths.root / "drain").write_text(f"{os.getpid()} {clock.now()}")
     try:
         end = time.monotonic() + max_wait_s
         while True:
-            busy = [
-                j["id"]
-                for j in _jobs()
-                if j["state"] == "running"
-                and not j.get("paused")
-                and _alive(j.get("pid"))
-            ]
+            busy = [j["id"] for j in restart_blockers(_jobs(), _alive)]
             if not busy:
                 break
             if time.monotonic() > end:
@@ -1296,7 +1302,7 @@ def main() -> int:
     )
     wp.add_argument("ids", nargs="+")
     sub.add_parser("status")
-    sub.add_parser("restart")
+    sub.add_parser("restart").add_argument("--abandon-remote", action="store_true")
     sub.add_parser("archive", help="move finished jobs older than --days into jobs/archive/").add_argument(
         "--days", type=float, default=None, help="default GPUQ_ARCHIVE_DAYS (7)"
     )
@@ -1386,7 +1392,7 @@ def main() -> int:
     elif a.op == "archive":
         print(f"archived {archive_old(days=a.days)} finished jobs into {paths.archive}")
     elif a.op == "restart":
-        sys.exit(restart())
+        sys.exit(restart(abandon_remote=a.abandon_remote))
     elif a.op == "cancel":
         path = job_path(a.id)
         _patch_job(path, cancel=True)

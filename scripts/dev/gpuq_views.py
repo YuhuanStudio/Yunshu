@@ -11,7 +11,7 @@ from pathlib import Path
 from gpuq_contention import contention_config, requires_quiet
 from gpuq_jobs import FINAL, SHORT_MIN, _archived, _jobs, _lane_short, _run_s
 from gpuq_policy import SHORT_SHARE, interleave_budget
-from gpuq_process import _draining
+from gpuq_process import _alive, _draining
 from gpuq_serving import load_serving_config
 from gpuq_state import POLL_S, _daemon_running, _read, clock, job_path, paths
 
@@ -203,6 +203,41 @@ def timeout_warnings(jobs: list[dict], limit: int = 5) -> list[str]:
     return out[:limit]
 
 
+def restart_blockers(jobs: list[dict], alive) -> list[dict]:
+    """Running jobs a daemon restart must wait for: local (non-m3) unpaused jobs with a live pid.
+    Remote m3 jobs are never waited for (see remote_running): a drain could not end them sooner."""
+    return [
+        j
+        for j in jobs
+        if j["state"] == "running"
+        and j.get("device", "m5") != "m3"
+        and not j.get("paused")
+        and alive(j.get("pid"))
+    ]
+
+
+def remote_running(jobs: list[dict]) -> list[dict]:
+    """Jobs on the laptop lane whose worker thread lives in the daemon: a restart would stop and mark them lost."""
+    return [j for j in jobs if j["state"] == "running" and j.get("device") == "m3"]
+
+
+def drain_line(jobs: list[dict], now: float) -> str:
+    try:
+        since = float((paths.root / "drain").read_text().split()[1])
+    except (OSError, ValueError, IndexError):
+        since = now
+    waited = max(0.0, now - since)
+    blockers = restart_blockers(jobs, _alive)
+    head = f"draining for {waited / 60:.1f} min: nothing new starts"
+    if not blockers:
+        return head + "; no local job is running, the restart is about to proceed"
+    parts = [
+        f"{j['id']} ({j.get('label') or '-'}, running {max(0.0, now - (j.get('started') or now)) / 60:.1f} min)"
+        for j in blockers
+    ]
+    return head + "; the restart waits for " + ", ".join(parts)
+
+
 def status() -> None:
     now = clock.now()
     rows = _jobs()
@@ -215,7 +250,7 @@ def status() -> None:
     if not daemon_up:
         print("daemon is down: run `gpuq restart` (or submit a job) to start it")
     if _draining():
-        print("draining: a restart waits for the running job; nothing new starts")
+        print(drain_line(rows, now))
     idle = (
         _read(paths.root / "m3-idle.json")
         if (paths.root / "m3-idle.json").exists()
