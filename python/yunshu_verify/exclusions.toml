@@ -4641,12 +4641,28 @@ expires = 2027-01-31
 tests = ["tests/unit/test_expert_stream.py::test_auto_share_fits_the_admission_gates_limit_at_a_108_gib_working_set"]
 
 [[exclude]]
-id = "setting:YUNSHU_ESTREAM_PRUNE=*"
+id = "setting:YUNSHU_ESTREAM_PRUNE_COVERAGE=*"
 kind = "unit-tested"
 reason = "lossy option, default 0 (off): the named tests assert that off changes nothing, that a pruned layer never routes to a dropped expert, renormalizes over the kept ones and holds only the kept experts; the quality cost is measured by KL divergence on the real checkpoint in the BIGMOE probes"
 owner = "line-bigmoe-5"
 expires = 2027-01-31
 tests = ["tests/unit/test_expert_prune.py::test_pruned_router_never_picks_a_dropped_expert_and_renormalizes"]
+
+[[exclude]]
+id = "setting:YUNSHU_ESTREAM_PRUNE_MODE=*"
+kind = "unit-tested"
+reason = "lossy option, only read with YUNSHU_ESTREAM_PRUNE_COVERAGE > 0 (default mask = the existing behaviour): the named test runs the real DeepSeek-V4 / GLM router classes through both modes (zero-drop equality, alias maps a dropped pick to its nearest kept expert); the quality cost is measured by KL divergence on the real checkpoint in the BIGMOE probes"
+owner = "line-bigmoe-6"
+expires = 2027-01-31
+tests = ["tests/unit/test_expert_prune_real_routers.py::test_zero_drop_is_bit_equal_for_both_modes"]
+
+[[exclude]]
+id = "setting:YUNSHU_ESTREAM_PRUNE_CRITERION=*"
+kind = "unit-tested"
+reason = "lossy option, only read with YUNSHU_ESTREAM_PRUNE_COVERAGE > 0 (default frequency = the existing behaviour): the named tests assert the criterion changes which experts a layer keeps and never how many, that reap / contribution fail closed without calibrated saliency, and that the saliency survives the profile files; the quality cost is measured by KL divergence on the real checkpoint in the BIGMOE probes"
+owner = "line-bigmoe-6"
+expires = 2027-01-31
+tests = ["tests/unit/test_expert_prune.py::test_reap_criterion_fails_closed_without_saliency_and_keeps_the_salient_expert"]
 
 [[exclude]]
 id = "feature:expert_stream@*"

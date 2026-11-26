@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from yunshu_engine import expert_policy as ep
 
@@ -53,3 +54,15 @@ def test_the_output_is_an_engine_profile(tmp_path):
     (model.parent / (model.name + ep.PROFILE_SUFFIX)).write_bytes((tmp_path / "p.npz").read_bytes())
     prof = ep.load_profile(model)
     assert prof is not None and prof[0].shape == (E,) and prof[0][2] == 10
+
+
+def test_prefill_and_decode_blend_with_equal_weight(tmp_path):
+    _trace(tmp_path / "t.npz")
+    counts, _ = mk.build(str(tmp_path / "t.npz"), {"agent-8k-0"}, "pd")
+    c = counts[0]
+    # decode: 10 picks each on experts 2 and 3; prefill: 2 sessions x 9 rows x 2 picks = 36 picks on expert 7, scaled to the decode total (20)
+    assert c[2] == 10 and c[3] == 10 and abs(c[7] - 20.0) < 1e-9
+    only_p, _ = mk.build(str(tmp_path / "t.npz"), {"agent-8k-0"}, "p")
+    assert only_p[0][7] == 36 and only_p[0][2] == 0
+    with pytest.raises(ValueError):
+        mk.build(str(tmp_path / "t.npz"), set(), "x")

@@ -541,13 +541,17 @@ class LoadMixin:
                 model,
                 model_path,
                 min(resident, 1.0),
-                prune=float(settings.get("YUNSHU_ESTREAM_PRUNE")),
+                prune=float(settings.get("YUNSHU_ESTREAM_PRUNE_COVERAGE")),
+                prune_mode=str(settings.get("YUNSHU_ESTREAM_PRUNE_MODE")),
+                prune_criterion=str(settings.get("YUNSHU_ESTREAM_PRUNE_CRITERION")),
             )
             engagement.count("expert_stream")
-            if float(settings.get("YUNSHU_ESTREAM_PRUNE")) > 0.0:
+            if float(settings.get("YUNSHU_ESTREAM_PRUNE_COVERAGE")) > 0.0:
                 logger.warning(
-                    "expert pruning (lossy, YUNSHU_ESTREAM_PRUNE=%.2f): %d of %d experts kept in %d of %d layers",
-                    float(settings.get("YUNSHU_ESTREAM_PRUNE")),
+                    "expert pruning (lossy, YUNSHU_ESTREAM_PRUNE_COVERAGE=%.4f, mode %s, criterion %s): %d of %d experts kept in %d of %d layers",
+                    float(settings.get("YUNSHU_ESTREAM_PRUNE_COVERAGE")),
+                    settings.get("YUNSHU_ESTREAM_PRUNE_MODE"),
+                    settings.get("YUNSHU_ESTREAM_PRUNE_CRITERION"),
                     sum(a.eligible for a in self._estream_arenas if a.keep is not None),
                     sum(a.num_experts for a in self._estream_arenas if a.keep is not None),
                     sum(1 for a in self._estream_arenas if a.keep is not None),
@@ -658,14 +662,14 @@ class LoadMixin:
         """The resident share of routed experts for this load: the setting when it is 0 (never) or a share;
         automatic (-1): the share ``memory_admission.plan_resident`` computes from the gate's own limit and estimate
         (0 unless the weights plus a prompt of YUNSHU_ESTREAM_CONTEXT_TOKENS exceed it). Cold-expert pruning
-        (YUNSHU_ESTREAM_PRUNE, lossy) needs the slot arenas: when it is on and the automatic share is 0, the kept
+        (YUNSHU_ESTREAM_PRUNE_COVERAGE, lossy) needs the slot arenas: when it is on and the automatic share is 0, the kept
         experts load as full arenas (1.0 of the kept set); an explicit 0 (never stream) wins and prunes nothing."""
         value = float(settings.get("YUNSHU_ESTREAM_RESIDENT"))
-        prune = float(settings.get("YUNSHU_ESTREAM_PRUNE")) > 0.0
+        prune = float(settings.get("YUNSHU_ESTREAM_PRUNE_COVERAGE")) > 0.0
         if value >= 0:
             if prune and value == 0.0:
                 logger.warning(
-                    "YUNSHU_ESTREAM_PRUNE ignored: YUNSHU_ESTREAM_RESIDENT=0 (never stream) keeps every expert"
+                    "YUNSHU_ESTREAM_PRUNE_COVERAGE ignored: YUNSHU_ESTREAM_RESIDENT=0 (never stream) keeps every expert"
                 )
             return min(value, 1.0)
         if not settings.get("YUNSHU_MEMORY_ADMISSION"):
@@ -727,7 +731,7 @@ class LoadMixin:
             weights_bytes_on_disk(
                 model_path,
                 self._estream_resident,
-                float(settings.get("YUNSHU_ESTREAM_PRUNE")),
+                float(settings.get("YUNSHU_ESTREAM_PRUNE_COVERAGE")),
             ),
             0.0,
             model_path,

@@ -511,3 +511,27 @@ def test_no_scan_when_the_caller_already_holds_the_longest_possible_prefix(
         )
         is None
     )
+
+
+def test_namespace_follows_expert_pruning(tmp_path, monkeypatch):
+    """A cache written under lossy expert pruning must not be restored by an unpruned (or differently pruned) session."""
+    from yunshu_engine.engine import Engine
+
+    ckpt = tmp_path / "m"
+    ckpt.mkdir()
+    (ckpt / "config.json").write_text("{}")
+    (ckpt / "tokenizer.json").write_text("{}")
+    (ckpt / "model.safetensors").write_bytes(b"a" * 10)
+    eng = Engine.__new__(Engine)
+    eng._model_path = str(ckpt)
+    monkeypatch.delenv("YUNSHU_ESTREAM_PRUNE_COVERAGE", raising=False)
+    plain = eng._apc_disk_namespace()
+    monkeypatch.setenv("YUNSHU_ESTREAM_PRUNE_COVERAGE", "0.95")
+    p95 = eng._apc_disk_namespace()
+    monkeypatch.setenv("YUNSHU_ESTREAM_PRUNE_COVERAGE", "0.97")
+    p97 = eng._apc_disk_namespace()
+    monkeypatch.setenv("YUNSHU_ESTREAM_PRUNE_MODE", "alias")
+    alias97 = eng._apc_disk_namespace()
+    monkeypatch.setenv("YUNSHU_ESTREAM_PRUNE_COVERAGE", "0")
+    assert eng._apc_disk_namespace() == plain  # off: the unpruned namespace is unchanged
+    assert len({plain, p95, p97, alias97}) == 4

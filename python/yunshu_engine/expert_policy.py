@@ -56,6 +56,23 @@ def _read(path: Path) -> dict[int, np.ndarray] | None:
         }
 
 
+def _read_saliency(path: Path) -> dict[int, np.ndarray] | None:
+    if not path.exists():
+        return None
+    with np.load(path) as z:
+        out = {int(k[2:]): z[k].astype(np.float64) for k in z.files if k.startswith("r/")}
+    return out or None
+
+
+def load_saliency(model_dir: str | Path, home: str | Path | None = None) -> dict[int, np.ndarray] | None:
+    """Per-layer mean expert saliency ``{layer: float64 [E]}`` (REAP: the mean over the calibration picks of an expert of
+    router weight x norm of the expert's output) stored beside the counts of the profile the engine uses (the learned
+    one when there is one, else the shipped one), or None when that profile carries none."""
+    if home is not None and learned_profile_path(model_dir, home).exists():
+        return _read_saliency(learned_profile_path(model_dir, home))
+    return _read_saliency(profile_path(model_dir))
+
+
 def load_profile(
     model_dir: str | Path, home: str | Path | None = None
 ) -> dict[int, np.ndarray] | None:
@@ -68,10 +85,13 @@ def load_profile(
     return _read(profile_path(model_dir))
 
 
-def _write(path: Path, counts: dict[int, np.ndarray], source: str) -> Path:
+def _write(
+    path: Path, counts: dict[int, np.ndarray], source: str, saliency: dict[int, np.ndarray] | None = None
+) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp.npz")
     arrays: dict[str, Any] = {f"c/{k}": v for k, v in counts.items()}
+    arrays.update({f"r/{k}": v for k, v in (saliency or {}).items()})
     np.savez(
         tmp,
         meta=np.array(json.dumps({"version": 1, "source": source})),
@@ -82,16 +102,22 @@ def _write(path: Path, counts: dict[int, np.ndarray], source: str) -> Path:
 
 
 def write_shipped_profile(
-    model_dir: str | Path, counts: dict[int, np.ndarray], source: str = ""
+    model_dir: str | Path,
+    counts: dict[int, np.ndarray],
+    source: str = "",
+    saliency: dict[int, np.ndarray] | None = None,
 ) -> Path:
     """The prepare step's output beside the checkpoint (never called by a serving engine)."""
-    return _write(profile_path(model_dir), counts, source)
+    return _write(profile_path(model_dir), counts, source, saliency)
 
 
 def save_learned_profile(
-    model_dir: str | Path, counts: dict[int, np.ndarray], home: str | Path
+    model_dir: str | Path,
+    counts: dict[int, np.ndarray],
+    home: str | Path,
+    saliency: dict[int, np.ndarray] | None = None,
 ) -> Path:
-    return _write(learned_profile_path(model_dir, home), counts, "online")
+    return _write(learned_profile_path(model_dir, home), counts, "online", saliency)
 
 
 def merge_counts(
@@ -108,6 +134,27 @@ def merge_counts(
             )
             continue
         out[layer] = keep * prev * (cur.sum() / prev.sum()) + (1.0 - keep) * cur
+    for layer, prev in (old or {}).items():
+        out.setdefault(layer, prev)
+    return out
+
+
+PROFILE_HORIZON = 1_000_000.0  # picks per layer the learned profile remembers; older use fades past it
+
+
+def accumulate_counts(
+    old: dict[int, np.ndarray] | None, delta: dict[int, np.ndarray], horizon: float = PROFILE_HORIZON
+) -> dict[int, np.ndarray]:
+    """The profile after one more periodic fold: ``old + delta`` per layer (a small delta barely moves a large history,
+    ``merge_counts`` would give it half the weight), the whole layer scaled down to ``horizon`` picks once it is larger
+    so the profile still follows drifting traffic."""
+    out = {}
+    for layer, cur in delta.items():
+        prev = None if old is None else old.get(layer)
+        tot = cur.astype(np.float64) if prev is None else prev.astype(np.float64) + cur
+        if tot.sum() > horizon:
+            tot = tot * (horizon / tot.sum())
+        out[layer] = tot
     for layer, prev in (old or {}).items():
         out.setdefault(layer, prev)
     return out
@@ -142,17 +189,53 @@ def cover_k(counts: np.ndarray, lo: int, hi: int) -> int:
     return min(max(k, lo), hi)
 
 
-def prune_keep(counts: np.ndarray, coverage: float, floor: int) -> list[int]:
-    """Experts a pruned layer keeps (lossy, ``YUNSHU_ESTREAM_PRUNE``): the most used ones that together cover ``coverage``
-    of the layer's profiled traffic, at least ``floor`` (one row's top-k must exist), sorted by expert id. A layer
-    without traffic keeps everything."""
+PRUNE_CRITERIA = ("frequency", "reap", "contribution")
+
+
+def prune_scores(counts: np.ndarray, saliency: np.ndarray | None, criterion: str) -> np.ndarray | None:
+    """What ranks a layer's experts for pruning: None = by pick count (``frequency``); ``reap`` = mean saliency
+    (router weight x output norm per pick, Cerebras REAP); ``contribution`` = mean saliency x picks (the total output
+    mass the expert adds). A never-picked expert scores 0 in every criterion."""
+    if criterion == "frequency":
+        return None
+    if criterion not in PRUNE_CRITERIA:
+        raise ValueError(f"prune criterion must be one of {PRUNE_CRITERIA}, not {criterion!r}")
+    if saliency is None:
+        raise ValueError(f"criterion {criterion} needs the profile's saliency")
+    s = np.where(counts > 0, saliency, 0.0)
+    return s * counts if criterion == "contribution" else s
+
+
+def prune_keep(counts: np.ndarray, coverage: float, floor: int, score: np.ndarray | None = None) -> list[int]:
+    """Experts a pruned layer keeps (lossy, ``YUNSHU_ESTREAM_PRUNE_COVERAGE``): how many is set by traffic, the
+    smallest number of most-used experts that together cover ``coverage`` of the layer's profiled picks, at least
+    ``floor`` (one row's top-k must exist); which ones is set by ``score`` when given (``prune_scores``: the same count
+    of experts, ranked by saliency instead of by picks), else the most used. Sorted by expert id. A layer without
+    traffic keeps everything."""
     n = len(counts)
     total = float(counts.sum())
     if total <= 0 or not 0.0 < coverage < 1.0:
         return list(range(n))
     order = np.argsort(-counts, kind="stable")
-    k = int(np.searchsorted(np.cumsum(counts[order]), coverage * total)) + 1
-    return sorted(int(e) for e in order[: min(max(k, floor), n)])
+    k = min(max(int(np.searchsorted(np.cumsum(counts[order]), coverage * total)) + 1, floor), n)
+    if score is not None:
+        order = np.lexsort((-counts, -score))  # score first, picks break ties
+    return sorted(int(e) for e in order[:k])
+
+
+def alias_nearest(rows: np.ndarray, keep: list[int]) -> np.ndarray:
+    """int32 [E]: every kept expert maps to itself, every other expert to the kept expert whose router row has the highest
+    cosine similarity with its own (experts the router sends the same inputs to are the best stand-ins that need no
+    training and no extra weights). ``YUNSHU_ESTREAM_PRUNE_MODE=alias``."""
+    n = rows.shape[0]
+    unit = rows.astype(np.float32)
+    unit = unit / np.maximum(np.linalg.norm(unit, axis=1, keepdims=True), 1e-12)
+    out = np.arange(n, dtype=np.int32)
+    gone = np.setdiff1d(np.arange(n), np.asarray(keep, dtype=np.int64))
+    if gone.size and len(keep):
+        kept = np.asarray(sorted(keep), dtype=np.int64)
+        out[gone] = kept[np.argmax(unit[gone] @ unit[kept].T, axis=1)]
+    return out
 
 
 def allocate(
@@ -252,8 +335,10 @@ class OnlineProfile:
         self._last = self._clock()
         if not delta:
             return None
-        merged = merge_counts(load_profile(self.model_dir, self.home), delta)
-        path = save_learned_profile(self.model_dir, merged, self.home)
+        merged = accumulate_counts(load_profile(self.model_dir, self.home), delta)
+        path = save_learned_profile(
+            self.model_dir, merged, self.home, load_saliency(self.model_dir, self.home)
+        )  # the calibrated mean saliencies stay (they are means, not counts)
         for layer in delta:
             self._base[layer] = counts[layer].astype(np.float64).copy()
         self.saves += 1

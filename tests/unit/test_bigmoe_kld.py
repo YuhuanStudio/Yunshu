@@ -17,7 +17,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
 def test_arm_env():
     assert kld.arm_env("base") == ["YUNSHU_ESTREAM_RESIDENT=0.90"]
-    assert kld.arm_env("p97") == ["YUNSHU_ESTREAM_RESIDENT=1.0", "YUNSHU_ESTREAM_PRUNE=0.97"]
+    assert kld.arm_env("p97") == ["YUNSHU_ESTREAM_RESIDENT=1.0", "YUNSHU_ESTREAM_PRUNE_COVERAGE=0.97"]
+    assert kld.arm_env("a9650@pd") == [
+        "YUNSHU_ESTREAM_RESIDENT=1.0", "YUNSHU_ESTREAM_PRUNE_COVERAGE=0.9650", "YUNSHU_ESTREAM_PRUNE_MODE=alias"]
+    assert kld.arm_env("m9300")[-1] == "YUNSHU_ESTREAM_PRUNE_MODE=mask"
+    assert kld.split_arm("m9650@pd") == ("m9650", "pd") and kld.split_arm("p97") == ("p97", None)
     with pytest.raises(SystemExit):
         kld.arm_env("x1")
 
@@ -40,3 +44,9 @@ def test_a_window_that_misses_positions_is_an_error(tmp_path):
         kld.load_windows(tmp_path, ["short"])
     with pytest.raises(FileNotFoundError):
         kld.load_windows(tmp_path, ["absent"])
+
+
+def test_arm_env_criterion():
+    assert kld.arm_env("m9139+reap@big")[-1] == "YUNSHU_ESTREAM_PRUNE_CRITERION=reap"
+    assert kld.arm_env("a8460+contrib")[-2:] == ["YUNSHU_ESTREAM_PRUNE_MODE=alias", "YUNSHU_ESTREAM_PRUNE_CRITERION=contribution"]
+    assert not any("CRITERION" in e for e in kld.arm_env("m9139@pd"))

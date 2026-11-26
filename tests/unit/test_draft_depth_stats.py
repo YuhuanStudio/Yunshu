@@ -38,8 +38,10 @@ def test_probe_arm_suffixes():
     assert probe.share_arm("streamed65") is None
     assert probe.arm_extra_env("ds90") == {}
     assert probe.arm_extra_env("ds90b6") == {"YUNSHU_MTP_BLOCK_SIZE": "6"}
-    assert probe.arm_extra_env("ds75p95") == {"YUNSHU_ESTREAM_PRUNE": "0.95"}
-    assert probe.arm_extra_env("ds90b4p97") == {"YUNSHU_MTP_BLOCK_SIZE": "4", "YUNSHU_ESTREAM_PRUNE": "0.97"}
+    assert probe.arm_extra_env("ds75p95") == {"YUNSHU_ESTREAM_PRUNE_COVERAGE": "0.95"}
+    assert probe.arm_extra_env("ds100a9139") == {"YUNSHU_ESTREAM_PRUNE_COVERAGE": "0.9139", "YUNSHU_ESTREAM_PRUNE_MODE": "alias"}
+    assert probe.share_arm("ds100a9139") == 1.0
+    assert probe.arm_extra_env("ds90b4p97") == {"YUNSHU_MTP_BLOCK_SIZE": "4", "YUNSHU_ESTREAM_PRUNE_COVERAGE": "0.97"}
 
 
 def test_row_stats_parses_depth_and_position_acceptance(tmp_path):

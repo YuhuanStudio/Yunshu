@@ -34,6 +34,7 @@ patch release collects them.
 
 ### Upgrade notes / breaking changes
 
+- `YUNSHU_ESTREAM_PRUNE` is renamed `YUNSHU_ESTREAM_PRUNE_COVERAGE`: the value is a traffic coverage on the shipped calibration profile (a few thousand decode tokens), not an error rate; on real prompts the kept set misses several times more picks than 1 - value. Still lossy and off by default.
 - `YUNSHU_ESTREAM_LAYER_MAJOR` is removed: SSD-streamed MoE models always prefill layer by layer (identical
   replies; cold 8K TTFT on DeepSeek-V4-Flash 217 -> 64 s, GLM-5.3-Flash 279 -> 75 s).
 - Speech output formats (`mp3`, `opus`, `aac`, `flac`) and the audio-track extraction of uploaded video are encoded and decoded in process with PyAV, which the `audio` extra now declares (`pip install "yunshu[audio]"`); the `ffmpeg` subprocess code is gone, so no system `ffmpeg` is needed or used. A speech response in a compressed format is now always that format (it used to be a labelled WAV on a machine without `ffmpeg`); the labelled-WAV fallback remains only for a failed encode. Video frames for vision models come from OpenCV only. Encoded audio is not byte-equal to what `ffmpeg` produced (a different encoder build): `flac` decodes back to the source samples exactly, `mp3` / `aac` / `opus` within codec tolerance (tests/unit/test_audio_codec.py). Opus is written at 8, 12, 16, 24 or 48 kHz, the nearest to the engine's rate.

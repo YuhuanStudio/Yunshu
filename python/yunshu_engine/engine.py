@@ -1145,9 +1145,18 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
 
         from yunshu_engine.apc.fingerprint import checkpoint_fingerprint
 
+        prune = float(settings.get("YUNSHU_ESTREAM_PRUNE_COVERAGE"))
+        # lossy expert pruning changes every hidden state: its cached states are not the unpruned model's (only when on,
+        # so the namespaces of unpruned sessions stay valid)
+        pruned = (
+            {"estream_prune": round(prune, 4), "estream_prune_mode": str(settings.get("YUNSHU_ESTREAM_PRUNE_MODE"))}
+            if prune > 0.0
+            else {}
+        )
         return checkpoint_fingerprint(
             self._model_path,
             extra={
+                **pruned,
                 "kv_precision": settings.get("YUNSHU_KV_PRECISION"),
                 "apc_adapter_schema": ADAPTER_SCHEMA_VERSION,
                 "apc_layout": "exact_cache_v1",

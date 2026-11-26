@@ -175,7 +175,10 @@ def measured_mem_gb(arm_cells: list[list[str]], peaks: dict[str, list[float]], d
     xs = peaks.get(signature(arm_cells)) or []
     if not xs:
         return declared_gb, "no peak history: catalog reservation"
-    want = min(PEAK_CAP_GB, math.ceil(max(xs) * PEAK_MARGIN))
+    raw = math.ceil(max(xs) * PEAK_MARGIN)
+    want = min(PEAK_CAP_GB, raw)
+    if raw > PEAK_CAP_GB:  # the margin does not fit the queue budget: say so, whatever is declared
+        return max(declared_gb, float(want)), f"measured peak {max(xs):.1f} GB x {PEAK_MARGIN} exceeds the {PEAK_CAP_GB:.0f} GB queue budget ({len(xs)} jobs): swap risk"
     if want <= declared_gb:
         if max(xs) > declared_gb:
             return declared_gb, f"measured peak {max(xs):.1f} GB is above the {declared_gb:.0f} GB declared and the queue budget ({len(xs)} jobs): swap risk"

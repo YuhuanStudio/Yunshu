@@ -119,3 +119,9 @@ def test_job_mem_gb_uses_the_history_and_tolerates_an_unreadable_store(tmp_path)
     assert abrun.Runner.job_mem_gb(me, [{"cells": CELLS}, {"cells": CELLS}], True)[0] == 95.0
     me.gq = SimpleNamespace()  # no jobs_dir: history unreadable
     assert abrun.Runner.job_mem_gb(me, [{"cells": CELLS}], True) == (70.0, "history unreadable: catalog reservation")
+
+
+def test_a_peak_whose_margin_exceeds_the_cap_says_swap_risk_whatever_is_declared():
+    peaks = {jobest.signature(ARMS): [98.0]}
+    mem, why = jobest.measured_mem_gb(ARMS, peaks, 70.0)
+    assert mem == 100.0 and "swap risk" in why

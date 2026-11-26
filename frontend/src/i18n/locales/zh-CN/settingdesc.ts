@@ -131,7 +131,7 @@ const settingdesc = {
     "MoE 专家串流：每层路由专家中常驻在内存（slot arena）的比例；其余专家在路由器选中时从 checkpoint 文件读取。-1（默认）为自动：仅当权重加上 `YUNSHU_ESTREAM_CONTEXT_TOKENS` 对应的 KV 缓存放不进内存预算时才串流。0 表示从不串流；0.05 至 1 表示固定使用该比例（1.0 会预先加载完整 arena）。无损：输出与完全常驻时逐位相同，代价是速度与 TTFT 变慢。需要 checkpoint 以堆叠专家（switch_mlp 张量）存储。",
   YUNSHU_ESTREAM_CONTEXT_TOKENS:
     "自动专家串流规划内存时采用的上下文长度：权重加上此 token 数的 KV 缓存放不进时就串流专家。若模型勉强放得下，调高可服务更长的提示（会串流更多专家）。0 表示最小上下文。",
-  YUNSHU_ESTREAM_PRUNE:
+  YUNSHU_ESTREAM_PRUNE_COVERAGE:
     "有损，默认关闭。MoE 专家串流：丢弃每层的冷门路由专家。数值是保留的专家必须覆盖该层已记录路由流量的比例（0.97 = 用量最高、合计承载 97% 选择的专家）；0 = 关闭。被丢弃的专家会从路由器屏蔽（top-k 在保留的专家上重新归一化）且不再加载，权重因此变小。输出不再等同于检查点：请先量测 KL 散度。需要路由设定档；哈希路由层保持完整。",
   YUNSHU_KV_QUANT_BITS:
     "文本引擎 KV 缓存量化（有损，以质量换内存）：`off`（无损）、`auto`（KV 缓存将超过约 2 GiB 时改用 8-bit），或固定 2/3/4/8 bit。",

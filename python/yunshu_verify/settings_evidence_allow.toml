@@ -101,8 +101,16 @@ name = "YUNSHU_ESTREAM_CONTEXT_TOKENS"
 reason = "expert streaming plan: BIGMOE line probes on the real checkpoint, not a standing cell"
 
 [[allow]]
-name = "YUNSHU_ESTREAM_PRUNE"
+name = "YUNSHU_ESTREAM_PRUNE_COVERAGE"
 reason = "lossy cold-expert pruning option (default off): BIGMOE line probes with a KL divergence run on the real checkpoint, not a standing cell"
+
+[[allow]]
+name = "YUNSHU_ESTREAM_PRUNE_MODE"
+reason = "lossy cold-expert pruning option (default mask, off unless YUNSHU_ESTREAM_PRUNE_COVERAGE is set): BIGMOE line probes with a KL divergence run on the real checkpoint, not a standing cell"
+
+[[allow]]
+name = "YUNSHU_ESTREAM_PRUNE_CRITERION"
+reason = "lossy cold-expert pruning option (default frequency, off unless YUNSHU_ESTREAM_PRUNE_COVERAGE is set): BIGMOE line probes with a KL divergence run on the real checkpoint, not a standing cell"
 
 [[allow]]
 name = "YUNSHU_GATEWAY_URL"

@@ -209,10 +209,18 @@ class ExpertFiles:
         self._size.clear()
 
 
+def _moe_config(model_dir: str | Path) -> dict:
+    """The routing fields of the checkpoint's config.json (top-level or ``text_config``); {} when absent."""
+    try:
+        cfg = json.loads((Path(model_dir) / "config.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    return {**cfg, **(cfg.get("text_config") or {})}
+
+
 def kept_sizes(model_dir: str | Path, prune: float) -> dict[int, int] | None:
     """Experts each layer keeps at pruning coverage ``prune`` (``attach(prune=)``), from the checkpoint's routing profile;
-    None without a profile (or prune off). A hash-routed layer cannot be pruned, so for it this is an underestimate
-    of the weight memory (3 of 43 layers on DeepSeek-V4)."""
+    None without a profile (or prune off). Same floor (the router's top-k) and the same hash-layer exception (config ``num_hash_layers``) as ``attach``."""
     if not prune > 0.0:
         return None
     from . import paths
@@ -220,10 +228,14 @@ def kept_sizes(model_dir: str | Path, prune: float) -> dict[int, int] | None:
     profile = expert_policy.load_profile(model_dir, paths.home())
     if profile is None:
         return None
+    cfg = _moe_config(model_dir)
+    top_k, hashed = int(cfg.get("num_experts_per_tok") or 1), int(cfg.get("num_hash_layers") or 0)
     files = ExpertFiles(model_dir)
     try:
         return {
-            lid: len(expert_policy.prune_keep(profile[lid], prune, 1)) if lid in profile else e
+            lid: len(expert_policy.prune_keep(profile[lid], prune, top_k))
+            if lid in profile and lid >= hashed
+            else e
             for lid, e in files.num_experts.items()
         }
     finally:
@@ -330,6 +342,10 @@ class LayerArena:
         self.num_experts = files.num_experts[layer]
         # pruned layer (lossy option): the router can only pick these experts, the rest are never loaded
         self.keep = keep
+        self._kept = frozenset(keep) if keep is not None else frozenset()
+        # mode "alias": device table expert -> the kept expert that stands in for it (None: the router never picks a dropped one)
+        self.alias: mx.array | None = None
+        self.skip: mx.array | None = None  # mode skip: 1.0 for a kept expert, 0.0 for a dropped one (its pick adds nothing)
         self.eligible = len(keep) if keep is not None else self.num_experts
         self.slots = max(1, min(slots, self.eligible))
         self.slot_of: OrderedDict[int, int] = OrderedDict()  # expert -> slot, LRU first
@@ -365,6 +381,7 @@ class LayerArena:
             self.num_experts
         )  # how often each expert was routed to (the routing profile of this session)
         self.recorder: Any = None  # optional callable(layer, host picks [rows, k]): routing traces for offline replay
+        self.saliency: Any = None  # optional callable(layer, picks, expert outputs [.., k, D]): REAP calibration (bigmoe_calibrate.py)
         self.map = mx.zeros(
             (self.num_experts,), dtype=mx.int32
         )  # expert -> slot on the device (valid for resident experts)
@@ -420,6 +437,10 @@ class LayerArena:
         if len(wanted) > self.slots:
             raise StreamError("more experts than slots in one group")
         pin = set(wanted)
+        if self.keep is not None and not pin <= self._kept:
+            raise StreamError(
+                f"layer {self.layer}: routed to pruned experts {sorted(pin - self._kept)} (they have no weights loaded)"
+            )
         self.count[wanted] += 1
         missing = [e for e in wanted if e not in self.slot_of]
         for e in wanted:
@@ -575,6 +596,19 @@ class StreamedSwitch:
         """The resident ``SwitchGLU`` call. When the step's experts fit the arena it runs on slot ids; when they do
         not (a large prefill chunk) it runs on this layer's experts staged for the step (``_staged``). Either way it
         is one call with the resident shapes, so the kernel's tiling, sort mode and bits are the resident ones."""
+        arena = self.arena
+        if arena.alias is None:
+            out = self._run(x, indices)
+        else:
+            # pruned layer, mode alias / skip: a dropped expert's pick runs its stand-in (skip: and contributes nothing)
+            out = self._run(x, mx.take(arena.alias, indices).astype(indices.dtype))
+            if arena.skip is not None:
+                out = out * mx.take(arena.skip, indices)[..., None].astype(out.dtype)
+        if arena.saliency is not None:
+            arena.saliency(arena.layer, indices, out)
+        return out
+
+    def _run(self, x: mx.array, indices: mx.array) -> mx.array:
         tm = self.arena.t
         if self.arena.dry:  # memory probe: the staged call's shapes and allocations, no reads (values are meaningless)
             return self._staged(x, indices, [])
@@ -814,6 +848,9 @@ def attach(
     slots: int | float,
     profile: Any = "auto",
     prune: float = 0.0,
+    prune_mode: str = "mask",
+    prune_criterion: str = "frequency",
+    prune_saliency: dict[int, np.ndarray] | None = None,
 ) -> list[LayerArena]:
     """Swap every layer's ``switch_mlp`` for a ``StreamedSwitch``. ``slots``: an int (per layer) or a fraction of E.
 
@@ -821,10 +858,15 @@ def attach(
     between the layers by their traffic concentration and every arena starts with its most used experts loaded;
     without one the layers get equal shares and start empty. ``profile``: "auto" reads the shipped / learned profile of
     the checkpoint, None forces the plain policy (equal shares, empty start, LRU), a dict {layer: counts} is used as is.
-    ``prune`` (0 < coverage < 1; lossy, ``YUNSHU_ESTREAM_PRUNE``): each layer whose router has a score bias keeps only the
+    ``prune`` (0 < coverage < 1; lossy, ``YUNSHU_ESTREAM_PRUNE_COVERAGE``): each layer whose router has a score bias keeps only the
     experts that cover this share of its profiled traffic. The pruned experts get a bias of -1e9, so the router picks
     its top-k among the kept ones and renormalizes its weights over them; they are never loaded, and ``slots`` is then a
-    share of the kept experts. Hash-routed layers (no bias) stay whole. Needs a profile for every layer."""
+    share of the kept experts. Hash-routed layers (no bias) stay whole. Needs a profile for every layer.
+    ``prune_mode="alias"``: the router is left as it is (same picks, same weights) and a pick of a dropped expert runs the
+    kept expert whose router row is most similar (``expert_policy.alias_nearest``) instead of the next best expert.
+    ``prune_criterion``: which experts of the (traffic-sized) kept count survive: ``frequency`` (most picked), ``reap`` or
+    ``contribution`` (ranked by ``prune_saliency`` {layer: mean saliency [E]}, which "auto" reads from the profile; fails
+    closed when it is missing)."""
     ExpertFiles.require()
     files = ExpertFiles(model_dir)
     found: list[
@@ -851,9 +893,14 @@ def attach(
         from . import paths
 
         profile = expert_policy.load_profile(model_dir, paths.home())
+        if prune_criterion != "frequency":
+            prune_saliency = expert_policy.load_saliency(model_dir, paths.home())
     keep_of: dict[int, list[int]] = {}
+    alias_of: dict[int, tuple[mx.array, mx.array | None]] = {}
     if prune > 0.0:
-        keep_of = _apply_prune(found, files, profile, prune, floors)
+        keep_of = _apply_prune(
+            found, files, profile, prune, floors, prune_mode, alias_of, prune_criterion, prune_saliency
+        )
         profile = {
             lid: _masked(profile[lid], keep_of[lid]) if lid in keep_of else profile[lid]
             for lid in layers
@@ -876,6 +923,7 @@ def attach(
     arenas: list[LayerArena] = []
     for mod, lid, _, sw in found:
         arena = LayerArena(files, lid, n_of[lid], sw, keep=keep_of.get(lid))
+        arena.alias, arena.skip = alias_of.get(lid, (None, None))
         if arena.slots >= arena.eligible:
             arena.fill_all()
         elif profile is not None and lid in profile:
@@ -900,16 +948,70 @@ def _masked(counts: np.ndarray, keep: list[int]) -> np.ndarray:
     return out
 
 
+def _require_maskable(lid: int, gate: Any) -> None:
+    """Mode mask only works through a flat score-bias router whose top-k weights are renormalized. Anything else (group-limited
+    routing, a vision bias, no renormalization, softmax scores) could pick a dropped expert or leave the weights wrong:
+    fail closed and name the alternative."""
+    why = None
+    if int(getattr(gate, "n_group", 1) or 1) > 1:
+        why = "group-limited routing (n_group > 1)"
+    elif getattr(gate, "bias_vl", None) is not None or getattr(gate, "vision", False):
+        why = "a vision score bias (bias_vl)"
+    elif getattr(gate, "norm_topk_prob", True) is False:
+        why = "norm_topk_prob = False (the kept weights would not be renormalized)"
+    elif getattr(gate, "scoring_func", "sigmoid") == "softmax":
+        why = "softmax scores (the kept weights would not be renormalized)"
+    if why:
+        raise StreamError(
+            f"YUNSHU_ESTREAM_PRUNE_MODE=mask cannot prune layer {lid}: its router has {why}; use mode alias or skip"
+        )
+
+
+def _probe_mask(lid: int, gate: Any, keep: list[int], dropped: np.ndarray) -> None:
+    """Run the masked router on fixed random inputs and require it never picks a dropped expert (a pruned expert has no
+    weights: a leaked pick would silently compute with another expert's slot)."""
+    rows = getattr(gate, "weight", None)
+    if not isinstance(rows, mx.array) or rows.ndim != 2:
+        raise StreamError(f"layer {lid}: the router has no [experts, hidden] weight to probe the prune mask with")
+    x = mx.random.normal((1, 64, int(rows.shape[1])), key=mx.random.key(0)).astype(mx.bfloat16)
+    try:
+        out = gate(x)
+        picked = np.unique(np.asarray(out[0]).reshape(-1))
+    except Exception as e:  # noqa: BLE001 - an unprobeable router is not pruned
+        raise StreamError(f"layer {lid}: the pruned router could not be probed ({type(e).__name__}: {e})") from e
+    if dropped[picked].any():
+        raise StreamError(f"layer {lid}: the pruned router still picks dropped experts {picked[dropped[picked]].tolist()}")
+
+
 def _apply_prune(
-    found: list, files: ExpertFiles, profile: Any, prune: float, floors: dict[int, int]
+    found: list,
+    files: ExpertFiles,
+    profile: Any,
+    prune: float,
+    floors: dict[int, int],
+    mode: str = "mask",
+    alias_of: dict[int, tuple[mx.array, mx.array | None]] | None = None,
+    criterion: str = "frequency",
+    saliency: dict[int, np.ndarray] | None = None,
 ) -> dict[int, list[int]]:
-    """Choose each biased-router layer's kept experts from the profile and push the dropped ones out of the router
-    (bias -1e9: never in the top-k; the kept experts' weights renormalize as the router already does over its top-k).
-    Returns {layer: kept experts} for the layers that lost experts. Fails closed: no profile, or no layer prunable."""
+    """Choose each biased-router layer's kept experts from the profile. Mode ``mask``: push the dropped ones out of the
+    router (bias -1e9: never in the top-k; the kept experts' weights renormalize as the router already does over its
+    top-k). Mode ``alias``: leave the router alone and fill ``alias_of[layer]`` (dropped expert -> nearest kept expert by
+    router row). Mode ``skip``: as alias, and the stand-in's output is zeroed, so the pick contributes nothing. Returns {layer: kept experts} for the layers that lost experts. Fails closed: no profile, an unknown mode,
+    or no layer prunable."""
+    if mode not in ("mask", "alias", "skip"):
+        raise StreamError(f"YUNSHU_ESTREAM_PRUNE_MODE must be mask, alias or skip, not {mode!r}")
     if profile is None or not all(lid in profile for _, lid, _, _ in found):
         raise StreamError(
-            "YUNSHU_ESTREAM_PRUNE needs a routing profile for every layer (shipped or learned): serve the model "
+            "YUNSHU_ESTREAM_PRUNE_COVERAGE needs a routing profile for every layer (shipped or learned): serve the model "
             "streamed first, or install a profile"
+        )
+    if criterion not in expert_policy.PRUNE_CRITERIA:
+        raise StreamError(f"YUNSHU_ESTREAM_PRUNE_CRITERION must be one of {expert_policy.PRUNE_CRITERIA}, not {criterion!r}")
+    if criterion != "frequency" and (saliency is None or not all(lid in saliency for _, lid, _, _ in found)):
+        raise StreamError(
+            f"YUNSHU_ESTREAM_PRUNE_CRITERION={criterion} needs a profile with calibrated expert saliency for every layer "
+            "(scripts/research/bigmoe_calibrate.py); this checkpoint's profile has none"
         )
     keep_of: dict[int, list[int]] = {}
     for mod, lid, _, _ in found:
@@ -917,21 +1019,35 @@ def _apply_prune(
         bias = getattr(gate, "e_score_correction_bias", None)
         if not isinstance(bias, mx.array):
             continue  # a hash-routed layer has no score bias to renormalize through: it stays whole
+        if getattr(gate, "tid2eid", None) is not None or getattr(gate, "hash", False):
+            continue  # a hash-routed layer picks by token id, not by score: it stays whole (even with a vision bias)
+        if mode == "mask":
+            _require_maskable(lid, gate)
         n = files.num_experts[lid]
         top_k = int(getattr(gate, "top_k", 0) or getattr(gate, "num_experts_per_tok", 0) or 0)
-        keep = expert_policy.prune_keep(profile[lid], prune, max(floors[lid], top_k))  # the router needs top-k kept experts
+        score = expert_policy.prune_scores(profile[lid], None if saliency is None else saliency[lid], criterion)
+        keep = expert_policy.prune_keep(profile[lid], prune, max(floors[lid], top_k), score)  # the router needs top-k kept experts
         if len(keep) >= n:
             continue
         dropped = np.ones(n, dtype=bool)
         dropped[keep] = False
-        # a pruned expert never reaches the router's top-k
-        gate.e_score_correction_bias = mx.where(
-            mx.array(dropped), mx.array(-1e9, dtype=bias.dtype), bias
-        )
+        if mode != "mask":
+            rows = getattr(gate, "weight", None)
+            if not isinstance(rows, mx.array) or rows.ndim != 2 or rows.shape[0] != n:
+                raise StreamError(f"layer {lid}: the router has no [experts, hidden] weight to match stand-ins by")
+            assert alias_of is not None
+            table = mx.array(expert_policy.alias_nearest(np.asarray(rows.astype(mx.float32)), keep))
+            alias_of[lid] = (table, mx.array(~dropped, dtype=mx.float32) if mode == "skip" else None)
+        else:
+            # a pruned expert never reaches the router's top-k
+            gate.e_score_correction_bias = mx.where(
+                mx.array(dropped), mx.array(-1e9, dtype=bias.dtype), bias
+            )
+            _probe_mask(lid, gate, keep, dropped)
         keep_of[lid] = keep
     if not keep_of:
         raise StreamError(
-            "YUNSHU_ESTREAM_PRUNE: no layer has a biased router and a profile that leaves experts out"
+            "YUNSHU_ESTREAM_PRUNE_COVERAGE: no layer has a biased router and a profile that leaves experts out"
         )
     return keep_of
 

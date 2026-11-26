@@ -227,19 +227,24 @@ def corpus_windows(chars):
 
 def share_arm(arm):
     """'ds90' -> 0.90: seeded profile, RESIDENT share 90 percent (the share only; there is no warm-layer setting)."""
-    m = re.fullmatch(r"ds(\d+)(?:b(\d+))?(?:p(\d+))?", arm)
+    m = re.fullmatch(r"ds(\d+)(?:b(\d+))?(?:[pmas](\d+))?", arm)
     return int(m.group(1)) / 100 if m else None
 
 
 def arm_extra_env(arm):
     """'ds90b4' -> YUNSHU_MTP_BLOCK_SIZE=4 (the draft ceiling: block size - 1 drafts); 'ds90p97' -> the lossy cold-expert
-    pruning option at routing coverage 0.97. Both suffixes may combine in that order (ds90b4p97)."""
-    m = re.fullmatch(r"ds(\d+)(?:b(\d+))?(?:p(\d+))?", arm)
+    pruning option at routing coverage 0.97 ('m' = 'p' = mode mask, 'a' = alias, 's' = skip; 2 digits are hundredths, 4 digits
+    ten-thousandths: ds100a9139 = alias at 0.9139). Both suffixes may combine in that order (ds90b4p97)."""
+    m = re.fullmatch(r"ds(\d+)(?:b(\d+))?(?:([pmas])(\d+))?", arm)
     env = {}
     if m and m.group(2):
         env["YUNSHU_MTP_BLOCK_SIZE"] = m.group(2)
-    if m and m.group(3):
-        env["YUNSHU_ESTREAM_PRUNE"] = f"{int(m.group(3)) / 100:.2f}"
+    if m and m.group(4):
+        digits = m.group(4)
+        env["YUNSHU_ESTREAM_PRUNE_COVERAGE"] = f"{int(digits) / 10 ** len(digits):.{len(digits)}f}"
+        mode = {"a": "alias", "s": "skip"}.get(m.group(3))
+        if mode:
+            env["YUNSHU_ESTREAM_PRUNE_MODE"] = mode
     return env
 
 

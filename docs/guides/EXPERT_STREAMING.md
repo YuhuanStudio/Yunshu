@@ -85,9 +85,9 @@ are not implied.
   The arena keeps only the experts the workload recently used (LRU); a workload that spreads its routing
   across many experts will miss more.
 
-## Cold-expert pruning (`YUNSHU_ESTREAM_PRUNE`, lossy, default off)
+## Cold-expert pruning (`YUNSHU_ESTREAM_PRUNE_COVERAGE`, lossy, default off)
 
-`YUNSHU_ESTREAM_PRUNE=0.97` keeps, per layer, the most used experts that together carry 97% of that layer's
+`YUNSHU_ESTREAM_PRUNE_COVERAGE=0.97` keeps, per layer, the most used experts that together carry 97% of that layer's
 profiled routing traffic (at least the router's top-k) and drops the rest. The dropped experts get a router score
 bias of -1e9, so the router picks its top-k among the kept ones and renormalizes their weights; they are never
 loaded, so the weights shrink and more of the model is fully resident (a full arena never syncs with the host).
@@ -101,3 +101,14 @@ of the kept experts, and `0` (never stream) disables the pruning.
   A pruned session does not update the learned profile.
 - **Lower-bit cold experts are not offered:** the oQ2e checkpoints already store routed experts at MLX's 2-bit
   floor, so there is nothing lower to requantize to.
+- **The value is a coverage on the calibration profile, not an error rate.** `0.97` means the kept experts carry 97% of the
+  picks counted in the profile. The shipped profile is a few thousand decode tokens, so real prompts (prefill especially)
+  pick dropped experts several times more often than `1 - value` suggests: on DeepSeek-V4-Flash `0.99` drops 26% of
+  the experts and misses about 5% of prefill picks per layer. Read the table in the BIGMOE handoff, not the number.
+- **`YUNSHU_ESTREAM_PRUNE_MODE`** says what a pick of a dropped expert does: `mask` (the router takes the next best kept
+  expert), `alias` (the nearest kept expert by router row runs at the dropped expert's weight), `skip` (the pick adds nothing).
+- **`YUNSHU_ESTREAM_PRUNE_CRITERION`** says which experts survive at the traffic-sized count: `frequency` (default),
+  `reap` (mean router weight x expert output norm per pick, Cerebras REAP) or `contribution` (that mean x picks).
+  `reap` / `contribution` need a profile with calibrated saliency: run `scripts/research/bigmoe_calibrate.py` (about a
+  million tokens of mixed agent / code / prose / Chinese / QA text routed through the lossless model, resumable) and
+  `scripts/research/bigmoe_make_profile.py --calib`; the load fails without it.
