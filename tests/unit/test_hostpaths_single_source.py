@@ -1,4 +1,4 @@
-"""scripts/dev and scripts/release name no machine path (volume, home, helper address): the one place is
+"""scripts/dev, release, verify, kldcap and vendor name no machine path (volume, home, helper address): the one place is
 python/yunshu_verify/paths.py (python scripts import it, shell scripts eval its --sh output)."""
 
 from __future__ import annotations
@@ -10,11 +10,12 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
+SCRIPT_DIRS = ("scripts/dev", "scripts/release", "scripts/verify", "scripts/kldcap", "scripts/vendor")  # scripts/research is one-off history
 LITERAL = re.compile(r"/Users/[a-z]|/Volumes/|192\.168\.")
 
 
 def _scripts():
-    for d in ("scripts/dev", "scripts/release"):
+    for d in SCRIPT_DIRS:
         for p in sorted((REPO / d).rglob("*")):
             if (
                 p.is_file()
@@ -79,3 +80,39 @@ def test_frontend_scripts_and_unit_conftest_name_no_machine_path():
             if LITERAL.search(line):
                 bad.append(f"{rel}:{n}")
     assert not bad, bad
+
+
+RESEARCH_LITERAL_CAP = 182  # lower it when a script is routed through paths.py
+
+
+def _research_files_with_literals() -> set[str]:
+    out = set()
+    for p in sorted((REPO / "scripts/research").rglob("*")):
+        if not p.is_file() or p.suffix in {".pyc", ".json", ".md", ".txt"} or "__pycache__" in p.parts:
+            continue
+        try:
+            text = p.read_text()
+        except UnicodeDecodeError:
+            continue
+        if LITERAL.search(text):
+            out.add(str(p.relative_to(REPO)))
+    return out
+
+
+def test_research_scripts_the_verify_tool_and_dev_scripts_invoke_name_no_machine_path():
+    """MS-152: a research script that yunshu_verify, scripts/dev, scripts/verify or scripts/release names by path is part of the verification
+    flow (quality evals, fullcmp, m3sweep jobs) and takes machine paths from paths.py. The rest of scripts/research is one-off history under a
+    cap that may only fall."""
+    ref = re.compile(r"scripts/research/[A-Za-z0-9_./-]+")
+    used = set()
+    for d in ("python/yunshu_verify", "scripts/dev", "scripts/verify", "scripts/release"):
+        for p in (REPO / d).rglob("*"):
+            if p.is_file() and p.suffix in {".py", ".sh", ".toml", ""} and "__pycache__" not in p.parts:
+                with contextlib.suppress(UnicodeDecodeError):
+                    used |= {m.rstrip(".,)") for m in ref.findall(p.read_text())}
+    dirty = _research_files_with_literals()
+    assert not (used & dirty), sorted(used & dirty)
+
+
+def test_research_machine_path_files_only_shrink():
+    assert len(_research_files_with_literals()) <= RESEARCH_LITERAL_CAP

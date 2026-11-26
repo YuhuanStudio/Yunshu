@@ -22,7 +22,7 @@ docs/guides/UPSTREAM_TRACKING.md) and, using the local clones under ``reference/
     python scripts/vendor/check_upstream.py --no-fetch  # offline, current clones
     python scripts/vendor/check_upstream.py --update-hashes  # re-record patch hashes after review
 
-Clones: ``$VENDOR_SCAN_DIR/<name>`` (default /Volumes/P5Plus/yunshu-build/upstream-scan) wins over
+Clones: ``$VENDOR_SCAN_DIR/<name>`` (default <build root>/upstream-scan) wins over
 ``reference/<name>``, which stays as a fallback. ``status: frozen`` entries are skipped; an active or
 vendored entry without ``tests`` fails the self-checks. See docs/guides/VENDOR_SYNC.md.
 
@@ -48,14 +48,15 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 
 
-DEFAULT_SCAN = "/Volumes/P5Plus/yunshu-build/upstream-scan"
 STATUSES = ("active", "frozen", "rewritten")
 
 
 def scan_dir() -> Path:
-    return Path(os.environ.get("VENDOR_SCAN_DIR") or DEFAULT_SCAN)
+    return Path(os.environ.get("VENDOR_SCAN_DIR") or host.UPSTREAM_SCAN)  # read at call time
 
 
 def clone_dir(rel: str) -> Path:

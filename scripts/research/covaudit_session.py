@@ -35,10 +35,12 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "dev"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 from gpuq_pause import total_paused  # noqa: E402
 
 MAIN = Path(
-    os.environ.get("YUNSHU_MAIN", "/Users/yuhuan/Documents/YuhuanStudio/Yunshu")
+    os.environ.get("YUNSHU_MAIN", host.MAIN_CHECKOUT)
 )
 WORDS = [
     "amber",
@@ -572,7 +574,7 @@ def cmd_run(a) -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("")
     bodies_path = out.with_suffix(".bodies.jsonl")
-    home = Path(a.home or f"/Volumes/P5Plus/yunshu-build/covaudit/home-{out.stem}")
+    home = Path(a.home or str(host.BUILD_ROOT / f"covaudit/home-{out.stem}"))
     srv = Srv(a.model, a.src, home, out.with_suffix(".server.log"), a.set)
     rc = 0
     try:
@@ -644,7 +646,7 @@ def cmd_restart(a) -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     # the restart check's APC disk tier lives under this HOME: the gate puts it under its
     # own root, since a volume below the APC free-space reserve skips every SSD write
-    home = Path(a.home or f"/Volumes/P5Plus/yunshu-build/covaudit/home-{out.stem}")
+    home = Path(a.home or str(host.BUILD_ROOT / f"covaudit/home-{out.stem}"))
     shutil.rmtree(home, ignore_errors=True)
     rc, srv = 2, None
     try:

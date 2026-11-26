@@ -168,7 +168,7 @@ def test_m30_refuses_a_long_stage_when_every_recorded_metric_is_undecidable(
     assert cli._underpowered_cells(a) == 2
     assert "speed_long:decode_tps_c128k" in capsys.readouterr().err
     d = _under_args(suite="speed_long", drop_underpowered=True)
-    assert cli._underpowered_cells(d) == 0  # the only stage was dropped: nothing to run
+    assert cli._underpowered_cells(d) == 4  # the only stage was dropped: no verdict (never exit 0)
     cli2 = _long_history(
         monkeypatch,
         {"decode_tps_c128k": [6.0, 7.0, 8.0], "ttft_cold_s@128k": [0.5] * 3},

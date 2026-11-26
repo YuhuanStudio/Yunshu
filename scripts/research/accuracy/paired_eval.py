@@ -21,7 +21,7 @@ minutes can be repeated until the set is done.
 Benchmarks: gsm8k (1319), mmlu_pro (seeded random sample, default 2000), ifeval (541,
 strict prompt level), needle (RULER-style single / multi-key / multi-value retrieval at
 8K / 32K / 120K tokens), bfcl (simple + parallel tool calls). Datasets live in
-/Volumes/P5Plus/datasets (see fetch_datasets.sh). Decoding is greedy; thinking is on with
+$DATASETS (default: the datasets root of yunshu_verify.paths; see fetch_datasets.sh). Decoding is greedy; thinking is on with
 reasoning_effort medium for gsm8k / mmlu_pro / ifeval, off for needle and bfcl.
 """
 
@@ -45,23 +45,23 @@ import urllib.parse
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 # Source tree the Yunshu arms import (PYTHONPATH); scripts/verify runs base and candidate
 # trees through this one harness.
 TREE = Path(os.environ.get("PAIRED_TREE", str(ROOT)))
 sys.path.insert(0, str(ROOT / "scripts/research"))
-DATASETS = Path(os.environ.get("DATASETS", "/Volumes/P5Plus/datasets"))
+DATASETS = Path(os.environ.get("DATASETS", str(host.DATASETS)))
 OUT = Path(
-    os.environ.get("PAIRED_OUT", "/Volumes/P5Plus/yunshu-test-cache/paired-eval")
+    os.environ.get("PAIRED_OUT", str(host.TEST_CACHE / "paired-eval"))
 )
 # Dedicated env pinned to the released lock so both arms keep the same mlx / mlx-vlm for
 # the whole evaluation (the main .venv moves with development).
 MAIN_PY = Path(
-    os.environ.get(
-        "PAIRED_PY", "/Volumes/P5Plus/yunshu-test-envs/paired-eval/bin/python"
-    )
+    os.environ.get("PAIRED_PY", host.PAIRED_PY)
 )
-DEPS_PY = Path("/Volumes/P5Plus/yunshu-test-envs/paired-eval-deps/bin/python")
-BOOKS = Path("/Volumes/P5Plus/yunshu-test-cache/accuracy")
+DEPS_PY = host.TEST_ENVS / "paired-eval-deps/bin/python"
+BOOKS = host.TEST_CACHE / "accuracy"
 SEED = 20260930
 NEEDLE_LENGTHS = (8192, 32768, 120000)
 
@@ -242,7 +242,7 @@ class IFEval(Bench):
 
 
 def _ifeval_checker():
-    os.environ.setdefault("NLTK_DATA", "/Volumes/P5Plus/yunshu-test-cache/nltk")
+    os.environ.setdefault("NLTK_DATA", str(host.TEST_CACHE / "nltk"))
     from lm_eval.tasks.ifeval import utils as ifeval_utils  # noqa: PLC0415
 
     return ifeval_utils.process_results
@@ -996,7 +996,7 @@ def main() -> int:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--bench", required=True, choices=sorted(BENCHES))
     common.add_argument(
-        "--model", default="/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp"
+        "--model", default=host.FLAGSHIP_MODEL
     )
     common.add_argument(
         "--model-name", default="Qwen3.8-27B", help="'model' field sent in requests"

@@ -65,6 +65,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 import bench_engines  # noqa: E402
 import fullcmp_manifest as fm  # noqa: E402
 import fullcmp_provenance as fp  # noqa: E402
@@ -82,33 +84,33 @@ PROFILE_SCRIPT = SCRIPTS / "fullcmp_profile.py"
 # Harness commands run with THIS checkout's venv (the worktree that holds the driver), never the
 # main checkout's .venv. gpuq itself is invoked by its literal path (user rule).
 REPO_ROOT = Path(__file__).resolve().parents[2]
-MAIN_CHECKOUT = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/"  # the shared checkout other agents commit in
+MAIN_CHECKOUT = host.MAIN_CHECKOUT + "/"  # the shared checkout other agents commit in
 HARNESS_PY = str(REPO_ROOT / ".venv" / "bin" / "python")
 if (
     not Path(HARNESS_PY).exists()
 ):  # a worktree without its own venv (verify trees, extra worktrees): this interpreter
     HARNESS_PY = sys.executable
-GPUQ = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/scripts/dev/gpuq"
-WRAP_ROOT = Path("/Volumes/Micron/yunshu-fullcmp/wrap")
-TFOUT_ROOT = Path(
-    "/Volumes/Micron/yunshu-fullcmp/tfout"
+GPUQ = f"{host.MAIN_CHECKOUT}/scripts/dev/gpuq"
+WRAP_ROOT = host.FULLCMP_ROOT / "wrap"
+TFOUT_ROOT = (
+    host.FULLCMP_ROOT / "tfout"
 )  # tfbench server homes and logs
-GPUQ_DIR_DEFAULT = "/Volumes/P5Plus/yunshu-gpuq"
+GPUQ_DIR_DEFAULT = host.GPUQ_DIR_DEFAULT
 # One prompt corpus for every batch: tfbench reads TFB_WORK/prompts/<kind>-<ctx>.txt in every cell.
-TFB_WORK_DIR = "/Volumes/P5Plus/yunshu-build/snapshot014-b2"
+TFB_WORK_DIR = str(host.BUILD_ROOT / "snapshot014-b2")
 
-RUN_DIR = Path("/Volumes/P5Plus/yunshu-build/competitors/compsync/fullcmp-1103")
+RUN_DIR = host.COMPETITORS / "compsync/fullcmp-1103"
 PIN_PATH = RUN_DIR / "yunshu_pin.json"
 THRESH_PATH = RUN_DIR / "rep_thresholds.json"
 AUDIT_DIR = RUN_DIR / "audit"
 PREFLIGHT_DIR = RUN_DIR / "preflight"
 QUIET_DIR = RUN_DIR / "quiet"
-RAW_ROOT = Path("/Volumes/Micron/yunshu-fullcmp/raw")
+RAW_ROOT = host.FULLCMP_ROOT / "raw"
 # --wiring-only: a wiring check (does the engine start, does its engaged-mode line show) bypasses the quiet-machine gates. Every cell record carries
 # wiring_only=true, the audit refuses such a cell and the results store never ingests it: it is no timing evidence, never a timed cell.
 WIRING_ONLY = False
-HOME_ROOT = Path("/Volumes/Micron/yunshu-fullcmp/home")
-MODEL_PATH = "/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp"
+HOME_ROOT = host.FULLCMP_ROOT / "home"
+MODEL_PATH = host.FLAGSHIP_MODEL
 
 BATCH_ORDER = ("B1", "B2", "B4")
 SMOKE_BATCH = (
@@ -616,12 +618,10 @@ def cell_env(
     return env + list(extra)
 
 
-PROMPT_VARIANT_DIR = Path(
-    "/Volumes/Micron/yunshu-fullcmp/smoke-prompts"
+PROMPT_VARIANT_DIR = (
+    host.FULLCMP_ROOT / "smoke-prompts"
 )  # smoke variants (N > 0)
-PROMPT_SHA_TABLE = Path(
-    "/Volumes/P5Plus/yunshu-build/competitors/compsync/fullcmp-1103/prompt_files.sha256.txt"
-)
+PROMPT_SHA_TABLE = host.COMPETITORS / "compsync/fullcmp-1103/prompt_files.sha256.txt"
 
 
 def _sha_table(path: Path = PROMPT_SHA_TABLE) -> dict[str, str]:
@@ -1324,7 +1324,7 @@ def parse_need_rep3(stdout: str) -> list[tuple[str, str]]:
 # ---------------------------------------------------------------------------
 
 
-REAL_GPUQ_DIR = "/Volumes/P5Plus/yunshu-gpuq"
+REAL_GPUQ_DIR = host.GPUQ_DIR_DEFAULT
 FAKE_PREFIX = "/fake/"
 
 
@@ -1901,8 +1901,8 @@ def print_plan(plan: Plan) -> None:
 # ---------------------------------------------------------------------------
 
 
-HARNESS_WORK = Path(
-    "/Volumes/Micron/yunshu-fullcmp/harness"
+HARNESS_WORK = (
+    host.FULLCMP_ROOT / "harness"
 )  # snapshots: harness-<HEAD7>/
 HARNESS_COMMIT = (
     ""  # set by use_harness(): the snapshot's commit (tfbench header: harness_commit)

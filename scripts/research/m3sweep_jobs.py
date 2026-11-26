@@ -26,6 +26,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 
 STOP_CHARS = ["e", "a", "o", " "]
 TOOL_DIALECTS = ("chat", "messages", "responses", "ollama_chat")
@@ -885,7 +887,7 @@ def cmd_routes(a):
             # under it; the build disk is not mounted there): .m3-tools/srt, set up once with
             # `npm install @anthropic-ai/sandbox-runtime` in that directory
             for srt_bin in (
-                "/Volumes/P5Plus/yunshu-build/srt/node_modules/.bin",
+                str(host.SRT_BIN),
                 *(
                     str(d / ".m3-tools/srt/node_modules/.bin")
                     for d in (ROOT, *ROOT.parents)

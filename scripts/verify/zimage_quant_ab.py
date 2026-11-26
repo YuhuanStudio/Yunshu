@@ -17,7 +17,10 @@ import os
 import sys
 import time
 
-MODEL = os.environ.get("SVC_ZIMAGE", "/Volumes/P5Plus/models/Z-Image-Turbo-MLX-4bit")
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+MODEL = host.ZIMAGE_MODEL
 PROMPTS = [
     "a red apple on a wooden table, studio light",
     "a lighthouse on a cliff at sunset, oil painting",

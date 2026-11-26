@@ -692,8 +692,10 @@ EXIT = {
     "INFRA_ERROR": 2,
     "INCOMPLETE": 2,
     "INCONCLUSIVE": 3,
-    "N/A": 0,
+    "NO_VERDICT": 4,  # `ab` ended without running a suite (impact says unaffected, every stage dropped): never 0, only PASS is 0
+    "N/A": 4,  # every stage did not apply: no PASS / FAIL was reached, so the exit is never 0
 }
+
 
 
 def overall(stages: list[dict], planned: list[str], infra: str = "") -> tuple[str, int]:
@@ -714,7 +716,7 @@ def overall(stages: list[dict], planned: list[str], infra: str = "") -> tuple[st
         r for r in rows if r["status"] != "N/A"
     ]  # a stage that does not apply (no tools on the card) proves nothing either way
     if not live:
-        return "N/A", 0
+        return "N/A", EXIT["N/A"]
     if all(r["status"] == "PASS" for r in live):
         return "PASS", 0
     return "INCOMPLETE", 2

@@ -86,3 +86,28 @@ def test_by_line_splits_useful_failed_cancelled_per_submitting_line():
     assert abs(a["useful_share"] - 30 / 45) < 1e-9
     assert t["abc123"]["useful"] == 20  # no YV_LINE: the snapshot directory names it
     assert "line-a" in costs.render({"total": costs.table([], __import__("pathlib").Path("."), [])["total"], "rows": {}, "causes": [], "lines": t}, "1125")
+
+
+def test_ledger_splits_each_day_by_purpose_and_prints_the_wasted_share(tmp_path):
+    _job(tmp_path, "1101-a", "yv-ab-m", "done", 0, 0, 0, 600)  # ab: half of it re-measures the base
+    _job(tmp_path, "1101-b", "yv-ab-m", "failed", 1, 0, 0, 120)
+    _job(tmp_path, "1102-c", "yv-ab-m", "cancelled", None, 0, 0, 60)
+    _job(tmp_path, "1102-d", "dense1-x", "done", 0, 0, 0, 180)
+    led = costs.ledger(tmp_path, 7)
+    assert list(led) == ["1101", "1102"]
+    assert (led["1101"]["useful"], led["1101"]["remeasure"], led["1101"]["failed"]) == (5.0, 5.0, 2.0)
+    assert (led["1102"]["cancelled"], led["1102"]["useful"]) == (1.0, 3.0)
+    assert list(costs.ledger(tmp_path, 1)) == ["1102"]
+    text = costs.render_ledger(led)
+    assert "| 1101 | 2 | 12 | 5 | 5 | 2 | 0 | 0 | 58% |" in text
+
+
+def test_gpuq_ledger_subcommand_prints_the_table(tmp_path):
+    import os, subprocess, sys
+    from pathlib import Path
+
+    _job(tmp_path, "1101-a", "yv-ab-m", "done", 0, 0, 0, 600)
+    repo = Path(__file__).resolve().parents[2]
+    out = subprocess.run([sys.executable, str(repo / "scripts/dev/gpuq.py"), "ledger", "--days", "3"],
+                         capture_output=True, text=True, env={**os.environ, "GPUQ_DIR": str(tmp_path), "PYTHONPATH": str(repo / "python")})
+    assert out.returncode == 0 and "| 1101 | 1 | 10 | 5 | 5 | 0 | 0 | 0 | 50% |" in out.stdout, out.stderr

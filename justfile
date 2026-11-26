@@ -31,6 +31,10 @@ test-unit:
     uv run pytest tests/ -q -n 12 --dist worksteal -m "not serial and not fullcmp_e2e"
     uv run pytest tests/ -q -m serial
 
+# One tier of tests/unit (the rule is tests/support/tiers.py; `python3 scripts/dev/test_tiers.py` counts them): cpu runs on any host, mlx / e2e / gpu need the M3 or M5.
+test-tier TIER:
+    uv run pytest tests/unit -q -n 12 --dist worksteal -m "{{ TIER }} and not serial and not fullcmp_e2e"
+
 test-integration:
     uv run pytest tests/integration -v
 

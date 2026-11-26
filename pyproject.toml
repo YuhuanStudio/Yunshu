@@ -308,7 +308,10 @@ addopts = [
     "--ignore=tests/integration",
 ]
 markers = [
-    "gpu: requires Apple GPU / MLX runtime",
+    "cpu: tests/unit tier: no MLX anywhere (runs on any host); the tier markers come from tests/support/tiers.py",
+    "mlx: tests/unit tier: imports MLX, directly or through a module that does at import time",
+    "e2e: tests/unit tier: drives a whole app / server (ASGI client, fullcmp chains)",
+    "gpu: requires Apple GPU / MLX runtime (also the tests/unit tier of real GPU / M5 / integration marks)",
     "integration: requires running services or real models",
     "slow: tests that take >5 seconds",
     "serial: depends on host-wide state (CPU load, process table); ci-local runs these alone after the parallel pass",

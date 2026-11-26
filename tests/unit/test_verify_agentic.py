@@ -242,7 +242,7 @@ def test_overall_treats_a_not_applicable_stage_as_neutral_and_all_na_as_na():
     ok = {"name": "smoke", "status": "PASS"}
     na = {"name": "agentic", "status": "N/A"}
     assert ab.overall([ok, na], ["smoke", "agentic"]) == ("PASS", 0)
-    assert ab.overall([na], ["agentic"]) == ("N/A", 0)
+    assert ab.overall([na], ["agentic"]) == ("N/A", 4)
     assert (
         ab.overall([{"name": "smoke", "status": "FAIL"}, na], ["smoke", "agentic"])[0]
         == "FAIL"

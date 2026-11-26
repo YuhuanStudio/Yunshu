@@ -12,8 +12,12 @@ import json
 import os
 import time
 
-MODELS = os.environ.get("SVC_MODELS", "/Volumes/P5Plus/models")
-FIX = os.environ.get("SVC_FIXTURES", "/Volumes/P5Plus/yunshu-build/svc/fixtures")
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+MODELS = os.environ.get("SVC_MODELS", str(host.MODELS_PRIMARY))
+FIX = str(host.SVC_FIXTURES)
 TEXTS = [
     "Hello, this is a test of speech synthesis.",
     "The quick brown fox jumps over the lazy dog near the river bank.",

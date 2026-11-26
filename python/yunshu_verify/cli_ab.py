@@ -119,6 +119,12 @@ def _impact_skip(a) -> int | None:
     return -1 if imp.needs_server_cells else 0
 
 
+def _no_verdict(why: str) -> int:
+    """An ``ab`` that ends without a PASS / FAIL verdict is never exit 0 (a caller that reads 0 as green would ship unmeasured code)."""
+    print(f"yunshu-verify ab: NO VERDICT: {why}", file=sys.stderr)
+    return ab.EXIT["NO_VERDICT"]
+
+
 def _refactor_gate(a) -> int | None:
     """Refactor equivalence first for a candidate that declares itself lossless / a refactor (``refactorgate``). None: go on with the
     (possibly shortened) suite; an int: the gate decided (a FAIL or an error ends the run)."""
@@ -142,7 +148,7 @@ def _refactor_gate(a) -> int | None:
         return None
     skip = _impact_skip(a)
     if skip is not None:
-        return skip if skip != -1 else None
+        return _no_verdict("impact says the change cannot affect this model") if skip != -1 else None
     ns = argparse.Namespace(
         base=a.base,
         cand=a.cand,
@@ -167,7 +173,7 @@ def _refactor_gate(a) -> int | None:
     print(f"yunshu-verify ab: {why}")
     if kept != stages:
         if not kept:
-            return 0
+            return _no_verdict("the refequiv result replaced every stage of the suite (read the refequiv verdict above)")
         a.suite = ",".join(kept)
     return None
 
@@ -276,10 +282,7 @@ def _underpowered_cells(a) -> int | None:
             left = [st for st in stages if st not in long_under]
             a.suite = ",".join(left)
             if not left:
-                print(
-                    "yunshu-verify ab: every stage dropped as underpowered: nothing to run"
-                )
-                return 0
+                return _no_verdict("every stage dropped as underpowered: nothing to run")
     if not under:
         return None
     print(
@@ -397,7 +400,7 @@ def cmd_ab(a) -> int:
             s for s in ab.parse_suite(a.suite)[1] if s not in a.skip_stages
         )
         if not a.suite:
-            return 0
+            return _no_verdict("--skip-stages dropped every stage of the suite")
     if (
         (rc := _underpowered_cells(a)) is not None
     ):  # after the proxy gate: a cell it already skipped cannot be underpowered

@@ -1306,6 +1306,14 @@ def main() -> int:
     sub.add_parser("_daemon")
     sub.add_parser("digest", add_help=False)  # flags handled by gpuq_digest.py
     sub.add_parser("report", add_help=False)  # flags handled by gpuq_report.py
+    sub.add_parser("ledger", help="per-day GPU-min by purpose: useful / re-measure / failed / cancelled (--days N, default 7)")
+    if sys.argv[1:2] == ["ledger"]:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+        from yunshu_verify import costs  # noqa: PLC0415
+
+        days = int(sys.argv[3]) if sys.argv[2:3] == ["--days"] and len(sys.argv) > 3 else 7
+        print(costs.render_ledger(costs.ledger(paths.jobs.parent, days)), end="")
+        return 0
     if sys.argv[1:2] == ["report"]:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import gpuq_report  # noqa: PLC0415

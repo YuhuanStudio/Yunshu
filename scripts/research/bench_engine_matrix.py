@@ -13,7 +13,7 @@ git SHA, flags) so a result is never detached from its environment. Never resolv
 or downloads models; the server must already be running.
 
     python scripts/research/bench_engine_matrix.py --url http://127.0.0.1:18764 \
-        --model Qwen3.8-27B --engine yunshu-apc --checkpoint /Volumes/.../Jundot/... \
+        --model Qwen3.8-27B --engine yunshu-apc --checkpoint <models dir>/Jundot/... \
         --pid 12345 --output docs/research/runs/2026-09-28-matrix/yunshu-apc.jsonl
 """
 

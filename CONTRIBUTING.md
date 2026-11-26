@@ -38,7 +38,12 @@ just format            # ruff format
 just test-unit         # unit tests only (fast — no models needed)
 just test              # unit suite (integration tests are opt-in, ignored by default)
 just test-single tests/unit/test_foo.py   # one file
+just test-tier cpu     # one tier of tests/unit: cpu (any host, no MLX), mlx, e2e (whole app / server) or gpu (real GPU / M5)
+python3 scripts/dev/test_tiers.py          # how many test files each tier holds (--list cpu names them)
 ```
+
+Every unit test carries one tier marker (`cpu`, `mlx`, `e2e`, `gpu`), decided per file by `tests/support/tiers.py` (an import of MLX, direct or through a
+module that imports it at import time, makes a file `mlx`). The full suite (`just test-unit`, the M3 command) runs all tiers and keeps the skip budget.
 
 Run `just dev` to start the gateway on `:8000` against a local model. CI runs lint, type, frontend and package checks on pushes/PRs; the macOS unit suite runs on
 release/manual triggers. Run the full unit suite locally before handoff. See

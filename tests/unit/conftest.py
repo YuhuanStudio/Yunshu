@@ -591,6 +591,12 @@ _NEEDS_BENCH_MACHINE = frozenset(
 
 
 def pytest_collection_modifyitems(config, items):
+    # MS-153: every test carries exactly one tier marker (cpu / mlx / e2e / gpu), decided per file by tests/support/tiers.py
+    from tests.support import tiers
+
+    for item in items:
+        if str(item.fspath).startswith(_UNIT_DIR):
+            item.add_marker(getattr(pytest.mark, tiers.tier_of(str(item.fspath))))
     # a machine without the census is not the bench machine: these tests skip there, with the missing path named. A machine WITH the
     # census is the bench machine: a pinned tree or venv that is gone there fails the tests (never a silent skip); rebuild it with
     # scripts/dev/fullcmp_pin_venv.py build <pin.json>
@@ -965,6 +971,7 @@ def _gateway_leaks(item) -> list[str]:
     return leaked
 
 
+_UNIT_DIR = _os.path.dirname(_os.path.abspath(__file__))
 _SKIP_BUDGET_FILE = _os.path.join(
     _os.path.dirname(_os.path.abspath(__file__)), "skip_budget.txt"
 )

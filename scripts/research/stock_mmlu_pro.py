@@ -16,12 +16,13 @@ from collections.abc import Callable
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python"))
 
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 from yunshu_verify.executors import quality_eval as qe  # noqa: E402
 
 DATASET = {
     "name": "mmlu_pro",
     "paths": [
-        "/Volumes/P5Plus/datasets/mmlu_pro/mmlu_pro_test.jsonl",
+        str(host.DATASETS / "mmlu_pro/mmlu_pro_test.jsonl"),
         "reference/omlx/omlx/eval/data/mmlu_pro_test.jsonl",
     ],
 }

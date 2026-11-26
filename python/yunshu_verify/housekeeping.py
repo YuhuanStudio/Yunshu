@@ -87,4 +87,13 @@ def run(apply: bool, repo: Path = REPO) -> int:
     if rc:
         print(f"housekeeping: yv_tree_gc exited {rc}")
     sweep_branches(repo, apply)
+    if apply:  # MS-151: one PERF_TREND.md entry per merged decided A/B verdict, never by hand
+        from . import perf_trend_log
+
+        try:
+            written = perf_trend_log.sync(Path(paths.MAIN_CHECKOUT))  # the main checkout, never a snapshot tree
+        except (OSError, ValueError) as exc:
+            print(f"housekeeping: PERF_TREND sync failed: {exc}")
+        else:
+            print(f"housekeeping: {len(written)} merged verdict(s) appended to PERF_TREND.md")
     return rc

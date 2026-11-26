@@ -263,6 +263,53 @@ def render(t: dict[str, Any], day: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+def day_ledger(jobs: list[dict]) -> dict[str, float]:
+    """One day's GPU-min by purpose: ``useful`` (done, rc 0, minus the base re-measure share of its gate), ``remeasure`` (that share: the base
+    arm / control of a gate that an earlier job already measured), ``failed`` (failed or stalled), ``cancelled``, ``other`` (still running)."""
+    out = {"jobs": 0, "useful": 0.0, "remeasure": 0.0, "failed": 0.0, "cancelled": 0.0, "other": 0.0}
+    for j in jobs:
+        run, _ = minutes(j)
+        state = j.get("state")
+        out["jobs"] += 1
+        if state == "done" and j.get("rc") in (0, None):
+            share = BASE_SHARE.get(kind_of(j.get("label", "")), 0.0)
+            out["remeasure"] += run * share
+            out["useful"] += run * (1 - share)
+        elif state in ("failed", "stalled", "done"):
+            out["failed"] += run
+        elif state == "cancelled":
+            out["cancelled"] += run
+        else:
+            out["other"] += run
+    return out
+
+
+def ledger(gpuq_dir: Path, days: int = 7) -> dict[str, dict[str, float]]:
+    """The last ``days`` days that have jobs (job ids start with MMDD), oldest first, each as ``day_ledger``."""
+    names = {
+        f.name[:4]
+        for d in (gpuq_dir / "jobs", gpuq_dir / "jobs" / "archive")
+        for f in d.glob("*-*.json")
+    }
+    return {d: day_ledger(load_jobs(gpuq_dir, d)) for d in sorted(names)[-days:]}
+
+
+def render_ledger(led: dict[str, dict[str, float]]) -> str:
+    """The waste made visible: every day's GPU-min split useful / re-measure / failed / cancelled, with the wasted share."""
+    rows = [
+        "| day | jobs | GPU-min | useful | re-measure (est.) | failed | cancelled | other | wasted |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for d, r in led.items():
+        tot = r["useful"] + r["remeasure"] + r["failed"] + r["cancelled"] + r["other"]
+        waste = r["remeasure"] + r["failed"] + r["cancelled"]
+        rows.append(
+            f"| {d} | {r['jobs']:.0f} | {tot:.0f} | {r['useful']:.0f} | {r['remeasure']:.0f} | {r['failed']:.0f} | "
+            f"{r['cancelled']:.0f} | {r['other']:.0f} | {100 * waste / tot if tot else 0:.0f}% |"
+        )
+    return "\n".join(rows) + "\n"
+
+
 def gpu_idle(jobs: list[dict], now: float, min_idle_s: float = 600.0) -> dict | None:
     """The GPU_IDLE finding for a watcher: the M5 ran nothing for ``min_idle_s`` while jobs are waiting (never-admitted work), else None."""
     if any(j.get("state") == "running" for j in jobs):
@@ -296,6 +343,14 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="print GPU_IDLE (exit 1) when the GPU ran nothing for 10 min while jobs wait; for the lead's line watcher",
     )
+    ap.add_argument(
+        "--ledger",
+        type=int,
+        nargs="?",
+        const=7,
+        metavar="DAYS",
+        help="per-day GPU-min by purpose (useful / re-measure / failed / cancelled) for the last DAYS days (default 7)",
+    )
     ap.add_argument("--gpuq-dir", default=None)
     ap.add_argument(
         "--publish",
@@ -306,6 +361,10 @@ def main(argv: list[str] | None = None) -> int:
     import os
 
     gq = Path(a.gpuq_dir or os.environ.get("GPUQ_DIR") or paths.GPUQ_DIR_DEFAULT)
+    if a.ledger:
+        led = ledger(gq, a.ledger)
+        print(json.dumps(led, indent=1) if a.json else render_ledger(led))
+        return 0
     if a.idle:
         import time
 

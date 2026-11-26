@@ -19,7 +19,10 @@ import time
 import urllib.request
 
 # the code sandbox (srt + node) the HumanEval grader runs in
-SRT_PATH = "/Volumes/P5Plus/yunshu-build/srt/node_modules/.bin:/opt/homebrew/bin:"
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+SRT_PATH = f"{host.SRT_BIN}:/opt/homebrew/bin:"
 SAME = ("MMLU", "GSM8K", "HellaSwag", "TruthfulQA")
 
 

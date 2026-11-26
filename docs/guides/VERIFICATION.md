@@ -75,9 +75,10 @@ scripts/dev/yunshu-verify run --model gemma-4-e2b-it-4bit --no-lock   # skip the
 scripts/dev/yunshu-verify gpu --model ID [--tier merge] [--timing]   # one model = one gpuq job; waits and stores the results
 scripts/dev/yunshu-verify session --model ID --run-id RID   # what m3run and the gpuq job invoke (--events FILE, --skip-done to resume)
 scripts/dev/yunshu-verify ab --base REF --cand REF --model ID --suite quick   # candidate against base (see A/B runs)
-scripts/dev/yunshu-verify ab-status RUN / ab-wait RUN / ab-reprioritize RUN P   # follow, wait (exit code = the verdict's) or re-queue an A/B run
+scripts/dev/yunshu-verify ab-status RUN / ab-wait RUN / ab-reprioritize RUN P   # follow, wait (exit code = the verdict's: 0 only for PASS; a run that ends without a PASS / FAIL verdict, e.g. an impact skip or every stage dropped, exits 4) or re-queue an A/B run
 scripts/dev/yunshu-verify m3sweep [--only KEY,...] [--commit REF] [--dry-run]   # the helper Mac's correctness sweep (see "M3 sweep")
 scripts/dev/yunshu-verify runs                     # recent runs and verdicts
+scripts/dev/gpuq ledger --days 7                   # per-day GPU-min by purpose: useful / re-measure / failed / cancelled (= `yunshu-verify costs --ledger 7`)
 scripts/dev/yunshu-verify reindex                  # rebuild the sqlite index from the event files
 ```
 

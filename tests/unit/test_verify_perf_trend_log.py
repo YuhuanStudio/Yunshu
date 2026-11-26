@@ -64,3 +64,75 @@ def test_plan_prints_have_and_new(tmp_path, capsys):
     trend.main(["append", "--results", str(tmp_path), "--log", str(log)])
     trend.main(["plan", "--results", str(tmp_path), "--log", str(log)])
     assert capsys.readouterr().out.splitlines()[-1].startswith("have")
+
+
+def _git(repo, *args):
+    import subprocess
+
+    env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t",
+           "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"}
+    return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, check=True, env=env).stdout.strip()
+
+
+def test_sync_appends_only_verdicts_whose_candidate_is_on_main(tmp_path):
+    repo = tmp_path / "r"
+    (repo / "docs/reports").mkdir(parents=True)
+    _git(repo, "init", "-q", "-b", "main")
+    (repo / "docs/reports/PERF_TREND.md").write_text("# Trend\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "a")
+    merged = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "checkout", "-q", "-b", "side")
+    (repo / "x").write_text("x")
+    _git(repo, "add", "x")
+    _git(repo, "commit", "-q", "-m", "b")
+    unmerged = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "checkout", "-q", "main")
+    res = tmp_path / "res"
+    for name, sha in (("landed", merged), ("never", unmerged)):
+        _run(res, name, cand=sha)
+        v = json.loads((res / "ab" / name / "verdict.json").read_text())
+        v["cand"] = {"key": sha, "commit": sha}
+        v["stages"] = [{"name": "speed", "status": "PASS"}]
+        (res / "ab" / name / "verdict.json").write_text(json.dumps(v))
+    assert trend.sync(repo, res) == ["rid-landed"]
+    assert trend.sync(repo, res) == []  # once per run
+    text = (repo / "docs/reports/PERF_TREND.md").read_text()
+    assert "rid-landed" in text and "rid-never" not in text
+
+
+def test_nightly_housekeeping_runs_the_sync(tmp_path, monkeypatch):
+    from yunshu_verify import housekeeping, paths
+
+    calls = []
+    monkeypatch.setattr(housekeeping.subprocess, "run", lambda *a, **k: type("R", (), {"returncode": 0})())
+    monkeypatch.setattr(housekeeping, "sweep_branches", lambda *a, **k: [])
+    monkeypatch.setattr(trend, "sync", lambda repo: calls.append(repo) or [])
+    housekeeping.run(apply=False)
+    assert calls == []
+    housekeeping.run(apply=True)
+    assert [str(c) for c in calls] == [str(paths.MAIN_CHECKOUT)]
+
+
+
+def test_sync_skips_non_perf_verdicts_and_old_ones(tmp_path):
+    repo = tmp_path / "r"
+    (repo / "docs/reports").mkdir(parents=True)
+    _git(repo, "init", "-q", "-b", "main")
+    (repo / "docs/reports/PERF_TREND.md").write_text("# Trend\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "a")
+    sha = _git(repo, "rev-parse", "HEAD")
+    res = tmp_path / "res"
+    for name, stages, ended in (
+        ("ident", [{"name": "identity", "status": "PASS"}], None),
+        ("old", [{"name": "speed", "status": "PASS"}], time.time() - 40 * 86400),
+        ("fresh", [{"name": "speed_long", "status": "FAIL"}], None),
+    ):
+        _run(res, name, cand=sha, ended=ended)
+        vf = res / "ab" / name / "verdict.json"
+        v = json.loads(vf.read_text())
+        v["cand"] = {"key": sha, "commit": sha}
+        v["stages"] = stages
+        vf.write_text(json.dumps(v))
+    assert trend.sync(repo, res) == ["rid-fresh"]

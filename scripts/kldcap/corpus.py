@@ -1,6 +1,6 @@
 """The fixed KLD corpus: real long documents cut into 8K and 32K token windows.
 
-The text lives under /Volumes/P5Plus/yunshu-build/kld-corpus/<version>/ (never in the repo); the repo carries
+The text lives under <build root>/kld-corpus/<version>/ (never in the repo); the repo carries
 ``manifest.json`` with every window's id, group, token count and sha256, and the corpus sha that cache keys
 use. Building is deterministic given the sources and the tokenizer; a built corpus is verified against the
 manifest and a mismatch fails closed.
@@ -14,9 +14,12 @@ import random
 from pathlib import Path
 
 VERSION = "v1"
-CORPUS_ROOT = Path("/Volumes/P5Plus/yunshu-build/kld-corpus")
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+CORPUS_ROOT = host.KLD_CORPUS
 MANIFEST = Path(__file__).with_name("manifest.json")
-REPO = Path("/Users/yuhuan/Documents/YuhuanStudio/Yunshu")
+REPO = Path(host.MAIN_CHECKOUT)
 AGENT_RUNS = REPO / "docs/research/runs"
 
 # (group, window tokens, count): 12 x 8K + 3 x 32K = 196,608 tokens

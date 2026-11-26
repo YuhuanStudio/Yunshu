@@ -1,7 +1,7 @@
 """The ``kld`` stage: teacher-forced KL divergence of base and candidate against a reference.
 
 Pure helpers (cache keys, cache completeness, loading, the verdict) live here; stages.py turns them into cells.
-Cache: /Volumes/Micron/yunshu-kld-cache/<key>/<window id>.npz, key = sha of (engine source key, model identity,
+Cache: <KLD cache root>/<key>/<window id>.npz, key = sha of (engine source key, model identity,
 the arm's environment, corpus sha, capture mode, tool version): the base arm runs once per main SHA.
 """
 
@@ -15,7 +15,10 @@ from pathlib import Path
 # Those receipts cannot qualify a dependency upgrade, even with the same source key.
 # v2 did not count executed standard fp32 SDPA reference calls for Qwen3.5.
 TOOL_VERSION = "3"
-CACHE_ROOT = Path("/Volumes/Micron/yunshu-kld-cache")
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+CACHE_ROOT = host.KLD_CACHE
 NOISE_FILE = Path(__file__).with_name("noise.json")
 DEFAULT_EPS = 0.002
 DEFAULT_TOP1_NOISE = 0.003
