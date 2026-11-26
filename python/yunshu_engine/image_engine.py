@@ -40,6 +40,8 @@ import mlx.nn as nn
 import numpy as np
 
 from . import settings
+from .arch.formats import engine_kind
+from .exceptions import ModelLoadError
 from .types import EngineConfig
 from .zimage_model import TextEncoder, ZImageTransformer
 from .zimage_vae import VAE, VAEDecoder, VAEEncoder
@@ -207,29 +209,11 @@ class ImageGenEngine(ModalityEngine):
         """Load all pipeline components (on the MLX executor)."""
         model_path = Path(self._model_path)
 
-        # Lance/Wan-style flat layouts (model.safetensors + vae.safetensors +
-        # vit.safetensors at the root, no transformer/ text_encoder/ vae/
-        # subdirectories) cannot be loaded by the Z-Image pipeline. These models
-        # were classified IMAGE_GEN by the model_manager via the
-        # conversion_report.json "lance" variant heuristic, but no Lance image
-        # generation forward/decode path exists in this engine yet. Treat the
-        # load as a deferred no-op so the
-        # engine becomes registered without an exception; downstream generate()
-        # calls will surface a clearer NotImplementedError than a misleading
-        # FileNotFoundError on transformer/config.json.
-        if not (model_path / "transformer").is_dir():
-            logger.warning(
-                "ImageGenEngine: model %s lacks transformer/ subdirectory "
-                "(flat layout, e.g. Lance) — deferring Z-Image pipeline load; "
-                "generate() will raise NotImplementedError until a matching "
-                "pipeline is wired.",
-                model_path.name,
-            )
-            self._tf_config = {}
-            # Leave _transformer/_text_encoder/_vae/_tokenizer as None;
-            # is_loaded stays False (transformer is None) but start() will
-            # still mark _running=True so the engine slot is reserved.
-            return
+        # Lance / Wan flat layouts are classified IMAGE_GEN but only the Z-Image layout loads: refuse here, never
+        # register an engine that cannot generate.
+        blocker = engine_kind.image_layout_blocker(model_path)
+        if blocker:
+            raise ModelLoadError(blocker, model_name=model_path.name)
 
         # Load configs
         tf_config = json.loads((model_path / "transformer" / "config.json").read_text())
@@ -399,12 +383,6 @@ class ImageGenEngine(ModalityEngine):
         if self._transformer is None:
             if not self._running:
                 raise RuntimeError("Engine not started")
-            raise NotImplementedError(
-                f"Model {Path(self._model_path).name} has a flat (Lance/Wan-style) "
-                "layout without a transformer/ subdirectory; the Z-Image pipeline "
-                "cannot consume it. A dedicated Lance image pipeline is not yet "
-                "wired into ImageGenEngine (deferred infra)."
-            )
 
         # Validate dimensions. The real constraint is multiple-of-16,
         # NOT 8: the VAE downsamples by 8 AND the transformer patchifies the latent

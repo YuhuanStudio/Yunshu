@@ -15,6 +15,8 @@ Yunshu loads MLX checkpoints. It detects what kind of model a folder holds from 
 | Generic vision-language | Other `mlx-vlm` models | Served by the batch runner. Model-specific media, template and capability limits apply. |
 | Other modalities | Speech, embeddings, ranking, OCR, image generation | Available through their own engines and optional extras; see below. |
 
+Refused at load, with a clear `ModelLoadError` in the model card `error` field and the server start-up reason and no weights loaded: diffusion language models (`model_type` `diffusion_gemma`, `llada2_moe`, `nemotron_labs_diffusion`, `sdar`), because Yunshu decodes autoregressively and would emit garbage; and image checkpoints in a flat layout without a `transformer/` directory (Lance / Wan), because the image engine loads only the Z-Image pipeline layout.
+
 ## Serving paths
 
 | Path | Used for | Behavior |

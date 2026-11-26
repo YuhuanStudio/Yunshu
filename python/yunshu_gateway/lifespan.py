@@ -10,6 +10,7 @@ from pathlib import Path
 from fastapi import FastAPI
 
 from yunshu_engine import settings
+from yunshu_engine.exceptions import ModelLoadError
 from yunshu_engine.model_discovery import hf_repo_id_for, resolve_model_ref
 from yunshu_engine.paths import models_dir
 
@@ -94,6 +95,8 @@ def describe_load_error(model: str, exc: BaseException) -> str:
         hint = "not enough memory for this model; use a smaller or more quantized one"
     elif "safetensors" in lowered or "header" in lowered or "truncated" in lowered:
         hint = "weights are damaged or incomplete; run `yunshu pull` again"
+    elif isinstance(exc, ModelLoadError):
+        return f"{model}: {text[:400]}"  # a refusal already says why; no traceback to look for
     else:
         hint = "see the server log for the traceback"
     return f"{model}: {name}: {text[:300]} ({hint})"

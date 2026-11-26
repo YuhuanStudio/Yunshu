@@ -436,6 +436,17 @@ def find_loaded_vlm(entries, model_path: str) -> Any:
     return None
 
 
+def _diffusion_lm_blocker(model_path: str) -> str | None:
+    try:
+        config = json.loads((Path(model_path) / "config.json").read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(config, dict):
+        return None
+    model_type = str(config.get("model_type", "")).lower().replace("-", "_")
+    return engine_kind.diffusion_lm_blocker(model_type, Path(model_path).name)
+
+
 async def instantiate_engine(
     model_type: ModelType | None,
     model_path: str,
@@ -445,7 +456,18 @@ async def instantiate_engine(
     """Create AND start the engine matching ``model_type``. Shared by multi-model
     loading and single-model serving so every modality (TTS / ASR / VLM / IMAGE_GEN /
     EMBEDDING / RERANKER / OCR / LLM) is built with the right engine
-    class — not just the few the single-model startup used to special-case."""
+    class — not just the few the single-model startup used to special-case. A checkpoint no engine can serve
+    (a diffusion language model, a flat-layout image model) raises ``ModelLoadError`` here, before any weights load."""
+    from .exceptions import ModelLoadError
+
+    if model_type in (None, ModelType.LLM, ModelType.VLM):
+        blocker = _diffusion_lm_blocker(model_path)
+        if blocker:
+            raise ModelLoadError(blocker, model_name=Path(model_path).name)
+    if model_type == ModelType.IMAGE_GEN:
+        blocker = engine_kind.image_layout_blocker(model_path)
+        if blocker:
+            raise ModelLoadError(blocker, model_name=Path(model_path).name)
     if model_type == ModelType.TTS:
         from .tts_engine import TTSEngine
 

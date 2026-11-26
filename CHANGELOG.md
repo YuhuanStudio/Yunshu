@@ -243,6 +243,8 @@ patch release collects them.
 - `/metrics` stores each cumulative series once (all 71 metric families and their names are unchanged); the three per-route request recorders are one.
 ### Fixed
 
+- Checkpoints no engine can serve are refused at load with a clear error instead of misbehaving later: diffusion language models (`diffusion_gemma`, `llada2_moe`, `nemotron_labs_diffusion`, `sdar`; mlx-vlm installs them, but the autoregressive round driver would decode garbage) name their model type and say diffusion LMs are not supported yet, and a flat-layout image checkpoint (Lance / Wan, no `transformer/` directory) is rejected at load instead of registering an engine whose `generate()` raised `NotImplementedError`. The error shows in the model card `error` field and the server start-up reason.
+
 - Gateway scaling: the SSE decoder is linear for one huge feed and for a large frame split across chunks, tool-call reasoning folds each chunk as it arrives (a 16k-event stream stalled the event loop for 17 s), the chat store keeps an in-memory index, and stored conversations keep their items in JSONL with a small header. Tests count operations at n / 4n / 16n.
 - DRY sampling indexes its n-grams, so the per-step cost no longer grows with the context (equal to the reference penalties on random inputs).
 - Concurrent MoE decode rows are stacked only up to the routed-experts module's own sort threshold (read from its source: 64 in mlx-lm, 32 in mistral_large4, 6 in minimax_m3_vl) instead of a fixed 64, so the stacked and the one-row call always take the same gather kernel; a module whose threshold cannot be read is not stacked. mlx-lm models are unchanged.

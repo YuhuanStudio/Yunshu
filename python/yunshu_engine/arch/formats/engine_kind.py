@@ -50,6 +50,15 @@ DIFFUSION_TYPES: tuple[str, ...] = (
     "lance",
 )
 
+# Diffusion language models (parallel denoising decode): mlx-vlm installs them, but the autoregressive round
+# driver would decode them as an ordinary LLM / VLM and emit garbage, so a load names the type and refuses.
+DIFFUSION_LM_TYPES: tuple[str, ...] = (
+    "diffusion_gemma",
+    "llada2_moe",
+    "nemotron_labs_diffusion",
+    "sdar",
+)
+
 # Directory-name substrings that mark an image-generation model when the config says nothing more.
 IMAGE_NAME_HINTS: tuple[str, ...] = ("image", "flux", "z-image")
 
@@ -280,4 +289,29 @@ def is_omni_config(config: dict) -> bool:
     return bool(
         (isinstance(thinker, dict) and thinker.get("audio_config"))
         or "omni" in str(config.get("model_type", "")).lower()
+    )
+
+
+def diffusion_lm_blocker(model_type: str, model_name: str) -> str | None:
+    """The refusal message for a diffusion language model (``model_type`` normalised like ``_detect_model_type``), else None."""
+    if model_type not in DIFFUSION_LM_TYPES:
+        return None
+    return (
+        f"'{model_name}' is a diffusion language model (model_type '{model_type}'); diffusion LMs are not "
+        "supported yet (Yunshu decodes autoregressively and would emit garbage for it)."
+    )
+
+
+def image_layout_blocker(model_path: Any) -> str | None:
+    """The refusal message when an image checkpoint is not in the Z-Image pipeline layout (a ``transformer/``
+    subdirectory next to ``text_encoder/`` and ``vae/``; Lance / Wan ship flat), else None."""
+    from pathlib import Path
+
+    p = Path(model_path)
+    if (p / "transformer").is_dir():
+        return None
+    return (
+        f"Image model '{p.name}' has a flat layout (no transformer/ subdirectory, e.g. a Lance / Wan "
+        "checkpoint); the image engine loads only the Z-Image pipeline layout (transformer/, text_encoder/, "
+        "vae/), so it cannot be served yet."
     )

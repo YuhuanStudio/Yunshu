@@ -19,6 +19,11 @@ before using tools, structured output, logprobs or media. See
 | Decisions | Clef / Clef-flash MLX joint schema head | Separate forward-only engine; [guide](DECISIONS.md); other decision heads are rejected |
 | Other modalities | Audio, embeddings, image/video generation | Optional extras and model-specific routes; see API and configuration docs |
 
+Refused at load (a clear `ModelLoadError` in the model card `error` field and the server start-up reason, no weights loaded):
+diffusion language models (`model_type` `diffusion_gemma`, `llada2_moe`, `nemotron_labs_diffusion`, `sdar`) because Yunshu
+decodes autoregressively and would emit garbage; image checkpoints in a flat layout without a `transformer/` directory
+(Lance / Wan) because the image engine loads only the Z-Image pipeline layout.
+
 Z-Image-Turbo (`Z-Image-Turbo-MLX-4bit`) keeps its transformer 4-bit in memory: resident 6.5 GB after load (peak 11.9 GB) instead of 15.3 GB (peak 20.7 GB) when it was dequantized to float16, and about 3.3 s instead of 4.3 s for a 512x512 8-step image on the M5. Output is not byte-equal to the float16 path (PSNR 40 to 55 dB on four fixed prompts), and diffusion / PEFT LoRA adapters wrap the quantized layers.
 
 For a new validation result, record exact model repository/revision, quantization,
