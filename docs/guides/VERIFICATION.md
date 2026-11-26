@@ -217,8 +217,11 @@ Results only; no server logs or raw captures are kept. The default root is `/Vol
 `YUNSHU_VERIFY_RESULTS` (or `--results`) overrides it, and the same variable is how the engine's console finds the
 store. `runs/<run_id>/events.jsonl` is append-only and is the source of truth; `index.sqlite` holds the tables `runs`,
 `sessions`, `cells`, `metrics`, `coverage` and `baselines` and can be rebuilt from the event files (`reindex`). The
-schema is `python/yunshu_verify/store/schema.py`. Every run also stores one coverage row per manifest item (the worst
-status of its cells in that run, `NOT_RUN` when none ran).
+schema is `python/yunshu_verify/store/schema.py`. Every run records the worst status of each manifest item's cells
+(`NOT_RUN` when none ran), stored compactly: one content-hashed default set per run (kept once in `coverage_sets/`) plus
+rows only for the items whose status differs from it. Readers go through `yunshu_common/coverage_view.py` (the `/qa/coverage`
+routes too); an old-format store folds itself when opened and is vacuumed (a real store went from 488 to 106 MB with the
+same per-item status for all 1097 runs).
 
 The engine serves the store read-only for the console's Verification tab (`#/qa`, under Diagnostics). Every route needs
 `admin`; with `YUNSHU_VERIFY_RESULTS` unset each answers 404 and names the setting, and an empty directory answers 404 too.
@@ -408,6 +411,12 @@ The long trend run (base against candidate at 32K / 128K on 27B and Flash-Next) 
 
 * **State and results.** `<store>/ab/<label>-<candidate key, first 21 characters>/` holds `state.json`, the event files,
   `verdict.json` and `verdict.md` (a Chinese summary and an English PERF_TREND block), and `ab.log` for a detached run.
+  A run that ends without a PASS / FAIL verdict prints `NO VERDICT: <reason>` and exits 4.
+  The nightly housekeeping appends a compact `docs/reports/PERF_TREND.md` entry for each merged A/B run that has a measured
+  speed or concurrency verdict (once per run, 14 days back): date, model, label, base -> candidate, merged commit, a
+  base / candidate / delta / noise table of the cells that moved beyond noise (the three largest moves for a flat run) and
+  a count of the rest. Infra errors, not-run / inconclusive / underpowered stages, harness stops (no decode rate, missing
+  TTFT, no spec counters), drift stages and probe- or identity-only failures are skipped.
   Rerunning the same command re-attaches to a live job and reuses finished rounds; other parameters under the same label
   are refused. The result store gets a run of tier `ab` (arm cells as variants `<arm>.r<round>`, the comparisons as cells
   `ab:<stage>`, GPU seconds and loads as `ab:budget`), so the console's Verification tab lists A/B runs.

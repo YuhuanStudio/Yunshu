@@ -70,4 +70,4 @@ uv run pytest tests/unit/test_apc_manager.py tests/unit/test_apc_warm.py tests/u
 yunshu cache status
 ```
 
-`yunshu cache status` shows what is on disk, and `GET /v1/yunshu/cache` and the console Cache page show entries, tiers and hits. Each response says which tier served it in `x_yunshu.cache.tier`. The cache-exact rule is one of the checks described in [Verification](/docs/developers/verification).
+`yunshu cache status` shows what is on disk, and `GET /v1/yunshu/cache` (paged with `limit`, default 500, max 5000, and `offset`) and the console Cache page show entries, tiers and hits. Each response says which tier served it in `x_yunshu.cache.tier`. The cache-exact rule is one of the checks described in [Verification](/docs/developers/verification).

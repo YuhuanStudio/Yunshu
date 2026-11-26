@@ -63,10 +63,10 @@ Yunshu 提供的所有能力，分组列出。每一行链接到有示例与限�
 | [大型 MoE 加载（部分）](docs/guides/INFERENCE.md) | 社区 DeepSeek-V4-Flash 权重包的位数与 group size 由张量形状推得；加载前有容纳检查 |
 | [MoE 专家流式加载（实验性）](docs/guides/EXPERT_STREAMING.md) | 每个 MoE 层只常驻部分路由专家，其余按需从 checkpoint 读取；可选的有损冷专家裁剪，默认关闭 |
 | [YaRN 长上下文](docs/guides/YARN.md) | `YUNSHU_YARN_FACTOR` 在加载时扩展 Qwen3.5 系列 checkpoint 的 rope 范围；质量选项，默认关闭 |
-| [内存准入](docs/guides/ROUND_DRIVER.md) | 主机没有余量容纳请求的 KV 与 prefill 工作区时，请求在队列等待；压力下前缀缓存退到 SSD；每个请求报告被挡的原因 |
+| [内存准入](docs/guides/ROUND_DRIVER.md) | 主机没有余量容纳请求的 KV 与 prefill 工作区时，请求在队列等待；压力下前缀缓存退到 SSD；每个请求报告被挡的原因；空闲时每个引擎归还只为下一个请求保留的内存（`GET /v1/yunshu/memory` 的 `idle`） |
 | [Neural Engine FFN 分担（实验、有损）](docs/guides/ANE_FFN_SPLIT.md) | 可选：27B prefill 时，把每层稠密 FFN 的 W8A8 一部分交给 Apple Neural Engine 与 GPU 并行（Splash 方案）；冷 TTFT 约降 5 至 10% |
 | [Round driver](docs/guides/ROUND_DRIVER.md) | 每个 mlx-vlm 模型都由这里服务；Qwen3.5 系列（稠密与 MoE）与 Qwen3.8-Flash-Next 的多行推测解码：并行请求也会做草稿（MTP 链、DFlash2 树；复制链仅限稠密与 MoE Qwen3.5，Flash-Next 没有复制草稿器；MoE 在真实 checkpoint 上的一致性尚未实测），推测开启与关闭输出相同 |
-| [模型支持](docs/guides/MODEL_SUPPORT.md) | 各系列哪些是调校、通用与已验证 |
+| [模型支持](docs/guides/MODEL_SUPPORT.md) | 各系列哪些是调校、通用与已验证；没有引擎能服务的 checkpoint（扩散语言模型、平面布局的图像 checkpoint）在加载时就被拒绝并说明原因 |
 | [后续轮次](docs/guides/INFERENCE.md) | 后续轮次从上一条回复的 decode 缓存接续（`YUNSHU_NEXT_TURN_PREFILL=decode`，默认；数值可能与冷重新预填不同）；`exact` 为逐位元相同的重新预填；`stride` 把回复预填成 APC checkpoint；`boundary` 会改变数值运算，须明确选用 |
 | [多行推测](docs/guides/ROUND_DRIVER.md) | 每个请求都是 round driver 的一个 row；Qwen3.5 系列与 Flash-Next 的并发 row 也会一起起草（MTP 链、共享验证预算的 DFlash2 草稿） |
 | [孤儿请求接手](docs/guides/INFERENCE.md) | 客户端超时断开的生成会保留 120 秒；相同的重发请求（流式或非流式）直接接手，不重算 |
@@ -79,7 +79,7 @@ Yunshu 提供的所有能力，分组列出。每一行链接到有示例与限�
 | [Anthropic API](docs/guides/API_SURFACE.md) | Messages、count_tokens、batches、thinking、工具、cache_control、文档与引用 |
 | [Ollama API](docs/guides/API_SURFACE.md) | /api/chat、/api/generate 与原生模型管理（pull、copy、delete、show） |
 | [Gemini API](docs/guides/GEMINI_OLLAMA.md) | generateContent、streamGenerateContent（SSE）、countTokens、models；可用 `google-genai` SDK |
-| [Responses 扩展](docs/guides/API_SURFACE.md) | 客户端执行的 computer 工具、conversations、压缩、previous_response_id |
+| [Responses 扩展](docs/guides/API_SURFACE.md) | 客户端执行的 computer 工具、conversations、压缩、previous_response_id（内存内存储由 `YUNSHU_RESPONSES_STORE_MAX_BYTES` 设上限） |
 | [已存储的 chat completions](docs/guides/API_SURFACE.md) | store: true 后可列出、获取、更新、删除并列出消息 |
 | [Evals](docs/guides/EVALS.md) | OpenAI Evals API，含字符串比对、相似度与本机模型评分器 |
 | [类型化决策](docs/guides/DECISIONS.md) | 一次前向传递给出是非、选择与分数答案及概率，不生成文本 |

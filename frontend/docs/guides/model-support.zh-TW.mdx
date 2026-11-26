@@ -15,6 +15,8 @@ Yunshu 載入 MLX 檢查點。它會根據資料夾中的檔案與 `config.json`
 | 通用視覺語言 | 其他 `mlx-vlm` 模型 | 由 batch runner 服務。適用各模型特有的媒體、模板與能力限制。 |
 | 其他模態 | 語音、嵌入、排序、OCR、影像生成 | 透過各自的引擎與選用額外套件提供；見下文。 |
 
+在載入時就拒絕（不載入任何權重），並在模型卡的 `error` 欄位與伺服器啟動原因中給出明確的 `ModelLoadError`：擴散語言模型（`model_type` 為 `diffusion_gemma`、`llada2_moe`、`nemotron_labs_diffusion`、`sdar`），因為 Yunshu 以自迴歸方式解碼，會輸出亂碼；以及沒有 `transformer/` 目錄的平面佈局影像 checkpoint（Lance / Wan），因為影像引擎只載入 Z-Image 的管線佈局。
+
 ## 服務路徑
 
 | 路徑 | 適用對象 | 行為 |

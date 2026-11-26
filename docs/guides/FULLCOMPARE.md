@@ -104,6 +104,12 @@ row mixed four binaries. The rules now are:
    | Rotation | the engine order per rep | rep r starts at engine (r mod n); no two engines back to back across a rep boundary when n >= 3 |
    | Unsupported and cut rows | the skip list | every skipped row has a reason |
 
+   `tfbench.py --part conc_decode` measures decode-only concurrency after a warm prefill; a run is rejected when the
+   cache hit is under 90 %, the first token takes more than 25 % of the run, or the streams do not overlap.
+   `scripts/research/fullcmp_installed_versions.py` lists the competitor versions installed on this machine (local only).
+   The Flash-Next recipes `fn-tf-1.3.4` and `fn-splash-1.7.1` run on the TensorFold 2-bit Flash-Next weights and are
+   marked as different weights; no Flash-Next GGUF exists locally, so `fn-llamacpp-mtp` is recorded as unrunnable.
+
    Also run `--self-check`, which runs gpuq's preflight on every job's submit argv and body without touching the queue.
    The 2026-11-04 rule: the lead reads the dry run line by line before B1; no launch-then-fix.
 
@@ -114,6 +120,12 @@ row mixed four binaries. The rules now are:
    quiet period starts, never during it.
    The quiet gate (`fullcmp_quiet.py`) is the enforcement: it refuses a job when a foreign process holds a core
    (single holder at or above 20 %, or total foreign CPU at or above 150 %). Spotlight (`mds_stores`) is not exempt.
+   The record keeps each holder's command, parent chain and agent session (Claude Code, Codex, opencode ...), with
+   per-owner totals; an agent session's process is attributed to it, never exempted.
+   **Direction runs.** `fullcmp_run.py --direction-only --raw-root DIR` (never the production raw root; not with
+   `--wiring-only`) is for a ranking look on a host that does not pass the gate: the gate runs once, records its verdict
+   (`contended`) and refuses nothing, and every cell carries `direction_only=true`. The audit rejects such cells and the
+   results store never ingests them, so they can rank but never be published.
 2. **Harness commit.** Commit the harness first. The driver snapshots HEAD (`harness-<commit>/`) and runs every job of
    the invocation from that snapshot, never from the live worktree. A harness edit made during a batch can break its
    jobs (2026-11-04: a `NameError` killed a job), so do not edit the harness while a batch runs; use `--snapshot-dir`

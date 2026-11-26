@@ -71,10 +71,10 @@ Everything Yunshu serves, grouped. Each row links to the guide with an example a
 | [Large MoE loading (partial)](docs/guides/INFERENCE.md) | bits and group size derived from tensor shapes for community DeepSeek-V4-Flash packs; fit check before loading |
 | [MoE expert streaming (experimental)](docs/guides/EXPERT_STREAMING.md) | keep part of each MoE layer's routed experts resident and read the rest from the checkpoint on demand; optional lossy cold-expert pruning, off by default |
 | [Long context with YaRN](docs/guides/YARN.md) | `YUNSHU_YARN_FACTOR` extends a Qwen3.5-family checkpoint's rope range at load; a quality option, off by default |
-| [Memory admission](docs/guides/ROUND_DRIVER.md) | a request waits while the host has no headroom for its KV and prefill workspace; the prefix cache sheds to SSD under pressure; the held reason is reported per request |
+| [Memory admission](docs/guides/ROUND_DRIVER.md) | a request waits while the host has no headroom for its KV and prefill workspace; the prefix cache sheds to SSD under pressure; the held reason is reported per request; every engine returns what it keeps only for its next request when idle (`idle` in `GET /v1/yunshu/memory`) |
 | [Neural Engine FFN split (experimental, lossy)](docs/guides/ANE_FFN_SPLIT.md) | opt-in W8A8 share of each dense FFN layer on the Apple Neural Engine beside the GPU during 27B prefill (Splash scheme); cold TTFT -5 to -10% |
 | [Round driver](docs/guides/ROUND_DRIVER.md) | every mlx-vlm model is served here; multi-row speculative decoding for Qwen3.5-family models (dense and MoE) and Qwen3.8-Flash-Next: concurrent requests draft too (MTP chains, DFlash2 trees, and prompt-copy chains on dense and MoE Qwen3.5 only; Flash-Next has no copy drafter; MoE identity is not yet measured on a real checkpoint), spec on equals spec off |
-| [Model support](docs/guides/MODEL_SUPPORT.md) | what is tuned, generic and validated, per family |
+| [Model support](docs/guides/MODEL_SUPPORT.md) | what is tuned, generic and validated, per family; checkpoints no engine can serve (diffusion language models, flat-layout image checkpoints) are refused at load with the reason |
 | [Model family bring-up](docs/guides/MODEL_BRINGUP.md) | step by step for a new family on the round driver and arch packages: aliases, manifest, caches, tool formats, drafters, memory, acceptance checklist |
 | [Follow-up turns](docs/guides/INFERENCE.md) | a follow-up resumes from the previous reply's decode cache (`YUNSHU_NEXT_TURN_PREFILL=decode`, default; may differ numerically from a cold re-prefill); `exact` is the bit-identical re-prefill; `stride` rehearses the reply into APC checkpoints |
 | [Multi-row speculation](docs/guides/ROUND_DRIVER.md) | Every request is a round-driver row; on Qwen3.5-family and Flash-Next models concurrent rows draft too (MTP chains, DFlash2 drafts sharing a verify budget) |
@@ -88,7 +88,7 @@ Everything Yunshu serves, grouped. Each row links to the guide with an example a
 | [Anthropic API](docs/guides/API_SURFACE.md) | Messages, count_tokens, batches, thinking, tools, cache_control, documents and citations |
 | [Ollama API](docs/guides/API_SURFACE.md) | /api/chat, /api/generate and native model management (pull, copy, delete, show) |
 | [Gemini API](docs/guides/GEMINI_OLLAMA.md) | generateContent, streamGenerateContent (SSE), countTokens, models; works with the `google-genai` SDK |
-| [Responses extras](docs/guides/API_SURFACE.md) | client-executed computer tool, conversations, compaction, previous_response_id |
+| [Responses extras](docs/guides/API_SURFACE.md) | client-executed computer tool, conversations, compaction, previous_response_id (the in-memory store is capped by `YUNSHU_RESPONSES_STORE_MAX_BYTES`) |
 | [Stored chat completions](docs/guides/API_SURFACE.md) | store: true, then list, retrieve, update, delete and list messages |
 | [Evals](docs/guides/EVALS.md) | OpenAI Evals API with string-check, similarity and local model graders |
 | [Typed decisions](docs/guides/DECISIONS.md) | yes/no, choice and score answers with probabilities in one forward pass, no text generation |

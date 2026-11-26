@@ -83,7 +83,7 @@
       "id": "memory-admission",
       "group": "inference",
       "title": "Memory admission",
-      "summary": "a request waits in the queue while the host has no headroom for its KV and prefill workspace; the prefix cache sheds to SSD under pressure; the held reason is reported per request",
+      "summary": "a request waits in the queue while the host has no headroom for its KV and prefill workspace; the prefix cache sheds to SSD under pressure; the held reason is reported per request; idle engines return what they keep only for the next request",
       "doc": "docs/guides/ROUND_DRIVER.md",
       "status": "stable"
     },
@@ -99,7 +99,7 @@
       "id": "model-support",
       "group": "inference",
       "title": "Model support",
-      "summary": "what is tuned, generic and validated, per family",
+      "summary": "what is tuned, generic and validated, per family; checkpoints no engine can serve are refused at load with the reason",
       "doc": "docs/guides/MODEL_SUPPORT.md",
       "status": "stable"
     },
@@ -131,7 +131,7 @@
       "id": "responses-extras",
       "group": "apis",
       "title": "Responses extras",
-      "summary": "client-executed computer tool, conversations, compaction, previous_response_id",
+      "summary": "client-executed computer tool, conversations, compaction, previous_response_id (the in-memory store is capped by YUNSHU_RESPONSES_STORE_MAX_BYTES)",
       "doc": "docs/guides/API_SURFACE.md",
       "status": "stable"
     },

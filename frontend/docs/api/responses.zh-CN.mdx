@@ -39,7 +39,7 @@ Yunshu 在 `POST /v1/responses` 提供 OpenAI Responses API，以及周边路由
 | `model` | string | 是 | 模型 id。空字符串会被拒绝。 | 支持 |
 | `input` | string 或条目数组 | 是 | 纯字符串，或下列条目：`message`（角色 `user`、`assistant`、`system`、`developer`；`developer` 视同 `system`）、`function_call`、`function_call_output`、`reasoning`、`custom_tool_call`、`custom_tool_call_output`、`local_shell_call`、`local_shell_call_output`、`tool_search_call`、`tool_search_output`、`computer_call`、`computer_call_output`、`web_search_call`、`mcp_call`、`mcp_list_tools`、`mcp_approval_request`、`mcp_approval_response`、`compaction`、`item_reference`。内容部分：`input_text`、`input_image`、`input_file`、`input_audio`。空字符串与空数组会被拒绝（`generate: false` 除外）。 | 支持 |
 | `instructions` | string | 否 | 这次请求的系统提示。不会通过 `previous_response_id` 延续。 | 支持 |
-| `previous_response_id` | string | 否 | 从已保存的响应继续。先前的回合会重放进提示中，最多往回追 16 层。未知、未保存或不属于你的 id 不会报错：链接就在该处停止，请求会在没有那段历史的情况下执行。 | 支持 |
+| `previous_response_id` | string | 否 | 从已保存的响应继续。先前的回合会重放进提示中，最多往回追 16 层。未知、已被淘汰、未保存或不属于你的 id（链接中的任一层都算）会返回 `404` `previous_response_not_found`，不会悄悄缩短历史。内存内的存储保留最近 1024 个响应，并受 `YUNSHU_RESPONSES_STORE_MAX_BYTES`（默认 256 MiB）限制。 | 支持 |
 | `conversation` | string 或 object | 否 | 对话 id（或 `{"id": ...}`）。对话条目会加在 `input` 前面，响应结束时这一回合会附加到对话中。不可与 `previous_response_id` 同时使用（`400`）。 | 支持 |
 | `context_management` | array | 否 | `[{"type": "compaction", "compact_threshold": N}]`：输入超过 N 个 token 时先压缩。 | 支持 |
 | `store` | boolean | 否 | 默认 `true`，与官方 API 相同。已保存的响应可以获取、删除、取消、链接与列出。 | 支持 |
@@ -388,7 +388,7 @@ with client.responses.connect() as conn:
 | --- | --- |
 | `400` | 正文或字段无效（`input` 为空、`stop` 超过 16 个、`logit_bias` 超出范围、`metadata` 超过 16 组）、`truncation` 为 disabled 时提示超出上下文窗口（`context_length_exceeded`）、模型不支持所要求的功能、`conversation` 与 `previous_response_id` 并用、不支持的工具组合、格式错误的 `computer_call_output`。 |
 | `401` / `403` | 缺少或错误的 token；密钥没有该模型的权限。 |
-| `404` | 未知的模型（多模型模式）、未知的响应（`response_not_found`）或文件参照。 |
+| `404` | 未知的模型（多模型模式）、未知的响应（`response_not_found`）、未知的 `previous_response_id`（`previous_response_not_found`）或文件参照。 |
 | `413` | 提示太大，内存无法预填充。 |
 | `424` | 无法连接到 `mcp` 工具服务器（`external_connector_error`）。 |
 | `502` | 模型为客户端工具生成了格式错误的参数，例如无效的 `computer` 动作。 |

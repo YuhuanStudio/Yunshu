@@ -39,7 +39,7 @@ Authentication is only enforced when `YUNSHU_AUTH_TOKEN` is set. In single-model
 | `model` | string | yes | Model id. Empty string is rejected. | supported |
 | `input` | string or array of items | yes | A plain string, or items: `message` (roles `user`, `assistant`, `system`, `developer`; `developer` is treated as `system`), `function_call`, `function_call_output`, `reasoning`, `custom_tool_call`, `custom_tool_call_output`, `local_shell_call`, `local_shell_call_output`, `tool_search_call`, `tool_search_output`, `computer_call`, `computer_call_output`, `web_search_call`, `mcp_call`, `mcp_list_tools`, `mcp_approval_request`, `mcp_approval_response`, `compaction`, `item_reference`. Content parts: `input_text`, `input_image`, `input_file`, `input_audio`. Empty strings and empty lists are rejected (except with `generate: false`). | supported |
 | `instructions` | string | no | System prompt for this request. Not carried over by `previous_response_id`. | supported |
-| `previous_response_id` | string | no | Continue from a stored response. The earlier turns are replayed into the prompt, following at most 16 links back. An id that is unknown, not stored or not yours is not an error: the chain simply stops there and the request runs without that history. | supported |
+| `previous_response_id` | string | no | Continue from a stored response. The earlier turns are replayed into the prompt, following at most 16 links back. An id that is unknown, evicted, not stored or not yours (at any link of the chain) is a `404` `previous_response_not_found`, never a silently shortened history. The in-memory store holds the 1024 most recent responses within `YUNSHU_RESPONSES_STORE_MAX_BYTES` (default 256 MiB). | supported |
 | `conversation` | string or object | no | A conversation id (or `{"id": ...}`). The conversation items are prepended to `input`, and this turn is appended to the conversation when the response finishes. Cannot be combined with `previous_response_id` (`400`). | supported |
 | `context_management` | array | no | `[{"type": "compaction", "compact_threshold": N}]` compacts the input first when it exceeds N tokens. | supported |
 | `store` | boolean | no | Default `true`, as in the hosted API. A stored response can be retrieved, deleted, cancelled, chained and listed. | supported |
@@ -388,7 +388,7 @@ Errors use the OpenAI envelope `{"error": {"message", "type", "param", "code"}}`
 | --- | --- |
 | `400` | Invalid body or field (empty `input`, `stop` over 16 items, `logit_bias` out of range, `metadata` over 16 pairs), prompt over the context window with `truncation` disabled (`context_length_exceeded`), a model that does not support a requested feature, `conversation` with `previous_response_id`, unsupported tool combinations, a malformed `computer_call_output`. |
 | `401` / `403` | Missing or wrong token; a key without permission for the model. |
-| `404` | Unknown model (multi-model mode), unknown response (`response_not_found`) or file reference. |
+| `404` | Unknown model (multi-model mode), unknown response (`response_not_found`), unknown `previous_response_id` (`previous_response_not_found`) or file reference. |
 | `413` | Prompt too large to prefill in memory. |
 | `424` | An `mcp` tool server could not be reached (`external_connector_error`). |
 | `502` | The model produced malformed arguments for a client tool, for example invalid `computer` actions. |

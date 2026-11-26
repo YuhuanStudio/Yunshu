@@ -70,4 +70,4 @@ uv run pytest tests/unit/test_apc_manager.py tests/unit/test_apc_warm.py tests/u
 yunshu cache status
 ```
 
-`yunshu cache status` 显示磁盘上有什么，`GET /v1/yunshu/cache` 与主控台 Cache 页面显示条目、层级与命中。每个响应都在 `x_yunshu.cache.tier` 说明由哪一层服务。缓存精确（cache-exact）规则是[验证](/docs/developers/verification)所述检查之一。
+`yunshu cache status` 显示磁盘上有什么，`GET /v1/yunshu/cache`（以 `limit`（默认 500，上限 5000）与 `offset` 分页）与主控台 Cache 页面显示条目、层级与命中。每个响应都在 `x_yunshu.cache.tier` 说明由哪一层服务。缓存精确（cache-exact）规则是[验证](/docs/developers/verification)所述检查之一。

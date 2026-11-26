@@ -144,7 +144,9 @@ ignoring CPU admission (serving and memory admission still apply). A selected qu
 GPU while waiting, subject to the bounded non-quiet filler lane described below.
 The hold is bounded by `min(job max_wait_s, GPUQ_QUIET_HOLD_MAX_S)`, default 300 seconds;
 the latter is configured in the **daemon environment**, including for already-submitted jobs with larger
-max waits. On expiry the selected job starts with
+max waits. On expiry the selected job is deferred once: a timing job whose quiet wait timed out yields to the next
+runnable job and reopens its quiet window, at most `GPUQ_QUIET_DEFERRALS` times (default 3, daemon environment), and
+the GPU never idles for it; `gpuq status` names the interfering process. After the last deferral the selected job starts with
 `quiet_timeout` / `contended` set. Serving and memory admission still apply; `--serving-ok` does not bypass
 the CPU gate. Configure per submission (values are saved with the job and exported to its harness):
 
