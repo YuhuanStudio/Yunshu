@@ -18,7 +18,10 @@ if os.getpgrp() != os.getpid():
     os.setsid()
 proc = None
 rc = 125
-deadline = time.monotonic() + p["timeout"]
+# "timeout" is the command's run time, counted from lock admission; "lock_wait" bounds the whole job
+# (queue wait included) and defaults to "timeout", the old single deadline.
+started = time.monotonic()
+deadline = started + p.get("lock_wait", p["timeout"])
 
 
 def stop(*args):
@@ -30,6 +33,7 @@ signal.signal(signal.SIGHUP, stop)
 Path(p["pid"]).write_text(str(os.getpid()))
 with open(p["lock"], "a") as lock:
     try:
+        next_beat = started
         while True:
             if os.path.exists(p["pid"] + ".cancel"):
                 raise InterruptedError("cancelled before lock admission")
@@ -39,12 +43,23 @@ with open(p["lock"], "a") as lock:
                 fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except BlockingIOError:
+                now = time.monotonic()
+                if now >= next_beat:
+                    # progress for the local stall detector: a silent queue wait is not a stall
+                    others = len(list(Path(p["pid"]).parent.glob("*.pid"))) - 1
+                    print(
+                        f"waiting for m3run.lock {now - started:.0f}s, {max(others, 0)} other gpuq job(s) on the laptop",
+                        flush=True,
+                    )
+                    next_beat = now + p.get("beat_s", 60)
                 time.sleep(0.1)
         if os.path.exists(p["pid"] + ".cancel"):
             raise InterruptedError("cancelled before command start")
         proc = subprocess.Popen(
             p["cmd"], cwd=p["cwd"], env=p["env"], start_new_session=True
         )
+        if "lock_wait" in p:
+            deadline = time.monotonic() + p["timeout"]
         rc = proc.wait(timeout=max(0.01, deadline - time.monotonic()))
     except (subprocess.TimeoutExpired, TimeoutError):
         rc = 124

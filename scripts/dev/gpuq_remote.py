@@ -172,7 +172,19 @@ def verify_tree_conflict(cmd, env):
 # Absolute paths a job names. Relative paths resolve against its cwd, so they are not named here.
 GIT_PATH_RE = re.compile(r"(?<![\w./-])/[^\s:'\";=,()]+")
 # The laptop lane replaces these, or they name the cwd rather than what the job runs.
-UNSYNCED_ENV = {"PATH", "HOME", "TMPDIR", "UV_CACHE_DIR", "GPUQ_DIR", "PWD", "OLDPWD"}
+# YVP_MAIN_CHECKOUT / YVP_M3_REPO are exported by the scripts/dev wrappers (paths.py --sh) and name
+# the main checkout from every worktree; they are locations, not job sources (agentcompat m3 from a worktree).
+UNSYNCED_ENV = {
+    "PATH",
+    "HOME",
+    "TMPDIR",
+    "UV_CACHE_DIR",
+    "GPUQ_DIR",
+    "PWD",
+    "OLDPWD",
+    "YVP_MAIN_CHECKOUT",
+    "YVP_M3_REPO",
+}
 
 
 def _checkout(path, cache):
@@ -359,7 +371,8 @@ def model_sources(cmd, env):
                     candidate = candidate.parent
                 if source not in sources:
                     sources.append(source)
-                if key is None or key not in catalogue:
+                # YVP_* (paths.py --sh, exported by every scripts/dev wrapper) is the same kind of catalogue
+                if key is None or not (key in catalogue or key.startswith("YVP_")):
                     synced.add(source)
     return sources, synced
 
@@ -447,6 +460,10 @@ def mapped(value, pairs):
     return pattern.sub(lambda m: replacements[m[0]], str(value))
 
 
+# Hard upper bound of the wait for the laptop's shared m3run.lock (other workers' suites queue ahead).
+LOCK_WAIT_S = 3 * 3600
+
+
 class InterruptedError(Exception):
     pass
 
@@ -469,7 +486,8 @@ class Remote:
             "ServerAliveCountMax=2",
             self.host,
         ]
-        self.deadline = time.monotonic() + job["timeout_s"]
+        # run time counts from the remote lock admission; the lock queue may take up to LOCK_WAIT_S more
+        self.deadline = time.monotonic() + job["timeout_s"] + LOCK_WAIT_S
         self.reason = None
         self.last_growth = time.monotonic()
         self.size = -1
@@ -731,7 +749,8 @@ class Remote:
             pid=self.pidfile,
             rc=rcpath,
             lock=self.repo + "/.m3-home/m3run.lock",
-            timeout=max(1, self.deadline - time.monotonic()),
+            timeout=self.job["timeout_s"],
+            lock_wait=max(1, self.deadline - time.monotonic()),
         )
         dirs = {str(Path(b).parent) for _, b in outputs}
         dirs.add(env["TMPDIR"])

@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+from pathlib import Path
 import sys
 
 from tests.support.harness_path import harness_path
@@ -62,3 +63,12 @@ def test_prepare_modes(tmp_path, monkeypatch):
             "hi",
         )
         assert l.cmd[0] == head
+
+
+def test_install_script_is_latest_and_installs_srt():
+    """Pinned-stale clients and a missing srt (every run died on MODULE_NOT_FOUND, 2026-11-26) both came from here."""
+    text = (Path(agents.__file__).parent / "install_agents.sh").read_text()
+    for var in ("OPENCODE_V", "CLAUDE_V", "CODEX_V"):
+        assert "${%s:-latest}" % var in text
+    assert "sandbox-runtime" in text and "dist/cli.js" in text
+    assert str(agents.SRT_DIR).endswith("/srt") and "AGENTIC_SRT" in text

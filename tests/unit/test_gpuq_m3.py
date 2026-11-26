@@ -107,6 +107,8 @@ def test_catalogue_models_mapped_not_synced(monkeypatch):
             "M": "/Volumes/P5Plus/models/Q27",
             "M_OMNI": "/Volumes/P5Plus/models/Omni30",
             "YUNSHU_DRAFT": "/Volumes/P5Plus/models/Draft",
+            # the scripts/dev wrappers export paths.py --sh: a catalogue too (agentcompat m3 refused on it)
+            "YVP_FLAGSHIP_MODEL": "/Volumes/P5Plus/models/Q27",
         },
     )
     _, _, pairs, models = paths(job, "/remote")
@@ -140,8 +142,10 @@ def test_lanes_concurrent_any_once(queue, monkeypatch):
 
 @pytest.mark.parametrize("reason", ["cancelled", "timeout", "stalled"])
 def test_transport_interrupt_kills_owned_process(queue, monkeypatch, reason):
+    import gpuq_remote
     from gpuq_remote import InterruptedError, Remote
 
+    monkeypatch.setattr(gpuq_remote, "LOCK_WAIT_S", 0)  # the local hard bound is timeout_s + the lock queue
     job = dict(
         id="interrupt",
         env={},
@@ -395,6 +399,69 @@ def test_remote_worker_timeout_includes_lock_wait(tmp_path):
             [sys.executable, str(DEV / "gpuq_remote_worker.py"), json.dumps(payload)],
             check=True,
             timeout=3,
+        )
+    assert rc.read_text() == "124"
+
+
+def test_remote_worker_lock_wait_heartbeat_and_run_time_from_admission(tmp_path):
+    """A queued serve job must show progress (the stall detector kills a silent log after 5 min) and its run
+    time starts when it gets the lock: 1.2 s of queue must not eat a 1 s run budget (agentcompat m3, 2026-11-26)."""
+    import fcntl
+    import json
+    import subprocess
+
+    lock_path = tmp_path / "lock"
+    rc = tmp_path / "rc"
+    payload = dict(
+        env=_isolated_env(tmp_path),
+        timeout=1,
+        lock_wait=30,
+        beat_s=0.2,
+        cwd=str(tmp_path),
+        pid=str(tmp_path / "pid"),
+        rc=str(rc),
+        lock=str(lock_path),
+        cmd=[sys.executable, "-c", "import time; time.sleep(0.3); print('ran')"],
+    )
+    with lock_path.open("a") as lock:
+        fcntl.lockf(lock, fcntl.LOCK_EX)
+        proc = subprocess.Popen(
+            [sys.executable, str(DEV / "gpuq_remote_worker.py"), json.dumps(payload)],
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        time.sleep(1.2)
+        fcntl.lockf(lock, fcntl.LOCK_UN)
+        out, _ = proc.communicate(timeout=10)
+    assert out.count("waiting for m3run.lock") >= 3, out
+    assert "ran" in out
+    assert rc.read_text() == "0"
+
+
+def test_remote_worker_lock_wait_hard_bound(tmp_path):
+    import fcntl
+    import json
+    import subprocess
+
+    lock_path = tmp_path / "lock"
+    rc = tmp_path / "rc"
+    payload = dict(
+        env=_isolated_env(tmp_path),
+        timeout=100,
+        lock_wait=0.3,
+        cwd=str(tmp_path),
+        pid=str(tmp_path / "pid"),
+        rc=str(rc),
+        lock=str(lock_path),
+        cmd=[sys.executable, "-c", "raise SystemExit(99)"],
+    )
+    with lock_path.open("a") as lock:
+        fcntl.lockf(lock, fcntl.LOCK_EX)
+        subprocess.run(
+            [sys.executable, str(DEV / "gpuq_remote_worker.py"), json.dumps(payload)],
+            check=True,
+            timeout=5,
+            capture_output=True,
         )
     assert rc.read_text() == "124"
 
@@ -1073,6 +1140,10 @@ def test_m3_runtime_dirs_in_helper_checkout_are_not_sources(monkeypatch):
         "UV_CACHE": f"{main}/.uv-cache",
     }
     assert gpuq_remote.source_tree_refusals(cmd, env, tree) == []
+    # the wrappers' location variables name the main checkout from every worktree: not job sources
+    env["YVP_MAIN_CHECKOUT"] = env["YVP_M3_REPO"] = main
+    assert gpuq_remote.source_tree_refusals(cmd, env, tree) == []
+    del env["YVP_MAIN_CHECKOUT"], env["YVP_M3_REPO"]
     # a path in the helper checkout outside the runtime dirs is still refused
     env["LEFTOVER"] = f"{main}/scripts/dev/gpuq.py"
     assert gpuq_remote.source_tree_refusals(cmd, env, tree)

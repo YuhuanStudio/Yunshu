@@ -1,13 +1,18 @@
 #!/bin/sh
-# Install pinned copies of the three coding-agent CLIs under /Volumes/P5Plus, isolated from the user's Mac.
+# Install the latest copies (override: OPENCODE_V, CLAUDE_V, CODEX_V) of the three coding-agent CLIs under /Volumes/P5Plus, isolated from the user's Mac.
 set -e
 ROOT=${AGENTIC_CLIS:-/Volumes/P5Plus/yunshu-test-envs/agentic-clis}
 HOMEDIR=${AGENTIC_INSTALL_HOME:-/Volumes/P5Plus/yunshu-build/agentic/install-home}
 mkdir -p "$ROOT" "$HOMEDIR"
 export HOME="$HOMEDIR" npm_config_cache="$ROOT/npm-cache" npm_config_update_notifier=false
 npm install --prefix "$ROOT" --no-audit --no-fund \
-  opencode-ai@"${OPENCODE_V:-1.18.33}" @anthropic-ai/claude-code@"${CLAUDE_V:-2.1.285}" @openai/codex@"${CODEX_V:-0.157.1}"
+  opencode-ai@"${OPENCODE_V:-latest}" @anthropic-ai/claude-code@"${CLAUDE_V:-latest}" @openai/codex@"${CODEX_V:-latest}"
 # npm 12 blocks install scripts; run the two native-binary fetchers by hand.
 (cd "$ROOT/node_modules/@anthropic-ai/claude-code" && node install.cjs)
 (cd "$ROOT/node_modules/opencode-ai" && node postinstall.mjs)
 for c in claude opencode codex; do "$ROOT/node_modules/.bin/$c" --version; done
+# Anthropic sandbox-runtime (srt): the harness runs every agent under it (agents.py SRT_DIR); same isolated HOME.
+SRTDIR=${AGENTIC_SRT:-/Volumes/P5Plus/yunshu-build/srt}
+mkdir -p "$SRTDIR"
+npm install --prefix "$SRTDIR" --no-audit --no-fund @anthropic-ai/sandbox-runtime@"${SRT_V:-latest}"
+test -f "$SRTDIR/node_modules/@anthropic-ai/sandbox-runtime/dist/cli.js"

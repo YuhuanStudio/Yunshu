@@ -254,6 +254,7 @@ def server_identity_ready(identity: str) -> bool:
 
 LABEL_PREFIX = "agentcompat"
 PRIORITY = -1
+LOCK_QUEUE_MIN = 180
 
 
 def with_m3_server(out: Path, tag: str, model: str, minutes: float, work) -> dict:
@@ -289,9 +290,11 @@ def with_m3_server(out: Path, tag: str, model: str, minutes: float, work) -> dic
             "--mem-gb",
             "9",
             "--timeout",
-            str(int(minutes) + 8),
+            # the laptop's m3run.lock queue (other workers' suites) comes first: up to 3 h of waiting,
+            # which a daemon without the lock heartbeat counts as stall and as run time
+            str(int(minutes) + 8 + LOCK_QUEUE_MIN),
             "--stall",
-            "5",
+            str(LOCK_QUEUE_MIN),
             "--out",
             str(receipt),
             "--expect-complete",
@@ -312,6 +315,9 @@ def with_m3_server(out: Path, tag: str, model: str, minutes: float, work) -> dic
             str(receipt),
         ],
         capture_output=True,
+        # the wrapper's YVP_* paths (flagship / Flash-Next checkpoints, main checkout) are not the job's
+        # inputs; a running gpuq daemon of an older build refused the job on them after the submit passed
+        env={k: v for k, v in os.environ.items() if not k.startswith("YVP_")},
     )
     job = (
         (sub.stdout or "").strip().split()[-1]
@@ -322,7 +328,7 @@ def with_m3_server(out: Path, tag: str, model: str, minutes: float, work) -> dic
         return dict(
             ok=False,
             why="gpuq submit failed: "
-            + ((sub.stdout or "") + (sub.stderr or ""))[-300:],
+            + ((sub.stdout or "") + (sub.stderr or ""))[-1800:],
         )
     print(f"m3 job {job} ({tag}, commit {sha})", flush=True)
     tunnel = subprocess.Popen(
@@ -346,7 +352,7 @@ def with_m3_server(out: Path, tag: str, model: str, minutes: float, work) -> dic
         url = f"http://127.0.0.1:{LOCAL_SERVER_PORT}"
         t0 = time.time()
         ready = False
-        while time.time() - t0 < 30 * 60:
+        while time.time() - t0 < (LOCK_QUEUE_MIN + 30) * 60:
             if tunnel.poll() is not None:
                 return dict(ok=False, why="ssh tunnel exited before ready", **res)
             if (
@@ -371,7 +377,7 @@ def with_m3_server(out: Path, tag: str, model: str, minutes: float, work) -> dic
                     break
             time.sleep(5)
         if not ready:
-            return dict(ok=False, why="M3 server not ready in 30 min", **res)
+            return dict(ok=False, why=f"M3 server not ready in {LOCK_QUEUE_MIN + 30} min (lock queue included)", **res)
         print(f"server ready after {time.time() - t0:.0f}s", flush=True)
         res.update(work(url, tunnel))
     finally:
