@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any, ClassVar, Self
 
+from .dense_math import merge_heads
 from .kv import slot_attention
 from .protocol import Invariance, KVSpec
 from .registry import register
@@ -57,7 +58,7 @@ class PlainGQA:
         out = scaled_dot_product_attention(
             q, k, v, cache=cache, scale=m.scale, mask=mask
         )
-        return m.o_proj(out.transpose(0, 2, 1, 3).reshape(b, n, -1))
+        return m.o_proj(merge_heads(out))
 
     def kv_spec(self) -> KVSpec:
         _, hkv = head_counts(self.module)

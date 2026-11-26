@@ -132,6 +132,8 @@ def _build():
     import mlx.core as mx
     import mlx.nn as nn
 
+    from .blocks.dense_math import gated_mlp, merge_heads
+
     class Attention(nn.Module):
         def __init__(self, cfg, idx):
             super().__init__()
@@ -176,7 +178,7 @@ def _build():
                 offset=0,
             )
             o = mx.fast.scaled_dot_product_attention(q, k, v, scale=1.0, mask=mask)
-            return self.o_proj(o.transpose(0, 2, 1, 3).reshape(b, n, -1))
+            return self.o_proj(merge_heads(o))
 
     class MLP(nn.Module):
         def __init__(self, h, i):
@@ -186,7 +188,9 @@ def _build():
             self.down_proj = nn.Linear(i, h, bias=False)
 
         def __call__(self, x):
-            return self.down_proj(nn.gelu_approx(self.gate_proj(x)) * self.up_proj(x))
+            return gated_mlp(
+                nn.gelu_approx, self.gate_proj, self.up_proj, self.down_proj, x
+            )
 
     class PLEBlock(nn.Module):
         def __init__(self, h, p, eps):

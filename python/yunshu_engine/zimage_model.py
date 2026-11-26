@@ -8,6 +8,13 @@ import math
 import mlx.core as mx
 import mlx.nn as nn
 
+from .blocks.dense_math import (
+    apply_rope_halves,
+    gated_mlp,
+    merge_heads,
+    split_heads,
+)
+
 logger = logging.getLogger(__name__)
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -45,7 +52,7 @@ class _TextMLP(nn.Module):
         self.down_proj = nn.Linear(intermediate_size, hidden_size, bias=False)
 
     def __call__(self, x: mx.array) -> mx.array:
-        return self.down_proj(nn.silu(self.gate_proj(x)) * self.up_proj(x))
+        return gated_mlp(nn.silu, self.gate_proj, self.up_proj, self.down_proj, x)
 
 
 class _TextAttention(nn.Module):
@@ -71,14 +78,13 @@ class _TextAttention(nn.Module):
     def __call__(
         self, x: mx.array, mask: mx.array | None, pos_emb: tuple | None
     ) -> mx.array:
-        B, S, _ = x.shape
-        q = self.q_proj(x).reshape(B, S, self.num_heads, self.head_dim)
-        k = self.k_proj(x).reshape(B, S, self.num_kv_heads, self.head_dim)
-        v = self.v_proj(x).reshape(B, S, self.num_kv_heads, self.head_dim)
+        q = split_heads(self.q_proj(x), self.num_heads, self.head_dim)
+        k = split_heads(self.k_proj(x), self.num_kv_heads, self.head_dim)
+        v = split_heads(self.v_proj(x), self.num_kv_heads, self.head_dim)
         q = self.q_norm(q)
         k = self.k_norm(k)
         if pos_emb is not None:
-            q, k = self._apply_rope(q, k, *pos_emb)
+            q, k = apply_rope_halves(q, k, *pos_emb)
         if self.num_kv_groups > 1:
             k = mx.repeat(k, self.num_kv_groups, axis=2)
             v = mx.repeat(v, self.num_kv_groups, axis=2)
@@ -86,19 +92,7 @@ class _TextAttention(nn.Module):
         k = k.transpose(0, 2, 1, 3)
         v = v.transpose(0, 2, 1, 3)
         out = mx.fast.scaled_dot_product_attention(q, k, v, scale=self.scale, mask=mask)
-        out = out.transpose(0, 2, 1, 3).reshape(B, S, -1)
-        return self.o_proj(out)
-
-    @staticmethod
-    def _apply_rope(q, k, cos, sin):
-        cos = mx.expand_dims(cos, axis=2)
-        sin = mx.expand_dims(sin, axis=2)
-
-        def rotate_half(x):
-            d = x.shape[-1] // 2
-            return mx.concatenate([-x[..., d:], x[..., :d]], axis=-1)
-
-        return (q * cos) + (rotate_half(q) * sin), (k * cos) + (rotate_half(k) * sin)
+        return self.o_proj(merge_heads(out))
 
 
 class _TextEncoderLayer(nn.Module):
@@ -196,7 +190,7 @@ class SwiGLUFFN(nn.Module):
         self.w3 = nn.Linear(dim, hidden_dim, bias=False)
 
     def __call__(self, x):
-        return self.w2(nn.silu(self.w1(x)) * self.w3(x))
+        return gated_mlp(nn.silu, self.w1, self.w3, self.w2, x)
 
 
 class DiTAttention(nn.Module):
@@ -240,8 +234,7 @@ class DiTAttention(nn.Module):
         out = mx.fast.scaled_dot_product_attention(
             q, k, v, scale=self.scale, mask=attn_mask
         )
-        out = out.transpose(0, 2, 1, 3).reshape(B, S, -1)
-        return self.to_out(out)
+        return self.to_out(merge_heads(out))
 
     @staticmethod
     def _apply_rotary(x, freqs_cis):

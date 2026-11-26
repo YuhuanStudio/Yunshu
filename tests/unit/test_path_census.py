@@ -423,6 +423,7 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/blocks/attn_mla.py": "1 attention",  # MLAAttention (MODM M-6, not yet wired)
     "yunshu_engine/blocks/attn_plain.py": "1 attention",  # PlainGQA over slot_attention (MODM M-6, not yet wired)
     "yunshu_engine/blocks/attn_qk_norm.py": "1 attention",  # QKNormGQA (MODM M-6, not yet wired)
+    "yunshu_engine/blocks/dense_math.py": "other",  # shared head / rotary / gated-FFN expressions of the AR plain block and the non-AR engines (MS-072)
     "yunshu_engine/blocks/attn_window.py": "1 attention",  # SlidingWindowAttention (MODM M-8, not yet wired)
     "yunshu_engine/blocks/decoder.py": "other",  # the shared decoder walk: infrastructure, no arithmetic
     "yunshu_engine/blocks/native.py": "1 attention",  # BlockedAttention: the model call convention reaching a bound block (MODM A1)
