@@ -2,7 +2,7 @@
 # Run a command on the helper Mac (the user's M3 Max) against this checkout's exact tree, so small-model
 # correctness checks and unit suites do not wait behind 27B timing jobs in the M5's GPU queue.
 #
-#   scripts/dev/m3run [--model PATH]... [--no-lock] [--committed] [--stall-min M] -- CMD ARGS...
+#   scripts/dev/m3run [--model PATH]... [--no-lock] [--committed] [--no-cache] [--stall-min M] -- CMD ARGS...
 #   scripts/dev/m3run --status
 #
 # The current tree (HEAD plus uncommitted tracked changes) is pushed to the helper's Yunshu checkout and checked
@@ -15,6 +15,8 @@
 # client_gone below and m3run_guard.client_gone (the rule the --status view uses to flag such orphans).
 # A RUNNING job is watched the same way: every 2 s a watcher on the helper runs m3run_guard.py client-gone; when
 # the client is gone it kills the job's process tree by pid (never pkill), releases the lock and exits 76.
+# Waiters take the lock in queue order (FIFO, older_waiting). A pytest command whose git tree + models + argv already PASSED
+# returns the cached result without queueing (m3run_cache.py; --no-cache forces a run).
 # --committed ships HEAD only (no uncommitted tracked edits); use it for reproducible runs such as m3sweep's.
 # Stall guard: once the job starts, if it prints nothing for M minutes (default 15, --stall-min 0 disables) the
 # guard kills that job's process tree on the helper by pid (never pkill) and exits 124. Pure logic lives in
@@ -28,13 +30,15 @@ KEY=${M3_KEY:-$HOME/.ssh/yunshu_m3}
 REPO=${M3_REPO:-$YVP_M3_REPO}
 SSH=(ssh -i "$KEY" -o BatchMode=yes -o ConnectTimeout=10 "$HOST")
 guard="$(dirname "$0")/m3run_guard.py"
-models=() rels=() lock=1 committed=0 stall=15 status=0
+cache="$(dirname "$0")/m3run_cache.py"
+models=() rels=() lock=1 committed=0 stall=15 status=0 nocache=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --model) models+=("$2"); rels+=("$(basename "${2%/}")"); shift 2 ;;
     --model-at) rels+=("$2"); models+=("$3"); shift 3 ;;   # REL PATH: sync PATH to $M3_MODELS/REL (a catalog dir such as tiny/flashnext keeps its subdirectory)
     --no-lock) lock=0; shift ;;
     --committed) committed=1; shift ;;
+    --no-cache) nocache=1; shift ;;
     --stall-min) stall=$2; shift 2 ;;
     --status) status=1; shift ;;
     --) shift; break ;;
@@ -74,6 +78,13 @@ name=$(basename "$top")
 sha=$(git -C "$top" stash create 2>/dev/null || true)   # HEAD + uncommitted tracked changes, stash list untouched
 [ -n "$sha" ] || sha=$(git -C "$top" rev-parse HEAD)
 [ $committed = 0 ] || sha=$(git -C "$top" rev-parse HEAD)
+# Result cache (m3run_cache.py): a pytest command whose tree (content hash), models and argv equal an already PASSED run
+# returns that result at once instead of queueing for ~4 min; --no-cache forces a real run. Only passes are stored.
+tree=$(git -C "$top" rev-parse "$sha^{tree}")
+if [ $nocache = 0 ] && python3 "$cache" get --tree "$tree" --models "${rels[@]+"${rels[@]}"}" -- "$@"; then
+  echo "m3run: RESULT exit=0 (PASS, cached)" >&2
+  exit 0
+fi
 job="$(date +%s)-$$-$RANDOM"
 ref="refs/m5/$name-$job"   # one ref per job: concurrent runs of one worktree shared refs/m5/<name>, so pushes collided on its lock and a finishing job deleted the ref of a queued one
 . "$(dirname "$0")/m3run_push.sh"
@@ -104,7 +115,8 @@ mkdir -p .m3-home/models .m3-home/tmp .uv-cache .m3-wt .m3-home/m3run-jobs
 client=\$PPID   # the sshd session that spawned this shell; if it dies this shell is reparented (see client_gone)
 export M3RUN_TOP=\$\$ M3RUN_CLIENT=\$client   # the queued shell's pid and client, read by the running-job watcher
 export M3RUN_REC=$recq
-printf 'id=%s\nstate=queued\nlock=%s\npid=%s\nclient=%s\nqueued=%s\nwt=%s\nsha=%s\ncmd=%s\n' $job $lock "\$\$" "\$client" "\$(date +%s)" $wtq $shaq $cmdq > "\$M3RUN_REC"
+myq=\$(date +%s)
+printf 'id=%s\nstate=queued\nlock=%s\npid=%s\nclient=%s\nqueued=%s\nwt=%s\nsha=%s\ncmd=%s\n' $job $lock "\$\$" "\$client" "\$myq" $wtq $shaq $cmdq > "\$M3RUN_REC"
 trap 'rm -f -- "\$M3RUN_REC" $acqq $superq; git update-ref -d $(q1 "$ref") 2>/dev/null' EXIT
 # A newer submission replaces this worktree's older identical command that is still queued (not started): mark each such record
 # superseded; its queued shell sees the marker on its next lock attempt and exits. A running job is never touched.
@@ -122,6 +134,28 @@ client_gone() {
   local cur
   cur=\$(ps -o ppid= -p \$\$ 2>/dev/null | tr -d ' ')
   [ -n "\$cur" ] && { [ "\$cur" -le 1 ] || [ "\$cur" != "\$client" ]; }
+}
+# FIFO: lockf alone hands the lock to whichever waiter polls first (11-26: a job queued last ran before ones queued 8 minutes
+# earlier). A waiter only tries the lock when no older live, non-orphaned, non-superseded lock-waiter of this helper exists.
+older_waiting() {
+  local f b q p pp
+  for f in .m3-home/m3run-jobs/*; do
+    [ -f "\$f" ] || continue
+    b=\$(basename "\$f")
+    [ "\$b" != $job ] || continue
+    grep -qx 'state=queued' "\$f" && grep -qx 'lock=1' "\$f" || continue
+    [ ! -e ".m3-home/tmp/\$b.super" ] || continue
+    q=\$(sed -n 's/^queued=//p' "\$f")
+    [ -n "\$q" ] || continue
+    if [ "\$q" -gt "\$myq" ]; then continue; fi
+    if [ "\$q" -eq "\$myq" ] && ! [[ "\$b" < $job ]]; then continue; fi
+    p=\$(sed -n 's/^pid=//p' "\$f")
+    kill -0 "\$p" 2>/dev/null || continue
+    pp=\$(ps -o ppid= -p "\$p" 2>/dev/null | tr -d ' ')
+    [ -n "\$pp" ] && [ "\$pp" -gt 1 ] || continue
+    return 0
+  done
+  return 1
 }
 run() {
   printf 'id=%s\nstate=running\nlock=%s\npid=%s\nstarted=%s\nwt=%s\nsha=%s\ncmd=%s\n' $job $lock "\$\$" "\$(date +%s)" $wtq $shaq $cmdq > "\$M3RUN_REC"
@@ -186,6 +220,7 @@ if [ $lock = 1 ]; then
   while :; do
     if client_gone; then echo "m3run: client gone while queued (job $job); abandoning it" >&2; exit 75; fi
     if [ -e $superq ]; then echo "m3run: superseded by \$(cat $superq) (job $job)" >&2; exit 77; fi
+    if older_waiting; then sleep 2; continue; fi
     rc=0
     /usr/bin/lockf -k -t 5 .m3-home/m3run.lock /bin/bash -c "\$(declare -f run); : > $acqq; run" || rc=\$?
     if [ -e $acqq ] || [ "\$rc" -ne 75 ]; then exit "\$rc"; fi   # 75 = timed out; anything else is not a wait
@@ -220,5 +255,11 @@ for s in "${statuses[@]}"; do [ "$s" -eq 0 ] || rc=$s; done   # rightmost nonzer
 # statuses[0] is the remote command's exit (ssh passes it through): pytest 4/5 means it ran nothing
 t_end=$(date +%s)
 echo "m3run: phases (local): push=$((t_pushed - t_start))s models+queue+remote=$((t_end - t_pushed))s total=$((t_end - t_start))s" >&2
-python3 "$guard" nothing-ran --rc "${statuses[0]}" --tail-file "$tailf" -- "$@"
+nr=0
+python3 "$guard" nothing-ran --rc "${statuses[0]}" --tail-file "$tailf" -- "$@" || nr=$?   # exit 4 = nothing ran (also when pytest's 4/5 was masked to 0 by a pipe)
+[ "$rc" -ne 0 ] || rc=$nr
+if [ "$rc" -eq 0 ]; then
+  python3 "$cache" put --tree "$tree" --models "${rels[@]+"${rels[@]}"}" --rc 0 --tail-file "$tailf" --job "$job" --seconds "$((t_end - t_start))" -- "$@" || true
+fi
+echo "m3run: RESULT exit=$rc ($([ "$rc" -eq 0 ] && echo PASS || echo NOT-A-PASS))" >&2
 exit "$rc"

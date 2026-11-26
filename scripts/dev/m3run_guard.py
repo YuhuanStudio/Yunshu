@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -80,7 +81,21 @@ def nothing_ran_error(
             None,
         )
         return msg + (f"\n  pytest: {detail}" if detail else "")
+    if exit_code == 0 and mentions_pytest(argv) and not pytest_summary_seen(argv, output_tail):
+        # a pipe (`pytest ... | tail`) or a wrapper can turn pytest's 4/5 into exit 0: no pass line means nothing passed
+        return "m3run: NOTHING RAN (exit 0 but no pytest summary with passed tests in the output) — this is not a pass"
     return None
+
+
+SUMMARY_LINE = re.compile(r"\b\d+ passed\b")
+
+
+def pytest_summary_seen(argv: Sequence[str], output_tail: str) -> bool:
+    """True when the output ends with a pytest summary that counts passed tests (collect-only runs have none by design)."""
+    if any(a in ("--co", "--collect-only") for a in argv) or any("--collect-only" in a for a in argv):
+        return True
+    lines = output_tail.splitlines()[-TAIL_SCAN_LINES:]
+    return any(SUMMARY_LINE.search(line) for line in lines)
 
 
 class IdleClock:
@@ -328,6 +343,7 @@ def _nothing_ran_main(rest: list[str]) -> int:
     msg = nothing_ran_error(rest[cut + 1 :], opts.rc, tail)
     if msg is not None:
         print(msg, file=sys.stderr)
+        return NOTHING_RAN_CODES[0]  # m3run exits with it: a run that ran nothing is never exit 0
     return 0
 
 

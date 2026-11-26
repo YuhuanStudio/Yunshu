@@ -44,10 +44,13 @@ def test_tier_rule_precedence(tmp_path):
 
 def test_the_tier_markers_partition_a_sample_of_the_collected_tests():
     """Per tier, `-m tier` collects exactly the tests of that tier's files, and the tiers add up to the whole selection (nothing lost, nothing twice)."""
-    files = sorted((REPO / "tests/unit").glob("test_*.py"))[:30]
+    # two files per tier: the check is the partition arithmetic, and every collect subprocess imports its files (47 s with 30 files on the loaded helper)
     by: dict[str, list[str]] = {}
-    for f in files:
-        by.setdefault(tiers.tier_of(str(f)), []).append(str(f))
+    for f in sorted((REPO / "tests/unit").glob("test_*.py")):
+        files_of_tier = by.setdefault(tiers.tier_of(str(f)), [])
+        if len(files_of_tier) < 2:
+            files_of_tier.append(str(f))
+    files = [f for fs in by.values() for f in fs]
     total = _collected(*map(str, files))
     parts = sum(_collected("-m", tier, *by[tier]) for tier in by)
     assert total > 0 and parts == total

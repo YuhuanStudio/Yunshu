@@ -211,13 +211,13 @@ def test_check_args_subcommand_refuses_with_exit_2(capsys):
     assert g.main(["check-args", "--", *PYTEST, "a.py", "b.py"]) == 0
 
 
-def test_nothing_ran_subcommand_prints_the_message_and_returns_zero(tmp_path, capsys):
+def test_nothing_ran_subcommand_prints_the_message_and_returns_4(tmp_path, capsys):
     tail = tmp_path / "tail"
     tail.write_text(NOT_FOUND)
     rc = g.main(
         ["nothing-ran", "--rc", "4", "--tail-file", str(tail), "--", *PYTEST, "a.py"]
     )
-    assert rc == 0
+    assert rc == 4  # never exit 0 when nothing ran
     assert "NOTHING RAN (pytest exit 4)" in capsys.readouterr().err
     tail.write_text("1 passed\n")
     assert (
@@ -233,7 +233,7 @@ def test_a_shell_string_is_not_refused_and_its_pytest_exit_4_still_counts():
     assert not g.several_paths_in_one_arg(
         ["bash", "-c", "cd x && python tool.py --out y.py"]
     )
-    assert g.nothing_ran_error(shell, 0, "") is None
+    assert g.nothing_ran_error(shell, 0, "5 passed in 1s\n") is None
     assert "NOTHING RAN" in g.nothing_ran_error(
         shell, 4, "ERROR: file or directory not found: a.py b.py"
     )
@@ -314,3 +314,12 @@ def test_render_status_shows_the_head_each_job_tests():
     report = g.render_status(text)
     assert "worktree: /a/wt  head abc123def" in report
     assert "worktree: /b  head fedcba987" in report
+
+
+def test_exit_0_without_a_pytest_summary_is_nothing_ran():
+    # `pytest ... | tail` style wrappers turn pytest's 4/5 into exit 0; only a passed count proves tests ran
+    msg = g.nothing_ran_error(["bash", "-c", "python -m pytest x.py | tail"], 0, "ERROR: file or directory not found: x.py\n")
+    assert msg and "NOTHING RAN" in msg
+    assert g.nothing_ran_error(PYTEST + ["a.py"], 0, "") is not None
+    assert g.nothing_ran_error(PYTEST + ["a.py"], 0, "21494 passed, 3 skipped in 200.1s\n") is None
+    assert g.nothing_ran_error(PYTEST + ["--collect-only", "-q"], 0, "12 tests collected\n") is None
