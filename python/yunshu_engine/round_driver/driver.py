@@ -1150,13 +1150,14 @@ class RoundDriver:
             ng = getattr(r, "ngram", None)
             if ng is not None and ng.windows:
                 logger.info(
-                    "Round driver %s row: %d windows, %d drafted, %d accepted, %d tokens (%s)",
+                    "Round driver %s row: %d windows, %d drafted, %d accepted, %d tokens (%s) step ms %s",
                     ng.name,
                     ng.windows,
                     ng.drafted,
                     ng.landed,
                     r.generated,
                     ng.depth_report(),
+                    ng.cost_report(),
                 )
         if (
             not self.layer.caps.per_token_rows  # generic: its cut_out is a no-op (rows keep their caches)

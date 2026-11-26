@@ -131,6 +131,10 @@ class NgramDrafter:
         pos = " ".join(f"{h / t:.2f}" for t, h in self.pos_stats if t)
         return f"depths {depths or '-'} pos {pos or '-'}"
 
+    def cost_report(self) -> str:
+        """This row's measured ms of a whole decode step (proposal + verify) by window length: ``1:28.1 2:47.0``."""
+        return " ".join(f"{k}:{v:.1f}" for k, v in sorted(self.cost.points.items())) or "-"
+
     def observe(self, drafted: int, landed: int) -> None:
         if not drafted:
             return

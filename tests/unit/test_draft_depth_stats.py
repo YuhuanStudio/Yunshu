@@ -32,6 +32,15 @@ def test_depth_report_without_windows():
     assert NgramDrafter("ngram", proposer=object()).depth_report() == "depths - pos -"
 
 
+def test_cost_report_lists_step_ms_by_window_length():
+    d = NgramDrafter("ngram", proposer=object())
+    assert d.cost_report() == "-"
+    d.observe_step(1, 0.01)  # the first step after a prompt is not recorded
+    d.observe_step(1, 0.028)
+    d.observe_step(2, 0.047)
+    assert d.cost_report() == "1:28.0 2:47.0"
+
+
 def test_probe_arm_suffixes():
     assert probe.share_arm("ds90") == 0.90
     assert probe.share_arm("ds90b4p97") == 0.90
