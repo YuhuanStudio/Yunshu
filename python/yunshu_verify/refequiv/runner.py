@@ -641,7 +641,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--cand-tree", required=True)
     ap.add_argument("--model", required=True, help="checkpoint directory")
     ap.add_argument(
-        "--mode", action="append", choices=("mtp", "dflash", "plain"), required=True
+        "--mode", action="append", choices=("mtp", "dflash", "default", "plain"), required=True
     )
     ap.add_argument("--ctx", type=int, default=1024)
     ap.add_argument("--reps", type=int, default=12)

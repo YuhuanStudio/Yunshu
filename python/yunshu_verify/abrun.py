@@ -825,7 +825,7 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
                 timeout_min=timeout_min,
                 mem_gb=mem,
                 stall_min=queue.STALL_MIN,
-                priority=self.a.priority,
+                priority=self.run_priority(),
                 quiet=timing,
                 out=events,
                 expect_complete=True,
@@ -880,6 +880,18 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
         self.state["jobs"][key] = rec
         save_state(d, self.state)
         return rec
+
+    def run_priority(self) -> int:
+        """The priority a new job of this run is submitted at: the run's CURRENT one, i.e. the priority of its most recent job in the queue (a lead's
+        ``gpuq reprioritize`` of a running run lasts across its reruns and later rounds), else the ``--priority`` the run was started with."""
+        for rec in reversed(list((self.state.get("jobs") or {}).values())):
+            try:
+                pr = self.gq.resolve(rec["job"]).d.get("priority")
+            except (InfraError, KeyError, TypeError, AttributeError):
+                continue
+            if isinstance(pr, int) and not isinstance(pr, bool):
+                return pr
+        return self.a.priority
 
     @staticmethod
     def refuse_cancelled(j) -> None:

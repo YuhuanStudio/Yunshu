@@ -113,6 +113,7 @@ class IdentityStages(StageHost):
                     },
                     spec_on=True,
                     tiny=self.is_tiny(),
+                    na_reason=self.no_draft_reason(),
                 )
                 nums.setdefault("spec", {}).setdefault("cand", {})[c] = (
                     {"all items": n} if n else {}
@@ -186,6 +187,10 @@ class IdentityStages(StageHost):
         """A random-weight tiny tier (catalog trait ``tiny``): its speculative head accepts nothing."""
         return "tiny" in (self.entry.get("traits") or ())
 
+    def no_draft_reason(self) -> str | None:
+        """The catalog says this model has no drafter that drafts (``no_draft``): never-drafted is not applicable there, with the reason in the verdict."""
+        return ab.no_draft_reason if "no_draft" in (self.entry.get("traits") or ()) else None
+
     def spec_check(self, cells, spec_on: bool, counts_of, fail: list[str]) -> dict:
         """The speculation counters of one arm, gated per cell (a failure names its cell when there are several)."""
         out = {}
@@ -195,6 +200,7 @@ class IdentityStages(StageHost):
                 spec_on=spec_on,
                 expect=ab.prompt_names(self.cells[c].params),
                 tiny=self.is_tiny(),
+                    na_reason=self.no_draft_reason(),
             )
             fail += [f"{c}: {x}" if len(cells) > 1 else x for x in f]
         return out

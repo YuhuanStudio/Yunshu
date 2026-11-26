@@ -211,8 +211,8 @@ def main(argv: list[str] | None = None) -> int:
     re_.add_argument(
         "--mode",
         action="append",
-        choices=("mtp", "dflash", "plain"),
-        help="default: mtp, plus dflash when the model has the trait",
+        choices=("mtp", "dflash", "default", "plain"),
+        help="default: mtp (drafter pinned), plus dflash when the model has the trait, else default (nothing pinned: the engine picks its default drafter, so a change of that choice is seen)",
     )
     re_.add_argument("--reps", type=int, default=12)
     re_.add_argument("--steps", type=int, default=24)

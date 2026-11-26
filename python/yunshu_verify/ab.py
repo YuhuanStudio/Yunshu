@@ -555,12 +555,24 @@ tiny_no_accept_reason = (
 )
 
 
+no_draft_reason = (
+    "this checkpoint ships no drafter that drafts (catalog trait no_draft: no MTP head, no drafter on disk), so spec on == spec off compares plain rows; "
+    "not applicable on this model, the acceptance proof is a model whose drafter drafts"
+)
+
+
+def na_reason_of(tiny: bool, na_reason: str | None) -> str | None:
+    """Why an engaged-but-never-drafted cell is not applicable (None: it is a failure)."""
+    return na_reason or (tiny_no_accept_reason if tiny else None)
+
+
 def spec_gate(
     counts: dict[str, dict | None],
     *,
     spec_on: bool,
     expect: list[str],
     tiny: bool = False,
+    na_reason: str | None = None,
 ) -> tuple[list[str], dict]:
     """The speculation counters of one arm (``counts``: prompt -> summed ``spec_sum``, None when the response carried none).
 
@@ -585,8 +597,8 @@ def spec_gate(
         if not spec_on:
             if d:
                 fail.append(f"{name}: spec-off arm drafted {d} tokens (must be 0)")
-        elif name.startswith(COPY_PREFIX) and (d == 0 or a == 0) and tiny:
-            nums[name]["not_applicable"] = tiny_no_accept_reason
+        elif name.startswith(COPY_PREFIX) and (d == 0 or a == 0) and na_reason_of(tiny, na_reason):
+            nums[name]["not_applicable"] = na_reason_of(tiny, na_reason)
         elif name.startswith(COPY_PREFIX) and (d == 0 or a == 0):
             fail.append(
                 f"{name}: drafter engaged by label but never drafted/accepted (drafted {d}, accepted {a})"
@@ -617,7 +629,11 @@ def depth_rates(rows: Iterable[Iterable[int]] | None) -> list[list[Any]]:
 
 
 def spec_cell_gate(
-    items: dict[str, dict | None], *, spec_on: bool, tiny: bool = False
+    items: dict[str, dict | None],
+    *,
+    spec_on: bool,
+    tiny: bool = False,
+    na_reason: str | None = None,
 ) -> tuple[list[str], dict]:
     """The speculation counters of one identity cell over all its items (``items``: item -> its response's counters, None when
     absent). A candidate that engaged a drafter must have drafted and accepted somewhere in the cell, else base == cand compared plain
@@ -645,10 +661,8 @@ def spec_cell_gate(
             [f"spec-off arm drafted {drafted} tokens (must be 0)"] if drafted else []
         ), nums
     if not drafted or not accepted:
-        if (
-            tiny
-        ):  # a random head accepts nothing: reported, never a failure of the tiny tier
-            return [], {**nums, "not_applicable": tiny_no_accept_reason}
+        if why := na_reason_of(tiny, na_reason):  # a random head (tiny) or no drafter at all (no_draft) accepts nothing: reported, never a failure of that tier
+            return [], {**nums, "not_applicable": why}
         return [
             f"the drafter was engaged but never drafted/accepted in this cell (drafted {drafted}, accepted {accepted}): spec on == spec off compared plain rows"
         ], nums

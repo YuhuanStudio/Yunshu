@@ -137,7 +137,7 @@ MODEL_ONLY |= {
     "web_fetch_loopback_refused",
 }
 # the over-window prompt is sized from the served model's card context length; the scripted card declares none
-MODEL_ONLY |= {"context_overflow_refused"}
+MODEL_ONLY |= {"context_overflow_refused", "context_truncation_reported"}
 # quality_eval cells score real answers (MMLU-Pro letters, needle values, schema-valid JSON, tool arguments): a model session judges them (tests/unit/test_verify_quality_eval.py has the fake server)
 MODEL_ONLY |= {
     "quality_mmlu_pro",

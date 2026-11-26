@@ -356,3 +356,20 @@ def test_a_tiny_tier_with_a_random_head_reports_not_applicable_instead_of_failin
     assert ab.spec_cell_gate({"a": None}, spec_on=True, tiny=True)[0]
     # a tiny arm that DID accept is reported normally
     assert "not_applicable" not in ab.spec_cell_gate({"a": counts(12, 8)}, spec_on=True, tiny=True)[1]
+
+
+def test_a_model_whose_drafter_does_not_draft_is_not_applicable_not_a_fail():
+    """qwen3.5-2b (no MTP head, no drafter on disk): 'drafter engaged by label but never drafted' failed ab identity. The catalog trait no_draft
+    makes it not applicable, with the reason in the numbers; the spec-off arm and the missing-counters checks stay fail-closed."""
+    from yunshu_verify import session
+
+    zero = counts(0, 0)
+    assert ab.spec_cell_gate({"a": zero}, spec_on=True)[0]  # no trait: still a failure
+    f, n = ab.spec_cell_gate({"a": zero}, spec_on=True, na_reason=ab.no_draft_reason)
+    assert f == [] and n["not_applicable"] == ab.no_draft_reason and "trait no_draft" in n["not_applicable"]
+    fail, nums = ab.spec_gate({"copy_code": zero}, spec_on=True, expect=["copy_code"], na_reason=ab.no_draft_reason)
+    assert fail == [] and nums["copy_code"]["not_applicable"] == ab.no_draft_reason
+    assert ab.spec_cell_gate({"a": counts(5, 0)}, spec_on=False, na_reason=ab.no_draft_reason)[0]
+    assert ab.spec_cell_gate({"a": None}, spec_on=True, na_reason=ab.no_draft_reason)[0]
+    assert "no_draft" in session.catalog_entry("qwen3.5-2b-mlx-bf16")["traits"]
+    assert "mtp_head" not in session.catalog_entry("qwen3.5-2b-mlx-bf16")["traits"]

@@ -76,7 +76,7 @@ engine = "VLM"
 family = "qwen3_5"
 devices = ["m3", "m5"]
 dir = "Qwen3.5-2B-MLX-bf16"
-traits = ["chat", "vision", "video", "image_apc"]
+traits = ["chat", "vision", "video", "image_apc", "no_draft"]  # no_draft: no MTP head and no drafter on disk, so a drafter that is "engaged" never drafts (identity reports not applicable)
 
 [[model]]
 id = "qwen3.5-0.8b-mlx-bf16"
@@ -87,7 +87,7 @@ engine = "VLM"
 family = "qwen3_5"
 devices = ["m3", "m5"]
 dir = "Qwen3.5-0.8B-MLX-bf16"
-traits = ["chat", "vision", "settings_host", "restart_host", "multi_host", "image_apc", "apc_host"]  # multi_host: serves the multi-model session cells (with the 3B as the second model); settings_host: the model the per-setting engagement cells restart (small, loads in seconds)
+traits = ["chat", "vision", "settings_host", "restart_host", "multi_host", "image_apc", "apc_host", "no_draft"]  # multi_host: serves the multi-model session cells (with the 3B as the second model); settings_host: the model the per-setting engagement cells restart (small, loads in seconds)
 mem_gb_long = 36  # measured peak 30.7 GB at 128K (ab long-speed, 2026-11-16) plus margin
 
 [[model]]

@@ -36,6 +36,12 @@ def refequiv_label(model_id: str, base: str, cand: str, tag: str = "") -> str:
     return f"verify2-refequiv-{model_id}-{base[:7]}-{cand[:7]}{tag}"
 
 
+def default_modes(entry: dict) -> list[str]:
+    """The probe modes of a catalog entry. ``mtp`` pins the drafter on both trees, so a commit that changes the DEFAULT drafter (b62827a40: Flash-Next
+    DFlash -> MTP head) is invisible to it: the second mode runs with nothing pinned (``dflash`` where the model has the trait, else ``default``)."""
+    return ["mtp", "dflash" if "dflash" in entry.get("traits", ()) else "default"]
+
+
 def cmd_refequiv(a) -> int:
     """Refactor equivalence of two commits on one catalog model: Metal dispatch trace + host overhead per round (one gpuq job)."""
     from .refequiv import runner as rq
@@ -83,9 +89,7 @@ def cmd_refequiv(a) -> int:
         queue.TREE = queue.snapshot_tree()
         print(f"refequiv tool tree: {queue.TREE}")
     tool_tree = queue.TREE
-    modes = a.mode or ["mtp"] + (
-        ["dflash"] if "dflash" in entry.get("traits", ()) else []
-    )
+    modes = a.mode or default_modes(entry)
     from .refequiv.runner import serial_needed, streamed_footprint
 
     entry_mem, entry_env = streamed_footprint(entry)

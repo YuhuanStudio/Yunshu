@@ -263,6 +263,7 @@ async def run(args) -> int:
     cdll = load_lib()
     if args.mode == "mtp":
         set_setting("DRAFT", "mtp")
+    # dflash / default / plain pin nothing: the engine picks its default drafter (so a commit that changes that default is probed)
     set_setting("APC_MEMORY_GB", 1.0)
     # the probe prompt is the same text in every process: a persistent SSD tier (the user config) would serve a later process from the earlier one's checkpoints
     set_setting("APC_DISK", False)
@@ -387,7 +388,7 @@ async def run(args) -> int:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True)
-    ap.add_argument("--mode", choices=("mtp", "dflash", "plain"), required=True)
+    ap.add_argument("--mode", choices=("mtp", "dflash", "default", "plain"), required=True)
     ap.add_argument("--ctx", type=int, default=1024)
     ap.add_argument(
         "--prefill-nth",

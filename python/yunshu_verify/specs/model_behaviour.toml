@@ -399,6 +399,20 @@ step = [
   {method = "GET", path = "/v1/batches/${bid2}", poll = {until = ["completed", "failed", "expired", "cancelled"], every = 1, within = 600}, expect = [{status = 200}, {json = "status", eq = "failed"}, {json = "errors.data", nonempty = true}]},
 ]
 
+# MS-015: the other half of the over-window policy. A Responses history longer than the window with truncation = "auto" is served by removing the oldest
+# turns, never silently: the answer carries the context-policy report (X-Yunshu-Context-Policy) naming what was dropped.
+[cell.context_truncation_reported]
+covers = ["route:POST /v1/responses"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["chat"]
+tiers = ["release", "bringup"]
+est_s = 90
+step = [
+  {method = "POST", path = "/v1/responses", json = {model = "${model}", truncation = "auto", max_output_tokens = 8, temperature = 0, input = [{role = "user", content = "${over}"}, {role = "assistant", content = "Noted."}, {role = "user", content = "Say hi."}]}, over_context = {var = "over", ratio = 1.2}, expect = [{status = 200}, {header = "x-yunshu-context-policy", contains = "truncation_auto"}, {header = "x-yunshu-context-policy", matches = "removed=[1-9]"}]},
+]
+
 # The over-window refusal: a prompt of about the served window times 1.2 words (one token per word) is a 400 with a
 # context message, never a 5xx; a short prompt right after is still served. Ported from verify_context_overflow.py.
 [cell.context_overflow_refused]

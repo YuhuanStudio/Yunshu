@@ -123,9 +123,10 @@ def test_cli_refequiv_submits_one_job_with_both_trees_and_reports(
 
     def resolve(name, spec, pin=False, **kw):
         arms[name] = spec
-        return type("A", (), {"commit": spec * 8, "path": tmp_path / name})()
+        return type("A", (), {"commit": spec * 8, "path": tmp_path / name, "python": None})()
 
     monkeypatch.setattr(abrun, "resolve_arm", resolve)
+    monkeypatch.setattr("yunshu_verify.target.preflight_tree", lambda *a, **k: None)
     monkeypatch.setattr(
         abrun, "check_mlx_pins", lambda *arms: None
     )  # the pin check has its own tests (test_verify_mlxpin)
@@ -147,7 +148,7 @@ def test_cli_refequiv_submits_one_job_with_both_trees_and_reports(
         def log_tail(self, jid, n=12):
             return ""
 
-    monkeypatch.setattr(cli, "Gpuq", FakeQ)
+    monkeypatch.setattr("yunshu_verify.cli_refequiv.Gpuq", FakeQ)
     ns = argparse.Namespace(
         base="a",
         cand="b",
@@ -301,3 +302,18 @@ def test_changed_launch_shape_with_flat_prediction_skips_speed_pairs():
         not r["dispatch_trace"]["decode"]["equal"] and r["cost"]["wall_pairs"] is False
     )
     assert r["speed_pairs"] is False and "cost model" in r["speed_pairs_reason"]
+
+
+def test_default_modes_always_include_an_unpinned_arm():
+    """b62827a40 switched Flash-Next's DEFAULT drafter DFlash -> MTP, and refequiv (mtp pinned on both trees) saw identical traces and skipped the
+    TTFT cells. A model without the dflash trait now also gets the `default` mode, which pins nothing."""
+    from yunshu_verify import cli_refequiv
+    from yunshu_verify.refequiv import worker
+
+    assert cli_refequiv.default_modes({"traits": []}) == ["mtp", "default"]
+    assert cli_refequiv.default_modes({}) == ["mtp", "default"]
+    assert cli_refequiv.default_modes({"traits": ["dflash"]}) == ["mtp", "dflash"]
+    import inspect
+
+    src = inspect.getsource(worker)
+    assert '"default"' in src and 'args.mode == "mtp"' in src  # only mtp pins the drafter
