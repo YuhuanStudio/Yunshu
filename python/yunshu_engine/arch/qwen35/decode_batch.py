@@ -13,7 +13,7 @@ from typing import Any, cast
 import mlx.core as mx
 
 from yunshu_engine.arch.qwen35 import tree_verify as tv
-from yunshu_engine.blocks.mlp import block_for
+from yunshu_engine.blocks.mlp import layer_mlps
 from yunshu_engine.round_driver.batch import MAX_WINDOW, KVPlan, Pack, Slots, attend
 from yunshu_engine.round_driver.decode_set import DecodeSet
 
@@ -180,6 +180,7 @@ class DecodeBatch(DecodeSet):
         # one-token round here is therefore the same bits as a DFlash-batch plain-verify round, so spec
         # on == spec off holds whichever batch a row is in.
         verifier = self.verifier
+        mlps = layer_mlps(self.lm)
         x = model.embed_tokens(tokens)[None]  # [1, N, D]
         recs: list[dict] = [
             {} for _ in lens
@@ -193,7 +194,7 @@ class DecodeBatch(DecodeSet):
                     None
                 ]
             h = x + r
-            x = h + block_for(layer.mlp).verified(
+            x = h + mlps.at(i, layer).verified(
                 verifier, layer.post_attention_layernorm(h)
             )
         self._last = {"recs": recs, "lens": lens, "T": T}

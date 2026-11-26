@@ -15,7 +15,7 @@ import mlx.core as mx
 
 from yunshu_engine.arch.qwen35 import tree_verify as tv
 from yunshu_engine.blocks import attn_chain
-from yunshu_engine.blocks.mlp import block_for
+from yunshu_engine.blocks.mlp import layer_mlps
 from yunshu_engine.blocks.speculative import DRIVER_MAX_ROWS
 
 
@@ -78,6 +78,7 @@ def forward(lm, windows: list[Window], capture_ids=(), *, verifier):
         contexts.append(tv.RoundContext(w.shape, n0))
         results.append(tv.TreeResult(w.shape, n0, h[:, offsets[-1][0] : at]))
     capture = set(capture_ids)
+    mlps = layer_mlps(lm)
     try:
         for i, layer in enumerate(model.layers):
             normed = layer.input_layernorm(h)
@@ -125,7 +126,7 @@ def forward(lm, windows: list[Window], capture_ids=(), *, verifier):
                 r = verifier._linear(a.o_proj, mx.concatenate(mixed, axis=1))
             # The lane's fused add/RMS has the same arithmetic as these ops.
             h = h + r
-            h = h + block_for(layer.mlp).verified(
+            h = h + mlps.at(i, layer).verified(
                 verifier, layer.post_attention_layernorm(h)
             )
             if i in capture:

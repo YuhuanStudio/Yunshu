@@ -89,6 +89,35 @@ def block_for(mlp: Any) -> DenseMLP | RoutedMoE:
     return RoutedMoE(mlp) if routed(mlp) else DenseMLP(mlp)
 
 
+class LayerMLPs:
+    """One MLP block per decoder layer, built once per language model: the packed Qwen3.5 decode / verify loops ask
+    ``at(i, layer)`` instead of building ``block_for(layer.mlp)`` per layer per step. A layer whose ``mlp`` module was
+    replaced since (a swap-in wrapper) gets its block rebuilt on the next ask, so a block never serves a module that is
+    no longer the layer's."""
+
+    def __init__(self, layers: Any) -> None:
+        self._blocks = [block_for(layer.mlp) for layer in layers]
+
+    def at(self, index: int, layer: Any) -> DenseMLP | RoutedMoE:
+        block = self._blocks[index]
+        if block.mlp is not layer.mlp:
+            block = self._blocks[index] = block_for(layer.mlp)
+        return block
+
+
+_ATTR = "_yunshu_mlp_blocks"
+
+
+def layer_mlps(lm: Any) -> LayerMLPs:
+    """The language model's ``LayerMLPs``, kept on the model object itself (it dies with the model: no process-level
+    table that would hold the weights after an engine stops)."""
+    bound = getattr(lm, _ATTR, None)
+    if bound is None or len(bound._blocks) != len(lm.model.layers):
+        bound = LayerMLPs(lm.model.layers)
+        object.__setattr__(lm, _ATTR, bound)
+    return bound
+
+
 def _swiglu() -> Any:
     try:
         from mlx_lm.models.activations import swiglu

@@ -136,3 +136,18 @@ def test_streamed_experts_take_the_fused_path_too(monkeypatch):
     block = blocks.block_for(streamed)
     assert block.streamed and block.fused(None) == ("grouped", ())
     assert called == [1, 1]
+
+
+def test_layer_mlps_build_once_and_follow_a_swapped_module():
+    from types import SimpleNamespace
+
+    layers = [SimpleNamespace(mlp=Dense()), SimpleNamespace(mlp=Routed())]
+    lm = SimpleNamespace(model=SimpleNamespace(layers=layers))
+    bound = blocks.layer_mlps(lm)
+    assert blocks.layer_mlps(lm) is bound
+    first = bound.at(0, layers[0])
+    assert isinstance(first, blocks.DenseMLP) and bound.at(0, layers[0]) is first
+    assert isinstance(bound.at(1, layers[1]), blocks.RoutedMoE)
+    layers[0].mlp = Dense()  # a swapped-in module: the block is rebuilt for it, never reused
+    again = bound.at(0, layers[0])
+    assert again is not first and again.mlp is layers[0].mlp
