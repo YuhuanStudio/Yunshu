@@ -98,7 +98,8 @@ of the kept experts, and `0` (never stream) disables the pruning.
   (`scripts/research/bigmoe_kld.py`). Off (`0`) changes nothing.
 - **Needs a routing profile** for the checkpoint (shipped beside it, or learned by serving it streamed once);
   without one the load fails. Hash-routed layers (DeepSeek-V4's first three) have no score bias and stay whole.
-  A pruned session does not update the learned profile.
+  A pruned session does not update the learned profile. The APC disk namespace includes the coverage and mode, so a pruned
+  cache is never restored into an unpruned run.
 - **Lower-bit cold experts are not offered:** the oQ2e checkpoints already store routed experts at MLX's 2-bit
   floor, so there is nothing lower to requantize to.
 - **The value is a coverage on the calibration profile, not an error rate.** `0.97` means the kept experts carry 97% of the

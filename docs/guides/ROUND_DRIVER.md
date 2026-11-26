@@ -101,6 +101,16 @@ same prompt as 512 / 1024 / 2048 / 4096-token spans gives identical hidden state
   queue while the host has no headroom for its KV and prefill workspace; rows that fit share one decode batch). A
   per-client cap is the API key quota `max_concurrent` (429 `max_concurrent_exceeded`, `docs/guides/AUTH_AND_KEYS.md`);
   the text WebSocket keeps `YUNSHU_WS_MAX_INFLIGHT`.
+- Memory admission (`YUNSHU_MEMORY_ADMISSION`, on) is one ledger for every host, not only the LLM / VLM runner: the image,
+  speech, ASR, embedding and rerank engines go through it too. A held request's reason is in `x_yunshu.reasons.queue`, the
+  console queue and `/metrics`; the first request of an idle server is always admitted. At load the APC budget shrinks to
+  fit weights + reserve + minimum KV, and a load that cannot fit even then is refused with the reason.
+- A held reply cache (the previous turn's decode cache kept for an immediate follow-up) is released when a request needs
+  the room and releasing it makes the request fit; the idle timer holds a token, not the caches, so the release frees them.
+- Prefill order: prompts at most `SHORT_FIRST` (512) rows from their end run first, and a prompt up to 3x shorter than the
+  longest waiting one (at most 16K rows) jumps it; the jumping step holds only prompts within 3x of its shortest, so a 2K
+  prompt does not share a step with an 8K one. Split-invariant prefill keeps every row's bits whatever the order. Qwen3.8-27B
+  `soak_mixed` (one run each): late 8K p99 TTFT 56.5 -> 9.0 s with 32K 63.6 -> 67.2 s (commit `Round driver short-first`).
 - The idle trim (`idle_memory.IDLE_TRIM_S`, 30 s) returns the allocator pool and replay blocks. Read memory in the
   idle state only after it.
 

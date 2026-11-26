@@ -19,6 +19,23 @@ verification status per route: [API surface](API_SURFACE.md). Request shapes: [A
 | Rerank, score, classify, pooling | `/v1/rerank`, `/v1/score`, `/v1/classify`, `/v1/pooling` | `embeddings` | cross-encoder rerank and trained classification heads, vLLM semantics |
 | Typed decisions | `/v1/decisions`, `/v1/systemone` | none | [guide](DECISIONS.md) |
 
+## Video input
+
+A `video_url` / video file part of a chat request is decoded on a worker thread (not the MLX thread, so decode rows
+are not stalled) and sampled with mlx-vlm's own rule: the request, then the processor's declared fps and frame
+limits, then the library defaults. A model whose processor takes whole videos (the Qwen3-VL family) receives
+`pixel_values_videos` with per-group timestamps; any other model receives the sampled frames as images. A request
+that carries both images and a video keeps the video as frame images. Three settings bound it:
+
+| Setting | Default | Effect |
+|---|---|---|
+| `YUNSHU_VIDEO_FPS` | `0` | Frames per second sampled. 0 = the processor's own rate (Qwen3-VL: 2). |
+| `YUNSHU_VIDEO_MAX_FRAMES` | `0` | Most frames per video. 0 = the processor's own limit (Qwen3-VL: 768). More frames mean more prompt tokens and a longer prefill. |
+| `YUNSHU_VIDEO_DECODE_MB` | `512` | Memory bound of one decoded video in MiB of 8-bit RGB frames; the sampled frame count is cut so the clip fits (1080p: about 85 frames). |
+
+`YUNSHU_MEDIA_MAX_VIDEO_BYTES` (100 MiB) and `YUNSHU_MEDIA_MAX_IMAGE_BYTES` (25 MiB) cap what a request may
+reference by URL. [Configuration](../CONFIGURATION.md) lists them all.
+
 ## Examples
 
 ```bash

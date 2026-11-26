@@ -69,6 +69,9 @@ Everything Yunshu serves, grouped. Each row links to the guide with an example a
 | [Structured output](docs/guides/INFERENCE.md) | JSON schema, regex, choice and grammar enforced during decoding, including tool arguments |
 | [Lossy memory options](docs/guides/INFERENCE.md) | int8 KV (`YUNSHU_KV_PRECISION`: packed Qwen3.5 layer only; `YUNSHU_KV_QUANT_BITS`: text engine only), compressed WARM tier and load-time quantization; off by default |
 | [Large MoE loading (partial)](docs/guides/INFERENCE.md) | bits and group size derived from tensor shapes for community DeepSeek-V4-Flash packs; fit check before loading |
+| [MoE expert streaming (experimental)](docs/guides/EXPERT_STREAMING.md) | keep part of each MoE layer's routed experts resident and read the rest from the checkpoint on demand; optional lossy cold-expert pruning, off by default |
+| [Long context with YaRN](docs/guides/YARN.md) | `YUNSHU_YARN_FACTOR` extends a Qwen3.5-family checkpoint's rope range at load; a quality option, off by default |
+| [Memory admission](docs/guides/ROUND_DRIVER.md) | a request waits while the host has no headroom for its KV and prefill workspace; the prefix cache sheds to SSD under pressure; the held reason is reported per request |
 | [Neural Engine FFN split (experimental, lossy)](docs/guides/ANE_FFN_SPLIT.md) | opt-in W8A8 share of each dense FFN layer on the Apple Neural Engine beside the GPU during 27B prefill (Splash scheme); cold TTFT -5 to -10% |
 | [Round driver](docs/guides/ROUND_DRIVER.md) | every mlx-vlm model is served here; multi-row speculative decoding for Qwen3.5-family models (dense and MoE) and Qwen3.8-Flash-Next: concurrent requests draft too (MTP chains, DFlash2 trees, and prompt-copy chains on dense and MoE Qwen3.5 only; Flash-Next has no copy drafter; MoE identity is not yet measured on a real checkpoint), spec on equals spec off |
 | [Model support](docs/guides/MODEL_SUPPORT.md) | what is tuned, generic and validated, per family |
@@ -84,7 +87,7 @@ Everything Yunshu serves, grouped. Each row links to the guide with an example a
 | [OpenAI API](docs/guides/API_SURFACE.md) | Chat, Completions, Responses (HTTP and WebSocket), Embeddings, Models, Files, Batches, Conversations |
 | [Anthropic API](docs/guides/API_SURFACE.md) | Messages, count_tokens, batches, thinking, tools, cache_control, documents and citations |
 | [Ollama API](docs/guides/API_SURFACE.md) | /api/chat, /api/generate and native model management (pull, copy, delete, show) |
-| [Gemini API](docs/guides/API_SURFACE.md) | generateContent, streamGenerateContent (SSE), countTokens, models; works with the `google-genai` SDK |
+| [Gemini API](docs/guides/GEMINI_OLLAMA.md) | generateContent, streamGenerateContent (SSE), countTokens, models; works with the `google-genai` SDK |
 | [Responses extras](docs/guides/API_SURFACE.md) | client-executed computer tool, conversations, compaction, previous_response_id |
 | [Stored chat completions](docs/guides/API_SURFACE.md) | store: true, then list, retrieve, update, delete and list messages |
 | [Evals](docs/guides/EVALS.md) | OpenAI Evals API with string-check, similarity and local model graders |
@@ -102,7 +105,7 @@ Everything Yunshu serves, grouped. Each row links to the guide with an example a
 | [Web search and fetch](docs/guides/WEB_SEARCH.md) | server-side web_search / web_fetch with citations; DuckDuckGo, Wikipedia, SearXNG, Tavily, Serper, Perplexity |
 | [Code execution](docs/guides/CODE_EXECUTION.md) | Anthropic code_execution (bash, text editor, Python REPL, programmatic tool calling), OpenAI code_interpreter, shell and /v1/containers run locally inside the sandbox-runtime; opt-in, no network by default |
 | [Tavily-compatible API](docs/guides/TAVILY.md) | search, extract, crawl, map, research and MCP, with provider health backoff |
-| [MCP](docs/guides/API_SURFACE.md) | native MCP endpoint, and remote MCP servers named in a request |
+| [MCP](docs/guides/MCP.md) | native MCP endpoint, and remote MCP servers named in a request |
 | [Client setup](docs/guides/CLIENTS.md) | curl, OpenAI and Anthropic SDKs, Open WebUI |
 | [Qualified auxiliary scheduling](docs/guides/AUXILIARY_SCHEDULING.md) | Captured opencode titles yield to interactive turns; unknown requests keep normal priority |
 

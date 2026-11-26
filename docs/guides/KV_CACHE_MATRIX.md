@@ -265,6 +265,10 @@ re-prefill. Greedy output of the SSD hit is token-identical to the RAM hit at 10
 run and a cold run differ at 60K for a different reason: prefill chunk boundaries move, which is drift, not
 a tier property.)
 
+Restart receipt (Qwen3.8-27B, M5 Max, 53.7K-token prompt; verify cells `apc_restart_restore_32k` and
+`apc_restart_after_crash_32k`, gpuq job `1125-171059 ms001-restart27b`): cold 59.4 s; after a SIGTERM restart 0.36 s
+(TTFT 0.16 s, 53696 tokens cached); after a SIGKILL once the write-behind finished 0.36 s. Text and logprobs equal the cold run.
+
 Real agent sessions (Claude Code, Codex, opencode on the measured snapshot): reuse equals the achievable ceiling
 for the request stream (Claude Code 89-92%, Codex 80-88%, opencode 64-73%; the rest is each session's
 first, cold request, plus 0.3-3.7 points of generated tokens re-prefilled on the next turn).

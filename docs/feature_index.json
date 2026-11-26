@@ -64,6 +64,30 @@
       "status": "partial"
     },
     {
+      "id": "expert-streaming",
+      "group": "inference",
+      "title": "MoE expert streaming",
+      "summary": "keep part of each MoE layer's routed experts resident and read the rest from the checkpoint on demand; optional lossy cold-expert pruning (off by default)",
+      "doc": "docs/guides/EXPERT_STREAMING.md",
+      "status": "experimental"
+    },
+    {
+      "id": "yarn-long-context",
+      "group": "inference",
+      "title": "Long context with YaRN",
+      "summary": "YUNSHU_YARN_FACTOR extends a Qwen3.5-family checkpoint's rope range at load (a quality option, off by default)",
+      "doc": "docs/guides/YARN.md",
+      "status": "stable"
+    },
+    {
+      "id": "memory-admission",
+      "group": "inference",
+      "title": "Memory admission",
+      "summary": "a request waits in the queue while the host has no headroom for its KV and prefill workspace; the prefix cache sheds to SSD under pressure; the held reason is reported per request",
+      "doc": "docs/guides/ROUND_DRIVER.md",
+      "status": "stable"
+    },
+    {
       "id": "round-driver",
       "group": "inference",
       "title": "Round driver",
@@ -204,7 +228,7 @@
       "group": "agents",
       "title": "MCP",
       "summary": "native MCP endpoint, and remote MCP servers named in a request",
-      "doc": "docs/guides/API_SURFACE.md",
+      "doc": "docs/guides/MCP.md",
       "status": "stable"
     },
     {
@@ -428,7 +452,7 @@
       "group": "apis",
       "title": "Gemini API",
       "summary": "generateContent / streamGenerateContent / countTokens / models on the shared chat route, google-genai SDK compatible",
-      "doc": "docs/guides/API_SURFACE.md",
+      "doc": "docs/guides/GEMINI_OLLAMA.md",
       "status": "stable"
     }
   ]

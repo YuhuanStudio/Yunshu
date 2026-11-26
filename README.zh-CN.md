@@ -61,6 +61,9 @@ Yunshu 提供的所有能力，分组列出。每一行链接到有示例与限�
 | [结构化输出](docs/guides/INFERENCE.md) | JSON schema、regex、选项与文法在解码时强制，含工具参数 |
 | [有损内存选项](docs/guides/INFERENCE.md) | int8 KV（`YUNSHU_KV_PRECISION`：仅 packed Qwen3.5 层；`YUNSHU_KV_QUANT_BITS`：仅文字引擎）、压缩 WARM 层与载入时量化；默认关闭 |
 | [大型 MoE 加载（部分）](docs/guides/INFERENCE.md) | 社区 DeepSeek-V4-Flash 权重包的位数与 group size 由张量形状推得；加载前有容纳检查 |
+| [MoE 专家流式加载（实验性）](docs/guides/EXPERT_STREAMING.md) | 每个 MoE 层只常驻部分路由专家，其余按需从 checkpoint 读取；可选的有损冷专家裁剪，默认关闭 |
+| [YaRN 长上下文](docs/guides/YARN.md) | `YUNSHU_YARN_FACTOR` 在加载时扩展 Qwen3.5 系列 checkpoint 的 rope 范围；质量选项，默认关闭 |
+| [内存准入](docs/guides/ROUND_DRIVER.md) | 主机没有余量容纳请求的 KV 与 prefill 工作区时，请求在队列等待；压力下前缀缓存退到 SSD；每个请求报告被挡的原因 |
 | [Neural Engine FFN 分担（实验、有损）](docs/guides/ANE_FFN_SPLIT.md) | 可选：27B prefill 时，把每层稠密 FFN 的 W8A8 一部分交给 Apple Neural Engine 与 GPU 并行（Splash 方案）；冷 TTFT 约降 5 至 10% |
 | [Round driver](docs/guides/ROUND_DRIVER.md) | 每个 mlx-vlm 模型都由这里服务；Qwen3.5 系列（稠密与 MoE）与 Qwen3.8-Flash-Next 的多行推测解码：并行请求也会做草稿（MTP 链、DFlash2 树；复制链仅限稠密与 MoE Qwen3.5，Flash-Next 没有复制草稿器；MoE 在真实 checkpoint 上的一致性尚未实测），推测开启与关闭输出相同 |
 | [模型支持](docs/guides/MODEL_SUPPORT.md) | 各系列哪些是调校、通用与已验证 |
@@ -75,7 +78,7 @@ Yunshu 提供的所有能力，分组列出。每一行链接到有示例与限�
 | [OpenAI API](docs/guides/API_SURFACE.md) | Chat、Completions、Responses（HTTP 与 WebSocket）、Embeddings、Models、Files、Batches、Conversations |
 | [Anthropic API](docs/guides/API_SURFACE.md) | Messages、count_tokens、batches、thinking、工具、cache_control、文档与引用 |
 | [Ollama API](docs/guides/API_SURFACE.md) | /api/chat、/api/generate 与原生模型管理（pull、copy、delete、show） |
-| [Gemini API](docs/guides/API_SURFACE.md) | generateContent、streamGenerateContent（SSE）、countTokens、models；可用 `google-genai` SDK |
+| [Gemini API](docs/guides/GEMINI_OLLAMA.md) | generateContent、streamGenerateContent（SSE）、countTokens、models；可用 `google-genai` SDK |
 | [Responses 扩展](docs/guides/API_SURFACE.md) | 客户端执行的 computer 工具、conversations、压缩、previous_response_id |
 | [已存储的 chat completions](docs/guides/API_SURFACE.md) | store: true 后可列出、获取、更新、删除并列出消息 |
 | [Evals](docs/guides/EVALS.md) | OpenAI Evals API，含字符串比对、相似度与本机模型评分器 |
@@ -93,7 +96,7 @@ Yunshu 提供的所有能力，分组列出。每一行链接到有示例与限�
 | [网页搜索与抓取](docs/guides/WEB_SEARCH.md) | 服务器端 web_search / web_fetch 与引用；DuckDuckGo、Wikipedia、SearXNG、Tavily、Serper、Perplexity |
 | [代码执行](docs/guides/CODE_EXECUTION.md) | Anthropic code_execution（bash、文本编辑器、Python REPL、程序化工具调用）、OpenAI code_interpreter、shell 与 /v1/containers 在本机的 sandbox-runtime 内执行；需手动开启，默认无网络 |
 | [Tavily 兼容 API](docs/guides/TAVILY.md) | search、extract、crawl、map、research 与 MCP，含 provider 健康退避 |
-| [MCP](docs/guides/API_SURFACE.md) | 原生 MCP 端点，以及请求中指定的远端 MCP server |
+| [MCP](docs/guides/MCP.md) | 原生 MCP 端点，以及请求中指定的远端 MCP server |
 | [客户端设置](docs/guides/CLIENTS.md) | curl、OpenAI 与 Anthropic SDK、Open WebUI |
 | [经验证的辅助请求调度](docs/guides/AUXILIARY_SCHEDULING.md) | 已捕获的 opencode 标题请求让位给交互轮次；未知请求维持一般优先级 |
 
