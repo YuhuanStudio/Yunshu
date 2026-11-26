@@ -11,8 +11,10 @@ stacked on the batch axis ``[R, 1, D]``:
   every row's bits equal the one-row call;
 - a router that is not a plain linear (GLM-5 / DeepSeek-V4 float32 gate with its own matmul) runs per row inside the call
   (``_RowLoopGate``: a stacked GEMM would not have the one-row GEMV bits), the rest of the block is batched;
-- ``SwitchGLU`` sorts the routes of a call once they number 64 or more, which is another gather kernel: a group is cut at
-  ``(64 - 1) // top_k`` rows, so the batched call never sorts.
+- the routed-expert module sorts the routes of a call once they reach its own threshold (``do_sort = indices.size >= N``;
+  64 in mlx-lm, 6 in minimax_m3_vl, 32 in mistral_large4), which is another gather kernel: the threshold is read from the
+  module's own source and a group is cut at ``(N - 1) // top_k`` rows, so the batched call never sorts; a module whose
+  threshold cannot be read is never stacked.
 
 Only plain one-token rows park (the caller's lockstep refusals apply); a call the stacking cannot take (several positions,
 an argument that is not one row, differing non-array arguments) is declined and counted, and runs its own stock call.
@@ -21,7 +23,9 @@ The modules are swapped to a subclass per instance (``blocks.owned.ClassSwaps``)
 
 from __future__ import annotations
 
+import inspect
 import logging
+import re
 from typing import Any
 
 from ..blocks.owned import ClassSwaps
@@ -53,12 +57,66 @@ def top_k_of(module: Any) -> int | None:
     return None
 
 
+_SORT_RE = re.compile(r"do_sort\s*=\s*\w+\.size\s*>=\s*(\d+)")
+_THRESHOLDS: dict[type, int | None] = {}
+
+
+def _class_threshold(cls: type) -> int | None:
+    """The ``do_sort = x.size >= N`` constant in ``cls``'s own ``__call__`` chain; ``SORT_AT`` when no source can be read
+    (a stand-in object), None when the source is readable but names no threshold."""
+    if cls in _THRESHOLDS:
+        return _THRESHOLDS[cls]
+    found: int | None = None
+    readable = False
+    for klass in cls.__mro__:
+        call = vars(klass).get("__call__")
+        if call is None:
+            continue
+        try:
+            src = inspect.getsource(call)
+        except (OSError, TypeError):
+            continue
+        readable = True
+        m = _SORT_RE.search(src)
+        if m:
+            found = int(m.group(1))
+            break
+    result = found if found is not None else (None if readable else SORT_AT)
+    _THRESHOLDS[cls] = result
+    return result
+
+
+def sort_threshold(module: Any) -> int | None:
+    """Routes at which the module's routed-expert call sorts (its own constant: the experts' ``switch_mlp`` first, then the
+    block's own ``__call__``); None when it cannot be known."""
+    sw = getattr(module, "switch_mlp", None)
+    for obj in (sw, module):
+        if obj is None:
+            continue
+        thr = _class_threshold(type(obj))
+        if thr != SORT_AT or any(
+            _SORT_RE.search(_safe_source(k)) for k in type(obj).__mro__
+        ):
+            return thr
+    return SORT_AT
+
+
+def _safe_source(klass: type) -> str:
+    call = vars(klass).get("__call__")
+    try:
+        return inspect.getsource(call) if call is not None else ""
+    except (OSError, TypeError):
+        return ""
+
+
 def row_cap(module: Any) -> int:
-    """Rows one batched call may take: the sort threshold bounds the routes of a call."""
+    """Rows one batched call may take: the module's own sort threshold bounds the routes of a call, so the stacked call
+    takes the same (unsorted) gather kernel as the one-row call; unknown top-k or threshold: never stacked."""
     k = top_k_of(module)
-    if k is None:
+    thr = sort_threshold(module)
+    if k is None or thr is None:
         return 1
-    return max(1, min(MAX_ROWS, (SORT_AT - 1) // k))
+    return max(1, min(MAX_ROWS, (thr - 1) // k))
 
 
 def _is_array(obj: Any) -> bool:

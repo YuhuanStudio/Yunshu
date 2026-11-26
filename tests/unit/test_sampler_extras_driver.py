@@ -208,3 +208,118 @@ def test_rows_with_different_samplers_each_equal_their_solo_run():
     solo, together = _solo_and_together(specs)
     assert together == solo
     assert len({tuple(s) for s in solo}) == len(specs)  # the rows really differ
+
+
+# ── llama.cpp chain order and the incremental DRY index ───────────────────
+
+
+def _llama_chain_keep(lp, top_k, typical_p, top_p, min_p):
+    """llama.cpp's chain on one row (numpy): top_k -> typ_p -> top_p -> min_p; the kept mask."""
+    keep = np.isfinite(lp)
+    if 0 < top_k < lp.size:
+        keep &= lp >= np.sort(lp)[-top_k]
+    row = np.where(keep, lp, -np.inf)
+    if typical_p < 1.0:
+        keep &= sampler_math.typical_keep(row, typical_p)
+        row = np.where(keep, lp, -np.inf)
+    if top_p < 1.0:
+        p = np.exp(row - np.max(row))
+        p /= p.sum()
+        order = np.argsort(-p, kind="stable")
+        before = np.cumsum(p[order]) - p[order]
+        k = np.zeros(lp.size, dtype=bool)
+        k[order] = (before < top_p) | (np.arange(lp.size) == 0)
+        keep &= k
+        row = np.where(keep, lp, -np.inf)
+    if min_p:
+        p = np.exp(row - np.max(row))
+        p /= p.sum()
+        keep &= p >= min_p * p.max()
+    return keep
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_filter_chain_with_typical_matches_the_llama_cpp_order(seed):
+    rng = np.random.default_rng(seed)
+    lp = rng.normal(size=(1, 64)).astype(np.float32) * 2
+    lp = lp - np.log(np.exp(lp).sum())
+    top_k = int(rng.choice([3, 5, 12, 30]))
+    typical_p = float(rng.choice([0.3, 0.6, 0.9]))
+    top_p = float(rng.choice([1.0, 0.8]))
+    min_p = float(rng.choice([0.0, 0.05]))
+    params = RowParams(
+        1.0, top_p, top_k, min_p, 1, typical_p=typical_p
+    )
+    got = np.isfinite(np.array(keyed_sampling.filter_logprobs(mx.array(lp), params)))[0]
+    assert (got == _llama_chain_keep(lp[0], top_k, typical_p, top_p, min_p)).all()
+
+
+def test_top_k_changes_which_tokens_typical_keeps():
+    lp = np.log(np.array([[0.4, 0.2, 0.1, 0.1, 0.05, 0.05, 0.05, 0.05]], np.float32))
+    both = np.isfinite(
+        np.array(
+            keyed_sampling.filter_logprobs(
+                mx.array(lp), RowParams(1.0, 1.0, 2, 0.0, 1, typical_p=0.9)
+            )
+        )
+    )
+    typical_first = np.isfinite(
+        np.array(keyed_sampling.typical_filter(mx.array(lp), 0.9))
+    )
+    assert both.sum() <= 2 and not (both == typical_first).all()
+
+
+def test_defaults_off_filter_order_is_unchanged_without_typical():
+    lp = mx.array(np.log(np.array([[0.4, 0.2, 0.1, 0.1, 0.05, 0.05, 0.05, 0.05]], np.float32)))
+    out = np.array(
+        keyed_sampling.filter_logprobs(lp, RowParams(0.5, 0.7, 3, 0.02, 1))
+    )
+    from mlx_lm.sample_utils import apply_min_p
+
+    ref = np.array(
+        keyed_sampling.top_k_filter(
+            apply_min_p(keyed_sampling.top_p_filter(lp, 0.7), 0.02), 3
+        )
+    ) * 2.0
+    assert np.array_equal(out, ref)
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_dry_index_equals_the_full_scan_at_every_step(seed):
+    rng = np.random.default_rng(seed)
+    vocab = int(rng.choice([3, 6, 20]))
+    seq = rng.integers(0, vocab, size=int(rng.integers(2, 120))).tolist()
+    mult = float(rng.choice([0.0, 0.8, 1.0]))
+    base = float(rng.choice([0.5, 1.0, 1.75, 4.0]))
+    allowed = int(rng.integers(1, 5))
+    brk = rng.choice(vocab, size=int(rng.integers(0, 3)), replace=False).tolist()
+    last_n = int(rng.choice([-1, 5, 17, 200]))
+    idx = sampler_math.DryIndex()
+    done = 0
+    while done < len(seq):  # grow by uneven steps, like prompt then one token at a time
+        step = 1 if done else int(rng.integers(1, len(seq) + 1))
+        idx.extend(seq[done : done + step])
+        done += step
+        want = sampler_math.dry_penalties(
+            seq[:done], mult, base, allowed, brk, last_n=last_n
+        )
+        got = idx.penalties(mult, base, allowed, brk, last_n=last_n)
+        assert got == want and list(got) == list(want)
+
+
+def test_dry_processor_grows_its_index_and_reindexes_a_new_context():
+    proc = DryProcessor(0.8, 1.75, 2, breakers=[])
+    logits = mx.array(np.zeros((1, 10), np.float32))
+    a = [1, 2, 3, 4, 1, 2, 3]
+    for n in range(2, len(a) + 1):
+        out = proc(mx.array(a[:n]), logits)
+        expect = np.zeros(10, np.float32)
+        for t, v in sampler_math.dry_penalties(a[:n], 0.8, 1.75, 2).items():
+            expect[t] -= np.float32(v)
+        assert np.allclose(np.array(out)[0], expect)
+    b = [9, 8, 9, 8, 9]  # not an extension: the index starts over
+    out = proc(mx.array(b), logits)
+    expect = np.zeros(10, np.float32)
+    for t, v in sampler_math.dry_penalties(b, 0.8, 1.75, 2).items():
+        expect[t] -= np.float32(v)
+    assert np.allclose(np.array(out)[0], expect)

@@ -31,11 +31,29 @@ class DryProcessor:
         self.allowed_length = int(allowed_length)
         self.breakers = tuple(int(b) for b in breakers)
         self.last_n = int(last_n)
+        self._index: sampler_math.DryIndex | None = None
+
+    def _sync(self, tokens) -> sampler_math.DryIndex:
+        """The row's indexed context, grown by the tokens appended since the last call (the driver hands the
+        whole growing context every step); a context that is not an extension of it is re-indexed."""
+        idx = self._index
+        if hasattr(tokens, "tolist"):
+            n = int(tokens.shape[0])
+            have = len(idx) if idx is not None else 0
+            if idx is not None and 0 < have <= n and (
+                int(tokens[have - 1].item()) == idx.ids[-1]
+            ):
+                idx.extend(tokens[have:].tolist())
+                return idx
+            ids = tokens.tolist()
+        else:
+            ids = list(tokens)
+        idx = self._index = sampler_math.DryIndex()
+        idx.extend(ids)
+        return idx
 
     def __call__(self, tokens, logits: mx.array) -> mx.array:
-        ids = tokens.tolist() if hasattr(tokens, "tolist") else list(tokens)
-        pen = sampler_math.dry_penalties(
-            ids,
+        pen = self._sync(tokens).penalties(
             self.multiplier,
             self.base,
             self.allowed_length,

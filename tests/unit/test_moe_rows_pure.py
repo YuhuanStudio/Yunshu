@@ -95,3 +95,46 @@ def test_sparse_moe_is_found_by_structure():
     assert not moe_rows.is_sparse_moe(
         SimpleNamespace(gate=object(), top_k=2)
     )  # no routed experts
+
+
+def test_row_cap_reads_the_threshold_from_the_experts_own_source():
+    def block(experts, k):
+        return SimpleNamespace(top_k=k, gate=object(), switch_mlp=experts)
+
+    class Low:  # minimax_m3_vl style: sorts from 6 routes
+        def __call__(self, x, indices):
+            do_sort = indices.size >= 6
+            return do_sort
+
+    class Mid:  # mistral_large4 style: 32
+        def __call__(self, x, indices):
+            do_sort = indices.size >= 32
+            return do_sort
+
+    class Opaque:  # readable source, no threshold named
+        def __call__(self, x, indices):
+            return x
+
+    assert moe_rows.sort_threshold(block(Low(), 8)) == 6
+    assert moe_rows.row_cap(block(Low(), 8)) == 1  # solo already sorts: never stack
+    assert moe_rows.row_cap(block(Low(), 1)) == 5
+    assert moe_rows.row_cap(block(Mid(), 4)) == 7  # 7 x 4 = 28 < 32
+    assert moe_rows.row_cap(block(Opaque(), 4)) == 1
+
+
+def test_row_cap_matches_the_installed_upstream_switch_modules():
+    from mlx_lm.models.switch_layers import SwitchGLU
+    from mlx_vlm.models.minimax_m3_vl.language import MiniMaxPackedSwitchGLU
+    from mlx_vlm.models.mistral_large4.language import Experts
+
+    def block(cls, k):
+        return SimpleNamespace(
+            top_k=k, gate=object(), switch_mlp=cls.__new__(cls)
+        )
+
+    assert moe_rows.sort_threshold(block(SwitchGLU, 8)) == 64
+    assert moe_rows.row_cap(block(SwitchGLU, 8)) == 7
+    assert moe_rows.sort_threshold(block(MiniMaxPackedSwitchGLU, 8)) == 6
+    assert moe_rows.row_cap(block(MiniMaxPackedSwitchGLU, 8)) == 1
+    assert moe_rows.sort_threshold(block(Experts, 8)) == 32
+    assert moe_rows.row_cap(block(Experts, 8)) == 3  # 3 x 8 = 24 < 32

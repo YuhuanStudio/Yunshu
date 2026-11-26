@@ -97,6 +97,75 @@ def dry_penalties(
     return out
 
 
+class DryIndex:
+    """The context of one row with a token -> positions index, grown a token at a time: ``penalties`` equals
+    ``dry_penalties`` on the same context, but only walks the earlier occurrences of the last token (and
+    their match lengths) instead of the whole context."""
+
+    def __init__(self) -> None:
+        self.ids: list[int] = []
+        self.pos: dict[int, list[int]] = {}
+
+    def __len__(self) -> int:
+        return len(self.ids)
+
+    def extend(self, tokens: Iterable[int]) -> None:
+        ids, pos = self.ids, self.pos
+        for t in tokens:
+            t = int(t)
+            pos.setdefault(t, []).append(len(ids))
+            ids.append(t)
+
+    def penalties(
+        self,
+        multiplier: float,
+        base: float,
+        allowed_length: int,
+        breakers: Iterable[int] = (),
+        *,
+        last_n: int = -1,
+    ) -> dict[int, float]:
+        if multiplier == 0.0 or base <= 0.0:
+            return {}
+        ids = self.ids
+        total = len(ids)
+        start = max(0, total - last_n) if last_n > 0 else 0
+        n = total - start
+        if n < 2:
+            return {}
+        brk = frozenset(int(b) for b in breakers)
+        last = ids[-1]
+        if last in brk:
+            return {}
+        cap = (
+            int(_FLOAT_MAX_LOG / math.log(base)) + int(allowed_length)
+            if base > 1.0
+            else n
+        )
+        longest: dict[int, int] = {}
+        occ = self.pos[last]
+        for k in range(len(occ) - 2, -1, -1):  # earlier occurrences, newest first
+            i = occ[k]
+            if i < start:
+                break
+            length = 1
+            while (
+                length < cap
+                and i - length >= start
+                and ids[i - length] == ids[total - 1 - length]
+                and ids[total - 1 - length] not in brk
+            ):
+                length += 1
+            nxt = ids[i + 1]
+            if length > longest.get(nxt, 0):
+                longest[nxt] = length
+        out: dict[int, float] = {}
+        for tok, length in longest.items():
+            if length >= allowed_length:
+                out[tok] = float(multiplier * base ** (length - allowed_length))
+        return out
+
+
 class MirostatV2:
     """One row's mirostat v2 state (``mu``) and its draw; the arithmetic of llama.cpp."""
 

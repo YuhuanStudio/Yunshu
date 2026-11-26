@@ -327,13 +327,16 @@ def top_k_filter(logprobs: mx.array, top_k: int) -> mx.array:
 
 
 def filter_logprobs(logprobs: mx.array, params: Any) -> mx.array:
-    """typical-p / top-p / min-p / XTC / top-k then temperature, in RowSampler's order (``[N, V]``): the one place the filter
-    order is spelled (the keyed draw and the driver's stateful draw both call it). XTC is stateful-sampler only
+    """top-p / min-p / XTC / top-k then temperature, in RowSampler's order (``[N, V]``); with typical-p set the chain is
+    llama.cpp's: top-k, typical-p, top-p, min-p, XTC, temperature (typical's entropy is taken over the top-k set).
+    The one place the filter order is spelled (the keyed draw and the driver's stateful draw both call it). XTC is stateful-sampler only
     (``supports`` refuses it for a keyed draw)."""
     from mlx_lm.sample_utils import apply_min_p, apply_xtc
 
     row = logprobs
-    if typical_active(params):
+    topk_done = typical_active(params)
+    if topk_done:
+        row = top_k_filter(row, params.top_k)
         row = typical_filter(row, float(params.typical_p))
     if params.top_p < 1.0:
         row = top_p_filter(row, max(float(params.top_p), 0.0))
@@ -346,7 +349,8 @@ def filter_logprobs(logprobs: mx.array, params: Any) -> mx.array:
             params.xtc_threshold,
             list(params.xtc_special_tokens or []),
         )
-    row = top_k_filter(row, params.top_k)
+    if not topk_done:
+        row = top_k_filter(row, params.top_k)
     return cast(mx.array, row * (1 / params.temperature))
 
 
