@@ -7,6 +7,7 @@ import pytest
 
 pytest.importorskip("mlx.core")
 
+from tests.support.kernel_select import decline  # noqa: E402
 from yunshu_engine.arch.qwen35 import tree_verify as tv  # noqa: E402
 
 
@@ -50,7 +51,7 @@ def test_tree_forward_submits_live_states_before_later_layers(monkeypatch):
     monkeypatch.setattr(
         tv, "_gdn_layer", lambda _v, _l, x, _c, _s: (x * 0.125, ("test",))
     )
-    monkeypatch.setattr(tv.vq, "_add_rms_eligible", lambda *_: False)
+    decline(monkeypatch, "verify.add_rms", "fused")
     monkeypatch.setattr(
         q35._EXACT_SPECULATIVE_VERIFIER,
         "_feed_forward",
@@ -159,7 +160,7 @@ def test_early_submission_failure_rolls_back_appended_kv(monkeypatch):
         tv, "_gdn_layer", lambda _v, _l, x, _c, _s: (x * 0.125, ("test",))
     )
     monkeypatch.setattr(tv, "tree_attention", lambda q, *_: q)
-    monkeypatch.setattr(tv.vq, "_add_rms_eligible", lambda *_: False)
+    decline(monkeypatch, "verify.add_rms", "fused")
     verifier = q35._EXACT_SPECULATIVE_VERIFIER
     monkeypatch.setattr(verifier, "_linears", lambda _p, x: (x, x, x))
     monkeypatch.setattr(verifier, "_linear", lambda _p, x: x)

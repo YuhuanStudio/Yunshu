@@ -11,6 +11,7 @@ import mlx.nn as nn
 import pytest
 
 from tests.support.arming_util import arm  # noqa: E402
+from tests.support.kernel_select import decline  # noqa: E402
 from yunshu_engine import fallbacks
 
 # the stock QuantizedLinear call as the process imports it: verify / batch-invariant wrappers that other
@@ -157,8 +158,7 @@ def test_verify_qmm_no_route_is_counted(monkeypatch, variant):
     monkeypatch.setattr(mod, "_QL_PATCHED", False)
     monkeypatch.setattr(mod, "_is_armed", lambda: True)
     monkeypatch.setattr(mod, "is_row_exact_armed", lambda: False)
-    for name in ("sg8_eligible", "mma_eligible", "vk_eligible"):
-        monkeypatch.setattr(mod, name, lambda *a, **k: False)
+    decline(monkeypatch, "verify.qmm", "sg8", "mma", "vk")
     mod.apply_verify_qmm_patch()
     ql = nn.QuantizedLinear(64, 64, bias=False, group_size=64, bits=4)
     out = ql(

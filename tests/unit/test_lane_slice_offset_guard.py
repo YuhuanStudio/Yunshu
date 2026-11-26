@@ -9,7 +9,10 @@ import mlx.nn as nn
 import pytest
 
 from yunshu_engine.blocks import linear as lane_linear
-from yunshu_engine.kernels import int_code_linear
+from yunshu_engine.kernels import (
+    int_code_linear,  # noqa: F401  (registers the linear.int_code rule)
+    select,
+)
 from yunshu_engine.kernels.tensorfold import lane_qmm
 
 
@@ -66,8 +69,8 @@ def test_eligible_gates(ready):
     assert lane_linear.eligible(_lazy_linear(deep_tiled, k, bits))
     assert lane_linear.eligible(_lazy_linear(100, k, bits))
     # IntCodeLinear never tiles
-    assert not int_code_linear.eligible(_lazy_linear(deep_tiled, k, bits))
-    assert int_code_linear.eligible(_lazy_linear(100, k, bits))
+    assert not select.accepts("linear.int_code", "tile", (), None, None, linear=_lazy_linear(deep_tiled, k, bits))
+    assert select.accepts("linear.int_code", "tile", (), None, None, linear=_lazy_linear(100, k, bits))
 
 
 def test_lane_matmul_refuses_before_launch():

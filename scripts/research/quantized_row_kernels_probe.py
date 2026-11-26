@@ -61,6 +61,7 @@ def run(out_path: str) -> int:
     import mlx.nn as nn
 
     from yunshu_engine.blocks.linear import LaneLinear, eligible
+    from yunshu_engine.kernels import select
     from yunshu_engine.kernels.omlx import row_exact_qmv
     from yunshu_engine.kernels.omlx import verify_qmm as qmm
 
@@ -84,8 +85,8 @@ def run(out_path: str) -> int:
                     return mx.concatenate([lin(xx[r : r + 1]) for r in range(nrows)])
 
                 def sg8():
-                    if nrows > 8 or not qmm.sg8_eligible(
-                        max(nrows, 4), k, n, bits, group, xx.dtype
+                    if nrows > 8 or not select.accepts(
+                        "verify.qmm", "sg8", (max(nrows, 4), k, n), xx.dtype, (bits, group)
                     ):
                         return None
                     x2 = (

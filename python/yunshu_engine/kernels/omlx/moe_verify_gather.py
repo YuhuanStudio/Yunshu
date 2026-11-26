@@ -23,6 +23,8 @@ from functools import cache
 
 import mlx.core as mx
 
+from yunshu_engine.kernels import select
+
 # "q8" for the oMLX copy; load_variant sets "q4" for omlx_q4 before this source runs.
 VARIANT = globals().get("VARIANT", "q8")
 if VARIANT != "q4":
@@ -353,35 +355,45 @@ def _kernel(bits: int, group_size: int, fast: bool):
     )
 
 
-def supported(linear, dtype) -> bool:
-    """True when ``linear`` is a quantized switch linear this kernel matches."""
+def _supported_rule(shape, dtype, quant, device, *, linear, **extra):
     biases = linear.get("biases") if hasattr(linear, "get") else None
     weight = linear.get("weight") if hasattr(linear, "get") else None
     scales = linear.get("scales") if hasattr(linear, "get") else None
-    if weight is None or scales is None or biases is None or "bias" in linear:
-        return False
+    if weight is None or scales is None or biases is None:
+        return "missing"
+    if "bias" in linear:
+        return "bias"
     if getattr(linear, "mode", "affine") != "affine":
-        return False
+        return "mode"
     bits, group_size = (
         getattr(linear, "bits", None),
         getattr(linear, "group_size", None),
     )
-    if bits not in _BITS or group_size not in _GROUP_SIZES:
-        return False
+    if bits not in _BITS:
+        return "bits"
+    if group_size not in _GROUP_SIZES:
+        return "group"
+    if weight.ndim != 3:
+        return "rank"
     n = int(weight.shape[-2])
     k = int(scales.shape[-1]) * group_size
     values_per_thread = (8 if bits == 5 else (4 if bits == 6 else 32 // bits)) * (
         2 if qmv_fast_layout(k, n, bits) else 1
     )
-    return (
-        weight.ndim == 3
-        and n % 8 == 0
-        and k % 8 == 0
-        and group_size % values_per_thread == 0
-        and scales.dtype == dtype
-        and biases.dtype == dtype
-        and dtype in (mx.bfloat16, mx.float16)
-    )
+    if n % 8:
+        return "n-tile"
+    if k % 8:
+        return "k-tile"
+    if group_size % values_per_thread:
+        return "group-vec"
+    if scales.dtype != dtype or biases.dtype != dtype:
+        return "param-dtype"
+    if dtype not in (mx.bfloat16, mx.float16):
+        return "dtype"
+    return None
+
+
+select.register("moe.verify_gather", "switch", _supported_rule)
 
 
 def _note_unsupported(rows: int, gate_up, down, dtype) -> None:
@@ -409,8 +421,8 @@ def fused_switch(switch_mlp, x: mx.array, indices: mx.array):
         1 < rows <= MAX_ROWS
         and gate_up is not None
         and down is not None
-        and supported(gate_up, x.dtype)
-        and supported(down, x.dtype)
+        and select.accepts("moe.verify_gather", "switch", (), x.dtype, None, linear=gate_up)
+        and select.accepts("moe.verify_gather", "switch", (), x.dtype, None, linear=down)
     ):
         # one-row and wider-than-MAX_ROWS calls are the composed path by design
         if 1 < rows <= MAX_ROWS:

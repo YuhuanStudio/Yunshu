@@ -8,7 +8,12 @@ import mlx.core as mx
 import mlx.nn as nn
 import pytest
 
+from yunshu_engine.kernels import select
 from yunshu_engine.kernels.omlx import row_exact_qmv as rq
+
+
+def _kernel_ok(linear, x):
+    return select.accepts(rq._OP, "kernel", x.shape, x.dtype, None, linear=linear)
 
 
 def _linear(k, bits=4, group_size=32):
@@ -24,14 +29,14 @@ def _linear(k, bits=4, group_size=32):
 def test_quad_k_declines(k, bits):
     q = _linear(k, bits)
     x = mx.zeros((3, k), mx.bfloat16)
-    assert rq._kernel_supported(q, x) is False
+    assert _kernel_ok(q, x) is False
     assert rq._plan(q, x, 3) is None
 
 
 @pytest.mark.parametrize("k", [32, 96, 160, 192, 256, 1024])
 def test_other_k_still_admitted(k):
     q = _linear(k)
-    assert rq._kernel_supported(q, mx.zeros((3, k), mx.bfloat16)) is True
+    assert _kernel_ok(q, mx.zeros((3, k), mx.bfloat16)) is True
 
 
 def test_declined_layer_takes_exact_per_row_form():

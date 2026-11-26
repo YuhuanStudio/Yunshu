@@ -30,6 +30,8 @@ from functools import cache
 import mlx.core as mx
 import mlx.nn as nn
 
+from yunshu_engine.kernels import select
+
 from .moe_verify_gather import (
     _BITS,
     ROW_BITS,
@@ -39,6 +41,7 @@ from .moe_verify_gather import (
 )
 
 logger = logging.getLogger(__name__)
+_HALF = (mx.bfloat16, mx.float16)
 
 # "q4" when loaded as omlx_q4 (load_variant sets it before this source runs); "q8" for the oMLX tree.
 VARIANT = globals().get("VARIANT", "q8")
@@ -680,49 +683,70 @@ def _values_per_thread(bits: int, fast: bool) -> int:
     return pack * (2 if fast and bits > 2 else 1)
 
 
-def _fp_supported(linear: nn.QuantizedLinear, x: mx.array) -> bool:
+_OP = f"qmv.row.{VARIANT}"  # the two trees (q8 / q4) differ in MAX_ROWS and STOCK_QUAD_K: one op each
+
+
+def _fp_rule(shape, dtype, quant, device, *, linear, **extra):
     bits, group_size = linear.bits, linear.group_size
-    if (
-        _FP_MODES.get(getattr(linear, "mode", "")) != bits
-        or group_size != 32
-        or linear.biases is not None
-        or x.dtype not in (mx.bfloat16, mx.float16)
-        or linear.scales.dtype != mx.uint8
-    ):
-        return False
+    if _FP_MODES.get(getattr(linear, "mode", "")) != bits:
+        return "mode"
+    if group_size != 32:
+        return "group"
+    if linear.biases is not None:
+        return "biases"
+    if dtype not in _HALF:
+        return "dtype"
+    if linear.scales.dtype != mx.uint8:
+        return "scale-dtype"
     n = int(linear.weight.shape[0])
     k = int(linear.scales.shape[-1]) * group_size
-    return (
-        qmv_fast_layout(k, n, bits)  # K % 256 (mxfp8) / 512 (mxfp4), the fast layout fp_qmv_fast transcribes
-        and x.shape[-1] == k
-        and (VARIANT == "q4" or k not in STOCK_QUAD_K)
-    )
+    if not qmv_fast_layout(k, n, bits):  # K % 256 (mxfp8) / 512 (mxfp4), the fast layout fp_qmv_fast transcribes
+        return "layout"
+    if shape[-1] != k:
+        return "k-mismatch"
+    if VARIANT != "q4" and k in STOCK_QUAD_K:
+        return "quad-k"
+    return None
 
 
-def _kernel_supported(linear: nn.QuantizedLinear, x: mx.array) -> bool:
+def _kernel_rule(shape, dtype, quant, device, *, linear, **extra):
     bits, group_size = linear.bits, linear.group_size
-    if getattr(linear, "mode", "affine") in _FP_MODES:
-        return _fp_supported(linear, x)
-    if (
-        getattr(linear, "mode", "affine") != "affine"
-        or bits not in ROW_BITS
-        or group_size not in _GROUP_SIZES
-        or linear.biases is None
-        or x.dtype not in (mx.bfloat16, mx.float16)
-        or linear.scales.dtype != x.dtype
-        or linear.biases.dtype != x.dtype
-    ):
-        return False
+    mode = getattr(linear, "mode", "affine")
+    if mode in _FP_MODES:
+        why = _fp_rule(shape, dtype, quant, device, linear=linear)
+        return None if why is None else "fp-" + why
+    if mode != "affine":
+        return "mode"
+    if bits not in ROW_BITS:
+        return "bits"
+    if group_size not in _GROUP_SIZES:
+        return "group"
+    if linear.biases is None:
+        return "biases"
+    if dtype not in _HALF:
+        return "dtype"
+    if linear.scales.dtype != dtype or linear.biases.dtype != dtype:
+        return "param-dtype"
     n = int(linear.weight.shape[0])
     k = int(linear.scales.shape[-1]) * group_size
     fast = qmv_fast_layout(k, n, bits)
-    return (
-        (fast or bits not in (2, 3))  # 2/3-bit transcribe qmv_fast only
-        and x.shape[-1] == k
-        and k % 8 == 0
-        and (VARIANT == "q4" or k not in STOCK_QUAD_K)
-        and group_size % _values_per_thread(bits, fast) == 0
-    )
+    if not (fast or bits not in (2, 3)):  # 2/3-bit transcribe qmv_fast only
+        return "layout"
+    if shape[-1] != k:
+        return "k-mismatch"
+    if k % 8:
+        return "k-tile"
+    if VARIANT != "q4" and k in STOCK_QUAD_K:
+        return "quad-k"
+    if group_size % _values_per_thread(bits, fast):
+        return "group-vec"
+    return None
+
+
+select.register(_OP, "kernel", _kernel_rule)
+
+
+select.register(_OP, "fp", _fp_rule)
 
 
 def _launch_geometry(bits: int, fast: bool, n: int, rows: int) -> tuple[int, int]:
@@ -768,7 +792,7 @@ def _plan(linear: nn.QuantizedLinear, x: mx.array, rows: int) -> _Plan | None:
         object.__setattr__(linear, "_omlx_row_exact_plans", plans)
     key = (rows, x.dtype, x.shape[-1])
     if key not in plans:
-        supported = rows <= MAX_ROWS and _kernel_supported(linear, x)
+        supported = rows <= MAX_ROWS and select.accepts(_OP, "kernel", x.shape, x.dtype, None, linear=linear)
         plans[key] = _Plan(linear, x, rows) if supported else None
     return cast("_Plan | None", plans[key])
 
@@ -847,23 +871,35 @@ def _quad_kernel(bits: int, group_size: int, k: int):
     )
 
 
-def quad_supported(bits: int, group_size: int, k: int, mode: str, has_biases: bool, dtype, scale_dtype) -> bool:
-    """Whether the quad tile reproduces MLX's one-row call for this projection (admission only; no GPU)."""
-    return (
-        VARIANT != "q4"
-        and k in STOCK_QUAD_K
-        and mode == "affine"
-        and bits in _QUAD_BITS
-        and group_size in _GROUP_SIZES
-        and has_biases
-        and dtype in (mx.bfloat16, mx.float16)
-        and scale_dtype == dtype
-        and group_size % (k // 4) == 0
-    )
+def _quad_rule(shape, dtype, quant, device, **extra):
+    bits, group_size, mode, has_biases, scale_dtype = quant
+    k = shape[0]
+    if VARIANT == "q4":
+        return "variant"
+    if k not in STOCK_QUAD_K:
+        return "k"
+    if mode != "affine":
+        return "mode"
+    if bits not in _QUAD_BITS:
+        return "bits"
+    if group_size not in _GROUP_SIZES:
+        return "group"
+    if not has_biases:
+        return "biases"
+    if dtype not in _HALF:
+        return "dtype"
+    if scale_dtype != dtype:
+        return "scale-dtype"
+    if group_size % (k // 4):
+        return "group-k"
+    return None
+
+
+select.register(_OP, "quad", _quad_rule)
 
 
 def quad_linear(linear: nn.QuantizedLinear, flat: mx.array) -> mx.array:
-    """``linear`` over ``flat`` [rows, K] on the quad tile (call only after ``quad_supported``)."""
+    """``linear`` over ``flat`` [rows, K] on the quad tile (call only after the ``quad-linear`` rule accepts)."""
     QUAD_STATS["calls"] += 1
     rows, k = int(flat.shape[0]), int(flat.shape[1])
     n = int(linear.weight.shape[0])
@@ -881,21 +917,28 @@ def quad_linear(linear: nn.QuantizedLinear, flat: mx.array) -> mx.array:
     )
 
 
-def _quad_ok(linear: nn.QuantizedLinear, x: mx.array) -> bool:
-    return (
-        getattr(linear, "biases", None) is not None
-        and x.shape[-1] in STOCK_QUAD_K
-        and quad_supported(
-            int(linear.bits),
-            int(linear.group_size),
-            int(x.shape[-1]),
-            getattr(linear, "mode", "affine"),
-            True,
-            x.dtype,
-            linear.scales.dtype,
-        )
-        and int(linear.scales.shape[-1]) * int(linear.group_size) == int(x.shape[-1])
+def _quad_linear_rule(shape, dtype, quant, device, *, linear, **extra):
+    if VARIANT == "q4":  # no STOCK_QUAD_K in the q4 tree: its stock one-row call takes the qmv traversal at every K
+        return "variant"
+    if getattr(linear, "biases", None) is None:
+        return "biases"
+    k = shape[-1]
+    if k not in STOCK_QUAD_K:
+        return "k"
+    why = _quad_rule(
+        (k,),
+        dtype,
+        (int(linear.bits), int(linear.group_size), getattr(linear, "mode", "affine"), True, linear.scales.dtype),
+        device,
     )
+    if why is not None:
+        return "quad-" + why
+    if int(linear.scales.shape[-1]) * int(linear.group_size) != k:
+        return "k-mismatch"
+    return None
+
+
+select.register(_OP, "quad-linear", _quad_linear_rule)
 
 
 def row_supported(linear: nn.QuantizedLinear, x: mx.array) -> bool:
@@ -903,7 +946,9 @@ def row_supported(linear: nn.QuantizedLinear, x: mx.array) -> bool:
 
     The group and one-row kernels (and ``_plan``) transcribe qmv only, so they still decline K in STOCK_QUAD_K; a
     quad-K layer reaches the quad tile through ``quantized_linear`` (per projection; no fused group, no gain to fuse)."""
-    return _kernel_supported(linear, x) or (VARIANT != "q4" and _quad_ok(linear, x))
+    return select.accepts(_OP, "kernel", x.shape, x.dtype, None, linear=linear) or (
+        VARIANT != "q4" and select.accepts(_OP, "quad-linear", x.shape, x.dtype, None, linear=linear)
+    )
 
 
 def quantized_linear(linear: nn.QuantizedLinear, x: mx.array) -> mx.array:
@@ -920,7 +965,7 @@ def quantized_linear(linear: nn.QuantizedLinear, x: mx.array) -> mx.array:
     if rows <= 1:
         return cast(mx.array, linear(x))
     flat = x.reshape(rows, x.shape[-1])
-    if VARIANT != "q4" and _quad_ok(linear, x):
+    if VARIANT != "q4" and select.accepts(_OP, "quad-linear", x.shape, x.dtype, None, linear=linear):
         y = quad_linear(linear, flat)
         if "bias" in linear:
             y = y + linear["bias"]
@@ -1003,7 +1048,7 @@ def _group_plan(linears, x: mx.array, rows: int, geometry=None) -> _GroupPlan | 
                 and linear.bits == first.bits
                 and linear.group_size == first.group_size
                 and "bias" not in linear
-                and _kernel_supported(linear, x)
+                and select.accepts(_OP, "kernel", x.shape, x.dtype, None, linear=linear)
                 for linear in linears
             )
             and (

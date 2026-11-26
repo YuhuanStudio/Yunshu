@@ -22,33 +22,43 @@ Used for every 5/6/8-bit projection when projections are packed (see
 
 from __future__ import annotations
 
-from typing import Any
-
 import mlx.core as mx
 import mlx.nn as nn
 
+from . import select
 from .tensorfold import lane_qmm
 
 INT_BITS = (5, 6, 8)
 
 
-def eligible(linear: Any) -> bool:
+def _eligible_rule(shape, dtype, quant, device, *, linear, **extra):
     """A bias-free affine 5/6/8-bit group-64 QuantizedLinear the kernel reads."""
     if type(linear) is not nn.QuantizedLinear:
-        return False
-    if getattr(linear, "mode", "affine") != "affine" or "bias" in linear:
-        return False
-    if int(linear.bits) not in INT_BITS or int(linear.group_size) != 64:
-        return False
-    if linear.get("biases") is None or linear.scales.dtype != mx.bfloat16:
-        return False
+        return "not-quantized"
+    if getattr(linear, "mode", "affine") != "affine":
+        return "mode"
+    if "bias" in linear:
+        return "bias"
+    if int(linear.bits) not in INT_BITS:
+        return "bits"
+    if int(linear.group_size) != 64:
+        return "group"
+    if linear.get("biases") is None:
+        return "no-biases"
+    if linear.scales.dtype != mx.bfloat16:
+        return "scale-dtype"
     n = int(linear.weight.shape[0])
     k = int(linear.weight.shape[1]) * 32 // int(linear.bits)
-    return (
-        n % 4 == 0
-        and k % 64 == 0
-        and lane_qmm.slice_offset_ok(n, k, int(linear.bits), tiled=False)
-    )
+    if n % 4:
+        return "n-tile"
+    if k % 64:
+        return "k-tile"
+    if not lane_qmm.slice_offset_ok(n, k, int(linear.bits), tiled=False):
+        return "slice-offset"
+    return None
+
+
+select.register("linear.int_code", "tile", _eligible_rule)
 
 
 class IntCodeLinear(nn.Module):

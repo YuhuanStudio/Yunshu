@@ -10,6 +10,7 @@
       "license": "Apache-2.0",
       "local_changes": [
         "register_group_sums keeps at most GROUP_SUMS_MAX entries (a path that never clears the table pinned every layer output)",
+        "sg8 / mma / vk / sg8-group / sg8-swiglu / add_rms eligibility are kernels.select rules (ops verify.qmm, verify.add_rms; same booleans, every decline counted with its reason)",
         "imports point at yunshu_engine.kernels.omlx"
       ],
       "kind": "vendored",
@@ -73,6 +74,7 @@
       "commit": "a98d8c8c",
       "license": "Apache-2.0",
       "local_changes": [
+        "_eligible is a kernels.select rule (op verify.sdpa, impl split; same row limit, declines counted with their reason; one query row stays an uncounted stock call)",
         "imports point at yunshu_engine.kernels.omlx"
       ],
       "kind": "vendored",
@@ -94,6 +96,7 @@
       "license": "Apache-2.0",
       "local_changes": [
         "imports point at yunshu_engine.kernels.omlx",
+        "eligible is a kernels.select rule (op linear.packed; same booleans, declines counted with their reason)",
         "YUNSHU_PACKED_5BIT=int|int_tiled: _pack_layer/warmup hand 5/6/8-bit layers to kernels/int_code_linear.IntCodeLinear"
       ],
       "kind": "vendored",
@@ -130,7 +133,8 @@
       "license": "Apache-2.0",
       "local_changes": [
         "ported upstream omlx 26375259 (kernel part): qmv_fast_layout(k, n, bits) replaces the K % 512 rule (K % 256 for 6/8-bit)",
-        "adopted mlx2 1436775: STOCK_QUAD_K = {64, 128} declines in _kernel_supported and _qmv_fast_layout (per-row stock call is exact there)"
+        "adopted mlx2 1436775: STOCK_QUAD_K = {64, 128} declines in _kernel_supported and _qmv_fast_layout (per-row stock call is exact there)",
+        "the kernel / fp / quad / quad-linear predicates are kernels.select rules (op qmv.row.<variant>; same booleans, declines counted with their reason)"
       ],
       "why": "row-exact verify projections (one-row qmv arithmetic per row)",
       "kind": "vendored",
@@ -169,7 +173,8 @@
       "commit": "a98d8c8c",
       "license": "Apache-2.0",
       "local_changes": [
-        "ported upstream omlx 26375259 (kernel part): qmv_fast_layout(k, n, bits) replaces the K % 512 rule (K % 256 for 6/8-bit)"
+        "ported upstream omlx 26375259 (kernel part): qmv_fast_layout(k, n, bits) replaces the K % 512 rule (K % 256 for 6/8-bit)",
+        "supported is a kernels.select rule (op moe.verify_gather; same booleans, declines counted with their reason)"
       ],
       "why": "qmv traversal header used by row_exact_qmv",
       "kind": "vendored",

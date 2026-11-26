@@ -36,7 +36,7 @@ import mlx.core as mx
 import mlx.nn as nn
 
 from yunshu_engine.kernels.patching import PatchSet
-from yunshu_engine.kernels import install_registry
+from yunshu_engine.kernels import install_registry, select
 
 logger = logging.getLogger(__name__)
 
@@ -612,18 +612,29 @@ def int_mode() -> str | None:
     return "int"
 
 
-def eligible(linear: Any) -> bool:
-    return (
-        type(linear) is nn.QuantizedLinear
-        and getattr(linear, "mode", "affine") == "affine"
-        and int(linear.bits) == 4
-        and int(linear.group_size) == 64
-        and "bias" not in linear
-        and linear.get("biases") is not None
-        and linear.scales.dtype == mx.bfloat16
-        and int(linear.weight.shape[0]) % TILE_N == 0
-        and int(linear.weight.shape[1]) * 8 % 256 == 0
-    )
+def _eligible_rule(shape, dtype, quant, device, *, linear, **extra):
+    if type(linear) is not nn.QuantizedLinear:
+        return "not-quantized"
+    if getattr(linear, "mode", "affine") != "affine":
+        return "mode"
+    if int(linear.bits) != 4:
+        return "bits"
+    if int(linear.group_size) != 64:
+        return "group"
+    if "bias" in linear:
+        return "bias"
+    if linear.get("biases") is None:
+        return "no-biases"
+    if linear.scales.dtype != mx.bfloat16:
+        return "scale-dtype"
+    if int(linear.weight.shape[0]) % TILE_N:
+        return "n-tile"
+    if int(linear.weight.shape[1]) * 8 % 256:
+        return "k-tile"
+    return None
+
+
+select.register("linear.packed", "q4g64", _eligible_rule)
 
 
 def _pack(linears) -> list[PackedLinear]:
@@ -673,7 +684,8 @@ def _runs(parent, names):
     """Maximal runs of adjacent eligible projections."""
     run = []
     for name in names:
-        if eligible(getattr(parent, name, None)):
+        candidate = getattr(parent, name, None)
+        if candidate is not None and select.accepts("linear.packed", "q4g64", (), None, None, linear=candidate):  # an absent optional projection is not a decline
             run.append(name)
             continue
         if run:
@@ -697,11 +709,10 @@ def _pack_layer(layer: Any) -> int:
             count += len(run)
         if mode is not None:
             from yunshu_engine.kernels.int_code_linear import IntCodeLinear
-            from yunshu_engine.kernels.int_code_linear import eligible as int_eligible
 
             for name in names:
                 current = getattr(parent, name, None)
-                if int_eligible(current):
+                if current is not None and select.accepts("linear.int_code", "tile", (), None, None, linear=current):
                     setattr(
                         parent,
                         name,
@@ -718,7 +729,7 @@ def pack_drafter(model: Any) -> int:
     """
     count = sum(_pack_layer(layer) for layer in getattr(model, "layers", ()))
     fc = getattr(model, "fc", None)
-    if eligible(fc):
+    if fc is not None and select.accepts("linear.packed", "q4g64", (), None, None, linear=fc):
         model.fc = _pack([fc])[0]
         count += 1
     if count:
@@ -746,7 +757,7 @@ def pack_model(model: Any) -> int:
         # transient stays at one layer's worth.
         _sync_and_clear_cache()
     head = getattr(language, "lm_head", None)
-    if eligible(head):
+    if head is not None and select.accepts("linear.packed", "q4g64", (), None, None, linear=head):
         language.lm_head = _pack([head])[0]
         count += 1
         _sync_and_clear_cache()

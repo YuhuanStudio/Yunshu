@@ -17,6 +17,7 @@ pytestmark = pytest.mark.skipif(
     not mx.metal.is_available(), reason="needs Metal"
 )
 
+from yunshu_engine.kernels import select  # noqa: E402
 from yunshu_engine.kernels.omlx import verify_qmm as vq  # noqa: E402
 
 DTYPES = [mx.bfloat16, mx.float16]
@@ -78,7 +79,7 @@ def test_vk_qmm_lm_head_tile_matches_dequantized_matmul(m, dtype):
 @pytest.mark.parametrize("m", [4, 7, 8])
 def test_vk_qmm_sg8_matches_dequantized_matmul(m, bits, dtype):
     k, n, gs = 1024, 1024, 64
-    assert vq.sg8_eligible(m, k, n, bits, gs, dtype)
+    assert select.accepts("verify.qmm", "sg8", (m, k, n), dtype, (bits, gs))
     w_q, s, b = _weights(n, k, bits, gs, 5)
     s, b = s.astype(dtype), b.astype(dtype)
     x = _x(m, k, dtype, 6)
@@ -91,7 +92,7 @@ def test_vk_qmm_sg8_matches_dequantized_matmul(m, bits, dtype):
 @pytest.mark.parametrize("m", [7, 9, 16, 24])
 def test_vk_qmm_mma_matches_dequantized_matmul(m, dtype):
     k, n, gs, bits = 512, 4096, 64, 4
-    assert vq.mma_eligible(m, k, n, bits, gs, dtype)
+    assert select.accepts("verify.qmm", "mma", (m, k, n), dtype, (bits, gs))
     w_q, s, b = _weights(n, k, bits, gs, 7)
     s, b = s.astype(dtype), b.astype(dtype)
     x = _x(m, k, dtype, 8)
@@ -135,7 +136,7 @@ def test_add_rms_norm_is_bit_equal_to_the_separate_ops(rows, dtype):
     b = mx.random.normal((rows, d)).astype(dtype)
     norm = nn.RMSNorm(d, eps=1e-6)
     norm.weight = (1 + 0.1 * mx.random.normal((d,))).astype(dtype)
-    assert vq._add_rms_eligible(a, b, norm)
+    assert select.accepts("verify.add_rms", "fused", a.shape, a.dtype, None, b=b, norm=norm)
     s_out, n_out, xs_out = vq.add_rms_norm(a, b, norm)
     s_ref = a + b
     n_ref = norm(s_ref)

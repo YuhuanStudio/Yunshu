@@ -4,6 +4,7 @@ gathered kernel keeps requiring N % 8 == 0 whatever the ordinary qmv rule says."
 
 import re
 
+from yunshu_engine.kernels import select
 from yunshu_engine.kernels.omlx import moe_verify_gather as gather
 from yunshu_engine.kernels.qmv_compat import stock_load_vector
 
@@ -33,7 +34,7 @@ def test_unpromoted_header_is_the_pre_0_32_4_arithmetic():
 
 def test_gathered_kernel_still_requires_n_multiple_of_8():
     # the ordinary-qmv rule drops the N % 8 condition on 0.32.4 (f8aaf49d); the gathered one keeps it,
-    # and supported() checks it on its own, so an N = 12 weight is never routed here
+    # and the registry rule checks it on its own, so an N = 12 weight is never routed here
     import mlx.core as mx
 
     def linear(n):
@@ -50,5 +51,8 @@ def test_gathered_kernel_still_requires_n_multiple_of_8():
             parts
         )
 
-    assert gather.supported(linear(16), mx.bfloat16) is True
-    assert gather.supported(linear(12), mx.bfloat16) is False
+    def ok(n):
+        return select.accepts("moe.verify_gather", "switch", (), mx.bfloat16, None, linear=linear(n))
+
+    assert ok(16) is True
+    assert ok(12) is False

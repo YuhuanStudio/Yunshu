@@ -115,8 +115,9 @@ def test_pack_layer_serves_5bit_with_int_codes():
 
 
 def test_int_mode_is_default():
+    from yunshu_engine.kernels import select
     from yunshu_engine.kernels.omlx import packed_linear as pl
 
     assert pl.int_mode() == "int"
     # 5-bit layers are not repacked by the 4-bit packed kernels.
-    assert not pl.eligible(_linear(2048, 1024, 5))
+    assert not select.accepts("linear.packed", "q4g64", (), None, None, linear=_linear(2048, 1024, 5))

@@ -44,7 +44,7 @@ import struct
 import mlx.core as mx
 
 from yunshu_engine.kernels.omlx.verify_qmm import is_row_exact_armed
-from yunshu_engine.kernels import gpu_probe, scope
+from yunshu_engine.kernels import gpu_probe, scope, select
 from yunshu_engine.kernels.patching import PatchSet
 from yunshu_engine.kernels import install_registry
 
@@ -653,6 +653,31 @@ def _gqa_ready() -> bool:
     return _GQA_READY
 
 
+def _split_rule(shape, dtype, quant, device, *, kdtype, cache, **extra):
+    if shape[0] != 1:
+        return "batch"
+    if cache is not None and hasattr(cache, "bits"):
+        return "quantized-cache"
+    if dtype not in (mx.float16, mx.bfloat16):
+        return "dtype"
+    if dtype != kdtype:
+        return "dtype-mixed"
+    if shape[-1] != 256 or quant[-1] != 256:
+        return "head-dim"
+    q_heads = shape[-3]
+    kv_heads = quant[-3]
+    if kv_heads <= 0 or q_heads % kv_heads != 0:
+        return "gqa"
+    if _VECTOR_ROW_BUDGET // (q_heads // kv_heads) <= 0:
+        return "budget"
+    if shape[-2] > quant[-2]:
+        return "rows"
+    return None
+
+
+select.register("verify.sdpa", "split", _split_rule)
+
+
 def _eligible(queries, keys, cache) -> int:
     """Return the vector-kernel row limit (>0) when this call is ours."""
     # A turboquant-quantized cache hands back `_QuantizedStateProxy` objects
@@ -663,27 +688,12 @@ def _eligible(queries, keys, cache) -> int:
     # guard could rule it out, so it crashed instead of falling through.
     if getattr(queries, "ndim", None) != 4 or getattr(keys, "ndim", None) != 4:
         return 0
-    if queries.shape[0] != 1:
+    # One query row (every decode step) is the stock call by design, not a decline.
+    if queries.shape[-2] <= 1:
         return 0
-    if cache is not None and hasattr(cache, "bits"):
+    if not select.accepts("verify.sdpa", "split", queries.shape, queries.dtype, keys.shape, kdtype=keys.dtype, cache=cache):
         return 0
-    if queries.dtype not in (mx.float16, mx.bfloat16):
-        return 0
-    if queries.dtype != keys.dtype:
-        return 0
-    if queries.shape[-1] != 256 or keys.shape[-1] != 256:
-        return 0
-    q_heads = queries.shape[-3]
-    kv_heads = keys.shape[-3]
-    if kv_heads <= 0 or q_heads % kv_heads != 0:
-        return 0
-    limit: int = _VECTOR_ROW_BUDGET // (q_heads // kv_heads)
-    if limit <= 0:
-        return 0
-    q_len = queries.shape[-2]
-    if q_len <= 1 or q_len > keys.shape[-2]:
-        return 0
-    return limit
+    return _VECTOR_ROW_BUDGET // (queries.shape[-3] // keys.shape[-3])
 
 
 def verify_attention(queries, keys, values, scale, limit: int):

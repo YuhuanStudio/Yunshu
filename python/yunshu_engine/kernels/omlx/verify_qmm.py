@@ -73,8 +73,11 @@ import logging
 import threading
 from typing import Any, cast
 
+import mlx.core as _mx
+import mlx.nn as _nn
+
+from yunshu_engine.kernels import install_registry, select
 from yunshu_engine.kernels.patching import PatchSet
-from yunshu_engine.kernels import install_registry
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +99,7 @@ _MIN_MMA_ROUTE_N = 4096
 # Draft k/v and conv projections (N 1024..1280) also gain from sg8.
 _MIN_SG8_ROUTE_N = 1024
 _SG8_MIN_ROWS = 4
+_HALF = (_mx.bfloat16, _mx.float16)
 
 
 def set_verify_qmm_armed(flag: bool, *, row_exact: bool = False) -> None:
@@ -776,20 +780,29 @@ def _sg8_geometry(K: int, N: int) -> tuple[int, int]:
     return 8, 2 if K >= 16384 else 1
 
 
-def sg8_eligible(M: int, K: int, N: int, bits: int, group_size: int, dtype) -> bool:
-    import mlx.core as mx
+def _sg8_rule(shape, dtype, quant, device, **extra):
+    m, k, n = shape
+    bits, group_size = quant
+    if bits not in (4, 5):
+        return "bits"
+    if group_size not in (32, 64, 128):
+        return "group"
+    if dtype not in _HALF:
+        return "dtype"
+    # Two or three rows stay on split-K, which is faster there in context.
+    if not _SG8_MIN_ROWS <= m <= 8:
+        return "rows"
+    nsg, ct = _sg8_geometry(k, n)
+    if k % (group_size * nsg):
+        return "k-tile"
+    if n % (8 * ct):
+        return "n-tile"
+    if n < _MIN_SG8_ROUTE_N:
+        return "n-small"
+    return None
 
-    nsg, ct = _sg8_geometry(int(K), int(N))
-    return (
-        int(bits) in (4, 5)
-        and int(group_size) in (32, 64, 128)
-        and dtype in (mx.bfloat16, mx.float16)
-        # Two or three rows stay on split-K, which is faster there in context.
-        and _SG8_MIN_ROWS <= int(M) <= 8
-        and int(K) % (int(group_size) * nsg) == 0
-        and int(N) % (8 * ct) == 0
-        and int(N) >= _MIN_SG8_ROUTE_N
-    )
+
+select.register("verify.qmm", "sg8", _sg8_rule)
 
 
 def _sg8_call(x2, mats, weights, *, group_size: int, bits: int, sums=None):
@@ -903,43 +916,48 @@ def clear_group_sums() -> None:
     _ROUTE_ARMED.sums = None
 
 
-def sg8_swiglu_eligible(gate, up, x) -> bool:
-    """Gate and up share geometry and quantization, and rows fit sg8."""
-    import mlx.nn as nn
-
-    if not (
-        _is_armed()
-        and isinstance(gate, nn.QuantizedLinear)
-        and isinstance(up, nn.QuantizedLinear)
-        and x.ndim == 3
-        and getattr(gate, "mode", "affine") == "affine"
-        and getattr(up, "mode", "affine") == "affine"
-        and "bias" not in gate
-        and "bias" not in up
-        and gate.weight.shape == up.weight.shape
-        and gate.bits == up.bits
-        and gate.group_size == up.group_size
-    ):
-        return False
-    rows = x.shape[0] * x.shape[1]
-    K = x.shape[2]
-    N = gate.scales.shape[0]
-    return sg8_eligible(rows, K, N, gate.bits, gate.group_size, x.dtype)
+def _swiglu_rule(shape, dtype, quant, device, *, gate, up, **extra):
+    if not isinstance(gate, _nn.QuantizedLinear) or not isinstance(up, _nn.QuantizedLinear):
+        return "not-quantized"
+    if len(shape) != 3:
+        return "x-rank"
+    if getattr(gate, "mode", "affine") != "affine" or getattr(up, "mode", "affine") != "affine":
+        return "mode"
+    if "bias" in gate or "bias" in up:
+        return "bias"
+    if gate.weight.shape != up.weight.shape:
+        return "pair-shape"
+    if gate.bits != up.bits or gate.group_size != up.group_size:
+        return "pair-quant"
+    why = _sg8_rule((shape[0] * shape[1], shape[2], gate.scales.shape[0]), dtype, (gate.bits, gate.group_size), device)
+    return None if why is None else "sg8-" + why
 
 
-def mma_eligible(M: int, K: int, N: int, bits: int, group_size: int, dtype) -> bool:
-    import mlx.core as mx
+select.register("verify.qmm", "sg8-swiglu", _swiglu_rule)
 
-    return (
-        int(bits) in (4, 5)
-        and int(group_size) in (32, 64, 128)
-        and dtype in (mx.bfloat16, mx.float16)
-        # Above 24 rows stock qmm fills its 32-row tile and wins.
-        and 7 <= int(M) <= 24
-        and int(K) % (_MMA_BK * _MMA_NSG) == 0
-        and int(N) % _MMA_BN == 0
-        and int(N) >= _MIN_MMA_ROUTE_N
-    )
+
+def _mma_rule(shape, dtype, quant, device, **extra):
+    m, k, n = shape
+    bits, group_size = quant
+    if bits not in (4, 5):
+        return "bits"
+    if group_size not in (32, 64, 128):
+        return "group"
+    if dtype not in _HALF:
+        return "dtype"
+    # Above 24 rows stock qmm fills its 32-row tile and wins.
+    if not 7 <= m <= 24:
+        return "rows"
+    if k % (_MMA_BK * _MMA_NSG):
+        return "k-tile"
+    if n % _MMA_BN:
+        return "n-tile"
+    if n < _MIN_MMA_ROUTE_N:
+        return "n-small"
+    return None
+
+
+select.register("verify.qmm", "mma", _mma_rule)
 
 
 def vk_qmm_mma(x2, w_q, scales, biases, *, group_size: int, bits: int = 4):
@@ -1022,21 +1040,30 @@ def vk_qmm(x2, w_q, scales, biases, *, bits: int, group_size: int):
     return y[:M0, :] if M0 < m else y
 
 
-def vk_eligible(M: int, K: int, N: int, bits: int, group_size: int, dtype) -> bool:
-    import mlx.core as mx
-
+def _vk_rule(shape, dtype, quant, device, **extra):
+    m, k, n = shape
+    bits, group_size = quant
+    if bits not in (4, 8):
+        return "bits"
+    if group_size not in (32, 64, 128):
+        return "group"
+    if dtype not in _HALF:
+        return "dtype"
     # M >= 3: at M=2 (depth-1 verify) the dispatch overhead eats the GPU win
     # AND skipping it keeps depth-1 greedy output bit-identical to the
     # unrouted path. Depth >= 2 verifies at M >= 3 where the kernels pay.
-    return (
-        int(bits) in (4, 8)
-        and int(group_size) in (32, 64, 128)
-        and dtype in (mx.bfloat16, mx.float16)
-        and 3 <= int(M) <= 6
-        and int(K) % 64 == 0
-        and int(N) % 4 == 0
-        and int(N) >= _MIN_ROUTE_N
-    )
+    if not 3 <= m <= 6:
+        return "rows"
+    if k % 64:
+        return "k-tile"
+    if n % 4:
+        return "n-tile"
+    if n < _MIN_ROUTE_N:
+        return "n-small"
+    return None
+
+
+select.register("verify.qmm", "vk", _vk_rule)
 
 
 # ---------------------------------------------------------------------------
@@ -1159,41 +1186,47 @@ def _sg8_group_source(ns: tuple, bits: tuple, half: bool = False) -> str:
 _SG8_GROUP_NSG = 8
 
 
-def sg8_group_eligible(linears, x) -> bool:
-    """Projections of one input with a shared layout that fit one sg8 launch."""
-    import mlx.core as mx
-    import mlx.nn as nn
-
-    if not (
-        _is_armed()
-        and len(linears) > 1
-        and x.ndim == 3
-        and x.dtype in (mx.bfloat16, mx.float16)
-    ):
-        return False
-    rows = x.shape[0] * x.shape[1]
-    K = x.shape[2]
+def _group_rule(shape, dtype, quant, device, *, linears, **extra):
+    if len(linears) <= 1:
+        return "single"
+    if len(shape) != 3:
+        return "x-rank"
+    if dtype not in _HALF:
+        return "dtype"
+    rows = shape[0] * shape[1]
+    k = shape[2]
     first = linears[0]
     for linear in linears:
-        if not (
-            isinstance(linear, nn.QuantizedLinear)
-            and getattr(linear, "mode", "affine") == "affine"
-            and "bias" not in linear
-            and int(linear.bits) in (4, 5)
-            and linear.group_size == first.group_size
-            and linear.weight.shape[1] * 32 // linear.bits == K
-            and linear.scales.shape[0] % 8 == 0
-            # The kernel binds every matrix's parameters to one pointer type.
-            and linear.scales.dtype == x.dtype
-            and cast(Any, linear.biases).dtype == x.dtype
-        ):
-            return False
-    return (
-        _SG8_MIN_ROWS <= rows <= 8
-        and int(first.group_size) in (32, 64, 128)
-        and K % (int(first.group_size) * _SG8_GROUP_NSG) == 0
-        and max(linear.scales.shape[0] for linear in linears) >= _MIN_MMA_ROUTE_N
-    )
+        if not isinstance(linear, _nn.QuantizedLinear):
+            return "not-quantized"
+        if getattr(linear, "mode", "affine") != "affine":
+            return "mode"
+        if "bias" in linear:
+            return "bias"
+        if int(linear.bits) not in (4, 5):
+            return "bits"
+        if linear.group_size != first.group_size:
+            return "group-mixed"
+        if linear.weight.shape[1] * 32 // linear.bits != k:
+            return "k-mismatch"
+        if linear.scales.shape[0] % 8:
+            return "n-tile"
+        # The kernel binds every matrix's parameters to one pointer type.
+        if linear.scales.dtype != dtype or cast(Any, linear.biases).dtype != dtype:
+            return "param-dtype"
+    if not _SG8_MIN_ROWS <= rows <= 8:
+        return "rows"
+    group_size = int(first.group_size)
+    if group_size not in (32, 64, 128):
+        return "group"
+    if k % (group_size * _SG8_GROUP_NSG):
+        return "k-tile"
+    if max(linear.scales.shape[0] for linear in linears) < _MIN_MMA_ROUTE_N:
+        return "n-small"
+    return None
+
+
+select.register("verify.qmm", "sg8-group", _group_rule)
 
 
 def vk_group_sg8(x2, linears, sums=None):
@@ -1261,7 +1294,7 @@ def _patch_verify_grouped_linears() -> None:
 
     def _linears(self, linears, x):
         linears = tuple(linears)
-        if sg8_group_eligible(linears, x):
+        if _is_armed() and select.accepts("verify.qmm", "sg8-group", x.shape, x.dtype, None, linears=linears):
             batch, length, K = x.shape
             outs = vk_group_sg8(
                 x.reshape(batch * length, K), linears, group_sums_for(x)
@@ -1292,7 +1325,8 @@ def _patch_verify_swiglu() -> None:
         if (
             down is not None
             and not hasattr(feed_forward, "switch_mlp")
-            and sg8_swiglu_eligible(gate, up, x)
+            and _is_armed()
+            and select.accepts("verify.qmm", "sg8-swiglu", x.shape, x.dtype, None, gate=gate, up=up)
         ):
             batch, length, K = x.shape
             hidden = vk_swiglu_sg8(
@@ -1397,20 +1431,27 @@ def add_rms_norm(a, b, norm):
     )
 
 
-def _add_rms_eligible(a, b, norm) -> bool:
-    import mlx.core as mx
-    import mlx.nn as nn
+def _add_rms_rule(shape, dtype, quant, device, *, b, norm, **extra):
+    if type(norm) is not _nn.RMSNorm:
+        return "norm"
+    if dtype not in _HALF:
+        return "dtype"
+    if b.dtype != dtype:
+        return "dtype-mixed"
+    if b.shape != shape:
+        return "shape-mixed"
+    if norm.weight.dtype != dtype:
+        return "weight-dtype"
+    if norm.weight.shape != (shape[-1],):
+        return "weight-shape"
+    if not 4096 < shape[-1] <= 16384:
+        return "width"
+    if shape[-1] % 64:
+        return "width-tile"
+    return None
 
-    return (
-        type(norm) is nn.RMSNorm
-        and a.dtype in (mx.bfloat16, mx.float16)
-        and b.dtype == a.dtype
-        and a.shape == b.shape
-        and norm.weight.dtype == a.dtype
-        and norm.weight.shape == (a.shape[-1],)
-        and 4096 < a.shape[-1] <= 16384
-        and a.shape[-1] % 64 == 0
-    )
+
+select.register("verify.add_rms", "fused", _add_rms_rule)
 
 
 def _patch_verify_layer_flush() -> None:
@@ -1465,14 +1506,14 @@ def _patch_verify_layer_flush() -> None:
                 position_embeddings,
             )
         post = layer.post_attention_layernorm
-        if not _add_rms_eligible(hidden, residual, post):
+        if not select.accepts("verify.add_rms", "fused", hidden.shape, hidden.dtype, None, b=residual, norm=post):
             hidden = hidden + residual
             return hidden + self._feed_forward(layer.mlp, post(hidden))
         hidden, normed, sums = add_rms_norm(hidden, residual, post)
         register_group_sums(normed, sums)
         out = self._feed_forward(layer.mlp, normed)
         nxt = (getattr(_ROUTE_ARMED, "next_norm", None) or {}).get(id(layer))
-        if nxt is None or not _add_rms_eligible(hidden, out, nxt):
+        if nxt is None or not select.accepts("verify.add_rms", "fused", hidden.shape, hidden.dtype, None, b=out, norm=nxt):
             return hidden + out
         hidden, normed, sums = add_rms_norm(hidden, out, nxt)
         register_group_sums(normed, sums)
@@ -1498,11 +1539,12 @@ def _patch_verify_layer_flush() -> None:
 def _verify_route(rows: int, K: int, N: int, bits: int, group_size: int, dtype):
     """Kernel an armed verify projection runs ("sg8", "mma" or "vk"), or None
     for the stock qmm."""
-    if sg8_eligible(rows, K, N, bits, group_size, dtype):
+    shape, quant = (int(rows), int(K), int(N)), (int(bits), int(group_size))
+    if select.accepts("verify.qmm", "sg8", shape, dtype, quant):
         return "sg8"
-    if mma_eligible(rows, K, N, bits, group_size, dtype):
+    if select.accepts("verify.qmm", "mma", shape, dtype, quant):
         return "mma"
-    if rows <= 6 and vk_eligible(rows, K, N, bits, group_size, dtype):
+    if rows <= 6 and select.accepts("verify.qmm", "vk", shape, dtype, quant):
         return "vk"
     return None
 

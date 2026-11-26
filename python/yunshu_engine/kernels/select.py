@@ -23,11 +23,13 @@ from .. import engagement, fallbacks
 Rule = Callable[..., "str | None"]
 
 _RULES: dict[str, list[tuple[str, Rule]]] = {}
+_INDEX: dict[tuple[str, str], Rule] = {}  # (op, impl) -> rule: ``accepts`` runs per projection per step, so no list scan
 _CELLS: dict[tuple[str, str, str], list[int]] = {}
 
 
 def register(op: str, impl: str, rule: Rule) -> Rule:
     """Add ``impl`` to ``op`` (after the impls already there: registration order is preference order). Re-registering an impl replaces its rule."""
+    _INDEX[(op, impl)] = rule
     impls = _RULES.setdefault(op, [])
     for i, (name, _) in enumerate(impls):
         if name == impl:
@@ -64,11 +66,17 @@ def select(op: str, shape: tuple, dtype: Any, quant: Any, device: frozenset = fr
 def accepts(op: str, impl: str, shape: tuple, dtype: Any, quant: Any, device: frozenset = frozenset(), **extra: Any) -> bool:
     """Whether ``impl`` of ``op`` takes this call: the boolean the old private ``eligible`` returned. A decline is counted; it is not a fallback (the
     caller orders several impls and routes on)."""
-    for name, rule in _RULES.get(op, ()):
-        if name == impl:
-            why = rule(shape, dtype, quant, device, **extra)
-            if why is None:
-                return True
-            _decline(op, impl, why)
-            return False
+    rule = _INDEX.get((op, impl))
+    if rule is None:  # a rule registers when its module imports: an unregistered question is a counted decline, never a silent one
+        _decline(op, impl, "unregistered")
+        return False
+    why = rule(shape, dtype, quant, device, **extra)
+    if why is None:
+        return True
+    _decline(op, impl, why)
     return False
+
+
+def declines() -> dict[tuple[str, str, str], int]:
+    """Every counted decline so far: ``{(op, impl, reason): count}`` (the registry's one report; also visible as ``select.decline.*`` engagement counters)."""
+    return {key: cell[0] for key, cell in _CELLS.items() if cell[0]}

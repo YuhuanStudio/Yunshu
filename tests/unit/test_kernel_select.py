@@ -60,3 +60,8 @@ def test_extra_flags_reach_the_rule_and_reregistering_replaces():
     select.register("t.ex", "x", lambda *a, **k: "never")
     assert select.impls("t.ex") == ("x",)
     assert not select.accepts("t.ex", "x", (1,), None, None, frozenset(), tiled=True)
+
+
+def test_an_unregistered_impl_is_a_counted_decline():
+    assert not select.accepts("t.never", "x", (1,), None, None)
+    assert select.declines()[("t.never", "x", "unregistered")] >= 1

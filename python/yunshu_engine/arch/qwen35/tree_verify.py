@@ -44,7 +44,7 @@ from yunshu_engine import gpu_window
 from yunshu_engine.blocks import attn_chain
 from yunshu_engine.blocks import kv as ragged_kv
 from yunshu_engine.blocks.mlp import layer_mlps
-from yunshu_engine.kernels import arming, gdn_replay
+from yunshu_engine.kernels import arming, gdn_replay, select
 from yunshu_engine.kernels import ragged_attention as ra
 from yunshu_engine.kernels.omlx import gdn_prework as gp
 from yunshu_engine.kernels.omlx import gdn_verify_fused as gv
@@ -1019,7 +1019,7 @@ def _tree_forward(
         res.records[i] = rec
         # fused residual add + RMSNorm (bit-exact to the separate ops)
         post = layer.post_attention_layernorm
-        if vq._add_rms_eligible(h, r, post):
+        if select.accepts("verify.add_rms", "fused", h.shape, h.dtype, None, b=r, norm=post):
             h, normed, _ = _add_rms(shape, h, r, post)
         else:
             h = h + r
@@ -1030,7 +1030,7 @@ def _tree_forward(
         if prof:
             t0 = _tick("mlp_ms", ff, t0)
         nxt = nxt_norm.get(i)
-        if nxt is not None and vq._add_rms_eligible(h, ff, nxt):
+        if nxt is not None and select.accepts("verify.add_rms", "fused", h.shape, h.dtype, None, b=ff, norm=nxt):
             h, normed, _ = _add_rms(shape, h, ff, nxt)
         else:
             h = h + ff
