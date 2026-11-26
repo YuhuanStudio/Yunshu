@@ -103,7 +103,9 @@ COMP2 = Path("/Volumes/Micron/yunshu-fullcmp/competitors-1124")
 TF_134_BIN = str(
     COMP2 / "tensorfold-1.3.4/tensorfold-1.3.4-macos-arm64/bin/tensorfold-native"
 )
-SPLASH_PY_171 = str(COMP2 / "splash-1.7.1/splash-1.7.1-arm64-macos26/python/bin/python3")
+SPLASH_PY_171 = str(
+    COMP2 / "splash-1.7.1/splash-1.7.1-arm64-macos26/python/bin/python3"
+)
 SPLASH_LAUNCHER_171 = str(
     COMP2 / "splash-1.7.1/splash-1.7.1-arm64-macos26/install/launcher.py"
 )
@@ -702,7 +704,10 @@ DEFAULT_WEIGHTS_KEY = (
 def launched_gguf_files(engine: str) -> list[str]:
     """GGUF files the launch loads (-m, -md); [] for MLX engines."""
     if engine == "llama-cpp-b12651":
-        return [GGUF, DFLASH_GGUF]  # --spec-type draft-dflash2 (-md the DFlash2 GGUF), no MTP head
+        return [
+            GGUF,
+            DFLASH_GGUF,
+        ]  # --spec-type draft-dflash2 (-md the DFlash2 GGUF), no MTP head
     if engine in LLAMA_ENGINES:
         return [GGUF, GGUF_MTP]
     return []
@@ -1229,7 +1234,11 @@ def build_launch(
                 "drafter": "DFlash2 (explicit --drafter)",
                 "thinking": "off",
                 "parallel": parallel,
-                **({"prompt_cache_disk": "on (--prompt-cache-disk)"} if disk_cache else {}),
+                **(
+                    {"prompt_cache_disk": "on (--prompt-cache-disk)"}
+                    if disk_cache
+                    else {}
+                ),
             },
             {},
             {},
@@ -1280,10 +1289,13 @@ def build_launch(
     if engine == "fn-omlx-latest":
         mid = Path(FN_CHECKPOINT).name
         settings = Path(home) / "omlx-base" / "model_settings.json"
-        cfg = {"version": 1, "models": {mid: {"mtp_enabled": True}}}
+        cfg = {
+            "version": OMLX_SETTINGS_VERSION["omlx-0.8.3"],
+            "models": {mid: {"mtp_enabled": True}},
+        }
         return Launch(
             [
-                OMLX_BIN_LATEST,
+                OMLX_BIN_083,
                 "serve",
                 "--model-dir",
                 str(Path(home) / "omlx-models"),
@@ -1601,7 +1613,8 @@ def detect_mode(engine: str, log: str, probe_text: str | None = None) -> str | N
         # --spec-type draft-dflash2: engaged = the /props probe names the type AND a reply drafted tokens (the
         # per-request 'draft acceptance' line, generated > 0); a loaded drafter alone is not evidence
         drafted = re.search(
-            r"draft acceptance\s*=\s*[0-9.]+\s*\(\s*\d+ accepted /\s*([1-9]\d*) generated", log
+            r"draft acceptance\s*=\s*[0-9.]+\s*\(\s*\d+ accepted /\s*([1-9]\d*) generated",
+            log,
         )
         configured = re.search(r"draft-dflash2", probe_text or "")
         return "dflash" if drafted and (configured or probe_text is None) else None
@@ -1746,7 +1759,7 @@ STATIC_VERSIONS = {
     "mtplx-latest": ("2.12.2 (own venv, mlx 0.32.2)", "9882703f"),
     "llamacpp-mtp": ("b11565 (0.6.0-dev build 427)", "2f160ba59"),
     "llamacpp-dflash": ("b11565 (0.6.0-dev build 427)", "2f160ba59"),
-    "fn-omlx-latest": ("main 0b07e88e (0.7.0 + 171 commits)", "0b07e88e"),
+    "fn-omlx-latest": ("0.8.3", None),
     "fn-llamacpp-mtp": ("b11565 (0.6.0-dev build 427)", "2f160ba59"),
     "splash-latest": ("1.3.0 (bottle copy)", None),
     # full comparison: exact census versions (the audit compares header version == pin)
@@ -1823,7 +1836,7 @@ def required_paths(engine: str) -> list[str]:
             TF_NATIVE_MODEL + "/config.json",
             DRAFTER + "/config.json",
         ],
-        "fn-omlx-latest": [FN_CHECKPOINT + "/config.json", OMLX_BIN_LATEST],
+        "fn-omlx-latest": [FN_CHECKPOINT + "/config.json", OMLX_BIN_083],
         "fn-llamacpp-mtp": [FN_GGUF, FN_GGUF_MTP, LLAMA_BIN_LATEST],
         "tf-1.2.1": [
             TF_NATIVE_MODEL + "/config.json",

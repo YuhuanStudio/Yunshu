@@ -1908,8 +1908,16 @@ HARNESS_COMMIT = (
     ""  # set by use_harness(): the snapshot's commit (tfbench header: harness_commit)
 )
 HARNESS_TREE = ""  # the snapshot's HEAD^{tree} (tfbench header: harness_tree_sha)
-HARNESS_ARCHIVE = ("scripts/research", "scripts/dev", "python", "tests/unit")
-HARNESS_DIRTY_PATHS = ("scripts/research", "scripts/dev", "python", "tests/unit")
+HARNESS_ARCHIVE = (
+    "scripts/research",
+    "scripts/dev",
+    "python",
+    "tests/__init__.py",
+    "tests/unit",
+    "tests/support",
+    "tests/fixtures",
+)
+HARNESS_DIRTY_PATHS = HARNESS_ARCHIVE
 
 
 class HarnessDirty(RuntimeError):

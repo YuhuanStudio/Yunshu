@@ -1464,3 +1464,12 @@ def test_a_preflight_refusal_leaves_a_trace_file(
     ]
     assert rows[-1]["kind"] == "preflight" and rows[-1]["batch"] == "B1"
     assert rows[-1]["problems"] == ["x: no evidence-table entry"]
+
+
+def test_harness_snapshot_carries_what_the_pre_submit_conftest_imports():
+    """The pre-submit pytest runs inside the frozen snapshot: tests/unit/conftest.py imports bench_guard and
+    tests.support.*, so the snapshot must carry tests/__init__.py and tests/support (11-26: it did not and
+    every submit was refused with ModuleNotFoundError: bench_guard)."""
+    for needed in ("tests/__init__.py", "tests/unit", "tests/support"):
+        assert needed in run.HARNESS_ARCHIVE
+    assert tuple(run.HARNESS_DIRTY_PATHS) == tuple(run.HARNESS_ARCHIVE)

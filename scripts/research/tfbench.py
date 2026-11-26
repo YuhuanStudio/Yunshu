@@ -3158,7 +3158,9 @@ def _start_heartbeat(
                 flush=True,
             )
 
-    threading.Thread(target=beat, name="tfbench-heartbeat", daemon=True).start()
+    thread = threading.Thread(target=beat, name="tfbench-heartbeat", daemon=True)
+    thread.start()
+    stop.thread = thread  # main() joins it: set() alone leaves it alive for a moment (a test's teardown saw it)
     return stop
 
 
@@ -3168,6 +3170,7 @@ def main():
         return _main()
     finally:
         stop.set()
+        stop.thread.join(timeout=5)
 
 
 def _main():
