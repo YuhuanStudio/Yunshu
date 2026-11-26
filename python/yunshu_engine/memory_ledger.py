@@ -529,7 +529,11 @@ class MemoryLedger:
         self.idle().register_releaser(owner, release)
 
     def unregister_idle_releaser(self, owner: str) -> None:
-        self.idle().unregister_releaser(owner)
+        """Never creates the idle service: a ledger that has none (or is closing) has nothing to unregister."""
+        with self._lock:
+            idle = self._idle
+        if idle is not None:
+            idle.unregister_releaser(owner)
 
     @contextlib.contextmanager
     def activity(self) -> Iterator[None]:

@@ -77,7 +77,7 @@ class ModalityEngine(ActiveRequestMixin):
 
     @property
     def _idle_owner(self) -> str:
-        return f"{type(self).__name__}:{self.model_name}"
+        return f"{type(self).__name__}:{self.model_name}:{id(self):x}"
 
     async def _load_async(self) -> None:
         loop = asyncio.get_running_loop()

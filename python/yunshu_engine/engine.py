@@ -465,6 +465,11 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                     "APC close failed: SSD checkpoints not saved", exc_info=True
                 )
         self._family_hooks().forget(self._model)
+        lm = getattr(self._model, "language_model", None)
+        if lm is not None:
+            from . import ane_ffn_runtime
+
+            ane_ffn_runtime.close(lm)
         arenas = getattr(self, "_estream_arenas", None)
         if arenas:  # streamed experts: close the files, drop the arenas (their device memory) with this model
             from . import expert_stream

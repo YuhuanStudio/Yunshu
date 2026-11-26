@@ -206,7 +206,7 @@ class Dense:
 
 class RunsSplit:
     def __init__(self, name):
-        self.name, self.engaged = name, True
+        self.name, self.engaged, self.mlps = name, True, []
 
     def run(self, module, x):
         return (self.name, module._ane_index, x)
@@ -230,3 +230,37 @@ def test_two_models_in_one_process_never_share_a_runtime():
     rt_mod.uninstall()
     assert owned.release(rt_mod.AneFfnMLP.OWNED_BY) == 0
     assert all(type(m) is Dense for m in a + b)
+
+
+def test_closing_one_model_closes_only_its_runtime_and_its_apc_suffix():
+    """M3: unload of A with B resident closes A's ANE program, clears its binding, and A's kernel id drops the split."""
+    from types import SimpleNamespace
+
+    def model(n, first_dense=True):
+        mlps = [Dense() for _ in range(n)]
+        layers = [SimpleNamespace(mlp=m) for m in mlps]
+        if not first_dense:
+            layers[0] = SimpleNamespace(mlp=object())  # layer 0 is not a dense MLP
+        return SimpleNamespace(model=SimpleNamespace(layers=layers)), mlps
+
+    class Closable(RunsSplit):
+        def __init__(self, name):
+            super().__init__(name)
+            self.split = SimpleNamespace(close=lambda: self.__dict__.__setitem__("closed", True))
+
+    lm_a, a = model(2, first_dense=False)
+    lm_b, b = model(2)
+    ra, rb = Closable("A"), Closable("B")
+    rt_mod.bind(ra, a[1:])
+    rt_mod.bind(rb, b)
+    suffix = "+ane-ffn-splash-v1"
+    assert rt_mod.kernel_suffix(lm_a) == suffix  # layer 0 is not split, the model still is
+    assert rt_mod.kernel_suffix(lm_b) == suffix
+    assert rt_mod.close(lm_a) is True
+    assert getattr(ra, "closed", False) and not getattr(rb, "closed", False)
+    assert rt_mod.kernel_suffix(lm_a) == "" and a[1]._ane_runtime is None
+    assert type(a[1]) is Dense
+    assert rt_mod.kernel_suffix(lm_b) == suffix and b[0](5) == ("B", 0, 5)
+    assert rt_mod.close(lm_a) is False  # already closed
+    rt_mod.uninstall()
+    assert rt_mod.kernel_suffix(lm_b) == "" and getattr(rb, "closed", False)

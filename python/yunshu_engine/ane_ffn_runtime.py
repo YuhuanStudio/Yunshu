@@ -50,6 +50,7 @@ class Runtime:
         self._t_exit = 0.0
         self._cpu_in: list[float] = []
         self._cpu_between: list[float] = []
+        self.mlps: list[weakref.ref] = []  # the MLP modules ``bind`` gave this runtime
 
     # -- per layer ---------------------------------------------------------------------
     def run(self, module, x):
@@ -203,14 +204,23 @@ def bind(runtime: Runtime, mlps: list) -> Runtime:
         mlp._ane_index = index
         mlp._ane_runtime = runtime
         owned.own(mlp, AneFfnMLP)
+        runtime.mlps.append(weakref.ref(mlp))
     _RUNTIMES.add(runtime)
     return runtime
 
 
+def _layer_mlps(language_model: Any) -> list:
+    layers = getattr(getattr(language_model, "model", None), "layers", None) or ()
+    return [m for m in (getattr(layer, "mlp", None) for layer in layers) if m is not None]
+
+
 def runtime_of(language_model: Any) -> Runtime | None:
     """The split runtime this model's dense MLPs belong to (None: the GPU runs its FFN alone)."""
-    layers = getattr(getattr(language_model, "model", None), "layers", None) or ()
-    return getattr(getattr(layers[0], "mlp", None), "_ane_runtime", None) if layers else None
+    for mlp in _layer_mlps(language_model):
+        rt = getattr(mlp, "_ane_runtime", None)
+        if rt is not None:
+            return rt
+    return None
 
 
 def install(
@@ -276,12 +286,32 @@ def install(
     return runtime
 
 
+def _close_runtime(rt: Runtime) -> None:
+    """Close one runtime's ANE program and unbind it: its MLPs get the model's own class and no runtime back."""
+    with contextlib.suppress(Exception):
+        rt.split.close()
+    for ref in rt.mlps:
+        mlp = ref()
+        if mlp is not None:
+            mlp._ane_runtime = None
+            owned.disown(mlp)
+    rt.mlps.clear()
+    _RUNTIMES.discard(rt)
+
+
+def close(language_model: Any) -> bool:
+    """This model unloads: close its runtime (other models keep theirs); False when it had none."""
+    rt = runtime_of(language_model)
+    if rt is None:
+        return False
+    _close_runtime(rt)
+    return True
+
+
 def uninstall() -> None:
     """Close every live runtime and put the model's own class back on the MLPs it owns."""
     for rt in list(_RUNTIMES):
-        with contextlib.suppress(Exception):
-            rt.split.close()
-    _RUNTIMES.clear()
+        _close_runtime(rt)
     owned.release(AneFfnMLP.OWNED_BY)
 
 

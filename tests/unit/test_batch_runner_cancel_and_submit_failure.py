@@ -108,3 +108,24 @@ def test_inline_drive_still_raises(  # tests / direct use: the caller sees the c
     r._hold_wired_limit = lambda: (_ for _ in ()).throw(OSError("x"))
     with pytest.raises(OSError):
         BatchRunner._drive_slice(r, resubmit=False)
+
+
+def test_a_raising_fallback_counter_cannot_skip_failing_the_requests(monkeypatch):
+    def broken(kind, message):
+        raise RuntimeError("message callable failed")
+
+    monkeypatch.setattr(fallbacks, "record", broken)
+    job = _job("a")
+    r = _runner([job])
+    r.busy_meter = SimpleNamespace(span=nullcontext)
+    r._hold_wired_limit = lambda: (_ for _ in ()).throw(OSError("wired probe"))
+    r._executor = object()
+    BatchRunner._drive_slice(r)
+    assert job.terminal and isinstance(r.emitted[0][1], OSError) and r._driving is False
+
+    job2 = _job("b")
+    r2 = _runner([job2])
+    r2._pending = [job2]
+    r2._executor = SimpleNamespace(submit=lambda fn: (_ for _ in ()).throw(RuntimeError("down")))
+    BatchRunner._schedule(r2)
+    assert job2.terminal and isinstance(r2.emitted[0][1], RuntimeError)

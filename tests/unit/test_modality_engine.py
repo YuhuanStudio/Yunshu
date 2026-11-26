@@ -189,3 +189,56 @@ def test_image_engine_drops_the_controlnet_when_idle():
     e._zimage_controlnet = object()
     e._release_idle()
     assert e._zimage_controlnet is None
+
+
+def test_two_engines_of_one_model_name_keep_their_own_releasers(cache_clears):
+    from yunshu_engine.memory_ledger import get_ledger
+
+    async def go():
+        a, b = _Fake(), _Fake()
+        a._release_idle = lambda: 1  # type: ignore[method-assign]
+        b._release_idle = lambda: 2  # type: ignore[method-assign]
+        assert a._idle_owner != b._idle_owner and a.model_name == b.model_name
+        idle = get_ledger().idle()
+        await a.start()
+        await b.start()
+        await a.stop()  # the old instance stopping must not unregister the new one's releaser
+        assert idle._releasers[b._idle_owner]() == 2 and a._idle_owner not in idle._releasers
+        await b.stop()
+
+    asyncio.run(go())
+
+
+def test_the_idle_registry_does_not_keep_a_dropped_engine_alive(cache_clears):
+    import gc
+    import weakref
+
+    from yunshu_engine.memory_ledger import get_ledger
+
+    class Eng(_Fake):
+        def _release_idle(self):
+            return 3
+
+    async def go():
+        e = Eng()
+        await e.start()
+        ref, owner = weakref.ref(e), e._idle_owner
+        del e  # dropped without stop()
+        gc.collect()
+        return ref, owner
+
+    ref, owner = asyncio.run(go())
+    idle = get_ledger().idle()
+    assert ref() is None
+    idle._run_releasers()
+    assert owner not in idle._releasers and owner not in idle.released
+
+
+def test_unregistering_never_creates_idle_state_on_a_closed_ledger():
+    from yunshu_engine.memory_ledger import MemoryLedger
+
+    ledger = MemoryLedger.__new__(MemoryLedger)
+    ledger._lock = __import__("threading").RLock()
+    ledger._idle = None
+    ledger.unregister_idle_releaser("x:y")
+    assert ledger._idle is None

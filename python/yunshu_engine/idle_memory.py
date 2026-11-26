@@ -28,9 +28,11 @@ and each stage re-checks that the runner is still idle.
 from __future__ import annotations
 
 import gc
+import inspect
 import logging
 import math
 import threading
+import weakref
 from collections.abc import Callable
 from typing import Any, cast
 
@@ -95,7 +97,17 @@ class IdleMemory:
     def register_releaser(self, name: str, release: Callable[[], int | None]) -> None:
         """An engine's idle service: ``release()`` (on the MLX thread, once per idle trim, only while nothing is busy) drops
         what the engine keeps for the next request only (lazily built weights, pools, replay blocks) and returns the bytes it
-        let go. Counted per name in :attr:`released`."""
+        let go. Counted per name in :attr:`released`. A bound method is held weakly: an engine dropped without its
+        unregister is not kept (with its weights) alive by the registry, and its entry goes at the next trim."""
+        if inspect.ismethod(release):
+            method_ref = weakref.WeakMethod(release)
+
+            def weak_release() -> int | None:
+                method = method_ref()
+                return method() if method is not None else None
+
+            weak_release.alive = lambda: method_ref() is not None  # type: ignore[attr-defined]
+            release = weak_release
         with self._lock:
             self._releasers[name] = release
             self.released.setdefault(name, {"count": 0, "bytes": 0, "failures": 0})
@@ -106,6 +118,11 @@ class IdleMemory:
 
     def _run_releasers(self) -> None:
         with self._lock:
+            for name in [
+                n for n, r in self._releasers.items() if not getattr(r, "alive", lambda: True)()
+            ]:
+                del self._releasers[name]  # its engine was dropped without unregistering
+                self.released.pop(name, None)
             todo = list(self._releasers.items())
         for name, release in todo:
             try:
