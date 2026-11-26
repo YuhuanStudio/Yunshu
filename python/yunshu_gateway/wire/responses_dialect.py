@@ -132,11 +132,16 @@ def config_echo(req: ResponsesRequest) -> dict:
 
 def auto_truncate(messages: list, tokens: int, limit: int, count) -> tuple[list, int]:
     """``truncation="auto"``: drop the oldest non-system messages (and the tool results
-    that would be left without their call) until the prompt fits, keeping the last one."""
+    that would be left without their call) until the prompt fits, keeping the last turn: the last
+    message and, when it is a tool result, the call it answers and that call's other results."""
     msgs = list(messages)
     while tokens > limit:
+        keep_from = len(msgs) - 1
+        while keep_from > 0 and msgs[keep_from].get("role") == "tool":
+            keep_from -= 1
         idx = next(
-            (i for i, m in enumerate(msgs[:-1]) if m.get("role") != "system"), None
+            (i for i, m in enumerate(msgs[:keep_from]) if m.get("role") != "system"),
+            None,
         )
         if idx is None:
             break
@@ -889,7 +894,15 @@ async def fit_prompt(req, messages: list, engine: GatewayEngine) -> tuple[list, 
     except HTTPException:
         raise
     except Exception:
-        logger.debug("prompt-size validation skipped", exc_info=True)
+        # the engine still refuses an over-window prompt on its exact token count; the gateway's early 400 / 413 and the
+        # token budget are what is skipped here: counted and logged, never silent
+        from yunshu_engine import fallbacks
+
+        fallbacks.record(
+            "prompt_size_validation_skipped",
+            lambda: "the gateway's prompt-size guard raised; the engine's exact window check still applies",
+        )
+        logger.warning("prompt-size validation skipped", exc_info=True)
     return messages, _tok
 
 

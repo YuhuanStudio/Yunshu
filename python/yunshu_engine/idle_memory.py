@@ -17,6 +17,10 @@ from 4 s on). Each heartbeat (every ``HEARTBEAT_S``) holds the limit and runs a 
 that touches no model array, so outputs are unchanged (~1 ms per second of idle); the trim
 gives the limit back.
 
+Engines register their own idle service (``register_releaser``, through the ledger): the LLM runner its replay blocks /
+restore spares / ANE program, the image engine its lazily built ControlNet; each runs inside the trim, before the pool is
+cleared, with its own counters (``counters()``, served in ``/v1/yunshu/memory`` as ``idle``).
+
 The timer thread only submits work; every MLX call runs on the serialized MLX executor,
 and each stage re-checks that the runner is still idle.
 """
@@ -54,9 +58,19 @@ class IdleMemory:
     ) -> None:
         self._submit = submit
         self._busy = busy
+        # idle releasers of the engines (name -> fn returning the bytes it let go): run by the trim stage, before the
+        # buffer pool is cleared, so what they drop is returned by the same trim
+        self._releasers: dict[str, Callable[[], int | None]] = {}
+        self.released: dict[str, dict[str, int]] = {}
+        base_trim = trim or _trim
+
+        def trim_stage() -> None:
+            self._run_releasers()
+            base_trim()
+
         self._stages: list[tuple[float, Callable[[], None], str]] = [
             (collect_after_s, collect or _collect, "collections"),
-            (max(0.0, trim_after_s - collect_after_s), trim or _trim, "trims"),
+            (max(0.0, trim_after_s - collect_after_s), trim_stage, "trims"),
         ]
         self._lock = threading.Lock()
         self._timer: threading.Timer | None = None
@@ -77,6 +91,44 @@ class IdleMemory:
         self.collections = 0
         self.trims = 0
         self.beats = 0
+
+    def register_releaser(self, name: str, release: Callable[[], int | None]) -> None:
+        """An engine's idle service: ``release()`` (on the MLX thread, once per idle trim, only while nothing is busy) drops
+        what the engine keeps for the next request only (lazily built weights, pools, replay blocks) and returns the bytes it
+        let go. Counted per name in :attr:`released`."""
+        with self._lock:
+            self._releasers[name] = release
+            self.released.setdefault(name, {"count": 0, "bytes": 0, "failures": 0})
+
+    def unregister_releaser(self, name: str) -> None:
+        with self._lock:
+            self._releasers.pop(name, None)
+
+    def _run_releasers(self) -> None:
+        with self._lock:
+            todo = list(self._releasers.items())
+        for name, release in todo:
+            try:
+                freed = int(release() or 0)
+            except Exception:  # noqa: BLE001
+                logger.warning("idle releaser %s failed", name, exc_info=True)
+                with self._lock:
+                    self.released[name]["failures"] += 1
+                continue
+            with self._lock:
+                self.released[name]["count"] += 1
+                self.released[name]["bytes"] += max(0, freed)
+            if freed:
+                logger.info("idle memory: %s released %d bytes", name, freed)
+
+    def counters(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "collections": self.collections,
+                "trims": self.trims,
+                "beats": self.beats,
+                "releasers": {n: dict(v) for n, v in self.released.items()},
+            }
 
     def close(self) -> None:
         """The runner is going away: cancel the pending timers (each holds the runner and, through it, the model) for good."""
@@ -302,23 +354,11 @@ def _collect() -> None:
 
 
 def _trim() -> None:
-    from . import ane_ffn_runtime, engagement
-    from .kernels.buffer_cache import clear_restore_buffers
+    from . import engagement
     from .mlx_executor import sync_and_clear_cache
 
     gc.collect()
     before = _gib()
-    # Drop the idle-only holders first: their buffers go to MLX's freed-buffer pool, which the
-    # clear below then returns (cleared after the clear, 502 MiB of replay blocks stayed pooled).
-    ane_ffn_runtime.release_idle()
-    # exact-repeat blocks (up to 768 MiB) are worth keeping only while a client is active
-    from .round_driver import replay as driver_replay
-
-    held = driver_replay.resident_bytes()
-    driver_replay.clear()
-    if held:
-        logger.info("idle memory: released %d bytes of prompt-end replay blocks", held)
-    clear_restore_buffers()
     sync_and_clear_cache()
     host_released = _trim_host_allocator()
     logger.info("idle memory: host allocator released %d bytes", host_released)

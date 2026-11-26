@@ -522,6 +522,15 @@ class MemoryLedger:
                 self._idle = IdleMemory(submit, self.busy)
             return self._idle
 
+    def register_idle_releaser(self, owner: str, release: Callable[[], int | None]) -> None:
+        """The engine-level idle service: every engine (LLM runner, image, speech, embedding ...) registers what it keeps for
+        its next request only; the one idle trim runs it with the others, before the allocator pool is returned, counted per
+        owner in :meth:`IdleMemory.counters`."""
+        self.idle().register_releaser(owner, release)
+
+    def unregister_idle_releaser(self, owner: str) -> None:
+        self.idle().unregister_releaser(owner)
+
     @contextlib.contextmanager
     def activity(self) -> Iterator[None]:
         """A unit of GPU work of a host that has no runner (image, speech, embedding ...): cancels the pending idle

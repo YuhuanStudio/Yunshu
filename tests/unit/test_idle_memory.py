@@ -144,12 +144,7 @@ def test_runner_request_cancels_pending_idle_schedule(monkeypatch):
 
 def test_idle_trim_releases_host_allocator_after_mlx(monkeypatch):
     from yunshu_engine import idle_memory, mlx_executor
-    from yunshu_engine.kernels import buffer_cache
-
     calls = []
-    monkeypatch.setattr(
-        buffer_cache, "clear_restore_buffers", lambda: calls.append("spares")
-    )
     monkeypatch.setattr(idle_memory.gc, "collect", lambda: calls.append("gc"))
     monkeypatch.setattr(idle_memory, "_gib", lambda: (20, 0))
     monkeypatch.setattr(
@@ -159,7 +154,7 @@ def test_idle_trim_releases_host_allocator_after_mlx(monkeypatch):
         idle_memory, "_trim_host_allocator", lambda: calls.append("host") or 123
     )
     idle_memory._trim()
-    assert calls == ["gc", "spares", "mlx", "host"]
+    assert calls == ["gc", "mlx", "host"]
 
 
 def test_host_allocator_uses_all_zones_and_correct_abi(monkeypatch):
@@ -290,3 +285,76 @@ def test_close_cancels_the_pending_timers_and_later_drains_arm_nothing():
     assert idle._timer is None and idle._beat_timer is None
     idle.drained()
     assert idle._timer is None and idle._beat_timer is None
+
+
+def test_releasers_run_before_the_trim_and_are_counted_per_name():
+    log, busy = [], {"busy": False}
+    idle = _make(busy, log)
+    idle.register_releaser("image:z", lambda: log.append("release-image") or 100)
+    idle.register_releaser("tts:k", lambda: log.append("release-tts"))
+    idle.drained()
+    assert _wait(lambda: log[-1:] == ["trim"])
+    assert log == ["collect", "release-image", "release-tts", "trim"]
+    c = idle.counters()
+    assert c["trims"] == 1
+    assert c["releasers"]["image:z"] == {"count": 1, "bytes": 100, "failures": 0}
+    assert c["releasers"]["tts:k"] == {"count": 1, "bytes": 0, "failures": 0}
+
+
+def test_a_failing_releaser_is_counted_and_does_not_stop_the_trim():
+    log, busy = [], {"busy": False}
+    idle = _make(busy, log)
+
+    def boom():
+        raise RuntimeError("x")
+
+    idle.register_releaser("a", boom)
+    idle.register_releaser("b", lambda: 7)
+    idle.drained()
+    assert _wait(lambda: log == ["collect", "trim"])
+    c = idle.counters()["releasers"]
+    assert c["a"]["failures"] == 1 and c["a"]["count"] == 0
+    assert c["b"]["bytes"] == 7
+
+
+def test_an_unregistered_releaser_no_longer_runs_but_keeps_its_counters():
+    log, busy = [], {"busy": False}
+    idle = _make(busy, log)
+    idle.register_releaser("a", lambda: 1)
+    idle.unregister_releaser("a")
+    idle.drained()
+    assert _wait(lambda: log == ["collect", "trim"])
+    assert idle.counters()["releasers"]["a"]["count"] == 0
+
+
+def test_the_global_trim_holds_no_llm_only_state():
+    import inspect
+
+    from yunshu_engine import idle_memory
+
+    src = inspect.getsource(idle_memory._trim)
+    assert "replay" not in src and "ane_ffn" not in src  # those are the LLM runner's releaser
+
+
+def test_runner_registers_its_idle_holders_and_unregisters_on_close(monkeypatch):
+    rn = _runner(monkeypatch)
+    idle = rn.ledger.idle()
+    assert rn._idle_owner in idle.counters()["releasers"]
+    assert idle._releasers[rn._idle_owner].__name__ == "release_idle_holders"
+    rn.close()
+    assert rn._idle_owner not in idle._releasers
+    rn._executor.shutdown(wait=True)
+
+
+def test_runner_holders_are_released_by_the_runners_service(monkeypatch):
+    from yunshu_engine import ane_ffn_runtime, batch_runner
+    from yunshu_engine.kernels import buffer_cache
+    from yunshu_engine.round_driver import replay
+
+    calls = []
+    monkeypatch.setattr(buffer_cache, "clear_restore_buffers", lambda: calls.append("spares"))
+    monkeypatch.setattr(ane_ffn_runtime, "release_idle", lambda: calls.append("ane"))
+    monkeypatch.setattr(replay, "resident_bytes", lambda: 42)
+    monkeypatch.setattr(replay, "clear", lambda: calls.append("replay"))
+    assert batch_runner.release_idle_holders() == 42
+    assert calls == ["ane", "replay", "spares"]

@@ -349,6 +349,18 @@ class ImageGenEngine(ModalityEngine):
         self._original_modules.clear()
         self._diff_lora_restore = []
 
+    def _release_idle(self) -> int:
+        """The Z-Image ControlNet is built on the first controlled request and reloaded by the next one: dropped when idle."""
+        cn, self._zimage_controlnet = self._zimage_controlnet, None
+        if cn is None:
+            return 0
+        try:
+            from .idle_memory import model_parameter_bytes
+
+            return model_parameter_bytes(cn)
+        except Exception:  # noqa: BLE001
+            return 0
+
     def resolve_model_id(self, model_id: str) -> bool:
         return model_id in {
             self.model_name,

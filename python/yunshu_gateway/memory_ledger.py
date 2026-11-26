@@ -525,6 +525,7 @@ def collect(manager: Any, engine: Any, display_id: str | None = None) -> dict[st
         ),
         "owners": owners,
         "leases": get_ledger().snapshot(),
+        "idle": get_ledger().idle().counters(),
         "native_owners": native_owners,
         **_overshoot_block(overshoot),
         "storage_tiers": storage,

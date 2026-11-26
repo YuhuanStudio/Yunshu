@@ -1,11 +1,18 @@
-"""The idle trim returns the prompt-end replay store's memory."""
+"""The idle trim returns the prompt-end replay store's memory (the runner's releaser runs inside the trim stage)."""
 
 import pytest
 
 pytest.importorskip("mlx.core")
 
 from yunshu_engine import idle_memory  # noqa: E402
+from yunshu_engine.batch_runner import release_idle_holders  # noqa: E402
 from yunshu_engine.round_driver import replay as driver_replay  # noqa: E402
+
+
+def _run_trim_stage():
+    idle = idle_memory.IdleMemory(lambda fn: fn(), lambda: False)
+    idle.register_releaser("llm-runner:t", release_idle_holders)
+    idle._stages[-1][1]()
 
 
 def test_idle_trim_clears_driver_replay(monkeypatch):
@@ -19,7 +26,7 @@ def test_idle_trim_clears_driver_replay(monkeypatch):
     monkeypatch.setattr(idle_memory, "_trim_host_allocator", lambda: 0)
     monkeypatch.setattr(idle_memory, "_gib", lambda: (0.0, 0.0))
     monkeypatch.setattr("yunshu_engine.ane_ffn_runtime.release_idle", lambda: False)
-    idle_memory._trim()
+    _run_trim_stage()
     assert cleared == [True]
 
 
@@ -41,6 +48,6 @@ def test_idle_trim_drops_replay_blocks_before_clearing_the_pool(monkeypatch):
     monkeypatch.setattr(
         "yunshu_engine.ane_ffn_runtime.release_idle", lambda: calls.append("ane")
     )
-    idle_memory._trim()
+    _run_trim_stage()
     assert calls.index("replay") < calls.index("mlx")
     assert calls.index("ane") < calls.index("mlx")

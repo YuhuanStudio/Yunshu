@@ -435,6 +435,8 @@ class BatchRunner:
         self._busy_token = self.ledger.add_busy_source(
             lambda: bool((fn := _self_ref()) and fn())
         )
+        self._idle_owner = f"llm-runner:{id(self):x}"
+        self.ledger.register_idle_releaser(self._idle_owner, release_idle_holders)
         self.gc_guard: Any = None  # gc_policy.TtftGcGuard when YUNSHU_GC_POLICY=defer
         # Requests the engine has accepted, including ones still being
         # prepared (templating, image encoding) — the runner alone cannot see
@@ -1615,6 +1617,7 @@ class BatchRunner:
     def close(self) -> None:
         """The engine is unloading: stop the idle timers (each holds this runner, hence the model) and drop the held reply cache."""
         self.ledger.remove_busy_source(self._busy_token)
+        self.ledger.unregister_idle_releaser(self._idle_owner)
         for owner in self._ledger_owners:
             self.ledger.unregister_source(owner)
         self._ledger_owners.clear()
@@ -2194,6 +2197,20 @@ class BatchRunner:
                 from .kernels import buffer_cache
 
                 buffer_cache.clear_if_over()  # syncs itself before a clear
+
+
+def release_idle_holders() -> int:
+    """The LLM runner's idle service (run by the idle trim before the buffer pool is cleared): holders that only pay off while a
+    client is active. Returns the bytes of prompt-end replay blocks it dropped."""
+    from . import ane_ffn_runtime
+    from .kernels.buffer_cache import clear_restore_buffers
+    from .round_driver import replay as driver_replay
+
+    ane_ffn_runtime.release_idle()
+    held = driver_replay.resident_bytes()  # exact-repeat blocks, up to 768 MiB
+    driver_replay.clear()
+    clear_restore_buffers()
+    return held
 
 
 # Uids of the rows the upstream batch is sampling right now (set by the

@@ -70,6 +70,15 @@ class ModalityEngine(ActiveRequestMixin):
     def _release(self) -> None:
         raise NotImplementedError
 
+    def _release_idle(self) -> int:
+        """What this engine keeps only for its next request (a lazily built adapter, a pool), dropped when the process goes
+        idle; returns the bytes let go. Runs on the MLX thread inside the idle trim. Default: nothing beyond the weights."""
+        return 0
+
+    @property
+    def _idle_owner(self) -> str:
+        return f"{type(self).__name__}:{self.model_name}"
+
     async def _load_async(self) -> None:
         loop = asyncio.get_running_loop()
         await loop.run_in_executor(self._executor, self._load_sync)
@@ -110,6 +119,7 @@ class ModalityEngine(ActiveRequestMixin):
         """Load the model (idempotent). A failed load releases whatever it had built."""
         if self.is_loaded:
             self._running = True
+            self._register_idle()
             return
         try:
             await self._load_async()
@@ -118,6 +128,12 @@ class ModalityEngine(ActiveRequestMixin):
             await self._unload()
             raise
         self._running = True
+        self._register_idle()
+
+    def _register_idle(self) -> None:
+        from .memory_ledger import get_ledger
+
+        get_ledger().register_idle_releaser(self._idle_owner, self._release_idle)
 
     async def stop(self) -> None:
         """Release the model and hand the Metal buffer pool back (idempotent)."""
@@ -127,6 +143,9 @@ class ModalityEngine(ActiveRequestMixin):
         await self._unload()
 
     async def _unload(self) -> None:
+        from .memory_ledger import get_ledger
+
+        get_ledger().unregister_idle_releaser(self._idle_owner)
         await self._release_async()
         gc.collect()
         from .mlx_executor import sync_and_clear_cache

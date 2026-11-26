@@ -139,3 +139,53 @@ def test_ocr_stop_releases_an_owned_engine_and_keeps_a_shared_one(cache_clears):
     eng2._vlm, eng2._owns_vlm, eng2._running = owned, True, True
     asyncio.run(eng2.stop())
     assert owned.stopped and len(cache_clears) == 2
+
+
+def test_every_started_engine_registers_an_idle_releaser_and_stop_removes_it(cache_clears):
+    from yunshu_engine.memory_ledger import get_ledger
+
+    async def go():
+        e = _Fake()
+        e._release_idle = lambda: 5  # type: ignore[method-assign]
+        idle = get_ledger().idle()
+        await e.start()
+        assert idle._releasers[e._idle_owner]() == 5
+        await e.stop()
+        assert e._idle_owner not in idle._releasers
+
+    asyncio.run(go())
+
+
+def test_idle_trim_runs_a_non_llm_engines_releaser_and_counts_it(cache_clears):
+    import time
+
+    from yunshu_engine.idle_memory import IdleMemory
+    from yunshu_engine.memory_ledger import get_ledger
+
+    async def go():
+        ledger = get_ledger()
+        e = _Fake()
+        e._release_idle = lambda: 11  # type: ignore[method-assign]
+        ledger._idle = IdleMemory(
+            lambda fn: fn(), ledger.busy, collect_after_s=0.01, trim_after_s=0.03,
+            collect=lambda: None, trim=lambda: None, heartbeat_s=0,
+        )
+        await e.start()
+        with ledger.activity():
+            pass  # an image / speech / embedding request ended
+        end = time.monotonic() + 3
+        while ledger.idle().trims < 1 and time.monotonic() < end:
+            await asyncio.sleep(0.01)
+        c = ledger.idle().counters()["releasers"][e._idle_owner]
+        await e.stop()
+        return c
+
+    assert asyncio.run(go()) == {"count": 1, "bytes": 11, "failures": 0}
+
+
+def test_image_engine_drops_the_controlnet_when_idle():
+    e = ImageGenEngine("/models/z-image/")
+    assert e._release_idle() == 0
+    e._zimage_controlnet = object()
+    e._release_idle()
+    assert e._zimage_controlnet is None

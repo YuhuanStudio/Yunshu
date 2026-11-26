@@ -131,3 +131,33 @@ def test_max_calls_limits_streamed_tool_calls():
 
     assert run(None) == 2
     assert run(1) == 1
+
+
+def test_auto_truncate_keeps_the_last_tool_turn_whole():
+    msgs = [
+        {"role": "system", "content": "sys"},
+        {"role": "user", "content": "q"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c"}]},
+        {"role": "tool", "content": "result"},
+    ]
+    out, _ = auto_truncate(msgs, 40, 10, lambda ms: 10 * len(ms))
+    # the answered call stays with its result; only the older user turn goes
+    assert [m["role"] for m in out] == ["system", "assistant", "tool"]
+
+
+def test_a_failing_prompt_size_guard_is_counted_not_silent(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from yunshu_engine import fallbacks
+    from yunshu_gateway import token_budget
+    from yunshu_gateway.wire.responses_dialect import fit_prompt
+
+    def boom(*a, **k):
+        raise RuntimeError("tokenizer broke")
+
+    monkeypatch.setattr(token_budget, "count_prompt_tokens_async", boom)
+    before = fallbacks.counts().get("prompt_size_validation_skipped", {}).get("count", 0)
+    req = SimpleNamespace(tools=None, truncation="disabled", model="m")
+    asyncio.run(fit_prompt(req, [{"role": "user", "content": "x"}], SimpleNamespace()))
+    assert fallbacks.counts()["prompt_size_validation_skipped"]["count"] == before + 1

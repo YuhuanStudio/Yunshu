@@ -19,6 +19,7 @@ from __future__ import annotations
 from ..spec import Cell
 from . import Ctx, Outcome, register
 from . import modality_embed as embed
+from . import modality_idle as idle
 from . import modality_speech as speech
 from . import modality_vision as vision
 from .modality_common import MODES
@@ -34,6 +35,8 @@ def validate(cell: Cell) -> None:
             raise ValueError("image size is WIDTHxHEIGHT with both sides >= 64")
         if int(cell.params.get("steps", 8)) < 1:
             raise ValueError("image steps must be >= 1")
+    if mode == "idle_return":
+        idle.validate(cell.params)
     if mode == "roundtrip" and cell.params.get("check", "asr") not in (
         "asr",
         "voice_pair",
@@ -61,6 +64,7 @@ def run(cell: Cell, ctx: Ctx) -> Outcome:
         "ocr": vision._ocr,
         "image": vision._image,
         "roundtrip": speech._roundtrip,
+        "idle_return": idle.run,
     }[cell.params["mode"]](cell, ctx)
 
 

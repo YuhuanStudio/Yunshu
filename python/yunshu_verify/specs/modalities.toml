@@ -382,3 +382,42 @@ env = {VERIFY_MODELS = "qwen3-asr-1.7b-bf16"}
 est_s = 300
 mode = "roundtrip"
 asr_model = "${multi_b}"
+
+# ── idle return of the non-LLM engines (modality mode idle_return): after a request and the idle trim, Metal active is back at the
+# baseline, the pool is returned and the engine's own idle releaser ran (MS-017) ──
+
+[cell.idle_return_embeddings]
+tiers = ["merge", "release", "bringup"]
+covers = ["engine:EMBEDDING"]
+level = "L1"
+kind = "modality"
+target = ["server"]
+requires = ["embedding"]
+timing = true
+est_s = 120
+mode = "idle_return"
+request = "embeddings"
+
+[cell.idle_return_tts]
+tiers = ["merge", "release", "bringup"]
+covers = ["engine:TTS"]
+level = "L1"
+kind = "modality"
+target = ["server"]
+requires = ["tts"]
+timing = true
+est_s = 150
+mode = "idle_return"
+request = "tts"
+
+[cell.idle_return_image]
+tiers = ["merge", "release", "bringup"]
+covers = ["engine:IMAGE_GEN"]
+level = "L1"
+kind = "modality"
+target = ["server"]
+requires = ["image_gen"]
+timing = true
+est_s = 200
+mode = "idle_return"
+request = "image"
