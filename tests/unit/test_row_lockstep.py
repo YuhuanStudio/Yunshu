@@ -27,9 +27,12 @@ def _installed(monkeypatch):
     window_rows.install()
     calls: list[int] = []
 
-    def fake(w, x):  # the GPU kernel is stood in for by the stock matmul per row (CPU)
+    def fake(w, x, bias=None):  # the GPU kernel is stood in for by the stock matmul per row (CPU)
         calls.append(int(x.shape[0]))
-        return mx.concatenate([x[i : i + 1] @ w.T for i in range(x.shape[0])], axis=0)
+        rows = [x[i : i + 1] @ w.T for i in range(x.shape[0])]
+        if bias is not None:
+            rows = [r + bias for r in rows]
+        return mx.concatenate(rows, axis=0)
 
     monkeypatch.setattr(row_lockstep, "rows_matmul", fake)
     for k in row_lockstep.STATS:
@@ -38,7 +41,7 @@ def _installed(monkeypatch):
     window_rows.uninstall()
 
 
-def _lin(n=8, k=128):
+def _lin(n=16, k=128):  # K < 16 N: the split-K stock GEMV is not repeated by the row kernel (row_lockstep.supported)
     lin = nn.Linear(k, n, bias=False)
     lin.weight = lin.weight.astype(mx.bfloat16)
     return lin
@@ -53,6 +56,24 @@ def test_rows_park_and_share_one_call(_installed):
     for a, b in zip(out, ref, strict=True):
         assert a.shape == b.shape and bool(mx.array_equal(a, b))
     assert row_lockstep.STATS["rows_shared"] == 3
+
+
+def test_biased_projection_rows_park_and_share_one_call(_installed):
+    lin = nn.Linear(128, 16, bias=True)
+    lin.weight = lin.weight.astype(mx.bfloat16)
+    lin.bias = lin.bias.astype(mx.bfloat16)
+    xs = [mx.random.normal((1, 1, 128)).astype(mx.bfloat16) for _ in range(3)]
+    out = row_lockstep.run_rows([lambda x=x: lin(x) for x in xs])
+    assert _installed == [3]  # the bias rides in the shared call
+    assert row_lockstep.STATS["rows_shared"] == 3 and all(o.shape == (1, 1, 16) for o in out)
+
+
+def test_a_float_bias_that_is_not_bf16_is_not_shared(_installed):
+    lin = nn.Linear(128, 16, bias=True)
+    lin.weight = lin.weight.astype(mx.bfloat16)  # the bias stays float32
+    xs = [mx.random.normal((1, 1, 128)).astype(mx.bfloat16) for _ in range(2)]
+    row_lockstep.run_rows([lambda x=x: lin(x) for x in xs])
+    assert _installed == [] and row_lockstep.STATS["rows_shared"] == 0
 
 
 def test_a_row_alone_takes_the_stock_path(_installed):

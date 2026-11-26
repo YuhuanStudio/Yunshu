@@ -557,7 +557,7 @@ def row_exact(lin: Any, x: mx.array) -> mx.array:
     rows share the call. A float layer's batched GEMM is not row-invariant: one call per row (test models; the
     engine keeps such models on the generic layer)."""
     if not isinstance(lin, nn.QuantizedLinear):
-        return mx.concatenate([lin(x[r : r + 1]) for r in range(int(x.shape[0]))])
+        return float_rows(lin, x)
     quantized_linear = get_quantized_linear()
 
     rows = int(x.shape[0])
@@ -569,6 +569,45 @@ def row_exact(lin: Any, x: mx.array) -> mx.array:
             for i in range(0, rows, ROWS_PER_CALL)
         ]
     )
+
+
+def float_projection_ok(lin: Any) -> bool:
+    """A bf16 float projection (bias-free or a bf16 bias) whose shape the multi-row GEMV (``row_lockstep.rows_matmul``) takes: it then reads the weight
+    once for all rows with the bits of MLX's one-row GEMV (the shape gate ``row_lockstep.supported`` keeps the split-K variants out)."""
+    from ..kernels import row_lockstep
+
+    weight = getattr(lin, "weight", None)
+    return bool(
+        weight is not None
+        and weight.ndim == 2
+        and weight.dtype == mx.bfloat16
+        and row_lockstep.supported(int(weight.shape[0]), int(weight.shape[1]))
+        and row_lockstep.bias_ok(lin, int(weight.shape[0]))
+    )
+
+
+def float_rows_exact(lin: Any, x: mx.array) -> bool:
+    return bool(x.ndim == 2 and x.dtype == mx.bfloat16 and float_projection_ok(lin))
+
+
+def float_rows(lin: Any, x: mx.array) -> mx.array:
+    """A float layer (a linear, or an embedding read as the head) over ``x`` [rows, K], every row the bits of the one-row call:
+    groups of ``ROWS_PER_CALL`` rows through the multi-row GEMV when the layer qualifies, else one stock call per row."""
+    one = lin.as_linear if isinstance(lin, nn.Embedding) else lin
+    rows = int(x.shape[0])
+    if rows > 1 and float_rows_exact(lin, x):
+        from ..kernels import row_lockstep
+
+        parts = []
+        for i in range(0, rows, ROWS_PER_CALL):
+            group = x[i : i + ROWS_PER_CALL]
+            parts.append(
+                row_lockstep.rows_matmul(lin.weight, group, lin.get("bias"))
+                if int(group.shape[0]) > 1
+                else one(group)
+            )
+        return mx.concatenate(parts)
+    return mx.concatenate([one(x[r : r + 1]) for r in range(rows)])
 
 
 def head_linear(body: Any, top: Any) -> Any:
@@ -587,6 +626,4 @@ def head_rows(body: Any, head: Any, x: mx.array) -> mx.array:
     """The head over ``x`` [rows, D]: the row-exact linear, or a float embedding read one row at a time."""
     if head is not None:
         return row_exact(head, x)
-    return mx.concatenate(
-        [body.embed_tokens.as_linear(x[r : r + 1]) for r in range(int(x.shape[0]))]
-    )
+    return float_rows(body.embed_tokens, x)

@@ -181,6 +181,8 @@
  "yunshu_engine/kernels/nax_raw.py:SMALL_N": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_engine/kernels/preempt.py:EVERY_LAYERS": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_engine/kernels/quant_kv.py:GROUP_SIZE": "unreviewed: PM-SWEEP-411 baseline",
+ "yunshu_engine/kernels/moe_rows.py:MAX_ROWS": "rows of one stacked MoE call: the row-exact kernels' bound (== row_lockstep.MAX_ROWS, the row-exact qmv contract)",
+ "yunshu_engine/kernels/moe_rows.py:SORT_AT": "mirror of the upstream SwitchGLU constant (it sorts the routes of a call once indices.size >= 64): a stacked call stays below it",
  "yunshu_engine/kernels/ragged_attention.py:CHUNK": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_engine/kernels/ragged_attention.py:GROUP": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_engine/kernels/ragged_attention.py:MAX_WINDOW": "unreviewed: PM-SWEEP-411 baseline",

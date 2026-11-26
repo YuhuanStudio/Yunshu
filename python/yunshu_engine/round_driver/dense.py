@@ -30,7 +30,7 @@ from ..arch.plan_build import build_plan, text_config
 from ..blocks import registry
 from ..blocks.decoder import decoder_parts
 from ..blocks.kv import slot_attention
-from ..blocks.linear import head_linear, head_rows, row_exact
+from ..blocks.linear import float_projection_ok, head_linear, head_rows, row_exact
 from ..blocks.mlp import DenseMLP
 from ..blocks.native import unwrap
 from .batch import MAX_WINDOW, KVPlan, Slots
@@ -163,9 +163,9 @@ def supports(lm: Any) -> bool:
 
 
 def rows_unexact(lm: Any) -> str | None:
-    """Why the projections are not all affine ``QuantizedLinear`` (bf16/fp16 scales), or None: only then the
-    row-exact kernel gives a row the bits of a one-row decode whatever shares the call. A dense float model's
-    batched GEMM does not, so it stays on the generic per-row layer."""
+    """Why the projections are not all affine ``QuantizedLinear`` (bf16/fp16 scales) or bf16 projections of the multi-row GEMV, or None:
+    only then the row-exact kernels give a row the bits of a one-row decode whatever shares the call. A float batched GEMM does
+    not, so a model with such a projection stays on the generic per-row layer."""
     body, _top = _parts(lm)
     for i, layer in enumerate(body.layers):
         for name, lin in (
@@ -178,7 +178,11 @@ def rows_unexact(lm: Any) -> str | None:
             ("down_proj", _base(layer.mlp.down_proj)),
         ):
             if not isinstance(lin, nn.QuantizedLinear):
-                return f"layer {i} {name} is not quantized (batched float GEMM is not row-exact)"
+                # a float projection is row-exact through the multi-row GEMV (blocks.linear.float_rows) on the shapes whose stock
+                # one-row kernel it repeats; anything else (fp32 / fp16 weights, biases, split-K shapes) keeps the generic layer
+                if not float_projection_ok(lin):
+                    return f"layer {i} {name} is not quantized and not a bf16 projection the multi-row GEMV takes (batched float GEMM is not row-exact)"
+                continue
             if getattr(lin, "mode", "affine") != "affine":
                 return f"layer {i} {name} quantization mode {lin.mode!r} is not affine"
     return None

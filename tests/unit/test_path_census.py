@@ -470,6 +470,7 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/kernels/tensorfold/lane_widen.py": "4 linear",
     "yunshu_engine/kernels/tensorfold/lane_widen_m5.py": "4 linear",
     "yunshu_engine/kernels/row_lockstep.py": "4 linear",
+    "yunshu_engine/kernels/moe_rows.py": "other",  # the stacked sparse-MoE block of lockstep rows: a call-structure wrapper (park, stack on the batch axis, split); every projection / gather inside it is the row_lockstep / window_rows arithmetic, no kernel of its own (MODM MS-047)
     "yunshu_engine/kernels/window_rows.py": "4 linear",
     "yunshu_engine/kernels/window_ssm.py": "2 gdn",
 }

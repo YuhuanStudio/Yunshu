@@ -552,3 +552,23 @@ cost = 1
 counters = ["ple_ssd_rows"]
 request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi in three words."}], max_tokens = 16, temperature = 0, enable_thinking = false}}]
 
+
+# MODM owner 14: rows of a generic-layer sparse-MoE model that reach one MoE block together run its upstream call once stacked
+# (kernels/moe_rows.py); the counter rises once per stacked call, so four concurrent requests must raise it.
+[cell.engaged_moe_rows]
+covers = ["kernel:moe_rows"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["routed_moe"]
+tiers = ["merge", "release", "bringup"]
+cost = 1
+est_s = 90
+counters = ["moe_rows"]
+concurrent = true
+request = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Write the numbers from one to fifty in words."}], max_tokens = 48, temperature = 0, enable_thinking = false}},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Write the alphabet three times."}], max_tokens = 48, temperature = 0, enable_thinking = false}},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "List ten fruits."}], max_tokens = 48, temperature = 0, enable_thinking = false}},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Name four colours and four animals."}], max_tokens = 48, temperature = 0, enable_thinking = false}},
+]

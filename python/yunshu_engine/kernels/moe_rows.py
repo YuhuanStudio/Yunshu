@@ -1,0 +1,308 @@
+"""Decode rows through one batched sparse-MoE block (generic layer; MODM MS-047 / MS-049).
+
+The generic layer runs each decode row as its own upstream forward (``row_lockstep`` interleaves the rows as greenlets and
+shares the dense and routed-expert *projections*). Everything between those projections of a sparse MoE block (router
+softmax / top-k, activation, weighted sum, shared-expert add) stayed one tiny launch per row. Here a row that reaches a
+sparse-MoE module parks at the module, and when every row has parked the module's own upstream call runs ONCE on the rows
+stacked on the batch axis ``[R, 1, D]``:
+
+- its dense and quantized projections take the one-row arithmetic through ``window_rows.window()`` (the row-exact qmv /
+  one stock one-row call per row), the routed-expert gathers are the unsorted ``gather_qmm`` of the shared-gather probe, so
+  every row's bits equal the one-row call;
+- a router that is not a plain linear (GLM-5 / DeepSeek-V4 float32 gate with its own matmul) runs per row inside the call
+  (``_RowLoopGate``: a stacked GEMM would not have the one-row GEMV bits), the rest of the block is batched;
+- ``SwitchGLU`` sorts the routes of a call once they number 64 or more, which is another gather kernel: a group is cut at
+  ``(64 - 1) // top_k`` rows, so the batched call never sorts.
+
+Only plain one-token rows park (the caller's lockstep refusals apply); a call the stacking cannot take (several positions,
+an argument that is not one row, differing non-array arguments) is declined and counted, and runs its own stock call.
+The modules are swapped to a subclass per instance (``blocks.owned.ClassSwaps``), never patched on the upstream class.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from ..blocks.owned import ClassSwaps
+from . import install_registry
+
+logger = logging.getLogger(__name__)
+
+MAX_ROWS = 8
+SORT_AT = 64  # SwitchGLU sorts the routes of a call once indices.size reaches this (upstream constant)
+_SWAPS = ClassSwaps()
+_CLASSES: dict[type, type] = {}
+_ACTIVE = {"rows": 0}  # rows of the batched call being run (0: none)
+STATS = {
+    "calls": 0,
+    "rows": 0,
+    "stock": 0,
+    "declined": 0,
+    "fallback": 0,
+}
+_cell = None  # engagement cell, created on first use
+
+
+def top_k_of(module: Any) -> int | None:
+    for obj in (module, getattr(module, "gate", None)):
+        for name in ("top_k", "num_experts_per_tok"):
+            value = getattr(obj, name, None)
+            if isinstance(value, int) and value > 0:
+                return value
+    return None
+
+
+def row_cap(module: Any) -> int:
+    """Rows one batched call may take: the sort threshold bounds the routes of a call."""
+    k = top_k_of(module)
+    if k is None:
+        return 1
+    return max(1, min(MAX_ROWS, (SORT_AT - 1) // k))
+
+
+def _is_array(obj: Any) -> bool:
+    return hasattr(obj, "shape") and hasattr(obj, "dtype")
+
+
+def flatten(obj: Any) -> tuple[list[Any], Any] | None:
+    """Array leaves of an argument tree and its structure (arrays replaced by None); None when a non-array leaf is
+    unhashable (it could not be compared between rows)."""
+    leaves: list[Any] = []
+
+    def walk(o: Any) -> Any:
+        if _is_array(o):
+            leaves.append(o)
+            return ("array",)
+        if isinstance(o, (tuple, list)):
+            return (type(o).__name__, tuple(walk(v) for v in o))
+        if isinstance(o, dict):
+            return ("dict", tuple((k, walk(v)) for k, v in sorted(o.items())))
+        try:
+            hash(o)
+        except TypeError as exc:
+            raise _UnstackableError from exc
+        return ("value", o)
+
+    try:
+        spec = walk(obj)
+    except _UnstackableError:
+        return None
+    return leaves, spec
+
+
+class _UnstackableError(Exception):
+    pass
+
+
+def unflatten(spec: Any, leaves: list[Any]) -> Any:
+    it = iter(leaves)
+
+    def build(s: Any) -> Any:
+        tag = s[0]
+        if tag == "array":
+            return next(it)
+        if tag == "value":
+            return s[1]
+        if tag == "dict":
+            return {k: build(v) for k, v in s[1]}
+        items = [build(v) for v in s[1]]
+        return tuple(items) if tag == "tuple" else items
+
+    return build(spec)
+
+
+def call_signature(args: tuple, kwargs: dict) -> tuple[Any, list[Any]] | str:
+    """``(structure, array leaves)`` of one row's call when it can be stacked with other rows' calls, else the reason it cannot."""
+    flat = flatten((args, kwargs))
+    if flat is None:
+        return "unhashable_argument"
+    leaves, spec = flat
+    if not leaves:
+        return "no_array"
+    x = leaves[0]
+    if x.ndim < 2 or x.shape[1] != 1:
+        return "not_one_position"
+    for leaf in leaves:
+        if leaf.ndim < 1 or leaf.shape[0] != 1:
+            return "not_one_row"
+    return spec, leaves
+
+
+def _count_decline(reason: str) -> None:
+    STATS["declined"] += 1
+    from .. import engagement, fallbacks
+
+    engagement.cheap(f"moe_rows_declined_{reason}")[0] += 1
+    fallbacks.record(
+        f"moe_rows_{reason}",
+        lambda: f"sparse-MoE call not stacked across rows: {reason}",
+    )
+
+
+def decline(reason: str) -> None:
+    _count_decline(reason)
+
+
+def run_stacked(module: Any, calls: list[tuple[Any, list[Any]]]) -> list[Any]:
+    """The module's upstream call once over ``len(calls)`` rows (row ``i`` = ``calls[i]``: structure, array leaves);
+    returns each row's result."""
+    import mlx.core as mx
+
+    from . import window_rows
+
+    rows = len(calls)
+    spec = calls[0][0]
+    stacked = [
+        mx.concatenate([c[1][j] for c in calls], axis=0)
+        for j in range(len(calls[0][1]))
+    ]
+    args, kwargs = unflatten(spec, stacked)
+    _ACTIVE["rows"] = rows
+    try:
+        with window_rows.window():
+            out = type(module).stock_call(module, *args, **kwargs)
+    finally:
+        _ACTIVE["rows"] = 0
+    flat = flatten(out)
+    if flat is None or any(leaf.shape[0] != rows for leaf in flat[0]):
+        return _per_row(module, calls)
+    leaves, ospec = flat
+    return [unflatten(ospec, [leaf[i : i + 1] for leaf in leaves]) for i in range(rows)]
+
+
+def _per_row(module: Any, calls: list[tuple[Any, list[Any]]]) -> list[Any]:
+    STATS["fallback"] += 1
+    from .. import fallbacks
+
+    fallbacks.record(
+        "moe_rows_output_shape",
+        lambda: (
+            f"{type(module).__name__}: output is not one row per input row; run one stock call per row"
+        ),
+    )
+    outs = []
+    for spec, leaves in calls:
+        args, kwargs = unflatten(spec, leaves)
+        outs.append(type(module).stock_call(module, *args, **kwargs))
+    return outs
+
+
+def run_part(module: Any, calls: list[tuple[Any, list[Any]]]) -> list[Any]:
+    """One group of parked rows (at most ``row_cap`` of them)."""
+    global _cell
+    if len(calls) == 1:
+        STATS["stock"] += 1
+        args, kwargs = unflatten(calls[0][0], calls[0][1])
+        return [type(module).stock_call(module, *args, **kwargs)]
+    if _cell is None:
+        from .. import engagement
+
+        _cell = engagement.cheap("moe_rows")
+    _cell[0] += 1
+    if not STATS["calls"]:
+        logger.info(
+            "moe_rows engaged: %d rows share one %s call",
+            len(calls),
+            type(module).__name__,
+        )
+    STATS["calls"] += 1
+    STATS["rows"] += len(calls)
+    return run_stacked(module, calls)
+
+
+class _ParkMixin:
+    """Subclass in front of a sparse-MoE module's own class: inside a lockstep row the call parks (``row_lockstep``)."""
+
+    @classmethod
+    def stock_call(cls, module: Any, *args: Any, **kwargs: Any) -> Any:
+        return super().__call__(module, *args, **kwargs)  # type: ignore[misc]
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        from . import row_lockstep
+
+        got = row_lockstep.intercept_module(self, args, kwargs)
+        if got is row_lockstep.NOT_PARKED:
+            return type(self).stock_call(self, *args, **kwargs)
+        return got
+
+
+class _RowLoopGate:
+    """Subclass in front of a router that is not a plain linear: inside a stacked call it runs one row at a time."""
+
+    def __call__(self, x: Any, *args: Any, **kwargs: Any) -> Any:
+        rows = _ACTIVE["rows"]
+        base = super().__call__  # type: ignore[misc]
+        if not rows or x.shape[0] != rows:
+            return base(x, *args, **kwargs)
+        import mlx.core as mx
+
+        outs = []
+        for r in range(rows):
+            sl = [
+                a[r : r + 1] if _is_array(a) and a.shape[:1] == (rows,) else a
+                for a in args
+            ]
+            kw = {
+                k: v[r : r + 1] if _is_array(v) and v.shape[:1] == (rows,) else v
+                for k, v in kwargs.items()
+            }
+            outs.append(base(x[r : r + 1], *sl, **kw))
+        if isinstance(outs[0], tuple):
+            return tuple(
+                mx.concatenate([o[i] for o in outs], axis=0)
+                for i in range(len(outs[0]))
+            )
+        return mx.concatenate(outs, axis=0)
+
+
+def is_sparse_moe(module: Any) -> bool:
+    return (
+        hasattr(module, "switch_mlp")
+        and hasattr(module, "gate")
+        and top_k_of(module) is not None
+    )
+
+
+def _plain_linear(gate: Any) -> bool:
+    import mlx.nn as nn
+
+    return isinstance(gate, (nn.Linear, nn.QuantizedLinear))
+
+
+def _swap(module: Any, mixin: type) -> bool:
+    cls = type(module)
+    if issubclass(cls, mixin):
+        return False
+    swapped = _CLASSES.get((cls, mixin))
+    if swapped is None:
+        swapped = _CLASSES[(cls, mixin)] = type(
+            cls.__name__,
+            (mixin, cls),
+            {"__module__": cls.__module__, "__qualname__": cls.__qualname__},
+        )
+    _SWAPS.swap(module, swapped)
+    install_registry.touched("kernels.moe_rows")
+    return True
+
+
+def install(language_model: Any) -> int:
+    """Swap every sparse-MoE module of ``language_model`` (and its non-linear router) to the parking subclass; the number of
+    MoE modules found. Idempotent."""
+    n = 0
+    for _, module in getattr(language_model, "named_modules", lambda: [])():
+        if not is_sparse_moe(module):
+            continue
+        n += 1
+        gate = module.gate
+        if not _plain_linear(gate):
+            _swap(gate, _RowLoopGate)
+        _swap(module, _ParkMixin)
+    return n
+
+
+def uninstall() -> None:
+    _SWAPS.restore()
+
+
+install_registry.register("kernels.moe_rows", uninstall, active=_SWAPS.active)

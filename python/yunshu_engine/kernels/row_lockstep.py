@@ -43,12 +43,14 @@ STATS = {
     "switch_rows_shared": 0,
     "switch_stock_calls": 0,
 }
+NOT_PARKED: Any = object()  # intercept_module: the call is not parked, run it stock
 LOG_EVERY = 20000  # shared calls between counter lines
 _RUN: _Lockstep | None = None
-_KERNELS: dict[tuple[int, int, int], Any] = {}
+_KERNELS: dict[tuple[int, int, int, bool], Any] = {}
 
 
-def kernel_source(rows: int) -> str:
+def kernel_source(rows: int, bias: bool = False) -> str:
+    add = " + static_cast<float>(b[out_row + t])" if bias else ""
     return f"""
     constexpr int R = {rows};
     constexpr int TM_ = {TM};
@@ -81,7 +83,8 @@ def kernel_source(rows: int) -> str:
             for (ushort s = 16; s >= 1; s >>= 1) acc[r][t] += simd_shuffle_down(acc[r][t], s);
     if (lane == 0)
         for (int r = 0; r < R; r++)
-            for (int t = 0; t < TM_; t++) out[r * n_out + out_row + t] = static_cast<bfloat16_t>(acc[r][t]);
+            for (int t = 0; t < TM_; t++)
+                out[r * n_out + out_row + t] = static_cast<bfloat16_t>(acc[r][t]{add});
     """
 
 
@@ -91,6 +94,8 @@ def _rule(shape: tuple, dtype: Any, quant: Any, device: frozenset, **extra: Any)
         return "k-tile"
     if n % TM or n < TM:
         return "n-tile"
+    if k >= 16 * n:  # MLX (matmul.cpp gemv_axbpy) takes bn=8 once K >= 16 * N (eight simdgroups split K: another summation order)
+        return "k-split"
     return None
 
 
@@ -101,23 +106,24 @@ def supported(n: int, k: int) -> bool:
     return select.accepts("lockstep.rows_matmul", "rows", (n, k), None, None)
 
 
-def rows_matmul(w: mx.array, x: mx.array) -> mx.array:
-    """``x [R, K] @ w [N, K].T`` -> [R, N] bf16; row i has the bits of the one-row stock matmul of x[i]."""
+def rows_matmul(w: mx.array, x: mx.array, bias: mx.array | None = None) -> mx.array:
+    """``x [R, K] @ w [N, K].T (+ bias)`` -> [R, N] bf16; row i has the bits of the one-row stock matmul (``addmm`` with a bias: the bias
+    joins the float accumulator before the one rounding) of x[i]."""
     r, k = x.shape
     n = int(w.shape[0])
-    key = (r, n, k)
+    key = (r, n, k, bias is not None)
     kern: Any = _KERNELS.get(key)
     if kern is None:
         kern = _KERNELS[key] = mx.fast.metal_kernel(
-            name=f"rows_matmul_r{r}_n{n}_k{k}",
-            input_names=["w", "x"],
+            name=f"rows_matmul_r{r}_n{n}_k{k}{'_b' if bias is not None else ''}",
+            input_names=["w", "x", "b"] if bias is not None else ["w", "x"],
             output_names=["out"],
-            source=kernel_source(r),
+            source=kernel_source(r, bias is not None),
             header=f"constant int N_ = {n}; constant int K_ = {k};",
         )
     tgs = -(-n // (BM * TM))
     (out,) = kern(
-        inputs=[w, x],
+        inputs=[w, x, bias] if bias is not None else [w, x],
         grid=(tgs * 32 * BM, 1, 1),
         threadgroup=(32 * BM, 1, 1),
         output_shapes=[(r, n)],
@@ -196,14 +202,43 @@ def _switch_gather(module: Any, x: mx.array, indices: mx.array) -> mx.array:
     )
 
 
+def bias_ok(module: Any, n: int) -> bool:
+    """No bias, or a bf16 vector of the N outputs (joined to the float accumulator before the one rounding, as ``addmm`` does)."""
+    if "bias" not in module:
+        return True
+    bias = module["bias"]
+    return bool(bias.dtype == mx.bfloat16 and bias.shape == (n,))
+
+
 def eligible(module: Any, weight: Any, x: mx.array) -> bool:
-    """A bf16 bias-free dense projection of exactly one position that the row GEMV reads."""
+    """A bf16 dense projection (bias-free or with a bf16 bias) of exactly one position that the row GEMV reads."""
     if x.dtype != mx.bfloat16 or weight.dtype != mx.bfloat16 or weight.ndim != 2:
         return False
-    if "bias" in module:
-        return False
     k = int(weight.shape[1])
-    return x.size == k and x.shape[-1] == k and supported(int(weight.shape[0]), k)
+    return (
+        x.size == k
+        and x.shape[-1] == k
+        and supported(int(weight.shape[0]), k)
+        and bias_ok(module, int(weight.shape[0]))
+    )
+
+
+def _one_row(module: Any, x: mx.array) -> mx.array:
+    """The stock one-row call of a parked float projection (``nn.Linear.__call__`` without re-entering the lockstep patch)."""
+    x2 = x.reshape(1, -1)
+    if "bias" in module:
+        return mx.addmm(module["bias"], x2, module.weight.T)
+    return x2 @ module.weight.T
+
+
+class _ModuleCall:
+    """A parked call of a whole module (``moe_rows``): its argument structure and array leaves."""
+
+    __slots__ = ("spec", "leaves")
+
+    def __init__(self, spec: Any, leaves: list[Any]) -> None:
+        self.spec = spec
+        self.leaves = leaves
 
 
 class _Lockstep:
@@ -231,6 +266,9 @@ class _Lockstep:
 
     def park(self, module: Any, weight: Any, x: Any) -> mx.array:
         return self.main.switch((id(weight), module, x))  # type: ignore[no-any-return]
+
+    def park_key(self, key: Any, module: Any, payload: Any) -> Any:
+        return self.main.switch((key, module, payload))
 
     def _advance(self, k: int, payload: Any = None) -> None:
         got = self.glets[k].switch(payload)
@@ -264,6 +302,21 @@ class _Lockstep:
                 key = self.parked[first][0]
                 group = sorted(k for k, (kk, _, _) in self.parked.items() if kk == key)
                 w = self.parked[first][1]
+                if isinstance(self.parked[first][2], _ModuleCall):
+                    from . import moe_rows
+
+                    cap = moe_rows.row_cap(w)
+                    for lo in range(0, len(group), cap):
+                        part = group[lo : lo + cap]
+                        calls = [
+                            (self.parked[k][2].spec, self.parked[k][2].leaves)
+                            for k in part
+                        ]
+                        ys = moe_rows.run_part(w, calls)
+                        for j, k in enumerate(part):
+                            self.parked.pop(k)
+                            self._advance(k, ys[j])
+                    continue
                 for lo in range(0, len(group), MAX_ROWS):
                     part = group[lo : lo + MAX_ROWS]
                     if isinstance(self.parked[part[0]][2], tuple):
@@ -274,7 +327,7 @@ class _Lockstep:
                         continue
                     if len(part) == 1:
                         x = self.parked[part[0]][2]
-                        y = w(x) if is_quantized(w) else x.reshape(1, -1) @ w.weight.T
+                        y = w(x) if is_quantized(w) else _one_row(w, x)
                         STATS["stock_calls"] += 1
                     else:
                         xs = mx.concatenate(
@@ -283,7 +336,7 @@ class _Lockstep:
                         y = (
                             _quantized_rows(w, xs)
                             if is_quantized(w)
-                            else rows_matmul(w.weight, xs)
+                            else rows_matmul(w.weight, xs, w.get("bias"))
                         )
                         quant = is_quantized(w)
                         if not STATS["shared_calls"]:
@@ -345,3 +398,22 @@ def intercept_switch(
     ):
         return None
     return run.park(module, module["weight"], (x, indices))
+
+
+def intercept_module(module: Any, args: tuple, kwargs: dict) -> Any:
+    """Called by a parking sparse-MoE module (``moe_rows``): park at the module inside a lockstep row and return the
+    result of the one stacked call, else ``NOT_PARKED`` (the caller runs its own stock call)."""
+    run = _RUN
+    if run is None or not run.owns():
+        return NOT_PARKED
+    from . import moe_rows
+
+    sig = moe_rows.call_signature(args, kwargs)
+    if isinstance(sig, str):
+        moe_rows.decline(sig)
+        return NOT_PARKED
+    if moe_rows.row_cap(module) < 2:
+        moe_rows.decline("no_top_k")
+        return NOT_PARKED
+    spec, leaves = sig
+    return run.park_key(("module", id(module), spec), module, _ModuleCall(spec, leaves))
