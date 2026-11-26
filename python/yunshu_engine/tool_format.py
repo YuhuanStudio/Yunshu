@@ -363,7 +363,27 @@ _FUNCTION_ARGS_SLIP = re.compile(
     r'"(?P<key>arguments|parameters)"\s*:\s*(?P<args>.*)$',
     re.DOTALL,
 )
-_JSON_FENCE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL)
+_FENCE = "```"
+
+
+def _fence_inner(text: str, start: int) -> str | None:
+    """The text between an opening fence at ``start`` (after an optional ``json``) and the first closing fence after it, stripped.
+
+    The patterns ``` ```(?:json)?\\s*(.*?)\\s*``` ``` gave the same inner text, but a whitespace run inside the body let the lazy
+    group and the two ``\\s*`` split it every way: a fenced body of 800 spaces took 0.14 s, cubic in the run."""
+    at = start + len(_FENCE)
+    if text.startswith("json", at):
+        at += 4
+    close = text.find(_FENCE, at)
+    return None if close < 0 else text[at:close].strip()
+
+
+def _json_fence(text: str) -> str | None:
+    """The inner text of a body that is one code fence, else None (``text`` is already stripped)."""
+    if not (text.startswith(_FENCE) and text.endswith(_FENCE)) or len(text) < 2 * len(_FENCE):
+        return None
+    at = len(_FENCE) + (4 if text.startswith("json", len(_FENCE)) and len(text) >= 10 else 0)
+    return text[at : len(text) - len(_FENCE)].strip()
 
 
 def _json_candidates(body: str):
@@ -371,9 +391,9 @@ def _json_candidates(body: str):
     fence, ``{"function": "f": "arguments": {...}}`` (a key/value slip for
     ``{"name": "f", "arguments": {...}}``) and missing closing braces."""
     text = _unwrap_doubled_braces(body).strip()
-    fence = _JSON_FENCE.match(text)
-    if fence:
-        text = fence.group(1).strip()
+    fenced = _json_fence(text)
+    if fenced is not None:
+        text = fenced
     yield text
     slip = _FUNCTION_ARGS_SLIP.match(text)
     head = ""
@@ -414,7 +434,6 @@ _DS_CALL = re.compile(
     r"<｜tool▁call▁begin｜>(?P<head>.*?)<｜tool▁sep｜>(?P<rest>.*?)<｜tool▁call▁end｜>",
     re.DOTALL,
 )
-_DS_FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
 
 
 def _parse_deepseek(body: str, _tools: Any) -> list[Call]:
@@ -426,8 +445,9 @@ def _parse_deepseek(body: str, _tools: Any) -> list[Call]:
             name, _, rest = rest.strip().partition("\n")
         else:
             name = head  # V3.1: ``name<sep>{...}``
-        fenced = _DS_FENCE.search(rest)
-        args = (fenced.group(1) if fenced else rest).strip() or "{}"
+        opening = rest.find(_FENCE)
+        fenced = None if opening < 0 else _fence_inner(rest, opening)
+        args = (fenced if fenced is not None else rest).strip() or "{}"
         name = name.strip().removeprefix("functions.")
         calls.append(_call(name, args))
     if not calls:

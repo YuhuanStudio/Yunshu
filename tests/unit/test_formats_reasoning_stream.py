@@ -31,9 +31,10 @@ ORACLE: list[tuple[str, tuple[str, str] | None]] = [
 
 def test_table_is_the_old_marker_pair() -> None:
     table = formats.table("reasoning_stream")
-    assert list(table.values()) == [(r"<start_think\s*/?\s*>", r"</end_think\s*/?\s*>")]
+    assert list(table.values()) == [(r"<start_think\s*(?:/\s*)?>", r"</end_think\s*(?:/\s*)?>")]
     (open_re, close_re) = next(iter(table.values()))
-    assert f"{open_re}(.*?){close_re}(.*)" == OLD_PATTERN_SOURCE
+    # the same language as the old source (``\s*/?\s*``), with one way to split a whitespace run (test_regex_scale)
+    assert f"{open_re}(.*?){close_re}(.*)" == OLD_PATTERN_SOURCE.replace(r"\s*/?\s*", r"\s*(?:/\s*)?")
 
 
 def test_compiled_pairs_match_the_old_pattern_on_every_input() -> None:

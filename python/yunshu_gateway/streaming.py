@@ -266,8 +266,23 @@ async def run_with_disconnect_guard(
 
 # ── Static Thinking Extraction (for complete outputs) ──
 
-_THINKING_PATTERN = re.compile(r"<think\s*/?\s*>(.*?)</think\s*/?\s*>", re.DOTALL)
-_THINKING_TAIL_PATTERN = re.compile(r"^(.*?)</think\s*/?\s*>", re.DOTALL)
+_THINK_OPEN_TAG = re.compile(r"<think\s*(?:/\s*)?>")
+_THINK_CLOSE_TAG = re.compile(r"</think\s*(?:/\s*)?>")
+_THINKING_TAIL_PATTERN = re.compile(r"^(.*?)</think\s*(?:/\s*)?>", re.DOTALL)
+
+
+def _first_think_block(text: str) -> tuple[int, int, str] | None:
+    """``(start, end, inner)`` of the leftmost ``<think>...</think>`` block, as the lazy pattern
+    ``<think>(.*?)</think>`` (DOTALL) finds it. The leftmost open that has a close after it matches with the first
+    close; when it has none no later open has one either, so the pattern's retry from every open tag (each scanning
+    to the end of the text: ``<think>`` x K unclosed was O(K x n)) is not needed."""
+    opened = _THINK_OPEN_TAG.search(text)
+    if opened is None:
+        return None
+    closed = _THINK_CLOSE_TAG.search(text, opened.end())
+    if closed is None:
+        return None
+    return opened.start(), closed.end(), text[opened.end() : closed.start()]
 _TOOL_CALL_BLOCK = re.compile(r"<tool_call>.*?</tool_call>", re.DOTALL)
 _HARMONY_PATTERN = re.compile(
     r"\[REASONING\](.*?)\[/REASONING\](.*)", re.DOTALL | re.IGNORECASE
@@ -322,14 +337,15 @@ def extract_thinking(text: str, model_name: str | None = None) -> tuple[str, str
     remaining = text
 
     while True:
-        match = _THINKING_PATTERN.search(remaining)
-        if not match:
+        block = _first_think_block(remaining)
+        if block is None:
             break
-        thinking_parts.append(match.group(1))
-        remaining = remaining[: match.start()] + remaining[match.end() :]
+        start, end, inner = block
+        thinking_parts.append(inner)
+        remaining = remaining[:start] + remaining[end:]
 
-    _CLOSE_RE = re.compile(r"</think\s*/?\s*>")
-    _OPEN_RE = re.compile(r"<think\s*/?\s*>")
+    _CLOSE_RE = _THINK_CLOSE_TAG
+    _OPEN_RE = _THINK_OPEN_TAG
     # A generation cut off inside the block (max_tokens, stop, cancel) has an opening tag and
     # no close: what follows it is still reasoning, as the streaming split reports it.
     unclosed = _OPEN_RE.search(remaining)

@@ -133,12 +133,14 @@ class ReasoningParser(ABC):
 
 # ── Tag patterns ──────────────────────────────────────────────────────────────
 
-_THINK_OPEN = re.compile(r"<think\s*/?\s*>", re.DOTALL)
-_THINK_CLOSE = re.compile(r"</think\s*/?\s*>", re.DOTALL)
+# ``\s*(?:/\s*)?`` matches what ``\s*/?\s*`` does but has one way to split a whitespace run: the adjacent
+# ``\s*`` pair made a long run after ``<think`` without a ``>`` cost O(run^2) (16K spaces: 0.4 s).
+_THINK_OPEN = re.compile(r"<think\s*(?:/\s*)?>", re.DOTALL)
+_THINK_CLOSE = re.compile(r"</think\s*(?:/\s*)?>", re.DOTALL)
 _REASONING_OPEN = re.compile(r"\[REASONING\]", re.DOTALL | re.IGNORECASE)
 _REASONING_CLOSE = re.compile(r"\[/REASONING\]", re.DOTALL | re.IGNORECASE)
-_START_THINK_OPEN = re.compile(r"<start_think\s*/?\s*>", re.DOTALL)
-_END_THINK_CLOSE = re.compile(r"</end_think\s*/?\s*>", re.DOTALL)
+_START_THINK_OPEN = re.compile(r"<start_think\s*(?:/\s*)?>", re.DOTALL)
+_END_THINK_CLOSE = re.compile(r"</end_think\s*(?:/\s*)?>", re.DOTALL)
 _BRACKET_THINK_OPEN = re.compile(r"\[THINK\]", re.DOTALL)
 _BRACKET_THINK_CLOSE = re.compile(r"\[/THINK\]", re.DOTALL)
 

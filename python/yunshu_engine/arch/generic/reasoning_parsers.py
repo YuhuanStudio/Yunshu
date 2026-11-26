@@ -64,8 +64,8 @@ class GemmaReasoningParser(ReasoningParser):
 
     # Gemma 4 text form: <|channel>thought\n ... <channel|> (vLLM tests/reasoning/
     # test_gemma4_reasoning_parser.py); the older <start_think> form stays accepted.
-    _OPEN_RE = re.compile(r"<start_think\s*/?\s*>|<\|channel>(?:thought\n)?")
-    _CLOSE_RE = re.compile(r"</end_think\s*/?\s*>|<channel\|>")
+    _OPEN_RE = re.compile(r"<start_think\s*(?:/\s*)?>|<\|channel>(?:thought\n)?")
+    _CLOSE_RE = re.compile(r"</end_think\s*(?:/\s*)?>|<channel\|>")
 
     def family_name(self) -> str:
         return "gemma"
