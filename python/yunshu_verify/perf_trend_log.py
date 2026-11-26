@@ -1,12 +1,14 @@
-"""Append decided A/B verdicts to docs/reports/PERF_TREND.md (MS-151): the block ``ab`` already renders in verdict.md, once per run.
+"""Append measured A/B speed / concurrency verdicts to docs/reports/PERF_TREND.md (MS-151): one compact entry per run, once.
 
-    python -m yunshu_verify.perf_trend_log plan   [--since YYYYMMDD] [--label SUBSTR]   # which verdicts would be appended
-    python -m yunshu_verify.perf_trend_log append [--since YYYYMMDD] [--label SUBSTR]   # append them (never rewrites older text)
+    python -m yunshu_verify.perf_trend_log plan   [--since YYYYMMDD] [--label SUBSTR] [--merged]   # which entries would be appended
+    python -m yunshu_verify.perf_trend_log append [--since YYYYMMDD] [--label SUBSTR] [--merged]   # append them (never rewrites older text)
 
-Only an A/B run that reached a verdict qualifies: base and candidate differ (an A/A noise run is not a trend entry), and the overall is
-PASS or FAIL (INCONCLUSIVE and INFRA_ERROR are not measurements). A run is written once: the entry carries ``<!-- yv-run: RUN_ID -->`` and a log
-that already has that marker is left alone, so the command is safe to run from a timer. The daily scoreboard has its own appender
-(``yunshu_verify.daily append``)."""
+PERF_TREND.md is a benchmark log, so only a real measurement qualifies: base and candidate differ (an A/A noise run is not a trend entry), the
+run's overall is PASS or FAIL, and at least one speed / concurrency stage is PASS or FAIL with measured cells (base and cand numbers) and no
+harness-failure reason (a generation that stopped early, missing cells, no speculation counters, a drifting arm, no comparable metrics).
+INFRA, NOT_RUN, INCONCLUSIVE and underpowered stages never appear. The entry is a table of those cells (base, cand, delta, noise or CI) plus
+the verdict and run id, and carries ``<!-- yv-run: RUN_ID -->`` so a log that already has the run is left alone and a timer can run it. The
+daily scoreboard has its own appender (``yunshu_verify.daily append``)."""
 
 from __future__ import annotations
 
@@ -21,20 +23,55 @@ from . import REPO_ROOT, paths
 
 DECIDED = ("PASS", "FAIL")
 PERF_STAGES = ("speed", "speed_long", "speed_ttft_long", "gspec_speed", "conc")
-
-_BLOCK = re.compile(r"## PERF_TREND block\s*\n+```\n(.*?)\n```", re.S)
+MEASURED = ("ok", "neutral", "improvement", "regression")  # a cell verdict with numbers behind it (not inconclusive / drift)
+HARNESS_FAILURE = re.compile(
+    r"stopped after|no decode rate|missing |no speculation counters|no comparable|DRIFT|claims a prefix cache|infra|not run|could not|error",
+    re.I,
+)
 
 
 def _key(side) -> str:
     return str(side.get("key") if isinstance(side, dict) else side)
 
 
-def is_perf(v: dict) -> bool:
-    """A perf verdict: a speed / concurrency stage was decided in it (an identity-only or smoke run is not a trend row)."""
-    return any(
-        s.get("name") in PERF_STAGES and s.get("status") in DECIDED
-        for s in v.get("stages") or []
-    )
+def _num(x) -> str:
+    return f"{x:.4g}" if isinstance(x, (int, float)) else "?"
+
+
+def _cells(stage: dict) -> list[dict]:
+    n = stage.get("numbers") or {}
+    out = []
+    for c in (n.get("cells") or []) + (n.get("pairs") or []):
+        if (
+            c.get("verdict") in MEASURED
+            and isinstance(c.get("base_median"), (int, float))
+            and isinstance(c.get("cand_median"), (int, float))
+            and isinstance(c.get("delta_pct"), (int, float))
+        ):
+            out.append(c)
+    return out
+
+
+def measured_stages(v: dict) -> list[tuple[dict, list[dict]]]:
+    """(stage, measured cells) for each speed / concurrency stage decided PASS / FAIL with numbers and no harness-failure reason."""
+    out = []
+    for s in v.get("stages") or []:
+        if s.get("name") not in PERF_STAGES or s.get("status") not in DECIDED:
+            continue
+        if any(HARNESS_FAILURE.search(str(r)) for r in s.get("reasons") or []):
+            continue
+        cells = _cells(s)
+        if cells:
+            out.append((s, cells))
+    return out
+
+
+def _noise(c: dict) -> str:
+    if "noise_pct" in c:
+        return f"noise {_num(c['noise_pct'])}%, n={c.get('n', '?')}"
+    ci = c.get("ci_pct")
+    ci_s = f"CI [{_num(ci[0])}, {_num(ci[1])}]%, " if isinstance(ci, list) and len(ci) == 2 else ""
+    return f"{ci_s}{c.get('n_pairs', '?')} pairs"
 
 
 def is_merged(commit: str, repo: Path, ref: str = "main") -> bool:
@@ -50,50 +87,87 @@ def is_merged(commit: str, repo: Path, ref: str = "main") -> bool:
     )
 
 
+def merge_commit(commit: str, repo: Path, ref: str = "main") -> str:
+    """The commit on ``ref`` that brought ``commit`` in: the first merge on the ancestry path, else ``commit`` itself (it is on main)."""
+    r = subprocess.run(
+        ["git", "-C", str(repo), "rev-list", "--ancestry-path", "--merges", "--reverse", f"{commit}..{ref}"],
+        capture_output=True,
+        text=True,
+    )
+    first = r.stdout.split()[:1]
+    return first[0] if first else commit
+
+
+def entry(v: dict, merged: str = "") -> str:
+    """The compact PERF_TREND entry of a run, or "" when no speed / concurrency stage has a real measured verdict."""
+    stages = measured_stages(v)
+    if not stages:
+        return ""
+    day = time.strftime("%Y-%m-%d", time.localtime(v.get("ended") or 0))
+    base, cand = v.get("base") or {}, v.get("cand") or {}
+    short = lambda c: str(c.get("commit") or c.get("key") or "?")[:9]  # noqa: E731
+    commits = f"base {short(base)} -> cand {short(cand)}" + (f", merged as {merged[:9]}" if merged else "")
+    verdict = ", ".join(f"{s['name']} {s['status']}" for s, _ in stages)
+    lines = [
+        f"## {day} - {v.get('model', '?')}: {v['label']} ({verdict})",
+        "",
+        f"yv `{v['run_id']}` (run overall {v['overall']}): {commits}, suite {v.get('suite', '?')}" + (f", {v['rounds']} rounds." if v.get("rounds") else "."),
+        "",
+        "| stage | cell | base | cand | delta | noise / CI | cell verdict |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    quiet = []
+    for s, cells in stages:
+        shown = [c for c in cells if c["verdict"] in ("regression", "improvement")]
+        rest = [c for c in cells if c not in shown]
+        if not shown:  # a flat run still shows its largest moves, so the log has numbers to read
+            shown = sorted(rest, key=lambda c: -abs(c["delta_pct"]))[:3]
+            rest = [c for c in rest if c not in shown]
+        for c in shown:
+            lines.append(
+                f"| {s['name']} | {c.get('metric', '?')} | {_num(c['base_median'])} | {_num(c['cand_median'])} | "
+                f"{c['delta_pct']:+.1f}% | {_noise(c)} | {c['verdict']} |"
+            )
+        if rest:
+            top = max(rest, key=lambda c: abs(c["delta_pct"]))
+            quiet.append(
+                f"{s['name']}: {len(rest)} more cells not flagged (largest |delta| {abs(top['delta_pct']):.1f}% in {top.get('metric', '?')}, "
+                f"its {_noise(top)})"
+            )
+    if quiet:
+        lines += ["", "; ".join(quiet) + "."]
+    return "\n".join(lines) + f"\n\n<!-- yv-run: {v['run_id']} -->\n"
+
+
 def candidates(
     results: Path,
     since: str = "",
     label: str = "",
     merged_into: Path | None = None,
-    perf_only: bool = False,
 ) -> list[tuple[dict, str]]:
-    """(verdict, PERF_TREND block text) for every qualifying run under <results>/ab, oldest first. With ``merged_into`` (a repo), only runs
-    whose candidate commit is already on that repo's main (one row per merged perf verdict, nothing for a branch that never landed)."""
+    """(verdict, entry text) for every qualifying run under <results>/ab, oldest first. With ``merged_into`` (a repo), only runs whose
+    candidate commit is already on that repo's main (one entry per merged verdict, nothing for a branch that never landed)."""
     out = []
     for vf in sorted((results / "ab").glob("*/verdict.json")):
         try:
             v = json.loads(vf.read_text())
-            md = (vf.parent / "verdict.md").read_text()
         except (OSError, ValueError):
             continue
-        if v.get("overall") not in DECIDED or _key(v.get("base")) == _key(
-            v.get("cand")
-        ):
+        if v.get("overall") not in DECIDED or _key(v.get("base")) == _key(v.get("cand")):
             continue
         if label and label not in str(v.get("label", "")):
-            continue
-        if perf_only and not is_perf(v):
-            continue
-        if merged_into is not None and not is_merged(
-            str((v.get("cand") or {}).get("commit") or ""), merged_into
-        ):
             continue
         day = time.strftime("%Y%m%d", time.localtime(v.get("ended") or 0))
         if since and day < since:
             continue
-        m = _BLOCK.search(md)
-        if m:
-            out.append((v, m.group(1)))
+        commit = str((v.get("cand") or {}).get("commit") or "")
+        if merged_into is not None and not is_merged(commit, merged_into):
+            continue
+        text = entry(v, merge_commit(commit, merged_into) if merged_into is not None else "")
+        if text:
+            out.append((v, text))
     out.sort(key=lambda t: t[0].get("ended") or 0)
     return out
-
-
-def render(v: dict, block: str) -> str:
-    day = time.strftime("%Y-%m-%d", time.localtime(v.get("ended") or 0))
-    return (
-        f"## {day} — verify {v['label']} ({v['overall']})\n\n"
-        f"<!-- yv-run: {v['run_id']} -->\n```\n{block}\n```\n"
-    )
 
 
 def append(log: Path, entries: list[tuple[dict, str]]) -> list[str]:
@@ -101,13 +175,12 @@ def append(log: Path, entries: list[tuple[dict, str]]) -> list[str]:
     body = log.read_text() if log.exists() else ""
     written = []
     with open(log, "a", encoding="utf-8") as f:
-        for v, block in entries:
+        for v, text in entries:
             if f"<!-- yv-run: {v['run_id']} -->" in body:
                 continue
-            f.write(
-                ("\n" if body and not body.endswith("\n\n") else "") + render(v, block)
-            )
-            body += render(v, block) + "\n"
+            sep = "\n" if body and not body.endswith("\n\n") else ""
+            f.write(sep + text)
+            body += sep + text
             written.append(v["run_id"])
     return written
 
@@ -120,7 +193,7 @@ def sync(repo: Path = REPO_ROOT, results: Path | None = None, since: str | None 
     log = repo / "docs/reports/PERF_TREND.md"
     if not log.exists():
         return []
-    return append(log, candidates(results or paths.RESULTS, since, "", merged_into=repo, perf_only=True))
+    return append(log, candidates(results or paths.RESULTS, since, "", merged_into=repo))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -135,7 +208,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--merged",
         action="store_true",
-        help="only perf verdicts (a speed / conc stage decided) whose candidate commit is already on this repo's main",
+        help="only runs whose candidate commit is already on this repo's main",
     )
     ap.add_argument("--results", type=Path, default=paths.RESULTS)
     ap.add_argument(
@@ -143,7 +216,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     a = ap.parse_args(argv)
     entries = candidates(
-        a.results, a.since, a.label, REPO_ROOT if a.merged else None, perf_only=a.merged
+        a.results, a.since, a.label, REPO_ROOT if a.merged else None
     )
     if a.cmd == "plan":
         body = a.log.read_text() if a.log.exists() else ""
