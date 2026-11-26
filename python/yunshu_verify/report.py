@@ -10,28 +10,20 @@ WORST = ("FAIL", "INFRA", "INCONCLUSIVE", "NOT_RUN", "PASS", "N/A")
 def coverage_events(
     run_id: str, rep: Report, cell_status: dict[str, list[str]]
 ) -> list[dict]:
-    """One row per manifest item: mapped items take the worst status of their cells in this run (NOT_RUN when none
-    ran), excluded items are EXCLUDED, everything without a test is NOT_RUN with no cells."""
-    rows = []
+    """The coverage of a run: its set (every manifest item with the status it has when no cell ran: EXCLUDED for an excluded item,
+    NOT_RUN otherwise, plus its cells; the store keeps it once per manifest) and one row for each item whose status differs, i.e.
+    mapped items take the worst status of their cells in this run."""
+    defaults, rows = [], []
     for item, st in sorted(rep.status.items()):
         cells = rep.cells.get(item, [])
+        default = "EXCLUDED" if st == "excluded" else "NOT_RUN"
+        defaults.append([item, default, cells])
         if st == "mapped":
             ran = [s for c in cells for s in cell_status.get(c, [])]
             status = next((w for w in WORST if w in ran), "NOT_RUN")
-        elif st == "excluded":
-            status = "EXCLUDED"
-        else:
-            status = "NOT_RUN"
-        rows.append(
-            {
-                "t": "coverage",
-                "run_id": run_id,
-                "item_id": item,
-                "status": status,
-                "cell_ids": cells,
-            }
-        )
-    return rows
+            if status != default:
+                rows.append({"t": "coverage", "run_id": run_id, "item_id": item, "status": status, "cell_ids": cells})
+    return [{"t": "coverage_defaults", "run_id": run_id, "items": defaults}, *rows]
 
 
 def summary(

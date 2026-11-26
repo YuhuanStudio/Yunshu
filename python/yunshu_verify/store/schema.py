@@ -31,7 +31,11 @@ TABLES = {
         "run_id TEXT, cell_id TEXT, name TEXT, value REAL, unit TEXT, n INTEGER, noise REAL, ctx INTEGER, "
         "kind TEXT"
     ),
+    # Only the rows that differ from the run's manifest defaults (a measured or N/A item); an item without a row has its default
+    # status from the run's coverage set (NOT_RUN, or EXCLUDED for an excluded item): 2.1M of 2.16M rows were defaults.
     "coverage": "run_id TEXT, item_id TEXT, status TEXT, cell_ids TEXT, PRIMARY KEY (run_id, item_id)",
+    "coverage_runs": "run_id TEXT PRIMARY KEY, set_id TEXT",
+    "coverage_set_items": "set_id TEXT, item_id TEXT, status TEXT, cell_ids TEXT, PRIMARY KEY (set_id, item_id)",
     "baselines": (
         "cell_id TEXT, metric TEXT, device TEXT, model TEXT, median REAL, mad REAL, n INTEGER, "
         "since_commit TEXT, PRIMARY KEY (cell_id, metric, device, model)"
@@ -99,11 +103,15 @@ EVENTS = {
         ("run_id", "cell_id", "name", "value", "unit", "n", "noise", "ctx", "kind"),
     ),
     "coverage": ("coverage", ("run_id", "item_id", "status", "cell_ids")),
+    "coverage_defaults": ("coverage_runs", ("run_id", "set_id")),
     "baseline": (
         "baselines",
         ("cell_id", "metric", "device", "model", "median", "mad", "n", "since_commit"),
     ),
 }
+
+# Statuses an item has when no cell of the run covered it; a coverage row with one of these is redundant with the run's coverage set.
+DEFAULT_STATUSES = ("NOT_RUN", "EXCLUDED")
 
 # Keys whose value is stored as JSON text when it is not already a string.
 JSON_COLUMNS = ("probes_json", "reasons", "cell_ids")

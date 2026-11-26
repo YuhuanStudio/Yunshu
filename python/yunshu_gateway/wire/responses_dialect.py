@@ -225,7 +225,8 @@ def apply_previous_response_chain(req, messages: list[dict], request) -> list[di
             raise ContextError(
                 404,
                 f"Previous response with id '{_prev_id}' not found{_where}. Yunshu keeps "
-                f"the {stored_responses.RESPONSE_STORE_MAX} most recent stored responses in memory and "
+                f"the {stored_responses.RESPONSE_STORE_MAX} most recent stored responses (within "
+                "`YUNSHU_RESPONSES_STORE_MAX_BYTES`) in memory and "
                 "forgets them on restart; send the conversation again in `input` without "
                 "`previous_response_id` to continue.",
                 "previous_response_not_found",

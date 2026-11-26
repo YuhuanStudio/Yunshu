@@ -27,6 +27,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
+from yunshu_common import coverage_view as coverage_sets
 from yunshu_engine import settings
 
 from ..auth_guard import check_permission as _check_permission
@@ -174,11 +175,9 @@ def coverage(request: Request) -> dict:
         ]
         latest: dict[str, str] = {}
         for run_id in reversed(recent):  # oldest first, so a newer result overwrites
-            for r in db.execute(
-                "SELECT item_id, status FROM coverage WHERE run_id=?", (run_id,)
-            ):
-                if r["status"] != "NOT_RUN" or r["item_id"] not in latest:
-                    latest[r["item_id"]] = r["status"]
+            for item, status in coverage_sets.run_statuses(db, run_id).items():
+                if status != "NOT_RUN" or item not in latest:
+                    latest[item] = status
     by_kind: dict[str, dict[str, int]] = {}
     for item, st in latest.items():
         row = by_kind.setdefault(item.split(":", 1)[0], {})
@@ -439,13 +438,7 @@ def coverage_trend(request: Request, runs: int = Query(20, ge=2, le=200)) -> dic
         )
         data = []
         for r in reversed(recent):
-            counts = {
-                row["status"]: row["n"]
-                for row in db.execute(
-                    "SELECT status, COUNT(*) AS n FROM coverage WHERE run_id=? GROUP BY status",
-                    (r["run_id"],),
-                )
-            }
+            counts = coverage_sets.run_counts(db, r["run_id"])
             data.append(
                 {
                     "run_id": r["run_id"],

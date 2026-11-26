@@ -17,7 +17,7 @@ def test_stored_responses_are_counted_with_their_bound():
         stored_responses.store_response(f"resp_{i}", {"id": i})
     row = _by_name()["stored_responses"]
     assert row["entries"] == 7 and row["max_entries"] == stored_responses.RESPONSE_STORE_MAX
-    assert row["max_bytes"] is None  # entry-count bound only: the ledger says so
+    assert row["max_bytes"] == 256 * 1024 * 1024 and 0 < row["bytes"] < 1024
 
 
 def test_response_cache_reports_bytes_and_a_rebuilt_cache_replaces_the_probe(monkeypatch):

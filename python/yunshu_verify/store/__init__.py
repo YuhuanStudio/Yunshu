@@ -8,6 +8,7 @@ import sqlite3
 from pathlib import Path
 
 from .. import paths
+from . import coverage_sets
 from .schema import EVENTS, INDEXES, JSON_COLUMNS, SCHEMA_VERSION, STATUSES, TABLES
 
 DEFAULT_ROOT = str(paths.RESULTS)
@@ -35,9 +36,22 @@ class ResultStore:
             "INSERT OR IGNORE INTO meta VALUES ('schema_version', ?)",
             (str(SCHEMA_VERSION),),
         )
+        self._migrate_coverage()
         self.db.commit()
 
+    def _migrate_coverage(self) -> None:
+        """A store from before coverage sets holds one row per manifest item per run: fold them, then VACUUM to return the space."""
+        if self.db.execute("SELECT 1 FROM meta WHERE key='coverage_layout'").fetchone():
+            return
+        removed = coverage_sets.compress_legacy(self.db)
+        self.db.execute("INSERT OR REPLACE INTO meta VALUES ('coverage_layout', 'sets')")
+        self.db.commit()
+        if removed:
+            self.db.execute("VACUUM")
+
     def _ingest(self, event: dict) -> None:
+        if event["t"] == "coverage_defaults":
+            coverage_sets.load_set(self.db, self.root, event["set_id"])
         table, cols = EVENTS[event["t"]]
         vals = []
         for c in cols:
@@ -57,6 +71,9 @@ class ResultStore:
             raise ValueError(
                 f"unknown cell status {event.get('status')!r}"
             )  # checked before anything is written
+        if event["t"] == "coverage_defaults" and "items" in event:
+            # the run's event keeps the set's id; the items live once under their hash
+            event = {"t": event["t"], "run_id": event["run_id"], "set_id": coverage_sets.write_set(self.root, event["items"])}
         d = self.root / "runs" / run_id
         d.mkdir(parents=True, exist_ok=True)
         with open(d / "events.jsonl", "a", encoding="utf-8") as f:
@@ -77,6 +94,7 @@ class ResultStore:
                 if line.strip():
                     self._ingest(json.loads(line))
                     n += 1
+        coverage_sets.compress_legacy(self.db)  # per-item coverage events of runs written before coverage sets
         self.db.commit()
         return n
 

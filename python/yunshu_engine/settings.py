@@ -153,6 +153,7 @@ _add("YUNSHU_PROGRESS_INTERVAL_S", "float", 2.0, "Streaming chat/completions: se
 _add("YUNSHU_SLOW_REQUEST_THRESHOLD", "float", 30.0, "Log a warning for requests slower than this many seconds.", "server", minimum=0.0)
 _add("YUNSHU_CORS_ORIGINS", "str", "http://localhost:3000,http://localhost:8000", "Comma-separated allowed CORS origins ('*' for any). Also checked for the Realtime WebSocket Origin header.", "server")
 _add("YUNSHU_RESPONSE_CACHE", "bool", False, "Cache identical non-streaming responses in memory.", "server")
+_add("YUNSHU_RESPONSES_STORE_MAX_BYTES", "int", 256 * 1024 * 1024, "Responses API: byte cap of the in-memory store behind `store: true` / `previous_response_id` (next to the 1024-entry cap). Least recently used responses are evicted past it, counted in GET /v1/yunshu/memory (`stored_responses`), and an evicted id answers 404 `previous_response_not_found`. The newest response is always kept, even alone above the cap. 0: no byte cap. A typical stored turn is 2-20 KiB, an agent turn with large tool outputs 100 KiB - 1 MiB.", "server", minimum=0)
 _add("YUNSHU_BATCH_MAX_ITEMS", "int", 100000, "Batch API: maximum requests per batch (also capped by the protocol limits: 50,000 OpenAI, 100,000 Anthropic).", "server", minimum=1)
 _add("YUNSHU_BATCH_TIMEOUT", "float", 0.0, "Batch API: timeout in seconds for each request a batch runs (0: no timeout); a request that times out is recorded as failed.", "server", minimum=0.0)
 _add("YUNSHU_ALLOW_LOCAL_FILES", "bool", False, "Allow requests to reference any local file path (default: only under YUNSHU_MEDIA_DIR).", "server", host_access=True)
@@ -610,6 +611,7 @@ _RESTART = frozenset(
         "YUNSHU_EVALS_DIR",
         "YUNSHU_CHAT_COMPLETIONS_DIR",
         "YUNSHU_CHAT_COMPLETIONS_MAX",
+        "YUNSHU_RESPONSES_STORE_MAX_BYTES",
         "YUNSHU_MEDIA_MAX_VIDEO_BYTES",
         "YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT",
         "YUNSHU_WEB_SEARCH_HEALTH_FILE",
