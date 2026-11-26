@@ -60,3 +60,41 @@ def test_install_is_idempotent():
     before = module.infer_channel_dimension_format
     assert image_processor_fixes.install() == []
     assert module.infer_channel_dimension_format is before
+
+
+def test_embedding_gemma2_processor_call_merges_kwargs_without_class():
+    # transformers 5.x calls _merge_kwargs(tokenizer_init_kwargs=..., **kw); mlx-vlm 0.8.1 required the class positionally
+    from mlx_vlm.models.embedding_gemma2.processing_embedding_gemma2 import (
+        EmbeddingGemma2Processor,
+    )
+
+    from types import SimpleNamespace
+
+    proc = object.__new__(EmbeddingGemma2Processor)
+    proc.tokenizer = SimpleNamespace(init_kwargs={}, model_input_names=[])
+    merged = proc._merge_kwargs(
+        tokenizer_init_kwargs={"padding_side": "left"},
+        return_tensors="np",
+    )
+    assert merged["text_kwargs"]["padding"] is True
+    assert merged["text_kwargs"]["return_tensors"] == "np"
+
+
+@pytest.mark.parametrize("token", ["audio_token", "video_token"])
+def test_embedding_gemma2_validate_inputs_sees_audio_and_video(token):
+    # mlx-vlm 0.8.1's override dropped videos / audio before transformers 5.24's base check, rejecting every media text
+    from types import SimpleNamespace
+
+    from mlx_vlm.models.embedding_gemma2.processing_embedding_gemma2 import (
+        EmbeddingGemma2Processor,
+    )
+
+    proc = object.__new__(EmbeddingGemma2Processor)
+    for name, value in dict(
+        image_token="<|image|>", video_token="<|video|>", audio_token="<|audio|>",
+        boa_token="<boa>", eoa_token="<eoa>",
+    ).items():
+        object.__setattr__(proc, name, value)
+    proc.tokenizer = SimpleNamespace(init_kwargs={})
+    media = {"audio": [np.zeros(160, np.float32)]} if token == "audio_token" else {"videos": [[_pixels(2)]]}
+    proc.validate_inputs(text=["hi " + getattr(proc, token)], **media)

@@ -90,7 +90,50 @@ def install() -> list[str]:
         _PATCHES.setattr(module, "infer_channel_dimension_format", _infer)
         _PATCHES.setattr(module, "_yunshu_pil_channels_last", True)
         patched.append(name)
+    _fix_merge_kwargs(patched)
     return patched
+
+
+def _fix_merge_kwargs(patched: list[str]) -> None:
+    """Two transformers 5.24 / mlx-vlm 0.8.1 mismatches in EmbeddingGemma2Processor.
+
+    1. ``ProcessorMixin.__call__`` calls ``self._merge_kwargs(tokenizer_init_kwargs=..., **kw)`` with no ProcessingKwargs
+       class, but mlx-vlm's override requires it positionally: every call raised TypeError. The wrapper supplies the
+       family's own kwargs class.
+    2. mlx-vlm's ``validate_inputs`` override calls super() without videos / audio, so transformers' base check rejects
+       every text with an <|audio|> / <|video|> marker. The wrapper hands all inputs to the base check."""
+    name = "mlx_vlm.models.embedding_gemma2.processing_embedding_gemma2"
+    import importlib
+
+    try:
+        module = importlib.import_module(name)
+    except Exception as exc:
+        logger.debug("merge_kwargs fix skipped for %s: %s", name, exc)
+        return
+    cls = getattr(module, "EmbeddingGemma2Processor", None)
+    kwargs_cls = getattr(module, "EmbeddingGemma2ProcessorKwargs", None)
+    if cls is None or kwargs_cls is None or getattr(cls, "_yunshu_merge_kwargs", False):
+        return
+    from transformers.processing_utils import ProcessorMixin
+
+    orig = cls._merge_kwargs
+
+    def _merge_kwargs(self, ModelProcessorKwargs=None, tokenizer_init_kwargs=None, **kwargs):
+        if ModelProcessorKwargs is None:
+            ModelProcessorKwargs = kwargs_cls
+        return orig(self, ModelProcessorKwargs, tokenizer_init_kwargs=tokenizer_init_kwargs, **kwargs)
+
+    def validate_inputs(self, images=None, text=None, videos=None, audio=None, **kwargs):
+        # mlx-vlm's override re-implements these checks but calls super() without videos / audio, and
+        # transformers 5.24's base validation then rejects every <|audio|> / <|video|> text as "no inputs passed"
+        if audio is not None and (self.audio_token is None or self.boa_token is None or self.eoa_token is None):
+            raise ValueError("Audio inputs were provided, but the tokenizer does not have an `audio_token` defined.")
+        return ProcessorMixin.validate_inputs(self, images=images, text=text, videos=videos, audio=audio, **kwargs)
+
+    _PATCHES.setattr(cls, "validate_inputs", validate_inputs)
+    _PATCHES.setattr(cls, "_merge_kwargs", _merge_kwargs)
+    _PATCHES.setattr(cls, "_yunshu_merge_kwargs", True)
+    patched.append(name + ".merge_kwargs")
 
 
 def uninstall() -> None:

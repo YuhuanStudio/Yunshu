@@ -43,3 +43,17 @@ def test_non_embedder_is_a_400_with_the_reason(client, path, body):
     assert r.status_code == 400, r.text
     msg = r.json()["error"]["message"]
     assert "cannot be used as a text embedder" in msg and "Error)" not in msg
+
+
+def test_pooling_on_a_multimodal_embedder_is_a_400_not_a_500(monkeypatch):
+    # the VL / EmbeddingGemma engines refuse /v1/pooling with an HTTPException; the route's catch-all made it a 500
+    from yunshu_engine.gemma_embedding_engine import GemmaEmbeddingEngine
+
+    async def resolve(_r, model):
+        return GemmaEmbeddingEngine("/nonexistent")
+
+    monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
+    monkeypatch.setattr(S, "_resolve_engine", resolve)
+    r = TestClient(create_app()).post("/v1/pooling", json={"model": "m", "input": "hi"})
+    assert r.status_code == 400, r.text
+    assert "not supported for multimodal" in r.json()["error"]["message"]

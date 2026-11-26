@@ -303,6 +303,8 @@ async def create_pooling(req: PoolingRequest, request: Request):
 
     try:
         raw = await _get_hidden_states(engine, texts, req.pooling_type.upper())
+    except HTTPException:
+        raise  # the engine-kind refusal (400) must not be turned into "Pooling failed"
     except MemoryError:
         logger.error("Pooling OOM", exc_info=True)
         raise HTTPException(status_code=507, detail="Out of GPU memory") from None
