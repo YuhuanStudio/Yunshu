@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import mlx.core as mx  # noqa: F401  (batch_runner imports it)
 import pytest
 
+from yunshu_engine import fallbacks
 from yunshu_engine.batch_runner import BatchRunner
 
 
@@ -76,7 +77,9 @@ def test_executor_submit_failure_fails_the_request():
 
     r._executor = SimpleNamespace(submit=refuse)
     r._driving = True
+    before = fallbacks.counts().get("runner_schedule_failed", {}).get("count", 0)
     BatchRunner._schedule(r)
+    assert fallbacks.counts()["runner_schedule_failed"]["count"] == before + 1
     assert job.terminal and isinstance(r.emitted[0][1], RuntimeError)
     assert r._driving is False and r._pending == []
 
@@ -91,7 +94,9 @@ def test_crash_outside_the_slice_handler_fails_the_requests_not_hangs_them():
 
     r._hold_wired_limit = boom
     r._executor = object()
+    before = fallbacks.counts().get("runner_slice_crashed", {}).get("count", 0)
     BatchRunner._drive_slice(r)  # on the executor thread: must not raise, must end the job
+    assert fallbacks.counts()["runner_slice_crashed"]["count"] == before + 1
     assert job.terminal and isinstance(r.emitted[0][1], OSError)
     assert r._driving is False
 

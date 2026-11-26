@@ -910,6 +910,7 @@ class BatchRunner:
             self._executor.submit(self._drive_slice)
         except Exception as exc:
             logger.exception("batch runner could not schedule a slice")
+            fallbacks.record("runner_schedule_failed", repr(exc))
             self._fail_all(exc)
 
     def busy(self) -> bool:
@@ -2020,6 +2021,7 @@ class BatchRunner:
             # Anything that escapes the body's own handler (wired probe, meter) would die silently on
             # the executor thread with ``_driving`` still set and every consumer waiting for a terminal.
             logger.exception("batch runner slice crashed outside its handler; failing all requests")
+            fallbacks.record("runner_slice_crashed", repr(exc))
             self._fail_all(exc)
             if not resubmit:
                 raise
