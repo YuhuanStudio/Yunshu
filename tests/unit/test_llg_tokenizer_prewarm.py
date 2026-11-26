@@ -29,13 +29,22 @@ class _Engine:
         self._model = None
 
 
+class _Builds(list):
+    """Widths built so far; ``gate`` holds a build open until the test sets it (set by default)."""
+
+    def __init__(self):
+        super().__init__()
+        self.gate = threading.Event()
+        self.gate.set()
+
+
 @pytest.fixture
 def slow_build():
-    calls: list[int] = []
+    calls = _Builds()
 
     def fake_from_tokenizer(hf, n_vocab):
         calls.append(n_vocab)
-        time.sleep(0.3)
+        assert calls.gate.wait(10)
         return ("llt", n_vocab)
 
     with patch("llguidance.hf.from_tokenizer", fake_from_tokenizer):
@@ -56,13 +65,27 @@ def _wait_cached(tok, width, timeout=5.0):
     return False
 
 
-def test_prewarm_returns_at_once_and_builds_only_the_tokenizer_width(slow_build):
+def test_prewarm_returns_at_once_and_builds_only_the_tokenizer_width(
+    slow_build, monkeypatch
+):
+    from yunshu_engine import engagement
+
+    done = threading.Event()
+    real_count = engagement.count
+    monkeypatch.setattr(
+        engagement,
+        "count",
+        lambda name, n=1: (done.set() if name == "grammar_prewarm" else None)
+        or real_count(name, n),
+    )
     tok = _Hf()
-    t0 = time.perf_counter()
+    slow_build.gate.clear()  # the build stays open until released below
     assert tcg.prewarm_for_engine(_Engine(tok, {"vocab_size": 1024})) is True
-    assert time.perf_counter() - t0 < 0.1  # nothing waits for the build
+    # prewarm returned while the build is still held open: nothing waits for it
+    assert (id(tcg._hf_tokenizer(tok)), 1000) not in tcg._TOKENIZERS
+    slow_build.gate.set()
     assert _wait_cached(tok, 1000)
-    time.sleep(0.5)  # a second (padded-width) table would have been built by now
+    assert done.wait(5)  # the prewarm task finished: it built the one table and stopped
     assert slow_build == [1000]  # was [1000, 1024]: two ~0.45 GiB tables at every load
     # a later request finds the cached table: no further build
     assert tcg.llg_tokenizer(tok, 1000) == ("llt", 1000)
@@ -77,12 +100,14 @@ def test_a_request_during_the_prewarm_waits_for_it_instead_of_building_again(
     slow_build,
 ):
     tok = _Hf()
+    slow_build.gate.clear()
     assert tcg.prewarm_llg_tokenizer(tok) is True
     while not slow_build:  # prewarm is inside from_tokenizer now
         time.sleep(0.005)
     got = []
     t = threading.Thread(target=lambda: got.append(tcg.llg_tokenizer(tok, 1000)))
     t.start()
+    slow_build.gate.set()
     t.join(5)
     assert got == [("llt", 1000)]
     assert slow_build == [1000]

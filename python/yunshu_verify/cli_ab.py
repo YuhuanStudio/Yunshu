@@ -50,6 +50,21 @@ def _is_aa(a) -> bool:
         return False
 
 
+def _same_tree(a) -> bool:
+    """Base and candidate resolve to the same tree (the same commit, or commits with identical content): only the environment can
+    differ, so a dispatch-trace probe of the code has nothing to compare and its GPU job would be wasted."""
+    try:
+        base = abrun.resolve_arm("base", a.base, pin=True).commit
+        cand = abrun.resolve_arm("cand", a.cand, pin=True).commit
+        if base == cand:
+            return True
+        return abrun.git("rev-parse", f"{base}^{{tree}}") == abrun.git(
+            "rev-parse", f"{cand}^{{tree}}"
+        )
+    except (ValueError, abrun.InfraError):
+        return False
+
+
 def cmd_train(a) -> int:
     """One integration head for N READY branches and one impact-selected gate set; a failing train is bisected by prefix."""
     from . import train
@@ -206,6 +221,11 @@ def _prefill_proxy_gate(a) -> None:
     if getattr(a, "refequiv_results", None) is not None:
         return  # the refactor gate already measured this pair
     if _is_aa(a):
+        return
+    if _same_tree(a):
+        print(
+            "yunshu-verify ab: refequiv skipped: same tree (the arms differ by environment only)"
+        )
         return
     try:
         stages = ab.parse_suite(a.suite)[1]
@@ -413,7 +433,10 @@ def cmd_ab(a) -> int:
 
         probe = argparse.Namespace(**vars(a))
         if refactorgate.decode_only_env_change(a.base, a.cand, a.base_env, a.cand_env):
-            probe.skip_ttft_prefill = (*refactorgate.PREFILL_KINDS, "ttft_warm")  # the proxy gate will drop them
+            probe.skip_ttft_prefill = (
+                *refactorgate.PREFILL_KINDS,
+                "ttft_warm",
+            )  # the proxy gate will drop them
         if (rc := _underpowered_cells(probe)) is not None:
             return rc
         rd = abrun.store_dir_for(a.label, cand, a.results)
@@ -560,7 +583,9 @@ def cmd_ab_status(a) -> int:
         f"{st.get('label')} {'running' if alive else 'NOT RUNNING (rerun the same command to resume)'}; jobs {len(jobs)} ({sum(1 for j in jobs.values() if j.get('final'))} finished)"
     )
     if st.get("status") == "chunk_paused":
-        print(f"CHUNK PAUSED (no verdict yet): {st.get('chunk_note')}; rerun the same command to continue")
+        print(
+            f"CHUNK PAUSED (no verdict yet): {st.get('chunk_note')}; rerun the same command to continue"
+        )
     return 0
 
 

@@ -54,7 +54,11 @@ def _fake(monkeypatch, message, results, rc=0):
             commit=("b" if name == "base" else "c") * 40
         ),
     )
-    monkeypatch.setattr(abrun, "git", lambda *a, **k: message)
+    monkeypatch.setattr(
+        abrun,
+        "git",
+        lambda *a, **k: message if a[0] == "log" else f"tree-of-{a[-1]}",
+    )
     calls = []
 
     def fake(ns):
@@ -183,7 +187,20 @@ def test_the_proxy_gate_skips_an_aa_so_its_speed_stages_still_run(monkeypatch):
     a = _ns(suite="smoke,identity,speed,conc")
     cli._prefill_proxy_gate(a)
     assert calls == [] and not getattr(a, "skip_stages", ())
-    # the same commit with an environment difference is an experiment, not an A/A
+    # the same commit with an environment difference is an experiment, not an A/A: its speed stages run too, and
+    # no refequiv job is queued (only the environment differs; a dispatch-trace probe of the code has nothing to compare)
     b = _ns(suite="smoke,identity,speed,conc", cand_env=["A=1"])
     cli._prefill_proxy_gate(b)
-    assert len(calls) == 1
+    assert calls == [] and not getattr(b, "skip_stages", ())
+    # different commits with the same tree behave the same
+    monkeypatch.setattr(
+        abrun,
+        "resolve_arm",
+        lambda role, *a, **k: SimpleNamespace(
+            commit=("1" if role == "base" else "2") * 40
+        ),
+    )
+    monkeypatch.setattr(abrun, "git", lambda *a, **k: "t" * 40)
+    c = _ns(suite="smoke,identity,speed,conc", cand_env=["A=1"])
+    cli._prefill_proxy_gate(c)
+    assert calls == [] and not getattr(c, "skip_stages", ())
