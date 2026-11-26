@@ -250,14 +250,20 @@ def test_preempt_pause_resume_and_intervals(q, prod):
     g = _gate(q, prod)
     job, path = _job(q, ["sleep", "30"], timeout_s=30)
     g.poll()
+    polls = []
+    real_poll = g.poll
+    g.poll = lambda *a, **k: polls.append(1) or real_poll(*a, **k)
     t = _run_bg(q, job, path, g)
     assert _wait_for(lambda: job.get("pid"))
     pid = job["pid"]
     assert _wait_for(lambda: _state(pid)[:1] in "SR")
     t_busy = time.time()
+    polls_before = len(polls)
     prod.active = 1
-    assert _wait_for(lambda: _state(pid).startswith("T"), 2.0)
-    assert time.time() - t_busy < 1.0  # within about one poll interval
+    assert _wait_for(lambda: _state(pid).startswith("T"), 30.0)
+    # counted in polls, not seconds: the pause follows the first poll that sees the busy server
+    # (one poll may already be in flight), however slow the host is
+    assert len(polls) - polls_before <= 3
     assert q._read(path)["paused"] is True
     pf = json.loads((q.paths.logs / f"{job['id']}.pauses.json").read_text())
     assert len(pf["pauses"]) == 1 and pf["pauses"][0][1] is None

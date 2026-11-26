@@ -123,46 +123,64 @@ def test_stop_tree_survives_an_already_exited_group_and_kills_orphan_children():
     import time
 
     mod = load()
-    # a leader that exits at once, leaving a child in the same session
+    # a leader that exits at once, leaving a child in the same session; the leader prints the
+    # child's pid once it exists, so nothing here waits a fixed time for it
     proc = subprocess.Popen(
         [
             sys.executable,
             "-c",
-            "import subprocess,sys,time; subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)']); time.sleep(0.2)",
+            "import subprocess,sys,time; k=subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)']);"
+            " print(k.pid, flush=True); time.sleep(0.2)",
         ],
+        stdout=subprocess.PIPE,
         start_new_session=True,
     )
-    time.sleep(0.6)
-    kids = mod.descendants(
-        proc.pid
-    )  # may be empty once the leader is reaped; also covered below
-    proc.wait(timeout=5)
-    child = subprocess.Popen(
-        [sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True
-    )
-    t0 = time.time()
-    mod.stop_tree(proc)  # leader already gone: must return without raising
-    assert time.time() - t0 < 15
-    for pid in kids:
-        assert not mod.alive(pid)
+    child = None
+    grandchild = None
+    try:
+        grandchild = int(proc.stdout.readline())
+        kids = mod.descendants(
+            proc.pid
+        )  # may be empty once the leader is reaped; also covered below
+        proc.wait(timeout=5)
+        child = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(60)"],
+            start_new_session=True,
+        )
+        mod.stop_tree(proc)  # leader already gone: must return without raising
+        for pid in {*kids, grandchild}:
+            # the group kill is asynchronous in the kernel: wait for the pid to be gone, bounded
+            end = time.monotonic() + 10
+            while mod.alive(pid) and time.monotonic() < end:
+                time.sleep(0.02)
+            assert not mod.alive(pid)
 
-    # a live child in its own group is killed through the pid fallback path
-    class Fake:
-        pid = child.pid
+        # a live child in its own group is killed through the pid fallback path
+        class Fake:
+            pid = child.pid
 
-        def poll(self):
-            return child.poll()
+            def poll(self):
+                return child.poll()
 
-        def kill(self):
-            child.kill()
+            def kill(self):
+                child.kill()
 
-        def wait(self, timeout=None):
-            return child.wait(timeout=timeout)
+            def wait(self, timeout=None):
+                return child.wait(timeout=timeout)
 
-    mod.stop_tree(Fake())
-    assert child.wait(timeout=10) is not None
-    assert not mod.alive(child.pid)
-    assert os.getpid() != child.pid
+        mod.stop_tree(Fake())
+        assert child.wait(timeout=10) is not None
+        assert not mod.alive(child.pid)
+        assert os.getpid() != child.pid
+    finally:
+        proc.stdout.close()
+        for p in (proc, child):
+            if p is not None and p.poll() is None:
+                p.kill()
+            if p is not None:
+                p.wait(timeout=10)
+        if grandchild is not None and mod.alive(grandchild):
+            os.kill(grandchild, 9)
 
 
 def test_a_pass_exits_zero_even_when_cleanup_meets_a_gone_group(monkeypatch):

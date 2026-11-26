@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 import socket
-import time
+import threading
 
 import httpx
 import pytest
@@ -354,11 +354,11 @@ async def test_b16_legacy_no_endpoint_event_leaves_no_task(monkeypatch):
 async def test_b16_legacy_eof_wakes_waiters_and_drops_them(monkeypatch):
     fake_dns(monkeypatch, PUBLIC)
     h = sse_server_transport(b"event: endpoint\ndata: /messages?s=1\n\n")
-    c, _ = conn_for(h, allow_private=False, timeout=10)
-    t0 = time.monotonic()
+    c, _ = conn_for(h, allow_private=False, timeout=3600)
     with pytest.raises(McpError):
-        await c.connect()  # initialize waits on a stream that already hit EOF
-    assert time.monotonic() - t0 < 3  # woken by EOF, not by the 10 s deadline
+        # initialize waits on a stream that already hit EOF: woken by EOF, and the hour-long
+        # deadline would not fire inside this guard
+        await asyncio.wait_for(c.connect(), 60)
     assert not c._legacy_waiters
 
 
@@ -421,16 +421,20 @@ async def test_b17_relative_endpoint_still_works(monkeypatch):
 
 # ── B18 deadlines and byte budgets ────────────────────────────────────────────
 async def test_b18_mcp_slow_dns_is_inside_deadline(monkeypatch):
+    release = threading.Event()
+
     def slow(host, port, *a, **k):
-        time.sleep(2)
+        release.wait(30)  # resolver stays blocked until the connect has already given up
         return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", (PUBLIC, port))]
 
     monkeypatch.setattr(socket, "getaddrinfo", slow)
     c, _ = conn_for(mcp_handler([]), allow_private=False, timeout=0.5)
-    t0 = time.monotonic()
-    with pytest.raises(McpError, match="timed out"):
-        await c.connect()
-    assert time.monotonic() - t0 < 1.5
+    try:
+        with pytest.raises(McpError, match="timed out"):
+            await c.connect()  # the deadline covers DNS: it fires while the resolver is blocked
+        assert not release.is_set()
+    finally:
+        release.set()
 
 
 async def test_b18_mcp_json_reply_byte_budget(monkeypatch):
@@ -481,38 +485,45 @@ async def test_b18_mcp_legacy_stream_event_budget(monkeypatch):
             )
         return httpx.Response(405) if req.url.path == "/mcp" else httpx.Response(202)
 
-    c, _ = conn_for(handler, allow_private=False, max_bytes=20_000, timeout=5)
-    t0 = time.monotonic()
+    c, _ = conn_for(handler, allow_private=False, max_bytes=20_000, timeout=3600)
     with pytest.raises(McpError):
-        await c.connect()
-    assert time.monotonic() - t0 < 4
+        # the byte budget ends the endless stream; the hour-long deadline would not fire in this guard
+        await asyncio.wait_for(c.connect(), 60)
 
 
 async def test_b18_web_fetch_slow_dns_has_total_deadline(monkeypatch):
     monkeypatch.setenv("YUNSHU_WEB_FETCH_TIMEOUT", "1")
 
+    release = threading.Event()
+
     def slow(host, port, *a, **k):
-        time.sleep(3)
+        release.wait(30)  # resolver stays blocked until the fetch has already given up
         return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", (PUBLIC, port))]
 
     monkeypatch.setattr(socket, "getaddrinfo", slow)
-    t0 = time.monotonic()
-    with pytest.raises(webfetch.FetchError) as e:
-        await webfetch.fetch_url("https://example.com/")
-    assert e.value.code == "url_not_accessible"
-    assert time.monotonic() - t0 < 2.5
+    try:
+        with pytest.raises(webfetch.FetchError) as e:
+            await webfetch.fetch_url("https://example.com/")
+        assert e.value.code == "url_not_accessible"
+        assert not release.is_set()  # the total deadline fired while DNS was still blocked
+    finally:
+        release.set()
 
 
 async def test_b18_web_fetch_redirect_chain_shares_one_deadline(monkeypatch):
     monkeypatch.setenv("YUNSHU_WEB_FETCH_TIMEOUT", "1")
     fake_dns(monkeypatch, PUBLIC)
 
+    hops = []
+
     async def handler(req):
+        hops.append(1)
         await asyncio.sleep(0.4)
         return httpx.Response(302, headers={"location": "/n"})
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    t0 = time.monotonic()
     with pytest.raises(webfetch.FetchError):
         await webfetch.fetch_url("https://example.com/", client=client)
-    assert time.monotonic() - t0 < 1.8
+    # every hop takes at least 0.4 s, so a 1 s deadline shared by the chain allows at most 3 hops
+    # however slow the host is (per-hop deadlines would run all MAX_REDIRECTS + 1 = 6)
+    assert len(hops) <= 3

@@ -41,6 +41,16 @@ def cpu_default():
         mx.set_default_device(previous)
 
 
+@pytest.fixture(autouse=True)
+def _restore_lane_probe_cache(monkeypatch):
+    """The tests reset and re-fill lane_qmm's process-wide probe cache; put it back afterwards so
+    other tests in this worker keep the state they found."""
+    monkeypatch.setattr(lane_qmm, "_VARIANT", lane_qmm._VARIANT)
+    ready = list(lane_qmm._READY)
+    yield
+    lane_qmm._READY[:] = ready
+
+
 def _gpu_variant() -> str:
     arch = str(gpu_probe.device_info().get("architecture", ""))
     generation = lane_qmm._generation(arch)

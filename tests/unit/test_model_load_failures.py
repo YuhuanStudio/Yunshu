@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -123,13 +124,14 @@ def test_a_cancelled_or_failed_engine_start_releases_the_half_built_engine():
     async def run(cancel: bool):
         eng = Engine("/missing", text_mode=True)
         stopped = asyncio.Event()
+        in_load = threading.Event()
+        release = threading.Event()
 
         def load():
             eng._model = object()  # what a load builds before it fails
             if cancel:
-                import time
-
-                time.sleep(0.3)
+                in_load.set()
+                release.wait(30)  # the load thread is held until the cancel has happened
                 return
             raise RuntimeError("load failed after the model was assigned")
 
@@ -140,10 +142,16 @@ def test_a_cancelled_or_failed_engine_start_releases_the_half_built_engine():
         eng.stop = stop
         if cancel:
             task = asyncio.create_task(eng.start())
-            await asyncio.sleep(0.05)
-            task.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                await task
+            try:
+                # cancel only once the load really is in progress (no timed guess)
+                assert await asyncio.get_running_loop().run_in_executor(
+                    None, in_load.wait, 10
+                )
+                task.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await task
+            finally:
+                release.set()
         else:
             with pytest.raises(RuntimeError):
                 await eng.start()

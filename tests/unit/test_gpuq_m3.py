@@ -618,16 +618,33 @@ def test_m3_lane_not_dispatched_while_owner_active(queue, monkeypatch):
     monkeypatch.setattr(queue, "POLL_S", 0.01)
     monkeypatch.setattr(queue, "IDLE_EXIT_S", 0.03)
     jid = queue.submit(["true"], "m3", 1, 0, device="m3")
+    path = queue.paths.jobs / (jid + ".json")
+    # The daemon must have looked at the M3 job with the owner active several times before the
+    # "never dispatched" claim means anything: count the idle checks, not elapsed time.
+    checks = []
+    enough = threading.Event()
+    real_idle = queue._m3_owner_idle
+
+    def counting_idle(*a, **k):
+        out = real_idle(*a, **k)
+        checks.append(out)
+        if len(checks) >= 5:
+            enough.set()
+        return out
+
+    monkeypatch.setattr(queue, "_m3_owner_idle", counting_idle)
     t = threading.Thread(target=queue.daemon, daemon=True)
     t.start()
-    t.join(timeout=1.0)
-    assert ran == []
-    assert queue._read(queue.paths.jobs / (jid + ".json"))["state"] == "pending"
-    # The pending job keeps the daemon from ever idling out: cancel it so the loop returns, and wait for
-    # that. A daemon thread left polling a module-global queue dir disturbed the gpuq tests that ran
-    # later in the same worker (test_gpuq_idle read counts, test_gpuq_hold picks).
-    queue._patch_job(queue.paths.jobs / (jid + ".json"), state="cancelled")
-    t.join(timeout=30)
+    try:
+        assert enough.wait(30)
+        assert ran == [] and set(checks) == {False}
+        assert queue._read(path)["state"] == "pending"
+    finally:
+        # The pending job keeps the daemon from ever idling out: cancel it so the loop returns, and
+        # wait for that. A daemon thread left polling a module-global queue dir disturbed the gpuq
+        # tests that ran later in the same worker (test_gpuq_idle read counts, test_gpuq_hold picks).
+        queue._patch_job(path, state="cancelled")
+        t.join(timeout=30)
     assert not t.is_alive()
 
 

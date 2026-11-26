@@ -161,10 +161,14 @@ async def test_cancel_load_drains_and_wakes_waiters(monkeypatch):
     await asyncio.sleep(0)
     assert manager.cancel_load("test")
     finish.set()
+    # The guard only catches a hang (a waiter that is never woken). It is not a latency claim: the
+    # failed-load cleanup runs gc.collect() and an executor mx.synchronize(), which took more than the
+    # old 2 s in a long-lived worker at -n 12 on the M3 (wait_for then cancelled both tasks, which
+    # showed up as TimeoutError / CancelledError).
     results = await asyncio.wait_for(
-        asyncio.gather(loader, waiter, return_exceptions=True), 2
+        asyncio.gather(loader, waiter, return_exceptions=True), 120
     )
-    assert all(isinstance(r, RuntimeError) for r in results)
+    assert all(isinstance(r, RuntimeError) for r in results), results
     engine.stop.assert_awaited_once()
     entry = manager.get_entry("test")
     assert not entry.is_loading and not entry.is_loaded and entry.engine is None

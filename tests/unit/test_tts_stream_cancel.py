@@ -60,10 +60,8 @@ async def test_stalled_client_releases_executor_quickly():
     agen = eng.synthesize_stream("hi")
     await agen.__anext__()  # first chunk, then the client stops reading
     await asyncio.sleep(0.5)
-    t0 = time.monotonic()
     done = eng._executor.submit(lambda: 1)  # another request wants the thread
     assert await asyncio.wait_for(asyncio.wrap_future(done), 4.0) == 1
-    assert time.monotonic() - t0 < 4.0
     await agen.aclose()
     eng._executor.shutdown(wait=True)
 
@@ -78,10 +76,11 @@ async def test_a_stalled_client_neither_pins_the_thread_nor_lets_the_model_run_a
     await agen.__anext__()
     await asyncio.sleep(0.5)
     assert model.computed <= 2, f"the model ran ahead of the client: {model.computed}"
-    t0 = time.monotonic()
     done = eng._executor.submit(lambda: 1)
+    # a pinned thread would sit behind the 500-chunk stream and miss this deadline; completion is
+    # the claim, not a stopwatch reading
     assert await asyncio.wait_for(asyncio.wrap_future(done), 4.0) == 1
-    assert time.monotonic() - t0 < 0.3
+    assert model.computed <= 2
     await agen.aclose()
     eng._executor.shutdown(wait=True)
 
