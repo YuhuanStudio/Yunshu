@@ -84,3 +84,20 @@ are not implied.
 - **Experimental.** The default stays 0 until the decision criteria in the settings registry are met.
   The arena keeps only the experts the workload recently used (LRU); a workload that spreads its routing
   across many experts will miss more.
+
+## Cold-expert pruning (`YUNSHU_ESTREAM_PRUNE`, lossy, default off)
+
+`YUNSHU_ESTREAM_PRUNE=0.97` keeps, per layer, the most used experts that together carry 97% of that layer's
+profiled routing traffic (at least the router's top-k) and drops the rest. The dropped experts get a router score
+bias of -1e9, so the router picks its top-k among the kept ones and renormalizes their weights; they are never
+loaded, so the weights shrink and more of the model is fully resident (a full arena never syncs with the host).
+With the automatic resident share the kept experts load as full arenas; `YUNSHU_ESTREAM_RESIDENT` then means a share
+of the kept experts, and `0` (never stream) disables the pruning.
+
+- **Not lossless.** The output differs from the checkpoint's; measure the KL divergence first
+  (`scripts/research/bigmoe_kld.py`). Off (`0`) changes nothing.
+- **Needs a routing profile** for the checkpoint (shipped beside it, or learned by serving it streamed once);
+  without one the load fails. Hash-routed layers (DeepSeek-V4's first three) have no score bias and stay whole.
+  A pruned session does not update the learned profile.
+- **Lower-bit cold experts are not offered:** the oQ2e checkpoints already store routed experts at MLX's 2-bit
+  floor, so there is nothing lower to requantize to.

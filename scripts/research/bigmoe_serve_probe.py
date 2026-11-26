@@ -191,7 +191,12 @@ def row_stats(logp, offset):
     txt = open(logp).read()[offset:]
     lines = [x for x in txt.splitlines() if "row:" in x and "windows" in x]
     m = re.search(r"(\d+) windows, (\d+) drafted, (\d+) accepted, (\d+) tokens", lines[-1]) if lines else None
-    return (dict(zip(("windows", "drafted", "accepted", "tokens"), map(int, m.groups()))) if m else None,
+    d = re.search(r"depths ([\d: -]+) pos ([\d. -]+)\)", lines[-1]) if lines else None
+    row = dict(zip(("windows", "drafted", "accepted", "tokens"), map(int, m.groups()))) if m else None
+    if row is not None and d:
+        row["depths"] = {int(k): int(v) for k, v in (x.split(":") for x in d.group(1).split() if ":" in x)}
+        row["pos_accept"] = [float(x) for x in d.group(2).split() if x != "-"]
+    return (row,
             lines[-1][-300:] if lines else None)
 
 
@@ -222,8 +227,20 @@ def corpus_windows(chars):
 
 def share_arm(arm):
     """'ds90' -> 0.90: seeded profile, RESIDENT share 90 percent (the share only; there is no warm-layer setting)."""
-    m = re.fullmatch(r"ds(\d+)", arm)
+    m = re.fullmatch(r"ds(\d+)(?:b(\d+))?(?:p(\d+))?", arm)
     return int(m.group(1)) / 100 if m else None
+
+
+def arm_extra_env(arm):
+    """'ds90b4' -> YUNSHU_MTP_BLOCK_SIZE=4 (the draft ceiling: block size - 1 drafts); 'ds90p97' -> the lossy cold-expert
+    pruning option at routing coverage 0.97. Both suffixes may combine in that order (ds90b4p97)."""
+    m = re.fullmatch(r"ds(\d+)(?:b(\d+))?(?:p(\d+))?", arm)
+    env = {}
+    if m and m.group(2):
+        env["YUNSHU_MTP_BLOCK_SIZE"] = m.group(2)
+    if m and m.group(3):
+        env["YUNSHU_ESTREAM_PRUNE"] = f"{int(m.group(3)) / 100:.2f}"
+    return env
 
 
 def main():
@@ -248,6 +265,7 @@ def main():
                      } if share_arm(arm)
                else {"YUNSHU_GENERIC_HEAD": "request"})
         env["YUNSHU_DEBUG_ROUTES"] = "true"
+        env.update(arm_extra_env(arm))
         work = f"{base_dir}/{os.path.basename(a.out)}.{arm}"
         os.makedirs(work, exist_ok=True)
         r = dict(env=env, requests=[])

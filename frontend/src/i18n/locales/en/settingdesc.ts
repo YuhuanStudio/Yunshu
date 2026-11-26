@@ -138,6 +138,8 @@ const settingdesc = {
     "MoE expert streaming: the share of each layer's routed experts kept resident in a slot arena; the rest are read from the checkpoint files when the router picks them. -1 (default): automatic, streaming only when the weights plus the KV cache for `YUNSHU_ESTREAM_CONTEXT_TOKENS` do not fit the memory budget. 0: never stream. 0.05 to 1: that share, always (1.0 loads a full arena up front). Lossless: outputs equal the fully resident run bit for bit; the cost is speed and TTFT. Needs a checkpoint that stores stacked experts (switch_mlp tensors).",
   YUNSHU_ESTREAM_CONTEXT_TOKENS:
     "Context length that automatic expert streaming plans memory for: when the weights plus the KV cache of this many tokens do not fit, experts are streamed. Raise it to serve longer prompts on a model that barely fits (more experts are then streamed). 0: the minimum context.",
+  YUNSHU_ESTREAM_PRUNE:
+    "LOSSY, off by default. MoE expert streaming: drop each layer's cold routed experts. The value is the share of a layer's profiled routing traffic the kept experts must cover (0.97 = the most used experts that carry 97% of the picks); 0 = off. Dropped experts are masked out of the router (its top-k renormalizes over the kept ones) and never loaded, so the weights shrink. Not the checkpoint's output: measure the KL divergence first. Needs a routing profile; hash-routed layers stay whole.",
   YUNSHU_KV_QUANT_BITS:
     "Text engine KV cache quantization (lossy; memory vs quality): `off` (lossless), `auto` (8-bit once the KV cache would exceed about 2 GiB), or 2/3/4/8 bits always.",
   YUNSHU_APC_DRAFT_WINDOW_GB:

@@ -131,6 +131,8 @@ const settingdesc = {
     "MoE 專家串流：每層路由專家中常駐在記憶體（slot arena）的比例；其餘專家在路由器選中時從 checkpoint 檔案讀取。-1（預設）為自動：僅當權重加上 `YUNSHU_ESTREAM_CONTEXT_TOKENS` 對應的 KV 快取放不進記憶體預算時才串流。0 表示從不串流；0.05 至 1 表示固定使用該比例（1.0 會預先載入完整 arena）。無損：輸出與完全常駐時逐位元相同，代價是速度與 TTFT 變慢。需要 checkpoint 以堆疊專家（switch_mlp 張量）儲存。",
   YUNSHU_ESTREAM_CONTEXT_TOKENS:
     "自動專家串流規劃記憶體時採用的上下文長度：權重加上此 token 數的 KV 快取放不進時就串流專家。若模型勉強放得下，調高可服務更長的提示（會串流更多專家）。0 表示最小上下文。",
+  YUNSHU_ESTREAM_PRUNE:
+    "有損，預設關閉。MoE 專家串流：丟棄每層的冷門路由專家。數值是保留的專家必須涵蓋該層已記錄路由流量的比例（0.97 = 用量最高、合計承載 97% 選擇的專家）；0 = 關閉。被丟棄的專家會從路由器遮蔽（top-k 在保留的專家上重新正規化）且不再載入，權重因此變小。輸出不再等同於檢查點：請先量測 KL 散度。需要路由設定檔；雜湊路由層保持完整。",
   YUNSHU_KV_QUANT_BITS:
     "文字引擎 KV 快取量化（有損，以品質換記憶體）：`off`（無損）、`auto`（KV 快取將超過約 2 GiB 時改用 8-bit），或固定 2/3/4/8 bit。",
   YUNSHU_APC_DRAFT_WINDOW_GB:

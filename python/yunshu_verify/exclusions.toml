@@ -4641,6 +4641,14 @@ expires = 2027-01-31
 tests = ["tests/unit/test_expert_stream.py::test_auto_share_fits_the_admission_gates_limit_at_a_108_gib_working_set"]
 
 [[exclude]]
+id = "setting:YUNSHU_ESTREAM_PRUNE=*"
+kind = "unit-tested"
+reason = "lossy option, default 0 (off): the named tests assert that off changes nothing, that a pruned layer never routes to a dropped expert, renormalizes over the kept ones and holds only the kept experts; the quality cost is measured by KL divergence on the real checkpoint in the BIGMOE probes"
+owner = "line-bigmoe-5"
+expires = 2027-01-31
+tests = ["tests/unit/test_expert_prune.py::test_pruned_router_never_picks_a_dropped_expert_and_renormalizes"]
+
+[[exclude]]
 id = "feature:expert_stream@*"
 kind = "unimplemented-gap"
 reason = "the streamed layers are unit-tested on tiny fixtures (test_expert_stream.py, test_estream_fused.py) but no verify cell serves a switch_mlp checkpoint with YUNSHU_ESTREAM_RESIDENT set; the real-checkpoint identity run (Flash-Next oQ2.5e, 50% resident, greedy tokens equal to fully resident) is the open gate"

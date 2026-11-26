@@ -209,37 +209,54 @@ class ExpertFiles:
         self._size.clear()
 
 
-def weights_delta(model_dir: str | Path, resident: float) -> int:
-    """Bytes to add to the on-disk size of the shards to get the weight memory at ``resident`` (a fraction of each
-    layer's experts): minus the experts left on disk."""
-    if not 0.0 < resident < 1.0:
-        return 0
+def kept_sizes(model_dir: str | Path, prune: float) -> dict[int, int] | None:
+    """Experts each layer keeps at pruning coverage ``prune`` (``attach(prune=)``), from the checkpoint's routing profile;
+    None without a profile (or prune off). A hash-routed layer cannot be pruned, so for it this is an underestimate
+    of the weight memory (3 of 43 layers on DeepSeek-V4)."""
+    if not prune > 0.0:
+        return None
+    from . import paths
+
+    profile = expert_policy.load_profile(model_dir, paths.home())
+    if profile is None:
+        return None
     files = ExpertFiles(model_dir)
     try:
-        delta = 0
-        for lid, e in files.num_experts.items():
-            keep = max(1, int(round(resident * e)))
-            eb = files.expert_bytes(lid)
-            delta -= (e - keep) * eb
-        return delta
+        return {
+            lid: len(expert_policy.prune_keep(profile[lid], prune, 1)) if lid in profile else e
+            for lid, e in files.num_experts.items()
+        }
     finally:
         files.close()
 
 
-def streamed_bytes(model_dir: str | Path, resident: float) -> int:
-    """Bytes of routed experts that stay on disk at ``resident`` (a fraction of each layer's experts): what admission
-    must not count as loaded weights."""
-    if not 0.0 < resident < 1.0:
+def _left_on_disk(model_dir: str | Path, resident: float, prune: float) -> int:
+    """Bytes of routed experts not held in arenas at ``resident`` (a share of the kept experts) and ``prune``."""
+    kept = kept_sizes(model_dir, prune)
+    if not 0.0 < resident < 1.0 and kept is None:
         return 0
     files = ExpertFiles(model_dir)
     try:
         total = 0
         for lid, e in files.num_experts.items():
-            keep = max(1, int(round(resident * e)))
-            total += (e - keep) * files.expert_bytes(lid)
+            eff = kept[lid] if kept is not None else e
+            slots = max(1, int(round(resident * eff))) if resident < 1.0 else eff
+            total += (e - min(slots, eff)) * files.expert_bytes(lid)
         return total
     finally:
         files.close()
+
+
+def weights_delta(model_dir: str | Path, resident: float, prune: float = 0.0) -> int:
+    """Bytes to add to the on-disk size of the shards to get the weight memory at ``resident`` (a fraction of each
+    layer's experts, of the kept experts when ``prune`` is on): minus the experts left on disk."""
+    return -_left_on_disk(model_dir, resident, prune)
+
+
+def streamed_bytes(model_dir: str | Path, resident: float, prune: float = 0.0) -> int:
+    """Bytes of routed experts that stay on disk at ``resident`` (a fraction of each layer's experts): what admission
+    must not count as loaded weights."""
+    return _left_on_disk(model_dir, resident, prune)
 
 
 def experts_total(model_dir: str | Path) -> int:
@@ -301,10 +318,20 @@ def _arena_addresses(arrays: dict) -> dict[tuple[str, str], int]:
 class LayerArena:
     """``slots`` expert slots of one layer plus the expert -> slot table and an LRU order."""
 
-    def __init__(self, files: ExpertFiles, layer: int, slots: int, switch: Any) -> None:
+    def __init__(
+        self,
+        files: ExpertFiles,
+        layer: int,
+        slots: int,
+        switch: Any,
+        keep: list[int] | None = None,
+    ) -> None:
         self.files, self.layer = files, layer
         self.num_experts = files.num_experts[layer]
-        self.slots = max(1, min(slots, self.num_experts))
+        # pruned layer (lossy option): the router can only pick these experts, the rest are never loaded
+        self.keep = keep
+        self.eligible = len(keep) if keep is not None else self.num_experts
+        self.slots = max(1, min(slots, self.eligible))
         self.slot_of: OrderedDict[int, int] = OrderedDict()  # expert -> slot, LRU first
         self.free = list(range(self.slots))
         self.arrays: dict[tuple[str, str], mx.array] = {}
@@ -445,7 +472,7 @@ class LayerArena:
         self.map[mx.array(np.asarray(missing, dtype=np.int32))] = mx.array(
             np.asarray(targets, dtype=np.int32)
         )
-        self.warm = len(self.slot_of) == self.num_experts
+        self.warm = len(self.slot_of) == self.eligible
         self.bytes_read += nread
         if self.autosave is not None:
             self.autosave()
@@ -519,9 +546,10 @@ class LayerArena:
         self.reset_stats()
 
     def fill_all(self, batch: int = 32) -> None:
-        """Load every expert (a full arena): afterwards ``warm`` holds and calls never sync with the host."""
-        for i in range(0, self.num_experts, batch):
-            self.ensure(list(range(i, min(i + batch, self.num_experts))))
+        """Load every expert (every kept expert of a pruned layer; a full arena): afterwards ``warm`` holds and calls never sync with the host."""
+        every = self.keep if self.keep is not None else list(range(self.num_experts))
+        for i in range(0, len(every), batch):
+            self.ensure(every[i : i + batch])
             mx.eval(
                 list(self.arrays.values())
             )  # materialise per batch: no pile of pending writes holding every row
@@ -785,13 +813,18 @@ def attach(
     model_dir: str | Path,
     slots: int | float,
     profile: Any = "auto",
+    prune: float = 0.0,
 ) -> list[LayerArena]:
     """Swap every layer's ``switch_mlp`` for a ``StreamedSwitch``. ``slots``: an int (per layer) or a fraction of E.
 
     With a routing profile beside the checkpoint (``expert_policy``), the same total number of slots is divided
     between the layers by their traffic concentration and every arena starts with its most used experts loaded;
     without one the layers get equal shares and start empty. ``profile``: "auto" reads the shipped / learned profile of
-    the checkpoint, None forces the plain policy (equal shares, empty start, LRU), a dict {layer: counts} is used as is."""
+    the checkpoint, None forces the plain policy (equal shares, empty start, LRU), a dict {layer: counts} is used as is.
+    ``prune`` (0 < coverage < 1; lossy, ``YUNSHU_ESTREAM_PRUNE``): each layer whose router has a score bias keeps only the
+    experts that cover this share of its profiled traffic. The pruned experts get a bias of -1e9, so the router picks
+    its top-k among the kept ones and renormalizes its weights over them; they are never loaded, and ``slots`` is then a
+    share of the kept experts. Hash-routed layers (no bias) stay whole. Needs a profile for every layer."""
     ExpertFiles.require()
     files = ExpertFiles(model_dir)
     found: list[
@@ -814,6 +847,19 @@ def attach(
     layers = [lid for _, lid, _, _ in found]
     experts = {lid: files.num_experts[lid] for lid in layers}
     floors = {lid: min(fl, experts[lid]) for _, lid, fl, _ in found}
+    if isinstance(profile, str) and profile == "auto":
+        from . import paths
+
+        profile = expert_policy.load_profile(model_dir, paths.home())
+    keep_of: dict[int, list[int]] = {}
+    if prune > 0.0:
+        keep_of = _apply_prune(found, files, profile, prune, floors)
+        profile = {
+            lid: _masked(profile[lid], keep_of[lid]) if lid in keep_of else profile[lid]
+            for lid in layers
+        }
+        experts = {lid: len(keep_of[lid]) if lid in keep_of else e for lid, e in experts.items()}
+        floors = {lid: min(floors[lid], experts[lid]) for lid in layers}
     uniform = {
         lid: max(
             floors[lid],
@@ -823,18 +869,14 @@ def attach(
         )
         for lid, e in experts.items()
     }
-    if isinstance(profile, str) and profile == "auto":
-        from . import paths
-
-        profile = expert_policy.load_profile(model_dir, paths.home())
     n_of = uniform
     if profile is not None and set(layers) <= set(profile):
         total = sum(uniform.values())
         n_of = expert_policy.layer_slots(profile, layers, experts, floors, total)
     arenas: list[LayerArena] = []
     for mod, lid, _, sw in found:
-        arena = LayerArena(files, lid, n_of[lid], sw)
-        if arena.slots >= arena.num_experts:
+        arena = LayerArena(files, lid, n_of[lid], sw, keep=keep_of.get(lid))
+        if arena.slots >= arena.eligible:
             arena.fill_all()
         elif profile is not None and lid in profile:
             arena.seed(profile[lid])
@@ -842,11 +884,56 @@ def attach(
         arenas.append(arena)
     from . import paths
 
+    if keep_of:
+        return arenas  # a pruned session's counts must not teach the learned profile that the dropped experts are unused
     online = expert_policy.OnlineProfile(model_dir, paths.home())
     for arena in arenas:
         arena.online = online
         arena.autosave = lambda: autosave(arenas)
     return arenas
+
+
+def _masked(counts: np.ndarray, keep: list[int]) -> np.ndarray:
+    """``counts`` with every expert outside ``keep`` set to 0 (sizing and seeding then ignore the pruned ones)."""
+    out = np.zeros_like(counts, dtype=np.float64)
+    out[keep] = counts[keep]
+    return out
+
+
+def _apply_prune(
+    found: list, files: ExpertFiles, profile: Any, prune: float, floors: dict[int, int]
+) -> dict[int, list[int]]:
+    """Choose each biased-router layer's kept experts from the profile and push the dropped ones out of the router
+    (bias -1e9: never in the top-k; the kept experts' weights renormalize as the router already does over its top-k).
+    Returns {layer: kept experts} for the layers that lost experts. Fails closed: no profile, or no layer prunable."""
+    if profile is None or not all(lid in profile for _, lid, _, _ in found):
+        raise StreamError(
+            "YUNSHU_ESTREAM_PRUNE needs a routing profile for every layer (shipped or learned): serve the model "
+            "streamed first, or install a profile"
+        )
+    keep_of: dict[int, list[int]] = {}
+    for mod, lid, _, _ in found:
+        gate = getattr(mod, "gate", None)
+        bias = getattr(gate, "e_score_correction_bias", None)
+        if not isinstance(bias, mx.array):
+            continue  # a hash-routed layer has no score bias to renormalize through: it stays whole
+        n = files.num_experts[lid]
+        top_k = int(getattr(gate, "top_k", 0) or getattr(gate, "num_experts_per_tok", 0) or 0)
+        keep = expert_policy.prune_keep(profile[lid], prune, max(floors[lid], top_k))  # the router needs top-k kept experts
+        if len(keep) >= n:
+            continue
+        dropped = np.ones(n, dtype=bool)
+        dropped[keep] = False
+        # a pruned expert never reaches the router's top-k
+        gate.e_score_correction_bias = mx.where(
+            mx.array(dropped), mx.array(-1e9, dtype=bias.dtype), bias
+        )
+        keep_of[lid] = keep
+    if not keep_of:
+        raise StreamError(
+            "YUNSHU_ESTREAM_PRUNE: no layer has a biased router and a profile that leaves experts out"
+        )
+    return keep_of
 
 
 def save_profile(
@@ -858,6 +945,8 @@ def save_profile(
     the one ``attach`` made) keeps periodic folds and this one from counting a pick twice."""
     from . import paths
 
+    if any(a.keep is not None for a in arenas):
+        return None  # pruned traffic is not a routing profile
     if online is None and arenas:
         online = arenas[0].online
     if online is None:

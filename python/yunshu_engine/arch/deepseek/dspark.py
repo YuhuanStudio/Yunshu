@@ -196,7 +196,8 @@ class DSparkDrafter(NgramDrafter):
         want = settings.get(
             "YUNSHU_MTP_BLOCK_SIZE"
         )  # window length incl. the pending token
-        self.k = min(head.block, MAX_BLOCK, (want - 1) if want else MAX_BLOCK)
+        # an explicit YUNSHU_MTP_BLOCK_SIZE may go up to the head's trained block; unset keeps MAX_BLOCK
+        self.k = min(head.block, (want - 1) if want else MAX_BLOCK)
         self.cache: list = head.model.make_cache()
         self.pending: list[
             mx.array

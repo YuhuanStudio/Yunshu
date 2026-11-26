@@ -475,6 +475,53 @@ def test_generic_prefill_capture_records_every_position_of_a_dense_text_model(tm
         mx.set_default_device(previous)
 
 
+def test_generic_prefill_capture_records_layer_major_spans_started_before_the_first_returns(tmp_path, monkeypatch):
+    """GLM-5.3 (first KLD run, 11-26): layer-major prefill starts every span before the first one returns, so the cache offset at a span's
+    start is not its prompt position and the window was marked bad ("the capture hook wrote no window"). Under layer-major the position is
+    the tokens begun before the span; a first span on a restored prefix still fails closed."""
+    from types import SimpleNamespace
+
+    import mlx.core as mx
+    import numpy as np
+    from kldcap import capture
+
+    from yunshu_engine import expert_stream
+    from yunshu_engine.round_driver import driver as rd
+    from yunshu_engine.round_driver import generic as gen
+
+    ids = [5 + (7 * i) % 50 for i in range(40)]
+    row = SimpleNamespace(cache=[SimpleNamespace(offset=0)])  # the layer-major cache has not advanced when each span begins
+    events = []
+    monkeypatch.setattr(gen, "_call", lambda lm, row, tokens, **kw: mx.zeros((1, tokens.shape[1], 8)))
+    monkeypatch.setattr(rd.RoundDriver, "_prefill_step", lambda self, *a, **k: list(events))
+    monkeypatch.setattr(expert_stream, "_RUN", object())
+    expect = tmp_path / "_current.json"
+    expect.write_text(json.dumps(dict(wid="w0")))
+    capture.install_generic_prefill("base", expect, tmp_path, [0])
+    for lo, hi in ((0, 16), (16, 32), (32, 39), (39, 40)):
+        gen._call(None, row, mx.array(ids[lo:hi], dtype=mx.int32)[None])
+    events.append(1)
+    rd.RoundDriver._prefill_step(None)
+    assert np.load(tmp_path / "w0.npz")["tokens"].tolist() == ids
+    # a cache that exposes no offset (GLM's CacheList) is not a restored prefix
+    expect.write_text(json.dumps(dict(wid="w2")))
+    events.clear()
+    nocache = SimpleNamespace(cache=[SimpleNamespace()])
+    for lo, hi in ((0, 20), (20, 40)):
+        gen._call(None, nocache, mx.array(ids[lo:hi], dtype=mx.int32)[None])
+    events.append(1)
+    rd.RoundDriver._prefill_step(None)
+    assert (tmp_path / "w2.npz").exists()
+    # a restored prefix: the first span begins on a cache that already holds tokens
+    expect.write_text(json.dumps(dict(wid="w1")))
+    events.clear()
+    row.cache[0].offset = 16
+    gen._call(None, row, mx.array(ids[16:32], dtype=mx.int32)[None])
+    events.append(1)
+    rd.RoundDriver._prefill_step(None)
+    assert not (tmp_path / "w1.npz").exists()
+
+
 def test_a_model_with_another_tokenizer_is_held_to_the_comparison_not_the_manifest_size(tmp_path):
     """11-24 (first real kld_ref on qwen2.5-3b): the corpus manifest is sized with the Flash-Next tokenizer, qwen2.5 cuts the 8192-token window into
     8428 positions and the stage reported INFRA 'expected 8192'. With ``any_tokenizer`` the manifest size is not asserted; the arms are compared

@@ -541,8 +541,18 @@ class LoadMixin:
                 model,
                 model_path,
                 min(resident, 1.0),
+                prune=float(settings.get("YUNSHU_ESTREAM_PRUNE")),
             )
             engagement.count("expert_stream")
+            if float(settings.get("YUNSHU_ESTREAM_PRUNE")) > 0.0:
+                logger.warning(
+                    "expert pruning (lossy, YUNSHU_ESTREAM_PRUNE=%.2f): %d of %d experts kept in %d of %d layers",
+                    float(settings.get("YUNSHU_ESTREAM_PRUNE")),
+                    sum(a.eligible for a in self._estream_arenas if a.keep is not None),
+                    sum(a.num_experts for a in self._estream_arenas if a.keep is not None),
+                    sum(1 for a in self._estream_arenas if a.keep is not None),
+                    len(self._estream_arenas),
+                )
             logger.info(
                 "expert streaming: %d layers, %.0f%% of each layer's experts resident "
                 "(%d of %d slots loaded at attach, %d layers filled completely)",
@@ -647,12 +657,19 @@ class LoadMixin:
     def _resolve_estream_resident(self, model_path: Path) -> float:
         """The resident share of routed experts for this load: the setting when it is 0 (never) or a share;
         automatic (-1): the share ``memory_admission.plan_resident`` computes from the gate's own limit and estimate
-        (0 unless the weights plus a prompt of YUNSHU_ESTREAM_CONTEXT_TOKENS exceed it)."""
+        (0 unless the weights plus a prompt of YUNSHU_ESTREAM_CONTEXT_TOKENS exceed it). Cold-expert pruning
+        (YUNSHU_ESTREAM_PRUNE, lossy) needs the slot arenas: when it is on and the automatic share is 0, the kept
+        experts load as full arenas (1.0 of the kept set); an explicit 0 (never stream) wins and prunes nothing."""
         value = float(settings.get("YUNSHU_ESTREAM_RESIDENT"))
+        prune = float(settings.get("YUNSHU_ESTREAM_PRUNE")) > 0.0
         if value >= 0:
+            if prune and value == 0.0:
+                logger.warning(
+                    "YUNSHU_ESTREAM_PRUNE ignored: YUNSHU_ESTREAM_RESIDENT=0 (never stream) keeps every expert"
+                )
             return min(value, 1.0)
         if not settings.get("YUNSHU_MEMORY_ADMISSION"):
-            return 0.0
+            return 1.0 if prune else 0.0
         import mlx.core as mx
 
         from .apc_manager import auto_memory_gb
@@ -697,7 +714,7 @@ class LoadMixin:
         )
         if plan.share > 0:
             logger.warning("Expert streaming (automatic): %s", plan.describe())
-        return plan.share
+        return plan.share if plan.share > 0 or not prune else 1.0
 
     def _preflight_memory(self, model_path: Path) -> None:
         """Refuse a load that cannot fit before touching the weights: a model whose weights
@@ -707,7 +724,13 @@ class LoadMixin:
         from .memory_admission import weights_bytes_on_disk
 
         plan = self._memory_plan(
-            weights_bytes_on_disk(model_path, self._estream_resident), 0.0, model_path
+            weights_bytes_on_disk(
+                model_path,
+                self._estream_resident,
+                float(settings.get("YUNSHU_ESTREAM_PRUNE")),
+            ),
+            0.0,
+            model_path,
         )
         if plan.error:
             raise MemoryError(f"Cannot load {model_path.name}: {plan.error}")

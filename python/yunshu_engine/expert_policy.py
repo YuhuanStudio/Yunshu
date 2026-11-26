@@ -142,6 +142,19 @@ def cover_k(counts: np.ndarray, lo: int, hi: int) -> int:
     return min(max(k, lo), hi)
 
 
+def prune_keep(counts: np.ndarray, coverage: float, floor: int) -> list[int]:
+    """Experts a pruned layer keeps (lossy, ``YUNSHU_ESTREAM_PRUNE``): the most used ones that together cover ``coverage``
+    of the layer's profiled traffic, at least ``floor`` (one row's top-k must exist), sorted by expert id. A layer
+    without traffic keeps everything."""
+    n = len(counts)
+    total = float(counts.sum())
+    if total <= 0 or not 0.0 < coverage < 1.0:
+        return list(range(n))
+    order = np.argsort(-counts, kind="stable")
+    k = int(np.searchsorted(np.cumsum(counts[order]), coverage * total)) + 1
+    return sorted(int(e) for e in order[: min(max(k, floor), n)])
+
+
 def allocate(
     total: int, weights: list[float], lo: list[int], hi: list[int]
 ) -> list[int]:

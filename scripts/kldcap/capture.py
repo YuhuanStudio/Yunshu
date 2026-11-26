@@ -389,11 +389,25 @@ def install_generic_prefill(arm: str, expect_file: Path, outdir: Path, ref_calls
     state, record, write_window, reset = make_recorder(arm, "generic", outdir, expect_file, ref_calls)
     original = gen._call
 
+    started = [0]  # prompt tokens whose span has begun (spans of one layer-major prefill run interleaved)
+
     def hooked_call(lm, row, *args, **kwargs):
-        offset = _cache_offset(row.cache) if expect_file.exists() else None
+        live = expect_file.exists()
+        offset = _cache_offset(row.cache) if live else None
+        before = started[0]
+        if live and args:
+            started[0] += int(args[0].shape[1])
         out = original(lm, row, *args, **kwargs)
         if expect_file.exists() and args:
-            if offset != len(state["tokens"]):
+            # Layer-major prefill (expert streaming) starts every span before the first one returns, so a span's cache offset at its
+            # start is not its prompt position: the position is the tokens begun before it, and spans must still finish in order.
+            from yunshu_engine import expert_stream
+
+            if expert_stream._RUN is not None:
+                bad = before != len(state["tokens"]) or (before == 0 and offset)  # a restored prefix; None: the cache exposes no offset (GLM CacheList)
+            else:
+                bad = offset != len(state["tokens"])
+            if bad:
                 state["bad"] = True
             elif not state["bad"]:
                 state["active"] = True
@@ -410,6 +424,7 @@ def install_generic_prefill(arm: str, expect_file: Path, outdir: Path, ref_calls
                 if state["active"] and not state["bad"]:
                     write_window()
                 reset()
+                started[0] = 0
         return events
 
     rd.RoundDriver._prefill_step = hooked_prefill_step

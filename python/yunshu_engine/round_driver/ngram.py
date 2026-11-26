@@ -80,6 +80,9 @@ class NgramDrafter:
         self.misses = 0
         self.cool = 0
         self.windows = self.drafted = self.landed = 0
+        # per drafted depth d: [windows, landed drafts]; per position j (0-based): [windows that reached it, drafts that landed]
+        self.depth_stats: dict[int, list[int]] = {}
+        self.pos_stats: list[list[int]] = [[0, 0] for _ in range(16)]
         self.steps = 0
         self.cost = WindowCost()  # this row's measured ms of a step by window length
         self.rates = [
@@ -121,12 +124,25 @@ class NgramDrafter:
                 )  # a new length's first sample carries kernel compiles
             self.cost.observe(length, ms)
 
+    def depth_report(self) -> str:
+        """Windows per drafted depth and the acceptance of each draft position (a draft is tried only when every
+        earlier one landed): ``depths 2:31 3:8 pos 0.91 0.74``."""
+        depths = " ".join(f"{k}:{v[0]}" for k, v in sorted(self.depth_stats.items()))
+        pos = " ".join(f"{h / t:.2f}" for t, h in self.pos_stats if t)
+        return f"depths {depths or '-'} pos {pos or '-'}"
+
     def observe(self, drafted: int, landed: int) -> None:
         if not drafted:
             return
         self.windows += 1
         self.drafted += drafted
         self.landed += landed
+        d = self.depth_stats.setdefault(drafted, [0, 0])
+        d[0] += 1
+        d[1] += landed
+        for j in range(min(drafted, landed + 1, len(self.pos_stats))):
+            self.pos_stats[j][0] += 1
+            self.pos_stats[j][1] += 1 if j < landed else 0
         for j in range(min(drafted, landed + 1, len(self.rates))):
             self.rates[j] += EMA * ((1.0 if j < landed else 0.0) - self.rates[j])
         if landed:
