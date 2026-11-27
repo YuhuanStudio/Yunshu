@@ -6,7 +6,8 @@ Yunshu exposes an **OpenAI/Anthropic-compatible** HTTP API plus a few Yunshu-spe
 endpoints for the native-omni and retrieval surfaces. Base URL is `http://<host>:<port>/v1`
 (default port 8000). Auth: inference endpoints are open by default; local model lifecycle
 operations are gated by `YUNSHU_AUTH_TOKEN` (see [CONFIGURATION.md](CONFIGURATION.md)). The complete route-by-route
-status, the parameter coverage and the removed list are in [guides/API_SURFACE.md](guides/API_SURFACE.md).
+status, the parameter coverage, the removed list and the accepted-but-ignored fields are in [guides/API_SURFACE.md](guides/API_SURFACE.md); its
+[Route matrix](guides/API_SURFACE.md#route-matrix) lists every served route and a test keeps it equal to the app.
 
 For the standard OpenAI/Anthropic endpoints, use your existing SDK unchanged — the
 shapes match the upstream spec. This page is a concise endpoint overview with non-standard examples; the linked
@@ -32,7 +33,7 @@ route matrix includes Files, Batches, Conversations, compaction and WebSocket de
 
 ## Ollama-compatible
 
-`/api/chat`, `/api/generate`, `/api/embed`, `/api/tags`, `/api/show`, `/api/ps`, `/api/version` (NDJSON streaming),
+`/api/chat`, `/api/generate`, `/api/embed`, `/api/embeddings`, `/api/tags`, `/api/show`, `/api/ps`, `/api/version` (NDJSON streaming),
 Native MLX model `pull`, alias `copy` / `create`, and `delete` are supported; registry
 upload (`push`) remains unsupported. GGUF imports and arbitrary Modelfiles are rejected.
 
@@ -66,7 +67,8 @@ Streams Qwen3-Omni Thinker text + Talker audio as Server-Sent Events. Uses a ser
   "speaker": "Ethan",                     // optional; unknown speaker → 400 with the valid list
   "image_path": "scene.png",              // optional image input: local path, data: URI, or http(s) URL
   "audio_path": "question.wav",           // optional native speech-IN: local path, data: URI, or http(s) URL
-  "video_path": "clip.mp4"                // optional video input (Qwen3-Omni), same forms
+  "video_path": "clip.mp4",               // optional video input (Qwen3-Omni), same forms
+  "thinker_max_new_tokens": 128           // optional, 0-512: cap on the Thinker's text before the Talker speaks
 }
 ```
 
@@ -155,14 +157,22 @@ load on the first image / audio request (about 0.3 / 0.6 GB more), the text towe
 |---|---|---|
 | POST | `/v1/score`, `/v1/pooling`, `/v1/classify` | Similarity / pooled embeddings / zero-shot classification (`classify` is embedding-cosine + softmax, not a trained classifier). |
 | POST | `/v1/ocr` | OCR (GLM-OCR via mlx-vlm). |
+| POST | `/v1/cancel` | Cancel a generation by request id (`cancel_all: true` is admin only). See [API_EXTENSIONS.md](guides/API_EXTENSIONS.md). |
+| GET/DELETE | `/v1/requests/{id}` | Poll one generation by the `X-Request-Id` the client sent, or cancel it. |
+| GET | `/v1/requests`, `/v1/active-generations` | List the live generations. |
+| GET | `/v1/yunshu/status`, `/v1/yunshu/memory`, `/v1/yunshu/host`, `/v1/yunshu/spec-decode`, `/v1/yunshu/history` | Live status, the memory ledger, host telemetry, speculative-decode counters and the request history. |
+| POST | `/v1/yunshu/warmup` | Load a model, warm the kernels and seed the prefix cache with a prompt. |
+| GET/POST | `/v1/yunshu/keys`, `/v1/yunshu/downloads` | Console backend: API keys with quotas, model downloads. The rest of the console backend (`config`, `cors`, `service`, `cache`, `logs`, `usage`, `models/*`, `qa/*`, `bundle`) is admin-authenticated and listed route by route in the API_SURFACE Route matrix. |
 | POST | `/v1/mcp` | Model Context Protocol server (JSON-RPC) + client surface. |
 | GET | `/v1/mcp/sse`, `/v1/mcp/tools` | MCP server-sent events and tool list. |
 
 ## Local model lifecycle and diagnostics
 
-Denied unless `YUNSHU_AUTH_TOKEN` is set (or `YUNSHU_AUTH_DISABLED=1` locally): model lifecycle
-(`POST /v1/models/load`, `/v1/models/unload/{id}`) and the `/debug/*` diagnostics, which are only
-mounted with `YUNSHU_DEBUG_ROUTES=1`.
+Without `YUNSHU_AUTH_TOKEN` (and without managed keys) these are open to a caller on this machine (the console, `curl` on
+loopback) and denied to every other address; with a token they need it (the `admin` scope or the owner token), as does every
+route except the public ones (`/health*`, `/version`, `/docs`, `/redoc`, `/openapi.json`, the console assets). `YUNSHU_AUTH_DISABLED=1` opens them to
+everyone. They cover model lifecycle (`POST /v1/models/load`, `/v1/models/unload/{id}`; `pin` on load is accepted and has no
+effect) and the `/debug/*` diagnostics, which are only mounted with `YUNSHU_DEBUG_ROUTES=1`.
 
 ---
 

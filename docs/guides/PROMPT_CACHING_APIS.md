@@ -32,7 +32,12 @@ the response:
 
 - Handler: `routers/chat.py` (`usage.prompt_tokens_details.cached_tokens`),
   streaming via `streaming.py::format_openai_usage_chunk`, Responses API via
-  `routers/responses.py` (`input_tokens_details.cached_tokens`).
+  `wire/responses_dialect.py` (`input_tokens_details.cached_tokens`).
+- `prompt_cache_key` is accepted on chat completions and Responses and forwarded with the request, but the engine never
+  reads it (it is listed as a non-generation field): the prefix match needs no routing key. `prompt_cache_retention` is passed as the TTL of the breakpoint plan on the batch runner (the retention tiers of the
+  hosted API, such as 24-hour residency, are not emulated).
+- OpenAI text content blocks can carry `prompt_cache_breakpoint: {"mode": "explicit"}`: the same breakpoint
+  machinery as Anthropic `cache_control` (below).
 - Source: the engine result's `cached_tokens` (the active prefix-cache hit).
 - **Verified live:** call 1 `cached=0`, call 2 (same prefix) `cached=3264/3273`.
 
@@ -52,9 +57,11 @@ Response usage splits the prompt into written-vs-read:
            "cache_read_input_tokens": <served from cache> }
 ```
 
-- Handler: `routers/anthropic.py` — `_extract_cache_control_hints()` parses the
-  breakpoints, passes token positions to the engine
-  (text-only models and the batch runner both use APC checkpoint positions), and builds `cache_creation_input_tokens` /
+- Handler: `routers/anthropic.py` calls `yunshu_engine/prompt_caching.py` — `mark_anthropic()` reads the markers (system text blocks, tool
+  definitions, message text, text documents and tool-result text; a top-level `cache_control` moves to the last eligible
+  block; at most four writes; `ttl` `5m` or `1h`), and `rendered_boundaries()` resolves them against the fully rendered chat
+  template into token positions for the engine (text-only models and the batch runner both use APC checkpoint positions).
+  `wire/anthropic_dialect.py::anthropic_cache_usage()` builds `cache_creation_input_tokens` /
   `cache_read_input_tokens` from the engine's `cached_tokens`.
 - **Verified live:** `cache_read_input_tokens` populated on a repeat with the same
   `cache_control` block.

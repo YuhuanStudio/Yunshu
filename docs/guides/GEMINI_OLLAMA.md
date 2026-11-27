@@ -22,7 +22,8 @@ Model names may carry the `models/` prefix. The key is read from `x-goog-api-key
 from `?key=` on Gemini paths. Errors use Google's `{"error": {"code", "message", "status"}}` envelope.
 
 Not supported: `candidateCount` other than 1 (a 400), `safetySettings`, `cachedContent` and hosted tools such as
-`googleSearch`, which are ignored. Function calling, JSON-schema output, thinking config and usage metadata are
+`googleSearch`, which are ignored, as is any `generationConfig` key that is not a sampling, stop, schema, logprobs or thinking
+field (the supported keys are in the API_SURFACE Gemini table). Function calling, JSON-schema output, thinking config and usage metadata are
 supported.
 
 ### google-genai SDK
@@ -68,8 +69,10 @@ Routes (all under `/api`):
 `POST /api/push` answers 501: registry uploads are not supported.
 
 Streaming is on by default and is NDJSON. Set `"stream": false` for one JSON object. Auth is the app-wide token,
-sent as `Authorization`. `options` accepts the common sampling fields; `num_ctx` is accepted and ignored, and
-`raw`, `suffix`, `template` and `context` on `/api/generate` are not supported.
+sent as `Authorization`. `options` accepts `temperature`, `top_p`, `top_k`, `min_p`, `seed`, `num_predict`, `stop`, `repeat_penalty`,
+`presence_penalty`, `frequency_penalty`, `typical_p`, `mirostat` (0 or 2), `mirostat_tau` and `mirostat_eta`. Every other
+option, `num_ctx` included, is accepted and ignored. `num_predict` absent, -1 or -2 runs to 8192 tokens (Ollama would run to
+the end of the context). `raw`, `suffix`, `template` and `context` on `/api/generate` are not supported.
 
 ```bash
 curl -s http://127.0.0.1:8000/api/chat \
