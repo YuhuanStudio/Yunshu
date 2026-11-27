@@ -18,6 +18,7 @@ from tests.support.cpu_models import build_qwen3_dir, qwen_vocab_gguf, session_d
 from yunshu_engine import model_manager  # noqa: E402
 from yunshu_engine.model_manager import ModelType  # noqa: E402
 from yunshu_engine.round_driver import textlm  # noqa: E402
+from yunshu_engine.runner_build import build_batch_runner  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -260,7 +261,7 @@ def test_text_runner_builds_the_prefix_cache_for_a_plain_kv_model(
     eng._mx_large_model = False
     eng._active_count = 0
     eng._backend_caps = None
-    runner = eng._build_batch_runner(str(tmp_path))
+    runner = build_batch_runner(eng, str(tmp_path))
     assert runner.apc_manager is not None
     assert runner.apc_manager.exact_cache_min_tokens >= 32
     assert runner.driver.apc is runner.apc_manager or runner.driver.apc is not None

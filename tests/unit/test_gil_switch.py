@@ -40,6 +40,7 @@ def test_engine_load_applies_the_setting(monkeypatch, tmp_path):
     """The post-load step re-reads YUNSHU_GIL_SWITCH_MS: a load with the setting at 0.5 ms leaves that switch interval."""
     from types import SimpleNamespace
 
+    from yunshu_engine import runner_build
     from yunshu_engine.arch import plan_build
     from yunshu_engine.engine import Engine
 
@@ -52,7 +53,9 @@ def test_engine_load_applies_the_setting(monkeypatch, tmp_path):
     monkeypatch.setattr(eng, "_quantize_language_model", lambda: None)
     monkeypatch.setattr(plan_build, "register_checkpoint_config", lambda *a: None)
     monkeypatch.setattr(
-        eng, "_build_batch_runner", lambda path: SimpleNamespace(gc_guard=None)
+        runner_build,
+        "build_batch_runner",
+        lambda eng, path: SimpleNamespace(gc_guard=None),
     )
     try:
         sys.setswitchinterval(0.005)

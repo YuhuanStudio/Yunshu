@@ -33,9 +33,8 @@ from typing import Any
 
 import mlx.core as mx
 
-from . import engagement, fallbacks, hit_stages, settings
+from . import engagement, fallbacks, hit_stages, settings, token_prefix
 from .constraint_eos import GrammarDeadEndError
-from .memory_ledger import get_ledger
 from .sampling_defaults import effective_temperature
 from .sampling_processors import (  # noqa: F401
     ConstraintProcessor,
@@ -44,9 +43,9 @@ from .sampling_processors import (  # noqa: F401
     LogitBiasProcessor,
     TokenMaskProcessor,
 )
-from . import token_prefix
 from .serving.busy_time import BusyMeter
 from .serving.work_scheduler import POLICY
+from .slice_host import SliceHost
 from .text_logit_processors import GeneratedTokenPenalty
 
 logger = logging.getLogger(__name__)
@@ -302,7 +301,6 @@ def _gib(n: int | None) -> str:
 
 
 def _weak_refs(objs) -> list:
-    import weakref
 
     out = []
     for o in objs:
@@ -404,8 +402,9 @@ def _mem_state() -> str:
         return "memory state n/a"
 
 
-class BatchRunner:
-    """Owns the APC manager, the drafter and the shared batch scheduler."""
+class BatchRunner(SliceHost):
+    """The AR runner: owns the APC manager, the drafter and the admission of requests into the round driver. The slice
+    loop it runs on is ``SliceHost``'s."""
 
     singleflight = True
 
@@ -423,7 +422,7 @@ class BatchRunner:
         executor: Any = None,
         prefix_invariant: bool = False,
     ):
-        self.model = model
+        super().__init__(executor, model=model)
         from .media_ids import media_token_ids
 
         self._media_token_ids = frozenset(media_token_ids(model))
@@ -453,21 +452,10 @@ class BatchRunner:
         # Callable(input_ids) -> bool: skip APC when its checkpoints cannot fit,
         # so a cold request does not pay APC bookkeeping for nothing.
         self._apc_admit = apc_admit
-        # The serialized MLX executor the driver runs on (None: drive inline).
-        self._executor = executor
-        self._lock = threading.Lock()
         self._pending: list[_Job] = []
         self._prefix_producers: list[tuple[_Job, list[int]]] = []
         self._vocab_owner: Any = None
-        self._driving = False
-        self.clear_on_idle = False
-        # The process memory ledger: one busy flag over every host and the one idle-return timer.
-        self.ledger = get_ledger()
         self._ledger_owners: list[str] = []
-        _self_ref = weakref.WeakMethod(self.busy)
-        self._busy_token = self.ledger.add_busy_source(
-            lambda: bool((fn := _self_ref()) and fn())
-        )
         self._idle_owner = f"llm-runner:{id(self):x}"
         self.ledger.register_idle_releaser(self._idle_owner, release_idle_holders)
         self.gc_guard: Any = None  # gc_policy.TtftGcGuard when YUNSHU_GC_POLICY=defer
@@ -486,7 +474,6 @@ class BatchRunner:
         self._driver_jobs: dict[int, _Job] = {}
         # GPU-busy seconds: every executor slice, and the round driver's steps inside them
         # (``/v1/yunshu/status`` and ``/metrics`` report the cumulative counters).
-        self.busy_meter = BusyMeter()
         self.driver_busy_meter = BusyMeter()
 
     def _processor_fingerprint(self) -> str | None:
@@ -940,18 +927,8 @@ class BatchRunner:
         for job in drivers.values():
             self._emit(job, exc)
 
-    def _schedule(self) -> None:
-        try:
-            self._executor.submit(self._drive_slice)
-        except Exception as exc:
-            logger.exception("batch runner could not schedule a slice")
-            self._fail_all(exc)  # first: consumers wait for a terminal; the counter must not be able to skip it
-            with contextlib.suppress(Exception):
-                fallbacks.record("runner_schedule_failed", repr(exc))
-
-    def busy(self) -> bool:
-        with self._lock:
-            return bool(self._pending or self._driving or self._driver_jobs)
+    def _has_work(self) -> bool:
+        return bool(self._pending or self._driver_jobs)
 
     def _submit(self, job: _Job) -> None:
         self.ledger.idle().activity()
@@ -960,11 +937,8 @@ class BatchRunner:
         with self._lock:
             job.queued = job.last_service = time.perf_counter()
             self._pending.append(job)
-            if self._executor is None:
+            if not self._claim_slice_locked():
                 return
-            if self._driving:
-                return
-            self._driving = True
         self._schedule()
 
     def _active_jobs(self) -> int:
@@ -2116,42 +2090,6 @@ class BatchRunner:
                 job.apc_salt = planned[0]
                 self._prefix_producers.append((job, planned[1]))
 
-    def _drive_slice(self, resubmit: bool = True) -> None:
-        """One scheduling slice on the MLX thread, timed into ``busy_meter``."""
-        try:
-            with self.busy_meter.span():
-                self._hold_wired_limit()
-                self._drive_slice_body(resubmit)
-        except Exception as exc:
-            # Anything that escapes the body's own handler (wired probe, meter) would die silently on
-            # the executor thread with ``_driving`` still set and every consumer waiting for a terminal.
-            logger.exception("batch runner slice crashed outside its handler; failing all requests")
-            self._fail_all(exc)
-            with contextlib.suppress(Exception):
-                fallbacks.record("runner_slice_crashed", repr(exc))
-            if not resubmit:
-                raise
-
-    def _hold_wired_limit(self) -> None:
-        """Large models (> half the working set) generate under the raised wired limit, held until
-        the idle trim (parity row 74: the old fast path's ``_wired_limit_ctx``)."""
-        wanted = getattr(self, "_wired_wanted", None)
-        if wanted is None:
-            from .idle_memory import wired_wanted
-
-            wanted = self._wired_wanted = wired_wanted(self.model)
-        if wanted:
-            from .idle_memory import hold_wired_for_generation
-
-            try:
-                hold_wired_for_generation()
-                engagement.count("wired_limit_generation")
-            except Exception as exc:  # noqa: BLE001
-                logger.warning(
-                    "wired limit hold failed (%s)", type(exc).__name__, exc_info=True
-                )
-                fallbacks.record("wired_hold_failed", repr(exc))
-
     def _busy_for_decode_store(self) -> bool:
         with self._lock:
             return bool(self._pending) or bool(self.__dict__.get("_driver_jobs"))
@@ -2276,32 +2214,7 @@ class BatchRunner:
                         )
                         fallbacks.record("driver_remove_failed", repr(exc2))
             self._driver_jobs.clear()
-        if not resubmit:
-            return
-        with self._lock:
-            if self._pending or self._driver_jobs:
-                again = True
-            else:
-                self._driving = False
-                again = False
-        if again:
-            self._schedule()
-        else:
-            self._drained()
-
-    def _drained(self) -> None:
-        if self._executor is not None:
-            self.ledger.drained()
-        if self.clear_on_idle:
-            # Large models: release the buffer pool once everything drains
-            # (clearing under active batches would only force reallocation). Up to
-            # YUNSHU_PREFILL_BUFFER_CACHE_GB stays: the next request's cache restore
-            # reuses it (a cleared pool costs ~45 ms per 32K-token cache copy).
-            with contextlib.suppress(Exception):
-                from .kernels import buffer_cache
-
-                buffer_cache.clear_if_over()  # syncs itself before a clear
-
+        self._after_slice(resubmit)
 
 def release_idle_holders() -> int:
     """The LLM runner's idle service (run by the idle trim before the buffer pool is cleared): holders that only pay off while a

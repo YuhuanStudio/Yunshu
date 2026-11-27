@@ -200,10 +200,10 @@ def test_flash_next_takes_the_driver_without_the_lane_self_test(tiny, monkeypatc
 def test_the_not_qwen4_gate_is_gone():
     import inspect
 
-    from yunshu_engine import engine as engine_mod
+    from yunshu_engine import runner_build
 
-    src = inspect.getsource(engine_mod.Engine._build_batch_runner)
-    assert "use_driver = spec_family and self._round_driver_wanted(lm)" in src
+    src = inspect.getsource(runner_build.build_batch_runner)
+    assert "use_driver = spec_family and eng._round_driver_wanted(lm)" in src
     assert "not qwen4 and spec_family" not in src
 
 

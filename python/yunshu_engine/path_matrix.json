@@ -453,7 +453,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/engine.py",
+              "python/yunshu_engine/runner_build.py",
               "lane_linear.convert(lm)"
             ]
           ],
@@ -486,7 +486,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/engine.py",
+              "python/yunshu_engine/runner_build.py",
               "_yunshu_lane_head"
             ],
             [
@@ -685,7 +685,7 @@
         },
         "generic": {
           "s": "na",
-          "why": "by contract: the generic layer's arithmetic is the model's own stock forward (engine _build_batch_runner: no packed kernels, no lane projections). The prefill kernels (NAX matmul / BQ32 attention / chunked GDN) define a different, split-invariant arithmetic for Qwen3.5 and Flash-Next, so adopting them for the GDN families that run on the generic layer (qwen3_next, kimi_linear, kimi_k3, glm5_next, raon1_mini) would change their outputs; that decision belongs with the shared prefill-schedule rule (MODV2-SPLIT, split_invariant_prefill@generic). tests/unit/test_generic_gdn_families.py pins the family list"
+          "why": "by contract: the generic layer's arithmetic is the model's own stock forward (runner_build.build_batch_runner: no packed kernels, no lane projections). The prefill kernels (NAX matmul / BQ32 attention / chunked GDN) define a different, split-invariant arithmetic for Qwen3.5 and Flash-Next, so adopting them for the GDN families that run on the generic layer (qwen3_next, kimi_linear, kimi_k3, glm5_next, raon1_mini) would change their outputs; that decision belongs with the shared prefill-schedule rule (MODV2-SPLIT, split_invariant_prefill@generic). tests/unit/test_generic_gdn_families.py pins the family list"
         }
       }
     },
@@ -774,7 +774,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/engine.py",
+              "python/yunshu_engine/runner_build.py",
               "grid = generic or"
             ],
             [
@@ -957,7 +957,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/batch_runner.py",
+              "python/yunshu_engine/slice_host.py",
               "ledger.drained()"
             ]
           ],
@@ -980,7 +980,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/batch_runner.py",
+              "python/yunshu_engine/slice_host.py",
               "ledger.drained()"
             ]
           ],
@@ -1003,7 +1003,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/batch_runner.py",
+              "python/yunshu_engine/slice_host.py",
               "hold_wired_for_generation"
             ]
           ]
@@ -1012,7 +1012,7 @@
           "s": "engaged",
           "ev": [
             [
-              "python/yunshu_engine/batch_runner.py",
+              "python/yunshu_engine/slice_host.py",
               "hold_wired_for_generation"
             ]
           ],
@@ -1900,7 +1900,7 @@
               "ADAPTER = FamilyAdapter("
             ],
             [
-              "python/yunshu_engine/engine.py",
+              "python/yunshu_engine/runner_build.py",
               "adapter(\"dense\").probe"
             ]
           ],
@@ -2534,7 +2534,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/engine.py",
+            "python/yunshu_engine/runner_build.py",
             "APCManager("
           ]
         ],
@@ -2545,7 +2545,7 @@
         "why": "Flash-Next prefill is not split-invariant, so its APC checkpoints use the 2048 grid and semantic boundaries a cold run also splits at; turn-2 hit == cold bit-exact at 32K",
         "ev": [
           [
-            "python/yunshu_engine/engine.py",
+            "python/yunshu_engine/runner_build.py",
             "invariant or own_prefill_grid"
           ]
         ]
@@ -2592,7 +2592,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/batch_runner.py",
+            "python/yunshu_engine/slice_host.py",
             "ledger.drained()"
           ]
         ]
@@ -2834,7 +2834,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/batch_runner.py",
+            "python/yunshu_engine/slice_host.py",
             "hold_wired_for_generation"
           ]
         ],
@@ -3014,7 +3014,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/engine.py",
+            "python/yunshu_engine/runner_build.py",
             "lane_linear.convert(lm)"
           ],
           [
@@ -3032,7 +3032,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/engine.py",
+            "python/yunshu_engine/runner_build.py",
             "_yunshu_lane_head"
           ],
           [
@@ -3181,7 +3181,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/batch_runner.py",
+            "python/yunshu_engine/slice_host.py",
             "ledger.drained()"
           ],
           [
@@ -3473,7 +3473,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/batch_runner.py",
+            "python/yunshu_engine/slice_host.py",
             "hold_wired_for_generation"
           ]
         ],
@@ -3633,7 +3633,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/engine.py",
+            "python/yunshu_engine/runner_build.py",
             "lane_linear.convert(lm)"
           ],
           [
@@ -3651,7 +3651,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/engine.py",
+            "python/yunshu_engine/runner_build.py",
             "_yunshu_lane_head"
           ],
           [
@@ -3800,7 +3800,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/batch_runner.py",
+            "python/yunshu_engine/slice_host.py",
             "ledger.drained()"
           ],
           [
@@ -4092,7 +4092,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/batch_runner.py",
+            "python/yunshu_engine/slice_host.py",
             "hold_wired_for_generation"
           ]
         ],
@@ -4328,7 +4328,7 @@
         "s": "engaged",
         "ev": [
           [
-            "python/yunshu_engine/batch_runner.py",
+            "python/yunshu_engine/slice_host.py",
             "hold_wired_for_generation"
           ]
         ],
@@ -4466,7 +4466,7 @@
             "Engine(self.model_path)"
           ],
           [
-            "python/yunshu_engine/engine.py",
+            "python/yunshu_engine/runner_build.py",
             "engagement.count(\"prefill_stride_rule\")"
           ]
         ],

@@ -6,6 +6,7 @@ import pytest
 
 from yunshu_engine import fallbacks, spec_select
 from yunshu_engine.engine import Engine
+from yunshu_engine.runner_build import build_batch_runner
 
 
 class _StopError(Exception):
@@ -45,7 +46,7 @@ def _build_refused(monkeypatch, model_type):
     )
     eng._apc_backend = None
     with pytest.raises(_StopError):
-        eng._build_batch_runner("/nonexistent")
+        build_batch_runner(eng, "/nonexistent")
     return eng
 
 

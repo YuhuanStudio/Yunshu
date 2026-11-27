@@ -21,6 +21,6 @@ def test_prefill_step_is_defined_once():
 
 
 def test_engine_reads_it_from_memory_admission():
-    src = (ENGINE / "engine.py").read_text()
+    src = (ENGINE / "runner_build.py").read_text()
     assert "from .memory_admission import PREFILL_STEP" in src
     assert "from .batch_runner import PREFILL_STEP" not in src

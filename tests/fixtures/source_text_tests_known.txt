@@ -17,9 +17,9 @@ test_hw_variants.py::test_sg8_fallback_is_declared_and_counted_when_lane_is_not_
 test_kld_exact_gdn.py::test_reference_cache_key_changed_with_the_algorithm
 # test_responses_cancel_clobber.py -> the guard mutation survives test_responses_behaviour; needs a deterministic isolation
 test_responses_cancel_clobber.py::test_clobber_guard_rereads_store_before_terminal_write
-# test_round_driver_flashnext.py -> source pin on Engine._build_batch_runner (needs a full engine build)
+# test_round_driver_flashnext.py -> source pin on runner_build.build_batch_runner (needs a full engine build)
 test_round_driver_flashnext.py::test_the_not_qwen4_gate_is_gone
-# test_round_driver_generic.py -> source pins on Engine._build_batch_runner (needs a full engine build)
+# test_round_driver_generic.py -> source pins on runner_build.build_batch_runner (needs a full engine build)
 test_round_driver_generic.py::test_the_engine_builds_a_generic_driver_for_every_family_without_a_packed_layer
 # test_round_driver_int8_identity.py -> inline call in serving_kernels route (needs a real model install)
 test_round_driver_int8_identity.py::test_split_invariant_prefill_does_not_depend_on_the_kv_precision

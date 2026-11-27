@@ -10,6 +10,7 @@ from yunshu_engine.arch.qwen35.mlxvlm_mtp import (
     _load_mtp_head_tensors,
 )
 from yunshu_engine.mtp_checkpoint import is_mtp_capable
+from yunshu_engine.runner_build import build_batch_runner
 
 
 def test_mtp_detection_requires_indexed_existing_head(tmp_path):
@@ -85,7 +86,7 @@ def test_unindexed_head_warns_in_doctor_and_startup(caplog, monkeypatch, tmp_pat
     monkeypatch.setattr(Engine, "_round_driver_wanted", lambda *_: False)
     monkeypatch.setattr(spec_select, "choose", stop_at_selection)
     with pytest.raises(SelectionReachedError):
-        engine._build_batch_runner(str(tmp_path))
+        build_batch_runner(engine, str(tmp_path))
     assert warning in caplog.text
 
 

@@ -47,7 +47,7 @@ def test_qwen4_fingerprint_and_draft_arithmetic():
     h._direct_norms = True
     assert h.fingerprint_extra() == {"qwen4_norms": "direct-gamma-v1"}
     from yunshu_engine.arch import registry
-    from yunshu_engine.engine import _max_draft
+    from yunshu_engine.runner_build import _max_draft
 
     traits = registry.traits("qwen4_exp")
     assert (

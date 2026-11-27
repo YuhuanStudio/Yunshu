@@ -2,7 +2,7 @@
 
 import inspect
 
-from yunshu_engine import engine
+from yunshu_engine import runner_build
 
 
 def test_kernels_install_for_spec_family_even_without_a_drafter():
@@ -27,7 +27,7 @@ def test_kernels_install_for_spec_family_even_without_a_drafter():
         == "_route_verify_stack"
     )
     assert "spec_family and not use_driver" not in src
-    build = inspect.getsource(engine.Engine._build_batch_runner)
+    build = inspect.getsource(runner_build.build_batch_runner)
     assert "serving_kernels.install(" in build and "spec_family=spec_family" in build
 
 

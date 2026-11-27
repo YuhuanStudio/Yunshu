@@ -458,7 +458,7 @@ def _build_checkpoint(layer, model):
         block=settings.get("YUNSHU_MTP_BLOCK_SIZE"),
     )
     if not is_qwen4_family(config):
-        # the runner's KV setup for the qwen3_5 round driver (Engine._build_batch_runner)
+        # the runner's KV setup for the qwen3_5 round driver (runner_build.build_batch_runner)
         from yunshu_engine.blocks import kv as ragged_kv
 
         if ragged_kv.supports(lm):

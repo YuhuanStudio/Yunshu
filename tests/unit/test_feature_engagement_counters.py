@@ -53,7 +53,7 @@ def test_gc_policy_install_is_counted_and_default_is_not():
 
 
 def test_prefill_stride_rule_is_counted_when_the_grid_applies():
-    from yunshu_engine.engine import apc_prefill_stride
+    from yunshu_engine.runner_build import apc_prefill_stride
 
     engagement.reset()
     assert apc_prefill_stride(False, False, False, 2048) == 0

@@ -10,6 +10,7 @@ import mlx.nn as nn
 from tests.support.async_events import agen, drain
 from yunshu_engine.batch_runner import BatchRunner, RunStats
 from yunshu_engine.engine import Engine
+from yunshu_engine.runner_build import build_batch_runner
 
 
 def test_non_qwen_family_gets_runner_without_speculative_decode(monkeypatch):
@@ -35,7 +36,7 @@ def test_non_qwen_family_gets_runner_without_speculative_decode(monkeypatch):
         raise AssertionError("speculative decoding set up for a non-Qwen family")
 
     monkeypatch.setattr("yunshu_engine.mtp_checkpoint.is_mtp_capable", _no_spec)
-    runner = eng._build_batch_runner("/models/gemma-4-e4b-it")
+    runner = build_batch_runner(eng, "/models/gemma-4-e4b-it")
     assert isinstance(runner, BatchRunner)
     assert runner.drafter is None and runner.apc_manager is None
 
@@ -213,7 +214,7 @@ def test_restorable_sliding_window_family_gets_checkpoint_apc(monkeypatch):
     from yunshu_engine.utils import hardware
 
     monkeypatch.setattr(hardware, "is_paravirtual_metal", lambda: False)
-    runner = eng._build_batch_runner(eng._model_path)
+    runner = build_batch_runner(eng, eng._model_path)
     assert runner.apc_manager is not None
     coordinator = runner.apc_manager.coordinator(lm)
     assert coordinator.is_checkpoint and coordinator.enabled

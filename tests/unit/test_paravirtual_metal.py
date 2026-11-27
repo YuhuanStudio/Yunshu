@@ -10,6 +10,7 @@ import pytest
 from yunshu_engine.batch_runner import RowParams
 from yunshu_engine.engine import Engine
 from yunshu_engine.keyed_sampling import KeyedSampler
+from yunshu_engine.runner_build import build_batch_runner
 from yunshu_engine.utils import hardware
 
 
@@ -45,7 +46,7 @@ def test_virtual_runner_uses_cold_stock_path(monkeypatch):
     eng._get_eos_ids = lambda: [2]
     eng._active_count = 1
     # No config/weights/caches: attempting any optimized setup would fail.
-    runner = eng._build_batch_runner("/models/qwen3_5")
+    runner = build_batch_runner(eng, "/models/qwen3_5")
     assert runner.model is eng._model
     assert runner.apc_manager is None and runner.drafter is None
     assert runner.ragged_kv is None

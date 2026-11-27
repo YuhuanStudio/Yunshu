@@ -310,18 +310,18 @@ def test_generic_request_features_of_a_text_prompt_come_from_the_embedding_call(
 def test_the_engine_builds_a_generic_driver_for_every_family_without_a_packed_layer():
     import inspect
 
-    from yunshu_engine import engine
+    from yunshu_engine import runner_build
 
-    src = inspect.getsource(engine.Engine._build_batch_runner)
+    src = inspect.getsource(runner_build.build_batch_runner)
     # one driver for every model: the packed layers when wanted, else the generic one (paravirtual too)
-    assert src.count('build_layer(self._model, "generic")') == 1  # paravirtual
+    assert src.count('build_layer(eng._model, "generic")') == 1  # paravirtual
     assert "layer=ComposedLayer(" in src
     assert 'adapter("dense" if dense_ok else "generic")' in src  # the APC arm
     assert "generic_layer = not use_driver" in src
 
 
 def test_the_generic_apc_grid_is_the_prefill_step():
-    from yunshu_engine.engine import apc_prefill_stride
+    from yunshu_engine.runner_build import apc_prefill_stride
 
     assert apc_prefill_stride(False, False, False, 2048, generic=True) == 2048
     assert apc_prefill_stride(False, False, False, 2048) == 0

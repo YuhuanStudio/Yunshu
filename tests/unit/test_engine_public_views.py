@@ -32,7 +32,7 @@ def test_tokenizer_and_model_views_are_none_before_load():
 
 def test_a_missing_mtp_head_is_counted_not_only_logged():
     from yunshu_engine import fallbacks
-    from yunshu_engine.engine import note_missing_mtp_head
+    from yunshu_engine.runner_build import note_missing_mtp_head
 
     before = fallbacks.counts().get("mtp_head_missing", {}).get("count", 0)
     note_missing_mtp_head(None)  # a head was found: nothing to count

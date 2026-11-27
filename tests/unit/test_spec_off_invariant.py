@@ -5,7 +5,12 @@ from types import SimpleNamespace
 import pytest
 
 from yunshu_engine import spec_select
-from yunshu_engine.engine import Engine, generic_draft_mode
+from yunshu_engine.engine import Engine
+from yunshu_engine.runner_build import (
+    apc_prefill_stride,
+    build_batch_runner,
+    generic_draft_mode,
+)
 
 
 class _StopError(Exception):
@@ -55,7 +60,7 @@ def _build(monkeypatch, model_type, lanes=True):
     )
     eng._apc_backend = None
     with pytest.raises(_StopError):
-        eng._build_batch_runner("/nonexistent")
+        build_batch_runner(eng, "/nonexistent")
     return eng, calls
 
 
@@ -79,8 +84,6 @@ def test_flash_next_apc_uses_the_prefill_grid():
     # Flash-Next prefill is not split-invariant, so an APC hit is exact only where a cold run of
     # the same request also has a forward boundary (grid multiples, semantic boundaries). With
     # stride 0 a turn-2 hit restored at the turn-1 prompt end and logprobs drifted (|dlp| 0.05).
-    from yunshu_engine.engine import apc_prefill_stride
-
     assert apc_prefill_stride(True, False, True, 2048) == 2048
     assert apc_prefill_stride(True, True, False, 2048) == 2048
     assert apc_prefill_stride(True, False, False, 2048) == 0

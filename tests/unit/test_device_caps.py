@@ -135,7 +135,7 @@ def test_the_engine_logs_it_at_load_and_the_docs_say_it():
     root = Path(__file__).resolve().parents[2]
     assert (
         "gpu_probe.log_nax_note()"
-        in (root / "python/yunshu_engine/engine.py").read_text()
+        in (root / "python/yunshu_engine/runner_build.py").read_text()
     )
     for doc in (
         "README.md",

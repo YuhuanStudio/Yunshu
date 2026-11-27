@@ -1,6 +1,6 @@
 """The served kernel stack for a loaded VLM model.
 
-``install`` is the kernel-setup block Engine._build_batch_runner runs for a loaded model: the
+``install`` is the kernel-setup block runner_build.build_batch_runner runs for a loaded model: the
 Qwen4 lane (configure_lane), or the shared verify kernels (omlx, row-invariant lane
 projections, NAX prefill, BQ32 attention, chunked GDN, split-invariant prefill, the optional ANE FFN
 split) with the drafter kernels that follow them. Engine and the M0 round-driver golden harness

@@ -14,8 +14,8 @@ import pytest
 pytest.importorskip("mlx_vlm")
 
 from yunshu_engine.engine import Engine
-from yunshu_engine.engine_prompt import _VLMTextPromptCache
 from yunshu_engine.engine_media import _resolve_media_target
+from yunshu_engine.engine_prompt import _VLMTextPromptCache
 
 
 class TestEngineInit:
@@ -652,7 +652,9 @@ class TestFinishEngineLoad:
         engine._config = {}
 
         mock_processor = MagicMock()
-        with patch.object(Engine, "_build_batch_runner", return_value=MagicMock()):
+        with patch(
+            "yunshu_engine.runner_build.build_batch_runner", return_value=MagicMock()
+        ):
             with patch(
                 "mlx_vlm.utils.load_processor", return_value=mock_processor
             ) as mock_load:
@@ -671,7 +673,9 @@ class TestFinishEngineLoad:
         engine._is_vlm = True
         engine._config = {}
 
-        with patch.object(Engine, "_build_batch_runner", return_value=MagicMock()):
+        with patch(
+            "yunshu_engine.runner_build.build_batch_runner", return_value=MagicMock()
+        ):
             with patch("mlx_vlm.utils.load_processor", side_effect=RuntimeError("bad")):
                 engine._finish_engine_load("/models/qwen3-omni")
                 # Should survive — _processor stays None

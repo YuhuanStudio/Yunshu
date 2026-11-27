@@ -13,7 +13,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from . import engagement, gc_policy, settings
+from . import engagement, gc_policy, runner_build, settings
 from .arch import registry
 from .moe_pack import tensor_quantization_override, unsupported_pack_reason
 
@@ -175,7 +175,6 @@ class LoadMixin:
     # Provided by Engine (declared for the type checker only; no attribute is created here).
     _model_path: str
     _text_mode: bool
-    _build_batch_runner: Callable[..., Any]
     _memory_total_bytes: Callable[[], int]
     _memory_plan: Callable[..., Any]
     is_spec_model_type: Callable[[object], bool]
@@ -648,7 +647,7 @@ class LoadMixin:
         logger.info(f"Engine loaded: {self._model_path} (vision={self._has_vision})")
         # Every request goes through the runner; a model it cannot serve fails
         # at load instead of silently taking another path.
-        runner = self._build_batch_runner(str(model_path))
+        runner = runner_build.build_batch_runner(self, str(model_path))
         self._batch_runner = runner
         policy = settings.get("YUNSHU_GC_POLICY")
         self._gc_policy = policy

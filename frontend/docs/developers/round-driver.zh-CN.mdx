@@ -35,7 +35,7 @@ flowchart LR
 
 ### 路由
 
-`Engine._build_batch_runner` 在模型载入时选择模型层：
+`runner_build.build_batch_runner` 在模型载入时选择模型层：
 
 - **Apple Paravirtual Metal**：generic 层，不使用 APC，也不做推测。
 - **Qwen3.5 系列或 Qwen4 模型**（`_SPEC_MODEL_TYPES`），且 packed 层支持其语言模型（`_round_driver_wanted`）：使用 packed Qwen3.5 层，Qwen4 则使用 Flash-Next 层。量化的 Qwen3.5 checkpoint 若 lane 运算自我测试失败，则改用 generic 层。

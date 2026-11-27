@@ -5,7 +5,7 @@ from __future__ import annotations
 from yunshu_engine import settings
 from yunshu_engine.arch import registry
 from yunshu_engine.arch.manifest import LoadHooks, Traits
-from yunshu_engine.engine import _max_draft, _prefill_step
+from yunshu_engine.runner_build import _max_draft, _prefill_step
 
 
 def test_flash_next_declares_hints():

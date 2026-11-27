@@ -11,7 +11,7 @@ from yunshu_engine.arch import registry
 from yunshu_engine.engine import Engine
 
 ENGINE_PY = (
-    Path(__file__).resolve().parents[2] / "python" / "yunshu_engine" / "engine.py"
+    Path(__file__).resolve().parents[2] / "python" / "yunshu_engine" / "runner_build.py"
 )
 QWEN27_TEXT = {
     "model_type": "qwen3_5_text",

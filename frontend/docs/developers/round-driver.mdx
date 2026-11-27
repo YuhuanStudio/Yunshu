@@ -35,7 +35,7 @@ flowchart LR
 
 ### Routing
 
-`Engine._build_batch_runner` picks the layer when a model loads:
+`runner_build.build_batch_runner` picks the layer when a model loads:
 
 - **Apple Paravirtual Metal**: the generic layer, with no APC and no speculation.
 - **Qwen3.5-family or Qwen4 models** (`_SPEC_MODEL_TYPES`) whose language model the packed layer supports (`_round_driver_wanted`): the packed Qwen3.5 layer, or the Flash-Next layer for Qwen4. A quantized Qwen3.5 checkpoint whose lane arithmetic self-test fails serves on the generic layer.
