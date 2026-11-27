@@ -104,6 +104,7 @@ def test_apc_publish_gate_is_counted_before_the_finite_check(monkeypatch):
     monkeypatch.setattr(apc_manager, "recurrent_state_finite", lambda cache: False)
     m = apc_manager.YunshuAPCManager.__new__(apc_manager.YunshuAPCManager)
     m.prefill_alignment = 0
+    m.prefill_grid = None
     m.enforce_anchor_budget = lambda: 0
     m.stats = type("S", (), {"record_reject": lambda *a, **k: None})()
     assert m.store_exact_cache([1, 2, 3], []) is False  # a non-finite state is refused, the gate ran

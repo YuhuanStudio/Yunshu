@@ -727,9 +727,10 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 if target is None:
                     return None
                 ids = full[:target]
-            elif mode == "exact":
+            elif mode == "exact" and not getattr(manager, "prefill_grid", None):
                 # end exactly at the next turn's header: the manager's turn boundary is
-                # the checkpoint, the guard token is the header itself
+                # the checkpoint, the guard token is the header itself (an atom-grid layer
+                # declines a store off its grid, so it takes the stride rule below)
                 ids = full[: len(ids) + guard]
             else:
                 target = next_turn.rehearsal_length(
@@ -1113,6 +1114,9 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 single_row = "+single-row-invariant-v1"
         stride = getattr(self, "_apc_prefill_stride", 0)
         grid = f"+apc-grid{stride}-v2" if stride else ""
+        atoms = getattr(self, "_apc_atom_grid", None)
+        if atoms is not None:
+            grid = f"+apc-grid{stride}-{atoms.key}-v3"
         if split:
             from .kernels import attn_prefill
 
@@ -2183,7 +2187,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 fallbacks.record("cache_breakpoints_dropped", lambda exc=exc: str(exc))
                 return None
         manager = getattr(self, "_apc_backend", None)
-        alignment = getattr(manager, "prefill_alignment", 0)
+        aligned = bool(getattr(manager, "aligned_points", False))
         if prompt_kwargs is None and plan.get("protocol") != "openai":
             # Anthropic breakpoints sit on content blocks, so the last one can end well before the prompt
             # (the first turn's task text follows Claude Code's last marker). The prompt's own tail is what
@@ -2195,19 +2199,19 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 points["points"] = sorted({*points["points"], (tail, 300)})
                 points["writes"] = sorted({*points["writes"], (tail, 300)})
                 points["lookup_points"] = sorted({*points["lookup_points"], tail})
-        if alignment:
+        if aligned:
             from .prompt_caching import align_prefill_plan
 
             points = align_prefill_plan(
                 points,
-                alignment,
+                floor=manager.align_prefill_boundary,
                 maximum=len(ids) - manager.exact_cache_guard_tokens,
                 minimum=minimum,
             )
         plan.update(points)
         if plan.get("tail"):
             plan["tail"] = (
-                plan["tail"] // alignment * alignment if alignment else plan["tail"]
+                manager.align_prefill_boundary(plan["tail"]) if aligned else plan["tail"]
             )
         plan["resolved"] = True
         logger.info("Prompt cache rendered token boundaries: %s", plan["points"])

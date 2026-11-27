@@ -48,6 +48,15 @@ WARM = {"YUNSHU_APC_DISK": 0}
 COLD = {"YUNSHU_APC_DISK": 0, "YUNSHU_APC_MEMORY_GB": 0}  # prefix cache off
 
 
+@pytest.fixture(autouse=True)
+def small_prefill_atoms(monkeypatch):
+    """The generic layer's APC checkpoints sit on its prefill atom grid (PREFILL_STEP tokens, MS-045); the tiny prompts here are
+    far shorter than the production 2048, so the grid is shrunk to keep the reuse these tests assert."""
+    from yunshu_engine import memory_admission
+
+    monkeypatch.setattr(memory_admission, "PREFILL_STEP", 64)
+
+
 @pytest.fixture(scope="module")
 def model_dir():
     return build_qwen35_dir(session_dir("qwen35"))

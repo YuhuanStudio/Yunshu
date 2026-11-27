@@ -1357,7 +1357,7 @@ class _Coordinator(APCCoordinator):
 
     def checkpoint_len(self, token_ids, media_token_ids):
         n = super().checkpoint_len(token_ids, media_token_ids)
-        if not self.manager.prefill_alignment:
+        if not self.manager.aligned_points:
             return n
         return self._aligned_media_safe(token_ids, n, media_token_ids)
 
@@ -1405,8 +1405,7 @@ class _Coordinator(APCCoordinator):
         anything: not aligned, the request opted out, or not one of the plan's store points. Costs no
         token copy or hash, so the driver can ask at every stride boundary (``ids``: the request key
         when no plan was begun for this prompt)."""
-        alignment = self.manager.prefill_alignment
-        if alignment and length % alignment:
+        if self.manager.aligned_points and not self.manager.on_alignment(length):
             return True
         full_ids = getattr(self, "_current_ids", None)
         if full_ids is None:
@@ -1492,7 +1491,7 @@ class _Coordinator(APCCoordinator):
             return (
                 (n in candidates or key in self.manager.__dict__.get("_tail_keys", ()))
                 and (
-                    self.manager.prefill_alignment
+                    self.manager.aligned_points
                     or self.manager._span_plans.get(key) == signature
                 )
                 and kwargs["suffix_is_text_only"](n)
@@ -2093,8 +2092,8 @@ class _Coordinator(APCCoordinator):
 
             lengths = []
             for n, _ in policy["points"]:
-                if mgr.prefill_alignment and n % mgr.prefill_alignment:
-                    raise ValueError("split-invariant checkpoint must be 64-aligned")
+                if mgr.aligned_points and not mgr.on_alignment(n):
+                    raise ValueError("checkpoint must sit on the prefill alignment (64 split-invariant, the atom grid otherwise)")
                 safe = adjust_prefix_to_text_suffix_boundary(
                     token_ids, n, media_token_ids, max_prefix_tokens=final
                 )
@@ -2119,7 +2118,7 @@ class _Coordinator(APCCoordinator):
             last = ((final - 1) // interval) * interval
             if stride:
                 last = (last // stride) * stride
-            if mgr.prefill_alignment:
+            if mgr.aligned_points:
                 last = self._aligned_media_safe(token_ids, last, media_token_ids)
             else:
                 last = adjust_prefix_to_text_suffix_boundary(
@@ -2238,6 +2237,7 @@ class YunshuAPCManager(APCManager):
         warm_bytes: int = 0,
         prefill_stride: int = 0,
         prefill_alignment: int = 0,
+        prefill_grid: Any = None,
         prefill_boundary_tokens: tuple[int, ...] = (),
         prefill_assistant_header: tuple[int, int] | None = None,
         prefill_message_end: int | None = None,
@@ -2253,6 +2253,9 @@ class YunshuAPCManager(APCManager):
         self.keep_interval_checkpoint = keep_interval_checkpoint
         self.prefill_stride = int(prefill_stride)
         self.prefill_alignment = int(prefill_alignment)
+        # A layer that is not split-invariant takes checkpoints only on its prefill atom grid (``blocks.span.AtomGrid``), so a
+        # hit restarts where a cold prefill also starts an atom (hit == cold); no turn-start / divergence cuts there.
+        self.prefill_grid = None if self.prefill_alignment else prefill_grid
         # A divergence cut follows the recent prompts: a plan that must not depend on history turns it off.
         self.divergence_cuts = True
         if self.prefill_alignment not in (0, 64):
@@ -2261,7 +2264,7 @@ class YunshuAPCManager(APCManager):
         self.prefill_assistant_header = prefill_assistant_header
         # A turn-start cut splits a cold prefill there: only a family whose prefill is split-invariant (64-aligned
         # checkpoints, i.e. SPLIT_INVARIANT_PREFILL engaged) may take it without changing its outputs.
-        self.turn_start_cuts = bool(prefill_alignment)
+        self.turn_start_cuts = self.aligned_points  # on the atom grid a turn-start point costs no extra cut
         self.prefill_message_end = prefill_message_end
         # next-turn rehearsal: the end of every earlier assistant turn (the position of the
         # next turn's header) is a forward boundary and a restore point
@@ -2710,9 +2713,21 @@ class YunshuAPCManager(APCManager):
     def coordinator(self, model: Any) -> APCCoordinator:
         return _Coordinator(self, model)
 
+    @property
+    def aligned_points(self) -> bool:
+        """Checkpoints are restricted to a grid: the 64-aligned split-invariant one or the atom grid."""
+        return bool(self.prefill_alignment or self.prefill_grid)
+
+    def on_alignment(self, n: int) -> bool:
+        if self.prefill_alignment:
+            return n > 0 and n % self.prefill_alignment == 0
+        return self.prefill_grid.on(n) if self.prefill_grid else n > 0
+
     def align_prefill_boundary(self, n: int) -> int:
         alignment = self.prefill_alignment
-        return n // alignment * alignment if alignment else n
+        if alignment:
+            return n // alignment * alignment
+        return self.prefill_grid.floor(n) if self.prefill_grid else n
 
     def head_boundary(self, token_ids) -> int:
         """Token index where the first user turn starts (the end of the system turn)."""
@@ -2891,7 +2906,7 @@ class YunshuAPCManager(APCManager):
         _any_length=False,
     ) -> bool:
         n = len(token_ids)
-        if self.prefill_alignment and n % self.prefill_alignment and not _any_length:
+        if self.aligned_points and not self.on_alignment(n) and not _any_length:
             return False
         _engagement.count("finite_state_publish")  # the publish gate ran for this checkpoint
         try:
@@ -3042,7 +3057,13 @@ class YunshuAPCManager(APCManager):
             semantic = self.semantic_boundaries(tokens)
             stride = self.prefill_alignment or self.prefill_stride
             dropped_by_filter = {
-                k: n for k, n in chain.items() if not (n % stride == 0 or n in semantic)
+                k: n
+                for k, n in chain.items()
+                if not (
+                    self.on_alignment(n)
+                    if self.prefill_grid
+                    else (n % stride == 0 or n in semantic)
+                )
             }
             for k in dropped_by_filter:
                 del chain[k]
@@ -3450,13 +3471,13 @@ class YunshuAPCManager(APCManager):
         _, stride, final, head, semantic = policy
 
         def allowed(n):
-            if self.prefill_alignment:
-                return n > 0 and n % self.prefill_alignment == 0
+            if self.aligned_points:
+                return self.on_alignment(n)
             return n > 0 and (n in (final, head) or n in semantic or n % stride == 0)
 
         def previous(n):
-            if self.prefill_alignment:
-                return (n - 1) // self.prefill_alignment * self.prefill_alignment
+            if self.aligned_points:
+                return self.align_prefill_boundary(n - 1)
             return max(
                 (n - 1) // stride * stride,
                 head if head < n else 0,

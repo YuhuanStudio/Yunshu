@@ -43,6 +43,32 @@ def split_active() -> bool:
     return _SPLIT.get()
 
 
+@dataclass(frozen=True)
+class AtomGrid:
+    """The absolute prefill atom grid of a non-split-invariant layer (``RoundDriver.atom``): ``chunk`` tokens per atom below
+    ``long_from``, ``long_chunk`` from there. A prefill that restarts at a grid point runs the atoms a cold prefill runs;
+    at any other point it runs different spans and the bits differ, so APC checkpoints of such a layer sit on the grid."""
+
+    chunk: int
+    long_from: int
+    long_chunk: int
+
+    def atom(self, pos: int) -> int:
+        return self.long_chunk if pos >= self.long_from else self.chunk
+
+    def floor(self, n: int) -> int:
+        """The largest grid point <= ``n`` (0 when ``n`` is inside the first atom)."""
+        a = self.atom(n)
+        return n // a * a
+
+    def on(self, n: int) -> bool:
+        return n > 0 and self.floor(n) == n
+
+    @property
+    def key(self) -> str:
+        return f"atoms{self.chunk}-{self.long_from}-{self.long_chunk}"
+
+
 @dataclass
 class Segment:
     """One row's prompt chunk for this step."""

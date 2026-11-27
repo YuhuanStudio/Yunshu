@@ -622,7 +622,7 @@ def trim_safe_shadow(value, markers):
     return value
 
 
-def align_prefill_plan(plan, alignment=64, *, maximum, minimum=0):
+def align_prefill_plan(plan, alignment=64, *, maximum, minimum=0, floor=None):
     """Treat cache hints as upper bounds on reusable, complete recurrence blocks.
 
     Multiple hints in one block share one checkpoint with the longest requested
@@ -630,10 +630,15 @@ def align_prefill_plan(plan, alignment=64, *, maximum, minimum=0):
     it must never make an otherwise valid chat fail.
     """
 
+    if floor is None:
+
+        def floor(n):
+            return n // alignment * alignment
+
     def points(values):
         merged = {}
         for n, ttl in values:
-            n = min(n, maximum) // alignment * alignment
+            n = floor(min(n, maximum))
             if n > 0 and n >= minimum:
                 merged[n] = max(ttl, merged.get(n, ttl))
         return sorted(merged.items())
@@ -643,10 +648,9 @@ def align_prefill_plan(plan, alignment=64, *, maximum, minimum=0):
     result["writes"] = points(plan.get("writes", plan.get("points", [])))
     result["lookup_points"] = sorted(
         {
-            min(n, maximum) // alignment * alignment
+            floor(min(n, maximum))
             for n in plan.get("lookup_points", [n for n, _ in plan.get("points", [])])
-            if min(n, maximum) // alignment * alignment > 0
-            and min(n, maximum) // alignment * alignment >= minimum
+            if floor(min(n, maximum)) > 0 and floor(min(n, maximum)) >= minimum
         }
     )
     return result

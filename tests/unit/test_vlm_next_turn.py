@@ -238,6 +238,28 @@ def test_exact_mode_rehearses_through_the_next_turn_header(monkeypatch):
     assert ids == [9, 1, 3, 4, 9, 2, 3, 5, 9]
 
 
+def test_exact_mode_on_an_atom_grid_layer_stops_on_the_grid(monkeypatch):
+    from yunshu_engine.blocks.span import AtomGrid
+
+    eng, calls = _engine(monkeypatch, on="exact")
+    eng._apc_prefill_stride = 4
+    mgr = type(
+        "M",
+        (),
+        {"exact_cache_guard_tokens": 1, "prefill_grid": AtomGrid(4, 1 << 60, 4)},
+    )()
+    eng._apc_backend = mgr
+
+    async def main():
+        _go(eng)
+        await eng._rehearsal_task
+
+    asyncio.run(main())
+    ids, _ = calls[0]
+    # exact would end at the header (position 8 + guard), a store the grid declines: the grid layer rehearses to stride 4 + guard
+    assert ids == [9, 1, 3, 4, 9]
+
+
 def test_boundary_mode_never_rehearses(monkeypatch):
     eng, calls = _engine(monkeypatch, on="boundary")
 

@@ -264,6 +264,14 @@ def build_batch_runner(eng: Any, model_path: str):
         _prefill_step(traits, PREFILL_STEP) if own_forward else PREFILL_STEP,
         generic=generic_layer,
     )
+    # A layer that is not split-invariant keeps its APC checkpoints on the driver's atom grid (hit == cold, MS-045).
+    eng._apc_atom_grid = None
+    if generic_layer and eng._apc_prefill_stride and not eng._split_prefill:
+        from .blocks.span import AtomGrid
+        from .round_driver.driver import LONG_CHUNK
+
+        # the generic layer's driver runs one atom size (chunk=PREFILL_STEP, no long grid), see build_batch_runner below
+        eng._apc_atom_grid = AtomGrid(PREFILL_STEP, 1 << 60, LONG_CHUNK)
     # family-agnostic: restores any exact native KV/Arrays cache without the detached copy
     from .kernels import buffer_cache, cache_restore
 
@@ -353,6 +361,7 @@ def build_batch_runner(eng: Any, model_path: str):
                 warm_bytes=int(warm_gb * (1 << 30)),
                 prefill_stride=eng._apc_prefill_stride,
                 prefill_alignment=eng._checked_prefill_alignment(),
+                prefill_grid=eng._apc_atom_grid,
                 prefill_boundary_tokens=tuple(boundary_tokens),
                 prefill_assistant_header=assistant_header,
                 prefill_message_end=message_end,
