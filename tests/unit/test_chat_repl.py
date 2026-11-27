@@ -325,6 +325,37 @@ def test_ctrl_c_cancels_on_the_server_and_the_repl_goes_on(server, monkeypatch):
     assert "fine" in out(console)
 
 
+def test_second_ctrl_c_while_cancelling_still_cancels_on_the_server(server, monkeypatch):
+    server.slow = True
+    server.default = answer("a long answer that never finishes on its own", stats=False)[:-1]
+    calls = {"n": 0, "post": 0}
+    real = chat_render.StreamRenderer.content
+    real_post = chat_repl.cancel_request.__globals__["httpx"].post
+
+    def interrupt_on_second(self, text):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise KeyboardInterrupt
+        real(self, text)
+
+    def post_interrupted_once(*a, **k):
+        calls["post"] += 1
+        if calls["post"] == 1:
+            raise KeyboardInterrupt
+        return real_post(*a, **k)
+
+    monkeypatch.setattr(chat_render.StreamRenderer, "content", interrupt_on_second)
+    monkeypatch.setattr(
+        chat_repl.cancel_request.__globals__["httpx"], "post", post_interrupted_once
+    )
+    console = make_console()
+    session = Session(model="m", url=server.url)
+    session.add_user("go")
+    chat_repl.run_turn(session, console)
+    assert server.cancels == [{"request_id": "chatcmpl-test"}]
+    assert "cancelled" in out(console)
+
+
 def test_server_down_keeps_the_repl_and_the_question():
     console = make_console()
     session = Session(

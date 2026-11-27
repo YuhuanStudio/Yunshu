@@ -302,8 +302,14 @@ def run_turn(session: Session, console: Console, *, plain: bool = False) -> Outc
         if turn.tool_calls:
             renderer.tool_calls(turn.tool_calls)
     except KeyboardInterrupt:
-        renderer.finish()
-        cancel_request(session.url, turn.request_id)
+        # a second ^C while cancelling must not skip the cancel (the server would keep generating)
+        for step in (renderer.finish, lambda: cancel_request(session.url, turn.request_id)):
+            for _ in range(3):
+                try:
+                    step()
+                    break
+                except KeyboardInterrupt:
+                    continue
         if turn.content:
             session.messages.append({"role": "assistant", "content": turn.content})
         _info(
