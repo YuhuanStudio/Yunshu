@@ -102,3 +102,17 @@ class _Transport(httpx.BaseTransport):
 class SyncASGI(httpx.Client):
     def __init__(self, app, portal):
         super().__init__(transport=_Transport(app, portal), base_url="http://t")
+
+
+def test_a_parent_folder_of_checkpoints_fails_before_any_server_starts(tmp_path):
+    (tmp_path / "Clef-MLX-4bit").mkdir()
+    with pytest.raises(SystemExit) as exc:
+        dv.require_checkpoint(str(tmp_path))
+    assert "config.json" in str(exc.value)
+    (tmp_path / "config.json").write_text("{}")
+    dv.require_checkpoint(str(tmp_path))
+
+
+def test_every_check_announces_itself(capsys):
+    dv.progress("check 1: x")
+    assert "check 1: x" in capsys.readouterr().out

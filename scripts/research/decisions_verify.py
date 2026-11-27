@@ -34,6 +34,11 @@ class CheckError(Exception):
     pass
 
 
+def progress(msg):
+    """One line per step: the gpuq stall guard kills a job that prints nothing for 10 minutes."""
+    print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
+
+
 def expect(cond, msg):
     if not cond:
         raise CheckError(msg)
@@ -57,6 +62,7 @@ def run_checks(oa, http, model, semantic=True, timings=None):
     timings = timings if timings is not None else {}
 
     # 1. predicates: a clearly true and a clearly false statement
+    progress("check 1: predicates: a clearly true and a clearly false statement")
     state = "The forecast says heavy rain all day; I left the house with an umbrella and wet shoes."
     t0 = time.perf_counter()
     d = oa.decisions.create(
@@ -94,6 +100,7 @@ def run_checks(oa, http, model, semantic=True, timings=None):
         )
 
     # 2. choice + score in one request; probabilities normalised; typed values
+    progress("check 2: choice + score in one request; probabilities normalised; typ")
     review_neg = (
         "The blender broke after two uses and support never answered my emails."
     )
@@ -164,6 +171,7 @@ def run_checks(oa, http, model, semantic=True, timings=None):
         )
 
     # 3. option order must not move the probabilities: the head sees choices sorted by id, so the
+    progress("check 3: option order must not move the probabilities: the head sees ")
     #    token sequences are identical. Any difference is compute noise, measured and bounded here.
     #    (the head decides ALL questions jointly, so the whole question set is sent again)
     rev = [dict(qs[0], choices=list(reversed(qs[0]["choices"]))), qs[1]]
@@ -174,6 +182,7 @@ def run_checks(oa, http, model, semantic=True, timings=None):
     out["order_invariance_max_prob_delta"] = order_delta
 
     # 4. the same request again: how repeatable is a request?
+    progress("check 4: the same request again: how repeatable is a request?")
     r3 = oa.decisions.create(model=model, input=review_neg, questions=qs)
     c = _probs(r3.answers[0])
     repeat_delta = max(abs(a[k] - c[k]) for k in a)
@@ -190,6 +199,7 @@ def run_checks(oa, http, model, semantic=True, timings=None):
     )
 
     # 5. boolean choice values stay booleans
+    progress("check 5: boolean choice values stay booleans")
     rb = oa.decisions.create(
         model=model,
         input=review_pos,
@@ -216,6 +226,7 @@ def run_checks(oa, http, model, semantic=True, timings=None):
         expect(rb.answers[0].choice is True, "positive review should be recommended")
 
     # 6. System One wire on the same engine
+    progress("check 6: System One wire on the same engine")
     body = {
         "model": model,
         "state": review_neg,
@@ -257,6 +268,7 @@ def run_checks(oa, http, model, semantic=True, timings=None):
         )
 
     # 7. images
+    progress("check 7: images")
     colors = [
         {
             "type": "choice",
@@ -294,6 +306,7 @@ def run_checks(oa, http, model, semantic=True, timings=None):
         expect(img_res == {"red": "red", "blue": "blue"}, f"colours: {img_res}")
 
     # 8. errors: the model is not a chat model, bad requests are 400 in the OpenAI shape
+    progress("check 8: errors: the model is not a chat model, bad requests are 400 ")
     if (
         semantic
     ):  # needs the real server's engine registry; the fake app has no global engine
@@ -332,6 +345,7 @@ def run_checks(oa, http, model, semantic=True, timings=None):
     expect(r.status_code == 200, "minimal request")
 
     # 9. the model card
+    progress("check 9: the model card")
     if semantic:
         r = http.get("/v1/models", timeout=60)
         expect(r.status_code == 200, "models")
@@ -340,6 +354,7 @@ def run_checks(oa, http, model, semantic=True, timings=None):
         out["model_ids"] = [c["id"] for c in cards]
 
     # 10. informal latency (CPU contention is not controlled here: indicative only)
+    progress("check 10: informal latency (CPU contention is not controlled here: ind")
     lat = {}
     for n in (1, 5):
         times = []
@@ -380,16 +395,27 @@ def serve(model_path):
     )
 
 
+def require_checkpoint(model_path):
+    """A parent folder of checkpoints makes the engine log FATAL yet stay up, which looked like a hang."""
+    if not os.path.isfile(os.path.join(model_path, "config.json")):
+        raise SystemExit(
+            f"FAIL {model_path} has no config.json: pass the checkpoint folder itself "
+            "(e.g. .../Clef-MLX/Clef-MLX-4bit), not its parent"
+        )
+
+
 def main():
     import httpx
     import openai
 
     model_path, report = sys.argv[1], sys.argv[2]
+    require_checkpoint(model_path)
     proc = serve(model_path)
     result = {"model_path": model_path, "port": PORT}
     rc = 1
     try:
-        for _ in range(300):
+        started = time.time()
+        for i in range(150):
             if proc.poll() is not None:
                 raise CheckError(f"server exited early rc={proc.returncode}")
             try:
@@ -397,9 +423,12 @@ def main():
                     break
             except Exception:
                 pass
+            if i % 10 == 0:
+                progress(f"waiting for the server to become ready ({time.time() - started:.0f} s)")
             time.sleep(2)
         else:
-            raise CheckError("server never became ready")
+            raise CheckError("server never became ready (300 s)")
+        progress(f"server ready after {time.time() - started:.0f} s")
         http = httpx.Client(base_url=BASE, timeout=300)
         oa = openai.OpenAI(api_key="k", base_url=BASE + "/v1", timeout=300)
         model = http.get("/v1/models").json()["data"][0]["id"]
