@@ -376,6 +376,38 @@ def test_server_down_keeps_the_repl_and_the_question():
     assert seen == ["", "my long question"]
 
 
+def test_a_proxy_in_the_environment_never_carries_loopback_traffic(
+    server, monkeypatch
+):
+    # A dead proxy (a closed port) in every proxy variable: loopback requests must go direct, so a closed port is
+    # "Cannot reach the server" (not a proxy error) and the live local server still answers.
+    import socket
+
+    from yunshu_cli._client import Gateway, http_kwargs
+
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        dead = f"http://127.0.0.1:{probe.getsockname()[1]}"
+    for var in ("ALL_PROXY", "HTTP_PROXY", "HTTPS_PROXY"):
+        monkeypatch.setenv(var, dead)
+        monkeypatch.setenv(var.lower(), dead)
+    for var in ("NO_PROXY", "no_proxy"):
+        monkeypatch.delenv(var, raising=False)
+    assert http_kwargs("http://localhost:1") == {"trust_env": False}
+    assert http_kwargs("http://[::1]:1") == {"trust_env": False}
+    assert http_kwargs("http://127.9.9.9:1") == {"trust_env": False}
+    assert http_kwargs("http://example.com") == {}
+    console = make_console()
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    session = Session(model="m", url=f"http://127.0.0.1:{port}")
+    session.add_user("q")
+    chat_repl.run_turn(session, console)
+    assert "Cannot reach the server" in out(console)
+    assert Gateway(server.url).send("GET", "/v1/models").status_code == 200
+
+
 def test_http_error_is_shown_not_raised(server):
     server.fail_status = 503
     console = make_console()

@@ -24,6 +24,25 @@ def url_option(help: str = "Server URL.") -> Any:
     )
 
 
+def http_kwargs(url: str) -> dict[str, Any]:
+    """httpx keyword arguments for a request to ``url``: a loopback host (127.0.0.0/8, ::1, localhost) goes direct,
+    never through an HTTP_PROXY / ALL_PROXY from the environment (a proxy answers 503 for a local port, or hijacks
+    local traffic); any other host keeps httpx's defaults."""
+    import ipaddress
+    from urllib.parse import urlsplit
+
+    try:
+        host = urlsplit(url).hostname or ""
+    except ValueError:
+        return {}
+    if host == "localhost" or host.endswith(".localhost"):
+        return {"trust_env": False}
+    try:
+        return {"trust_env": False} if ipaddress.ip_address(host).is_loopback else {}
+    except ValueError:
+        return {}
+
+
 def unreachable(url: str) -> Never:
     """The one "no server there" failure for every server-facing command: what failed, why, what to do.
     Exit 1 (a failure, not a usage error: the command line was valid)."""
@@ -107,6 +126,7 @@ class Gateway:
                 f"{self.url}{path}",
                 headers=auth_headers(),
                 timeout=timeout or self.timeout,
+                **http_kwargs(self.url),
                 **kw,
             )
         except (httpx.ConnectError, httpx.ConnectTimeout) as exc:

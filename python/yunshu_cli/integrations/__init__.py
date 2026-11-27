@@ -22,7 +22,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from .._client import Gateway
+from .._client import Gateway, http_kwargs
 from .._output import auth_headers
 from .agent_config import (
     ModelInfo,
@@ -396,7 +396,9 @@ def _fetch_info(url: str, model: str) -> ModelInfo:
     import httpx
 
     try:
-        resp = httpx.get(f"{url}/v1/models", headers=auth_headers(), timeout=5)
+        resp = httpx.get(
+            f"{url}/v1/models", headers=auth_headers(), timeout=5, **http_kwargs(url)
+        )
         if resp.status_code == 200:
             for item in resp.json().get("data", []):
                 if item.get("id") == model:
@@ -506,7 +508,7 @@ def launch_tool(
     port = parts.port or (443 if parts.scheme == "https" else 80)
 
     try:
-        resp = httpx.get(f"{url}/health", timeout=5)
+        resp = httpx.get(f"{url}/health", timeout=5, **http_kwargs(url))
         resp.raise_for_status()
     except httpx.ConnectError:
         from .._client import unreachable

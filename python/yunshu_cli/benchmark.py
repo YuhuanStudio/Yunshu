@@ -165,6 +165,7 @@ def bench_latency(
                     json=payload,
                     headers=auth_headers(),
                     timeout=120,
+                    **http_kwargs(url),
                 )
                 elapsed = time.perf_counter() - t0
 
@@ -266,7 +267,9 @@ def bench_throughput(
 
     async def _run():
         limits = httpx.Limits(max_connections=concurrency)
-        async with httpx.AsyncClient(limits=limits, timeout=120) as client:
+        async with httpx.AsyncClient(
+            limits=limits, timeout=120, **http_kwargs(url)
+        ) as client:
             semaphore = asyncio.Semaphore(concurrency)
             completed = 0
             total_tokens = 0

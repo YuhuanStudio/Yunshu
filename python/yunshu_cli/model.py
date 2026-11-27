@@ -20,6 +20,7 @@ from rich.tree import Tree
 from yunshu_engine import model_discovery as discovery
 from yunshu_engine import paths
 
+from ._client import http_kwargs
 from ._output import auth_headers, emit, fail, is_json
 
 console = Console()
@@ -66,7 +67,10 @@ def list_models(
 
         try:
             resp = httpx.get(
-                f"{url.rstrip('/')}/v1/models", headers=auth_headers(), timeout=5
+                f"{url.rstrip('/')}/v1/models",
+                headers=auth_headers(),
+                timeout=5,
+                **http_kwargs(url),
             )
             resp.raise_for_status()
             data = resp.json()

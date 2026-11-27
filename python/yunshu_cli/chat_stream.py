@@ -16,7 +16,7 @@ from typing import Any
 
 import httpx
 
-from ._client import _detail
+from ._client import _detail, http_kwargs
 from ._output import auth_headers
 
 
@@ -121,6 +121,7 @@ def stream_turn(
             json=body,
             headers=auth_headers(),
             timeout=httpx.Timeout(10.0, read=600.0),
+            **http_kwargs(url),
         ) as resp:
             if resp.status_code != 200:
                 resp.read()
@@ -161,6 +162,7 @@ def complete_turn(url: str, payload: dict[str, Any], turn: Turn) -> None:
             json={**payload, "stream": False},
             headers=auth_headers(),
             timeout=600,
+            **http_kwargs(url),
         )
     except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
         raise ChatError(f"cannot connect to {url}", connect=True) from exc
@@ -183,4 +185,5 @@ def cancel_request(url: str, request_id: str) -> None:
             json={"request_id": request_id},
             headers=auth_headers(),
             timeout=3,
+            **http_kwargs(url),
         )
