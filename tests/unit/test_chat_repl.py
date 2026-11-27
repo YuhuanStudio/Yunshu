@@ -358,9 +358,12 @@ def test_second_ctrl_c_while_cancelling_still_cancels_on_the_server(server, monk
 
 def test_server_down_keeps_the_repl_and_the_question():
     console = make_console()
-    session = Session(
-        model="m", url="http://127.0.0.1:9"
-    )  # nothing listens on the discard port
+    import socket
+
+    with socket.socket() as probe:  # a port just closed: nothing listens there (port 9 answered 503 once on the M3)
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    session = Session(model="m", url=f"http://127.0.0.1:{port}")
     session.add_user("my long question")
     result = chat_repl.run_turn(session, console)
     assert result.refill == "my long question" and session.messages == []
