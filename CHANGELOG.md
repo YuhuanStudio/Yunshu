@@ -263,6 +263,8 @@ patch release collects them.
 - `/metrics` stores each cumulative series once (all 71 metric families and their names are unchanged); the three per-route request recorders are one.
 ### Fixed
 
+- `x_yunshu.reasons.spec` says what the request did: `drafting` only when a round drafted tokens, `depth_zero` when the request was eligible and rounds ran but the depth allocator chose no drafts, `no_rounds` when no verify round ran (it used to say `drafting` for every eligible request, including solo rows that never drafted). The batch runner's `draft_kind` is `none` when no drafter is attached (it said `mtp` by default).
+
 - The prefix cache enforces its anchor budget at the end of every checkpoint store. After a cold ~230K-token
   27B request the decode-cache store kept a prefill checkpoint as an anchor whose views pinned the 14.3 GiB shared
   K/V buffer (no restore, so no sharing call ran the budget): the RAM tier idled at 28.5 GiB.

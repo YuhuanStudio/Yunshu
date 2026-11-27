@@ -100,6 +100,15 @@ _RESPONSES_DELTAS = frozenset(
 )
 
 
+def _spec_reason(st: Any) -> str | None:
+    """``reasons.spec`` from what the request did (``spec_metrics.spec_reason``); None without stats."""
+    if st is None:
+        return None
+    from yunshu_engine.spec_metrics import spec_reason
+
+    return spec_reason(st)
+
+
 def dialect(path: str) -> str:
     """Which wire format a tracked path speaks: chat (OpenAI chat / completions),
     anthropic (Messages) or responses (OpenAI Responses)."""
@@ -706,7 +715,7 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
         ),
         "reasons": {
             "cache": getattr(st, "cache_reason", None),
-            "spec": getattr(st, "spec_reason", None),
+            "spec": _spec_reason(st),
             "queue": (
                 {
                     "reason": "memory",

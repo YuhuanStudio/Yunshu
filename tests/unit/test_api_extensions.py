@@ -78,6 +78,7 @@ def _make_app() -> FastAPI:
                     stats.note_gap(gap)
                 stats.spec_mode, stats.spec_block, stats.spec_reason = "dflash", 16, "drafting"
                 stats.spec_copy_rounds, stats.spec_copy_tokens = 2, 9
+                stats.spec_rounds, stats.spec_drafted = 6, 20
                 return JSONResponse(
                     {
                         "id": completion_id,
@@ -526,3 +527,22 @@ def test_hit_stages_owner_matches_by_value_not_identity():
     hit_stages._REC = None
     hit_stages.begin(owner)
     assert hit_stages.finish(1, 0, 0.0, owner=int(str(owner))) is not None
+
+
+@pytest.mark.parametrize(
+    ("verdict", "rounds", "drafted", "want"),
+    [
+        ("drafting", 6, 20, "drafting"),
+        ("drafting", 6, 0, "depth_zero"),  # eligible, rounds ran, the allocator chose 0 drafts each time
+        ("drafting", 0, 0, "no_rounds"),
+        ("request_ineligible", 0, 0, "request_ineligible"),
+        ("no_drafter", 0, 0, "no_drafter"),
+        (None, 0, 0, None),
+    ],
+)
+def test_reasons_spec_reflects_what_the_request_drafted(verdict, rounds, drafted, want):
+    from yunshu_engine.spec_metrics import spec_reason
+
+    st = RunStats()
+    st.spec_reason, st.spec_rounds, st.spec_drafted = verdict, rounds, drafted
+    assert spec_reason(st) == want

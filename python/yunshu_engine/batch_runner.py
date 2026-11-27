@@ -441,7 +441,8 @@ class BatchRunner:
         self.apc_manager = apc_manager
         self.apc_semantic_hash = apc_semantic_hash
         self.drafter = drafter
-        self.draft_kind = draft_kind
+        # the drafter actually attached: "none" without one (the constructor default "mtp" named a drafter that was not there)
+        self.draft_kind = draft_kind if drafter is not None else "none"
         self.finish_cleanup_failures: dict[
             str, int
         ] = {}  # cleanup step -> raises (isolated)

@@ -19,6 +19,18 @@ _original: Any = None
 _PATCHES = PatchSet()
 
 
+def spec_reason(stats: Any) -> str | None:
+    """Why this request did or did not draft, from what happened: the admission verdict (``request_ineligible`` / ``no_drafter``)
+    stands; an eligible request reports ``drafting`` once a round drafted tokens, ``depth_zero`` when rounds ran but the depth
+    allocator chose 0 drafts every time, ``no_rounds`` when no verify round ran (it ended at its first token)."""
+    reason = getattr(stats, "spec_reason", None)
+    if reason != "drafting":
+        return reason
+    if getattr(stats, "spec_drafted", 0):
+        return "drafting"
+    return "depth_zero" if getattr(stats, "spec_rounds", 0) else "no_rounds"
+
+
 def bind(stats: Any) -> None:
     global _active
     _active = stats
