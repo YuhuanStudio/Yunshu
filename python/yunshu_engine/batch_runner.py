@@ -1880,6 +1880,21 @@ class BatchRunner:
         prefill = sum(1 for j in jobs if not j.stats.t_first)
         return {"queued": queued, "prefill": prefill, "decode": len(jobs) - prefill}
 
+    def live_kv_bytes(self) -> tuple[int, int] | None:
+        """``(held, idle)`` bytes of the KV / state the rows hold now, over the primary and the auxiliary driver (each reads
+        array metadata only); None while there is no driver or a driver's read raced a step."""
+        total = idle = 0
+        drivers = [d for d in (self.driver, self._aux_driver) if d is not None]
+        if not drivers:
+            return None
+        for d in drivers:
+            got = d.live_kv_bytes()
+            if got is None:
+                return None
+            total += got[0]
+            idle += got[1]
+        return total, idle
+
     def busy_snapshot(self) -> dict:
         """Cumulative GPU-busy accounting: all slices and the round driver's share."""
         return {

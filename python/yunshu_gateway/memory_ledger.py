@@ -498,17 +498,31 @@ def collect(manager: Any, engine: Any, display_id: str | None = None) -> dict[st
         }
     ]
 
-    # Live KV of in-flight requests is not counted anywhere yet: unknown, not zero.
+    # Live KV and recurrent state of the rows in flight (decode slot buffers, GDN state, prefill caches): read from the round
+    # driver's array metadata. Unknown (None) only when no engine reports it; free slots no row has are included and counted
+    # in ``idle_bytes``.
+    live_kv: int | None = None
+    live_idle = 0
+    for m in _loaded_models(manager, engine, display_id):
+        fn = getattr(m["engine"], "live_kv_bytes", None)
+        got = fn() if callable(fn) else None
+        if got is not None:
+            live_kv = (live_kv or 0) + got[0]
+            live_idle += got[1]
     owners.append(
         {
             "kind": "live_kv",
             "id": None,
-            "bytes": None,
+            "bytes": live_kv,
+            "idle_bytes": live_idle if live_kv is not None else None,
             "reclaimable": False,
             "estimated": False,
-            "source": None,
+            "source": "decode batch buffers, row caches and drafter state (array metadata)"
+            if live_kv is not None
+            else None,
         }
     )
+    attributed += live_kv or 0
     owners.append(
         {
             "kind": "mlx_cache",

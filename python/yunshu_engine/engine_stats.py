@@ -56,6 +56,12 @@ class StatsMixin:
         snap["held_now"] = runner.memory_held()
         return snap
 
+    def live_kv_bytes(self) -> tuple[int, int] | None:
+        """``(held, idle)`` bytes of the live KV and state of the rows in flight (the memory ledger's ``live_kv``); None
+        before a model is loaded or when the read raced a step."""
+        fn = getattr(self._batch_runner, "live_kv_bytes", None)
+        return fn() if callable(fn) else None
+
     def busy_snapshot(self) -> dict | None:
         """GPU-busy accounting of the batch runner (None before a model is loaded)."""
         runner = self._batch_runner

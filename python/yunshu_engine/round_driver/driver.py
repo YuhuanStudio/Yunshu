@@ -1225,6 +1225,35 @@ class RoundDriver:
     def busy(self) -> bool:
         return bool(self.rows)
 
+    def live_kv_arrays(self) -> list:
+        """The device arrays the rows hold right now, each once: the decode batch's own (slot buffers, GDN / conv state, drafter
+        rings), the head's slots, and the single-row caches of rows still prefilling. Array metadata only, no evaluation."""
+        arrays = list(self.batch.arrays())
+        head_slots = getattr(self.head, "slots", None)
+        if head_slots is not None:
+            arrays += head_slots.arrays()
+        for r in list(self.rows):
+            for cache in (r.cache, r.mtp_cache):
+                if cache:
+                    arrays += cache_buffers(cache)
+        seen: set[int] = set()
+        return [a for a in arrays if not (id(a) in seen or seen.add(id(a)))]
+
+    def live_kv_bytes(self) -> tuple[int, int] | None:
+        """``(held, idle)`` bytes of the KV and recurrent state the rows hold right now (``live_kv_arrays``); ``idle`` is the
+        part of ``held`` that sits in free slots no row has. Computed on read, no hot-path counter; None when the lists changed
+        under the read (a concurrent MLX-thread step), the caller reports unknown."""
+        try:
+            held = sum(int(a.nbytes) for a in self.live_kv_arrays())
+            idle = sum(
+                int(s.idle_bytes())
+                for s in (getattr(self.batch, "slots", None), getattr(self.head, "slots", None))
+                if s is not None
+            )
+        except (RuntimeError, IndexError, KeyError, AttributeError):
+            return None
+        return held, idle
+
     # ── sampling ─────────────────────────────────────────────────────────
     def _processed(self, row: _Row, lg: mx.array, first: bool) -> mx.array:
         for p in row.req.processors:
