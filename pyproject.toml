@@ -107,6 +107,7 @@ dependencies = [
     # ── CLI ──
     "typer>=0.15.0",
     "rich>=13.0.0",
+    "prompt_toolkit>=3.0.50",  # chat REPL line editor: multi-line input, history, completion
     # ── System ──
     "psutil>=5.9.0",
     "tqdm>=4.66.0",

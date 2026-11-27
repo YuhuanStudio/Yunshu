@@ -50,7 +50,7 @@ curl --fail http://127.0.0.1:8000/v1/models
 yunshu chat
 ```
 
-Readiness returns HTTP 503 while loading or when the checkpoint cannot load; wait for HTTP 200 before sending your first request. `chat` connects to an existing server. It does not download a model or start another server. Use `/help` for commands, `/clear` to clear conversation turns, and `/quit` to leave the client. Stop the server with Ctrl-C in its terminal.
+Readiness returns HTTP 503 while loading or when the checkpoint cannot load; wait for HTTP 200 before sending your first request. `chat` connects to an existing server. It does not download a model or start another server. Use `/help` for commands, `/clear` to clear conversation turns, and `/exit` (or Ctrl-D) to leave the client; see the [CLI guide](CLI.md#chat). Stop the server with Ctrl-C in its terminal.
 
 If port 8000 is occupied, choose another explicit port:
 

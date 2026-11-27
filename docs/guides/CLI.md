@@ -121,6 +121,25 @@ local open-inference mode also permits minting them.
 `--no-metal` skips the MLX import and GPU availability probe; it cannot prove that
 Metal or a checkpoint works.
 
+## Chat
+
+`yunshu chat` is an interactive terminal chat with the running server (`-m` model, `-s` system prompt,
+`--thinking`, `--url`). It streams the answer as Markdown that grows in place, keeps the model's reasoning
+apart from the answer (a dim live window while it thinks, then one line, `/reasoning` expands it), shows tool
+calls the model makes, and prints a dim footer from the server's `x_yunshu` stats (TTFT, tok/s, tokens, cached
+prompt tokens).
+
+- Input: Enter sends; Esc+Enter or Ctrl-J adds a line; a paste keeps its line breaks and is one message; up/down
+  and Ctrl-R search a history kept in `~/.yunshu/chat/history`; Tab completes slash commands and `/model` names.
+- Ctrl-C while an answer streams stops it on the server (`/v1/cancel`) and returns to the prompt with the partial
+  answer kept; at the prompt it clears the line (twice, or Ctrl-D, leaves).
+- If the server stops answering, the REPL stays up and puts your message back in the input line.
+- Commands: `/model [name]`, `/system [text]`, `/clear`, `/retry`, `/undo`, `/image <path>` (vision models),
+  `/thinking`, `/reasoning`, `/set temperature|max_tokens <n>`, `/tools <file.json>` with `/result <text>` for
+  tool calls, `/save [file]`, `/load <file>` (saved chats are JSON under `~/.yunshu/chat/saved`), `/stats`,
+  `/help`, `/exit`.
+- `echo "question" | yunshu chat` answers once in plain text and exits.
+
 ## Shell completion
 
 ```sh
