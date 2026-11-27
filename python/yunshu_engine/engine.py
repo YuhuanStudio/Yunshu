@@ -2109,8 +2109,12 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                     "finish": finish,
                     "round_trip": round_trip,
                 }
-                os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-                with open(path, "a") as fh:
+                os.makedirs(
+                    os.path.dirname(os.path.abspath(path)), mode=0o700, exist_ok=True
+                )
+                # generated text: readable by this user only
+                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+                with os.fdopen(fd, "a") as fh:
                     fh.write(json.dumps(row, ensure_ascii=False) + "\n")
                 self._roundtrip_tracker.add(prompt_list, ids)
 

@@ -896,13 +896,15 @@ class ServerToolRuntime:
 
     def _py_outcome(self, ex, box: Container, r: ExecResult) -> ToolOutcome:
         from ..sandbox.executor import model_text
+        from ..sandbox.result import note_refused
 
         if r.calls:  # the code awaits client tools: the turn ends here
             return ToolOutcome(
                 "code_execution", "waiting for tool results", code=r, files=[]
             )
         if r.ok and r.changed:
-            r.files = ex.store_outputs(box, r.changed)
+            r.files, refused = ex.store_outputs(box, r.changed)
+            note_refused(r, refused)
         return ToolOutcome(
             "code_execution",
             model_text(r),

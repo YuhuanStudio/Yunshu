@@ -53,7 +53,7 @@ yunshu serve -m <model> --set code_execution=1
 模型会得到两个子工具：`bash_code_execution` 与 `text_editor_code_execution`（`view`、`create`、`str_replace`）。响应会按 Anthropic 文档带有 `server_tool_use` 块，以及 `bash_code_execution_tool_result` 或 `text_editor_code_execution_tool_result` 块。流式输出的方式相同：子工具输入以 `input_json_delta` 发送，每个结果块则整个放在一个 `content_block_start` 中。响应也带有 `container: {id, expires_at}`（流式输出时位于 `message_delta.delta`）。
 
 - **容器。** 将 `container: "<id>"`（或 `{id}`）传回即可保留工作目录。未知或已过期的 id 会是 `400`。容器在闲置 TTL 后删除，总量上限为 2 GiB（最旧的先删）。
-- **文件。** `container_upload` 内容块会把 [Files API](/docs/api/files) 的文件复制到工作目录。每次 bash 调用都有全新的 `$OUTPUT_DIR`；其顶层文件会变成 Files API 条目，以 `bash_code_execution_output {file_id}` 返回（用 `GET /v1/files/{id}/content` 下载）。
+- **文件。** `container_upload` 内容块会把 [Files API](/docs/api/files) 的文件复制到工作目录。每次 bash 调用都有全新的 `$OUTPUT_DIR`；其顶层文件会变成 Files API 条目，以 `bash_code_execution_output {file_id}` 返回（用 `GET /v1/files/{id}/content` 下载）。若输出文件被 Files 存储拒绝（磁盘低于可用空间保留量，或存储已满），不会被悄悄丢弃：结果的 stderr 会列出文件名、大小、原因与仍需的空间。
 - **输出限制。** stdout 与 stderr 各自在 64 KiB 截断（并标记）。stdout 与 stderr 合计超过 1 MiB 的调用会被终止（`output_file_too_large`）。后台进程会随该次调用结束。命令看到的环境变量只有 `PATH`、`HOME`（容器）、`TMPDIR`、`OUTPUT_DIR` 与区域设置变量，绝不包含服务器的环境。
 
 ## Python、REPL 状态与程序化工具调用

@@ -19,6 +19,10 @@ Yunshu 是单节点、单一操作者的服务器。访问控制分为三层，�
 token 是管理员凭证。`YUNSHU_AUTH_DISABLED=1` 会开放一切，只适用于本机开发。`YUNSHU_HOST` 默认为 `127.0.0.1`；绑定 `0.0.0.0` 之前请先设置 token。
 </Callout>
 
+### 绑定到这台 Mac 以外的地址
+
+`yunshu serve --host 0.0.0.0`（或任何非 loopback 地址）在没有 token 与 API 密钥的情况下，启动时会被拒绝（退出码 2）：网络上的任何人都能使用这个模型。请设置 `--auth-token`（或 `--auth-token auto`）、创建 API 密钥，或加上 `--allow-unauthenticated` 以刻意开放运行。公开的 `/health/ready` 探测会返回状态、各项检查，以及粗略的 `reason_code`（`model_not_found`、`out_of_memory`、`weights_damaged`、`load_timeout`、`load_failed`）；完整的加载错误（模型路径、异常文本）只提供给 loopback 客户端，或出示 token 或密钥的客户端。
+
 ## 附配额的 API 密钥
 
 除了静态 token，操作者可以创建多把密钥。每把密钥有范围（`infer`、`admin`）、可选的到期时间，以及配额（`requests_per_day`、`tokens_per_day`、`max_concurrent`）。可在主控台的 Keys 页面管理，或使用具 admin 范围的 API。
@@ -56,6 +60,13 @@ curl -s localhost:8000/v1/yunshu/usage -H "Authorization: Bearer $YUNSHU_AUTH_TO
 
 密钥不是租户。infer 密钥只看得到自己创建的 Files 与 Conversations（其他密钥的对象返回 404）；静态 token、关闭验证模式与 admin 密钥看得到全部。已保存的 completions 与 Evals 数据仍共用，没有 RBAC。Realtime WebSocket 接受密钥，但不计算配额。
 
+### 密钥可见与可用的范围
+
+- `tokens_per_day` 在请求运行期间即被预留：聊天、completions、Responses 与 Messages 会先预留其 `max_tokens`（缩减为剩余额度；没有剩余额度时返回 `429` 并附 `Retry-After`），请求结束时再按实际数量结算，因此并发请求不会超额。Embeddings、语音与转录的文本，以及 Tavily 结果也会计算（没有 tokenizer 时约每四个字符计为一个 token）。后台响应在结束时才计算。
+- 每个请求的元数据与文件、对话一样按归属区分：`/v1/yunshu/requests/recent` 与状态路由的请求行，只向密钥显示其自己的请求（admin 密钥可看全部；状态计数则是整个服务器的）；Tavily 研究任务与 `/tavily/logs` 行属于调用的密钥；MCP 客户端的服务器与工具名称（`/v1/mcp/client/tools`、`/mcp/client/status` 的详情）仅限 admin。
+- `/debug/*` 接受静态 token 或 admin 范围的密钥。控制台读取（历史、请求、日志与引擎代理）需要 token、admin 范围的密钥，或本机操作者（loopback 调用方）；仅有 infer 的密钥会得到 `403`。
+- Files 存储会拒绝会使磁盘低于缓存可用空间保留量（`YUNSHU_CACHE_RESERVE_PCT` / `YUNSHU_CACHE_RESERVE_GB`）的上传，返回 `507 insufficient_storage`（附带仍需的空间）。
+
 ## 写入设置
 
 `GET /v1/yunshu/config` 会列出每个设置的值、默认值、来源，以及变更何时生效（`live`、`reload` 或 `restart`）。`PATCH /v1/yunshu/config` 会验证并以原子方式保存变更（全部成功或全部不变，文件权限 0600）。环境变量或 CLI 的值仍然优先，并标示为 `overridden`。`dry_run` 可预览变更。
@@ -85,6 +96,8 @@ curl -s localhost:8000/v1/yunshu/usage -H "Authorization: Bearer $YUNSHU_AUTH_TO
 
 ## 其他防护
 
+- 程序执行的读取走白名单：容器、请求的文件、解释器，以及只读系统根目录（`/usr`、`/System`、`/Library`、`/dev`、`/etc`）；共享临时目录、`/opt` 与用户区域不可读取。容器的 `network_allow` 条目必须是主机名（`example.com`、`*.example.com`、`host:443`）。
+- `yunshu service install` 会把 LaunchAgent plist 写为 0600，并拒绝用 `--set` 写入机密设置（token、API 密钥）：请改用 `yunshu config set`（权限 0600 的用户配置文件）保存。
 - 模型下载重定向到其他来源时，会丢弃 Authorization、API 密钥与 cookie 标头。
 - Realtime 临时 secret（`ek_...`）与日志行中的凭证会被屏蔽。转录用的 secret 无法创建模型响应。
 - `web_fetch` 会拦截私有、loopback 与 link-local 地址（包含重定向之后），除非设置 `YUNSHU_WEB_FETCH_ALLOW_PRIVATE=1`。含路径穿越的仓库 ID 会在访问磁盘前被拒绝。

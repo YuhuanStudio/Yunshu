@@ -45,10 +45,14 @@ def test_settings_default_is_closed(tmp_path):
     assert fs["allowWrite"] == [str(tmp_path / "c")]
     assert (
         fs["denyRead"] == [*DENY_READ_ROOTS, str(tmp_path), *private_media_paths()]
-        and "/Users" in fs["denyRead"]
+        and DENY_READ_ROOTS == ["/"]  # reads are an allowlist: everything denied, the roots below carved back in
     )
     assert str(tmp_path / "c") in fs["allowRead"]
     assert sys.base_prefix in fs["allowRead"]
+    assert {"/usr", "/System", "/Library", "/dev"} <= set(fs["allowRead"])
+    # shared temp dirs, /opt and the user areas are not on the allowlist
+    for path in ("/private/tmp", "/private/var/folders", "/tmp", "/opt", "/Users", "/Volumes", "/home"):
+        assert path not in fs["allowRead"]
 
 
 def test_settings_allowlist(tmp_path):
@@ -326,3 +330,43 @@ def test_editor_refuses_a_file_over_the_read_cap(ex, monkeypatch):
     assert not r.ok and r.error_code == "invalid_tool_input" and "larger than" in r.text
     assert ed(ex, command="create", path="small.txt", file_text="x" * 50).ok
     assert ed(ex, command="view", path="small.txt").ok
+
+
+@pytest.mark.parametrize(
+    "entry",
+    ["example.com", "*.example.com", "api.example.com:443", "*.example.com:8080", "localhost", "a-b.example.org"],
+)
+def test_network_allow_accepts_hostnames_with_optional_port(entry):
+    from yunshu_gateway.sandbox.srt import valid_host_pattern
+
+    assert valid_host_pattern(entry)
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "evil.com/.example.com",
+        "https://example.com",
+        "user@example.com",
+        "example.com/path",
+        "*.*.example.com",
+        "exa mple.com",
+        "example.com:0",
+        "example.com:99999",
+        "-example.com",
+        "*",
+        "",
+        "ex_ample.com",
+    ],
+)
+def test_network_allow_rejects_anything_but_a_hostname(entry):
+    from yunshu_gateway.sandbox.srt import host_allowed, valid_host_pattern
+
+    assert not valid_host_pattern(entry)
+    assert not host_allowed("example.com", [entry])  # a malformed entry matches nothing
+    assert not host_allowed(entry, ["*.example.com"])
+
+
+def test_malformed_entries_never_reach_the_srt_settings(tmp_path):
+    s = build_settings(tmp_path / "c", network_allow=["ok.com", "evil.com/.example.com", "https://x.org"])
+    assert s["network"]["allowedDomains"] == ["ok.com"]

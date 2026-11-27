@@ -194,6 +194,7 @@ class TavilyService:
                 "response_time": result["response_time"],
                 "credits": credits,
                 "api_key": "****" + context.get("key", "")[-4:],
+                "actor": context.get("actor"),
                 "request_id": result["request_id"],
                 "project_id": context.get("project_id"),
                 "session_id": context.get("session_id"),
@@ -866,6 +867,8 @@ class TavilyService:
                 not req.filter_by_api_key
                 or row["api_key"] == "****" + context.get("key", "")[-4:]
             )
+            # a key sees its own calls; an admin key (or the local owner) sees every call
+            and (context.get("admin") or not row.get("actor") or row["actor"] == context.get("actor"))
         ][: req.limit]
         rows = [
             {
@@ -945,6 +948,7 @@ class TavilyService:
             "usage": {"credits": 0},
             "_events": [],
             "_started": start,
+            "_owner": context.get("actor"),
         }
         self.tasks[identity] = row
         row["_task"] = asyncio.create_task(self.run_research(req, row, context))
@@ -1137,10 +1141,12 @@ class TavilyService:
             row["response_time"] = time.perf_counter() - row["_started"]
             self.record("research", row, row["model"], context)
 
-    def research(self, identity):
-        if identity not in self.tasks:
-            raise TavilyError(404, "Research request not found")
-        row = self.tasks[identity]
+    def research(self, identity, context=None):
+        row = self.tasks.get(identity)
+        context = context or {}
+        owner = row.get("_owner") if row else None
+        if row is None or (owner and not context.get("admin") and owner != context.get("actor")):
+            raise TavilyError(404, "Research request not found")  # another key's task looks like a missing one
         result = {key: value for key, value in row.items() if not key.startswith("_")}
         if row["status"] in ("pending", "in_progress"):
             result = {

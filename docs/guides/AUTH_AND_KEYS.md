@@ -11,6 +11,14 @@ Set `YUNSHU_AUTH_TOKEN` and every request except health, version and docs needs
 operational routes (model load/unload, settings, keys, logs, diagnostics) are denied. The token is an
 admin credential. `YUNSHU_AUTH_DISABLED=1` opens everything and is for local development only.
 
+### Binding beyond this Mac
+
+`yunshu serve --host 0.0.0.0` (or any non-loopback address) with no token and no API keys is refused at startup
+(exit 2): anyone on the network could use the model. Set `--auth-token` (or `--auth-token auto`), create an API key,
+or add `--allow-unauthenticated` to run open on purpose. The public `/health/ready` probe answers status, the checks
+and a coarse `reason_code` (`model_not_found`, `out_of_memory`, `weights_damaged`, `load_timeout`, `load_failed`); the
+full load error (model path, exception text) is only given to a loopback caller or one that presents the token or a key.
+
 ## API keys with quotas
 
 Beyond the static token, the operator can create several keys, each with scopes (`infer`, `admin`),
@@ -34,6 +42,21 @@ Limits: keys are not tenants. An infer key sees only the Files and Conversations
 key's object answers 404); the static token, auth-disabled mode and admin-scope keys see all. Stored
 completions and Evals data are still shared; there is no RBAC. The Realtime WebSocket accepts keys but
 does not count quotas.
+
+### What a key can see and spend
+
+- `tokens_per_day` is held while a request runs: chat, completions, Responses and Messages reserve their `max_tokens`
+  (cut to the room left; `429` with `Retry-After` when none is left) and settle with the real count when the request ends,
+  so concurrent requests cannot overshoot. Embeddings, speech and transcription text, and Tavily results count too
+  (about four characters per token where there is no tokenizer). A background response is counted when it ends.
+- Per-request metadata follows ownership like files and conversations: `/v1/yunshu/requests/recent` and the status route's
+  request rows show a key its own requests (an admin key sees all; the status counts are the whole server's), a Tavily
+  research task and `/tavily/logs` rows belong to the calling key, and the MCP client's server and tool names
+  (`/v1/mcp/client/tools`, the detail of `/mcp/client/status`) are admin-only.
+- `/debug/*` accepts the static token or an admin-scope key. Console reads (history, requests, logs and the engine proxy)
+  need the token, an admin-scope key, or the local operator (a loopback caller); an infer-only key gets `403`.
+- The Files store refuses an upload that would take the disk under the cache free-space reserve
+  (`YUNSHU_CACHE_RESERVE_PCT` / `YUNSHU_CACHE_RESERVE_GB`) with `507 insufficient_storage` (with the space still needed).
 
 ## Writing settings
 
@@ -65,6 +88,12 @@ A server bound to a loopback address checks the `Host` header, so a web page can
 A non-loopback client address that presents a wrong credential 20 times within 60 seconds gets `429` with `Retry-After` for further wrong credentials. A correct token or key is always accepted and clears that client's count, and a request without any credential is answered `401` and not counted. When `YUNSHU_TRUSTED_PROXIES` lists the connecting proxy, the last `X-Forwarded-For` entry is the client address; otherwise the peer address is used.
 
 ## Other protections
+
+- Code execution reads through an allowlist: the container, the request's files, the interpreter and read-only system
+  roots (`/usr`, `/System`, `/Library`, `/dev`, `/etc`); the shared temp directories, `/opt` and the user areas are
+  not readable. A container's `network_allow` entries must be host names (`example.com`, `*.example.com`, `host:443`).
+- `yunshu service install` writes the LaunchAgent plists 0600 and refuses `--set` of a secret setting (token, API
+  keys): save it with `yunshu config set` (the 0600 user config file) instead.
 
 - Authorization, API-key and cookie headers are dropped when a model download redirects to another origin.
 - Realtime ephemeral secrets (`ek_...`) and credentials in log lines are redacted; transcription secrets

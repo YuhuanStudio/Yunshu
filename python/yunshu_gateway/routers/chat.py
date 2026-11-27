@@ -221,6 +221,9 @@ async def _chat_front(
     await defer_auxiliary()
     apply_keep_alive(registry, req.model, req.keep_alive)
     validate_sampling_params(req.temperature, req.effective_max_tokens(), req.top_p)
+    from ..x_yunshu import reserve_quota
+
+    reserve_quota(req.effective_max_tokens() or 1 << 40)
 
     # Validate stop strings: reject empty strings (would match immediately)
     if req.stop:

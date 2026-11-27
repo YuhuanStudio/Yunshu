@@ -126,6 +126,12 @@ class KeyFileReader:
         self._refresh()
         return bool(self._by_hash)
 
+    def has_scope(self, secret: str, scope: str, now: float | None = None) -> bool:
+        """True when ``secret`` is a usable stored key that carries ``scope``."""
+        self._refresh()
+        rec = self._by_hash.get(hash_secret(secret))
+        return rec is not None and unusable_reason(rec, now) is None and scope in rec.scopes
+
     def is_valid(self, secret: str, now: float | None = None) -> bool:
         """True when ``secret`` is a stored key that is enabled and not expired."""
         self._refresh()

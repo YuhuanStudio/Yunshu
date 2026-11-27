@@ -299,13 +299,30 @@ class BatchJobRunner:
             for kind, key in (("out", "output_file_id"), ("err", "error_file_id")):
                 data = store.batch_file(rec["id"], kind)
                 if data.exists() and data.stat().st_size and not rec.get(key):
-                    rec[key] = store.put(
-                        data.read_bytes(),
-                        f"{rec['id']}_{'output' if kind == 'out' else 'error'}.jsonl",
-                        "batch_output" if kind == "out" else "batch_error",
-                        "application/x-jsonl",
-                        owner=rec.get("owner") or "",
-                    )["id"]
+                    try:
+                        rec[key] = store.put(
+                            data.read_bytes(),
+                            f"{rec['id']}_{'output' if kind == 'out' else 'error'}.jsonl",
+                            "batch_output" if kind == "out" else "batch_error",
+                            "application/x-jsonl",
+                            owner=rec.get("owner") or "",
+                        )["id"]
+                    except FileStoreError as exc:
+                        # a refused result file must end the batch visibly (it used to raise into the runner loop and retry
+                        # forever with the batch stuck in finalizing)
+                        from yunshu_engine import fallbacks
+
+                        fallbacks.record("batch_output_refused", lambda exc=exc: str(exc))
+                        store.update_batch(
+                            rec["id"],
+                            status="failed",
+                            failed_at=now,
+                            errors={
+                                "object": "list",
+                                "data": [{"code": exc.code, "message": exc.message}],
+                            },
+                        )
+                        return
         ts_key = {
             "completed": "completed_at",
             "cancelled": "cancelled_at",

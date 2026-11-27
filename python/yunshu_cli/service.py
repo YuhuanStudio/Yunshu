@@ -138,6 +138,27 @@ def console_args(
     return args
 
 
+def secret_set_items(set_: list[str]) -> list[str]:
+    """The ``--set KEY=VALUE`` items that name a secret setting (token, keys): a plist is readable by other tools."""
+    out = []
+    for item in set_:
+        name = settings._normalize_key(item.partition("=")[0])
+        spec = settings.REGISTRY.get(name)
+        if spec is not None and spec.secret:
+            out.append(name)
+    return out
+
+
+def write_private(path: Path, data: bytes) -> None:
+    """Write ``data`` readable by this user only (0600), whatever the umask or the file's old mode."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+        os.write(fd, data)
+    finally:
+        os.close(fd)
+
+
 def build_plist(
     program: list[str],
     *,
@@ -249,6 +270,14 @@ def install(
     if config and not Path(config).expanduser().is_file():
         fail(f"Config file not found: {config}", code=2)
 
+    secrets_set = secret_set_items(set_)
+    if secrets_set:
+        fail(
+            f"--set cannot carry {', '.join(secrets_set)}: the value would be written into the LaunchAgent plist. "
+            f"Save it in the 0600 user config file instead (`yunshu config set {secrets_set[0]} <value>`, or a "
+            "file of your own passed with --config).",
+            code=2,
+        )
     plist = build_plist(serve_args(model, models_dir, host, port, config, set_))
     dest = _plist()
     console_plist = build_plist(
@@ -278,9 +307,9 @@ def install(
         _launchctl("bootout", _console_target())
     dest.parent.mkdir(parents=True, exist_ok=True)
     log_file().parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(plistlib.dumps(plist))
+    write_private(dest, plistlib.dumps(plist))
     if not no_console:
-        console_dest.write_bytes(plistlib.dumps(console_plist))
+        write_private(console_dest, plistlib.dumps(console_plist))
     elif console_dest.exists():
         console_dest.unlink()
     started = False

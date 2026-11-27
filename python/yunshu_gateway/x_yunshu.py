@@ -37,6 +37,7 @@ from __future__ import annotations
 import asyncio
 import collections
 import contextlib
+import contextvars
 import json
 import logging
 import re
@@ -228,12 +229,21 @@ class RequestInfo:
     # The engines of the app serving it (None for a record built outside the middleware).
     registry: EngineRegistry | None = field(default=None, repr=False)
     api_key_id: str | None = None  # the stored API key that made the request, if any
+    # Tokens of the key's daily quota held for this request (its max_tokens) until it ends; see reserve_quota.
+    quota_reserved: int = 0
+    # The request's ASGI state dict: the auth layer stamps ``actor`` into it after this record exists.
+    scope_state: dict | None = field(default=None, repr=False)
     _rate: tuple[float, int, float] | None = None  # (t, processed, ema tokens/s)
     _gen_samples: list = field(default_factory=list)  # (t, generated) while decoding
 
     @property
     def stats(self):
         return self.gen.stats if self.gen is not None else None
+
+    @property
+    def actor(self) -> str | None:
+        """Who made the request (``owner`` or ``key:<id>``); None until the auth layer has run."""
+        return (self.scope_state or {}).get("actor")
 
 
 # Identifies this process: a reader that follows the finished-request ring by sequence number
@@ -811,6 +821,50 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
     return out
 
 
+_scope_state: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
+    "yunshu_scope_state", default=None
+)  # the ASGI state of the request being served (every route, tracked or not)
+
+
+def reserve_quota(max_tokens: int | None) -> None:
+    """Hold the request's ``max_tokens`` against its API key's ``tokens_per_day`` while it runs (once per HTTP request),
+    so concurrent requests and one long ``max_tokens`` cannot overshoot the quota. The middleware settles the hold
+    when the request ends. 429 when the key has no room. A no-op without a key or a token quota."""
+    from yunshu_engine.request_tracker import current_request_info
+
+    info = current_request_info.get()
+    key_id = (info.scope_state or {}).get("api_key_id") if info is not None else None
+    if info is None or not key_id or info.quota_reserved or not max_tokens:
+        return
+    from fastapi import HTTPException
+
+    from .security.key_store import get_store
+    from .security.principal import QuotaExceededError
+
+    try:
+        info.quota_reserved = get_store().reserve(key_id, int(max_tokens))
+    except QuotaExceededError as exc:
+        raise HTTPException(
+            status_code=429,
+            detail=str(exc),
+            headers={"Retry-After": str(exc.retry_after)},
+        ) from None
+
+
+def approx_tokens(text: str | None) -> int:
+    """About four characters per token: what routes with no tokenizer (audio text, Tavily results) count."""
+    return (len(text) + 3) // 4 if text else 0
+
+
+def account_tokens(prompt: int = 0, completion: int = 0) -> None:
+    """Count tokens of a route that has no ``record_done`` (embeddings, audio, Tavily) against the request's key."""
+    key_id = (_scope_state.get() or {}).get("api_key_id")
+    if key_id and (prompt or completion):
+        from .security.key_store import get_store
+
+        get_store().account(key_id, int(prompt), int(completion))
+
+
 def stats_headers(stats: dict, info: RequestInfo) -> list[tuple[bytes, bytes]]:
     """Compact ``X-Yunshu-*`` headers for a non-streaming response."""
     pairs: list[tuple[str, Any]] = [
@@ -867,6 +921,7 @@ def record_done(info: RequestInfo, stats: dict) -> None:
                 info.registry, getattr(info.gen, "model", None) or info.model
             ),
             "model_alias": (getattr(info.gen, "model", None) or info.model),
+            "actor": info.actor,  # whose request it was: the requests view shows a key only its own
             "speculative": stats.get("speculative"),
             "turn_stages_ms": stats.get("turn_stages_ms"),
             "itl_ms": stats.get("itl_ms"),
@@ -1045,6 +1100,7 @@ class YunshuExtensionsMiddleware:
         path = scope.get("path", "")
         tracked = scope.get("method") == "POST" and path in TRACKED_PATHS
         info = RequestInfo(request_id, scope.get("method", ""), path)
+        info.scope_state = scope.setdefault("state", {})
         info.registry = (
             getattr(scope["app"].state, "registry", None) if "app" in scope else None
         )
@@ -1057,7 +1113,10 @@ class YunshuExtensionsMiddleware:
             if refused is not None:
                 await refused(scope, receive, send)
                 return
-        tokens = [(current_request_id, current_request_id.set(request_id))]
+        tokens = [
+            (current_request_id, current_request_id.set(request_id)),
+            (_scope_state, _scope_state.set(info.scope_state)),
+        ]
         if tracked:
             info.queue_position, info.queue_est_wait_ms = queue_snapshot(info)
             registry.add(info)
@@ -1078,6 +1137,12 @@ class YunshuExtensionsMiddleware:
                 if info.status == 200 and path in STATS_PATHS:
                     with contextlib.suppress(Exception):
                         record_done(info, build_stats(info))
+            if info.quota_reserved:
+                with contextlib.suppress(Exception):
+                    from .security.key_store import get_store
+
+                    get_store().unreserve(info.api_key_id, info.quota_reserved)
+                info.quota_reserved = 0
             for var, tok in reversed(tokens):
                 with contextlib.suppress(ValueError):
                     var.reset(tok)

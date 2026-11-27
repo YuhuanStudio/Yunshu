@@ -129,6 +129,17 @@ def test_debug_capture_matches_delivery(monkeypatch, tmp_path):
     assert row["prompt_tokens"] == 3
 
 
+def test_debug_capture_is_private_to_the_user(monkeypatch, tmp_path):
+    """The capture holds every generated text and prompt length: no group / world read bits."""
+    import stat
+
+    path = tmp_path / "newdir" / "capture.jsonl"
+    monkeypatch.setenv("YUNSHU_DEBUG_STREAM_CAPTURE", str(path))
+    _events([1, 3, EOS])
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+
+
 def test_many_concurrent_streams_wait_on_the_event_loop_not_on_threads():
     """Chat streams consume ``BatchRunner.aiter_tokens`` on the loop: far more concurrent streams than the old 64-thread
     consumer pool all progress together, and none of them holds a thread."""

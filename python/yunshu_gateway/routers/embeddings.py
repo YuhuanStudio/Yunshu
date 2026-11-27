@@ -600,6 +600,9 @@ async def _embed_multimodal(req: EmbeddingRequest, engine) -> dict:
 
 def _record_embedding_metrics(prompt_tokens: int) -> None:
     """Record embedding request metrics."""
+    from ..x_yunshu import account_tokens
+
+    account_tokens(prompt_tokens)  # the key's tokens_per_day counts embeddings too
     try:
         from ..middleware.metrics import get_metrics
 

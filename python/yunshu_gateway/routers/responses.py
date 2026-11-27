@@ -367,6 +367,10 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
 
     resolve_sampling(registry, req)
     _check_permission(request, "can_infer")
+    from ..x_yunshu import reserve_quota
+
+    if not req.background:  # a background run outlives this request; its tokens are counted when it ends
+        reserve_quota(getattr(req, "max_output_tokens", None) or 1 << 40)
     # every file_id this request resolves (inputs, computer screenshots, tool loops) is
     # limited to what the caller may see; the context is per request task
     from ..files_store import ACCESS

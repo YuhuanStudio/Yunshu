@@ -60,6 +60,22 @@ class FileStoreError(StoreError):
     """Store-level error carrying an HTTP status."""
 
 
+class StoreFull(FileStoreError):
+    """The disk under the store has no room above the cache free-space reserve: 507, never a 500."""
+
+    reason = "disk free-space reserve"
+
+    def __init__(self, needed_bytes: int):
+        self.needed_bytes = int(needed_bytes)
+        super().__init__(
+            507,
+            "The disk this store lives on would fall below its free-space reserve "
+            f"(YUNSHU_CACHE_RESERVE_PCT / YUNSHU_CACHE_RESERVE_GB): {self.needed_bytes / (1 << 20):.0f} MiB "
+            "more free space is needed",
+            "insufficient_storage",
+        )
+
+
 class FileNotFound(FileStoreError):  # noqa: N818
     def __init__(self, file_id: str):
         super().__init__(404, f"No such file: '{file_id}'", "file_not_found")
@@ -119,6 +135,32 @@ _RACY_NS = 2_000_000_000  # a record this fresh is not cached: a same-size rewri
 
 
 class FileStore:
+    def _reserve_shortfall(self, incoming: int) -> int:
+        """Bytes of free space missing for writing ``incoming`` bytes without leaving the volume under the cache
+        free-space reserve (the same policy the prefix cache's SSD tier keeps); 0 when there is room. An infer key
+        could otherwise fill the disk with uploads."""
+        import shutil
+
+        from yunshu_engine import settings
+        from yunshu_engine.apc.disk_budget import GIB, reserve_bytes
+
+        reserve = reserve_bytes(
+            self.root,
+            float(settings.get("YUNSHU_CACHE_RESERVE_PCT")),
+            int(float(settings.get("YUNSHU_CACHE_RESERVE_GB")) * GIB),
+        )
+        try:
+            probe = self.root
+            while not probe.exists() and probe != probe.parent:
+                probe = probe.parent
+            free = shutil.disk_usage(probe).free
+        except OSError:
+            return 0
+        return max(0, reserve - (free - incoming))
+
+    def _below_reserve(self, incoming: int) -> bool:
+        return self._reserve_shortfall(incoming) > 0
+
     def __init__(self, root: Path, max_bytes: int, ttl_days: float | None = None):
         self.root = Path(root)
         self.max_bytes = int(max_bytes)
@@ -293,6 +335,10 @@ class FileStore:
                         f"File store is full (limit {self.max_total_bytes} bytes)",
                         "storage_quota_exceeded",
                     )
+            if self._below_reserve(len(data)):
+                self.gc()  # reap expired files before refusing
+                if self._below_reserve(len(data)):
+                    raise StoreFull(max(1, self._reserve_shortfall(len(data))))
             atomic_write(self._blob(fid), data)
             if self._total is not None:
                 self._total += len(data)

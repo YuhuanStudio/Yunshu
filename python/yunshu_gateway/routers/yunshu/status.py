@@ -11,7 +11,9 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from yunshu_engine import engagement
 from yunshu_engine.version import yunshu_version
 
+from ...auth_guard import actor as _caller
 from ...auth_guard import check_permission as _check_permission
+from ...ownership import may_access
 from ...console_contracts import HistoryPage, SpecAggregate
 from ...x_yunshu import BOOT_ID, live_decode_rate, recent_rates, registry
 from .snapshot import (
@@ -27,6 +29,14 @@ from .snapshot import (
 router = APIRouter(tags=["yunshu"])
 
 logger = logging.getLogger(__name__)
+
+
+def _gen_owner(row: dict) -> str | None:
+    """The owner the request tracker recorded for a generation that has no tracked HTTP record."""
+    from yunshu_engine.request_tracker import get_request_tracker
+
+    tracker = get_request_tracker()
+    return tracker.get_owner(row.get("request_id") or "") if hasattr(tracker, "get_owner") else None
 
 
 @router.get("/yunshu/status")
@@ -46,6 +56,12 @@ async def status(request: Request) -> dict:
             live += live_decode_rate(info) or 0.0
     rates = recent_rates()
     state = getattr(request.app.state, "server_state", "running")
+    caller, admin = _caller(request)
+    own_ids = {
+        i.request_id for i in registry.active() if may_access(i.actor, caller, admin)
+    }
+    live_ids = {i.request_id for i in registry.active()}
+    last = registry.last()
     return {
         "object": "yunshu.status",
         "version": yunshu_version(),
@@ -61,10 +77,16 @@ async def status(request: Request) -> dict:
             "queued": phases.get("queued", 0),
             "prefill": phases.get("prefill", 0),
             "decode": phases.get("decode", 0),
-            "items": reqs,
+            # the counts above are the whole server's; the rows are the caller's own (admin: all)
+            "items": [
+                r
+                for r in reqs
+                if admin or r.get("request_id") in own_ids or r.get("request_id") not in live_ids
+                and may_access(_gen_owner(r), caller, admin)
+            ],
             "finished_dropped": registry.dropped,
         },
-        "last": registry.last(),
+        "last": last if last and may_access(last.get("actor"), caller, admin) else None,
         "orphans": _orphans(),
         "gpu": _gpu_busy(engine_registry),
         "optimizations": engagement.snapshot(),  # {name: {count, last_ms}}: proof an optimization ran (yunshu_engine/engagement.py)
@@ -96,6 +118,9 @@ async def recent_requests(
     rows, latest = registry.recent_cursor(
         limit=limit, model=model, since=since, after_seq=after_seq
     )
+    caller, admin = _caller(request)
+    if not admin:  # an infer key sees its own finished requests, not the other keys'
+        rows = [r for r in rows if may_access(r.get("actor"), caller, admin)]
     return {
         "object": "list",
         "data": rows,

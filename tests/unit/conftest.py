@@ -1053,3 +1053,14 @@ def _no_leaked_stdout_writers():
         if h not in handlers and isinstance(h, logging.StreamHandler) and getattr(h, "stream", None) in (sys.stdout, sys.__stdout__)
     ]
     assert not leaked, f"the test left a root-logger handler writing to stdout: {leaked}"
+
+
+@pytest.fixture(autouse=True)
+def _files_store_ignores_the_host_disk_reserve(request, monkeypatch):
+    """The Files store refuses a write that would take the disk under the cache free-space reserve; a test machine
+    with little free space must not fail unrelated tests. test_files_store_quota drives the real check."""
+    if request.module.__name__.endswith("test_files_store_quota"):
+        return
+    from yunshu_gateway import files_store
+
+    monkeypatch.setattr(files_store.FileStore, "_below_reserve", lambda self, incoming: False)

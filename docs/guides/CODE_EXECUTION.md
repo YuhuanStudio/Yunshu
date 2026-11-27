@@ -57,6 +57,7 @@ What each version offers (the SDK types show no other schema difference, so thes
   a fresh `$OUTPUT_DIR` whose top-level files become Files API entries (`bash_code_execution_output {file_id}`); a
   Python cell's new or changed files become `code_execution_output {file_id}` (download with
   `GET /v1/files/{id}/content`).
+  An output file the Files store refuses (the disk is under its free-space reserve, or the store is full) is never dropped silently: the tool result's stderr lists it (name, size, reason, space still needed) and `/monitoring/kernel-fallbacks` counts `code_exec_output_refused`.
 - **Programmatic tool calling.** A client tool with `"allowed_callers": ["code_execution_20260120"]` (or the
   version you declared) is offered to the model as an `async` Python function inside the interpreter, not as a
   direct tool (add `"direct"` to offer both). When the code awaits it, the turn ends with `stop_reason:

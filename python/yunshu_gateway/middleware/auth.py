@@ -21,6 +21,7 @@ it holds the admin scope, so one infer key cannot touch another key's objects.
 """
 
 import contextlib
+import json
 import logging
 
 from starlette.requests import Request
@@ -31,7 +32,13 @@ from yunshu_engine import settings
 from yunshu_gateway.error_envelope import ANTHROPIC_PATHS, format_error_response
 from yunshu_gateway.local_operator import local_console_route
 from yunshu_gateway.middleware import auth_lockout as lockout
-from yunshu_gateway.middleware.body import BODY_KEY, replay_receive
+from yunshu_gateway.middleware.body import (
+    BODY_KEY,
+    BodyTooLarge,
+    ClientDisconnected,
+    read_body,
+    replay_receive,
+)
 from yunshu_gateway.security import key_store
 from yunshu_gateway.security.principal import (
     ADMIN_TOKEN,
@@ -43,6 +50,8 @@ from yunshu_gateway.security.principal import (
 )
 
 logger = logging.getLogger(__name__)
+
+_KEY_PROBE_MAX_BYTES = 1024 * 1024  # a Tavily body that carries its key in ``api_key``
 
 
 class _ErrorFormatter:
@@ -202,9 +211,8 @@ class AuthMiddleware:
         if response is not None:
             await response(scope, receive, send)
             return
-        body = getattr(request, "_body", None)
+        body = scope.get(BODY_KEY)
         if body is not None:  # read while looking for a body-borne api_key: replay it
-            scope[BODY_KEY] = body
             receive = replay_receive(body, receive)
 
         if key_id is None:
@@ -270,11 +278,16 @@ class AuthMiddleware:
             and request.method == "POST"
         ):
             try:
-                body = await request.json()
+                # This layer runs before the request-size guard: bound the read, and a body too
+                # large to be a key probe carries no key.
+                raw, _ = await read_body(
+                    request.scope, request.receive, max_size=_KEY_PROBE_MAX_BYTES
+                )
+                body = json.loads(raw)
                 api_key = body.get("api_key", "") if isinstance(body, dict) else ""
                 if not isinstance(api_key, str):
                     api_key = ""
-            except (ValueError, TypeError):
+            except (ValueError, TypeError, BodyTooLarge, ClientDisconnected):
                 pass
 
         if act_as:

@@ -26,8 +26,22 @@ PRIVATE_RANGES = [
     "fc00::/7",
 ]
 
-# Roots denied for reading; the container and the interpreter prefix are carved back in.
-DENY_READ_ROOTS = ["/Users", "/Volumes", "/home"]
+# Reads are an allowlist: everything is denied, then only the container, the request's own files, the interpreter's
+# prefix and these read-only system roots (executables, frameworks, dyld cache, timezone data, devices) are allowed
+# back. Other users' areas, /private/tmp, /private/var/folders, /opt, /Applications stay unreadable to model-written code.
+DENY_READ_ROOTS = ["/"]
+SYSTEM_READ_ROOTS = [
+    "/usr",
+    "/bin",
+    "/sbin",
+    "/System",
+    "/Library",
+    "/dev",
+    "/etc",
+    "/private/etc",
+    "/private/var/db",
+    "/var/db",
+]
 
 
 @dataclass(frozen=True)
@@ -111,6 +125,20 @@ def parse_allowlist(value: str | None) -> list[str]:
     return [h.strip() for h in (value or "").split(",") if h.strip()]
 
 
+_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+_HOST_PATTERN = re.compile(rf"^(?:\*\.)?{_LABEL}(?:\.{_LABEL})*(?::[0-9]{{1,5}})?$")
+
+
+def valid_host_pattern(entry: str) -> bool:
+    """Is ``entry`` a hostname (``example.com``, ``*.example.com``) with an optional ``:port``, and nothing else? No path,
+    scheme, userinfo, whitespace or second wildcard: the string reaches srt's settings as it is."""
+    e = entry.strip().lower()
+    if not _HOST_PATTERN.match(e):
+        return False
+    port = e.rpartition(":")[2] if ":" in e else ""
+    return not port or 0 < int(port) < 65536
+
+
 def host_allowed(host: str, patterns: list[str]) -> bool:
     """Is ``host`` (a name or ``*.name`` pattern, optional ``:port``) covered by one of ``patterns``?
 
@@ -120,10 +148,12 @@ def host_allowed(host: str, patterns: list[str]) -> bool:
     wildcard or port exists, and an entry with a path matches by host only.
     """
     h = host.strip().lower()
-    if not h:
+    if not h or not valid_host_pattern(h):
         return False
     for p in patterns:
         p = p.strip().lower()
+        if not valid_host_pattern(p):
+            continue  # a malformed entry never matches anything
         if p == h:
             return True
         if p.startswith("*.") and not h.startswith("*."):
@@ -145,17 +175,22 @@ def build_settings(
     """srt settings for one container.
 
     * writes: only the container directory (work/, home/, tmp/ and per-call out/ live in it);
-    * reads: everything outside the user areas stays readable (system libraries), ``/Users``,
-      ``/Volumes`` and ``/home`` are denied, then only this container and the Python prefix are
-      allowed back, so the user's home (keys, ``~/.yunshu``), other volumes and other containers
+    * reads: an allowlist. Everything is denied, then only this container, the request's files
+      (``read_extra``), the Python prefix and the read-only system roots are allowed back, so the
+      user's home (keys, ``~/.yunshu``), other volumes, the shared temp dirs and other containers
       cannot be read;
     * network: none unless hosts are listed; loopback is never reachable (``allowLocalBinding``
       false), and allowed names cannot resolve into private ranges.
     """
-    allow_read = [str(container_dir), *interpreter_prefixes(), *(read_extra or [])]
+    allow_read = [
+        str(container_dir),
+        *SYSTEM_READ_ROOTS,
+        *interpreter_prefixes(),
+        *(read_extra or []),
+    ]
     return {
         "network": {
-            "allowedDomains": list(network_allow or []),
+            "allowedDomains": [h for h in (network_allow or []) if valid_host_pattern(h)],
             "deniedDomains": [],
             "deniedResolvedAddresses": list(PRIVATE_RANGES),
             "allowLocalBinding": False,

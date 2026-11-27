@@ -57,7 +57,12 @@ MODELS: dict[str, type[CompatRequest]] = {
 
 
 def context(request):
+    from ..auth_guard import actor
+
+    owner, admin = actor(request)
     return {
+        "actor": owner,
+        "admin": admin,
         "key": request.headers.get("authorization", "").removeprefix("Bearer "),
         "project_id": (request.headers.get("x-project-id") or "")[:200],
         "session_id": (request.headers.get("x-session-id") or "")[:200],
@@ -262,6 +267,11 @@ async def execute(endpoint, body, request):
             getattr(model, "search_depth", getattr(model, "extract_depth", "basic")),
             ctx,
         )
+        from ..x_yunshu import account_tokens, approx_tokens
+
+        account_tokens(
+            completion=approx_tokens(json.dumps(result, default=str))
+        )  # the key's tokens_per_day counts Tavily results too
         if not model.include_usage:
             result = {key: value for key, value in result.items() if key != "usage"}
     return response(result)
@@ -306,7 +316,7 @@ async def usage(request: Request):
 @router.get("/research/{request_id}")
 async def research(request_id: str, request: Request, include_usage: bool = False):
     try:
-        result = service(request).research(request_id)
+        result = service(request).research(request_id, context(request))
         if not include_usage:
             result = {key: value for key, value in result.items() if key != "usage"}
         return response(

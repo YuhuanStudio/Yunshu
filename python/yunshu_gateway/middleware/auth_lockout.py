@@ -14,7 +14,7 @@ from yunshu_engine import settings
 # out. Only presented-but-wrong credentials count (a missing header is not a guess) and a correct
 # credential is always admitted and resets that client's counter, so a stale key on one machine
 # cannot lock the owner out. Loopback clients are exempt. The peer address is used; X-Forwarded-For
-# (its last entry, appended by the proxy) only when the peer is listed in YUNSHU_TRUSTED_PROXIES.
+# (its last entry, appended by the proxy) only when the peer is loopback or listed in YUNSHU_TRUSTED_PROXIES.
 _FAIL_LIMIT = 20
 _FAIL_WINDOW_S = 60.0
 _FAIL_MAX_CLIENTS = 4096
@@ -22,11 +22,21 @@ failures: dict[str, deque] = {}
 failures_lock = threading.Lock()
 
 
+def _is_loopback(host: str) -> bool:
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 def client_ip(request: Request) -> str | None:
     """The peer IP, or None for loopback and non-IP peers (Unix socket, in-process): never throttled."""
     client = getattr(request, "client", None)
     host = client.host if client else ""
-    if host and host in settings.get("YUNSHU_TRUSTED_PROXIES"):
+    # A loopback peer is a process on this machine (the console proxy, tailscale serve, ssh -L) that
+    # appends the real client last; without this a LAN caller behind the console is "loopback" and
+    # can guess keys without limit.
+    if host and (host in settings.get("YUNSHU_TRUSTED_PROXIES") or _is_loopback(host)):
         forwarded = request.headers.get("x-forwarded-for", "")
         if forwarded.strip():
             host = forwarded.split(",")[-1].strip()

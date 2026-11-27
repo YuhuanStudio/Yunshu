@@ -59,3 +59,21 @@ def test_no_log_record_of_a_request_carries_the_key(
         assert server and all(key not in r.getMessage() for r in server)
     finally:
         api_keys._store = None
+
+
+def test_websocket_token_query_is_masked():
+    """``?token=`` is a credential carrier for browser WebSockets (``ws_credential``); uvicorn logs the whole target."""
+    log_redact.install()
+    rec = logging.LogRecord(
+        "uvicorn.error",
+        logging.INFO,
+        __file__,
+        1,
+        '%s - "WebSocket %s" [accepted]',
+        ("127.0.0.1:1", f"/v1/stream?max_tokens=5&token={SECRET}"),
+        None,
+    )
+    for f in logging.getLogger("uvicorn.error").filters:
+        f.filter(rec)
+    out = rec.getMessage()
+    assert SECRET not in out and "token=[redacted]" in out and "max_tokens=5" in out

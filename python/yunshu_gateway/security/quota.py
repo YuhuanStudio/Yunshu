@@ -39,12 +39,21 @@ def _day(t: float) -> str:
 class _State:
     """Mutable counters of one key (guarded by the ledger lock)."""
 
-    __slots__ = ("buckets", "days", "inflight", "last_used", "req_sum", "tok_sum")
+    __slots__ = (
+        "buckets",
+        "days",
+        "inflight",
+        "last_used",
+        "req_sum",
+        "reserved",
+        "tok_sum",
+    )
 
     def __init__(self) -> None:
         self.buckets: list[list[int]] = []  # [bucket_idx, requests, tokens], ascending
         self.req_sum = 0
         self.tok_sum = 0
+        self.reserved = 0  # tokens held by running requests (their max_tokens) until they settle
         self.inflight = 0
         self.last_used: float | None = None
         self.days: dict[str, dict[str, int]] = {}
@@ -263,7 +272,7 @@ class QuotaLedger:
                     self._retry(st, idx, now, 1),
                 )
             tpd = quotas.get("tokens_per_day")
-            if tpd and st.tok_sum >= tpd:
+            if tpd and st.tok_sum + st.reserved >= tpd:
                 raise QuotaExceededError(
                     "tokens_per_day",
                     f"Daily token quota exceeded for this API key (limit {tpd}).",
@@ -277,6 +286,36 @@ class QuotaLedger:
             day["requests"] = day.get("requests", 0) + 1
             self._dirty = True
         self._maybe_flush()
+
+    def reserve(self, key_id: str, quotas: dict, tokens: int, now: float) -> int:
+        """Hold up to ``tokens`` (a request's max_tokens) against ``tokens_per_day`` until ``unreserve``: concurrent
+        requests and one long max_tokens can no longer overshoot the limit. The hold is cut to the room left; a key
+        with no room raises ``QuotaExceededError``. Returns what was held (0 when the key has no token quota)."""
+        tpd = quotas.get("tokens_per_day")
+        if not tpd or tokens <= 0:
+            return 0
+        idx = int(now // BUCKET_S)
+        with self._lock:
+            st = self._state.setdefault(key_id, _State())
+            st.prune(idx)
+            room = tpd - st.tok_sum - st.reserved
+            if room <= 0:
+                raise QuotaExceededError(
+                    "tokens_per_day",
+                    f"Daily token quota exceeded for this API key (limit {tpd}).",
+                    self._retry(st, idx, now, 2),
+                )
+            held = min(tokens, room)
+            st.reserved += held
+            return held
+
+    def unreserve(self, key_id: str | None, tokens: int) -> None:
+        if not key_id or tokens <= 0:
+            return
+        with self._lock:
+            st = self._state.get(key_id)
+            if st is not None:
+                st.reserved = max(0, st.reserved - tokens)
 
     @staticmethod
     def _retry(st: _State, idx: int, now: float, col: int) -> int:

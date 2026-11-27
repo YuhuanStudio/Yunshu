@@ -141,6 +141,19 @@ class KeyStore:
     def release(self, key_id: str | None) -> None:
         self.ledger.release(key_id)
 
+    def reserve(self, key_id: str | None, tokens: int, now: float | None = None) -> int:
+        """Hold ``tokens`` of the key's daily token quota for a running request (``QuotaExceededError`` when none is
+        left); 0 for a request without a key or a key without a token quota."""
+        rec = self._keys.get(key_id or "")
+        if rec is None:
+            return 0
+        return self.ledger.reserve(
+            rec.id, rec.quotas, tokens, time.time() if now is None else now
+        )
+
+    def unreserve(self, key_id: str | None, tokens: int) -> None:
+        self.ledger.unreserve(key_id, tokens)
+
     def account(self, *args: Any, **kwargs: Any) -> None:
         """Add a finished request's tokens (once, from ``x_yunshu.record_done``) or an error."""
         self.ledger.account(*args, **kwargs)

@@ -122,3 +122,32 @@ def test_metrics_endpoint_shares_the_failure_backoff():
     r = c.get("/metrics", headers=bad)
     assert r.status_code == 429 and int(r.headers["Retry-After"]) >= 1
     assert c.get("/metrics", headers={"Authorization": "Bearer tok"}).status_code == 200
+
+
+def test_client_behind_a_local_proxy_is_throttled_by_its_forwarded_address():
+    """The console proxy connects from loopback and appends the browser's address; a LAN caller guessing keys
+    through it used to be 'loopback' and never throttled."""
+    app = FastAPI()
+    app.state.registry = registry()
+    app.add_middleware(AuthMiddleware)
+
+    @app.get("/v1/ping")
+    async def ping():
+        return {"ok": True}
+
+    async def with_peer(scope, receive, send):
+        if scope["type"] == "http":
+            scope["client"] = ("127.0.0.1", 5555)
+        await app(scope, receive, send)
+
+    c = TestClient(with_peer)
+    bad = {"Authorization": "Bearer nope", "x-forwarded-for": "198.51.100.7"}
+    for _ in range(lockout._FAIL_LIMIT):
+        assert c.get("/v1/ping", headers=bad).status_code == 401
+    assert c.get("/v1/ping", headers=bad).status_code == 429
+    # a plain local client (no forwarded address) is still never throttled
+    for _ in range(lockout._FAIL_LIMIT + 2):
+        assert (
+            c.get("/v1/ping", headers={"Authorization": "Bearer nope"}).status_code
+            == 401
+        )

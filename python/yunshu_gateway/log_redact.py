@@ -1,7 +1,7 @@
-"""Keep credentials that ride in a URL query (Gemini's ``?key=``) out of every log line.
+"""Keep credentials that ride in a URL query (Gemini's ``?key=``, a WebSocket's ``?token=``) out of every log line.
 
 uvicorn's access log writes the whole request target, query string included; ``install()`` puts a filter
-on it that masks the value of ``key`` / ``api_key`` / ``access_token`` parameters.
+on it that masks the value of ``key`` / ``api_key`` / ``access_token`` / ``token`` parameters.
 """
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import re
 
-_SECRET_PARAM = re.compile(r"([?&](?:key|api_key|access_token)=)[^&\s\"']*", re.I)
+_SECRET_PARAM = re.compile(r"([?&](?:key|api_key|access_token|token)=)[^&\s\"']*", re.I)
 
 
 def redact(text: str) -> str:

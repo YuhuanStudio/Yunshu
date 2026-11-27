@@ -57,6 +57,9 @@ def _check_permission(request: Request) -> None:
         return
     if settings.get_bool("YUNSHU_AUTH_DISABLED"):
         return
+    principal = getattr(request.state, "principal", None)
+    if principal is not None and "admin" in principal.scopes:
+        return  # the auth layer admitted an admin-scope key (or the static token)
     auth_token = settings.get("YUNSHU_AUTH_TOKEN")
     if (
         not auth_token

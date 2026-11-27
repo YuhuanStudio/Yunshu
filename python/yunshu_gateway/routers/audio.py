@@ -520,6 +520,9 @@ async def create_speech(request: Request) -> Response:
 
     _check_permission(request, "can_infer")
     check_model_access(request, req.model)
+    from ..x_yunshu import account_tokens, approx_tokens
+
+    account_tokens(prompt=approx_tokens(req.input))  # speech counts against the key's tokens_per_day
     manager = registry.model_manager
     # single-model mode has no manager; _select_audio_engine resolves the global
     # engine, and a missing audio model 404s below.
@@ -953,6 +956,9 @@ async def create_transcription(
     if result.get("duration"):
         resp["duration"] = result["duration"]
 
+    from ..x_yunshu import account_tokens, approx_tokens
+
+    account_tokens(completion=approx_tokens(result.get("text")))
     # Handle response_format variants per OpenAI API
     if response_format == "verbose_json":
         # verbose_json always includes these fields (even if empty)
@@ -1088,6 +1094,9 @@ async def create_translation(
             with contextlib.suppress(OSError):
                 os.unlink(asr_path)
 
+    from ..x_yunshu import account_tokens, approx_tokens
+
+    account_tokens(completion=approx_tokens(result.get("text")))
     if response_format == "text":
         return Response(content=result.get("text", ""), media_type="text/plain")
     if response_format == "srt":

@@ -72,6 +72,21 @@ def test_cannot_read_home_or_write_outside(env):
     assert r.return_code != 0 and "s" not in r.stdout
 
 
+def test_shared_temp_and_opt_are_not_readable_but_the_interpreter_works(env):
+    # reads are an allowlist: a file another process left in the shared temp dir is not visible to model code
+    import tempfile
+
+    with tempfile.NamedTemporaryFile("w", suffix=".secret", delete=False) as f:
+        f.write("leaked")
+    try:
+        r = bash(env, f"cat {f.name} 2>&1; ls /opt 2>&1; python3 -c 'import json, os; print(json.dumps([1]))'")
+        assert "leaked" not in r.stdout
+        assert "not permitted" in r.stdout.lower()
+        assert "[1]" in r.stdout  # stdlib and the interpreter stay readable
+    finally:
+        os.unlink(f.name)
+
+
 def test_server_environment_not_inherited(env, monkeypatch):
     monkeypatch.setenv("YUNSHU_AUTH_TOKEN", "topsecret")
     r = bash(env, "env")

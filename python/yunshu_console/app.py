@@ -118,9 +118,10 @@ def _key_reader():
 
 
 def check_access(request: Request) -> None:
-    """Same rule as the engine's console reads (``can_infer``): open when no token and no API key
-    is configured, otherwise the caller must present the token or a key. The console process shares
-    the engine's settings and key file, so it knows both."""
+    """Console reads (history, requests, logs, the engine proxy): open when no token and no API key is
+    configured; otherwise the caller must present the token or an admin-scope key, or be this Mac's own
+    operator (a loopback peer with loopback Host / Origin). An infer-only key reads nothing here.
+    The console process shares the engine's settings and key file, so it knows both."""
     from yunshu_common.token_compare import tokens_equal
     from yunshu_engine import settings
 
@@ -130,14 +131,24 @@ def check_access(request: Request) -> None:
     keys = _key_reader()
     if (token and str(token)) or keys.has_keys():
         presented = _presented(request.headers)
-        if not presented or not (
-            (token and tokens_equal(presented, str(token))) or keys.is_valid(presented)
+        if presented and (
+            (token and tokens_equal(presented, str(token)))
+            or keys.has_scope(presented, "admin")
         ):
+            return
+        from yunshu_gateway.local_operator import local_operator
+
+        if local_operator(request):
+            return
+        if presented and keys.is_valid(presented):
             raise HTTPException(
-                401,
-                "Invalid or missing Authorization header",
-                headers={"WWW-Authenticate": "Bearer"},
+                403, "This key cannot read the console: it needs the admin scope."
             )
+        raise HTTPException(
+            401,
+            "Invalid or missing Authorization header",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
 
 def proxy_url(base: str, path: str, query: bytes = b"") -> httpx.URL:
@@ -148,10 +159,17 @@ def proxy_url(base: str, path: str, query: bytes = b"") -> httpx.URL:
 def proxy_headers(request: Request) -> list[tuple[str, str]]:
     """Shared caller-auth forwarding policy for proxy and local docs inference."""
     headers = [
-        (k, v) for k, v in request.headers.items() if k.lower() not in DROP_REQUEST
+        (k, v)
+        for k, v in request.headers.items()
+        if k.lower() not in DROP_REQUEST and k.lower() != "x-forwarded-for"
     ]
+    # One chain, the peer last: a second header would let the engine read the caller's own
+    # (first) entry, so a LAN browser could claim 127.0.0.1.
+    chain = [v for v in request.headers.getlist("x-forwarded-for") if v.strip()]
     if request.client:
-        headers.append(("x-forwarded-for", request.client.host))
+        chain.append(request.client.host)
+    if chain:
+        headers.append(("x-forwarded-for", ", ".join(chain)))
     return headers
 
 
@@ -255,7 +273,7 @@ def create_app(
     app.add_middleware(StampConsole)
     # The console proxies to the engine with Host/Origin dropped, so the engine cannot tell a
     # rebinding page from the console UI: refuse it here, at the browser-facing port.
-    from yunshu_gateway.middleware.host_guard import HostGuardMiddleware
+    from yunshu_gateway.middleware.host_guard import HostGuardMiddleware, origin_ok
 
     app.add_middleware(HostGuardMiddleware)
     app.state.store = store
@@ -478,6 +496,12 @@ def create_app(
 
     @app.websocket("/{path:path}")
     async def forward_ws(websocket: WebSocket, path: str) -> None:
+        # The proxy hides Origin from the engine, so the engine's WebSocket Origin check cannot run:
+        # a page on another site must not reach a credential-less engine through this port.
+        origin = websocket.headers.get("origin")
+        if origin and not origin_ok(origin, websocket.headers.get("host")):
+            await websocket.close(code=1008)
+            return
         await _proxy_websocket(
             websocket,
             discovery.current_url if discovery is not None else engine_url,

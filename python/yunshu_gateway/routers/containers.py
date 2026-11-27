@@ -32,7 +32,7 @@ from ..sandbox import (
 )
 from ..sandbox import files as cfiles
 from ..sandbox.containers import MEMORY_LIMITS
-from ..sandbox.srt import host_allowed, parse_allowlist
+from ..sandbox.srt import host_allowed, parse_allowlist, valid_host_pattern
 from ._api_common import auth, int_param, paginate_ids
 from .files import read_upload
 
@@ -205,6 +205,15 @@ def parse_options(body: dict) -> dict[str, Any] | tuple:
                 return (
                     400,
                     "'network_policy.allowed_domains' must be a list of host names.",
+                    "invalid_value",
+                    "network_policy.allowed_domains",
+                )
+            malformed = [d for d in domains if not valid_host_pattern(d)]
+            if malformed:
+                return (
+                    400,
+                    f"'network_policy.allowed_domains' entries must be host names (example.com, *.example.com, "
+                    f"host:443): {', '.join(malformed)}",
                     "invalid_value",
                     "network_policy.allowed_domains",
                 )

@@ -953,10 +953,19 @@ async def mcp_client_status(request: Request) -> dict:
     from ..auth_guard import check_permission as _check_permission
 
     _check_permission(request, "can_infer")
+    from ..auth_guard import is_admin
+
     mcp_mgr = getattr(request.app.state, "mcp_client", None)
     if mcp_mgr is None:
         return {"enabled": False, "connected_servers": 0, "total_tools": 0}
-    return {"enabled": True, **mcp_mgr.get_stats()}
+    stats = mcp_mgr.get_stats()
+    if not is_admin(request):  # server names, URLs and tool names are the operator's; counts stay readable
+        return {
+            "enabled": True,
+            "connected_servers": stats.get("connected_servers", 0),
+            "total_tools": stats.get("total_tools", 0),
+        }
+    return {"enabled": True, **stats}
 
 
 @router.get("/mcp/client/tools")
@@ -968,6 +977,13 @@ async def mcp_client_tools(request: Request) -> dict:
     from ..auth_guard import check_permission as _check_permission
 
     _check_permission(request, "can_infer")
+    from ..auth_guard import is_admin
+
+    if not is_admin(request):
+        raise HTTPException(
+            status_code=403,
+            detail="Listing the MCP client's tools needs an admin key (the status route shows the counts).",
+        )
     mcp_mgr = getattr(request.app.state, "mcp_client", None)
     if mcp_mgr is None:
         return {"tools": [], "openai_format": []}

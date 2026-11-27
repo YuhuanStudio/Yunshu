@@ -25,7 +25,7 @@ from .containers import (
     on_delete,
 )
 from .repl import ReplError, ReplOutcome, get_pool
-from .result import ExecResult, clip, model_text
+from .result import ExecResult, clip, model_text, note_refused
 from .srt import SrtInfo, build_settings, find_srt, host_allowed, parse_allowlist
 from .supervisor import run_supervised
 
@@ -37,6 +37,15 @@ INSTALL_HINT = (
     "Code execution needs Anthropic's sandbox-runtime: `npm install -g "
     "@anthropic-ai/sandbox-runtime` (Node >= 22.12), then restart Yunshu."
 )
+
+
+def _refusal(name: str, size: int, err: Exception) -> dict:
+    """What the result says about an output file the Files store did not take."""
+    from ..files_store import StoreFull
+
+    if isinstance(err, StoreFull):
+        return {"filename": name, "bytes": size, "reason": err.reason, "needed_bytes": err.needed_bytes}
+    return {"filename": name, "bytes": size, "reason": str(err), "needed_bytes": 0}
 
 
 class SandboxUnavailableError(RuntimeError):
@@ -183,7 +192,7 @@ class CodeExecutor:
                             f"The sandbox runtime cannot be started ({e}). "
                             + INSTALL_HINT
                         ) from e
-                files = await asyncio.to_thread(self._capture, out_dir, c.owner)
+                files, refused = await asyncio.to_thread(self._capture, out_dir, c.owner)
             finally:
                 shutil.rmtree(out_dir, ignore_errors=True)
         res = ExecResult(
@@ -193,6 +202,7 @@ class CodeExecutor:
             files=files,
             elapsed=time.monotonic() - t0,
         )
+        note_refused(res, refused)
         violations = res.stderr.count("Operation not permitted") + res.stderr.count(
             "sandbox_violations"
         )
@@ -227,11 +237,12 @@ class CodeExecutor:
         res.text = res.text or model_text(res)
         return res
 
-    def _capture(self, out_dir: Path, owner: str = "") -> list[dict]:
-        """Top-level regular files left in $OUTPUT_DIR become Files API entries."""
+    def _capture(self, out_dir: Path, owner: str = "") -> tuple[list[dict], list[dict]]:
+        """Top-level regular files left in $OUTPUT_DIR become Files API entries; ``(stored, refused)``."""
         from ..files_store import FileStoreError, get_store
 
         found: list[dict] = []
+        refused: list[dict] = []
         for p in sorted(out_dir.iterdir())[:MAX_FILES_PER_CALL]:
             if p.is_symlink() or not p.is_file():
                 continue
@@ -245,9 +256,10 @@ class CodeExecutor:
                 )
             except FileStoreError as e:
                 logger.warning("code_exec output %s not stored: %s", p.name, e)
+                refused.append(_refusal(p.name, p.stat().st_size, e))
                 continue
             found.append({"file_id": meta["id"], "filename": p.name})
-        return found
+        return found, refused
 
     # ── python REPL (persistent process per container) ───────────────────────
     def _repl_tools(self, tools: list[dict] | None) -> list[dict]:
@@ -371,11 +383,12 @@ class CodeExecutor:
         res.text = res.text or model_text(res)
         return res
 
-    def store_outputs(self, c: Container, entries: list) -> list[dict]:
-        """Copy files a cell created into the Files API (Anthropic returns them as file ids)."""
+    def store_outputs(self, c: Container, entries: list) -> tuple[list[dict], list[dict]]:
+        """Copy files a cell created into the Files API (Anthropic returns them as file ids); ``(stored, refused)``."""
         from ..files_store import FileStoreError, get_store
 
         found: list[dict] = []
+        refused: list[dict] = []
         for e in entries[:MAX_FILES_PER_CALL]:
             try:
                 data = cfiles.read_file(c, e.rel, max_bytes=64 * 1024 * 1024)
@@ -388,9 +401,10 @@ class CodeExecutor:
                 )
             except (cfiles.FileOpError, FileStoreError) as err:
                 logger.warning("code_exec output not stored: %s", err)
+                refused.append(_refusal(os.path.basename(e.rel), getattr(e, "size", 0) or 0, err))
                 continue
             found.append({"file_id": meta["id"], "filename": os.path.basename(e.rel)})
-        return found
+        return found, refused
 
     # ── text editor (runs in the gateway, confined to the container) ─────────
     async def editor(self, c: Container, args: dict) -> ExecResult:

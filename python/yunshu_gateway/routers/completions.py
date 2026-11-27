@@ -140,6 +140,9 @@ async def create_completion(req: CompletionRequest, request: Request):
     enforce_completion(registry, req)
     apply_keep_alive(registry, req.model, req.keep_alive)
     validate_sampling_params(req.temperature, req.effective_max_tokens(), req.top_p)
+    from ..x_yunshu import reserve_quota
+
+    reserve_quota((req.effective_max_tokens() or 1 << 40) * max(1, req.n))
 
     # Fast path: max_tokens=0 returns prompt_tokens only (OpenAI API behavior).
     _effective_mt = req.effective_max_tokens()

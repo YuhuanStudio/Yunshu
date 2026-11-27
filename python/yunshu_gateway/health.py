@@ -73,6 +73,46 @@ async def health(request: Request) -> dict:
     return result
 
 
+def load_error_code(text: str) -> str:
+    """A coarse, path-free class for a model load failure."""
+    low = text.lower()
+    if "timed out" in low:
+        return "load_timeout"
+    if "not found" in low:
+        return "model_not_found"
+    if "memory" in low:
+        return "out_of_memory"
+    if "damaged" in low or "incomplete" in low:
+        return "weights_damaged"
+    return "load_failed"
+
+
+def _may_see_detail(request: Request) -> bool:
+    """Loopback operator, the static token, or a valid API key."""
+    from .local_operator import local_operator
+
+    if local_operator(request):
+        return True
+    h = request.headers
+    auth = h.get("authorization", "")
+    token = auth[7:] if auth.startswith("Bearer ") else h.get("x-api-key", "")
+    if not token:
+        return False
+    from yunshu_engine import settings
+
+    from .security import key_store
+    from yunshu_common.token_compare import tokens_equal
+
+    static = settings.get("YUNSHU_AUTH_TOKEN") or ""
+    if static and tokens_equal(token, static):
+        return True
+    try:
+        key_store.get_store().authenticate(token)
+        return True
+    except Exception:  # noqa: BLE001 - any failure: not authenticated
+        return False
+
+
 @router.get("/health/ready")
 async def readiness(request: Request) -> dict:
     """Readiness probe — is the server ready to accept traffic?"""
@@ -145,7 +185,10 @@ async def readiness(request: Request) -> dict:
     content: dict = {"ready": ready, "checks": checks}
     load_error = getattr(request.app.state, "load_error", None)
     if not ready and not has_loaded_model and load_error:
-        content["reason"] = load_error
+        # Public route: the model path and exception text go only to the local operator or an authenticated caller.
+        content["reason_code"] = load_error_code(load_error)
+        if _may_see_detail(request):
+            content["reason"] = load_error
     return _JSONResponse(status_code=200 if ready else 503, content=content)
 
 

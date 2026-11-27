@@ -37,17 +37,18 @@ def expand_auto_token(value: str | None) -> tuple[str | None, bool]:
     return value, False
 
 
-def auth_startup_warnings(
+def exposed_without_auth(
     host: str, token: str | None, has_managed_keys: bool, auth_disabled: bool = False
-) -> list[str]:
-    """Warnings for a weak or missing credential at startup."""
+) -> bool:
+    """True when the bind address reaches beyond this Mac and nothing authenticates a caller."""
+    return host not in _LOOPBACK_HOSTS and (
+        auth_disabled or not (token or has_managed_keys)
+    )
+
+
+def auth_startup_warnings(host: str, token: str | None) -> list[str]:
+    """Warnings for a weak credential at startup."""
     out: list[str] = []
-    exposed = host not in _LOOPBACK_HOSTS
-    if exposed and (auth_disabled or not (token or has_managed_keys)):
-        out.append(
-            f"serving on {host} without authentication: anyone who can reach this "
-            "port can use the model. Set --auth-token (or --auth-token auto)."
-        )
     if token and len(token) < MIN_TOKEN_CHARS:
         out.append(
             f"the auth token is only {len(token)} characters; use at least "
@@ -261,6 +262,12 @@ def serve(
         "--server-header",
         help="Include 'Server: Yunshu' header in responses (for reverse proxy compat).",
     ),
+    allow_unauthenticated: bool = typer.Option(
+        False,
+        "--allow-unauthenticated",
+        help="Serve beyond this Mac (a non-loopback --host) with no auth token and no API keys. "
+        "Without it such a start is refused.",
+    ),
     reload: bool = typer.Option(
         False,
         "--reload",
@@ -349,6 +356,23 @@ def serve(
         "YUNSHU_HOST", host
     )  # the Host check follows the real bind address
 
+    if not uds and not settings.get("YUNSHU_UDS"):
+        from yunshu_gateway.security import key_store
+
+        if not allow_unauthenticated and exposed_without_auth(
+            host,
+            settings.get("YUNSHU_AUTH_TOKEN"),
+            key_store.get_store().has_keys(),
+            settings.get_bool("YUNSHU_AUTH_DISABLED"),
+        ):
+            fail(
+                f"Refusing to serve on {host} without authentication: anyone who can reach this port "
+                "could use the model. Set --auth-token (or --auth-token auto) or create an API key "
+                "in the console; to serve open on purpose, add --allow-unauthenticated; "
+                "to serve this Mac only, drop --host (127.0.0.1).",
+                code=2,
+            )
+
     # Fail before importing/loading a checkpoint when the chosen TCP endpoint
     # cannot bind. Uvicorn remains the authority at startup (another process
     # can acquire the port after this check). Unix sockets use their own path.
@@ -390,14 +414,7 @@ def serve(
             env["YUNSHU_MODEL"] = local
             effective_model = local
         _preflight_model(effective_model)
-    from yunshu_gateway.security import key_store
-
-    for warning in auth_startup_warnings(
-        host,
-        settings.get("YUNSHU_AUTH_TOKEN"),
-        key_store.get_store().has_keys(),
-        settings.get_bool("YUNSHU_AUTH_DISABLED"),
-    ):
+    for warning in auth_startup_warnings(host, settings.get("YUNSHU_AUTH_TOKEN")):
         console.print(f"[yellow]Warning:[/] {warning}")
     is_multi = not effective_model and (
         effective_dir is not None or settings.get_bool("YUNSHU_MULTI_MODEL")

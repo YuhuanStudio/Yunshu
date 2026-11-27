@@ -143,6 +143,9 @@ async def _prepare_message(
 
     resolve_sampling(registry, req)
     _check_permission(request, "can_infer")
+    from ..x_yunshu import reserve_quota
+
+    reserve_quota(req.max_tokens or 1 << 40)
     from ..capability_gate import enforce_anthropic
 
     enforce_anthropic(registry, req)

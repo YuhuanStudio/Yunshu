@@ -33,6 +33,11 @@ patch release collects them.
   Gemma 4 assistant checkpoint (`YUNSHU_GEMMA4_ASSISTANT`).
 ### Upgrade notes / breaking changes
 
+- `yunshu serve` on a non-loopback `--host` with no token and no API keys is refused unless `--allow-unauthenticated`; it was a warning.
+- Public `/health/ready` returns a coarse `reason_code`; the full load error (`reason`) is for loopback callers and authenticated ones.
+- A key sees only its own `/v1/yunshu/requests/recent` rows and status rows; the MCP client's tool list is admin-only; console reads need the token, an admin-scope key or loopback (an infer-only key gets 403).
+- Sandboxed code reads through an allowlist (container, request files, interpreter, system roots): files in `/private/tmp`, `/private/var/folders` and `/opt` are no longer readable.
+- `yunshu service install --set` refuses secret settings (use `yunshu config set`).
 - `YUNSHU_ESTREAM_PRUNE` is renamed `YUNSHU_ESTREAM_PRUNE_COVERAGE`: the value is a traffic coverage on the shipped calibration profile (a few thousand decode tokens), not an error rate; on real prompts the kept set misses several times more picks than 1 - value. Still lossy and off by default.
 - `YUNSHU_ESTREAM_LAYER_MAJOR` is removed: SSD-streamed MoE models always prefill layer by layer (identical
   replies; cold 8K TTFT on DeepSeek-V4-Flash 217 -> 64 s, GLM-5.3-Flash 279 -> 75 s).
@@ -271,6 +276,7 @@ patch release collects them.
 - `/metrics` stores each cumulative series once (all 71 metric families and their names are unchanged); the three per-route request recorders are one.
 ### Fixed
 
+- Code execution: an output file the Files store refuses (disk free-space reserve, store full) is listed in the tool result's stderr (name, size, reason, space needed) and counted (`code_exec_output_refused`) instead of vanishing; a Files API upload refused for the reserve answers `507 insufficient_storage` with the space still needed (was 413 `storage_quota_exceeded`); a batch whose result file is refused ends `failed` with that error instead of retrying forever in `finalizing`.
 - `x_yunshu.reasons.spec` says what the request did: `drafting` only when a round drafted tokens, `depth_zero` when the request was eligible and rounds ran but the depth allocator chose no drafts, `no_rounds` when no verify round ran (it used to say `drafting` for every eligible request, including solo rows that never drafted). The batch runner's `draft_kind` is `none` when no drafter is attached (it said `mtp` by default).
 
 - The prefix cache enforces its anchor budget at the end of every checkpoint store. After a cold ~230K-token
@@ -430,7 +436,16 @@ patch release collects them.
 
 ### Security
 
-- A credential sent in a URL query (`?key=` on Gemini paths) is masked in the uvicorn access log.
+- `tokens_per_day` is held at admission (the request's `max_tokens`, settled on completion) so concurrent requests cannot overshoot, and embeddings, audio and Tavily calls count against it.
+- The Files store refuses a write that would take the disk under the cache free-space reserve (413 `storage_quota_exceeded`).
+- Container `network_allow` entries are checked as `hostname[:port]`; a malformed one matches nothing and is a 400 in a container's `network_policy`.
+- The LaunchAgent plists are written 0600; an admin-scope key may read `/debug/*`.
+- A Tavily research task and its logs belong to the calling key.
+- A credential sent in a URL query (`?key=` on Gemini paths) is masked in the uvicorn access log, and so is `?token=` (the browser WebSocket credential).
+- Console process: a client-supplied `X-Forwarded-For` can no longer make the engine see a remote browser as loopback (the proxy now sends one chain with the peer last), so a console bound beyond loopback does not hand the admin routes to the LAN; a page on another site can no longer open the engine's WebSockets through the console port (its Origin is checked there, because the proxy hides it from the engine); failed-credential throttling counts the forwarded client behind a local proxy instead of exempting it as loopback.
+- An unauthenticated POST to `/tavily/*` is read only up to 1 MiB while the auth layer looks for a body-borne `api_key` (the whole body was buffered before the size limit applied).
+- `GET /v1/requests`, `GET /v1/requests/{id}` and `DELETE /v1/requests/{id}` follow the per-key ownership rule of `/v1/cancel`: an infer key no longer lists or cancels another key's live requests.
+- The debug generation capture file (`YUNSHU_DEBUG_STREAM_CAPTURE`) is created 0600 in a 0700 directory.
 - Frontend dependencies patched against open Dependabot advisories: dompurify 3.4.17 (GHSA-c6gr-qvv4-5v3f, GHSA-cg2g-xh64-v4q7, GHSA-mrv2-3pqr-j5jr), katex 0.19.1 (GHSA-238p-pmpm-9mq7), vite 8.3.8 (GHSA-587h-7wmj-h5pm, GHSA-698v-4r3x-3vcv, GHSA-9jrq-w75r-8gcw, GHSA-r825-w8mm-5pxw, GHSA-rq7h-c2jc-7f22); mermaid 11.17.2.
 
 [Full changelog: v0.1.7...main](https://github.com/YuhuanStudio/Yunshu/compare/v0.1.7...main)
