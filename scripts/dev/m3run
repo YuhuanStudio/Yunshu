@@ -177,6 +177,7 @@ run() {
   # the guard whether the queued shell's client is gone; if so mark the job and kill its tree (not this shell, not
   # the watcher) by pid, TERM then KILL. The watcher ends when this shell ends (the EXIT trap kills it too).
   git show $sha:scripts/dev/m3run_guard.py > "\$jtmp/m3run_guard.py" 2>/dev/null || true
+  git show $sha:scripts/dev/m3run_pyc.py > "\$jtmp/m3run_pyc.py" 2>/dev/null || true
   collect() { echo "\$1"; for c in \$(pgrep -P "\$1" 2>/dev/null); do collect "\$c"; done; }
   rshell=\$\$
   (
@@ -202,6 +203,9 @@ run() {
     git rev-parse $sha:uv.lock > .venv/.m5-lock-sha
   fi
   cd "\$wt"
+  # byte-code cache across worktrees (m3run_pyc.py): without it every job re-runs pytest's assertion rewrite for every test file
+  pycseed=\$top/.m3-home/pyc-seed
+  [ ! -f "\$jtmp/m3run_pyc.py" ] || "\$top/.venv/bin/python" -I "\$jtmp/m3run_pyc.py" prep "\$pycseed" || true
   [ ! -e "\$gonemark" ] || exit 76   # the client went away during the checkout or sync: do not start the command
   export HOME=$(q1 "$REPO")/.m3-home UV_CACHE_DIR=$(q1 "$REPO")/.uv-cache TMPDIR=\$jtmp M3_MODELS=$(q1 "$REPO")/.m3-home/models
   export GPUQ_DEVICE=m3 PYTHONUNBUFFERED=1
@@ -212,6 +216,7 @@ run() {
   rc=0
   $(q "$@") || rc=\$?
   t_cmd1=\$(date +%s)
+  [ ! -f "\$jtmp/m3run_pyc.py" ] || "\$top/.venv/bin/python" -I "\$jtmp/m3run_pyc.py" save "\$pycseed" || true
   echo "m3run: phases (remote): setup(worktree+env)=\$((t_cmd0 - t_run0))s command=\$((t_cmd1 - t_cmd0))s" >&2
   if [ -e "\$gonemark" ]; then echo "m3run: client gone while running (job $job); the job was killed by pid" >&2; exit 76; fi
   exit "\$rc"

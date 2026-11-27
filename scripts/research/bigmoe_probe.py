@@ -18,6 +18,8 @@ from pathlib import Path
 from bigmoe_census import GIB, census
 from process_memory import process_tree_memory
 
+from yunshu_verify.psrun import ps_stdout  # noqa: E402
+
 
 def available_bytes(text):
     """Reclaimable pages; purgeable is a subset and must not be counted twice."""
@@ -53,9 +55,7 @@ def stop_owned(proc):
     """Only this child and descendants; never signal an inherited process group."""
     rows = [
         tuple(map(int, line.split()))
-        for line in subprocess.check_output(
-            ["ps", "-axo", "pid=,ppid="], text=True
-        ).splitlines()
+        for line in ps_stdout(["ps", "-axo", "pid=,ppid="]).splitlines()
     ]
     owned = {proc.pid}
     while True:

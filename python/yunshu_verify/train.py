@@ -8,6 +8,7 @@ gate (the train is bisected by rebuilding prefixes, so a failure costs a handful
 
 from __future__ import annotations
 
+import re
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -89,3 +90,140 @@ def culprit(branches: list[str], passes: Callable[[list[str]], bool]) -> str | N
         else:
             hi = mid
     return branches[hi - 1]
+
+
+# ---- the M3 suite lane --------------------------------------------------------------------------------------------
+# One full unit-suite run on the helper Mac for the whole stack (instead of one per branch behind the single m3run lock).
+# Verdicts fail closed: PASS needs m3run's "RESULT exit=0 (PASS" plus a pytest summary with passed tests and no failed /
+# error / skip-budget line; a summary with failures is FAIL (blames a branch); anything else (ssh drop, stall kill, no
+# summary) is INFRA: retried once, never blamed on a branch.
+
+
+class Suite:
+    PASS, FAIL, INFRA = "PASS", "FAIL", "INFRA"
+
+
+_SUMMARY = re.compile(r"^=* ?(?:\d+ \w+(?:, )?)+.* in [\d.]+s", re.M)
+_BAD = re.compile(r"\b[1-9]\d* (?:failed|errors?)\b|SKIP BUDGET EXCEEDED", re.I)
+_PASSED = re.compile(r"\b[1-9]\d* passed\b")
+
+
+class Rerun:
+    MARK = "TRAIN-RERUN-OF-FAILED"
+
+
+_FAILED_LINE = re.compile(r"^FAILED (\S+)", re.M)
+
+
+def flaky_tests(out: str) -> list[str]:
+    """Tests that failed in the full run but passed in the in-session ``--lf`` rerun (empty without a rerun)."""
+    if Rerun.MARK not in out:
+        return []
+    first, _, second = out.partition(Rerun.MARK)
+    return sorted(set(_FAILED_LINE.findall(first)) - set(_FAILED_LINE.findall(second)))
+
+
+def classify(rc: int, out: str) -> str:
+    """PASS / FAIL / INFRA of one m3run session from its exit code and output. When the session reran its failed tests
+    (``Rerun.MARK``) the verdict is the rerun's: a failure that does not reproduce is a flake, not a blamed branch. The
+    skip-budget line is printed before the closing lines, so the patterns look at the whole judged text, not a tail."""
+    judged = out.partition(Rerun.MARK)[2] if Rerun.MARK in out else out
+    has_summary = bool(_SUMMARY.search(out[-20000:]))
+    if (
+        rc == 0
+        and "m3run: RESULT exit=0 (PASS" in out[-20000:]
+        and has_summary
+        and _PASSED.search(judged)
+        and not _BAD.search(judged)
+    ):
+        return Suite.PASS
+    if has_summary and _BAD.search(judged):
+        return Suite.FAIL
+    return Suite.INFRA
+
+
+class InfraError(RuntimeError):
+    """The helper gave no evidence twice in a row: the train stops instead of blaming a branch."""
+
+
+@dataclass
+class M3Report:
+    passed: list[str] = field(default_factory=list)
+    dropped: dict[str, str] = field(
+        default_factory=dict
+    )  # branch -> why it is not in the PASS stack
+    runs: int = 0
+
+
+def m3_train(
+    branches: list[str],
+    build_stack: Callable[[list[str]], tuple[list[str], dict[str, str]]],
+    run_suite: Callable[[list[str]], str],
+) -> M3Report:
+    """``build_stack(bs)`` -> (cleanly merged branches in order, {conflicting branch: reason}); ``run_suite(stack)`` -> a
+    ``classify`` verdict of that exact stack. Runs the whole stack once; on FAIL finds the first breaking branch with
+    ``culprit`` (binary search over prefixes), drops it and re-runs the rest. A stack that passes is the merge order for
+    the lead. Pure of git and ssh, so the logic is unit tested."""
+    rep = M3Report()
+    stack, conflicts = build_stack(list(branches))
+    rep.dropped.update(conflicts)
+
+    seen: dict[tuple[str, ...], str] = {}
+
+    def verdict(s: list[str]) -> str:
+        if (
+            tuple(s) in seen
+        ):  # a failing stack is never run twice (m3run caches only PASS)
+            return seen[tuple(s)]
+        for _ in range(2):
+            rep.runs += 1
+            v = run_suite(s)
+            if v != Suite.INFRA:
+                seen[tuple(s)] = v
+                return v
+        raise InfraError(f"no evidence twice for a stack of {len(s)} branches")
+
+    while stack:
+        if verdict(stack) == Suite.PASS:
+            rep.passed = list(stack)
+            return rep
+        bad = culprit(stack, lambda prefix: verdict(prefix) == Suite.PASS)
+        assert bad is not None
+        rep.dropped[bad] = "first branch whose inclusion fails the full M3 suite"
+        stack, conflicts = build_stack([b for b in stack if b != bad])
+        rep.dropped.update(conflicts)
+    return rep
+
+
+def m3_suite(wt: Path, out_file: Path) -> str:
+    """The full unit suite of the worktree's HEAD on the helper; its output goes to ``out_file``. A run with failures
+    reruns just those tests once in the same session (``--lf``), so one flaky test does not cost a bisect."""
+    lf = ".pytest_cache/v/cache/lastfailed"
+    script = (
+        "python -m pytest -q -n 12 --dist worksteal tests/unit; rc=$?; "
+        f"if [ $rc -eq 1 ] && [ -s {lf} ] && [ \"$(cat {lf})\" != '{{}}' ]; "
+        f"then echo {Rerun.MARK}; python -m pytest -q --lf tests/unit; rc=$?; fi; exit $rc"
+    )
+    cmd = [str(wt / "scripts/dev/m3run"), "--committed", "--", "bash", "-c", script]
+    with out_file.open("w") as f:
+        p = subprocess.run(cmd, cwd=wt, stdout=f, stderr=subprocess.STDOUT, text=True)
+    return classify(p.returncode, out_file.read_text(errors="replace"))
+
+
+def restack(
+    wt: Path, base: str, branches: list[str]
+) -> tuple[list[str], dict[str, str]]:
+    """Reset the train worktree ``wt`` to ``base`` and merge ``branches`` in order; a conflicting branch is aborted and
+    reported. Returns (merged, {conflicting: reason})."""
+    _git(wt, "checkout", "-q", "--detach", base)
+    merged, conflicts = [], {}
+    for b in branches:
+        r = _git(
+            wt, "merge", "--no-ff", "-q", "-m", f"train: merge {b}", b, check=False
+        )
+        if r.returncode:
+            _git(wt, "merge", "--abort", check=False)
+            conflicts[b] = "does not merge cleanly onto the stack"
+        else:
+            merged.append(b)
+    return merged, conflicts

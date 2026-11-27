@@ -19,6 +19,7 @@ from typing import cast
 import httpx
 
 from . import REPO_ROOT, hermetic
+from .psrun import ps_stdout
 from .serverlaunch import POLL_S, free_port
 
 
@@ -81,13 +82,7 @@ def listener_pids(port: int, pids: set[int]) -> set[int]:
 
 
 def process_tree(pid: int) -> set[int]:
-    out = subprocess.run(
-        ["ps", "-axo", "pid=,ppid="],
-        capture_output=True,
-        text=True,
-        timeout=10,
-        check=True,
-    ).stdout
+    out = ps_stdout(["ps", "-axo", "pid=,ppid="], timeout=10)
     kids: dict[int, list[int]] = {}
     for line in out.splitlines():
         a, b = line.split()

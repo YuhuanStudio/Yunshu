@@ -69,6 +69,9 @@ def cmd_train(a) -> int:
     """One integration head for N READY branches and one impact-selected gate set; a failing train is bisected by prefix."""
     from . import train
 
+    if a.m3:
+        return _train_m3(a)
+
     def gate(branches: list[str], tag: str) -> tuple[bool, train.Train]:
         wt = paths.BUILD_ROOT / "wt" / f"train-{int(time.time())}-{tag}"
         t = train.build(REPO_ROOT, a.base, branches, wt)
@@ -115,6 +118,43 @@ def cmd_train(a) -> int:
         bad = train.culprit(a.branch, passes)
         print(f"train: first failing branch: {bad}")
     return 0 if ok else 1
+
+
+def _train_m3(a) -> int:
+    """``train --m3``: one full unit-suite run on the helper for the stack; a failure drops the first breaking branch."""
+    from . import train
+
+    wt = paths.BUILD_ROOT / "wt" / f"train-{int(time.time())}-m3"
+    outs = Path(f"{wt}-out")
+    outs.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        ["git", "-C", str(REPO_ROOT), "worktree", "add", "-q", "--detach", str(wt), a.base],
+        check=True,
+    )
+    n = [0]
+
+    def run_suite(stack: list[str]) -> str:
+        merged, _ = train.restack(wt, a.base, stack)
+        n[0] += 1
+        out = outs / f"run{n[0]:02d}-{len(merged)}branches.out"
+        v = train.m3_suite(wt, out)
+        flaky = train.flaky_tests(out.read_text(errors="replace"))
+        note = f"  flaky (failed, passed on rerun): {', '.join(flaky)}" if flaky else ""
+        print(f"train m3: run {n[0]}: {len(merged)} branches -> {v}  [{out}]{note}", flush=True)
+        return v
+
+    try:
+        rep = train.m3_train(a.branch, lambda bs: train.restack(wt, a.base, bs), run_suite)
+    except train.InfraError as e:
+        print(f"train m3: INFRA: {e}; no branch is blamed", file=sys.stderr)
+        return 3
+    print(f"train m3: {rep.runs} m3 run(s); PASS stack, merge in this order: {' '.join(rep.passed) or '(none)'}")
+    for b, why in rep.dropped.items():
+        print(f"train m3: DROPPED {b}: {why}")
+    if rep.passed:
+        train.restack(wt, a.base, rep.passed)
+        print(f"train m3: PASS tree {train._git(wt, 'rev-parse', 'HEAD^{tree}').stdout.strip()} (worktree {wt})")
+    return 0 if rep.passed and not rep.dropped else 1
 
 
 def _impact_skip(a) -> int | None:
@@ -377,6 +417,49 @@ def _submit_split(a, rest: list[str], spec: list[str]) -> int:
     return rc
 
 
+def _engagement_gate(a) -> int | None:
+    """A suite with a timing stage names the candidate path it measures (engagement.py): ``--engaged``, the one speculative mode the
+    changed files name, or ``--engaged-na REASON``; refused before anything is queued otherwise. The check itself runs in ``smoke``
+    on the candidate's server log, so it is added to a suite that has none, and a wrong path fails there, not after the pairs."""
+    from . import engagement, impact
+
+    try:
+        stages = ab.parse_suite(a.suite)[1]
+    except ValueError:
+        return None
+    perf = engagement.perf_stages(stages)
+    if not perf:
+        return None
+    explicit = list(getattr(a, "engaged", None) or [])
+    na = getattr(a, "engaged_na", None)
+    derived: list[str] = []
+    if not explicit and not (na or "").strip():
+        if _is_aa(a):  # an A/A measures the tool: no path under test
+            return None
+        try:
+            base = a.base
+            if base == "merge-base":
+                base = subprocess.run(
+                    ["git", "merge-base", "main", abrun.resolve_arm("cand", a.cand).commit],
+                    cwd=str(REPO_ROOT),
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                ).stdout.strip()
+            derived = engagement.derive(impact.changed_paths(base, a.cand))
+        except (ValueError, KeyError, abrun.InfraError, subprocess.CalledProcessError):
+            derived = []
+    if bad := engagement.problems(perf, explicit, na, derived):
+        return abrun.reject("; ".join(bad))
+    if derived:
+        a.engaged = derived
+        print(f"yunshu-verify ab: engagement derived from the changed files: {', '.join(derived)} (checked by smoke on the candidate's server log)")
+    if (getattr(a, "engaged", None) or []) and "smoke" not in stages:
+        a.suite = ",".join(["smoke", *stages])
+        print("yunshu-verify ab: smoke added to the suite: it checks the candidate's engagement before any timing stage runs")
+    return None
+
+
 def cmd_ab(a) -> int:
     """Base against candidate: paired interleaved rounds, one server load per arm per round, one verdict (docs/guides/VERIFICATION.md)."""
     import subprocess
@@ -395,6 +478,8 @@ def cmd_ab(a) -> int:
         power = []  # an unknown suite is reported by the run itself
     if power:
         return abrun.reject("; ".join(power))
+    if (rc := _engagement_gate(a)) is not None:
+        return rc
     if a.detach:
         try:  # a submission that cannot run is refused here, on stderr, before any run directory or process exists (not in a log nobody reads)
             ab.parse_suite(a.suite)

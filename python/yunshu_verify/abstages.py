@@ -117,6 +117,33 @@ class ExtraStages(StageHost):
         got = evs[-1].get("kernel_fallbacks") if evs else None
         return None if got is None else list(got)
 
+    def engagement_failures(self, need_arm: bool = False) -> list[str] | None:
+        """Why the candidate did not run the path ``--engaged`` names (``log:REGEX`` lines in its server log, ``spec:MODE`` of its
+        runner), read from the round-0 arm session. None when ``need_arm`` and that session has not recorded yet (nothing to judge)."""
+        logs, modes = engaged_specs(list(getattr(self.a, "engaged", []) or []))
+        if not (logs or modes):
+            return []
+        arm_evs = [
+            e
+            for e in (self.rounds_state.get(0, {}).get("capture") or [])
+            if e["t"] == "arm" and e.get("arm") == "cand"
+        ]
+        if need_arm and not arm_evs:
+            return None
+        matches = (arm_evs[-1].get("log_matches") if arm_evs else None) or {}
+        _, mode = self.arm_mode("cand")
+        fail = [
+            f"engaged: feature not engaged: no line matching {rx!r} in the candidate's server log"
+            for rx in logs
+            if not matches.get(rx)
+        ]
+        fail += [
+            f"engaged: feature not engaged: candidate spec mode {mode!r} != {m!r}"
+            for m in modes
+            if mode != m
+        ]
+        return fail
+
     # -- smoke
     def stage_smoke(self) -> dict:
         fail, infra = self.hard(["ab_smoke"], ("base", "cand"), timing=False)
@@ -138,25 +165,12 @@ class ExtraStages(StageHost):
                         f"engaged: the candidate fell back to the upstream path where the base did not: {', '.join(new)} (Kernel fallback in its server log)"
                     )
             nums["kernel_fallbacks"] = kinds
-        logs, modes = engaged_specs(list(getattr(self.a, "engaged", []) or []))
-        if not (fail or infra) and (logs or modes):
-            arm_evs = [
-                e
-                for e in (self.rounds_state.get(0, {}).get("capture") or [])
-                if e["t"] == "arm" and e.get("arm") == "cand"
-            ]
-            matches = (arm_evs[-1].get("log_matches") if arm_evs else None) or {}
-            _, mode = self.arm_mode("cand")
-            for rx in logs:
-                if not matches.get(rx):
-                    fail.append(
-                        f"engaged: no line matching {rx!r} in the candidate's server log"
-                    )
-            for m in modes:
-                if mode != m:
-                    fail.append(f"engaged: candidate spec mode {mode!r} != {m!r}")
+        if not (fail or infra) and getattr(self.a, "engaged", None):
+            fail.extend(self.engagement_failures() or [])
             nums["engaged"] = list(self.a.engaged)
             nums["engaged_ok"] = not fail
+        elif getattr(self.a, "engaged_na", None):
+            nums["engaged_na"] = self.a.engaged_na  # recorded: the change is not behind an engaged path
         nums["engaged_spec_mode"] = {
             "base": self.arm_mode("base")[1],
             "cand": self.arm_mode("cand")[1],

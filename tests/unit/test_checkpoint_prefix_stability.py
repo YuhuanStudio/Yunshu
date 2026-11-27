@@ -8,24 +8,23 @@ Question: when ``ids2`` extends ``ids1`` (the next turn of a conversation), is `
 * the one position that is not kept is ``ids1``'s own final checkpoint (its prompt end): it depends on where the prompt
   ends, so a longer prompt has a different one (the "cuts depend only on the prompt" rule must therefore not cut there).
 
-The synthetic tests need no model. The real-template tests read the tokenizer of a checkpoint under /Volumes/P5Plus/models
+The synthetic tests need no model. The real-template tests read the tokenizer of a checkpoint under a model root (tests/support/model_paths)
 and skip when it is absent (they cover ChatML with and without a thinking header).
 """
 
 from __future__ import annotations
 
 import random
-from pathlib import Path
 
 import pytest
 
 mx = pytest.importorskip("mlx.core")
 
 from tests.support.apc_manager_support import _coordinator  # noqa: E402
+from tests.support.model_paths import model_dir  # noqa: E402
 from yunshu_engine.apc_manager import YunshuAPCManager  # noqa: E402
 
 IM_START, ASSISTANT, USER, IM_END, THINK, END_THINK = 900, 901, 902, 903, 904, 905
-MODELS = Path("/Volumes/P5Plus/models")
 
 
 @pytest.fixture(autouse=True)
@@ -111,7 +110,7 @@ def test_the_previous_prompt_end_is_not_a_checkpoint_of_the_next_prompt():
 
 
 def _real_tokenizer(name: str):
-    path = MODELS / name
+    path = model_dir(name)
     if not (path / "tokenizer_config.json").exists():
         pytest.skip(f"{name} is not on this machine")
     transformers = pytest.importorskip("transformers")

@@ -26,6 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+from yunshu_verify.psrun import ps_run  # noqa: E402
 
 NEVER_UNDER = ("verify/trees", "snapshots")
 
@@ -112,9 +113,7 @@ def _git(*a, cwd=None):
 def listing(repo: Path) -> list[Worktree]:
     """Cheap facts only (path, HEAD, branch, lock, exists, process); ``fill`` adds the expensive ones."""
     out = []
-    ps = subprocess.run(
-        ["ps", "-axo", "command"], capture_output=True, text=True
-    ).stdout
+    ps = ps_run(["ps", "-axo", "command"]).stdout
     for blk in _git("worktree", "list", "--porcelain", cwd=repo).split("\n\n"):
         d: dict = {}
         for line in blk.split("\n"):

@@ -20,6 +20,8 @@ import bench_engines as be  # noqa: E402
 import bench_snapshot as bs  # noqa: E402
 import refsync_jobs as rs  # noqa: E402
 
+from yunshu_verify.psrun import ps_stdout  # noqa: E402
+
 ROOT = HERE.parents[1]
 GPUQ = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/scripts/dev/gpuq"
 QUEUE = Path("/Volumes/P5Plus/yunshu-gpuq")
@@ -175,7 +177,7 @@ def configure(manifest: dict) -> None:
 def cell(manifest: dict, argv: list[str]) -> int:
     swap = subprocess.check_output(["sysctl", "vm.swapusage"], text=True)
     vm = subprocess.check_output(["vm_stat"], text=True)
-    processes = subprocess.check_output(["ps", "-axo", "pid=,rss=,command="], text=True)
+    processes = ps_stdout(["ps", "-axo", "pid=,rss=,command="])
     report = {
         "swap": swap,
         "vm_stat": vm,

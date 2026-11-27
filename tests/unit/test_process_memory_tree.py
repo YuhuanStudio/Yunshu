@@ -23,9 +23,7 @@ def test_tree_sum_counts_worker_process(monkeypatch):
 
     footprints = {10: 1 << 30, 11: 15 << 30}
     monkeypatch.setattr(
-        pm.subprocess,
-        "check_output",
-        lambda *a, **k: "10 1 100\n11 10 100\n99 1 100\n",
+        pm, "ps_stdout", lambda *a, **k: "10 1 100\n11 10 100\n99 1 100\n"
     )
 
     class Fn:

@@ -43,6 +43,8 @@ import sys
 import time
 from pathlib import Path
 
+from yunshu_verify.psrun import ps_run  # noqa: E402
+
 DEFAULT_MAX_SINGLE_PCT = 20.0
 DEFAULT_MAX_TOTAL_PCT = 150.0
 # macOS noise exempt from the single-holder rule only (still recorded and counted in total). Spotlight
@@ -191,9 +193,7 @@ def display_name(command: str) -> str:
 
 
 def run_ps() -> dict[int, dict]:
-    res = subprocess.run(
-        ["ps", "-axo", PS_FORMAT], capture_output=True, text=True, timeout=20
-    )
+    res = ps_run(["ps", "-axo", PS_FORMAT], timeout=20)
     if res.returncode != 0:
         raise QuietError(f"ps failed (rc {res.returncode}): {res.stderr.strip()}")
     return parse_ps(res.stdout)

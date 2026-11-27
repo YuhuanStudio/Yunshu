@@ -18,6 +18,8 @@ import time
 from collections import Counter
 from pathlib import Path
 
+from yunshu_verify.psrun import ps_stdout  # noqa: E402
+
 
 def preflight(model):
     journal = model / "FLASHNEXT_QUANTIZATION.json"
@@ -32,9 +34,7 @@ def preflight(model):
 
 
 def model_processes():
-    rows = subprocess.check_output(
-        ["ps", "-axo", "pid,ppid,rss,command"], text=True
-    ).splitlines()[1:]
+    rows = ps_stdout(["ps", "-axo", "pid,ppid,rss,command"]).splitlines()[1:]
     result = []
     for row in rows:
         fields = row.split(None, 3)

@@ -230,7 +230,6 @@ def test_mtp_drafts_windowable_processors():
         ("presence_penalty", "none"),
         ("repetition_penalty", "none"),
         ("min_tokens", "none"),
-        ("all_five", "none"),
         ("none", "json_schema"),
         ("none", "tool_call"),
         ("logit_bias", "json_schema"),
@@ -239,8 +238,6 @@ def test_mtp_drafts_windowable_processors():
     ],
 )
 def test_logprobs_and_guides_draft_on_both_modes_when_greedy(mode, procs, guide):
-    if procs == "all_five":
-        pytest.skip("covered by the processor sets")
     for logprobs in (False, True):
         k = next(
             k

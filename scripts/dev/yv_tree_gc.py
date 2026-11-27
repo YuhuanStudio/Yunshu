@@ -36,8 +36,10 @@ import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+from yunshu_verify.psrun import ps_run  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 DEFAULT_VERIFY_ROOT = Path(
@@ -112,7 +114,7 @@ def referenced_by(head: str, tree: Path, refs: list[RunRef]) -> str | None:
 
 
 def live_process_lines() -> list[str]:
-    r = subprocess.run(["ps", "-axo", "command="], capture_output=True, text=True)
+    r = ps_run(["ps", "-axo", "command="])
     if r.returncode != 0:
         raise GcError(f"ps failed: {r.stderr.strip()[:200]}")
     return r.stdout.splitlines()

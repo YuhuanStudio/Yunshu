@@ -62,3 +62,56 @@ def test_restore_is_refused_when_the_suffix_after_it_is_not_text_only():
         assert look(False) is None  # a media suffix would start mid-image: never a hit
     finally:
         mx.set_default_device(device)
+
+
+def test_checkpoint_policy_lookup_refuses_a_restore_whose_suffix_is_not_text_only():
+    # MUTATION2 APC-11: the checkpoint-policy branch (a declared plan) must apply the same media
+    # suffix rule as the canonical branch; with the clause dropped a media suffix was restored.
+    import pytest
+
+    mx = pytest.importorskip("mlx.core")
+    from mlx_vlm.models.cache import ArraysCache
+
+    from tests.support.apc_manager_support import _coordinator, _mgr
+
+    device = mx.default_device()
+    mx.set_default_device(mx.cpu)
+    try:
+        manager = _mgr(prefill_alignment=64)
+        c = _coordinator(manager)
+        first = list(range(300))
+        plan = {
+            "points": [(128, 300), (256, 300)],
+            "writes": [(128, 300), (256, 300)],
+            "lookup_points": [128, 256],
+            "tail": 256,
+            "written": 0,
+        }
+        c.set_request(first, plan)
+        c.checkpoint_lengths(first, set())
+        rec = ArraysCache(1)
+        rec.cache = [mx.ones((1, 2, 3))]
+        for n in (128, 256):
+            assert c.store_checkpoint(first[:n], [rec])
+        second = first + list(range(1000, 1200))
+
+        def look(text_only):
+            policy = dict(plan, lookup_points=[128, 256])
+            c.set_request(second, policy)
+            try:
+                return c.lookup(
+                    second,
+                    extra_hash=0,
+                    safe_lookup_min=0,
+                    suffix_is_text_only=text_only,
+                    prefix_has_media=lambda _n: False,
+                )
+            finally:
+                c.release_request(second, policy)
+
+        assert look(lambda n: True)["prefix_len"] == 256
+        # only the shorter point leaves a text-only suffix: it, not the longer one, is restored
+        assert look(lambda n: n <= 128)["prefix_len"] == 128
+        assert look(lambda n: False) is None
+    finally:
+        mx.set_default_device(device)

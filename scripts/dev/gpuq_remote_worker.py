@@ -76,10 +76,13 @@ with open(p["lock"], "a") as lock:
         # Descendants that left the group (own session, e.g. a test server) carry the tag.
         tag = p["env"].get("GPUQ_JOB_ID")
         if tag:
+            # Shipped to the remote host as source, so it cannot import yunshu_verify.psrun: same
+            # errors="replace" decode (a non-UTF-8 process name must not crash the supervisor).
             out = subprocess.run(
                 ["ps", "eww", "-ax", "-o", "pid=,command="],
                 capture_output=True,
                 text=True,
+                errors="replace",
             ).stdout
             for line in out.splitlines():
                 pid = line.split(None, 1)[0] if line.strip() else ""

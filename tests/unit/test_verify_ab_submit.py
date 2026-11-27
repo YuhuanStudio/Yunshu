@@ -29,6 +29,7 @@ def args(tmp_path, **kw):
         label="t",
         raw_argv=[],
         no_snapshot=True,
+        engaged_na="these tests exercise other submit refusals",  # a timing suite must name its path (engagement.py)
     )
     d.update(kw)
     return types.SimpleNamespace(**d)

@@ -171,9 +171,17 @@ def test_a_layout_the_row_exact_kernel_cannot_take_is_declined_and_counted(
     assert row_lockstep.STATS["q_declined"] >= 2
 
 
-@pytest.mark.parametrize("bits", [2, 3, 4, 5, 6, 8])
-@pytest.mark.parametrize("group", [32, 64, 128])
-@pytest.mark.parametrize("k", [256, 512, 1024, 4096])
+# 2/3-bit affine transcribes only the K % 512 qmv_fast layout, so those bit widths pair with K in (512, 1024, 4096) only
+_GUARD_LAYOUTS = [
+    (bits, group, k)
+    for bits in (2, 3, 4, 5, 6, 8)
+    for group in (32, 64, 128)
+    for k in (256, 512, 1024, 4096)
+    if not (bits in (2, 3) and k % 512)
+]
+
+
+@pytest.mark.parametrize("bits, group, k", _GUARD_LAYOUTS)
 def test_guard_no_decline_on_a_supported_layout(bits, group, k):
     """CI guard: every layout the row-exact kernel claims (affine 4/5/6/8 bit, group 32/64/128, K not 64/128) is eligible and
     never counted as declined; a change to either side that opens a gap fails here."""
@@ -181,8 +189,6 @@ def test_guard_no_decline_on_a_supported_layout(bits, group, k):
     q.scales = q.scales.astype(mx.bfloat16)
     q.biases = q.biases.astype(mx.bfloat16)
     x = mx.zeros((1, 1, k), dtype=mx.bfloat16)
-    if bits in (2, 3) and k % 512:
-        pytest.skip("2/3-bit transcribe qmv_fast only (K % 512)")
     before = row_lockstep.STATS["q_declined"]
     assert row_lockstep.quantized_eligible(q, x)
     assert row_lockstep.STATS["q_declined"] == before

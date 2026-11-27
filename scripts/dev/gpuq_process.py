@@ -5,13 +5,16 @@ from __future__ import annotations
 import contextlib
 import os
 import signal
-import subprocess
+import sys
 import time
 from pathlib import Path
 
 from gpuq_contention import job_lock
 from gpuq_serving import ServingGate
 from gpuq_state import _read, _write, paths
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify.psrun import ps_stdout  # noqa: E402
 
 
 def _tree_pgids(root_pid: int) -> set[int]:
@@ -22,8 +25,8 @@ def _tree_pgids(root_pid: int) -> set[int]:
     try:
         rows = [
             tuple(map(int, line.split()))
-            for line in subprocess.check_output(
-                ["ps", "-axo", "pid=,ppid=,pgid="], text=True, timeout=5
+            for line in ps_stdout(
+                ["ps", "-axo", "pid=,ppid=,pgid="], timeout=5
             ).splitlines()
         ]
     except Exception:  # noqa: BLE001
@@ -41,9 +44,7 @@ def _tree_pgids(root_pid: int) -> set[int]:
 
 def _group_pids(pgid: int) -> list[int]:
     try:
-        out = subprocess.check_output(
-            ["ps", "-axo", "pid=,pgid="], text=True, timeout=5
-        )
+        out = ps_stdout(["ps", "-axo", "pid=,pgid="], timeout=5)
     except Exception:  # noqa: BLE001
         return []
     me = os.getpid()
@@ -178,9 +179,7 @@ def _footprint_gb(root_pid: int) -> float | None:
     try:
         rows = [
             tuple(map(int, line.split()))
-            for line in subprocess.check_output(
-                ["ps", "-axo", "pid=,ppid="], text=True, timeout=5
-            ).splitlines()
+            for line in ps_stdout(["ps", "-axo", "pid=,ppid="], timeout=5).splitlines()
         ]
         tree = {root_pid}
         while True:

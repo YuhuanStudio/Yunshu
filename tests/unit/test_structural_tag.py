@@ -5,8 +5,9 @@ import json
 import pytest
 from llguidance import LLMatcher, LLTokenizer, TokenizerWrapper
 
-from tests.support.structural_tag_support import ByteTokenizer  # noqa: F401,F811
 from tests.support.async_events import agen, drain
+from tests.support.model_paths import model_dir
+from tests.support.structural_tag_support import ByteTokenizer  # noqa: F401,F811
 from yunshu_gateway.schemas.structured_outputs import (
     fold_structured_outputs,
     structural_tag_grammar,
@@ -107,13 +108,11 @@ def test_invalid_spec_rejected(update):
 
 
 def test_actual_qwen_reasoning_special_tokens_remain_free():
-    from pathlib import Path
-
     from transformers import AutoTokenizer
 
     from yunshu_engine.grammar_constraint import CfgGrammarConstraint
 
-    path = Path("/Volumes/P5Plus/models/Qwen3.5-0.8B-MLX-bf16")
+    path = model_dir("Qwen3.5-0.8B-MLX-bf16")
     if not path.exists():
         pytest.skip("local Qwen tokenizer unavailable")
     tok = AutoTokenizer.from_pretrained(path, local_files_only=True)
@@ -126,13 +125,11 @@ def test_actual_qwen_reasoning_special_tokens_remain_free():
 
 
 def test_special_trigger_and_schema_marker_const():
-    from pathlib import Path
-
     from transformers import AutoTokenizer
 
     from yunshu_engine.grammar_constraint import CfgGrammarConstraint
 
-    path = Path("/Volumes/P5Plus/models/Qwen3.5-0.8B-MLX-bf16")
+    path = model_dir("Qwen3.5-0.8B-MLX-bf16")
     if not path.exists():
         pytest.skip("local Qwen tokenizer unavailable")
     tok = AutoTokenizer.from_pretrained(path, local_files_only=True)
@@ -370,13 +367,11 @@ def test_vlm_runner_preserves_thinking_budget_only_for_lazy_tags(lazy):
 
 
 def test_partial_trigger_matches_special_and_byte_spellings():
-    from pathlib import Path
-
     from transformers import AutoTokenizer
 
     from yunshu_engine.grammar_constraint import CfgGrammarConstraint
 
-    path = Path("/Volumes/P5Plus/models/Qwen3.5-0.8B-MLX-bf16")
+    path = model_dir("Qwen3.5-0.8B-MLX-bf16")
     if not path.exists():
         pytest.skip("local Qwen tokenizer unavailable")
     tok = AutoTokenizer.from_pretrained(path, local_files_only=True)

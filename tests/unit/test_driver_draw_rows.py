@@ -114,14 +114,20 @@ def _plain_steps(make, use_guide, logprobs, gen, drafts, logits):
     return toks, lps
 
 
-@pytest.mark.parametrize("logprobs", [False, True])
-@pytest.mark.parametrize("use_guide", [False, True])
-@pytest.mark.parametrize("name", ["none", *sorted(SETS)])
-@pytest.mark.parametrize("dtype", [mx.float32, mx.bfloat16])
+# "none" with no guide and no logprobs has nothing to apply: that cell is not a case
+@pytest.mark.parametrize(
+    "name, use_guide, logprobs, dtype",
+    [
+        (name, use_guide, logprobs, dtype)
+        for name in ["none", *sorted(SETS)]
+        for use_guide in (False, True)
+        for logprobs in (False, True)
+        for dtype in (mx.float32, mx.bfloat16)
+        if not (name == "none" and not (use_guide or logprobs))
+    ],
+)
 def test_window_draw_equals_plain_steps(name, use_guide, logprobs, dtype):
     make = (lambda: []) if name == "none" else SETS[name]
-    if name == "none" and not (use_guide or logprobs):
-        pytest.skip("nothing to apply")
     mx.random.seed(7)
     gen = [30, 31, 32]
     s0 = len(gen)

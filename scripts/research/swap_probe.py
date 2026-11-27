@@ -22,6 +22,8 @@ import time
 import urllib.request
 from pathlib import Path
 
+from yunshu_verify.psrun import ps_stdout  # noqa: E402
+
 FOOT_ROW = re.compile(
     r"^\s*(\d+) B\s+(\d+) B\s+(\d+) B\s+(\d+) B\s+(\d+)\s+(.+?)\s*$", re.MULTILINE
 )
@@ -147,7 +149,7 @@ def _run(cmd: list[str]) -> str:
 def children(pid: int) -> list[int]:
     rows = [
         tuple(map(int, line.split()))
-        for line in _run(["ps", "-axo", "pid=,ppid="]).splitlines()
+        for line in ps_stdout(["ps", "-axo", "pid=,ppid="], timeout=20).splitlines()
     ]
     tree = {pid}
     while True:

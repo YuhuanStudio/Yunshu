@@ -7,6 +7,7 @@ import sys
 import pytest
 
 from tests.support.harness_path import harness_path, use_harness
+from tests.support.model_paths import model_dir
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -22,8 +23,19 @@ def _load():
 
 @pytest.mark.parametrize("size", [8192, 32768])
 def test_turn1_document_is_sized_in_tokens(size):
-    tokenizer_dir = pathlib.Path("/Volumes/P5Plus/models/Qwen2.5-7B-Instruct-4bit")
-    if not (tokenizer_dir / "tokenizer.json").exists():
+    # the 7B and 3B Qwen2.5 checkpoints share one tokenizer
+    tokenizer_dir = next(
+        (
+            d
+            for d in (
+                model_dir("Qwen2.5-7B-Instruct-4bit"),
+                model_dir("Qwen2.5-3B-Instruct-4bit"),
+            )
+            if (d / "tokenizer.json").exists()
+        ),
+        None,
+    )
+    if tokenizer_dir is None:
         pytest.skip("tokenizer checkpoint not on this machine")
     m = _load()
     import prompt_len

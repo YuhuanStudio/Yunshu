@@ -51,6 +51,8 @@ import bench_engines as be  # noqa: E402
 import fullcmp_telemetry as tm  # noqa: E402
 import tfbench as tb  # noqa: E402
 
+from yunshu_verify.psrun import ps_run  # noqa: E402
+
 TREE = "/Volumes/P5Plus/yunshu-build/wt-fullcmp-yunshu"
 RAW = Path("/Volumes/Micron/yunshu-fullcmp/sampler_ab")
 PORT = 18991  # one port, reused: each server is killed and confirmed closed before the next starts
@@ -63,9 +65,7 @@ PROFILE_RE = re.compile(
 
 
 def top5_cpu() -> list[str]:
-    out = subprocess.run(
-        ["ps", "-Ao", "pid,pcpu,comm", "-r"], capture_output=True, text=True, timeout=10
-    ).stdout.splitlines()
+    out = ps_run(["ps", "-Ao", "pid,pcpu,comm", "-r"], timeout=10).stdout.splitlines()
     return [ln.strip() for ln in out[1:6]]
 
 

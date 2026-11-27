@@ -30,6 +30,25 @@ max_tokens = 160
 min_tokens = 120
 reps = 3
 
+# MS-150: decode tokens/s behind a 1K and an 8K prompt (the other decode cell measures a short counting prompt). Bringup only: run by hand with --only.
+[cell.speed_decode_ctx]
+covers = ["route:POST /v1/chat/completions"]
+level = "L2"
+kind = "speed"
+target = ["server"]
+requires = ["chat"]
+tiers = ["bringup"]
+est_s = 240
+timing = true
+mode = "decode"
+max_tokens = 256
+min_tokens = 200
+reps = 3
+prompts = [
+  {name = "c1k", tokens = 1024, ask = "Write a very long, detailed story that uses as many of the ledger volumes above as you can. Do not stop early."},
+  {name = "c8k", tokens = 8192, ask = "Write a very long, detailed story that uses as many of the ledger volumes above as you can. Do not stop early."},
+]
+
 [cell.speed_concurrent4]
 covers = ["route:POST /v1/chat/completions"]
 level = "L2"

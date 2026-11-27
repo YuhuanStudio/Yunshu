@@ -43,6 +43,7 @@ MODEL_ONLY = {
     "ollama_native_routes",  # the scripted engine has no embeddings route behind /api/embed
     "speed_ttft",
     "speed_decode",
+    "speed_decode_ctx",
     "speed_concurrent4",
     "speed_concurrent8",
     "identity_digest",

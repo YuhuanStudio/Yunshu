@@ -28,6 +28,7 @@ from pathlib import Path
 import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify.psrun import ps_run  # noqa: E402
 from yunshu_verify.serverlaunch import ServerNotReadyError, wait_ready  # noqa: E402
 
 PORT_MAIN, PORT_FAIL, PORT_SHUT = 18991, 18992, 18993
@@ -90,11 +91,7 @@ class Server:
         return int(m.group(1)) if m else -1
 
     def rss(self) -> int:
-        out = subprocess.run(
-            ["ps", "-o", "rss=", "-p", str(self.proc.pid)],
-            capture_output=True,
-            text=True,
-        )
+        out = ps_run(["ps", "-o", "rss=", "-p", str(self.proc.pid)])
         return int(out.stdout.strip() or 0) * 1024
 
     def stop(self):

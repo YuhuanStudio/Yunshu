@@ -29,8 +29,10 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+from yunshu_verify.psrun import ps_run  # noqa: E402
 
 CODEX = host.CODEX_DIR
 JOBS = Path(host.GPUQ_DIR_DEFAULT) / "jobs"
@@ -103,8 +105,7 @@ def report_head(path: Path) -> tuple[str, str]:
 def live_workers(codex: Path, ps_out: str | None = None) -> list[str]:
     """Command lines of running `codex exec` workers (plus pids registered in workers.json)."""
     if ps_out is None:
-        r = subprocess.run(["ps", "-axo", "command"], capture_output=True, text=True)
-        ps_out = r.stdout
+        ps_out = ps_run(["ps", "-axo", "command"]).stdout
     return [ln for ln in ps_out.splitlines() if "codex" in ln and " exec " in ln]
 
 

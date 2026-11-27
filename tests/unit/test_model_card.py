@@ -183,6 +183,8 @@ def test_qwen3_embedding_real_config():
             / ".cache/huggingface/hub/models--Qwen--Qwen3-Embedding-0.6B/snapshots"
         ).glob("*")
     )
+    if not snaps and model_dir("Qwen3-Embedding-0.6B").exists():
+        snaps = [model_dir("Qwen3-Embedding-0.6B")]
     if not snaps:
         pytest.skip("Qwen3-Embedding-0.6B not in the HF cache")
     c = build_model_card(snaps[0], model_id="Qwen3-Embedding-0.6B")

@@ -33,7 +33,20 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-from . import REPO_ROOT, ab, basereuse, diag, paths, queue, refcache, report, runner, target, tokensize
+from . import (
+    REPO_ROOT,
+    ab,
+    basereuse,
+    diag,
+    engagement,
+    paths,
+    queue,
+    refcache,
+    report,
+    runner,
+    target,
+    tokensize,
+)
 from . import coverage as cov
 from .abplan import (  # noqa: F401  (re-exported: tests and callers use abrun.<name>)
     _OFF_VALUES,
@@ -1421,13 +1434,24 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
                 and capture_stages(main)
             ):
                 break  # no capture evidence at all: the later rounds cannot rescue the comparison
+            if rnd == 0 and engagement.perf_stages(main) and getattr(self.a, "engaged", None):
+                # canary time: the candidate's own server log of the first arm session says whether the path under test ran; a
+                # timing round on a path that never engaged is hours of GPU for an INCONCLUSIVE (VERIFY-ROWS: both arms mtp, change DFlash-only)
+                refused = self.engagement_failures(need_arm=True)
+                if refused:
+                    self.engagement_refused = refused
+                    self.log("engagement refused before any timing round: " + "; ".join(refused))
+                    break
         for s in diag:
             self.diagnostic(s)
         self.next_round = max(self.next_round, n_rounds)
         out = []
         for s in self.stages:  # M24: what each stage cost (wall seconds and the queue's GPU seconds), so a verdict's minutes can be attributed
             t0, g0 = time.time(), self.gpu_s
-            r = self.not_run_is_inconclusive(s, getattr(self, "stage_" + s)())
+            if s in engagement.PERF_STAGES and getattr(self, "engagement_refused", None):
+                r = self.stage_result(s, list(self.engagement_refused), [], {"engagement_refused": True})
+            else:
+                r = self.not_run_is_inconclusive(s, getattr(self, "stage_" + s)())
             r["wall_s"], r["gpu_s"] = (
                 round(time.time() - t0, 1),
                 round(self.gpu_s - g0, 1),

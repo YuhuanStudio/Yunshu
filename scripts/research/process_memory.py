@@ -7,6 +7,8 @@ Process-tree sums are accounting sums, not deduplicated physical RAM.
 import ctypes
 import subprocess
 
+from yunshu_verify.psrun import ps_stdout  # noqa: E402
+
 
 class RusageInfoV2(ctypes.Structure):
     _fields_ = [("uuid", ctypes.c_uint8 * 16)] + [
@@ -67,9 +69,7 @@ def system_used_bytes(vm_stat_text=None):
 def process_tree_memory(root_pid):
     rows = [
         list(map(int, line.split()))
-        for line in subprocess.check_output(
-            ["ps", "-axo", "pid=,ppid=,rss="], text=True
-        ).splitlines()
+        for line in ps_stdout(["ps", "-axo", "pid=,ppid=,rss="]).splitlines()
     ]
     selected = descendants(rows, root_pid)
     lib = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)

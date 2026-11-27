@@ -15,11 +15,13 @@ import os
 import re
 import signal
 import subprocess
-import time
 import sys
+import time
 from pathlib import Path
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+from yunshu_verify.psrun import ps_run  # noqa: E402
 
 _PY = re.compile(r"(^|/)python[\d.]*$")
 _ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
@@ -408,12 +410,7 @@ def learned_timeout(
 def leftover_pids(rc_path: str, exclude: set[int] | None = None) -> list[int]:
     """Processes still carrying this job's GPUQ_RC in their environment."""
     try:
-        out = subprocess.run(
-            ["ps", "eww", "-ax", "-o", "pid=,command="],
-            capture_output=True,
-            text=True,
-            timeout=10,
-        ).stdout
+        out = ps_run(["ps", "eww", "-ax", "-o", "pid=,command="], timeout=10).stdout
     except (OSError, subprocess.TimeoutExpired):
         return []
     needle = f"GPUQ_RC={rc_path}"

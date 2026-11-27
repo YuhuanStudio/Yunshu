@@ -16,10 +16,14 @@ import math
 import os
 import re
 import subprocess
+import sys
 import time
 from pathlib import Path
 
 from gpuq_swap import host_available_bytes, memory_verdict, process_memory
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify.psrun import ps_run, ps_stdout  # noqa: E402
 
 MAX_POLL_GAP_S = 5.0
 STALE_FLAG_S = 10.0
@@ -103,13 +107,7 @@ def foreign_model_patterns(env=None):
 
 def process_args():
     """pid -> full command line (ps comm drops the arguments)."""
-    text = subprocess.run(
-        ["ps", "-A", "-ww", "-o", "pid=,args="],
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=5,
-    ).stdout
+    text = ps_stdout(["ps", "-A", "-ww", "-o", "pid=,args="], timeout=5)
     out = {}
     for line in text.splitlines():
         parts = line.strip().split(None, 1)
@@ -162,13 +160,9 @@ def swapout_bytes():
 
 
 def process_snapshot():
-    return subprocess.run(
-        ["ps", "-A", "-o", "pid=,ppid=,pgid=,nice=,pcpu=,time=,comm="],
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=5,
-    ).stdout
+    return ps_stdout(
+        ["ps", "-A", "-o", "pid=,ppid=,pgid=,nice=,pcpu=,time=,comm="], timeout=5
+    )
 
 
 def _cpu_seconds(value):
@@ -383,12 +377,7 @@ def _process_gone(pid):
     except PermissionError:
         return False
     try:
-        stat = subprocess.run(
-            ["ps", "-o", "stat=", "-p", str(pid)],
-            capture_output=True,
-            text=True,
-            timeout=5,
-        ).stdout.strip()
+        stat = ps_run(["ps", "-o", "stat=", "-p", str(pid)], timeout=5).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return False
     return not stat or stat.startswith("Z")

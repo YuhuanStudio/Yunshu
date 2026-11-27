@@ -4,15 +4,13 @@ Before: Qwen3.5 (no audio tower) accepted audio_paths and silently dropped the a
 """
 
 import json
-from pathlib import Path
 
 import pytest
 
 from tests.support.host_paths import unreadable_reason
+from tests.support.model_paths import model_dir
 from yunshu_engine.engine import Engine
 from yunshu_engine.engine_load import _config_has_audio
-
-MODELS = Path("/Volumes/P5Plus/models")
 
 
 def test_config_markers():
@@ -32,7 +30,7 @@ def test_config_markers():
     ],
 )
 def test_real_checkpoint_configs(name, audio):
-    cfg = MODELS / name / "config.json"
+    cfg = model_dir(name) / "config.json"
     reason = unreadable_reason(cfg)
     if reason:
         pytest.skip(f"checkpoint config not readable here: {reason}")

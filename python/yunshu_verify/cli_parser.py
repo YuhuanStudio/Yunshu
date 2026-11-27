@@ -409,7 +409,13 @@ def main(argv: list[str] | None = None) -> int:
         action="append",
         default=[],
         metavar="SPEC",
-        help="smoke must see the candidate path: log:REGEX | spec:MODE",
+        help="smoke must see the candidate path: log:REGEX | spec:MODE (a suite with a timing stage needs this, a single speculative mode named by the changed files, or --engaged-na)",
+    )
+    ab_.add_argument(
+        "--engaged-na",
+        metavar="REASON",
+        dest="engaged_na",
+        help="the change is not behind an engaged path (a kernel on every path, a scheduler): says why no --engaged check applies; refused without a reason",
     )
     ab_.add_argument(
         "--mmlu-n",
@@ -655,6 +661,11 @@ def main(argv: list[str] | None = None) -> int:
         "--dry-run",
         action="store_true",
         help="build the head and print the gate set; run nothing",
+    )
+    tr.add_argument(
+        "--m3",
+        action="store_true",
+        help="gate lane: one full unit-suite run on the helper Mac for the whole stack (m3run); drops the first breaking branch on failure",
     )
     tr.set_defaults(fn=C.cmd_train)
     ri = sub.add_parser("reindex", help="rebuild the sqlite index from the event files")

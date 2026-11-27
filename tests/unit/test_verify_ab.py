@@ -2020,3 +2020,35 @@ def test_spec_stage_needs_no_checkpoint_on_the_host(tmp_path, repo, monkeypatch)
         {**BASE_SCRIPT, "mode": {"cand": "ngram", "base": "off"}},
     )
     assert code == 0, v.get("infra_error")
+
+
+# -- engagement gate of a perf A/B (VERIFY-ROWS: both arms mtp, the change DFlash-only, 35 M5 minutes for an INCONCLUSIVE) ----
+def test_a_perf_ab_whose_candidate_never_engaged_the_path_fails_before_any_pair(
+    tmp_path, repo, monkeypatch
+):
+    class Gq(FakeGq):
+        def submit(self, label, argv, **kw):
+            jid = super().submit(label, argv, **kw)
+            path = Path(kw["out"])
+            if path.exists():
+                rows = [json.loads(line) for line in path.read_text().splitlines()]
+                for r in rows:
+                    if r["t"] == "arm":
+                        r["log_matches"] = {}
+                path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+            return jid
+
+    monkeypatch.setattr(abrun, "resolve_model_dir", lambda entry, dirs: tmp_path)
+    a = args(
+        tmp_path, repo, base=str(repo), suite="smoke,speed", engaged=["spec:dflash"]
+    )  # the fake's arms run mtp
+    gq = Gq({"capture": digest_capture(), "pairs": {"verdict": "PASS", "why": [], "rows": [ROW]}})
+    rn = abrun.Runner(a, gq=gq, log=lambda m: None, results=Path(a.results))
+    code = rn.run()
+    v = json.loads((rn.dir / "verdict.json").read_text())
+    assert v["overall"] == "FAIL" and code == 1, v["overall"]
+    speed = stage(v, "speed")
+    assert speed["status"] == "FAIL" and "feature not engaged" in " ".join(speed["reasons"])
+    assert not any("pairs" in str(s["label"]) or "speed" in str(s["label"]) for s in gq.submits), [
+        s["label"] for s in gq.submits
+    ]  # the paired-speed job was never submitted
