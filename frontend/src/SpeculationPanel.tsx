@@ -11,6 +11,7 @@ import {
 import { requestServerJson } from "./management-api";
 import type { Connection } from "./api";
 import { number } from "./ui";
+import { DepthBars } from "./SpeculationDetail";
 
 /**
  * What speculation actually did for the engine's recent finished requests: the mode each request
@@ -112,8 +113,24 @@ export function SpeculationPanel({
             {t("requests.spec.unattributed", { n: number(s.unattributed, 0) })}
           </p>
         )}
-        <p>{t("requests.spec.depth")}</p>
+        {s.modes.every((m) => m.depths.length === 0) && (
+          <p>{t("requests.spec.depth")}</p>
+        )}
       </div>
+      {s.modes
+        .filter((m) => m.depths.length > 0)
+        .map((m) => (
+          <div
+            key={m.mode}
+            className="mt-3 space-y-1.5"
+            data-testid="spec-mode-depth"
+          >
+            <p className="text-xs text-muted-foreground">
+              {t("requests.spec.depthMode", { mode: m.mode })}
+            </p>
+            <DepthBars depths={m.depths} testId="spec-mode-depth-bars" />
+          </div>
+        ))}
       <div className="mt-4" data-testid="spec-counters">
         {counters && counters.length > 0 ? (
           <>

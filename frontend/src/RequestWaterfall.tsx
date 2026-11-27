@@ -135,6 +135,8 @@ export function Waterfall({
   requestId: string;
 }) {
   const stageName = (id: string) => tr(`requests.waterfall.stage.${id}`);
+  // the timeline's label column and bars are narrow (a 360 px detail panel): short names there, full names in the text
+  const shortName = (id: string) => tr(`requests.waterfall.short.${id}`);
   const unreported = LATENCY_STAGES.filter(
     (s) => latency.durations[s.id] == null,
   );
@@ -149,14 +151,14 @@ export function Waterfall({
           label={t("requests.waterfall.label", { id: requestId })}
           tracks={latency.spans.map((s) => ({
             id: s.id,
-            label: stageName(s.id),
+            label: shortName(s.id),
           }))}
           spans={latency.spans.map((s) => ({
             id: s.id,
             track: s.id,
             start: s.start,
             end: s.end,
-            label: `${stageName(s.id)} ${formatMs(s.end - s.start)}`,
+            label: `${shortName(s.id)} ${formatMs(s.end - s.start)}`,
             tone:
               s.id === "prefill"
                 ? ("info" as const)

@@ -1,9 +1,16 @@
 import { PrefillBar } from "./PrefillBar";
 import { prefillSplit } from "./prefill-split";
 import { SegmentedBar, StatusIndicator } from "@yuhuanowo/yunui";
-import { t } from "./i18n/index.ts";
+import { has, t, tr, useLocale } from "./i18n/index.ts";
 import type { EngineHistoryPoint } from "./useEngine";
 import { number, phaseDot, Readout } from "./ui";
+import {
+  cacheStory,
+  itlStory,
+  memoryWaitMs,
+  paceStory,
+  turnStages,
+} from "./request-story";
 import { diagnose, type Cause } from "./request-insight";
 import { formatMs } from "./RequestTimeline";
 import type { RequestEnergy, RequestLatency } from "./latency-api";
@@ -33,6 +40,23 @@ export type Row = {
     drafted?: number | null;
     accepted?: number | null;
     copy?: { rounds?: number; tokens?: number } | null;
+    /** Per draft depth (1st drafted token first): how many were drafted and accepted. */
+    block_size?: number | null;
+    per_depth?: { drafted?: number; accepted?: number }[] | null;
+  } | null;
+  /** Host stages before the first token, ms by engine stage name; null = no token yet, undefined = older engine. */
+  turn_stages_ms?: Record<string, number | null> | null;
+  /** Gaps between this request's tokens; p95 is a histogram bucket edge, max is exact. */
+  itl_ms?: {
+    max?: number | null;
+    p95?: number | null;
+    n?: number | null;
+  } | null;
+  /** Why the engine did what it did (`x_yunshu.reasons`): cache hit or miss, speculation, memory queue. */
+  reasons?: {
+    cache?: string | null;
+    spec?: string | null;
+    queue?: { reason?: string; waited_ms?: number } | null;
   } | null;
   t?: number;
   path?: string;
@@ -41,7 +65,11 @@ export type Row = {
   status_code?: number | null;
   finish_reason?: string | null;
   offsets_ms?: Offsets | null;
-  cache?: { tier?: string | null; reload_ms?: number | null } | null;
+  cache?: {
+    tier?: string | null;
+    reload_ms?: number | null;
+    device?: string | null;
+  } | null;
   queue_wait_ms?: number | null;
   stream?: boolean | null;
   /** Epoch seconds the request arrived. */
@@ -230,6 +258,134 @@ export function TokenTrace({ row }: { row: Row }) {
       />
       <p className="text-xs text-muted-foreground">
         {t("requests.trace.proportionNote")}
+      </p>
+    </div>
+  );
+}
+
+// i18n-keys: requests.cache.tier.
+const tierLabel = (tier: string | null) =>
+  tier === "ram" || tier === "ssd" || tier === "none"
+    ? tr(`requests.cache.tier.${tier}`)
+    : (tier ?? "—");
+// i18n-keys: requests.cache.reason.
+const reasonLabel = (reason: string) =>
+  has(`requests.cache.reason.${reason}`)
+    ? tr(`requests.cache.reason.${reason}`)
+    : reason;
+
+/** Cached vs prefilled prompt tokens, which tier served the hit and what it cost to reload. */
+export function CacheRead({ row }: { row: Row }) {
+  useLocale();
+  const c = cacheStory(row);
+  if (!c) return null;
+  const wait = memoryWaitMs(row);
+  return (
+    <div className="space-y-1 text-xs" data-testid="request-cache">
+      <p className="tabular-nums">
+        {t("requests.cache.summary", {
+          hit: number(c.hit, 0),
+          pct: number(c.hitPercent, 0),
+          fresh: number(c.fresh, 0),
+        })}
+      </p>
+      <p className="text-muted-foreground tabular-nums">
+        {[
+          t("requests.cache.tierIs", { tier: tierLabel(c.tier) }),
+          c.device,
+          c.reloadMs != null &&
+            t("requests.cache.reload", { time: formatMs(c.reloadMs) }),
+          c.reason && reasonLabel(c.reason),
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </p>
+      {wait != null && wait > 0 && (
+        <p className="text-muted-foreground tabular-nums">
+          {t("requests.cache.memoryWait", { time: formatMs(wait) })}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Pace of the stream: the mean gap, plus the longest and p95 gap when the engine records them. */
+export function StreamPace({ row }: { row: Row }) {
+  useLocale();
+  if (row.phase !== "complete") return null;
+  const p = paceStory(row),
+    itl = itlStory(row);
+  return (
+    <div className="space-y-1 text-xs" data-testid="request-pace">
+      <p className="tabular-nums">
+        {p
+          ? t("requests.pace.mean", {
+              gap: formatMs(p.meanGapMs),
+              tokens: number(p.tokens, 0),
+            })
+          : t("requests.pace.none")}
+      </p>
+      {itl ? (
+        <p className="tabular-nums" data-testid="request-itl">
+          {t("requests.pace.longest", { gap: formatMs(itl.maxMs) })}
+          {itl.p95Ms != null && (
+            <span className="text-muted-foreground">
+              {" · "}
+              {t("requests.pace.p95", { gap: formatMs(itl.p95Ms) })}
+            </span>
+          )}
+        </p>
+      ) : (
+        <p className="text-muted-foreground">
+          {t("requests.pace.maxUnreported")}
+        </p>
+      )}
+    </div>
+  );
+}
+
+// i18n-keys: requests.stage.
+const stageName = (name: string) =>
+  has(`requests.stage.${name}`) ? tr(`requests.stage.${name}`) : name;
+
+/** The engine's host stages before the first token; hidden for an engine that sends none. */
+export function TurnStages({ row }: { row: Row }) {
+  useLocale();
+  if (row.phase !== "complete") return null;
+  const s = turnStages(row);
+  if (!s)
+    return (
+      <p
+        className="text-xs text-muted-foreground"
+        data-testid="turn-stages-none"
+      >
+        {t("requests.stage.none")}
+      </p>
+    );
+  return (
+    <div className="space-y-1" data-testid="turn-stages">
+      <p className="text-xs text-muted-foreground">
+        {t("requests.stage.title")}
+      </p>
+      <ul className="grid grid-cols-[1fr_auto] gap-x-4 text-xs tabular-nums">
+        {s.rows.map((r) => (
+          <li key={r.name} className="contents">
+            <span
+              className={r.inside ? "pl-4 text-muted-foreground" : undefined}
+            >
+              {stageName(r.name)}
+            </span>
+            <span className="text-right">{formatMs(r.ms)}</span>
+          </li>
+        ))}
+      </ul>
+      {s.totalMs != null && (
+        <p className="text-xs text-muted-foreground tabular-nums">
+          {t("requests.stage.total", { time: formatMs(s.totalMs) })}
+        </p>
+      )}
+      <p className="text-xs text-muted-foreground">
+        {t("requests.stage.note")}
       </p>
     </div>
   );

@@ -22,7 +22,7 @@ const requests: Shape<typeof zh> = {
   "trace.segComputed": "Prefilled this time",
   "trace.segOutput": "Output",
   "trace.proportionNote":
-    "Widths are proportional to token counts, not time; the server does not report per-stage times.",
+    "Widths are proportional to token counts, not time. Stage times are in the waterfall above.",
   "trace.prefillProgress": "Prefill progress",
   "trace.eta": "About {value}s left",
   "timeline.none":
@@ -216,6 +216,14 @@ const requests: Shape<typeof zh> = {
   "waterfall.stage.prefill": "Prefill",
   "waterfall.stage.first_decode": "First decode",
   "waterfall.stage.sse_first_flush": "First flush",
+  "waterfall.short.model_lease": "Lease",
+  "waterfall.short.gateway_admit": "Admit",
+  "waterfall.short.engine_queue": "Queue",
+  "waterfall.short.template_tokenize": "Tokenize",
+  "waterfall.short.apc_lookup_restore": "Cache",
+  "waterfall.short.prefill": "Prefill",
+  "waterfall.short.first_decode": "Decode 1",
+  "waterfall.short.sse_first_flush": "Flush",
   "energy.title": "Host energy",
   "energy.estimate": "Estimate",
   "energy.tip":
@@ -269,7 +277,7 @@ const requests: Shape<typeof zh> = {
   "spec.unattributed":
     "{n} reported a mode but no counters and are left out of the rate.",
   "spec.depth":
-    "Per-depth acceptance: the engine reports only per-request totals today, so no per-depth chart is drawn.",
+    "Per-depth acceptance: these requests carry no per-depth counts, so no per-depth chart is drawn.",
   "spec.none":
     "None of these requests has a speculation record; a configured mode does not mean these used it.",
   "spec.copy": "includes {rounds} copy-draft rounds ({tokens} tokens)",
@@ -323,11 +331,14 @@ const requests: Shape<typeof zh> = {
   "debug.title": "Debug data",
   "debug.observe": "Observe mode",
   "debug.toggle": "Show debug data",
-  "debug.help": "Top: what this page displays. Bottom: what the engine's /debug/requests reports. A mismatch is marked red.",
-  "debug.off": "The engine has no /debug routes (YUNSHU_DEBUG_ROUTES or yunshu serve --observe).",
+  "debug.help":
+    "Top: what this page displays. Bottom: what the engine's /debug/requests reports. A mismatch is marked red.",
+  "debug.off":
+    "The engine has no /debug routes (YUNSHU_DEBUG_ROUTES or yunshu serve --observe).",
   "debug.failed": "Could not read /debug/requests.",
   "debug.emptyTitle": "No request in flight",
-  "debug.emptyBody": "While a request runs, the engine's numbers and this page's are shown side by side.",
+  "debug.emptyBody":
+    "While a request runs, the engine's numbers and this page's are shown side by side.",
   "debug.col.id": "Request",
   "debug.col.phase": "Phase",
   "debug.col.prefill": "Prefill progress (tokens)",
@@ -337,5 +348,62 @@ const requests: Shape<typeof zh> = {
   "debug.col.first": "First token",
   "debug.ui": "Page",
   "debug.engine": "Engine",
+  "cache.summary":
+    "{hit} of the prompt's tokens came from the cache ({pct}%); {fresh} were prefilled.",
+  "cache.tierIs": "Cache tier: {tier}",
+  "cache.tier.ram": "memory",
+  "cache.tier.ssd": "SSD",
+  "cache.tier.none": "none",
+  "cache.reload": "reload {time}",
+  "cache.reason.hit": "prefix hit",
+  "cache.reason.no_reusable_prefix": "no reusable prefix",
+  "cache.memoryWait": "Waited {time} for memory before running.",
+  "pace.mean": "Mean gap between tokens {gap} over {tokens} tokens.",
+  "pace.none":
+    "Mean gap between tokens: not available (fewer than two tokens or no timestamps).",
+  "pace.maxUnreported":
+    "Longest gap between tokens: the engine does not record it per request.",
+  "spec.tokensPerRound": "Tokens per round",
+  "spec.tokensPerRoundHint": "accepted drafts + 1",
+  "spec.copyDrafts": "Copy drafts",
+  "spec.copyUnit": "rounds",
+  "spec.copyHint": "{tokens} tokens committed",
+  "spec.depthTitle": "Acceptance by draft depth",
+  "spec.depthLabel": "Acceptance by draft depth",
+  "spec.depthN": "d{depth}",
+  "spec.depthTip":
+    "Depth {depth}: {accepted} of {drafted} drafted tokens accepted",
+  "spec.depthNone": "The engine reported no per-depth counts for this request.",
+  "spec.depthMode":
+    "Acceptance by draft depth, {mode}, summed over these requests",
+  "spec.reason": "Engine note:",
+  "pace.longest": "Longest gap between tokens {gap}.",
+  "pace.p95": "p95 {gap} (bucket edge, up to 25% high)",
+  "stage.title": "Engine stages before the first token",
+  "stage.none": "Engine stages: this engine does not record them.",
+  "stage.total": "Admit to first token: {time}",
+  "stage.note":
+    "Indented stages run inside the stage above them (lookup and plan are inside add).",
+  "stage.standing": "Standing work",
+  "stage.vocab": "Vocabulary",
+  "stage.add": "Add to driver",
+  "stage.lookup": "Cache lookup",
+  "stage.plan": "Plan",
+  "stage.boundaries": "Boundaries",
+  "stage.hash": "Hash",
+  "stage.window": "Window",
+  "stage.flush": "Flush",
+  "stage.build": "Build",
+  "stage.admit": "Admit",
+  "stage.salt": "Salt",
+  "stage.tail": "Tail",
+  "stage.wait_first": "Wait for first token",
+  "stage.emit": "Hand-off",
+  "stage.other": "Other",
+  "spec.blockSize": "Draft block",
+  "spec.blockSizeHint": "tokens per window",
+  "spec.reasonName.drafting": "drafting",
+  "spec.reasonName.request_ineligible": "this request cannot draft",
+  "spec.reasonName.no_drafter": "no drafter loaded",
 };
 export default requests;

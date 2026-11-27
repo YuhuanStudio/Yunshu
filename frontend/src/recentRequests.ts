@@ -27,7 +27,10 @@ export type RecentEntry = {
   completion_tokens?: number | null;
   prefill_tps?: number | null;
   decode_tps?: number | null;
-  cache?: { tier?: string | null; reload_ms?: number | null } | null;
+  cache?: Row["cache"];
+  reasons?: Row["reasons"];
+  turn_stages_ms?: Row["turn_stages_ms"];
+  itl_ms?: Row["itl_ms"];
   speculative?: Row["speculative"];
   cancelled?: boolean;
   latency?: unknown;
@@ -81,6 +84,9 @@ export function recentToRow(e: RecentEntry): Row {
     finish_reason: e.finish_reason,
     offsets_ms: e.offsets_ms,
     cache: e.cache,
+    reasons: e.reasons,
+    turn_stages_ms: e.turn_stages_ms,
+    itl_ms: e.itl_ms,
     queue_wait_ms: e.queue_wait_ms,
     stream: e.stream,
     t0_wall: e.t0_wall,

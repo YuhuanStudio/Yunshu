@@ -4,6 +4,7 @@ import { liveSlots } from "./live-slots";
 import { FRESH_ROW, useFreshIds } from "./fresh-rows";
 import { ErrorNote } from "./error-note";
 import { RequestWaterfall } from "./RequestWaterfall";
+import { SpeculationDetail } from "./SpeculationDetail";
 import { LatencyDistribution } from "./LatencyDistribution";
 import { SparkTip } from "./AnalyticsPanels";
 import { SpeculationPanel } from "./SpeculationPanel";
@@ -62,6 +63,9 @@ import {
   PrefillMeter,
   StageRail,
   TokenTrace,
+  CacheRead,
+  StreamPace,
+  TurnStages,
   finishedFromHistory,
   isLive,
   median,
@@ -627,6 +631,9 @@ export function Requests({
         )}
         <PrefillMeter row={view} />
         <TokenTrace row={view} />
+        <CacheRead row={view} />
+        <StreamPace row={view} />
+        <TurnStages row={view} />
       </section>
       <div className="grid grid-cols-2 gap-5">
         <Readout
@@ -679,28 +686,7 @@ export function Requests({
           unit="tok/s"
         />
       </div>
-      {view.speculative && (
-        <div className="grid grid-cols-3 gap-5 pt-1">
-          <Readout
-            label={t("requests.detail.speculative")}
-            value={view.speculative.mode ?? "—"}
-          />
-          <Readout
-            label={t("requests.detail.acceptance")}
-            value={number(
-              view.speculative.acceptance_rate == null
-                ? null
-                : view.speculative.acceptance_rate * 100,
-              0,
-            )}
-            unit="%"
-          />
-          <Readout
-            label={t("requests.detail.rounds")}
-            value={number(view.speculative.rounds, 0)}
-          />
-        </div>
-      )}
+      <SpeculationDetail row={view} />
     </div>
   ) : null;
   // The trend slot is reserved only once some tile has a trend to draw; before that the cards stay compact.

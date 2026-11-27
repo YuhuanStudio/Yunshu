@@ -3,8 +3,87 @@ import type { Row } from "./RequestTrace";
 const count = (v: unknown): number | null =>
   typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
 
+export interface DepthStat {
+  /** 1-based draft depth (first drafted token = 1). */
+  depth: number;
+  drafted: number;
+  accepted: number;
+  /** accepted / drafted; null when nothing was drafted at this depth. */
+  rate: number | null;
+}
+
+const depthRows = (raw: unknown): DepthStat[] => {
+  if (!Array.isArray(raw)) return [];
+  const out: DepthStat[] = [];
+  for (const r of raw) {
+    const d = count(r?.drafted),
+      a = count(r?.accepted);
+    if (d == null || a == null) return [];
+    out.push({
+      depth: out.length + 1,
+      drafted: d,
+      accepted: a,
+      rate: d ? a / d : null,
+    });
+  }
+  return out;
+};
+
+export interface SpecStory {
+  mode: string | null;
+  rounds: number | null;
+  blockSize: number | null;
+  drafted: number | null;
+  accepted: number | null;
+  acceptance: number | null;
+  /** Accepted draft tokens per verify round (the bonus token of each round is not counted). */
+  acceptedPerRound: number | null;
+  /** Tokens committed per verify round: accepted drafts plus the round's own token. */
+  tokensPerRound: number | null;
+  depths: DepthStat[];
+  copy: { rounds: number; tokens: number; roundShare: number | null } | null;
+  reason: string | null;
+}
+
+/** One request's speculation as the engine reported it; null when the request ran plain decode. */
+export function specStory(
+  row: Pick<Row, "speculative" | "reasons">,
+): SpecStory | null {
+  const s = row.speculative;
+  if (!s) return null;
+  const rounds = count(s.rounds),
+    drafted = count(s.drafted),
+    accepted = count(s.accepted);
+  const copyRounds = count(s.copy?.rounds),
+    copyTokens = count(s.copy?.tokens);
+  return {
+    mode: s.mode ?? null,
+    blockSize: count(s.block_size),
+    rounds,
+    drafted,
+    accepted,
+    acceptance:
+      count(s.acceptance_rate) ??
+      (drafted && accepted != null ? accepted / drafted : null),
+    acceptedPerRound: rounds && accepted != null ? accepted / rounds : null,
+    tokensPerRound: rounds && accepted != null ? 1 + accepted / rounds : null,
+    depths: depthRows(s.per_depth),
+    copy:
+      copyRounds && copyTokens != null
+        ? {
+            rounds: copyRounds,
+            tokens: copyTokens,
+            roundShare: rounds ? copyRounds / rounds : null,
+          }
+        : null,
+    reason: row.reasons?.spec ?? null,
+  };
+}
+
 export interface ModeSummary {
   mode: string;
+  /** Per-depth drafted / accepted summed over the requests that reported them. */
+  depths: DepthStat[];
   /** Requests that reported this mode. */
   requests: number;
   /** Requests whose drafted AND accepted counts were both reported (the denominator rows). */
@@ -61,6 +140,7 @@ export function summarizeSpeculation(
         copyRounds: 0,
         copyTokens: 0,
         acceptance: null,
+        depths: [],
       };
       by.set(mode, m);
     }
@@ -76,6 +156,17 @@ export function summarizeSpeculation(
     if (rounds != null) {
       m.rounds += rounds;
       m.roundsReported++;
+    }
+    for (const d of depthRows(s.per_depth)) {
+      const at = (m.depths[d.depth - 1] ??= {
+        depth: d.depth,
+        drafted: 0,
+        accepted: 0,
+        rate: null,
+      });
+      at.drafted += d.drafted;
+      at.accepted += d.accepted;
+      at.rate = at.drafted ? at.accepted / at.drafted : null;
     }
     m.copyRounds += count(s.copy?.rounds) ?? 0;
     m.copyTokens += count(s.copy?.tokens) ?? 0;
