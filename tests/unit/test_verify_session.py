@@ -388,7 +388,7 @@ def test_a_session_whose_cell_never_ran_exits_nonzero_and_names_it(
         model="m",
         record_golden=False,
         tier=None,
-        only=["nothing_matches_*"],
+        only=["memory_ladder"],
         skip_done=False,
         events=str(tmp_path / "ev.jsonl"),
         run_id="r",

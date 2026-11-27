@@ -43,6 +43,10 @@ def select(
 ) -> Plan:
     """Cells for one target (``inproc`` or ``server``), a tier and optional id globs; trait mismatches become N/A."""
     run, na = [], []
+    for g in only or ():
+        if not any(fnmatch.fnmatchcase(c.id, g) for c in cells):
+            # a misspelled or retired cell id must not shrink the run silently (11-27: --only speed_concurrent2 ran nothing and the job still exited 0)
+            raise SystemExit(f"yunshu-verify: --only {g!r} matches no cell id (known: {', '.join(sorted(c.id for c in cells)[:8])} ...)")
     for c in cells:
         if (
             target not in c.target
