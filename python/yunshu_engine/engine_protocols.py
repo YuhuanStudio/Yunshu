@@ -7,8 +7,8 @@ every member in step with ``Engine`` (name, async-ness, parameter names).
 
 * ``EngineIdentity``   - which model this is and whether it is resident
 * ``ResidentModel``    - what the ModelManager keeps resident: load (``start``), unload (``stop``), in-flight
-  probe and ``needs_kv``; the three lifecycle idioms (``Engine`` / ``LoadMixin``, ``ModalityEngine``,
-  ``DecisionEngine``) conform, ``OmniEngine`` and ``TextEmbedder`` are not resident models (they borrow a
+  probe and ``needs_kv``; the two lifecycle idioms (``Engine`` / ``LoadMixin`` and ``ModalityEngine``, which
+  ``DecisionEngine`` is too) conform, ``OmniEngine`` and ``TextEmbedder`` are not resident models (they borrow a
   served engine's weights)
 * ``EngineLifecycle``  - start / stop / in-flight probe (the ``ResidentModel`` minus residency data)
 * ``EngineGeneration`` - generate / generate_stream (the chat, completions, responses and

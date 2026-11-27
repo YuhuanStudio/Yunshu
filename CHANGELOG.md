@@ -447,6 +447,7 @@ patch release collects them.
 - An unauthenticated POST to `/tavily/*` is read only up to 1 MiB while the auth layer looks for a body-borne `api_key` (the whole body was buffered before the size limit applied).
 - `GET /v1/requests`, `GET /v1/requests/{id}` and `DELETE /v1/requests/{id}` follow the per-key ownership rule of `/v1/cancel`: an infer key no longer lists or cancels another key's live requests.
 - The debug generation capture file (`YUNSHU_DEBUG_STREAM_CAPTURE`) is created 0600 in a 0700 directory.
+- `web_fetch` no longer hands the model text the page hides from a reader (`hidden` attribute, `aria-hidden="true"`, inline `display:none` / `visibility:hidden` / `opacity:0` / `font-size:0`), the usual carrier of planted instructions; the research extractor already dropped it.
 - Frontend dependencies patched against open Dependabot advisories: dompurify 3.4.17 (GHSA-c6gr-qvv4-5v3f, GHSA-cg2g-xh64-v4q7, GHSA-mrv2-3pqr-j5jr), katex 0.19.1 (GHSA-238p-pmpm-9mq7), vite 8.3.8 (GHSA-587h-7wmj-h5pm, GHSA-698v-4r3x-3vcv, GHSA-9jrq-w75r-8gcw, GHSA-r825-w8mm-5pxw, GHSA-rq7h-c2jc-7f22); mermaid 11.17.2.
 
 [Full changelog: v0.1.7...main](https://github.com/YuhuanStudio/Yunshu/compare/v0.1.7...main)

@@ -111,6 +111,24 @@ _BLOCK = {
 }
 
 
+_VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+_HIDDEN_STYLE = re.compile(
+    r"(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?:\.0+)?|font-size\s*:\s*0(?:px|em|rem|pt|%)?)\s*(?:!important\s*)?(?:;|$)",
+    re.I,
+)
+
+
+def _is_hidden(attrs) -> bool:
+    """An element the page hides from a reader (the usual carrier of text planted for a model): the ``hidden``
+    attribute, ``aria-hidden="true"``, or an inline style that hides it."""
+    a = {k.lower(): (v or "") for k, v in attrs}
+    return (
+        "hidden" in a
+        or a.get("aria-hidden", "").strip().lower() == "true"
+        or bool(_HIDDEN_STYLE.search(a.get("style", "")))
+    )
+
+
 class _Extract(HTMLParser):
     def __init__(self, base: str):
         super().__init__(convert_charrefs=True)
@@ -121,6 +139,8 @@ class _Extract(HTMLParser):
         self._in_title = False
         self._href: list[str | None] = []
         self._pre = 0
+        self._open: list[tuple[str, bool]] = []  # open non-void elements, hidden or not
+        self._hidden = 0
 
     def handle_starttag(self, tag, attrs):
         if tag == "title":
@@ -128,7 +148,11 @@ class _Extract(HTMLParser):
         if tag in _SKIP and tag != "head":
             self._skip += 1
             return
-        if self._skip:
+        if tag not in _VOID:
+            hid = _is_hidden(attrs)
+            self._open.append((tag, hid))
+            self._hidden += hid
+        if self._skip or self._hidden:
             return
         if tag in _BLOCK:
             self.parts.append("\n")
@@ -156,7 +180,12 @@ class _Extract(HTMLParser):
         if tag in _SKIP and tag != "head":
             self._skip = max(0, self._skip - 1)
             return
-        if self._skip:
+        for i in range(len(self._open) - 1, -1, -1):  # close the nearest open element of this name
+            if self._open[i][0] == tag:
+                self._hidden -= sum(h for _, h in self._open[i:])
+                del self._open[i:]
+                break
+        if self._skip or self._hidden:
             return
         if tag == "a" and self._href:
             href = self._href.pop()
@@ -171,7 +200,7 @@ class _Extract(HTMLParser):
         if self._in_title:
             self.title += data
             return
-        if self._skip:
+        if self._skip or self._hidden:
             return
         self.parts.append(data if self._pre else re.sub(r"\s+", " ", data))
 

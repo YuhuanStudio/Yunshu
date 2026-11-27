@@ -163,23 +163,6 @@ class TextScoringEngine(ModalityEngine):
     def is_loaded(self):
         return self._model is not None
 
-    async def _run(self, fn):
-        self._active_inc()
-        try:
-            future = asyncio.get_running_loop().run_in_executor(self._executor, fn)
-        except BaseException:
-            self._active_dec()
-            raise
-
-        def completed(done):
-            self._active_dec()
-            if not done.cancelled():
-                done.exception()  # retrieve exceptions even when the HTTP waiter was cancelled
-
-        future.add_done_callback(completed)
-        # Cancellation ends the HTTP wait, but the queued/running Metal work remains active.
-        return await asyncio.shield(future)
-
     def _load_sync(self):
         from transformers import AutoTokenizer
 
@@ -297,7 +280,7 @@ class TextScoringEngine(ModalityEngine):
                 raise ValueError("Non-finite classification logit")
             return scores
 
-        return await self._run(score)
+        return await self.run_on_mlx(score)
 
     async def rerank(self, query, documents, instruction=None, use_activation=True):
         return await self.score_pairs(
@@ -318,7 +301,7 @@ class TextScoringEngine(ModalityEngine):
     async def classify(self, texts: list[str]):
         if not self.is_classifier:
             raise ValueError("This reranker has no sequence classification head")
-        return await self._run(
+        return await self.run_on_mlx(
             lambda: [
                 probabilities(
                     self._head_logits(t),

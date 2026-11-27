@@ -80,7 +80,7 @@ def test_cancelled_waiter_remains_active_until_executor_finishes(head_client):
         release.wait(timeout=5)
 
     async def run():
-        task = asyncio.create_task(engine._run(work))
+        task = asyncio.create_task(engine.run_on_mlx(work))
         await asyncio.to_thread(entered.wait, 2)
         assert engine.has_active_requests()
         task.cancel()
@@ -111,9 +111,9 @@ def test_rejected_executor_submission_does_not_leave_engine_busy(
             raise RuntimeError("executor shut down")
 
     _, engine = head_client
-    monkeypatch.setattr(engine, "_executor", Rejected())
+    monkeypatch.setattr("yunshu_engine.mlx_executor.get_mlx_executor", lambda: Rejected())
     with pytest.raises(RuntimeError, match="shut down"):
-        asyncio.run(engine._run(lambda: None))
+        asyncio.run(engine.run_on_mlx(lambda: None))
     assert not engine.has_active_requests()
 
 

@@ -21,7 +21,6 @@ Deliberate differences from the reference, all stated here so nothing is implici
 
 from __future__ import annotations
 
-import asyncio
 import json
 import math
 from collections.abc import Callable
@@ -30,6 +29,8 @@ from pathlib import Path
 from typing import Any, cast
 
 from yunshu_engine.arch import registry
+from yunshu_engine.active_tracking import tracks_active
+from yunshu_engine.modality_engine import ModalityEngine
 
 SYSTEM_PROMPT = (
     "Read the complete state and schema. Decide every field jointly. Each answer "
@@ -551,14 +552,13 @@ def is_decision_checkpoint(model_dir: str | Path) -> bool:
     return (p / HEAD_FILE).exists() or (p / HEAD_CONFIG_FILE).exists()
 
 
-class DecisionEngine:
+class DecisionEngine(ModalityEngine):
     """Serves ``decide()`` for a Clef-style checkpoint on the single MLX thread."""
 
     supports_multimodal = False  # set from the checkpoint's config in start()
-    needs_kv = False  # encoder + trained head: no persistent KV (ResidentModel)
 
     def __init__(self, model_path: str, config: Any = None):
-        self._model_path = model_path
+        super().__init__(model_path)
         self._dir = Path(model_path)
         self._model: Any = None
         self._processor: Any = None
@@ -566,38 +566,15 @@ class DecisionEngine:
         self._head: Any = None
         self._head_cfg: Any = None
         self._lm_head: Any = None
-        self._loaded = False
-        self._active = 0
         self.max_input_tokens = MAX_INPUT_TOKENS
 
     @property
     def is_loaded(self) -> bool:
-        return self._loaded
+        return self._model is not None
 
     @property
     def model_name(self) -> str:
         return self._dir.name
-
-    def has_active_requests(self) -> bool:
-        return self._active > 0
-
-    async def _run(self, fn):
-        from .mlx_executor import get_mlx_executor
-
-        self._active += 1
-        try:
-            future = asyncio.get_running_loop().run_in_executor(get_mlx_executor(), fn)
-        except BaseException:
-            self._active -= 1
-            raise
-
-        def completed(done):
-            self._active -= 1
-            if not done.cancelled():
-                done.exception()
-
-        future.add_done_callback(completed)
-        return await asyncio.shield(future)
 
     def _validate_checkpoint(self) -> dict[str, int]:
         cfg = json.loads((self._dir / "config.json").read_text())
@@ -615,7 +592,7 @@ class DecisionEngine:
             )
         return head_cfg
 
-    async def start(self) -> None:
+    async def _load_async(self) -> None:
         head_cfg = self._validate_checkpoint()  # fail closed before any weight is read
         self.supports_multimodal = "vision_config" in json.loads(
             (self._dir / "config.json").read_text()
@@ -632,8 +609,7 @@ class DecisionEngine:
             self._tokenizer = getattr(processor, "tokenizer", processor)
             self._lm_head = self._output_embedding(model)
 
-        await self._run(load)
-        self._loaded = True
+        await self.run_on_mlx(load)
 
     @staticmethod
     def _output_embedding(model):
@@ -659,16 +635,9 @@ class DecisionEngine:
             )
         return layer.weight[idx]
 
-    async def stop(self) -> None:
-        def clear():
-            import mlx.core as mx
-
-            self._model = self._processor = self._tokenizer = None
-            self._head = self._lm_head = None
-            mx.clear_cache()
-
-        self._loaded = False
-        await self._run(clear)
+    def _release(self) -> None:
+        self._model = self._processor = self._tokenizer = None
+        self._head = self._lm_head = None
 
     def _tokenize(self, text: str) -> list[int]:
         return list(self._tokenizer(text, add_special_tokens=False).input_ids)
@@ -726,10 +695,11 @@ class DecisionEngine:
         ]
         return DecisionResult(probs, len(record.input_ids))
 
+    @tracks_active
     async def decide(self, req: DecisionRequest) -> DecisionResult:
-        if not self._loaded:
+        if not self.is_loaded:
             raise RuntimeError("decision model is not loaded")
         if len(req.images) > MAX_IMAGES:
             raise DecisionError(f"input: at most {MAX_IMAGES} images per request")
-        result: DecisionResult = await self._run(lambda: self._decide_sync(req))
+        result: DecisionResult = await self.run_on_mlx(lambda: self._decide_sync(req))
         return result

@@ -410,7 +410,7 @@ class FakeEngine(DecisionEngine):
 
     def __init__(self, multimodal=True):
         super().__init__("/nonexistent/fake-decider")
-        self._loaded = True
+        self._model = object()
         self.supports_multimodal = multimodal
         self.seen: list[DecisionRequest] = []
 

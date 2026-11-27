@@ -18,7 +18,7 @@ class IdWeightedEngine(DecisionEngine):
 
     def __init__(self):
         super().__init__("/nonexistent/fake")
-        self._loaded = True
+        self._model = object()
         self.supports_multimodal = True
 
     async def decide(self, req):

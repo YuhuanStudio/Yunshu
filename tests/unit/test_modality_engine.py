@@ -242,3 +242,31 @@ def test_unregistering_never_creates_idle_state_on_a_closed_ledger():
     ledger._idle = None
     ledger.unregister_idle_releaser("x:y")
     assert ledger._idle is None
+
+
+def test_decision_engine_shares_the_modality_lifecycle(cache_clears, tmp_path):
+    """The head-carrying decision engine is a ModalityEngine: one start / stop, one in-flight counter, one cancel
+    contract (it kept a private copy of each)."""
+    from yunshu_engine.decision_engine import DecisionEngine
+
+    assert issubclass(DecisionEngine, ModalityEngine)
+    assert DecisionEngine.start is ModalityEngine.start
+    assert DecisionEngine.stop is ModalityEngine.stop
+    assert DecisionEngine.needs_kv is False
+
+    async def go():
+        e = DecisionEngine(str(tmp_path / "clef"))
+        e._model, e._head, e._lm_head = object(), object(), object()
+        assert e.is_loaded and e.model_name == "clef"
+        await e.stop()
+        return e
+
+    e = asyncio.run(go())
+    assert not e.is_loaded and e._head is None and e._lm_head is None
+    assert len(cache_clears) == 1
+
+
+def test_scoring_engine_has_no_private_executor_runner():
+    """Scoring ran its closures through its own shield-and-count ``_run``; it is ``run_on_mlx`` now (ledger
+    admission and the same cancel contract as every other engine)."""
+    assert not hasattr(TextScoringEngine, "_run")

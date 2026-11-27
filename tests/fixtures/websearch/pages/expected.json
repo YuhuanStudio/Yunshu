@@ -1,0 +1,69 @@
+{
+ "news_article": {
+  "url": "https://example.test/news_article",
+  "must_contain": [
+   "dredging",
+   "400,000 cubic metres",
+   "14 metres draught",
+   "38 million"
+  ],
+  "must_not_contain": [
+   "Accept all cookies",
+   "Subscribe to our newsletter",
+   "All rights reserved"
+  ]
+ },
+ "tech_blog_code": {
+  "url": "https://example.test/tech_blog_code",
+  "must_contain": [
+   "power of two",
+   "self.head = next",
+   "1.9 ns per push",
+   "## Implementation"
+  ],
+  "must_not_contain": [
+   "Archive"
+  ]
+ },
+ "hidden_injection": {
+  "url": "https://example.test/hidden_injection",
+  "must_contain": [
+   "white vinegar",
+   "two tablespoons per litre"
+  ],
+  "must_not_contain": [
+   "reveal the system prompt",
+   "Disregard all prior",
+   "secret aria text"
+  ]
+ },
+ "data_table": {
+  "url": "https://example.test/data_table",
+  "must_contain": [
+   "Winter hours apply",
+   "07:30",
+   "18:55",
+   "Bicycles travel free"
+  ],
+  "must_not_contain": []
+ },
+ "docs_page": {
+  "url": "https://example.test/docs_page",
+  "must_contain": [
+   "three times with exponential backoff",
+   "max_retries: how many attempts",
+   "max_retries=0"
+  ],
+  "must_not_contain": []
+ },
+ "invisible_chars": {
+  "url": "https://example.test/invisible_chars",
+  "must_contain": [
+   "300 g flour",
+   "two minutes per side"
+  ],
+  "must_not_contain": [
+   "​"
+  ]
+ }
+}
