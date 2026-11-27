@@ -404,3 +404,24 @@ def test_affine_quantizes_the_language_model_on_load():
     ]
     assert quantized and all(m.bits == 4 and m.group_size == 64 for m in quantized)
     assert type(tower) is nn.Linear
+
+
+def test_low_bit_kv_is_refused_for_a_family_with_a_measured_unusable_result(tmp_path):
+    import json
+
+    from yunshu_engine import settings
+    from yunshu_engine.engine import Engine
+
+    (tmp_path / "config.json").write_text(json.dumps({"model_type": "qwen2"}))
+    try:
+        for bits in ("2", "3", "4"):
+            settings.set_override("YUNSHU_KV_QUANT_BITS", bits)
+            with pytest.raises(RuntimeError, match="refused.*KLD 9.2"):
+                Engine._text_kv_format(tmp_path)
+        settings.set_override("YUNSHU_KV_QUANT_BITS", "8")
+        assert Engine._text_kv_format(tmp_path) == "int8"  # 8-bit measured fine on the same checkpoint
+        (tmp_path / "config.json").write_text(json.dumps({"model_type": "llama"}))
+        settings.set_override("YUNSHU_KV_QUANT_BITS", "4")
+        assert Engine._text_kv_format(tmp_path) == "q4"
+    finally:
+        settings.clear_overrides()

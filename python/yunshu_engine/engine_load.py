@@ -21,6 +21,30 @@ from .moe_pack import tensor_quantization_override, unsupported_pack_reason
 logger = logging.getLogger("yunshu_engine.engine")
 
 
+class _LowBitKV:
+    """Families whose output the 2-4 bit KV format cannot carry, from a measured reference (not a guess about why)."""
+
+    UNUSABLE = {
+        "qwen2": (
+            "stock mlx-lm QuantizedKVCache (group 64) on Qwen2.5-7B-Instruct-4bit measured KLD 9.2 / top-1 0.04 at 8K and "
+            "KLD 8.6 / top-1 0.07 at 30K against its own bf16 KV (8-bit: KLD 0.0003, top-1 1.0); the engine's quantized read "
+            "gives the same numbers (11-27 kvq stock reference)"
+        )
+    }
+
+
+def low_bit_kv_refusal(model_path) -> str | None:
+    """Why 2 / 3 / 4-bit KV quantization is refused for this checkpoint (its ``model_type`` has a measured unusable
+    result), None when nothing is known against it (a checkpoint without a readable config is not refused)."""
+    import json
+
+    try:
+        mtype = json.loads((Path(model_path) / "config.json").read_text()).get("model_type")
+    except (OSError, ValueError):
+        return None
+    return _LowBitKV.UNUSABLE.get(mtype)
+
+
 def _prepare_vlm_weights(model, model_class, model_config, weights):
     """Apply the upstream checkpoint transforms before quantization/filtering."""
     from mlx_vlm.utils import sanitize_weights
@@ -279,6 +303,9 @@ class LoadMixin:
         if bits == "auto":
             return "auto"
         if bits in ("2", "3", "4"):
+            why = low_bit_kv_refusal(model_path)
+            if why:
+                raise RuntimeError(f"KV quantization to {bits} bits refused: {why}; use 8 (int8) or leave it off")
             return f"q{bits}"
         if bits is not None:
             raise RuntimeError(
