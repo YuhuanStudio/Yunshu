@@ -155,6 +155,37 @@ class _GrammarBuilder:
         return "text"
 
 
+_FREE_ORDER_KEYS = 6  # 2**6 states; a longer parameter list keeps the declared order
+
+
+def _param_states(ti: int, keys: list[str], needed: set[str]) -> list[str]:
+    """``params{ti}``: every required parameter exactly once, every other one at most once. Up to
+    ``_FREE_ORDER_KEYS`` parameters come in any order (a state per set of keys already written);
+    more come in declared order (a state per position), so the grammar stays linear."""
+    n = len(keys)
+    out: list[str] = []
+    if n <= _FREE_ORDER_KEYS:
+        must = sum(1 << i for i, k in enumerate(keys) if k in needed)
+        for used in range(1 << n):
+            nxt = [
+                f"p{ti}_{i} s{ti}_{used | 1 << i}"
+                for i in range(n)
+                if not used >> i & 1
+            ]
+            body = " | ".join(nxt)
+            if used & must == must:
+                body = f"({body})?" if nxt else ""
+            out.append(f"s{ti}_{used}: {body}")
+        out.append(f"params{ti}: s{ti}_0")
+        return out
+    for i, k in enumerate(keys):
+        step = f"p{ti}_{i} s{ti}_{i + 1}"
+        out.append(f"s{ti}_{i}: {step if k in needed else f'{step} | s{ti}_{i + 1}'}")
+    out.append(f"s{ti}_{n}:")
+    out.append(f"params{ti}: s{ti}_0")
+    return out
+
+
 def build_xml_grammar(
     tools: list[ToolSpec],
     *,
@@ -182,28 +213,18 @@ def build_xml_grammar(
         params = tool.parameters or {}
         props = params.get("properties")
         defs = params.get("$defs") or params.get("definitions")
-        alts: list[str] = []
-        required: list[str] = []
+        needed: set[str] = set()
         if isinstance(props, dict) and props:
-            needed = params.get("required")
-            needed = set(needed) if isinstance(needed, list) else set()
+            declared = params.get("required")
+            needed = set(declared) if isinstance(declared, list) else set()
             for ki, (key, prop) in enumerate(props.items()):
-                rule = f"p{ti}_{ki}"
                 lines.append(
-                    f"{rule}: {_q('<parameter=' + key + '>' + chr(10))} "
+                    f"p{ti}_{ki}: {_q('<parameter=' + key + '>' + chr(10))} "
                     f'{b.value(prop, defs)} "\\n"?'
                 )
-                alts.append(rule)
-                if key in needed:
-                    required.append(rule)
+            lines.extend(_param_states(ti, list(props), needed))
         else:
-            alts.append("pany")
-        # Every required parameter appears (in declared order, the order the chat template
-        # lists them); other parameters may come anywhere around them.
-        anyp = f"({' | '.join(alts)})*"
-        lines.append(
-            f"params{ti}: {' '.join([anyp, *(f'{r} {anyp}' for r in required)])}"
-        )
+            lines.append(f"params{ti}: pany*")
         head = _q("<function=" + tool.name + ">")
         lines.append(
             f'call{ti}: {head} "\\n"? params{ti} "</function>" "\\n"? <[{end_id}]>'
@@ -434,7 +455,9 @@ def prewarm_llg_tokenizer(tokenizer: Any, model_vocab: int | None = None) -> boo
             llg_tokenizer(tokenizer, _LlgConstraint._vocab_width(tokenizer))
             from . import engagement
 
-            engagement.count("grammar_prewarm")  # the table is built before any request needs it
+            engagement.count(
+                "grammar_prewarm"
+            )  # the table is built before any request needs it
         except Exception:  # noqa: BLE001 - a prewarm miss only costs the first request
             logger.debug("llguidance tokenizer prewarm failed", exc_info=True)
 

@@ -493,3 +493,41 @@ def test_xml_call_needs_its_required_parameters(xml_tok, xml_grammar):
     assert not rejects_after(xml_tok, xml_grammar, command, "</function>")
     after = command + "<parameter=background>\ntrue\n</parameter>\n"
     assert not rejects_after(xml_tok, xml_grammar, after, "</function>")
+
+
+def test_xml_call_never_repeats_a_parameter(xml_tok, xml_grammar):
+    head = "\n<function=Bash>\n"
+    command = head + "<parameter=command>\nls\n</parameter>\n"
+    assert rejects_after(xml_tok, xml_grammar, command, "<parameter=command>")
+    both = command + "<parameter=timeout>\n5\n</parameter>\n"
+    assert rejects_after(xml_tok, xml_grammar, both, "<parameter=timeout>")
+    # any order of distinct parameters is still fine, a repeat after another one is not
+    swapped = head + "<parameter=timeout>\n5\n</parameter>\n"
+    assert not rejects_after(xml_tok, xml_grammar, swapped, "<parameter=command>")
+    assert rejects_after(xml_tok, xml_grammar, swapped, "<parameter=timeout>")
+
+
+def test_xml_call_with_many_parameters_keeps_required_once_in_declared_order(xml_tok):
+    props = {f"k{i}": {"type": "integer"} for i in range(8)}
+    tools = [
+        {
+            "type": "function",
+            "function": {
+                "name": "Wide",
+                "parameters": {
+                    "type": "object",
+                    "properties": props,
+                    "required": ["k2"],
+                },
+            },
+        }
+    ]
+    grammar = tcg.compile_tool_grammar(tools, xml_tok, len(xml_tok) + 243)
+    assert grammar is not None
+    head = "\n<function=Wide>\n"
+    assert rejects_after(xml_tok, grammar, head, "</function>")
+    k2 = head + "<parameter=k2>\n1\n</parameter>\n"
+    assert not rejects_after(xml_tok, grammar, k2, "</function>")
+    assert rejects_after(xml_tok, grammar, k2, "<parameter=k2>")
+    assert rejects_after(xml_tok, grammar, k2, "<parameter=k1>")  # declared order
+    assert not rejects_after(xml_tok, grammar, k2, "<parameter=k5>")
