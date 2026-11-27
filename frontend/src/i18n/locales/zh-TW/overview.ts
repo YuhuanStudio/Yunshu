@@ -67,6 +67,7 @@ const overview = {
   "stats.noFinished": "尚無完成請求",
   "stats.prefixRate": "前綴命中率",
   "stats.metal": "Metal 記憶體",
+  "stats.scope": "解碼、預填、首 token 延遲與前綴命中率只計文字與視覺模型；語音、圖像、嵌入模型見下方各自的卡片。記憶體為所有已載入模型。",
   "stats.metalSub": "實體 {total} GB · 峰值 {peak} GB",
   "hero.decode": "解碼即時合計速度 · tok/s",
   "hero.prefill": "預填即時合計速度 · tok/s",
@@ -104,7 +105,7 @@ const overview = {
   "perf.noteLocal":
     "本頁開啟後採樣（此引擎沒有提供歷史） · {n} 筆 · 中斷期間不補資料",
   "throughput.title": "吞吐觀測",
-  "throughput.desc": "解碼與預填的即時合計速度 · 沒有請求時留白 · tok/s",
+  "throughput.desc": "文字模型的解碼與預填即時合計速度 · 沒有請求時留白 · tok/s",
   "throughput.metric": "吞吐指標",
   "throughput.compare": "比較",
   "throughput.aria": "吞吐速度時序圖，單位 tok/s",

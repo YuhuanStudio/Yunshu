@@ -177,3 +177,32 @@ test("the cache page names the loaded models that keep no prefix cache", async (
   for (const id of ["org/asr-small", "org/tts-small", "org/image-small"]) await expect(note).toContainText(id.split("/")[1]);
   await expect(note).not.toContainText("llm-small");
 });
+
+test("the models table says how each model is kept, and its activity cell does not repeat the size", async ({ page }) => {
+  await install(page);
+  await page.goto("/console/#/models");
+  const row = page.getByRole("row").filter({ hasText: "asr-small" }).first();
+  await expect(row).not.toContainText("Released in");
+  await expect(row.getByTestId("model-activity-cell")).not.toContainText("MB");
+  await expect(row.getByTestId("model-activity-cell")).not.toContainText("GB");
+});
+
+test("the headline row is labelled as text models when other modalities are loaded", async ({ page }) => {
+  await install(page);
+  await page.goto("/console/#/overview");
+  await expect(page.getByTestId("stats-scope")).toContainText("text and vision models only");
+  // the caption sits above the cards, not on them
+  const gap = await page.evaluate(() => {
+    const c = document.querySelector('[data-testid="stats-scope"]')!.getBoundingClientRect();
+    const g = document.querySelector('[data-testid="overview-stats"]')!.getBoundingClientRect();
+    return g.top - c.bottom;
+  });
+  expect(gap).toBeGreaterThanOrEqual(0);
+});
+
+test("the Performance section carries the per-model chart", async ({ page }) => {
+  await install(page);
+  await page.goto("/console/#/overview");
+  await expect(page.getByTestId("models-chart")).toBeVisible();
+  await expect(page.getByTestId("models-chart").locator("[data-testid^=model-chip-]")).toHaveCount(MODELS.length);
+});

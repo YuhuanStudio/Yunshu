@@ -69,6 +69,7 @@ const overview: Shape<typeof zh> = {
   "stats.noFinished": "暂无已完成的请求",
   "stats.prefixRate": "前缀命中率",
   "stats.metal": "Metal 内存",
+  "stats.scope": "解码、预填充、首 token 延迟与前缀命中率只计文本与视觉模型；语音、图像、嵌入模型见下方各自的卡片。内存为所有已加载模型。",
   "stats.metalSub": "物理 {total} GB · 峰值 {peak} GB",
   "hero.decode": "解码实时合计速度 · tok/s",
   "hero.prefill": "预填充实时合计速度 · tok/s",
@@ -106,7 +107,7 @@ const overview: Shape<typeof zh> = {
   "perf.noteLocal":
     "本页打开后采样（此引擎没有提供历史） · {n} 条 · 中断期间不补数据",
   "throughput.title": "吞吐观测",
-  "throughput.desc": "解码与预填充的实时合计速度 · 没有请求时留白 · tok/s",
+  "throughput.desc": "文本模型的解码与预填充实时合计速度 · 没有请求时留白 · tok/s",
   "throughput.metric": "吞吐指标",
   "throughput.compare": "对比",
   "throughput.aria": "吞吐速度时序图，单位 tok/s",

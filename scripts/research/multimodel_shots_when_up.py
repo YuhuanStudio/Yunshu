@@ -108,8 +108,8 @@ def main() -> int:
         else:
             print("FAIL console never up", flush=True)
             return 1
-        print("console up; history fills for 30 s", flush=True)
-        time.sleep(30)  # the console's own history fills while the load runs
+        print("console up; history fills for 90 s", flush=True)
+        time.sleep(90)  # the console's own history fills while the load runs
         # Stream the capture script's lines (one per page) so the queue sees progress; kill it at 25 minutes.
         shots = subprocess.Popen(
             ["node", "scripts/multimodel-shots.mjs", "--base", base, "--out", str(out), "--tag", a.tag],

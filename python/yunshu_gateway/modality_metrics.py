@@ -57,6 +57,12 @@ class Call:
     arrived_wall: float = field(default_factory=time.time)
     model: str | None = None
     counters: dict[str, float] = field(default_factory=dict)
+    engine_s: float = 0.0  # seconds the request's closures ran on the MLX thread (engine_clock)
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    def add_engine_s(self, seconds: float) -> None:
+        with self._lock:
+            self.engine_s += seconds
 
 
 current_call: contextvars.ContextVar[Call | None] = contextvars.ContextVar(
@@ -105,6 +111,7 @@ class _Ledger:
             "t": float(entry.get("t") or time.time()),
             "modality": entry.get("modality") or "text",
             "duration_s": entry.get("duration_s"),
+            "engine_s": entry.get("engine_s"),
             "prompt_tokens": entry.get("prompt_tokens") or 0,
             "completion_tokens": entry.get("completion_tokens") or 0,
             "prefill_tps": entry.get("prefill_tps"),
@@ -169,9 +176,22 @@ def _mean(rows: list[dict[str, Any]], key: str) -> float | None:
     return round(sum(vals) / len(vals), 1) if vals else None
 
 
+def _busy_s(rows: list[dict[str, Any]]) -> float:
+    """Seconds the model worked on ``rows``: the time its closures ran on the MLX thread when every row has it
+    (``rates_basis`` "engine"), else the requests' wall time, which includes waiting behind other models."""
+    return sum(float(r.get("engine_s") or r.get("duration_s") or 0) for r in rows)
+
+
+def rates_basis(modality: str, rows: list[dict[str, Any]]) -> str:
+    """"engine" for text (phase timestamps) and for a family whose every row carries engine-measured time."""
+    if modality in ("text", "vision", "llm", "vlm", "omni"):
+        return "engine"
+    return "engine" if rows and all(r.get("engine_s") for r in rows) else "request_wall_time"
+
+
 def rates(modality: str, rows: list[dict[str, Any]], window_s: float) -> dict[str, Any]:
     """The rates of a model's own unit over ``rows`` (the finished requests of the window)."""
-    busy = sum(float(r.get("duration_s") or 0) for r in rows)
+    busy = _busy_s(rows)
 
     def total(key: str) -> float:
         return sum(float(r.get(key) or 0) for r in rows)
@@ -248,9 +268,10 @@ def activity(
         "total_requests": int(totals.get("requests", 0)),
         "last_t": rows[-1]["t"] if rows else None,
         "rates": rates(modality, groups.get(modality, []), window_s),
-        # Text speeds come from the engine's own phase timestamps; the other families divide by the request's wall time,
-        # which includes waiting for the GPU behind other models.
-        "rates_basis": "engine" if modality == "text" else "request_wall_time",
+        # Text speeds come from the engine's own phase timestamps and the other families from the time the request's
+        # closures ran on the MLX thread; a row without that falls back to the request's wall time (which includes
+        # waiting for the GPU behind other models) and the basis says so.
+        "rates_basis": rates_basis(modality, groups.get(modality, [])),
         "by_modality": by_modality,
         "totals": {k: totals[k] for k in COUNTERS if totals.get(k)},
     }
@@ -297,6 +318,7 @@ def finished_entry(call: Call, status: int, served: str | None) -> dict[str, Any
         "decode_tps": None,
         "ttft_ms": None,
         "t0_wall": call.arrived_wall,
+        "engine_s": round(call.engine_s, 4) if call.engine_s > 0 else None,
         "offsets_ms": {"done": round(duration * 1000, 1)},
         "cancelled": False,
     }

@@ -1,5 +1,6 @@
 import { requestJson, type Connection } from "./api.ts";
 import { binaryGb } from "./byte-format.ts";
+import type { ModelSample } from "./model-activity.ts";
 import type { SeriesPoint } from "./series.ts";
 
 export interface ServerHistory {
@@ -18,6 +19,32 @@ export interface RestartMark {
 
 const num = (v: unknown): number | null =>
   typeof v === "number" && Number.isFinite(v) ? v : null;
+
+/**
+ * The recorded per-model series (`models: {t, series: {id: {requests, active, mem_gb}}}`) onto the points of the same
+ * time. Rows with no main point at their time are dropped (both are written from the same poll).
+ */
+function attachModels(points: SeriesPoint[], raw: unknown): void {
+  const body = raw as { t?: unknown; series?: unknown } | null;
+  if (!body || !Array.isArray(body.t) || !body.series || typeof body.series !== "object") return;
+  const times = body.t as unknown[];
+  const series = body.series as Record<string, Record<string, unknown>>;
+  const byAt = new Map(points.map((p) => [p.at, p]));
+  times.forEach((sec, i) => {
+    const at = num(sec) == null ? null : (num(sec) as number) * 1000;
+    if (at == null) return;
+    const models: Record<string, ModelSample> = {};
+    for (const [id, cols] of Object.entries(series)) {
+      const at_ = (name: string) => (Array.isArray(cols[name]) ? num((cols[name] as unknown[])[i]) : null);
+      const requests = at_("requests"), active = at_("active"), memGb = at_("mem_gb");
+      if (requests == null && active == null && memGb == null) continue;
+      models[id] = { requests: requests ?? 0, active: active ?? 0, memGb };
+    }
+    if (Object.keys(models).length === 0) return;
+    const p = byAt.get(at);
+    if (p) p.models = models;
+  });
+}
 
 /**
  * Parse `GET /v1/yunshu/history` (columnar rows, epoch seconds). Anything that
@@ -73,6 +100,7 @@ export function parseServerHistory(
       backfilled: true,
     });
   }
+  attachModels(points, body.models);
   const gaps: [number, number][] = [];
   if (Array.isArray(body.gaps))
     for (const g of body.gaps as unknown[]) {

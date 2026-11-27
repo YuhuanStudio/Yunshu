@@ -15,9 +15,18 @@ import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
+from .engine_clock import timed
+
 import mlx.core as mx
 
 logger = logging.getLogger(__name__)
+
+class _TimedExecutor(ThreadPoolExecutor):
+    """The one MLX thread; closures queued from a tracked request report their run time (engine_clock)."""
+
+    def submit(self, fn, /, *args, **kwargs):
+        return super().submit(timed(fn), *args, **kwargs)
+
 
 _executor: ThreadPoolExecutor | None = None
 _executor_lock = threading.Lock()
@@ -85,7 +94,7 @@ def get_mlx_executor() -> ThreadPoolExecutor:
     if _executor is None or _is_broken(_executor):
         with _executor_lock:
             if _executor is None or _is_broken(_executor):
-                _executor = ThreadPoolExecutor(
+                _executor = _TimedExecutor(
                     max_workers=1,
                     thread_name_prefix="mlx-global",
                     initializer=_init_mlx_thread,
@@ -112,7 +121,7 @@ def reset_mlx_executor() -> ThreadPoolExecutor:
         if _executor is not None:
             with contextlib.suppress(Exception):
                 _executor.shutdown(wait=False)
-        _executor = ThreadPoolExecutor(
+        _executor = _TimedExecutor(
             max_workers=1,
             thread_name_prefix="mlx-global",
             initializer=_init_mlx_thread,

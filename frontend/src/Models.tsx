@@ -388,13 +388,7 @@ export function Models({
                     <ModelActivityCell model={model} />
                   </Td>
                   <Td className="hidden tabular-nums text-muted-foreground xl:table-cell">
-                    {model.loaded
-                      ? model.pinned
-                        ? t("models.retention.pinned")
-                        : t("models.retention.releaseIn", {
-                            time: elapsed(model.expires_in_s),
-                          })
-                      : "—"}
+                    {retention(model)}
                   </Td>
                   <Td>
                     <ModelActions

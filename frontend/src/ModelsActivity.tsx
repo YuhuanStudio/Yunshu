@@ -151,7 +151,6 @@ export function ModelCard({
 export function ModelActivityCell({ model }: { model: EngineModelStatus }) {
   if (!model.loaded) return <span className="text-muted-foreground">—</span>;
   const activity = parseActivity(model);
-  const memory = parseMemory(model);
   const head = activity?.rates[0];
   return (
     <div className="space-y-0.5 text-xs tabular-nums" data-testid="model-activity-cell">
@@ -166,28 +165,54 @@ export function ModelActivityCell({ model }: { model: EngineModelStatus }) {
           </span>
         )}
       </div>
-      {memory?.totalBytes != null && (
-        <div className="text-muted-foreground">
-          <ByteValue bytes={memory.totalBytes} />
-        </div>
-      )}
+    </div>
+  );
+}
+
+/** Every model at once: a card per model (the per-model chart is :func:`ModelsChart`, in the Performance section). */
+export function ModelsActivity({
+  status,
+  onOpen,
+  max = 12,
+}: {
+  status: EngineStatus | null;
+  onOpen: (id: string) => void;
+  max?: number;
+}) {
+  const models = useMemo(
+    () => orderModels(status?.models ?? []).slice(0, max),
+    [status?.models, max],
+  );
+  if (!status || models.length === 0) return null;
+  return (
+    <div className="space-y-4" data-testid="models-activity">
+      <div
+        className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
+        data-testid="model-cards"
+      >
+        {models.map((m) => (
+          <ModelCard key={m.id} model={m} onOpen={onOpen} />
+        ))}
+      </div>
     </div>
   );
 }
 
 /**
- * Every model at once: a card per model and one chart with a line per selected model. A model can be taken off the
- * chart (and put back) with its chip; the default is all loaded models.
+ * One line per loaded model over the page's time range (the recorded per-model series from the console, so it is
+ * full on load and works for every range). A model can be taken off the chart (and put back) with its chip.
  */
-export function ModelsActivity({
+export function ModelsChart({
   status,
   points,
-  onOpen,
+  liveWindowMs,
+  maxGap,
   max = 12,
 }: {
   status: EngineStatus | null;
   points: readonly SeriesPoint[];
-  onOpen: (id: string) => void;
+  liveWindowMs?: number;
+  maxGap: number;
   max?: number;
 }) {
   const [metric, setMetric] = useState<Metric>("requests");
@@ -208,80 +233,68 @@ export function ModelsActivity({
     raw: metric !== "memory",
   }));
   const busy = loaded.some((m) => (parseActivity(m)?.active ?? 0) > 0);
-  if (!status || models.length === 0) return null;
+  if (!status || loaded.length === 0) return null;
   return (
-    <div className="space-y-4" data-testid="models-activity">
+    <ChartCard
+      data-testid="models-chart"
+      title={t("overview.models.chartTitle")}
+      description={t("overview.models.chartDesc")}
+      action={
+        <SegmentedTray
+          aria-label={t("overview.models.metric")}
+          value={metric}
+          onChange={setMetric}
+          options={[
+            { value: "requests", label: t("overview.models.mRequests") },
+            { value: "active", label: t("overview.models.mActive") },
+            { value: "memory", label: t("overview.models.mMemory") },
+          ]}
+        />
+      }
+    >
       <div
-        className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
-        data-testid="model-cards"
+        className="mb-2 flex flex-wrap gap-1.5"
+        role="group"
+        aria-label={t("overview.models.pick")}
       >
-        {models.map((m) => (
-          <ModelCard key={m.id} model={m} onOpen={onOpen} />
-        ))}
+        {loaded.map((m) => {
+          const on = !hidden.includes(m.id);
+          return (
+            <button
+              key={m.id}
+              type="button"
+              aria-pressed={on}
+              data-testid={`model-chip-${m.id}`}
+              onClick={() =>
+                setHidden((h) =>
+                  on ? [...h, m.id] : h.filter((x) => x !== m.id),
+                )
+              }
+              className={`rounded-full border px-2.5 py-0.5 text-xs transition-colors ${
+                on
+                  ? "border-foreground/40 bg-muted text-foreground"
+                  : "border-border text-muted-foreground"
+              }`}
+            >
+              {modelLabel(m.id)}
+            </button>
+          );
+        })}
       </div>
-      {loaded.length > 0 && (
-        <ChartCard
-          data-testid="models-chart"
-          title={t("overview.models.chartTitle")}
-          description={t("overview.models.chartDesc")}
-          action={
-            <SegmentedTray
-              aria-label={t("overview.models.metric")}
-              value={metric}
-              onChange={setMetric}
-              options={[
-                { value: "requests", label: t("overview.models.mRequests") },
-                { value: "active", label: t("overview.models.mActive") },
-                { value: "memory", label: t("overview.models.mMemory") },
-              ]}
-            />
-          }
-        >
-          <div
-            className="mb-2 flex flex-wrap gap-1.5"
-            role="group"
-            aria-label={t("overview.models.pick")}
-          >
-            {loaded.map((m) => {
-              const on = !hidden.includes(m.id);
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  aria-pressed={on}
-                  data-testid={`model-chip-${m.id}`}
-                  onClick={() =>
-                    setHidden((h) =>
-                      on ? [...h, m.id] : h.filter((x) => x !== m.id),
-                    )
-                  }
-                  className={`rounded-full border px-2.5 py-0.5 text-xs transition-colors ${
-                    on
-                      ? "border-foreground/40 bg-muted text-foreground"
-                      : "border-border text-muted-foreground"
-                  }`}
-                >
-                  {modelLabel(m.id)}
-                </button>
-              );
-            })}
-          </div>
-          <SeriesChart
-            busy={busy}
-            data={data}
-            series={series}
-            height={200}
-            ariaLabel={t("overview.models.chartAria")}
-            formatX={clock}
-            formatY={(v: number) => number(v, metric === "memory" ? 1 : 0)}
-            maxGap={12_000}
-            liveWindowMs={undefined}
-            tools={{ expand: true }}
-            expandTitle={t("overview.models.chartTitle")}
-          />
-        </ChartCard>
-      )}
-    </div>
+      <SeriesChart
+        busy={busy}
+        data={data}
+        series={series}
+        height={200}
+        ariaLabel={t("overview.models.chartAria")}
+        formatX={clock}
+        formatY={(v: number) => number(v, metric === "memory" ? 1 : 0)}
+        maxGap={maxGap}
+        liveWindowMs={liveWindowMs}
+        tools={{ expand: true }}
+        expandTitle={t("overview.models.chartTitle")}
+      />
+    </ChartCard>
   );
 }
 

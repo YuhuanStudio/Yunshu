@@ -117,3 +117,23 @@ test("idle is a measurement: a recorded sample with request counts and no rate i
     [0, 0, null],
   );
 });
+
+test("recorded per-model series land on the points of the same time, null where a model was not loaded", () => {
+  const h = parseServerHistory(
+    {
+      series: { t: [100, 110], decode_tps: [1, 2] },
+      models: {
+        t: [100, 110],
+        series: {
+          llm: { requests: [4, 5], active: [1, 0], mem_gb: [1.5, 1.5] },
+          asr: { requests: [null, 2], active: [null, 0], mem_gb: [null, 0.5] },
+        },
+      },
+    },
+    true,
+  );
+  assert.deepEqual(Object.keys(h!.points[0].models!), ["llm"]);
+  assert.deepEqual(h!.points[1].models!.asr, { requests: 2, active: 0, memGb: 0.5 });
+  // and a history without the block still parses
+  assert.equal(parseServerHistory({ series: { t: [1], decode_tps: [1] } })!.points[0].models, undefined);
+});

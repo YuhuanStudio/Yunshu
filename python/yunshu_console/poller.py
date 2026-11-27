@@ -128,6 +128,24 @@ def row_from_status(status: dict, window: list[dict]) -> dict[str, float | None]
     return row
 
 
+def model_rows_from_status(status: dict) -> dict[str, dict[str, float | None]]:
+    """Per loaded model: requests in the engine's window, in flight, memory in GiB (the per-model chart's series)."""
+    out: dict[str, dict[str, float | None]] = {}
+    for m in status.get("models") or []:
+        if not isinstance(m, dict) or not m.get("loaded") or not m.get("id"):
+            continue
+        act = m.get("activity") or {}
+        mem = (m.get("memory") or {}).get("total_bytes")
+        if mem is None:
+            mem = m.get("size_bytes")
+        out[str(m["id"])] = {
+            "requests": finite_number(act.get("requests")),
+            "active": finite_number(act.get("active")),
+            "mem_gb": None if finite_number(mem) is None else round(finite_number(mem) / GIB, 3),
+        }
+    return out
+
+
 def telemetry_fields(host: dict) -> dict[str, float | None]:
     t = (host or {}).get("telemetry") or {}
     watts, gpu, temp = (
@@ -272,6 +290,7 @@ class Poller:
                 self.store.add_event(now, "deployment_alert", {"message": alert})
         if self.store is not None:
             self.store.add_sample(now, row)
+            self.store.add_model_sample(now, model_rows_from_status(status))
 
     def _down(self, now: float, reason: str, status: int | None) -> None:
         self.errors += 1

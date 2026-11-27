@@ -71,6 +71,7 @@ const overview: Shape<typeof zh> = {
   "stats.noFinished": "No finished requests",
   "stats.prefixRate": "Prefix hit rate",
   "stats.metal": "Metal memory",
+  "stats.scope": "Decode, prefill, TTFT and prefix hit rate count the text and vision models only; speech, image and embedding models are in their own cards below. Memory is every loaded model.",
   "stats.metalSub": "Physical {total} GB · peak {peak} GB",
   "hero.decode": "Decode live total · tok/s",
   "hero.prefill": "Prefill live total · tok/s",
@@ -111,8 +112,7 @@ const overview: Shape<typeof zh> = {
   "perf.noteLocal":
     "Sampled since this page opened (the engine has no history) · {n, plural, one {# sample} other {# samples}} · gaps are not filled",
   "throughput.title": "Throughput",
-  "throughput.desc":
-    "Live total decode and prefill speed · blank when idle · tok/s",
+  "throughput.desc": "Live total decode and prefill speed of the text models · blank when idle · tok/s",
   "throughput.metric": "Throughput metric",
   "throughput.compare": "Compare",
   "throughput.aria": "Throughput over time, in tok/s",

@@ -96,7 +96,8 @@ import {
 import { formatMs } from "./RequestTimeline";
 import { phaseDurations } from "./request-insight";
 import { HostPanel } from "./HostPanel";
-import { ModelsActivity } from "./ModelsActivity";
+import { ModelsActivity, ModelsChart } from "./ModelsActivity";
+import { familyOfKind, shownKind } from "./model-activity";
 import { parseMemory } from "./model-activity.ts";
 import { useHostTelemetry } from "./host-hook";
 // Color follows the entity: decode is slot 1 and prefill slot 2 on every chart of the page; context
@@ -617,7 +618,6 @@ export function Dashboard({
         {status?.models.length ? (
           <ModelsActivity
             status={status}
-            points={points}
             onOpen={(id) => navigate("models", id)}
           />
         ) : (
@@ -732,6 +732,12 @@ export function Dashboard({
           }
         >
           {status && (
+            <>
+            {status.models.some((m) => m.loaded && familyOfKind(shownKind(m)) !== "text") && (
+              <p className="mb-2 text-xs text-muted-foreground" data-testid="stats-scope">
+                {t("overview.stats.scope")}
+              </p>
+            )}
             <div
               className={`grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-5 max-sm:[&>:last-child]:col-span-2 ${dim}`}
               data-testid="overview-stats"
@@ -802,6 +808,7 @@ export function Dashboard({
                 })}
               />
             </div>
+            </>
           )}
         </SkeletonSwap>
       ) : null}
@@ -1237,6 +1244,12 @@ export function Dashboard({
                 expandTitle={t("overview.concurrency.title")}
               />
             </ChartCard>
+            <ModelsChart
+              status={status}
+              points={points}
+              liveWindowMs={longRange.active ? undefined : rangeMs}
+              maxGap={rangeGapMs}
+            />
           </div>
         </MetricChartGroup>
       </FoldSection>

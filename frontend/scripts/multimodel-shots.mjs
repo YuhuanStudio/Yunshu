@@ -126,6 +126,12 @@ try {
   notes["overview-settled"] = await visit(page, "#/overview", `overview-settled-${tag}.png`);
   await page.waitForTimeout(20000);
   await shoot(page, `overview-settled-${tag}.png`);
+  // The Performance section's other ranges: the per-model chart must be full on load, not only from this page's polls.
+  for (const [label, file] of [["1 hour", "1h"], ["24 hours", "24h"]]) {
+    await page.getByText(label, { exact: true }).first().click().catch(() => {});
+    await page.waitForTimeout(4000);
+    await shoot(page, `overview-range-${file}-${tag}.png`);
+  }
   await ctx.close();
 
   const mctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "en-US" });

@@ -49,6 +49,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from yunshu_engine import settings
+from yunshu_engine.engine_clock import busy_sink
 from yunshu_engine.request_tracker import current_request_id, current_request_info
 
 from . import modality_metrics
@@ -1155,6 +1156,7 @@ class YunshuExtensionsMiddleware:
             call = modality_metrics.Call(request_id, modality, path)
             modality_metrics.ledger.begin(call)
             tokens.append((modality_metrics.current_call, modality_metrics.current_call.set(call)))
+            tokens.append((busy_sink, busy_sink.set(call.add_engine_s)))
         if tracked:
             info.queue_position, info.queue_est_wait_ms = queue_snapshot(info)
             registry.add(info)

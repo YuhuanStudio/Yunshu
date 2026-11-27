@@ -50,6 +50,7 @@ logger = logging.getLogger(__name__)
 SCHEMA_VERSION = 1
 TIERS = (("m1", 1, 3600), ("m10", 10, 86400), ("m60", 60, None))
 TIER_RES = {name: res for name, res, _ in TIERS}
+MODEL_FIELDS = ("requests", "active", "mem_gb")  # per loaded model: window requests, in flight, memory GB
 MAX_FIELDS = frozenset({"peak_gb"})  # rolled up with MAX, every other field with AVG
 
 REQUEST_COLUMNS = (
@@ -149,6 +150,7 @@ class HistoryStore:
         )  # one connection; the writer thread and readers share it
         self._pending: list[tuple[float, dict]] = []
         self._pending_requests: list[dict] = []
+        self._pending_models: list[tuple[float, dict[str, dict]]] = []
         self._pending_events: list[tuple[float, str, str | None]] = []
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -201,6 +203,11 @@ class HistoryStore:
             ):
                 if col not in have:  # a history file from before engine auto-follow
                     db.execute(f"ALTER TABLE requests ADD COLUMN {col} {typ}")
+            # Per-model series, one row per (resolution, time, model): res 1 / 10 / 60 s like m1 / m10 / m60.
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS mm (res INTEGER NOT NULL, t INTEGER NOT NULL, model TEXT NOT NULL,"
+                " requests REAL, active REAL, mem_gb REAL, PRIMARY KEY (res, t, model)) WITHOUT ROWID"
+            )
             db.execute(
                 "CREATE TABLE IF NOT EXISTS events (t REAL NOT NULL, kind TEXT NOT NULL, detail TEXT)"
             )
@@ -216,6 +223,12 @@ class HistoryStore:
     def add_sample(self, t: float, row: dict[str, float | None]) -> None:
         with self._lock:
             self._pending.append((t, row))
+
+    def add_model_sample(self, t: float, models: dict[str, dict]) -> None:
+        """One poll's per-model values: ``{model id: {requests, active, mem_gb}}`` of the loaded models."""
+        if models:
+            with self._lock:
+                self._pending_models.append((t, models))
 
     def add_event(self, t: float, kind: str, detail: dict | None = None) -> None:
         """An engine event: ``kind`` is a short identifier, ``detail`` a small JSON object."""
@@ -236,7 +249,8 @@ class HistoryStore:
             samples, self._pending = self._pending, []
             requests, self._pending_requests = self._pending_requests, []
             events, self._pending_events = self._pending_events, []
-            if not samples and not requests and not events:
+            model_samples, self._pending_models = self._pending_models, []
+            if not samples and not requests and not events and not model_samples:
                 return 0
             try:
                 db = self._db
@@ -253,6 +267,23 @@ class HistoryStore:
                     buckets = sorted({int(t) // res * res for t, _ in samples})
                     for b in buckets:
                         self._rollup(name, src, b, res)
+                if model_samples:
+                    db.executemany(
+                        "INSERT OR REPLACE INTO mm (res, t, model, requests, active, mem_gb) VALUES (1, ?, ?, ?, ?, ?)",
+                        [
+                            (int(t), mid, *[finite_number(v.get(f)) for f in MODEL_FIELDS])
+                            for t, per in model_samples
+                            for mid, v in per.items()
+                        ],
+                    )
+                    for dst, res, src in ((10, 10, 1), (60, 60, 10)):
+                        for b in sorted({int(t) // res * res for t, _ in model_samples}):
+                            db.execute(
+                                f"INSERT OR REPLACE INTO mm (res, t, model, requests, active, mem_gb) "
+                                f"SELECT {dst}, {int(b)}, model, AVG(requests), AVG(active), AVG(mem_gb) "
+                                f"FROM mm WHERE res = {src} AND t >= ? AND t < ? GROUP BY model",
+                                (b, b + res),
+                            )
                 if requests:
                     cols = ", ".join(REQUEST_COLUMNS)
                     q = ", ".join("?" for _ in REQUEST_COLUMNS)
@@ -273,7 +304,7 @@ class HistoryStore:
                 with contextlib.suppress(sqlite3.Error):
                     self._db.rollback()
                 return 0
-            return len(samples) + len(requests) + len(events)
+            return len(samples) + len(requests) + len(events) + len(model_samples)
 
     def _rollup(self, dst: str, src: str, bucket: int, res: int) -> None:
         aggs = ", ".join(
@@ -292,6 +323,9 @@ class HistoryStore:
         for name, _res, keep in TIERS:
             horizon = keep if keep is not None else self.retention_days * 86400
             db.execute(f"DELETE FROM {name} WHERE t < ?", (int(now - horizon),))
+        for res, keep in ((1, 3600), (10, 86400)):
+            db.execute("DELETE FROM mm WHERE res = ? AND t < ?", (res, int(now - keep)))
+        db.execute("DELETE FROM mm WHERE res = 60 AND t < ?", (int(now - self.retention_days * 86400),))
         cutoff = now - self.retention_days * 86400
         db.execute("DELETE FROM requests WHERE t < ?", (cutoff,))
         db.execute("DELETE FROM events WHERE t < ?", (cutoff,))
@@ -387,7 +421,33 @@ class HistoryStore:
             },
             "gaps": gaps,
             "events": self.events_between(since, until),
+            "models": self.models_between(since, until, res, step),
         }
+
+    def models_between(
+        self, since: float, until: float, res: int, step: float | None
+    ) -> dict[str, Any]:
+        """The per-model series of the same window and tier: ``{"t": [...], "series": {model: {field: [...]}}}``,
+        None where a model was not loaded (never 0). ``step`` coarser than the tier averages like the main series."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT t, model, requests, active, mem_gb FROM mm WHERE res = ? AND t > ? AND t <= ? ORDER BY t",
+                (res, int(since), int(until)),
+            ).fetchall()
+        width = step if step and step > res else res
+        buckets: dict[int, dict[str, list[tuple]]] = {}
+        for t, model, *vals in rows:
+            buckets.setdefault(int(t // width), {}).setdefault(model, []).append(tuple(vals))
+        ts = sorted(buckets)
+        ids = sorted({m for b in buckets.values() for m in b})
+        series: dict[str, dict[str, list[float | None]]] = {m: {f: [] for f in MODEL_FIELDS} for m in ids}
+        for b in ts:
+            for m in ids:
+                got = buckets[b].get(m)
+                for i, f in enumerate(MODEL_FIELDS):
+                    vals = [v[i] for v in got if v[i] is not None] if got else []
+                    series[m][f].append(round(sum(vals) / len(vals), 3) if vals else None)
+        return {"t": [float(b * width) for b in ts], "series": series}
 
     def events_between(
         self, since: float, until: float, limit: int = 500

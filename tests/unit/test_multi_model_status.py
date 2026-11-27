@@ -242,3 +242,21 @@ def test_the_memory_block_cache_does_not_keep_an_unloaded_engine_alive():
     del eng
     gc.collect()
     assert ref() is None
+
+
+def test_the_poller_turns_a_status_into_per_model_series_rows():
+    from yunshu_console.poller import model_rows_from_status
+
+    rows = model_rows_from_status(
+        {
+            "models": [
+                {"id": "a", "loaded": True, "activity": {"requests": 3, "active": 1}, "memory": {"total_bytes": 2 << 30}},
+                {"id": "b", "loaded": False},
+                {"id": "c", "loaded": True, "size_bytes": 1 << 30},
+            ]
+        }
+    )
+    assert rows == {
+        "a": {"requests": 3.0, "active": 1.0, "mem_gb": 2.0},
+        "c": {"requests": None, "active": None, "mem_gb": 1.0},
+    }
