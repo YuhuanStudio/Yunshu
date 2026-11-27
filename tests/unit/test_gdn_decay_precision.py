@@ -28,7 +28,7 @@ def test_stock_decay_is_fp32_and_a_bf16_decay_would_lose_it():
     assert float(g.astype(mx.bfloat16)[0, 0, 0]) == 1.0
 
 
-def test_prework_decay_outputs_and_scratch_are_float32():
+def test_prework_decay_outputs_and_scratch_are_float32():  # source-scan: guards the float32 decay in the generated MSL text and the output dtype order
     src = prework_q4._QWEN4_DECODE_SOURCE
     assert "g_out[head] = metal::precise::exp(-(ea * float(sp)))" in src
     text = (ROOT / "kernels" / "omlx_q4" / "gdn_prework.py").read_text()

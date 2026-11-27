@@ -5132,3 +5132,11 @@ reason = "the kernel selector: eligibility rules registered by op and impl with 
 owner = "line-modm"
 expires = 2027-01-31
 tests = ["tests/unit/test_kernel_select_nax.py::test_rules_equal_the_predicates_they_replaced", "tests/unit/test_kernel_select_nax_lane.py::test_lane_rules_equal_the_predicates_they_replaced"]
+
+[[exclude]]
+id = "kernel:gdn_msl"
+kind = "unit-tested"
+reason = "shared MSL source builders of the GDN prework / decode / verify kernels (MS-057); rendered sources are hash-equal to the recorded kernels and the real builders compile them"
+owner = "line-modm"
+expires = 2027-01-31
+tests = ["tests/unit/test_gdn_msl.py::test_rendered_sources_are_the_recorded_byte_identical_kernels"]
