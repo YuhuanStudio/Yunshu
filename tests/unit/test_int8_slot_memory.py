@@ -50,6 +50,9 @@ def _fill(kv_format: str):
         v = mx.random.normal((1, HKV, N, D)).astype(mx.bfloat16)
         mx.eval(k, v)
         sources.append((k, v))
+    # the last layer's float32 normal samples (64 MiB here) stay referenced by the unflushed command buffer until a later
+    # dispatch: whether they were still counted decided ``held`` run to run (bf16 128 MiB, int8 192 MiB on a failing run)
+    _settle()
     held = mx.get_active_memory() - base  # the row's own bf16 cache
     peak0 = mx.get_peak_memory()
     mx.reset_peak_memory()
