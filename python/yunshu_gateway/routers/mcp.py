@@ -612,6 +612,10 @@ _METHODS = {
     "prompts/list": _handle_prompts_list,
     "ping": _noop_handler,
 }
+# the handlers that read engines / models take the registry first (the route reads it from app.state)
+_REGISTRY_METHODS = frozenset(
+    {_handle_tools_call, _handle_resources_list, _handle_resources_read}
+)
 
 
 # ── Built-in prompts ──
@@ -878,9 +882,12 @@ async def mcp_endpoint(request: Request):
         cancel = threading.Event()
         token = _cancel_event.set(cancel)
         try:
-            result = await run_with_disconnect_guard(
-                request, handler(req.params, req.id), cancel_event=cancel
+            call = (
+                handler(registry, req.params, req.id)
+                if handler in _REGISTRY_METHODS
+                else handler(req.params, req.id)
             )
+            result = await run_with_disconnect_guard(request, call, cancel_event=cancel)
         finally:
             _cancel_event.reset(token)
         if result is None:  # the client disconnected

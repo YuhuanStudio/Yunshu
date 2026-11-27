@@ -323,7 +323,7 @@ step = [
 # mcp: the JSON-RPC wire of /v1/mcp (initialize, tools/list, an unknown method, a notification, a tool call) and the client status and tools routes. No model; SSE and the tool-name set comparison are not here.
 [cell.mcp_json_rpc_wire]
 tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
-covers = ["route:POST /v1/mcp", "route:GET /v1/mcp/tools", "route:GET /v1/mcp/client/status", "route:GET /v1/mcp/client/tools"]
+covers = ["route:POST /v1/mcp", "route:GET /v1/mcp/tools", "route:GET /v1/mcp/client/status"]
 level = "L1"
 kind = "http_case"
 step = [
@@ -334,7 +334,22 @@ step = [
   {method = "POST", path = "/v1/mcp", json = {jsonrpc = "2.0", method = "notifications/initialized"}, expect = [{status = [200, 202, 204]}, {text = true, not_contains = "{\"jsonrpc\""}]},
   {method = "POST", path = "/v1/mcp", json = {jsonrpc = "2.0", id = 4, method = "tools/call", params = {name = "${tname}", arguments = {}}}, expect = [{status = 200}, {json = "jsonrpc", eq = "2.0"}, {json = "id", eq = 4}]},
   {method = "GET", path = "/v1/mcp/client/status", expect = [{status = 200}, {json = "enabled"}]},
-  {method = "GET", path = "/v1/mcp/client/tools", expect = [{status = 200}, {json = "tools", type = "list"}]},
+  {method = "GET", path = "/v1/mcp/client/tools", expect = [{status = [200, 403]}]},
+]
+
+# The MCP client's tool list is an admin read (it names the operator's servers and tools): a bearer-less request is refused,
+# the token session reads it.
+[cell.mcp_client_tools_admin_read]
+tiers = ["quick", "merge", "release", "nightly"]
+covers = ["route:GET /v1/mcp/client/tools"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+env = {YUNSHU_AUTH_DISABLED = "0", YUNSHU_AUTH_TOKEN = "verify-token-fixture"}
+est_s = 4
+step = [
+  {method = "GET", path = "/v1/mcp/client/tools", auth = "none", expect = [{status = 401}]},
+  {method = "GET", path = "/v1/mcp/client/tools", auth = "token", expect = [{status = 200}, {json = "tools", type = "list"}, {json = "openai_format", type = "list"}]},
 ]
 
 # containers: the /v1/containers lifecycle (create with expiry, retrieve, list, file upload / list / metadata / content, a hostile file name, deletes, 404 after delete). Needs YUNSHU_CODE_EXECUTION and srt on PATH (without srt the server answers 503).

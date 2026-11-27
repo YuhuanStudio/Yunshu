@@ -213,7 +213,9 @@ class TestMCPProtocol:
             },
         )
         assert resp.status_code == 200
-        assert "error" in resp.json()
+        # the unknown tool is the handler's answer; INTERNAL_ERROR here means the handler was called with the wrong arguments
+        assert resp.json()["error"]["code"] == -32601
+        assert "Unknown tool" in resp.json()["error"]["message"]
 
 
 class TestPrometheusMetrics:

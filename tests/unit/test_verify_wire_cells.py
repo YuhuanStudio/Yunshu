@@ -155,6 +155,7 @@ MODEL_ONLY |= {
     "models_load_admin_token",
     "console_reload_refused_without_token",
     "token_session_gates_models_listing",
+    "mcp_client_tools_admin_read",
 }
 # routes_upstream (scripted search / MCP / page backends): the served cells judge a real model's tool calls and answers
 MODEL_ONLY |= {

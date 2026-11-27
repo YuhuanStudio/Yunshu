@@ -60,7 +60,7 @@ step = [
   {method = "GET", path = "/v1/audio/voices", expect = [{status = 200}, {json = "data", len_gte = 1}, {json = "data.0.object", eq = "voice"}]},
   {method = "GET", path = "/v1/mcp/tools", expect = [{status = 200}, {json = "tools.*.name", contains = "generate"}]},
   {method = "GET", path = "/v1/mcp/client/status", expect = [{status = 200}, {json = "enabled", type = "bool"}, {json = "connected_servers", type = "int"}]},
-  {method = "GET", path = "/v1/mcp/client/tools", expect = [{status = 200}, {json = "tools", type = "list"}, {json = "openai_format", type = "list"}]},
+  {method = "GET", path = "/v1/mcp/client/tools", expect = [{status = [200, 403]}]},  # an admin read; mcp_client_tools_admin_read judges both sides
   {method = "POST", path = "/v1/mcp", json = {jsonrpc = "2.0", id = 1, method = "initialize", params = {}}, expect = [{status = 200}, {json = "result.serverInfo.name", eq = "yunshu"}, {json = "id", eq = 1}]},
   {method = "POST", path = "/v1/mcp", json = {jsonrpc = "2.0", id = 2, method = "tools/list"}, expect = [{status = 200}, {json = "result.tools.*.name", contains = "generate"}]},
   {method = "GET", path = "/tavily/providers", expect = [{status = 200}, {json = "providers", type = "dict"}, {json = "compat_date", type = "str"}]},
