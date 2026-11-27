@@ -117,7 +117,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         self._model_path = model_path
         # a text-only mlx-lm checkpoint served on the generic layer (the round driver)
         self._text_mode = text_mode
-        self._text_kv_precision = "bf16"
+        self._kv_format = "bf16"
         self._model: Any = None
         self._tokenizer = None
         self._apc_backend: Any = None
@@ -1068,7 +1068,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             self._model_path,
             extra={
                 **pruned,
-                "kv_precision": settings.get("YUNSHU_KV_PRECISION"),
+                "kv_precision": self._kv_format,
                 "apc_adapter_schema": ADAPTER_SCHEMA_VERSION,
                 "apc_layout": "exact_cache_v1",
                 **self._family_hooks().fingerprint_extra(),

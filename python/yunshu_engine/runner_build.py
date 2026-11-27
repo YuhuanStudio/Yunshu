@@ -453,7 +453,7 @@ def build_batch_runner(eng: Any, model_path: str):
     # Ragged decode attention for the speculative lane (the dense-lane route
     # of every model with qwen3_5 attention; lossless; measured 2026-09-29).
     # KV precision is the user's memory/quality choice.
-    precision = settings.get("YUNSHU_KV_PRECISION")
+    precision = eng._kv_format if not eng._text_mode else settings.get("YUNSHU_KV_PRECISION")
     from .blocks import kv as ragged_kv
 
     if (
@@ -487,7 +487,7 @@ def build_batch_runner(eng: Any, model_path: str):
         # text checkpoints only: the dense layer was measured on mlx-lm text models, not on VLM towers
         # the dense layer's slot buffers carry bf16 / int8 KV; auto and 2-4 bit KV quantization run on the
         # generic layer (kernels/quant_kv.py)
-        quant_kv = getattr(eng, "_text_kv_precision", "bf16") in (
+        quant_kv = eng._kv_format in (
             "auto",
             "q2",
             "q3",
@@ -500,7 +500,7 @@ def build_batch_runner(eng: Any, model_path: str):
         )
         adapter = arch_registry.adapter("dense" if dense_ok else "generic")
         kv_format = (
-            getattr(eng, "_text_kv_precision", "bf16")
+            eng._kv_format
             if eng._text_mode
             else precision
         )

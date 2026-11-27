@@ -250,6 +250,7 @@ def test_text_runner_builds_the_prefix_cache_for_a_plain_kv_model(
     monkeypatch.setenv("YUNSHU_APC_DISK", "0")
     eng = Engine.__new__(Engine)
     eng._text_mode = True
+    eng._kv_format = "bf16"
     eng._config = {"model_type": "llama"}
     eng._model = textlm.TextModelAdapter(tiny_model())
     eng._processor = None
@@ -423,5 +424,20 @@ def test_low_bit_kv_is_refused_for_a_family_with_a_measured_unusable_result(tmp_
         (tmp_path / "config.json").write_text(json.dumps({"model_type": "llama"}))
         settings.set_override("YUNSHU_KV_QUANT_BITS", "4")
         assert Engine._text_kv_format(tmp_path) == "q4"
+    finally:
+        settings.clear_overrides()
+
+
+def test_vision_language_checkpoint_carries_bf16_or_int8_kv_and_refuses_the_rest(tmp_path):
+    from yunshu_engine import settings
+    from yunshu_engine.engine import Engine
+
+    try:
+        settings.set_override("YUNSHU_KV_QUANT_BITS", "8")
+        assert Engine._text_kv_format(tmp_path, text=False) == "int8"
+        for bits in ("auto", "2", "3", "4"):
+            settings.set_override("YUNSHU_KV_QUANT_BITS", bits)
+            with pytest.raises(RuntimeError, match="text-only"):
+                Engine._text_kv_format(tmp_path, text=False)
     finally:
         settings.clear_overrides()

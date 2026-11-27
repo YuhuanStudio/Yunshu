@@ -244,6 +244,7 @@ class LoadMixin:
             self._config.get("vision_config") or thinker_cfg.get("vision_config")
         )
         self._has_audio = _config_has_audio(self._config)
+        self._kv_format = self._text_kv_format(model_path, text=self._text_mode)
         if self._text_mode:
             self._load_text_checkpoint(model_path)
             return
@@ -284,8 +285,9 @@ class LoadMixin:
         hooks.extend_context(self._config, factor)
 
     @staticmethod
-    def _text_kv_format(model_path: Path) -> str:
-        """KV precision of a text checkpoint's decode rows: lossless ``bf16`` by default; the lossy user options are
+    def _text_kv_format(model_path: Path, text: bool = True) -> str:
+        """KV precision of a checkpoint's decode rows (``text=False``: a vision-language checkpoint, which carries
+        only ``bf16`` / ``int8`` and refuses ``auto`` / 2-4 bit at load): lossless ``bf16`` by default; the lossy user options are
         ``int8`` (``YUNSHU_KV_PRECISION=int8`` or 8 bit), ``q2`` / ``q3`` / ``q4`` (that many bits) and ``auto`` (8-bit
         once a row's KV reaches 2 GiB), from ``YUNSHU_KV_QUANT_BITS`` or model_settings.json ``kv_cache_quant_bits``.
         An explicit ``off`` wins over model_settings.json."""
@@ -300,6 +302,12 @@ class LoadMixin:
             bits = None if explicit_off or per_model is None else str(per_model)
         if bits == "8" or settings.get("YUNSHU_KV_PRECISION") == "int8":
             return "int8"
+        if not text and bits in ("auto", "2", "3", "4"):
+            raise RuntimeError(
+                f"KV quantization {bits!r} (YUNSHU_KV_QUANT_BITS / kv_cache_quant_bits) is available on text-only "
+                "checkpoints; a vision-language checkpoint carries bf16 or int8 (8 / YUNSHU_KV_PRECISION=int8): "
+                "set one of those or leave it off"
+            )
         if bits == "auto":
             return "auto"
         if bits in ("2", "3", "4"):
@@ -315,7 +323,6 @@ class LoadMixin:
 
     def _load_text_checkpoint(self, model_path: Path) -> None:
         """Load a text-only mlx-lm checkpoint as a round driver target (generic layer, no processor)."""
-        self._text_kv_precision = self._text_kv_format(model_path)
         self._lora_manager = None
         from mlx_lm.utils import load_tokenizer
 
