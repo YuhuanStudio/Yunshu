@@ -322,6 +322,7 @@ class TestSessionConfig:
             "model",
             "modalities",
             "voice",
+            "speed",
             "input_audio_format",
             "output_audio_format",
             "turn_detection",

@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ..usage_shapes import openai_usage
-from .encoders.chat import ChatEncoder, final_finish
+from .encoders.chat import ChatEncoder, final_finish, format_chat_logprobs
 from .events import Event
 from .pipeline import OutputEvents
 
@@ -23,12 +23,17 @@ class Completion:
     usage: dict | None = None  # OpenAI usage dict
     timing: dict | None = None
     finish: str = "stop"
+    logprobs: list[dict[str, Any]] = field(
+        default_factory=list
+    )  # one entry per generated token: {token, logprob, bytes, top_logprobs}
 
 
 async def fold(events: AsyncIterable[Event]) -> Completion:
     """Accumulate canonical events (see ``canonical``) into a :class:`Completion`."""
     out = Completion()
     async for ev in events:
+        if ev.logprobs:
+            out.logprobs.extend(ev.logprobs)
         if ev.kind == "text":
             out.text += ev.text
         elif ev.kind == "reasoning":
@@ -71,8 +76,12 @@ async def canonical(events: OutputEvents, enc: ChatEncoder) -> AsyncIterator[Eve
             calls.append(cur)
             cur = None
             args_streamed = False
-        elif k in ("text", "reasoning") and ev.text:
-            yield Event(kind=k, text=ev.text)
+        elif k == "logprobs":
+            lp = _token_logprobs(ev, enc)
+            if lp:
+                yield Event(kind="logprobs", logprobs=lp)
+        elif k in ("text", "reasoning") and (ev.text or ev.logprobs):
+            yield Event(kind=k, text=ev.text, logprobs=_token_logprobs(ev, enc))
     for call in calls:
         yield Event(kind="tool_call", tool=call)
     st = events.state
@@ -80,6 +89,16 @@ async def canonical(events: OutputEvents, enc: ChatEncoder) -> AsyncIterator[Eve
     p, c, r, cached = enc.usage_numbers(st)
     yield Event(kind="usage", output=openai_usage(p, c, r, cached))
     yield Event(kind="finish", text=final_finish(st, bool(calls)))
+
+
+def _token_logprobs(ev: Event, enc: ChatEncoder) -> list[dict] | None:
+    """The per-token logprobs of an output event in OpenAI's token shape, or None."""
+    if not ev.logprobs:
+        return None
+    fmt = format_chat_logprobs(
+        ev.logprobs, tokenizer=enc.tokenizer, top_logprobs=enc.top_logprobs_limit
+    )
+    return fmt["content"] if fmt else None
 
 
 def parse_arguments(raw: Any) -> dict:

@@ -58,7 +58,7 @@ Ollama 的 blob 上传与存在检查路由完全不提供。Ollama 的 OpenAI �
 | `think` | 两者 | 支持 | `true`／`false` 切换思考；`"low"`、`"medium"`、`"high"` 配置推理强度。推理内容放在 `message.thinking`（chat）或 `thinking`（generate）。 |
 | `options.temperature`、`top_p`、`top_k`、`min_p`、`seed`、`presence_penalty`、`frequency_penalty` | 两者 | 支持 | 传给引擎。 |
 | `options.repeat_penalty` | 两者 | 支持 | 对应到 `repetition_penalty`。 |
-| `options.num_predict` | 两者 | 支持 | 正数即为 token 上限。`-1`、`-2` 或省略时使用 8192。 |
+| `options.num_predict` | 两者 | 支持 | 正数即为 token 上限。`-1`（不限）、`-2`（填满上下文）或省略时，与其他路由一样生成到模型输出上限或上下文窗口为止。 |
 | `options.stop` | 两者 | 支持 | 字符串或列表。 |
 | `options.num_ctx`、`num_batch`、`num_gpu`、`mirostat*`、`typical_p`、`penalize_newline`、`use_mmap` 与其他运行器选项 | 两者 | 接受但忽略 | 上下文大小是已加载模型本身的属性。 |
 | `keep_alive` | 两者 | 接受但忽略 | 模型的存续由 Yunshu 管理，不是依个别请求。 |

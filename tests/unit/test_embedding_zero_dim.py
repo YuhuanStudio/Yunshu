@@ -10,7 +10,7 @@ import asyncio
 
 from tests.support.gateway_registry import registry
 from yunshu_gateway.routers import embeddings as emb_mod
-from yunshu_gateway.routers.embeddings import EmbeddingRequest, _embed_and_format
+from yunshu_gateway.routers.embeddings import EmbeddingRequest, embed_and_format
 
 
 class _FakeEngine:
@@ -39,7 +39,7 @@ def _run(monkeypatch, hidden, n_inputs):
     monkeypatch.setattr(emb_mod, "_resolve_embedding_engine", _fake_resolve)
     monkeypatch.setattr(emb_mod, "_generate_embeddings", _fake_gen)
     req = EmbeddingRequest(model="m", input=["a"] * n_inputs)
-    return asyncio.run(_embed_and_format(registry(), req))
+    return asyncio.run(embed_and_format(registry(), req))
 
 
 def test_whole_batch_empty_uses_engine_hidden_size(monkeypatch):

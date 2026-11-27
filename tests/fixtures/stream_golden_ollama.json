@@ -1,7 +1,7 @@
 {
  "chat/cached": [
   "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"a\"}, \"done\": false}\n",
-  "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"\"}, \"done\": true, \"done_reason\": \"stop\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 5, \"prompt_eval_duration\": 0, \"eval_count\": 1, \"eval_duration\": 0}\n"
+  "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"\"}, \"done\": true, \"done_reason\": \"stop\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 5, \"prompt_eval_duration\": 0, \"eval_count\": 1, \"eval_duration\": 0, \"prompt_eval_cached_count\": 4}\n"
  ],
  "chat/empty": [
   "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"\"}, \"done\": true, \"done_reason\": \"stop\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 5, \"prompt_eval_duration\": 0, \"eval_count\": 0, \"eval_duration\": 0}\n"
@@ -16,16 +16,17 @@
   "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"\"}, \"done\": true, \"done_reason\": \"stop\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 5, \"prompt_eval_duration\": 0, \"eval_count\": 2, \"eval_duration\": 0}\n"
  ],
  "chat/logprobs": [
-  "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"a\"}, \"done\": false}\n",
-  "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"b\"}, \"done\": false}\n",
+  "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"a\"}, \"done\": false, \"logprobs\": [{\"token\": \"t1\", \"logprob\": -1.0, \"bytes\": [116, 49], \"top_logprobs\": [{\"token\": \"t1\", \"logprob\": -1.0, \"bytes\": [116, 49]}]}]}\n",
+  "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"b\"}, \"done\": false, \"logprobs\": [{\"token\": \"t2\", \"logprob\": -2.0, \"bytes\": [116, 50], \"top_logprobs\": [{\"token\": \"t2\", \"logprob\": -2.0, \"bytes\": [116, 50]}]}]}\n",
   "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"\"}, \"done\": true, \"done_reason\": \"stop\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 5, \"prompt_eval_duration\": 0, \"eval_count\": 2, \"eval_duration\": 0}\n"
  ],
  "chat/no_outputs": [
   "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"\"}, \"done\": true, \"done_reason\": \"stop\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 0, \"prompt_eval_duration\": 0, \"eval_count\": 0, \"eval_duration\": 0}\n"
  ],
  "chat/reasoning_logprobs": [
-  "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"\", \"thinking\": \"hm\"}, \"done\": false}\n",
-  "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"ok\"}, \"done\": false}\n",
+  "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"\", \"thinking\": \"hm\"}, \"done\": false, \"logprobs\": [{\"token\": \"t1\", \"logprob\": -1.0, \"bytes\": [116, 49], \"top_logprobs\": [{\"token\": \"t1\", \"logprob\": -1.0, \"bytes\": [116, 49]}]}]}\n",
+  "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"ok\"}, \"done\": false, \"logprobs\": [{\"token\": \"t2\", \"logprob\": -2.0, \"bytes\": [116, 50], \"top_logprobs\": [{\"token\": \"t2\", \"logprob\": -2.0, \"bytes\": [116, 50]}]}]}\n",
+  "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"\"}, \"done\": false, \"logprobs\": [{\"token\": \"t2\", \"logprob\": -2.0, \"bytes\": [116, 50], \"top_logprobs\": [{\"token\": \"t2\", \"logprob\": -2.0, \"bytes\": [116, 50]}]}]}\n",
   "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"\"}, \"done\": true, \"done_reason\": \"stop\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 5, \"prompt_eval_duration\": 0, \"eval_count\": 2, \"eval_duration\": 0}\n"
  ],
  "chat/reasoning_only": [
@@ -39,8 +40,12 @@
   "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"\"}, \"done\": true, \"done_reason\": \"stop\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 5, \"prompt_eval_duration\": 0, \"eval_count\": 3, \"eval_duration\": 0}\n"
  ],
  "chat/reasoning_tool_logprobs": [
-  "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"\", \"thinking\": \"hm\"}, \"done\": false}\n",
+  "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"\", \"thinking\": \"hm\"}, \"done\": false, \"logprobs\": [{\"token\": \"t1\", \"logprob\": -1.0, \"bytes\": [116, 49], \"top_logprobs\": [{\"token\": \"t1\", \"logprob\": -1.0, \"bytes\": [116, 49]}]}]}\n",
+  "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"\"}, \"done\": false, \"logprobs\": [{\"token\": \"t2\", \"logprob\": -2.0, \"bytes\": [116, 50], \"top_logprobs\": [{\"token\": \"t2\", \"logprob\": -2.0, \"bytes\": [116, 50]}]}]}\n",
   "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"Sure. \"}, \"done\": false}\n",
+  "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"\"}, \"done\": false, \"logprobs\": [{\"token\": \"t3\", \"logprob\": -3.0, \"bytes\": [116, 51], \"top_logprobs\": [{\"token\": \"t3\", \"logprob\": -3.0, \"bytes\": [116, 51]}]}]}\n",
+  "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"\"}, \"done\": false, \"logprobs\": [{\"token\": \"t4\", \"logprob\": -4.0, \"bytes\": [116, 52], \"top_logprobs\": [{\"token\": \"t4\", \"logprob\": -4.0, \"bytes\": [116, 52]}]}]}\n",
+  "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"\"}, \"done\": false, \"logprobs\": [{\"token\": \"t4\", \"logprob\": -4.0, \"bytes\": [116, 52], \"top_logprobs\": [{\"token\": \"t4\", \"logprob\": -4.0, \"bytes\": [116, 52]}]}]}\n",
   "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"\", \"tool_calls\": [{\"function\": {\"name\": \"f\", \"arguments\": {\"x\": 1}}}]}, \"done\": true, \"done_reason\": \"stop\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 5, \"prompt_eval_duration\": 0, \"eval_count\": 4, \"eval_duration\": 0}\n"
  ],
  "chat/stop_contained_multitoken": [
@@ -91,7 +96,11 @@
   "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"\", \"tool_calls\": [{\"function\": {\"name\": \"f\", \"arguments\": {\"x\": 1}}}]}, \"done\": true, \"done_reason\": \"stop\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 5, \"prompt_eval_duration\": 0, \"eval_count\": 2, \"eval_duration\": 0}\n"
  ],
  "chat/tool_logprobs": [
+  "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"\"}, \"done\": false, \"logprobs\": [{\"token\": \"t1\", \"logprob\": -1.0, \"bytes\": [116, 49], \"top_logprobs\": [{\"token\": \"t1\", \"logprob\": -1.0, \"bytes\": [116, 49]}]}]}\n",
   "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"a\"}, \"done\": false}\n",
+  "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"\"}, \"done\": false, \"logprobs\": [{\"token\": \"t2\", \"logprob\": -2.0, \"bytes\": [116, 50], \"top_logprobs\": [{\"token\": \"t2\", \"logprob\": -2.0, \"bytes\": [116, 50]}]}]}\n",
+  "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"\"}, \"done\": false, \"logprobs\": [{\"token\": \"t3\", \"logprob\": -3.0, \"bytes\": [116, 51], \"top_logprobs\": [{\"token\": \"t3\", \"logprob\": -3.0, \"bytes\": [116, 51]}]}]}\n",
+  "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"\"}, \"done\": false, \"logprobs\": [{\"token\": \"t3\", \"logprob\": -3.0, \"bytes\": [116, 51], \"top_logprobs\": [{\"token\": \"t3\", \"logprob\": -3.0, \"bytes\": [116, 51]}]}]}\n",
   "{\"model\": \"m\", \"created_at\": \"T\", \"message\": {\"role\": \"assistant\", \"content\": \"\", \"tool_calls\": [{\"function\": {\"name\": \"f\", \"arguments\": {\"x\": 1}}}]}, \"done\": true, \"done_reason\": \"stop\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 5, \"prompt_eval_duration\": 0, \"eval_count\": 3, \"eval_duration\": 0}\n"
  ],
  "chat/tool_truncated": [
@@ -102,7 +111,7 @@
  ],
  "generate/cached": [
   "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"a\", \"done\": false}\n",
-  "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"\", \"done\": true, \"done_reason\": \"stop\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 5, \"prompt_eval_duration\": 0, \"eval_count\": 1, \"eval_duration\": 0}\n"
+  "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"\", \"done\": true, \"done_reason\": \"stop\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 5, \"prompt_eval_duration\": 0, \"eval_count\": 1, \"eval_duration\": 0, \"prompt_eval_cached_count\": 4}\n"
  ],
  "generate/empty": [
   "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"\", \"done\": true, \"done_reason\": \"stop\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 5, \"prompt_eval_duration\": 0, \"eval_count\": 0, \"eval_duration\": 0}\n"
@@ -117,16 +126,17 @@
   "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"\", \"done\": true, \"done_reason\": \"stop\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 5, \"prompt_eval_duration\": 0, \"eval_count\": 2, \"eval_duration\": 0}\n"
  ],
  "generate/logprobs": [
-  "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"a\", \"done\": false}\n",
-  "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"b\", \"done\": false}\n",
+  "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"a\", \"done\": false, \"logprobs\": [{\"token\": \"t1\", \"logprob\": -1.0, \"bytes\": [116, 49], \"top_logprobs\": [{\"token\": \"t1\", \"logprob\": -1.0, \"bytes\": [116, 49]}]}]}\n",
+  "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"b\", \"done\": false, \"logprobs\": [{\"token\": \"t2\", \"logprob\": -2.0, \"bytes\": [116, 50], \"top_logprobs\": [{\"token\": \"t2\", \"logprob\": -2.0, \"bytes\": [116, 50]}]}]}\n",
   "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"\", \"done\": true, \"done_reason\": \"stop\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 5, \"prompt_eval_duration\": 0, \"eval_count\": 2, \"eval_duration\": 0}\n"
  ],
  "generate/no_outputs": [
   "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"\", \"done\": true, \"done_reason\": \"stop\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 0, \"prompt_eval_duration\": 0, \"eval_count\": 0, \"eval_duration\": 0}\n"
  ],
  "generate/reasoning_logprobs": [
-  "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"\", \"done\": false, \"thinking\": \"hm\"}\n",
-  "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"ok\", \"done\": false}\n",
+  "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"\", \"done\": false, \"thinking\": \"hm\", \"logprobs\": [{\"token\": \"t1\", \"logprob\": -1.0, \"bytes\": [116, 49], \"top_logprobs\": [{\"token\": \"t1\", \"logprob\": -1.0, \"bytes\": [116, 49]}]}]}\n",
+  "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"ok\", \"done\": false, \"logprobs\": [{\"token\": \"t2\", \"logprob\": -2.0, \"bytes\": [116, 50], \"top_logprobs\": [{\"token\": \"t2\", \"logprob\": -2.0, \"bytes\": [116, 50]}]}]}\n",
+  "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"\", \"done\": false, \"logprobs\": [{\"token\": \"t2\", \"logprob\": -2.0, \"bytes\": [116, 50], \"top_logprobs\": [{\"token\": \"t2\", \"logprob\": -2.0, \"bytes\": [116, 50]}]}]}\n",
   "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"\", \"done\": true, \"done_reason\": \"stop\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 5, \"prompt_eval_duration\": 0, \"eval_count\": 2, \"eval_duration\": 0}\n"
  ],
  "generate/reasoning_only": [
@@ -140,8 +150,12 @@
   "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"\", \"done\": true, \"done_reason\": \"stop\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 5, \"prompt_eval_duration\": 0, \"eval_count\": 3, \"eval_duration\": 0}\n"
  ],
  "generate/reasoning_tool_logprobs": [
-  "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"\", \"done\": false, \"thinking\": \"hm\"}\n",
+  "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"\", \"done\": false, \"thinking\": \"hm\", \"logprobs\": [{\"token\": \"t1\", \"logprob\": -1.0, \"bytes\": [116, 49], \"top_logprobs\": [{\"token\": \"t1\", \"logprob\": -1.0, \"bytes\": [116, 49]}]}]}\n",
+  "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"\", \"done\": false, \"logprobs\": [{\"token\": \"t2\", \"logprob\": -2.0, \"bytes\": [116, 50], \"top_logprobs\": [{\"token\": \"t2\", \"logprob\": -2.0, \"bytes\": [116, 50]}]}]}\n",
   "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"Sure. \", \"done\": false}\n",
+  "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"\", \"done\": false, \"logprobs\": [{\"token\": \"t3\", \"logprob\": -3.0, \"bytes\": [116, 51], \"top_logprobs\": [{\"token\": \"t3\", \"logprob\": -3.0, \"bytes\": [116, 51]}]}]}\n",
+  "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"\", \"done\": false, \"logprobs\": [{\"token\": \"t4\", \"logprob\": -4.0, \"bytes\": [116, 52], \"top_logprobs\": [{\"token\": \"t4\", \"logprob\": -4.0, \"bytes\": [116, 52]}]}]}\n",
+  "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"\", \"done\": false, \"logprobs\": [{\"token\": \"t4\", \"logprob\": -4.0, \"bytes\": [116, 52], \"top_logprobs\": [{\"token\": \"t4\", \"logprob\": -4.0, \"bytes\": [116, 52]}]}]}\n",
   "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"\", \"done\": true, \"done_reason\": \"stop\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 5, \"prompt_eval_duration\": 0, \"eval_count\": 4, \"eval_duration\": 0}\n"
  ],
  "generate/stop_contained_multitoken": [
@@ -192,7 +206,11 @@
   "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"\", \"done\": true, \"done_reason\": \"stop\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 5, \"prompt_eval_duration\": 0, \"eval_count\": 2, \"eval_duration\": 0}\n"
  ],
  "generate/tool_logprobs": [
+  "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"\", \"done\": false, \"logprobs\": [{\"token\": \"t1\", \"logprob\": -1.0, \"bytes\": [116, 49], \"top_logprobs\": [{\"token\": \"t1\", \"logprob\": -1.0, \"bytes\": [116, 49]}]}]}\n",
   "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"a\", \"done\": false}\n",
+  "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"\", \"done\": false, \"logprobs\": [{\"token\": \"t2\", \"logprob\": -2.0, \"bytes\": [116, 50], \"top_logprobs\": [{\"token\": \"t2\", \"logprob\": -2.0, \"bytes\": [116, 50]}]}]}\n",
+  "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"\", \"done\": false, \"logprobs\": [{\"token\": \"t3\", \"logprob\": -3.0, \"bytes\": [116, 51], \"top_logprobs\": [{\"token\": \"t3\", \"logprob\": -3.0, \"bytes\": [116, 51]}]}]}\n",
+  "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"\", \"done\": false, \"logprobs\": [{\"token\": \"t3\", \"logprob\": -3.0, \"bytes\": [116, 51], \"top_logprobs\": [{\"token\": \"t3\", \"logprob\": -3.0, \"bytes\": [116, 51]}]}]}\n",
   "{\"model\": \"m\", \"created_at\": \"T\", \"response\": \"\", \"done\": true, \"done_reason\": \"stop\", \"total_duration\": 0, \"load_duration\": 0, \"prompt_eval_count\": 5, \"prompt_eval_duration\": 0, \"eval_count\": 3, \"eval_duration\": 0}\n"
  ],
  "generate/tool_truncated": [

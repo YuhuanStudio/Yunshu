@@ -23,6 +23,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
+from yunshu_engine.sse_frames import SSEFramer
 from yunshu_engine.version import yunshu_version
 
 from ..streaming import abandon_on_disconnect, fold_unless_disconnected
@@ -159,12 +160,10 @@ def _sampling(options: dict | None, fmt: Any, body: dict) -> dict:
         if o.get(src) is not None:
             out[dst] = o[src]
     n = o.get("num_predict")
-    if isinstance(n, int) and n > 0:
+    if isinstance(n, int) and not isinstance(n, bool) and n > 0:
         out["max_tokens"] = n
-    elif n in (-1, -2):
-        out["max_tokens"] = 8192
-    else:
-        out["max_tokens"] = 8192
+    # unset / -1 (no limit) / -2 (fill the context): no max_tokens, so the request runs to the model's output limit
+    # or the context window like every other route (an invented 8192 cut long answers short).
     stop = o.get("stop")
     if stop:
         out["stop"] = [stop] if isinstance(stop, str) else list(stop)
@@ -175,6 +174,11 @@ def _sampling(options: dict | None, fmt: Any, body: dict) -> dict:
             "type": "json_schema",
             "json_schema": {"name": "response", "schema": fmt, "strict": True},
         }
+    if body.get("logprobs"):
+        out["logprobs"] = True
+        top = body.get("top_logprobs")
+        if isinstance(top, int) and not isinstance(top, bool) and top > 0:
+            out["top_logprobs"] = top
     think = body.get("think")
     if isinstance(think, bool):
         out["enable_thinking"] = think
@@ -183,8 +187,24 @@ def _sampling(options: dict | None, fmt: Any, body: dict) -> dict:
     return out
 
 
+def _image_mime(raw: str) -> str:
+    """MIME type of a base64 image from its magic bytes (Ollama sends no type)."""
+    try:
+        head = base64.b64decode(raw[:32] + "=" * (-len(raw[:32]) % 4))
+    except ValueError:
+        return "image/png"
+    if head.startswith(b"\xff\xd8"):
+        return "image/jpeg"
+    if head.startswith(b"GIF8"):
+        return "image/gif"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "image/webp"
+    return "image/png"
+
+
 def _to_openai_messages(messages: list[dict]) -> list[dict]:
     out = []
+    pending: list[tuple[str, str]] = []  # (function name, call id) not yet answered
     for m in messages:
         role = m.get("role", "user")
         content = m.get("content") or ""
@@ -198,7 +218,7 @@ def _to_openai_messages(messages: list[dict]) -> list[dict]:
                 parts.append(
                     {
                         "type": "image_url",
-                        "image_url": {"url": f"data:image/png;base64,{img}"},
+                        "image_url": {"url": f"data:{_image_mime(img)};base64,{img}"},
                     }
                 )
             msg["content"] = parts
@@ -216,10 +236,16 @@ def _to_openai_messages(messages: list[dict]) -> list[dict]:
                 }
                 for i, tc in enumerate(m["tool_calls"])
             ]
+            pending = [(c["function"]["name"], c["id"]) for c in msg["tool_calls"]]
         if role == "tool":
-            msg["tool_call_id"] = m.get("tool_call_id") or "call_0"
-            if m.get("tool_name") or m.get("name"):
-                msg["name"] = m.get("tool_name") or m.get("name")
+            name = m.get("tool_name") or m.get("name")
+            cid = m.get("tool_call_id")
+            if not cid:  # pair by function name, else the oldest unanswered call
+                i = next((i for i, (n, _) in enumerate(pending) if n == name), 0)
+                cid = pending.pop(i)[1] if pending else "call_0"
+            msg["tool_call_id"] = cid
+            if name:
+                msg["name"] = name
         out.append(msg)
     return out
 
@@ -252,7 +278,7 @@ def _timing(
     if ev is None:
         ev = max(total - pe, 0)
     u = usage or {}
-    return {
+    out = {
         "total_duration": total,
         "load_duration": ns(xy.get("load_ms")) or 0,
         "prompt_eval_count": xy.get("prompt_tokens") or u.get("prompt_tokens", 0),
@@ -260,10 +286,165 @@ def _timing(
         "eval_count": xy.get("completion_tokens") or u.get("completion_tokens", 0),
         "eval_duration": ev,
     }
+    cached = (u.get("prompt_tokens_details") or {}).get("cached_tokens")
+    if cached:  # prefix-cache hit: Ollama's prompt_eval_cached_count
+        out["prompt_eval_cached_count"] = int(cached)
+    return out
 
 
 def _ndjson(obj: dict) -> bytes:
     return (json.dumps(obj, ensure_ascii=False) + "\n").encode()
+
+
+def _completion_logprobs(lp: dict | None) -> list[dict]:
+    """/v1/completions logprobs (parallel arrays) as Ollama's per-token entries."""
+    if not isinstance(lp, dict):
+        return []
+    toks = lp.get("tokens") or []
+    vals = lp.get("token_logprobs") or []
+    tops = lp.get("top_logprobs") or []
+    out = []
+    for i, tok in enumerate(toks):
+        entry = {
+            "token": tok,
+            "logprob": vals[i] if i < len(vals) else 0.0,
+            "bytes": list(str(tok).encode()),
+            "top_logprobs": [
+                {"token": t, "logprob": v, "bytes": list(str(t).encode())}
+                for t, v in ((tops[i] if i < len(tops) and tops[i] else {}).items())
+            ],
+        }
+        out.append(entry)
+    return out
+
+
+async def _run_completion(request: Request, body: dict, model: str, stream: bool):
+    """/api/generate with ``raw`` (no chat template) or ``suffix`` (fill in the middle): the
+    completions route in-process, its chunks written back as Ollama objects."""
+    from ..wire.parsers.completions import CompletionRequest
+    from .completions import create_completion
+
+    registry = request.app.state.registry
+    fields = CompletionRequest.model_fields
+    kw = {
+        k: v
+        for k, v in _sampling(body.get("options"), body.get("format"), body).items()
+        if k in fields and k not in ("logprobs", "top_logprobs")
+    }
+    if body.get("logprobs"):
+        top = body.get("top_logprobs")
+        kw["logprobs"] = min(top, 5) if isinstance(top, int) and top > 0 else 1
+    if body.get("images"):
+        raise OllamaError(400, "images are not supported with raw or suffix")
+    try:
+        creq = CompletionRequest(
+            model=_native_model_id(registry, model),
+            prompt=body.get("prompt", ""),
+            suffix=body.get("suffix"),
+            stream=stream,
+            stream_options={"include_usage": True} if stream else None,
+            **kw,
+        )
+    except ValueError as exc:
+        raise OllamaError(400, str(exc)) from exc
+    t0 = time.perf_counter()
+    resp = await create_completion(creq, request)
+
+    def obj(text: str, done: bool, extra: dict, lp: list[dict]) -> dict:
+        r: dict[str, Any] = {
+            "model": model,
+            "created_at": _now(),
+            "response": text,
+            "done": done,
+        }
+        if lp:
+            r["logprobs"] = lp
+        r.update(extra)
+        return r
+
+    if not stream:
+        j = json.loads(bytes(resp.body))
+        ch = (j.get("choices") or [{}])[0]
+        extra = {
+            "done_reason": _done_reason(ch.get("finish_reason")),
+            **_timing(t0, j.get("usage"), None, None),
+        }
+        return JSONResponse(
+            obj(
+                ch.get("text", ""),
+                True,
+                extra,
+                _completion_logprobs(ch.get("logprobs")),
+            )
+        )
+
+    async def gen() -> AsyncIterator[bytes]:
+        usage = None
+        finish = None
+        t_first = None
+        framer = SSEFramer()
+        try:
+            async for piece in resp.body_iterator:
+                for frame in framer.feed(piece):
+                    data = frame.data.strip()
+                    if not data or data == "[DONE]":
+                        continue
+                    j = json.loads(data)
+                    if "error" in j:
+                        raise OllamaError(
+                            500, str(j["error"].get("message", j["error"]))
+                        )
+                    if j.get("usage"):
+                        usage = j["usage"]
+                    for ch in j.get("choices") or []:
+                        if ch.get("finish_reason"):
+                            finish = ch["finish_reason"]
+                        lp = _completion_logprobs(ch.get("logprobs"))
+                        if ch.get("text") or lp:
+                            t_first = t_first or time.perf_counter()
+                            yield _ndjson(obj(ch.get("text", ""), False, {}, lp))
+            extra = {
+                "done_reason": _done_reason(finish),
+                **_timing(t0, usage, t_first, None),
+            }
+            yield _ndjson(obj("", True, extra, []))
+        except Exception as e:  # noqa: BLE001
+            from ..wire.errors import ollama_error
+
+            yield _ndjson({"error": ollama_error(e)[1]})
+
+    return StreamingResponse(gen(), media_type="application/x-ndjson")
+
+
+async def _load_or_unload(request: Request, body: dict, *, generate: bool):
+    """An empty prompt / messages request: load the model, or unload it with ``keep_alive: 0``."""
+    from ..x_yunshu import parse_keep_alive
+
+    registry = request.app.state.registry
+    model = _model_name(body)
+    mid = _native_model_id(registry, model)
+    try:
+        seconds = parse_keep_alive(body.get("keep_alive"))
+    except ValueError as exc:
+        raise OllamaError(400, str(exc)) from exc
+    unload = seconds == 0
+    if unload:
+        manager = registry.model_manager
+        if manager is not None and manager.get_entry(mid) is not None:
+            await manager.unload_model(mid)
+    else:
+        await registry.get_engine_for_model(mid)
+        from ..x_yunshu import apply_keep_alive
+
+        apply_keep_alive(registry, mid, body.get("keep_alive"))
+    reason = "unload" if unload else "load"
+    out: dict[str, Any] = {"model": model, "created_at": _now(), "done": True}
+    if generate:
+        out["response"] = ""
+    else:
+        out["message"] = {"role": "assistant", "content": ""}
+    out["done_reason"] = reason
+    return JSONResponse(out)
 
 
 async def _run_chat(request: Request, body: dict, *, generate: bool):
@@ -272,6 +453,15 @@ async def _run_chat(request: Request, body: dict, *, generate: bool):
     model = _model_name(body)
     stream = body.get("stream", True)
     if generate:
+        unsupported = [k for k in ("template", "context") if body.get(k)]
+        if unsupported:
+            raise OllamaError(
+                400,
+                f"{', '.join(unsupported)} is not supported: the chat template of the "
+                "checkpoint is used (send raw: true to bypass it)",
+            )
+        if body.get("raw") or body.get("suffix"):
+            return await _run_completion(request, body, model, bool(stream))
         msgs: list[dict] = []
         if body.get("system"):
             msgs.append({"role": "system", "content": body["system"]})
@@ -301,7 +491,12 @@ async def _run_chat(request: Request, body: dict, *, generate: bool):
     t0 = time.perf_counter()
 
     def shape(
-        content: str, thinking: str, tcs: list[dict], done: bool, extra: dict
+        content: str,
+        thinking: str,
+        tcs: list[dict],
+        done: bool,
+        extra: dict,
+        logprobs: list[dict] | None = None,
     ) -> dict:
         if generate:
             r = {
@@ -319,6 +514,8 @@ async def _run_chat(request: Request, body: dict, *, generate: bool):
             if tcs:
                 m["tool_calls"] = tcs
             r = {"model": model, "created_at": _now(), "message": m, "done": done}
+        if logprobs:
+            r["logprobs"] = logprobs
         r.update(extra)
         return r
 
@@ -360,6 +557,7 @@ async def _run_chat(request: Request, body: dict, *, generate: bool):
                 ],
                 True,
                 extra,
+                done.logprobs,
             )
         )
 
@@ -389,13 +587,15 @@ async def _run_chat(request: Request, body: dict, *, generate: bool):
                 else:
                     t_first = t_first or time.perf_counter()
                     reasoning = ev.kind == "reasoning"
+                    text = "" if ev.kind == "logprobs" else ev.text
                     yield _ndjson(
                         shape(
-                            "" if reasoning else ev.text,
+                            "" if reasoning else text,
                             ev.text if reasoning else "",
                             [],
                             False,
                             {},
+                            ev.logprobs,
                         )
                     )
             extra = {
@@ -437,7 +637,10 @@ def _wrap(fn):
 @router.post("/chat")
 @_wrap
 async def chat(request: Request):
-    return await _run_chat(request, await _json_body(request), generate=False)
+    body = await _json_body(request)
+    if body.get("messages") == []:
+        return await _load_or_unload(request, body, generate=False)
+    return await _run_chat(request, body, generate=False)
 
 
 @router.post("/generate")
@@ -445,18 +648,40 @@ async def chat(request: Request):
 async def generate(request: Request):
     body = await _json_body(request)
     if not body.get("prompt") and not body.get("images"):
-        # Ollama: an empty prompt just loads the model.
-        _model_name(body)
-        return JSONResponse(
-            {
-                "model": body["model"],
-                "created_at": _now(),
-                "response": "",
-                "done": True,
-                "done_reason": "load",
-            }
-        )
+        # Ollama: an empty prompt loads the model, or unloads it with keep_alive 0.
+        return await _load_or_unload(request, body, generate=True)
     return await _run_chat(request, body, generate=True)
+
+
+def _embed_input(inp: Any) -> Any:
+    """Ollama ``input``: a string, a list of strings, or objects ``{text, image}`` (``audio`` is
+    not supported) that may be mixed with strings; objects become the embedder's multimodal items."""
+    items = inp if isinstance(inp, list) else [inp]
+    if not any(isinstance(x, dict) for x in items):
+        return inp
+    out: list[dict] = []
+    for x in items:
+        if isinstance(x, str):
+            out.append({"text": x})
+        elif isinstance(x, dict):
+            if x.get("audio") or x.get("video"):
+                raise OllamaError(
+                    400, "audio and video embedding inputs are not supported"
+                )
+            item: dict[str, Any] = {}
+            if x.get("text") is not None:
+                item["text"] = x["text"]
+            if x.get("image"):
+                img = x["image"]
+                if isinstance(img, str) and not img.startswith(("data:", "http", "/")):
+                    img = f"data:{_image_mime(img)};base64,{img}"
+                item["image"] = img
+            if not item:
+                raise OllamaError(400, "an input object needs text or image")
+            out.append(item)
+        else:
+            raise OllamaError(400, "input entries must be strings or objects")
+    return out
 
 
 @router.post("/embed")
@@ -469,6 +694,13 @@ async def embed(request: Request):
     inp = body.get("input")
     if inp is None:
         raise OllamaError(400, "input is required")
+    inp = _embed_input(inp)
+    if body.get("keep_alive") is not None:
+        from ..x_yunshu import apply_keep_alive
+
+        apply_keep_alive(
+            registry, _native_model_id(registry, model), body["keep_alive"]
+        )
     t0 = time.perf_counter()
     async with _client(request) as c:
         payload: dict[str, Any] = {
@@ -592,11 +824,13 @@ async def show(request: Request):
             "details": _details(mid),
             "model_info": {"general.architecture": _details(mid)["family"]},
             "capabilities": ["embedding"] if "embed" in mid.lower() else ["completion"],
+            "license": "",
             "modified_at": _now(),
         }
     from ..model_card_formats import ollama_show
 
     out = ollama_show(card)
+    out["license"] = ""
     out["modified_at"] = _now()
     return out
 
@@ -691,6 +925,17 @@ async def pull(request: Request):
         return StreamingResponse(events(), media_type="application/x-ndjson")
     await pull_model(request, name)
     return _status_success(body)
+
+
+@router.api_route("/blobs/{digest}", methods=["HEAD", "POST"])
+async def blobs(digest: str, request: Request):
+    """Modelfile / GGUF layers: there is no blob store, so no digest exists and none can be pushed."""
+    if request.method == "HEAD":
+        return Response(status_code=404)
+    return error_response(
+        501,
+        "blob uploads are unsupported: create takes `from` (an existing native MLX model)",
+    )
 
 
 @router.post("/push")

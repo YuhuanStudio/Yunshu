@@ -58,7 +58,7 @@ Both routes accept these fields.
 | `think` | both | supported | `true`/`false` toggles thinking; `"low"`, `"medium"`, `"high"` set the reasoning effort. Reasoning comes back as `message.thinking` (chat) or `thinking` (generate). |
 | `options.temperature`, `top_p`, `top_k`, `min_p`, `seed`, `presence_penalty`, `frequency_penalty` | both | supported | Passed to the engine. |
 | `options.repeat_penalty` | both | supported | Mapped to `repetition_penalty`. |
-| `options.num_predict` | both | supported | Positive values are the token limit. `-1`, `-2` or omitted use 8192. |
+| `options.num_predict` | both | supported | Positive values are the token limit. `-1` (no limit), `-2` (fill the context) or omitted run to the model's output limit or the context window, like the other routes. |
 | `options.stop` | both | supported | String or list. |
 | `options.num_ctx`, `num_batch`, `num_gpu`, `mirostat*`, `typical_p`, `penalize_newline`, `use_mmap` and other runner options | both | accepted and ignored | The context size is a property of the loaded model. |
 | `keep_alive` | both | accepted and ignored | Model lifetime is managed by Yunshu, not per request. |

@@ -116,3 +116,43 @@ def test_registry_stats_are_not_public(monkeypatch):
     assert anonymous.status_code == 200 and "registry" not in anonymous.json()
     owner = client.get("/v1/models", headers={"Authorization": "Bearer owner-secret"})
     assert owner.status_code == 200 and "registry" in owner.json()
+
+
+class _LoadManager:
+    """Only what POST /v1/models/load touches."""
+
+    def __init__(self):
+        self.pinned = []
+
+    def resolve_model_id(self, model_id):
+        return {"alias": "real-id"}.get(model_id)
+
+    async def get_engine(self, model_id):
+        return object()
+
+    def set_pinned(self, model_id, pinned=True):
+        self.pinned.append((model_id, pinned))
+        return True
+
+
+def test_load_with_pin_pins_the_model_and_says_so(monkeypatch):
+    # LoadModelRequest.pin was accepted and never read; the model it loaded stayed evictable.
+    manager = _LoadManager()
+    client = _app(monkeypatch, manager)
+    r = client.post("/v1/models/load", json={"model": "alias", "pin": True})
+    assert r.status_code == 200 and r.json()["pinned"] is True, r.text
+    assert manager.pinned == [("real-id", True)]
+    r = client.post("/v1/models/load", json={"model": "real-id"})
+    assert r.status_code == 200 and "pinned" not in r.json()
+    assert manager.pinned == [("real-id", True)]
+
+
+def test_manager_set_pinned_marks_the_entry():
+    manager = MM.ModelManager.__new__(MM.ModelManager)
+    import threading
+
+    manager._sync_lock = threading.Lock()
+    manager._entries = {"m": MM.ModelEntry(model_id="m", model_path="/x", estimated_bytes=0)}
+    assert manager.set_pinned("m") and manager._entries["m"].is_pinned
+    assert manager.set_pinned("m", False) and not manager._entries["m"].is_pinned
+    assert manager.set_pinned("nope") is False

@@ -19,17 +19,17 @@ API 层是四个 router，用不同的方言服务同一个引擎：chat complet
 
 | 列 | engaged | na | partial / missing |
 |---|---|---|---|
-| `chat/nonstream` | 34 | 15 | 12 |
-| `chat/stream` | 35 | 15 | 11 |
-| `responses/nonstream` | 48 | 9 | 4 |
-| `responses/stream` | 45 | 11 | 5 |
-| `responses/background` | 37 | 11 | 13 |
-| `messages/nonstream` | 39 | 16 | 6 |
-| `messages/stream` | 35 | 18 | 8 |
-| `completions/nonstream` | 27 | 32 | 2 |
-| `completions/stream` | 28 | 32 | 1 |
+| `chat/nonstream` | 39 | 15 | 11 |
+| `chat/stream` | 39 | 15 | 11 |
+| `responses/nonstream` | 52 | 10 | 3 |
+| `responses/stream` | 48 | 12 | 5 |
+| `responses/background` | 40 | 12 | 13 |
+| `messages/nonstream` | 43 | 17 | 5 |
+| `messages/stream` | 38 | 19 | 8 |
+| `completions/nonstream` | 30 | 33 | 2 |
+| `completions/stream` | 31 | 33 | 1 |
 
-328 格 engaged、159 格不适用、62 个缺口。矩阵中的 `gap_budget` 就是最后这个数字，只能往下降。
+360 格 engaged、166 格不适用、59 个缺口。矩阵中的 `gap_budget` 就是最后这个数字，只能往下降。
 
 ## 防护
 

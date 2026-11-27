@@ -4316,7 +4316,11 @@
   "server_web_search": {
    "what": "web search run by the server inside the generation loop (Responses web_search / web_search_preview, Anthropic web_search_*)",
    "fields": {
-    "c": [],
+    "c": [
+     "web_search_options",
+     "prediction",
+     "verbosity"
+    ],
     "r": [],
     "m": [],
     "p": []
@@ -4325,7 +4329,7 @@
    "cells": {
     "chat/nonstream": {
      "s": "missing",
-     "why": "chat.completions web_search_options is accepted and silently ignored: no search runs",
+     "why": "chat.completions web_search_options is accepted and not acted on (no search runs); x_yunshu.ignored_fields and X-Yunshu-Ignored-Fields name it, with prediction and verbosity",
      "kind": "unimplemented",
      "impact": "low",
      "owner": "unassigned",
@@ -4338,7 +4342,7 @@
     },
     "chat/stream": {
      "s": "missing",
-     "why": "chat.completions web_search_options is accepted and silently ignored: no search runs",
+     "why": "chat.completions web_search_options is accepted and not acted on (no search runs); x_yunshu.ignored_fields and X-Yunshu-Ignored-Fields name it, with prediction and verbosity",
      "kind": "unimplemented",
      "impact": "low",
      "owner": "unassigned",
@@ -4973,8 +4977,8 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/wire/anthropic_dialect.py",
-       "extract_cache_control_hints"
+       "python/yunshu_engine/prompt_caching.py",
+       "mark_anthropic"
       ]
      ],
      "probe": "system_cache_control",
@@ -4989,8 +4993,8 @@
      "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/wire/anthropic_dialect.py",
-       "extract_cache_control_hints"
+       "python/yunshu_engine/prompt_caching.py",
+       "mark_anthropic"
       ]
      ],
      "probe": "system_cache_control",
@@ -6235,11 +6239,7 @@
      "probe": "x_yunshu"
     },
     "responses/nonstream": {
-     "s": "partial",
-     "why": "non-stream bodies carry X-Yunshu-* headers but no x_yunshu object (chat and completions have it)",
-     "kind": "divergent",
-     "impact": "low",
-     "owner": "unassigned",
+     "s": "engaged",
      "ev": [
       [
        "python/yunshu_gateway/x_yunshu.py",
@@ -6272,11 +6272,7 @@
      ]
     },
     "messages/nonstream": {
-     "s": "partial",
-     "why": "non-stream bodies carry X-Yunshu-* headers but no x_yunshu object (chat and completions have it)",
-     "kind": "divergent",
-     "impact": "low",
-     "owner": "unassigned",
+     "s": "engaged",
      "ev": [
       [
        "python/yunshu_gateway/x_yunshu.py",
@@ -7074,5 +7070,5 @@
   "agentcompat",
   "unassigned"
  ],
- "gap_budget": 61
+ "gap_budget": 59
 }

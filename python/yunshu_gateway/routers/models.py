@@ -36,7 +36,7 @@ _model_ops_inflight: set[str] = set()
 
 class LoadModelRequest(BaseModel):
     model: str
-    pin: bool = False
+    pin: bool = False  # keep the model resident: pressure eviction and keep-alive expiry skip a pinned model
 
     @model_validator(mode="before")
     @classmethod
@@ -189,8 +189,10 @@ async def load_model(req: LoadModelRequest, request: Request) -> dict:
                 engine = await manager.get_engine(req.model)
                 if hasattr(engine, "is_running") and not engine.is_running:
                     await engine.start()
+                if req.pin:
+                    manager.set_pinned(manager.resolve_model_id(req.model) or req.model, True)
                 log_operation("model_load", req.model, "success", actor=actor)
-                return {"status": "loaded", "model": req.model}
+                return {"status": "loaded", "model": req.model, **({"pinned": True} if req.pin else {})}
             except KeyError:
                 log_operation(
                     "model_load",

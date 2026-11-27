@@ -120,7 +120,6 @@ def parse(
     *,
     stop: list[str] | None,
     lora_adapter: str | None = None,
-    kv_cache_breakpoints: Any = None,
 ) -> CanonicalRequest:
     """``req`` is an ``AnthropicMessagesRequest``; ``stop`` the stop list after the handler's
     own additions. A bad ``logit_bias`` raises ``RequestError``."""
@@ -157,7 +156,6 @@ def parse(
         extra={
             "logits_processors": req.logits_processors,
             "lora_adapter": lora_adapter,
-            "kv_cache_breakpoints": kv_cache_breakpoints,
             **cache_kwargs(
                 engine, prompt_cache_plan=getattr(req, "_prompt_cache_plan", None)
             ),

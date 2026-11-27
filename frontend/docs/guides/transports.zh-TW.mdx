@@ -109,7 +109,7 @@ async with YunshuStream("ws://127.0.0.1:8000/v1/stream", token=None) as conn:
 
 ## Realtime
 
-`/v1/realtime` 以握手時選定的兩種方言實作 OpenAI Realtime 協定：GA（預設，也是 `client.realtime.connect()` 使用的）與 beta（`OpenAI-Beta: realtime=v1`，以及舊式的 `/realtime` 路徑）。session 引擎是共用的；`yunshu_gateway/realtime_ga.py` 在 socket 邊界轉換事件名稱與 session 形狀。驗證與 Origin 會在升級之前檢查（HTTP 403）。請見 [Realtime API 參考](/docs/api/realtime)。
+`/v1/realtime` 以握手時選定的兩種方言實作 OpenAI Realtime 協定：GA（預設，也是 `client.realtime.connect()` 使用的）與 beta（`OpenAI-Beta: realtime=v1`，以及舊式的 `/realtime` 路徑）。session 引擎是共用的；`yunshu_gateway/realtime/wire_ga.py` 在 socket 邊界轉換事件名稱與 session 形狀。驗證與 Origin 會在升級之前檢查（HTTP 403）。請見 [Realtime API 參考](/docs/api/realtime)。
 
 與 api.openai.com 的差異：
 

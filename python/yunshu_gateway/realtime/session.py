@@ -789,6 +789,42 @@ class RealtimeSession:
             )
         )
 
+    async def _send_transcription(self, item_id: str, text: str) -> None:
+        """A finished input transcription: one ``.delta`` with the whole text (the ASR models here
+        transcribe a committed buffer in one pass, like OpenAI's whisper-1), then ``.completed``."""
+        await self.send_event(
+            events._event(
+                "conversation.item.input_audio_transcription.delta",
+                item_id=item_id,
+                content_index=0,
+                delta=text,
+            )
+        )
+        await self.send_event(
+            events._event(
+                RealtimeEvent.CONVERSATION_ITEM_INPUT_AUDIO_TRANSCRIPTION_COMPLETED,
+                item_id=item_id,
+                content_index=0,
+                transcript=text,
+            )
+        )
+
+    async def _handle_conversation_item_retrieve(self, event: dict) -> None:
+        """conversation.item.retrieve: the stored item as ``conversation.item.retrieved``."""
+        item_id = event.get("item_id")
+        if not isinstance(item_id, str) or not item_id:
+            await self._client_error("Missing item_id", param="item_id")
+            return
+        item = self.conversation.get_item(item_id)
+        if item is None:
+            await self._client_error(
+                f"Item {item_id} not found", code="item_not_found", param="item_id"
+            )
+            return
+        await self.send_event(
+            events._event("conversation.item.retrieved", item=item.to_dict())
+        )
+
     async def _handle_conversation_item_delete(self, event: dict) -> None:
         """Handle conversation.item.delete — remove an item from conversation.
 
@@ -2340,6 +2376,8 @@ class RealtimeSession:
                         # before the task is cancelled) reaches the engine so its thread
                         # stops at the next chunk.
                         _tts_kw: dict = {"voice": voice}
+                        if self.session.speed != 1.0:
+                            _tts_kw["speed"] = self.session.speed
                         if (
                             self._cancel_event is not None
                             and "cancel_event"
@@ -2388,6 +2426,11 @@ class RealtimeSession:
                         result = await engine.synthesize(
                             text,
                             voice=voice,
+                            **(
+                                {"speed": self.session.speed}
+                                if self.session.speed != 1.0
+                                else {}
+                            ),
                         )
                         # AudioEngine.synthesize returns raw WAV bytes; other
                         # engine variants may return an object/dict carrying it.
@@ -2896,14 +2939,7 @@ class RealtimeSession:
                                     item=item.to_dict(),
                                 )
                             )
-                            await self.send_event(
-                                events._event(
-                                    RealtimeEvent.CONVERSATION_ITEM_INPUT_AUDIO_TRANSCRIPTION_COMPLETED,
-                                    item_id=item.item_id,
-                                    content_index=0,
-                                    transcript=text,
-                                )
-                            )
+                            await self._send_transcription(item.item_id, text)
                         break
             if not asr_found and not response_omni._omni_realtime_active(self.registry):
                 # No transcribe-capable engine loaded — emit an error event so
@@ -2986,14 +3022,7 @@ class RealtimeSession:
             for part in item.content:
                 if isinstance(part, dict) and part.get("type") == "input_audio":
                     part["transcript"] = text
-            await self.send_event(
-                events._event(
-                    RealtimeEvent.CONVERSATION_ITEM_INPUT_AUDIO_TRANSCRIPTION_COMPLETED,
-                    item_id=item.item_id,
-                    content_index=0,
-                    transcript=text,
-                )
-            )
+            await self._send_transcription(item.item_id, text)
         except asyncio.CancelledError:
             raise
         except Exception as e:  # noqa: BLE001 - a failed transcript must not end the session
@@ -3258,6 +3287,7 @@ _AFTER_COMMIT_EVENTS = frozenset(
     {
         "response.create",
         "conversation.item.create",
+        "conversation.item.retrieve",
         "conversation.item.delete",
         "conversation.item.truncate",
     }
@@ -3267,6 +3297,7 @@ _AFTER_COMMIT_EVENTS = frozenset(
 _EVENT_HANDLERS = {
     "session.update": RealtimeSession._handle_session_update,
     "conversation.item.create": RealtimeSession._handle_conversation_item_create,
+    "conversation.item.retrieve": RealtimeSession._handle_conversation_item_retrieve,
     "conversation.item.delete": RealtimeSession._handle_conversation_item_delete,
     "conversation.item.truncate": RealtimeSession._handle_conversation_item_truncate,
     "response.create": RealtimeSession._handle_response_create,

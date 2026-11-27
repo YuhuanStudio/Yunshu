@@ -518,6 +518,22 @@ def test_keep_alive_accepted_on_chat_request_model():
     assert req.keep_alive == "5m"
 
 
+def test_note_ignored_records_only_the_fields_the_request_set():
+    from types import SimpleNamespace
+
+    from yunshu_engine.request_tracker import current_request_info
+
+    info = x_yunshu.RequestInfo("r", "POST", "/v1/chat/completions")
+    tok = current_request_info.set(info)
+    try:
+        x_yunshu.note_ignored(SimpleNamespace(prediction=None, verbosity="low", web_search_options={}), ("web_search_options", "prediction", "verbosity"))
+    finally:
+        current_request_info.reset(tok)
+    assert info.ignored_fields == ["web_search_options", "verbosity"]
+    assert x_yunshu.build_stats(info, {})["ignored_fields"] == ["web_search_options", "verbosity"]
+    assert dict(x_yunshu.stats_headers({"ignored_fields": info.ignored_fields}, info))[b"x-yunshu-ignored-fields"] == b"web_search_options,verbosity"
+
+
 def test_hit_stages_owner_matches_by_value_not_identity():
     """Real owners are ``id(job)`` (large ints): the same value built twice is a different object, so an ``is`` match
     reported turn_stages_ms None for every real request while the tests' small ints (cached by CPython) passed."""

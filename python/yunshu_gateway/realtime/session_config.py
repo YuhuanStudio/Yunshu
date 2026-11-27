@@ -119,6 +119,7 @@ class SessionConfig:
         self.model = "default"
         self.modalities = ["text"]
         self.voice = Voice.ALLOY
+        self.speed = 1.0  # spoken-reply speed, GA audio.output.speed
         self.input_audio_format = "pcm16"
         self.output_audio_format = "pcm16"
         self.turn_detection = _default_turn_detection()
@@ -164,6 +165,7 @@ class SessionConfig:
             "model",
             "modalities",
             "voice",
+            "speed",
             "input_audio_format",
             "output_audio_format",
             "turn_detection",
@@ -251,6 +253,9 @@ class SessionConfig:
         elif key == "voice":
             if not _is_valid_realtime_voice(value):
                 return None, f"unsupported voice {value!r}"
+        elif key == "speed":
+            if not self._is_number(value, 0.25, 1.5):
+                return None, "speed must be a number in [0.25, 1.5]"
         elif key == "tool_choice":
             if not (value in ("auto", "none", "required") or isinstance(value, dict)):
                 return None, "tool_choice must be auto, none, required or an object"
@@ -347,6 +352,7 @@ class SessionConfig:
             "model": self.model,
             "modalities": self.modalities,
             "voice": self.voice,
+            "speed": self.speed,
             "input_audio_format": self.input_audio_format,
             "output_audio_format": self.output_audio_format,
             "turn_detection": self.turn_detection,

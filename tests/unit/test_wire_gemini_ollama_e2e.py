@@ -38,6 +38,8 @@ def test_gemini_generate_content_through_the_real_chat_route(monkeypatch):
         "promptTokenCount": 7,
         "candidatesTokenCount": 3,
         "totalTokenCount": 10,
+        "promptTokensDetails": [{"modality": "TEXT", "tokenCount": 7}],
+        "candidatesTokensDetails": [{"modality": "TEXT", "tokenCount": 3}],
     }
     assert eng.calls  # the engine ran once, through the shared route
 

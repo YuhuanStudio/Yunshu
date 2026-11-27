@@ -603,6 +603,15 @@ class ModelManager:
 
         return get_mlx_executor()
 
+    def set_pinned(self, model_id: str, pinned: bool = True) -> bool:
+        """Pin (or unpin) a registered model: a pinned model is never chosen for eviction. False when unknown."""
+        with self._sync_lock:
+            entry = self._entries.get(model_id)
+            if entry is None:
+                return False
+            entry.is_pinned = pinned
+            return True
+
     def register_model(
         self,
         model_id: str,

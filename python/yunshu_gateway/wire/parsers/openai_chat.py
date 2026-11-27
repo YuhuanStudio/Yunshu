@@ -86,6 +86,11 @@ class ChatCompletionRequest(RequestCommon):
     # OpenAI stored completions: store=true keeps the completion for GET /chat/completions/{id}.
     store: bool | None = None
     metadata: dict[str, str] | None = None
+    # Accepted (an SDK sends them) and reported in x_yunshu.ignored_fields: no search runs, predicted outputs are an
+    # OpenAI latency hint with no effect on the text, and verbosity is not mapped to a prompt.
+    web_search_options: dict | None = None
+    prediction: dict | None = None
+    verbosity: str | None = None
     prompt_cache_key: str | None = None
     prompt_cache_retention: str | None = None
     prompt_cache_options: dict | None = None

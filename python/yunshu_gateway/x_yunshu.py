@@ -222,6 +222,8 @@ class RequestInfo:
     # The sampling values the request ran with and where each came from (request /
     # generation_config / api_default); set by ``sampling_defaults.resolve_sampling``.
     sampling: dict | None = None
+    # Request fields the route parses but does not act on (see ``note_ignored``); reported, never silent.
+    ignored_fields: list[str] | None = None
     # Tool-call parse outcome of the response(s): calls parsed, and tool-call markup blocks that
     # yielded no call (counts only; set by yunshu_engine.tool_format.record_tool_outcome).
     tool_calls_parsed: int | None = None
@@ -818,7 +820,22 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
         out["sampling"] = info.sampling
     if info.deadline_ms is not None:
         out["deadline_ms"] = info.deadline_ms
+    if info.ignored_fields:
+        out["ignored_fields"] = list(info.ignored_fields)
     return out
+
+
+def note_ignored(req: Any, fields: tuple[str, ...]) -> None:
+    """Record which of ``fields`` the request set although this route does not act on them: they appear as
+    ``x_yunshu.ignored_fields`` and ``X-Yunshu-Ignored-Fields``, so a client can see an accepted-but-unused field."""
+    names = [f for f in fields if getattr(req, f, None) is not None]
+    if not names:
+        return
+    from yunshu_engine.request_tracker import current_request_info
+
+    info = current_request_info.get()
+    if info is not None:
+        info.ignored_fields = names
 
 
 _scope_state: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
@@ -882,6 +899,8 @@ def stats_headers(stats: dict, info: RequestInfo) -> list[tuple[bytes, bytes]]:
     cp = stats.get("context_policy")
     if cp:
         pairs.append(("X-Yunshu-Context-Policy", context_policy_header(cp)))
+    if stats.get("ignored_fields"):
+        pairs.append(("X-Yunshu-Ignored-Fields", ",".join(stats["ignored_fields"])))
     spec = stats.get("speculative")
     if spec:
         pairs.append(("X-Yunshu-Spec", spec.get("mode")))

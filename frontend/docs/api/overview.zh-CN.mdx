@@ -111,9 +111,9 @@ Anthropic 路由（`/v1/messages`、`/messages` 与 `count_tokens` 路由）：
 几件值得知道的事：
 
 - 在所有方言上，请求体校验失败都是 `400`，而不是 `422`。`error.param` 会指出出问题的字段。
-- 提示词超出模型的上下文窗口时，返回 `400` 与 `code: "context_length_exceeded"`。
+- 提示词超出模型的上下文窗口时，返回 `400` 与 `code: "context_length_exceeded"`。提示词放得下、但 `max_tokens` 会超出窗口时，`max_tokens` 会被截到剩余的空间；不会无声截断任何内容。
 - `x_yunshu.hint` 是针对常见错误的一行修复建议；同样的文字也会以 `(hint: ...)` 附加在 `message` 后面，因为许多 SDK 只会显示 message。
-- 服务器满载（`YUNSHU_QUEUE_LIMIT`）时返回 `429` 并带 `Retry-After`；内存不足时返回 `503`。OpenAI 与 Anthropic SDK 都会重试这两种状态。
+- 服务器满载（`YUNSHU_QUEUE_LIMIT`）时返回 `429` 并带 `Retry-After`；内存不足时返回 `503`。图片、语音或嵌入请求若因前面的工作而在内存上等待 120 秒，返回 `503` 与 `code: "memory_busy"`，并带 `Retry-After: 5`。OpenAI 与 Anthropic SDK 都会重试这些状态。
 - 流式开始之后发生的错误无法再改变 HTTP 状态码，流会发送最后一个 `data: {"error": ...}` 事件，接着是 `data: [DONE]`。
 
 ## 请求 ID 与请求头
@@ -142,7 +142,7 @@ Yunshu 新增的内容都放在专属的命名空间下，官方 SDK 因此完�
 - OpenAI 格式错误中的 `error.x_yunshu`：`hint`、`request_id`，过载错误时还有原因与队列深度。
 - 请求等待或 prefill 期间发送的 SSE 注释行，例如 `: yunshu-progress {...}`。SSE 解析器会忽略注释。
 - `GET /v1/models` 返回的每个模型对象内的 `yunshu`。
-- 生成路由上的额外请求字段（例如 `top_n_sigma`、`spec_decode`、`thinking_budget`、`keep_alive`、`grammar`）。
+- 生成路由上的额外请求字段（例如 `top_n_sigma`、`spec_decode`、`thinking_budget`、`keep_alive`、`grammar`、`typical_p`、`mirostat`、`dry_multiplier`）。
 
 字段清单与含义见[扩展功能](/docs/api/extensions)。
 
@@ -164,9 +164,10 @@ Yunshu 新增的内容都放在专属的命名空间下，官方 SDK 因此完�
 | `POST /v1/files`、`GET /v1/files`、`GET /v1/files/{id}`、`GET /v1/files/{id}/content`、`DELETE /v1/files/{id}` | [文件](/docs/api/files) |
 | `POST /v1/batches`、`GET /v1/batches`、`POST /v1/messages/batches` 及相关路由 | [批处理](/docs/api/batches) |
 | `POST /v1/evals` 及相关路由 | [Evals](/docs/api/evals) |
-| `WS /v1/realtime`、`POST /v1/realtime/client_secrets`、`POST /v1/realtime/calls` | [Realtime](/docs/api/realtime) |
+| `POST /v1/containers` 及相关路由、Responses 的 `code_interpreter` 与托管 `shell`、Anthropic `code_execution` | 可选的代码执行（关闭时返回 `400`），见[代码执行指南](/docs/guides/code-execution) |
+| `WS /v1/realtime`、`POST /v1/realtime/client_secrets`、`POST /v1/realtime/calls`、`POST /v1/realtime/sessions`、`POST /v1/realtime/transcription_sessions` | [Realtime](/docs/api/realtime) |
 | `POST /api/chat`、`POST /api/generate`、`POST /api/embed`、`GET /api/tags` 及相关路由 | [Ollama](/docs/api/ollama) |
-| `POST /v1beta/models/{model}:generateContent`、`:streamGenerateContent`、`:countTokens`、`GET /v1beta/models` | [Gemini](/docs/api/gemini) |
+| `POST /v1beta/models/{model}:generateContent`、`:streamGenerateContent`、`:countTokens`、`:embedContent`、`:batchEmbedContents`、`GET /v1beta/models` | [Gemini](/docs/api/gemini) |
 | `POST /v1/mcp`、`GET /v1/mcp/sse` | [MCP](/docs/api/mcp) |
 | `POST /v1/decisions`、`POST /v1/systemone` | [Decisions](/docs/api/decisions) |
 | `GET /v1/requests`、`DELETE /v1/requests/{id}`、`POST /v1/cancel`、`GET /v1/yunshu/status`、`GET /health`、`GET /metrics` | [运维](/docs/api/operations) |
@@ -184,10 +185,9 @@ Yunshu 是本地推理引擎，专为运行托管服务而存在的 API 没有�
 | `/v1/assistants`、`/v1/threads`、`/v1/threads/{id}/runs` | OpenAI（旧版） | 已由 Yunshu 提供的 Responses API 取代。 |
 | `/v1/vector_stores`、file search | OpenAI | 没有托管的检索存储库。请配合 `POST /v1/embeddings` 与自己的索引。 |
 | `/v1/uploads` | OpenAI | 未实现分块的 multipart 上传。`POST /v1/files` 接受单次上传。 |
-| `/v1/containers`、code interpreter | OpenAI | 没有托管的沙箱。 |
 | `/v1/videos`（Sora） | OpenAI | 没有视频生成端点。 |
 | `/v1/organizations/*`、`/v1/skills` | Anthropic | 账号与托管技能的管理在本地不存在。 |
-| 代码执行、computer use 与 memory 工具 | Anthropic 与 OpenAI | 托管工具，在本地没有意义。客户端的 function tools 可正常使用。 |
+| computer use 与 memory 工具 | Anthropic 与 OpenAI | 托管工具，在本地没有意义。客户端的 function tools 可正常使用。 |
 
 </NotServed>
 

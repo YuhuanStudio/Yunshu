@@ -77,9 +77,9 @@ def test_the_wire_exclusions_are_what_covers_the_legacy_apicells():
 
 
 def _wire_checks():
-    from tests.support.api_parity_wire_support import CHECKS
+    from tests.support.api_parity_wire_support import registered_checks
 
-    return CHECKS
+    return registered_checks()
 
 
 def _matrix_cell(item_id: str) -> tuple[str, str, dict]:

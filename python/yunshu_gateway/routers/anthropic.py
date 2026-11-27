@@ -173,11 +173,6 @@ async def _prepare_message(
     # duplicates it / leaves `messages` (what generation consumes) system-less.
     messages = []
 
-    # Extract cache_control hints and compute KV cache breakpoint offsets.
-    # char_offsets are cumulative character positions in the system text
-    # where the engine should save KV prefix cache entries.
-    _cache_hints, _kv_cache_breakpoints = ad.extract_cache_control_hints(req.system)
-    req._anthropic_orig_system = req.system
     from yunshu_engine.prompt_caching import mark_anthropic
 
     ad.drop_token_counters(req)
@@ -185,11 +180,6 @@ async def _prepare_message(
         req._prompt_cache_plan = mark_anthropic(req)  # type: ignore[attr-defined]
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    if _kv_cache_breakpoints:
-        logger.debug(
-            "Anthropic cache_control breakpoints (char offsets): %s",
-            _kv_cache_breakpoints,
-        )
 
     has_images = any(ad.has_image_blocks(m.content) for m in req.messages)
 
@@ -292,7 +282,6 @@ async def _prepare_message(
         req=req,
         stop=stop,
         lora_adapter=loaded_adapter,
-        kv_cache_breakpoints=_kv_cache_breakpoints,
     )
 
 
@@ -303,7 +292,6 @@ class _Prepared:
     req: AnthropicMessagesRequest
     stop: list
     lora_adapter: Any
-    kv_cache_breakpoints: Any
 
 
 async def _create_message(
@@ -321,7 +309,6 @@ async def _create_message(
         return prepared
     engine, messages, req = prepared.engine, prepared.messages, prepared.req
     stop, loaded_adapter = prepared.stop, prepared.lora_adapter
-    _kv_cache_breakpoints = prepared.kv_cache_breakpoints
     _plan = req._prompt_cache_plan
 
     if req.stream:
@@ -334,7 +321,6 @@ async def _create_message(
                 request,
                 temp_files=_temp_files,
                 lora_adapter=loaded_adapter,
-                kv_cache_breakpoints=_kv_cache_breakpoints,
             ),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache"},
@@ -362,7 +348,6 @@ async def _create_message(
             stop,
             cancel_event=_ns_cancel_event,
             lora_adapter=loaded_adapter,
-            kv_cache_breakpoints=_kv_cache_breakpoints,
             request=request,
             message_id=message_id,
         )
@@ -386,7 +371,6 @@ async def _non_stream(
     stop,
     cancel_event=None,
     lora_adapter=None,
-    kv_cache_breakpoints=None,
     request=None,
     message_id=None,
 ):
@@ -402,7 +386,6 @@ async def _non_stream(
         stop,
         None,
         lora_adapter,
-        kv_cache_breakpoints,
         message_id=message_id,
         cancel_event=cancel_event or threading.Event(),
     )
@@ -460,7 +443,6 @@ def _open_stream(
     stop,
     temp_files,
     lora_adapter,
-    kv_cache_breakpoints,
     *,
     message_id=None,
     cancel_event=None,
@@ -477,7 +459,6 @@ def _open_stream(
         engine,
         stop=stop,
         lora_adapter=lora_adapter,
-        kv_cache_breakpoints=kv_cache_breakpoints,
     )
     # tool_choice="none" sets _suppress_tools (see above): the model is told not to
     # call tools and its prompt is emptied of them, so no tool_use block may come out of it
@@ -521,13 +502,7 @@ def _open_stream(
         return ad.anthropic_cache_usage(
             inp_tokens,
             cached_toks,
-            ad.cacheable_prefix_token_count(
-                getattr(req, "_anthropic_orig_system", req.system),
-                kv_cache_breakpoints,
-                getattr(engine, "_tokenizer", None)
-                or getattr(engine, "tokenizer", None),
-                getattr(req, "_prompt_cache_plan", None),
-            ),
+            ad.cacheable_prefix_token_count(getattr(req, "_prompt_cache_plan", None)),
         )
 
     enc = AnthropicEncoder(message_id=message_id, model=req.model, cache_split=_split)
@@ -570,11 +545,10 @@ async def _stream_anthropic(
     request,
     temp_files=None,
     lora_adapter=None,
-    kv_cache_breakpoints=None,
 ) -> AsyncIterator[bytes]:
     """Anthropic SSE streaming with keepalive, disconnect detection, and tool-use deltas."""
     rnd = _open_stream(
-        engine, messages, req, stop, temp_files, lora_adapter, kv_cache_breakpoints
+        engine, messages, req, stop, temp_files, lora_adapter
     )
     enc, events = rnd.encoder, rnd.events
 
@@ -656,7 +630,6 @@ async def anthropic_round(req: AnthropicMessagesRequest, request: Request) -> Ro
             prepared.stop,
             temp_files,
             prepared.lora_adapter,
-            prepared.kv_cache_breakpoints,
         )
     except BaseException:
         release_lora_adapter(prepared.engine, prepared.lora_adapter)

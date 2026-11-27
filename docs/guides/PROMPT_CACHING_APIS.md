@@ -62,7 +62,7 @@ Response usage splits the prompt into written-vs-read:
   block; at most four writes; `ttl` `5m` or `1h`), and `rendered_boundaries()` resolves them against the fully rendered chat
   template into token positions for the engine (text-only models and the batch runner both use APC checkpoint positions).
   `wire/anthropic_dialect.py::anthropic_cache_usage()` builds `cache_creation_input_tokens` /
-  `cache_read_input_tokens` from the engine's `cached_tokens`.
+  `cache_read_input_tokens` from the engine's `cached_tokens`. There is no character-offset path.
 - **Verified live:** `cache_read_input_tokens` populated on a repeat with the same
   `cache_control` block.
 

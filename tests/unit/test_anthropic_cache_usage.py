@@ -13,9 +13,6 @@ from yunshu_gateway.wire.anthropic_dialect import (
 from yunshu_gateway.wire.anthropic_dialect import (
     cacheable_prefix_token_count as _cacheable_prefix_token_count,
 )
-from yunshu_gateway.wire.anthropic_dialect import (
-    extract_cache_control_hints as _extract_cache_control_hints,
-)
 
 
 def test_invariant_holds():
@@ -66,23 +63,7 @@ def test_cached_clamped_to_prompt():
     assert rd == 500 and crt == 0 and inp == 0
 
 
-def test_cacheable_prefix_token_count():
-    class _Tok:
-        def encode(self, t, add_special_tokens=True):
-            return list(range(len(t.split())))
-
-    system = [
-        {
-            "type": "text",
-            "text": "alpha beta gamma",
-            "cache_control": {"type": "ephemeral"},
-        },
-        {"type": "text", "text": "delta epsilon"},
-    ]
-    _, offsets = _extract_cache_control_hints(system)
-    # prefix = "alpha beta gamma" (up to the breakpoint) = 3 word-tokens
-    assert _cacheable_prefix_token_count(system, offsets, _Tok()) == 3
-    # no offsets / no tokenizer → 0
-    assert _cacheable_prefix_token_count(system, [], _Tok()) == 0
-    assert _cacheable_prefix_token_count(system, offsets, None) == 0
-    assert _cacheable_prefix_token_count("plain string system", offsets, _Tok()) == 0
+def test_cacheable_prefix_token_count_is_the_plan_written_count():
+    # the plan's "written" count is the cache_creation bound; no plan means nothing written
+    assert _cacheable_prefix_token_count({"written": 7}) == 7
+    assert _cacheable_prefix_token_count(None) == 0

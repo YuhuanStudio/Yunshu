@@ -351,7 +351,7 @@ class TTSRequest(BaseModel):
     input: str
     voice: str | dict[str, str] = "alloy"
     speed: float = Field(default=1.0, ge=0.25, le=4.0)
-    response_format: str = "wav"  # Only "wav" currently supported
+    response_format: str = "wav"  # mp3 / opus / aac / flac / wav / pcm (_OPENAI_FORMATS); validated below
     # temperature was unbounded → NaN/Inf accepted, downstream
     # sampler produced garbage tokens / crashed. Match chat.py bounds.
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)

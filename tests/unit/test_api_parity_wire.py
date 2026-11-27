@@ -220,7 +220,7 @@ PROBES: dict[str, dict[str, tuple[dict, dict]]] = {
                     }
                 ]
             },
-            {"kv_cache_breakpoints": ...},
+            {},
         ),
     },
 }
@@ -768,7 +768,11 @@ def _x_yunshu(mp, cell):
             if ("x_yunshu" in r.text or "yunshu-stats" in r.text)
             else "no x_yunshu in the stream"
         )
-    return None if "x_yunshu" in r.json() else "no x_yunshu object in the body"
+    body = r.json()
+    # chat / completions carry the object at the top level; Messages / Responses inside `usage`
+    # (extra fields there are tolerated by the SDK models).
+    where = body if col in ("chat", "completions") else body.get("usage") or {}
+    return None if "x_yunshu" in where else "no x_yunshu object in the body"
 
 
 def _error_envelope(mp, cell):

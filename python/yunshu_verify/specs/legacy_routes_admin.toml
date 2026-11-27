@@ -138,7 +138,7 @@ step = [
 
 [cell.ollama_management_verbs_refused]
 tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
-covers = ["route:POST /api/pull", "route:POST /api/push", "route:POST /api/create", "route:POST /api/copy", "route:DELETE /api/delete", "route:POST /api/embed", "route:POST /api/embeddings"]
+covers = ["route:POST /api/pull", "route:POST /api/push", "route:POST /api/blobs/{digest}", "route:POST /api/create", "route:POST /api/copy", "route:DELETE /api/delete", "route:POST /api/embed", "route:POST /api/embeddings"]
 level = "L1"
 kind = "http_case"
 target = ["server"]
@@ -149,6 +149,7 @@ step = [
   {method = "POST", path = "/api/embeddings", json = {model = "${model}", prompt = "hello"}, timeout = 120, expect = [{status = [200, 400, 404, 422, 501]}, {json = "error", type = "str", nonempty = true, when = {status = [400, 404, 422, 501]}}]},
   {method = "POST", path = "/api/pull", json = {model = "unsupported-gguf:latest", stream = false}, timeout = 120, expect = [{status = [400, 401, 403, 404, 501]}, {json = "error", type = "str", nonempty = true}]},
   {method = "POST", path = "/api/push", json = {model = "no/such-model-xyz", stream = false}, timeout = 120, expect = [{status = [400, 401, 403, 404, 501]}, {json = "error", type = "str", nonempty = true}]},
+  {method = "POST", path = "/api/blobs/sha256:00", json = {}, timeout = 120, expect = [{status = [400, 401, 403, 404, 501]}, {json = "error", type = "str", nonempty = true}]},
   {method = "POST", path = "/api/create", json = {model = "routes-x", from = "no-such-base", stream = false}, timeout = 120, expect = [{status = [400, 401, 403, 404, 501]}, {json = "error", type = "str", nonempty = true}]},
   {method = "POST", path = "/api/copy", json = {source = "no-such-model-xyz", destination = "routes-copy"}, timeout = 120, expect = [{status = [400, 401, 403, 404, 501]}, {json = "error", type = "str", nonempty = true}]},
   {method = "DELETE", path = "/api/delete", json = {model = "no-such-model-xyz"}, timeout = 120, expect = [{status = [400, 401, 403, 404, 501]}, {json = "error", type = "str", nonempty = true}]},

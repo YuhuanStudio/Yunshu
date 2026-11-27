@@ -87,9 +87,10 @@ def test_a_configured_session_gets_the_thinkers_transcript_and_history_carries_i
     types = [e["type"] for e in sent]
     assert types == [
         "conversation.item.created",
+        "conversation.item.input_audio_transcription.delta",
         "conversation.item.input_audio_transcription.completed",
     ]
-    done = sent[1]
+    done = sent[2]
     assert done["item_id"] == "item_b" and done["content_index"] == 0
     assert done["transcript"] == "the secret word is pineapple"
     assert len(fake.paths) == 1

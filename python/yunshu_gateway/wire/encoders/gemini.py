@@ -36,6 +36,10 @@ def usage_metadata(usage: dict | None) -> dict | None:
         "promptTokenCount": prompt,
         "candidatesTokenCount": max(completion - thoughts, 0),
         "totalTokenCount": prompt + completion,
+        "promptTokensDetails": [{"modality": "TEXT", "tokenCount": prompt}],
+        "candidatesTokensDetails": [
+            {"modality": "TEXT", "tokenCount": max(completion - thoughts, 0)}
+        ],
     }
     if thoughts:
         out["thoughtsTokenCount"] = thoughts
@@ -54,6 +58,26 @@ def function_call_part(call: dict) -> dict:
     return {"functionCall": fc}
 
 
+def logprobs_result(tokens: list[dict]) -> dict:
+    """Gemini ``LogprobsResult`` for per-token entries in OpenAI's shape."""
+
+    def cand(t: dict) -> dict:
+        return {"token": t.get("token", ""), "logProbability": t.get("logprob", 0.0)}
+
+    return {
+        "chosenCandidates": [cand(t) for t in tokens],
+        "topCandidates": [
+            {"candidates": [cand(x) for x in t.get("top_logprobs") or []]}
+            for t in tokens
+        ],
+    }
+
+
+def avg_logprobs(tokens: list[dict]) -> float | None:
+    vals = [t["logprob"] for t in tokens if isinstance(t.get("logprob"), (int, float))]
+    return sum(vals) / len(vals) if vals else None
+
+
 def _chunk(
     parts: list[dict],
     *,
@@ -61,10 +85,16 @@ def _chunk(
     model: str,
     finish: str | None = None,
     usage: dict | None = None,
+    logprobs: list[dict] | None = None,
+    avg: float | None = None,
 ) -> dict:
     cand: dict[str, Any] = {"content": {"role": "model", "parts": parts}, "index": 0}
     if finish is not None:
         cand["finishReason"] = finish
+    if logprobs:
+        cand["logprobsResult"] = logprobs_result(logprobs)
+    if avg is not None:
+        cand["avgLogprobs"] = avg
     out: dict[str, Any] = {
         "candidates": [cand],
         "modelVersion": model,
@@ -83,13 +113,28 @@ async def encode_stream(
     rid = uuid.uuid4().hex[:22]
     usage: dict | None = None
     finish = "stop"
+    seen: list[dict] = []
     async for ev in events:
-        if ev.kind == "text":
-            yield _chunk([{"text": ev.text}], response_id=rid, model=model)
+        if ev.logprobs:
+            seen.extend(ev.logprobs)
+        if ev.kind == "logprobs":
+            yield _chunk(
+                [{"text": ""}], response_id=rid, model=model, logprobs=ev.logprobs
+            )
+        elif ev.kind == "text":
+            yield _chunk(
+                [{"text": ev.text}],
+                response_id=rid,
+                model=model,
+                logprobs=ev.logprobs,
+            )
         elif ev.kind == "reasoning":
             if include_thoughts:
                 yield _chunk(
-                    [{"text": ev.text, "thought": True}], response_id=rid, model=model
+                    [{"text": ev.text, "thought": True}],
+                    response_id=rid,
+                    model=model,
+                    logprobs=ev.logprobs,
                 )
         elif ev.kind == "tool_call":
             yield _chunk([function_call_part(ev.tool)], response_id=rid, model=model)
@@ -103,6 +148,7 @@ async def encode_stream(
         model=model,
         finish=finish_reason(finish),
         usage=usage_metadata(usage),
+        avg=avg_logprobs(seen),
     )
 
 
@@ -120,4 +166,6 @@ def body(done: Completion, model: str, *, include_thoughts: bool = False) -> dic
         model=model,
         finish=finish_reason(done.finish),
         usage=usage_metadata(done.usage),
+        logprobs=done.logprobs,
+        avg=avg_logprobs(done.logprobs),
     )

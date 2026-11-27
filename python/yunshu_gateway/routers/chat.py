@@ -213,6 +213,9 @@ async def _chat_front(
     from ..sampling_defaults import resolve_sampling
 
     resolve_sampling(registry, req)
+    from ..x_yunshu import note_ignored
+
+    note_ignored(req, ("web_search_options", "prediction", "verbosity"))
     from yunshu_gateway.admission import classify_request, defer_auxiliary
 
     classify_request(registry, req.model_dump())

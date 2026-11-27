@@ -75,6 +75,8 @@ def _session_from_ga(s: dict) -> dict:
         out["output_audio_format"] = _fmt_to_internal(outp["format"])
     if "voice" in outp:
         out["voice"] = outp["voice"]
+    if "speed" in outp:
+        out["speed"] = outp["speed"]
     if "turn_detection" in inp:
         td = inp["turn_detection"]
         if isinstance(td, dict):
@@ -165,7 +167,7 @@ def _session_to_ga(s: dict, session_type: str = "realtime") -> dict:
             "output": {
                 "format": _fmt_to_ga(s.get("output_audio_format")),
                 "voice": s.get("voice"),
-                "speed": 1.0,
+                "speed": s.get("speed", 1.0),
             },
         },
     }
@@ -226,6 +228,8 @@ def to_ga(event: dict, session_type: str = "realtime") -> list[dict]:
             {**base, "type": "conversation.item.added", "event_id": eid},
             {**base, "type": "conversation.item.done", "event_id": eid + "d"},
         ]
+    if t == "conversation.item.retrieved":
+        return [{**event, "item": _item_to_ga(event.get("item") or {})}]
     if t in ("response.created", "response.done"):
         return [{**event, "response": _response_to_ga(event.get("response") or {})}]
     if t in ("response.output_item.added", "response.output_item.done"):

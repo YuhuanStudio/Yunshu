@@ -109,7 +109,7 @@ async with YunshuStream("ws://127.0.0.1:8000/v1/stream", token=None) as conn:
 
 ## Realtime
 
-`/v1/realtime` implements the OpenAI Realtime protocol in two dialects chosen at the handshake: GA (the default, what `client.realtime.connect()` speaks) and beta (`OpenAI-Beta: realtime=v1`, and the legacy `/realtime` path). The session engine is shared; `yunshu_gateway/realtime_ga.py` translates event names and the session shape at the socket boundary. Auth and Origin are checked before the upgrade (HTTP 403). See the [Realtime API reference](/docs/api/realtime).
+`/v1/realtime` implements the OpenAI Realtime protocol in two dialects chosen at the handshake: GA (the default, what `client.realtime.connect()` speaks) and beta (`OpenAI-Beta: realtime=v1`, and the legacy `/realtime` path). The session engine is shared; `yunshu_gateway/realtime/wire_ga.py` translates event names and the session shape at the socket boundary. Auth and Origin are checked before the upgrade (HTTP 403). See the [Realtime API reference](/docs/api/realtime).
 
 Differences from api.openai.com:
 

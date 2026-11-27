@@ -204,10 +204,10 @@ async def create_embedding(req: EmbeddingRequest, request: Request):
     registry = request.app.state.registry
     _check_permission(request, "can_infer")
     check_model_access(request, req.model)
-    return JSONResponse(await _embed_and_format(registry, req))
+    return JSONResponse(await embed_and_format(registry, req))
 
 
-async def _embed_and_format(registry: EngineRegistry, req: EmbeddingRequest) -> dict:
+async def embed_and_format(registry: EngineRegistry, req: EmbeddingRequest) -> dict:
     """Validate → resolve engine → embed → format an OpenAI embeddings dict.
 
     Auth-free core shared by the /v1/embeddings endpoint (which authorizes

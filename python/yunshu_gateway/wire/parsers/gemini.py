@@ -27,7 +27,31 @@ class GeminiOptions:
     candidate_count: int = 1
 
 
-_MODES = {"AUTO": "auto", "NONE": "none", "ANY": "required", "VALIDATED": "required"}
+# VALIDATED: "either function calls or natural language" (Gemini API), i.e. auto with the same
+# allowed-name restriction; ANY forces a call.
+_MODES = {"AUTO": "auto", "NONE": "none", "ANY": "required", "VALIDATED": "auto"}
+
+# hosted tools of the Gemini API that this server does not run; ignoring them would answer
+# without the capability the caller asked for
+_HOSTED_TOOLS = (
+    "googleSearch",
+    "google_search",
+    "googleSearchRetrieval",
+    "google_search_retrieval",
+    "codeExecution",
+    "code_execution",
+    "urlContext",
+    "url_context",
+    "retrieval",
+    "computerUse",
+    "computer_use",
+    "googleMaps",
+    "google_maps",
+    "fileSearch",
+    "file_search",
+    "mcpServers",
+    "mcp_servers",
+)
 
 
 def _data_url(mime: str, data: str) -> str:
@@ -207,6 +231,12 @@ def _tools(tools: Any) -> list[dict]:
     for t in tools or []:
         if not isinstance(t, dict):
             continue
+        for hosted in _HOSTED_TOOLS:
+            if t.get(hosted) is not None:
+                raise GeminiRequestError(
+                    f"tools: {hosted} is a hosted Gemini tool and is not supported; "
+                    "declare it as a functionDeclaration instead."
+                )
         for fd in t.get("functionDeclarations") or t.get("function_declarations") or []:
             fn: dict[str, Any] = {"name": fd["name"]}
             if fd.get("description"):
@@ -227,10 +257,20 @@ def _tool_choice(cfg: Any, tools: list[dict]) -> Any:
     mode = _MODES.get(str(fcc.get("mode") or "AUTO").upper())
     if mode is None:
         raise GeminiRequestError(f"toolConfig: unknown mode {fcc.get('mode')!r}")
-    allowed = fcc.get("allowedFunctionNames") or fcc.get("allowed_function_names") or []
+    allowed = allowed_names(cfg)
     if mode == "required" and len(allowed) == 1:
         return {"type": "function", "function": {"name": allowed[0]}}
     return mode
+
+
+def allowed_names(cfg: Any) -> list[str]:
+    fcc = (cfg or {}).get("functionCallingConfig") or (cfg or {}).get(
+        "function_calling_config"
+    )
+    names = (fcc or {}).get("allowedFunctionNames") or (fcc or {}).get(
+        "allowed_function_names"
+    )
+    return [str(n) for n in names or []]
 
 
 def _response_format(gc: dict) -> dict | None:
@@ -241,14 +281,52 @@ def _response_format(gc: dict) -> dict | None:
         or gc.get("responseSchema")
         or gc.get("response_schema")
     )
+    if mime not in (None, "", "text/plain", "application/json", "text/x.enum"):
+        raise GeminiRequestError(
+            f"generationConfig.responseMimeType {mime!r} is not supported "
+            "(text/plain, application/json, text/x.enum)"
+        )
+    if mime == "text/x.enum":
+        choices = (schema or {}).get("enum") if isinstance(schema, dict) else None
+        if not choices:
+            raise GeminiRequestError(
+                "responseMimeType text/x.enum needs a responseSchema with an enum"
+            )
+        return {"guided_choice": [str(c) for c in choices]}
     if mime == "application/json" or schema:
         if schema:
             return {
-                "type": "json_schema",
-                "json_schema": {"name": "response", "schema": json_schema(schema)},
+                "response_format": {
+                    "type": "json_schema",
+                    "json_schema": {"name": "response", "schema": json_schema(schema)},
+                }
             }
-        return {"type": "json_object"}
+        return {"response_format": {"type": "json_object"}}
     return None
+
+
+def _check_generation_config(body: dict, gc: dict) -> None:
+    """Fields that would change the answer and that this server cannot honour are an error."""
+    if body.get("cachedContent") or body.get("cached_content"):
+        raise GeminiRequestError(
+            "cachedContent is not supported; the prefix cache is automatic."
+        )
+    mods = gc.get("responseModalities") or gc.get("response_modalities")
+    if mods and any(str(m).upper() != "TEXT" for m in mods):
+        raise GeminiRequestError(
+            "generationConfig.responseModalities: only TEXT is supported "
+            "(use /v1/audio/speech or /v1/images/generations for audio / image output)."
+        )
+    if gc.get("speechConfig") or gc.get("speech_config"):
+        raise GeminiRequestError("generationConfig.speechConfig is not supported.")
+    ss = body.get("safetySettings") or body.get("safety_settings")
+    if ss is not None and not (
+        isinstance(ss, list) and all(isinstance(x, dict) for x in ss)
+    ):
+        raise GeminiRequestError("safetySettings must be a list of objects")
+    mtk = gc.get("topK", gc.get("top_k"))
+    if mtk is not None and not isinstance(mtk, (int, float)):
+        raise GeminiRequestError("generationConfig.topK must be a number")
 
 
 def to_chat_body(
@@ -297,13 +375,24 @@ def to_chat_body(
         top = gc.get("logprobs")
         if isinstance(top, int):
             out["top_logprobs"] = top
+    _check_generation_config(body, gc)
     rf = _response_format(gc)
     if rf:
-        out["response_format"] = rf
+        out.update(rf)
     tools = _tools(body.get("tools"))
     if tools:
+        cfg = body.get("toolConfig") or body.get("tool_config")
+        allowed = allowed_names(cfg)
+        if allowed:  # only these functions may be called, whatever the mode
+            known = {t["function"]["name"] for t in tools}
+            missing = [n for n in allowed if n not in known]
+            if missing:
+                raise GeminiRequestError(
+                    f"toolConfig: allowedFunctionNames {missing} are not declared in tools"
+                )
+            tools = [t for t in tools if t["function"]["name"] in allowed]
         out["tools"] = tools
-        choice = _tool_choice(body.get("toolConfig") or body.get("tool_config"), tools)
+        choice = _tool_choice(cfg, tools)
         if choice is not None:
             out["tool_choice"] = choice
     tc = gc.get("thinkingConfig") or gc.get("thinking_config") or {}

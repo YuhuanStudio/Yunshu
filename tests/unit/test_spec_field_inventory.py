@@ -35,12 +35,9 @@ from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 HOSTED = "hosted-platform concept with no local meaning (accepted, ignored)"
 ACCEPTED_IGNORED = {
     "chat": {
-        "prediction": "predicted outputs: no local speed-up path",
         "service_tier": HOSTED,
         "moderation": HOSTED,
         "safety_identifier": HOSTED,
-        "verbosity": "prompt-level hint for hosted models only",
-        "web_search_options": "chat search models are hosted; web search is a Responses / Messages server tool here",
         "functions": "deprecated by OpenAI in favour of `tools`; KNOWN GAP (see AGENT_COMPAT.md)",
         "function_call": "deprecated by OpenAI in favour of `tool_choice`; KNOWN GAP",
     },

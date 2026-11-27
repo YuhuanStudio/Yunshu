@@ -111,9 +111,9 @@ Other dialects: the Ollama routes answer `{"error": "message"}`, the MCP endpoin
 Details worth knowing:
 
 - Request-body validation failures are `400`, not `422`, on every dialect. `error.param` names the offending field.
-- A prompt that does not fit the model's context window is a `400` with `code: "context_length_exceeded"`.
+- A prompt that does not fit the model's context window is a `400` with `code: "context_length_exceeded"`. When the prompt fits but `max_tokens` would overflow the window, `max_tokens` is clamped to the room left; nothing is truncated silently.
 - The `x_yunshu.hint` is a one-line fix for common errors; the same text is appended to `message` as `(hint: ...)` because many SDKs show only the message.
-- A server that is full (`YUNSHU_QUEUE_LIMIT`) answers `429` with `Retry-After`; one short of memory answers `503`. The OpenAI and Anthropic SDKs retry both.
+- A server that is full (`YUNSHU_QUEUE_LIMIT`) answers `429` with `Retry-After`; one short of memory answers `503`. An image, speech or embedding request that waits 120 seconds behind running work for memory answers `503` with `code: "memory_busy"` and `Retry-After: 5`. The OpenAI and Anthropic SDKs retry these.
 - An error after a stream has started cannot change the HTTP status. The stream carries one final `data: {"error": ...}` event and then `data: [DONE]`.
 
 ## Request ids and headers
@@ -142,7 +142,7 @@ Everything Yunshu adds is namespaced so the official SDKs keep working unchanged
 - `error.x_yunshu` on OpenAI-shaped errors: `hint`, `request_id` and, for overload errors, the reason and queue depth.
 - Server-sent comment lines such as `: yunshu-progress {...}` while a request waits or prefills. SSE parsers ignore comments.
 - `yunshu` inside every model object from `GET /v1/models`.
-- Extra request fields (for example `top_n_sigma`, `spec_decode`, `thinking_budget`, `keep_alive`, `grammar`) on the generation routes.
+- Extra request fields (for example `top_n_sigma`, `spec_decode`, `thinking_budget`, `keep_alive`, `grammar`, `typical_p`, `mirostat`, `dry_multiplier`) on the generation routes.
 
 The fields and their meaning are listed in [Extensions](/docs/api/extensions).
 
@@ -164,9 +164,10 @@ The fields and their meaning are listed in [Extensions](/docs/api/extensions).
 | `POST /v1/files`, `GET /v1/files`, `GET /v1/files/{id}`, `GET /v1/files/{id}/content`, `DELETE /v1/files/{id}` | [Files](/docs/api/files) |
 | `POST /v1/batches`, `GET /v1/batches`, `POST /v1/messages/batches` and related | [Batches](/docs/api/batches) |
 | `POST /v1/evals` and related | [Evals](/docs/api/evals) |
-| `WS /v1/realtime`, `POST /v1/realtime/client_secrets`, `POST /v1/realtime/calls` | [Realtime](/docs/api/realtime) |
+| `POST /v1/containers` and related, Responses `code_interpreter` and hosted `shell`, Anthropic `code_execution` | Opt-in code execution (off: `400`); see the [code execution guide](/docs/guides/code-execution) |
+| `WS /v1/realtime`, `POST /v1/realtime/client_secrets`, `POST /v1/realtime/calls`, `POST /v1/realtime/sessions`, `POST /v1/realtime/transcription_sessions` | [Realtime](/docs/api/realtime) |
 | `POST /api/chat`, `POST /api/generate`, `POST /api/embed`, `GET /api/tags` and related | [Ollama](/docs/api/ollama) |
-| `POST /v1beta/models/{model}:generateContent`, `:streamGenerateContent`, `:countTokens`, `GET /v1beta/models` | [Gemini](/docs/api/gemini) |
+| `POST /v1beta/models/{model}:generateContent`, `:streamGenerateContent`, `:countTokens`, `:embedContent`, `:batchEmbedContents`, `GET /v1beta/models` | [Gemini](/docs/api/gemini) |
 | `POST /v1/mcp`, `GET /v1/mcp/sse` | [MCP](/docs/api/mcp) |
 | `POST /v1/decisions`, `POST /v1/systemone` | [Decisions](/docs/api/decisions) |
 | `GET /v1/requests`, `DELETE /v1/requests/{id}`, `POST /v1/cancel`, `GET /v1/yunshu/status`, `GET /health`, `GET /metrics` | [Operations](/docs/api/operations) |
@@ -184,10 +185,9 @@ Yunshu is a local inference engine, so APIs that exist to run hosted services ha
 | `/v1/assistants`, `/v1/threads`, `/v1/threads/{id}/runs` | OpenAI (legacy) | Superseded by the Responses API, which Yunshu serves. |
 | `/v1/vector_stores`, file search | OpenAI | No hosted retrieval store. Use `POST /v1/embeddings` with your own index. |
 | `/v1/uploads` | OpenAI | Multipart chunked uploads are not implemented. `POST /v1/files` accepts a single upload. |
-| `/v1/containers`, code interpreter | OpenAI | No hosted sandbox. |
 | `/v1/videos` (Sora) | OpenAI | No video generation endpoint. |
 | `/v1/organizations/*`, `/v1/skills` | Anthropic | Account and hosted-skill management does not exist locally. |
-| Code execution, computer use and memory tools | Anthropic and OpenAI | Hosted tools with no local meaning. Client-side function tools work. |
+| Computer use and memory tools | Anthropic and OpenAI | Hosted tools with no local meaning. Client-side function tools work. |
 
 </NotServed>
 

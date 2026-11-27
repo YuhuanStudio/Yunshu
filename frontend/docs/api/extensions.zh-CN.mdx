@@ -82,7 +82,7 @@ curl -X DELETE http://localhost:8000/v1/requests/job-7             # cancel it
 
 `percent` 只计算实际运算的 token；前缀缓存命中的部分以 `cached_tokens` 报告。非流式请求无法在处理途中报告进度，请用你发送的 id 轮询 `GET /v1/requests/{request_id}`。
 
-重载时会直接拒绝，而不是无上限地排队。当处理中的请求已达 `YUNSHU_QUEUE_LIMIT`（默认 64，`0` 表示不限）时，新抵达的 Chat、Completions、Messages、Responses 请求会得到 `429`，带有 `Retry-After`，以及 `error.x_yunshu` 内容 `{"reason": "queue_full", "queue_depth", "queue_limit", "retry_after_s"}`。当 MLX 内存超过 `YUNSHU_MEMORY_PRESSURE_REJECT`（默认为 Metal 工作集的 0.95）且仍有其他请求在运行时，新的生成请求会得到 `503`，reason 为 `memory_pressure`。闲置的服务器不会因为内存而拒绝请求。
+重载时会直接拒绝，而不是无上限地排队。当处理中的请求已达 `YUNSHU_QUEUE_LIMIT`（默认 64，`0` 表示不限）时，新抵达的 Chat、Completions、Messages、Responses 请求会得到 `429`，带有 `Retry-After`，以及 `error.x_yunshu` 内容 `{"reason": "queue_full", "queue_depth", "queue_limit", "retry_after_s"}`。当 MLX 内存超过 `YUNSHU_MEMORY_PRESSURE_REJECT`（默认为 Metal 工作集的 0.95）且仍有其他请求在运行时，新的生成请求会得到 `503`，reason 为 `memory_pressure`。图像、语音与嵌入请求（非生成）若在运行中的工作后面等待 120 秒，会得到 `503`，reason 为 `memory_busy`、`Retry-After: 5`，以及 `error.x_yunshu` 内容 `{"reason": "memory_busy", "retry_after_s"}`。闲置的服务器不会因为内存而拒绝请求。
 
 `X-Yunshu-Deadline-Ms: N`（1 到 86,400,000）是你愿意等待的墙钟时间，从抵达起算，含排队时间。超过后生成会被取消，客户端收到 `504` 与 code `deadline_exceeded`（Messages 为 `timeout_error`）；若流式已开始，则以一个终止错误事件结束。这和请求正文的 `timeout` 字段不同，后者是让生成以部分答案结束。
 
@@ -227,6 +227,18 @@ curl -N http://localhost:8000/v1/omni/speech/stream \
 ```
 
 此路由的验证错误返回 `422`（decisions 路由则是 `400`）；非决策模型、找不到模型或引擎错误，则与 `POST /v1/decisions` 相同，返回 `400` 或 `404`。决策头无法回答的问题会返回 `{"type": "refusal"}`。
+
+## 额外采样器
+
+`typical_p`、`mirostat` 与 `dry_*` 是 Chat、Completions、Responses 与 Messages 上的顶层请求字段。命名采用 llama.cpp 服务器的名称，官方 SDK 会忽略它们。未设置或为 `null` 表示关闭；没有发送任何这些字段的请求，得到的 token 与之前相同。
+
+| 字段 | 含义 |
+| --- | --- |
+| `typical_p`（0, 1] | 局部典型采样（locally typical）：保留「惊奇度」最接近分布熵的 token，由最接近者开始，直到保留的质量在某个 token 之前已超过 `typical_p` 为止；最接近的 token 一定会保留。在 top-k 之后、top-p / min-p 之前应用（llama.cpp 的顺序；熵取自 top-k 集合）。这是对该行的纯过滤，因此保留以位置为键的采样器（有种子的抽样与路径无关），且参与推测解码的行仍会继续草拟。 |
+| `mirostat` 0 \| 2、`mirostat_tau`（5.0）、`mirostat_eta`（0.1） | Mirostat v2（llama.cpp 的形式）：惊奇度 `-log2 p` 超过 `mu` 的 token 会被丢弃，其余重新归一化后抽取一个，再以 `mu -= eta * (surprise - tau)` 更新，其中惊奇度取自重新归一化后的行。`mu` 从 `2 * tau` 开始，存在该请求自己的行上，因此并行的行不会共用。它取代 top-k / top-p / min-p（温度仍会缩放该行）；温度为 0 的请求为贪婪解码，会忽略它。抽样以主机端的种子进行，因此有种子的请求可复现，但它不是以位置为键的数据流：该行不会推测解码。不提供 v1（`mirostat: 1` 会得到 422）。 |
+| `dry_multiplier`（0 = 关闭）、`dry_base`（1.75）、`dry_allowed_length`（2）、`dry_sequence_breakers`（`["\n", ":", "\"", "*"]`） | DRY（「不要重复自己」）：对最后一个 token 的每个较早出现位置，重复后缀的长度即为跟在它后面的 token 的匹配长度；匹配长度达到 `dry_allowed_length` 的 token，其 logit 会扣除 `multiplier * base ** (length - allowed)`。会搜索整个上下文（提示与回复）。断点字符串贡献其第一个 token；断点会结束匹配，若断点是最后一个 token，则抑制惩罚。`[]` 表示没有断点。此惩罚是 logits 处理器：该行每步只解码一个 token，不做推测解码（与自定义处理器相同），且对贪婪与有采样的行都适用。 |
+
+Ollama 的 `options` 接受 `typical_p`、`mirostat`（0 或 2）、`mirostat_tau` 与 `mirostat_eta`；DRY 没有对应的 Ollama 选项。
 
 ## 会告诉你该怎么做的错误
 

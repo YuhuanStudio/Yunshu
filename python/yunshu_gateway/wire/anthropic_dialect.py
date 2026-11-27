@@ -4,7 +4,6 @@ rules and the error envelope."""
 
 from __future__ import annotations
 
-import contextlib
 import json
 import logging
 import uuid
@@ -117,32 +116,11 @@ def inject_thinking_instruction(
     return True
 
 
-def cacheable_prefix_token_count(system, char_offsets, tokenizer, plan=None) -> int:
-    """Tokens in the system text up to the LAST cache_control breakpoint — the portion
-    Anthropic bills as cache_creation_input_tokens (everything after it is plain
-    input_tokens). Best-effort: the offsets are character positions in the
-    system-only assembled text, so this approximates the cacheable prefix in system-token
-    space — but that is far better than the old behavior of billing the ENTIRE uncached
-    prompt as cache_creation (which reported input_tokens=0 on a first cache_control call).
-    """
-    if plan is not None:
-        return int(plan.get("written", 0))
-    if not char_offsets or tokenizer is None or not isinstance(system, list):
-        return 0
-    # Reassemble exactly as extract_cache_control_hints measured the offsets:
-    # "\n".join of each dict block's text.
-    assembled = "\n".join(b.get("text", "") for b in system if isinstance(b, dict))
-    prefix = assembled[: max(char_offsets)]
-    if not prefix:
-        return 0
-    try:
-        return len(tokenizer.encode(prefix, add_special_tokens=False))
-    except TypeError:
-        with contextlib.suppress(Exception):
-            return len(tokenizer.encode(prefix))
-        return 0
-    except Exception:
-        return 0
+def cacheable_prefix_token_count(plan) -> int:
+    """Tokens Anthropic bills as cache_creation_input_tokens: the prefix written by the
+    prompt-cache plan (``yunshu_engine.prompt_caching.mark_anthropic``). Tokens after the
+    last breakpoint are plain input_tokens."""
+    return int(plan.get("written", 0)) if plan else 0
 
 
 def anthropic_cache_usage(
@@ -173,49 +151,6 @@ def anthropic_cache_usage(
     cache_creation = min(writable, uncached)
     input_tokens = uncached - cache_creation
     return input_tokens, cache_creation, cache_read
-
-
-def extract_cache_control_hints(
-    system: str | list[dict] | None,
-) -> tuple[list[dict], list[int]]:
-    """Extract cache_control hints and character offsets from system messages.
-
-    Anthropic uses cache_control to signal prompt-caching breakpoints.
-    Returns a tuple of (hints, char_offsets) where char_offsets are the
-    cumulative character positions in the assembled system text at which
-    KV cache breakpoints should be placed. These correspond to the end
-    of each block that carries a cache_control marker.
-
-    Offsets account for newlines between blocks (matching the \n.join
-    in extract_text).
-    """
-    # KNOWN LIMITATION: only `system` blocks are scanned for cache_control. The common
-    # Anthropic pattern of marking cache_control on the LAST content block of a messages[]
-    # entry (to cache a long document/conversation prefix) is not detected here, so such a
-    # request reports cache_creation/cache_read = 0 and saves no KV breakpoint at that
-    # position. This is a missing-feature/misreport, NOT corruption (usage stays
-    # self-consistent: input+0+0==prompt; the fast-path KVPrefixCache still warms prefixes
-    # automatically). A correct fix requires mapping message-block char offsets onto the
-    # FULL chat-templated prompt the engine tokenizes (the offsets here are vs the
-    # system-only text), which is a coordinated rework of the breakpoint plumbing.
-    if system is None:
-        return [], []
-    hints: list[dict] = []
-    char_offsets: list[int] = []
-    if isinstance(system, list):
-        cum_len = 0
-        block_idx = 0
-        for block in system:
-            if isinstance(block, dict):
-                text = block.get("text", "")
-                if block_idx > 0:
-                    cum_len += 1  # newline separator from extract_text
-                cum_len += len(text)
-                block_idx += 1
-                if "cache_control" in block:
-                    hints.append(block["cache_control"])
-                    char_offsets.append(cum_len)
-    return hints, char_offsets
 
 
 # ── Streaming tool-use helpers ──
@@ -953,11 +888,6 @@ def lift_system(messages: list[dict], req, in_place: bool) -> list[dict]:
             extract_text(req.system) if isinstance(req.system, list) else req.system
         )
     _all_system.extend(p for p in _system_parts if p)
-    # snapshot the ORIGINAL system (the list-of-blocks carrying cache_control)
-    # before collapsing it to a string below. cacheable_prefix_token_count needs the LIST
-    # form to locate the cache_control breakpoint, so the cache_creation_input_tokens
-    # logic was DEAD once req.system became a string here (the helper returns 0 for a str) —
-    # cache_creation_input_tokens was always 0 even with cache_control breakpoints.
     if _all_system:
         req.system = "\n\n".join(_all_system)
         # Re-prepend ONE canonical system message so it actually reaches the

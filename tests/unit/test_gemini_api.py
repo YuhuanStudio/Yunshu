@@ -315,7 +315,10 @@ def test_models_list_get_and_count_tokens(client, monkeypatch):
 
     monkeypatch.setattr("yunshu_gateway.routers.tokenize.tokenize", tokenize)
     r = client.post("/v1beta/models/demo-4bit:countTokens", json=BODY)
-    assert r.json() == {"totalTokens": 7}
+    assert r.json() == {
+        "totalTokens": 7,
+        "promptTokensDetails": [{"modality": "TEXT", "tokenCount": 7}],
+    }
 
 
 def test_gemini_schema_becomes_json_schema():

@@ -2,16 +2,12 @@
 
 Covers:
 - Image block support in messages (base64)
-- Cache control hints extraction
 - Streaming tool-use deltas (input_json_delta)
 - stop_sequences parameter handling
 - Content block extraction (_extract_text_from_content)
 - System as list[dict] support
 """
 
-from yunshu_gateway.wire.anthropic_dialect import (
-    extract_cache_control_hints as _extract_cache_control_hints,
-)
 from yunshu_gateway.wire.anthropic_dialect import (
     has_image_blocks as _has_image_blocks,
 )
@@ -121,44 +117,6 @@ class TestImageBlockSupport:
 
 
 class TestCacheControlHints:
-    def test_cache_control_in_text_block(self):
-        """Cache control hints in text blocks should be extracted."""
-        system = [
-            {
-                "type": "text",
-                "text": "You are a helpful assistant.",
-                "cache_control": {"type": "ephemeral"},
-            },
-            {"type": "text", "text": "Additional context."},
-        ]
-        hints, char_offsets = _extract_cache_control_hints(system)
-        assert len(hints) == 1
-        assert hints[0]["type"] == "ephemeral"
-        assert char_offsets == [28]
-
-    def test_cache_control_none_system(self):
-        """None system should return empty hints and offsets."""
-        hints, char_offsets = _extract_cache_control_hints(None)
-        assert hints == []
-        assert char_offsets == []
-
-    def test_cache_control_string_system(self):
-        """String system should return empty hints and offsets."""
-        hints, char_offsets = _extract_cache_control_hints("You are helpful.")
-        assert hints == []
-        assert char_offsets == []
-
-    def test_cache_control_multiple_hints(self):
-        system = [
-            {"type": "text", "text": "A", "cache_control": {"type": "ephemeral"}},
-            {"type": "text", "text": "B", "cache_control": {"type": "ephemeral"}},
-            {"type": "text", "text": "C"},
-        ]
-        hints, char_offsets = _extract_cache_control_hints(system)
-        assert len(hints) == 2
-        # "A" = 1 char, then "\n" separator, then "B" = 1 char → offset 3
-        assert char_offsets == [1, 3]
-
     def test_cache_control_not_stripped_from_text(self):
         """Cache control should be a routing hint, not affect text extraction."""
         content = [

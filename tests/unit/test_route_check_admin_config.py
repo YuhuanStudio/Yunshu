@@ -93,6 +93,7 @@ def test_exempt_list_is_only_the_documented_501():
     # Only routes that need a model checkpoint or a push channel are exempt, each with a reason.
     assert set(rc.EXEMPT) == {
         "POST /api/push",
+        "POST /api/blobs/{digest}",
         "POST /v1/decisions",
         "POST /v1/systemone",
         # the deprecated /console/ pointer on the engine (the console is its own process now)

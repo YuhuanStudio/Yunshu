@@ -366,6 +366,10 @@ class ChatEncoder:
             self._start_emitted = False
         return out
 
+    @property
+    def top_logprobs_limit(self) -> int | None:
+        return self._top
+
     def feed(self, ev: Event, state: OutputState | None = None) -> list[dict]:
         if ev.kind in ("start", "token"):
             return []

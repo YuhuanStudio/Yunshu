@@ -134,6 +134,9 @@ async def create_completion(req: CompletionRequest, request: Request):
     from ..sampling_defaults import resolve_sampling
 
     resolve_sampling(registry, req)
+    from ..x_yunshu import note_ignored
+
+    note_ignored(req, ("suffix",))
     _check_permission(request, "can_infer")
     from ..capability_gate import enforce_completion
 

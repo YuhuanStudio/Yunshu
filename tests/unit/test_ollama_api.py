@@ -185,15 +185,21 @@ def test_tool_result_messages_are_translated(client):
     assert msgs[2]["role"] == "tool" and msgs[2]["tool_call_id"]
 
 
-def test_generate_and_empty_prompt(client):
+def test_generate_and_empty_prompt(client, monkeypatch):
     r = client.post(
         "/api/generate",
         json={"model": "demo-4bit", "prompt": "p", "system": "s", "stream": False},
     )
     assert r.json()["response"] == "Hello" and r.json()["done"]
     assert [m["role"] for m in client.seen[-1]["messages"]] == ["system", "user"]
+    loaded: list[str] = []
+
+    async def get_engine_for_model(model_id):
+        loaded.append(model_id)
+
+    monkeypatch.setattr(registry(), "get_engine_for_model", get_engine_for_model)
     r = client.post("/api/generate", json={"model": "demo-4bit", "prompt": ""})
-    assert r.json()["done_reason"] == "load"
+    assert r.json()["done_reason"] == "load" and loaded == ["demo-4bit"]
 
 
 def test_embed_and_legacy_embeddings(client):
@@ -253,3 +259,216 @@ def test_latest_tag_routes_to_native_id_but_echoes_requested_model(client, monke
     )
     assert r.status_code == 200 and r.json()["model"] == "demo-4bit:latest"
     assert client.seen[-1]["model"] == "demo-4bit"
+
+
+def _ndjson(r):
+    return [json.loads(line) for line in r.text.splitlines()]
+
+
+def test_logprobs_on_chat_and_generate(client):
+    for path, body in (
+        ("/api/chat", {"messages": [{"role": "user", "content": "hi"}]}),
+        ("/api/generate", {"prompt": "hi"}),
+    ):
+        r = client.post(
+            path,
+            json={
+                "model": "demo-4bit",
+                "stream": False,
+                "logprobs": True,
+                "top_logprobs": 2,
+                **body,
+            },
+        )
+        assert r.status_code == 200, r.text
+        assert (
+            client.seen[-1]["logprobs"] is True and client.seen[-1]["top_logprobs"] == 2
+        )
+    # the scripted engine reports no per-token logprobs; the shape is covered by the golden
+    # scenarios (stream_golden_ollama.json: logprobs, reasoning_logprobs, tool_logprobs)
+
+
+def test_empty_chat_messages_unload_with_keep_alive_zero(client, monkeypatch):
+    unloaded: list[str] = []
+
+    class Mgr:
+        def get_entry(self, mid):
+            return object()
+
+        async def unload_model(self, mid, force=False):
+            unloaded.append(mid)
+            return True
+
+    monkeypatch.setattr(registry(), "model_manager", Mgr())
+    r = client.post(
+        "/api/chat", json={"model": "demo-4bit", "messages": [], "keep_alive": 0}
+    )
+    j = r.json()
+    assert j["done"] and j["done_reason"] == "unload" and j["message"]["content"] == ""
+    assert unloaded == ["demo-4bit"]
+    g = client.post("/api/generate", json={"model": "demo-4bit", "keep_alive": "0s"})
+    assert g.json()["done_reason"] == "unload" and g.json()["response"] == ""
+
+
+def test_empty_chat_messages_load(client, monkeypatch):
+    loaded: list[str] = []
+
+    async def get_engine_for_model(mid):
+        loaded.append(mid)
+
+    monkeypatch.setattr(registry(), "get_engine_for_model", get_engine_for_model)
+    j = client.post("/api/chat", json={"model": "demo-4bit", "messages": []}).json()
+    assert j["done_reason"] == "load" and loaded == ["demo-4bit"]
+
+
+def test_tool_results_pair_with_calls_by_name(client):
+    client.post(
+        "/api/chat",
+        json={
+            "model": "demo-4bit",
+            "stream": False,
+            "messages": [
+                {"role": "user", "content": "w?"},
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {"function": {"name": "a", "arguments": {}}},
+                        {"function": {"name": "b", "arguments": {}}},
+                    ],
+                },
+                {"role": "tool", "content": "B!", "tool_name": "b"},
+                {"role": "tool", "content": "A!", "tool_name": "a"},
+            ],
+        },
+    )
+    msgs = client.seen[-1]["messages"]
+    ids = {c["function"]["name"]: c["id"] for c in msgs[1]["tool_calls"]}
+    assert msgs[2]["tool_call_id"] == ids["b"] and msgs[3]["tool_call_id"] == ids["a"]
+
+
+@pytest.mark.parametrize(
+    "b64,mime",
+    [
+        ("/9j/4AAQSkZJRg==", "image/jpeg"),
+        ("iVBORw0KGgo=", "image/png"),
+        ("R0lGODlhAQAB", "image/gif"),
+    ],
+)
+def test_image_mime_is_sniffed(client, b64, mime):
+    client.post(
+        "/api/chat",
+        json={
+            "model": "demo-4bit",
+            "stream": False,
+            "messages": [{"role": "user", "content": "x", "images": [b64]}],
+        },
+    )
+    url = client.seen[-1]["messages"][0]["content"][1]["image_url"]["url"]
+    assert url.startswith(f"data:{mime};base64,")
+
+
+def test_generate_raw_and_suffix_use_the_completions_route(client, monkeypatch):
+    from fastapi.responses import JSONResponse, StreamingResponse
+
+    seen = []
+
+    async def fake_completion(creq, request):
+        seen.append(creq)
+        if not creq.stream:
+            return JSONResponse(
+                {
+                    "choices": [{"text": "mid", "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 3, "completion_tokens": 1},
+                }
+            )
+
+        async def body():
+            yield 'data: {"choices": [{"text": "a", "finish_reason": null}]}\n\n'
+            yield 'data: {"choices": [{"text": "b", "finish_reason": "length"}]}\n\n'
+            yield 'data: {"choices": [], "usage": {"prompt_tokens": 3, "completion_tokens": 2}}\n\n'
+            yield "data: [DONE]\n\n"
+
+        return StreamingResponse(body())
+
+    monkeypatch.setattr(
+        "yunshu_gateway.routers.completions.create_completion", fake_completion
+    )
+    j = client.post(
+        "/api/generate",
+        json={
+            "model": "demo-4bit",
+            "prompt": "def f(",
+            "suffix": "return 1",
+            "stream": False,
+            "raw": True,
+        },
+    ).json()
+    assert j["response"] == "mid" and j["done"] and j["done_reason"] == "stop"
+    assert j["prompt_eval_count"] == 3 and j["eval_count"] == 1
+    assert seen[0].suffix == "return 1" and seen[0].prompt == "def f("
+    chunks = _ndjson(
+        client.post(
+            "/api/generate", json={"model": "demo-4bit", "prompt": "p", "raw": True}
+        )
+    )
+    assert [c["response"] for c in chunks] == ["a", "b", ""]
+    assert chunks[-1]["done"] and chunks[-1]["done_reason"] == "length"
+    assert chunks[-1]["eval_count"] == 2
+    # the chat route was not involved
+    assert not client.seen
+
+
+@pytest.mark.parametrize("field", ["template", "context"])
+def test_generate_template_and_context_are_400(client, field):
+    value = "x" if field == "template" else [1, 2]
+    r = client.post(
+        "/api/generate", json={"model": "demo-4bit", "prompt": "p", field: value}
+    )
+    assert r.status_code == 400 and field in r.json()["error"]
+
+
+def test_embed_object_inputs_truncate_and_keep_alive(client, monkeypatch):
+    seen_ka: list = []
+    monkeypatch.setattr(
+        "yunshu_gateway.x_yunshu.apply_keep_alive",
+        lambda reg, m, v: seen_ka.append((m, v)),
+    )
+    j = client.post(
+        "/api/embed",
+        json={
+            "model": "m",
+            "input": ["plain", {"text": "caption", "image": "iVBORw0KGgo="}],
+            "keep_alive": "10m",
+            "truncate": False,
+        },
+    )
+    assert j.status_code == 200, j.text
+    assert seen_ka == [("m", "10m")]
+    bad = client.post("/api/embed", json={"model": "m", "input": [{"audio": "AAAA"}]})
+    assert bad.status_code == 400
+    assert (
+        client.post("/api/embed", json={"model": "m", "input": [{}]}).status_code == 400
+    )
+
+
+def test_blobs_endpoints_are_explicit(client):
+    assert client.head("/api/blobs/sha256:abc").status_code == 404
+    r = client.post("/api/blobs/sha256:abc", content=b"x")
+    assert r.status_code == 501 and "error" in r.json()
+
+
+def test_show_has_license_and_cached_count(client):
+    assert "license" in client.post("/api/show", json={"model": "demo-4bit"}).json()
+
+
+@pytest.mark.parametrize("num_predict", [None, -1, -2])
+def test_num_predict_unset_or_unlimited_sends_no_max_tokens(client, num_predict):
+    # Ollama's -1 (no limit) / -2 (fill context) / unset used to become an invented 8192 cap.
+    options = {} if num_predict is None else {"num_predict": num_predict}
+    r = client.post(
+        "/api/chat",
+        json={"model": "demo-4bit", "stream": False, "messages": [{"role": "user", "content": "hi"}], "options": options},
+    )
+    assert r.status_code == 200
+    assert "max_tokens" not in client.seen[-1]

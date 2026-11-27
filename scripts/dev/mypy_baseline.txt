@@ -140,7 +140,6 @@
 1	python/yunshu_gateway/responses_context.py	arg-type	Argument 1 to "loads" has incompatible type "bytes | memoryview[int]"; expected "str | bytes | bytearray"
 1	python/yunshu_gateway/responses_context.py	dict-item	Dict entry 1 has incompatible type "str": "Any | None"; expected "str": "str"
 1	python/yunshu_gateway/responses_context.py	no-any-return	Returning Any from function declared to return "dict[Any, Any]"
-1	python/yunshu_gateway/routers/anthropic.py	attr-defined	"AnthropicMessagesRequest" has no attribute "_anthropic_orig_system"
 1	python/yunshu_gateway/routers/anthropic.py	attr-defined	"AnthropicMessagesRequest" has no attribute "_forced_thinking_grammar"
 1	python/yunshu_gateway/routers/anthropic.py	attr-defined	"AnthropicMessagesRequest" has no attribute "_forced_tool_grammar"
 2	python/yunshu_gateway/routers/anthropic.py	attr-defined	"AnthropicMessagesRequest" has no attribute "_suppress_tools"; maybe "suppress_tokens"?

@@ -28,7 +28,9 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/v1beta", tags=["gemini"])
 
-_METHODS = ["generateContent", "streamGenerateContent", "countTokens"]
+_CHAT_METHODS = ["generateContent", "streamGenerateContent", "countTokens"]
+_EMBED_METHODS = ["embedContent", "batchEmbedContents"]
+_ACTIONS = (*_CHAT_METHODS, *_EMBED_METHODS)
 
 
 def _error(info: ErrorInfo) -> JSONResponse:
@@ -63,7 +65,7 @@ async def _chat(body: dict, request: Request):
 @router.post("/models/{target:path}")
 async def post_model_action(target: str, request: Request):
     model, _, action = target.rpartition(":")
-    if not model or action not in _METHODS:
+    if not model or action not in _ACTIONS:
         return _error(
             ErrorInfo(
                 404,
@@ -75,6 +77,8 @@ async def post_model_action(target: str, request: Request):
         body = await _json_body(request)
         if action == "countTokens":
             return await _count_tokens(body, model, request)
+        if action in _EMBED_METHODS:
+            return await _embed(action, body, model, request)
         stream = action == "streamGenerateContent"
         chat_body, opts = to_chat_body(body, model, stream=True)
         if opts.candidate_count != 1:
@@ -154,22 +158,101 @@ async def _count_tokens(body: dict, model: str, request: Request):
         TokenizeRequest(model=model, messages=messages, tools=chat_body.get("tools")),
         request,
     )
-    return JSONResponse({"totalTokens": int(resp["count"])})
+    n = int(resp["count"])
+    return JSONResponse(
+        {
+            "totalTokens": n,
+            "promptTokensDetails": [{"modality": "TEXT", "tokenCount": n}],
+        }
+    )
+
+
+def _embed_input(content: Any, where: str) -> str:
+    parts = content.get("parts") if isinstance(content, dict) else None
+    if not isinstance(parts, list) or not parts:
+        raise GeminiRequestError(f"{where}: content.parts is required")
+    texts = []
+    for p in parts:
+        if not isinstance(p, dict) or "text" not in p:
+            raise GeminiRequestError(f"{where}: only text parts can be embedded")
+        texts.append(str(p["text"]))
+    return "\n".join(texts)
+
+
+def _embed_item(item: Any, model: str, where: str) -> tuple[str, int | None]:
+    if not isinstance(item, dict):
+        raise GeminiRequestError(f"{where}: must be an object")
+    named = _model_id(str(item.get("model") or model))
+    if named != model:
+        raise GeminiRequestError(
+            f"{where}: model {named!r} differs from the model in the URL"
+        )
+    dim = item.get("outputDimensionality", item.get("output_dimensionality"))
+    if dim is not None and (not isinstance(dim, int) or dim < 1):
+        raise GeminiRequestError(f"{where}: outputDimensionality must be positive")
+    # taskType and title steer Google's models; a local embedder has one embedding per text
+    return _embed_input(item.get("content"), where), dim
+
+
+async def _embed(action: str, body: dict, model: str, request: Request):
+    """embedContent / batchEmbedContents through the embeddings route's own core."""
+    from ..auth_guard import check_permission
+    from .embeddings import EmbeddingRequest, embed_and_format
+
+    check_permission(request, "can_infer")
+    if action == "embedContent":
+        reqs = [body]
+    else:
+        reqs = body.get("requests")
+        if not isinstance(reqs, list) or not reqs:
+            raise GeminiRequestError("requests is required")
+    items = [
+        _embed_item(r, model, f"requests[{i}]" if action != "embedContent" else "body")
+        for i, r in enumerate(reqs)
+    ]
+    dims = {d for _, d in items}
+    if len(dims) > 1:
+        raise GeminiRequestError("outputDimensionality must be the same in a batch")
+    try:
+        er = EmbeddingRequest(
+            model=model, input=[t for t, _ in items], dimensions=dims.pop()
+        )
+    except ValueError as exc:
+        raise GeminiRequestError(str(exc)) from exc
+    out = await embed_and_format(request.app.state.registry, er)
+    vectors = [{"values": d["embedding"]} for d in out["data"]]
+    if action == "embedContent":
+        return JSONResponse({"embedding": vectors[0]})
+    return JSONResponse({"embeddings": vectors})
 
 
 def _model_resource(item: dict) -> dict:
     mid = item["id"]
     ctx = item.get("context_length") or (item.get("yunshu") or {}).get("context_length")
+    embed = item.get("model_type") == "embedding"
     out: dict[str, Any] = {
         "name": f"models/{mid}",
         "baseModelId": mid,
         "version": "1",
         "displayName": item.get("name") or mid,
         "description": item.get("description") or "",
-        "supportedGenerationMethods": list(_METHODS),
+        "supportedGenerationMethods": list(_EMBED_METHODS if embed else _CHAT_METHODS),
     }
     if isinstance(ctx, int):
         out["inputTokenLimit"] = ctx
+    if not embed:
+        out_limit = item.get("max_tokens")
+        if isinstance(out_limit, int):
+            out["outputTokenLimit"] = out_limit
+        dflt = item.get("default_parameters") or {}
+        for src, dst in (
+            ("temperature", "temperature"),
+            ("top_p", "topP"),
+            ("top_k", "topK"),
+        ):
+            if isinstance(dflt.get(src), (int, float)):
+                out[dst] = dflt[src]
+        out["maxTemperature"] = 2.0
     return out
 
 
@@ -185,7 +268,22 @@ async def list_gemini_models(request: Request):
         data = await _models(request)
     except HTTPException as exc:
         return _error(classify(exc))
-    return {"models": [_model_resource(m) for m in data]}
+    q = request.query_params
+    try:
+        size = int(q.get("pageSize") or 50)
+        start = int(q.get("pageToken") or 0)
+        if size < 0 or start < 0:
+            raise ValueError
+    except ValueError:
+        return _error(
+            ErrorInfo(400, "pageSize and pageToken must be non-negative integers.")
+        )
+    size = min(size or 50, 1000)
+    page = data[start : start + size]
+    out: dict[str, Any] = {"models": [_model_resource(m) for m in page]}
+    if start + size < len(data):
+        out["nextPageToken"] = str(start + size)
+    return out
 
 
 @router.get("/models/{name:path}")
