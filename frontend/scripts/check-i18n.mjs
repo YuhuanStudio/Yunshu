@@ -85,7 +85,7 @@ const BRAND = new Set(
   ),
 );
 const ATTRS = new Set(
-  "title label placeholder alt aria-label ariaLabel description subtitle tooltip hint emptyLabel helper caption closeLabel dismissLabel summary heading name text note message".split(
+  "title label placeholder alt aria-label aria-description aria-roledescription aria-valuetext aria-placeholder ariaLabel description subtitle tooltip hint emptyLabel helper caption closeLabel dismissLabel summary heading name text note message".split(
     " ",
   ),
 );
@@ -156,6 +156,21 @@ for (const file of files) {
     }
     if (tsx) {
       if (ts.isJsxText(node) && englishUi(node.text) && !ignored(node)) fail(`${where(node)} hard-coded English JSX text: ${JSON.stringify(node.text.trim().slice(0, 50))}`);
+      // A literal inside a JSX expression ({cond ? "Saved" : "Failed"}) or inside a user-facing attribute's expression.
+      if ((ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) && englishUi(node.text) && !ignored(node)) {
+        let p = node.parent;
+        let userFacing = false;
+        while (p && !ts.isJsxElement(p) && !ts.isJsxSelfClosingElement(p) && !ts.isSourceFile(p)) {
+          if (ts.isJsxExpression(p) && p.parent && (ts.isJsxElement(p.parent) || ts.isJsxFragment(p.parent))) userFacing = true;
+          if (ts.isJsxAttribute(p)) userFacing = ATTRS.has(p.name.getText());
+          if (ts.isCallExpression(p) || ts.isBinaryExpression(p) && ["===", "!==", "==", "!="].includes(p.operatorToken.getText())) {
+            userFacing = false;
+            break;
+          }
+          p = p.parent;
+        }
+        if (userFacing && !(ts.isJsxAttribute(node.parent) )) fail(`${where(node)} hard-coded English in JSX expression: ${JSON.stringify(node.text.slice(0, 50))}`);
+      }
       if (ts.isJsxAttribute(node) && node.initializer && ts.isStringLiteral(node.initializer) && ATTRS.has(node.name.getText()) && englishUi(node.initializer.text) && !ignored(node))
         fail(`${where(node)} hard-coded English ${node.name.getText()}="${node.initializer.text.slice(0, 40)}"`);
       if (ts.isPropertyAssignment(node) && PROPS.has(node.name.getText()) && ts.isStringLiteral(node.initializer) && englishUi(node.initializer.text) && !ignored(node))

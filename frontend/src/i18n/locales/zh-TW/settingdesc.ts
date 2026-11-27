@@ -397,5 +397,23 @@ const settingdesc = {
     "已編譯 ANE 程式原始碼與校準紀錄的目錄。未設定：~/.yunshu/ane_cache/ffn。",
   YUNSHU_ANE_FFN_TRACE:
     "對每個分擔的 prompt 步長記錄 ANE 每層毫秒與 GPU 層間空檔（診斷用）。",
+  YUNSHU_YARN_FACTOR:
+    "以 YaRN 延伸 Qwen3.5 系列的上下文（品質選項，載入模型時讀取）。1＝檢查點原生 rope；4＝宣告 YaRN 係數 4（Qwen3.8-27B：262144 → 1048576）。之後每個請求都走 YaRN 運算（短文本略有損失）。",
+  YUNSHU_RESPONSES_STORE_MAX_BYTES:
+    "Responses API 記憶體儲存區（store: true / previous_response_id）的位元組上限。超過時淘汰最久未用的回應（最新一筆一律保留）。0＝不設位元組上限。",
+  YUNSHU_VIDEO_FPS:
+    "對處理器可直接吃整段影片的模型（Qwen3-VL 系列）每秒取樣的影格數。0＝使用處理器自己的取樣率。",
+  YUNSHU_VIDEO_MAX_FRAMES:
+    "單一影片最多取樣的影格數。0＝使用處理器自己的上限（仍受解碼記憶體上限約束）。影格越多，提示詞 token 越多、預填越久。",
+  YUNSHU_VIDEO_DECODE_MB:
+    "單一解碼後影片的記憶體上限（8 位元 RGB 影格，單位 MiB）；取樣影格數會被裁到剛好放得下。",
+  YUNSHU_MLX_MAX_OPS_PER_BUFFER:
+    "Metal 命令緩衝區的運算數上限（4-400）。未設定：採用載入模型家族宣告的值，否則用 MLX 預設。於第一個 GPU 運算前讀取一次，僅對行程載入的第一個模型有效。",
+  YUNSHU_ESTREAM_PRUNE_MODE:
+    "有損，僅在剪枝覆蓋率大於 0 時有效。被剪掉的專家被選中時的處理：mask（路由改選次佳的保留專家）、alias（改跑最相似的保留專家）、skip（不加任何貢獻）。",
+  YUNSHU_ESTREAM_PRUNE_CRITERION:
+    "有損，僅在剪枝覆蓋率大於 0 時有效。保留哪些專家：frequency（最常被選）、reap（平均顯著度最高）、contribution（顯著度乘以選取次數）。reap 與 contribution 需要已校準的設定檔。",
+  YUNSHU_SERVER_TOOL_DEADLINE:
+    "單次伺服器端工具呼叫（網頁搜尋／擷取、MCP 連接器、程式碼執行、shell）總共可用的實際秒數。超過後該呼叫以型別化錯誤結束，由模型讀取。",
 };
 export default settingdesc;

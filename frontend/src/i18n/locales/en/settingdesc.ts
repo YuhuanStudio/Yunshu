@@ -417,5 +417,23 @@ const settingdesc = {
     "Directory of the compiled ANE programs' sources and the remembered calibration. Unset: ~/.yunshu/ane_cache/ffn.",
   YUNSHU_ANE_FFN_TRACE:
     "Log, per split prompt step, the ANE's milliseconds per layer and the GPU-side gap between layers (diagnostics).",
+  YUNSHU_YARN_FACTOR:
+    "YaRN context extension factor for Qwen3.5-family models (quality option, read at model load). 1 = the checkpoint's native rope; 4 = declare YaRN factor 4 (262144 -> 1048576 on Qwen3.8-27B). Every request then runs the YaRN arithmetic (a small loss on short text).",
+  YUNSHU_RESPONSES_STORE_MAX_BYTES:
+    "Byte cap of the in-memory Responses API store behind store: true / previous_response_id. Least recently used responses are evicted past it (the newest is always kept). 0 = no byte cap.",
+  YUNSHU_VIDEO_FPS:
+    "Frames per second sampled from a video input of models whose processor takes whole videos (Qwen3-VL family). 0 = the processor's own rate.",
+  YUNSHU_VIDEO_MAX_FRAMES:
+    "Most frames sampled from one video. 0 = the processor's own limit, still capped by the decode memory bound. More frames mean more prompt tokens and a longer prefill.",
+  YUNSHU_VIDEO_DECODE_MB:
+    "Memory bound of one decoded video in MiB of 8-bit RGB frames; the sampled frame count is cut so the clip fits.",
+  YUNSHU_MLX_MAX_OPS_PER_BUFFER:
+    "Metal command-buffer op cap (4-400). Unset: the loading family's declared value, or MLX's own. Read once before the first GPU op, so it holds for the first model a process loads.",
+  YUNSHU_ESTREAM_PRUNE_MODE:
+    "Lossy, only with a prune coverage above 0. What a pick of a dropped expert does: mask (router picks the next best kept expert), alias (run the most similar kept expert) or skip (add nothing).",
+  YUNSHU_ESTREAM_PRUNE_CRITERION:
+    "Lossy, only with a prune coverage above 0. Which experts survive: frequency (most picked), reap (highest mean saliency) or contribution (saliency times picks). reap and contribution need a calibrated profile.",
+  YUNSHU_SERVER_TOOL_DEADLINE:
+    "Wall-clock seconds one server-side tool call (web search / fetch, MCP connector, code execution, shell) may take in total. Past it the call ends with a typed error the model reads.",
 };
 export default settingdesc;
