@@ -138,3 +138,20 @@ def test_row_cap_matches_the_installed_upstream_switch_modules():
     assert moe_rows.row_cap(block(MiniMaxPackedSwitchGLU, 8)) == 1
     assert moe_rows.sort_threshold(block(Experts, 8)) == 32
     assert moe_rows.row_cap(block(Experts, 8)) == 3  # 3 x 8 = 24 < 32
+
+
+def test_a_streamed_switch_takes_the_sort_threshold_of_the_switch_it_wraps():
+    class Resident:
+        def __call__(self, x, indices):
+            do_sort = indices.size >= 64
+            return x, do_sort
+
+    class Streamed:  # expert_stream.StreamedSwitch: no sort constant of its own
+        def __init__(self, inner):
+            self.inner = inner
+
+        def __call__(self, x, indices):
+            return self.inner(x, indices)
+
+    moe = SimpleNamespace(top_k=8, gate=SimpleNamespace(), switch_mlp=Streamed(Resident()))
+    assert moe_rows.row_cap(moe) == 7

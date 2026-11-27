@@ -92,6 +92,9 @@ def sort_threshold(module: Any) -> int | None:
     """Routes at which the module's routed-expert call sorts (its own constant: the experts' ``switch_mlp`` first, then the
     block's own ``__call__``); None when it cannot be known."""
     sw = getattr(module, "switch_mlp", None)
+    # a wrapper that serves the experts from elsewhere (expert streaming's StreamedSwitch) runs the wrapped resident call
+    # on slot ids with the same sort mode: the constant lives in the wrapped switch
+    sw = getattr(sw, "inner", sw)
     for obj in (sw, module):
         if obj is None:
             continue
