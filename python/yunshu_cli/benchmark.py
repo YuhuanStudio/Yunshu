@@ -15,6 +15,7 @@ from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, TextColumn
 from rich.table import Table
 
+from ._client import unreachable
 from ._output import auth_headers, fail
 
 console = Console()
@@ -126,13 +127,16 @@ def bench_latency(
     prompt_tokens: int = typer.Option(32, "--prompt", help="Prompt length."),
     max_tokens: int = typer.Option(64, "--max-tokens", help="Max output tokens."),
     num_requests: int = typer.Option(
-        10, "--requests", "-n", help="Number of requests."
+        10, "--requests", "-n", min=1, help="Number of requests."
     ),
 ):
     """Benchmark inference latency against a running server."""
 
     import httpx
 
+    from ._client import check_url
+
+    check_url(url)
     prompt = "Hello! " * (prompt_tokens // 7 + 1)
 
     latencies = []
@@ -180,6 +184,8 @@ def bench_latency(
                     console.print(
                         f"  [red]Request {i + 1} failed: {resp.status_code}[/]"
                     )
+            except httpx.ConnectError:
+                unreachable(url)  # ten identical "connection refused" lines say nothing more than one
             except Exception as e:
                 logger.debug(
                     "Latency benchmark request %d failed", i + 1, exc_info=True

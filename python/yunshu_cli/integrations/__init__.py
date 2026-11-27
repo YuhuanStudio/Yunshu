@@ -497,20 +497,27 @@ def launch_tool(
     # Check server
     import httpx
 
-    host = url.replace("http://", "").replace("https://", "")
-    port = 8000
-    if ":" in host:
-        parts = host.split(":")
-        host = parts[0]
-        port = int(parts[1])
+    from urllib.parse import urlsplit
+
+    from .._client import check_url
+
+    parts = urlsplit(check_url(url))
+    host = parts.hostname or "127.0.0.1"
+    port = parts.port or (443 if parts.scheme == "https" else 80)
 
     try:
         resp = httpx.get(f"{url}/health", timeout=5)
         resp.raise_for_status()
-    except Exception:
+    except httpx.ConnectError:
+        from .._client import unreachable
+
+        unreachable(url)
+    except Exception as exc:  # noqa: BLE001
         logger.debug("health check failed for %s", url, exc_info=True)
-        console.print(f"[red]Server not running at {url}[/]")
-        console.print("Start with: [bold]yunshu serve[/]")
+        console.print(
+            f"[red]The server at {url} is not healthy: {exc}.[/] Check it with `yunshu status` "
+            "and `yunshu service logs`."
+        )
         raise typer.Exit(1) from None
 
     # Resolve model

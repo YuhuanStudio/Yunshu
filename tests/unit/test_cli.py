@@ -189,15 +189,17 @@ class TestCLIJson:
         assert r.returncode == 2
         assert "error" in json.loads(r.stdout)
 
-    def test_json_connect_error_exits_2(self):
-        # Connection failures are exit 2 (distinct from server errors = 1).
+    def test_json_connect_error_exits_1(self):
+        # A valid command line that cannot reach the server is a failure (1); exit 2 is for usage errors.
+        # Scripts tell "no server" from other failures by the JSON "kind".
         r = self._run("status", "--url", "http://localhost:9/x")
-        assert r.returncode == 2
-        assert "error" in json.loads(r.stdout)
+        assert r.returncode == 1
+        err = json.loads(r.stdout)
+        assert err["kind"] == "unreachable" and "error" in err
 
     def test_a_local_proxy_never_turns_a_down_gateway_into_unhealthy(self):
         # Root cause of the M3 flake: a system/env HTTP proxy answers 503 for a closed localhost port; httpx used it for loopback and `status`
-        # exited 0 with healthy=false. Loopback bypasses the proxy, so it is a connect failure, exit 2.
+        # exited 0 with healthy=false. Loopback bypasses the proxy, so it is a connect failure, exit 1.
         import http.server
         import socket
         import threading
@@ -235,7 +237,7 @@ class TestCLIJson:
             )
         finally:
             srv.shutdown()
-        assert r.returncode == 2, r.stdout
+        assert r.returncode == 1, r.stdout
         assert "error" in json.loads(r.stdout)
 
     def test_json_bad_dtype_is_error_exit_1(self):

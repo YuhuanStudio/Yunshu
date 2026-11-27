@@ -109,11 +109,12 @@ def test_status_sends_the_bearer_token_to_the_debug_routes(monkeypatch):
     assert sent["/v1/models"] == {"Authorization": "Bearer s3cret"}
 
 
-def test_status_unreachable_server_exits_2_with_a_hint(monkeypatch):
+def test_status_unreachable_server_exits_1_with_a_hint(monkeypatch):
     _install(monkeypatch, {"/health": httpx.ConnectError("refused")})
     r = runner.invoke(app, ["--json", "status", "--url", URL])
-    assert r.exit_code == 2
-    assert "yunshu serve" in json.loads(r.stdout)["error"]
+    assert r.exit_code == 1
+    err = json.loads(r.stdout)
+    assert "yunshu serve" in err["error"] and "--url" in err["error"] and err["url"] == URL
 
 
 def test_status_survives_failing_debug_routes(monkeypatch):
@@ -214,7 +215,7 @@ def test_server_errors_use_the_error_message_and_a_nonzero_exit(monkeypatch):
 def test_unreachable_server_and_odd_bodies_fail_cleanly(monkeypatch):
     _install(monkeypatch, {"/v1/tokenize": httpx.ConnectError("refused")})
     r = runner.invoke(app, ["--json", "tokenize", "x", "--url", URL])
-    assert r.exit_code == 2 and "yunshu serve" in json.loads(r.stdout)["error"]
+    assert r.exit_code == 1 and "yunshu serve" in json.loads(r.stdout)["error"]
 
     _install(monkeypatch, {"/v1/chat/completions": _resp(text="<html>oops</html>")})
     r = runner.invoke(app, ["--json", "complete", "x", "--url", URL])

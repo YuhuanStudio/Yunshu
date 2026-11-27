@@ -27,13 +27,13 @@ def select_model() -> str:
     )
     if is_json() or not _interactive():
         fail(
-            "Choose a model with `yunshu models list`, then `yunshu serve -m <path or org/name>`. "
-            "Download with `yunshu models pull <org/name>`; interactive selection: `yunshu setup`.",
+            "Choose a model with `yunshu model list`, then `yunshu serve -m <path or org/name>`. "
+            "Download with `yunshu pull <org/name>`; interactive selection: `yunshu setup`.",
             code=2,
             models=models,
             next_steps=[
-                "yunshu models list",
-                "yunshu models pull <org/name>",
+                "yunshu model list",
+                "yunshu pull <org/name>",
                 "yunshu serve -m <path or org/name>",
             ],
         )

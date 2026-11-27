@@ -85,7 +85,7 @@ def diagnose_server(
     ),
 ):
     """Check a running Yunshu server's health and stats."""
-    from ._client import Gateway, GatewayError
+    from ._client import Gateway, GatewayError, unreachable
     from ._output import emit, fail, is_json
 
     gw = Gateway(url)
@@ -94,10 +94,7 @@ def diagnose_server(
         data = gw.health()
     except GatewayError as e:
         if e.connect:
-            fail(
-                f"Cannot connect to {url} — is the server running? Try `yunshu serve`.",
-                code=2,
-            )
+            unreachable(url)
         fail(f"Error: {e.detail}", code=1)
     if data is not None:
         info["healthy"] = True
@@ -133,7 +130,7 @@ def diagnose_server(
 def diagnose_bundle(
     output: str | None = typer.Option(
         None,
-        "--output",
+        "--out",
         "-o",
         help="File to write (default: ./yunshu-diagnostics-<time>.json).",
     ),

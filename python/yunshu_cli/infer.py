@@ -13,7 +13,7 @@ from pathlib import Path
 
 import typer
 
-from ._client import Gateway, GatewayError
+from ._client import Gateway, GatewayError, unreachable
 from ._output import console, emit, fail
 
 _URL = typer.Option(
@@ -26,16 +26,23 @@ _URL = typer.Option(
 _MODEL = typer.Option("local", "--model", "-m", help="Model name (single-model: any).")
 
 
+def _check_out_dir(path: Path) -> Path:
+    """Refuse an output path whose directory is missing before the request is sent (a generated image or
+    speech clip would otherwise be computed and then lost to a write error)."""
+    if path.is_dir():
+        raise typer.BadParameter(f"{path} is a directory; give a file name.")
+    if not path.parent.is_dir():
+        raise typer.BadParameter(f"the directory {path.parent} does not exist.")
+    return path
+
+
 def _call(verb: str, url: str, path: str, **kw):
     """One request through the CLI's gateway client; fail() cleanly on connection error / non-2xx."""
     try:
         return Gateway(url).send(verb, path, **kw)
     except GatewayError as e:
         if e.connect:
-            fail(
-                f"Cannot connect to {url} — start the server with `yunshu serve`.",
-                code=2,
-            )
+            unreachable(url)
         if not e.status:
             fail(f"Request failed: {e.detail}", code=1)
         fail(f"Server error {e.status}: {e.detail}", code=1, status=e.status)
@@ -234,7 +241,7 @@ def rerank(
 
 
 def transcribe(
-    file: Path = typer.Argument(..., exists=True, help="Audio file to transcribe."),
+    file: Path = typer.Argument(..., exists=True, dir_okay=False, help="Audio file to transcribe."),
     url: str = _URL,
     model: str = _MODEL,
     language: str | None = typer.Option(None, "--language", "-l"),
@@ -258,7 +265,7 @@ def transcribe(
 
 def speak(
     text: str = typer.Argument(..., help="Text to synthesize."),
-    out: Path = typer.Option(..., "--out", "-o", help="Output audio file (.wav/.mp3)."),
+    out: Path = typer.Option(..., "--out", "-o", callback=_check_out_dir, help="Output audio file (.wav/.mp3)."),
     url: str = _URL,
     model: str = _MODEL,
     voice: str = typer.Option("ethan", "--voice", help="Voice / speaker."),
@@ -280,7 +287,7 @@ def speak(
 
 
 def ocr(
-    file: Path = typer.Argument(..., exists=True, help="Image file to OCR."),
+    file: Path = typer.Argument(..., exists=True, dir_okay=False, help="Image file to OCR."),
     url: str = _URL,
     model: str = _MODEL,
 ):
@@ -298,7 +305,7 @@ def ocr(
 
 def image(
     prompt: str = typer.Argument(..., help="Image prompt."),
-    out: Path = typer.Option(..., "--out", "-o", help="Output image file (.png)."),
+    out: Path = typer.Option(..., "--out", "-o", callback=_check_out_dir, help="Output image file (.png)."),
     url: str = _URL,
     model: str = typer.Option("Z-Image-Turbo-MLX-4bit", "--model", "-m"),
     size: str = typer.Option("1024x1024", "--size"),
@@ -395,9 +402,9 @@ def cancel(
 
 
 def image_edit(
-    image_file: Path = typer.Argument(..., exists=True, help="Source image to edit."),
+    image_file: Path = typer.Argument(..., exists=True, dir_okay=False, help="Source image to edit."),
     prompt: str = typer.Argument(..., help="Edit instruction."),
-    out: Path = typer.Option(..., "--out", "-o", help="Output image file (.png)."),
+    out: Path = typer.Option(..., "--out", "-o", callback=_check_out_dir, help="Output image file (.png)."),
     url: str = _URL,
     model: str = typer.Option("Z-Image-Turbo-MLX-4bit", "--model", "-m"),
     steps: int = typer.Option(4, "--steps", help="Inference steps."),
@@ -432,8 +439,8 @@ def image_edit(
 
 
 def image_variations(
-    image_file: Path = typer.Argument(..., exists=True, help="Source image."),
-    out: Path = typer.Option(..., "--out", "-o", help="Output image file."),
+    image_file: Path = typer.Argument(..., exists=True, dir_okay=False, help="Source image."),
+    out: Path = typer.Option(..., "--out", "-o", callback=_check_out_dir, help="Output image file."),
     url: str = _URL,
     model: str = typer.Option("Z-Image-Turbo-MLX-4bit", "--model", "-m"),
     steps: int = typer.Option(4, "--steps"),

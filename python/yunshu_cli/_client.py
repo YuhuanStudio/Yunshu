@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any, Never
 
-import httpx
 import typer
 
 from ._output import auth_headers
+
+if TYPE_CHECKING:  # httpx costs ~25 ms to import: `yunshu --help` must not pay it
+    import httpx
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +22,41 @@ def url_option(help: str = "Server URL.") -> Any:
     return typer.Option(
         "http://localhost:8000", "--url", "-u", envvar="YUNSHU_GATEWAY_URL", help=help
     )
+
+
+def unreachable(url: str) -> Never:
+    """The one "no server there" failure for every server-facing command: what failed, why, what to do.
+    Exit 1 (a failure, not a usage error: the command line was valid)."""
+    from ._output import fail
+
+    fail(
+        f"Cannot connect to {url}: nothing is listening there. Start a server with `yunshu serve` "
+        "(or `yunshu service start`), or point at another one with --url / YUNSHU_GATEWAY_URL.",
+        code=1,
+        url=url,
+        kind="unreachable",
+    )
+
+
+def check_url(url: str) -> str:
+    """The URL a command was given, or a usage error (exit 2) when it is not an http(s) address.
+    Without this ``--url nonsense`` was reported as "nothing is listening there"."""
+    from urllib.parse import urlsplit
+
+    from ._output import fail
+
+    try:
+        parts = urlsplit(url)
+        _ = parts.port  # raises ValueError for a non-numeric / out-of-range port
+    except ValueError:
+        parts = None
+    if parts is None or parts.scheme not in ("http", "https") or not parts.hostname:
+        fail(
+            f"--url {url!r} is not a server address. Use http://host:port, for example http://localhost:8000 "
+            "(or set YUNSHU_GATEWAY_URL).",
+            code=2,
+        )
+    return url
 
 
 class GatewayError(Exception):
@@ -37,7 +74,7 @@ class GatewayError(Exception):
         self.connect = connect
 
 
-def _detail(resp: httpx.Response) -> str:
+def _detail(resp: "httpx.Response") -> str:
     try:
         body = resp.json()
     except ValueError:
@@ -53,15 +90,17 @@ def _detail(resp: httpx.Response) -> str:
 
 class Gateway:
     def __init__(self, url: str = "http://localhost:8000", *, timeout: float = 30.0):
-        self.url = url.rstrip("/")
+        self.url = check_url(url).rstrip("/")
         self.timeout = timeout
 
     def send(
         self, method: str, path: str, *, timeout: float | None = None, **kw: Any
-    ) -> httpx.Response:
+    ) -> "httpx.Response":
         """The raw response of a 2xx answer; GatewayError for an unreachable gateway or any status >= 300.
 
         ``kw`` is what httpx takes for that verb (``json``, ``files``, ``data``)."""
+        import httpx
+
         verb = {"GET": httpx.get, "POST": httpx.post, "DELETE": httpx.delete}[method]
         try:
             resp = verb(

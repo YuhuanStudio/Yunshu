@@ -148,6 +148,29 @@ def starters():
     console.print("[dim]Download one with: yunshu pull <model>[/]")
 
 
+def _download_failure(repo_id: str, exc: Exception) -> str:
+    """One readable line for a failed download: the Hub's own text is a multi-line request dump with a request id."""
+    name = type(exc).__name__
+    text = str(exc)
+    if name == "RepositoryNotFoundError" or "Repository Not Found" in text or "404" in text:
+        why = (
+            f"{repo_id} was not found on the Hugging Face Hub. Check the spelling (`org/name`); for a private "
+            "or gated repository, run `hf auth login` or set HF_TOKEN."
+        )
+    elif name in ("GatedRepoError",) or "gated" in text.lower() or "403" in text:
+        why = (
+            f"{repo_id} is gated or needs permission. Accept its terms on huggingface.co, then run "
+            "`hf auth login` or set HF_TOKEN."
+        )
+    elif name in ("LocalEntryNotFoundError", "ConnectError", "ConnectionError") or "connect" in text.lower():
+        why = "the Hugging Face Hub is unreachable. Check the network (or set YUNSHU_HF_ENDPOINT for a mirror) and run the same command again to resume."
+    elif "No space left" in text:
+        why = "the disk is full. Free space or use `--dir <other disk>`, then run the same command again to resume."
+    else:
+        why = f"{text.strip().splitlines()[0] if text.strip() else name}. Run the same command again to resume."
+    return f"Download of {repo_id} failed: {why}"
+
+
 def pull(
     repo_id: str = typer.Argument(
         help="Hugging Face repo id, e.g. mlx-community/Qwen3.5-9B-MLX-4bit."
@@ -220,10 +243,7 @@ def pull(
         snapshot_download(repo_id=repo_id, local_dir=str(target), revision=revision)
     except Exception as e:  # noqa: BLE001
         logger.debug("Model download failed for %s", repo_id, exc_info=True)
-        fail(
-            f"Download of {repo_id} failed: {e}. Run the same command again to resume.",
-            code=1,
-        )
+        fail(_download_failure(repo_id, e), code=1)
     done, reason = discovery.weights_complete(target)
     if not done:
         fail(f"Download finished but the model looks incomplete: {reason}.", code=1)
@@ -495,7 +515,11 @@ def remove_model(
     # Deletion uses exact inventory names only, never fuzzy resolution or arbitrary paths.
     matches = [m for m in discovery.scan_models_dir(base) if m["name"] == model]
     if not matches:
-        fail(f"No downloaded model named {model!r}. Run `yunshu models list`.", code=2)
+        fail(
+            f"No downloaded model named {model!r} in {base}. List what is there with `yunshu model list`.",
+            code=1,
+            kind="not_found",
+        )
     target = Path(matches[0]["path"])
     if (
         not target.resolve().is_relative_to(base)
@@ -508,7 +532,7 @@ def remove_model(
         )
     if not yes:
         if is_json():
-            fail("Removal needs --yes: yunshu models rm <org/name> --yes", code=2)
+            fail("Removal needs --yes: yunshu model rm <org/name> --yes", code=2)
         if not typer.confirm(f"Remove {model} from {target}?"):
             emit(
                 {"removed": False, "name": model},

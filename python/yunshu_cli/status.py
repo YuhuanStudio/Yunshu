@@ -31,7 +31,7 @@ def status(
     ),
 ):
     """Show Yunshu server status."""
-    from ._client import Gateway, GatewayError
+    from ._client import Gateway, GatewayError, unreachable
     from ._output import emit, fail, is_json
 
     gw = Gateway(url)
@@ -41,7 +41,7 @@ def status(
     try:
         body = gw.health()
     except GatewayError:
-        fail(f"Cannot connect to {url} — start the server with `yunshu serve`.", code=2)
+        unreachable(url)
     healthy = body is not None
     if body is not None:
         engine_loaded = bool((body.get("engine") or {}).get("loaded"))

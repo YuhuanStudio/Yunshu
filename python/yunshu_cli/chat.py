@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import typer
 from rich.console import Console
-from rich.markdown import Markdown
 from rich.panel import Panel
 from rich.text import Text
 
@@ -56,10 +55,9 @@ def chat(
             resolved_model = pick_model(Gateway(url).models())
         except GatewayError as exc:
             if exc.status == 0:
-                console.print(
-                    "[red]Cannot connect to server.[/] Start with: [bold]yunshu serve[/]"
-                )
-                raise typer.Exit(1) from None
+                from ._client import unreachable
+
+                unreachable(url)
 
     if not resolved_model:
         console.print(
@@ -214,6 +212,8 @@ def _send_non_stream(url: str, payload: dict) -> None:
         )
 
     if content:
+        from rich.markdown import Markdown
+
         console.print(Markdown(content))
         HISTORY.append({"role": "assistant", "content": content})
 
@@ -296,6 +296,8 @@ def _send_stream(url: str, payload: dict) -> None:
 
         # Final render
         if content_buf:
+            from rich.markdown import Markdown
+
             console.print()
             console.print(Markdown(content_buf))
             HISTORY.append({"role": "assistant", "content": content_buf})

@@ -142,7 +142,7 @@ app.add_typer(serve_app, name="serve", rich_help_panel=_START)
 app.add_typer(service_app, name="service", rich_help_panel=_START)
 app.add_typer(chat_app, name="chat", rich_help_panel=_START)
 app.add_typer(model_app, name="model", rich_help_panel=_SERVER)
-app.add_typer(model_app, name="models", rich_help_panel=_SERVER)
+app.add_typer(model_app, name="models", hidden=True)  # spelling of `model`; one line in --help
 app.add_typer(config_app, name="config", rich_help_panel=_SERVER)
 app.add_typer(status_app, name="status", rich_help_panel=_SERVER)
 app.add_typer(launch_app, name="launch", rich_help_panel=_SERVER)
@@ -162,6 +162,16 @@ for _cmd in app.registered_commands[_n:]:
     _cmd.rich_help_panel = _INFER
 
 
+def hoist_json(argv: list[str]) -> list[str]:
+    """``--json`` is a global option; users type it after the subcommand too (``yunshu status --json``, as with
+    ``gh``/``kubectl``). Move it to the front so both spellings work. Arguments after a bare ``--`` are left alone."""
+    head = argv[: argv.index("--")] if "--" in argv else argv
+    if "--json" not in head:
+        return argv
+    rest = argv[len(head) :]
+    return ["--json", *(a for a in head if a != "--json"), *rest]
+
+
 def main() -> None:
     """Console-script entry point. In --json mode, wrap the Typer app so Click usage errors
     (missing/invalid arguments, unknown options) are reported as a JSON error object on the
@@ -169,7 +179,8 @@ def main() -> None:
     empty stream. The normal (non-JSON) path runs the app unchanged."""
     import sys
 
-    if "--json" not in sys.argv:
+    args = hoist_json(sys.argv[1:])
+    if "--json" not in args:
         app(prog_name="yunshu")
         return
 
@@ -181,7 +192,7 @@ def main() -> None:
         from click import exceptions as click_exc
 
     try:
-        rv = app(prog_name="yunshu", standalone_mode=False)
+        rv = app(args=args, prog_name="yunshu", standalone_mode=False)
     except click_exc.ClickException as e:
         # sys.__stdout__ (not sys.stdout, which --json has swapped to stderr) is the real
         # stdout — the group callback that swaps it runs before subcommand arg validation.
