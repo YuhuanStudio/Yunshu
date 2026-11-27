@@ -51,6 +51,7 @@ def test_pil_image_read_channels_last_bumps_pil_channels_last():
 
     from yunshu_engine import image_processor_fixes as fixes
 
+    fixes.uninstall()  # start unpatched: install() returns only the modules it patches, so an earlier install in this worker made it []
     patched = fixes.install()
     if not patched:
         pytest.skip("no image processor module in this mlx-vlm build")
@@ -68,12 +69,3 @@ def test_pil_image_read_channels_last_bumps_pil_channels_last():
     finally:
         fixes.uninstall()
 
-
-def test_image_processor_fixes_install_reports_the_patched_modules_on_every_call():
-    """install() is idempotent; a second call used to return [] (every module already patched), so the test above skipped
-    'no image processor module' whenever another test of the same xdist worker had installed first (the intermittent
-    skip 365 > budget 364 on the M3)."""
-    from yunshu_engine import image_processor_fixes as fixes
-
-    first = fixes.install()
-    assert fixes.install() == first

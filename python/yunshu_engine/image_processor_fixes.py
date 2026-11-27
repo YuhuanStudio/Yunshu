@@ -60,7 +60,7 @@ def channels_last_if_pil(image, infer):
 
 
 def install() -> list[str]:
-    """Wrap the two helpers in each processor module (idempotent). Returns the names of the patched modules, also on a repeated call."""
+    """Wrap the two helpers in each processor module (idempotent). Returns the patched module names."""
     import importlib
 
     patched: list[str] = []
@@ -71,7 +71,6 @@ def install() -> list[str]:
             logger.debug("image processor fix skipped for %s: %s", name, exc)
             continue
         if getattr(module, "_yunshu_pil_channels_last", False):
-            patched.append(name)  # already patched: still one of the patched modules (a second call must not report none)
             continue
         to_numpy = getattr(module, "to_numpy_array", None)
         infer = getattr(module, "infer_channel_dimension_format", None)

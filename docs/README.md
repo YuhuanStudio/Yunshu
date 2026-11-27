@@ -58,7 +58,7 @@ Benchmark pages pin their measured source independently of release status. Start
 - [Hardware validation plan](guides/HARDWARE_VALIDATION.md) and [M5 Max notes](guides/M5MAX_HARDWARE.md)
 - [Auxiliary scheduling](guides/AUXILIARY_SCHEDULING.md) and [upstream tracking](guides/UPSTREAM_TRACKING.md)
 - [Serve and develop](guides/SERVE_AND_DEVELOP.md), [agentic coding benchmark](guides/AGENTIC_BENCH.md), [verification evidence](guides/VERIFICATION_EVIDENCE.md)
-- [Phase B design](guides/PHASEB_DESIGN.md), [vendored kernel sync](guides/VENDOR_SYNC.md) and [MLX pin](guides/MLX_PIN.md)
+- [round driver](guides/ROUND_DRIVER.md), [vendored kernel sync](guides/VENDOR_SYNC.md) and [MLX pin](guides/MLX_PIN.md)
 - [Cross-engine gap table](guides/GAPTABLE.md): how the pinned comparison against other engines is planned and run
 - [Native tool formats and structural tags](guides/TOOL_FORMATS.md): repository-side reference for tool-call parsing (the console page is the maintained copy)
 
