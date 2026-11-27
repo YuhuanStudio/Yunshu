@@ -8,6 +8,16 @@ Start with `yunshu doctor` (add `-m <model>` to check a model too). It checks th
 Metal, memory, settings, the models directory, the port and the service, and prints a fix for each
 problem. It exits 1 when something blocks serving.
 
+```sh runnable
+yunshu doctor
+yunshu doctor -m <model>
+yunshu status                      # is a server answering, and with which model
+yunshu config                      # effective settings and where each came from
+yunshu cache status                # SSD prefix-cache entries
+yunshu service logs -n 100         # when running as the login service
+yunshu diagnose bundle --out diag.json   # local support bundle, never uploaded
+```
+
 ## Install
 
 **`cannot import mlx` / Python runs under Rosetta.** MLX ships arm64 wheels only. An x86_64 Python,
@@ -78,6 +88,10 @@ from. A misspelled `YUNSHU_*` name only produces a warning with the closest matc
 **401 `Missing or invalid Authorization header`.** The server was started with `--auth-token`.
 Send `Authorization: Bearer <token>`, or `x-api-key: <token>` from Anthropic clients.
 
+**`Cannot connect to http://localhost:8000: nothing is listening there` (exit 1, JSON `kind: unreachable`).** No server answers at
+that address. Start one with `yunshu serve` (or `yunshu service start`), or point the command at the right one with `--url` /
+`YUNSHU_GATEWAY_URL`. A `--url` that is not an http(s) address is a usage error (exit 2), not this message.
+
 **A client in Docker cannot connect.** By default the server listens on `127.0.0.1` only. Start it
 with `--host 0.0.0.0 --auth-token <secret>` and connect to `http://host.docker.internal:8000`.
 
@@ -102,7 +116,7 @@ entries and trims to the cap, and `YUNSHU_APC_DISK=0` turns the tier off.
 
 ## Reporting a bug
 
-`yunshu diagnose` writes a local bundle (version, redacted settings, doctor output, recent errors
+`yunshu diagnose bundle --out <file>` writes a local bundle (version, redacted settings, doctor output, recent errors
 with trace ids). It never contains prompts and is never uploaded; attach it if you are comfortable.
 
 Include:

@@ -18,6 +18,16 @@ With `--auth-token`, the key is accepted as `Authorization: Bearer <token>` (Ope
 `yunshu serve` binds `127.0.0.1` by default. To reach it from another machine or from a Docker
 container, start it with `--host 0.0.0.0 --auth-token <secret>`.
 
+Start a server and check it from the terminal:
+
+```sh runnable
+yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit
+yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit    # in its own terminal
+yunshu status
+yunshu model list --url http://127.0.0.1:8000
+yunshu complete 'Hello' --max-tokens 32
+```
+
 ## curl
 
 ```bash
@@ -74,10 +84,60 @@ print(msg.content[-1].text)
 
 ## Coding agents
 
-- **Claude Code** (Anthropic API):
-  `ANTHROPIC_BASE_URL=http://127.0.0.1:8000 ANTHROPIC_AUTH_TOKEN=local ANTHROPIC_MODEL=local claude`
-- **Codex, OpenCode, Pi**: `yunshu launch <tool>` writes the tool's config to point at the running
-  server (`yunshu launch list` shows what is installed).
+`yunshu launch` is the short way. It reads the served model's card (context window, output limit,
+reasoning levels) and starts the tool pointed at the running server:
+
+```sh runnable
+yunshu launch list                  # which tools are installed
+yunshu launch claude --dry-run      # print what would be set, change nothing
+yunshu launch codex --dry-run
+yunshu launch opencode --dry-run
+yunshu launch claude                # set the environment and start Claude Code
+```
+
+Without `--dry-run`, Codex (`~/.codex/config.toml` and a model catalog), opencode
+(`~/.config/opencode/opencode.json`) and Pi (`~/.pi/agent/`) get their config files written, the old
+file backed up first; Claude Code gets environment variables only and nothing under `~/.claude` is written.
+
+By hand:
+
+- **Claude Code** (Anthropic API; the base URL has no `/v1`):
+  `ANTHROPIC_BASE_URL=http://127.0.0.1:8000 ANTHROPIC_AUTH_TOKEN=local ANTHROPIC_MODEL=local claude`.
+  Claude Code assumes a 200K window for a model id it does not know; `yunshu launch claude` also sets
+  `CLAUDE_CODE_MAX_CONTEXT_TOKENS` to the real window.
+- **Codex** (Responses API), in `~/.codex/config.toml`; the key comes from the environment variable
+  named by `env_key`:
+
+  ```toml
+  model = "local"
+  model_provider = "yunshu"
+
+  [model_providers.yunshu]
+  name = "Yunshu"
+  base_url = "http://127.0.0.1:8000/v1"
+  env_key = "YUNSHU_API_KEY"
+  wire_api = "responses"
+  ```
+
+- **opencode** (Chat Completions), in `~/.config/opencode/opencode.json`:
+
+  ```json
+  {
+    "$schema": "https://opencode.ai/config.json",
+    "provider": {
+      "yunshu": {
+        "npm": "@ai-sdk/openai-compatible",
+        "name": "Yunshu",
+        "options": { "baseURL": "http://127.0.0.1:8000/v1" },
+        "models": { "local": { "name": "local" } }
+      }
+    },
+    "model": "yunshu/local"
+  }
+  ```
+
+  Add `limit.context` / `limit.output` to the model entry so opencode knows the window; `yunshu launch
+  opencode` fills them from the model card.
 - **Cline / Roo Code**: provider "OpenAI Compatible", base URL `http://127.0.0.1:8000/v1`, any key,
   model `local`.
 - **Continue**: a model entry with `provider: openai`, `apiBase: http://127.0.0.1:8000/v1`,
@@ -90,6 +150,22 @@ progress, decode speed, last cache hit) to Claude Code's status line unless you 
 
 Agents send long, repeated prompts. Yunshu's prefix cache reuses the shared part, so after the first
 turn only the new tokens are prefilled.
+
+## Ollama clients
+
+Yunshu answers the Ollama API under `/api` on its own port, so a client that defaults to Ollama's port
+needs its host set to `http://127.0.0.1:8000`:
+
+```python
+from ollama import Client
+
+client = Client(host="http://127.0.0.1:8000")
+r = client.chat(model="local", messages=[{"role": "user", "content": "Hello"}])
+print(r["message"]["content"])
+```
+
+The Ollama command line reads `OLLAMA_HOST=http://127.0.0.1:8000`. Routes, limits and the `curl` form are in
+[GEMINI_OLLAMA.md](GEMINI_OLLAMA.md#ollama-api); Gemini clients are on the same page.
 
 ## Open WebUI
 

@@ -98,6 +98,11 @@ Ctrl-C or `kill` (SIGINT or SIGTERM) stops accepting new requests and lets runni
 The server has `YUNSHU_AUTH_TOKEN` set (for example through `--auth-token`). Send `Authorization: Bearer <token>`, or `x-api-key: <token>` from Anthropic clients. Without a token, inference is open, but model load and unload and similar operational endpoints are denied. Health, version and documentation routes never need a token.
 
 </Accordion>
+<Accordion title="Cannot connect to http://localhost:8000: nothing is listening there">
+
+No server answers at that address. The command exits 1 (with `--json`: `{"error": "...", "kind": "unreachable", "url": "..."}`). Start a server with `yunshu serve` (or `yunshu service start`), or point the command at the right one with `--url` or `YUNSHU_GATEWAY_URL`. A `--url` that is not an http(s) address is a usage error (exit 2) instead.
+
+</Accordion>
 <Accordion title="A client in Docker cannot connect">
 
 By default the server listens on `127.0.0.1` only. Start it with `--host 0.0.0.0 --auth-token <secret>` and connect to `http://host.docker.internal:8000`.
@@ -147,7 +152,7 @@ yunshu cache gc --apply    # remove truncated, corrupt and old-format entries, t
 `yunshu diagnose bundle` writes a local diagnostics file with the version, platform, package versions, settings with secrets redacted, the doctor output, SSD cache state and recent error lines from the service log with their trace ids. It never contains prompts or completions and is never uploaded.
 
 ```bash
-yunshu diagnose bundle -o yunshu-diagnostics.json
+yunshu diagnose bundle --out yunshu-diagnostics.json
 ```
 
 When you open an issue at [github.com/YuhuanStudio/Yunshu](https://github.com/YuhuanStudio/Yunshu/issues), include:

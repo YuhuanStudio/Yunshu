@@ -2,10 +2,12 @@
 
 # Yunshu
 
-**为 Apple Silicon 打造的快速本地 LLM / VLM 推论引擎。**
+**为 Apple Silicon 打造的家用 AI 工作台。**
 
-单一进程，兼容 OpenAI 与 Anthropic API，通过 MLX 在设备端运行。为单台 Mac 的低延迟而设计：
-首字快、无损解码快，并重用已经算过的前缀。第一个完整调校的模型是 **Qwen3.8-27B**。
+Mac 上的一个本地进程，通过 MLX 在设备端运行：对话与视觉模型、语音、embeddings 与图像，
+经由 OpenAI、Anthropic、Gemini、Ollama、MCP 与 Realtime API 提供，另有本地网页 console。
+为低延迟而设计：首字快、无损推测解码，并重用已经算过的前缀。**Qwen3.8-27B** 与
+**Qwen3.8-Flash-Next** 是两个第一梯队的调校模型；优先在 128 GB 的 M5 Max 上开发与测量。
 
 [![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-green.svg)](LICENSE)
@@ -30,7 +32,7 @@
 - **混合模型的前缀缓存**：为 attention + GatedDeltaNet 模型保存精确 checkpoint，放在 RAM 与 SSD，
   重开后仍在；可再加存储层。
 - **快速路径上的完整 API**：工具调用、JSON schema、停止序列、logprobs、推理、取消，涵盖 OpenAI
-  Chat / Responses、Anthropic Messages 与 Ollama。
+  Chat / Responses、Anthropic Messages、Gemini 与 Ollama；MCP 与 Realtime 在同一个服务器上。
 - **类型化决策**：`/v1/decisions` 用决策 checkpoint 一次前向传递回答是非、选择与分级问题，
   附校准过的概率，不生成文本。
 - **原生支持编程 agent**：Claude Code、Codex、opencode 通过各自的 API 运作，含服务器端网页
@@ -45,6 +47,7 @@
 - **Evals 与已存储的 completions**：`store: true` 在本机保存 chat completions，OpenAI Evals API 以本机评分器评分。[说明](docs/guides/EVALS.md)。
 - **主机遥测**：功耗、GPU 时钟、温度、散热与内存压力，以及每个请求的能耗估计，免特权且只在本机。[说明](docs/guides/TELEMETRY.md)。
 - **多把 API 密钥**：每把有权限、到期与每日配额。[说明](docs/guides/AUTH_AND_KEYS.md)。
+- **MoE expert 流式加载（实验性）**：把 MoE 模型的一部分 routed experts 留在磁盘上，需要时再读入，以速度换取常驻内存。[说明](docs/guides/EXPERT_STREAMING.md)。
 
 ## 能力总览
 
@@ -64,10 +67,11 @@ Yunshu 提供的所有能力，分组列出。每一行链接到有示例与限�
 | [MoE 专家流式加载（实验性）](docs/guides/EXPERT_STREAMING.md) | 每个 MoE 层只常驻部分路由专家，其余按需从 checkpoint 读取；可选的有损冷专家裁剪，默认关闭 |
 | [YaRN 长上下文](docs/guides/YARN.md) | `YUNSHU_YARN_FACTOR` 在加载时扩展 Qwen3.5 系列 checkpoint 的 rope 范围；质量选项，默认关闭 |
 | [内存准入](docs/guides/ROUND_DRIVER.md) | 主机没有余量容纳请求的 KV 与 prefill 工作区时，请求在队列等待；压力下前缀缓存退到 SSD；每个请求报告被挡的原因；空闲时每个引擎归还只为下一个请求保留的内存（`GET /v1/yunshu/memory` 的 `idle`）；非 LLM 请求在运行中作业后面被挡 120 秒会以 `503 memory_busy` 加 `Retry-After` 拒绝，判定次数计入 `admission` |
-| [Neural Engine FFN 分担（实验、有损）](docs/guides/ANE_FFN_SPLIT.md) | 可选：27B prefill 时，把每层稠密 FFN 的 W8A8 一部分交给 Apple Neural Engine 与 GPU 并行（Splash 方案）；冷 TTFT 约降 5 至 10% |
+| [Neural Engine FFN 分担（实验、有损）](docs/guides/ANE_FFN_SPLIT.md) | 可选：27B prefill 时，把每层稠密 FFN 的 W8A8 一部分交给 Apple Neural Engine 与 GPU 并行（Splash 方案）；测量见该说明 |
 | [Round driver](docs/guides/ROUND_DRIVER.md) | 每个 mlx-vlm 模型都由这里服务；Qwen3.5 系列（稠密与 MoE）与 Qwen3.8-Flash-Next 的多行推测解码：并行请求也会做草稿（MTP 链、DFlash2 树；复制链仅限稠密与 MoE Qwen3.5，Flash-Next 没有复制草稿器；MoE 在真实 checkpoint 上的一致性尚未实测），推测开启与关闭输出相同 |
+| [模型家族上线](docs/guides/MODEL_BRINGUP.md) | 在 round driver 与 arch 包上加入新家族的步骤：别名、manifest、缓存、工具格式、草稿器、内存与验收清单 |
 | [模型支持](docs/guides/MODEL_SUPPORT.md) | 各系列哪些是调校、通用与已验证；没有引擎能服务的 checkpoint（扩散语言模型、平面布局的图像 checkpoint）在加载时就被拒绝并说明原因 |
-| [后续轮次](docs/guides/INFERENCE.md) | 后续轮次从上一条回复的 decode 缓存接续（`YUNSHU_NEXT_TURN_PREFILL=decode`，默认；数值可能与冷重新预填不同）；`exact` 为逐位元相同的重新预填；`stride` 把回复预填成 APC checkpoint；`boundary` 会改变数值运算，须明确选用 |
+| [后续轮次](docs/guides/INFERENCE.md) | 后续轮次从上一条回复的 decode 缓存接续（`YUNSHU_NEXT_TURN_PREFILL=decode`，默认；数值可能与冷重新预填不同）；`exact` 为逐位元相同的重新预填；`stride` 把回复预填成 APC checkpoint |
 | [多行推测](docs/guides/ROUND_DRIVER.md) | 每个请求都是 round driver 的一个 row；Qwen3.5 系列与 Flash-Next 的并发 row 也会一起起草（MTP 链、共享验证预算的 DFlash2 草稿） |
 | [孤儿请求接手](docs/guides/INFERENCE.md) | 客户端超时断开的生成会保留 120 秒；相同的重发请求（流式或非流式）直接接手，不重算 |
 
@@ -115,7 +119,7 @@ Yunshu 提供的所有能力，分组列出。每一行链接到有示例与限�
 
 | 能力 | 内容 |
 |---|---|
-| [加速冷启动准备](docs/guides/MODEL_SUPPORT.md) | `yunshu prepare <model>` 一次性重新排列 Flash-Next 的 n-gram 表（约 32 GB、数分钟、无损；先检查磁盘空间、可续跑，`--remove` 可撤销）；之后服务器自动使用，冷启动 TTFT 1K 快 22–26%、8K 快 5–9%。console 的模型页也能执行同一任务 |
+| [加速冷启动准备](docs/guides/MODEL_SUPPORT.md) | `yunshu prepare <model>` 一次性重新排列 Flash-Next 的 n-gram 表（约 32 GB、数分钟、无损；先检查磁盘空间、可续跑，`--remove` 可撤销）；之后服务器自动使用（测量数字见[变更记录](CHANGELOG.md)）。console 的模型页也能执行同一任务 |
 | [网页 console](docs/CONSOLE.md) | 实时请求阶段、历史、日志、模型、下载、缓存、测试、密钥、设置、状态岛 |
 | [Console 进程](docs/CONSOLE.md) | console 与引擎分开运行（端口 8100）：引擎离线时仍可用、历史与请求记录、离线缺口 |
 | [Console 自动跟随引擎](docs/CONSOLE.md) | `yunshu console --engine auto` 在本机端口找出 Yunshu 引擎并跟随最新启动者；可在状态岛固定一个；历史把每次引擎启动分成独立会话 |
@@ -135,9 +139,9 @@ Yunshu 提供的所有能力，分组列出。每一行链接到有示例与限�
 
 模型选择、外接存储、就绪检查与升级请参阅[首次使用指南](docs/guides/FIRST_RUN.md)。
 
-需要 Apple Silicon、macOS 14 以上、Python 3.13 以上与 [uv](https://docs.astral.sh/uv/)。
+需要 Apple Silicon、macOS 14 以上（M5 级 Mac 需要 macOS 26.2 以上才能使用 NAX 矩阵单元 kernel；较旧的 macOS 上 Yunshu 不用它们，启动时记录 `NAX disabled: macOS 26.2+ required`）、Python 3.13 以上与 [uv](https://docs.astral.sh/uv/)。
 
-```bash
+```bash runnable
 uv tool install --python 3.13 "yunshu[vision]"      # or: brew install yuhuanstudio/tap/yunshu
 yunshu doctor                                   # checks this Mac and says how to fix problems
 yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit
@@ -180,7 +184,7 @@ print(msg.content[0].text)
 在同一个来源转发引擎 API、并记录历史，所以引擎重启或崩溃时仍可使用、仍持续记录。它内置于 `yunshu` 包
 （pip、uv tool、Homebrew 安装均有），无需另外编译：
 
-```bash
+```bash runnable
 yunshu serve -m <model>
 open http://127.0.0.1:8100/console/
 yunshu console --engine http://mac-studio.local:8000
@@ -220,7 +224,7 @@ yunshu console --engine http://mac-studio.local:8000
 
 ### Qwen3.8-27B
 
-```bash
+```bash runnable
 yunshu pull Jundot/Qwen3.8-27B-oQ4e-mtp
 yunshu pull incoai/Qwen3.8-27B-DFlash2          # optional drafter, picked up automatically
 yunshu serve -m Jundot/Qwen3.8-27B-oQ4e-mtp
@@ -229,9 +233,19 @@ yunshu serve -m Jundot/Qwen3.8-27B-oQ4e-mtp
 装好草稿模型后，启动日志会显示 `Speculative decoding: dflash`；没装时由模型自带的 MTP 头产生草稿。
 `yunshu doctor -m <model>` 会回报选用的路径，以及这台 Mac 的内存是否放得下。
 
+### Qwen3.8-Flash-Next
+
+```bash runnable
+yunshu pull Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp      # 77 GB on disk; needs a large-memory Mac
+yunshu serve -m Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp
+yunshu prepare Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp   # optional one-time repack for faster cold starts
+```
+
+`yunshu doctor -m <model>` 会回报这台 Mac 是否放得下。大小与内存配置见[模型支持](docs/guides/MODEL_SUPPORT.md)。
+
 ### 从原代码运行
 
-```bash
+```bash runnable
 git clone https://github.com/YuhuanStudio/Yunshu.git && cd Yunshu
 uv sync --extra vision
 uv run yunshu serve -m <model>
@@ -285,10 +299,11 @@ token，所以一般的前缀缓存无法使用。Yunshu 在前缀边界保存**
 重复或修改过的长 prompt、多轮对话与 agent 循环，会从最近的 checkpoint 还原，不必重新预填。后续轮次会重用它所接续的那条回复的 decode 缓存（`YUNSHU_NEXT_TURN_PREFILL`，默认 `decode`）。
 对话变长时，同一段对话较旧的 checkpoint 会被取代，不会越堆越多。`yunshu cache status` 与
 `yunshu cache gc` 可查看与清理 SSD 缓存。SSD 命中会通过 MLX 原生的 safetensors 读取器还原
-（32K 命中的 TTFT 由 440 ms 降到 272 ms）。在通过验证的 27B / M5 Max 路径上，预填默认为 split-invariant：
+。在通过验证的 27B / M5 Max 路径上，预填默认为 split-invariant：
 checkpoint 位于绝对 64-token 边界，所以缓存命中或下一轮预填过的前缀，产生的 token 与冷预填相同
 （[详情](docs/guides/INFERENCE.md#split-invariant-prefill-and-idle-keep-warm)）。内存吃紧的主机：设置
-`YUNSHU_APC_MEMORY_GB=4` 与 `YUNSHU_PREFILL_BUFFER_CACHE_GB=1`（27B 峰值 37.2 -> 31.5 GiB）；128 GB 主机保持默认值。
+`YUNSHU_APC_MEMORY_GB=4` 与 `YUNSHU_PREFILL_BUFFER_CACHE_GB=1`（27B 峰值 37.2 -> 31.5 GiB，release gate 2026-10-08）；128 GB 主机保持默认值。
+引擎不会把工作放进 swap：没有内存余裕的请求在队列中等待（原因在 `x_yunshu`），压力下 APC RAM 会释放，放不下的模型在加载时就被拒绝（[详情](frontend/docs/internals/memory.mdx)）。
 
 ### 结构化输出
 
@@ -303,6 +318,7 @@ JSON schema、JSON object、regex 与 grammar 约束在解码时强制执行（�
 | Anthropic | `/v1/messages`（thinking、tools、`cache_control`、服务器工具 `web_search` / `web_fetch`、`mcp_servers`）、`/v1/messages/count_tokens`、`/v1/messages/batches`、Files |
 | Ollama | `/api/chat`、`/api/generate` 与模型相关路由 |
 | Gemini | `/v1beta/models/{model}:generateContent`、`:streamGenerateContent`、`:countTokens`、`/v1beta/models` |
+| MCP | `/v1/mcp`（服务器），以及请求中指定的远程 MCP 服务器 |
 | Yunshu 扩展 | 请求实时阶段（`/v1/requests`）、以请求 id 取消、预热、截止时间、队列标头、流式输出中的预填进度、`/v1/yunshu/status` |
 
 Chat 支持的参数：`tools` / `tool_choice` / `parallel_tool_calls`、`response_format`（`json_object`、
@@ -328,30 +344,31 @@ decision = client.decisions.create(
 print(decision.answers)  # typed value, confidence, every option's probability
 ```
 
-0.1.5 已包含：存储聊天响应、Evals（`/v1/evals`）与 Realtime client secrets。
-
 [决策](docs/guides/DECISIONS.md)、[Evals](docs/guides/EVALS.md)、[网页搜索](docs/guides/WEB_SEARCH.md)与 [Tavily API](docs/guides/TAVILY.md)
 
 ## 编程 agent
 
-```bash
+```bash runnable
 yunshu launch claude      # or: codex, opencode
 ```
 
-`yunshu launch` 会写好客户端设置（base URL、模型、上下文长度与输出上限、reasoning effort）并启动
-agent。对 Claude Code 还会装上状态栏，即时显示预填进度、解码速度与缓存命中。
+`yunshu launch` 会读取所服务模型的卡片（上下文长度、输出上限、推理等级），再启动指向 Yunshu 的 agent。
+Codex（`~/.codex/config.toml` 加模型目录）、opencode（`~/.config/opencode/opencode.json`）与 Pi 会写入配置文件（旧文件先备份）。
+Claude Code 只获得环境变量（不会写入 `~/.claude` 下任何文件），并装上状态栏，实时显示预填进度、解码速度与缓存命中（你已有自己的状态栏则不装）。
+`yunshu launch claude --dry-run` 会打印将设置的内容；`yunshu launch list` 显示已安装的工具。
 
 - **Claude Code**：Messages API，含流式输出、thinking、`/context` 用的 `count_tokens`、模型探索，以及由
   Yunshu 在服务器端运行的 WebSearch 工具。
 - **Codex**：Responses API，含推理项目、function call、本地压缩与 `web_search`。
 - **opencode**：Chat Completions，含工具与 usage。
+- **Pi**：由 `yunshu launch pi` 配置。
 
-服务器端网页搜索使用可设置的后端（例如 SearXNG）；请求中指定的 MCP 服务器由 gateway 连接。
+服务器端搜索默认以 best-effort DuckDuckGo HTML、Wikipedia 与已配置的 keyed providers 并行查询；查询会离开本机。`YUNSHU_WEB_SEARCH_PROVIDER=none` 可停用。SearXNG 为可选；请求指定的 MCP 服务器由 gateway 连接。
 各 agent 实际调用了什么、怎么验证的，见 [Agent 兼容性](docs/guides/AGENT_COMPAT.md)。
 
 ## 性能
 
-完整比较 2026-11-04 至 11-08 · M5 Max 128 GB · Qwen3.8-27B 4-bit · 代码 prompt，输出 512 token · greedy · 2–3 次中位数。云枢 0.1.7.dev0（round driver）。对手：TensorFold 1.1.8／1.2.1、Splash 1.5.0、llama.cpp b12061、oMLX 0.7.3、mlx-lm／mlx-vlm server、mlx-serve。
+有日期的基准，不代表当前排名：完整比较 2026-11-04 至 11-08 · M5 Max 128 GB · Qwen3.8-27B 4-bit · 代码 prompt，输出 512 token · greedy · 2–3 次中位数。云枢 0.1.7.dev0（round driver）。对手：TensorFold 1.1.8／1.2.1、Splash 1.5.0、llama.cpp b12061、oMLX 0.7.3、mlx-lm／mlx-vlm server、mlx-serve。
 
 | Context | Yunshu decode tok/s | Best competitor decode tok/s | Yunshu cold / warm / follow-up TTFT s | Best competitor follow-up TTFT s |
 |---|---|---|---|---|
@@ -359,11 +376,13 @@ agent。对 Claude Code 还会装上状态栏，即时显示预填进度、解�
 | 64K | 107.5 | 122.7 (TensorFold 1.1.8) | 74.67 / 0.140 / 0.473 | 0.182 (TensorFold 1.1.8) |
 | 128K | 80.9 | 96.5 (TensorFold 1.1.8) | 186.82 / 0.273 / 0.583 | 0.318 (TensorFold 1.1.8) |
 
-TensorFold 在所有深度的 27B 解码领先（云枢 −12 至 −20 %；一般文本 prompt −15 至 −16 %）。Splash 在 32K、64K 冷 TTFT 较低（30.6／73.1 秒），128K 则云枢较低。32K 暖缓存 TTFT 云枢最低；64K、128K Splash 较低（0.108／0.148 秒）。接续 TTFT 在所有深度落后。这次比较之后，0.1.7 的接续回合改为从上一轮回复的缓存续跑（验证运行 32K 接续 0.23 秒，不属于本比较）。不少云枢格多跑了一次未规划的第三轮，只在这一项稽核检查失败；Kapitsa 因运行中自行更换二进制文件而排除。每个深度仅一个 prompt，不代表一般排名。
+TensorFold 在所有深度的 27B 解码领先（云枢 −12 至 −20 %；一般文本 prompt −15 至 −16 %）。Splash 在 32K、64K 冷 TTFT 较低（30.6／73.1 秒），128K 则云枢较低。32K 暖缓存 TTFT 云枢最低；64K、128K Splash 较低（0.108／0.148 秒）。接续 TTFT 在所有深度落后。对手版本在这次之后已更新。之后只测云枢自己的结果在 [PERF_TREND](docs/reports/PERF_TREND.md)；例如 2026-11-02，接续回合改为从回复的 decode 缓存续跑后，8K 接续 TTFT 由 0.386 秒降到 0.145 秒（代码 prompt，配对运行，不属于本比较）。不少云枢格多跑了一次未规划的第三轮，只在这一项稽核检查失败；Kapitsa 因运行中自行更换二进制文件而排除。每个深度仅一个 prompt，不代表一般排名。
 
 [Evidence and limits](docs/BENCHMARKS.md#where-yunshu-stands); [0.1.5 history](docs/reports/RELEASE_015_BENCHMARKS.md).
 
 ## 模型
+
+第一梯队（调校、完整比较）：**Qwen3.8-27B** 与 **Qwen3.8-Flash-Next**。其余模型走下列通用路径。
 
 | 模型 | 服务路径 |
 |---|---|
@@ -387,13 +406,15 @@ TensorFold 在所有深度的 27B 解码领先（云枢 −12 至 −20 %；一�
 
 | 指令 | 用途 |
 |---|---|
-| `yunshu doctor` | 检查这台 Mac、相依套件与模型，并说明怎么修 |
+| `yunshu setup` / `yunshu doctor` | 选择模型；检查这台 Mac、相依套件与模型，并说明怎么修 |
 | `yunshu pull` / `yunshu model` | 下载与管理模型 |
 | `yunshu serve` / `yunshu service` | 运行服务器，或安装成登录时启动的服务 |
+| `yunshu console` / `yunshu completion` | 单独运行网页 console 进程；shell 补全脚本 |
+| `yunshu prepare` | 一次性重新排列，加快 Flash-Next 冷启动 |
 | `yunshu launch` / `yunshu statusline` | 启动接好 Yunshu 的编程 agent；引擎即时状态栏 |
 | `yunshu chat`、`complete`、`embed`、`transcribe`、`speak`、`ocr`、`image` | 在终端机使用运行中的服务器 |
 | `yunshu status`、`cancel` | 服务器状态、取消进行中的请求 |
-| `yunshu top` | （0.1.5）实时查看服务器健康、内存、引擎与模型（`--json` 输出单次快照） |
+| `yunshu top` | 实时查看服务器健康、内存、引擎与模型（`--json` 输出单次快照） |
 | `yunshu config` | 实际生效的设置与来源 |
 | `yunshu cache status` / `gc` | 查看与清理 SSD 前缀缓存 |
 | `yunshu bench`、`eval`、`diagnose` | 性能测试、准确度评测、系统诊断 |

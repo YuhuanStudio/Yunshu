@@ -138,7 +138,7 @@ def test_code_block_yunshu_commands_exist(path):
     """Every `yunshu ...` line inside a fenced block names a real command and flags."""
     cli = get_command(app)
     for block in re.findall(
-        r"```(?:bash|sh|shell|console)?\n(.*?)```", _data(path), re.S
+        r"```(?:bash|sh|shell|console)?(?: [^\n]*)?\n(.*?)```", _data(path), re.S
     ):
         for line in block.splitlines():
             m = re.match(r"^\s*(?:\$ )?(?:uv run )?(yunshu(?: [^#|>&;\\]+)?)", line)

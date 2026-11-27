@@ -7,7 +7,7 @@ description: 每个 yunshu 命令、子命令和选项，以及全局标志、JS
 
 ## 全局选项
 
-全局选项要放在命令名称之前。
+`--url` 与 `--json` 可放在命令行任何位置：`yunshu status --json` 等同 `yunshu --json status`。
 
 | 选项 | 说明 |
 |---|---|
@@ -20,7 +20,7 @@ yunshu --json model list
 yunshu --url http://localhost:8001 --json complete "Hello"
 ```
 
-在 `--json` 模式下，用法错误（未知的选项、缺少参数）也会以 JSON 错误对象输出到 stdout。退出码并不统一：2 用于输入和连接错误，1 用于操作失败。`yunshu doctor` 在任何检查失败时以 1 退出。
+在 `--json` 模式下，用法错误（未知的选项、缺少参数）也会以 JSON 错误对象输出到 stdout。退出码：2 表示用法错误（未知的选项、不是 http(s) 地址的 `--url`、把目录当作输入文件），1 表示操作失败以及服务器无法连接；无法连接时只输出一条说明原因和处理办法的消息，`--json` 下为 `{"error": "...", "kind": "unreachable", "url": "..."}`。`yunshu doctor` 在任何检查失败时以 1 退出。
 
 当 CLI 自己的环境或配置文件中设置了 `YUNSHU_AUTH_TOKEN` 时，调用服务器的命令会发送 `Authorization: Bearer <token>`。
 

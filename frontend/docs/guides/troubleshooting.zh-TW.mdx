@@ -98,6 +98,11 @@ Ctrl-C 或 `kill`（SIGINT 或 SIGTERM）會停止接受新請求，並讓執行
 伺服器設定了 `YUNSHU_AUTH_TOKEN`（例如透過 `--auth-token`）。請送出 `Authorization: Bearer <token>`，Anthropic 用戶端則送出 `x-api-key: <token>`。沒有設定 token 時，推論是開放的，但模型載入、卸載等操作性端點會被拒絕。健康檢查、版本與文件路由永遠不需要 token。
 
 </Accordion>
+<Accordion title="Cannot connect to http://localhost:8000: nothing is listening there">
+
+該位址沒有伺服器回應。指令以 1 結束（加 `--json` 時輸出 `{"error": "...", "kind": "unreachable", "url": "..."}`）。用 `yunshu serve`（或 `yunshu service start`）啟動伺服器，或以 `--url` 或 `YUNSHU_GATEWAY_URL` 指向正確的位址。`--url` 不是 http(s) 位址時則是用法錯誤（結束代碼 2）。
+
+</Accordion>
 <Accordion title="Docker 中的用戶端無法連線">
 
 伺服器預設只監聽 `127.0.0.1`。請用 `--host 0.0.0.0 --auth-token <secret>` 啟動，並連到 `http://host.docker.internal:8000`。
@@ -147,7 +152,7 @@ yunshu cache gc --apply    # 移除被截斷、損毀與舊格式的項目，並
 `yunshu diagnose bundle` 會寫出本機診斷檔，內含版本、平台、套件版本、已遮蔽機密的設定、doctor 輸出、SSD 快取狀態，以及服務記錄中最近的錯誤行與其 trace id。其中不含提示詞或補全內容，也不會上傳。
 
 ```bash
-yunshu diagnose bundle -o yunshu-diagnostics.json
+yunshu diagnose bundle --out yunshu-diagnostics.json
 ```
 
 在 [github.com/YuhuanStudio/Yunshu](https://github.com/YuhuanStudio/Yunshu/issues) 提出 issue 時，請附上：

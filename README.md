@@ -2,11 +2,13 @@
 
 # Yunshu
 
-**A fast local LLM / VLM inference engine for Apple Silicon.**
+**A home AI workstation for Apple Silicon.**
 
-One process, OpenAI- and Anthropic-compatible, running on-device via MLX. Built for low latency on
-a single Mac: fast first token, fast lossless decode, and prefix reuse that skips work you already
-paid for. The first fully tuned model is **Qwen3.8-27B**.
+One local process on your Mac, running on-device via MLX: chat and vision models, speech, embeddings
+and images behind OpenAI, Anthropic, Gemini, Ollama, MCP and Realtime APIs, plus a local web console.
+Built for low latency: fast first token, lossless speculative decode, and prefix reuse that skips work
+you already paid for. **Qwen3.8-27B** and **Qwen3.8-Flash-Next** are the two first-tier tuned models;
+developed and measured first on an M5 Max with 128 GB.
 
 [![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-green.svg)](LICENSE)
@@ -31,7 +33,7 @@ paid for. The first fully tuned model is **Qwen3.8-27B**.
 - **Prefix cache for hybrid models** — exact checkpoints for attention + GatedDeltaNet models, in RAM
   and on SSD, surviving restarts; optional extra storage tiers.
 - **The full API on the fast path** — tools, JSON schema, stop, logprobs, reasoning, cancellation,
-  across OpenAI Chat / Responses, Anthropic Messages and Ollama.
+  across OpenAI Chat / Responses, Anthropic Messages, Gemini and Ollama; MCP and Realtime on the same server.
 - **Typed decisions** — `/v1/decisions` answers yes/no, choice and score questions with calibrated
   probabilities in one forward pass of a decision checkpoint, without generating text.
 - **Native coding-agent support** — Claude Code, Codex and opencode work through their own APIs,
@@ -72,7 +74,7 @@ Everything Yunshu serves, grouped. Each row links to the guide with an example a
 | [MoE expert streaming (experimental)](docs/guides/EXPERT_STREAMING.md) | keep part of each MoE layer's routed experts resident and read the rest from the checkpoint on demand; optional lossy cold-expert pruning, off by default |
 | [Long context with YaRN](docs/guides/YARN.md) | `YUNSHU_YARN_FACTOR` extends a Qwen3.5-family checkpoint's rope range at load; a quality option, off by default |
 | [Memory admission](docs/guides/ROUND_DRIVER.md) | a request waits while the host has no headroom for its KV and prefill workspace; the prefix cache sheds to SSD under pressure; the held reason is reported per request; every engine returns what it keeps only for its next request when idle (`idle` in `GET /v1/yunshu/memory`); a non-LLM request held 120 s behind running work is refused with `503 memory_busy` and `Retry-After`, and verdicts are counted in `admission` |
-| [Neural Engine FFN split (experimental, lossy)](docs/guides/ANE_FFN_SPLIT.md) | opt-in W8A8 share of each dense FFN layer on the Apple Neural Engine beside the GPU during 27B prefill (Splash scheme); cold TTFT -5 to -10% |
+| [Neural Engine FFN split (experimental, lossy)](docs/guides/ANE_FFN_SPLIT.md) | opt-in W8A8 share of each dense FFN layer on the Apple Neural Engine beside the GPU during 27B prefill (Splash scheme); measurements in the guide |
 | [Round driver](docs/guides/ROUND_DRIVER.md) | every mlx-vlm model is served here; multi-row speculative decoding for Qwen3.5-family models (dense and MoE) and Qwen3.8-Flash-Next: concurrent requests draft too (MTP chains, DFlash2 trees, and prompt-copy chains on dense and MoE Qwen3.5 only; Flash-Next has no copy drafter; MoE identity is not yet measured on a real checkpoint), spec on equals spec off |
 | [Model support](docs/guides/MODEL_SUPPORT.md) | what is tuned, generic and validated, per family; checkpoints no engine can serve (diffusion language models, flat-layout image checkpoints) are refused at load with the reason |
 | [Model family bring-up](docs/guides/MODEL_BRINGUP.md) | step by step for a new family on the round driver and arch packages: aliases, manifest, caches, tool formats, drafters, memory, acceptance checklist |
@@ -124,7 +126,7 @@ Everything Yunshu serves, grouped. Each row links to the guide with an example a
 
 | Capability | What it does |
 |---|---|
-| [Prepare for faster cold starts](docs/guides/MODEL_SUPPORT.md) | `yunshu prepare <model>` repacks Flash-Next's n-gram table once (about 32 GB, a few minutes, lossless; free disk checked first, resumable, `--remove` undoes it); the server then uses it automatically, cold TTFT -22..-26% at 1K and -5..-9% at 8K. The same job runs from the model page in the console |
+| [Prepare for faster cold starts](docs/guides/MODEL_SUPPORT.md) | `yunshu prepare <model>` repacks Flash-Next's n-gram table once (about 32 GB, a few minutes, lossless; free disk checked first, resumable, `--remove` undoes it); the server then uses it automatically (measured numbers in the [changelog](CHANGELOG.md)). The same job runs from the model page in the console |
 | [Web console](docs/CONSOLE.md) | live request phases, history, logs, models, downloads, cache, playground, keys, settings, status island |
 | [Console process](docs/CONSOLE.md) | the console runs apart from the engine (port 8100): usable while the engine is down, recorded history and request log, outage gaps |
 | [Console follows engines](docs/CONSOLE.md) | `yunshu console --engine auto` finds Yunshu engines on local ports and follows the newest; pin one from the status island; history keeps each engine start as its own session |
@@ -146,7 +148,7 @@ For model selection, external storage, readiness checks and upgrades, follow the
 
 Apple Silicon, macOS 14+ (an M5-class Mac needs macOS 26.2+ for its NAX matrix-unit kernels; on an older macOS Yunshu runs without them and logs `NAX disabled: macOS 26.2+ required` at startup), Python 3.13+ and [uv](https://docs.astral.sh/uv/).
 
-```bash
+```bash runnable
 uv tool install --python 3.13 "yunshu[vision]"      # or: brew install yuhuanstudio/tap/yunshu
 yunshu doctor                                   # checks this Mac and says how to fix problems
 yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit
@@ -193,7 +195,7 @@ engine API on one origin, and records the history, so it stays usable, and keeps
 engine restarts or crashes. It ships inside the `yunshu` package (pip, uv tool and Homebrew installs
 alike), so there is nothing to build:
 
-```bash
+```bash runnable
 yunshu serve -m <model>
 open http://127.0.0.1:8100/console/
 yunshu console --engine http://mac-studio.local:8000
@@ -238,7 +240,7 @@ Full page-by-page tour with screenshots: [Console guide](docs/CONSOLE.md).
 
 ### Qwen3.8-27B
 
-```bash
+```bash runnable
 yunshu pull Jundot/Qwen3.8-27B-oQ4e-mtp
 yunshu pull incoai/Qwen3.8-27B-DFlash2          # optional drafter, picked up automatically
 yunshu serve -m Jundot/Qwen3.8-27B-oQ4e-mtp
@@ -248,9 +250,20 @@ With the drafter installed the startup log says `Speculative decoding: dflash`; 
 model's own MTP head drafts. `yunshu doctor -m <model>` reports the selected path and whether the
 model fits this Mac's memory.
 
+### Qwen3.8-Flash-Next
+
+```bash runnable
+yunshu pull Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp      # 77 GB on disk; needs a large-memory Mac
+yunshu serve -m Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp
+yunshu prepare Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp   # optional one-time repack for faster cold starts
+```
+
+`yunshu doctor -m <model>` reports whether it fits this Mac. Sizes and the memory layout are in
+[Model support](docs/guides/MODEL_SUPPORT.md).
+
 ### From source
 
-```bash
+```bash runnable
 git clone https://github.com/YuhuanStudio/Yunshu.git && cd Yunshu
 uv sync --extra vision
 uv run yunshu serve -m <model>
@@ -313,11 +326,11 @@ Repeated or edited long prompts, multi-turn chats and agent loops restore from t
 checkpoint instead of prefilling again. In VLM chats, a follow-up turn reuses the decode cache of the reply it continues
 (`YUNSHU_NEXT_TURN_PREFILL`, default `decode`). When a conversation grows, older checkpoints of the same
 conversation are replaced rather than piling up. `yunshu cache status` and `yunshu cache gc` show
-and clean the SSD caches. SSD hits restore through MLX's native safetensors reader (32K hit TTFT 440 -> 272 ms).
+and clean the SSD caches.
 On the qualified 27B / M5 Max path prefill is split-invariant by default: checkpoints sit on absolute
 64-token boundaries, so a cached or rehearsed prefix gives the same tokens as a cold prefill
 ([details](docs/guides/INFERENCE.md#split-invariant-prefill-and-idle-keep-warm)). Tight hosts: set
-`YUNSHU_APC_MEMORY_GB=4` and `YUNSHU_PREFILL_BUFFER_CACHE_GB=1` (27B peak 37.2 -> 31.5 GiB); 128 GB hosts keep the defaults.
+`YUNSHU_APC_MEMORY_GB=4` and `YUNSHU_PREFILL_BUFFER_CACHE_GB=1` (27B peak 37.2 -> 31.5 GiB, release gate 2026-10-08); 128 GB hosts keep the defaults.
 The engine never admits work into swap: a request without memory headroom waits in the queue (reason in `x_yunshu`), APC RAM is shed under pressure, and a model that cannot fit is refused at load ([details](frontend/docs/internals/memory.mdx)).
 
 ### Structured output
@@ -334,6 +347,7 @@ instead of being silently ignored.
 | Anthropic | `/v1/messages` (thinking, tools, `cache_control`, server tools `web_search` / `web_fetch`, `mcp_servers`), `/v1/messages/count_tokens`, `/v1/messages/batches`, Files |
 | Ollama | `/api/chat`, `/api/generate` and the model routes |
 | Gemini | `/v1beta/models/{model}:generateContent`, `:streamGenerateContent`, `:countTokens`, `/v1beta/models` |
+| MCP | `/v1/mcp` (server), plus remote MCP servers named in a request |
 | Yunshu extensions | live request phases (`/v1/requests`), cancel by request id, warmup, deadlines, queue headers, prefill progress in streams, `/v1/yunshu/status` |
 
 Parameters covered on chat: `tools` / `tool_choice` / `parallel_tool_calls`, `response_format`
@@ -361,24 +375,26 @@ decision = client.decisions.create(
 print(decision.answers)  # typed value, confidence, every option's probability
 ```
 
-Available in 0.1.5: stored chat completions, Evals (`/v1/evals`) and Realtime client secrets.
-
 [Decisions](docs/guides/DECISIONS.md), [Evals](docs/guides/EVALS.md), [web search](docs/guides/WEB_SEARCH.md) and [Tavily API](docs/guides/TAVILY.md)
 
 ## Coding agents
 
-```bash
+```bash runnable
 yunshu launch claude      # or: codex, opencode
 ```
 
-`yunshu launch` writes the client configuration (base URL, model, context window and output limits,
-reasoning effort) and starts the agent. For Claude Code it also installs a status line showing live
-prefill progress, decode speed and cache hits.
+`yunshu launch` reads the served model's card (context window, output limit, reasoning levels), then
+starts the agent pointed at Yunshu. Codex (`~/.codex/config.toml` plus a model catalog), opencode
+(`~/.config/opencode/opencode.json`) and Pi get their config files written (the old file is backed up).
+Claude Code gets environment variables only (nothing under `~/.claude` is written), plus a status line
+showing live prefill progress, decode speed and cache hits unless you have your own.
+`yunshu launch claude --dry-run` prints what would be set; `yunshu launch list` shows what is installed.
 
 - **Claude Code** — Messages API with streaming, thinking, `count_tokens` for `/context`, model
   discovery, and its WebSearch tool, which Yunshu runs server-side.
 - **Codex** — Responses API with reasoning items, function calls, local compaction and `web_search`.
 - **opencode** — Chat Completions with tools and usage.
+- **Pi** — configured by `yunshu launch pi`.
 
 Server-side web search defaults to best-effort DuckDuckGo HTML and Wikipedia; queries leave the machine.
 `YUNSHU_WEB_SEARCH_PROVIDER=none` disables it. Auto metasearch runs configured keyed providers in parallel with the keyless sources;
@@ -387,7 +403,7 @@ SearXNG is optional. MCP servers named in a request are connected by the gateway
 
 ## Performance
 
-Full comparison 2026-11-04 to 11-08 · M5 Max 128 GB · Qwen3.8-27B 4-bit · code prompt, 512 output tokens · greedy · medians of 2-3 reps. Yunshu 0.1.7.dev0 (round driver). Competitors: TensorFold 1.1.8 / 1.2.1, Splash 1.5.0, llama.cpp b12061, oMLX 0.7.3, mlx-lm / mlx-vlm servers, mlx-serve.
+A dated baseline, not current standings: full comparison 2026-11-04 to 11-08 · M5 Max 128 GB · Qwen3.8-27B 4-bit · code prompt, 512 output tokens · greedy · medians of 2-3 reps. Yunshu 0.1.7.dev0 (round driver). Competitors: TensorFold 1.1.8 / 1.2.1, Splash 1.5.0, llama.cpp b12061, oMLX 0.7.3, mlx-lm / mlx-vlm servers, mlx-serve.
 
 | Context | Yunshu decode tok/s | Best competitor decode tok/s | Yunshu cold / warm / follow-up TTFT s | Best competitor follow-up TTFT s |
 |---|---|---|---|---|
@@ -395,11 +411,13 @@ Full comparison 2026-11-04 to 11-08 · M5 Max 128 GB · Qwen3.8-27B 4-bit · cod
 | 64K | 107.5 | 122.7 (TensorFold 1.1.8) | 74.67 / 0.140 / 0.473 | 0.182 (TensorFold 1.1.8) |
 | 128K | 80.9 | 96.5 (TensorFold 1.1.8) | 186.82 / 0.273 / 0.583 | 0.318 (TensorFold 1.1.8) |
 
-TensorFold leads 27B decode at every depth (Yunshu −12 to −20 %; prose prompts −15 to −16 %). Splash has lower cold TTFT at 32K and 64K (30.6 / 73.1 s); Yunshu is lower at 128K. Yunshu has the lowest warm TTFT at 32K; Splash is lower at 64K and 128K (0.108 / 0.148 s). Follow-up TTFT loses at every depth. Since this run, 0.1.7 resumes a follow-up from the previous reply's cache (32K follow-up 0.23 s in a verification run, not part of this comparison). Many Yunshu cells ran an unplanned third rep and fail that audit check only; Kapitsa is excluded (its binary changed during the run). One prompt per depth; no general ranking.
+TensorFold leads 27B decode at every depth (Yunshu −12 to −20 %; prose prompts −15 to −16 %). Splash has lower cold TTFT at 32K and 64K (30.6 / 73.1 s); Yunshu is lower at 128K. Yunshu has the lowest warm TTFT at 32K; Splash is lower at 64K and 128K (0.108 / 0.148 s). Follow-up TTFT loses at every depth. Competitor versions have moved since this run. Later Yunshu-only measurements are in [PERF_TREND](docs/reports/PERF_TREND.md); for example on 2026-11-02, with follow-up turns resuming from the reply's decode cache, an 8K follow-up TTFT went from 0.386 s to 0.145 s (code prompt, paired run, not part of this comparison). Many Yunshu cells ran an unplanned third rep and fail that audit check only; Kapitsa is excluded (its binary changed during the run). One prompt per depth; no general ranking.
 
 [Evidence and limits](docs/BENCHMARKS.md#where-yunshu-stands); [0.1.5 history](docs/reports/RELEASE_015_BENCHMARKS.md).
 
 ## Models
+
+First-tier (tuned, full comparisons): **Qwen3.8-27B** and **Qwen3.8-Flash-Next**. Everything else runs on the generic paths below.
 
 | Models | Serving path |
 |---|---|
@@ -424,13 +442,15 @@ it actually supports.
 
 | Command | What it does |
 |---|---|
-| `yunshu doctor` | check this Mac, dependencies and a model; says how to fix problems |
+| `yunshu setup` / `yunshu doctor` | choose a model; check this Mac, dependencies and a model, and say how to fix problems |
 | `yunshu pull` / `yunshu model` | download and manage models |
 | `yunshu serve` / `yunshu service` | run the server, or install it as a login service |
+| `yunshu console` / `yunshu completion` | the web console process on its own; shell completion scripts |
+| `yunshu prepare` | one-time repack that speeds Flash-Next cold starts |
 | `yunshu launch` / `yunshu statusline` | start a coding agent wired to Yunshu; live engine status line |
 | `yunshu chat`, `complete`, `embed`, `transcribe`, `speak`, `ocr`, `image` | use a running server from the terminal |
 | `yunshu status`, `cancel` | server state, cancel an in-flight request |
-| `yunshu top` | (0.1.5) live view of server health, memory, engine and models (`--json` for one snapshot) |
+| `yunshu top` | live view of server health, memory, engine and models (`--json` for one snapshot) |
 | `yunshu config` | effective settings and where each came from |
 | `yunshu cache status` / `gc` | inspect and clean the SSD prefix caches |
 | `yunshu bench`, `eval`, `diagnose` | benchmarks, accuracy evals, system diagnostics |

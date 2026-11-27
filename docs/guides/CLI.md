@@ -11,12 +11,12 @@ uv tool install 'yunshu[vision]'
 # Or: brew install yuhuanstudio/tap/yunshu
 ```
 
-The commands below are available in 0.1.5. Upgrade older installations before using
-`setup`, `models`, `completion`, or `top`.
+Every command and flag in a block marked `runnable` in this guide is checked against the installed
+command tree by `tests/unit/test_runnable_doc_snippets.py`.
 
 ## First run
 
-```sh
+```sh runnable
 yunshu doctor
 yunshu setup                  # select a complete local model or enter an MLX HF repo
 yunshu serve                  # same selection when no model/directory is configured
@@ -27,8 +27,8 @@ whose MLX weights fit your memory. `setup` prints a serve command; it does not s
 inference or install a service. A missing model in a noninteractive `serve` returns
 an error and next steps. For scripts, supply the model explicitly:
 
-```sh
-yunshu models pull Jundot/Qwen3.8-27B-oQ4e-mtp
+```sh runnable
+yunshu pull Jundot/Qwen3.8-27B-oQ4e-mtp          # same as: yunshu model pull
 yunshu serve -m Jundot/Qwen3.8-27B-oQ4e-mtp
 ```
 
@@ -41,11 +41,11 @@ another version is already downloaded. An interrupted pull resumes on retry.
 
 | Command | Result |
 |---|---|
-| `yunshu models list` | Local models and HF cache; `--no-hf-cache` excludes cache |
-| `yunshu models list --url http://localhost:8000` | Running server inventory |
-| `yunshu models pull org/name` | Download or resume; `--dir`, `--revision`, `--force` |
-| `yunshu models show org/name` | Config, type, bytes and weight-file count |
-| `yunshu models rm org/name --yes` | Remove exactly this name from the configured models directory |
+| `yunshu model list` | Local models and HF cache; `--no-hf-cache` excludes cache |
+| `yunshu model list --url http://localhost:8000` | Running server inventory |
+| `yunshu model pull org/name` | Download or resume; `--dir`, `--revision`, `--force` |
+| `yunshu model show org/name` | Config, type, bytes and weight-file count |
+| `yunshu model rm org/name --yes` | Remove exactly this name from the configured models directory |
 | `yunshu model load <model>` / `unload <id>` | Load/unload on the running server |
 
 `model` remains available. Removal prompts without `--yes`; JSON mode requires
@@ -54,7 +54,7 @@ Stop/unload a model before removing its files.
 
 ## Server and service
 
-```sh
+```sh runnable
 yunshu serve -m org/name --port 8000   # also starts the console process on :8100
 yunshu serve -m org/name --no-console
 yunshu console --engine http://127.0.0.1:8000
@@ -74,9 +74,9 @@ yunshu service stop
 yunshu service uninstall
 ```
 
-`top` currently uses the same information as `status`; the unmerged telemetry
-branch's power, clock and thermal view is pending integration. Unavailable
-monitoring fields are omitted. Set the configured auth token for protected endpoints.
+`top` shows the same information as `status`, refreshed (`--interval`, default 2 s). Host power, clock
+and thermal readings are in the console and the telemetry endpoints ([telemetry guide](TELEMETRY.md)),
+not in `top`. Set the configured auth token for protected endpoints.
 All install methods use `yunshu service`, rather than a second Homebrew service.
 `service install --no-start` only writes the agent; `--force` replaces it.
 Models and logs survive uninstall. Logs can be rotated with `service rotate-logs`.
@@ -91,29 +91,32 @@ only). See the [console guide](../CONSOLE.md#the-console-process).
 
 ## JSON and errors
 
-Put global options **before** the command:
+`--json` and `--url` work anywhere on the command line (`yunshu status --json` equals `yunshu --json status`):
 
-```sh
+```sh runnable
 yunshu --json models list
 yunshu --json service status
 yunshu --json service logs -n 50
 yunshu --json top
 yunshu --json doctor --no-metal
 yunshu --url http://localhost:8000 --json complete 'Hello'
+yunshu status --json --url http://localhost:8000
 ```
 
 Successful finite commands produce a JSON result on stdout. Human progress goes
-to stderr. Failures produce `{"error": "..."}` and a nonzero exit code (typically
-2 for input/connectivity errors, 1 for operation failures). Interactive chat rejects
+to stderr. Failures produce `{"error": "..."}` and a nonzero exit code: 2 for usage errors
+(an unknown option, a `--url` that is not an http(s) address, a directory given as an input file, `--out` into a missing
+directory), 1 for failures, including a server that is not there. That one prints a single message (what failed, why, what to
+do) and, with `--json`, `{"error": "...", "kind": "unreachable", "url": "..."}`. A `--url` without a port means port 80. Interactive chat rejects
 JSON with a pointer to `complete`. `top --json` is one snapshot; JSON logs reject
 `--follow`. `serve --json` emits a `starting` event, then remains running; readiness
 comes from `/health`, not the startup event. `--json` is not a server-log format.
 `--version`, `--help` and shell completion control options retain Typer's normal text behavior.
 
-`model starters` lists verified starter checkpoints (each backed by a passing row in MODEL_SUPPORT.md) with the memory they need and whether they fit this Mac.
+`yunshu model starters` lists verified starter checkpoints (each backed by a passing row in MODEL_SUPPORT.md) with the memory they need and whether they fit this Mac.
 
 `doctor` checks platform, dependencies, model fit/completeness, storage, settings,
-auth, server tools, launchd and APC tiers. Its 0.1.5 checks cover writable Evals and
+auth, server tools, launchd and APC tiers. Its checks also cover writable Evals and
 stored-completion directories, and explain Realtime secret/Decisions prerequisites. Realtime secrets follow inference
 auth: a configured server token is required when auth is enabled; the default
 local open-inference mode also permits minting them.
@@ -142,7 +145,7 @@ prompt tokens).
 
 ## Shell completion
 
-```sh
+```sh runnable
 mkdir -p ~/.zfunc
 yunshu completion zsh > ~/.zfunc/_yunshu
 # Add to ~/.zshrc before compinit: fpath=(~/.zfunc $fpath)
@@ -161,10 +164,10 @@ returns `{shell, script}`.
 
 ## Other commands and prior art
 
-Inference: `complete`, `embed`, `tokenize`, `rerank`, `transcribe`, `speak`, `ocr`,
-`image`. Use each command's `--help` for model, payload and output arguments.
-`config`, `cache`, `launch`, `statusline`, `eval`, `bench`, and `diagnose` retain
-their existing interfaces; GPU diagnostics/benchmarks execute inference work.
+Inference: `complete`, `embed`, `tokenize`, `detokenize`, `rerank`, `classify`, `score`, `transcribe`,
+`speak`, `voices`, `ocr`, `image`, `image-edit`, `image-variations`. Use each command's `--help` for model, payload and output arguments.
+`config`, `cache`, `prepare`, `launch`, `statusline`, `eval`, `bench`, and `diagnose` keep
+their interfaces; GPU diagnostics/benchmarks execute inference work.
 
 The model lifecycle follows familiar [Ollama CLI](https://docs.ollama.com/cli) and
 [LM Studio lms](https://lmstudio.ai/docs/cli) operations. Explicit repository/path

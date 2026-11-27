@@ -1,9 +1,11 @@
 # docs/ layout
 
-Yunshu is a fast, local, single-node LLM / VLM inference engine for Apple Silicon.
-Qwen3.8-27B is the first fully tuned model; other modalities are supported capabilities.
-Latest release: v0.1.7; main contains the 0.1.8 development cycle (pre-releases `0.1.8.devN`). Benchmark pages
-pin their measured source independently of release status. Start at the top-level [README](../README.md).
+Yunshu is a home AI workstation for Apple Silicon: one local process serving chat, vision, speech,
+embeddings and images through OpenAI, Anthropic, Gemini, Ollama, MCP and Realtime APIs, with a local web
+console. Qwen3.8-27B and Qwen3.8-Flash-Next are the two first-tier tuned models; every other model runs on
+the generic paths ([model support](guides/MODEL_SUPPORT.md)).
+Latest release: v0.1.7 (2026-11-10); main contains the next development cycle (pre-releases `0.1.8.devN`).
+Benchmark pages pin their measured source independently of release status. Start at the top-level [README](../README.md).
 
 ## Start here
 
@@ -13,6 +15,13 @@ pin their measured source independently of release status. Start at the top-leve
 ## Use and configure
 
 - [guides/CLI.md](guides/CLI.md): first run, models, monitoring, JSON and shell completion
+- [guides/ROUND_DRIVER.md](guides/ROUND_DRIVER.md): the one serving path: rows, scheduling, memory admission
+- [guides/MODEL_BRINGUP.md](guides/MODEL_BRINGUP.md): bringing up a new model family
+- [guides/EXPERT_STREAMING.md](guides/EXPERT_STREAMING.md): MoE expert streaming (experimental)
+- [guides/CODE_EXECUTION.md](guides/CODE_EXECUTION.md): sandboxed code execution tools
+- [guides/TRANSPORTS.md](guides/TRANSPORTS.md): SSE, WebSocket, Unix socket, HTTP/2, WebRTC
+- [guides/ANE_FFN_SPLIT.md](guides/ANE_FFN_SPLIT.md) and [guides/ANE_NATIVE.md](guides/ANE_NATIVE.md): the opt-in Neural Engine FFN split and its native runtime
+- [PRIOR_ART_FORMATS.md](PRIOR_ART_FORMATS.md): published retrieval and embedding formats Yunshu reads
 
 - [guides/FIRST_RUN.md](guides/FIRST_RUN.md): install, choose a cached or small model, readiness, first chat/API request and upgrades
 - [guides/CLIENTS.md](guides/CLIENTS.md): connecting OpenAI / Anthropic SDKs, coding agents, Open
@@ -48,6 +57,8 @@ pin their measured source independently of release status. Start at the top-leve
 - [Roadmap and RFC process](ROADMAP.md)
 - [Hardware validation plan](guides/HARDWARE_VALIDATION.md) and [M5 Max notes](guides/M5MAX_HARDWARE.md)
 - [Auxiliary scheduling](guides/AUXILIARY_SCHEDULING.md) and [upstream tracking](guides/UPSTREAM_TRACKING.md)
+- [Serve and develop](guides/SERVE_AND_DEVELOP.md), [agentic coding benchmark](guides/AGENTIC_BENCH.md), [verification evidence](guides/VERIFICATION_EVIDENCE.md)
+- [Phase B design](guides/PHASEB_DESIGN.md), [vendored kernel sync](guides/VENDOR_SYNC.md) and [MLX pin](guides/MLX_PIN.md)
 - [Cross-engine gap table](guides/GAPTABLE.md): how the pinned comparison against other engines is planned and run
 - [Native tool formats and structural tags](guides/TOOL_FORMATS.md): repository-side reference for tool-call parsing (the console page is the maintained copy)
 
@@ -69,7 +80,6 @@ docs/
     mlx_vlm_omni_audio/ ← real omni/audio findings (speech-to-speech capability)
     legacy_vlm_loop/    ← how the deleted pre-runner VLM generation loop worked (+ its KV-prefix notes)
     round_driver/       ← the deleted experimental multi-row round driver (design, measurements, why it lost)
-    reports/omlx_scheduler_gaps.md  ← competitive notes on oMLX
 ```
 
 `PERF_TREND.md` is the one honest, append-only performance log (measurements come from `yunshu-verify ab` and its

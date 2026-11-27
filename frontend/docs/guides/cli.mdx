@@ -7,7 +7,7 @@ The `yunshu` command starts and manages the server, and also works as a client f
 
 ## Global options
 
-Global options go before the command name.
+`--url` and `--json` may go anywhere on the command line: `yunshu status --json` equals `yunshu --json status`.
 
 | Option | Meaning |
 |---|---|
@@ -20,7 +20,7 @@ yunshu --json model list
 yunshu --url http://localhost:8001 --json complete "Hello"
 ```
 
-In `--json` mode, usage errors (an unknown option, a missing argument) are also reported as a JSON error object on stdout. Exit codes are not uniform: 2 is used for input and connectivity errors, 1 for failed operations. `yunshu doctor` exits 1 when a check fails.
+In `--json` mode, usage errors (an unknown option, a missing argument) are also reported as a JSON error object on stdout. Exit codes: 2 for usage errors (an unknown option, a `--url` that is not an http(s) address, a directory given as an input file), 1 for failed operations and for a server that is not reachable. An unreachable server prints one message that says what failed and what to do, and `--json` reports it as `{"error": "...", "kind": "unreachable", "url": "..."}`. `yunshu doctor` exits 1 when a check fails.
 
 Commands that call a server send `Authorization: Bearer <token>` when `YUNSHU_AUTH_TOKEN` is set in the CLI's own environment or config file.
 

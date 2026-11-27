@@ -26,6 +26,7 @@ HEADINGS = [
     ("Quickstart", "快速開始", "快速开始"),
     ("Local console", "本地 console", "本地 console"),
     ("Qwen3.8-27B", "Qwen3.8-27B", "Qwen3.8-27B"),
+    ("Qwen3.8-Flash-Next", "Qwen3.8-Flash-Next", "Qwen3.8-Flash-Next"),
     ("From source", "從原始碼執行", "从原代码运行"),
     ("How it works", "運作方式", "运作方式"),
     ("Speculative decoding", "推測解碼", "推测解码"),

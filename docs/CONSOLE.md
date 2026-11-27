@@ -15,7 +15,7 @@ product. It does not own the engine process; Settings can request a restart when
 
 ## Open it
 
-```bash
+```bash runnable
 yunshu serve -m <model>        # the engine on :8000, the console process next to it on :8100
 open http://127.0.0.1:8100/console/
 ```
@@ -362,8 +362,9 @@ acceptance checks on a shared machine belong in `gpuq` / `yunshu-verify`; see
 
 ## Screenshot provenance
 
-The release refresh captures the current console (docs016 based on `9288ccc1`,
-main in the 0.1.6 development cycle; package version still 0.1.5). It captures every image in English, 繁體中文 and 简体中文 against
+The published images come from the docs016 capture (based on `9288ccc1`, main in the 0.1.6
+development cycle). They predate later console changes, for example the Diagnostics Verification tab has no
+image yet; the text above describes the current pages. The capture harness captures every image in English, 繁體中文 and 简体中文 against
 the current console with a real Qwen3.8-27B engine and real requests, inside gpuq.
 Empty downloads or API-key panels mean that the isolated capture session has no
 downloads or configured keys; they are not populated with invented activity.
