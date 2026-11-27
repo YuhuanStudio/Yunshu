@@ -66,6 +66,8 @@ class _StubMgr:
     prefill_stride = 0
     divergence_cuts = False
     _generation = 0
+    prefill_grid = None
+    aligned_points = am.YunshuAPCManager.aligned_points
 
     def __init__(self, **kw):
         self.__dict__.update(kw)

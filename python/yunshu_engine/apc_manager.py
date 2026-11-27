@@ -2213,6 +2213,7 @@ class YunshuAPCManager(APCManager):
     reserve_policy: Any = None
     reserve_context: int = 0
     _storing: bool = False
+    prefill_grid: Any = None  # the atom grid of a layer that is not split-invariant (set at init)
 
     @property
     def memory_reserve_bytes(self) -> int:
