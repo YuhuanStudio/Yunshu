@@ -39,6 +39,7 @@ from ..kernels import ragged_attention as ra
 
 CAP_STEP = 512  # key capacity granularity (a multiple of the tile's 64)
 MAX_WINDOW = 8  # the tile kernel's token window
+IDLE_GROWTH_BYTES = 1 << 30  # most idle KV a pool growth may add once slots are large
 DECODE_GROWTH = 2048  # most keys a slot buffer grows by at once (tree_verify.DECODE_STEP_CAP's headroom)
 
 
@@ -77,14 +78,37 @@ class Slots:
     def alloc(self) -> int:
         engagement.count("ragged_kv")  # a row takes a slot of the ragged per-row-length KV (once per row)
         if not self.free:
-            # doubling while buffers are small; one slot at a time once a
-            # slot is large (every slot is as long as the longest row)
-            big = self.cap > 4096
-            S2 = self.S + 1 if big else max(1, self.S * 2)
+            # doubling while buffers are small; once a slot is large (every slot is as long as the longest row)
+            # a quarter of the pool, at least one slot, so R joins copy O(R) slots in total, not O(R^2). The slots
+            # a join does not take sit idle, so the extra is also capped by bytes (IDLE_GROWTH_BYTES): slots of
+            # 1 GiB or more grow one at a time, as before
+            if self.cap > 4096:
+                extra = max(1, self.S // 4)
+                per = self.slot_bytes()
+                if per:
+                    extra = max(1, min(extra, IDLE_GROWTH_BYTES // per + 1))  # one of them is taken now
+                else:
+                    extra = 1
+                S2 = self.S + extra
+            else:
+                S2 = max(1, self.S * 2)
             self._resize(S2, self.cap)
             self.free = list(range(self.S, S2))[::-1]
             self.S = S2
         return self.free.pop()
+
+    def slot_bytes(self) -> int:
+        """Bytes one slot holds across every layer's buffers (0 before any layer has keys)."""
+        return sum(
+            a.nbytes // a.shape[0]
+            for buf in (self.k, self.v, self.ks, self.vs)
+            for a in buf
+            if a is not None and a.shape[0]
+        )
+
+    def idle_bytes(self) -> int:
+        """KV the pool holds for slots no row has (visible to the ledger through the live memory reading)."""
+        return len(self.free) * self.slot_bytes()
 
     def release(self, slot: int) -> None:
         self.free.append(int(slot))

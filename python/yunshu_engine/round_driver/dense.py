@@ -219,7 +219,7 @@ class DenseBatch(DecodeSet):
         # serves every row here, so there is no per-row time (None: the shared step time is used)
         self.time_rows = False
         self.row_s: list = []
-        self._lens: list[int] = []
+        self._window: dict[int, int] = {}  # id(row) -> its window length in the last forward
         # keys stored per row, optimistic: the driver's lone-row pipelining builds step k + 1 before step k commits
         self._len: dict[int, int] = {}
         self.head = head_linear(self.body, self.top)
@@ -302,7 +302,7 @@ class DenseBatch(DecodeSet):
             row.cache is not None
             or row.slot is None
             or row.n < 1
-            or row not in self.rows
+            or id(row) not in self._len
         ):
             return
         cache = self.lm.make_cache()
@@ -324,8 +324,9 @@ class DenseBatch(DecodeSet):
         ids = {id(r) for r in gone}
         for r in gone:
             self._len.pop(id(r), None)
+        member = {id(x) for x in self.rows}
         for r in gone:
-            if id(r) in {id(x) for x in self.rows} and r.slot is not None:
+            if id(r) in member and r.slot is not None:
                 self.slots.release(r.slot)
             r.slot = None
         self.rows = [r for r in self.rows if id(r) not in ids]
@@ -359,7 +360,7 @@ class DenseBatch(DecodeSet):
         T = max(lens)
         if T > MAX_WINDOW:
             raise ValueError("decode window longer than the tile window")
-        self._lens = lens
+        self._window = {id(r): n for r, n in zip(self.rows, lens, strict=True)}
         self.hidden = None
         self.row_s = [None] * len(lens)
         n0 = [self._len[id(r)] for r in self.rows]
@@ -431,7 +432,7 @@ class DenseBatch(DecodeSet):
 
     def commit_window(self, row: Any, path: Any) -> None:
         u = len(path)
-        n = self._lens[next(i for i, r in enumerate(self.rows) if r is row)]
+        n = self._window[id(row)]
         row.n += u
         self._len[id(row)] -= (
             n - u
