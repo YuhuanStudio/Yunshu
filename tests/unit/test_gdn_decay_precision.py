@@ -34,8 +34,12 @@ def test_prework_decay_outputs_and_scratch_are_float32():
     text = (ROOT / "kernels" / "omlx_q4" / "gdn_prework.py").read_text()
     # the decode prework returns g as float32 between qkv-dtype outputs and the bf16 beta
     assert re.search(r"qkv\.dtype,\s*\n\s*mx\.float32,\s*\n\s*qkv\.dtype,", text)
-    assert "threadgroup float tg_g[1];" in text and "threadgroup float tg_g[S];" in text
-    assert "T tg_g" not in text and "threadgroup T tg_g" not in text
+    from yunshu_engine.kernels import gdn_msl
+
+    shared = (ROOT / "kernels" / "gdn_msl.py").read_text()
+    assert "threadgroup float tg_g[1];" in shared and "threadgroup float tg_g[S];" in shared
+    assert "T tg_g" not in text + shared and "threadgroup T tg_g" not in text + shared
+    assert "tg_g[0] =" in gdn_msl.decode_step_source()
 
 
 def test_fused_verify_decay_is_computed_and_carried_in_float():

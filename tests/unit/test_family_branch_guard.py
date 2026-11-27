@@ -224,7 +224,7 @@ KERNEL_ALLOW: dict[str, tuple[int, str]] = {
     ),
     "yunshu_engine/kernels/omlx_q4/gdn_prework.py": (
         194,
-        "PATCH+OWN: the q4 copy of omlx/gdn_prework (census F14 tracks the duplication); +1 its install_registry.register row names the qwen35 uninstall",
+        "PATCH+OWN: the Flash-Next tree of the fused GDN prework (its Metal source shares kernels/gdn_msl with the Qwen3.5 tree); +1 its install_registry.register row names the qwen35 uninstall",
     ),
     "yunshu_engine/kernels/preempt.py": (
         7,

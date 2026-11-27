@@ -18,7 +18,7 @@ def test_the_two_trees_diverge_in_the_documented_ways():
     # neither tree reads an env switch: the fused Flash-Next GDN routes are always on (settings registry rule)
     assert "OMLX_QWEN4" not in A and "OMLX_QWEN4" not in B
     assert (
-        "from yunshu_engine.kernels import gdn_qk_eps" in A
+        "from yunshu_engine.kernels import gdn_msl, gdn_qk_eps" in A
         and "import gdn_qk_eps" not in B
     )
     assert "import normalize_qk" not in A and "import normalize_qk" not in B

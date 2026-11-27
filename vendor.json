@@ -520,7 +520,7 @@
       "commit": "125ca6819ed78212cacdf70fbbbfb25c25dd5f3f",
       "license": "Apache-2.0",
       "local_changes": [
-        "none (verbatim); used only by kernels/qwen4_gdn.py for the Qwen4 fused GDN verify plan and deferred rollback"
+        "the decode prework, decode step and verify step Metal sources are rendered from the shared fragments of kernels/gdn_msl.py (byte-identical, pinned by the source hashes of tests/unit/fixtures/gdn_prework_kernels.json); the rest verbatim; used only by kernels/qwen4_gdn.py for the Qwen4 fused GDN verify plan and deferred rollback"
       ],
       "kind": "vendored",
       "status": "active",

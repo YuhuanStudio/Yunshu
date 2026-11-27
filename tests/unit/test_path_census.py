@@ -448,6 +448,7 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/kernels/cache_restore.py": "5 kv",
     "yunshu_engine/kernels/gdn_prefill.py": "2 gdn",
     "yunshu_engine/kernels/gdn_qk_eps.py": "2 gdn",
+    "yunshu_engine/kernels/gdn_msl.py": "2 gdn",
     "yunshu_engine/kernels/gpu_probe.py": "other",
     "yunshu_engine/kernels/variants.py": "other",
     "yunshu_engine/kernels/hc_rows.py": "other",
@@ -637,7 +638,7 @@ def test_variant_pairs_match_the_variant_table_exist_and_are_not_duplicates() ->
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Whole-file / large line-level copies (VERIFY2 F14, 11-24 audit): the qualname census above only sees what DUPLICATES lists,
-# so a copied file (omlx_q4/gdn_prework.py vs omlx/gdn_prework.py: 592 identical code lines) was invisible. This test compares
+# so a copied file (omlx_q4/gdn_prework.py vs omlx/gdn_prework.py: 592 identical code lines, one template in kernels/gdn_msl.py since MS-057) was invisible. This test compares
 # every pair of engine files by their normalised code lines (30+ characters, no comments or docstring delimiters, whitespace
 # collapsed) and fails on a pair with at least COPY_MIN shared lines, or at least COPY_MIN_SMALL shared lines making up half
 # of the smaller file, unless the pair is in COPIES with a reason; each entry's count may only go down.
@@ -645,8 +646,8 @@ COPY_MIN = 40
 COPY_MIN_SMALL = 20
 COPIES: dict[tuple[str, str], tuple[int, str]] = {
     ("kernels/omlx/gdn_prework.py", "kernels/omlx_q4/gdn_prework.py"): (
-        129,
-        "TRACKED: the two files' Metal prework source (_SOURCE, the Qwen3.5 RMS / Qwen4 L2 kernel) is one text twice (the q8 launcher renders gdn_qk_eps into it, the q4 one does not); the Qwen4 half of the q8 file and the Qwen3.5 half of the q4 file are deleted (PARITY.tsv)",
+        78,
+        "TRACKED: the Metal prework source is one template since MS-057 (kernels/gdn_msl.prework_source); what remains shared is the Python around it (the fused launcher and the Qwen3.5 decode / verify patch bodies the Flash-Next tree keeps its own copy of); the two trees' patch plans differ in kind (test_gdn_prework_trees)",
     ),
     ("arch/qwen35/dflash.py", "arch/qwen4/flashnext_dflash.py"): (
         53,

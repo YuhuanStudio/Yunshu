@@ -31,7 +31,7 @@ import logging
 
 import mlx.core as mx
 
-from yunshu_engine.kernels import gdn_qk_eps, install_registry
+from yunshu_engine.kernels import gdn_msl, gdn_qk_eps, install_registry
 from yunshu_engine.kernels.omlx import gdn_verify_fused
 from yunshu_engine.kernels.patching import PatchSet
 
@@ -48,111 +48,7 @@ _QWEN35_DECODE_ENGAGED_LOGGED = False
 # arithmetic whatever the window width.
 VERIFY_MAX_ROWS = 32
 
-_SOURCE = """
-    uint lane = thread_position_in_threadgroup.x;
-    uint batch_idx = threadgroup_position_in_grid.y / uint(S);
-    uint row = threadgroup_position_in_grid.y % uint(S);
-    uint logical_head = threadgroup_position_in_grid.z;
-    constexpr uint q_heads = uint(HK);
-    constexpr uint k_head_base = uint(HK);
-    constexpr uint v_head_base = 2 * uint(HK);
-    bool is_q = logical_head < q_heads;
-    bool is_k = logical_head >= k_head_base && logical_head < v_head_base;
-    uint head = is_q ? logical_head
-               : (is_k ? logical_head - k_head_base : logical_head - v_head_base);
-    uint channel_base = is_q ? head * uint(DK)
-                       : (is_k ? uint(HK) * uint(DK) + head * uint(DK)
-                               : 2 * uint(HK) * uint(DK) + head * uint(DV));
-    T activated[4];
-    float sumsq = 0.0f;
-    T l2acc = T(0);
-    for (uint i = 0; i < 4; ++i) {
-        uint channel = channel_base + lane * 4 + i;
-        float acc = 0.0f;
-        for (uint tap = 0; tap < 4; ++tap) {
-            uint input_row = row + tap;
-            const T xv = input_row < uint(NKEEP)
-                ? conv_state[(batch_idx * uint(NKEEP) + input_row) * uint(C) + channel]
-                : qkv[(batch_idx * uint(S) + input_row - uint(NKEEP)) * uint(C) + channel];
-            acc += float(xv) * float(conv_w[channel * 4 + tap]);
-        }
-        const T conv = T(acc);
-        T sy = T(1) / (T(1) + metal::exp(metal::abs(conv)));
-        const T act = conv * ((conv < T(0)) ? sy : T(1) - sy);
-        activated[i] = act;
-        if (L2) {
-            const T sqv = T(float(act) * float(act));
-            l2acc = T(float(l2acc) + float(sqv));
-        } else {
-            float value = float(act);
-            sumsq += value * value;
-        }
-    }
-    if (is_q || is_k) {
-        uint out_base = ((batch_idx * uint(S) + row) * uint(HK) + head) * uint(DK) + lane * 4;
-        if (L2) {
-            // Stock Qwen4 L2 chain: x * rsqrt(sum(square(x), -1) + 1e-6),
-            // with dk^-0.5 applied to q only.  mx.square rounds per
-            // element; mx.sum accumulates each lane's four contiguous
-            // bf16 values sequentially, reduces with an fp32 xor tree and
-            // rounds once.  Mirror every rounding site exactly.
-            float tv = float(l2acc);
-            tv += simd_shuffle_xor(tv, short(16));
-            tv += simd_shuffle_xor(tv, short(8));
-            tv += simd_shuffle_xor(tv, short(4));
-            tv += simd_shuffle_xor(tv, short(2));
-            tv += simd_shuffle_xor(tv, short(1));
-            const T eps = T(float(T(tv)) + float(T(1e-6f)));
-            const T inv = T(metal::precise::rsqrt(float(eps)));
-            for (uint i = 0; i < 4; ++i) {
-                const T l2 = T(float(activated[i]) * float(inv));
-                const T value = is_q ? T(float(l2) * float(q_scale)) : l2;
-                if (is_q) {
-                    q_out[out_base + i] = value;
-                } else {
-                    k_out[out_base + i] = value;
-                }
-            }
-        } else {
-            sumsq = simd_sum(sumsq);
-            float inv = metal::precise::rsqrt(sumsq / float(DK) + __QK_RMS_EPS__);
-            const T scale = is_q ? q_scale : k_scale;
-            for (uint i = 0; i < 4; ++i) {
-                const T rms = T(1) * T(float(activated[i]) * inv);
-                const T value = scale * rms;
-                if (is_q) {
-                    q_out[out_base + i] = value;
-                } else {
-                    k_out[out_base + i] = value;
-                }
-            }
-        }
-    } else {
-        uint out_base = ((batch_idx * uint(S) + row) * uint(HV) + head) * uint(DV) + lane * 4;
-        for (uint i = 0; i < 4; ++i) {
-            v_out[out_base + i] = activated[i];
-        }
-    }
-    if (S < NKEEP && row == 0) {
-        for (uint old_row = 0; old_row < uint(NKEEP - S); ++old_row) {
-            uint dst = (batch_idx * uint(NKEEP) + old_row) * uint(C)
-                       + channel_base + lane * 4;
-            uint src = (batch_idx * uint(NKEEP) + old_row + uint(S)) * uint(C)
-                       + channel_base + lane * 4;
-            for (uint i = 0; i < 4; ++i) {
-                conv_out[dst + i] = conv_state[src + i];
-            }
-        }
-    }
-    if (row + uint(NKEEP) >= uint(S)) {
-        uint state_row = row + uint(NKEEP) - uint(S);
-        uint raw_base = (batch_idx * uint(S) + row) * uint(C) + channel_base + lane * 4;
-        uint state_base = (batch_idx * uint(NKEEP) + state_row) * uint(C) + channel_base + lane * 4;
-        for (uint i = 0; i < 4; ++i) {
-            conv_out[state_base + i] = qkv[raw_base + i];
-        }
-    }
-"""
+_SOURCE = gdn_msl.prework_source(False)
 
 
 def _kernel():
