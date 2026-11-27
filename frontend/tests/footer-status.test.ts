@@ -43,8 +43,8 @@ const mk = (over: Record<string, unknown> = {}) =>
       prompt_tokens: 0,
       completion_tokens: 0,
       live_decode_tps: null,
-      mean_decode_tps: 48,
-      mean_prefill_tps: 700,
+      window_decode_tps: 48,
+      cold_prefill_tps: 700,
     },
     ...over,
   }) as EngineStatus;
@@ -83,8 +83,8 @@ test("decoding shows live tok/s and the active count", () => {
       prompt_tokens: 0,
       completion_tokens: 0,
       live_decode_tps: 36.4,
-      mean_decode_tps: 1,
-      mean_prefill_tps: 1,
+      window_decode_tps: 1,
+      cold_prefill_tps: 1,
     },
   });
   const pills = footerPills(input(s));

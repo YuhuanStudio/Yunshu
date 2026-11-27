@@ -323,7 +323,7 @@ const models: Shape<typeof zh> = {
   "options.prune.value": "keeps experts carrying {percent}% of router picks",
   "options.prune.off": "off (nothing dropped)",
   "rate.decode_tps": "Decode",
-  "rate.prefill_tps": "Prefill",
+  "rate.prefill_tps": "Cold prefill",
   "rate.ttft_p50_ms": "TTFT p50",
   "rate.items_per_s": "Embedded",
   "rate.tokens_per_s": "Input",

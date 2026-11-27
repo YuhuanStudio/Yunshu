@@ -110,8 +110,8 @@ def _status() -> dict:
             "prompt_tokens": 100000,
             "completion_tokens": 5400,
             "live_decode_tps": 52.4,
-            "mean_prefill_tps": 1180.0,
-            "mean_decode_tps": 55.0,
+            "cold_prefill_tps": 1180.0,
+            "window_decode_tps": 55.0,
         },
     }
 

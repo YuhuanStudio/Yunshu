@@ -57,7 +57,7 @@ const status = (models: EngineModelStatus[]): EngineStatus =>
     memory: { active_gb: 8 },
     requests: { active: 0, queued: 0, prefill: 0, decode: 0, items: [] },
     last: null,
-    throughput: { window_s: 60, requests: 0, prompt_tokens: 0, completion_tokens: 0, live_decode_tps: null, mean_prefill_tps: null, mean_decode_tps: null },
+    throughput: { window_s: 60, requests: 0, prompt_tokens: 0, completion_tokens: 0, live_decode_tps: null, cold_prefill_tps: null, window_decode_tps: null },
   }) as EngineStatus;
 
 test("each family reports the rates of its own unit, headline first", () => {

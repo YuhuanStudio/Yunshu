@@ -98,8 +98,8 @@ async def status(request: Request) -> dict:
             "prompt_tokens": sum(r["prompt_tokens"] for r in window),
             "completion_tokens": sum(r["completion_tokens"] for r in window),
             "live_decode_tps": round(live, 1) if live else None,
-            "mean_prefill_tps": rates["prefill_tps"],
-            "mean_decode_tps": rates["decode_tps"],
+            "cold_prefill_tps": rates["prefill_tps"],
+            "window_decode_tps": rates["decode_tps"],
         },
     }
 

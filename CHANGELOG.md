@@ -33,6 +33,7 @@ patch release collects them.
   Gemma 4 assistant checkpoint (`YUNSHU_GEMMA4_ASSISTANT`).
 ### Upgrade notes / breaking changes
 
+- `GET /v1/yunshu/status` `throughput.mean_prefill_tps` / `mean_decode_tps` are now `cold_prefill_tps` / `window_decode_tps`, and the console's per-model Prefill / Decode rates use the same rule: token-weighted (sum of tokens over sum of seconds) instead of a mean of per-request rates, and the prefill rate counts only requests with a real prefill (at least 512 uncached tokens, at least as many as restored from the cache). Warm turns (a few hundred uncached tokens, time dominated by the cache restore) had pulled Qwen3.8-27B to ~280 tok/s on screen while a cold prefill ran ~900. `x_yunshu` gains `prefill_tokens` and `decode_tokens`; the console overview's page totals read "Cold prefill (token-weighted)".
 - `yunshu serve` on a non-loopback `--host` with no token and no API keys is refused unless `--allow-unauthenticated`; it was a warning.
 - Public `/health/ready` returns a coarse `reason_code`; the full load error (`reason`) is for loopback callers and authenticated ones.
 - A key sees only its own `/v1/yunshu/requests/recent` rows and status rows; the MCP client's tool list is admin-only; console reads need the token, an admin-scope key or loopback (an infer-only key gets 403).

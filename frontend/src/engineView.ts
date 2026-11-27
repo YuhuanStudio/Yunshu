@@ -140,7 +140,7 @@ export function decodeFigures(status: EngineStatus): DecodeFigures {
   const n = (v: unknown) => (finite(v) ? v : null);
   return {
     live: n(status.throughput.live_decode_tps),
-    windowMean: n(status.throughput.mean_decode_tps),
+    windowMean: n(status.throughput.window_decode_tps),
     last: n(status.last?.decode_tps),
     windowS: windowSeconds(status),
   };
@@ -402,13 +402,22 @@ export function tabTitle(status: EngineStatus | null, page: string): string {
   return t("shell.engine.tab.page", { page, brand: t("shell.brand.name") });
 }
 
+/** Smallest prefill that is a speed and not a cache restore (mirrors modality_metrics.ColdPrefill.MIN_FRESH). */
+const COLD_PREFILL_MIN_FRESH = 512;
+
+/** A request counts for the prefill rate when it prefilled at least 512 uncached tokens and at least as many as it
+ * restored: a mostly cached turn's prefill time is the restore, not compute. */
+export function isColdPrefill(fresh: number, cached: number): boolean {
+  return fresh >= COLD_PREFILL_MIN_FRESH && fresh >= cached;
+}
+
 export interface Totals {
   since: number;
   requests: number;
   promptTokens: number;
   cachedTokens: number;
   completionTokens: number;
-  /** Tokens read per second over requests that reported a prefill speed. */
+  /** Cold prefill, token-weighted: uncached tokens / prefill seconds over the requests with a real prefill. */
   prefillTps: number | null;
   /** Tokens written per second over requests that reported a decode speed. */
   decodeTps: number | null;
@@ -443,7 +452,11 @@ export function totalsFrom(
     cachedTokens += r.cached_tokens;
     completionTokens += r.completion_tokens;
     const fresh = r.prompt_tokens - r.cached_tokens;
-    if (finite(r.prefill_tps) && r.prefill_tps > 0 && fresh > 0) {
+    if (
+      finite(r.prefill_tps) &&
+      r.prefill_tps > 0 &&
+      isColdPrefill(fresh, r.cached_tokens)
+    ) {
       readTokens += fresh;
       readSeconds += fresh / r.prefill_tps;
     }

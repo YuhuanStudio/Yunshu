@@ -94,8 +94,8 @@ function validStatus() {
       prompt_tokens: 5500,
       completion_tokens: 240,
       live_decode_tps: null,
-      mean_prefill_tps: 710.2,
-      mean_decode_tps: 32.1,
+      cold_prefill_tps: 710.2,
+      window_decode_tps: 32.1,
     },
   };
 }

@@ -301,7 +301,7 @@ const models: Shape<typeof zh> = {
   "options.prune.value": "保留覆盖 {percent}% 路由选择的专家",
   "options.prune.off": "关闭（不丢弃任何专家）",
   "rate.decode_tps": "解码",
-  "rate.prefill_tps": "预填",
+  "rate.prefill_tps": "冷预填",
   "rate.ttft_p50_ms": "首 token 延迟 P50",
   "rate.items_per_s": "向量化",
   "rate.tokens_per_s": "输入",

@@ -299,7 +299,7 @@ const models = {
   "options.prune.value": "保留涵蓋 {percent}% 路由選擇的專家",
   "options.prune.off": "關閉（不丟棄任何專家）",
   "rate.decode_tps": "解碼",
-  "rate.prefill_tps": "預填",
+  "rate.prefill_tps": "冷預填",
   "rate.ttft_p50_ms": "首 token 延遲 P50",
   "rate.items_per_s": "向量化",
   "rate.tokens_per_s": "輸入",

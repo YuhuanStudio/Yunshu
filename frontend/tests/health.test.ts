@@ -34,8 +34,8 @@ const mk = (
       prompt_tokens: 0,
       completion_tokens: 0,
       live_decode_tps: null,
-      mean_prefill_tps: null,
-      mean_decode_tps: null,
+      cold_prefill_tps: null,
+      window_decode_tps: null,
     },
   });
 const run = (

@@ -396,7 +396,7 @@ export function Requests({
   const decodeSeries = engine.history.flatMap((p) => {
     const v =
       p.status.throughput.live_decode_tps ??
-      p.status.throughput.mean_decode_tps;
+      p.status.throughput.window_decode_tps;
     return v == null ? [] : [v];
   });
   // The KPIs below are the text engine's: an embedding or speech request has no TTFT and no prompt to cache.
@@ -419,7 +419,7 @@ export function Requests({
     ),
   };
   const liveDecode =
-    status?.throughput.live_decode_tps ?? status?.throughput.mean_decode_tps;
+    status?.throughput.live_decode_tps ?? status?.throughput.window_decode_tps;
   const tiles = [
     {
       label: t("requests.tile.activeLabel"),

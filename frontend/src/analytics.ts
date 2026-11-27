@@ -175,8 +175,8 @@ export function observationCsv(history: readonly EngineHistoryPoint[]): string {
   const header = [
     "observed_at",
     "live_decode_tps",
-    "mean_decode_tps_window",
-    "mean_prefill_tps_window",
+    "window_decode_tps",
+    "cold_prefill_tps",
     "window_s",
     "active_requests",
     "metal_active_gb",
@@ -185,8 +185,8 @@ export function observationCsv(history: readonly EngineHistoryPoint[]): string {
   const rows = history.map(({ at, status: s }) => [
     new Date(at).toISOString(),
     s.throughput.live_decode_tps,
-    s.throughput.mean_decode_tps,
-    s.throughput.mean_prefill_tps,
+    s.throughput.window_decode_tps,
+    s.throughput.cold_prefill_tps,
     s.throughput.window_s,
     s.requests.active,
     s.memory.active_gb,

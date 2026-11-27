@@ -154,7 +154,7 @@ const overview = {
   "totals.input": "輸入",
   "totals.inputValue": "{n}（命中 {cached}）",
   "totals.output": "輸出",
-  "totals.prefill": "預填 本頁加權",
+  "totals.prefill": "冷預填 依 token 加權",
   "totals.decode": "解碼 本頁加權",
   "totals.none": "本頁開啟後尚未觀測到已結束的請求。",
   "totals.hint": "只計入本頁開啟後觀測到的已結束請求，不是引擎的全部流量。",

@@ -12,7 +12,7 @@ export const statusBody = (o = {}) => ({
   memory: { active_gb: 24.9, cache_gb: 2.25, peak_gb: 34.2, total_gb: 137.438953472 },
   requests: { active: 0, queued: 0, prefill: 0, decode: 0, items: [] },
   last: { request_id: "req_c41d9e07a2b6f", prompt_tokens: 9800, completion_tokens: 412, cached_tokens: 9400, prefill_tps: 884.2, decode_tps: 58.9, ttft_ms: 344, t: T - 60 },
-  throughput: { window_s: 60, requests: 1, prompt_tokens: 9800, completion_tokens: 412, live_decode_tps: null, mean_prefill_tps: 900, mean_decode_tps: 58.9 },
+  throughput: { window_s: 60, requests: 1, prompt_tokens: 9800, completion_tokens: 412, live_decode_tps: null, cold_prefill_tps: 900, window_decode_tps: 58.9 },
   ...o,
 });
 const key = (id, name, over = {}) => ({ id, name, prefix: "ysk-" + id.slice(-4), created: 1790000000, enabled: true, scopes: ["infer"], expires: null, expired: false,

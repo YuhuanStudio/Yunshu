@@ -83,8 +83,8 @@ export interface EngineThroughput {
   prompt_tokens: number;
   completion_tokens: number;
   live_decode_tps: number | null;
-  mean_prefill_tps: number | null;
-  mean_decode_tps: number | null;
+  cold_prefill_tps: number | null;
+  window_decode_tps: number | null;
 }
 
 export interface EngineStatus {
@@ -607,13 +607,13 @@ export function parseEngineStatus(value: unknown): EngineStatus {
         throughput.live_decode_tps,
         "throughput.live_decode_tps",
       ),
-      mean_prefill_tps: nullableNumber(
-        throughput.mean_prefill_tps,
-        "throughput.mean_prefill_tps",
+      cold_prefill_tps: nullableNumber(
+        throughput.cold_prefill_tps,
+        "throughput.cold_prefill_tps",
       ),
-      mean_decode_tps: nullableNumber(
-        throughput.mean_decode_tps,
-        "throughput.mean_decode_tps",
+      window_decode_tps: nullableNumber(
+        throughput.window_decode_tps,
+        "throughput.window_decode_tps",
       ),
     },
     ...(value.gpu === undefined

@@ -46,8 +46,8 @@ test("status memory and model sizes are binary too", () => {
       prompt_tokens: 0,
       completion_tokens: 0,
       live_decode_tps: null,
-      mean_prefill_tps: null,
-      mean_decode_tps: null,
+      cold_prefill_tps: null,
+      window_decode_tps: null,
     },
   });
   assert.ok(Math.abs((s.memory.total_gb as number) - 128) < 1e-9);
@@ -101,8 +101,8 @@ const statusWith = (
       prompt_tokens: 0,
       completion_tokens: 0,
       live_decode_tps: null,
-      mean_prefill_tps: null,
-      mean_decode_tps: null,
+      cold_prefill_tps: null,
+      window_decode_tps: null,
     },
   });
 

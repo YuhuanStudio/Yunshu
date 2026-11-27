@@ -200,7 +200,7 @@ export function healthChecks(
           : t("diagnostics.health.queue.hintNone"),
     });
     const tps =
-      status.throughput.live_decode_tps ?? status.throughput.mean_decode_tps;
+      status.throughput.live_decode_tps ?? status.throughput.window_decode_tps;
     rows.push({
       key: "throughput",
       name: t("diagnostics.health.throughput.name"),

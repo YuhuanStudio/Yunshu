@@ -114,7 +114,12 @@ class _Ledger:
             "engine_s": entry.get("engine_s"),
             "prompt_tokens": entry.get("prompt_tokens") or 0,
             "completion_tokens": entry.get("completion_tokens") or 0,
+            "cached_tokens": entry.get("cached_tokens") or 0,
+            "prefill_tokens": entry.get("prefill_tokens"),
+            "prefill_ms": entry.get("prefill_ms"),
             "prefill_tps": entry.get("prefill_tps"),
+            "decode_tokens": entry.get("decode_tokens"),
+            "decode_ms": entry.get("decode_ms"),
             "decode_tps": entry.get("decode_tps"),
             "ttft_ms": entry.get("ttft_ms"),
             **{k: entry.get(k) or 0 for k in COUNTERS},
@@ -171,9 +176,46 @@ def _per_second(num: float, den: float, digits: int = 2) -> float | None:
     return round(num / den, digits) if den > 0 and num > 0 else None
 
 
-def _mean(rows: list[dict[str, Any]], key: str) -> float | None:
-    vals = [r[key] for r in rows if isinstance(r.get(key), (int, float)) and r[key]]
-    return round(sum(vals) / len(vals), 1) if vals else None
+class ColdPrefill:
+    """Which finished requests count as a real prefill. A turn whose prompt is mostly cached prefills a few hundred
+    tokens, and its prefill phase (first-token time minus prefill start) is dominated by the prefix-cache restore and
+    scheduling, so its tokens / seconds is a restore cost, not a prefill speed (27B showed ~280 tok/s beside a real
+    ~900 tok/s). A row counts when it prefilled at least ``MIN_FRESH`` tokens and at least as many as it restored."""
+
+    MIN_FRESH = 512
+
+    @classmethod
+    def counts(cls, fresh: float, cached: float) -> bool:
+        return fresh >= cls.MIN_FRESH and fresh >= cached
+
+
+def _weighted(rows: list[dict[str, Any]], tokens: str, ms: str, keep=None) -> float | None:
+    """Sum of tokens over sum of seconds across ``rows`` that carry both; a rate over rows is never a mean of rates."""
+    n = s = 0.0
+    for r in rows:
+        t, m = r.get(tokens), r.get(ms)
+        if not isinstance(t, (int, float)) or not isinstance(m, (int, float)) or t <= 0 or m <= 0:
+            continue
+        if keep is not None and not keep(r):
+            continue
+        n += t
+        s += m / 1000.0
+    return round(n / s, 1) if s > 0 else None
+
+
+def cold_prefill_tps(rows: list[dict[str, Any]]) -> float | None:
+    """Token-weighted prefill speed over the rows that had a real prefill (:class:`ColdPrefill`)."""
+    return _weighted(
+        rows,
+        "prefill_tokens",
+        "prefill_ms",
+        lambda r: ColdPrefill.counts(r["prefill_tokens"], r.get("cached_tokens") or 0),
+    )
+
+
+def decode_tps(rows: list[dict[str, Any]]) -> float | None:
+    """Token-weighted decode speed: decoded tokens over decode seconds, summed across the rows."""
+    return _weighted(rows, "decode_tokens", "decode_ms")
 
 
 def _busy_s(rows: list[dict[str, Any]]) -> float:
@@ -199,8 +241,8 @@ def rates(modality: str, rows: list[dict[str, Any]], window_s: float) -> dict[st
     if modality in ("text", "vision", "llm", "vlm", "omni"):
         ttft = [float(r["ttft_ms"]) for r in rows if r.get("ttft_ms")]
         return {
-            "decode_tps": _mean(rows, "decode_tps"),
-            "prefill_tps": _mean(rows, "prefill_tps"),
+            "decode_tps": decode_tps(rows),
+            "prefill_tps": cold_prefill_tps(rows),
             "ttft_p50_ms": round(p, 1) if (p := _percentile(ttft, 0.5)) is not None else None,
             "completion_tokens_per_s": _per_second(total("completion_tokens"), window_s),
             "prompt_tokens_per_s": _per_second(total("prompt_tokens"), window_s),

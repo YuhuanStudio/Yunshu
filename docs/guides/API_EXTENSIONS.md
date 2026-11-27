@@ -142,8 +142,10 @@ own nanosecond fields (below). Real response, Qwen3.8-27B (MTP):
 |---|---|
 | `queue_wait_ms` | Time between reaching the engine and the start of its prefill. |
 | `ttft_ms` | Request arrival to first generated token (what the client sees). |
-| `prefill_tps` | Uncached prompt tokens / prefill time. |
-| `decode_tps` | (completion tokens - 1) / time between first and last token. |
+| `prefill_tokens` | Uncached prompt tokens (prompt minus `cached_tokens`) this request prefilled. |
+| `prefill_tps` | `prefill_tokens` / prefill time. For a mostly cached turn the prefill time is the cache restore and scheduling, so this per-request number is small and is not a prefill speed; aggregates use `cold_prefill_tps` (below). |
+| `decode_tokens` | Tokens decoded by this request, excluding the first (and any replayed after an adopted orphan). |
+| `decode_tps` | `decode_tokens` / time between first and last token. |
 | `cached_tokens` | Prompt tokens served from the prefix cache. |
 | `speculative` | `mode` (the drafter kind: `mtp` / `dflash`, or an n-gram / draft-LM row's own name) when a drafter served the request. `drafted` / `accepted` / `acceptance_rate` count the draft tokens of this request: the round driver counts them per row, the single-row lane (`mtp_lane`, the MTP / DFlash tree rounds, upstream's loops) bumps the drafter's lifetime counters and the runner takes the per-request difference. `null` when nothing was drafted. Also `block_size` (the drafter's block, DFlash) when it has one, `rounds`, and `copy` (`rounds`, `tokens`: verify rounds that checked a prompt-copy draft and the tokens they committed) when copy drafts ran. |
 | `reasons.spec` | Why this request did or did not draft: `drafting` (a round drafted tokens), `depth_zero` (eligible and rounds ran, but the depth allocator chose no drafts), `no_rounds` (no verify round ran), `request_ineligible` (the caller turned drafting off, or the request uses a processor, XTC sampling or a guide that cannot draft) or `no_drafter` (no drafter loaded for this model). `reasons.cache` and `reasons.queue` are the same idea for the prefix cache and the queue. |
@@ -177,8 +179,14 @@ stay minimal: they are public, and orchestrators key off their status codes.
  "memory":{"active_gb":16.2,"active_bytes":17394617344,"cache_gb":0.28,"cache_bytes":300000000,"peak_gb":16.9,"peak_bytes":18100000000,"total_gb":128.0,"total_bytes":137438953472,"pressure":0.127},
  "requests":{"active":1,"queued":0,"prefill":0,"decode":1,"items":[{"request_id":"job-7","phase":"decode","completion_tokens":112}]},
  "throughput":{"window_s":60,"requests":3,"prompt_tokens":11765,"completion_tokens":64,
-               "live_decode_tps":41.8,"mean_prefill_tps":502.9,"mean_decode_tps":51.7}}
+               "live_decode_tps":41.8,"cold_prefill_tps":502.9,"window_decode_tps":51.7}}
 ```
+
+`cold_prefill_tps` and `window_decode_tps` are token-weighted over the finished text requests of the last window: the
+sum of tokens over the sum of seconds, never a mean of per-request rates. `cold_prefill_tps` counts only requests with
+a real prefill (at least 512 uncached tokens, and at least as many uncached as restored from the prefix cache); a turn
+that prefilled a few hundred tokens after a restore is excluded, because its prefill time is mostly restore (see
+`ttft_ms` for the warm cost). Each model's `activity` rates (`prefill_tps`, `decode_tps`) use the same rule.
 
 ### keep_alive and warmup
 

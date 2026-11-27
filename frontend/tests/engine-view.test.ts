@@ -36,8 +36,8 @@ const base = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
     prompt_tokens: 0,
     completion_tokens: 0,
     live_decode_tps: null,
-    mean_decode_tps: 48,
-    mean_prefill_tps: 700,
+    window_decode_tps: 48,
+    cold_prefill_tps: 700,
   },
   ...over,
 });
@@ -243,8 +243,25 @@ test("totals are token-weighted and counted only from what was seen", () => {
   ])!;
   assert.equal(t.requests, 2);
   assert.equal(t.since, 5);
-  assert.equal(Math.round(t.prefillTps!), 550);
+  // the second request prefilled 100 tokens beside 900 restored: its time is the restore, not a prefill speed
+  assert.equal(Math.round(t.prefillTps!), 1000);
   assert.equal(t.decodeTps, 50);
+});
+
+test("one cold 30K prefill among warm 300-token turns reads as the cold rate", () => {
+  const row = (fresh: number, cached: number, tps: number) => ({
+    prompt_tokens: fresh + cached,
+    cached_tokens: cached,
+    completion_tokens: 50,
+    prefill_tps: tps,
+    decode_tps: 40,
+    firstObservedAt: 1,
+  });
+  const t = totalsFrom([
+    row(30000, 384, 900),
+    ...Array.from({ length: 6 }, () => row(300, 30000, 280)),
+  ])!;
+  assert.equal(Math.round(t.prefillTps!), 900);
 });
 
 test("a loading model shows as loading, never idle", () => {
@@ -272,8 +289,8 @@ test("a loading model shows as loading, never idle", () => {
       prompt_tokens: 0,
       completion_tokens: 0,
       live_decode_tps: null,
-      mean_prefill_tps: null,
-      mean_decode_tps: null,
+      cold_prefill_tps: null,
+      window_decode_tps: null,
     },
   });
   const pill = livePill("online", status);

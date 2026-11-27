@@ -450,14 +450,13 @@ def queue_snapshot(info: RequestInfo) -> tuple[int, float]:
 
 
 def recent_rates(window_s: float = 300.0) -> dict[str, float | None]:
-    """Mean prefill / decode speed of the requests that finished in the last window."""
+    """Cold prefill / decode speed of the requests that finished in the last window, token-weighted
+    (``modality_metrics.cold_prefill_tps`` / ``decode_tps``), not a mean of per-request rates."""
     rows = registry.recent(window_s)
-
-    def mean(key: str) -> float | None:
-        vals = [r[key] for r in rows if r.get(key)]
-        return round(sum(vals) / len(vals), 1) if vals else None
-
-    return {"prefill_tps": mean("prefill_tps"), "decode_tps": mean("decode_tps")}
+    return {
+        "prefill_tps": modality_metrics.cold_prefill_tps(rows),
+        "decode_tps": modality_metrics.decode_tps(rows),
+    }
 
 
 def progress_payload(info: RequestInfo) -> dict:
@@ -785,9 +784,11 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
             ),
         },
         "prefill_ms": _ms(prefill_s),
+        "prefill_tokens": fresh if fresh is not None and fresh > 0 else None,
         "prefill_tps": prefill_tps,
         "completion_tokens": completion_tokens,
         "decode_ms": _ms(decode_s),
+        "decode_tokens": live_tokens - 1 if decode_tps is not None else None,
         "decode_tps": decode_tps,
         "total_ms": _ms(end - info.arrived),
         "t0_wall": round(info.arrived_wall, 3),
@@ -960,7 +961,11 @@ def record_done(info: RequestInfo, stats: dict) -> None:
             "prompt_tokens": stats.get("prompt_tokens") or 0,
             "completion_tokens": stats.get("completion_tokens") or 0,
             "cached_tokens": stats.get("cached_tokens") or 0,
+            "prefill_tokens": stats.get("prefill_tokens"),
+            "prefill_ms": stats.get("prefill_ms"),
             "prefill_tps": stats.get("prefill_tps"),
+            "decode_tokens": stats.get("decode_tokens"),
+            "decode_ms": stats.get("decode_ms"),
             "decode_tps": stats.get("decode_tps"),
             "ttft_ms": stats.get("ttft_ms"),
             # Console finished-request ring (GET /v1/yunshu/requests/recent): numbers and

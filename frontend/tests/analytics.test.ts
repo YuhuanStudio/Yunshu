@@ -29,8 +29,8 @@ const snapshot = (at: number, last: EngineStatus["last"] = null) => ({
       prompt_tokens: 0,
       completion_tokens: 0,
       live_decode_tps: null,
-      mean_decode_tps: null,
-      mean_prefill_tps: 700,
+      window_decode_tps: null,
+      cold_prefill_tps: 700,
     },
   } as EngineStatus,
 });
@@ -93,7 +93,7 @@ test("heatmap distinguishes observed zero, missing intervals, and bucket peaks",
 test("CSV names the engine window and never says 300s", () => {
   const rows = [snapshot(1000)];
   const csv = observationCsv(rows);
-  assert.ok(csv.includes("mean_decode_tps_window"));
+  assert.ok(csv.includes("window_decode_tps"));
   assert.ok(csv.includes("window_s"));
   assert.ok(!csv.includes("300s"));
   assert.ok(
