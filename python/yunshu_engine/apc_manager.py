@@ -2863,7 +2863,24 @@ class YunshuAPCManager(APCManager):
         with self._plock:
             self._head_prefixes.add(_prefix_id(head_tokens))
 
-    def store_exact_cache(
+    def store_exact_cache(self, token_ids, prompt_cache, **kwargs) -> bool:
+        """Store a checkpoint, then bring the retained anchors under their budget.
+
+        Every store supersedes earlier checkpoints and so can create or keep an anchor that
+        pins a K/V buffer (the cold decode-cache store keeps the prefill checkpoint below it
+        and shares nothing, so no sharing call enforced the budget): the one place that
+        enforces it is the end of every store.
+        """
+        try:
+            return self._store_exact_cache(token_ids, prompt_cache, **kwargs)
+        finally:
+            # An owned store comes from a flush or a decode publication that enforces once its whole
+            # batch is stored (finish_anchor_sharing / share_anchor_rows): mid-batch the incoming
+            # buffer the anchors were re-pointed at is not stored yet and would count as pinned.
+            if not kwargs.get("_owned"):
+                self.enforce_anchor_budget()
+
+    def _store_exact_cache(
         self,
         token_ids,
         prompt_cache,
@@ -3138,8 +3155,12 @@ class YunshuAPCManager(APCManager):
                 self._anchors.pop(key, None)
                 self._anchor_sig.pop(key, None)
 
-    def _drop_anchor(self) -> bool:
+    def _drop_anchor(self, forget: bool = True) -> bool:
         """Evict the retained anchor that owns the most bytes (ties: the shortest).
+
+        ``forget=False`` drops only its RAM entry and keeps it registered: that registration is what
+        protects its SSD copy from the disk supersede, so a branch point evicted by the budget still
+        restores from the SSD (and stays in the chain thinning, which forgets it when it is redundant).
 
         Anchors whose K/V rows are views of a newer checkpoint cost only their recurrent
         state; one that still owns its rows is the expensive one, so shedding by owned bytes
@@ -3161,16 +3182,26 @@ class YunshuAPCManager(APCManager):
                 return False
             _, _, key = min(live)
             self._exact_cache.pop(key, None)
-        with self._plock:
-            self._anchors.pop(key, None)
-            self._anchor_sig.pop(key, None)
+        if forget:
+            with self._plock:
+                self._anchors.pop(key, None)
+                self._anchor_sig.pop(key, None)
         return True
 
     def enforce_anchor_budget(self) -> int:
         dropped = 0
         budget = self.anchor_budget_bytes()
-        while self.anchor_bytes() > budget and self._drop_anchor():
+        before = self.anchor_bytes()
+        while before > budget and self._drop_anchor(forget=False):
             dropped += 1
+            before = self.anchor_bytes()
+        if dropped:
+            logger.info(
+                "APC anchors: dropped %d over the %d MiB budget, %d MiB retained",
+                dropped,
+                budget >> 20,
+                before >> 20,
+            )
         return dropped
 
     def prepare_prefill(self, reserve_bytes: int) -> bool:

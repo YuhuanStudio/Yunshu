@@ -1363,3 +1363,110 @@ def test_oversize_checkpoint_does_not_raise_the_queue_bound_for_other_threads():
     assert seen["own"] > 64  # the oversize entry may go alone into the empty queue
     assert seen["other"] == 64  # nobody else sees a raised bound
     assert disk.queue_max_bytes == 64
+
+
+def test_cold_decode_store_enforces_the_anchor_budget():
+    """Cold request: prefill checkpoints share one buffer, then the decode store keeps one as an anchor.
+
+    Measured on a 230K-token 27B conversation: checkpoints 229376 and 230272 (one 14.3 GiB buffer)
+    were flushed, the decode store added 230297 (not owned, a full clone), thinning kept 229376 as an
+    anchor and nothing enforced the budget (no restore, so no sharing call): apc_ram stayed 28.5 GiB.
+    """
+    from yunshu_engine.apc_manager import share_prefix_rows
+
+    m = _mgr()
+    enforced = []
+    real = m.enforce_anchor_budget
+    m.enforce_anchor_budget = lambda: enforced.append(real()) or enforced[-1]
+    ids = _conversation(turns=1, step=1, start=30000)[0]
+    a, b = 28672, 29696
+    m.begin_request()
+    pending = []
+    for n in (a, b):
+        snap = _cache(n)
+        pending.append((tuple(ids[:n]), snap, 0, [], m._generation))
+    views = share_prefix_rows(pending)
+    mx.eval(views)
+    for tokens, snap, extra, _t, gen in pending:
+        assert m.store_exact_cache(tokens, snap, extra_hash=extra, _owned=True)
+    m.memory_max_bytes = 2 << 20  # budget 300 KiB: one checkpoint's rows are 900 KiB
+    m.begin_request()
+    full = ids[:29900]
+    assert m.store_exact_cache(tuple(full), _cache(len(full)))  # the decode-cache store
+    assert sum(enforced) == 1, "the over-budget prefill anchor was dropped by the store"
+    assert m.anchor_bytes() <= m.anchor_budget_bytes()
+    assert a not in {len(e.token_ids) for e in m._exact_cache.values()}
+
+
+def test_budget_eviction_keeps_the_anchor_registered_for_its_ssd_copy():
+    """An anchor evicted from RAM must stay protected from the disk supersede (it restores from the SSD)."""
+    from yunshu_engine.apc_manager import _sequence_hash, share_prefix_rows
+
+    m = _mgr()
+    ids = _conversation(turns=1, step=1, start=30000)[0]
+    a, b = 28672, 29696
+    m.begin_request()
+    pending = [(tuple(ids[:n]), _cache(n), 0, [], m._generation) for n in (a, b)]
+    mx.eval(share_prefix_rows(pending))
+    for tokens, snap, extra, _t, gen in pending:
+        m.store_exact_cache(tokens, snap, extra_hash=extra, _owned=True)
+    m.memory_max_bytes = 2 << 20
+    m.begin_request()
+    full = tuple(ids[:29900])
+    assert m.store_exact_cache(full, _cache(len(full)))
+    key_a = _sequence_hash(tuple(ids[:a]), 0, m.block_size)
+    assert key_a not in m._exact_cache, "evicted from RAM by the budget"
+    assert key_a in m._anchors
+
+    dropped = []
+
+    class Disk:
+        def exact_prefixes_of(self, tokens, extra_hash, exclude=None):
+            return [key_a]
+
+        def drop_exact(self, h):
+            dropped.append(h)
+            return True
+
+    m.disk = Disk()
+    key_full = _sequence_hash(full, 0, m.block_size)
+    m._disk_superseded_by(key_full, full, 0)
+    assert dropped == []
+
+
+def test_flush_does_not_drop_anchors_while_the_new_checkpoints_are_half_stored():
+    """Mid-flush the incoming buffer is not stored yet: it must not count as pinned by the anchors."""
+    from yunshu_engine.apc_manager import share_prefix_rows
+
+    m = _mgr()
+    prompts = _conversation(turns=6, step=5000)
+    for i, p in enumerate(prompts[:-1]):
+        if i:
+            m.lookup_exact_cache(p)
+        _turn(m, p)
+        m.share_anchor_rows(p[: len(p) - 1], 0)
+    last = prompts[-1]
+    m.lookup_exact_cache(last)
+    final = len(last) - 1
+    interval = (final - 1) // 2048 * 2048
+    m.begin_request()
+    pending = [
+        (tuple(last[:n]), _cache(n), 0, [], m._generation) for n in (interval, final)
+    ]
+    for tokens, _snap, extra, _t, gen in pending:
+        m.release_superseded(tokens, extra, _generation=gen)
+    views = share_prefix_rows(pending)
+    views += m.share_anchor_rows_lazy(pending[1][0], pending[1][1], 0)
+    mx.eval(views)
+    anchors = {k for k in m._anchors if k in m._exact_cache}
+    assert anchors
+    state_only = sum(
+        sum(x.nbytes for x in m._exact_cache[k].prompt_cache[0].cache) for k in anchors
+    )
+    m.anchor_budget_bytes = lambda: state_only + 20000  # the donor's K/V is far above it
+    for tokens, snap, extra, _t, gen in pending:
+        m.store_exact_cache(tokens, snap, extra_hash=extra, _generation=gen, _owned=True)
+        assert anchors <= set(m._exact_cache), "dropped before the batch was stored"
+    m.finish_anchor_sharing()
+    assert anchors <= set(m._exact_cache)
+    assert m.anchor_bytes() <= m.anchor_budget_bytes()

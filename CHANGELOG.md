@@ -263,6 +263,9 @@ patch release collects them.
 - `/metrics` stores each cumulative series once (all 71 metric families and their names are unchanged); the three per-route request recorders are one.
 ### Fixed
 
+- The prefix cache enforces its anchor budget at the end of every checkpoint store. After a cold ~230K-token
+  27B request the decode-cache store kept a prefill checkpoint as an anchor whose views pinned the 14.3 GiB shared
+  K/V buffer (no restore, so no sharing call ran the budget): the RAM tier idled at 28.5 GiB.
 - Responses: a request with the hosted `web_search` tool and freeform custom or namespace tools (every Codex
   request that enables web search) answered `response.failed` ("generation failed") instead of running. The server-tool
   loop discarded the client-tools round's stream as if it were an error; it now reads it like any other round.
