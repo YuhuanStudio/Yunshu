@@ -1547,8 +1547,7 @@ class RoundDriver:
                     self.decode_steps + 1,
                     (self._t_end - t0) * 1e3,
                 )
-            if self.dflash is not None:
-                self._decode_credit = max(0.0, self._decode_credit - (self._t_end - t0))
+            self._decode_credit = max(0.0, self._decode_credit - (self._t_end - t0))
             self.decode_steps += 1
             if not self.rows:
                 logger.info(
@@ -1592,8 +1591,7 @@ class RoundDriver:
             if not near:
                 break
             out += self._prefill_step(near, decoding)
-        if self.dflash is not None:
-            self._credit_prefill(time.perf_counter() - prefill_started, decoding)
+        self._credit_prefill(time.perf_counter() - prefill_started, decoding)
         return out
 
     def _short_first(self, waiting: list) -> list:
@@ -1627,7 +1625,7 @@ class RoundDriver:
             return False
         return (
             self._prefilled_last
-            or (self.dflash is not None and self._decode_credit > 0)
+            or self._decode_credit > 0
             or all(r.pending is not None for r in self.rows)
         )
 

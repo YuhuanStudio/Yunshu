@@ -101,6 +101,46 @@ max_probe_ttft_ratio = 3.0
 max_gap_s = 4.0
 max_hol_short_ttft_s = 16.0
 
+# Decode share under one long cold prefill (HOL line): two streams decode while one 32K prompt prefills; reports the streams' rate and longest silence during it
+# and the long prompt's TTFT against solo. Release and bringup only (a cold 32K prefill is ~40 s on the 27B, twice).
+[cell.speed_decode_under_prefill]
+covers = ["route:POST /v1/chat/completions"]
+level = "L2"
+kind = "speed"
+target = ["server"]
+requires = ["chat"]
+tiers = ["release", "bringup"]
+est_s = 420
+timing = true
+mode = "interleave"
+decoders = 2
+decode_tokens = 1600
+long_tokens = 32768
+probe_tokens = 256
+fair_streams = 2
+fair_tokens = 100
+fair_short_tokens = 60
+
+# The same with the MTP head forced (a 27B otherwise auto-selects its DFlash2 drafter).
+[cell.speed_decode_under_prefill_mtp]
+covers = ["route:POST /v1/chat/completions"]
+level = "L2"
+kind = "speed"
+target = ["server"]
+requires = ["chat"]
+tiers = ["release", "bringup"]
+est_s = 420
+timing = true
+mode = "interleave"
+decoders = 2
+decode_tokens = 1600
+long_tokens = 32768
+probe_tokens = 256
+fair_streams = 2
+fair_tokens = 100
+fair_short_tokens = 60
+env = { YUNSHU_DRAFT = "mtp" }  # the checkpoint MTP head, no DFlash drafter: the driver kind that had no decode credit
+
 # The same under a 128K cold prefill (the head-of-line case: 7 short prompts arrive while it prefills); release only, a cold 128K prefill is minutes
 [cell.speed_interleave_128k]
 covers = ["route:POST /v1/chat/completions"]

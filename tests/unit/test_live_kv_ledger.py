@@ -100,8 +100,10 @@ def _rows(d, Request, tag: int):
         pytest.param(
             True,
             marks=pytest.mark.xfail(
-                strict=True,
-                reason="5 MB not visible to Python: lazy-graph temporaries suspected, MS row",
+                strict=False,
+                reason="5 MB not visible to Python: lazy-graph temporaries suspected, MS row. The gap depends on the step order: "
+                "with the MTP row's decode credit after a prefill step (HOL line) the round passes, with one decode step per prefill "
+                "step it showed the gap (main 6561c66e5, M3 xfailed)",
             ),
         ),
         False,

@@ -264,12 +264,17 @@ def test_text_driver_clears_another_groups_mrope_before_prefill(target):
     driver.remove(None)
 
 
-def test_prefill_service_credit_reuses_shared_policy_and_bounds_dispatch(monkeypatch):
+@pytest.mark.parametrize("drafter", [None, object()], ids=["mtp-or-none", "dflash"])
+def test_prefill_service_credit_reuses_shared_policy_and_bounds_dispatch(
+    monkeypatch, drafter
+):
+    """The credit is the driver's policy for every drafter kind: a 27B MTP row beside a long cold prefill earns the
+    same decode time as a DFlash row (it used to wait one decode step per 2048-token atom: ~1 tok/s)."""
     from yunshu_engine.round_driver import driver as rd
     from yunshu_engine.serving.work_scheduler import DECODE_FIRST_BURST_S
 
     driver = object.__new__(rd.RoundDriver)
-    driver.dflash = object()
+    driver.dflash = drafter
     driver._prefilled_last = False
     driver.batch = SimpleNamespace(rows=[SimpleNamespace(generated=100)])
     driver.rows = [SimpleNamespace(pending=1), SimpleNamespace(pending=None)]

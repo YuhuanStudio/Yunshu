@@ -42,7 +42,8 @@ Each **step** is one forward of one kind:
   row decodes. A prompt's consecutive full atoms run as ONE segment (its matmuls see 4096 rows), a
   partial atom (checkpoint cut, tail) as a segment of its own.
 
-While rows decode and prompts wait, prefill and decode steps alternate one-to-one; the prefill
+While rows decode and prompts wait, prefill and decode steps alternate, and every drafter kind (DFlash, MTP head, none) then runs decode steps for the
+service time the prefill episode earned (`decode_quantum`, `YUNSHU_DECODE_TAIL_SHARE`); the prefill
 budget sets the trade between the waiting prompt's TTFT and the decoding rows' rate. (Packing the
 decode rows *into* the prefill forward measured no better than alternating separate forwards at the
 same chunk size on Qwen3.8-27B (2026-09-29) — because prefill is compute

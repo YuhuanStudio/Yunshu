@@ -90,6 +90,8 @@ MODEL_ONLY |= {
     "agent_eval_chains_kv8",
     "speed_interleave",
     "speed_interleave_128k",
+    "speed_decode_under_prefill",
+    "speed_decode_under_prefill_mtp",
     "speed_followup_turn2",
 }
 # the client SDK opens a real websocket to the served port, which a TestClient does not have (tests/unit/test_ws_transport.py drives it over a real socket)

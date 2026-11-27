@@ -212,10 +212,9 @@ def test_prefill_chunk_sets_the_span_a_decoding_row_waits_behind(tiny, monkeypat
             d.step()
         steps.clear()
         d.add(drv.Request([(7 * i + 1) % 500 for i in range(300)], 1, handle="prompt"))
-        while len(d.rows) > 1 or d.rows[0].req.handle == "prompt":
-            d.step()
-            if d.rows[0].req.handle == "prompt" and d.rows[0].pending is not None:
-                break
+        prompt = d.rows[-1]
+        while d.busy() and prompt.pending is None:
+            d.step()  # the decode credit may run the decoding row to its end meanwhile
         return [sum(x) for x in steps if x]
 
     small, large = prefill_spans(32), prefill_spans(128)
