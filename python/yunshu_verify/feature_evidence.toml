@@ -209,7 +209,7 @@ models = ["gemma-4-e4b-it-bf16", "qwen3.5-9b-mlx-4bit"]
 
 [[row]]
 item = "feature:idle_memory_return@batch"
-cells = ["engaged_idle_memory_return", "long_ladder_64k_1m", "long_repeat_262k", "memory_ladder", "memory_ladder_128k", "memory_ladder_229k", "soak_mixed"]
+cells = ["engaged_idle_memory_return", "long_ladder_64k_1m", "long_repeat_262k", "memory_ladder", "memory_ladder_128k", "memory_ladder_229k", "memory_ladder_drain", "soak_mixed"]
 evidence = "real"
 models = ["deepseek-v4-flash", "gemma-4-e2b-it-4bit", "gemma-4-e4b-it-bf16", "glm-5.3", "qwen2.5-3b-instruct-4bit", "qwen3.5-0.8b-mlx-bf16", "qwen3.5-2b-mlx-bf16", "qwen3.5-9b-mlx-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
 

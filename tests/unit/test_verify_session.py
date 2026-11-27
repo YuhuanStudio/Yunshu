@@ -415,7 +415,7 @@ def test_ready_answer_of_another_servers_port_is_not_our_readiness(
         deadline = time.monotonic() + 20
         while True:  # the winner listens
             try:
-                if target.listener_pids(winner.port):
+                if target.listener_pids(winner.port, target.process_tree(winner.proc.pid)):
                     break
             except Exception:  # noqa: BLE001
                 pass
@@ -437,8 +437,8 @@ def test_ready_answer_of_another_servers_port_is_not_our_readiness(
             assert (
                 elapsed >= 0.4
             )  # its own stand-in's delay, not the winner's instant answer
-            assert target.listener_pids(loser.port) & target.process_tree(
-                loser.proc.pid
+            assert target.listener_pids(
+                loser.port, target.process_tree(loser.proc.pid)
             )
         finally:
             loser.stop()
@@ -488,3 +488,26 @@ def test_tree_packages_come_from_the_tree_under_test(tmp_path):
         "yunshu_gateway",
         "yunshu_verify",
     )
+
+
+def test_port_ownership_does_not_call_lsof(script, tmp_path, monkeypatch):
+    """The readiness probe that decides ownership must not depend on a 10 s ``lsof`` (job 1126-151542 apc-restart-after-crash-54k: INFRA
+    "lsof ... timed out after 10 seconds"). It reads the server process tree's own sockets."""
+    import subprocess
+
+    real_run = subprocess.run
+
+    def no_subprocess(*a, **k):
+        if a[0][0] == "lsof":
+            raise subprocess.TimeoutExpired(a[0], 10)
+        return real_run(*a, **k)
+
+    srv = make_server(script, delay=0.0, log=tmp_path / "s.log")
+    try:
+        srv.wait_ready(timeout=READY_S)
+        monkeypatch.setattr(subprocess, "run", no_subprocess)
+        assert srv._owns_port()
+        assert not target.listener_pids(srv.port + 1, {srv.proc.pid})
+    finally:
+        monkeypatch.undo()
+        srv.stop()

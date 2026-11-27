@@ -32,6 +32,7 @@ import inspect
 import logging
 import math
 import threading
+import time
 import weakref
 from collections.abc import Callable
 from typing import Any, cast
@@ -76,6 +77,9 @@ class IdleMemory:
         ]
         self._lock = threading.Lock()
         self._timer: threading.Timer | None = None
+        # monotonic time of the drain the schedule counts from: every stage is due at a fixed offset from it, so a
+        # stage that ran late (the MLX thread was busy storing a checkpoint) does not push the later ones back
+        self._t0 = time.monotonic()
         self._heartbeat_s = heartbeat_s
         # beats strictly before the trim, which ends the window
         self._beats_per_idle = (
@@ -163,6 +167,7 @@ class IdleMemory:
             if self._closed:
                 return
             self._beats_open = True
+            self._t0 = time.monotonic()
         self._arm(0)
         self._arm_beat(self._beats_per_idle)
 
@@ -216,7 +221,9 @@ class IdleMemory:
     def _arm(self, stage: int) -> None:
         if stage >= len(self._stages):
             return
-        timer = threading.Timer(self._stages[stage][0], self._fire, args=(stage,))
+        due = sum(d for d, _, _ in self._stages[: stage + 1])
+        delay = max(0.0, due - (time.monotonic() - self._t0)) if stage else due
+        timer = threading.Timer(delay, self._fire, args=(stage,))
         timer.daemon = True
         with self._lock:
             if self._closed:

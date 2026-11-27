@@ -72,6 +72,9 @@ KNOBS = {
     # request (DECODE_STORE_IDLE_S), and a store that waits for the SSD writer takes as long as the write (13 s at 230K tokens)
     "handover_s": 0.0,
     "trace_hz": 0.0,  # > 0: sample /v1/yunshu/memory this many times a second through each rung and its handover (evidence)
+    # 1: right after the last rung's reply a short request goes out and its latency is recorded next to a
+    # same-shaped request on the idle session (evidence only; the engine's write-behind must not stall it)
+    "probe_after_last": 0,
 }
 
 
@@ -399,6 +402,16 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     metrics: list[dict] = []
     evidence: dict = {"rungs": {}, "skipped": [f"{r}: {why}" for r, why in skipped]}
     seen_peak, offset = base["peak"], read_log(ctx)[1]
+    probe_body = {
+        "messages": w.messages("Reply with one word: ready."),
+        "max_tokens": 8,
+        **thinking,
+    }
+    probe: dict = {}
+    if k["probe_after_last"]:
+        t0 = time.perf_counter()
+        ask(ctx, probe_body, False, float(k["timeout"]))
+        probe["baseline_s"] = round(time.perf_counter() - t0, 3)
     for i, rung in enumerate(rungs):
         prompt = sized_prompt(ctx, rung)
         before = snapshot(ctx)
@@ -426,6 +439,12 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
             if status is None:
                 break  # a dead server answers no further rung
             continue
+        if k["probe_after_last"] and i == len(rungs) - 1 and verdict == "ok":
+            t0 = time.perf_counter()
+            pstatus, ptext, perr = ask(ctx, probe_body, False, float(k["timeout"]))
+            probe["after_reply_s"] = round(time.perf_counter() - t0, 3)
+            probe["after_reply_outcome"] = classify(pstatus, ptext, perr)
+            evidence["probe_after_last"] = probe
         after = snapshot(ctx)
         log, offset = read_log(ctx, offset)
         if verdict == "ok":

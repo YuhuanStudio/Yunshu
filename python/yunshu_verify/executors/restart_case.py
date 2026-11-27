@@ -114,8 +114,24 @@ def make_server(model_dir: Path, env: dict, log: Path, home: str, **arm):
     return Server(model_dir, env, log, home=home, **arm)
 
 
+def spill_refused(log: Path) -> str | None:
+    """The server log's free-space refusal ("APC disk: write skipped, X free would fall under the Y reserve"), or None."""
+    try:
+        for line in log.read_text(errors="replace").splitlines():
+            if "APC disk: write skipped" in line:
+                return line.split("APC disk:", 1)[1].strip()
+    except OSError:
+        pass
+    return None
+
+
 def settle(
-    home: str, glob: str, within: float, quiet_s: float = 20.0, poll_s: float = 1.0
+    home: str,
+    glob: str,
+    within: float,
+    quiet_s: float = 20.0,
+    poll_s: float = 1.0,
+    log: Path | None = None,
 ) -> None:
     """Wait until files matching ``glob`` exist under ``home``, none is a temp file (``.tmp`` in the name) and their total size has not
     changed for ``quiet_s`` seconds. Fails the cell when that does not happen within ``within`` seconds."""
@@ -135,6 +151,12 @@ def settle(
             still = 0.0
         last = size
         time.sleep(poll_s)
+    refused = spill_refused(log) if log is not None else None
+    if refused:
+        # the host, not the engine: the volume has less free space than the cache's reserve, so the spill was refused by design (INFRA, not FAIL)
+        raise RuntimeError(
+            f"settle: the SSD spill was refused by the host's free-space reserve ({refused}); free disk space or run on a roomier volume"
+        )
     raise Fail(f"settle: no stable {glob!r} files under the HOME within {within:g}s")
 
 
@@ -192,7 +214,12 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
                     saved,
                 )
                 if ph.get("settle"):
-                    settle(home, ph["settle"]["glob"], float(ph["settle"]["within"]))
+                    settle(
+                        home,
+                        ph["settle"]["glob"],
+                        float(ph["settle"]["within"]),
+                        log=srv.log,
+                    )
             except Fail as exc:
                 raise Fail(
                     f"phase {i}: {exc}\n--- phase {i} server log tail ---\n{srv.tail(25)}"

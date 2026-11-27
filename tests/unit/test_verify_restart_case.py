@@ -327,3 +327,24 @@ def test_settle_waits_for_files_without_temp_files_and_a_steady_size(tmp_path):
         restart_case.settle(
             str(tmp_path / "d"), "nothing_*", 0.3, quiet_s=0.1, poll_s=0.05
         )  # no file at all
+
+
+def test_settle_names_a_refused_spill_as_infra_not_a_fail(tmp_path):
+    """b63 crash54k: the host volume had 93.8 GiB free under a 93.2 GiB reserve, the engine skipped the write, and settle failed with a plain
+    "no stable files" FAIL. A refused spill is the host's condition: RuntimeError (INFRA) carrying the engine's own reason."""
+    log = tmp_path / "s.log"
+    log.write_text(
+        "WARNING APC disk: write skipped, 93.8 GiB free would fall under the 93.2 GiB reserve; checkpoints are not spilled until space is back\n"
+    )
+    with pytest.raises(RuntimeError, match="93.8 GiB free"):
+        restart_case.settle(
+            str(tmp_path / "home"), "exact_*", 0.05, poll_s=0.01, log=log
+        )
+    with pytest.raises(restart_case.Fail, match="no stable"):
+        restart_case.settle(
+            str(tmp_path / "home"),
+            "exact_*",
+            0.05,
+            poll_s=0.01,
+            log=tmp_path / "none.log",
+        )

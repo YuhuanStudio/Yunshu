@@ -44,3 +44,17 @@ tiers = ["release", "bringup"]
 rungs = [229376]
 handover_s = 20
 trace_hz = 2
+
+# MODV2 b63: the 128K rung, then a short request at once after the last reply: its latency beside the idle session's (the APC write-behind of
+# the 128K checkpoint must not stall it), and the idle trim waits for no SSD write. Release and bringup only.
+[cell.memory_ladder_drain]
+covers = ["feature:idle_memory_return@batch"]
+level = "L2"
+kind = "memory_ladder"
+target = ["server"]
+requires = ["chat"]
+timing = true
+est_s = 900
+tiers = ["release", "bringup"]
+rungs = [131072]
+probe_after_last = 1

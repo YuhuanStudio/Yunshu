@@ -287,6 +287,28 @@ def test_close_cancels_the_pending_timers_and_later_drains_arm_nothing():
     assert idle._timer is None and idle._beat_timer is None
 
 
+def test_a_late_collect_does_not_push_the_trim_back():
+    """The trim is due ``trim_after_s`` after the drain, not after the collect that ran late (the MLX thread was
+    busy storing a checkpoint): the trim fires right after a collect that overran it."""
+    log, busy = [], {"busy": False}
+    times: dict[str, float] = {}
+    idle = _make(busy, log, collect_s=0.02, trim_s=0.3)
+
+    def collect():
+        time.sleep(0.25)  # the work that held the thread
+        times["collect_end"] = time.monotonic()
+        log.append("collect")
+
+    def trim():
+        times["trim"] = time.monotonic()
+        log.append("trim")
+
+    idle._stages[0] = (idle._stages[0][0], collect, "collections")
+    idle._stages[1] = (idle._stages[1][0], trim, "trims")
+    t0 = time.monotonic()
+    idle.drained()
+    assert _wait(lambda: log == ["collect", "trim"])
+    assert times["trim"] - t0 < 0.3 + 0.15  # counted from the drain; from the collect it would be >= 0.57
 def test_releasers_run_before_the_trim_and_are_counted_per_name():
     log, busy = [], {"busy": False}
     idle = _make(busy, log)

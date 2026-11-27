@@ -64,17 +64,20 @@ def inproc() -> Iterator[httpx.Client]:
                     os.environ[k] = v
 
 
-def listener_pids(port: int) -> set[int]:
-    """Pids listening on 127.0.0.1:port (``lsof``); raises when lsof cannot answer, so an unknown owner is never taken for ours."""
-    r = subprocess.run(
-        ["lsof", "-nP", "-t", f"-iTCP:{port}", "-sTCP:LISTEN"],
-        capture_output=True,
-        text=True,
-        timeout=10,
-    )
-    if r.returncode not in (0, 1):
-        raise RuntimeError(f"lsof failed (rc {r.returncode}): {r.stderr[:100]}")
-    return {int(x) for x in r.stdout.split()}
+def listener_pids(port: int, pids: set[int]) -> set[int]:
+    """The members of ``pids`` that listen on TCP ``port``, from each process's own socket table (psutil, no ``lsof``: a
+    host-wide lsof timed out after 10 s on a loaded machine and ended a readiness wait). A process that exited meanwhile is skipped."""
+    import psutil
+
+    found: set[int] = set()
+    for pid in pids:
+        try:
+            conns = psutil.Process(pid).net_connections(kind="tcp")
+        except (psutil.NoSuchProcess, psutil.ZombieProcess):
+            continue
+        if any(c.status == psutil.CONN_LISTEN and c.laddr and c.laddr.port == port for c in conns):
+            found.add(pid)
+    return found
 
 
 def process_tree(pid: int) -> set[int]:
@@ -381,7 +384,7 @@ class Server:
 
     def _owns_port(self) -> bool:
         """The process that listens on our port is the one we started (or its child): readiness of someone else's server is no readiness."""
-        return bool(listener_pids(self.port) & process_tree(self.proc.pid))
+        return bool(listener_pids(self.port, process_tree(self.proc.pid)))
 
     def _read_effective(self) -> dict | None:
         """The server's own effective settings (``/v1/yunshu/config``), read once after ready: ``{name: [value, source]}`` of every non-default.
