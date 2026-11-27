@@ -79,6 +79,11 @@ class DecodeBatch(DecodeSet):
                         self.slots.write_codes(i, row.slot, c, row.n)
                     else:
                         self.slots.write_prefix(i, row.slot, c.keys, c.values, row.n)
+                self.slots.settle_layer(i)
+                for row in rows:  # the layer is stored: its row cache goes before the next layer is written
+                    if isinstance(row.cache, list):
+                        row.cache[i] = None
+                c = None
         for row in rows:
             row.cache = None
         self.rows.extend(rows)

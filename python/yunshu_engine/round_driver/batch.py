@@ -166,6 +166,13 @@ class Slots:
         k_buf[slot, :, :n, :] = k[0, :, :n, :]
         v_buf[slot, :, :n, :] = v[0, :, :n, :]
 
+    def settle_layer(self, i: int) -> None:
+        """Evaluate layer ``i``'s buffers now. A join writes every layer lazily; evaluating them together keeps every
+        row's bf16 cache (and, when int8, every layer's quantize outputs) alive until the last write has run, so the join
+        peaks at the row cache + the pool + a pool-sized transient. Evaluated per layer, the caller can drop a layer's row
+        cache as soon as it is stored."""
+        mx.eval(*[a for a in (self.k[i], self.v[i], self.ks[i], self.vs[i]) if a is not None])
+
     def write_codes(self, i: int, slot: int, c: Any, n: int) -> None:
         """Store a row's first ``n`` keys from an int8 row cache (codes + scales) as they are."""
         if not self.int8:

@@ -92,6 +92,7 @@ patch release collects them.
 | M5 Max | Qwen3.5-35B MoE, native MTP head (`YUNSHU_VLM_DRAFT=mtp`) | decode, spec off → on | 8K code 84.3 → 133.3 tok/s, 32K code 68.2 → 124.5; cold TTFT unchanged (32K 6.769 → 6.777 s) | verify runs `moe35-graft-sm-ok`, `mtpdefer-35b2` |
 | M5 Max | Qwen3.8-27B oQ4e MTP; Qwen3.5-9B | decode, fused dispatch chains (tree plan, MLP act + row-sum, attention prologue / epilogue as shared blocks) | 27B: code 1K 136.9 → 138.1, 8K 100.0 → 100.7, prose 8K 68.7 → 69.5 tok/s; TTFT unchanged; 9B 1K +1.5 %; identity and APC 0 mismatches (27B, Flash-Next, 9B) | verify runs `chain-final-27b`, `chain-final-flashnext`, `chain-q35-9b` |
 | M3 (identity runs) | Generic-layer decode windows (see Changed) | decode speed | no speed claim; identity only | commits `ff78c6b11`, `9042355eb`, `bafd83dbc` |
+| M5 Max | Qwen3.8-27B oQ4e MTP, KV join (one attention layer written and its prompt cache dropped at a time) | decode peak memory above idle at 41K context | bf16 4.55 → 3.32 GiB, `YUNSHU_KV_PRECISION=int8` 5.35 → 3.45 GiB (int8 was above bf16 and grew with context); text and all 96 logprobs bit-identical to the previous head at 20K and 41K (bf16 and int8) | `kvq` line, mem_27b_{bf16,int8}.json |
 
 ### Added
 
