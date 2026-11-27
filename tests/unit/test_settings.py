@@ -193,6 +193,62 @@ def test_every_setting_is_well_formed():
             assert s.default in s.choices, s.name
 
 
+# Settings whose default still has no recorded source (model card, spec, measurement, reason).
+# Frozen debt: it may only shrink. Give a setting a default_source and delete it here.
+NO_DEFAULT_SOURCE = frozenset(
+    (
+        "YUNSHU_ANE_EMBEDDING_MODEL",
+        "YUNSHU_ANE_FFN_MIN_ROWS",
+        "YUNSHU_APC_WARM_SHARE",
+        "YUNSHU_CACHE_STALE_DAYS",
+        "YUNSHU_CHAT_COMPLETIONS_MAX",
+        "YUNSHU_CODE_EXECUTION_MEMORY_MB",
+        "YUNSHU_CODE_EXECUTION_TIMEOUT",
+        "YUNSHU_CODE_EXECUTION_TTL_MIN",
+        "YUNSHU_COMPACT_MAX_TOKENS",
+        "YUNSHU_CONSOLE_DISCOVER_S",
+        "YUNSHU_CONVERSATION_MAX_ITEMS",
+        "YUNSHU_DRAIN_TIMEOUT",
+        "YUNSHU_MAX_LORAS",
+        "YUNSHU_MCP_CONNECTOR_MAX_BYTES",
+        "YUNSHU_MCP_CONNECTOR_TIMEOUT",
+        "YUNSHU_OMNI_THINKER_MAX",
+        "YUNSHU_PREFILL_ATTENTION",
+        "YUNSHU_PREFILL_MATMUL",
+        "YUNSHU_PROGRESS_INTERVAL_S",
+        "YUNSHU_REALTIME_BARGE_IN_MS",
+        "YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS",
+        "YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES",
+        "YUNSHU_SERVER_TOOL_DEADLINE",
+        "YUNSHU_SERVER_TOOL_MAX_ITERATIONS",
+        "YUNSHU_SLOW_REQUEST_THRESHOLD",
+        "YUNSHU_SPEC_PROPOSER",
+        "YUNSHU_STARTUP_TIMEOUT",
+        "YUNSHU_WEB_FETCH_MAX_BYTES",
+        "YUNSHU_WEB_FETCH_MAX_TEXT_CHARS",
+        "YUNSHU_WEB_FETCH_TIMEOUT",
+        "YUNSHU_WEB_SEARCH_CACHE_TTL",
+        "YUNSHU_WEB_SEARCH_RESULTS",
+        "YUNSHU_WS_MAX_INFLIGHT",
+        "YUNSHU_WS_PING_INTERVAL",
+    )
+)
+
+
+def test_every_default_has_a_source():
+    for s in settings.REGISTRY.values():
+        if s.default_source:
+            kind, _, why = s.default_source.partition(": ")
+            assert kind in settings.DEFAULT_SOURCE_KINDS and why.strip(), (
+                f"{s.name}: default_source must read '<kind>: <evidence>', kind in "
+                f"{settings.DEFAULT_SOURCE_KINDS}"
+            )
+            assert "\n" not in s.default_source and "|" not in s.default_source, s.name
+            assert s.name not in NO_DEFAULT_SOURCE, f"{s.name} has a source: drop it from NO_DEFAULT_SOURCE"
+        else:
+            assert s.name in NO_DEFAULT_SOURCE, f"{s.name}: new setting needs default_source="
+
+
 def test_docs_in_sync():
     r = subprocess.run(
         [sys.executable, str(ROOT / "scripts" / "gen_config_docs.py"), "--check"],

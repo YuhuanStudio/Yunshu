@@ -58,7 +58,7 @@ IOReport 與 HID 存取的實作衍生自 [pierre427/mlx2](https://github.com/pi
 - GPU MHz 以執行中的 DVFS 停留時間加權。活躍比例的分母包含閒置停留時間。
 - 缺少的計數器會是 `null` 並附原因，絕不編造零值。無法取得、已停用或過期的遙測會回傳 `state: unknown` 與 `reason`。功率只有部分涵蓋時回傳 `state: partial`；溫度可以獨立為 unknown。
 
-`yunshu top` 使用已設定的 API 金鑰監看這些快取欄位。`yunshu top --once` 印出一張表，`yunshu --json top` 輸出一份 JSON 快照。未知的值仍會顯示。CLI 本身不會取樣硬體。
+`yunshu top` 用已設定的 API 金鑰讀取這些快取欄位並顯示熱狀態。`yunshu top --once` 印出一幀，`yunshu --json top` 輸出一份 JSON 快照。未知的值仍會顯示。CLI 本身不會取樣硬體。
 
 ## 逐請求能耗估計
 

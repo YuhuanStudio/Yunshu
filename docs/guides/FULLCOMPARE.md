@@ -12,7 +12,7 @@ audit output) lives on the external disks and under `docs/research/`; none of it
 
 ## 1. What it measures
 
-**Batches.** A run is one batch. Batches run in this order: `B1`, `B2`, `B4`, `B5`. `SMOKE` is the pre-flight matrix
+**Batches.** A run is one batch. `fullcmp_run.py --batch` takes `B1`, `B2`, `B4` and `SMOKE`, and the batches run in that order. `SMOKE` is the pre-flight matrix
 and audits only its own rows.
 
 | Batch | Scope |
@@ -20,12 +20,12 @@ and audits only its own rows.
 | `B1` | Core cross, Qwen3.8-27B 4-bit, concurrency 1: context 1K / 8K / 32K / 64K / 128K x kind code / prose x 512 output. Cold TTFT, cold decode, warm TTFT, immediate follow-up (turn 2) TTFT and decode, memory. |
 | `B2` | Sweeps: concurrency 2 / 4 / 8 at 8K and 32K code; contexts 4K and 16K; output 128 and 2048; tool-chat, CJK, JSON-schema at 8K; thinking on; generation-config cases; idle 5 s; restart with the disk cache; a mixed load (one 128K request among 7 x 1K); image inputs. |
 | `B4` | Behaviour checks, once per engine, one rep (7 checks, about 3 min per engine). Each check is `pass` or `unsupported`. |
-| `B5` | Agents: Claude Code only, on Yunshu and one placeholder competitor, every agentbench task x 3 reps. |
+| `B5` | Agents: Claude Code only, on Yunshu and one placeholder competitor, every agentbench task x 3 reps. Planned only: the driver has no `B5` batch (`BATCH_ORDER` is `B1`, `B2`, `B4`). |
 
 **Cell families.** A cell is one `tfbench` invocation with its own server start, so every cell is a cold process.
 Families: `cold` (TTFT, decode), `warm` (prefix-cache hit), `turn2` (follow-up), `conc` / `conc-same` (concurrent
 requests), `mixed` (long plus short), `restart` (disk cache across a restart), `idle`, `family` (tool-chat, CJK,
-JSON-schema, thinking, genconfig), `behaviour` (B4) and `agent` (B5). The cell ids follow
+JSON-schema, thinking, genconfig), and `behaviour` (B4). The cell ids follow
 `<batch>.<family>.<engine>.<ctx>.c<conc>.<kind>.o<out>...`; `fullcmp_report.py` parses them.
 
 **Reps.** Every cell runs two reps (`r0`, `r1`). The driver then compares them per metric, and queues an automatic
@@ -97,8 +97,8 @@ row mixed four binaries. The rules now are:
    | Check | Where | Must be |
    |---|---|---|
    | Job count per engine and group | the job list | matches the manifest rows that are `unverified` |
-   | Over-margin cells | lines marked `[over-margin: above the 70% limit, run alone]` | each one is a single cell that really needs its own job; no job is above the 20 min cap (such a job is refused) |
-   | Job timeouts | the timeout column | est x 1.3, at most 20 min, never below the longest same-kind run |
+   | Over-margin cells | lines marked `[over-margin: above the 70% limit, run alone]` | each one is a single cell that really needs its own job; a multi-cell job is never above the 20 min cap, and a single cell is refused when est x 1.3 exceeds 45 min (`SINGLE_CELL_CAP_MIN`) |
+   | Job timeouts | the timeout column | est x 1.3, at most 20 min (45 min for a single-cell job), never below the longest same-kind run |
    | Prompt corpus | `job body ... TFB_WORK=` | one corpus path for the whole batch (`snapshot014-b2`) |
    | Observe state | `job body ... TFB_OBSERVE=` | `0` for every timed cell; `1` only on profile jobs |
    | Rotation | the engine order per rep | rep r starts at engine (r mod n); no two engines back to back across a rep boundary when n >= 3 |
@@ -196,7 +196,7 @@ scripts/dev/gpuq wait <id>
 scripts/dev/gpuq log <id>
 ```
 
-It runs 22 guards, in this order. Exit 0 means every guard passed; exit 1 means at least one violation, printed as
+It runs 22 guards (`GUARDS` in `fullcmp_audit.py` is their run order). Exit 0 means every guard passed; exit 1 means at least one violation, printed as
 `<guard>: <cell>: <reason>`.
 
 | Guard | Checks |

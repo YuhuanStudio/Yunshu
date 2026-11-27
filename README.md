@@ -450,7 +450,7 @@ it actually supports.
 | `yunshu launch` / `yunshu statusline` | start a coding agent wired to Yunshu; live engine status line |
 | `yunshu chat`, `complete`, `embed`, `transcribe`, `speak`, `ocr`, `image` | use a running server from the terminal |
 | `yunshu status`, `cancel` | server state, cancel an in-flight request |
-| `yunshu top` | live view of server health, memory, engine and models (`--json` for one snapshot) |
+| `yunshu top` | (0.1.5) live terminal dashboard: models, requests in flight, tokens/s, memory, cache, speculative stats (`--once` / `--json` for scripts) |
 | `yunshu config` | effective settings and where each came from |
 | `yunshu cache status` / `gc` | inspect and clean the SSD prefix caches |
 | `yunshu bench`, `eval`, `diagnose` | benchmarks, accuracy evals, system diagnostics |

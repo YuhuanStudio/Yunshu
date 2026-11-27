@@ -116,20 +116,6 @@ def test_service_logs_json(tmp_path, monkeypatch):
     assert "snapshot" in json.loads(r.stdout)["error"]
 
 
-def test_top_json_uses_snapshot(monkeypatch):
-    top = importlib.import_module("yunshu_cli.top")
-    from yunshu_cli._output import emit
-
-    calls = []
-    monkeypatch.setattr(
-        top, "status", lambda **kw: (calls.append(kw), emit({"healthy": True}))
-    )
-    r = runner.invoke(app, ["--json", "top", "--url", "http://localhost:18999"])
-    assert r.exit_code == 0, r.output
-    assert json.loads(r.stdout)["healthy"]
-    assert calls == [{"url": "http://localhost:18999"}]
-
-
 def test_json_output_does_not_leak_between_invocations():
     r = runner.invoke(app, ["--json", "models", "list", "--no-hf-cache"])
     assert json.loads(r.stdout)["models"] == []
@@ -219,21 +205,6 @@ def test_bare_serve_guides_first_run(monkeypatch):
     r = runner.invoke(app, ["--json", "serve"])
     assert r.exit_code == 2
     assert "next_steps" in json.loads(r.stdout)
-
-
-def test_top_live_refresh_and_interrupt(monkeypatch):
-    module = importlib.import_module("yunshu_cli.top")
-    calls = []
-    monkeypatch.setattr(module.console, "clear", lambda: calls.append("clear"))
-    monkeypatch.setattr(module, "status", lambda **kw: calls.append("status"))
-
-    def interrupt(_):
-        raise KeyboardInterrupt
-
-    monkeypatch.setattr(module.time, "sleep", interrupt)
-    r = runner.invoke(app, ["top"])
-    assert r.exit_code == 0, r.output
-    assert calls == ["clear", "status"]
 
 
 def test_setup_downloads_selected_repo(tmp_path, monkeypatch):

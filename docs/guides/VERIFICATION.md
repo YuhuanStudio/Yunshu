@@ -3,7 +3,7 @@
 The console's developer docs have the same page: [Verification](../../frontend/docs/developers/verification.mdx).
 
 `scripts/dev/yunshu-verify` is the one place that says what Yunshu verifies, runs those tests and records what
-happened. It replaces the older tools (`route_checks`, `scripts/verify/verify_*.py`, `scripts/regression.py`, `m3sweep`,
+happened. It replaces the older tools (`route_checks`, `scripts/verify/verify_*.py`, `m3sweep`,
 the release gate scripts and the comparison harness) one milestone at a time; each old check is deleted only after the
 new system covers it. The earlier `yv` tool (`scripts/dev/yv`) is deleted: its A/B stages live in `yunshu-verify ab`
 (see [A/B runs](#ab-runs)), the candidate-only probe scripts in `yunshu-verify probe`, and the rest are listed under
@@ -262,7 +262,7 @@ that still does not complete leaves its cells `NOT_RUN` and the session `INFRA`.
 the session at once with the health route's reason. `--timing` queues with `--quiet`, and a job gpuq latched as contended
 turns the PASS of every `timing = true` cell into `INCONCLUSIVE`. The measured GPU seconds (wall time minus paused time) are
 stored on the session and the run; a session over its estimate x 1.5 records `budget_drift_s`, and one over its tier's GPU
-cap (quick 12, merge 45, release 150, nightly 120, bringup 25 minutes) makes a passing run `INCONCLUSIVE`. Cells that need
+cap (quick 20, merge 45, release 150, nightly 120, bringup 25 minutes) makes a passing run `INCONCLUSIVE`. Cells that need
 different restart-class settings cannot share one job, so the command refuses them. The job runs from a frozen checkout of
 HEAD under `/Volumes/P5Plus/yunshu-build/snapshots` (uncommitted changes are not in it, and the command says so), and the
 server it starts must import exactly that tree or the session fails before loading. The `bringup` tier runs every cell that
@@ -333,7 +333,7 @@ scripts/dev/yunshu-verify ab --base REF --cand REF --model ID --suite quick --la
 * **Rounds.** One gpuq job is one round: the arms' servers load one after the other inside it (base, candidate, then the
   candidate with `YUNSHU_DRAFT=off` while its speculation is engaged), the order alternating every round, so a round
   is paired in time. Captures (greedy digests, teacher-forced scores) are deterministic and are taken in round 0 only;
-  every round measures the speed cells. `--reps` sets the number of rounds (default 3). A round whose job was CPU-contended
+  every round measures the speed cells. `--reps` sets the number of rounds (default 4, minimum 4). A round whose job was CPU-contended
   or paused is not a measurement: its timing cells are rerun (at most twice), and a round still rejected makes the speed
   stage INCONCLUSIVE. A job that ends without its `complete` record is rerun whole.
 * **Environment.** `--env K=V` applies to both arms, `--cand-env` to the candidate only, `--base-env` to the base; these
@@ -358,7 +358,7 @@ scripts/dev/yunshu-verify ab --base REF --cand REF --model ID --suite quick --la
   | `kld` / `kld-ref` / `kld-decode` | kld / kld_ref / kld_ref_decode |
   | `round_profile` | round_profile (candidate only) |
 
-The long trend run (base against candidate at 32K / 128K on 27B and Flash-Next) is `python -m yunshu_verify.longtrend plan|run --base <ref>`: it wraps `ab --suite long-speed` with base reuse on, `--chunk-min` (default 120, resume with the same command), memory declared from the peaks of earlier jobs of the same shape (`jobest.measured_mem_gb`: the v5 runs declared 70 GB and held 83-91 GB), a merged stage list (`ttft-long` is a cell of `long-speed` and never runs twice) and the planned GPU minutes per model printed first.
+The long trend run (base against candidate at 32K / 128K on 27B and Flash-Next) is `python -m yunshu_verify.longtrend plan|run --base <ref>`: it wraps `ab --suite long-speed` with base reuse on, `--chunk-min` (default 120, resume with the same command), memory declared from the peaks of earlier jobs of the same shape (`jobest.measured_mem_gb`: earlier runs declared 70 GB and held 83-91 GB), a merged stage list (`ttft-long` is a cell of `long-speed` and never runs twice) and the planned GPU minutes per model printed first.
 
   A comma list of stages, such as `--suite identity,speed`, runs those stages in the canonical order. A name that is an old
   `yv` stage this tool does not port is refused (exit 2), never skipped.
@@ -374,9 +374,9 @@ The long trend run (base against candidate at 32K / 128K on 27B and Flash-Next) 
   | `quality` | paired MMLU-Pro through `scripts/research/accuracy/paired_eval.py`, one gpuq job per arm and round (up to six rounds) until both arms scored every item; each arm uses its own interpreter (or the `PAIRED_PY` environment) and the stage refuses before queueing when that interpreter lacks the tree's dependencies. Release suites only | every item scored in both arms and the net difference in correct answers within the stage's bound of one (`--mmlu-n`, `--quality-thinking`). A larger gap is triaged under the accuracy rule: a handful of near-tie flips in both directions with no broken output and identity holding is random and passes; a systematic drop or a broken output (truncation, garbage, repetition) is a bug to fix |
   | `kld` | teacher-forced top-k logprobs of five short windows (`ab_kld`, `golden` mode `logprobs`) on base and candidate | KL and top-1 agreement within the cell's bounds (`max_kld`, `min_top1`); a real difference is reported |
   | `kld_ref` / `kld_ref_decode` | fp32-reference captures through `scripts/kldcap` (the base tree with dense fp32 attention) over the 15-window corpus of 8K and 32K real documents: `kld_ref` scores the prefill path, `kld_ref_decode` the decode path (T=1 steps through the served decode kernels). Captures are cached under `/Volumes/Micron/yunshu-kld-cache` per engine source, model, environment and corpus | PASS when `KLD(ref\|\|cand) <= KLD(ref\|\|base) x 1.1 + eps` and the candidate's top-1 agreement with the reference is not lower than the base's beyond the noise (`scripts/kldcap/noise.json`: eps 0.002, top-1 noise 0.001). An incomplete window fails. The prefill reference applies to the Qwen3.5 and Qwen4 model types only, and the decode reference to any model: elsewhere the stage is N/A, INCONCLUSIVE (`--arith-change-ok` makes it FAIL) |
-  | `speed` | arm sessions: cold/warm TTFT at 70, 140 and 560 facts (`ab_speed_ttft`), decode on a 256-token reply (`ab_speed_decode`), and follow-up turns at 140 and 560 facts (`ab_speed_followup`, turn 2 must hit the cache). Judged on the paired per-round deltas: a regression is worse than `max(--speed-tol, noise)` (default 2 %) with all but one round agreeing (and 5 ms for a time metric); regressions are confirmed with two more rounds and robust statistics; a metric whose noise is above 5 % makes the stage INCONCLUSIVE | no metric regresses; a regression or a noisy stage is FAIL or INCONCLUSIVE as above |
-  | `speed_long` | the same at 2300 and 9200 facts (32K and 128K): TTFT, a 2048-token decode, and a follow-up after a 12 s pause | the same rules as `speed` |
-  | `conc` | two concurrent 32K-context requests (`ab_speed_conc`, n = 2), total tokens per second | regression beyond 10 % (`tol`) fails |
+  | `speed` | paired resident servers in one gpuq job (`pairedspeed.py`, no arm-session cells): cold, warm and prefix-hit (cached prefix plus a fresh tail, from 3072 tokens up) TTFT at the `--ctx` sizes (default 1024 and 8192 tokens), decode on three prompts (prose, code, Chinese), and recorded agent request bodies when present. Judged on the paired per-round deltas: a regression is worse than `max(--speed-tol, noise)` (default 2 %) with all but one round agreeing (and 5 ms for a time metric); regressions are confirmed with two more rounds and robust statistics; a metric whose noise is above 5 % makes the stage INCONCLUSIVE | no metric regresses; a regression or a noisy stage is FAIL or INCONCLUSIVE as above |
+  | `speed_long` | arm sessions on 32K and 128K prompts (`ab_speed_ttft_long`, `ab_speed_decode_long`, `ab_speed_followup_long`): TTFT, a 2048-token decode, and a follow-up after a 12 s pause | the same rules as `speed` |
+  | `conc` | one reference stream and N simultaneous streams (`--conc-streams`, default 1,2), each decoding from a warm 8K-token prompt on paired resident servers; per-stream tokens per second | regression beyond 5 % (`tol`) fails |
   | `memory` | a context ladder of 8K and 32K (`ab_memory`): Metal peak, footprint and idle excess per rung | the candidate may use at most 3 % + 0.25 GiB more than the base on each metric |
   | `memory_long` | the same at 32K and 128K (`ab_memory_long`) | the same rule as `memory` |
   | `longqa` | needle retrieval (`ab_needle`): four shelves at 32K and four at 128K, each a cold request | net difference in correct items within the stage's bound of one of the base, and no missing item (a larger gap is triaged under the same accuracy rule as `quality`) |
@@ -396,7 +396,7 @@ The long trend run (base against candidate at 32K / 128K on 27B and Flash-Next) 
   | `--suite NAME\|LIST`, `--quick` | a suite or a comma list of stages (`--quick` is `--suite quick`) |
   | `--label NAME` | required: names the run directory; reusing a label with other parameters is refused |
   | `--env K=V`, `--cand-env K=V`, `--base-env K=V` | server settings: both arms, the candidate, the base |
-  | `--reps N`, `--speed-tol PCT`, `--ctx T1,T2,...` | speed rounds (default 3), regression tolerance (default 2 %), TTFT sizes in tokens (about 14.6 tokens per fact) |
+  | `--reps N`, `--speed-tol PCT`, `--ctx T1,T2,...` | speed rounds (default 4, minimum 4), regression tolerance (default 2 %), TTFT sizes in tokens (about 14.6 tokens per fact) |
   | `--probe-ms-tol PCT` | probe timing tolerance (default 3 %) |
   | `--engaged SPEC` (repeatable) | smoke must see the candidate path: `log:REGEX` or `spec:MODE` (`field:` is refused) |
   | `--mmlu-n N`, `--quality-thinking` | quality: item count (200; 300 for `quality-thinking`) and thinking-mode replies of 16K tokens |
@@ -563,11 +563,11 @@ scripts/dev/yunshu-verify gate --ref REF --priority P --root /Volumes/Micron/yun
 * `--ref REF` pins the commit (a pinned worktree is made for it). Without it the gate runs the current tree and warns when
   tracked changes exist. `--priority P` is the gpuq priority (default 0; `release_check` uses 2). `--stages` is comma
   separated and defaults to the seven stages above. `--root` is the install and cache root (`GATE_ROOT`); its default is
-  under `~/.cache`, so pass an external directory. `--fresh` reruns every stage; `--cell-timeout-min` caps the gate.sh jobs.
+  `gate-root` beside the result store (`gate.sh` alone uses `~/.cache/yunshu/gate`); pass an external directory. `--fresh` reruns every stage; `--cell-timeout-min` caps the gate.sh jobs.
 * `scripts/dev/release_check [REF]` is the release wrapper. It runs `ci-local` through gpuq first; when that passes it
   launches the blocking checks at once and waits for all of them: `gate`, `m3sweep`, `agentcompat`, and `agentbench`
   (priority -3, non-blocking, collected later). It then writes `verdict.json` under `/Volumes/P5Plus/yunshu-build/release-check/<sha>/`.
-  Its gate row runs `yunshu-verify gate` (scripts/dev/release_check:86) and reads `<out>/verify/gate/gate-<sha12>/verdict.json` (line 277).
+  Its gate row runs `yunshu-verify gate` and reads `<out>/verify/gate/gate-<sha12>/verdict.json`.
 * Verdict: `<store>/gate/gate-<sha12>/verdict.json` (`overall`, `exit_code`, one entry per stage with its status, reasons and
   job) and `verdict.md` (Chinese summary). The store is `$YUNSHU_VERIFY_RESULTS`, default
   `/Volumes/P5Plus/yunshu-build/verify-results`. Each stage also appends `<stage>.jsonl`, and its check rows sit in
@@ -580,7 +580,7 @@ scripts/dev/yunshu-verify gate --ref REF --priority P --root /Volumes/Micron/yun
 
 ## Comparison (`fullcmp`)
 
-`yunshu-verify compare --batch B1|B2|B4|B5 [--manifest M] [--priority P]` runs one competitor batch of
+`yunshu-verify compare --batch B1|B2|B4 [--manifest M] [--priority P]` runs one competitor batch of
 `scripts/research/fullcmp_run.py` as **one** gpuq job. The driver runs with `--inline`: each planned slot's own command (the same
 wrapper, env, raw output and audit as before) runs inside that job, one after another, instead of a nested `gpuq submit`. The
 driver's fair-fresh rules (latest competitor releases, interleaved reps, rep 3 by rule) are unchanged.
@@ -627,7 +627,6 @@ it is not in the script.
 | embedding | `scripts/research/priorfix_embedding_parity.py` | `--model ROOT/NAME --reference REF --out f` |
 | modelprobe | `scripts/research/bigmoe_probe.py` | `--model M --src C --out f` |
 | websearch | `scripts/research/websearch_probe.py` | base `--baseline`; cand `--embedding-model /Volumes/P5Plus/models/Qwen3-Embedding-0.6B --eval-snapshot scripts/research/data/websearch_adversarial.jsonl`; `--src ARM --model M --out f` |
-| tavily | `scripts/research/tavily_probe.py` | `--src ARM --model M --out f`, with `--baseline` for base |
 | multimodal | `scripts/research/multimodal_apc.py` | per-arm cells (reps 3), then the paired-quality cell with `--parity-items` |
 
 ## Status of the build

@@ -39,8 +39,8 @@ Missing counters are null with reasons, never invented zeroes. Unavailable,
 disabled, or stale telemetry returns `state: unknown` with `reason`. Partial
 power coverage returns `state: partial`; temperature can independently be unknown.
 
-`yunshu top` watches these cached fields using the configured API key.
-`yunshu top --once` prints one table; `yunshu --json top` emits one JSON snapshot.
+`yunshu top` shows the thermal state from these cached fields (read with the configured API key).
+`yunshu top --once` prints one frame; `yunshu --json top` emits one JSON snapshot.
 Unknown values remain visible. The CLI does not sample hardware itself.
 
 ## Request energy estimates
@@ -86,7 +86,7 @@ candidate, using pinned distinct commit SHAs and at least three interleaved reps
 at 1K and 32K. A positive speed verdict alone does not prove sensors worked;
 check the real-run host evidence too.
 
-`scripts/research/telemetry_probe.py` (a gpuq job at priority -1, see the [probe table](VERIFICATION.md#probe-scripts-that-run-directly))
+`scripts/research/telemetry_probe.py` (run through `yunshu-verify probe telemetry`, see the [probe table](VERIFICATION.md#probe-scripts-that-run-directly))
 runs the real sensor/receipt probe as a candidate-only correctness check (no quiet timing admission).
 The overhead comparison is an `ab` run with telemetry on both arms (`--suite quick --reps 3`). Small-model pilots use spec off;
 27B probes require the logged MTP mode.
@@ -110,17 +110,15 @@ a malformed unit or negative delta invalidates that domain. Die temperature
 prefers HID `tdie` sensors, falling back to `pACC/eACC/GPU MTR Temp Sensor` names
 when no tdie values exist, without mixing sensor families.
 
-`--suite preflight,telemetry-tiny,telemetry,smoke,identity,apc,speed` runs a pinned
-M5 0.8B pilot before the 27B sensor gate, stopping on the first failure. The probe
+`yunshu-verify probe telemetry-tiny` runs the pinned small-model pilot (no checkpoint argument) before the
+27B sensor probe, `yunshu-verify probe telemetry --model DIR`. The probe
 collects the closing interval after short requests. Sampling timestamps are taken
 before CF parsing, so phase windows remain contiguous; uncovered sub-millisecond
 phases never become invented zero-joule readings. For the overhead decision use
 `--speed-tol 0`: consistent costs beyond measured noise select default off.
 
-`--suite telemetry-overhead` selects the entire ladder with 1K/32K prose cells,
-three interleaved reps, a zero fixed speed tolerance and per-context jobs. Native
-pilots use 10-minute timeouts; individual timing cells fit the bounded gpuq short
-lane, keeping no more than four cells pending together without raising priority.
+The `telemetry-overhead` suite and the `preflight` / `telemetry*` A/B stages were dropped
+(`python/yunshu_verify/yv_retired.toml`); the overhead comparison is the `ab` run described above.
 
 ## Console change feed
 

@@ -31,8 +31,8 @@ the low-priority job stays paused even if the high-priority job is still waiting
 
 ## Enable it
 
-Either environment variables for the daemon (set before the daemon starts) or `$GPUQ_DIR/serving.json`, which is
-re-read every loop so it can be edited live:
+Either environment variables for the daemon (set before the daemon starts) or `serving.json` in the queue directory
+(`$GPUQ_DIR`), which is re-read every loop so it can be edited live:
 
 ```json
 {"urls": ["http://127.0.0.1:8000"], "idle_start_s": 120, "idle_resume_s": 30,

@@ -31,7 +31,6 @@ patch release collects them.
   token ids identical to cold.
 - Opt-in draft-model speculation for those models: any small draft LM (`YUNSHU_DRAFT_MODEL`) or the
   Gemma 4 assistant checkpoint (`YUNSHU_GEMMA4_ASSISTANT`).
-
 ### Upgrade notes / breaking changes
 
 - `YUNSHU_ESTREAM_PRUNE` is renamed `YUNSHU_ESTREAM_PRUNE_COVERAGE`: the value is a traffic coverage on the shipped calibration profile (a few thousand decode tokens), not an error rate; on real prompts the kept set misses several times more picks than 1 - value. Still lossy and off by default.
@@ -159,6 +158,10 @@ patch release collects them.
 - The PERF_TREND appender (nightly housekeeping, once per merged A/B run, 14 days) writes only runs that have a measured speed or concurrency verdict: base and candidate numbers per cell, the cells that moved beyond noise (the three largest moves for a flat run) and a count of the rest. Harness errors, not-run / inconclusive / underpowered stages, drift and identity-only failures are skipped. See [Verification](docs/guides/VERIFICATION.md).
 - Unit tests carry a tier marker (`cpu`, `mlx`, `e2e`, `gpu`; `tests/support/tiers.py`): `just test-tier cpu` runs one tier and `python3 scripts/dev/test_tiers.py` counts them; the full suite still runs every tier. Mutation testing of the core invariants (about 190 one-line mutants, 77 survived) added tests that kill 72 of them: memory-admission boundaries, samplers, JSON-schema rollback, SSE framing, reasoning gate, APC match arithmetic, stop holdback, tool-call parsing.
 - Comparison harness (`scripts/research`, local only): `fullcmp_run.py --direction-only --raw-root DIR` runs a one-rep ranking run on a host that fails the quiet gate (the gate records each CPU holder with its command, parent chain and agent session instead of refusing; every cell carries `direction_only=true`, and the audit and the results store reject it); `tfbench.py --part conc_decode` measures decode-only concurrency after a warm prefill and rejects runs whose cache hit is under 90 %, whose first token takes over 25 % of the run or whose streams do not overlap; Flash-Next recipes for TensorFold and Splash are marked as different weights; `fullcmp_installed_versions.py` lists the installed competitor versions. See [Full comparison](docs/guides/FULLCOMPARE.md).
+- `yunshu top` is a live terminal dashboard (it was a one-shot status table on a timer): models, every request in
+  flight (stage, tokens, tokens/s, TTFT), engine tokens/s sparkline, memory owners and admission verdicts, APC hit
+  rate, speculative acceptance and recent errors; sort, filter, pause, select a request for its detail; fits 80
+  columns and works without colour. `--once` and `--json` print one frame / snapshot for scripts.
 
 ### Changed
 

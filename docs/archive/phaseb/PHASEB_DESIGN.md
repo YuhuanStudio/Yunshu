@@ -1,3 +1,5 @@
+> Archived 2026-11-27: the 2026-10-25 design note for the Phase B round driver. Phase B shipped (merged 2026-11-08); the current design is [ROUND_DRIVER.md](../../guides/ROUND_DRIVER.md). Kept as history; paths and wording are not maintained.
+
 # Phase B — design, 2026-10-25
 
 Base: e3208d55 (sampledspec-1024); monitor and merge later sampledspec commits.

@@ -17,7 +17,7 @@ LPDDR5X memory system and one run disturbs another.
 | Memory bandwidth (spec 614 GB/s) | GPU read 560 GB/s (91%), copy 530, write 450; SLC-resident 1-64 MB buffers re-read at 500-850 GB/s; CPU read 37 GB/s, copy 140 GB/s | Decode streams 15.7 GB of weights per step | Stock decode reads 507 GB/s (91% of the best read kernel): the floor is 28 ms and the step is 31 ms |
 | GPU tensor units (NAX) | 65 TFLOPS half/bf16, 119 TOPS int8 (raw matmul2d); MLX dense bf16 62 TFLOPS, qmm 4-bit 58 TFLOPS at M>=512; without NAX 15.6 TFLOPS | NAX qmm in MLX (prefill), NAX-packed 4-bit kernel for decode and verify | Prefill at ~750 tok/s is 27B x 2 FLOP x 750 = 40 TFLOPS: 65% of the qmm peak. int8 tensor path has 2x headroom and is unused |
 | GPU launch / sync | eval round trip 105-150 us; 2-4 us per dependent kernel inside one eval; encode 1 us/op | ~2500 graph nodes, 500 quantized matmuls, 80 custom kernels per decode step | Launch cost is hidden: see mx.compile below |
-| ANE | 39-op 27B block, hidden 5120: 6.4 ms (T=64), 118 ms fp16 / 31 ms 4-bit palettized (T=512), 63 ms 4-bit (T=1024); see ANE section | Embedding co-processor only (`ane_embedding.py`) | Prefill on ANE beside decode: 250 tok/s at -8..11% decode; see ANE prefill section |
+| ANE | 39-op 27B block, hidden 5120: 6.4 ms (T=64), 118 ms fp16 / 31 ms 4-bit palettized (T=512), 63 ms 4-bit (T=1024); see ANE section | Embedding co-processor (`ane_embedding.py`, `YUNSHU_ANE_EMBEDDINGS`) and an opt-in FFN split of Qwen3.5-family prefill (`YUNSHU_ANE_FFN_SPLIT`, `python/yunshu_engine/ane/`; off by default) | Prefill on ANE beside decode: 250 tok/s at -8..11% decode; see ANE prefill section |
 | CPU | 6 super + 12 perf cores, SME2 (svl 64 B); Accelerate sgemm 2.5-2.7 TFLOPS fp32 (M>=128) but 28 GB/s at M=2..8 and 265 GB/s at M=1; argmax over 248K vocab 76 us, top-50 1.4 ms, softmax 0.33 ms; thread hand-off 7 us | Detokenize, grammar, sampling glue | Nothing in decode is CPU-bound |
 | Wired memory | `iogpu.wired_limit_mb` = 124518 (default policy); `mx.set_wired_limit` changes no step time or variance | `set_wired_limit` when the model is over half of the recommended set | Nothing to gain: no page faults observed (0 major) |
 | Power | `lowpowermode 0`, AC power, no thermal or performance warning recorded; 8 s decode loops hold 22.3 ms +-0.3 ms | none | Nothing measured to gain |
@@ -176,7 +176,7 @@ Each has a one-line roofline argument; proposals that fail it are listed last.
 3. **Wider verify / multi-row decode.** One weight read serves up to ~58 rows before compute binds
    (4-bit, 65 TFLOPS / 560 GB/s), and measured qmm at M=1..4 costs the same 91-101 us as M=1: decode
    with 4-8 drafts per step multiplies tokens per read, no new hardware needed. Ceiling: acceptance
-   (MTP block 6 at 88 tok/s vs 32 plain). The round driver attempt lost and was deleted.
+   (MTP block 6 at 88 tok/s vs 32 plain). The earlier round driver attempt lost and was deleted; today's `round_driver/` runs multi-row MTP / DFlash decode.
 4. **Int8-activation prefill (W4A8/W8A8) on the tensor units.** Compute-bound prefill at ~750 tok/s
    uses 40 of 65 TFLOPS; int8 matmul2d peaks at 119 TOPS, so the compute floor could fall ~1.8x, but a
    qmm reading 4-bit weights and quantizing activations changes outputs (lossy): only as a user

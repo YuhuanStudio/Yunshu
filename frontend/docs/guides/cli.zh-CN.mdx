@@ -182,7 +182,11 @@ yunshu completion fish > ~/.config/fish/completions/yunshu.fish
 
 ### `yunshu top`
 
-与 `status` 相同，但以循环持续刷新。选项：`--url`/`-u`、`--once`（打印一次快照后退出）、`--interval`（秒，默认 `2.0`，最小 `0.5`）。配合 `--json` 时返回一次快照。
+实时终端仪表板（基于 rich，无额外依赖）：MLX 内存与各占用者（权重、草稿模型、APC 内存、MLX 缓存、APC 磁盘层、准入判定、空闲释放）、引擎解码 tokens/s 与走势、TTFT p50/p95、已加载模型、所有进行中的请求（阶段、提示/缓存/已生成 token、tokens/s、TTFT、时长）、APC 命中率、推测解码接受率与近期错误。`YUNSHU_DEBUG_ROUTES=1` 时另读 `/debug/spec-decode` 与 `/debug/kv-cache`（草稿类型、APC 查询命中率）。服务器未公开的字段（请求的客户端、层类型）显示 `-`。适配 80 列；`--ascii` 与 `--no-color`（或 `NO_COLOR`）可去除方块字符与颜色。
+
+按键：`q` 退出、`s` 切换排序列、`r` 反向、`/` 过滤、`p` 暂停、`j`/`k` 或方向键选择请求、`enter` 看详情、`e` 错误面板、`?` 帮助。
+
+选项：`--url`/`-u`、`--once`（打印一帧后退出；输出不是终端时也如此）、`--interval`（秒，默认 `2.0`，最小 `0.5`）、`--sort`、`--ascii`、`--no-color`。配合 `--json` 返回一次快照。服务器无法连接时两者都以代码 2 退出。
 
 ### `yunshu launch [TOOL]`
 

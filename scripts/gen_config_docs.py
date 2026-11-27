@@ -114,11 +114,11 @@ def render() -> str:
         if not rows:
             continue
         out.append(f"### {cat}\n")
-        out.append("| Setting | Type | Default | Applies | Description |")
-        out.append("|---|---|---|---|---|")
+        out.append("| Setting | Type | Default | Default source | Applies | Description |")
+        out.append("|---|---|---|---|---|---|")
         for s in rows:
             out.append(
-                f"| `{s.name}` | {_type(s)} | {_cell(_default(s))} | {s.applies} | {_cell(s.description)} |"
+                f"| `{s.name}` | {_type(s)} | {_cell(_default(s))} | {_cell(s.default_source)} | {s.applies} | {_cell(s.description)} |"
             )
         out.append("")
     for stability, title in (
@@ -132,20 +132,20 @@ def render() -> str:
             continue
         if stability == "experimental":
             out.append(
-                "| Setting | Type | Default | Applies | Description | Decided by | Added |"
+                "| Setting | Type | Default | Default source | Applies | Description | Decided by | Added |"
             )
-            out.append("|---|---|---|---|---|---|---|")
+            out.append("|---|---|---|---|---|---|---|---|")
             for s in rows:
                 out.append(
-                    f"| `{s.name}` | {_type(s)} | {_cell(_default(s))} | {s.applies} | {_cell(s.description)} "
+                    f"| `{s.name}` | {_type(s)} | {_cell(_default(s))} | {_cell(s.default_source)} | {s.applies} | {_cell(s.description)} "
                     f"| {_cell(s.decide)} | {s.added} |"
                 )
         else:
-            out.append("| Setting | Type | Default | Applies | Description |")
-            out.append("|---|---|---|---|---|")
+            out.append("| Setting | Type | Default | Default source | Applies | Description |")
+            out.append("|---|---|---|---|---|---|")
             for s in rows:
                 out.append(
-                    f"| `{s.name}` | {_type(s)} | {_cell(_default(s))} | {s.applies} | {_cell(s.description)} |"
+                    f"| `{s.name}` | {_type(s)} | {_cell(_default(s))} | {_cell(s.default_source)} | {s.applies} | {_cell(s.description)} |"
                 )
         out.append("")
     return "\n".join(out).rstrip("\n") + "\n"

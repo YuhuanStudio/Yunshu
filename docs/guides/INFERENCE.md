@@ -20,7 +20,7 @@ are in [Benchmarks](../BENCHMARKS.md) and [PERF_TREND](../reports/PERF_TREND.md)
 ## Lossless speculative decoding
 
 - **DFlash2** block drafter: used automatically when a drafter matching the model is installed.
-  `YUNSHU_SPEC_TREE` (`auto` by default) picks the draft-tree verifier for eligible greedy requests.
+  The round driver builds the draft tree for every DFlash row itself; `YUNSHU_SPEC_TREE` (`auto` by default) only decides whether the fast-tree verify kernels are pre-compiled at load.
 - **MTP**: the checkpoint's own multi-token-prediction head (`YUNSHU_MTP`, on by default; block size
   `YUNSHU_MTP_BLOCK_SIZE`).
 - **Prompt-copy drafting**: proposes the continuation of text that already occurred in the prompt
@@ -39,7 +39,7 @@ are in [Benchmarks](../BENCHMARKS.md) and [PERF_TREND](../reports/PERF_TREND.md)
   code, Gemma-4 E2B, Qwen2.5-7B, and a tiny Nemotron-H-style model), and other families are not measured (see
   [Round driver](ROUND_DRIVER.md#row-invariant-decode-windows-on-the-generic-layer)). DeepSeek-V4 and GLM-5.3 caches
   roll back by transaction (a pooled cache always runs in one), so they draft too. The checkpoint's own heads are
-  experimental and off by default (`YUNSHU_GENERIC_HEAD`): DeepSeek-V4-Flash's DSpark head and GLM-5.3's MTP head.
+  loaded only on request (`YUNSHU_GENERIC_HEAD`, `off` by default): DeepSeek-V4-Flash's DSpark head and GLM-5.3's MTP head.
 - Experimental: `YUNSHU_QWEN4_LANE`
   (Flash-Next dense projections as the row-invariant lane matmul: extra verify rows stop multiplying dense traffic).
   Experimental flags may be removed after measurement.
@@ -128,7 +128,7 @@ A lossy option never becomes a default because of a benchmark.
 
 On the qualified Qwen3.8-27B / M5 Max / MLX 0.32.3-or-newer path (0.1.6 default) prefill uses one kernel
 family for every piece length: NAX GEMM padded to 64 rows, BQ32 attention for any query length,
-chunked GDN padded to 64 with identity updates. Prompt pieces and APC checkpoints are cut at
+the GDN recurrence per piece (`YUNSHU_PREFILL_GDN`: `step`, mlx-vlm's per-token kernel, is the default; `chunked` pads to 64 with identity updates). Prompt pieces and APC checkpoints are cut at
 absolute 64-token boundaries (a new APC arithmetic namespace, so 0.1.5 checkpoints are not reused).
 Cold, cached and rehearsed prefixes therefore yield the same tokens. Cold outputs may differ from
 0.1.5 within the accuracy gate (n=240: 132 vs 131 correct). Related settings:

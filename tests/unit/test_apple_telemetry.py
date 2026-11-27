@@ -184,9 +184,12 @@ def test_ioreport_unit_conversion(monkeypatch, unit, scale):
 
 
 def test_cli_unknown_view():
-    from yunshu_cli.top import render
+    from yunshu_cli import top_data, top_view
 
-    assert render({"telemetry": sampler.unknown("off")}).row_count >= 7
+    snap = top_data.Snapshot(t=0.0, host={"telemetry": sampler.unknown("off")})
+    (line,) = top_view._power(snap, 120)
+    assert "unknown" in line.plain and "0.0W" not in line.plain
+    assert top_view._power(top_data.Snapshot(t=0.0), 120) == []
 
 
 def test_host_cache_keeps_os_fields_but_refreshes_telemetry(monkeypatch):
@@ -349,3 +352,12 @@ def test_m5_reserved_zero_residency_states_do_not_hide_known_clocks():
     states[-1] = ("P15", 1)
     mhz, reason = sampler.frequency(states, clocks)
     assert mhz is None and "no qualified frequency" in reason
+
+
+def test_top_power_line_shows_the_measured_values():
+    from yunshu_cli import top_data, top_view
+
+    host = {"telemetry": {"watts": {"cpu": 3.24, "gpu": 12.5}, "gpu": {"frequency_mhz": 1296, "active_ratio": 0.85},
+                          "temperature": {"die_max_c": 61.2}}}
+    (line,) = top_view._power(top_data.Snapshot(t=0.0, host=host), 120)
+    assert line.plain == "Power   CPU 3.2W GPU 12.5W  gpu 1296 MHz 85%  die 61.2C"

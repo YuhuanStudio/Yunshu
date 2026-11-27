@@ -4,14 +4,15 @@
 > Console docs: the maintained, translated version of this page is `/docs/getting-started/service` (source `frontend/docs/getting-started/service.mdx`). This file stays as the repository-side reference read by tooling.
 > The console's Docs section carries this guide in English, 繁體中文 and 简体中文 ([`frontend/docs/getting-started/service.mdx`](../../frontend/docs/getting-started/service.mdx)); this file is its GitHub-facing counterpart.
 
-`yunshu service` manages a per-user launchd agent. It starts Yunshu at login, restarts it after a
+`yunshu service` manages per-user launchd agents (the engine and, as its own job, the console). It starts Yunshu at login, restarts it after a
 crash (not after a clean stop), and writes its output to a rotating log file. It does not need root.
 The primary files are:
 
 | What | Where |
 |---|---|
-| launchd agent | `~/Library/LaunchAgents/com.yuhuanstudio.yunshu.plist` |
-| log | `~/Library/Logs/Yunshu/yunshu.log` |
+| launchd agent (engine) | `~/Library/LaunchAgents/com.yuhuanstudio.yunshu.plist` |
+| launchd agent (console) | `~/Library/LaunchAgents/com.yuhuanstudio.yunshu.console.plist` (skipped with `--no-console`) |
+| log | `~/Library/Logs/Yunshu/yunshu.log` (console: `console.log`) |
 
 ## Install
 
@@ -66,7 +67,7 @@ yunshu service uninstall     # stop and remove the agent; models and logs stay
 `yunshu service rotate-logs` rotates the service log manually. Size / age rotation,
 gzip archives and count / age retention use `YUNSHU_LOG_MAX_MB`,
 `YUNSHU_LOG_ROTATE_HOURS`, `YUNSHU_LOG_KEEP` and `YUNSHU_LOG_RETENTION_DAYS`.
-Secrets are redacted. Main's optional numbers-only serve log is separate; see
+Secrets are redacted. The optional numbers-only serve log (`YUNSHU_SERVE_LOG`) is separate; see
 [configuration](../CONFIGURATION.md).
 
 ## Uninstalling Yunshu completely

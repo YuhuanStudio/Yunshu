@@ -45,7 +45,7 @@ INFRA; it is superseded by the full session above and is not evidence.
 | agent_custom_tool_formats | qwen3.5-9b-mlx-4bit | PASS | 2026-11-16 | 20261116-141444-6887ef04-qwen3.5-9b-mlx-4bit |  |
 | agent_document_citations | qwen3.5-9b-mlx-4bit | PASS | 2026-11-16 | 20261116-141444-6887ef04-qwen3.5-9b-mlx-4bit |  |
 | agent_http_video_url | qwen3.5-9b-mlx-4bit | PASS | 2026-11-16 | 20261116-141444-6887ef04-qwen3.5-9b-mlx-4bit |  |
-| agent_local_shell_tool_search | qwen3.5-9b-mlx-4bit | FAIL | 2026-11-16 | 20261116-141444-6887ef04-qwen3.5-9b-mlx-4bit | ENGINE gap: forced built-in tool_choice is not enforced (responses.py _forced_by_grammar) |
+| agent_local_shell_tool_search | qwen3.5-9b-mlx-4bit | FAIL | 2026-11-16 | 20261116-141444-6887ef04-qwen3.5-9b-mlx-4bit | ENGINE gap: forced built-in tool_choice was not enforced on 2026-11-16 (`_forced_by_grammar`, since removed from responses.py; not re-run) |
 | anthropic_tool_round_trip | qwen3.5-9b-mlx-4bit | PASS | 2026-11-16 | 20261116-141444-6887ef04-qwen3.5-9b-mlx-4bit |  |
 | anthropic_tool_use_wire | qwen3.5-9b-mlx-4bit | PASS | 2026-11-16 | 20261116-141444-6887ef04-qwen3.5-9b-mlx-4bit |  |
 | apc_hit_equals_cold | qwen3.5-9b-mlx-4bit | PASS | 2026-11-16 | 20261116-141444-6887ef04-qwen3.5-9b-mlx-4bit |  |
@@ -130,7 +130,7 @@ INFRA; it is superseded by the full session above and is not evidence.
 ## A/B-only cells (NOT_RUN here)
 
 These 15 cells run only inside `yunshu-verify ab --base REF --cand REF --model ID --suite SUITE`, which compares two commits.
-They are not reachable from `yunshu-verify run` (the runner skips A/B-only cells), so no status is claimed here.
+They are not reachable from `yunshu-verify run` (the runner skips A/B-only cells), so no status is claimed here. Since then `ab_speed_conc`, `ab_speed_decode`, `ab_speed_followup` and `ab_speed_ttft` no longer exist as cells: the `speed` and `conc` stages run through the paired resident-server runner (`python/yunshu_verify/pairedspeed.py`).
 
 | Cell | Model | Status | Date | Run id | Note |
 |---|---|---|---|---|---|
@@ -169,7 +169,7 @@ Each command below runs on the GPU queue and will answer N/A until the catalog d
 | vision_image_input_dialects | Messages input_tokens = 1 | CELL wrong: Anthropic input_tokens excludes cache reads and the image was already cached by the Chat step. The Messages step now uses a fresh image. Re-run PASS. |
 | sdk_openai_evals_lifecycle | cancel of the run answers status completed, not canceled | OPEN. The tiny run finishes before the cancel, so the cell races; but a 200 "completed" answer to a cancel of a terminal run may also be an engine semantics issue. Needs a decision and a reproduction. |
 | console_cache_entries_after_request | POST /v1/yunshu/cache/clear 409 "cannot be proven idle" | OPEN, engine candidate: the clear follows a completed non-stream request. Not reproduced; the store has no server log. |
-| agent_local_shell_tool_search | forced local_shell tool_choice gives a message, not local_shell_call | ENGINE BUG (gap): `_forced_by_grammar` in python/yunshu_gateway/routers/responses.py recognizes only function tools, so a forced built-in tool choice is not enforced. Read from code; not reproduced at runtime. |
+| agent_local_shell_tool_search | forced local_shell tool_choice gives a message, not local_shell_call | ENGINE BUG (gap) when written: `_forced_by_grammar` in routers/responses.py recognized only function tools, so a forced built-in tool choice was not enforced. Read from code; not reproduced at runtime. That function no longer exists (the Responses path was split afterwards); the cell has not been re-run, so the current status is unknown. |
 | respfeat_computer_vision | forced computer tool_choice gives a message, not computer_call | ENGINE BUG (gap): same path as local_shell. |
 | containers_lifecycle | POST /v1/containers 503 | ENVIRONMENT, not a cell or engine verdict by analysis: `gate()` in routers/containers.py answers 503 sandbox_unavailable when YUNSHU_CODE_EXECUTION is on without srt. The helper's srt presence is not verified. Should be INFRA when srt is absent. |
 

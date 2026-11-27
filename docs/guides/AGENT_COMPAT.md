@@ -88,7 +88,7 @@ What the doc missed was never tested: a real server, the official field lists, a
 | Claude Code turn after an image `Read`: SSE `error` "cache breakpoint was removed or duplicated by rendered template" (the E2E `cc_image` failed on a real 9B) | an explicit `cache_control` marker that the chat template drops made the whole request fail; markers are hints | the request is served without explicit checkpoints, the log names the marker |
 | `"temperature": null`, `"max_tokens": null`, `"stream": null` (LangChain, LiteLLM, Vercel AI SDK, Zed) answered 400 on all four generation routes | request models typed the field without `None` | explicit null means unset (`schemas/nulls.py`) |
 | `top_k: -1` (LiteLLM, Cline) 400 | `ge=0` | negative `top_k` means disabled |
-| Omitted `max_tokens` cut chat answers at 512 tokens, Responses at 2048 (reasoning models spent it all thinking); `YUNSHU_DEFAULT_MAX_TOKENS` existed but was never read | hard-coded field defaults | the setting (now 32768) is the default; the context budget still clamps it; caps raised to 1,048,576 |
+| Omitted `max_tokens` cut chat answers at 512 tokens, Responses at 2048 (reasoning models spent it all thinking); `YUNSHU_DEFAULT_MAX_TOKENS` existed but was never read | hard-coded field defaults | the default is now the model's output limit (`YUNSHU_DEFAULT_MAX_TOKENS` 0, or an operator cap); the context budget still clamps it; caps raised to 1,048,576 |
 | chat `tool_choice: {"type": "allowed_tools"}` 400; Responses form silently degraded to a prompt-injected tool call | not modelled | folded into `tools` + mode on both routes |
 | Responses `usage.input_tokens_details` lacked `cache_write_tokens`, which the current `openai` `Response` type requires | field added upstream | present (0; real writes are in `x_yunshu`) |
 
@@ -175,10 +175,10 @@ match softmax(filtered logits / T), none fall outside the filtered support, and 
 
 ## Server-side tools
 
-Search works without keys: `auto` tries configured SearXNG, then keyed Brave, Tavily, Exa,
-Serper and Perplexity Search, then DuckDuckGo HTML and Wikipedia. Failures, empty results and
-results rejected by domain filters advance to the next provider. Explicit providers stay explicit.
-`none` disables search; `YUNSHU_WEB_KEYLESS=0` disables the keyless fallback.
+Search works without keys: `auto` queries DuckDuckGo HTML, Wikipedia and every configured provider
+(SearXNG, Brave, Tavily, Exa, Serper, Perplexity, Mojeek, Marginalia) in parallel, each under
+`YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT`, with per-provider health backoff, and fuses the ranks (RRF).
+Explicit providers stay explicit. `none` disables search; `YUNSHU_WEB_KEYLESS=0` disables the keyless providers.
 
 **Queries leave the machine.** Model-generated query text can contain conversation context.
 DuckDuckGo/Wikipedia and any configured provider see that query and your IP; origin pages see
@@ -234,9 +234,7 @@ system text. Repeated cold prefixes can wait on an admitted producer's planned
 hybrid checkpoint. Waiters stay outside the generator until publication is
 attempted, then use the ordinary APC lookup; cancellation or failure releases
 waiters to cold fallback. Media salts stay part of identity and each request
-keeps its own mutable KV, sampler and detokenizer. Uniform clients in one
-upstream generator may already avoid duplicate prefill; cross-generator groups
-are measured separately in the single-flight replay.
+keeps its own mutable KV, sampler and detokenizer.
 
 System-first templates receive one leading instruction block. Anthropic top-level
 `system` and system reminders are merged in their input order; OpenAI system and

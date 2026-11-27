@@ -60,8 +60,9 @@ yunshu serve -m org/name --no-console
 yunshu console --engine http://127.0.0.1:8000
 yunshu console --engine auto      # follow whichever local engine is running
 yunshu status
-yunshu top                    # refresh the merged health/system/engine API every 2 s
-yunshu top --once              # one snapshot
+yunshu top                    # live dashboard: models, requests, tokens/s, memory, cache (q quits, ? lists keys)
+yunshu top --once              # one frame of text, for a pipe or a log
+yunshu --json top              # one machine-readable snapshot
 
 yunshu service install -m org/name --dry-run  # review launchd plist
 yunshu service install -m org/name           # start at login, restart after crashes
@@ -74,9 +75,9 @@ yunshu service stop
 yunshu service uninstall
 ```
 
-`top` shows the same information as `status`, refreshed (`--interval`, default 2 s). Host power, clock
-and thermal readings are in the console and the telemetry endpoints ([telemetry guide](TELEMETRY.md)),
-not in `top`. Set the configured auth token for protected endpoints.
+`top` redraws every `--interval` seconds (default 2) and reads the same endpoints as `status` plus the telemetry ones: the
+Power line shows host power, GPU clock and temperature when the host reports them ([telemetry guide](TELEMETRY.md)), unknown otherwise.
+Set the configured auth token for protected endpoints.
 All install methods use `yunshu service`, rather than a second Homebrew service.
 `service install --no-start` only writes the agent; `--force` replaces it.
 Models and logs survive uninstall. Logs can be rotated with `service rotate-logs`.

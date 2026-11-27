@@ -182,7 +182,11 @@ Show server health, GPU and memory use, request counters and the models the serv
 
 ### `yunshu top`
 
-Like `status`, refreshed on a loop. Options: `--url`/`-u`, `--once` (print one snapshot and exit), `--interval` (seconds, default `2.0`, minimum `0.5`). With `--json` it returns one snapshot.
+Live terminal dashboard (rich, no extra dependency): MLX memory and the unified-memory owners (weights, drafter, APC RAM, MLX cache, APC disk tiers, admission verdicts, idle release), engine decode tokens/s with a sparkline, TTFT p50/p95, the loaded models, every request in flight (stage, prompt / cached / generated tokens, tokens/s, TTFT, age), APC hit rate, speculative acceptance and recent errors. It reads `/v1/yunshu/status`, `/memory`, `/requests/recent`, `/history`, `/host` and, when the key allows them, `/spec-decode` and, with `YUNSHU_DEBUG_ROUTES=1`, `/debug/spec-decode` and `/debug/kv-cache` (draft kind, APC lookup hit rate); a field the server does not publish (the client of a request, the layer kind) shows `-`. Fits 80 columns; `--ascii` and `--no-color` (or `NO_COLOR`) draw without blocks or colour.
+
+Keys: `q` quit, `s` next sort column (age, tok/s, prompt, gen, ttft, model, stage), `r` reverse, `/` filter, `p` pause, `j`/`k` or arrows select a request, `enter` its detail, `e` errors panel, `?` help.
+
+Options: `--url`/`-u`, `--once` (print one frame and exit; also the behaviour when stdout is not a terminal), `--interval` (seconds, default `2.0`, minimum `0.5`), `--sort`, `--ascii`, `--no-color`. With `--json` it returns one snapshot (raw answers plus the derived rows). Both exit with code 2 when the server cannot be reached.
 
 ### `yunshu launch [TOOL]`
 

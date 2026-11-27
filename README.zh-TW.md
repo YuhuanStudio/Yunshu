@@ -414,7 +414,7 @@ TensorFold 在所有深度的 27B 解碼領先（雲樞 −12 至 −20 %；一�
 | `yunshu launch` / `yunshu statusline` | 啟動接好 Yunshu 的程式碼 agent；引擎即時狀態列 |
 | `yunshu chat`、`complete`、`embed`、`transcribe`、`speak`、`ocr`、`image` | 在終端機使用執行中的伺服器 |
 | `yunshu status`、`cancel` | 伺服器狀態、取消進行中的請求 |
-| `yunshu top` | 即時檢視伺服器健康、記憶體、引擎與模型（`--json` 輸出單次快照） |
+| `yunshu top` | （0.1.5）即時終端儀表板：模型、進行中的請求、tokens/s、記憶體、快取、推測解碼統計（`--once` / `--json` 供腳本使用） |
 | `yunshu config` | 實際生效的設定與來源 |
 | `yunshu cache status` / `gc` | 檢視與清理 SSD 前綴快取 |
 | `yunshu bench`、`eval`、`diagnose` | 效能測試、準確度評測、系統診斷 |

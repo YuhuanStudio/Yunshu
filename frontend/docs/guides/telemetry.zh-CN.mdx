@@ -58,7 +58,7 @@ description: 启用本机 Apple Silicon 功耗、GPU 与温度采样器，从 AP
 - GPU MHz 以活跃的 DVFS 停留时间加权。活跃比例的分母包含闲置停留时间。
 - 缺少的计数器会是 `null` 并附原因，绝不编造零值。无法获取、已停用或过期的遥测会返回 `state: unknown` 与 `reason`。功率只有部分覆盖时返回 `state: partial`；温度可以独立为 unknown。
 
-`yunshu top` 使用已设置的 API 密钥监控这些缓存字段。`yunshu top --once` 打印一张表，`yunshu --json top` 输出一份 JSON 快照。未知的值仍会显示。CLI 本身不会采样硬件。
+`yunshu top` 用已设置的 API 密钥读取这些缓存字段并显示热状态。`yunshu top --once` 打印一帧，`yunshu --json top` 输出一份 JSON 快照。未知的值仍会显示。CLI 本身不会采样硬件。
 
 ## 逐请求能耗估计
 

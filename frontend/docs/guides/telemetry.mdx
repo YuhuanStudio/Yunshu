@@ -58,7 +58,7 @@ The implementation derives its IOReport and HID access from [pierre427/mlx2](htt
 - GPU MHz is weighted by active DVFS residency. The active ratio includes idle residency in its denominator.
 - Missing counters are `null` with a reason, never invented zeroes. Unavailable, disabled or stale telemetry returns `state: unknown` with `reason`. Partial power coverage returns `state: partial`; temperature can independently be unknown.
 
-`yunshu top` watches these cached fields using the configured API key. `yunshu top --once` prints one table and `yunshu --json top` emits one JSON snapshot. Unknown values stay visible. The CLI does not sample hardware itself.
+`yunshu top` shows the thermal state from these cached fields (read with the configured API key). `yunshu top --once` prints one frame and `yunshu --json top` emits one JSON snapshot. Unknown values stay visible. The CLI does not sample hardware itself.
 
 ## Request energy estimates
 

@@ -52,9 +52,10 @@ are independent; the reviewed upstream revision and files are recorded in `vendo
 Harmony follows OpenAI's published Harmony message format. Structural tags use the
 installed MIT-licensed llguidance `StructTag` API. No upstream implementation was copied.
 
-The optional capability stage runs four real HTTP checks (forced, streaming, lazy
-output and lazy auto-tools). Run `scripts/research/toolparse_smoke.py --model /path/to/small-model --out FILE` as one gpuq job at priority -1
-([probe table](VERIFICATION.md#probe-scripts-that-run-directly)); it is not added to existing release/performance ladders.
+The optional capability probe runs four real HTTP checks (forced, streaming, lazy
+output and lazy auto-tools): `yunshu-verify probe toolparse --model /path/to/small-model` submits
+`scripts/research/toolparse_smoke.py` as one gpuq job
+([Verification](VERIFICATION.md#probe-scripts-that-run-directly)); it is not added to existing release/performance ladders.
 The lazy-output prompt asks for Tokyo while the hidden schema forces Taipei,
 so triggered output must show the constraint engaged rather than natural adherence.
 An omitted trigger is valid free output; the auto-tool check separately requires

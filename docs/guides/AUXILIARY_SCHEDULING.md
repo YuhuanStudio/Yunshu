@@ -44,7 +44,7 @@ prompt / ~3 s replay TTFT is a prompt measurement, not a requested output limit.
 
 ## Scheduling and correctness
 
-`admission.py` classifies the validated gateway Chat Completions body. It attaches
+`python/yunshu_gateway/admission.py` (`auxiliary_kind`, `classify_request`) classifies the validated gateway Chat Completions body. It attaches
 priority -1 to the request record; `RequestTracker` transfers that to the cancellation
 event carried across executor threads. Unknown requests retain priority 0. This
 metadata never enters the prompt or sampling parameters. In multi-model serving, backend
@@ -57,15 +57,10 @@ interactive HTTP requests to drain, or its 10-second aging threshold, before ent
 auxiliary work entering the text round driver while a primary is present.
 The grace costs auxiliary latency and does not add a wait to ordinary requests.
 
-The batch runner holds pending auxiliary rows while primary work exists (including calls still preparing before their row arrives), keeps the two
-priorities in separate batches, and pauses an active auxiliary batch while a
-primary is present until that row has waited 10 seconds since its last service. Speculative generators retain their own cache / sampling state;
-the shared drafter's prompt readout and mRoPE context are restored on switching.
-Per-request speculative counters exclude the other lane's work; gateway queue positions
-follow the same priority ordering.
-The experimental round driver has a separate auxiliary driver with the same model,
-chunking and sampling path. Neither implementation cancels, drops, restarts or truncates
-the auxiliary output. Cancelled paused rows are still cleaned up at the next slice.
+The batch runner (`batch_runner.py`, `_drive_slice_body`) holds pending auxiliary rows while primary work exists (including calls still preparing before their row arrives; the rule is `serving/work_scheduler.POLICY.may_start`) until a row has waited 10 seconds since its last service. Auxiliary rows run on their own round driver (`_aux_driver`) with the same model,
+chunking and sampling path as the primary one; gateway queue positions
+follow the same priority ordering (`POLICY.is_ahead`). The runner never cancels, drops, restarts or truncates
+the auxiliary output. Cancelled pending rows are still cleaned up at the next slice.
 
 Auxiliary requests have APC disabled (lookup and store); they cannot supersede / evict
 primary RAM or disk checkpoints. Text-only models on the round driver follow the same rule. Auxiliary prompts do not update the APC
@@ -73,16 +68,16 @@ prefill cost model either. Normal requests keep the existing APC policy.
 
 GPU kernels already submitted are non-preemptible. A primary arriving *after* auxiliary
 prefill started can wait for that in-flight operation / slice, never for the whole
-auxiliary generation. The measured claim here is the 27B batch runner. On the default runner, aging admits and services an auxiliary row after 10 seconds of waiting,
+auxiliary generation. The measured claims below are from the earlier 27B batch runner. Aging admits an auxiliary row after 10 seconds of waiting (`POLICY.may_start`, at the gateway and in the runner's slice filter),
 but this is a service opportunity rather than a completion deadline: in-flight atoms,
-other older work, client cancellation and existing deadlines still apply. The
-round driver (every request's path now) keeps strict auxiliary priority and has no such
-work-ordering policy; endless primary driver traffic can still defer auxiliary
-service. Existing queue limits, errors and deadlines remain in force.
+other older work, client cancellation and existing deadlines still apply. The round driver orders its own prefill
+(shortest remainder first, see ROUND_DRIVER.md) and has no other auxiliary work-ordering policy. Existing queue limits, errors and deadlines remain in force.
 
 `YUNSHU_AUXILIARY_SCHEDULING` is a stable deployment override. The default is enabled only for loaded backends with qualified batch-invariant kernels; other backends retain ordinary admission / APC behavior. Explicit 0 opts out, and explicit 1 opts an unqualified backend in. See the current decision below.
 
 ## Validation
+
+> The sections from here to the end record measurements and fixes made on the batch runner that existed before every request became a round-driver row. That runner's work ordering (the uncached-work ordering setting, the decode-debt rule, the final-window dispatch and the 100 ms primary handoff) and its speculative lanes were removed; `serving/work_scheduler.py` keeps the constants (`AGING_S`, `DECODE_QUANTUM_S`, `decode_quantum`) and `POLICY`, and the `Work` ordering key is no longer called. The numbers are history, not a description of the current scheduler.
 
 Regression tests failed on an isolated original HEAD: 16 failures, 1 passing cancellation check, rc=1
 (`../research/runs/2026-10-02-i8/unit-before.log`). The final regressions additionally check
@@ -302,7 +297,7 @@ these are separate from the uncapped captured replay.
 Captured median regresses 0.73%, despite lower p90, warm tail and completion.
 The enabled completion sums are 30.426/30.773/39.312 s; the slower third session
 is retained. These are measured scheduling tradeoffs, not a universal speed or
-quality claim. Results: `../research/runs/2026-10-03-i8-next8/summary.json` and
+quality claim. Results: `summary.json` of run 2026-10-03-i8-next8 (private research runs, not in the repository) and
 external `i8-phase8-metrics.json` / `i8-final-harvest.json` on P5Plus.
 
 The 0.8B probe's original silent stall was continued generation, observed through
@@ -333,7 +328,7 @@ those entries record earlier decisions, not the current deployment default.
 
 Qualified VLM backends also reuse successful exact text token counts in the gateway
 context/prefill guard. Each engine owns a tokenizer-identity-scoped LRU, limited to
-128 strings and 2 MiB of conservatively estimated Unicode text payload. Engine stop
+4096 strings and 32 MiB of text (`TokenCountCache` in `tokens.py`). Engine stop
 clears it; a tokenizer replacement invalidates it. Failed encodes keep the existing
 heuristic fallback and are never cached. Clear/replacement epochs prevent an older
 in-flight encode from publishing into the new cache.
