@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+from types import SimpleNamespace
 
 import pytest
 
@@ -119,9 +120,9 @@ def test_the_round_driver_flag_time_rows_alone_does_not_block_lockstep():
         SimpleNamespace(ngram=None, req=None),
         SimpleNamespace(ngram=None, req=None),
     ]
-    assert b._lockstep_refusal([1, 1], False) is None
+    assert _refusal(b, [1, 1], False) is None
     b.rows[0].ngram = object()  # a drafter row is timed on its own: per-row path
-    assert b._lockstep_refusal([1, 1], False) == "row_timing"
+    assert _refusal(b, [1, 1], False) == "row_timing"
 
 
 def test_quantized_rows_park_and_share_one_call(_installed, monkeypatch):
@@ -280,6 +281,14 @@ def test_quad_k_rows_share_through_the_registered_hooks(k, bits, group, monkeypa
         assert bool(mx.array_equal(a, b))
 
 
+def _refusal(b, lens, hidden):
+    """None when two or more rows share, else the first refusal reason (or single_row)."""
+    picks, refused = b._lockstep_rows(lens, hidden)
+    if len(picks) >= 2:
+        return None
+    return next(iter(refused), "single_row")
+
+
 def _batch(rows=2, **lm_attrs):
     from types import SimpleNamespace
 
@@ -294,14 +303,19 @@ def _batch(rows=2, **lm_attrs):
 
 
 def test_every_refusal_of_lockstep_has_a_named_reason():
-    assert _batch(1)._lockstep_refusal([1], False) == "single_row"
-    assert _batch()._lockstep_refusal([1, 1], True) == "hidden_drafter"
-    assert _batch()._lockstep_refusal([1, 3], False) == "window_rows"
+    from types import SimpleNamespace
+
+    assert _refusal(_batch(1), [1], False) == "single_row"
+    needy = _batch()
+    needy.rows[0].ngram = SimpleNamespace(needs_hidden=True)
+    assert _refusal(needy, [1, 1], True) == "hidden_drafter"
+    assert _refusal(needy, [1, 1], False) is None  # no hidden wanted this step
+    assert _refusal(_batch(), [1, 3], False) == "window_rows"
     assert (
-        _batch(row_adapters=object())._lockstep_refusal([1, 1], False) == "row_adapters"
+        _refusal(_batch(row_adapters=object()), [1, 1], False) == "row_adapters"
     )
-    assert _batch(_rope_deltas=None)._lockstep_refusal([1, 1], False) == "rope_state"
-    assert _batch()._lockstep_refusal([1, 1], False) is None
+    assert _refusal(_batch(_rope_deltas=None), [1, 1], False) is None  # per-row state is swapped
+    assert _refusal(_batch(), [1, 1], False) is None
 
 
 def test_a_multi_row_round_that_runs_serially_is_counted_with_its_reason(monkeypatch):
@@ -312,5 +326,175 @@ def test_a_multi_row_round_that_runs_serially_is_counted_with_its_reason(monkeyp
     fallbacks.reset()
     monkeypatch.setattr(b, "begin_window", lambda *a: None, raising=False)
     with contextlib.suppress(Exception):  # nothing to concatenate
-        b._forward_rows([1, 3], mx.zeros((4,), dtype=mx.int32), False)
+        b._forward_rows([3, 3], mx.zeros((6,), dtype=mx.int32), False)
     assert fallbacks.counts()["generic_rows_serial_window_rows"]["count"] == 1
+
+
+def test_rope_state_of_each_row_is_in_place_after_a_park(_installed):
+    """An mRoPE model keeps its offsets on itself: a row that reads them after a projection parked must see its own."""
+    from types import SimpleNamespace
+
+    from yunshu_engine.round_driver.generic import GenericBatch, RowState
+
+    lin = _lin()
+
+    class StateLM:
+        _rope_deltas = None
+
+        def __call__(self, tokens, cache=None, rope_deltas=None):
+            if rope_deltas is not None:
+                self._rope_deltas = rope_deltas
+            y = lin(mx.ones((1, 1, 128), dtype=mx.bfloat16) * tokens[:, :1, None].astype(mx.bfloat16))
+            seen = self._rope_deltas  # read after the park: another row ran meanwhile
+            return SimpleNamespace(logits=y[..., :4] * 0 + seen.astype(y.dtype).reshape(1, 1, 1))
+
+    lm = StateLM()
+    rows = []
+    for d in (3, 11, 29):
+        st = RowState()
+        st.rope_deltas = mx.array([[d]])
+        rows.append(SimpleNamespace(cache=[], state=st, n=5, ngram=None, req=None))
+    b = object.__new__(GenericBatch)
+    b.lm, b.rows, b.hiddens, b.time_rows = lm, rows, [], False
+    b._open, b._txns = {}, {}
+    assert _refusal(b, [1, 1, 1], False) is None
+    out = mx.concatenate(b._forward_lockstep([0, 1, 2], [0, 1, 2], mx.array([1, 2, 3])))
+    assert out[:, 0].tolist() == [3.0, 11.0, 29.0]
+    assert row_lockstep.STATS["shared_calls"] == 1  # the three rows shared the projection
+    assert [int(r.state.saved["_rope_deltas"].item()) for r in rows] == [3, 11, 29]
+
+
+def test_a_window_row_beside_plain_rows_does_not_make_them_serial():
+    """Rows are independent (each one's bits equal its one-row call): one speculative window in the round no longer forces
+    the plain one-token rows to run one upstream call each."""
+    b = _batch(4)
+    assert b._lockstep_rows([1, 3, 1, 1], False) == ([0, 2, 3], {"window_rows": 1})
+    assert _refusal(b, [1, 3, 1, 1], False) is None  # three rows still share
+    assert b._lockstep_rows([1, 3, 2, 1], False) == ([0, 3], {"window_rows": 2})
+    assert _refusal(b, [1, 3, 2, 3], False) == "window_rows"  # one plain row left: nothing to share
+    b.lm.row_adapters = object()
+    assert b._lockstep_rows([1, 1, 1, 1], False) == ([], {"row_adapters": 4})
+
+
+class _RopeLM:
+    """An mRoPE-like model: offsets live on itself, are overwritten by the ``rope_deltas`` kwarg and read after the projection
+    parked (another row ran meanwhile). It records what each call saw."""
+
+    _rope_deltas = None
+    _position_ids = None
+
+    def __init__(self):
+        self.lin = _lin()
+        self.seen: list[tuple[object, object]] = []
+
+    def __call__(self, tokens, cache=None, rope_deltas=None):
+        if rope_deltas is not None:
+            self._rope_deltas = rope_deltas
+        n = tokens.shape[1]
+        y = self.lin(mx.ones((1, n, 128), dtype=mx.bfloat16) * tokens[:, :1, None].astype(mx.bfloat16))
+        delta = self._rope_deltas  # read after the park
+        self.seen.append((None if delta is None else int(delta.item()), self._position_ids))
+        value = 0.0 if delta is None else float(delta.item())
+        return SimpleNamespace(logits=y[..., :4] * 0 + value)
+
+
+def _rope_batch(lm, states):
+    """A GenericBatch over rows whose RowState is ``(rope_deltas kwarg, saved dict)``."""
+    from yunshu_engine.round_driver.generic import GenericBatch, RowState
+
+    rows = []
+    for deltas, saved in states:
+        st = RowState()
+        st.rope_deltas = None if deltas is None else mx.array([[deltas]])
+        st.saved = {k: (mx.array([[v]]) if isinstance(v, int) else v) for k, v in saved.items()}
+        rows.append(SimpleNamespace(cache=[], state=st, n=5, ngram=None, req=None))
+    b = object.__new__(GenericBatch)
+    b.lm, b.rows, b.hiddens, b.time_rows = lm, rows, [], False
+    b.taps, b.row_s = [None] * len(rows), [None] * len(rows)
+    b._open, b._txns = {}, {}
+    return b
+
+
+def test_a_window_row_beside_lockstep_rows_reads_its_own_rope_state():
+    """The serial row of a round reads the model's attributes too: it must start from its own saved offsets, not from the last
+    lockstep row's (a row whose ``rope_deltas`` kwarg is None, e.g. after an APC restore, only has ``saved``)."""
+    lm = _RopeLM()
+    b = _rope_batch(lm, [(3, {"_rope_deltas": 3}), (None, {"_rope_deltas": 7}), (11, {"_rope_deltas": 11})])
+    out = b._forward_rows([1, 2, 1], mx.array([1, 2, 2, 3]), False)
+    assert out[:, 0].tolist() == [3.0, 7.0, 7.0, 11.0]  # rows 0, window row 1 (two positions), row 2
+    assert row_lockstep.STATS["shared_calls"] >= 1  # rows 0 and 2 still shared
+    assert [int(r.state.saved["_rope_deltas"].item()) for r in b.rows] == [3, 7, 11]
+
+
+def test_the_model_keeps_its_own_rope_state_after_a_lockstep_step():
+    lm = _RopeLM()
+    lm._rope_deltas, lm._position_ids = mx.array([[99]]), "before"
+    b = _rope_batch(lm, [(3, {"_rope_deltas": 3}), (11, {"_rope_deltas": 11})])
+    b._forward_lockstep([0, 1], [0, 1], mx.array([1, 2]))
+    assert int(lm._rope_deltas.item()) == 99 and lm._position_ids == "before"
+
+
+def test_a_row_alone_and_the_same_row_beside_others_see_the_same_position_ids():
+    """Solo and concurrent must agree: the leftover of an earlier request on the model is never a row's state."""
+    leftover = "someone else's 3-D ids"
+    solo_lm = _RopeLM()
+    solo_lm._position_ids = leftover
+    _rope_batch(solo_lm, [(3, {"_rope_deltas": 3})])._forward_rows([1], mx.array([1]), False)
+    lm = _RopeLM()
+    lm._position_ids = leftover
+    b = _rope_batch(lm, [(3, {"_rope_deltas": 3}), (11, {"_rope_deltas": 11})])
+    b._forward_rows([1, 1], mx.array([1, 2]), False)
+    assert solo_lm.seen == [(3, None)]
+    assert lm.seen == [(3, None), (11, None)]
+
+
+def test_rows_with_empty_saved_state_run_in_lockstep():
+    lm = _RopeLM()
+    b = _rope_batch(lm, [(None, {}), (None, {}), (5, {})])
+    out = b._forward_rows([1, 1, 1], mx.array([1, 2, 3]), False)
+    assert out[:, 0].tolist() == [0.0, 0.0, 5.0]
+    assert row_lockstep.STATS["shared_calls"] == 1
+
+
+def test_a_row_that_fails_mid_step_clears_the_run_and_restores_the_model_state():
+    class Boom(_RopeLM):
+        def __call__(self, tokens, cache=None, rope_deltas=None):
+            if int(tokens[0, 0]) == 2:
+                self.lin(mx.ones((1, 1, 128), dtype=mx.bfloat16))  # parked once before it fails
+                raise RuntimeError("row failed")
+            return super().__call__(tokens, cache, rope_deltas)
+
+    lm = Boom()
+    lm._rope_deltas = mx.array([[99]])
+    b = _rope_batch(lm, [(3, {"_rope_deltas": 3}), (4, {"_rope_deltas": 4}), (11, {"_rope_deltas": 11})])
+    with pytest.raises(RuntimeError, match="row failed"):
+        b._forward_lockstep([0, 1, 2], [0, 1, 2], mx.array([1, 2, 3]))
+    assert row_lockstep._RUN is None
+    assert int(lm._rope_deltas.item()) == 99
+    ok = _rope_batch(lm, [(3, {"_rope_deltas": 3}), (11, {"_rope_deltas": 11})])
+    assert ok._forward_lockstep([0, 1], [0, 1], mx.array([1, 3]))[1][:, 0].tolist() == [11.0]
+
+
+def test_every_refusal_reason_of_a_mixed_round_is_counted(monkeypatch):
+    from yunshu_engine import fallbacks
+
+    lm = _RopeLM()
+    b = _rope_batch(lm, [(3, {}), (4, {}), (5, {}), (6, {}), (7, {})])
+    b.rows[3].ngram = SimpleNamespace(needs_hidden=False)
+    b.time_rows = True  # the drafter row is timed alone
+    fallbacks.reset()
+    b._forward_rows([1, 1, 2, 1, 1], mx.array([1, 2, 3, 3, 4, 5]), False)
+    counts = fallbacks.counts()
+    assert counts["generic_rows_serial_window_rows"]["count"] == 1
+    assert counts["generic_rows_serial_row_timing"]["count"] == 1
+
+
+def test_a_lockstep_step_logs_its_engagement_once_for_a_served_run_to_match(caplog):
+    import logging
+
+    b = _rope_batch(_RopeLM(), [(3, {"_rope_deltas": 3}), (11, {"_rope_deltas": 11})])
+    with caplog.at_level(logging.INFO, logger="yunshu_engine.round_driver.generic"):
+        for _ in range(3):
+            b._forward_lockstep([0, 1], [0, 1], mx.array([1, 2]))
+    lines = [r.getMessage() for r in caplog.records if "lockstep rows engaged" in r.getMessage()]
+    assert lines == ["generic layer: lockstep rows engaged (2 rows share projections)"]

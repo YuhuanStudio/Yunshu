@@ -28,6 +28,7 @@ values in and out around the upstream call.
 from __future__ import annotations
 
 import contextlib
+import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -122,19 +123,28 @@ def row_adapter(lm: Any, row: Any):
     return bank.use(adapter)
 
 
-def _call(lm: Any, row: Any, *args, **kwargs):
-    """The upstream call with this row's model state swapped in and saved back after."""
+_log = logging.getLogger(__name__)
+
+
+@contextlib.contextmanager
+def row_state(lm: Any, row: Any):
+    """The model's own per-row state (``STATE_ATTRS``: mRoPE offsets) swapped in from ``row`` and saved back after."""
     state: RowState = row.state
     for name in STATE_ATTRS:
         if hasattr(lm, name):
             setattr(lm, name, state.saved.get(name))
     try:
-        with row_adapter(lm, row):
-            return lm(*args, **kwargs)
+        yield
     finally:
         for name in STATE_ATTRS:
             if hasattr(lm, name):
                 state.saved[name] = getattr(lm, name)
+
+
+def _call(lm: Any, row: Any, *args, **kwargs):
+    """The upstream call with this row's model state swapped in and saved back after."""
+    with row_state(lm, row), row_adapter(lm, row):
+        return lm(*args, **kwargs)
 
 
 @dataclass
@@ -671,96 +681,142 @@ class GenericBatch(DecodeSet):
     ) -> mx.array:
         from ..kernels.window_rows import window_if
 
-        why = self._lockstep_refusal(lens, hidden)
-        if why is None:
-            return self._forward_lockstep(lens, tokens)
-        if why != "single_row":
+        picks, refused = self._lockstep_rows(lens, hidden)
+        starts = [0]
+        for n in lens:
+            starts.append(starts[-1] + int(n))
+        shared: dict[int, mx.array] = {}
+        if len(picks) >= 2:
+            shared = dict(zip(picks, self._forward_lockstep(picks, starts, tokens), strict=True))
+        if refused:
             from .. import fallbacks
 
-            fallbacks.record(
-                f"generic_rows_serial_{why}",
-                f"{len(lens)} rows decode one upstream call each (lockstep refused: {why})",
-            )
-        outs, at = [], 0
+            for why, count in refused.items():
+                fallbacks.record(
+                    f"generic_rows_serial_{why}",
+                    f"{count} of {len(lens)} rows decode one upstream call each (lockstep refused: {why})",
+                )
+        outs = []
         for i, (row, n) in enumerate(zip(self.rows, lens, strict=True)):
+            if i in shared:
+                outs.append(shared[i])
+                continue
+            at = starts[i]
             began = time.perf_counter()
-            self.begin_window(row, n)  # the driver opened it already: a no-op here
-            kwargs = {}
-            if row.state.rope_deltas is not None:
-                kwargs["rope_deltas"] = row.state.rope_deltas
-            if hidden and getattr(getattr(row, "ngram", None), "needs_hidden", False):
-                with row_adapter(self.lm, row), window_if(n):
-                    out = self.lm(
-                        tokens[None, at : at + n],
-                        cache=row.cache,
-                        return_hidden=True,
-                        **kwargs,
-                    )
-                sink = getattr(out, "hidden_states", None)
-                if sink:
-                    self.hiddens[i] = self.lm.speculative_draft_hidden(sink[-1])
-            elif taps := tap_kwargs(row):
-                with row_adapter(self.lm, row), window_if(n):
-                    out = self.lm(
-                        tokens[None, at : at + n],
-                        cache=row.cache,
-                        **taps,
-                        **kwargs,
-                    )
-                self.taps[i] = tap_rows(out, row)
-            else:
-                with row_adapter(self.lm, row), window_if(n):
-                    out = self.lm(tokens[None, at : at + n], cache=row.cache, **kwargs)
+            with row_state(self.lm, row):
+                self.begin_window(row, n)  # the driver opened it already: a no-op here
+                kwargs = {}
+                if row.state.rope_deltas is not None:
+                    kwargs["rope_deltas"] = row.state.rope_deltas
+                if hidden and getattr(getattr(row, "ngram", None), "needs_hidden", False):
+                    with row_adapter(self.lm, row), window_if(n):
+                        out = self.lm(
+                            tokens[None, at : at + n],
+                            cache=row.cache,
+                            return_hidden=True,
+                            **kwargs,
+                        )
+                    sink = getattr(out, "hidden_states", None)
+                    if sink:
+                        self.hiddens[i] = self.lm.speculative_draft_hidden(sink[-1])
+                elif taps := tap_kwargs(row):
+                    with row_adapter(self.lm, row), window_if(n):
+                        out = self.lm(
+                            tokens[None, at : at + n],
+                            cache=row.cache,
+                            **taps,
+                            **kwargs,
+                        )
+                    self.taps[i] = tap_rows(out, row)
+                else:
+                    with row_adapter(self.lm, row), window_if(n):
+                        out = self.lm(tokens[None, at : at + n], cache=row.cache, **kwargs)
             logits = _logits_of(out)
             outs.append(logits[:, -1, :] if n == 1 else logits[0, :n])
             if self.time_rows and getattr(row, "ngram", None) is not None:
                 mx.eval(outs[-1], *cache_arrays(row.cache))
                 self.row_s[i] = time.perf_counter() - began
-            at += n
         return outs[0] if len(outs) == 1 else mx.concatenate(outs)
 
-    def _lockstep_refusal(self, lens: list[int], hidden: bool) -> str | None:
-        """Why the rows cannot run in lockstep through shared dense projections (``kernels.row_lockstep``); None when
-        they can. Lockstep is for plain one-token decode rows: coroutines interleave, so a row whose forward reads or
-        writes per-forward global state (row adapters, rope state, hyper-connection taps) or that is timed alone must
-        run its own upstream call to the end first."""
-        if len(lens) < 2:
-            return "single_row"
-        if hidden:
-            return "hidden_drafter"
-        if any(int(n) != 1 for n in lens):
+    def _row_refusal(self, i: int, n: int, hidden: bool) -> str | None:
+        """Why row ``i`` (window ``n``) cannot run in lockstep through shared dense projections (``kernels.row_lockstep``); None
+        when it can. Lockstep is for plain one-token decode rows: coroutines interleave, so a row whose forward reads or writes
+        per-forward global state (hyper-connection taps), needs the last layer's hidden state, or is timed alone runs its own
+        upstream call to the end first. The model's mRoPE state is per row: the lockstep swaps it in and out."""
+        if n != 1:
             return "window_rows"
+        row = self.rows[i]
+        ngram = getattr(row, "ngram", None)
+        if hidden and getattr(ngram, "needs_hidden", False):
+            return "hidden_drafter"
         # row timing only applies to rows with a drafter (their forward is evaluated on its own)
-        if self.time_rows and any(
-            getattr(r, "ngram", None) is not None for r in self.rows
-        ):
+        if self.time_rows and ngram is not None:
             return "row_timing"
-        if getattr(self.lm, "row_adapters", None) is not None:
-            return "row_adapters"
-        if any(hasattr(self.lm, a) for a in STATE_ATTRS):
-            return "rope_state"
-        if any(tap_kwargs(r) for r in self.rows):
+        if tap_kwargs(row):
             return "drafter_taps"
         return None
 
-    def _forward_lockstep(self, lens: list[int], tokens: mx.array) -> mx.array:
-        """The plain branch of ``_forward_rows`` with the rows as coroutines: each row's own upstream forward, its eligible
-        projections read the weight once for every row parked at it (bits equal the one-row call)."""
+    def _lockstep_rows(
+        self, lens: list[int], hidden: bool
+    ) -> tuple[list[int], dict[str, int]]:
+        """The rows that run in lockstep this step, and how many rows each refusal reason sends to their own call. Rows are
+        independent (each one's bits equal its one-row call), so a window or drafter row beside plain rows does not make
+        them serial; fewer than two lockstep rows leave nothing to share and run serially too."""
+        if len(lens) < 2:
+            return [], {}
+        if getattr(self.lm, "row_adapters", None) is not None:
+            return [], {"row_adapters": len(lens)}
+        picks, refused = [], {}
+        for i, n in enumerate(lens):
+            reason = self._row_refusal(i, int(n), hidden)
+            if reason is None:
+                picks.append(i)
+            else:
+                refused[reason] = refused.get(reason, 0) + 1
+        return picks, refused
+
+    def _forward_lockstep(
+        self, picks: list[int], starts: list[int], tokens: mx.array
+    ) -> list[mx.array]:
+        """The plain branch of ``_forward_rows`` for the one-token rows ``picks`` (row ``i``'s token is ``tokens[starts[i]]``):
+        each row's own upstream forward as a coroutine, its eligible projections read once for every row parked at them (bits
+        equal the one-row call). Returns ``[1, V]`` logits per pick."""
         from ..kernels import row_lockstep
 
+        rows = [self.rows[i] for i in picks]
+        if not getattr(self, "lockstep_logged", False):
+            self.lockstep_logged = True  # one line per batch: the served-path proof a verification run matches with --engaged
+            _log.info("generic layer: lockstep rows engaged (%d rows share projections)", len(picks))
         def one(i: int, row: Any):
             def run():
                 self.begin_window(row, 1)
                 kwargs = {}
                 if row.state.rope_deltas is not None:
                     kwargs["rope_deltas"] = row.state.rope_deltas
-                out = self.lm(tokens[None, i : i + 1], cache=row.cache, **kwargs)
+                at = starts[i]
+                out = self.lm(tokens[None, at : at + 1], cache=row.cache, **kwargs)
                 return _logits_of(out)[:, -1, :]
 
             return run
 
-        outs = row_lockstep.run_rows([one(i, r) for i, r in enumerate(self.rows)])
-        return mx.concatenate(outs)
+        names = [a for a in STATE_ATTRS if hasattr(self.lm, a)]
+
+        def swap(k: int, enter: bool) -> None:
+            saved = rows[k].state.saved
+            for name in names:
+                if enter:
+                    setattr(self.lm, name, saved.get(name))
+                else:
+                    saved[name] = getattr(self.lm, name)
+
+        before = {name: getattr(self.lm, name) for name in names}
+        try:
+            return row_lockstep.run_rows(
+                [one(i, r) for i, r in zip(picks, rows, strict=True)], swap if names else None
+            )
+        finally:
+            for name, value in before.items():
+                setattr(self.lm, name, value)
 
     def can_trim(self, extra: int = 0, row: Any = None) -> bool:
         """Every cache of ``row`` (default: of the whole decode batch) can cut ``extra`` more window positions

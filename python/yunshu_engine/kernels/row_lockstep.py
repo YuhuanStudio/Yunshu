@@ -29,6 +29,21 @@ except ImportError:  # pragma: no cover - a declared dependency
     greenlet = None
 
 logger = logging.getLogger(__name__)
+
+
+_cell: list | None = None
+
+
+def _engaged() -> list:
+    """The engagement counter of a shared projection call (``row_lockstep``): one count per call that served two or more rows."""
+    global _cell
+    if _cell is None:
+        from .. import engagement
+
+        _cell = engagement.cheap("row_lockstep")
+    return _cell
+
+
 MAX_ROWS = 8
 BM = 4  # simdgroups per threadgroup (the arithmetic does not depend on it)
 TM = 4  # output columns per simdgroup
@@ -242,7 +257,12 @@ class _ModuleCall:
 
 
 class _Lockstep:
-    def __init__(self, fns: list[Callable[[], Any]]) -> None:
+    def __init__(
+        self,
+        fns: list[Callable[[], Any]],
+        swap: Callable[[int, bool], None] | None = None,
+    ) -> None:
+        self.swap = swap
         self.main = greenlet.getcurrent()
         self.results: list[Any] = [None] * len(fns)
         self.glets = []
@@ -271,7 +291,13 @@ class _Lockstep:
         return self.main.switch((key, module, payload))
 
     def _advance(self, k: int, payload: Any = None) -> None:
-        got = self.glets[k].switch(payload)
+        if self.swap is not None:
+            self.swap(k, True)  # the row's own model state is in place while it runs
+        try:
+            got = self.glets[k].switch(payload)
+        finally:
+            if self.swap is not None:
+                self.swap(k, False)
         if not self.glets[k].dead:
             self.parked[k] = got
 
@@ -339,6 +365,7 @@ class _Lockstep:
                             else rows_matmul(w.weight, xs, w.get("bias"))
                         )
                         quant = is_quantized(w)
+                        _engaged()[0] += 1
                         if not STATS["shared_calls"]:
                             logger.info(
                                 "row lockstep engaged: %d rows share a projection",
@@ -361,12 +388,17 @@ class _Lockstep:
         return self.results
 
 
-def run_rows(fns: list[Callable[[], Any]]) -> list[Any]:
-    """Run the row callables in lockstep (their eligible projections shared); a single row or a nested call just runs."""
+def run_rows(
+    fns: list[Callable[[], Any]], swap: Callable[[int, bool], None] | None = None
+) -> list[Any]:
+    """Run the row callables in lockstep (their eligible projections shared); a single row or a nested call just runs.
+
+    ``swap(k, True)`` runs before every switch into row ``k`` and ``swap(k, False)`` after it parks or ends: a model
+    that keeps per-row state on itself (mRoPE offsets) has the row's own state in place whenever that row runs."""
     global _RUN
     if len(fns) < 2 or _RUN is not None or greenlet is None:
         return [fn() for fn in fns]
-    run = _RUN = _Lockstep(fns)
+    run = _RUN = _Lockstep(fns, swap)
     try:
         return run.run()
     finally:

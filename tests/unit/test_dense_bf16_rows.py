@@ -1,5 +1,5 @@
-"""A bf16 dense checkpoint runs the dense layer (MS-048): its float projections are row-exact through the multi-row GEMV, so a row's
-bits do not depend on the rows beside it. The gate keeps what the GEMV cannot repeat (fp32 weights, biases, split-K shapes) generic."""
+"""A bf16 dense checkpoint runs the dense layer (MS-048): its float projections are row-exact per projection (the multi-row GEMV where it repeats the stock
+one-row kernel, one stock call per row elsewhere), so a row's bits do not depend on the rows beside it. fp16 / fp32 stay generic."""
 
 from __future__ import annotations
 
@@ -66,13 +66,17 @@ class _Body:
         self.embed_tokens = emb
 
 
-def test_a_bf16_dense_model_is_row_exact_and_a_split_k_or_float32_one_is_not():
+def test_a_bf16_dense_model_is_row_exact_per_projection_and_a_float32_or_float16_one_is_not():
     assert dense.rows_exact(textlm.TextLM(_llama()))
-    # down_proj K = 4096 on N = 256 is K >= 16 * N: stock takes the split-K GEMV, which the multi-row kernel does not repeat
+    # down_proj K = 4096 on N = 256 is K >= 16 * N: stock takes the split-K GEMV, which the multi-row kernel does not repeat;
+    # that projection runs one stock call per row (still row-exact), the model stays on the dense layer
     split = _llama(inter=4096)
-    assert not dense.rows_exact(textlm.TextLM(split))
-    assert "multi-row GEMV" in dense.why_not(textlm.TextLM(split))
-    assert not dense.rows_exact(textlm.TextLM(_llama(dtype=mx.float32)))
+    assert not shared_linear.float_projection_ok(split.model.layers[0].mlp.down_proj)
+    assert dense.rows_exact(textlm.TextLM(split)), dense.why_not(textlm.TextLM(split))
+    for dtype in (mx.float32, mx.float16):
+        lm = textlm.TextLM(_llama(dtype=dtype))
+        assert not dense.rows_exact(lm)
+        assert "not bf16" in dense.why_not(lm)
     assert dense.rows_exact(textlm.TextLM(_llama(bias=True)))  # a bf16 bias joins the accumulator before the one rounding
 
 
@@ -89,8 +93,22 @@ def test_a_projection_that_does_not_qualify_runs_one_stock_call_per_row():
     not mx.metal.is_available(),
     reason="the multi-row GEMV and the ragged attention are Metal",
 )
-@pytest.mark.parametrize("bias", [False, True])
-def test_a_bf16_dense_row_beside_others_equals_its_solo_run_bit_for_bit(bias):
+@pytest.mark.parametrize(
+    ("bias", "inter", "hidden", "heads", "f32_bias"),
+    [
+        (False, 512, 256, 4, False),
+        (True, 512, 256, 4, False),
+        (False, 4096, 256, 4, False),  # down_proj is a split-K shape, one stock call per row
+        (True, 4096, 256, 4, False),  # split-K plus a bf16 bias
+        (False, 8192, 256, 4, False),  # a deeper split-K
+        (False, 448, 256, 4, False),  # K of down_proj is not a multiple of 128
+        (False, 512, 192, 3, False),  # K of the qkv / gate / up projections is not a multiple of 128
+        (True, 512, 256, 4, True),  # a float32 bias: the projection is not the bf16 GEMV
+    ],
+)
+def test_a_bf16_dense_row_beside_others_equals_its_solo_run_bit_for_bit(
+    bias, inter, hidden, heads, f32_bias
+):
     """The identity gate on the real kernels: four rows decoding together on the dense layer give every row the tokens and logprobs of
     its solo run, and spec on == spec off (n-gram windows)."""
     from tests.support.round_driver_dense_support import VOCAB, make
@@ -104,11 +122,11 @@ def test_a_bf16_dense_row_beside_others_equals_its_solo_run_bit_for_bit(bias):
     model = llama.Model(
         llama.ModelArgs(
             model_type="llama",
-            hidden_size=256,
+            hidden_size=hidden,
             num_hidden_layers=2,
-            intermediate_size=512,
-            num_attention_heads=4,
-            num_key_value_heads=2,
+            intermediate_size=inter,
+            num_attention_heads=heads,
+            num_key_value_heads=1 if heads == 3 else 2,
             head_dim=64,
             rms_norm_eps=1e-6,
             vocab_size=VOCAB,
@@ -119,6 +137,10 @@ def test_a_bf16_dense_row_beside_others_equals_its_solo_run_bit_for_bit(bias):
         )
     )
     model.set_dtype(mx.bfloat16)
+    if f32_bias:
+        for layer in model.model.layers:
+            for proj in (layer.self_attn.q_proj, layer.self_attn.k_proj, layer.self_attn.v_proj, layer.self_attn.o_proj):
+                proj.bias = proj.bias.astype(mx.float32)
     mx.eval(model.parameters())
     lm = textlm.TextLM(model)
     assert dense.rows_exact(lm), dense.why_not(lm)

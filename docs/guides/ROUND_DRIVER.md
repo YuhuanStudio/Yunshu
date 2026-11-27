@@ -293,7 +293,7 @@ have no singleton runs. It reports client decode tok/s; it is separate from the 
 
 An LLM checkpoint that has no vision tower and loads in mlx-lm is served by `Engine(text_mode=True)`:
 `round_driver/textlm.py` wraps the unmodified mlx-lm model (`TextModelAdapter`: the call shim, `make_cache`,
-token embeddings as prompt features). Dense attention + SwiGLU families with quantized projections (Qwen2.5, Llama:
+token embeddings as prompt features). Dense attention + SwiGLU families with quantized or bf16 projections (Qwen2.5, Llama; a bf16 projection the multi-row GEMV does not repeat runs one stock call per row:
 `dense.supports`, `dense.rows_exact`) run on `DenseLayer`, where all decoding rows share ONE forward on ragged slot KV with
 row-exact projections; every other text family runs on the generic layer, one upstream call per row per round. Either way
 concurrent text requests interleave instead of serializing and solo == concurrent holds. A plain-KV model builds mlx-vlm

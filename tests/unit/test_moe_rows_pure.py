@@ -155,3 +155,47 @@ def test_a_streamed_switch_takes_the_sort_threshold_of_the_switch_it_wraps():
 
     moe = SimpleNamespace(top_k=8, gate=SimpleNamespace(), switch_mlp=Streamed(Resident()))
     assert moe_rows.row_cap(moe) == 7
+def test_the_sort_threshold_is_read_from_source_once_per_class(monkeypatch):
+    """row_cap runs at every park (per layer, per row, per step): the source of a class is read once, not per call."""
+    import inspect
+
+    class Experts:  # the stock threshold, named in the source
+        def __call__(self, x, indices):
+            do_sort = indices.size >= 64
+            return do_sort
+
+    moe_rows._THRESHOLDS.clear()
+    reads = []
+    real = inspect.getsource
+    monkeypatch.setattr(inspect, "getsource", lambda f: reads.append(f) or real(f))
+    moe = SimpleNamespace(top_k=8, gate=object(), switch_mlp=Experts())
+    assert [moe_rows.row_cap(moe) for _ in range(50)] == [7] * 50
+    assert len(reads) == 1, "inspect.getsource ran again for a class already read"
+
+
+def test_per_instance_subclasses_share_one_threshold_entry_and_a_patched_call_is_read_again(monkeypatch):
+    """``blocks.owned`` swaps every module to its own subclass: the cache is per upstream ``__call__``, not per instance class."""
+    import inspect
+
+    class Experts:
+        def __call__(self, x, indices):
+            do_sort = indices.size >= 64
+            return do_sort
+
+    moe_rows._THRESHOLDS.clear()
+    reads = []
+    real = inspect.getsource
+    monkeypatch.setattr(inspect, "getsource", lambda f: reads.append(f) or real(f))
+    for _ in range(10):
+        sub = type("Owned", (Experts,), {})  # a fresh subclass per module
+        moe = SimpleNamespace(top_k=8, gate=object(), switch_mlp=sub())
+        assert moe_rows.row_cap(moe) == 7
+    assert len(reads) == 1 and len(moe_rows._THRESHOLDS) == 1
+
+    def patched(self, x, indices):
+        do_sort = indices.size >= 32
+        return do_sort
+
+    Experts.__call__ = patched
+    moe = SimpleNamespace(top_k=8, gate=object(), switch_mlp=type("Owned", (Experts,), {})())
+    assert moe_rows.row_cap(moe) == 3  # the patched constant, not the stale 64

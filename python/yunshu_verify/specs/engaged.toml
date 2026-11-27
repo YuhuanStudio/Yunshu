@@ -587,3 +587,23 @@ est_s = 90
 env = {YUNSHU_NGRAM_DEFAULT = "1"}
 counters = ["hc_rows"]
 request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Repeat this line four times: the quick brown fox jumps over the lazy dog."}], max_tokens = 64, temperature = 0, enable_thinking = false}}]
+
+# MODM-B / MS-055: the plain one-token rows of a generic-layer round share their projections (kernels/row_lockstep.py); the counter
+# rises once per shared projection call, so four concurrent requests must raise it (a solo == concurrent pass without it proves nothing).
+[cell.engaged_row_lockstep]
+covers = ["kernel:row_lockstep"]
+level = "L1"
+kind = "engagement_case"
+target = ["server"]
+requires = ["generic_host"]
+tiers = ["merge", "release", "bringup"]
+cost = 1
+est_s = 90
+counters = ["row_lockstep"]
+concurrent = true
+request = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Write the numbers from one to fifty in words."}], max_tokens = 48, temperature = 0, enable_thinking = false}},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Write the alphabet three times."}], max_tokens = 48, temperature = 0, enable_thinking = false}},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "List ten fruits."}], max_tokens = 48, temperature = 0, enable_thinking = false}},
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Name four colours and four animals."}], max_tokens = 48, temperature = 0, enable_thinking = false}},
+]

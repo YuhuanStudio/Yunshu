@@ -176,6 +176,13 @@ patch release collects them.
 
 ### Changed
 
+- Concurrent decode on models that carry mRoPE state (Qwen3-Omni, the Qwen-VL family, GLM-OCR) shares projections and
+  the stacked sparse-MoE block across rows instead of one upstream call per row (Qwen3-Omni-30B-A3B model step, 512-token context: 8 rows
+  85.7 -> 57.4 ms, 4 rows 42.0 -> 31.3 ms; 8K context 4 rows 48.7 -> 39.9 ms; a served 4-stream run at 8K showed no
+  difference beyond its +-7-10% noise, the per-row host work of the driver dominates there); one speculative window or drafter row no longer makes the other rows of the
+  round serial; the sparse-MoE sort threshold is read from source once per class (it cost ~100 ms of host time a step
+  with two rows); bf16 dense checkpoints with an odd projection shape stay on the shared-forward dense layer. Rows are
+  bit-identical to their solo runs.
 - Generic-layer speculative windows are documented as what they are: bitwise equal to plain decode (one-token arithmetic per window position), alone or beside other rows. New T1 checkpoint `tiny/glm5_mtp` (tiny GLM-5.3 with its MTP head) and `scripts/research/generic_spec_window_probe.py` (mixed-length windows with partial keeps against plain decode; spec on == off with the real head and an oracle drafter; accepted length reported).
 - Fast-kernel eligibility (the verify qmm sg8 / mma / vk / group / swiglu routes, add + RMSNorm, the row-exact qmv tiles, the sparse-MoE verify gather, packed and int-code linears, the verify SDPA split) is one registry, `kernels.select`: every decline is counted with its reason (`select.declines()`, `select.decline.<op>.<impl>.<reason>` engagement counters), and the private `*_eligible` / `*_supported` functions are gone. Answers are unchanged (decision tables recorded on the previous commit for Qwen3.8-27B, Flash-Next and Qwen2.5-7B replay identically).
 - Memory admission (`YUNSHU_MEMORY_ADMISSION`) runs through one ledger for every host: the image, speech, ASR, embedding and rerank engines hold a request in the queue under memory pressure the same way the LLM / VLM runner does (the first request of an idle server is always admitted; scheduling only, outputs unchanged).

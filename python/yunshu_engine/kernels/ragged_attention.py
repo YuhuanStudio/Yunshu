@@ -631,6 +631,14 @@ def _arange(n: int) -> mx.array:
     return a
 
 
+def chunk_grid(max_length: int) -> int:
+    """The chunk count the kernels are built for: ``ceil(max_length / CHUNK)`` rounded up to a power of two. NC is a Metal template argument,
+    so the exact count compiled a new specialization (~55 ms on the MLX thread, measured) every CHUNK decoded keys; a power of two compiles
+    log2(CAP / CHUNK) times in all. The extra chunks are never launched (work list) or hold no keys (a row's own chunks bound the merge),
+    so the bits are the exact grid's."""
+    return 1 << (max(1, -(-max_length // CHUNK)) - 1).bit_length()
+
+
 def _work_list(
     row_lengths: tuple, T: int, nc: int, tile: bool = False
 ) -> tuple[mx.array, mx.array, int]:
@@ -880,7 +888,7 @@ def _attend(
         row_lengths,
         ("key_parallel" if D == 256 else "per_head") if impl == "auto" else impl,
     )
-    nc = max(1, -(-int(max_length or CAP) // CHUNK))
+    nc = chunk_grid(int(max_length or CAP))
     # The kernel indexes a dense [S, HKV, CAP, D] buffer; the ragged cache hands
     # over its whole buffer (not a slice), so these are no-ops there.
     keys, values, queries = (

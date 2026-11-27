@@ -60,14 +60,19 @@ def top_k_of(module: Any) -> int | None:
 
 
 _SORT_RE = re.compile(r"do_sort\s*=\s*\w+\.size\s*>=\s*(\d+)")
-_THRESHOLDS: dict[type, int | None] = {}
+_THRESHOLDS: dict[tuple, tuple[int | None, bool]] = {}
 
 
-def _class_threshold(cls: type) -> int | None:
-    """The ``do_sort = x.size >= N`` constant in ``cls``'s own ``__call__`` chain; ``SORT_AT`` when no source can be read
-    (a stand-in object), None when the source is readable but names no threshold."""
-    if cls in _THRESHOLDS:
-        return _THRESHOLDS[cls]
+def _class_threshold(cls: type) -> tuple[int | None, bool]:
+    """The ``do_sort = x.size >= N`` constant in ``cls``'s own ``__call__`` chain and whether a source names it: ``(N, True)``;
+    ``(SORT_AT, False)`` when no source can be read (a stand-in object); ``(None, False)`` when the source is readable but
+    names no threshold. Read once per set of ``__call__`` functions the class chain owns (``inspect.getsource`` costs
+    milliseconds: row_cap runs at every park), so the per-module subclasses ``blocks.owned`` swaps in share their upstream
+    class's entry and a patched ``__call__`` is read again."""
+    calls = tuple(vars(k).get("__call__") for k in cls.__mro__)
+    hit = _THRESHOLDS.get(calls)
+    if hit is not None:
+        return hit
     found: int | None = None
     readable = False
     for klass in cls.__mro__:
@@ -83,8 +88,8 @@ def _class_threshold(cls: type) -> int | None:
         if m:
             found = int(m.group(1))
             break
-    result = found if found is not None else (None if readable else SORT_AT)
-    _THRESHOLDS[cls] = result
+    result = (found, True) if found is not None else (None if readable else SORT_AT, False)
+    _THRESHOLDS[calls] = result
     return result
 
 
@@ -98,20 +103,10 @@ def sort_threshold(module: Any) -> int | None:
     for obj in (sw, module):
         if obj is None:
             continue
-        thr = _class_threshold(type(obj))
-        if thr != SORT_AT or any(
-            _SORT_RE.search(_safe_source(k)) for k in type(obj).__mro__
-        ):
+        thr, named = _class_threshold(type(obj))
+        if named or thr != SORT_AT:
             return thr
     return SORT_AT
-
-
-def _safe_source(klass: type) -> str:
-    call = vars(klass).get("__call__")
-    try:
-        return inspect.getsource(call) if call is not None else ""
-    except (OSError, TypeError):
-        return ""
 
 
 def row_cap(module: Any) -> int:

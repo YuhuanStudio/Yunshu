@@ -2020,15 +2020,15 @@
     {
       "id": "generic-rows-serial-by-state",
       "a": "generic-layer decode rows in lockstep (shared projections)",
-      "b": "rows with per-forward global state: row adapters, rope state, hyper-connection taps, a hidden-state drafter, row timing",
+      "b": "rows with per-forward global state: row adapters, hyper-connection taps, a hidden-state drafter, row timing",
       "kind": "fundamental",
       "ev": [
         [
           "python/yunshu_engine/round_driver/generic.py",
-          "def _lockstep_refusal"
+          "def _lockstep_rows"
         ]
       ],
-      "why": "lockstep interleaves the rows as coroutines inside one upstream forward each; a row whose forward reads or writes global state (the adapter selected around its call, the model's rope deltas, hc tap buffers, a drafter that needs this row's hidden states, a timer around its own eval) would see another row's state at a park point, so it runs its own call to the end; each such multi-row round is counted as generic_rows_serial_<reason>"
+      "why": "lockstep interleaves the rows as coroutines inside one upstream forward each; a row whose forward reads or writes global state shared across rows (hc tap buffers, a drafter that needs this row's hidden states, a timer around its own eval) would see another row's state at a park point, so that row runs its own call to the end while the plain rows still share (the model's mRoPE offsets are per row and swapped in and out around every switch); a LoRA bank selects one adapter per call on the shared model, so every row of such a model runs its own call; each refused row is counted as generic_rows_serial_<reason>"
     },
     {
       "id": "generic-rows-serial-windows",

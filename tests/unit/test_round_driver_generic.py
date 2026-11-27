@@ -672,6 +672,37 @@ def test_generic_windows_keep_each_rows_cache_and_causal_mask(used):
     assert mx.allclose(nxt, ref, atol=1e-5).item()
 
 
+def test_a_window_row_beside_plain_rows_gives_every_row_its_solo_logits():
+    """One window in the round: the plain one-token rows share lockstep, the window row runs its own call; each row's
+    logits are what it gets alone, in row order."""
+    import copy
+    from types import SimpleNamespace
+
+    from yunshu_engine import fallbacks
+
+    lm = TinyLM()
+    rows, refs = [], []
+    for prompt in ([1, 2, 3], [4, 5], [6, 7, 8, 9]):  # noqa: F402
+        cache = generic.new_cache(lm)
+        lm(mx.array([prompt]), cache=cache)
+        refs.append(copy.deepcopy(cache))
+        rows.append(
+            SimpleNamespace(cache=cache, state=generic.RowState(), n=len(prompt))
+        )
+    batch = generic.GenericBatch(lm)
+    batch.join(rows)
+    windows = [[7], [8, 9, 10], [11]]
+    fallbacks.reset()
+    got = batch.forward([1, 3, 1], mx.array([7, 8, 9, 10, 11]))
+    expected = []
+    for window, cache in zip(windows, refs, strict=True):
+        expected.extend(lm(mx.array([[t]]), cache=cache).logits[0, 0] for t in window)
+    assert got.shape[0] == 5
+    assert mx.allclose(got, mx.stack(expected), atol=1e-5).item()
+    assert fallbacks.counts()["generic_rows_serial_window_rows"]["count"] == 1
+    assert batch._lockstep_rows([1, 3, 1], False)[0] == [0, 2]  # the two plain rows share lockstep
+
+
 @pytest.mark.parametrize("boundary", ["stop", "arm", "fault"])
 def test_forced_planning_stops_at_boundaries_and_restores(boundary):
     from yunshu_engine.constrained_spec import forced_tokens
