@@ -410,13 +410,13 @@ def test_help_lists_every_command_and_completion_names_exist():
 
 
 def test_importing_the_command_does_not_load_prompt_toolkit():
-    code = "import sys, yunshu_cli.chat; print('prompt_toolkit' in sys.modules)"
-    res = subprocess.run(
-        [sys.executable, "-I", "-c", code],
-        capture_output=True,
-        text=True,
-        env={"PYTHONPATH": ":".join(sys.path)},
+    # -I ignores PYTHONPATH (and user site / cwd), so the parent's sys.path is handed over inside the code: the result no
+    # longer depends on whether yunshu is installed into the interpreter (the M3 helper's venv does not install it).
+    code = (
+        f"import sys; sys.path[:0] = {list(sys.path)!r}; "
+        "import yunshu_cli.chat; print('prompt_toolkit' in sys.modules)"
     )
+    res = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True)
     assert res.stdout.strip() == "False", res.stderr
 
 

@@ -97,8 +97,13 @@ def test_busy_port_moves_server_and_requests_together(monkeypatch, tmp_path, arm
             return 0 if address[1] == 18990 else 1
 
     launches = []
+    real_popen = pe.subprocess.Popen
 
-    def launch(command, **kwargs):
+    def launch(command, *args, **kwargs):
+        # pe.subprocess is the stdlib module: a process another test (or a leftover thread in this xdist worker) spawns
+        # while the patch is active must reach the real Popen and never land in `launches`.
+        if "--port" not in command:
+            return real_popen(command, *args, **kwargs)
         launches.append(command)
         kwargs["stdout"].close()
         return object()
