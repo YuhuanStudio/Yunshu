@@ -75,7 +75,7 @@ Everything Yunshu serves, grouped. Each row links to the guide with an example a
 | [Long context with YaRN](docs/guides/YARN.md) | `YUNSHU_YARN_FACTOR` extends a Qwen3.5-family checkpoint's rope range at load; a quality option, off by default |
 | [Memory admission](docs/guides/ROUND_DRIVER.md) | a request waits while the host has no headroom for its KV and prefill workspace; the prefix cache sheds to SSD under pressure; the held reason is reported per request; every engine returns what it keeps only for its next request when idle (`idle` in `GET /v1/yunshu/memory`); a non-LLM request held 120 s behind running work is refused with `503 memory_busy` and `Retry-After`, and verdicts are counted in `admission` |
 | [Neural Engine FFN split (experimental, lossy)](docs/guides/ANE_FFN_SPLIT.md) | opt-in W8A8 share of each dense FFN layer on the Apple Neural Engine beside the GPU during 27B prefill (Splash scheme); measurements in the guide |
-| [Round driver](docs/guides/ROUND_DRIVER.md) | every mlx-vlm model is served here; multi-row speculative decoding for Qwen3.5-family models (dense and MoE) and Qwen3.8-Flash-Next: concurrent requests draft too (MTP chains, DFlash2 trees, and prompt-copy chains on dense and MoE Qwen3.5 only; Flash-Next has no copy drafter; MoE identity is not yet measured on a real checkpoint), spec on equals spec off |
+| [Round driver](docs/guides/ROUND_DRIVER.md) | every mlx-vlm model is served here; multi-row speculative decoding for Qwen3.5-family models (dense and MoE) and Qwen3.8-Flash-Next: concurrent requests draft too (MTP chains, DFlash2 trees, and prompt-copy chains on dense and MoE Qwen3.5 DFlash rows and Flash-Next MTP / DFlash rows; MoE identity is not yet measured on a real checkpoint), spec on equals spec off |
 | [Model support](docs/guides/MODEL_SUPPORT.md) | what is tuned, generic and validated, per family; checkpoints no engine can serve (diffusion language models, flat-layout image checkpoints) are refused at load with the reason |
 | [Model family bring-up](docs/guides/MODEL_BRINGUP.md) | step by step for a new family on the round driver and arch packages: aliases, manifest, caches, tool formats, drafters, memory, acceptance checklist |
 | [Follow-up turns](docs/guides/INFERENCE.md) | a follow-up resumes from the previous reply's decode cache (`YUNSHU_NEXT_TURN_PREFILL=decode`, default; may differ numerically from a cold re-prefill); `exact` is the bit-identical re-prefill; `stride` rehearses the reply into APC checkpoints |
@@ -299,8 +299,9 @@ together, alone or among others:
 - **MTP** — the checkpoint's own multi-token-prediction head; the fallback when no drafter is present.
 - **Prompt-copy drafting** — when the output starts repeating text from the prompt (code edits,
   quoting tool results, multi-turn agents), the drafter proposes the continuation of that earlier text
-  and verifies it in the same pass (`YUNSHU_SPEC_COPY_ROWS`, default 32 rows; `0` turns it off). Dense and MoE
-  Qwen3.5 only: Flash-Next's DFlash rows have no copy drafter.
+  and verifies it in the same pass (`YUNSHU_SPEC_COPY_ROWS`, default 32 rows; `0` turns it off). One shared block
+  serves Qwen3.5 MTP / DFlash rows, Flash-Next MTP / DFlash rows (copy runs of up to 7 tokens) and the n-gram rows of
+  the dense and generic layers.
 
 Every decode and verify matmul goes through **batch-invariant kernels**: a token's arithmetic is the
 same whether it is verified alone or among other rows. That is what makes greedy output identical

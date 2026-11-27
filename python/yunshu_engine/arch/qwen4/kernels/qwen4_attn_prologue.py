@@ -332,4 +332,6 @@ def uninstall() -> None:
     _PATCHES.restore()
 
 
-install_registry.register("arch.qwen4.kernels.qwen4_attn_prologue", uninstall, patches=_PATCHES)
+install_registry.register(
+    "arch.qwen4.kernels.qwen4_attn_prologue", uninstall, patches=_PATCHES
+)

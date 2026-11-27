@@ -135,7 +135,9 @@ class Qwen4Hooks(SpecInstall, LoadHooks):
             return None
         # YUNSHU_PREFILL_GDN picks the recurrence as on the 27B: step (default, the per-token fp32 kernel) or chunked
         # (MLX's gated_delta_update, identity-padded to 64; its g/beta are fp32 on the pinned MLX main build)
-        chunked = {"step": False, "chunked": True}.get(settings.get("YUNSHU_PREFILL_GDN"))
+        chunked = {"step": False, "chunked": True}.get(
+            settings.get("YUNSHU_PREFILL_GDN")
+        )
         if chunked is None:
             return None
         GDNWindowRecurrence.install(chunked=chunked, family=self.family)

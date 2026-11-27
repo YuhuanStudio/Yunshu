@@ -2159,20 +2159,6 @@
     },
     {
       "kind": "inspired",
-      "path": "python/yunshu_engine/arch/qwen35/dflash_copy.py",
-      "repo": "https://github.com/Blaizzy/mlx-vlm",
-      "clone": "reference/mlx-vlm",
-      "upstream_paths": [
-        "mlx_vlm/speculative/dflash.py"
-      ],
-      "commit": "v0.7.4",
-      "license": "MIT",
-      "local_changes": [
-        "Copy-island proposal adapter follows the upstream DFlash draft/readout contract; the retired stock-loop installer is removed and shared helpers remain."
-      ]
-    },
-    {
-      "kind": "inspired",
       "path": "python/yunshu_engine/kernels/swiglu_xsum.py",
       "repo": "https://github.com/ashhart/TensorFold",
       "clone": "reference/TensorFold",
@@ -2197,6 +2183,23 @@
       "license": "MIT",
       "local_changes": [
         "multi-row variant of GEMVKernel (bn=1, sn=32, tn=4): same per-row accumulation order and simd_shuffle_down tree, R rows beside one weight read, so each row's bits equal the one-row stock matmul"
+      ]
+    },
+    {
+      "kind": "inspired",
+      "path": "python/yunshu_engine/blocks/copy_draft.py",
+      "repo": "https://github.com/jundot/omlx",
+      "clone": "reference/omlx",
+      "upstream_paths": [
+        "omlx/patches/mlx_lm_mtp/context_copy.py"
+      ],
+      "commit": "09d7e2d9",
+      "license": "Apache-2.0",
+      "local_changes": [
+        "copy run replaces a drafted window for one round (head chain, DFlash block, n-gram window) on every layer kind that declares COPY_DRAFT; the proposer is the shared copy_drafter, not oMLX's ContextCopy; outcomes read lazily off the row context; 12-token entry match for head rows; the run width is the layer's certified verify width (Flash-Next 7), oMLX's 15-token wide window not taken"
+      ],
+      "tests": [
+        "tests/unit/test_copy_draft_block.py"
       ]
     }
   ],

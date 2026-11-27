@@ -145,4 +145,6 @@ def uninstall() -> None:
     ORIGINAL.clear()
 
 
-install_registry.register("arch.qwen4.kernels.qwen4_attn_epilogue", uninstall, patches=_PATCHES)
+install_registry.register(
+    "arch.qwen4.kernels.qwen4_attn_epilogue", uninstall, patches=_PATCHES
+)

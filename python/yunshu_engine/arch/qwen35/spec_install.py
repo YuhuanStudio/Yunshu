@@ -7,10 +7,23 @@ Flash-Next overrides ``load_draft_head`` with its own."""
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from ... import settings
 
 logger = logging.getLogger(__name__)
+
+
+def configure_copy(
+    language_model: Any, rows: int, *, invariant: bool, lane_projections: bool
+) -> tuple[int, bool]:
+    """Apply the copy-rows setting to this target; True when the measured lane is certified."""
+    from yunshu_engine.arch.qwen35 import mtp_lane
+
+    limit = mtp_lane.verify_max_rows(lane_projections, language_model)
+    effective = mtp_lane.set_copy_rows(rows, limit)
+    enabled = bool(effective >= 3 and invariant and lane_projections and limit >= 16)
+    return effective, enabled
 
 
 class SpecInstall:
@@ -52,12 +65,9 @@ class SpecInstall:
 
     def configure_dflash_serving(self, lm, drafter, kernels: dict) -> None:
         from yunshu_engine.arch.qwen35 import dflash_fast
-        from yunshu_engine.arch.qwen35.dflash_copy import (
-            configure as configure_dflash_copy,
-        )
         from yunshu_engine.kernels import arming as lane_sum_policy
 
-        kernels["copy_rows"], kernels["dflash_copy"] = configure_dflash_copy(
+        kernels["copy_rows"], kernels["dflash_copy"] = configure_copy(
             lm,
             settings.get("YUNSHU_SPEC_COPY_ROWS"),
             invariant=bool(kernels.get("invariant")),

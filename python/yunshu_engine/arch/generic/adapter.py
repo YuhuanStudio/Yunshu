@@ -39,7 +39,9 @@ def drafters(
         raise ValueError(
             "round driver: the generic layer takes no drafter and no Flash-Next model"
         )
-    return Drafters(None, None, 0)
+    from yunshu_engine.blocks.copy_draft import WINDOW_DEPTH
+
+    return Drafters(None, None, 0, copy_depth=WINDOW_DEPTH)
 
 
 def decode_set(layer: Any, kv_format: str, dflash: Any = None) -> Any:

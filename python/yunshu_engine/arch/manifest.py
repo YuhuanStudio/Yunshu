@@ -16,6 +16,7 @@ class Feature(StrEnum):
     SPEC_MTP = "spec_mtp"  # checkpoint MTP head drafts
     SPEC_DFLASH = "spec_dflash"  # external DFlash drafter
     SPEC_NGRAM = "spec_ngram"  # head-less row drafters (n-gram, draft LM, assistant)
+    COPY_DRAFT = "copy_draft"  # prompt-copy windows (blocks/copy_draft.py) in place of the model's draft for a round
     KV_INT8 = "kv_int8"  # int8 KV precision on the round driver
     SPLIT_INVARIANT_PREFILL = (
         "split_invariant_prefill"  # span plan is a function of the prompt alone

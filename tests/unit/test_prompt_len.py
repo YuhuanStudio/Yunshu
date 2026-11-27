@@ -1,7 +1,6 @@
 """Length labels are served lengths (scripts/research/prompt_len.py); tokenizer-only, no model weights."""
 
 import re
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -10,7 +9,6 @@ from scripts.research import prompt_len as pl
 
 from tests.support.harness_path import harness_path
 from tests.support.host_paths import unreadable_reason
-
 from tests.support.model_paths import model_dir
 
 SMALL = model_dir("Qwen3.5-0.8B-MLX-bf16")
@@ -125,6 +123,9 @@ ALLOW = {
     # --words sizes one fixed filler prompt repeated for warm-cache TTFT; rows record the served prompt_tokens and the
     # run asserts cached_tokens, so no length label is claimed
     "bigmoe_serve_probe.py": "the 1K..32K rungs are character-sized targets (about 3.6 characters per token); every row records the served prompt_tokens next to its rung, and the report quotes those, not the rung label",
+    # --ctx targets are fitted with yunshu_verify.tokensize.fit against the served tokenizer (/tokenize count) and every
+    # row records the served usage.prompt_tokens, so the length label is the measured one
+    "fn_copy_ab.py": "--ctx targets are fitted to the served tokenizer count by tokensize.fit and each row records the served prompt_tokens",
     "warm_repeat_probe.py":"--words sizes a fixed filler prompt repeated for warm-cache TTFT; no length label is claimed, the rows record the served prompt_tokens and cached_tokens are asserted",
 }
 

@@ -8,6 +8,7 @@ MANIFEST: dict[F, Support] = {
     F.SPEC_MTP: yes("checkpoint MTP head"),
     F.SPEC_DFLASH: yes("external DFlash drafter, tree verify"),
     F.SPEC_NGRAM: no("spec runs through the head / DFlash batch, not row drafters"),
+    F.COPY_DRAFT: yes("MTP head rows (window at most MAX_WINDOW - 1) and DFlash rows (sampled / guided rows too)"),
     F.KV_INT8: yes("slot buffers bf16 or int8"),
     F.SPLIT_INVARIANT_PREFILL: yes("64-aligned APC checkpoints, atoms merge"),
     F.REPLAY_SLOTS: yes(),

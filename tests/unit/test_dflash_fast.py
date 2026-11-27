@@ -10,47 +10,6 @@ from yunshu_engine.arch.qwen35 import dflash_fast as fast  # noqa: E402
 from yunshu_engine.arch.qwen35 import tree_verify as tv
 
 
-def test_chain_handoff_preserves_cache_copy_history_and_bonus():
-    from yunshu_engine.arch.qwen35.dflash_copy import resume_chain
-    from yunshu_engine.copy_drafter import CopyDrafter
-
-    draft = SimpleNamespace(accept_lens=[3, 4], config=SimpleNamespace())
-    copy = CopyDrafter(max_draft=15)
-    copy.extend([1, 2, 3, 4])
-    draft_cache = [object()]
-    target_cache = [object()]
-    hidden = object()
-    seen = []
-
-    def original(model, proxy, cache, taps, **kw):
-        assert proxy.reset(model) is draft_cache
-        assert proxy._copy is copy
-        assert cache is target_cache and taps is hidden
-        assert proxy._seen_rounds == 2
-        assert kw == dict(first_bonus=4, max_tokens=17, sampler=None)
-        try:
-            yield 5, None
-            yield 6, None
-        finally:
-            seen.append("closed")
-
-    iterator = resume_chain(
-        original,
-        None,
-        draft,
-        target_cache,
-        hidden,
-        copy=copy,
-        draft_cache=draft_cache,
-        first_bonus=4,
-        max_tokens=17,
-        sampler=None,
-    )
-    assert next(iterator) == (5, None)
-    iterator.close()
-    assert seen == ["closed"]
-
-
 def test_verifier_delegates_feed_forward_without_global_mutation(monkeypatch):
     from yunshu_engine.kernels import lane_virtual
 

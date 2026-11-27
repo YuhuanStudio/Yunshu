@@ -1,4 +1,4 @@
-"""The family-free tail of a speculative round: emit the accepted path, count the round, feed the copy drafter and
+"""The family-free tail of a speculative round: emit the accepted path, count the round, count the copy round and
 the spec metrics. Qwen3.5 DFlash, Flash-Next DFlash (and any later chain / tree verifier) call these after their own
 verify, so the accept / commit bookkeeping exists once (MS-182)."""
 
@@ -55,20 +55,6 @@ def count_copy_round(handle, committed: int) -> None:
     if st is not None:
         st.spec_copy_rounds += 1
         st.spec_copy_tokens += committed
-
-
-def feed_copier(
-    copiers: dict, r, committed, used: int, drafted: int, copied: bool
-) -> None:
-    copier = copiers.get(id(r))
-    if copier is None:
-        return
-    copier.extend(committed[:used])
-    if copied and drafted:
-        count_copy_round(r.req.handle, used)
-        copier.observe_copy(drafted, max(0, used - 1))
-    else:
-        copier.observe_model(used)
 
 
 def observe_round(driver, r, drafted: int, used: int) -> None:

@@ -48,7 +48,12 @@ def _drafters(
             tree_verify.require_int8_kernels()
         dflash = DFlashBatch(model, dflash_drafter, kv_format)
     # MAX_DECODE_TOKENS - 1 (driver.py:71)
-    return Drafters(head, dflash, MAX_WINDOW - 1)
+    from yunshu_engine.arch.qwen35.mtp_lane import copy_rows_for_model
+
+    # a copied run is a chain window of the head's decode set: at most the tile kernel's token window (MAX_WINDOW - 1
+    # drafts), and no wider than the packed verify keeps bit-equal to plain decode (verify_max_rows)
+    copy_depth = min(MAX_WINDOW - 1, max(0, copy_rows_for_model(layer.lm) - 1))
+    return Drafters(head, dflash, MAX_WINDOW - 1, copy_depth=copy_depth)
 
 
 def _decode_set(layer: Any, kv_format: str, dflash: Any = None) -> Any:

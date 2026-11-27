@@ -25,7 +25,6 @@ from tests.support.round_driver_support import (  # noqa: F401,F811
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm")
 
-from tests.support.round_driver_support import PROMPTS, N, _run, _tiny  # noqa: E402
 from tests.support.round_driver_generic_support import (  # noqa: E402
     VOCAB,
     TinyLM,
@@ -36,6 +35,7 @@ from tests.support.round_driver_generic_support import (  # noqa: E402
     run,
     tokens,
 )
+from tests.support.round_driver_support import PROMPTS, N, _run, _tiny  # noqa: E402
 from yunshu_engine.blocks.speculative import Accepted  # noqa: E402
 from yunshu_engine.round_driver import driver as drv  # noqa: E402
 from yunshu_engine.round_driver.ngram import NgramDrafter  # noqa: E402
@@ -48,7 +48,7 @@ PACKED_VOCAB = (
 class Handle:
     def __init__(self):
         self.stats = SimpleNamespace(
-            spec_drafted=0, spec_accepted=0, spec_rounds=0, spec_mode=None
+            spec_drafted=0, spec_accepted=0, spec_rounds=0, spec_copy_rounds=0, spec_copy_tokens=0, spec_mode=None
         )
 
 

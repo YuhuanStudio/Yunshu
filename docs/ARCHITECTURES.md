@@ -22,6 +22,7 @@ drift from the code. An unsupported entry always carries its reason.
 | `spec_mtp` | yes | yes | no | no |
 | `spec_dflash` | yes | yes | no | no |
 | `spec_ngram` | no | no | yes | yes |
+| `copy_draft` | yes | yes | yes | yes |
 | `kv_int8` | yes | no | yes | yes |
 | `split_invariant_prefill` | yes | yes | no | no |
 | `replay_slots` | yes | yes | no | no |
@@ -38,6 +39,7 @@ drift from the code. An unsupported entry always carries its reason.
 - `spec_mtp`: yes, checkpoint MTP head
 - `spec_dflash`: yes, external DFlash drafter, tree verify
 - `spec_ngram`: no, spec runs through the head / DFlash batch, not row drafters
+- `copy_draft`: yes, MTP head rows (window at most MAX_WINDOW - 1) and DFlash rows (sampled / guided rows too)
 - `kv_int8`: yes, slot buffers bf16 or int8
 - `split_invariant_prefill`: yes, 64-aligned APC checkpoints, atoms merge
 - `identity_logits`: no, the layer returns hidden rows; the lane head makes logits
@@ -50,6 +52,7 @@ drift from the code. An unsupported entry always carries its reason.
 - `spec_mtp`: yes, hyper-state head
 - `spec_dflash`: yes, FlashNextDFlash
 - `spec_ngram`: no, spec runs through the head / DFlash batch, not row drafters
+- `copy_draft`: yes, MTP head rows and DFlash rows, chains of at most COPY_DEPTH (the width the chain verify is certified for)
 - `kv_int8`: no, Flash-Next serves bf16 KV only (FlashNextBatch rejects other formats)
 - `split_invariant_prefill`: yes, install_split_prefill: NAX lane atoms, fixed-tile gather and router, step GDN, 64-aligned checkpoints (NAX devices; without NAX the spans keep the stock prefill)
 - `replay_slots`: yes, indexer-aware
@@ -64,6 +67,7 @@ drift from the code. An unsupported entry always carries its reason.
 - `spec_mtp`: no, the generic layer takes no drafter
 - `spec_dflash`: no, the generic layer takes no drafter
 - `spec_ngram`: yes, n-gram / suffix, draft LM, Gemma-4 assistant, checkpoint head (DSpark, MTP) row drafters
+- `copy_draft`: yes, model-free n-gram rows (opt-in speculation), one upstream window
 - `kv_int8`: yes, int8 rows dequantize through DequantKVCache for the upstream forward
 - `split_invariant_prefill`: no, the generic layer runs the model's own stock prefill: the split (padding to the stock floor) was measured and deleted, its warm TTFT cost was too high
 - `replay_slots`: no, no replay capture for upstream caches
@@ -79,6 +83,7 @@ drift from the code. An unsupported entry always carries its reason.
 - `spec_mtp`: no, the generic layer takes no drafter
 - `spec_dflash`: no, the generic layer takes no drafter
 - `spec_ngram`: yes, windows run in the slot buffers; a rejected tail is dropped by the row's key count
+- `copy_draft`: yes, model-free n-gram rows (opt-in speculation), one upstream window
 - `kv_int8`: yes, int8 rows dequantize through DequantKVCache for the upstream forward
 - `split_invariant_prefill`: no, upstream prefill: grid spans only
 - `replay_slots`: no, no replay capture for upstream caches
@@ -150,3 +155,4 @@ drift from the code. An unsupported entry always carries its reason.
 | `own-forward-driver` | an own_forward family tells the engine it serves on the round driver (wants_round_driver) | ok | ok | ok | ok |
 | `verifier-needs-spec` | an exact speculative verifier is only meaningful when MTP or DFlash drafting is supported | ok | ok | ok | ok |
 | `draft-head-needs-mtp` | a retained native draft head (load_draft_head) implies spec_mtp is supported | ok | ok | ok | ok |
+| `copy-needs-a-drafting-mode` | prompt-copy windows replace a drafted window, so copy_draft is supported only with MTP, DFlash or row drafters | ok | ok | ok | ok |

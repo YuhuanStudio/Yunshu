@@ -55,15 +55,19 @@
       "cells": {
         "batch": {
           "s": "engaged",
-          "why": "DFlash driver rows verify copy chains from a per-row CopyDrafter: Qwen3.5 dense / MoE inside the fair 32-node budget (dflash.py join), Flash-Next DFlash rows as chains of at most CHAIN_DEPTH (7) positions, the width its chain verify is certified bit-equal to plain decode for (flashnext_dflash.py join + _step_rows; greedy, unguided rows; tests/unit/test_round_driver_flashnext_dflash.py::test_flash_dflash_rows_verify_copy_chains_and_keep_the_plain_stream, FN identity A/B spec on == off 10/10; a 15-wide copy chain differed by 1e-4 logprob at turn 2 and was cut). MTP head rows draft through the head only. MTP rows not wired: Copy rounds live in the DFlash batch (the default drafter whenever a DFlash2 checkpoint is on disk). An MTP row drafts a head chain whose cache absorbs each committed token; a copy chain would bypass the head and need its own bookkeeping. Low impact (the non-default path; copy only helps copy-heavy text) and unmeasured: not wired.",
+          "why": "Prompt-copy runs come from ONE block (blocks/copy_draft.py CopyRows) on every layer kind that declares COPY_DRAFT. Head rows (Qwen3.5 MTP: window at most MAX_WINDOW - 1; Flash-Next MTP: chains of at most flashnext.COPY_DEPTH) take a copied run in RoundDriver._draft in place of the head's chain for a round (the head absorbs every committed window position either way, so a copy round needs no head bookkeeping; row.copy_run keeps the run out of the head's per-depth rates; the run is capped by rows x window within the head's pack). DFlash rows (Qwen3.5 dense / MoE inside the fair 32-node budget, sampled and guided rows too; Flash-Next as chains of at most 7 positions, greedy unguided rows) ask the same block from their own step. Outcomes are read lazily off the row context. Greedy: spec on == spec off by the exact top-1 compare; tests/unit/test_copy_draft_block.py (fake rows, tiny Flash-Next oracle runs, solo and beside another row), test_copy_draft_qwen35.py (packed, M5), test_round_driver_flashnext_dflash.py / test_round_driver_dflash.py (DFlash rows); Flash-Next A/B (fn-copy-ab) +39..+73% on code edit / verbatim with identity intact.",
           "ev": [
             [
+              "python/yunshu_engine/round_driver/driver.py",
+              "self.copy_rows.propose"
+            ],
+            [
               "python/yunshu_engine/arch/qwen35/dflash.py",
-              "CopyDrafter("
+              "CopyRows("
             ],
             [
               "python/yunshu_engine/arch/qwen4/flashnext_dflash.py",
-              "CopyDrafter("
+              "CopyRows("
             ]
           ],
           "run": [
@@ -77,11 +81,15 @@
         },
         "generic": {
           "s": "engaged",
-          "why": "generic rows draft n-gram / suffix proposals verified as one upstream window, concurrent rows side by side (NgramDrafter.lone_only is False; each row has its own cache, rollback is trim or a cache transaction: sliding window, pooled KV, recurrent state). Engagement: spec_drafted and spec_accepted > 0 on every concurrent row, equal to solo and to spec off (tests/unit/test_round_driver_ngram.py::test_concurrent_rows_draft_side_by_side_and_equal_solo_and_spec_off). The window is one upstream T>1 forward on the one-token arithmetic (window_rows / hc_rows / window_ssm), so it is bitwise equal to plain decode (gspec_identity PASS on DS-V4, Gemma-4, Nemotron, Qwen3-Omni, Qwen2.5; T1 scripts/research/generic_spec_window_probe.py on tiny GLM-5.3 with its MTP head); spec stays an opt-in (spec_decode / YUNSHU_NGRAM_DEFAULT), greedy rows only, with its own APC namespace",
+          "why": "generic rows draft n-gram / suffix proposals verified as one upstream window, concurrent rows side by side (NgramDrafter.lone_only is False; each row has its own cache, rollback is trim or a cache transaction: sliding window, pooled KV, recurrent state). Engagement: spec_drafted and spec_accepted > 0 on every concurrent row, equal to solo and to spec off (tests/unit/test_round_driver_ngram.py::test_concurrent_rows_draft_side_by_side_and_equal_solo_and_spec_off). The window is one upstream T>1 forward on the one-token arithmetic (window_rows / hc_rows / window_ssm), so it is bitwise equal to plain decode (gspec_identity PASS on DS-V4, Gemma-4, Nemotron, Qwen3-Omni, Qwen2.5; T1 scripts/research/generic_spec_window_probe.py on tiny GLM-5.3 with its MTP head); spec stays an opt-in (spec_decode / YUNSHU_NGRAM_DEFAULT), greedy rows only, with its own APC namespace The same shared block (blocks/copy_draft.py) offers a copied run of up to WINDOW_DEPTH tokens in place of the n-gram proposal for a round (generic and dense layers; one upstream window, the verify is the plain arithmetic; tests/unit/test_copy_draft_generic.py).",
           "ev": [
             [
               "python/yunshu_engine/round_driver/generic.py",
               "def rolls_back"
+            ],
+            [
+              "python/yunshu_engine/round_driver/driver.py",
+              "_ngram_window"
             ]
           ],
           "run": [
@@ -99,6 +107,13 @@
             }
           ]
         }
+      },
+      "arch_feature": "copy_draft",
+      "layers": {
+        "qwen35": "engaged",
+        "qwen4": "engaged",
+        "dense": "engaged",
+        "generic": "engaged"
       }
     },
     "tree_drafts": {
@@ -1781,6 +1796,13 @@
             }
           ]
         }
+      },
+      "arch_feature": "spec_ngram",
+      "layers": {
+        "qwen35": "excluded: spec runs through the head / DFlash batch, not row drafters",
+        "qwen4": "excluded: spec runs through the head / DFlash batch, not row drafters",
+        "dense": "engaged",
+        "generic": "engaged"
       }
     },
     "draftlm_spec": {
@@ -1999,6 +2021,13 @@
           "s": "na",
           "why": "Decision 2026-11-24, measured: the generic layer runs the model's own stock prefill. The split (every projection padded to the stock full-chunk floor, 64-row checkpoints) was built for it and deleted: sliding-window gemma4 warm TTFT +35.6% at 8K / +26.8% at 32K for -1% cold (A/B modv2-b29-split-windowed); routed-expert glm5 warm TTFT 0.28 -> 2.93 s at 1K and 0.098 -> 2.03 s at 8K (the tail rows padded to the floor read the streamed experts) for -18% / -38% cold (A/B modv2-glm5-routed). A mid-prompt cut on the generic families therefore keeps the model's own span arithmetic (tiny-generic / gemma4 split_cuts_equal_cold stay declared known gaps)."
         }
+      },
+      "arch_feature": "split_invariant_prefill",
+      "layers": {
+        "qwen35": "engaged",
+        "qwen4": "engaged",
+        "dense": "excluded: upstream prefill, grid spans only (MODV2-SPLIT, HW-05)",
+        "generic": "excluded: the generic layer runs the model's own stock prefill; the split was measured and deleted (warm TTFT cost)"
       }
     },
     "nax_linear": {
@@ -2157,11 +2186,11 @@
       "id": "proposers",
       "impls": [
         "python/yunshu_engine/copy_drafter.py",
-        "python/yunshu_engine/arch/qwen35/dflash_copy.py",
         "python/yunshu_engine/ngram_proposer.py",
-        "python/yunshu_engine/suffix_proposer.py"
+        "python/yunshu_engine/suffix_proposer.py",
+        "python/yunshu_engine/blocks/copy_draft.py"
       ],
-      "note": "Context lookup proposers: copy_drafter (VLM lane, shared by MTP and DFlash), ngram/suffix (text path and loop). Different matching rules, cost model and acceptance statistics.",
+      "note": "Context lookup proposers: copy_drafter (one CopyDrafter behind blocks/copy_draft.py CopyRows, used by head rows, DFlash rows and the generic / dense n-gram rows), ngram/suffix (generic / dense rows). Different matching rules, cost model and acceptance statistics.",
       "unify": "A Proposer protocol (propose(tokens, k) -> list[int], observe(accepted)) with copy_drafter as the implementation; text path gains it and drops ngram_proposer."
     },
     {
@@ -2222,7 +2251,6 @@
     "python/yunshu_engine/arch/qwen35/dflash_plan.py": "DFlash fast tree plan (tree_drafts)",
     "python/yunshu_engine/arch/qwen35/dflash_ring.py": "DFlash fast tree drafter context ring (tree_drafts)",
     "python/yunshu_engine/arch/qwen35/dflash_tree.py": "DFlash tree/lattice (tree_drafts)",
-    "python/yunshu_engine/arch/qwen35/dflash_copy.py": "DFlash copy wrapper (copy_rounds)",
     "python/yunshu_engine/arch/qwen35/mtp_lane.py": "MTP lane state: verify window width, copy-round row budget, request context (the rounds are on the round driver)",
     "python/yunshu_engine/arch/qwen35/tree_verify.py": "tree verify forward (verify-forwards duplicate group)",
     "python/yunshu_engine/arch/qwen35/tree_glue.py": "tree verify data movement",
@@ -2298,7 +2326,8 @@
     "python/yunshu_engine/kernels/gpu_probe.py": "GPU capability probes (device, tensor-op support) asked of the GPU, not the caller's default device",
     "python/yunshu_engine/kernels/variants.py": "the per-op hardware variant table {nax, simd | declared fallback}, the plan selected once at load and the APC arithmetic key composition (docs/research/modv2/HW_VARIANTS.md)",
     "python/yunshu_engine/kernels/swiglu_xsum.py": "SwiGLU + down-projection group sums in one launch on the batch verify MLP (dflash_fast.Verifier._feed_forward -> _swiglu_down; the lane_linear down projection's sums); see lane_linear",
-    "python/yunshu_engine/kernels/_variant.py": "loads one vendored kernel source as a second module with its own state (PU-2 merge of the oMLX and oMLX-q4 trees)"
+    "python/yunshu_engine/kernels/_variant.py": "loads one vendored kernel source as a second module with its own state (PU-2 merge of the oMLX and oMLX-q4 trees)",
+    "python/yunshu_engine/blocks/copy_draft.py": "shared prompt-copy block: CopyRows (copy_rounds on every layer kind that declares COPY_DRAFT)"
   },
   "settings": {
     "YUNSHU_QWEN4_PREFILL_STEP": "prefill_stride_rule",
@@ -2376,8 +2405,8 @@
   },
   "gap_budget": 1,
   "gap_budget_reason": "2 -> 1 (MODV2 2026-11-24):  3 -> 2 (O23-6): draft_vocab@batch engaged with the measured exclusion draft-vocab-multi-row-mtp (multi-row use is neutral). Left: draft_family_coverage@generic (blocked on memory), split_invariant_prefill@generic (blocked on SPLIT). 2 -> 4 (NAX census 2026-11-19, lead request): nax_linear@batch and @generic are recorded gaps (Flash-Next dense conversion belongs to slice K; drafters, MTP head, vision tower and generic stock paths need a kernel trace or a conversion). 4 -> 2 (NAX trace 2026-11-19): nax_linear@batch and @generic are measured exclusions (stock MLX dispatches NAX at every prefill-size op); the Flash-Next column keeps one gap (narrow-N tails, slice K).",
-  "gap_budget_all": 75,
-  "gap_budget_all_reason": "counts every gap cell; shrinks to 0 (REFACTOR). 130 -> 103 (OMNI-4): the omni_speech column re-judged against the driver-row code: 43 -> 16 gap cells (9 engaged, 18 moved to na, 13 missing and 3 partial stay with updated reasons) 103 -> 111 (no code-only engaged claims): 8 omni_speech cells with no run evidence are partial until an Omni run shows their counter. 111 -> 110 (MODV2 2026-11-24): split_invariant_prefill@generic closed by deleting the generic split stack (measured warm TTFT cost). 110 -> 101 (MODV2 2026-11-24): the omni_speech partial cells proven by real Qwen3-Omni runs (7 engaged, 2 na by host); see the cells for the job labels. 101 -> 100 (MODV2 2026-11-24): Omni video input implemented and run on the real checkpoint (omni_speech media_input engaged). 100 -> 89 (MODV2 2026-11-24, re-checked against current-main runs): OCR cancel / prefix cache / gc / stride / kv engaged on the real GLM-OCR checkpoint (the OCR column wrongly said OCREngine bypasses the driver: it is a served Engine), image / video / Flash-Next weight_quant_on_load engaged, Flash-Next split_invariant_prefill engaged (hit == cold, max_logprob_delta 0.0), Flash-Next kv_precision refused at load and ragged_kv na. 89 -> 78 (MODV2 2026-11-24 audit slice): real VLM video input engaged (media_input@video, 1); 9 omni_speech cells moved to na because the speech routes have no such request field (logprobs, top_logprobs, thinking budget, grammar / jump-forward x4, one-token greedy, budget markers) and generation_suppress_default na (the checkpoint declares none); special_token_text implemented (partial until a real Omni run); cache_store_opt_out and next_turn_rehearsal stay missing as named POST rows. 78 -> 76 (MODV2 F7): the lane_layers feature (a dead fused add+norm route, never engaged in serving) deleted with its two gap cells.",
+  "gap_budget_all": 74,
+  "gap_budget_all_reason": "75 -> 74 (W-MODM2): copy_rounds x Flash-Next is engaged (one shared block for every layer kind). counts every gap cell; shrinks to 0 (REFACTOR). 130 -> 103 (OMNI-4): the omni_speech column re-judged against the driver-row code: 43 -> 16 gap cells (9 engaged, 18 moved to na, 13 missing and 3 partial stay with updated reasons) 103 -> 111 (no code-only engaged claims): 8 omni_speech cells with no run evidence are partial until an Omni run shows their counter. 111 -> 110 (MODV2 2026-11-24): split_invariant_prefill@generic closed by deleting the generic split stack (measured warm TTFT cost). 110 -> 101 (MODV2 2026-11-24): the omni_speech partial cells proven by real Qwen3-Omni runs (7 engaged, 2 na by host); see the cells for the job labels. 101 -> 100 (MODV2 2026-11-24): Omni video input implemented and run on the real checkpoint (omni_speech media_input engaged). 100 -> 89 (MODV2 2026-11-24, re-checked against current-main runs): OCR cancel / prefix cache / gc / stride / kv engaged on the real GLM-OCR checkpoint (the OCR column wrongly said OCREngine bypasses the driver: it is a served Engine), image / video / Flash-Next weight_quant_on_load engaged, Flash-Next split_invariant_prefill engaged (hit == cold, max_logprob_delta 0.0), Flash-Next kv_precision refused at load and ragged_kv na. 89 -> 78 (MODV2 2026-11-24 audit slice): real VLM video input engaged (media_input@video, 1); 9 omni_speech cells moved to na because the speech routes have no such request field (logprobs, top_logprobs, thinking budget, grammar / jump-forward x4, one-token greedy, budget markers) and generation_suppress_default na (the checkpoint declares none); special_token_text implemented (partial until a real Omni run); cache_store_opt_out and next_turn_rehearsal stay missing as named POST rows. 78 -> 76 (MODV2 F7): the lane_layers feature (a dead fused add+norm route, never engaged in serving) deleted with its two gap cells.",
   "settings_categories": [
     "speculative",
     "engine",
@@ -2412,10 +2441,14 @@
         "why": "The Qwen3.5-only optimized hook is not installed on qwen4; family-specific serving evidence and adaptation remain open."
       },
       "copy_rounds": {
-        "s": "missing",
-        "why": "copy proposals need only a rollback-safe batch-invariant verify, no drafter weights; no non-Qwen3.5 family has the verify",
-        "owner": "flashnext80",
-        "impact": "medium"
+        "s": "engaged",
+        "why": "MTP head rows (RoundDriver._draft via blocks/copy_draft.py CopyRows) and DFlash rows (flashnext_dflash.py); chains of at most flashnext.COPY_DEPTH",
+        "ev": [
+          [
+            "python/yunshu_engine/arch/qwen4/flashnext_dflash.py",
+            "CopyRows("
+          ]
+        ]
       },
       "tree_drafts": {
         "s": "missing",
@@ -5037,5 +5070,60 @@
         "why": "Measured 2026-11-19 on the M5 (kernel-name trace, 27B / FN / gemma-4 / dense 4-bit / vision / DFlash2 shapes): GLM-OCR's matmuls are the same stock op classes (bf16 GEMM steel_gemm_fused_nax); not traced on the OCR checkpoint itself"
       }
     }
-  }
+  },
+  "layers_doc": "A feature row may carry `layers`: arch (qwen35, qwen4, dense, generic) -> 'engaged' or 'excluded: <reason>'; `arch_feature` ties it to the arch MANIFEST feature, which must agree. tests/unit/test_optimization_declared.py: a row not listed in `layers_legacy` must have `layers` (a new optimization declares every layer kind: engaged or excluded with a reason), and `layers_legacy` only shrinks.",
+  "layers_legacy": [
+    "ane_ffn_split",
+    "apc_prefix_cache",
+    "batch_invariant_kernels",
+    "budget_marker_strip",
+    "cache_store_opt_out",
+    "cancel",
+    "cost_aware_depth",
+    "dense_layer",
+    "docs_ask",
+    "draft_family_coverage",
+    "draft_topk_tree",
+    "draft_vocab",
+    "draftlm_spec",
+    "empty_prompt_refusal",
+    "expert_stream",
+    "fast_top_logprobs",
+    "finite_state_publish",
+    "gc_policy",
+    "gemma4_assistant_spec",
+    "generation_suppress_default",
+    "grammar_dead_end_isolation",
+    "grammar_mask_fast",
+    "grammar_prewarm",
+    "guided_spec",
+    "idle_memory_return",
+    "jump_forward",
+    "kv_precision",
+    "lane_linear",
+    "lane_promotion",
+    "logprobs",
+    "lora_adapters",
+    "media_input",
+    "nax_linear",
+    "next_turn_rehearsal",
+    "one_token_greedy",
+    "penalties_in_spec",
+    "pil_channels_last",
+    "ple_ssd_rows",
+    "prefill_kernels",
+    "prefill_stride_rule",
+    "qwen4_fused_hc",
+    "qwen4_gdn_fused",
+    "ragged_kv",
+    "sampled_spec",
+    "sdpa_chunk_pre_nax",
+    "spec_under_concurrency",
+    "special_token_text",
+    "text_on_driver",
+    "thinking_budget",
+    "tree_drafts",
+    "weight_quant_on_load",
+    "wired_limit_generation"
+  ]
 }

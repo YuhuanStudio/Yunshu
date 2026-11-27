@@ -43,6 +43,9 @@ MAX_CHAIN = (
 )
 HEAD_ROWS = 8  # rows per LM-head call on a 5/8-bit head (head_logits)
 PACK_ROWS = 16  # rows of one fused-kernel pack (kernels/tf_flash_next MAX_ROWS)
+# Deepest copied run: the verify width the Flash-Next chain verify is certified bit-equal to plain decode for (a 15-wide
+# copy chain differed by 1e-4 logprob at turn 2 on the DFlash rows and was cut).
+COPY_DEPTH = 7
 
 
 def media_of(row: Any) -> tuple[int, bool]:
@@ -741,6 +744,7 @@ class FlashNextHead:
         ] = {}  # id(row) -> its head cache (rows in the decode batch)
         self.rows: list = []
         self.slots = _HeadArrays(self)
+        self.pack_rows = PACK_ROWS  # rows x window one fused-kernel pack holds (the driver caps copy runs by it)
 
     def make_cache(self) -> list:
         return cast(list, self.drafter.make_cache())
@@ -1000,7 +1004,12 @@ class FlashNextHead:
             return mx.stack(states), mx.concatenate(toks)
 
         return draft_chain(
-            rows, heads, depths, first, lambda hid, _rows: self.readout(hid), step
+            rows,
+            heads,
+            depths,
+            first,
+            lambda hid, _rows: self.readout(hid),
+            step,
         )
 
 

@@ -11,7 +11,7 @@ are in [Benchmarks](../BENCHMARKS.md) and [PERF_TREND](../reports/PERF_TREND.md)
 
 | Model | Path | Speculation | Prefix cache |
 |---|---|---|---|
-| Qwen3.5 / 3.6 / 3.8 family (mlx-vlm) | Round driver, packed Qwen3.5 layer | DFlash2, MTP, prompt-copy (not on Flash-Next) | exact hybrid checkpoints (APC) |
+| Qwen3.5 / 3.6 / 3.8 family (mlx-vlm) | Round driver, packed Qwen3.5 layer | DFlash2, MTP, prompt-copy (Flash-Next: MTP and DFlash rows) | exact hybrid checkpoints (APC) |
 | Other mlx-vlm models | round driver, generic layer | opt-in only (`spec_decode`: n-gram / suffix, draft LM, Gemma 4 assistant, DeepSeek-V4 DSpark head) | APC where the cache layout allows it (including checkpoint-specific exact-window support; see model support) |
 | Text-only mlx-lm models | round driver, dense or generic layer | n-gram / suffix, Gemma 4 assistant, external draft (`YUNSHU_DRAFT_MODEL`) | APC (exact hybrid checkpoints) |
 
@@ -24,8 +24,11 @@ are in [Benchmarks](../BENCHMARKS.md) and [PERF_TREND](../reports/PERF_TREND.md)
 - **MTP**: the checkpoint's own multi-token-prediction head (`YUNSHU_MTP`, on by default; block size
   `YUNSHU_MTP_BLOCK_SIZE`).
 - **Prompt-copy drafting**: proposes the continuation of text that already occurred in the prompt
-  (`YUNSHU_SPEC_COPY_ROWS`, default 32 verify rows; `0` disables). Dense and MoE Qwen3.5 only; Flash-Next's
-  DFlash rows have no copy drafter.
+  (`YUNSHU_SPEC_COPY_ROWS`, default 32 verify rows; `0` disables). One shared block serves every layer kind:
+  Qwen3.5-family MTP rows (a window of at most 7 copied tokens) and DFlash rows, Flash-Next MTP and DFlash rows
+  (at most 7 tokens, the width its chain verify is certified for), and the n-gram rows of the dense and generic
+  layers when speculation is on. A copied run replaces the model's draft for that round; the target's exact verify
+  judges every token, so the output is the plain one.
 - **Batch-invariant kernels** make verification arithmetic identical to ordinary decode, so greedy
   output with speculation on is token-identical to speculation off.
 - Override with `YUNSHU_DRAFT=mtp|off|<drafter path>`.

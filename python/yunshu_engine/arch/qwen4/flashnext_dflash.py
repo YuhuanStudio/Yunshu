@@ -21,18 +21,17 @@ from typing import TYPE_CHECKING, cast
 
 import mlx.core as mx
 
-from yunshu_engine import engagement, keyed_sampling
+from yunshu_engine import keyed_sampling
 from yunshu_engine.arch.qwen4 import flashnext
 from yunshu_engine.arch.qwen35 import dflash_ring, dflash_tree
 from yunshu_engine.arch.qwen35.dflash import DFlashBatch, _plain_guided
+from yunshu_engine.blocks.copy_draft import CopyRows, setting_depth
 from yunshu_engine.blocks.speculative import Proposal, accept
 from yunshu_engine.constrained_spec import masks_every_row
-from yunshu_engine.copy_drafter import CopyDrafter
 from yunshu_engine.round_driver.allocate import fair_nodes
 from yunshu_engine.round_driver.spec_round import (
     count_round,
     emit_path,
-    feed_copier,
     observe_round,
 )
 from yunshu_engine.spec_schedule import CHAIN_PRIOR, NodeBudget
@@ -43,7 +42,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 PROPOSALS = 15  # most drafter positions per round (the drafter's trained block minus one is used)
-CHAIN_DEPTH = 7  # deepest chain a cost-aware budget may pick (the old lane's ``install_chain_budget``)
+CHAIN_DEPTH = flashnext.COPY_DEPTH  # deepest chain a cost-aware budget may pick (the old lane's ``install_chain_budget``)
 
 
 def walk_on_device(window: mx.array, target: mx.array):
@@ -150,12 +149,9 @@ class FlashNextDFlash(DFlashBatch):
             if count:
                 ring.append(self.draft, hidden, mx.array([count], dtype=mx.int32))
             self.rings[id(row)] = ring
-            copier = CopyDrafter(
-                max_draft=CHAIN_DEPTH
-            )  # the widest chain the verify is certified bit-equal to plain decode for
-            copier.extend(row.context)
-            self.copiers[id(row)] = copier
-            engagement.count("copy_rounds")
+            if self.copy_rows is None and (depth := setting_depth(flashnext.COPY_DEPTH)):
+                # YUNSHU_SPEC_COPY_ROWS; the cap is the widest chain the verify is certified bit-equal to plain decode for
+                self.copy_rows = CopyRows(depth, label="Flash-Next DFlash")
             row.slot = id(row)
             self.rows.append(row)
 
@@ -223,10 +219,9 @@ class FlashNextDFlash(DFlashBatch):
             if not r.drafting or r.force or _plain_guided(r) or not room:
                 rooms.append(0)
                 continue
-            copier = self.copiers.get(id(r))
             copied = (
-                copier.draft(min(copier.max_draft, room))
-                if copier is not None and self._copyable(r)
+                self.copy_rows.propose(r)
+                if self.copy_rows is not None
                 else []
             )
             if copied:
@@ -366,7 +361,6 @@ class FlashNextDFlash(DFlashBatch):
                 committed_rows.add(id(r))
                 drafted = len(toks) - 1
                 count_round(self.stats, r, drafted, used, b in copies)
-                feed_copier(self.copiers, r, committed, used, drafted, b in copies)
                 observe_round(driver, r, drafted, used)
                 vocab = getattr(self.draft, "_draft_vocab", None)
                 if vocab is not None:

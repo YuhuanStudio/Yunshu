@@ -277,7 +277,7 @@ Qwen3.5 家族與 Flash-Next 的每個請求都是 round driver 的一個 row，
 - **DFlash2**：獨立的區塊草稿模型，每輪提出多個 token；裝了相符的草稿模型就自動使用。
 - **MTP**：checkpoint 自帶的多 token 預測頭；沒有草稿模型時的後備。
 - **Prompt-copy 草稿**：當輸出開始重複 prompt 裡的文字（改程式碼、引用工具結果、多輪 agent），
-  草稿會提出那段文字的後續，並在同一次驗證中檢查（`YUNSHU_SPEC_COPY_ROWS`，設 `0` 關閉）。僅稠密與 MoE Qwen3.5：Flash-Next 的 DFlash 列沒有複製草稿器。
+  草稿會提出那段文字的後續，並在同一次驗證中檢查（`YUNSHU_SPEC_COPY_ROWS`，設 `0` 關閉）。同一個共用區塊服務每種層：Qwen3.5 的 MTP／DFlash 列、Flash-Next 的 MTP／DFlash 列（複製片段最多 7 個 token），以及稠密層與通用層在開啟推測時的 n-gram 列。
 
 所有解碼與驗證的矩陣乘法都走**不隨批次改變的 kernel**：一個 token 不論單獨驗證或和其他列一起驗證，
 算術都相同。這讓開關推測解碼時的貪婪輸出完全一致，取樣輸出在依位置決定的取樣下也精確一致。

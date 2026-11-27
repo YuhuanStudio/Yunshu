@@ -17,6 +17,7 @@ MANIFEST: dict[F, Support] = {
     F.SPEC_MTP: yes("hyper-state head"),
     F.SPEC_DFLASH: yes("FlashNextDFlash"),
     F.SPEC_NGRAM: no("spec runs through the head / DFlash batch, not row drafters"),
+    F.COPY_DRAFT: yes("MTP head rows and DFlash rows, chains of at most COPY_DEPTH (the width the chain verify is certified for)"),
     F.KV_INT8: no(
         "Flash-Next serves bf16 KV only (FlashNextBatch rejects other formats)"
     ),

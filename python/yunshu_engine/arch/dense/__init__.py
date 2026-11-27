@@ -14,6 +14,7 @@ MANIFEST: dict[F, Support] = {
     F.SPEC_NGRAM: yes(
         "windows run in the slot buffers; a rejected tail is dropped by the row's key count"
     ),
+    F.COPY_DRAFT: yes("model-free n-gram rows (opt-in speculation), one upstream window"),
     F.SPLIT_INVARIANT_PREFILL: no("upstream prefill: grid spans only"),
     F.UPSTREAM_ROWS: no("decoding rows run one forward on ragged slot KV (DenseBatch)"),
 }

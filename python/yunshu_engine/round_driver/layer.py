@@ -53,6 +53,8 @@ class Drafters:
     head: Any
     dflash: Any
     max_draft: int
+    # widest prompt-copy run the layer's verify is certified bit-equal to plain decode for (0: no copy windows)
+    copy_depth: int = 0
 
 
 class ModelLayer(Protocol):

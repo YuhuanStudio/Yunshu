@@ -311,6 +311,7 @@ class _Row:
         None  # the head's KV cut out of its slots as the row leaves finished
     )
     drafting: bool = False  # the row has an MTP head (prefill or batch)
+    copy_run: bool = False  # this round's window is a copied run (the head's rates must not learn from it)
     hit: int = 0  # prompt tokens restored from the APC prefix cache
     ckpts: list = field(default_factory=list)  # APC checkpoint lengths ahead
     snap_ok: bool | None = (
@@ -389,6 +390,9 @@ PIPELINE_BLOCKERS = {
 
 class RoundDriver:
     """Rows of one Qwen3.5-family target (projections converted to lane)."""
+
+    copy_rows: Any = None  # blocks.copy_draft.CopyRows when the layer certifies a copy chain
+    copied_rows: frozenset[int] = frozenset()
 
     def __init__(
         self,
@@ -487,6 +491,22 @@ class RoundDriver:
         # pending token plus one draft (the packed verify's chain length; block 2 decodes fastest there)
         self.max_draft = int(max_draft if max_draft is not None else drafters.max_draft)
         self.kv_format = kv_format
+        # prompt-copy windows (blocks/copy_draft.py): the layer declares the widest chain its verify is certified for;
+        # a head's rounds take a copied run through ``_draft``, a drafter batch asks the same block for its own rows
+        self.copy_rows: Any = None
+        self.copied_rows: frozenset[int] = frozenset()  # rows of the last head draft that took a copy run
+        if drafters.copy_depth and (self.head is not None or layer.caps.ngram):
+            from ..blocks.copy_draft import HEAD_MIN_MATCH, CopyRows, setting_depth
+
+            depth = setting_depth(drafters.copy_depth)
+            if depth >= 2:
+                # a head's rounds, or the model-free rows (n-gram, opt-in) of the generic / dense layers
+                self.copy_rows = CopyRows(
+                    depth,
+                    min_match=HEAD_MIN_MATCH,
+                    needs_head=self.head is not None,
+                    label="head" if self.head is not None else "n-gram",
+                )
         # the drafter batch (DFlash rows own their step) replaces the layer decode set when there is one
         self.batch: Any = layer.decode_set(kv_format, self.dflash)
         # APC prefix cache (mlx_vlm ``APCManager``): a prompt starts from the
@@ -705,13 +725,15 @@ class RoundDriver:
         generic row has its own cache and its own upstream call, so rows do not couple in rollback), cut
         back by ``trim`` or a cache transaction; a drafter that reads the whole batch (``lone_only``) only
         drafts alone. Caches that cannot roll back decode plain."""
+        row.copy_run = False
         if row.ngram is None or row.force:
             return []
         if row.ngram.lone_only and len(self.batch.rows) != 1:
             return []
         if row.ngram.needs_target_cache:
             row.ngram.cache = row.cache
-        if not self.batch.can_trim(row.ngram.k + 1, row):
+        widest = max(row.ngram.k, self.copy_rows.depth if self.copy_rows is not None else 0)
+        if not self.batch.can_trim(widest + 1, row):
             if not self._ngram_untrimmable_logged:
                 self._ngram_untrimmable_logged = True
                 logger.info(
@@ -720,7 +742,11 @@ class RoundDriver:
             return []
         room = min(row.ngram.k, row.req.max_tokens - row.generated - 1)
         began = time.perf_counter()
-        drafts: list[int] = row.ngram.propose(row.context, room)
+        # a long repeat of the row's own context (prompt-copy, blocks/copy_draft.py) replaces the n-gram proposal for
+        # a round; the verify is the same window forward, so the committed stream is the plain one
+        run = self.copy_rows.propose(row) if self.copy_rows is not None else []
+        row.copy_run = bool(run)
+        drafts: list[int] = run or row.ngram.propose(row.context, room)
         row.propose_s = time.perf_counter() - began
         if drafts and not row.ngram_logged:
             row.ngram_logged = True
@@ -1219,6 +1245,8 @@ class RoundDriver:
             self.batch.leave([r for r in gone if r.slot is not None])
         if self.head is not None and any(r.hslot is not None for r in gone):
             self.head.leave([r for r in gone if r.hslot is not None])
+        if self.copy_rows is not None:
+            self.copy_rows.drop(gone)
 
     def busy(self) -> bool:
         return bool(self.rows)
@@ -2488,7 +2516,7 @@ class RoundDriver:
             )
             if len(window) > 1:
                 self._observe(row, len(window) - 1, keep - 1)
-                if row.ngram is not None:
+                if row.ngram is not None and not row.copy_run:
                     row.ngram.observe(len(window) - 1, keep - 1)
                     self.drafted += (
                         len(window) - 1
@@ -2615,8 +2643,23 @@ class RoundDriver:
         assert self.head is not None
         depths = self._depths(rows)
         drafted_at = time.perf_counter()
+        runs: dict[int, list[int]] = {}
+        if self.copy_rows is not None:
+            # the head absorbs every committed window position either way (early absorb), so a copy round needs no
+            # head bookkeeping: the head skips these rows. rows x window stays within the head's fused pack
+            pack = getattr(self.head, "pack_rows", LANE_ROWS)  # rows one fused verify pack keeps row-invariant
+            cap = max(0, pack // max(1, len(self.head.rows), len(rows)) - 1)
+            runs = {b: run for b, r in enumerate(rows) if (run := self.copy_rows.propose(r, cap))}
+            for b in runs:
+                depths[b] = 0
         drafts = self.head.draft(rows, heads, depths, first)
-        deepest = max(depths, default=0)
+        deepest = max(depths, default=0)  # the chain the head ran: a copied run adds no head steps to the cost
+        for b, run in runs.items():
+            drafts[b] = mx.array(run, dtype=mx.int32)
+            depths[b] = len(run)
+        self.copied_rows = frozenset(runs)
+        for b, r in enumerate(rows):
+            r.copy_run = b in runs
         for r, d, n in zip(rows, drafts, depths, strict=True):
             r.draft_dev, r.nd, r.drafts = d, n, []
             self.drafted += n
@@ -2730,6 +2773,8 @@ class RoundDriver:
             from ..spec_metrics import observe
 
             observe(st, landed, drafted)
+        if row.copy_run:  # a copied run's acceptance says nothing about the head's per-depth rates
+            return
         for j in range(drafted):
             self.depth_drafted[j] += 1
             self.depth_landed[j] += int(j < landed)

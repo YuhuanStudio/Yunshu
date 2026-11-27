@@ -80,7 +80,7 @@ def test_disabling_the_policy_clears_reuse(monkeypatch):
 
 def test_copy_graft_retains_long_context_sum_policy(monkeypatch):
     """Run the real DFlash serving configuration (``SpecInstall.configure_dflash_serving``) with a stubbed target."""
-    from yunshu_engine.arch.qwen35 import dflash_copy, dflash_fast
+    from yunshu_engine.arch.qwen35 import dflash_fast, spec_install
     from yunshu_engine.arch.qwen35.spec_install import SpecInstall
 
     monkeypatch.setattr(dflash_fast, "supported", lambda *_: True)
@@ -90,7 +90,7 @@ def test_copy_graft_retains_long_context_sum_policy(monkeypatch):
     monkeypatch.setattr(arming, "configure_sum_policy", calls.append)
     for rows in (16, 32):
         monkeypatch.setattr(
-            dflash_copy, "configure", lambda *a, _r=rows, **k: (_r, True)
+            spec_install, "configure_copy", lambda *a, _r=rows, **k: (_r, True)
         )
         kernels = {"invariant": True}
         SpecInstall().configure_dflash_serving(None, None, kernels)

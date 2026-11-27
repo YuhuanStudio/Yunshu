@@ -32,15 +32,14 @@ from yunshu_engine.arch.qwen35.dflash_plan import plan_tree as plan_window_tree
 from yunshu_engine.arch.qwen35.forward import logits
 from yunshu_engine.arch.qwen35.packed_verify import Window, forward
 from yunshu_engine.blocks import window_store
+from yunshu_engine.blocks.copy_draft import CopyRows
 from yunshu_engine.blocks.speculative import DRIVER_MAX_ROWS, Proposal, accept
 from yunshu_engine.constrained_spec import masks_every_row
-from yunshu_engine.copy_drafter import CopyDrafter
 from yunshu_engine.round_driver.allocate import dflash_room, fair_nodes
 from yunshu_engine.round_driver.decode_set import DecodeSet
 from yunshu_engine.round_driver.spec_round import (
     count_round,
     emit_path,
-    feed_copier,
     observe_round,
 )
 from yunshu_engine.round_driver.stage_profile import RoundProfile
@@ -94,7 +93,7 @@ class DFlashBatch(DecodeSet):
         # WindowTransaction: id(row) -> (verify result, prepared GPU walk) of the open tree window
         self._held: dict[int, tuple[Any, Any]] = {}
         self.rings: dict[int, Any] = {}
-        self.copiers: dict[int, Any] = {}
+        self.copy_rows: CopyRows | None = None  # prompt-copy runs (blocks/copy_draft.py), built at the first join
         # A lone drafting row's next lattice, queued behind its verify before the host readback
         # (``_prebuild``): id(row) -> lattice
         self.prebuilt: dict[int, Any] = {}
@@ -193,11 +192,15 @@ class DFlashBatch(DecodeSet):
                 # a lone row's copy round runs to the fast tree's width (the lane's
                 # rule); a pack clamps each step to DRIVER_MAX_ROWS (_step_rows_inner)
                 copy_rows = tree_verify.FAST_MAX_ROWS
-            if copy_rows >= 3:
-                copier = CopyDrafter(max_draft=copy_rows - 1)
-                copier.extend(row.context)
-                self.copiers[id(row)] = copier
-                engagement.count("copy_rounds")
+            if copy_rows >= 3 and self.copy_rows is None:
+                # sampled and guided rows copy too: the tree verify compares through the keyed sampler / guide mask
+                self.copy_rows = CopyRows(
+                    copy_rows - 1,
+                    sampled=True,
+                    guided=True,
+                    tentative=15,
+                    label="DFlash",
+                )
             self._admit(row)
             tree_verify.reserve_decode(row.cache, row.req.max_tokens + 32)
 
@@ -241,9 +244,10 @@ class DFlashBatch(DecodeSet):
 
     def leave(self, rows):
         self._drop(rows)
+        if self.copy_rows is not None:
+            self.copy_rows.drop(rows)
         for row in rows:
             self.rings.pop(id(row), None)
-            self.copiers.pop(id(row), None)
             self.hidden.pop(id(row), None)
             self.tails.pop(id(row), None)
             self.walk_rows.pop(id(row), None)
@@ -336,18 +340,11 @@ class DFlashBatch(DecodeSet):
             if not r.drafting or r.force or _plain_guided(r):
                 rooms.append(0)
                 continue
-            copier = self.copiers.get(id(r))
             copied = (
-                copier.draft(min(copier.max_draft, room, max_rows - 1))
-                if copier is not None
+                self.copy_rows.propose(r, max_rows - 1)
+                if self.copy_rows is not None
                 else []
             )
-            if (
-                copied
-                and copier is not None
-                and (r.generated == 1 or copier.last_match < copier.cfg.confident_match)
-            ):
-                copied = copied[:15]
             if copied:
                 copies[b] = copied
             rooms.append(dflash_room(r.n, room, len(copied)))
@@ -553,7 +550,6 @@ class DFlashBatch(DecodeSet):
                 self.commit_window(r, kept)
                 gpu_window.mark("dflash.post_commit")
                 committed_rows.add(id(r))
-                feed_copier(self.copiers, r, committed, used, n, b in copies)
                 self._diag["nodes"] += n
                 self._diag["used"] += used
                 # Tree ranks are not chain depths; only aggregate counters use these statistics

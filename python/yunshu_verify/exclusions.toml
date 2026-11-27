@@ -650,6 +650,14 @@ expires = 2027-01-31
 tests = ["tests/unit/test_round_driver_dflash.py::test_oracle_copy_windows_commit_more_than_one_token"]
 
 [[exclude]]
+id = "feature:copy_rounds@arch:flashnext"
+kind = "unit-tested"
+reason = "The named unit tests run the shared copy block on the Flash-Next layer (tiny oracle checkpoint, MTP and DFlash rows) and assert spec on == spec off; the real-checkpoint A/B (copyab-flashnext) is the speed evidence, not a coverage cell yet."
+owner = "line-modm"
+expires = 2027-01-31
+tests = ["tests/unit/test_copy_draft_block.py::test_mtp_rows_verify_copy_runs_and_keep_the_plain_stream", "tests/unit/test_round_driver_flashnext_dflash.py::test_flash_dflash_rows_verify_copy_chains_and_keep_the_plain_stream"]
+
+[[exclude]]
 id = "feature:copy_rounds@image"
 kind = "unimplemented-gap"
 reason = "copy windows on media rows have no test; the DFlash copy test uses text rows only"

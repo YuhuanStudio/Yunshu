@@ -243,20 +243,27 @@ def test_hit_stages_finish_returns_every_stage_generically():
 
 
 def test_copy_rounds_are_counted_per_request():
-    from yunshu_engine.round_driver.spec_round import feed_copier
+    from yunshu_engine.blocks.copy_draft import CopyRows
 
-    class _Copier:
-        def extend(self, _): ...
-        def observe_copy(self, *_): ...
-        def observe_model(self, _): ...
-
+    rep = list(range(100, 130))
     st = RunStats()
-    row = SimpleNamespace(req=SimpleNamespace(handle=SimpleNamespace(stats=st)))
-    copiers = {id(row): _Copier()}
-    feed_copier(copiers, row, [1, 2, 3], 3, 4, True)
-    feed_copier(copiers, row, [4], 1, 4, False)
-    assert (st.spec_copy_rounds, st.spec_copy_tokens) == (1, 3)  # the model round counted nothing
-    feed_copier(copiers, row, [5, 6], 2, 0, True)  # a copy round that drafted nothing is not a copy round
+    row = SimpleNamespace(
+        context=rep + [1, 2] + rep[:14],
+        generated=0,
+        drafting=True,
+        force=False,
+        keyed=None,
+        generic=False,
+        req=SimpleNamespace(max_tokens=100, guide=None, handle=SimpleNamespace(stats=st)),
+    )
+    rows = CopyRows(7, min_match=12)
+    run = rows.propose(row)
+    assert run
+    row.context += run[:2] + [7]  # the round commits two copied tokens and the target's own
+    rows.propose(row)
+    assert (st.spec_copy_rounds, st.spec_copy_tokens) == (1, 3)
+    row.context += [8]  # a model round counts nothing
+    rows.propose(row)
     assert (st.spec_copy_rounds, st.spec_copy_tokens) == (1, 3)
 
 

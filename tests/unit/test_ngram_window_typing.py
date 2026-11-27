@@ -29,10 +29,12 @@ class _Row:
     generated: int
     context: list[int]
     ngram_logged: bool
+    copy_run: bool
     propose_s: float
     cache: Any
 class RoundDriver:
     batch: Any
+    copy_rows: Any
     _ngram_untrimmable_logged: bool
 """ + indent(ast.unparse(method), "    ")
     output, errors, status = api.run(

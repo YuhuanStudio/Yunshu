@@ -40,7 +40,9 @@ def drafters(
         if dflash_drafter is not None
         else None
     )
-    return Drafters(head, dflash, flashnext.MAX_CHAIN - 1)
+    return Drafters(
+        head, dflash, flashnext.MAX_CHAIN - 1, copy_depth=flashnext.COPY_DEPTH
+    )
 
 
 def decode_set(layer: Any, kv_format: str, dflash: Any = None) -> Any:

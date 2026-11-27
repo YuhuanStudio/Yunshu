@@ -223,7 +223,9 @@ def install(threads: int) -> bool:
         def _read_rows(self, row_ids):
             if not len(row_ids):
                 return original(self, row_ids)
-            engagement.count("ple_ssd_rows")  # one parallel SSD row read (per layer step)
+            engagement.count(
+                "ple_ssd_rows"
+            )  # one parallel SSD row read (per layer step)
             if self._interleaved is not None:
                 return parallel_read_rows_interleaved(self, row_ids, threads, dtypes)
             if not self._shards:

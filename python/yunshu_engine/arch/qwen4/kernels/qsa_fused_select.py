@@ -400,4 +400,6 @@ def uninstall() -> None:
     _PATCHES.restore()
 
 
-install_registry.register("arch.qwen4.kernels.qsa_fused_select", uninstall, patches=_PATCHES)
+install_registry.register(
+    "arch.qwen4.kernels.qsa_fused_select", uninstall, patches=_PATCHES
+)

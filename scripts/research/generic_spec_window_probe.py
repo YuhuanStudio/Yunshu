@@ -26,10 +26,10 @@ from types import SimpleNamespace
 
 
 def schedule(i: int, rounds: int) -> list[tuple[int, int]]:
-    """Row ``i``'s windows: (window length n, kept length used). Mixed lengths 1..5, rejections on some rounds."""
+    """Row ``i``'s windows: (window length n, kept length used). Mixed lengths 1..8 (a copied run is a window of up to 8: pending + 7), rejections on some rounds."""
     out = []
     for s in range(rounds):
-        n = 1 + (s * 3 + i) % 5
+        n = 1 + (s * 3 + i) % 8
         used = n if (s + i) % 3 else max(1, n - 1 - (s % 2))
         out.append((n, min(used, n)))
     return out
