@@ -237,3 +237,33 @@ def test_pooled_set_that_is_taken_stays(restore):
     for _ in range(buffer_cache.MAX_IDLE_OFFERS - 1):
         buffer_cache.offer_restore_buffers([_finished(8)])
     assert buffer_cache.restore_buffer_bytes() > 0  # the take reset the idle count
+
+
+class _Conversation:
+    """Stands for a manager holding a finished reply's cache for its follow-up (``hold_standing``)."""
+
+    def __init__(self):
+        self._standing = (("tok",), ["rows"], 0)
+
+
+def test_other_requests_pool_aging_never_drops_a_standing_reply_cache(restore):
+    """The restore pool ages out after MAX_IDLE_OFFERS finished requests nobody took; a conversation's standing slot is
+    not part of that pool, so its follow-up still resumes in place (the follow-up TTFT win)."""
+    buffer_cache.install(0.01)
+    buffer_cache.offer_restore_buffers([_finished(2048)])
+    conv = _Conversation()
+    buffer_cache.hold_standing(conv, "_standing")
+    for _ in range(buffer_cache.MAX_IDLE_OFFERS + 2):
+        buffer_cache.offer_restore_buffers([_finished(64)])
+    assert "_standing" in conv.__dict__  # survived the pool's aging
+    assert buffer_cache.restore_buffer_bytes() <= _finished(64).keys.nbytes * 2  # the big pooled set is gone
+
+
+def test_the_idle_trim_drops_standing_slots_and_counts_them(restore):
+    """The one policy that drops a standing slot without a follow-up taking it: nothing is running, memory goes back."""
+    conv = _Conversation()
+    buffer_cache.hold_standing(conv, "_standing")
+    before = buffer_cache.STANDING_DROPS["idle_trim"]
+    buffer_cache.clear_restore_buffers()
+    assert "_standing" not in conv.__dict__
+    assert buffer_cache.STANDING_DROPS["idle_trim"] == before + 1

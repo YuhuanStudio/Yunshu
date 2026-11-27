@@ -55,14 +55,25 @@ def pool_accepts(nbytes: int) -> bool:
     return 0 < int(nbytes) <= _STATE["limit"]
 
 
-def clear_restore_buffers() -> None:
+# Standing slots dropped by an explicit idle trim (the only policy that drops one without a follow-up taking it).
+STANDING_DROPS = {"idle_trim": 0}
+
+
+def release_pool() -> None:
+    """Drop the restore pool only. Standing slots belong to their conversation (``hold_standing``): another request's
+    pool aging must not drop a reply cache a follow-up is about to resume."""
     _RESTORE_BUFFERS.clear()
+    _restore_pool_limit()
+
+
+def clear_restore_buffers() -> None:
+    """The idle trim: release the restore pool AND every standing reply cache (nothing is running, memory goes back)."""
     for ref, attr in _STANDING_HOLDERS:
         owner = ref()
-        if owner is not None:
-            owner.__dict__.pop(attr, None)
+        if owner is not None and owner.__dict__.pop(attr, None) is not None:
+            STANDING_DROPS["idle_trim"] += 1
     _STANDING_HOLDERS.clear()
-    _restore_pool_limit()
+    release_pool()
 
 
 def _age_pool() -> None:
@@ -75,7 +86,7 @@ def _age_pool() -> None:
         _STATE["idle_offers"] = _STATE.get("idle_offers", 0) + 1
     _STATE["pool_used"] = False
     if _STATE["idle_offers"] >= MAX_IDLE_OFFERS:
-        clear_restore_buffers()
+        release_pool()
 
 
 def offer_restore_buffers(caches) -> None:

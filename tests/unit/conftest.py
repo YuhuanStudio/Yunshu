@@ -198,6 +198,26 @@ def _fresh_memory_ledger():
     reset_ledger()
 
 
+@pytest.fixture(autouse=True)
+def _fresh_buffer_cache():
+    """The restore pool, its idle counters and the standing-slot holders are process-wide (kernels/buffer_cache): a test that
+    leaves a pooled set, an idle count or a holder behind changes what the next test's follow-up resumes from (a standing
+    reply cache dropped by another test's pool aging made test_round_driver_followup_retry resume from the grid checkpoint)."""
+    import sys
+
+    def reset():
+        bc = sys.modules.get("yunshu_engine.kernels.buffer_cache")
+        if bc is not None and hasattr(bc, "_RESTORE_BUFFERS"):  # a test may stub the module
+            bc._RESTORE_BUFFERS.clear()
+            bc._STANDING_HOLDERS.clear()
+            for k in ("idle_offers", "pool_used"):
+                bc._STATE.pop(k, None)
+
+    reset()
+    yield
+    reset()
+
+
 @pytest.fixture
 def real_activation_probe():
     """Marker fixture: run with the probe as shipped (no SiLU default for fixtures)."""
