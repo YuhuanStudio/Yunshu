@@ -94,6 +94,7 @@ const shell: Shape<typeof zh> = {
   "side.openModels": "Open models, ",
   "side.offline": "Engine offline",
   "side.loaded": "Loaded",
+  "side.loadedMany": "{n} models loaded",
   "side.noModel": "No model loaded",
   "side.pick": "Choose a model",
   "side.waiting": "Waiting for engine",

@@ -11,7 +11,7 @@ function status(sample: number, alias: string) {
     uptime_s: 3_600 + sample,
     load_error: null,
     models: [
-      { id: "Qwen3.8-27B-oQ4e-mtp", type: "text", loaded: true, loading: false, pinned: true, size_gb: 8, expires_in_s: null },
+      { id: "Qwen3.8-27B-oQ4e-mtp", type: "text", kind: "llm", loaded: true, loading: false, pinned: true, size_gb: 8, expires_in_s: null },
     ],
     memory: { active_gb: 12, cache_gb: 2, peak_gb: 14, total_gb: 64, pressure: 0.2 },
     requests: {

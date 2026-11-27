@@ -48,7 +48,9 @@ async def status(request: Request) -> dict:
     phases: dict[str, int] = {}
     for r in reqs:
         phases[r["phase"]] = phases.get(r["phase"], 0) + 1
-    window = registry.recent(60.0)
+    # Throughput is the text engine's: other modalities report their rates per model (activity), and their
+    # embedding tokens or characters must not inflate the token counts.
+    window = [r for r in registry.recent(60.0) if r.get("modality") in (None, "text")]
     live = 0.0
     for info in registry.active():
         st = info.stats
@@ -70,7 +72,7 @@ async def status(request: Request) -> dict:
         "pid": os.getpid(),
         "observe": _observe_on(),
         "load_error": getattr(request.app.state, "load_error", None),
-        "models": _models(engine_registry),
+        "models": _models(engine_registry, reqs),
         "memory": _memory(),
         "requests": {
             "active": len(reqs),

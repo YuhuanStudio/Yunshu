@@ -136,6 +136,14 @@ class TestEstimateModelSize:
         size = estimate_model_size(d)
         assert size >= 1000
 
+    def test_npz_weights_count(self, tmp_path):
+        # whisper-small-mlx ships weights.npz: its size read 0 GB and "Files: Incomplete" on the console
+        from yunshu_engine.model_discovery import weights_complete
+
+        d = _make_model_dir(tmp_path, "whisper", {}, {"weights.npz": b"\x00" * 1000})
+        assert estimate_model_size(d) >= 1000
+        assert weights_complete(d) == (True, "complete")
+
     def test_includes_overhead(self, tmp_path):
         d = _make_model_dir(
             tmp_path, "model", {}, {"model.safetensors": b"\x00" * 1000}

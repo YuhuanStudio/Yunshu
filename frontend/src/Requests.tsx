@@ -1,4 +1,5 @@
 import { prefixHit, prefixHitWindow } from "./request-kpi";
+import { ModelFilter, UnitRateText, UnitsText } from "./ModelsActivity";
 import { pageOwnsEscape } from "./escape-guard.ts";
 import { liveSlots } from "./live-slots";
 import { FRESH_ROW, useFreshIds } from "./fresh-rows";
@@ -232,6 +233,7 @@ export function Requests({
     [limit, setLimit] = useState(PAGE),
     [copied, setCopied] = useState<string | null>(null),
     [query, setQuery] = useState(""),
+    [modelsOff, setModelsOff] = useState<string[]>([]),
     [detail, setDetail] = useState<Row | null>(null),
     [cancel, setCancel] = useState<Row | null>(null),
     opener = useRef<HTMLButtonElement | null>(null),
@@ -337,6 +339,7 @@ export function Requests({
           : row.phase === "complete")) &&
       (outcome === "all" ||
         (row.phase === "complete" && row.outcome === outcome)) &&
+      !(row.model && modelsOff.includes(row.model)) &&
       `${row.id} ${row.model ?? ""}`
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
@@ -396,15 +399,19 @@ export function Requests({
       p.status.throughput.mean_decode_tps;
     return v == null ? [] : [v];
   });
-  const ttfts = finished.flatMap((r) => (r.ttft_ms == null ? [] : [r.ttft_ms]));
+  // The KPIs below are the text engine's: an embedding or speech request has no TTFT and no prompt to cache.
+  const textFinished = finished.filter((r) => !r.modality);
+  const ttfts = textFinished.flatMap((r) =>
+    r.ttft_ms == null ? [] : [r.ttft_ms],
+  );
   const ttftMedian = ttfts.length ? median(ttfts) : null;
-  const hits = finished.flatMap((r) =>
+  const hits = textFinished.flatMap((r) =>
     (r.prompt_tokens ?? 0) > 0
       ? [((r.cached_tokens ?? 0) / (r.prompt_tokens ?? 1)) * 100]
       : [],
   );
-  const promptSum = finished.reduce((n, r) => n + (r.prompt_tokens ?? 0), 0),
-    cachedSum = finished.reduce((n, r) => n + (r.cached_tokens ?? 0), 0);
+  const promptSum = textFinished.reduce((n, r) => n + (r.prompt_tokens ?? 0), 0),
+    cachedSum = textFinished.reduce((n, r) => n + (r.cached_tokens ?? 0), 0);
   const hit = prefixHit([...finished].sort((a, b) => (a.t ?? 0) - (b.t ?? 0)));
   const retention = {
     since: Math.min(
@@ -862,6 +869,11 @@ export function Requests({
           )}
         </div>
       </div>
+      <ModelFilter
+        models={[...new Set(rows.flatMap((r) => (r.model ? [r.model] : [])))]}
+        off={modelsOff}
+        setOff={setModelsOff}
+      />
       <WorkspaceLayout
         detailLabel={t("requests.detail.title")}
         list={
@@ -1116,6 +1128,16 @@ export function Requests({
                                 )}
                               </Td>
                               <Td className="hidden whitespace-nowrap tabular-nums xl:table-cell">
+                                {row.modality ? (
+                                  <span className="block truncate">
+                                    <UnitsText
+                                      modality={row.modality}
+                                      units={row.units}
+                                      tokens={row.prompt_tokens}
+                                    />
+                                  </span>
+                                ) : (
+                                <>
                                 <span className="block truncate">
                                   {number(row.prompt_tokens, 0)} /{" "}
                                   {number(row.completion_tokens, 0)}
@@ -1139,6 +1161,8 @@ export function Requests({
                                     ),
                                   })}
                                 </span>
+                                </>
+                                )}
                               </Td>
                               <Td
                                 className={`hidden whitespace-nowrap tabular-nums md:table-cell ${slowAt.ttft ? "text-warning" : ""}`}
@@ -1171,7 +1195,14 @@ export function Requests({
                                   : elapsed(row.elapsed_s)}
                               </Td>
                               <Td className="hidden whitespace-nowrap tabular-nums md:table-cell">
-                                {fixed(speedValue)}
+                                {row.modality ? (
+                                  <UnitRateText
+                                    modality={row.modality}
+                                    units={row.units}
+                                  />
+                                ) : (
+                                  fixed(speedValue)
+                                )}
                               </Td>
                               <Td className="hidden min-[1800px]:table-cell">
                                 {speculativeText(row) ?? (

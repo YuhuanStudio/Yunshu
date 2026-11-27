@@ -1,4 +1,6 @@
 import { isCalm } from "./outage-view";
+import { ModelActivityCell } from "./ModelsActivity";
+import { shownKind } from "./model-activity";
 import { gbTotalText } from "./byte-format";
 import { modelsFreeMemory } from "./memory-api";
 import { has, t, tr } from "./i18n/index.ts";
@@ -217,11 +219,12 @@ export function Models({
                     <StatusIndicator status={state.status}>
                       {state.text}
                     </StatusIndicator>
-                    <span>{model.kind}</span>
+                    <span>{shownKind(model)}</span>
                     <span>
                       <ModelSize gb={model.size_gb} />
                     </span>
                     <span>{retention(model)}</span>
+                    {model.loaded && <ModelActivityCell model={model} />}
                   </span>
                 }
                 onClick={() => open(model.id)}
@@ -263,12 +266,13 @@ export function Models({
                         <span className="text-foreground">{state.text}</span>
                       </StatusIndicator>
                       {model.loading && <LoadingElapsed id={model.id} />}
-                      <span>{model.kind}</span>
+                      <span>{shownKind(model)}</span>
                       <span>
                         <ModelSize gb={model.size_gb} />
                       </span>
                       <span>{retention(model)}</span>
                     </div>
+                    {model.loaded && <ModelActivityCell model={model} />}
                     {model.error && (
                       <p className="mt-1 break-words text-xs text-error">
                         {model.error}
@@ -291,7 +295,7 @@ export function Models({
           })}
         </div>
         <Card className="hidden overflow-hidden md:block">
-          <Table scrollLabel={title} className="min-w-[640px] table-fixed">
+          <Table scrollLabel={title} className="min-w-[760px] table-fixed">
             <Thead>
               <Tr>
                 <Th>{t("models.list.col.model")}</Th>
@@ -299,6 +303,7 @@ export function Models({
                 <Th className="hidden w-24 md:table-cell">
                   {t("models.list.col.size")}
                 </Th>
+                <Th className="w-48">{t("models.list.col.activity")}</Th>
                 <Th className="hidden w-32 xl:table-cell">
                   {t("models.list.col.keep")}
                 </Th>
@@ -322,7 +327,7 @@ export function Models({
                         </Button>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
                           <span className="text-xs text-muted-foreground">
-                            {model.kind}
+                            {shownKind(model)}
                             {/vlm|omni/i.test(model.kind) &&
                               ` · ${t("models.local.cap.vision")}`}
                           </span>
@@ -378,6 +383,9 @@ export function Models({
                   </Td>
                   <Td className="hidden tabular-nums md:table-cell">
                     <ModelSize gb={model.size_gb} />
+                  </Td>
+                  <Td>
+                    <ModelActivityCell model={model} />
                   </Td>
                   <Td className="hidden tabular-nums text-muted-foreground xl:table-cell">
                     {model.loaded

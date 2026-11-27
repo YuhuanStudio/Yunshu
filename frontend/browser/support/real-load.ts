@@ -11,12 +11,20 @@ interface Line {
   status?: Record<string, unknown>;
   requests?: Record<string, unknown>[];
 }
+// The recordings predate the required `kind` of a status model (api.ts parseStatus rejects a model without
+// one, and the page then shows the engine as offline); the recorded engine served one text model.
+const withKind = (line: Line): Line => {
+  const models = line.status?.models;
+  if (Array.isArray(models))
+    for (const m of models as Record<string, unknown>[]) m.kind ??= "llm";
+  return line;
+};
 const load = (name: string): Line[] =>
   gunzipSync(readFileSync(new URL(`../fixtures/${name}`, import.meta.url)))
     .toString()
     .trim()
     .split("\n")
-    .map((l) => JSON.parse(l));
+    .map((l) => withKind(JSON.parse(l)));
 // "burst": 11 concurrent requests, prefill and decode; "single": one request decoding for 40 s.
 export const FIXTURES = {
   burst: load("real-load.jsonl.gz"),

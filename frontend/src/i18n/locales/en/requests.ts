@@ -405,5 +405,14 @@ const requests: Shape<typeof zh> = {
   "spec.reasonName.drafting": "drafting",
   "spec.reasonName.request_ineligible": "this request cannot draft",
   "spec.reasonName.no_drafter": "no drafter loaded",
+  "list.modelFilter": "Filter by model",
+  "unit.items": "{n} items",
+  "unit.chars": "{n} chars",
+  "unit.audio_s": "{n} s audio",
+  "unit.steps": "{n} steps",
+  "unit.images": "{n} images",
+  "unit.docs": "{n} documents",
+  "unit.pages": "{n} pages",
+  "unit.tokens": "{n} tokens",
 };
 export default requests;

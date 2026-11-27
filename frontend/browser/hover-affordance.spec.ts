@@ -50,6 +50,7 @@ const models = [
   {
     id: "org/qwen-mlx",
     type: "text",
+    kind: "llm",
     loaded: true,
     loading: false,
     pinned: true,
@@ -59,6 +60,7 @@ const models = [
   {
     id: "org/vision-vlm",
     type: "vision-vlm",
+    kind: "vlm",
     loaded: true,
     loading: false,
     pinned: false,
@@ -68,6 +70,7 @@ const models = [
   {
     id: "org/idle-mlx",
     type: "text",
+    kind: "llm",
     loaded: false,
     loading: false,
     pinned: false,

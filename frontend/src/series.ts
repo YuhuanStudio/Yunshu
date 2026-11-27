@@ -1,4 +1,5 @@
 import type { EngineStatus } from "./api";
+import { modelSamples, type ModelSample } from "./model-activity.ts";
 
 /**
  * One slim chart sample. Live polls and engine-side history rows both reduce to
@@ -20,6 +21,8 @@ export interface SeriesPoint {
   /** Metal 記憶體 活躍 / 保留池, GB. */
   memActive: number | null;
   memCache: number | null;
+  /** Per loaded model: in flight, requests in the engine's window, memory. Absent on history rows and old servers. */
+  models?: Record<string, ModelSample>;
   /** True for rows that came from the engine's own history, not a live poll. */
   backfilled?: boolean;
   /**
@@ -78,6 +81,7 @@ export function pointFromStatus(at: number, status: EngineStatus): SeriesPoint {
     decodeRequests: status.requests.decode,
     memActive: finite(status.memory.active_gb),
     memCache: finite(status.memory.cache_gb),
+    models: modelSamples(status),
   };
 }
 

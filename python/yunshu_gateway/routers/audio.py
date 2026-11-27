@@ -523,6 +523,9 @@ async def create_speech(request: Request) -> Response:
     from ..x_yunshu import account_tokens, approx_tokens
 
     account_tokens(prompt=approx_tokens(req.input))  # speech counts against the key's tokens_per_day
+    from ..modality_metrics import note, wav_seconds
+
+    note(model=req.model, chars=len(req.input or ""))
     manager = registry.model_manager
     # single-model mode has no manager; _select_audio_engine resolves the global
     # engine, and a missing audio model 404s below.
@@ -621,6 +624,7 @@ async def create_speech(request: Request) -> Response:
         logger.error(f"TTS synthesis error: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Speech synthesis failed") from None
 
+    note(audio_s=wav_seconds(wav_bytes))
     # Transcode to the requested format (honest WAV fallback if the encoder fails).
     payload, media_type, transcoded = await _transcode_wav_off_loop(
         wav_bytes, req.response_format
@@ -648,6 +652,9 @@ async def stream_speech(req: TTSRequest, request: Request):
 
     _check_permission(request, "can_infer")
     check_model_access(request, req.model)
+    from ..modality_metrics import note
+
+    note(model=req.model, chars=len(req.input or ""))
     manager = registry.model_manager
     # single-model mode has no manager; _select_audio_engine resolves the global
     # engine, and a missing audio model 404s below.
@@ -850,6 +857,9 @@ async def create_transcription(
             detail=f"response_format must be one of {sorted(_VALID_ASR_FORMATS)}, got '{response_format}'",
         )
     check_model_access(request, model)
+    from ..modality_metrics import note, wav_seconds
+
+    note(model=model)
 
     manager = registry.model_manager
     # single-model mode has no manager; _select_audio_engine resolves the global
@@ -955,6 +965,7 @@ async def create_transcription(
         resp["segments"] = result["segments"]
     if result.get("duration"):
         resp["duration"] = result["duration"]
+    note(audio_s=result.get("duration") or wav_seconds(content))
 
     from ..x_yunshu import account_tokens, approx_tokens
 
@@ -1017,6 +1028,9 @@ async def create_translation(
             detail=f"response_format must be one of {sorted(_VALID_ASR_FORMATS)}, got '{response_format}'",
         )
     check_model_access(request, model)
+    from ..modality_metrics import note
+
+    note(model=model)
 
     manager = registry.model_manager
     _enforce_no_auto_load(manager, model)
@@ -1097,6 +1111,7 @@ async def create_translation(
     from ..x_yunshu import account_tokens, approx_tokens
 
     account_tokens(completion=approx_tokens(result.get("text")))
+    note(audio_s=result.get("duration"))
     if response_format == "text":
         return Response(content=result.get("text", ""), media_type="text/plain")
     if response_format == "srt":

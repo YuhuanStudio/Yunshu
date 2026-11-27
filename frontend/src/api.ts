@@ -45,6 +45,10 @@ export interface EngineModelStatus {
   keep_alive_s?: number | null;
   expires_in_s?: number | null;
   error?: string | null;
+  /** Memory this model holds (weights, prefix cache, live KV); read with parseMemory (model-activity.ts). */
+  memory?: Record<string, unknown>;
+  /** What it did lately, in the unit of its modality; read with parseActivity (model-activity.ts). */
+  activity?: Record<string, unknown>;
 }
 
 export interface EngineMemoryStatus {

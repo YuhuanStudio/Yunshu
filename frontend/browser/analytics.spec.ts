@@ -23,6 +23,7 @@ function makeStatus(sample: number) {
       {
         id: "fixture/Qwen3.8-27B",
         type: "text",
+        kind: "llm",
         loaded: true,
         loading: false,
         pinned: false,

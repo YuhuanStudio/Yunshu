@@ -1,0 +1,179 @@
+import { expect, test, type Page } from "@playwright/test";
+
+type Json = Record<string, unknown>;
+const GiB = 2 ** 30;
+
+const model = (
+  id: string,
+  kind: string,
+  modality: string,
+  rates: Json,
+  mem: number,
+  active = 0,
+): Json => ({
+  id,
+  kind,
+  loaded: true,
+  loading: false,
+  pinned: false,
+  size_gb: mem,
+  memory: { weights_bytes: mem * GiB, total_bytes: mem * GiB, weights_estimated: false, apc_bytes: null, kv_bytes: null },
+  activity: { modality, active, window_s: 60, requests: 4, total_requests: 40, last_t: 1, rates, by_modality: {}, totals: {} },
+});
+
+const MODELS = [
+  model("org/llm-small", "llm", "text", { decode_tps: 88.5, prefill_tps: 1200, ttft_p50_ms: 95 }, 1.7, 2),
+  model("org/vlm-small", "vlm", "text", { decode_tps: 51, prefill_tps: 640, ttft_p50_ms: 310 }, 3.3),
+  model("org/embed-small", "embedding", "embedding", { items_per_s: 412.5, tokens_per_s: 5200 }, 1.1),
+  model("org/asr-small", "asr", "asr", { realtime_factor: 24.1, audio_s: 62 }, 0.5),
+  model("org/tts-small", "tts", "tts", { chars_per_s: 310, realtime_factor: 7.2, audio_s: 16 }, 0.4, 1),
+  model("org/image-small", "image_gen", "image", { steps_per_s: 3.5, s_per_image: 1.14, images: 3 }, 6),
+];
+
+function status(): Json {
+  return {
+    object: "yunshu.status",
+    version: "fixture-1.0",
+    state: "running",
+    uptime_s: 500,
+    load_error: null,
+    models: MODELS,
+    memory: { active_gb: 13, cache_gb: 1, peak_gb: 14, total_gb: 128 },
+    requests: {
+      active: 3,
+      queued: 0,
+      prefill: 0,
+      decode: 2,
+      items: [
+        { request_id: "r1", phase: "decode", elapsed_s: 1.2, model: "org/llm-small", completion_tokens: 20 },
+        { request_id: "r2", phase: "running", elapsed_s: 0.4, model: "org/tts-small", modality: "tts" },
+      ],
+    },
+    last: null,
+    throughput: { window_s: 60, requests: 6, prompt_tokens: 1, completion_tokens: 1, live_decode_tps: 60, mean_prefill_tps: 800, mean_decode_tps: 48 },
+  };
+}
+
+const recent = (): Json => ({
+  object: "list",
+  count: 3,
+  capacity: 512,
+  dropped: 0,
+  missed: 0,
+  boot_id: "b",
+  latest_seq: 3,
+  data: [
+    { request_id: "e1", t: Date.now() / 1000 - 5, seq: 3, model: "org/embed-small", path: "/v1/embeddings", status: 200, modality: "embedding", items: 32, duration_s: 0.08, prompt_tokens: 640, completion_tokens: 0, cached_tokens: 0, offsets_ms: { done: 80 } },
+    { request_id: "a1", t: Date.now() / 1000 - 20, seq: 2, model: "org/asr-small", path: "/v1/audio/transcriptions", status: 200, modality: "asr", audio_s: 10, duration_s: 0.4, prompt_tokens: 0, completion_tokens: 0, cached_tokens: 0, offsets_ms: { done: 400 } },
+    { request_id: "c1", t: Date.now() / 1000 - 30, seq: 1, model: "org/llm-small", path: "/v1/chat/completions", status: 200, prompt_tokens: 100, completion_tokens: 40, cached_tokens: 0, ttft_ms: 90, decode_tps: 80, offsets_ms: { done: 700 } },
+  ],
+});
+
+async function install(page: Page) {
+  await page.route("**/v1/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/v1/yunshu/status") return route.fulfill({ json: status() });
+    if (path === "/v1/yunshu/requests/recent") return route.fulfill({ json: recent() });
+    if (path === "/v1/yunshu/cache/tiers")
+      return route.fulfill({
+        json: {
+          enabled: true,
+          caches: [
+            { model: "org/llm-small", tiers: [{ name: "ram", used_bytes: 1e9, cap_bytes: 8e9, entries: 3, hits: 4 }], lookups: { hit: 4, miss: 1, by_tier: { ram: 4 } }, entries: [] },
+          ],
+        },
+      });
+    return route.fulfill({ status: 404, json: { detail: "fixture" } });
+  });
+  await page.addInitScript(() => localStorage.setItem("yunshu.console.locale", "en"));
+}
+
+test("the overview shows a card for every loaded model, each in its own unit", async ({ page }) => {
+  await install(page);
+  await page.goto("/console/#/overview");
+  const cards = page.getByTestId("model-cards");
+  await expect(cards.locator("[data-testid^=model-card-]")).toHaveCount(MODELS.length);
+  const rate = (id: string, key: string) => page.getByTestId(`model-card-${id}`).locator(`[data-rate=${key}]`);
+  await expect(rate("org/llm-small", "decode_tps")).toContainText("88.5");
+  await expect(rate("org/embed-small", "items_per_s")).toContainText("412.5");
+  await expect(rate("org/asr-small", "realtime_factor")).toContainText("24.1");
+  await expect(rate("org/tts-small", "chars_per_s")).toContainText("310");
+  await expect(rate("org/image-small", "steps_per_s")).toContainText("3.5");
+  // memory of each model, not one shared figure
+  await expect(page.getByTestId("model-card-org/image-small").getByTestId("model-memory")).toContainText("6");
+  await expect(page.getByTestId("model-card-org/asr-small").getByTestId("model-memory")).toContainText("512");
+});
+
+test("the model chart has a chip per model and takes a model off and back", async ({ page }) => {
+  await install(page);
+  await page.goto("/console/#/overview");
+  const chip = page.getByTestId("model-chip-org/tts-small");
+  await expect(chip).toHaveAttribute("aria-pressed", "true");
+  await chip.click();
+  await expect(chip).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByTestId("models-chart").locator("[data-testid^=model-chip-]")).toHaveCount(MODELS.length);
+  await chip.click();
+  await expect(chip).toHaveAttribute("aria-pressed", "true");
+});
+
+test("the models list and the detail page show each model's live rate", async ({ page }) => {
+  await install(page);
+  await page.goto("/console/#/models");
+  await expect(page.getByTestId("model-activity-cell").locator("visible=true")).toHaveCount(MODELS.length);
+  await page.goto("/console/#/models/org%2Fembed-small");
+  await expect(page.getByTestId("model-activity-rates").locator("[data-rate=items_per_s]")).toContainText("412.5");
+});
+
+test("requests of other modalities show what they measured and filter by several models", async ({ page }) => {
+  await install(page);
+  await page.goto("/console/#/requests");
+  await page.getByRole("tab", { name: /finished|complete|已完成/i }).first().click().catch(() => undefined);
+  await expect(page.getByTestId("request-units").filter({ hasText: "32 items" })).toHaveCount(1);
+  await expect(page.getByTestId("request-units").filter({ hasText: /^10(\.0)? s audio/ })).toHaveCount(1);
+  await page.getByTestId("request-model-chip-org/embed-small").click();
+  await expect(page.getByTestId("request-units").filter({ hasText: "32 items" })).toHaveCount(0);
+  await expect(page.getByTestId("request-units").filter({ hasText: /^10(\.0)? s audio/ })).toHaveCount(1);
+});
+
+test("the sidebar card names every loaded model, not the first one", async ({ page }) => {
+  await install(page);
+  await page.goto("/console/#/overview");
+  const names = page.getByTestId("side-loaded-model");
+  await expect(names).toHaveCount(MODELS.length);
+  await expect(names.nth(3)).toContainText("asr-small");
+  await expect(page.getByRole("button", { name: /6 models loaded/ })).toBeVisible();
+});
+
+test("an ASR model's page has no speculative decoding, expert streaming, prefix cache or KV rows", async ({ page }) => {
+  await install(page);
+  await page.goto("/console/#/models/org%2Fasr-small");
+  const profile = page.getByTestId("model-profile");
+  await expect(profile).toContainText("Weight quantization");
+  await expect(profile).not.toContainText("Speculative decoding");
+  await expect(profile).not.toContainText("Expert streaming");
+  await expect(profile).not.toContainText("Prefix cache");
+  await expect(page.getByTestId("engine-options")).toHaveCount(0);
+  // a text model keeps them
+  await page.goto("/console/#/models/org%2Fllm-small");
+  await expect(page.getByTestId("model-profile")).toContainText("Speculative decoding");
+  await expect(page.getByTestId("engine-options")).toBeVisible();
+});
+
+test("with several models loaded the overview shows them under the live card, not at the bottom", async ({ page }) => {
+  await install(page);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto("/console/#/overview");
+  const cards = page.getByTestId("model-cards");
+  await expect(cards).toBeVisible();
+  const top = await cards.evaluate((el) => el.getBoundingClientRect().top);
+  expect(top).toBeLessThan(1500);
+});
+
+test("the cache page names the loaded models that keep no prefix cache", async ({ page }) => {
+  await install(page);
+  await page.goto("/console/#/cache");
+  const note = page.getByTestId("cache-no-prefix");
+  await expect(note).toBeVisible();
+  for (const id of ["org/asr-small", "org/tts-small", "org/image-small"]) await expect(note).toContainText(id.split("/")[1]);
+  await expect(note).not.toContainText("llm-small");
+});

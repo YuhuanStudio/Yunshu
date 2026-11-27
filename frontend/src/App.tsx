@@ -314,7 +314,8 @@ export default function App() {
     return () => removeEventListener("yunshu-docs-ask", open);
   }, []);
   const [help, setHelp] = useState(false);
-  const loadedModel = engine.status?.models.find((m) => m.loaded);
+  const loadedModels = engine.status?.models.filter((m) => m.loaded) ?? [];
+  const loadedModel = loadedModels[0];
   const [palette, setPalette] = useState(false),
     [query, setQuery] = useState("");
   // Focus goes back to whatever opened the palette (button or shortcut).
@@ -831,14 +832,26 @@ export default function App() {
                           : engine.outage.kind === "paused"
                             ? t("shell.engine.live.paused")
                             : t("shell.side.offline")
-                      : loadedModel
-                        ? t("shell.side.loaded")
-                        : t("shell.side.noModel")}
+                      : loadedModels.length > 1
+                        ? t("shell.side.loadedMany", { n: loadedModels.length })
+                        : loadedModel
+                          ? t("shell.side.loaded")
+                          : t("shell.side.noModel")}
                   </span>
                   <span
-                    className={`block w-full truncate text-base font-semibold ${engine.phase === "online" ? "" : "text-muted-foreground"}`}
+                    className={`block w-full ${loadedModels.length > 1 ? "" : "truncate text-base"} font-semibold ${engine.phase === "online" ? "" : "text-muted-foreground"}`}
                   >
-                    {loadedModel
+                    {loadedModels.length > 1
+                      ? loadedModels.slice(0, 6).map((m) => (
+                          <span
+                            key={m.id}
+                            data-testid="side-loaded-model"
+                            className="block truncate text-sm font-medium leading-5"
+                          >
+                            {modelLabel(m.id)}
+                          </span>
+                        ))
+                      : loadedModel
                       ? modelLabel(loadedModel.id)
                       : engine.phase === "online"
                         ? t("shell.side.pick")

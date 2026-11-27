@@ -136,6 +136,9 @@ async def extract_text_from_image(
             # default), so without this a model-scoped key could OCR through a model it
             # cannot access simply by omitting `model`. Mirror isolation.
             check_model_access(request, ocr_model_id)
+            from ..modality_metrics import note
+
+            note(model=ocr_model_id, pages=1)
             # disconnect guard sets cancel_event and frees the handler promptly on client
             # disconnect (None on disconnect → empty result, discarded anyway).
             result = (

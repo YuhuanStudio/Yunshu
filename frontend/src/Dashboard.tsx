@@ -96,6 +96,8 @@ import {
 import { formatMs } from "./RequestTimeline";
 import { phaseDurations } from "./request-insight";
 import { HostPanel } from "./HostPanel";
+import { ModelsActivity } from "./ModelsActivity";
+import { parseMemory } from "./model-activity.ts";
 import { useHostTelemetry } from "./host-hook";
 // Color follows the entity: decode is slot 1 and prefill slot 2 on every chart of the page; context
 // series (the sum, the reserve pool) are the de-emphasis gray.
@@ -372,7 +374,7 @@ export function Dashboard({
 }: {
   engine: Engine;
   connection: Connection;
-  navigate: (page: string) => void;
+  navigate: (page: string, id?: string | null) => void;
 }) {
   useLocale();
   const [range, setRange] = useState("15m"),
@@ -483,6 +485,15 @@ export function Dashboard({
     !!hostState.host.telemetry;
   const memory = status?.memory;
   const loaded = (status?.models ?? []).filter((m) => m.loaded);
+  // Weights of every loaded model: measured per model when the engine reports it, else the size estimate.
+  const weightsGb = loaded.reduce(
+    (sum, m) =>
+      sum +
+      ((parseMemory(m)?.weightsBytes ?? null) != null
+        ? parseMemory(m)!.weightsBytes! / 2 ** 30
+        : (m.size_gb ?? 0)),
+    0,
+  );
   // Trends compare the later half of this window's samples with the earlier half.
   const observed = useMemo(
     () => engine.finished.filter((r) => r.firstObservedAt >= start),
@@ -585,6 +596,42 @@ export function Dashboard({
         <CodeBlock code={curl} language="bash" filename={baseUrl} />
       </DashboardPage>
     );
+  // Several loaded models are the point of the page for a multi-model engine: they sit under the live card,
+  // not below the charts and the quick actions.
+  const modelsFirst = (status?.models.filter((m) => m.loaded).length ?? 0) > 1;
+  const modelsSection = (
+    <FoldSection title={t("overview.models.title")}>
+        <SectionRow
+          title={t("overview.models.title")}
+          action={
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => navigate("models")}
+            >
+              {t("overview.models.library")}
+              <ArrowRight size={13} />
+            </Button>
+          }
+        />
+        {status?.models.length ? (
+          <ModelsActivity
+            status={status}
+            points={points}
+            onOpen={(id) => navigate("models", id)}
+          />
+        ) : (
+          <Card className="min-w-0 p-0">
+            <p className="px-5 py-5 text-sm text-muted-foreground sm:px-6">
+              {status
+                ? t("overview.models.none")
+                : t("overview.models.connectFirst")}
+            </p>
+          </Card>
+        )}
+      </FoldSection>
+  );
+
   return (
     <DashboardPage width="7xl" data-testid="overview">
       <PageHeader
@@ -899,6 +946,8 @@ export function Dashboard({
         </div>
       </Card>
 
+      {modelsFirst && modelsSection}
+
       {hostShown && (
         <FoldSection title={t("overview.host.title")}>
           <HostPanel state={hostState} now={Date.now()} />
@@ -1136,14 +1185,7 @@ export function Dashboard({
                     value={
                       loaded.length
                         ? [
-                            loaded.reduce((s, m) => s + (m.size_gb ?? 0), 0) > 0
-                              ? sizeGb(
-                                  loaded.reduce(
-                                    (s, m) => s + (m.size_gb ?? 0),
-                                    0,
-                                  ),
-                                )
-                              : null,
+                            weightsGb > 0 ? sizeGb(weightsGb) : null,
                             t("overview.memory.weightsCount", {
                               n: loaded.length,
                             }),
@@ -1198,75 +1240,7 @@ export function Dashboard({
           </div>
         </MetricChartGroup>
       </FoldSection>
-      <FoldSection title={t("overview.models.title")}>
-        <SectionRow
-          title={t("overview.models.title")}
-          action={
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => navigate("models")}
-            >
-              {t("overview.models.library")}
-              <ArrowRight size={13} />
-            </Button>
-          }
-        />
-        <Card className="min-w-0 p-0">
-          <ul className="divide-y divide-border/60 py-1">
-            {(status?.models ?? []).slice(0, 6).map((model) => (
-              <li key={model.id} className="px-3 py-0.5 sm:px-4">
-                <HoverRow
-                  onClick={() => navigate("models")}
-                  aria-label={t("overview.models.open", {
-                    name: modelLabel(model.id),
-                  })}
-                  className="flex items-center gap-3 px-2 py-2.5"
-                >
-                  <StatusIndicator
-                    status={
-                      model.loading
-                        ? "away"
-                        : model.loaded
-                          ? "online"
-                          : "neutral"
-                    }
-                  />
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium">
-                    {modelLabel(model.id)}
-                  </span>
-                  <span className="hidden text-xs text-muted-foreground sm:inline">
-                    {model.kind}
-                  </span>
-                  <span className="w-20 text-right text-xs tabular-nums text-muted-foreground">
-                    {sizeGb(model.size_gb)}
-                  </span>
-                  <span className="w-28 whitespace-nowrap text-right text-xs tabular-nums text-muted-foreground">
-                    {model.loading
-                      ? t("overview.models.loading")
-                      : model.loaded
-                        ? model.expires_in_s != null
-                          ? t("overview.models.unloadIn", {
-                              t: elapsed(model.expires_in_s),
-                            })
-                          : model.pinned
-                            ? t("overview.models.pinned")
-                            : t("overview.models.loaded")
-                        : t("overview.models.notLoaded")}
-                  </span>
-                </HoverRow>
-              </li>
-            ))}
-            {!status?.models.length && (
-              <li className="px-5 py-5 text-sm text-muted-foreground sm:px-6">
-                {status
-                  ? t("overview.models.none")
-                  : t("overview.models.connectFirst")}
-              </li>
-            )}
-          </ul>
-        </Card>
-      </FoldSection>
+      {!modelsFirst && modelsSection}
     </DashboardPage>
   );
 }

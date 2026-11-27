@@ -90,6 +90,7 @@ const quiet = {
     {
       id: "org/qwen-mlx",
       type: "text",
+      kind: "llm",
       loaded: true,
       loading: false,
       pinned: false,

@@ -7,6 +7,7 @@ const cache = {
   disabledTitle: "目前沒有前綴快取",
   disabledDescription: "載入支援前綴快取的模型後，這裡會顯示用量與命中情況。",
   modelError: "這個模型的快取資料暫時無法讀取。",
+  "noPrefix": "未列出（沒有前綴快取）：{models}。語音、圖像、嵌入與重排序模型沒有可重用的對話前綴。",
   "stat.total": "快取總量",
   "stat.hitRate": "前綴命中率",
   "stat.lookups": "共 {count} 次查詢",

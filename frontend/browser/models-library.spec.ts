@@ -6,6 +6,7 @@ const SHOTS = process.env.R6_SHOTS;
 const model = (id: string, over: Record<string, unknown> = {}) => ({
   id,
   type: "text",
+  kind: "llm",
   loaded: false,
   loading: false,
   pinned: false,

@@ -234,6 +234,9 @@ async def create_image(req: ImageGenerateRequest, request: Request) -> JSONRespo
     images_data = []
     # client-disconnect cancellation for the control-image branch (the plain t2i
     # branch is fast 4-step and left as-is). Register once; unregister in finally.
+    from ..modality_metrics import note
+
+    note(model=req.model)
     _img_cancel, _img_tracker, _img_id = _register_image_cancel(req.model)
     try:
         for i in range(req.n):
@@ -303,6 +306,10 @@ async def create_image(req: ImageGenerateRequest, request: Request) -> JSONRespo
     finally:
         _unregister_image_cancel(_img_tracker, _img_id)
 
+    note(
+        images=len(images_data),
+        steps=(req.num_inference_steps or 0) * len(images_data),
+    )
     return JSONResponse(
         {
             "created": int(time.time()),
@@ -327,6 +334,9 @@ async def stream_image_generation(req: ImageGenerateRequest, request: Request):
     # Match by model_id; dropped the first-of-type fallback that served the wrong
     # (unauthorized) model. Consistent with the non-streaming path.
     img_engine = _select_image_engine(registry, manager, req.model)
+    from ..modality_metrics import note as _note_image
+
+    _note_image(model=req.model)
 
     if img_engine is None:
         # Try loading by model name
@@ -547,6 +557,9 @@ async def create_image_variation(request: Request) -> JSONResponse:
 
     # match by model_id (was first-of-type, ignoring req.model — wrong-model serving).
     img_engine = _select_image_engine(registry, manager, req.model)
+    from ..modality_metrics import note as _note_image
+
+    _note_image(model=req.model)
 
     if img_engine is None:
         raise HTTPException(
@@ -624,6 +637,7 @@ async def create_image_variation(request: Request) -> JSONResponse:
             else:
                 data.append({"url": f"data:image/png;base64,{b64}"})
 
+        _note_image(images=len(data))
         return JSONResponse(
             {
                 "created": int(time.time()),
@@ -699,6 +713,9 @@ async def create_image_edit(request: Request) -> JSONResponse:
 
     # match by model_id (was first-of-type, ignoring req.model — wrong-model serving).
     img_engine = _select_image_engine(registry, manager, req.model)
+    from ..modality_metrics import note as _note_image
+
+    _note_image(model=req.model)
 
     if img_engine is None:
         raise HTTPException(
@@ -770,6 +787,7 @@ async def create_image_edit(request: Request) -> JSONResponse:
             else:
                 data.append({"url": f"data:image/png;base64,{b64}"})
 
+        _note_image(images=len(data))
         return JSONResponse(
             {
                 "created": int(time.time()),

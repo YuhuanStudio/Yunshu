@@ -6,6 +6,7 @@ import { ApiError, type Connection } from "./api.ts";
 import type { Offsets, Outcome, Row } from "./RequestTrace";
 import { createSingleFlight, withTimeout } from "./single-flight.ts";
 import { parseEnergy, parseLatency } from "./latency-api.ts";
+import { requestUnits } from "./model-activity.ts";
 
 /** One entry of `GET /v1/yunshu/requests/recent` (numbers and enums only, never prompt text). */
 export type RecentEntry = {
@@ -35,6 +36,16 @@ export type RecentEntry = {
   cancelled?: boolean;
   latency?: unknown;
   energy?: unknown;
+  /** Non-text requests: the family and what it measured (see model-activity.ts UNIT_KEYS). */
+  modality?: string | null;
+  duration_s?: number | null;
+  items?: number | null;
+  chars?: number | null;
+  audio_s?: number | null;
+  steps?: number | null;
+  images?: number | null;
+  docs?: number | null;
+  pages?: number | null;
 };
 
 /** The finish reason as words ("length limit"), from the OpenAI and Anthropic vocabularies and the engine's own. */
@@ -70,6 +81,7 @@ export function recentToRow(e: RecentEntry): Row {
     id: e.request_id,
     phase: "complete",
     model: e.model ?? undefined,
+    ...requestUnits(e),
     prompt_tokens: e.prompt_tokens ?? undefined,
     cached_tokens: e.cached_tokens ?? undefined,
     completion_tokens: e.completion_tokens ?? undefined,

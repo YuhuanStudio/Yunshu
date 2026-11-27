@@ -10,6 +10,7 @@ const cache: Shape<typeof zh> = {
   disabledTitle: "当前没有前缀缓存",
   disabledDescription: "加载支持前缀缓存的模型后，这里会显示用量和命中情况。",
   modelError: "该模型的缓存数据暂时无法读取。",
+  "noPrefix": "未列出（没有前缀缓存）：{models}。语音、图像、嵌入和重排序模型没有可复用的对话前缀。",
   "stat.total": "缓存总量",
   "stat.hitRate": "前缀命中率",
   "stat.lookups": "共 {count} 次查询",

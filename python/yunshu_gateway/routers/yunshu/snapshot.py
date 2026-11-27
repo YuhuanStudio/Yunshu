@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import time
+import weakref
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -13,6 +14,7 @@ from yunshu_engine.model_manager import ModelType, model_kind
 from yunshu_engine.request_tracker import get_request_tracker
 from yunshu_engine.units import put_gb
 
+from ... import modality_metrics
 from ...x_yunshu import progress_payload, registry, served_model
 
 if TYPE_CHECKING:
@@ -73,9 +75,70 @@ def _weights_gb(model_path: str | None) -> float | None:
     return _WEIGHT_GB[model_path]
 
 
-def _models(engine_registry: EngineRegistry) -> list[dict[str, Any]]:
+# Lazy cache (not a table): one model's memory block is recomputed at most every 2 s, however often the console polls.
+# Weak reference to the engine: an unloaded engine must not be kept alive by its display block.
+_MEMORY_BLOCKS: dict[int, tuple[float, Any, dict[str, Any]]] = {}
+
+
+def _model_memory(engine: Any, estimated_bytes: int | None) -> dict[str, Any]:
+    """The per-model memory block, at most 2 s old (status is polled every second; the counters need no more)."""
+    now = time.monotonic()
+    hit = _MEMORY_BLOCKS.get(id(engine))
+    if hit is not None and now - hit[0] < 2.0 and hit[1] is not None and hit[1]() is engine:
+        return dict(hit[2])
+    block = _model_memory_uncached(engine, estimated_bytes)
+    try:
+        ref = weakref.ref(engine)
+    except TypeError:  # not weak-referenceable: no caching
+        return block
+    for key in [k for k, v in _MEMORY_BLOCKS.items() if v[1]() is None]:
+        del _MEMORY_BLOCKS[key]  # engines that were unloaded since
+    _MEMORY_BLOCKS[id(engine)] = (now, ref, dict(block))
+    return block
+
+
+def _model_memory_uncached(engine: Any, estimated_bytes: int | None) -> dict[str, Any]:
+    """Unified memory this one model holds: weights (measured from the parameter arrays, else the manager's estimate),
+    prefix-cache RAM and live KV. A part with no counter is ``None``; ``estimated`` says the weights are a plan."""
+    from ... import memory_ledger as ledger
+
+    measured = ledger.measured_weight_bytes(engine) if engine is not None else None
+    weights = measured if measured is not None else (estimated_bytes or None)
+    apc = None
+    snap = ledger._apc_snapshot(engine) if engine is not None else None
+    if snap:
+        apc = (snap.get("resident_bytes") or 0) + (snap.get("warm_bytes") or 0)
+    kv = None
+    fn = getattr(engine, "live_kv_bytes", None)
+    if callable(fn):
+        try:
+            got = fn()
+            kv = got[0] if got is not None else None
+        except Exception:  # noqa: BLE001 - display only
+            logger.debug("live kv bytes failed", exc_info=True)
+    parts = [v for v in (weights, apc, kv) if v]
+    return {
+        "weights_bytes": weights,
+        "weights_estimated": measured is None and weights is not None,
+        "apc_bytes": apc,
+        "kv_bytes": kv,
+        "total_bytes": sum(parts) if parts else None,
+    }
+
+
+def _activity_by_model(
+    rows: list[dict[str, Any]], kind: str, model_id: str
+) -> dict[str, Any]:
+    active = sum(1 for r in rows if r.get("model") == model_id)
+    return modality_metrics.activity(model_id, modality_metrics.modality_of_kind(kind), active=active)
+
+
+def _models(
+    engine_registry: EngineRegistry, active: list[dict[str, Any]] | None = None
+) -> list[dict[str, Any]]:
     manager = engine_registry.model_manager
     rows: list[dict[str, Any]] = []
+    active = active if active is not None else []
     if manager is not None:
         now = time.monotonic()
         for e in manager.list_entries():
@@ -103,6 +166,11 @@ def _models(engine_registry: EngineRegistry) -> list[dict[str, Any]]:
                     "error": e.load_error,
                 }
             )
+            if e.is_loaded:
+                rows[-1]["memory"] = _model_memory(e.engine, e.estimated_bytes)
+                rows[-1]["activity"] = _activity_by_model(
+                    active, rows[-1]["kind"], e.model_id
+                )
         return rows
     engine = engine_registry.get_engine()
     if engine is not None:
@@ -127,6 +195,10 @@ def _models(engine_registry: EngineRegistry) -> list[dict[str, Any]]:
                 "expires_in_s": None,
             }
         )
+        mid = rows[-1]["id"]
+        if rows[-1]["loaded"]:
+            rows[-1]["memory"] = _model_memory(engine, None)
+            rows[-1]["activity"] = _activity_by_model(active, rows[-1]["kind"], mid)
     return rows
 
 
@@ -146,6 +218,18 @@ def _requests(engine_registry: EngineRegistry) -> list[dict[str, Any]]:
             row["engine_request_id"] = gen.request_id
             row["cancelled"] = gen.cancel_event.is_set()
         out.append(row)
+    for call in modality_metrics.ledger.active_calls():
+        out.append(
+            {
+                "request_id": call.request_id,
+                "phase": "running",
+                "modality": call.modality,
+                "model": served_model(engine_registry, call.model),
+                "elapsed_s": round(time.perf_counter() - call.arrived, 2),
+                "path": call.path,
+                "stream": False,
+            }
+        )
     known = {r.get("engine_request_id") for r in out}
     # Generations that did not come through a tracked HTTP path (batch jobs, Ollama proxy).
     for gen in tracker.all_active():

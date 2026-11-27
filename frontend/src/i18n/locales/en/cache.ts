@@ -13,6 +13,7 @@ const cache: Shape<typeof zh> = {
   disabledDescription:
     "Load a model that supports prefix caching and its usage and hits show up here.",
   modelError: "This model's cache data is unavailable right now.",
+  "noPrefix": "Not listed, no prefix cache: {models}. Speech, image, embedding and rerank models keep no conversation prefix to reuse.",
   "stat.total": "Cached",
   "stat.hitRate": "Prefix hit rate",
   "stat.lookups": "{count} lookups",

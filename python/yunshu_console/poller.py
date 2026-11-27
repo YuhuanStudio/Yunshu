@@ -79,7 +79,10 @@ def memory_gib(memory: dict, name: str) -> float | None:
 
 
 def row_from_status(status: dict, window: list[dict]) -> dict[str, float | None]:
-    """One metrics row from a /status payload and the requests finished in the last 60 s."""
+    """One metrics row from a /status payload and the requests finished in the last 60 s.
+
+    The token rates and TTFT are the text engine's: a finished embedding / speech / image request is not in them."""
+    window = [e for e in window if e.get("modality") in (None, "text")]
     row: dict[str, float | None] = dict.fromkeys(FIELDS)
     memory = status.get("memory") or {}
     row["active_gb"] = memory_gib(memory, "active")

@@ -20,6 +20,10 @@ export type Row = {
   id: string;
   phase: string;
   model?: string;
+  /** Family of a non-text request (embedding, asr, tts, image, rerank, ocr); absent for text. */
+  modality?: string;
+  /** What that request measured: items, chars, audio_s, steps, images, docs, pages, and its duration_s. */
+  units?: Record<string, number>;
   elapsed_s?: number;
   prompt_tokens?: number;
   cached_tokens?: number;

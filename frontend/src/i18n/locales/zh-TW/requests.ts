@@ -379,5 +379,14 @@ const requests = {
   "spec.reasonName.drafting": "正在草稿",
   "spec.reasonName.request_ineligible": "此請求不能草稿",
   "spec.reasonName.no_drafter": "未載入 drafter",
+  "list.modelFilter": "依模型篩選",
+  "unit.items": "{n} 項",
+  "unit.chars": "{n} 字",
+  "unit.audio_s": "{n} 秒音訊",
+  "unit.steps": "{n} 步",
+  "unit.images": "{n} 張",
+  "unit.docs": "{n} 份文件",
+  "unit.pages": "{n} 頁",
+  "unit.tokens": "{n} token",
 };
 export default requests;

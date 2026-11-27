@@ -38,6 +38,7 @@ import { bytesText } from "./byte-format";
 import { ByteValue } from "./ByteValue";
 import { Reasoned } from "./Reasoned";
 import { useSignals } from "./signals";
+import { familyOfKind, shownKind } from "./model-activity";
 import { useRouteAction } from "./useRouteAction";
 import { CacheLifecyclePanel } from "./CacheLifecyclePanel";
 import { number, percent, relative } from "./i18n/format";
@@ -294,6 +295,10 @@ export default function Cache({
 }) {
   const online = engine.status != null;
   const polled = useCache(connection, online);
+  // Loaded speech / image / rerank models decode nothing, so they have no prefix cache to list here.
+  const noCache = (engine.status?.models ?? []).filter(
+    (m) => m.loaded && familyOfKind(shownKind(m)) !== "text",
+  );
   const ledger = useSignals().ledgerState;
   const [target, setTarget] = useState<ClearTarget | null>(null),
     [clearing, setClearing] = useState(false),
@@ -454,6 +459,19 @@ export default function Cache({
               onClear={setTarget}
             />
           ))}
+          {noCache.some((m) => !caches.some((c) => c.model === m.id)) && (
+            <p
+              className="text-sm text-muted-foreground"
+              data-testid="cache-no-prefix"
+            >
+              {t("cache.noPrefix", {
+                models: noCache
+                  .filter((m) => !caches.some((c) => c.model === m.id))
+                  .map((m) => modelLabel(m.id))
+                  .join(", "),
+              })}
+            </p>
+          )}
           <CacheLifecyclePanel connection={connection} enabled={online} />
           <p className="text-xs text-muted-foreground">
             <a className="underline underline-offset-2" href="#/models">

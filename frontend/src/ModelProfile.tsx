@@ -192,6 +192,7 @@ export function ModelProfile({
   fit,
   sizeGb,
   options,
+  textModel = true,
 }: {
   card: unknown;
   cardError: string;
@@ -199,6 +200,8 @@ export function ModelProfile({
   fit: FitResult | null;
   sizeGb: number | null;
   options: OptionsState;
+  /** false for ASR / TTS / image / embedding / rerank: no drafter, expert streaming or prefix cache to describe. */
+  textModel?: boolean;
 }) {
   const profile = card ? parseProfile(card) : null;
   const pending = !card && !cardError;
@@ -235,16 +238,18 @@ export function ModelProfile({
           mono={false}
           value={cell(quantText)}
         />
-        <DetailRow
-          label={t("models.profile.row.drafter")}
-          mono={false}
-          value={cell(drafterValue)}
-        />
+        {textModel && (
+          <DetailRow
+            label={t("models.profile.row.drafter")}
+            mono={false}
+            value={cell(drafterValue)}
+          />
+        )}
         <DetailRow
           label={t("models.profile.row.weights")}
           mono={false}
           value={
-            sizeGb != null ? (
+            sizeGb != null && sizeGb > 0 ? (
               <span className="tabular-nums">{`${number(sizeGb)} GB`}</span>
             ) : profile?.weightsBytes != null ? (
               <ByteValue bytes={profile.weightsBytes} />
@@ -258,18 +263,22 @@ export function ModelProfile({
           mono={false}
           value={fitValue}
         />
-        <DetailRow
-          label={t("models.profile.row.streaming")}
-          mono={false}
-          value={
-            options.state === "loading" ? rowSkeleton : streamingText(options)
-          }
-        />
-        <DetailRow
-          label={t("models.profile.row.prefix")}
-          mono={false}
-          value={cell(prefixText)}
-        />
+        {textModel && (
+          <DetailRow
+            label={t("models.profile.row.streaming")}
+            mono={false}
+            value={
+              options.state === "loading" ? rowSkeleton : streamingText(options)
+            }
+          />
+        )}
+        {textModel && (
+          <DetailRow
+            label={t("models.profile.row.prefix")}
+            mono={false}
+            value={cell(prefixText)}
+          />
+        )}
         <DetailRow
           label={t("models.profile.row.tier")}
           mono={false}
@@ -277,6 +286,7 @@ export function ModelProfile({
             p.support ? tierText(p.support.tier, p.support.label) : <NotReported />,
           )}
         />
+        {textModel && (<>
         <DetailRow
           label={t("models.profile.row.layer")}
           mono={false}
@@ -305,6 +315,7 @@ export function ModelProfile({
               : <NotReported />;
           })}
         />
+        </>)}
       </DetailList>
       {fit && fit.verdict !== "fits" && !loaded && streamOn && (
         <p
@@ -314,9 +325,11 @@ export function ModelProfile({
           {t("models.profile.fit.streamNote")}
         </p>
       )}
-      <p className="mt-3 text-xs text-muted-foreground">
-        {t("models.profile.missing.body")}
-      </p>
+      {textModel && (
+        <p className="mt-3 text-xs text-muted-foreground">
+          {t("models.profile.missing.body")}
+        </p>
+      )}
     </SectionCard>
   );
 }

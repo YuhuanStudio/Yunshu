@@ -86,6 +86,7 @@ const shell = {
   "side.openModels": "開啟模型庫，",
   "side.offline": "引擎未連線",
   "side.loaded": "已載入",
+  "side.loadedMany": "已載入 {n} 個模型",
   "side.noModel": "沒有已載入模型",
   "side.pick": "選擇模型",
   "side.waiting": "等待引擎",

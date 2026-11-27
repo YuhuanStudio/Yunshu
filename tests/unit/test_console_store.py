@@ -180,6 +180,15 @@ def test_requests_hold_metadata_only(tmp_path):
             "engine_url",
             "engine_started",
             "cancelled",
+            "modality",
+            "duration_s",
+            "items",
+            "chars",
+            "audio_s",
+            "steps",
+            "images",
+            "docs",
+            "pages",
         ]
     )
     s = mk(tmp_path)
@@ -300,3 +309,18 @@ def test_finished_request_rows_keep_their_total_duration(tmp_path):
     rows = {r["request_id"]: r for r in s.requests_page(10)["data"]}
     assert rows["req_a"]["total_ms"] == 4000.0 and rows["req_a"]["t_start"] == T0 + 1
     assert rows["req_b"]["total_ms"] == 12.5
+
+
+def test_non_text_request_keeps_its_family_and_what_it_measured(tmp_path):
+    s = mk(tmp_path)
+    s.add_request(
+        {
+            "request_id": "emb1", "t": T0 + 100.0, "model": "emb-1", "path": "/v1/embeddings", "status": 200,
+            "modality": "embedding", "items": 32, "prompt_tokens": 640, "duration_s": 0.4,
+            "offsets_ms": {"done": 400.0},
+        }
+    )
+    s.flush()
+    row = s.requests_page(limit=5)["data"][0]
+    assert row["modality"] == "embedding" and row["items"] == 32.0
+    assert row["duration_s"] == 0.4 and row["total_ms"] == 400.0 and row["audio_s"] is None

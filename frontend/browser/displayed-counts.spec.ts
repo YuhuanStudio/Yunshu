@@ -16,6 +16,7 @@ function status(n: number) {
       {
         id: MODEL,
         type: "text",
+        kind: "llm",
         loaded: true,
         loading: false,
         pinned: true,

@@ -88,6 +88,7 @@ const shell: Shape<typeof zh> = {
   "side.openModels": "打开模型库，",
   "side.offline": "引擎未连接",
   "side.loaded": "已加载",
+  "side.loadedMany": "已加载 {n} 个模型",
   "side.noModel": "没有已加载的模型",
   "side.pick": "选择模型",
   "side.waiting": "等待引擎",

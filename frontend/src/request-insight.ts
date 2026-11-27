@@ -27,6 +27,8 @@ export const SLOW_TOTAL_MS = 30000;
 
 /** The fields of a request this module reads (a structural subset of `Row`). */
 export type Timed = {
+  /** Set for non-text requests: they have no TTFT, and their length is not a latency to rank. */
+  modality?: string;
   outcome?: string;
   status_code?: number | null;
   finish_reason?: string | null;
@@ -162,7 +164,8 @@ export type SlowRule = {
 };
 
 /** Threshold for "slow" over the set of finished requests being looked at. */
-export function slowRule(rows: readonly Timed[]): SlowRule {
+export function slowRule(allRows: readonly Timed[]): SlowRule {
+  const rows = allRows.filter((r) => !r.modality);
   const ttfts = rows.flatMap((r) => num(stages(r).ttft) ?? []),
     totals = rows.flatMap((r) => num(stages(r).total) ?? []);
   const t90 = ttfts.length >= SLOW_MIN_N ? percentile(ttfts, 0.9) : null,
@@ -176,6 +179,7 @@ export function slowRule(rows: readonly Timed[]): SlowRule {
 
 /** Slow means strictly above the TTFT or the total threshold (a missing number never counts). */
 export function isSlow(r: Timed, rule: SlowRule): boolean {
+  if (r.modality) return false;
   const s = stages(r);
   return (
     (s.ttft != null && s.ttft > rule.ttftMs) ||
@@ -212,6 +216,7 @@ export function slowParts(
   r: Timed,
   rule: SlowRule,
 ): { ttft: boolean; total: boolean } {
+  if (r.modality) return { ttft: false, total: false };
   const s = stages(r);
   return {
     ttft: s.ttft != null && s.ttft > rule.ttftMs,

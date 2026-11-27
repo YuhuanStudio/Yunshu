@@ -24,7 +24,7 @@ test("a decoding row keeps its TTFT while its running total grows", async ({
         uptime_s: 3_600 + sample,
         load_error: null,
         models: [
-          { id: "org/qwen-mlx", type: "text", loaded: true, loading: false, pinned: false, size_gb: 8, expires_in_s: 900 },
+          { id: "org/qwen-mlx", type: "text", kind: "llm", loaded: true, loading: false, pinned: false, size_gb: 8, expires_in_s: 900 },
         ],
         memory: { active_gb: 12, cache_gb: 2, peak_gb: 14, total_gb: 64, pressure: 0.2 },
         requests: {

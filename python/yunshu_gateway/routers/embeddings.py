@@ -204,7 +204,15 @@ async def create_embedding(req: EmbeddingRequest, request: Request):
     registry = request.app.state.registry
     _check_permission(request, "can_infer")
     check_model_access(request, req.model)
-    return JSONResponse(await embed_and_format(registry, req))
+    from ..modality_metrics import note
+
+    note(model=req.model)
+    result = await embed_and_format(registry, req)
+    note(
+        items=len(result.get("data") or []),
+        tokens=(result.get("usage") or {}).get("prompt_tokens"),
+    )
+    return JSONResponse(result)
 
 
 async def embed_and_format(registry: EngineRegistry, req: EmbeddingRequest) -> dict:

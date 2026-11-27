@@ -21,6 +21,7 @@ function createApiFixture(page: Page, withActiveRequest = false) {
     {
       id: "org/qwen-mlx",
       type: "text",
+      kind: "llm",
       loaded: true,
       loading: false,
       pinned: false,
@@ -30,6 +31,7 @@ function createApiFixture(page: Page, withActiveRequest = false) {
     {
       id: "org/vision-vlm",
       type: "vision-vlm",
+      kind: "vlm",
       loaded: true,
       loading: false,
       pinned: false,
@@ -39,6 +41,7 @@ function createApiFixture(page: Page, withActiveRequest = false) {
     {
       id: "org/pinned-mlx",
       type: "text",
+      kind: "llm",
       loaded: true,
       loading: false,
       pinned: true,
@@ -186,6 +189,7 @@ function createApiFixture(page: Page, withActiveRequest = false) {
         models.push({
           id: body.model,
           type: "text",
+          kind: "llm",
           loaded: false,
           loading: false,
           pinned: false,

@@ -50,6 +50,8 @@ from typing import TYPE_CHECKING, Any
 
 from yunshu_engine import settings
 from yunshu_engine.request_tracker import current_request_id, current_request_info
+
+from . import modality_metrics
 from yunshu_engine.serving.work_scheduler import POLICY
 
 if TYPE_CHECKING:
@@ -308,6 +310,7 @@ class _Registry:
                 self._recent.popleft()  # the oldest row goes; the newest is always kept
                 self._dropped += 1
             self._recent.append(entry)
+        modality_metrics.observe(entry)
         self._notify()
 
     @property
@@ -334,8 +337,13 @@ class _Registry:
             return [e for e in self._recent if e["t"] >= cutoff]
 
     def last(self) -> dict | None:
+        """The newest finished text request (its tokens and speeds are what the status ``last`` block means); other
+        modalities report their latest through each model's ``activity``."""
         with self._lock:
-            return dict(self._recent[-1]) if self._recent else None
+            for e in reversed(self._recent):
+                if e.get("modality") in (None, "text"):
+                    return dict(e)
+        return None
 
     def recent_entries(
         self,
@@ -385,6 +393,7 @@ class _Registry:
         with self._lock:
             self._active.clear()
             self._recent.clear()
+        modality_metrics.ledger.clear()
 
 
 registry = _Registry()
@@ -1118,6 +1127,11 @@ class YunshuExtensionsMiddleware:
         scope.setdefault("state", {})["request_id"] = request_id
         path = scope.get("path", "")
         tracked = scope.get("method") == "POST" and path in TRACKED_PATHS
+        modality = (
+            modality_metrics.MODALITY_PATHS.get(path)
+            if scope.get("method") == "POST"
+            else None
+        )
         info = RequestInfo(request_id, scope.get("method", ""), path)
         info.scope_state = scope.setdefault("state", {})
         info.registry = (
@@ -1136,6 +1150,11 @@ class YunshuExtensionsMiddleware:
             (current_request_id, current_request_id.set(request_id)),
             (_scope_state, _scope_state.set(info.scope_state)),
         ]
+        call = None
+        if modality is not None:
+            call = modality_metrics.Call(request_id, modality, path)
+            modality_metrics.ledger.begin(call)
+            tokens.append((modality_metrics.current_call, modality_metrics.current_call.set(call)))
         if tracked:
             info.queue_position, info.queue_est_wait_ms = queue_snapshot(info)
             registry.add(info)
@@ -1151,6 +1170,15 @@ class YunshuExtensionsMiddleware:
                     from .security.key_store import get_store
 
                     get_store().account(info.api_key_id, error=True)
+            if call is not None:
+                modality_metrics.ledger.end(call)
+                with contextlib.suppress(Exception):
+                    entry = modality_metrics.finished_entry(
+                        call, info.status, served_model(info.registry, call.model)
+                    )
+                    if entry is not None:
+                        entry["actor"] = info.actor
+                        registry.record_done(entry)
             if tracked:
                 registry.remove(info)
                 if info.status == 200 and path in STATS_PATHS:

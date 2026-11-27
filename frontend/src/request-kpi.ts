@@ -5,6 +5,8 @@ import { number } from "./i18n/format.ts";
 export interface HitSource {
   prompt_tokens?: number | null;
   cached_tokens?: number | null;
+  /** Set for embedding / speech / image requests: their tokens are not text prompt tokens. */
+  modality?: string;
 }
 
 export interface PrefixHit {
@@ -26,6 +28,7 @@ export function prefixHit(rows: readonly HitSource[]): PrefixHit {
     count = 0,
     latest: number | null = null;
   for (const r of rows) {
+    if (r.modality) continue;
     const p = r.prompt_tokens ?? 0;
     if (p <= 0) continue;
     count += 1;

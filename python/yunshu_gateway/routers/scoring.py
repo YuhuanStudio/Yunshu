@@ -295,7 +295,11 @@ async def create_pooling(req: PoolingRequest, request: Request):
     registry = request.app.state.registry
     _check_permission(request, "can_infer")
     check_model_access(request, req.model)
+    from ..modality_metrics import note as _note_scoring
+
+    _note_scoring(model=req.model)
     texts = req.input if isinstance(req.input, list) else [req.input]
+    _note_scoring(items=len(texts))
 
     engine = await _resolve_engine(registry, req.model)
     if engine is None:
@@ -379,6 +383,9 @@ async def create_score(req: ScoreRequest, request: Request):
     registry = request.app.state.registry
     _check_permission(request, "can_infer")
     check_model_access(request, req.model)
+    from ..modality_metrics import note as _note_scoring
+
+    _note_scoring(model=req.model)
     texts_a = req.text_1 if isinstance(req.text_1, list) else [req.text_1]
     texts_b = req.text_2 if isinstance(req.text_2, list) else [req.text_2]
 
@@ -584,6 +591,9 @@ async def create_rerank(req: RerankRequest, request: Request):
     registry = request.app.state.registry
     _check_permission(request, "can_infer")
     check_model_access(request, req.model)
+    from ..modality_metrics import note
+
+    note(model=req.model, docs=len(req.documents))
     # Truncate long text documents; {text/image} objects pass through untouched.
     truncated_docs = []
     for doc in req.documents:
@@ -720,6 +730,9 @@ async def classify_input(req: ClassifyRequest, request: Request):
     registry = request.app.state.registry
     _check_permission(request, "can_infer")
     check_model_access(request, req.model)
+    from ..modality_metrics import note as _note_scoring
+
+    _note_scoring(model=req.model)
     """Classify input text using a model's hidden states.
 
     Returns class probabilities computed from the model's pooled

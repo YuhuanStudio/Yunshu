@@ -73,8 +73,18 @@ REQUEST_COLUMNS = (
     "cancelled",
     "engine_url",
     "engine_started",
+    # Non-text requests (embeddings, speech, transcription, images, rerank, OCR): the family and what it measured.
+    "modality",
+    "duration_s",
+    "items",
+    "chars",
+    "audio_s",
+    "steps",
+    "images",
+    "docs",
+    "pages",
 )
-_TEXT = {"request_id", "model", "path", "finish_reason", "key_name"}
+_TEXT = {"request_id", "model", "path", "finish_reason", "key_name", "modality"}
 _INT = {
     "stream",
     "status",
@@ -170,13 +180,24 @@ class HistoryStore:
                 " stream INTEGER, status INTEGER, finish_reason TEXT, prompt_tokens INTEGER,"
                 " completion_tokens INTEGER, cached_tokens INTEGER, prefill_tps REAL,"
                 " decode_tps REAL, ttft_ms REAL, queue_wait_ms REAL, total_ms REAL, key_name TEXT,"
-                " cancelled INTEGER, engine_url TEXT, engine_started REAL, PRIMARY KEY (t, request_id))"
+                " cancelled INTEGER, engine_url TEXT, engine_started REAL, modality TEXT, duration_s REAL,"
+                " items REAL, chars REAL, audio_s REAL, steps REAL, images REAL, docs REAL, pages REAL,"
+                " PRIMARY KEY (t, request_id))"
             )
             have = {r[1] for r in db.execute("PRAGMA table_info(requests)")}
             for col, typ in (
                 ("engine_url", "TEXT"),
                 ("engine_started", "REAL"),
                 ("total_ms", "REAL"),
+                ("modality", "TEXT"),
+                ("duration_s", "REAL"),
+                ("items", "REAL"),
+                ("chars", "REAL"),
+                ("audio_s", "REAL"),
+                ("steps", "REAL"),
+                ("images", "REAL"),
+                ("docs", "REAL"),
+                ("pages", "REAL"),
             ):
                 if col not in have:  # a history file from before engine auto-follow
                     db.execute(f"ALTER TABLE requests ADD COLUMN {col} {typ}")

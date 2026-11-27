@@ -145,7 +145,7 @@ def weights_complete(path: Path) -> tuple[bool, str]:
         if missing:
             return False, f"{len(missing)} weight shard(s) missing"
         return True, "complete"
-    if any(path.glob("*.safetensors")):
+    if any(path.glob("*.safetensors")) or any(path.glob("*.npz")):
         return True, "complete"
     return False, "no *.safetensors weights"
 
@@ -154,6 +154,9 @@ def estimate_model_size(model_path: Path) -> int:
     total = 0
     for f in model_path.glob("*.safetensors"):
         total += f.stat().st_size
+    if total == 0:  # mlx-audio checkpoints (whisper) ship one weights.npz
+        for f in model_path.glob("*.npz"):
+            total += f.stat().st_size
     if total == 0:
         for f in model_path.glob("*.bin"):
             total += f.stat().st_size

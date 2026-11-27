@@ -381,5 +381,14 @@ const requests: Shape<typeof zh> = {
   "spec.reasonName.drafting": "正在草稿",
   "spec.reasonName.request_ineligible": "此请求不能草稿",
   "spec.reasonName.no_drafter": "未加载 drafter",
+  "list.modelFilter": "按模型筛选",
+  "unit.items": "{n} 项",
+  "unit.chars": "{n} 字",
+  "unit.audio_s": "{n} 秒音频",
+  "unit.steps": "{n} 步",
+  "unit.images": "{n} 张",
+  "unit.docs": "{n} 份文档",
+  "unit.pages": "{n} 页",
+  "unit.tokens": "{n} token",
 };
 export default requests;

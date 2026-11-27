@@ -89,6 +89,7 @@ function installFixture(page: Page, recent: Recent[] | null = null) {
         {
           id: "org/qwen-mlx",
           type: "text",
+          kind: "llm",
           loaded: true,
           loading: false,
           pinned: false,
@@ -300,7 +301,7 @@ test.describe("requests page trace", () => {
       .or(page.getByRole("complementary", { name: "請求詳情" }));
     await expect(dialog.getByText("mtp", { exact: true })).toBeVisible();
     await expect(dialog).toContainText("82%");
-    await expect(dialog.getByText("回合")).toBeVisible();
+    await expect(dialog.getByText("回合", { exact: true })).toBeVisible();
     await expect(dialog.getByText("750 tok", { exact: true })).toBeVisible();
     expect(fixture.detailPaths).toEqual([]); // finished requests are not polled
     expect(pageErrors).toEqual([]);

@@ -1,4 +1,6 @@
 import { isCalm } from "./outage-view";
+import { ModelActivityBlock } from "./ModelsActivity";
+import { familyOfKind, shownKind } from "./model-activity";
 import { t } from "./i18n/index.ts";
 import { useEffect, useState } from "react";
 import {
@@ -202,6 +204,8 @@ export function ModelDetail({
       </>
     );
   const state = modelState(model);
+  // KV precision, expert streaming, drafters and the prefix cache describe a text decoder only.
+  const textModel = familyOfKind(shownKind(model)) === "text";
   const total = engine.status?.memory.total_gb,
     active = engine.status?.memory.active_gb;
   const share =
@@ -227,7 +231,7 @@ export function ModelDetail({
     <>
       <PageHeader
         title={modelLabel(model.id)}
-        description={`${model.kind} · ${state.text}`}
+        description={`${shownKind(model)} · ${state.text}`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <ModelActions
@@ -251,6 +255,15 @@ export function ModelDetail({
       )}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-6">
+          {model.loaded && (
+            <SectionCard
+              icon={Timer}
+              title={t("models.detail.activity.title")}
+              description={t("models.detail.activity.description")}
+            >
+              <ModelActivityBlock model={model} />
+            </SectionCard>
+          )}
           <SectionCard
             icon={MemoryStick}
             title={t("models.detail.memory.title")}
@@ -309,8 +322,9 @@ export function ModelDetail({
             fit={fitState.fit}
             sizeGb={model.size_gb ?? null}
             options={options}
+            textModel={textModel}
           />
-          <EngineOptionsCard options={options} />
+          {textModel && <EngineOptionsCard options={options} />}
           {!model.loaded && !model.loading && !fitState.unsupported && (
             <SectionCard
               icon={GaugeIcon}
@@ -393,7 +407,7 @@ export function ModelDetail({
           <DetailList ariaLabel={t("models.detail.facts.aria")}>
             <DetailRow
               label={t("models.detail.facts.type")}
-              value={model.kind}
+              value={shownKind(model)}
               mono={false}
             />
             <DetailRow
