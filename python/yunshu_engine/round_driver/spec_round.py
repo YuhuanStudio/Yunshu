@@ -47,6 +47,16 @@ def count_round(stats: dict, r, drafted: int, used: int, copied: bool) -> None:
         st["copy_used"] += used
 
 
+def count_copy_round(handle, committed: int) -> None:
+    """The one place a prompt-copy verify round is added to the request's stats (``spec_copy_rounds`` /
+    ``spec_copy_tokens``, reported as ``x_yunshu.speculative.copy``): every family and drafter calls this,
+    once per copy round, with the tokens the round committed."""
+    st = getattr(handle, "stats", None)
+    if st is not None:
+        st.spec_copy_rounds += 1
+        st.spec_copy_tokens += committed
+
+
 def feed_copier(
     copiers: dict, r, committed, used: int, drafted: int, copied: bool
 ) -> None:
@@ -55,6 +65,7 @@ def feed_copier(
         return
     copier.extend(committed[:used])
     if copied and drafted:
+        count_copy_round(r.req.handle, used)
         copier.observe_copy(drafted, max(0, used - 1))
     else:
         copier.observe_model(used)

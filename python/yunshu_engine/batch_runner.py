@@ -19,6 +19,7 @@ tokens from a queue on any other thread.
 from __future__ import annotations
 
 import asyncio
+import bisect
 import contextlib
 import logging
 import queue
@@ -49,6 +50,10 @@ from .serving.work_scheduler import POLICY
 from .text_logit_processors import GeneratedTokenPenalty
 
 logger = logging.getLogger(__name__)
+
+
+# Upper edges (seconds) of the per-request inter-token-gap histogram: 0.5 ms growing by 1.25x to ~20 s.
+_itl_edges = tuple(0.0005 * 1.25**i for i in range(48))
 
 
 def _record_itl(gap: float) -> None:
@@ -126,6 +131,34 @@ class RunStats:
     # the human-readable numbers; None once it is admitted or when it never waited.
     queue_reason: str | None = None
     queue_detail: str | None = None
+    # Wall time of every stage between admission and the first token, in ms, keyed by stage name
+    # (whatever ``hit_stages`` measured, plus wait_first / emit / other / total); None until the first token.
+    turn_stages: dict[str, float] | None = None
+    # Inter-token gaps of this request as the engine hands tokens out (tokens of one verify round arrive
+    # together, so the gaps inside a round are ~0): the largest, and a fixed histogram for the p95.
+    itl_max: float = 0.0
+    itl_hist: list[int] = field(default_factory=lambda: [0] * (len(_itl_edges) + 1))
+    itl_n: int = 0
+    spec_block: int | None = None  # the drafter's block size (DFlash), when it has one
+
+    def note_gap(self, gap: float) -> None:
+        """One inter-token gap: O(1), no allocation."""
+        if gap > self.itl_max:
+            self.itl_max = gap
+        self.itl_hist[bisect.bisect_left(_itl_edges, gap)] += 1
+        self.itl_n += 1
+
+    def itl_p95(self) -> float | None:
+        """p95 of the gaps, as the upper edge of its histogram bucket (at most 25% high), never above the max."""
+        if not self.itl_n:
+            return None
+        need = -(-self.itl_n * 95 // 100)
+        seen = 0
+        for i, count in enumerate(self.itl_hist):
+            seen += count
+            if seen >= need:
+                return min(self.itl_max, _itl_edges[i]) if i < len(_itl_edges) else self.itl_max
+        return self.itl_max
 
     @property
     def phase(self) -> str:
@@ -966,7 +999,7 @@ class BatchRunner:
         del alone
         if self.driver is None:
             raise RuntimeError("batch runner: no round driver was built for this model")
-        hit_stages.begin()
+        hit_stages.begin(id(job))
         if self._decode_follows(job):
             # before this follow-up looks up its prefix: resume in place when the cache can
             # stand, else copy it into the APC as before
@@ -1232,6 +1265,15 @@ class BatchRunner:
             job.stats.spec_mode = (
                 "dflash" if getattr(driver, "dflash", None) is not None else "mtp"
             )
+        if job.stats.used_draft:
+            job.stats.spec_reason = "drafting"
+            batch_draft = getattr(getattr(driver, "batch", None), "draft", None)
+            block = getattr(getattr(batch_draft, "config", None), "block_size", None)
+            job.stats.spec_block = int(block) if isinstance(block, int) else None
+        else:
+            job.stats.spec_reason = (
+                "request_ineligible" if not job.allow_draft else "no_drafter"
+            )
         if not job.stats.used_draft:
             self._driver_plain_rows = getattr(self, "_driver_plain_rows", 0) + 1
             logger.info(
@@ -1311,14 +1353,16 @@ class BatchRunner:
                 )
             if not first:
                 _record_itl(now - stats.t_last)
+                stats.note_gap(now - stats.t_last)
             stats.t_last = now
             stats.generated += 1
             self._emit(job, (int(event.token), event.logprob))
             if first:
-                hit_stages.finish(
+                stats.turn_stages = hit_stages.finish(
                     len(job.ids),
                     int(stats.cached_tokens or 0),
                     time.perf_counter() - now,
+                    id(job),
                 )
             if event.finish is not None:
                 stats.finish_reason = event.finish

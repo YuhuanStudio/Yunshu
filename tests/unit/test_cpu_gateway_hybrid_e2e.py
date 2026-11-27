@@ -375,6 +375,16 @@ def test_cache_store_off_writes_no_apc_entry_but_still_reuses_the_earlier_prefix
 # ── speculative lanes: spec on == spec off ──
 
 
+def _telemetry(resp, tokens):
+    """The per-request telemetry the engine fills for a real request (not hand-set stats)."""
+    xy = resp.json()["x_yunshu"]
+    stages = xy["turn_stages_ms"]
+    assert stages["total"] > 0 and {"add", "wait_first", "emit", "other"} <= set(stages)
+    assert xy["itl_ms"]["n"] == tokens - 1
+    assert 0 <= xy["itl_ms"]["p95"] <= xy["itl_ms"]["max"]
+    return xy
+
+
 def _speculative(resp):
     return resp.json()["x_yunshu"]["speculative"]
 
@@ -405,6 +415,8 @@ def test_mtp_lane_runs_on_cpu_and_spec_on_equals_off(head):
     on, off = _spec_on_off(path, {"YUNSHU_MTP": 1}, {"YUNSHU_MTP": 0})
     spec = _speculative(on)
     assert spec["mode"] == "mtp" and spec["drafted"] > 0
+    assert _telemetry(on, 40)["reasons"]["spec"] == "drafting"
+    assert _telemetry(off, 40)["reasons"]["spec"] == "no_drafter"
     if head == "random":
         assert spec["accepted"] == 0
     else:
@@ -426,4 +438,6 @@ def test_dflash_lane_runs_on_cpu_and_spec_on_equals_off():
     )
     spec = _speculative(on)
     assert spec["mode"] == "dflash" and spec["drafted"] > 0
+    assert _telemetry(on, 40)["reasons"]["spec"] == "drafting"
+    assert spec["block_size"] > 1
     assert snapshot(on) == snapshot(off), "spec on != spec off"

@@ -616,6 +616,17 @@ def latency_breakdown(info: RequestInfo) -> dict:
     }
 
 
+def _itl_ms(st: Any) -> dict | None:
+    n = int(getattr(st, "itl_n", 0) or 0)
+    if not n:
+        return None
+    return {
+        "max": _ms(st.itl_max),
+        "p95": _ms(st.itl_p95()),
+        "n": n,
+    }
+
+
 def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
     """The ``x_yunshu`` object: TTFT, prefill / decode speed, cache hits, speculation, queue wait."""
     now = time.perf_counter()
@@ -679,6 +690,8 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
 
         spec["per_depth"] = depth_rows(st)
         spec["position_basis"] = "depth"
+    if spec is not None and getattr(st, "spec_block", None):
+        spec["block_size"] = st.spec_block
     if spec is not None and st.spec_rounds:
         spec["rounds"] = st.spec_rounds
         if st.spec_copy_rounds:
@@ -714,6 +727,10 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
             "reason": "not_requested",
         },
         "latency": latency_breakdown(info),
+        # every stage between admission and the first token (keys are whatever the engine measured)
+        "turn_stages_ms": getattr(st, "turn_stages", None),
+        # this request's inter-token gaps as the engine handed tokens out (max exact, p95 bucketed)
+        "itl_ms": _itl_ms(st),
         "queue_wait_ms": _ms(queue_wait),
         "ttft_ms": _ms(ttft),
         "prompt_tokens": prompt_tokens,
@@ -842,6 +859,8 @@ def record_done(info: RequestInfo, stats: dict) -> None:
             ),
             "model_alias": (getattr(info.gen, "model", None) or info.model),
             "speculative": stats.get("speculative"),
+            "turn_stages_ms": stats.get("turn_stages_ms"),
+            "itl_ms": stats.get("itl_ms"),
             "cache": stats.get("cache"),
             "structured_output": stats.get("structured_output"),
             "reasons": stats.get("reasons"),

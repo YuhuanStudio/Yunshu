@@ -24,9 +24,11 @@ _REC: dict | None = None
 _NAMES = ("standing", "vocab", "add", "lookup", "plan", "boundaries", "hash", "window")
 
 
-def begin() -> None:
+def begin(owner: int | None = None) -> None:
+    """Start a record for ``owner`` (the request being admitted): the next admission replaces it, so
+    ``finish`` only reports it for the same owner (with several rows, another row's first token is not its)."""
     global _REC
-    _REC = {"t0": time.perf_counter()}
+    _REC = {"t0": time.perf_counter(), "owner": owner, "marks": {}}
 
 
 def active() -> bool:
@@ -55,19 +57,30 @@ def mark(name: str) -> None:
     """Remember a point in time (``add_end``) for ``finish``."""
     rec = _REC
     if rec is not None:
-        rec[name] = time.perf_counter()
+        rec["marks"][name] = time.perf_counter()
 
 
-def finish(ids: int, hit: int, emit_s: float) -> None:
-    """Log and clear the record (first token handed out)."""
+def finish(ids: int, hit: int, emit_s: float, owner: int | None = None) -> dict[str, float] | None:
+    """Log and clear the record (first token handed out). Returns every stage in ms (whatever ``add`` /
+    ``stage`` measured, plus wait_first, emit, other, total) for the request's stats; None when no record."""
     global _REC
-    rec, _REC = _REC, None
-    if rec is None:
-        return
+    rec = _REC
+    if rec is None or rec["owner"] != owner:
+        return None
+    _REC = None
     now = time.perf_counter()
     total = now - rec["t0"]
-    wait = now - emit_s - rec["add_end"] if "add_end" in rec else 0.0
+    wait = now - emit_s - rec["marks"]["add_end"] if "add_end" in rec["marks"] else 0.0
     listed = sum(rec.get(k, 0.0) for k in ("standing", "vocab", "add")) + wait + emit_s
+    stages = {
+        k: round(v * 1e3, 3) for k, v in rec.items() if k not in ("t0", "owner", "marks")
+    }
+    stages.update(
+        wait_first=round(wait * 1e3, 3),
+        emit=round(emit_s * 1e3, 3),
+        other=round((total - listed) * 1e3, 3),
+        total=round(total * 1e3, 3),
+    )
     ms = lambda k: rec.get(k, 0.0) * 1e3  # noqa: E731
     logger.info(
         "turn stages: ids=%d hit=%d | standing=%.1f vocab=%.1f add=%.1f (lookup=%.1f "
@@ -88,3 +101,4 @@ def finish(ids: int, hit: int, emit_s: float) -> None:
         (total - listed) * 1e3,
         total * 1e3,
     )
+    return stages

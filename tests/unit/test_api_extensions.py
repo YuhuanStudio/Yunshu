@@ -73,6 +73,11 @@ def _make_app() -> FastAPI:
                 stats.t_last = stats.t_first + 0.5
                 stats.generated = 26
                 stats.cached_tokens = 200
+                stats.turn_stages = {"lookup": 1.5, "wait_first": 30.0, "total": 41.0}
+                for gap in (0.010, 0.012, 0.011, 0.250):
+                    stats.note_gap(gap)
+                stats.spec_mode, stats.spec_block, stats.spec_reason = "dflash", 16, "drafting"
+                stats.spec_copy_rounds, stats.spec_copy_tokens = 2, 9
                 return JSONResponse(
                     {
                         "id": completion_id,
@@ -104,6 +109,7 @@ def _make_app() -> FastAPI:
                     await asyncio.sleep(0.01)
                     stats.generated += 1
                     stats.t_last = time.perf_counter()
+                    stats.note_gap(0.010)
                 usage = {"prompt_tokens": 1000, "completion_tokens": 4}
                 if body.get("include_usage"):
                     yield to_sse({"choices": [], "usage": usage})
@@ -184,6 +190,90 @@ async def test_non_stream_response_gets_x_yunshu_and_headers():
     assert int(r.headers["content-length"]) == len(r.content)
 
 
+async def test_x_yunshu_turn_stages_itl_and_spec_details_reach_response_and_ring():
+    async with _client(_make_app()) as c:
+        r = await c.post(
+            "/v1/chat/completions", json={"model": "m"}, headers={"X-Request-Id": "tel-1"}
+        )
+        ring = (await c.get("/v1/yunshu/requests/recent")).json()["data"][0]
+    xy = r.json()["x_yunshu"]
+    for out in (xy, ring):
+        assert out["turn_stages_ms"] == {"lookup": 1.5, "wait_first": 30.0, "total": 41.0}
+        assert out["itl_ms"]["n"] == 4 and out["itl_ms"]["max"] == 250.0
+        assert 11.0 <= out["itl_ms"]["p95"] <= 250.0
+    assert xy["reasons"]["spec"] == "drafting"
+    spec = xy["speculative"]
+    assert spec["mode"] == "dflash" and spec["block_size"] == 16
+
+
+def test_itl_gaps_are_constant_space_and_p95_is_bucketed():
+    st = RunStats()
+    assert st.itl_p95() is None
+    hist = st.itl_hist
+    for _ in range(95):
+        st.note_gap(0.010)
+    for _ in range(5):
+        st.note_gap(0.400)
+    assert st.itl_hist is hist and st.itl_n == 100 and st.itl_max == 0.400
+    # 95 of 100 gaps are 10 ms: the p95 sits in 10 ms's bucket (<= 25% high), not at the 400 ms spike
+    assert 0.010 <= st.itl_p95() <= 0.0126
+    st.note_gap(0.400)
+    assert st.itl_p95() > 0.3
+
+
+def test_hit_stages_finish_returns_every_stage_generically():
+    from yunshu_engine import hit_stages
+
+    hit_stages._REC = None
+    assert hit_stages.finish(1, 0, 0.0) is None
+    assert hit_stages.finish(10, 4, 0.0, owner=None) is None  # nothing running
+    hit_stages.begin(1)
+    hit_stages.begin(2)  # a second admission replaces the first row's record
+    assert hit_stages.finish(1, 0, 0.0, owner=1) is None
+    assert hit_stages.finish(1, 0, 0.0, owner=2) is not None
+    hit_stages.begin()
+    hit_stages.add("lookup", 0.002)
+    hit_stages.add("brand_new_stage", 0.001)
+    hit_stages.mark("add_end")
+    out = hit_stages.finish(10, 4, 0.0005)
+    assert out["lookup"] == 2.0 and out["brand_new_stage"] == 1.0
+    assert {"wait_first", "emit", "other", "total"} <= set(out)
+    assert set(out) == {"lookup", "brand_new_stage", "wait_first", "emit", "other", "total"}
+
+
+def test_copy_rounds_are_counted_per_request():
+    from yunshu_engine.round_driver.spec_round import feed_copier
+
+    class _Copier:
+        def extend(self, _): ...
+        def observe_copy(self, *_): ...
+        def observe_model(self, _): ...
+
+    st = RunStats()
+    row = SimpleNamespace(req=SimpleNamespace(handle=SimpleNamespace(stats=st)))
+    copiers = {id(row): _Copier()}
+    feed_copier(copiers, row, [1, 2, 3], 3, 4, True)
+    feed_copier(copiers, row, [4], 1, 4, False)
+    assert (st.spec_copy_rounds, st.spec_copy_tokens) == (1, 3)  # the model round counted nothing
+    feed_copier(copiers, row, [5, 6], 2, 0, True)  # a copy round that drafted nothing is not a copy round
+    assert (st.spec_copy_rounds, st.spec_copy_tokens) == (1, 3)
+
+
+def test_every_copy_increment_goes_through_count_copy_round():
+    """Single source for the per-request copy counters: no other engine module writes them (Flash-Next MTP
+    copy windows, DFlash rows of either family call ``count_copy_round``)."""
+    import pathlib
+    import re
+
+    root = pathlib.Path(__file__).resolve().parents[2] / "python" / "yunshu_engine"
+    writers = [
+        str(f.relative_to(root))
+        for f in root.rglob("*.py")
+        if re.search(r"spec_copy_(rounds|tokens)\s*\+=", f.read_text())
+    ]
+    assert writers == ["round_driver/spec_round.py"]
+
+
 # ── streaming: progress comments and stats ─────────────────────────────────
 
 
@@ -221,6 +311,7 @@ async def test_stream_emits_progress_comments_then_stats():
         usage[0]["x_yunshu"]["ttft_ms"] > 300
     )  # queued + prefill before the first token
     assert usage[0]["x_yunshu"]["prefill_ms"] > 0
+    assert usage[0]["x_yunshu"]["itl_ms"] == {"max": 10.0, "p95": 10.0, "n": 3}
 
 
 async def test_stream_without_usage_gets_stats_comment_and_no_progress_when_off():
@@ -424,3 +515,14 @@ def test_keep_alive_accepted_on_chat_request_model():
         }
     )
     assert req.keep_alive == "5m"
+
+
+def test_hit_stages_owner_matches_by_value_not_identity():
+    """Real owners are ``id(job)`` (large ints): the same value built twice is a different object, so an ``is`` match
+    reported turn_stages_ms None for every real request while the tests' small ints (cached by CPython) passed."""
+    from yunshu_engine import hit_stages
+
+    owner = 10**12 + 7
+    hit_stages._REC = None
+    hit_stages.begin(owner)
+    assert hit_stages.finish(1, 0, 0.0, owner=int(str(owner))) is not None
