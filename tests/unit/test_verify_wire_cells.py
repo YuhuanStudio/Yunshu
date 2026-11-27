@@ -91,6 +91,7 @@ MODEL_ONLY |= {
     "speed_interleave",
     "speed_interleave_128k",
     "speed_decode_under_prefill",
+    "speed_decode_under_prefill_4k",
     "speed_decode_under_prefill_mtp",
     "speed_followup_turn2",
 }

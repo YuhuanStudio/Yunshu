@@ -66,6 +66,12 @@ def target():
     return tiny()[0]
 
 
+def _no_credit(elapsed, was_decoding):
+    """The decode credit after a prefill step is wall-clock service time (>= 75 ms): on a tiny model one step takes a millisecond, so the
+    first row decodes its whole reply before the second row's prefill gets a step (steps < 100 trips, no round has two rows). These
+    tests pin the step order: prefill and decode steps alternate, the same rounds every run."""
+
+
 def _run(
     lm,
     prompts,
@@ -88,6 +94,7 @@ def _run(
         chunk=16,
         apc=apc,
     )
+    driver._credit_prefill = _no_credit
     output = [[] for _ in prompts]
     todo = list(enumerate(prompts))
     steps = 0

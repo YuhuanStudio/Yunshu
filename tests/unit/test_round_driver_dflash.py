@@ -8,6 +8,7 @@ import pytest
 from tests.support.driver_layers import layer_for
 from tests.support.round_driver_dflash_support import (  # noqa: F401,F811
     _draft,
+    _no_credit,
     _run,
     mx,
     restore_probe_lane_mode,  # noqa: F401,F811
@@ -602,6 +603,7 @@ def test_packed_rows_copy_round_keeps_32_row_budget(target, monkeypatch):
     driver = RoundDriver(
         target, layer=layer_for(target), dflash_drafter=_draft(target), chunk=16
     )
+    driver._credit_prefill = _no_credit  # see round_driver_dflash_support._no_credit
     for i, p in enumerate(prompts):
         driver.add(Request(p, 64, handle=i, draft=True))
     got = [[] for _ in prompts]

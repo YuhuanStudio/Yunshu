@@ -121,6 +121,26 @@ fair_streams = 2
 fair_tokens = 100
 fair_short_tokens = 60
 
+# Small-model counterpart (decode credit floor check): two streams decode while a new 4K cold request arrives; the long request's TTFT against solo
+# must not balloon when a decode step is only milliseconds (the credit has a 75 ms floor).
+[cell.speed_decode_under_prefill_4k]
+covers = ["route:POST /v1/chat/completions"]
+level = "L2"
+kind = "speed"
+target = ["server"]
+requires = ["chat"]
+tiers = ["release", "bringup"]
+est_s = 200
+timing = true
+mode = "interleave"
+decoders = 2
+decode_tokens = 2400
+long_tokens = 4096
+probe_tokens = 256
+fair_streams = 2
+fair_tokens = 100
+fair_short_tokens = 60
+
 # The same with the MTP head forced (a 27B otherwise auto-selects its DFlash2 drafter).
 [cell.speed_decode_under_prefill_mtp]
 covers = ["route:POST /v1/chat/completions"]
