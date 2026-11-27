@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import math
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from yunshu_engine import settings
@@ -502,6 +502,29 @@ class ChatBody:
         return out
 
 
+def merge_choice_usage(
+    usages: Iterable[tuple[int, int, int, int]],
+) -> tuple[int, int, int, int]:
+    """(prompt, completion, reasoning, cached) of n choices: the prompt and cache hit once, completions summed."""
+    us = list(usages)
+    return (
+        max(u[0] for u in us),
+        sum(u[1] for u in us),
+        sum(u[2] for u in us),
+        max(u[3] for u in us),
+    )
+
+
+def usage_numbers_of(usage: dict) -> tuple[int, int, int, int]:
+    """(prompt, completion, reasoning, cached) read back from an OpenAI ``usage`` object."""
+    return (
+        usage.get("prompt_tokens", 0),
+        usage.get("completion_tokens", 0),
+        (usage.get("completion_tokens_details") or {}).get("reasoning_tokens", 0),
+        (usage.get("prompt_tokens_details") or {}).get("cached_tokens", 0),
+    )
+
+
 def chat_body(
     completion_id: str,
     model: str,
@@ -516,10 +539,5 @@ def chat_body(
         "created": int(time.time()) if created is None else created,
         "model": model,
         "choices": [b.choice() for b in bodies],
-        "usage": openai_usage(
-            max(b.usage[0] for b in bodies),
-            sum(b.usage[1] for b in bodies),
-            sum(b.usage[2] for b in bodies),
-            max(b.usage[3] for b in bodies),
-        ),
+        "usage": openai_usage(*merge_choice_usage(b.usage for b in bodies)),
     }

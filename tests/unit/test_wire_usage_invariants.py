@@ -138,3 +138,37 @@ def test_completions_singleton_prompt_array_equals_the_string(monkeypatch):
     assert arr.usage.prompt_tokens == one.usage.prompt_tokens
     s = cl.oa.completions.create(model="m", prompt=["hello"], max_tokens=4, stream=True)
     assert "".join(c.choices[0].text for c in s if c.choices) == "ab"
+
+
+def test_n_choices_stream_usage_equals_non_stream_and_the_shared_merge(monkeypatch):
+    from yunshu_gateway.wire.encoders.chat import merge_choice_usage, usage_numbers_of
+
+    assert merge_choice_usage([(4, 3, 1, 2), (4, 3, 2, 0)]) == (4, 6, 3, 2)
+    assert usage_numbers_of(
+        {
+            "prompt_tokens": 4,
+            "completion_tokens": 3,
+            "completion_tokens_details": {"reasoning_tokens": 1},
+            "prompt_tokens_details": {"cached_tokens": 2},
+        }
+    ) == (4, 3, 1, 2)
+    cl, _ = _serve(monkeypatch, pieces=["a", "b", "c"], prompt_tokens=4)
+    r = cl.oa.chat.completions.create(model="m", messages=USER, n=2)
+    chunks = list(
+        cl.oa.chat.completions.create(
+            model="m",
+            messages=USER,
+            n=2,
+            stream=True,
+            stream_options={"include_usage": True},
+        )
+    )
+    u = chunks[-1].usage
+    assert (
+        (u.prompt_tokens, u.completion_tokens)
+        == (
+            r.usage.prompt_tokens,
+            r.usage.completion_tokens,
+        )
+        == (4, 6)
+    )

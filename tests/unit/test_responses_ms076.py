@@ -104,3 +104,28 @@ def test_prefill_wait_is_filled_with_in_progress_events_not_silence(monkeypatch)
     assert len(waits) >= 3  # the start frame plus at least two keep-alive status events
     seqs = [e["sequence_number"] for e in waits]
     assert seqs == sorted(set(seqs))
+
+
+def test_chained_stream_engine_failure_ends_response_failed_not_internal_error(
+    monkeypatch,
+):
+    # previous_response_id chain: the predecessor is stored, the follow-up stream fails in the engine.
+    client, _ = install(monkeypatch, Script(pieces=["a"]))
+    first = client.post(
+        "/v1/responses", json={"model": "m", "input": "hi", "store": True}
+    )
+    assert first.status_code == 200, first.text
+    client, _ = install(monkeypatch, Script(pieces=["a", "b"], error_after=1))
+    r = client.post(
+        "/v1/responses",
+        json={
+            "model": "m",
+            "input": "again",
+            "stream": True,
+            "previous_response_id": first.json()["id"],
+        },
+    )
+    assert r.status_code == 200, r.text
+    last = _events(r.text)[-1]
+    assert last["type"] == "response.failed"
+    assert last["response"]["error"]["code"] != "internal_error"

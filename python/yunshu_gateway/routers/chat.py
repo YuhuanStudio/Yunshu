@@ -60,7 +60,9 @@ from ..wire.encoders.chat import (
     ChatBody,
     ChatEncoder,
     chat_body,
+    merge_choice_usage,
     to_sse,
+    usage_numbers_of,
 )
 from ..wire.errors import engine_refusal, openai_error, openai_error_sse, public_failure
 from ..wire.parsers.openai_chat import ChatCompletionRequest
@@ -976,25 +978,16 @@ async def _stream_vlm_response_multi(
                 frame["id"] = completion_id
                 yield to_sse(frame)
             if include_usage and usages:
+                prompt, completion, reasoning, cached = merge_choice_usage(
+                    usage_numbers_of(u) for u in usages.values()
+                )
                 yield format_openai_usage_chunk(
                     completion_id=completion_id,
                     model=req.model,
-                    prompt_tokens=max(
-                        u.get("prompt_tokens", 0) for u in usages.values()
-                    ),
-                    completion_tokens=sum(
-                        u.get("completion_tokens", 0) for u in usages.values()
-                    ),
-                    reasoning_tokens=sum(
-                        (u.get("completion_tokens_details") or {}).get(
-                            "reasoning_tokens", 0
-                        )
-                        for u in usages.values()
-                    ),
-                    cached_tokens=max(
-                        (u.get("prompt_tokens_details") or {}).get("cached_tokens", 0)
-                        for u in usages.values()
-                    ),
+                    prompt_tokens=prompt,
+                    completion_tokens=completion,
+                    reasoning_tokens=reasoning,
+                    cached_tokens=cached,
                 ).encode()
             yield format_openai_done().encode()
         finally:
