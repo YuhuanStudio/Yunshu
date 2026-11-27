@@ -103,6 +103,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
     needs_kv = (
         True  # decodes autoregressively: a KV cache beside the weights (ResidentModel)
     )
+    _kv_format = "bf16"  # the resolved KV storage format (load sets it); the default for an engine built without load
 
     _text_mode: bool = (
         False  # set per instance by __init__; a bare instance is a vision engine
