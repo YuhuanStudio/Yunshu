@@ -21,7 +21,7 @@ import time
 logger = logging.getLogger(__name__)
 
 _REC: dict | None = None
-_NAMES = ("standing", "vocab", "add", "lookup", "plan", "boundaries", "hash", "window")
+_NAMES = ("standing", "vocab", "add", "lookup", "plan", "boundaries", "hash", "window", "flush", "build", "admit", "salt", "tail")
 
 
 def begin(owner: int | None = None) -> None:
@@ -84,7 +84,7 @@ def finish(ids: int, hit: int, emit_s: float, owner: int | None = None) -> dict[
     ms = lambda k: rec.get(k, 0.0) * 1e3  # noqa: E731
     logger.info(
         "turn stages: ids=%d hit=%d | standing=%.1f vocab=%.1f add=%.1f (lookup=%.1f "
-        "plan=%.1f boundaries=%.1f hash=%.1f window=%.1f) wait_first=%.1f emit=%.1f "
+        "plan=%.1f boundaries=%.1f hash=%.1f window=%.1f; flush=%.1f build=%.1f admit=%.1f salt=%.1f tail=%.1f) wait_first=%.1f emit=%.1f "
         "other=%.1f total=%.1f ms",
         ids,
         hit,
@@ -96,6 +96,11 @@ def finish(ids: int, hit: int, emit_s: float, owner: int | None = None) -> dict[
         ms("boundaries"),
         ms("hash"),
         ms("window"),
+        ms("flush"),
+        ms("build"),
+        ms("admit"),
+        ms("salt"),
+        ms("tail"),
         wait * 1e3,
         emit_s * 1e3,
         (total - listed) * 1e3,

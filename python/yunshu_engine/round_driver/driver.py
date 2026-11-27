@@ -571,7 +571,9 @@ class RoundDriver:
             raise ValueError(
                 f"round driver: the {self.layer.name} layer cannot serve a per-request LoRA adapter"
             )
-        self.flush_checkpoints()  # a lookup must see what earlier requests captured
+        with hit_stages.stage("flush"):
+            self.flush_checkpoints()  # a lookup must see what earlier requests captured
+        t_build = time.perf_counter()
         keyed = None
         if (
             req.sampling is not None
@@ -669,8 +671,11 @@ class RoundDriver:
             row.base = keyed_sampling.seed_base(seed)
         elif seed is not None:
             row.key = mx.random.key(int(seed))
-        self.layer.admit(row, req)
+        hit_stages.add("build", time.perf_counter() - t_build)
+        with hit_stages.stage("admit"):
+            self.layer.admit(row, req)
         self._restore(row)
+        t_tail = time.perf_counter()
         vocab = self.head.vocab if self.head is not None and draft else None
         if vocab is not None:
             if self.rows:
@@ -686,6 +691,7 @@ class RoundDriver:
             if bank is not None and bank.acquire_adapter(req.adapter):
                 row.adapter_bank = bank
         self._ple_admit(row)
+        hit_stages.add("tail", time.perf_counter() - t_tail)
         return row.hit
 
     # ── APC prefix cache ─────────────────────────────────────────────────
@@ -849,9 +855,10 @@ class RoundDriver:
         if row.req.cache_plan is not None:
             # the policy steers this coordinator's lookup and checkpoint plan (it is per row)
             row.apc.set_request(ids, row.req.cache_plan)
-        row.salt = self.apc_salt(
-            int(row.req.extra_hash), row.mtp_cache is not None, row.ngram is not None
-        )
+        with hit_stages.stage("salt"):
+            row.salt = self.apc_salt(
+                int(row.req.extra_hash), row.mtp_cache is not None, row.ngram is not None
+            )
         # A prompt with no media token (the usual one) needs none of the media checks, each of which
         # walks every prompt id in Python (~34K ids at 32K context, several times per lookup): one
         # C-level set test decides, and an empty media set makes every check trivially true / empty.
