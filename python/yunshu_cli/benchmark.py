@@ -15,7 +15,7 @@ from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, TextColumn
 from rich.table import Table
 
-from ._client import unreachable
+from ._client import http_kwargs, unreachable
 from ._output import auth_headers, fail
 
 console = Console()
