@@ -20,7 +20,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-PY = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python"
+PY = sys.executable
 
 
 def get(url: str, timeout: float = 5.0):
@@ -79,7 +79,7 @@ def main() -> int:
     if loaded < a.want_models:  # fail closed: screenshots of a half-loaded engine are not evidence
         print(f"FAIL only {loaded}/{a.want_models} models loaded after {time.time() - t0:.0f}s", flush=True)
         return 1
-    home = Path("/Volumes/P5Plus/yunshu-build/console-multi-1127/console-home-" + a.tag)
+    home = Path(a.out).parent / ("console-home-" + a.tag)
     home.mkdir(parents=True, exist_ok=True)
     env = {
         **os.environ,
@@ -87,7 +87,7 @@ def main() -> int:
         "PYTHONPATH": str(tree / "python"),
         "YUNSHU_CONSOLE_DB": str(home / "history.sqlite"),
         "YUNSHU_CONSOLE_PORT": str(a.console_port),
-        "PLAYWRIGHT_BROWSERS_PATH": "/Users/yuhuan/Library/Caches/ms-playwright",
+        "PLAYWRIGHT_BROWSERS_PATH": os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ""),
     }
     console = subprocess.Popen(
         [PY, "-m", "yunshu_cli", "console", "--engine", a.engine, "--port", str(a.console_port)],

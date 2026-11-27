@@ -5,13 +5,16 @@
 # multimodel_console_job.sh DRIVER_TREE MODELS_DIR OUTDIR PHASE:TREE [PHASE:TREE ...]     (engine port 18990, console 18997)
 set -uo pipefail
 DRIVER=$1; MODELS=$2; OUT=$3; shift 3
-PY=/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python
+MAIN=$(dirname "$(git -C "$DRIVER" rev-parse --path-format=absolute --git-common-dir)")  # the main checkout owns .venv
+PY=${YV_PYTHON:-$MAIN/.venv/bin/python}
+[ -x "$PY" ] || { echo "FAIL no python at $PY"; exit 2; }
+export PLAYWRIGHT_BROWSERS_PATH=${PLAYWRIGHT_BROWSERS_PATH:-$HOME/Library/Caches/ms-playwright}  # before HOME is redirected
 PORT=18990
 fail=0
 for spec in "$@"; do
   PHASE=${spec%%:*}; TREE=${spec#*:}
   D=$OUT/$PHASE; mkdir -p "$D"
-  H=/Volumes/P5Plus/yunshu-build/console-multi-1127/home-$PHASE; mkdir -p "$H"
+  H=$OUT/home-$PHASE; mkdir -p "$H"
   export HOME=$H YUNSHU_HOME=$H/.yunshu YUNSHU_APC_DISK=0 YUNSHU_DEBUG_ROUTES=1 YUNSHU_AUTH_DISABLED=true \
     YUNSHU_ALLOW_AUTO_LOAD=1 YUNSHU_CONSOLE=0 PYTHONPATH=$TREE/python
   "$PY" -m yunshu_cli serve --models-dir "$MODELS" --port $PORT > "$D/server.log" 2>&1 &
