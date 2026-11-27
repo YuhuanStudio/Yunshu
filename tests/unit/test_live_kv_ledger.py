@@ -20,6 +20,9 @@ def tiny():
 
 
 def _active() -> int:
+    import gc
+
+    gc.collect()  # a previous test's driver is cyclic garbage: freed inside the window it would shrink the delta
     mx.clear_cache()
     return int(mx.get_active_memory())
 
@@ -107,9 +110,14 @@ def _rows(d, Request, tag: int):
 def test_live_kv_matches_the_allocator_delta_of_the_rows(tiny, draft):
     """Warm-up request first (one-time allocations belong to no row), then two identical rounds of two rows: each round's
     held bytes equal the allocator's delta for it (the prompt-end replay blocks are not KV)."""
+    from yunshu_engine.kernels import buffer_cache
     from yunshu_engine.round_driver import replay
     from yunshu_engine.round_driver.driver import Request, RoundDriver
 
+    # The restore pool is process-wide and its limit is whatever an earlier test installed: a pooled set from the previous round
+    # would be active memory in ``base`` that the next rows then adopt, so the delta would trail the held bytes (order-dependent).
+    # No pool, no standing slots at the start and before each window: every row array is a fresh allocation inside it.
+    buffer_cache.clear_restore_buffers()
     lm, drafter = tiny
     d = RoundDriver(
         lm,
@@ -124,6 +132,7 @@ def test_live_kv_matches_the_allocator_delta_of_the_rows(tiny, draft):
         d.step()
     for tag in (1, 2):  # the second round is the steady state
         replay.clear()
+        buffer_cache.clear_restore_buffers()
         base = _active()
         before = set(_arrays())
         _rows(d, Request, tag)
