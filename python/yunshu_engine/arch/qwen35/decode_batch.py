@@ -62,28 +62,14 @@ class DecodeBatch(DecodeSet):
         """Move prefilled rows (their ``cache`` / ``n`` set) into the batch."""
         if not rows:
             return
-        need = max(r.n for r in rows) + MAX_WINDOW + 1
-        for row in rows:
-            row.slot = self.slots.alloc()
-        self.slots.reserve(need)
+        self._alloc_slots(rows)
         for i, lin in enumerate(self.linear):
             if lin:
                 for r in rows:
                     self.state[i].append(r.cache[i][1])
                     self.conv[i].append(r.cache[i][0])
             else:
-                for row in rows:
-                    c = row.cache[i]
-                    if getattr(c, "k_scales", None) is not None:
-                        # a restored int8 row cache (a stored reply): its codes are the slot's
-                        self.slots.write_codes(i, row.slot, c, row.n)
-                    else:
-                        self.slots.write_prefix(i, row.slot, c.keys, c.values, row.n)
-                self.slots.settle_layer(i)
-                for row in rows:  # the layer is stored: its row cache goes before the next layer is written
-                    if isinstance(row.cache, list):
-                        row.cache[i] = None
-                c = None
+                self._store_layer(i, rows)
         for row in rows:
             row.cache = None
         self.rows.extend(rows)

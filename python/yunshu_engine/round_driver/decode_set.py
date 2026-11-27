@@ -19,6 +19,7 @@ class DecodeSet:
     """Base of the decode sets (``DecodeBatch``, ``FlashNextBatch``, ``GenericBatch``, ``DFlashBatch``)."""
 
     rows: list
+    slots: Any  # the slot buffers of a set that decodes in shared slots (``packed_slot_rows``); see ``_store_layer``
     abort_window: Callable[
         [Any], None
     ]  # per-row window undo, defined by each concrete set
@@ -37,6 +38,30 @@ class DecodeSet:
         for r in gone:
             r.slot = None
         self.rows = [r for r in self.rows if id(r) not in ids]
+
+    def _alloc_slots(self, rows: list) -> None:
+        """A slot of ``self.slots`` for each prefilled row, the buffers sized for the longest row plus a window."""
+        from .batch import MAX_WINDOW
+
+        need = max(r.n for r in rows) + MAX_WINDOW + 1
+        for row in rows:
+            row.slot = self.slots.alloc()
+        self.slots.reserve(need)
+
+    def _store_layer(self, i: int, rows: list) -> None:
+        """Attention layer ``i`` of every joining row into its slot, then the layer is stored and its row cache goes
+        before the next layer is written (the join never holds a row's whole cache beside the slot buffers)."""
+        for row in rows:
+            c = row.cache[i]
+            if getattr(c, "k_scales", None) is not None:
+                # a restored int8 row cache (a stored reply): its codes are the slot's
+                self.slots.write_codes(i, row.slot, c, row.n)
+            else:
+                self.slots.write_prefix(i, row.slot, c.keys, c.values, row.n)
+        self.slots.settle_layer(i)
+        for row in rows:
+            if isinstance(row.cache, list):
+                row.cache[i] = None
 
     def _row_arrays(self, row: Any) -> list:
         """The arrays one row keeps between steps (the family's own cache function)."""
