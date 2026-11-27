@@ -284,5 +284,26 @@ const overview = {
   "memory.warn": "警戒",
   "memory.critical": "危急",
   "chart.scrub": "拖曳時間軸可縮放；移動游標可同步查看所有圖表",
+  "admission.title": "記憶體准入與閒置歸還",
+  "admission.admit": "已准入",
+  "admission.hold": "曾等待",
+  "admission.holdTip":
+    "曾為記憶體而等待的請求（每個請求只計一次，重新檢查不重複計）。",
+  "admission.refuse": "已拒絕",
+  "admission.busy": "503 memory_busy",
+  "admission.busyTip":
+    "圖像、語音、嵌入或重排請求在執行中工作之後等待 120 秒仍無空間，以 503 與 Retry-After 拒絕。",
+  "admission.unmaterialized": "尚未配置的 KV",
+  "admission.unmaterializedTip":
+    "LLM 執行器已為進行中請求准入、但尚未實際配置的 KV；其他模型種類在准入前會把它視為已佔用。",
+  "admission.restorePool": "還原緩衝池",
+  "admission.restorePoolTip":
+    "為下一次長前綴還原保留的已完成 KV 儲存空間，對照配置器緩衝池上限。",
+  "admission.busyLast": "最近一次 memory_busy 拒絕 {when}：{reason}",
+  "admission.busyNone": "伺服器啟動後沒有 memory_busy 拒絕。",
+  "admission.idle":
+    "閒置歸還：收集 {collections} 次、修剪 {trims} 次、心跳 {beats} 次",
+  "admission.releaser": "{name} 釋放 {count} 次（{size}）",
+  "admission.releaserFailed": "，{n} 次失敗",
 };
 export default overview;

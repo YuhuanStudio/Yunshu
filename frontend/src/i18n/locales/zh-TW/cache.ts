@@ -60,7 +60,8 @@ const cache = {
   toMemory: "回到模型庫查看記憶體",
   ledgerLink: "檢視前綴快取",
   "life.title": "快取生命週期",
-  "life.desc": "引擎自啟動起的計數（/debug/kv-cache）。引擎只回報每一類的次數，沒有每次事件的原因，也沒有連到單一請求。",
+  "life.desc":
+    "引擎自啟動起的計數（/debug/kv-cache）。引擎只回報每一類的次數，沒有每次事件的原因，也沒有連到單一請求。",
   "life.model": "模型：{model}",
   "life.entries": "{n} 筆",
   "life.bytes.ram": "記憶體 {size}",
@@ -72,7 +73,8 @@ const cache = {
   "life.stage.removal": "移除與逐出",
   "life.stage.hits": "命中",
   "life.hitRate": "請求命中率 {pct}",
-  "life.unavailable": "生命週期計數：引擎沒有提供（/debug 關閉，或這個引擎沒有前綴快取）。",
+  "life.unavailable":
+    "生命週期計數：引擎沒有提供（/debug 關閉，或這個引擎沒有前綴快取）。",
   "life.empty": "這個引擎的前綴快取沒有回報任何計數。",
   "life.counter.exact_stores": "存入快取",
   "life.counter.memory_skips": "略過（超出記憶體預算）",
@@ -91,6 +93,8 @@ const cache = {
   "life.counter.warm_hits": "暖層命中",
   "life.counter.disk_hits": "SSD 命中",
   "life.counter.matched_tokens": "命中 token（與請求數分開計）",
+  "life.bytes.anchors": "錨點 {size}",
+  "life.bytes.anchorsOf": "錨點 {size} / {budget}",
 };
 
 export default cache;

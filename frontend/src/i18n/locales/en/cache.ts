@@ -97,6 +97,8 @@ const cache: Shape<typeof zh> = {
   "life.counter.warm_hits": "Warm hits",
   "life.counter.disk_hits": "SSD hits",
   "life.counter.matched_tokens": "Cached tokens (counted apart from requests)",
+  "life.bytes.anchors": "Anchors {size}",
+  "life.bytes.anchorsOf": "Anchors {size} of {budget}",
 };
 
 export default cache;

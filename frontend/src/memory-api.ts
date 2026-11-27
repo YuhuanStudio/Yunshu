@@ -37,7 +37,29 @@ export type MemoryLedgerData = {
     apc_max_gb: number | null;
     apc_warm_max_gb: number | null;
     guard_margin_pct: number | null;
+    restore_pool_gb: number | null;
   };
+  /** Admission verdicts per request (admit / hold / refuse); null on an engine that does not report them. */
+  admission: { admit: number; hold: number; refuse: number } | null;
+  /** 503 `memory_busy` refusals of non-LLM requests held past the wait cap. */
+  memoryBusy: {
+    count: number;
+    lastReason: string | null;
+    lastT: number | null;
+  } | null;
+  /** KV the LLM runner admitted but has not materialized yet (counted as taken by other hosts). */
+  unmaterializedKvGb: number | null;
+  idle: {
+    collections: number;
+    trims: number;
+    beats: number;
+    releasers: {
+      name: string;
+      count: number;
+      bytes: number;
+      failures: number;
+    }[];
+  } | null;
 };
 
 const rec = (v: unknown): Record<string, unknown> =>
@@ -53,6 +75,48 @@ const gbNum = (v: unknown): number | null => {
   const n = num(v);
   return n == null ? null : binaryGb(n);
 };
+
+/** A counter: a finite non-negative number, else null (a missing counter is not zero). */
+const count = (v: unknown): number | null =>
+  typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
+
+function parseAdmission(v: unknown): MemoryLedgerData["admission"] {
+  const r = rec(v),
+    admit = count(r.admit),
+    hold = count(r.hold),
+    refuse = count(r.refuse);
+  return admit == null || hold == null || refuse == null
+    ? null
+    : { admit, hold, refuse };
+}
+
+function parseBusy(v: unknown): MemoryLedgerData["memoryBusy"] {
+  const r = rec(v),
+    n = count(r.count);
+  return n == null
+    ? null
+    : { count: n, lastReason: str(r.last_reason), lastT: num(r.last_t) };
+}
+
+function parseIdle(v: unknown): MemoryLedgerData["idle"] {
+  const r = rec(v),
+    collections = count(r.collections),
+    trims = count(r.trims),
+    beats = count(r.beats);
+  if (collections == null || trims == null || beats == null) return null;
+  const releasers = Object.entries(rec(r.releasers))
+    .map(([name, x]) => {
+      const o = rec(x);
+      return {
+        name,
+        count: count(o.count) ?? 0,
+        bytes: count(o.bytes) ?? 0,
+        failures: count(o.failures) ?? 0,
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return { collections, trims, beats, releasers };
+}
 
 /** Tolerant parse: a missing or mistyped field becomes null, never 0. */
 export function parseMemory(raw: unknown): MemoryLedgerData {
@@ -95,7 +159,15 @@ export function parseMemory(raw: unknown): MemoryLedgerData {
       apc_max_gb: num(limits.apc_max_gb),
       apc_warm_max_gb: num(limits.apc_warm_max_gb),
       guard_margin_pct: num(limits.guard_margin_pct),
+      restore_pool_gb: readGb(limits, "restore_pool"),
     },
+    admission: parseAdmission(r.admission),
+    memoryBusy: parseBusy(r.memory_busy),
+    unmaterializedKvGb:
+      num(rec(r.unmaterialized_kv).bytes) != null
+        ? (rec(r.unmaterialized_kv).bytes as number) / BYTES_PER_GB
+        : null,
+    idle: parseIdle(r.idle),
   };
 }
 

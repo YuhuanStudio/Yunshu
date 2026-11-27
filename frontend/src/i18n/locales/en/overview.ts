@@ -299,5 +299,26 @@ const overview: Shape<typeof zh> = {
   "memory.warn": "Warning",
   "memory.critical": "Critical",
   "chart.scrub": "Drag to zoom; hover to read every chart at the same moment",
+  "admission.title": "Memory admission and idle return",
+  "admission.admit": "Admitted",
+  "admission.hold": "Held",
+  "admission.holdTip":
+    "Requests that had to wait for memory (counted once per request, not per re-check).",
+  "admission.refuse": "Refused",
+  "admission.busy": "503 memory_busy",
+  "admission.busyTip":
+    "Image, speech, embedding or rerank requests refused with 503 and Retry-After after waiting 120 s behind running work.",
+  "admission.unmaterialized": "KV not yet allocated",
+  "admission.unmaterializedTip":
+    "KV the LLM runner has admitted for running requests but not materialized yet. Other model kinds count it as taken before they are admitted.",
+  "admission.restorePool": "Restore pool",
+  "admission.restorePoolTip":
+    "Finished KV storage kept for the next long-prefix restore, against the allocator pool limit.",
+  "admission.busyLast": "Last memory_busy refusal {when}: {reason}",
+  "admission.busyNone": "No memory_busy refusal since the server started.",
+  "admission.idle":
+    "Idle return: {collections} collections, {trims} trims, {beats} heartbeats",
+  "admission.releaser": "{name} released {count}× ({size})",
+  "admission.releaserFailed": ", {n} failed",
 };
 export default overview;

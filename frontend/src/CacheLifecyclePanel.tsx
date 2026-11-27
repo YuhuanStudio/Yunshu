@@ -93,6 +93,15 @@ export function CacheLifecyclePanel({
                 : ""),
           m.bytes.ssd != null &&
             t("cache.life.bytes.ssd", { size: bytesText(m.bytes.ssd) }),
+          m.bytes.anchors != null &&
+            (m.bytes.anchorBudget
+              ? t("cache.life.bytes.anchorsOf", {
+                  size: bytesText(m.bytes.anchors),
+                  budget: bytesText(m.bytes.anchorBudget),
+                })
+              : t("cache.life.bytes.anchors", {
+                  size: bytesText(m.bytes.anchors),
+                })),
           m.entries != null &&
             t("cache.life.entries", { n: number(m.entries, 0) }),
         ].filter(Boolean);

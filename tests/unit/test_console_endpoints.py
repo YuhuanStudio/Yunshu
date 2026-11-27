@@ -292,7 +292,9 @@ def _fake_world(monkeypatch, active=20 * GB, cache=2 * GB):
     monkeypatch.setitem(
         sys.modules,
         "yunshu_engine.kernels.buffer_cache",
-        types.SimpleNamespace(restore_buffer_bytes=lambda: 0),
+        types.SimpleNamespace(
+            restore_buffer_bytes=lambda: 0, restore_pool_limit_bytes=lambda: 0
+        ),
     )
 
 

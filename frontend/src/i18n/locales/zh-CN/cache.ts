@@ -63,7 +63,8 @@ const cache: Shape<typeof zh> = {
   toMemory: "回到模型库查看内存",
   ledgerLink: "查看前缀缓存",
   "life.title": "缓存生命周期",
-  "life.desc": "引擎自启动起的计数（/debug/kv-cache）。引擎只上报每一类的次数，没有每次事件的原因，也没有关联到单个请求。",
+  "life.desc":
+    "引擎自启动起的计数（/debug/kv-cache）。引擎只上报每一类的次数，没有每次事件的原因，也没有关联到单个请求。",
   "life.model": "模型：{model}",
   "life.entries": "{n} 条",
   "life.bytes.ram": "内存 {size}",
@@ -75,7 +76,8 @@ const cache: Shape<typeof zh> = {
   "life.stage.removal": "移除与逐出",
   "life.stage.hits": "命中",
   "life.hitRate": "请求命中率 {pct}",
-  "life.unavailable": "生命周期计数：引擎没有提供（/debug 关闭，或这个引擎没有前缀缓存）。",
+  "life.unavailable":
+    "生命周期计数：引擎没有提供（/debug 关闭，或这个引擎没有前缀缓存）。",
   "life.empty": "这个引擎的前缀缓存没有上报任何计数。",
   "life.counter.exact_stores": "存入缓存",
   "life.counter.memory_skips": "跳过（超出内存预算）",
@@ -94,6 +96,8 @@ const cache: Shape<typeof zh> = {
   "life.counter.warm_hits": "暖层命中",
   "life.counter.disk_hits": "SSD 命中",
   "life.counter.matched_tokens": "命中 token（与请求数分开计）",
+  "life.bytes.anchors": "锚点 {size}",
+  "life.bytes.anchorsOf": "锚点 {size} / {budget}",
 };
 
 export default cache;

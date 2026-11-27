@@ -354,6 +354,16 @@ def _guard_margin_pct(engine: Any) -> float | None:
     return float(margin) if isinstance(margin, (int, float)) else None
 
 
+def _memory_busy() -> dict[str, Any]:
+    """503 ``memory_busy`` refusals of non-LLM requests held past the wait cap: how many, and the last wording."""
+    led = get_ledger()
+    return {
+        "count": led.busy_refusals,
+        "last_reason": led.last_busy_reason,
+        "last_t": round(led.last_busy_t, 3) if led.last_busy_t else None,
+    }
+
+
 def collect(manager: Any, engine: Any, display_id: str | None = None) -> dict[str, Any]:
     """The ledger. ``manager`` / ``engine`` are the gateway's model manager and default
     engine; either may be None."""
@@ -459,6 +469,7 @@ def collect(manager: Any, engine: Any, display_id: str | None = None) -> dict[st
 
     buffers = sys.modules.get("yunshu_engine.kernels.buffer_cache")
     restore_spare = buffers.restore_buffer_bytes() if buffers is not None else 0
+    restore_limit = buffers.restore_pool_limit_bytes() if buffers is not None else None
     owners.append(
         {
             "kind": "apc_restore_buffers",
@@ -557,11 +568,22 @@ def collect(manager: Any, engine: Any, display_id: str | None = None) -> dict[st
         "leases": get_ledger().snapshot(),
         "idle": get_ledger().idle().counters(),
         "admission": dict(get_ledger().verdicts),
+        "memory_busy": _memory_busy(),
+        "unmaterialized_kv": {
+            "bytes": (n := get_ledger().unmaterialized_bytes()),
+            "gb": gb(n),
+        },
         "native_owners": native_owners,
         **_overshoot_block(overshoot),
         "storage_tiers": storage,
         "limits": {
-            **_bytes_block({"apc_max": apc_max, "apc_warm_max": warm_max}),
+            **_bytes_block(
+                {
+                    "apc_max": apc_max,
+                    "apc_warm_max": warm_max,
+                    "restore_pool": restore_limit,
+                }
+            ),
             "guard_margin_pct": guard_margin,
         },
     }

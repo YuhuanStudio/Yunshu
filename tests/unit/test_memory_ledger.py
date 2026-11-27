@@ -417,6 +417,8 @@ async def test_a_non_llm_hold_ends_in_a_retryable_refusal_and_is_counted_once():
             raise AssertionError("must not run")
     assert e.value.retry_after_s == ledger.RETRY_AFTER_S
     assert ledger.busy_refusals == 1 and ledger.refusals == 0
+    assert ledger.last_busy_reason == str(e.value) and ledger.last_busy_t is not None
+    assert ledger.unmaterialized_bytes() == 14 * GIB
     assert ledger.verdicts["hold"] == 1  # a request, not the ~4 polls it made
     assert ledger.total(Kind.WORKSPACE) == 0
 
@@ -441,3 +443,4 @@ def test_a_busy_refusal_is_a_503_with_retry_after():
     assert r.json()["error"]["code"] == "memory_busy"
     info = classify(MemoryBusyError("held", 5))
     assert (info.status, info.retryable, info.kind) == (503, True, "memory_busy")
+

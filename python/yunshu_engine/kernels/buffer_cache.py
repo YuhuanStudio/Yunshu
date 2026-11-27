@@ -26,6 +26,11 @@ def restore_buffer_bytes() -> int:
     return sum(a.nbytes for a in _RESTORE_BUFFERS)
 
 
+def restore_pool_limit_bytes() -> int:
+    """The allocator pool's size rule: a finished set no larger than this is kept (0 = pool off)."""
+    return int(_STATE["limit"])
+
+
 def _restore_pool_limit() -> None:
     mx.set_cache_limit(max(0, _STATE["limit"] - restore_buffer_bytes()))
 

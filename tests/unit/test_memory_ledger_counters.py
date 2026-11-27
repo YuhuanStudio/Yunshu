@@ -133,3 +133,25 @@ def test_restore_spare_storage_is_attributed_once(monkeypatch):
     assert spare[0]["bytes"] == 1024
     assert spare[0]["reclaimable"] is True
     assert next(o for o in sample["owners"] if o["kind"] == "other")["bytes"] == 0
+
+
+def test_memory_busy_and_unmaterialized_kv_are_reported(monkeypatch):
+    from yunshu_engine.memory_ledger import get_ledger
+
+    led = get_ledger()
+    monkeypatch.setattr(led, "busy_refusals", 3)
+    monkeypatch.setattr(led, "last_busy_reason", "rerank waited 120 s")
+    monkeypatch.setattr(led, "last_busy_t", 1234.5)
+    monkeypatch.setitem(led._committed, "llm:test", lambda: 2 * 2**30)
+    monkeypatch.setattr(ledger, "_loaded_models", lambda *args: [])
+    monkeypatch.setattr(
+        ledger, "mlx_counters", lambda: {"active": 0, "cache": 0, "peak": 0}
+    )
+    sample = ledger.collect(None, None)
+    assert sample["memory_busy"] == {
+        "count": 3,
+        "last_reason": "rerank waited 120 s",
+        "last_t": 1234.5,
+    }
+    assert sample["unmaterialized_kv"]["bytes"] >= 2 * 2**30
+    assert "restore_pool_gb" in sample["limits"]

@@ -22,6 +22,9 @@ export interface LifecycleModel {
     warm: number | null;
     warmRatio: number | null;
     ssd: number | null;
+    /** Retained anchors (superseded checkpoints kept for restores) and the budget they may hold. */
+    anchors: number | null;
+    anchorBudget: number | null;
   };
   entries: number | null;
 }
@@ -89,6 +92,8 @@ export function parseLifecycle(raw: unknown): LifecycleModel[] {
         warm: num(apc.warm_bytes),
         warmRatio: num(apc.warm_ratio),
         ssd: num(apc.disk_bytes),
+        anchors: num(apc.anchor_bytes),
+        anchorBudget: num(apc.anchor_budget_bytes),
       },
       entries: num(apc.entries),
     });

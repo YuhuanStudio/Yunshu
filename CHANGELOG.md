@@ -90,6 +90,11 @@ patch release collects them.
 
 ### Added
 
+- The console shows what memory admission and idle return did: verdicts per request (admitted / held / refused), 503
+  `memory_busy` refusals with the last reason, the KV the LLM runner admitted but has not allocated, the restore pool
+  against its limit and the idle trims on the model page, and the retained-anchor bytes against their budget on the
+  cache page. `/v1/yunshu/memory` gains `memory_busy`, `unmaterialized_kv` and `limits.restore_pool_*`;
+  `/debug/kv-cache` `apc` gains `anchor_bytes` / `anchor_budget_bytes`.
 - `x_yunshu` (and the `/v1/yunshu/requests/recent` ring) now carries `turn_stages_ms` (every host stage before the first token: lookup, plan, add, wait_first, ...), `itl_ms` (this request's max and p95 inter-token gap, constant space per request), `speculative.block_size`, per-request `speculative.copy` rounds on the packed DFlash lanes, and `reasons.spec` (`drafting`, `request_ineligible`, `no_drafter`).
 - `yunshu chat` is a real chat REPL (prompt_toolkit line editor + rich rendering): streaming Markdown, reasoning kept apart from the answer (dim live window, one-line summary, `/reasoning` to expand), tool calls shown, multi-line input (Esc+Enter, paste), persistent history, `/model` `/system` `/clear` `/retry` `/undo` `/image` `/tools` `/result` `/save` `/load` `/stats` `/help`, a per-answer TTFT / tok/s / cached-token footer from `x_yunshu`, Ctrl-C that cancels the generation on the server and stays in the REPL, and a plain one-shot mode for piped input. New dependency: `prompt_toolkit`. [Guide](docs/guides/CLI.md).
 - Native video input for models whose processor takes whole videos (the Qwen3-VL family): a `video_url` / video file part is decoded on a worker thread and reaches the model as `pixel_values_videos` with per-group timestamps; other models still get sampled frames as images. `YUNSHU_VIDEO_FPS` (0 = the processor's rate), `YUNSHU_VIDEO_MAX_FRAMES` (0 = the processor's limit) and `YUNSHU_VIDEO_DECODE_MB` (default 512 MiB of decoded RGB frames per clip) bound it. [Guide](docs/guides/MULTIMODAL.md).

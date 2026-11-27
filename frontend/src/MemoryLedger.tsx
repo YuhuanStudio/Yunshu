@@ -10,7 +10,8 @@ import {
   Tr,
 } from "@yuhuanowo/yunui";
 import type { BarMark, BarSegment, SegmentTone } from "@yuhuanowo/yunui";
-import { gb, number } from "./i18n/format.ts";
+import { bytesText } from "./byte-format.ts";
+import { dateTime, gb, number } from "./i18n/format.ts";
 import { has, t, tr, useLocale } from "./i18n/index.ts";
 import type { MemoryLedgerData, MemoryOwner } from "./memory-api";
 import { useSignals } from "./signals.tsx";
@@ -85,6 +86,150 @@ function ledgerBar(d: MemoryLedgerData) {
       }),
     });
   return { segments, marks };
+}
+
+/** One labelled counter; the cell keeps its size whatever the value, so a poll never shifts the layout. */
+function Stat({
+  label,
+  value,
+  tone,
+  testid,
+  title,
+}: {
+  label: string;
+  value: string;
+  tone?: "warning" | "error";
+  testid: string;
+  title?: string;
+}) {
+  return (
+    <div className="min-w-0 rounded-md border px-3 py-2" title={title}>
+      <dt className="truncate text-xs text-muted-foreground">{label}</dt>
+      <dd
+        className={`mt-0.5 text-lg font-semibold tabular-nums leading-6 ${
+          tone === "error"
+            ? "text-error"
+            : tone === "warning"
+              ? "text-warning"
+              : ""
+        }`}
+        data-testid={testid}
+      >
+        {value}
+      </dd>
+    </div>
+  );
+}
+
+/**
+ * What admission and idle return did, from the counters the engine keeps: verdicts per request,
+ * 503 `memory_busy` refusals with the last wording, KV admitted but not yet materialized, the
+ * restore pool against its limit, and idle trims. A counter the server did not send shows a dash.
+ */
+export function AdmissionPanel({ data }: { data: MemoryLedgerData }) {
+  useLocale();
+  const a = data.admission,
+    busy = data.memoryBusy,
+    idle = data.idle;
+  if (!a && !busy && data.unmaterializedKvGb == null && !idle) return null;
+  const n = (v: number | null | undefined) =>
+    v == null ? t("overview.ledger.unknown") : number(v, 0);
+  const pool = data.owners.find((o) => o.kind === "apc_restore_buffers");
+  return (
+    <section
+      className="space-y-3"
+      data-testid="memory-admission"
+      aria-label={t("overview.admission.title")}
+    >
+      <h3 className="text-sm font-semibold">{t("overview.admission.title")}</h3>
+      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+        <Stat
+          label={t("overview.admission.admit")}
+          value={n(a?.admit)}
+          testid="admission-admit"
+        />
+        <Stat
+          label={t("overview.admission.hold")}
+          value={n(a?.hold)}
+          tone={a && a.hold > 0 ? "warning" : undefined}
+          testid="admission-hold"
+          title={t("overview.admission.holdTip")}
+        />
+        <Stat
+          label={t("overview.admission.refuse")}
+          value={n(a?.refuse)}
+          tone={a && a.refuse > 0 ? "error" : undefined}
+          testid="admission-refuse"
+        />
+        <Stat
+          label={t("overview.admission.busy")}
+          value={n(busy?.count)}
+          tone={busy && busy.count > 0 ? "error" : undefined}
+          testid="admission-busy"
+          title={t("overview.admission.busyTip")}
+        />
+        <Stat
+          label={t("overview.admission.unmaterialized")}
+          value={gbText(data.unmaterializedKvGb, 2)}
+          testid="admission-unmaterialized"
+          title={t("overview.admission.unmaterializedTip")}
+        />
+        <Stat
+          label={t("overview.admission.restorePool")}
+          value={
+            pool?.bytes == null
+              ? t("overview.ledger.unknown")
+              : data.limits.restore_pool_gb
+                ? `${bytesText(pool.bytes)} / ${gbText(data.limits.restore_pool_gb, 1)}`
+                : bytesText(pool.bytes)
+          }
+          testid="admission-restore-pool"
+          title={t("overview.admission.restorePoolTip")}
+        />
+      </dl>
+      <p
+        className="min-h-4 truncate text-xs text-muted-foreground"
+        data-testid="admission-busy-last"
+        title={busy?.lastReason ?? undefined}
+      >
+        {busy?.lastReason
+          ? t("overview.admission.busyLast", {
+              when: busy.lastT != null ? dateTime(busy.lastT * 1000) : "—",
+              reason: busy.lastReason,
+            })
+          : t("overview.admission.busyNone")}
+      </p>
+      {idle && (
+        <p
+          className="text-xs text-muted-foreground tabular-nums"
+          data-testid="memory-idle"
+        >
+          {t("overview.admission.idle", {
+            collections: number(idle.collections, 0),
+            trims: number(idle.trims, 0),
+            beats: number(idle.beats, 0),
+          })}
+          {idle.releasers.length > 0 &&
+            " · " +
+              idle.releasers
+                .map(
+                  (r) =>
+                    t("overview.admission.releaser", {
+                      name: r.name.split("/").pop() ?? r.name,
+                      count: number(r.count, 0),
+                      size: bytesText(r.bytes),
+                    }) +
+                    (r.failures > 0
+                      ? t("overview.admission.releaserFailed", {
+                          n: number(r.failures, 0),
+                        })
+                      : ""),
+                )
+                .join(" · ")}
+        </p>
+      )}
+    </section>
+  );
 }
 
 /** Compact ledger: usage gauge, one bar by owner, one summary line. Safe to embed on the overview. */
@@ -228,6 +373,7 @@ export function MemoryLedgerView({
           )}
         </div>
       )}
+      {!compact && <AdmissionPanel data={data} />}
       {data.owners.some((o) => o.kind.startsWith("apc")) && (
         <a
           className="inline-block text-xs underline underline-offset-2"

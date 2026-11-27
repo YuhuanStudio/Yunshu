@@ -193,6 +193,9 @@ class MemoryLedger:
         self.holds = 0
         self.refusals = 0
         self.busy_refusals = 0
+        # the last memory_busy refusal's wording and wall time (None until one happens), for /v1/yunshu/memory
+        self.last_busy_reason: str | None = None
+        self.last_busy_t: float | None = None
         # every judge() verdict by kind (admit / hold / refuse): the evidence that each host passes the one decision point
         self.verdicts = {"admit": 0, "hold": 0, "refuse": 0}
         self.enforcements = 0
@@ -371,6 +374,11 @@ class MemoryLedger:
                 for lz in self._leases
                 if lz.kind == Kind.WORKSPACE and lz.owner != exclude
             )
+        return leased + self.unmaterialized_bytes(exclude)
+
+    def unmaterialized_bytes(self, exclude: str | None = None) -> int:
+        """What the hosts with their own estimate (the LLM runner) report as admitted but not yet allocated."""
+        with self._lock:
             sources = [fn for k, fn in self._committed.items() if k != exclude]
         held = 0
         for fn in sources:
@@ -378,7 +386,7 @@ class MemoryLedger:
                 held += max(0, int(fn()))
             except Exception:  # noqa: BLE001
                 logger.warning("committed source failed", exc_info=True)
-        return leased + held
+        return held
 
     def judge(
         self,
@@ -448,11 +456,13 @@ class MemoryLedger:
                     )
                 if self._clock() - held_at >= self.HOLD_MAX_S:
                     self.busy_refusals += 1
-                    raise MemoryBusyError(
+                    busy = MemoryBusyError(
                         f"{owner} waited {self.HOLD_MAX_S:.0f} s for memory held by running work "
                         f"({decision.detail}); retry in {self.RETRY_AFTER_S} s",
                         self.RETRY_AFTER_S,
                     )
+                    self.last_busy_reason, self.last_busy_t = str(busy), time.time()
+                    raise busy
                 await asyncio.sleep(self.HOLD_POLL_S)
             await self._make_room(int(estimate))
             lease = self.reserve(owner, Kind.WORKSPACE, estimate)

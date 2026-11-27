@@ -285,5 +285,26 @@ const overview: Shape<typeof zh> = {
   "memory.warn": "警戒",
   "memory.critical": "危急",
   "chart.scrub": "拖拽时间轴可缩放；移动光标可同步查看所有图表",
+  "admission.title": "内存准入与闲置归还",
+  "admission.admit": "已准入",
+  "admission.hold": "曾等待",
+  "admission.holdTip":
+    "曾为内存而等待的请求（每个请求只计一次，重新检查不重复计）。",
+  "admission.refuse": "已拒绝",
+  "admission.busy": "503 memory_busy",
+  "admission.busyTip":
+    "图像、语音、嵌入或重排请求在运行中的工作之后等待 120 秒仍无空间，以 503 和 Retry-After 拒绝。",
+  "admission.unmaterialized": "尚未分配的 KV",
+  "admission.unmaterializedTip":
+    "LLM 运行器已为进行中请求准入、但尚未实际分配的 KV；其他模型类型在准入前会把它视为已占用。",
+  "admission.restorePool": "还原缓冲池",
+  "admission.restorePoolTip":
+    "为下一次长前缀还原保留的已完成 KV 存储空间，对照分配器缓冲池上限。",
+  "admission.busyLast": "最近一次 memory_busy 拒绝 {when}：{reason}",
+  "admission.busyNone": "服务器启动后没有 memory_busy 拒绝。",
+  "admission.idle":
+    "闲置归还：收集 {collections} 次、修剪 {trims} 次、心跳 {beats} 次",
+  "admission.releaser": "{name} 释放 {count} 次（{size}）",
+  "admission.releaserFailed": "，{n} 次失败",
 };
 export default overview;

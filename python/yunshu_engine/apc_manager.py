@@ -4153,6 +4153,8 @@ class YunshuAPCManager(APCManager):
         snap["head_checkpoints"] = len(self._head_keys & set(self._exact_cache))
         snap["tier_hits"] = dict(self.tier_hits)
         snap["disk_superseded"] = self.disk_superseded
+        snap["anchor_bytes"] = self.anchor_bytes()
+        snap["anchor_budget_bytes"] = self.anchor_budget_bytes()
         tiers = getattr(self.disk, "snapshot", None)
         if callable(tiers):
             snap["storage_tiers"] = tiers()
