@@ -129,6 +129,8 @@ The Anthropic `capabilities` object has every key the Anthropic SDK model requir
 | `audio`, `image` | Modality-specific details for speech and image models. |
 | `speculative` | The speculative-decoding method the model has (for example `mtp`) and whether it is lossless. |
 | `prefix_cache` | Whether the prefix cache serves this model and what kind. |
+| `support` | Where the model sits in the support table: `tier` (`first_tier`, `tuned_family`, `generic_text`, `generic_vision`, `decisions`, `other_modality`) and a `label`. |
+| `serving` | Only while the model is loaded: the serving `layer`, whether a drafter is attached (`drafter.in_use`, `drafter.kind`) and the expert-streaming share (`expert_streaming.resident_share`); `{}` when not loaded. |
 | `state`, `memory` | Loaded, loading, pinned, error; weight bytes and estimated memory. |
 | `api` | Which routes and wire formats serve this model. |
 | `supported_parameters` | The request fields the chat routes accept for this model. |

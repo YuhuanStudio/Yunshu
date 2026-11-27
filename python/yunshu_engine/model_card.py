@@ -395,6 +395,10 @@ class ModelCard:
     image: dict | None = None
     speculative: dict = field(default_factory=lambda: {"available": False})
     prefix_cache: dict = field(default_factory=lambda: {"supported": False})
+    # Where the model sits in docs/guides/MODEL_SUPPORT.md: {"tier": key, "label": text}.
+    support: dict = field(default_factory=dict)
+    # Runtime facts of a loaded engine: {"layer", "drafter": {"in_use", "kind"}, "expert_streaming": {...}}; {} unloaded.
+    serving: dict = field(default_factory=dict)
     state: dict = field(default_factory=dict)
     memory: dict = field(default_factory=dict)
     api: dict = field(default_factory=dict)
@@ -647,6 +651,64 @@ def _speculative(kind: str, model_path: Path, config: dict) -> dict:
     }
 
 
+# MODEL_SUPPORT.md's table: the first tuned checkpoints, the tuned family, then the generic paths.
+_FIRST_TIER_NAMES = ("qwen3.8-27b", "flash-next")
+
+
+def _support(kind: str, model_path: Path, config: dict) -> dict:
+    if kind == "decision":
+        return {"tier": "decisions", "label": "Decisions (joint schema head)"}
+    if kind not in ("chat", "vlm", "omni"):
+        return {"tier": "other_modality", "label": "Other modality"}
+    name = model_path.name.lower()
+    if any(n in name for n in _FIRST_TIER_NAMES):
+        return {"tier": "first_tier", "label": "First tier: tuned and measured"}
+    try:
+        from .arch import registry
+
+        text = config.get("text_config")
+        family = registry.is_spec_model_type(config.get("model_type")) or (
+            isinstance(text, dict)
+            and registry.is_spec_model_type(text.get("model_type"))
+        )
+    except Exception:
+        family = False
+    if family:
+        return {"tier": "tuned_family", "label": "Tuned family (Qwen3.5 family)"}
+    if kind == "chat":
+        return {"tier": "generic_text", "label": "Generic text (mlx-lm)"}
+    return {"tier": "generic_vision", "label": "Generic vision-language (mlx-vlm)"}
+
+
+def _serving(engine: Any) -> dict:
+    """What a loaded engine really runs: the round-driver layer, whether a drafter is attached (the runner's
+    ``draft_kind`` alone names a default even with none), and the expert-streaming share when the experts stream."""
+    runner = getattr(engine, "_batch_runner", None)
+    layer = getattr(getattr(getattr(runner, "driver", None), "layer", None), "name", None)
+    drafter = getattr(runner, "drafter", None)
+    out: dict = {
+        "layer": layer,
+        "drafter": {
+            "in_use": drafter is not None,
+            "kind": getattr(runner, "draft_kind", None) if drafter is not None else None,
+        },
+    }
+    arenas = getattr(engine, "_estream_arenas", None)
+    if arenas:
+        total = sum(int(a.num_experts) for a in arenas)
+        slots = sum(int(a.slots) for a in arenas)
+        out["expert_streaming"] = {
+            "active": True,
+            "resident_share": round(slots / total, 4) if total else None,
+            "resident_experts": sum(len(a.slot_of) for a in arenas),
+            "slots": slots,
+            "layers": len(arenas),
+        }
+    else:
+        out["expert_streaming"] = {"active": False}
+    return out
+
+
 def _prefix_cache(kind: str, config: dict, text_cfg: dict) -> dict:
     if kind not in ("chat", "vlm", "omni"):
         return {"supported": False}
@@ -824,6 +886,10 @@ def build_model_card(
 def _apply_engine(card: ModelCard, engine: Any) -> None:
     """Runtime facts only a loaded engine knows."""
     try:
+        card.serving = _serving(engine)
+    except Exception:
+        logger.debug("serving facts unavailable", exc_info=True)
+    try:
         stats = engine.get_stats() if hasattr(engine, "get_stats") else {}
     except Exception:
         return
@@ -915,6 +981,7 @@ def _derive(p: Path, mid: str, model_type_name: str | None) -> ModelCard:
         image=_image(kind, p),
         speculative=_speculative(kind, p, config),
         prefix_cache=_prefix_cache(kind, config, text_cfg),
+        support=_support(kind, p, config),
         supported_parameters=list(TEXT_PARAMETERS) if text_like else [],
         generation_defaults=_generation_defaults(p),
         sampling_defaults=_effective_sampling(p) if text_like else {},

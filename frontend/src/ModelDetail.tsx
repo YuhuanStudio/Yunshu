@@ -27,6 +27,11 @@ import type { LedgerState } from "./memory-api";
 import { ModelActions, type Perform } from "./ModelActions";
 import { FitPanel, useFit } from "./FitPanel";
 import { PreparePanel } from "./PreparePanel";
+import {
+  EngineOptionsCard,
+  ModelProfile,
+  useEngineOptions,
+} from "./ModelProfile";
 import { LoadingElapsed } from "./loading-clock";
 import { localFacts } from "./LocalInventory";
 import type { LocalModel } from "./admin-models-api";
@@ -149,6 +154,7 @@ export function ModelDetail({
     id,
     online && !!model && !model.loaded && !model.loading,
   );
+  const options = useEngineOptions(connection, online);
   const [card, setCard] = useState<unknown>(null),
     [cardError, setCardError] = useState("");
   useEffect(() => {
@@ -296,6 +302,15 @@ export function ModelDetail({
               </div>
             )}
           </SectionCard>
+          <ModelProfile
+            card={card}
+            cardError={cardError}
+            loaded={model.loaded}
+            fit={fitState.fit}
+            sizeGb={model.size_gb ?? null}
+            options={options}
+          />
+          <EngineOptionsCard options={options} />
           {!model.loaded && !model.loading && !fitState.unsupported && (
             <SectionCard
               icon={GaugeIcon}

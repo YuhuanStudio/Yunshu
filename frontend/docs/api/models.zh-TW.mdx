@@ -129,6 +129,8 @@ Anthropic 的 `capabilities` 物件包含 Anthropic SDK 模型要求的所有鍵
 | `audio`、`image` | 語音與圖像模型的模態專屬細節。 |
 | `speculative` | 模型具備的推測解碼方法（例如 `mtp`）以及是否無損。 |
 | `prefix_cache` | 前綴快取是否服務此模型，以及類型。 |
+| `support` | 模型在支援表中的位置：`tier`（`first_tier`、`tuned_family`、`generic_text`、`generic_vision`、`decisions`、`other_modality`）與 `label`。 |
+| `serving` | 僅在模型已載入時提供：服務層 `layer`、是否掛載草稿模型（`drafter.in_use`、`drafter.kind`）與專家串流常駐比例（`expert_streaming.resident_share`）；未載入時為 `{}`。 |
 | `state`、`memory` | 已載入、載入中、固定、錯誤；權重位元組數與預估記憶體。 |
 | `api` | 哪些路由與線上格式可服務此模型。 |
 | `supported_parameters` | chat 路由對此模型接受的請求欄位。 |

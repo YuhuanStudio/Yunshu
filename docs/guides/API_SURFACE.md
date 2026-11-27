@@ -406,6 +406,8 @@ The `yunshu` block (the ModelCard):
 | `audio`, `image` | ASR languages, Whisper translation and window; TTS languages, voices, `voice_design`; diffusion pipeline and components |
 | `speculative` | from `spec_select`: `method` (`mtp`, `dflash2`), `mtp_head`, `drafter`, `block_size`, `lossless` |
 | `prefix_cache` | `supported`, `kind` (`apc`), `hybrid_checkpoints`, `media_keyed`; false for sliding-window models |
+| `support` | `tier` (`first_tier`, `tuned_family`, `generic_text`, `generic_vision`, `decisions`, `other_modality`), `label` (the MODEL_SUPPORT.md table) |
+| `serving` | loaded engine only: `layer`, `drafter` (`in_use`, `kind`), `expert_streaming` (`active`, `resident_share`, `resident_experts`); `{}` when not loaded |
 | `state`, `memory` | `loaded`, `loading`, `pinned`, `error`; `weights_bytes` and `estimated_bytes` |
 | `api` | `endpoints`, `formats` (`chat_completions`, `responses`, `messages`, `completions`), `ollama` |
 | `supported_parameters` | request fields the chat routes accept for this model (checked against `ChatCompletionRequest` by a test) |
