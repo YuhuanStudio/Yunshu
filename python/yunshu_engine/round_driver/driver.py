@@ -1074,8 +1074,6 @@ class RoundDriver:
             if defer and apc not in self._deferred_apcs:
                 self._deferred_apcs.append(apc)
         except Exception as exc:
-            from .. import fallbacks
-
             fallbacks.record("apc_store_failed", lambda exc=exc: repr(exc))
             logger.warning("APC checkpoint store failed", exc_info=True)
         finally:
