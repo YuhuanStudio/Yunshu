@@ -32,9 +32,11 @@ replay blocks back), then:
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import time
+from pathlib import Path
 
 import httpx
 
@@ -45,6 +47,7 @@ from ._heartbeat import read_log
 from ._ladder import model_window
 from ._ladder import plan_rungs as _plan_rungs
 from .identity import facts
+from .memory_trace import Sampler, stage_peaks
 
 GIB = 1 << 30
 TOKENS_PER_FACT = 14
@@ -65,6 +68,10 @@ KNOBS = {
     "idle_s": None,  # None: the engine's idle trim (idle_memory.IDLE_TRIM_S) + 5 s, so the cell measures the returned state
     "timeout": 900.0,
     "max_tokens": 32,
+    # seconds after a reply before its peak is read: the finished reply's cache is stored into the prefix cache ~0.25 s after the
+    # request (DECODE_STORE_IDLE_S), and a store that waits for the SSD writer takes as long as the write (13 s at 230K tokens)
+    "handover_s": 0.0,
+    "trace_hz": 0.0,  # > 0: sample /v1/yunshu/memory this many times a second through each rung and its handover (evidence)
 }
 
 
@@ -93,6 +100,40 @@ def estimate_gib(log: str) -> float | None:
     """The estimate the engine logged for the request just made (the last admission line in its slice of the log), or None."""
     found = ADMISSION.findall(log)
     return float(found[-1][2]) if found else None
+
+
+def sized_prompt(ctx: Ctx, rung: int) -> str:
+    """A prompt of ``rung`` tokens. With the served model's tokenizer.json the fact count is searched until the prompt encodes
+    to the rung (a fact's number grows with its index, so tokens per fact are not constant: 21 at 12K, 25 at 230K on the Qwen
+    tokenizer, and the old 14 made the 131072 rung a 230297-token prompt); without one it falls back to ``TOKENS_PER_FACT``."""
+    head = f"Session {ctx.vars.get('nonce', '')}-{rung}. "
+    tail = "\nReply with one word: ok."
+    path = Path(str(ctx.vars.get("model_dir") or "")) / "tokenizer.json"
+    if path.is_file():
+        try:
+            from tokenizers import Tokenizer
+
+            tok = Tokenizer.from_file(str(path))
+
+            def size(n: int) -> int:
+                return len(tok.encode(head + facts(n) + tail).ids)
+
+            lo, hi = 1, max(2, rung // 8)
+            while size(hi) < rung:
+                lo, hi = hi, hi * 2
+            while lo < hi:
+                mid = (lo + hi) // 2
+                lo, hi = (mid + 1, hi) if size(mid) < rung else (lo, mid)
+            return head + facts(lo) + tail
+        except Exception:  # noqa: BLE001 - a missing / unreadable tokenizer keeps the old sizing
+            pass
+    return head + facts(rung // TOKENS_PER_FACT) + tail
+
+
+def prompt_tokens(log: str) -> int | None:
+    """The real token count of the request just made (the rung is sized by the tokenizer, so this equals the rung plus the chat template)."""
+    found = ADMISSION.findall(log)
+    return int(found[-1][0]) if found else None
 
 
 def snapshot(ctx: Ctx) -> dict:
@@ -359,20 +400,22 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
     evidence: dict = {"rungs": {}, "skipped": [f"{r}: {why}" for r, why in skipped]}
     seen_peak, offset = base["peak"], read_log(ctx)[1]
     for i, rung in enumerate(rungs):
-        prompt = (
-            f"Session {ctx.vars.get('nonce', '')}-{rung}. "
-            + facts(rung // TOKENS_PER_FACT)
-            + "\nReply with one word: ok."
-        )
+        prompt = sized_prompt(ctx, rung)
         before = snapshot(ctx)
         body = {
             "messages": w.messages(prompt),
             "max_tokens": int(k["max_tokens"]),
             **thinking,
         }
-        status, text, err = ask(
-            ctx, body, stream=i % 2 == 1, timeout=float(k["timeout"])
+        tracer = (
+            Sampler(ctx.client, 1.0 / float(k["trace_hz"])) if k["trace_hz"] else None
         )
+        with tracer or contextlib.nullcontext():
+            status, text, err = ask(
+                ctx, body, stream=i % 2 == 1, timeout=float(k["timeout"])
+            )
+            if float(k["handover_s"]) > 0 and status == 200:
+                time.sleep(float(k["handover_s"]))
         verdict = classify(status, text, err)
         if verdict == "ok" and not text.strip():
             verdict = "HTTP 200 with an empty reply"
@@ -387,7 +430,11 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
         log, offset = read_log(ctx, offset)
         if verdict == "ok":
             est = estimate_gib(log)
+            row["prompt_tokens"] = prompt_tokens(log)
             peak_gib = after["peak"] / GIB
+            if tracer is not None:
+                row["trace"] = tracer.rows
+                row["stages"] = stage_peaks(tracer.rows, before["active"] / GIB)
             row.update(
                 peak_gib=round(peak_gib, 2),
                 active_gib=round(after["active"] / GIB, 2),

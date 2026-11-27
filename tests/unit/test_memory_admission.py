@@ -831,3 +831,30 @@ def test_runner_reports_its_running_requests_commitment_to_the_ledger():
     job.terminal = True
     assert r.ledger.committed_bytes() == 0
     assert _runner(None).committed_now() == 0
+
+
+def test_the_store_the_finished_reply_still_owes_is_committed_to_every_other_hosts_admission():
+    """A 230K-token reply's store clones its 14 GiB cache while the SSD writer still holds the superseded checkpoint
+    (11-26 drain run: 71.45 GiB over idle against a 58.99 GiB request estimate). The clone is not materialized yet, so
+    the ledger counts it as taken from the reply's end until the store returns."""
+    import threading
+
+    class _Arr:
+        nbytes = 14 * GIB
+
+    class _KV:
+        keys = _Arr()
+        values = _Arr()
+
+    r = _runner(make_gate(host(100.0)))
+    r._lock = threading.Lock()
+    r._driver_jobs = {}
+    r.register_committed_source("llm:test")
+    assert r.ledger.committed_bytes() == 0
+    r._decode_pending = (SimpleNamespace(), SimpleNamespace(ids=[7], generated=[8]), [_KV()], None)
+    assert r.ledger.committed_bytes() == 28 * GIB  # held: the clone a store would allocate
+    r._decode_pending = None
+    r._decode_store_bytes = 28 * GIB  # the store is running
+    assert r.ledger.committed_bytes() == 28 * GIB
+    r._decode_store_bytes = 0
+    assert r.ledger.committed_bytes() == 0

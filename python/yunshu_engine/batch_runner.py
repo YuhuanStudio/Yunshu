@@ -1716,12 +1716,21 @@ class BatchRunner:
             offer_restore_buffers(pending[2])
         return True
 
+    def handover_bytes(self) -> int:
+        """Bytes the finished reply's store into the prefix cache still has to allocate: a clone as big as the held
+        reply cache, owed from the reply's end (held, or its store waiting for the SSD writer) until the store returns.
+        The writer's own pending arrays are already allocated, so the live host reading counts them; this is the part
+        that is not."""
+        return self.held_decode_bytes() + int(self.__dict__.get("_decode_store_bytes", 0))
+
     def _flush_decode_cache(self) -> None:
+        held = self.held_decode_bytes()
         pending = self.__dict__.pop("_decode_pending", None)
         if pending is None:
             return
         group, job, caches, tail = pending
         staged = owned = False
+        self._decode_store_bytes = held
         try:
             plan = _standing_plan(caches)
             owned = plan == "copy"
@@ -1742,6 +1751,7 @@ class BatchRunner:
             fallbacks.record("apc_store_failed", repr(exc))
             logger.warning("deferred decode-cache store failed", exc_info=True)
         finally:
+            self._decode_store_bytes = 0
             from .kernels.buffer_cache import offer_restore_buffers
 
             # buffers the APC took (owned) are its own: never pooled for overwriting
@@ -1896,7 +1906,7 @@ class BatchRunner:
             return 0
         # _driver_jobs is mutated on the MLX thread without the runner lock; list() of a dict view is atomic under the GIL
         running = [j for j in list(self._driver_jobs.values()) if not j.terminal]
-        return self._committed_bytes(running)
+        return self._committed_bytes(running) + self.handover_bytes()
 
     def _memory_wait(self, job: _Job, active: list) -> bool:
         """Hold ``job`` in the queue (True) while the host has no headroom for it. The first

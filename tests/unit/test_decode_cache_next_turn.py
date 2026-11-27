@@ -12,7 +12,7 @@ from yunshu_engine.round_driver.composed import ComposedLayer
 
 class _KV:
     def __init__(self, offset):
-        self.keys, self.offset = object(), offset
+        self.keys, self.values, self.offset = object(), object(), offset
 
 
 class _Coord:

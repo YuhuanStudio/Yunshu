@@ -373,3 +373,59 @@ def test_a_pool_the_idle_trim_does_not_return_fails(tmp_path, monkeypatch):
     out = _go_with_idle(tmp_path, monkeypatch, {"pool_gib": 2.15, "pool_stuck": 1})
     assert out.status == "FAIL"
     assert any("not returned by the next idle trim" in r for r in out.reasons)
+
+
+def run_with_handover(tmp_path, monkeypatch, **kw):
+    """A server whose finished reply stores its cache after the response (a second rise of the peak), as the engine does."""
+    f = Fake(tmp_path, est=9.0)
+    client = httpx.Client(transport=httpx.MockTransport(f.handle), base_url="http://t")
+    ctx = Ctx(
+        client=client,
+        model={"id": "m"},
+        vars={"model": "m", "server_log": str(f.log), "nonce": "n"},
+    )
+    real = ml.time.sleep
+
+    def sleep(sec):
+        if sec == 7.0:  # the handover wait: the store's clone raises the peak
+            f.peak += 6 * GIB
+        else:
+            real(min(sec, 0.01))
+
+    monkeypatch.setattr(ml.time, "sleep", sleep)
+    return executors.executor("memory_ladder")(cell(rungs=[32768], **kw), ctx)
+
+
+def test_the_peak_is_read_after_the_handover_so_the_store_clone_counts_against_the_estimate(
+    tmp_path, monkeypatch
+):
+    assert run_with_handover(tmp_path, monkeypatch).status == "PASS"  # read at the reply: no clone yet
+    out = run_with_handover(tmp_path, monkeypatch, handover_s=7.0)
+    assert out.status == "FAIL"
+    assert any("short of the measured" in r for r in out.reasons), out.reasons
+
+
+def test_trace_rows_and_the_real_prompt_tokens_are_evidence(tmp_path):
+    out = go(tmp_path, {}, trace_hz=200)
+    row = out.evidence["rungs"][32768]
+    assert row["prompt_tokens"] and row["prompt_tokens"] > 5000
+    assert row["trace"] and {"t", "active", "peak", "apc_ram"} <= set(row["trace"][0])
+    assert row["stages"]["peak_over_base"] >= 0
+
+
+def test_a_rung_is_sized_in_tokens_by_the_served_models_tokenizer(tmp_path):
+    """11-26: 14 tokens per fact made the 131072 rung a 230297-token prompt on the Qwen tokenizer."""
+    from tokenizers import Tokenizer, models, pre_tokenizers
+
+    words = {"[UNK]": 0}
+    vocab = ml.facts(400) + " Session n-1. Reply with one word: ok."
+    for w in vocab.split():
+        words.setdefault(w, len(words))
+    tok = Tokenizer(models.WordLevel(words, unk_token="[UNK]"))
+    tok.pre_tokenizer = pre_tokenizers.Whitespace()
+    tok.save(str(tmp_path / "tokenizer.json"))
+    ctx = Ctx(vars={"model_dir": str(tmp_path), "nonce": "n"})
+    for rung in (1024, 4096):
+        n = len(tok.encode(ml.sized_prompt(ctx, rung)).ids)
+        assert rung <= n < rung + 20, (rung, n)  # the smallest fact count that reaches the rung
+    assert ml.sized_prompt(Ctx(vars={"nonce": "n"}), 1400).count("Fact ") == 1400 // ml.TOKENS_PER_FACT
