@@ -17,8 +17,52 @@ One prefix cache (the APC) serves every model, text-only models included.
 
 | Serving path | Serves | RAM, full precision (HOT) | RAM, compact (WARM) | SSD | Nothing cached (COLD) |
 |---|---|---|---|---|---|
-| **batch runner** (`Engine` + `batch_runner.py`, mlx-vlm APC) | every mlx-vlm model whose cache can restore exact checkpoints (sliding-window families get none, except Gemma 4: `engine.py`, `has_sliding_window` gate), Qwen3.8-27B included; all `/v1/chat/completions`, `/v1/messages`, `/v1/responses` traffic for them | yes: exact checkpoints (KV + recurrent state), byte budget `YUNSHU_APC_MEMORY_GB` | **opt-in, off by default** (`YUNSHU_APC_WARM`): `lossless` (zstd, bit-exact) or lossy `int8` / `int4` K/V; takes `YUNSHU_APC_WARM_SHARE` of the APC RAM budget | **yes, on by default**, lossless (bit-exact states), `~/.yunshu/cache/apc`, up to 64 GiB default cap for the whole directory (all models together): `YUNSHU_APC_DISK=0` opts out, `YUNSHU_APC_DISK_DIR` / `YUNSHU_APC_DISK_GB`; further storage tiers below it (external SSD, HDD, NAS): `YUNSHU_APC_DISK_TIERS` | full prefill |
+| **Every mlx-vlm model** (`Engine` + `batch_runner.py`, mlx-vlm APC) | every mlx-vlm model whose cache plan restores exact checkpoints (`apc_manager.prefix_cache_refusal`: sliding-window, pooled and composite caches snapshot their native state, so Gemma 4 and DeepSeek-V4 are served with it; a family whose plan cannot restore, or whose cache class does not clone, runs without it), Qwen3.8-27B and Flash-Next included; all `/v1/chat/completions`, `/v1/messages`, `/v1/responses` traffic for them | yes: exact checkpoints (KV + recurrent state), byte budget `YUNSHU_APC_MEMORY_GB` | **opt-in, off by default** (`YUNSHU_APC_WARM`): `lossless` (zstd, bit-exact) or lossy `int8` / `int4` K/V; takes `YUNSHU_APC_WARM_SHARE` of the APC RAM budget | **yes, on by default**, lossless (bit-exact states), `~/.yunshu/cache/apc`, up to 64 GiB default cap for the whole directory (all models together): `YUNSHU_APC_DISK=0` opts out, `YUNSHU_APC_DISK_DIR` / `YUNSHU_APC_DISK_GB`; further storage tiers below it (external SSD, HDD, NAS): `YUNSHU_APC_DISK_TIERS` | full prefill |
 | **Text-only mlx-lm models on the round driver** (`Engine(text_mode=True)`, the former single-request fast path is removed) | text-only mlx-lm models (e.g. Qwen2.5-3B) | yes: APC (exact checkpoints) | yes: APC SSD tier (`YUNSHU_APC_DISK`) | see the batch runner row |
+
+### Family x cache feature matrix
+
+Generated from `python/yunshu_engine/path_matrix.json` by `scripts/gen_model_docs.py` (a test fails when it and the
+matrix differ). The Flash-Next column is its architecture column; the other two are the matrix's serving paths. The
+reason behind every cell is in the matrix. In short: the Qwen3.5 packed layer and Flash-Next install split-invariant
+prefill (Flash-Next on NAX devices only) so a hit equals a cold prefill at any cut; the generic layer does not (measured
+and deleted), so its checkpoints sit on the stride grid (`prefill_stride_rule`) and a hit equals a cold run at those
+cuts.
+
+<!-- BEGIN model-table:kv -->
+| feature | Qwen3.5 family (packed layer) | Flash-Next (Qwen4) | Other families (generic layer) |
+|---|---|---|---|
+| prefix cache (APC) (`apc_prefix_cache`) | engaged | engaged | engaged |
+| cache hit equals cold prefill (stride rule) (`prefill_stride_rule`) | engaged | engaged | engaged |
+| split-invariant prefill (`split_invariant_prefill`) | engaged | engaged | na |
+| KV precision option (int8 / quantized) (`kv_precision`) | engaged | na | engaged |
+| ragged KV decode attention (`ragged_kv`) | engaged | na | na |
+| per-request cache-store opt-out (`cache_store_opt_out`) | engaged | engaged | engaged |
+<!-- END model-table:kv -->
+
+### KV precision options
+
+The default is lossless bf16 on every family. Lossy precision is a user setting (a benchmark never makes it the default):
+
+<!-- BEGIN model-table:settings-kv -->
+| setting | default | choices | stability |
+|---|---|---|---|
+| `YUNSHU_KV_PRECISION` | `bf16` | `bf16`, `int8` | stable |
+| `YUNSHU_KV_QUANT_BITS` | `off` | `auto`, `off`, `2`, `3`, `4`, `8` | stable |
+| `YUNSHU_APC_DISK` | `True` |  | stable |
+| `YUNSHU_APC_WARM` | `off` | `off`, `lossless`, `int8`, `int4` | stable |
+| `YUNSHU_APC_MEMORY_GB` | unset |  | stable |
+<!-- END model-table:settings-kv -->
+
+- `YUNSHU_KV_PRECISION=int8`: the packed Qwen3.5 layer (dense and MoE) quantizes each decode row once when it joins the
+  batch (int8 codes, one fp16 scale per 32-dim group, about 0.53x the KV bytes); drafting and verify read the int8 KV,
+  so a reply does not depend on whether other requests overlapped it. Prefill and the prefix cache stay bf16. The
+  generic layer stores int8 codes and scales per row but hands the model's own attention bf16 (`DequantKVCache`: memory
+  only, no bandwidth saving); the dense text layer reads int8 slots with its own kernel. **Flash-Next refuses at load**
+  (an error naming the setting: its QSA attention has no quantized layout), never a quiet bf16.
+- `YUNSHU_KV_QUANT_BITS` (`auto`, 2, 3, 4, 8): text-only mlx-lm checkpoints, also from `kv_cache_quant_bits` in
+  model_settings.json (an explicit `off` wins). `auto` is 8-bit once a row's KV reaches 2 GiB; 2-4 bit is mlx-lm's affine
+  group-64 quantizer on the generic layer, applied once at join; a quantized row's reply cache is never stored.
 
 `x_yunshu.cache` on every response says which tier served the request (additive; the SDK fields are
 untouched), and `X-Yunshu-Cache-Tier` / `X-Yunshu-Cache-Reload-Ms` carry it on non-streaming responses:

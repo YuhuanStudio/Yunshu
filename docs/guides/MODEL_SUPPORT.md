@@ -10,14 +10,117 @@ The server's `/v1/models` capability contract describes the loaded model; check 
 before using tools, structured output, logprobs or media. See
 [API surface](API_SURFACE.md) and [agent compatibility](AGENT_COMPAT.md).
 
-| Support scope | What it means | Evidence / limits |
-|---|---|---|
-| First tuned checkpoint | Qwen3.8-27B oQ4e-mtp | Dated decode, TTFT and correctness evidence in BENCHMARKS; do not transfer numbers to other quantizations |
-| Tuned family | Qwen3.5-family models | Family-specific speculation and prompt reuse; exact feature support depends on checkpoint and backend |
-| Generic text | Other mlx-lm models | Text serving path; upstream support alone is not an endpoint certification |
-| Generic vision-language | Other mlx-vlm models | Shared vision-language serving path; model-specific media/template/capability restrictions apply |
-| Decisions | Clef / Clef-flash MLX joint schema head | Separate forward-only engine; [guide](DECISIONS.md); other decision heads are rejected |
-| Other modalities | Audio, embeddings, image/video generation | Optional extras and model-specific routes; see API and configuration docs |
+| Tier | Models | What it means | Evidence / limits |
+|---|---|---|---|
+| First tier | Qwen3.8-27B (oQ4e-mtp) and Qwen3.8-Flash-Next (`qwen4_exp`, default checkpoint oQ2.5e-mtp) | Fully tuned: own packed layer, MTP and DFlash2 drafting, split-invariant prefill, exact prefix cache, every lossless optimization engaged | Dated decode, TTFT and correctness evidence in BENCHMARKS; do not transfer numbers to other quantizations |
+| Tier 1 | The rest of the Qwen3.5 family (`qwen3_5`, `qwen3_6`, `qwen3_5_moe`: dense and MoE, any size) | Same packed layer, drafting and prefix cache as the first tier; exact feature support depends on checkpoint and backend | Per-checkpoint receipts below |
+| Generic | Every other mlx-vlm model (Gemma 4, Qwen3-Omni, DeepSeek-V4, GLM-5.3, ...) and every text-only mlx-lm model | The model's own upstream forward, one call per row, on the round driver: prefix cache, sampling, constrained decoding, tools, concurrency; no packed kernels, no MTP / DFlash | Upstream support alone is not an endpoint certification; model-specific media, template and capability restrictions apply |
+| Decisions | Clef / Clef-flash MLX joint schema head | Separate forward-only engine; [guide](DECISIONS.md); other decision heads are rejected | |
+| Other modalities | Audio, embeddings, image/video generation | Optional extras and model-specific routes; see API and configuration docs | |
+
+## Serving layer per family
+
+One serving path exists: every request is a row on the round driver ([round driver](ROUND_DRIVER.md)). The family decides
+the layer that runs the row. The table is read from the architecture registry (`python/yunshu_engine/arch/registry.py`);
+the per-architecture feature manifests are generated in [architectures](../ARCHITECTURES.md).
+
+| Config `model_type` | Architecture | Layer that serves it | Drafting |
+|---|---|---|---|
+| `qwen3_5`, `qwen3_6`, `qwen3_5_moe` | `qwen35` | Packed Qwen3.5 layer (`arch/qwen35/forward.py`): row-invariant lane projections, ragged slot KV, tree verify | Checkpoint MTP head or DFlash2 drafter |
+| `qwen4_exp` (Flash-Next) | `qwen4` | Flash-Next layer (`arch/qwen4/flashnext.py`, `flashnext_dflash.py`): hyper-connection, QSA attention, GDN and routed-MoE kernels, own row caches | Checkpoint MTP head or DFlash2 drafter |
+| `glm5_next` (GLM-5.3) | `generic` (declared alias) | Generic layer | Optional checkpoint MTP head (`YUNSHU_GENERIC_HEAD`) |
+| Any other vision-language `model_type` | `generic` (fallback) | Generic layer: the model's upstream forward per row | n-gram / suffix, draft LM, Gemma-4 assistant, DeepSeek-V4 DSpark head: all opt-in |
+| Text-only mlx-lm model | `dense` (chosen by structure) when its probe accepts the model and the KV is bf16 or int8, else `generic` | Dense layer (shared slot-buffer decode) or generic layer | n-gram / suffix, draft LM: opt-in |
+
+A Qwen3.5-family checkpoint serves on the generic layer instead (no drafter) when the packed layer cannot run it: its
+attention computes in a dtype other than bf16 (the `packed_layer_dtype` fallback; `Qwen35Hooks.wants_round_driver` logs
+"packed layer needs bf16 attention" and `GET /debug/kernel-fallbacks` lists it, with `YUNSHU_DEBUG_ROUTES=1`), or the
+lane arithmetic self-test fails on a quantized checkpoint. The `/v1/models` capability contract of the loaded model says
+what its layer supports.
+
+### Speculative drafters
+
+`spec_select.choose` picks the drafter for the Qwen3.5 family and Flash-Next. Order: `YUNSHU_DRAFT` (a DFlash drafter
+directory, `mtp`, or `off`), else the arch's measured choice (`MEASURED_DRAFT`, each entry cites its A/B run), else the
+checkpoint's MTP head, else a DFlash2 drafter found in the models directory or the Hugging Face cache (it must match the
+target's hidden size and layer count), else plain decode. Today the measured choices are:
+
+- `qwen3_5` (Qwen3.8-27B): DFlash2 when a matching drafter is on disk, else MTP.
+- `qwen4_exp` (Flash-Next): the MTP head (it measured faster than DFlash2 with the current per-row verify cost; the entry
+  says to re-measure it).
+- `qwen3_6`, `qwen3_5_moe`: no measured entry, so the MTP head when the checkpoint has one, else a matching DFlash2 drafter.
+
+Draft block size: unset `YUNSHU_MTP_BLOCK_SIZE` means 2 for Flash-Next MTP (one draft per row, the packed verify takes
+two positions), 6 for other MTP, the drafter's trained block for DFlash. Spec on equals spec off (batch-invariant verify
+kernels), alone or beside other rows. The generic layer takes no MTP / DFlash drafter; its opt-in drafters are listed in
+the matrix below.
+
+### Split-invariant prefill
+
+Split-invariant prefill (a cache hit equals a cold prefill at every cut) is installed by the family's `LoadHooks`:
+the packed Qwen3.5 layer (27B included) and Flash-Next (on NAX devices only: without NAX its spans keep the stock prefill). The generic layer does not have it: it was
+measured and deleted (warm TTFT cost, `path_matrix.json`), so its checkpoints use the stride grid and its mid-prompt cuts
+keep the model's own span arithmetic.
+
+### Prefix cache
+
+One prefix cache (the APC) serves every family whose caches can restore exact checkpoints. The generic layer admits it
+whenever the model's cache plan says every component snapshots and restores (`apc_manager.prefix_cache_refusal`); windowed
+(sliding-window), pooled and composite caches count, so Gemma 4 and DeepSeek-V4 are served with it and a family whose
+plan is not restorable runs without. Details and tiers: [KV cache](KV_CACHE_MATRIX.md).
+
+### KV precision
+
+The default is lossless bf16. Lossy options are user settings, never a default: `YUNSHU_KV_PRECISION=int8` (packed
+Qwen3.5 layer; the generic layer stores int8 codes and hands the model bf16, which saves memory only; Flash-Next refuses
+at load with an error naming the setting) and, for text-only models, `YUNSHU_KV_QUANT_BITS` (`auto`, 2, 3, 4, 8).
+See [KV cache](KV_CACHE_MATRIX.md#kv-precision-options).
+
+### Big mixture-of-experts models
+
+Models whose routed experts do not fit resident (Flash-Next, DeepSeek-V4-Flash, GLM-5.3) stream the cold experts from the
+checkpoint. The default decides at load from the memory budget: [expert streaming](EXPERT_STREAMING.md). Roughly 40 tok/s
+on DeepSeek-V4-Flash and GLM-5.3 without swap is a comfort reference for what a home machine should feel like, not a
+pass/fail gate and not a published result.
+
+### Family x feature matrix
+
+Generated from `python/yunshu_engine/path_matrix.json` by `scripts/gen_model_docs.py`; a test fails when this table and
+the matrix differ. `engaged` is wired and checked, `na` has a stated physical reason, `partial` and `missing` are open
+gaps; the reason of every cell is in the matrix.
+
+<!-- BEGIN model-table:serving -->
+| feature | Qwen3.5 family (packed layer) | Flash-Next (Qwen4) | Other families (generic layer) |
+|---|---|---|---|
+| prefix cache (APC) (`apc_prefix_cache`) | engaged | engaged | engaged |
+| cache hit equals cold prefill (stride rule) (`prefill_stride_rule`) | engaged | engaged | engaged |
+| split-invariant prefill (`split_invariant_prefill`) | engaged | engaged | na |
+| KV precision option (int8 / quantized) (`kv_precision`) | engaged | na | engaged |
+| drafter families beyond MTP / DFlash (`draft_family_coverage`) | na | engaged | partial |
+| speculative decode with concurrent rows (`spec_under_concurrency`) | engaged | engaged | engaged |
+| n-gram / suffix speculation (`ngram_spec`) | na | na | engaged |
+| jump-forward (constrained decoding) (`jump_forward`) | engaged | engaged | engaged |
+| per-request LoRA (`lora_adapters`) | na | missing | engaged |
+| image / audio / video input (`media_input`) | engaged | engaged | engaged |
+| MoE expert streaming (`expert_stream`) | engaged | engaged | engaged |
+| PLE rows from SSD (`ple_ssd_rows`) | engaged | engaged | engaged |
+<!-- END model-table:serving -->
+
+Options that choose between them (defaults read from the settings registry):
+
+<!-- BEGIN model-table:settings-models -->
+| setting | default | choices | stability |
+|---|---|---|---|
+| `YUNSHU_DRAFT` | unset |  | stable |
+| `YUNSHU_MTP` | `True` |  | stable |
+| `YUNSHU_MTP_BLOCK_SIZE` | unset |  | stable |
+| `YUNSHU_DRAFT_BITS` | `8` |  | stable |
+| `YUNSHU_GENERIC_HEAD` | `off` | `off`, `request`, `default` | stable |
+| `YUNSHU_NGRAM_DEFAULT` | `False` |  | stable |
+| `YUNSHU_PLE_STORAGE` | `auto` | `auto`, `ssd`, `ssd-rows`, `memory` | stable |
+| `YUNSHU_QWEN4_PREFILL_STEP` | `2048` |  | experimental |
+| `YUNSHU_YARN_FACTOR` | `1.0` |  | stable |
+<!-- END model-table:settings-models -->
 
 Refused at load (a clear `ModelLoadError` in the model card `error` field and the server start-up reason, no weights loaded):
 diffusion language models (`model_type` `diffusion_gemma`, `llada2_moe`, `nemotron_labs_diffusion`, `sdar`) because Yunshu
@@ -63,7 +166,7 @@ One `yunshu serve` per checkpoint on the M5 (default settings), then through the
 
 Concurrent Flash-Next decode rows keep the sparse QSA attention a solo request uses: each row selects its own key blocks and the batch runs one padded attention launch, so a request returns the same tokens and logprobs alone or next to others. Rows the padded kernel does not cover fall back to the per-row path.
 
-Routed experts can be streamed from disk to lower resident memory (`YUNSHU_ESTREAM_RESIDENT`, experimental): [expert streaming](EXPERT_STREAMING.md).
+Routed experts can be streamed from disk to lower resident memory (`YUNSHU_ESTREAM_RESIDENT`, automatic by default): [expert streaming](EXPERT_STREAMING.md).
 
 Default Flash-Next checkpoint (2026-11-09): `Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp` (77 GB on disk, PLE read from the SSD), chosen for the smaller footprint and more concurrent headroom. `Jundot/Qwen3.8-Flash-Next-oQ3e-mtp` (86 GB) stays a supported higher-precision alternative.
 

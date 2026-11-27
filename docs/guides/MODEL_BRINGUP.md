@@ -1,9 +1,10 @@
 # Model family bring-up
 
-This guide is the step-by-step path for bringing a new model family onto the round driver, as the code stands at
-`b23cb4651` (main, 2026-11-16, after the family-as-data change `f7208234a` and the yunshu-verify catalog). Every
-claim names a file and a symbol, and a line where it is stable. Where the code does not do what a principle says,
-the gap is listed in section 5. Record results in [MODEL_SUPPORT](MODEL_SUPPORT.md); this page holds no receipts.
+This guide is the step-by-step path for bringing a new model family onto the round driver, as the code stands on
+main at `81c73c0f2` (2026-11-27). Every claim names a file and a symbol; line numbers are given only where stable. Where the code does not do what a principle says,
+the gap is listed in section 5. Record results in [MODEL_SUPPORT](MODEL_SUPPORT.md), which also holds the tier definitions (first tier, tier 1, generic)
+and the family x feature matrix generated from `path_matrix.json`; this page holds no receipts. A family brought up here
+is generic-tier until it has its own packed layer and measured drafter choice.
 
 ## 1. Principles
 
@@ -118,8 +119,11 @@ CHECKPOINT_ALIASES = {
    - `thinking_default`: reasoning default when the request does not set one (`engine.py:~3780`). Gemma 4 sets `False`.
    - `name_hints`: model-name substrings that also select the traits when the `model_type` matches nothing
      (`registry.traits(model_type, model_name)`).
-   - `draft_assistant`: allows the family's assistant drafter (`YUNSHU_GEMMA4_ASSISTANT`, `engine.py:~3262`).
-   Today `TRAITS` in `arch/generic/__init__.py` declares `deepseek_v4` and `gemma4`.
+   - `assistant_setting`: names the setting that selects the family's assistant drafter (Gemma 4: `YUNSHU_GEMMA4_ASSISTANT`).
+   - `mtp_head`: the checkpoint's own MTP head (`MtpHead`), loaded as a row drafter by `YUNSHU_GENERIC_HEAD` (GLM-5.3).
+   - `joint_head`, `embedding_instruction`, `tool_format`, `prefill_step_setting`, `draft_block_offset`: see `Traits`.
+   Today `TRAITS` in `arch/generic/__init__.py` declares `qwen3-embedding`, `glm`, `qwen3_5`, `deepseek_v4`, `gemma4` and
+   `glm5_next`; `arch/qwen4/__init__.py` declares the Flash-Next ones (prefill step setting, draft block offset 1).
 5. **Single-image models.** `single_image_only_types()` (arch package) lists `model_type`s whose processor takes one image.
    `engine` keeps the first image for them (`engine.py:~4823`). Add the family there, not in engine code.
 6. **Which layer serves it.** `GenericLayer.supports` is always true (`round_driver/layer.py`, the fallback). A family
@@ -134,8 +138,11 @@ CHECKPOINT_ALIASES = {
 
 ### (d) Caches: APC, SSD tier, prefill-only slots
 
-**Prefix cache admission.** `prefix_cache_admitted(language_model)` (`apc_manager.py:924`) returns mlx-vlm's
-`model_apc_plan(lm).restorable`. There is no model-name check. Each cache class must have an exact snapshot and restore
+**Prefix cache admission.** `prefix_cache_admitted(language_model)` (`apc_manager.py`) is true when
+`prefix_cache_refusal` finds nothing: mlx-vlm's `model_apc_plan(lm).restorable` holds and one fresh cache of every class
+the model makes clones through the clone every store uses (a class that labels itself restorable but cannot clone, such as
+mlx-lm's own `RotatingKVCache`, refuses the model at load instead of failing each request). A sliding window alone is not a
+reason to refuse. There is no model-name check. Each cache class must have an exact snapshot and restore
 contract: a rotating window cache snapshots its window, absolute offset and ring index; a pooling cache its remainder
 buffer, pooled rows and ratio; a composite (`CacheList`) each part. A class with no contract makes APC off for that
 model, which is the fail-closed direction.
@@ -188,17 +195,20 @@ Generic drafters are per row and optional, built by `engine._generic_row_drafter
 `round_driver/draftlm.build_row_drafters` (`draftlm.py:166`):
 
 - the model-free n-gram / suffix drafter (`round_driver/ngram.py`), enabled by `YUNSHU_NGRAM_DEFAULT` or a per-request
-  `spec_decode` (`settings.py:240`);
-- `DraftLMDrafter` from `YUNSHU_DRAFT_MODEL` (`settings.py:257`), an ordinary mlx-lm checkpoint with the target's
+  `spec_decode` ;
+- `DraftLMDrafter` from `YUNSHU_DRAFT_MODEL`, an ordinary mlx-lm checkpoint with the target's
   vocabulary (it raises on a mismatch);
-- `AssistantDrafter` from `YUNSHU_GEMMA4_ASSISTANT` (`settings.py:243`), used only where `Traits.draft_assistant` is set;
-- the checkpoint's own head through `YUNSHU_GENERIC_HEAD` (`settings.py:242`, experimental, default `off`):
+- `AssistantDrafter` from `YUNSHU_GEMMA4_ASSISTANT`, used only where `Traits.assistant_setting` names it;
+- the checkpoint's own head through `YUNSHU_GENERIC_HEAD` (a stable option, default `off`; `request` drafts for requests with `spec_decode`, `default` for every greedy row):
   `arch/deepseek/dspark.py` loads the DSpark head of DeepSeek-V4-Flash (three MoE stages over target layers 40-42), and
   `round_driver/mtp_head.py` loads the one-layer MTP head that a family declares in `Traits.mtp_head` (GLM-5.3).
   `draftlm.py` (`:221`) picks the head up when `checkpoint_head` is requested.
-  `off` is the default until the setting's `decide=` condition is met (identity and ms/round on DeepSeek-V4-Flash).
+  `off` stays the default by measurement: on DeepSeek-V4-Flash the windows are not bitwise T=1 on stock kernels and free
+  prose is slower (decode -13.9% at acceptance 0.38), while copy-heavy text gains about 40% (`path_matrix.json`,
+  `draft_family_coverage`).
 
-**Scope and failure.** Greedy lone rows only (`draftlm.py` header). Every kept token is the verifier's top-1 over the
+**Scope and failure.** Greedy rows only (the draft LM and assistant drafters draft a lone row; the n-gram and checkpoint-head
+drafters also draft concurrent rows, see their settings). Every kept token is the verifier's top-1 over the
 window, so a drafter changes speed, not which tokens are output. `build_row_drafters` raises `RuntimeError` when a requested drafter
 fails to load (`draftlm.py`), and `engine._generic_row_drafters` has no handler: a requested drafter that cannot
 load stops the load, it does not run silently without the drafter.
@@ -224,7 +234,7 @@ The generic layer's memory numbers are measured on the real model, not read only
 - **Decision.** `MemoryGate.decide` (`:549`): with no active row, refuse when the estimate exceeds the free Metal working
   set; otherwise hold while headroom is short, pressure is critical, or swap grew by more than `SWAP_GROWTH_BYTES`
   (`:43`, 512 MiB). An idle server always admits its first request. Refusals carry `memory_limit` / `prompt_too_long`.
-- **APC reserve from the same numbers.** Unless `YUNSHU_APC_RESERVE_GB` is set (`settings.py:204`), the gate's
+- **APC reserve from the same numbers.** Unless `YUNSHU_APC_RESERVE_GB` is set, the gate's
   `apc_reserve_bytes` (`:468`) sets the store reserve: the next request's estimate at the checkpoint's context, less the
   checkpoint's own KV. It is None when the workspace was not measured, and the static reserve applies.
 - **Fail-open.** An exception inside the gate logs and admits the request. The memory receipt in section 3 must show
@@ -308,7 +318,8 @@ before quoting it.
 - **Recorded result.** 8K peak 109.1 to 104.0 GiB; 32K fits at 106.3 GiB; 64K is refused. APC: a 32K follow-up went
   from 80.3 s to 2.9 s with the measured reserve (`CHANGELOG.md`, Unreleased).
 - **Open.** No optimized blocks (generic engages none). No MTP or DFlash drafting: `glm5_next` is not a spec family
-  (its manifest declares SPEC_MTP and SPEC_DFLASH `no`). Vision alias exists but no receipt has a GLM row
+  (its manifest declares SPEC_MTP and SPEC_DFLASH `no`); its one-layer checkpoint MTP head loads as an opt-in row drafter
+  (`YUNSHU_GENERIC_HEAD`, `Traits.mtp_head`, `round_driver/mtp_head.py`). Vision alias exists but no receipt has a GLM row
   (`docs/guides/MODEL_SUPPORT.md`). No real-model tool-call receipt.
 
 ### DeepSeek-V4-Flash (`model_type` `deepseek_v4`)
@@ -317,10 +328,10 @@ before quoting it.
   Traits in the generic package (`TRAITS["deepseek_v4"]`): `chat_encoder="deepseek_v4_chat"` (module `arch/generic/deepseek_v4_chat.py`), `adapt_messages=False`.
   Catalog traits `chat` and `parallel_tools` (no `vision`: the card does not advertise image input). Tool format: DSML V4.
   Prefix cache: admitted by the snapshot contract (`prefix_cache_admitted`), with no model-name check.
-- **Optional drafter.** The DSpark head behind `YUNSHU_GENERIC_HEAD` (`arch/deepseek/dspark.py`), experimental, default `off`. On a 128 GB machine the head is memory-blocked: the load refuses when it does not fit under the memory reserve (`dspark.py:124`).
+- **Optional drafter.** The DSpark head behind `YUNSHU_GENERIC_HEAD` (`arch/deepseek/dspark.py`), an opt-in option, default `off`. On a 128 GB machine the head is memory-blocked: the load refuses when it does not fit under the memory reserve (`dspark.py:124`).
 - **Recorded result.** The commit and CHANGELOG record the 8K follow-up going from 25.5 s to 2.1 s, and the 32K
   follow-up from 104.7 to 2.1 (units as noted above), with token ids equal to a cold run.
-- **Open.** No optimized blocks. Speculation is off by default (DSpark head not yet adopted). Vision and the full receipt
+- **Open.** No optimized blocks. Speculation is off by default (the DSpark head is an opt-in option). Vision and the full receipt
   have not run (`docs/guides/MODEL_SUPPORT.md`).
 
 ## 5. Open items in the code
@@ -329,8 +340,8 @@ before quoting it.
   entry names the file's remaining reason (for example `message_adapter.py`, `model_manager.py`).
 - A new `Feature` needs a `LayerCaps` field in `caps_view` (`arch/manifest.py`) and a check in `test_arch_manifest.py`;
   otherwise the manifest and the layer can drift apart without a failing test.
-- `YUNSHU_GENERIC_HEAD` is experimental. It is deleted or made default by its `decide=` condition in `settings.py`, not
-  by this guide.
+- `YUNSHU_GENERIC_HEAD` is a stable opt-in option (default `off` by the measurement above); whether it becomes the
+  default is decided in `settings.py` and the path matrix, not by this guide.
 - `arch/__init__.py`'s docstring says the engine does not read the arch packages yet. `round_driver/layer.py` and
   `checkpoint_keys.py` do read them. The docstring is stale.
 - `known_gaps` in the catalog header comment is documented but not read by any code path (`grep known_gaps python/yunshu_verify`).

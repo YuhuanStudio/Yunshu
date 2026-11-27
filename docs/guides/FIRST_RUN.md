@@ -38,6 +38,13 @@ yunshu config set models_dir /Volumes/MyModels/models
 
 This changes where future downloads go; it does not move existing weights. An existing Hugging Face cache remains discoverable. [Configuration](../CONFIGURATION.md) shows effective values and their sources.
 
+Which model to pick: Qwen3.8-27B and Qwen3.8-Flash-Next are the first-tier, fully tuned checkpoints; the rest of the
+Qwen3.5 family is tier 1 (same packed layer and drafting); every other mlx-lm / mlx-vlm model runs on the generic layer
+(prefix cache, tools, constrained decoding, concurrency, but no MTP / DFlash). [Model support](MODEL_SUPPORT.md) has the
+tier table and what each family gets. A mixture-of-experts checkpoint larger than this Mac's memory budget loads with its
+cold experts streamed from disk automatically ([expert streaming](EXPERT_STREAMING.md)): slower, same output; `yunshu
+doctor -m <model>` shows the fit before you download.
+
 For Qwen3.8-27B, use the [main quickstart](../../README.md#qwen38-27b) and check `doctor -m` for memory fit and drafter availability. Do not download an MTP sidecar as if it were a complete model.
 
 ## Check readiness, then chat

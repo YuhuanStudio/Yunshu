@@ -19,6 +19,34 @@ verification status per route: [API surface](API_SURFACE.md). Request shapes: [A
 | Rerank, score, classify, pooling | `/v1/rerank`, `/v1/score`, `/v1/classify`, `/v1/pooling` | `embeddings` | cross-encoder rerank and trained classification heads, vLLM semantics |
 | Typed decisions | `/v1/decisions`, `/v1/systemone` | none | [guide](DECISIONS.md) |
 
+## Media input per family
+
+The input a chat request may carry depends on the family's processor, not on the serving layer. Read from the code
+(`batch_runner.prepare_media`, `omni_engine`, `arch/generic` single-image declarations) and the path matrix:
+
+| Family | Image | Video | Audio in | Notes |
+|---|---|---|---|---|
+| Qwen3.5 family and Flash-Next (`qwen3_5`, `qwen3_6`, `qwen3_5_moe`, `qwen4_exp`) | yes | yes | no: refused with 400 (no audio encoder upstream) | media rows ride the same packed layer, drafting and prefix cache as text; the vision tower stays unloaded until the first image request under a memory ceiling |
+| Gemma 4 | yes | yes (frames) | yes | generic layer; media enters the prefix-cache key |
+| Qwen3-Omni | yes | yes | yes | the Thinker is a generic-layer row; speech out through `/v1/omni/speech/stream` and Realtime; the Talker runs on the MLX thread |
+| Other mlx-vlm families | what the model's processor takes (receipts: LFM2-VL, Nemotron-3-Nano-Omni pass the image check) | frames as images unless the processor takes whole videos | only where the model has an audio encoder | single-image processors (`glm_ocr`, `phi3_v`, `florence2`, `moondream`) keep the first image |
+| OCR (`GLM-OCR`) | one image per call | no | no | `OCREngine` is a served Engine, so its image prompts take the prefix cache |
+
+Every media-capable path is a driver row, so tools, constrained decoding, cancel and concurrency work as for text. A
+per-request LoRA adapter is rejected on VLM rows. The status of each feature per modality (generated from
+`python/yunshu_engine/path_matrix.json` by `scripts/gen_model_docs.py`; the Qwen3.5-family columns for image / video / audio,
+the Qwen3-Omni Thinker for omni speech, the OCR engine for OCR):
+
+<!-- BEGIN model-table:modality -->
+| feature | image | video | audio in | omni speech | OCR |
+|---|---|---|---|---|---|
+| image / audio / video input (`media_input`) | engaged | engaged | na | engaged | partial |
+| prefix cache (APC) (`apc_prefix_cache`) | engaged | engaged | na | partial | engaged |
+| KV precision option (int8 / quantized) (`kv_precision`) | engaged | engaged | na | engaged | engaged |
+| MoE expert streaming (`expert_stream`) | partial | partial | na | engaged | partial |
+| per-request LoRA (`lora_adapters`) | missing | missing | na | na | missing |
+<!-- END model-table:modality -->
+
 ## Video input
 
 A `video_url` / video file part of a chat request is decoded on a worker thread (not the MLX thread, so decode rows
@@ -51,5 +79,7 @@ yunshu rerank "query" "doc one" "doc two" --top-n 1
 - Speech, ASR, TTS, image generation and OCR are supported capabilities, not the tuned path; features
   differ per checkpoint and are verified per model (see [model support](MODEL_SUPPORT.md)).
 - Realtime transcription-only session configuration is echoed but not executed as a transcription-only session.
-- Prefix reuse depends on the cache layout. Gemma 4 has scoped exact-window restore receipts; see [model support](MODEL_SUPPORT.md). Do not infer support for every rotating-cache model.
+- Prefix reuse with media depends on the cache plan: a family whose caches restore exactly (sliding-window ones included)
+  gets the prefix cache, with the image pixels or audio features in the key; `apc_media_hit_equals_cold` passes on Qwen3.5-9B,
+  Qwen3.8-27B and Gemma 4 receipts. A family whose cache plan cannot restore runs without it. See [KV cache](KV_CACHE_MATRIX.md).
 - Qwen3-Omni repeated-image APC has scoped hit/miss parity receipts; combined image+audio cache reuse remains unverified. See [model support](MODEL_SUPPORT.md).

@@ -1,12 +1,30 @@
-# MoE expert streaming (`YUNSHU_ESTREAM_RESIDENT`, experimental)
+# MoE expert streaming (`YUNSHU_ESTREAM_RESIDENT`)
 
 Expert streaming keeps only part of a mixture-of-experts model's routed experts in memory and reads the
 rest from the checkpoint's safetensors files when the router picks them. It trades decode and prefill
-speed for resident memory. It is off by default.
+speed for resident memory, and it is lossless. It is **automatic by default**: a model whose weights plus the
+KV cache for `YUNSHU_ESTREAM_CONTEXT_TOKENS` (32768) fit the memory budget loads fully resident and streams nothing;
+a model that does not fit streams the largest share of experts that does. The load log says which
+("Expert streaming (automatic): ...").
 
 ```
-YUNSHU_ESTREAM_RESIDENT=0.5 yunshu serve -m <MoE checkpoint>
+yunshu serve -m <MoE checkpoint>                              # automatic
+YUNSHU_ESTREAM_RESIDENT=0.5 yunshu serve -m <MoE checkpoint>  # always stream, half resident
+YUNSHU_ESTREAM_RESIDENT=0 yunshu serve -m <MoE checkpoint>    # never stream
 ```
+
+## Which families and checkpoints
+
+Any family whose routed experts are a stacked `switch_mlp` can stream (the setting's registry entry names Flash-Next,
+Qwen3.5 MoE, DeepSeek-V4 and GLM). The path matrix (`expert_stream`) records it engaged on the packed / Flash-Next
+layer (real run: Flash-Next oQ2.5e, resident and streamed) and on the generic layer (real run: GLM-5.3). The
+Qwen3-Omni Thinker's experts stream and its Talker's stay resident. The checkpoints that need it on a 128 GB Mac are
+the big ones: DeepSeek-V4-Flash and GLM-5.3-Flash (oQ2e) and Flash-Next at higher precision. The family x feature
+matrix is in [model support](MODEL_SUPPORT.md#family-x-feature-matrix).
+
+About 40 tok/s on DeepSeek-V4-Flash and GLM-5.3 without swap is the comfort reference this feature is tuned toward.
+It is a reference for how the machine should feel, not a pass/fail gate, and no number on this page is a promise for those two models: measure on your machine with
+`yunshu doctor -m <model>` and the load log.
 
 ## What it does
 
@@ -30,9 +48,22 @@ YUNSHU_ESTREAM_RESIDENT=0.5 yunshu serve -m <MoE checkpoint>
 
 | Value | Meaning |
 |---|---|
-| `0` (default) | Off. All experts are loaded as before. |
-| `0 < x < 1` | Streaming with `round(x * E)` slots per layer (E = experts in the layer). Misses are read from disk. |
+| `-1` (default) | Automatic. No streaming when the weights plus a prompt of `YUNSHU_ESTREAM_CONTEXT_TOKENS` fit; otherwise the share `memory_admission.plan_resident` computes (never below 0.10 of the experts, at most 0.95; if even the minimum does not fit the load is refused with the numbers). With `YUNSHU_MEMORY_ADMISSION` off, 0. |
+| `0` | Never stream. All experts are loaded. |
+| `0 < x < 1` | Streaming with `round(x * E)` slots per layer (E = experts in the layer), always. Misses are read from disk. |
 | `1.0` (or more, clamped) | Streaming path with a full arena. Every expert is read once at load, and calls then need no host sync. |
+
+Defaults read from the settings registry (a test keeps this table equal to it):
+
+<!-- BEGIN model-table:settings-estream -->
+| setting | default | choices | stability |
+|---|---|---|---|
+| `YUNSHU_ESTREAM_RESIDENT` | `-1.0` |  | stable |
+| `YUNSHU_ESTREAM_CONTEXT_TOKENS` | `32768` |  | stable |
+| `YUNSHU_ESTREAM_PRUNE_COVERAGE` | `0.0` |  | stable |
+| `YUNSHU_ESTREAM_PRUNE_MODE` | `mask` | `mask`, `alias`, `skip` | stable |
+| `YUNSHU_ESTREAM_PRUNE_CRITERION` | `frequency` | `frequency`, `reap`, `contribution` | stable |
+<!-- END model-table:settings-estream -->
 
 The checkpoint must store stacked experts (`switch_mlp` tensors); otherwise the load fails. Any family with
 that layout can use it (the setting's registry entry names Flash-Next, Qwen3.5 MoE, DeepSeek-V4 and GLM).
@@ -60,7 +91,8 @@ the other rows. The streamed and resident runs therefore compute the same number
 
 ## Measured numbers
 
-Qwen3.8-Flash-Next oQ2.5e on an M5, 1K prompt, page cache off, checkpoint on the P5Plus external SSD.
+Qwen3.8-Flash-Next oQ2.5e on an M5, 1K prompt, page cache off, checkpoint on the P5Plus external SSD, with the
+share set explicitly (a historical measurement, before the automatic default; not the current release speed).
 
 | Configuration | Decode tok/s | Peak memory |
 |---|---|---|
@@ -81,9 +113,8 @@ are not implied.
   GPU pipeline. Decode speed falls with the miss rate.
 - **Disk bandwidth.** Decode speed is set by how many misses a token causes times the disk's read rate.
   An internal SSD or a slower external disk will be slower than the numbers above.
-- **Experimental.** The default stays 0 until the decision criteria in the settings registry are met.
-  The arena keeps only the experts the workload recently used (LRU); a workload that spreads its routing
-  across many experts will miss more.
+- **Working set.** The arena keeps only the experts the workload recently used (LRU); a workload that spreads its
+  routing across many experts will miss more.
 
 ## Cold-expert pruning (`YUNSHU_ESTREAM_PRUNE_COVERAGE`, lossy, default off)
 
