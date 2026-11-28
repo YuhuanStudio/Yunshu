@@ -354,14 +354,11 @@ async function openPlayground(
   api: ReturnType<typeof createApiFixture>,
 ) {
   await installCompareSse(page);
-  await page.goto("/console/");
-  // Let the first (unauthorised) poll settle before typing the token; a late 401 re-rendering
-  // the shell mid-fill is a race the test creates.
-  await expect(page.getByTestId("live-phase")).toContainText("未授權");
-  await page
-    .locator("nav[aria-label='控制台導覽']")
-    .getByText("設定", { exact: true })
-    .click();
+  // Hash navigation, not the nav labels: the phone layout has no left nav (the same helper serves 390 px).
+  // The live pill only exists from 640 px up; narrower, the engine's own answer is the signal.
+  const pill = (page.viewportSize()?.width ?? 1280) >= 640;
+  await page.goto("/console/#/settings");
+  if (pill) await expect(page.getByTestId("live-phase")).toContainText("未授權");
   // The settings page is still hydrating its lazy sections right after navigation, and a controlled
   // field can drop a value typed in that window: type again until it sticks.
   const field = page.getByLabel("存取權杖");
@@ -369,13 +366,22 @@ async function openPlayground(
     await field.fill(api.token);
     expect(await field.inputValue()).toBe(api.token);
   }).toPass();
+  const accepted = pill
+    ? null
+    : page.waitForResponse(
+        (r) => r.url().includes("/v1/yunshu/status") && r.status() === 200,
+      );
   await page.getByRole("button", { name: "儲存並連線", exact: true }).click();
   // Wait for the engine to accept the token before leaving: navigating while the first
   // authorised poll is in flight is a race the test, not the user, creates.
-  await expect(page.getByTestId("live-phase")).not.toContainText(
-    /未授權|離線|連線中/,
-  );
-  await page.getByRole("link", { name: "推理測試", exact: true }).click();
+  if (accepted) await accepted;
+  else
+    await expect(page.getByTestId("live-phase")).not.toContainText(
+      /未授權|離線|連線中/,
+    );
+  await page.evaluate(() => {
+    location.hash = "#/playground";
+  });
   return page.getByTestId("playground");
 }
 
@@ -652,6 +658,98 @@ test("compare mode runs sequentially and reports identical greedy output", async
   expect(cmp.calls.map((c) => c.model)).toEqual(["Qwen3.8-27B", "Qwen3.5-9B"]);
   expect(cmp.calls.map((c) => c.temperature)).toEqual([0, 0]);
   await verifyClean();
+});
+
+test("compare can add a third and fourth column, runs them one after another and removes one again", async ({
+  page,
+}) => {
+  const api = createApiFixture();
+  await api.attach(page);
+  await installDiagnostics(page, api.expectedResponses, "compare-n");
+  const playground = await openPlayground(page, api);
+  await page.getByRole("tab", { name: "比較", exact: true }).click();
+  const add = page.getByTestId("compare-add-column").first();
+  await add.click();
+  await playground.locator("textarea").first().fill("same prompt");
+  await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+  await expect(playground.getByTestId("compare-col-c")).toContainText("tok/s");
+  const cmp = await page.evaluate(
+    () =>
+      (
+        window as unknown as {
+          __cmp: { calls: Array<{ model: string }>; maxActive: number };
+        }
+      ).__cmp,
+  );
+  // three requests, never overlapping
+  expect(cmp.calls).toHaveLength(3);
+  expect(cmp.maxActive).toBe(1);
+  // the results table: one row per column, run order, deltas against A, and the honesty line
+  const table = playground.getByTestId("compare-table");
+  await expect(table).toBeVisible();
+  await expect(table.getByTestId("compare-row-a")).toContainText("第 1 個");
+  await expect(table.getByTestId("compare-row-c")).toContainText("第 3 個");
+  await expect(playground.getByTestId("compare-verdict-b")).toBeVisible();
+  await expect(playground.getByTestId("compare-verdict-c")).toBeVisible();
+  await expect(playground.getByTestId("compare-honesty")).toContainText("A 欄");
+  // a fourth column is the last: the add button goes away
+  await add.click();
+  await expect(page.getByTestId("compare-add-column")).toHaveCount(0);
+  await page.getByRole("button", { name: "移除欄 D" }).first().click();
+  await expect(page.getByTestId("compare-add-column").first()).toBeVisible();
+});
+
+test.describe("phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  test("compare with four columns stacks them, without sideways scrolling", async ({
+    page,
+  }) => {
+    const api = createApiFixture();
+    await api.attach(page);
+    await installDiagnostics(page, api.expectedResponses, "compare-phone");
+    const playground = await openPlayground(page, api);
+    await page.getByRole("tab", { name: "比較", exact: true }).click();
+    const add = page.getByTestId("compare-add-column").first();
+    await add.click();
+    await add.click();
+    await playground.locator("textarea").first().fill("same prompt");
+    await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+    await expect(playground.getByTestId("compare-col-d")).toContainText(
+      "tok/s",
+    );
+    const boxes = await Promise.all(
+      ["a", "b", "c", "d"].map((k) =>
+        playground.getByTestId(`compare-col-${k}`).boundingBox(),
+      ),
+    );
+    for (let i = 1; i < boxes.length; i += 1) {
+      // one under the other, each as wide as the phone allows
+      expect(boxes[i]!.y).toBeGreaterThan(boxes[i - 1]!.y);
+      expect(boxes[i]!.x).toBeCloseTo(boxes[0]!.x, 0);
+      expect(boxes[i]!.x + boxes[i]!.width).toBeLessThanOrEqual(390);
+    }
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - innerWidth,
+      ),
+    ).toBe(0);
+  });
+});
+
+test("the Models compare link opens the Playground in compare mode with those models", async ({
+  page,
+}) => {
+  const api = createApiFixture();
+  await api.attach(page);
+  await installDiagnostics(page, api.expectedResponses, "compare-link");
+  await openPlayground(page, api);
+  await page.evaluate(() => {
+    location.hash = "#/playground?action=compare&models=Qwen3.8-27B,Qwen3.5-9B";
+  });
+  await expect(
+    page.getByRole("tab", { name: "比較", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("compare-add-column").first()).toBeVisible();
 });
 
 test("compare mode shows the first divergence offset and never claims identity", async ({

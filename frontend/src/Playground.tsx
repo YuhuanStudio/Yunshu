@@ -19,6 +19,12 @@ import {
   DropdownMenuTrigger,
   IconButton,
   Input,
+  Table,
+  Tbody,
+  Td,
+  Th,
+  Thead,
+  Tr,
   FileDropzone,
   Dialog,
   DialogContent,
@@ -147,7 +153,11 @@ const codeTabs: { value: CodeLanguage; label: string; language: string }[] = [
   { value: "python", label: "Python", language: "python" },
   { value: "javascript", label: "JavaScript", language: "javascript" },
 ];
-type Pair = readonly [Run | null, Run | null];
+/** One run per compare column (2 to 4), in column order. */
+type Pair = readonly (Run | null)[];
+
+/** A, B, C, D: the label of compare column `i`. */
+const columnLetter = (i: number) => String.fromCharCode(65 + i);
 type ToolAction = {
   icon: ReactNode;
   label: string;
@@ -341,11 +351,8 @@ export function Playground({
     [dialect, setDialect] = useState<Dialect>("chat"),
     [codeOpen, setCodeOpen] = useState(false),
     [codeTab, setCodeTab] = useState<CodeLanguage>("curl"),
-    [modelB, setModelB] = useState(""),
-    [tempMode, setTempMode] = useState<readonly [string, string]>([
-      "shared",
-      "shared",
-    ]),
+    [extraModels, setExtraModels] = useState<readonly string[]>([""]),
+    [tempMode, setTempMode] = useState<readonly string[]>(["shared", "shared"]),
     [pair, setPair] = useState<Pair>([null, null]),
     [pairPrompt, setPairPrompt] = useState<Message | null>(null),
     [now, setNow] = useState(() => performance.now()),
@@ -373,6 +380,10 @@ export function Playground({
       loadLibrary(connection.baseUrl),
     ),
     [libraryStored, setLibraryStored] = useState(true);
+  // Compare columns: column 0 is `model`, the others are `extraModels` (column 1 is the old "B").
+  const colModels = [model, ...extraModels];
+  const modelB = extraModels[0] ?? "";
+  const setModelB = (v: string) => setExtraModels((p) => [v, ...p.slice(1)]);
   // The conversation being kept in the history list; a new test or a resume changes it.
   const conversationId = useRef(newId());
   const setError = (message: string) =>
@@ -455,12 +466,27 @@ export function Playground({
     runnable = (m: typeof chosen) =>
       engine.phase === "online" && !!m?.loaded && supportsChat(m),
     canSend = compare
-      ? runnable(chosen) && runnable(chosenB)
+      ? colModels.every((id) => runnable(models.find((m) => m.id === id)))
       : runnable(chosen);
   // `#/playground?action=use&model=<id>`: a request's page opens the Playground on the model that served it.
   useRouteAction("playground", (action, q) => {
     const wanted = q.get("model");
     if (action === "use" && wanted) setModel(wanted);
+    // `#/playground?action=compare&models=a,b,c`: the Models library's compare table opens the same models here.
+    if (action === "compare") {
+      const ids = (q.get("models") ?? "")
+        .split(",")
+        .filter(Boolean)
+        .slice(0, 4);
+      if (ids.length >= 2) {
+        setMode("compare");
+        setModel(ids[0]);
+        setExtraModels(ids.slice(1));
+        setTempMode(ids.map(() => "shared"));
+        setPair([null, null]);
+        setPairPrompt(null);
+      }
+    }
   });
   useEffect(() => {
     if (!model && models.length)
@@ -525,9 +551,12 @@ export function Playground({
     "";
   const isVlm = (m: typeof chosen) =>
       m?.kind.toLowerCase().includes("vlm") ?? false,
-    supportsImage = compare ? isVlm(chosen) && isVlm(chosenB) : isVlm(chosen),
+    supportsImage = compare
+      ? colModels.every((id) => isVlm(models.find((m) => m.id === id)))
+      : isVlm(chosen),
     hasImage = !!image || messages.some((message) => !!message.image),
-    columnTemp = (i: 0 | 1) => (tempMode[i] === "greedy" ? 0 : temperature);
+    columnTemp = (i: number) =>
+      (tempMode[i] ?? "shared") === "greedy" ? 0 : temperature;
   /** The chat-shaped request for one reply; each dialect maps it to its wire format. */
   function requestBody(
     cfg: { model: string; temperature: number },
@@ -690,27 +719,23 @@ export function Playground({
     toast.dismiss(UNDO_TOAST_ID);
     try {
       if (compare) {
-        const cfgs = [
-          { model, temperature: columnTemp(0) },
-          { model: modelB, temperature: columnTemp(1) },
-        ] as const;
-        const blank = (i: 0 | 1): Run => ({
+        const cfgs = colModels.map((id, i) => ({
+          model: id,
+          temperature: columnTemp(i),
+        }));
+        const blank = (i: number): Run => ({
           content: "",
           model: cfgs[i].model,
           temperature: cfgs[i].temperature,
         });
         setPairPrompt(user);
-        setPair([blank(0), null]);
+        setPair(cfgs.map((_, i) => (i === 0 ? blank(0) : null)));
         // Sequential on purpose: one GPU, and overlapping runs would skew timing.
-        for (const i of [0, 1] as const) {
+        for (let i = 0; i < cfgs.length; i++) {
           if (c.signal.aborted) break;
-          setPair((p) => (i === 1 ? [p[0], blank(1)] : p));
+          if (i > 0) setPair((p) => p.map((r, j) => (j === i ? blank(i) : r)));
           await execute(c, cfgs[i], [user], (fn) =>
-            setPair((p) => {
-              const cur = p[i];
-              if (!cur) return p;
-              return i === 0 ? [fn(cur), p[1]] : [p[0], fn(cur)];
-            }),
+            setPair((p) => p.map((cur, j) => (j === i && cur ? fn(cur) : cur))),
           );
         }
       } else {
@@ -975,6 +1000,64 @@ export function Playground({
       ]}
     />
   );
+  const MAX_COLUMNS = 4;
+  const addColumn = () => {
+    if (colModels.length >= MAX_COLUMNS || loading) return;
+    const free =
+      models.find(
+        (m) => m.loaded && supportsChat(m) && !colModels.includes(m.id),
+      )?.id ?? model;
+    setExtraModels((p) => [...p, free]);
+    setTempMode((m) => [
+      ...colModels.map((_, j) => m[j] ?? "shared"),
+      "shared",
+    ]);
+  };
+  const removeColumn = (i: number) => {
+    if (colModels.length <= 2 || loading) return;
+    setExtraModels((p) => p.filter((_, j) => j !== i - 1));
+    setTempMode((m) =>
+      colModels
+        .filter((_, j) => j !== i)
+        .map((_, j) => m[j >= i ? j + 1 : j] ?? "shared"),
+    );
+    setPair((p) => p.filter((_, j) => j !== i));
+  };
+  /** The model picker of compare column `i` (1 and up), with a remove button once there are more than two. */
+  const extraSelect = (i: number, fill: boolean) => (
+    <div key={i} className="flex w-full items-center gap-1">
+      {modelSelect(
+        colModels[i],
+        (v) => setExtraModels((p) => p.map((x, j) => (j === i - 1 ? v : x))),
+        i === 1
+          ? t("playground.model.compareModel")
+          : t("playground.compare.column", { side: columnLetter(i) }),
+        fill,
+      )}
+      {colModels.length > 2 && (
+        <IconButton
+          icon={<X size={14} />}
+          label={t("playground.compare.removeColumn", {
+            side: columnLetter(i),
+          })}
+          disabled={loading}
+          onClick={() => removeColumn(i)}
+        />
+      )}
+    </div>
+  );
+  const addColumnButton = compare && colModels.length < MAX_COLUMNS && (
+    <Button
+      size="sm"
+      variant="outline"
+      disabled={loading}
+      onClick={addColumn}
+      data-testid="compare-add-column"
+    >
+      <Plus size={14} />
+      {t("playground.compare.addColumn")}
+    </Button>
+  );
   const header = (
     <div
       className="flex flex-wrap items-center gap-x-2 gap-y-2 pb-2 max-xl:px-3 sm:max-xl:px-6 xl:h-12 xl:flex-nowrap xl:px-6"
@@ -984,7 +1067,8 @@ export function Playground({
         <div className="flex min-w-0 flex-1 items-center gap-2 max-sm:flex-col max-sm:items-stretch">
           {modelSelect(model, setModel, t("playground.model.testModel"))}
           {compare &&
-            modelSelect(modelB, setModelB, t("playground.model.compareModel"))}
+            colModels.slice(1).map((_, k) => extraSelect(k + 1, false))}
+          {addColumnButton}
         </div>
       )}
       {modeTray}
@@ -1058,19 +1142,21 @@ export function Playground({
   );
   const compareSampling = compare && (
     <div className="space-y-2 text-xs text-muted-foreground">
-      {([0, 1] as const).map((i) => (
+      {colModels.map((_, i) => (
         <div key={i} className="flex items-center justify-between gap-2">
           <span>
-            {t("playground.compare.sampling", { side: i === 0 ? "A" : "B" })}
+            {t("playground.compare.sampling", { side: columnLetter(i) })}
           </span>
           <SegmentedTray
             aria-label={t("playground.compare.samplingLabel", {
-              side: i === 0 ? "A" : "B",
+              side: columnLetter(i),
             })}
-            value={tempMode[i]}
+            value={tempMode[i] ?? "shared"}
             onChange={(v) =>
               !loading &&
-              setTempMode(i === 0 ? [v, tempMode[1]] : [tempMode[0], v])
+              setTempMode((m) =>
+                colModels.map((_, j) => (j === i ? v : (m[j] ?? "shared"))),
+              )
             }
             options={[
               {
@@ -1103,12 +1189,8 @@ export function Playground({
             modelSelect(model, setModel, t("playground.model.testModel"), true)}
           {wide &&
             compare &&
-            modelSelect(
-              modelB,
-              setModelB,
-              t("playground.model.compareModel"),
-              true,
-            )}
+            colModels.slice(1).map((_, k) => extraSelect(k + 1, true))}
+          {wide && addColumnButton}
           <div role="group" aria-label={t("playground.header.apiFormat")}>
             <CustomSelect
               className="w-full [&>div>button]:h-8 [&>div>button]:text-xs"
@@ -1258,21 +1340,23 @@ export function Playground({
     pairPrompt ? (
       <div className="space-y-4" data-testid="compare">
         {promptTurn(pairPrompt)}
-        <div className="grid gap-3 md:grid-cols-2">
-          {([0, 1] as const).map((i) => {
-            const run = pair[i];
+        <div
+          className={`grid gap-3 md:grid-cols-2 ${colModels.length === 3 ? "xl:grid-cols-3" : colModels.length === 4 ? "xl:grid-cols-4" : ""}`}
+        >
+          {colModels.map((_, i) => {
+            const run = pair[i] ?? null;
             return (
               <Card
                 key={i}
                 className="min-w-0 space-y-3 p-4"
-                data-testid={`compare-col-${i === 0 ? "a" : "b"}`}
+                data-testid={`compare-col-${columnLetter(i).toLowerCase()}`}
               >
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs font-medium text-muted-foreground">
-                    {i === 0 ? "A" : "B"}
+                    {columnLetter(i)}
                   </span>
                   <span className="min-w-0 truncate text-sm font-medium">
-                    {modelLabel(i === 0 ? model : modelB)}
+                    {modelLabel(colModels[i])}
                   </span>
                   <span className="text-xs tabular-nums text-muted-foreground">
                     T={number(run?.temperature ?? columnTemp(i), 1)}
@@ -1284,6 +1368,38 @@ export function Playground({
                       jumpKey={`compare-${i}-${run.timing?.start}`}
                     />
                   )}
+                  {colModels.length > 2 &&
+                    i > 0 &&
+                    (() => {
+                      const a = pair[0];
+                      if (
+                        loading ||
+                        !a?.timing?.endAt ||
+                        !run?.timing?.endAt ||
+                        a.incomplete ||
+                        run.incomplete ||
+                        !a.content ||
+                        !run.content
+                      )
+                        return null;
+                      const v = compareOutputs(
+                        { text: a.content, temperature: a.temperature },
+                        { text: run.content, temperature: run.temperature },
+                      );
+                      return (
+                        <span
+                          className="text-xs text-muted-foreground"
+                          data-testid={`compare-verdict-${columnLetter(i).toLowerCase()}`}
+                        >
+                          {v.kind === "identical"
+                            ? t("playground.compare.sameAs", { side: "A" })
+                            : t("playground.compare.differsFrom", {
+                                side: "A",
+                                offset: number(v.offset, 0),
+                              })}
+                        </span>
+                      );
+                    })()}
                 </div>
                 {run ? (
                   <>
@@ -1304,7 +1420,7 @@ export function Playground({
             );
           })}
         </div>
-        {(deltas || verdict) && (
+        {colModels.length === 2 && (deltas || verdict) && (
           <Card
             className="flex flex-wrap items-center gap-2 p-3 tabular-nums"
             data-testid="compare-delta"
@@ -1349,6 +1465,100 @@ export function Playground({
             )}
           </Card>
         )}
+        {colModels.length > 2 &&
+          !loading &&
+          pair.length === colModels.length &&
+          pair.every((r) => r?.timing?.endAt) && (
+            <Card
+              className="space-y-2 overflow-hidden p-0"
+              data-testid="compare-table"
+            >
+              <Table
+                scrollLabel={t("playground.compare.tableAria")}
+                className="min-w-[560px]"
+              >
+                <Thead>
+                  <Tr>
+                    <Th>{t("playground.compare.col.run")}</Th>
+                    <Th className="text-right">
+                      {t("playground.compare.col.ttft")}
+                    </Th>
+                    <Th className="text-right">
+                      {t("playground.compare.col.tps")}
+                    </Th>
+                    <Th className="text-right">
+                      {t("playground.compare.col.tokens")}
+                    </Th>
+                    <Th className="text-right">
+                      {t("playground.compare.col.cached")}
+                    </Th>
+                    <Th>{t("playground.compare.col.finish")}</Th>
+                  </Tr>
+                </Thead>
+                <Tbody>
+                  {pair.map((run, i) => {
+                    const st = run?.timing ? runStats(run.timing, now) : null;
+                    const first = pair[0]?.timing
+                      ? runStats(pair[0].timing, now)
+                      : null;
+                    const delta = (v?: number, base?: number, d = 0) =>
+                      i > 0 && v !== undefined && base !== undefined ? (
+                        <span className="ml-1 text-xs text-muted-foreground">
+                          {signed(v - base, d)}
+                        </span>
+                      ) : null;
+                    return (
+                      <Tr
+                        key={i}
+                        data-testid={`compare-row-${columnLetter(i).toLowerCase()}`}
+                      >
+                        <Td className="whitespace-nowrap">
+                          <span className="text-xs font-medium text-muted-foreground">
+                            {columnLetter(i)}
+                          </span>{" "}
+                          {modelLabel(colModels[i])}{" "}
+                          <span className="text-xs text-muted-foreground">
+                            {t("playground.compare.order", { n: i + 1 })}
+                          </span>
+                        </Td>
+                        <Td className="whitespace-nowrap text-right font-mono tabular-nums">
+                          {st?.ttftMs !== undefined
+                            ? `${number(st.ttftMs, 0)} ms`
+                            : "—"}
+                          {delta(st?.ttftMs, first?.ttftMs)}
+                        </Td>
+                        <Td className="whitespace-nowrap text-right font-mono tabular-nums">
+                          {st?.tokensPerSecond !== undefined
+                            ? number(st.tokensPerSecond, 1)
+                            : "—"}
+                          {delta(
+                            st?.tokensPerSecond,
+                            first?.tokensPerSecond,
+                            1,
+                          )}
+                        </Td>
+                        <Td className="text-right font-mono tabular-nums">
+                          {st ? number(st.tokens, 0) : "—"}
+                        </Td>
+                        <Td className="text-right font-mono tabular-nums">
+                          {st?.cachedTokens !== undefined
+                            ? number(st.cachedTokens, 0)
+                            : "—"}
+                        </Td>
+                        <Td>{run?.finishReason ?? "—"}</Td>
+                      </Tr>
+                    );
+                  })}
+                </Tbody>
+              </Table>
+              <p
+                className="px-4 pb-3 text-xs text-muted-foreground"
+                data-testid="compare-honesty"
+              >
+                {t("playground.compare.honesty")}
+              </p>
+            </Card>
+          )}
       </div>
     ) : undefined
   ) : messages.length ? (

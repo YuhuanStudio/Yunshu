@@ -458,6 +458,7 @@ const models = {
   "detail.memory.engineLink": "查看引擎整體記憶體（所有模型）",
   "detail.perf.subCold": "未命中快取的提示，最近 {s} 秒",
   "detail.perf.subCacheGrid": "此層的快取區塊為 2,048 token；較短的提示不會命中",
+  "list.compare.inPlayground": "在 Playground 比較",
   "detail.caps.planShow": "顯示這個模型在這台 Mac 上怎麼跑",
   "detail.caps.planHide": "收合執行規劃",
 };

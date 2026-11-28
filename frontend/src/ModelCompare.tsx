@@ -8,6 +8,7 @@ import { modelState, retention } from "./model-state";
 import { COMPARE_MAX } from "./model-library";
 import { identityOf } from "./model-directory";
 import { t } from "./i18n/index.ts";
+import { routeHref } from "./route";
 import { number, type Model } from "./ui";
 
 const paramsText = (n: number): string =>
@@ -92,7 +93,25 @@ export function ModelCompare({
             {t("models.list.compare.hint", { max: COMPARE_MAX })}
           </p>
         )}
-        <Button size="sm" variant="ghost" className="ml-auto" onClick={onClear}>
+        {models.length >= 2 && (
+          <Button size="sm" variant="outline" className="ml-auto" asChild>
+            <a
+              href={routeHref("playground", {
+                action: "compare",
+                models: models.map((m) => m.id).join(","),
+              })}
+              data-testid="compare-in-playground"
+            >
+              {t("models.list.compare.inPlayground")}
+            </a>
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant="ghost"
+          className={models.length >= 2 ? "" : "ml-auto"}
+          onClick={onClear}
+        >
           <X size={13} />
           {t("models.list.compare.clear")}
         </Button>
