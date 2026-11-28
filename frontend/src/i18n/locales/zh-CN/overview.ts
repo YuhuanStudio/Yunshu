@@ -50,6 +50,7 @@ const overview: Shape<typeof zh> = {
   "actions.test": "开始测试",
   "status.connected": "已连接",
   "status.offline": "未连接",
+  "status.connecting": "连接中…",
   "status.uptime": "已运行 {t}",
   "status.updated": "更新于 {t}",
   "status.waiting": "等待服务响应",

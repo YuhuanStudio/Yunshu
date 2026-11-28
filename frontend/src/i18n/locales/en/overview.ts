@@ -51,6 +51,7 @@ const overview: Shape<typeof zh> = {
   "actions.test": "Try it",
   "status.connected": "Connected",
   "status.offline": "Disconnected",
+  "status.connecting": "Connecting…",
   "status.uptime": "Up {t}",
   "status.updated": "Updated {t}",
   "status.waiting": "Waiting for the server",

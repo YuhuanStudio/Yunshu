@@ -47,6 +47,7 @@ const overview = {
   "actions.test": "開始測試",
   "status.connected": "已連線",
   "status.offline": "未連線",
+  "status.connecting": "連線中…",
   "status.uptime": "運行 {t}",
   "status.updated": "更新於 {t}",
   "status.waiting": "等待服務回應",

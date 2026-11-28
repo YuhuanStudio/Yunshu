@@ -74,6 +74,8 @@ const playground: Shape<typeof zh> = {
   "compare.greedy": "贪婪 T=0",
   "composer.needVision": "此测试包含图片，请选择视觉模型，或创建新测试。",
   "composer.offline": "连接引擎后即可开始测试。",
+  "composer.paused": "因测量暂停中，结束后自动恢复测试。",
+  "composer.waiting": "引擎重启中，恢复后即可继续测试。",
   "composer.notChat": "此模型不适用于文本聊天测试，请使用 API 接入对应端点。",
   "composer.notLoaded": "这个模型还没加载。",
   "composer.pendingImage": "待发送图片",

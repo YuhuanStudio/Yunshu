@@ -79,6 +79,8 @@ const playground: Shape<typeof zh> = {
   "composer.needVision":
     "This test contains an image. Choose a vision model or start a new test.",
   "composer.offline": "Connect to the engine to start testing.",
+  "composer.paused": "Paused for a measurement. Testing resumes by itself when it ends.",
+  "composer.waiting": "The engine is restarting. Testing resumes when it is back.",
   "composer.notChat":
     "This model is not for text chat tests. Use its matching API endpoint instead.",
   "composer.notLoaded": "This model is not loaded yet.",

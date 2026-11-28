@@ -71,6 +71,8 @@ const playground = {
   "compare.greedy": "貪婪 T=0",
   "composer.needVision": "此測試包含圖片，請選擇視覺模型，或建立新測試。",
   "composer.offline": "連接引擎後即可開始測試。",
+  "composer.paused": "因量測暫停中，結束後自動恢復測試。",
+  "composer.waiting": "引擎重啟中，恢復後即可繼續測試。",
   "composer.notChat": "此模型不適用文字聊天測試，請使用 API 接入對應端點。",
   "composer.notLoaded": "這個模型還沒載入。",
   "composer.pendingImage": "待傳送圖片",

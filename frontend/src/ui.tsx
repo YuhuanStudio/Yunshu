@@ -318,15 +318,30 @@ export function StaleStamp({ engine }: { engine: Engine }) {
         {t("common.retrying")}
       </p>
     );
-  if (engine.phase !== "offline" || engine.updatedAt == null) return null;
+  const text = staleText(engine);
+  if (!text) return null;
   return (
     <p
       className="text-xs text-muted-foreground"
       data-testid="stale-stamp"
       role="status"
     >
-      {t("common.staleAt", { time: clockShort(engine.updatedAt) })}
+      {text}
     </p>
+  );
+}
+
+/** The words for numbers that stopped moving: paused / restarting say why, anything else says since when. */
+export function staleText(engine: Engine): string | null {
+  if (engine.phase !== "offline" || engine.updatedAt == null) return null;
+  const kind = engine.outage.kind;
+  return t(
+    kind === "paused"
+      ? "common.pausedAsOf"
+      : kind === "restarting" || kind === "switching"
+        ? "common.waitingAsOf"
+        : "common.staleAt",
+    { time: clockShort(engine.updatedAt) },
   );
 }
 /** A card with a Yunxin-style header: icon chip, title, description and a trailing action. */

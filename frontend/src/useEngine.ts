@@ -22,6 +22,7 @@ import {
   type RestartMark,
 } from "./history-api";
 import { retryDelayMs } from "./backoff";
+import { lastKnownStatus, rememberStatus } from "./last-known";
 import { pushEnabled, pushLive, subscribePush } from "./push";
 import { useOutage, type OutageView } from "./outage";
 import {
@@ -339,6 +340,7 @@ export function useEngine(connection: Connection): UseEngineResult {
           const sampleDue =
             force || at - lastSampleRef.current >= SAMPLE_EVERY_MS;
           if (sampleDue) lastSampleRef.current = at;
+          rememberStatus(apiConnection.baseUrl, status, at);
           setState((current) => {
             const previous =
               current.connectionKey === connectionKey
@@ -555,8 +557,14 @@ export function useEngine(connection: Connection): UseEngineResult {
               current.connectionKey === connectionKey
                 ? current
                 : initialState(connectionKey);
+            // A page opened while the engine is away has seen nothing: show what this device last saw, marked old.
+            const kept =
+              previous.status === null && !refused
+                ? lastKnownStatus(apiConnection.baseUrl)
+                : null;
             return {
               ...previous,
+              ...(kept ? { status: kept.status, updatedAt: kept.at } : {}),
               series: withGap(previous.series, Date.now()),
               connectionKey,
               offlineSince: failStartRef.current,

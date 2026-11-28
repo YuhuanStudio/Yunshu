@@ -45,6 +45,7 @@ import {
   useStoredChoice,
   type Engine,
   type Model,
+  StaleStamp,
 } from "./ui";
 import { ModelSize } from "./ModelSize";
 import { useSignals } from "./signals";
@@ -570,6 +571,7 @@ export function Models({
               </a>
             </Card>
           )}
+          {engine.status && <StaleStamp engine={engine} />}
           {memTotal != null && memTotal > 0 && (
             <Card
               className="flex flex-col items-stretch gap-3 px-5 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-6"

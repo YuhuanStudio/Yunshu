@@ -18,6 +18,8 @@ const common: Shape<typeof zh> = {
   engineMessage: "引擎返回：{message}",
   retrying: "暂时无法更新，数字为上一次读取，将自动重试",
   staleAt: "数据停在 {time}",
+  pausedAsOf: "因测量暂停 · 截至 {time}",
+  waitingAsOf: "引擎重启中 · 截至 {time}",
   "unlock.placeholder": "粘贴访问令牌",
   "unlock.label": "解锁密钥",
   "unlock.remember": "在此设备记住",

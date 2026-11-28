@@ -91,6 +91,7 @@ import {
   useMinWidth,
   type Engine,
 } from "./ui";
+import { isCalm } from "./outage-view.ts";
 import { compareOutputs, runStats, type RunTiming } from "./playground-metrics";
 import { SegmentedTray } from "./SegmentedTray";
 import { ocrCapable } from "./ocr-api";
@@ -1629,7 +1630,13 @@ export function Playground({
         <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-muted-foreground">
           <p>
             {engine.phase !== "online"
-              ? t("playground.composer.offline")
+              ? t(
+                  engine.outage.kind === "paused"
+                    ? "playground.composer.paused"
+                    : isCalm(engine.outage.kind)
+                      ? "playground.composer.waiting"
+                      : "playground.composer.offline",
+                )
               : !supportsChat(chosen) || (compare && !supportsChat(chosenB))
                 ? t("playground.composer.notChat")
                 : t("playground.composer.notLoaded")}

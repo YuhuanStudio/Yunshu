@@ -15,6 +15,8 @@ const common = {
   engineMessage: "引擎回報：{message}",
   retrying: "暫時無法更新，數字為上一次讀取，將自動重試",
   staleAt: "資料停在 {time}",
+  pausedAsOf: "因量測暫停 · 截至 {time}",
+  waitingAsOf: "引擎重啟中 · 截至 {time}",
   "unlock.placeholder": "貼上存取權杖",
   "unlock.label": "解鎖金鑰",
   "unlock.remember": "在此裝置記住",

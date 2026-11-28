@@ -373,7 +373,7 @@ export function HealthLine({
   const text = away
     ? t(`overview.health.${away}Detail`)
     : checking
-      ? t("overview.health.checking")
+      ? ""
       : level === "ok"
         ? t("overview.health.okDetail")
         : shown
@@ -409,7 +409,7 @@ export function HealthLine({
         {away
           ? t(`overview.health.${away}`)
           : checking
-            ? "—"
+            ? t("overview.health.checking")
             : tr(`overview.health.${level}`)}
       </span>
       {/* The action sits before the truncating reason text: placed after it, the button rode the

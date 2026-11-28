@@ -715,16 +715,20 @@ export function Dashboard({
                     <span className="text-foreground">
                       {online
                         ? (status?.state ?? t("overview.status.connected"))
-                        : t("overview.status.offline")}
+                        : engine.phase === "connecting"
+                          ? t("overview.status.connecting")
+                          : t("overview.status.offline")}
                     </span>
                   </StatusIndicator>
                 )}
-                <span>Yunshu {status?.version ?? "—"}</span>
-                <span>
-                  {t("overview.status.uptime", {
-                    t: elapsed(status?.uptime_s),
-                  })}
-                </span>
+                {status?.version && <span>Yunshu {status.version}</span>}
+                {status && (
+                  <span>
+                    {t("overview.status.uptime", {
+                      t: elapsed(status.uptime_s),
+                    })}
+                  </span>
+                )}
                 <span>
                   {engine.updatedAt
                     ? t("overview.status.updated", {
@@ -940,16 +944,20 @@ export function Dashboard({
           <div className="flex items-center justify-between gap-3">
             <h2 className="yunui-section-title text-base font-semibold">
               {t("overview.active.title")}
-              <span className="ml-2 text-muted-foreground tabular-nums">
-                {number(status?.requests.active, 0)}
-              </span>
+              {status && (
+                <span className="ml-2 text-muted-foreground tabular-nums">
+                  {number(status.requests.active, 0)}
+                </span>
+              )}
             </h2>
             <div className="flex items-center gap-3 text-xs text-muted-foreground">
               <Slot ch={14} align="right">
-                {t("overview.active.window", {
-                  s: number(status?.throughput.window_s ?? 60, 0),
-                  n: number(status?.throughput.requests, 0),
-                })}
+                {status
+                  ? t("overview.active.window", {
+                      s: number(status.throughput.window_s ?? 60, 0),
+                      n: number(status.throughput.requests, 0),
+                    })
+                  : ""}
               </Slot>
               <Button
                 size="sm"
@@ -1184,28 +1192,34 @@ export function Dashboard({
                 title={t("overview.stats.metal")}
                 description={t("overview.memory.source")}
                 action={
-                  <span className="text-xs tabular-nums text-muted-foreground">
-                    {t("overview.memory.physical", {
-                      gb: number(memory?.total_gb),
-                    })}
-                  </span>
-                }
-              >
-                <p className="text-2xl font-semibold tabular-nums">
-                  <HugWidth>
-                    <span className="tabular-nums">
-                      {fixed(memory?.active_gb)}
-                    </span>
-                    <span className="ml-1.5 text-sm font-normal text-muted-foreground">
-                      {t("overview.memory.activeOf", {
-                        gb:
-                          memory?.total_gb != null
-                            ? gbTotalText(memory.total_gb)
-                            : fixed(memory?.total_gb),
+                  memory && (
+                    <span className="text-xs tabular-nums text-muted-foreground">
+                      {t("overview.memory.physical", {
+                        gb: number(memory.total_gb),
                       })}
                     </span>
-                  </HugWidth>
-                </p>
+                  )
+                }
+              >
+                {!memory ? (
+                  <NoValue>{t("overview.health.checking")}</NoValue>
+                ) : (
+                  <p className="text-2xl font-semibold tabular-nums">
+                    <HugWidth>
+                      <span className="tabular-nums">
+                        {fixed(memory?.active_gb)}
+                      </span>
+                      <span className="ml-1.5 text-sm font-normal text-muted-foreground">
+                        {t("overview.memory.activeOf", {
+                          gb:
+                            memory?.total_gb != null
+                              ? gbTotalText(memory.total_gb)
+                              : fixed(memory?.total_gb),
+                        })}
+                      </span>
+                    </HugWidth>
+                  </p>
+                )}
                 {/* the legend wraps to a second line when the numbers get wider: both lines are reserved */}
                 <div className="mt-4 min-h-[54px]">
                   <SegmentedBar
@@ -1244,7 +1258,11 @@ export function Dashboard({
                 <DetailList className="mt-4">
                   <DetailRow
                     label={t("overview.memory.peak")}
-                    value={`${number(memory?.peak_gb)} GB`}
+                    value={
+                      memory
+                        ? `${number(memory.peak_gb)} GB`
+                        : t("overview.health.checking")
+                    }
                   />
                   <DetailRow
                     label={t("overview.memory.weights")}
@@ -1258,7 +1276,9 @@ export function Dashboard({
                           ]
                             .filter(Boolean)
                             .join(" · ")
-                        : "—"
+                        : status
+                          ? "—"
+                          : t("overview.health.checking")
                     }
                   />
                 </DetailList>

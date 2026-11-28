@@ -170,19 +170,24 @@ export function AlertLayer({
   const [all, setAll] = useState(false);
   // A routine pause or restart is one banner: the age of the data the page still shows is part of it, not a bar under it.
   const calmOutage = engine.phase !== "online" && isCalm(engine.outage.kind);
-  // The page keeps its bottom clear of this layer (--alert-clear on the shell column), so the last card is never hidden behind it.
+  // The page ends above this layer (--alert-reserve on the shell column), so no card is ever hidden behind it.
   const layer = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = layer.current;
     const column = el?.parentElement;
     if (!el || !column || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() =>
-      column.style.setProperty("--alert-clear", `${el.offsetHeight}px`),
-    );
+    // While alerts are shown the scroll area ends above them (--alert-reserve), so they never sit over page content.
+    const observer = new ResizeObserver(() => {
+      const h = el.offsetHeight;
+      column.style.setProperty(
+        "--alert-reserve",
+        h > 0 ? `calc(${h}px + var(--island-clear) + 0.25rem)` : "0px",
+      );
+    });
     observer.observe(el);
     return () => {
       observer.disconnect();
-      column.style.removeProperty("--alert-clear");
+      column.style.removeProperty("--alert-reserve");
     };
   }, []);
   const shown = all ? items : items.slice(0, MAX_SHOWN);

@@ -74,7 +74,14 @@ import {
   tr,
   useLocale,
 } from "./i18n/index.ts";
-import { elapsed, modelLabel, sizeGb, useMinWidth, useNow } from "./ui";
+import {
+  elapsed,
+  modelLabel,
+  sizeGb,
+  staleText,
+  useMinWidth,
+  useNow,
+} from "./ui";
 import { NotificationCenter } from "./NotificationCenter";
 import { ShortcutsSheet } from "./Shortcuts";
 import { SignalsProvider, useShellSignals } from "./signals";
@@ -854,6 +861,7 @@ export default function App() {
                   <ModelRail
                     models={loadedModels}
                     pending={engine.status == null}
+                    note={engine.status ? staleText(engine) : null}
                   />
                 </Suspense>
               </div>
@@ -1033,7 +1041,7 @@ export default function App() {
                     ) : (
                       <ScrollFade
                         data-testid="page-scroll"
-                        className="relative min-h-0 flex-1 overflow-y-scroll scroll-pt-(--bar-clear) p-4 pb-[calc(var(--island-clear)+var(--alert-clear,0px)+1rem)] pt-[calc(var(--bar-clear)+1rem)] [scrollbar-gutter:stable] lg:p-6 lg:pb-[calc(var(--island-clear)+var(--alert-clear,0px)+1rem)] lg:pt-[calc(var(--bar-clear)+1.5rem)]"
+                        className="relative mb-(--alert-reserve,0px) min-h-0 flex-1 overflow-y-scroll scroll-pt-(--bar-clear) p-4 pb-[calc(var(--island-clear)+1rem)] pt-[calc(var(--bar-clear)+1rem)] [scrollbar-gutter:stable] lg:p-6 lg:pb-[calc(var(--island-clear)+1rem)] lg:pt-[calc(var(--bar-clear)+1.5rem)]"
                       >
                         <div
                           key={page}

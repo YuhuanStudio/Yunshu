@@ -23,10 +23,13 @@ const lastCount = (): number => {
 export function ModelRail({
   models,
   pending = false,
+  note = null,
 }: {
   models: Model[];
   /** No status yet: hold the room the last visit's rows took, so what sits below the rail does not jump. */
   pending?: boolean;
+  /** The engine is away: these rows are what it last reported, so no dot claims work in progress. */
+  note?: string | null;
 }) {
   const shown = models.slice(0, 8);
   useEffect(() => {
@@ -58,7 +61,7 @@ export function ModelRail({
       data-testid="model-rail"
     >
       {shown.map((m) => {
-        const working = (parseActivity(m)?.active ?? 0) > 0;
+        const working = !note && (parseActivity(m)?.active ?? 0) > 0;
         return (
           <a
             key={m.id}
@@ -76,6 +79,14 @@ export function ModelRail({
           </a>
         );
       })}
+      {note && (
+        <p
+          className="px-2 py-1 text-xs text-muted-foreground"
+          data-testid="model-rail-note"
+        >
+          {note}
+        </p>
+      )}
       {models.length > shown.length && (
         <a
           href={routeHref("models")}

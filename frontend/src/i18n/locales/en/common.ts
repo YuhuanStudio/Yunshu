@@ -19,6 +19,8 @@ const common: Shape<typeof zh> = {
   retrying:
     "Temporarily unable to update; showing the last reading, retrying automatically",
   staleAt: "Data as of {time}",
+  pausedAsOf: "Paused for a measurement · as of {time}",
+  waitingAsOf: "Engine restarting · as of {time}",
   "unlock.placeholder": "Paste the access token",
   "unlock.label": "Unlock key",
   "unlock.remember": "Remember on this device",
