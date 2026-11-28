@@ -154,6 +154,11 @@ for (const route of ["overview", "requests", "models", "diagnostics"]) {
     await page.clock.install();
     await page.goto(`/console/#/${route}`, { waitUntil: "domcontentloaded" });
     await page.getByLabel("引擎狀態").waitFor();
+    // Measure the page that polling moves, not the page still arriving: a cold start (first request of a fresh
+    // server) delivers the route chunk and the first status after the first frame, and what then appears is
+    // loading, not a layout shift. Wait for both before the baseline frame.
+    await expect(page.getByTestId("page-loading")).toHaveCount(0);
+    await expect(page.getByTestId("model-rail")).toBeVisible();
     const readings: Record<string, string[]> = {};
     const frames: Record<string, Awaited<ReturnType<typeof snapshot>>[]> = {};
     for (const name of Object.keys(ZONES)) frames[name] = [];

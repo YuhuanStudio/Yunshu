@@ -61,6 +61,7 @@ async function recovering<T>(load: () => Promise<T>): Promise<T> {
 }
 
 const warmers: Array<() => void> = [];
+type Preloadable = { preload: () => void };
 /** Load every page chunk in the background (call when the browser is idle): a later route change then
  *  renders the page in the same commit, so the page transition never shows an empty hole. */
 export function warmPages() {
@@ -70,10 +71,10 @@ export function warmPages() {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- same constraint as React.lazy
 export function lazyPage<T extends ComponentType<any>>(
   load: () => Promise<{ default: T }>,
-): ComponentType<ComponentProps<T>> {
+): ComponentType<ComponentProps<T>> & Preloadable {
   const Inner = lazy(() => recovering(load));
   let loaded: T | null = null;
-  warmers.push(() => {
+  const preload = () => {
     if (!loaded)
       load().then(
         (m) => {
@@ -81,10 +82,12 @@ export function lazyPage<T extends ComponentType<any>>(
         },
         () => {},
       );
-  });
-  return function LazyPage(props: ComponentProps<T>) {
+  };
+  warmers.push(preload);
+  const LazyPage = function LazyPage(props: ComponentProps<T>) {
     // Chosen once per mounted page: switching component type later would remount it.
     const [Page] = useState<ComponentType<any>>(() => loaded ?? Inner); // eslint-disable-line @typescript-eslint/no-explicit-any
     return createElement(Page, props);
   };
+  return Object.assign(LazyPage, { preload });
 }

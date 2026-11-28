@@ -137,6 +137,23 @@ const Keys = lazyPage(() => import("./Keys"));
 const Docs = lazyPage(() => import("./Docs"));
 const Logs = lazyPage(() => import("./Logs"));
 const Qa = lazyPage(() => import("./Qa"));
+// A deep link (`#/requests`) starts its page chunk now, while the language and the shell are still loading, so the
+// page area is not an empty box for the length of a chunk fetch after the shell paints.
+({
+  overview: Dashboard,
+  models: Models,
+  requests: Requests,
+  settings: Settings,
+  api: ApiView,
+  diagnostics: Diagnostics,
+  playground: Playground,
+  downloads: Downloads,
+  cache: Cache,
+  keys: Keys,
+  docs: Docs,
+  logs: Logs,
+  qa: Qa,
+})[parseRoute(location.hash).page as string]?.preload();
 // i18n-keys: shell.page.
 const pageTitle = (page: string) => tr(`shell.page.${page}`);
 /** Outgoing page fade before a route change (ms). The incoming page does the soft entrance itself. */
