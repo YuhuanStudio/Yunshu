@@ -37,7 +37,10 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
-MAIN = Path("/Users/yuhuan/Documents/YuhuanStudio/Yunshu")
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
+MAIN = Path(host.MAIN_CHECKOUT)
 
 # metric name in the rows -> (reported metric, scale to the reported unit)
 METRICS: dict[str, tuple[str, float]] = {

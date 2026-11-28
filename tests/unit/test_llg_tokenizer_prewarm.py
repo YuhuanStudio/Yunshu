@@ -41,6 +41,7 @@ class _Builds(list):
 @pytest.fixture
 def slow_build():
     calls = _Builds()
+    before = set(tcg._TOKENIZERS) | set(tcg._TOKENIZER_BYTES) | set(tcg._BUILD_LOCKS)
 
     def fake_from_tokenizer(hf, n_vocab):
         calls.append(n_vocab)
@@ -49,10 +50,10 @@ def slow_build():
 
     with patch("llguidance.hf.from_tokenizer", fake_from_tokenizer):
         yield calls
-    for key in [k for k in tcg._TOKENIZERS if k[1] in (1000, 1024)]:
-        tcg._TOKENIZERS.pop(key, None)
-        tcg._TOKENIZER_BYTES.pop(key, None)
-        tcg._BUILD_LOCKS.pop(key, None)
+    # every entry the test added goes, whatever its width (keys carry id(tokenizer): a recycled id must miss)
+    for cache in (tcg._TOKENIZERS, tcg._TOKENIZER_BYTES, tcg._BUILD_LOCKS):
+        for key in [k for k in cache if k not in before]:
+            cache.pop(key, None)
 
 
 def _wait_cached(tok, width, timeout=5.0):
@@ -102,8 +103,10 @@ def test_a_request_during_the_prewarm_waits_for_it_instead_of_building_again(
     tok = _Hf()
     slow_build.gate.clear()
     assert tcg.prewarm_llg_tokenizer(tok) is True
-    while not slow_build:  # prewarm is inside from_tokenizer now
+    end = time.monotonic() + 30
+    while not slow_build and time.monotonic() < end:  # prewarm is inside from_tokenizer now
         time.sleep(0.005)
+    assert slow_build
     got = []
     t = threading.Thread(target=lambda: got.append(tcg.llg_tokenizer(tok, 1000)))
     t.start()

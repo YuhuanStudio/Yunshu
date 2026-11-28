@@ -17,12 +17,15 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import prompt_len  # noqa: E402
 
-BIN = "/Volumes/P5Plus/yunshu-test-envs/bench016/TensorFold-v1.1.0/tensorfold-1.1.0-macos-arm64/bin/tensorfold-native"
-MODEL = "/Volumes/P5Plus/models/TensorFold/Qwen3.8-27B-MLX-4bit"
-DRAFT = "/Volumes/P5Plus/models/incoai/Qwen3.8-27B-DFlash2"
+BIN = f"{host.TEST_ENVS}/bench016/TensorFold-v1.1.0/tensorfold-1.1.0-macos-arm64/bin/tensorfold-native"
+MODEL = f"{host.MODELS_PRIMARY}/TensorFold/Qwen3.8-27B-MLX-4bit"
+DRAFT = f"{host.MODELS_PRIMARY}/incoai/Qwen3.8-27B-DFlash2"
 
 
 def validate(reply: dict, count: int, drafting: bool) -> dict:
@@ -207,7 +210,7 @@ def main() -> None:
     p.add_argument(
         "--prompts",
         type=Path,
-        default=Path("/Volumes/P5Plus/yunshu-build/snapshot014/corpus/prompts"),
+        default=host.BUILD_ROOT / "snapshot014/corpus/prompts",
     )
     p.add_argument("--work", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)

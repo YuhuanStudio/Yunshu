@@ -16,13 +16,14 @@ from types import SimpleNamespace
 import pytest
 
 from tests.support.driver_layers import layer_for
+from yunshu_verify import paths as host
 
 mx = pytest.importorskip("mlx.core")
 
 MODEL = Path(
     os.environ.get(
         "YUNSHU_FNC_MODEL",
-        "/Volumes/Micron/models/Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp",
+        str(host.MODELS_SECONDARY / "Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp"),
     )
 )
 pytestmark = pytest.mark.skipif(

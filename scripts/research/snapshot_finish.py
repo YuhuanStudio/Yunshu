@@ -5,11 +5,15 @@ from __future__ import annotations
 import argparse
 import json
 import subprocess
+import sys
 import time
 from pathlib import Path
 
 import bench_snapshot as bs
 import snapshot_report
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
 
 
 def all_finished(sources):
@@ -23,7 +27,7 @@ def all_finished(sources):
 def write_results(
     root,
     sources,
-    last_path=Path("/Volumes/P5Plus/yunshu-build/codex/snapshot014_last.md"),
+    last_path=host.BUILD_ROOT / "codex/snapshot014_last.md",
 ):
     result = snapshot_report.combined(sources)
     if not result["complete"]:

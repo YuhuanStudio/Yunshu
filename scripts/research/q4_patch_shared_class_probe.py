@@ -9,8 +9,12 @@ from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
 
-CKPT = "/Volumes/Micron/models/tiny/qwen35"
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+
+CKPT = str(host.MODELS_SECONDARY / "tiny/qwen35")
 
 
 def verdict(a: list, b: list, c: list) -> dict:

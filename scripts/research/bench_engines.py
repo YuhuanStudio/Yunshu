@@ -22,18 +22,22 @@ import hashlib
 import json
 import os
 import re
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-CHECKPOINT = "/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp"
-DRAFTER = "/Volumes/P5Plus/models/incoai/Qwen3.8-27B-DFlash2"
-GGUF = "/Volumes/P5Plus/models/unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-Q4_K_M.gguf"
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
+CHECKPOINT = str(host.MODELS_PRIMARY / "Jundot/Qwen3.8-27B-oQ4e-mtp")
+DRAFTER = str(host.MODELS_PRIMARY / "incoai/Qwen3.8-27B-DFlash2")
+GGUF = str(host.MODELS_PRIMARY / "unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-Q4_K_M.gguf")
 GGUF_MTP = (
-    "/Volumes/P5Plus/models/unsloth/Qwen3.8-27B-GGUF/MTP/mtp-Qwen3.8-27B-Q4_0.gguf"
+    str(host.MODELS_PRIMARY / "unsloth/Qwen3.8-27B-GGUF/MTP/mtp-Qwen3.8-27B-Q4_0.gguf")
 )
-ENVS = Path("/Volumes/P5Plus/yunshu-test-envs")
-MAIN_PY = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python"
-YUNSHU_BIN = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/yunshu"
+ENVS = host.TEST_ENVS
+MAIN_PY = host.PYTHON
+YUNSHU_BIN = str(Path(host.MAIN_CHECKOUT) / ".venv/bin/yunshu")
 # Benchmark servers start the CLI as `<venv python> -m yunshu_cli`, never through the shared
 # .venv/bin/yunshu console script: a plain `uv run` re-syncs .venv and rewrites that script
 # while gpuq jobs launch it (FileNotFoundError at job start).
@@ -66,34 +70,34 @@ OMLX_BIN = str(ENVS / "omlx-bench/venv/bin/omlx")
 LLAMA_BIN = str(ENVS / "llamacpp/build/bin/llama-server")
 SPLASH_BIN = "/opt/homebrew/bin/splash"
 # refsync (2026-10-12): latest engines in their own envs under ENVS (the ids above stay for the 0.1.4 snapshot)
-FN_CHECKPOINT = "/Volumes/Micron/models/Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp"
+FN_CHECKPOINT = str(host.MODELS_SECONDARY / "Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp")
 FN_CHECKPOINT_PLE = (
-    "/Volumes/Micron/models/Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp-ple-ssd"
+    str(host.MODELS_SECONDARY / "Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp-ple-ssd")
 )
-FN_GGUF = "/Volumes/Micron/yunshu-refsync/gguf-flashnext/UD-IQ4_XS/Qwen3.8-Flash-Next-UD-IQ4_XS-00001-of-00003.gguf"
+FN_GGUF = str(host.MODELS_SECONDARY.parent / "yunshu-refsync/gguf-flashnext/UD-IQ4_XS/Qwen3.8-Flash-Next-UD-IQ4_XS-00001-of-00003.gguf")
 FN_GGUF_MTP = (
-    "/Volumes/Micron/yunshu-refsync/gguf-flashnext/MTP/mtp-Qwen3.8-Flash-Next-Q8_0.gguf"
+    str(host.MODELS_SECONDARY.parent / "yunshu-refsync/gguf-flashnext/MTP/mtp-Qwen3.8-Flash-Next-Q8_0.gguf")
 )
 # 2026-11-26: Flash-Next recipes for TensorFold 1.3.4 and Splash 1.7.1 (direction runs, registry only, not audited). Both load the SAME local
 # MLX pack, TensorFold/Qwen3.8-Flash-Next-MLX-2bit-MTP (a 2-bit pack, NOT Jundot's oQ2.5e: different weights), with the family's DFlash2
 # drafter incoai/Qwen3.8-Flash-Next-DFlash2. Splash does not need a GGUF for this: 1.7.1 serves an MLX directory (its suggested-models list
 # names mlx-community/Qwen3.8-Flash-Next-4bit), exactly as its 27B recipe serves the TensorFold MLX pack. No Flash-Next GGUF exists locally,
 # so fn-llamacpp-mtp cannot run (see missing_paths).
-FN_TF_MODEL = "/Volumes/Micron/models/TensorFold/Qwen3.8-Flash-Next-MLX-2bit-MTP"
+FN_TF_MODEL = str(host.MODELS_SECONDARY / "TensorFold/Qwen3.8-Flash-Next-MLX-2bit-MTP")
 FN_TF_REPO = "TensorFold/Qwen3.8-Flash-Next-MLX-2bit-MTP"
-FN_DRAFTER = "/Volumes/Micron/models/incoai/Qwen3.8-Flash-Next-DFlash2"
+FN_DRAFTER = str(host.MODELS_SECONDARY / "incoai/Qwen3.8-Flash-Next-DFlash2")
 FN_TF_ENGINES = frozenset({"fn-tf-1.3.4", "fn-splash-1.7.1"})
 TF_NATIVE_BIN = str(
     ENVS / "tensorfold-1.0.7/tensorfold-1.0.7-macos-arm64/bin/tensorfold-native"
 )
-TF_NATIVE_MODEL = "/Volumes/P5Plus/models/TensorFold/Qwen3.8-27B-MLX-4bit"
+TF_NATIVE_MODEL = str(host.MODELS_PRIMARY / "TensorFold/Qwen3.8-27B-MLX-4bit")
 OMLX_BIN_LATEST = str(ENVS / "omlx-latest/bin/omlx")
 LLAMA_BIN_LATEST = str(ENVS / "llamacpp-b11565/build/bin/llama-server")
-DFLASH_GGUF = "/Volumes/P5Plus/models/z-lab/Qwen3.8-27B-DFlash2-GGUF/Qwen3.8-27B-DFlash2-Q8_0.gguf"
+DFLASH_GGUF = str(host.MODELS_PRIMARY / "z-lab/Qwen3.8-27B-DFlash2-GGUF/Qwen3.8-27B-DFlash2-Q8_0.gguf")
 MTPLX_BIN_LATEST = str(ENVS / "mtplx-2.12.2/bin/mtplx")
 SPLASH_BIN_LATEST = str(ENVS / "splash-1.3.0/bin/splash")
 # full comparison (2026-11-03): installs under the competitors dir, paths from compsync census.json
-COMP = Path("/Volumes/P5Plus/yunshu-build/competitors")
+COMP = (host.BUILD_ROOT / "competitors")
 TF_121_BIN = str(
     COMP / "tensorfold-1.2.1/tensorfold-1.2.1-macos-arm64/bin/tensorfold-native"
 )
@@ -108,7 +112,7 @@ SPLASH_LAUNCHER_150 = str(
     COMP / "splash-1.5.0/splash-1.5.0-arm64-macos26/install/launcher.py"
 )
 # 2026-11-24 re-pin: installs of the newest releases live on the Micron disk (P5Plus is nearly full)
-COMP2 = Path("/Volumes/Micron/yunshu-fullcmp/competitors-1124")
+COMP2 = (host.FULLCMP_ROOT / "competitors-1124")
 TF_134_BIN = str(
     COMP2 / "tensorfold-1.3.4/tensorfold-1.3.4-macos-arm64/bin/tensorfold-native"
 )
@@ -136,7 +140,7 @@ KAPITSA_BIN_0231 = str(COMP / "kapitsa-0.2.31/kapitsa-0.2.31-darwin-arm64/kapits
 KAPITSA_PIN_0231 = "cd869a9cfebecdcb3d1c2b47680b4fd1516790ef850d1142c4a7705b9547b569"
 # engines superseded by a re-run on a pinned binary (history rows stay; the final table uses the successor)
 SUPERSEDED_BY = {"kapitsa-0.2.26": "kapitsa-0.2.31"}
-KAPITSA_MODEL_DIR = "/Volumes/P5Plus/models/kapitsa/models/qwen3.8-27b-4bit"
+KAPITSA_MODEL_DIR = str(host.MODELS_PRIMARY / "kapitsa/models/qwen3.8-27b-4bit")
 SPLASH_MODEL = "incoai/Qwen3.8-27B-Splash"
 NO_THINK_KWARGS = '{"enable_thinking": false}'
 # env vars that would change a server's behaviour under a benchmark
@@ -1020,7 +1024,7 @@ def build_launch(
                     Path(home)
                     / "Library/Application Support/Splash/models"
                     / SPLASH_MODEL
-                ): "/Users/yuhuan/Library/Application Support/Splash/models/"
+                ): os.path.expanduser("~/Library/Application Support/Splash/models/")
                 + SPLASH_MODEL
             },
             probe="/status",
@@ -1945,7 +1949,7 @@ def required_paths(engine: str) -> list[str]:
         "omlx": common + [DRAFTER + "/config.json", OMLX_BIN],
         "splash": [
             SPLASH_BIN,
-            "/Users/yuhuan/Library/Application Support/Splash/models/" + SPLASH_MODEL,
+            os.path.expanduser("~/Library/Application Support/Splash/models/") + SPLASH_MODEL,
         ],
         "mtplx": common + [MTPLX_BIN],
         "llamacpp": [GGUF, GGUF_MTP, LLAMA_BIN],

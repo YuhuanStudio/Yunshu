@@ -1,8 +1,11 @@
 #!/bin/bash
+eval "$(python3 "$(git rev-parse --show-toplevel)/python/yunshu_verify/paths.py" --sh)"
+YVP_VENVS=${YV_VENVS:-$(dirname "$YVP_MODELS_PRIMARY")/venvs}
+
 set -euo pipefail
-cd /Volumes/P5Plus/yunshu-build/wt-anenative2
-export PYTHONPATH=$PWD/python TMPDIR=/Volumes/P5Plus/yunshu-build/tmp/anenative2
+cd ${YVP_BUILD_ROOT}/wt-anenative2
+export PYTHONPATH=$PWD/python TMPDIR=${YVP_BUILD_ROOT}/tmp/anenative2
 export OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
 mkdir -p "$TMPDIR"
-nice -n 15 /Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python -m pytest tests/unit/test_ane_native_bench.py -q -p no:cacheprovider
-exec /Volumes/P5Plus/venvs/anesplit-mlx/bin/python scripts/research/anenative_overlap.py "$@"
+nice -n 15 ${YVP_PYTHON} -m pytest tests/unit/test_ane_native_bench.py -q -p no:cacheprovider
+exec ${YVP_VENVS}/anesplit-mlx/bin/python scripts/research/anenative_overlap.py "$@"

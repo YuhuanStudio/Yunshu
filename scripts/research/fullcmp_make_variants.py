@@ -31,12 +31,15 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+
 DEFAULT_SRC = (
-    Path(os.environ.get("TFB_WORK", "/Volumes/P5Plus/yunshu-build/tfnew")) / "prompts"
+    Path(os.environ.get("TFB_WORK", str(host.BUILD_ROOT / "tfnew"))) / "prompts"
 )
-DEFAULT_OUT = Path("/Volumes/Micron/yunshu-fullcmp/smoke-prompts")
+DEFAULT_OUT = Path(host.FULLCMP_ROOT / "smoke-prompts")
 DEFAULT_TOKENIZER = Path(
-    "/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp/tokenizer.json"
+    str(host.MODELS_PRIMARY / "Jundot/Qwen3.8-27B-oQ4e-mtp/tokenizer.json")
 )
 KINDS = ("code", "prose")
 CTXS = (

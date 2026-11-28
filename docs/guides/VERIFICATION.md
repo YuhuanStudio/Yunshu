@@ -394,7 +394,9 @@ The long trend run (base against candidate at 32K / 128K on 27B and Flash-Next) 
   and host time match) when every engine-touching non-merge commit of `base..cand` declares itself lossless: a `Lossless: yes`
   trailer or a `refactor` subject (`Lossless: no` overrides). One undeclared engine commit means the gate is not the default and
   `ab` prints why. `scripts/dev/commit_lossless_check.py <msg-file>` is the commit-msg check that requires the trailer on a commit that
-  touches engine code. Both gates run at the A/B's priority, print the queue state every 5 minutes while they wait, and declare a
+  touches engine code; the lead hooks dir (`.git/hooks-lead/commit-msg`, `core.hooksPath` of the checkout and every worktree) runs it, so
+  every engine commit says `Lossless: yes` (same tokens and dispatch) or `Lossless: no`; docs, tests, scripts and verify-tool commits need
+  nothing. Both gates run at the A/B's priority, print the queue state every 5 minutes while they wait, and declare a
   timeout learned from the model's finished refequiv jobs (p95 x 1.5 + 3 min).
 * **Session jobs.** `yunshu-verify session` (the GPU queue job) writes its closing record first, then exits 0 (all cells green),
   1 (a cell FAILed), 4 (a cell INCONCLUSIVE) or 3 (a cell never ran), so the queue views never show a non-green session as done.

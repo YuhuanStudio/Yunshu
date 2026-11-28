@@ -42,7 +42,7 @@ ioreg and footprint are the largest per-call costs. Measured per-probe cost is w
 Usage:
     python scripts/research/fullcmp_telemetry.py --pid PID --port P --interval-ms 100 \
         [--out FILE | --out-dir DIR] [--marks marks.jsonl] [--duration S] [--idle-s 5]
-    (default --out-dir /Volumes/Micron/yunshu-fullcmp/raw; the run log is written next to the output)
+    (default --out-dir <fullcmp-root>/raw; the run log is written next to the output)
 
 The harness can also append mark lines to the --marks file: {"ev": "request_start", "req": "0"}.
 Function API: Sampler(pid, port, out).start(); .mark("first_token", req="0"); .stop().
@@ -62,9 +62,13 @@ import sys
 import threading
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import fullcmp_power as pw
 import psutil
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 
 FAST_PROBES = ("proc", "disk", "net_lo0")
 SLOW_PROBES = ("vmstat", "swap", "pressure", "gpu", "footprint", "thermal")
@@ -73,8 +77,8 @@ ALL_PROBES = FAST_PROBES + SLOW_PROBES + (POWER_PROBE,)
 SLOW_INTERVAL_MS = 1000
 PAGE_BYTES_DEFAULT = 16384
 MARK_EVENTS = ("request_start", "first_token", "end")
-DEFAULT_OUT_DIR = "/Volumes/Micron/yunshu-fullcmp/raw"
-TOOLS_JSON = "/Volumes/P5Plus/yunshu-build/tools/TOOLS.json"
+DEFAULT_OUT_DIR = str(host.FULLCMP_ROOT / "raw")
+TOOLS_JSON = str(host.BUILD_ROOT / "tools/TOOLS.json")
 TOOL_NAMES = ("macmon", "mactop")
 ENERGY_KEYS = ("gpu_w", "cpu_w", "ane_w", "sys_w", "all_w")
 POWER_PART_NAMES = ("power", "power_secondary")

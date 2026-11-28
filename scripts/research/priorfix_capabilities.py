@@ -12,15 +12,18 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+
 
 def parser():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--out", required=True)
     p.add_argument("--rerank-reference", required=True)
-    p.add_argument("--model-root", default="/Volumes/P5Plus/models")
+    p.add_argument("--model-root", default=str(host.MODELS_PRIMARY))
     p.add_argument(
         "--reference",
-        default="/Volumes/P5Plus/yunshu-build/codex/priorfix/gemma-ref/ref.json",
+        default=str(host.CODEX_DIR / "priorfix/gemma-ref/ref.json"),
     )
     p.add_argument("--dry-run", action="store_true")
     return p

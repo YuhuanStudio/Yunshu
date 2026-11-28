@@ -8,8 +8,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
 
 
 def parser():
@@ -62,7 +66,7 @@ def main(argv=None):
     fake = FakeBackend(free_port(), page_results=True)
     home = a.out.parent / (a.out.stem + "-home")
     os.environ.setdefault("XDG_CACHE_HOME", str(home / "cache"))
-    os.environ.setdefault("HF_HOME", "/Volumes/P5Plus/hf-cache")
+    os.environ.setdefault("HF_HOME", str(host.HF_CACHE))
     try:
         opts = [
             f"YUNSHU_SEARXNG_URL={fake.url}",

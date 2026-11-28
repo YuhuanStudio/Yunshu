@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from yunshu_verify import paths as host
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "dev"))
 import research_index as ri  # noqa: E402
@@ -102,7 +104,7 @@ def test_cli_check_age(fake) -> None:
     assert ri.main_cli(["--index", str(index), "--repo", str(repo), "--check-age"]) == 0
 
 
-WATCHDOG = Path("/Volumes/P5Plus/yunshu-build/codex/watchdog.py")
+WATCHDOG = host.BUILD_ROOT / "codex/watchdog.py"
 
 
 @pytest.mark.skipif(not WATCHDOG.exists(), reason="lead watchdog not on this machine")

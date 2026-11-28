@@ -20,7 +20,10 @@ import time
 import urllib.request
 from pathlib import Path
 
-YUNSHU = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/yunshu"
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
+YUNSHU = f"{host.MAIN_CHECKOUT}/.venv/bin/yunshu"
 CONSOLE_PORTS = (18996, 18998, 18997, 18993, 18992)
 
 

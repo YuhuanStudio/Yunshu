@@ -14,6 +14,7 @@ from tests.support.gateway_registry import registry
 from yunshu_cli import eval as cli_eval
 from yunshu_gateway import evals_runner, files_store
 from yunshu_gateway.routers import evals, files
+from yunshu_verify import paths as host
 
 
 def _answers() -> dict[str, str]:
@@ -115,7 +116,7 @@ def test_humaneval_runs_the_items_tests_in_the_sandbox(served, monkeypatch):
 
     dev = Path(
         os.environ.get(
-            "YUNSHU_TEST_SRT_BIN", "/Volumes/P5Plus/yunshu-build/srt/node_modules/.bin"
+            "YUNSHU_TEST_SRT_BIN", str(host.SRT_BIN)
         )
     )
     if (dev / "srt").exists():

@@ -25,6 +25,9 @@ from pathlib import Path
 
 import mlx.core as mx
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+
 
 def _clear() -> None:
     """Sync + collect + release the buffer pool, on the MLX executor thread like the engines do."""
@@ -265,7 +268,7 @@ async def main() -> int:
     ap.add_argument("modality", choices=sorted(MODALITIES))
     ap.add_argument("model")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--scratch", default="/Volumes/P5Plus/yunshu-build/tmp")
+    ap.add_argument("--scratch", default=str(host.BUILD_ROOT / "tmp"))
     ap.add_argument("--media", default=None)
     args = ap.parse_args()
     Path(args.scratch).mkdir(parents=True, exist_ok=True)

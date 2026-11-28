@@ -6,6 +6,7 @@ still queued behind other work."""
 from __future__ import annotations
 
 import asyncio
+import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
@@ -29,6 +30,22 @@ class _TtsModel:
             self.computed += 1
             self.first.set()
             yield SimpleNamespace(audio=np.zeros(16, dtype=np.float32))
+
+
+@pytest.fixture(autouse=True)
+def _shutdown_executors(monkeypatch):
+    """Every executor a test builds is shut down afterwards (no idle worker thread outlives the test)."""
+    made = []
+
+    class Tracked(ThreadPoolExecutor):
+        def __init__(self, *a, **kw):
+            super().__init__(*a, **kw)
+            made.append(self)
+
+    monkeypatch.setattr(sys.modules[__name__], "ThreadPoolExecutor", Tracked)
+    yield
+    for ex in made:
+        ex.shutdown(wait=False, cancel_futures=True)
 
 
 def _tts(model):

@@ -18,8 +18,11 @@ import sys
 import time
 from pathlib import Path
 
-AUDIO = Path("/Volumes/P5Plus/yunshu-build/verdicts/audio")
-MODELS = Path("/Volumes/P5Plus/models")
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
+AUDIO = (host.BUILD_ROOT / "verdicts/audio")
+MODELS = host.MODELS_PRIMARY
 
 
 def cjk_share(text: str) -> float:

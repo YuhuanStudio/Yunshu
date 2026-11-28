@@ -25,11 +25,12 @@ from yunshu_gateway.sandbox.result import ExecResult
 from yunshu_gateway.sandbox.srt import SrtInfo, find_srt
 from yunshu_gateway.server_tools import anthropic_loop
 from yunshu_gateway.server_tools.anthropic_loop import normalize_history
+from yunshu_verify import paths as host
 
 CE = {"type": "code_execution_20250825", "name": "code_execution"}
 _DEV = Path(
     os.environ.get(
-        "YUNSHU_TEST_SRT_BIN", "/Volumes/P5Plus/yunshu-build/srt/node_modules/.bin"
+        "YUNSHU_TEST_SRT_BIN", str(host.SRT_BIN)
     )
 )
 

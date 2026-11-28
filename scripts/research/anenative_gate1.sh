@@ -1,6 +1,8 @@
 #!/bin/bash
+eval "$(python3 "$(git rev-parse --show-toplevel)/python/yunshu_verify/paths.py" --sh)"
+
 set -euo pipefail
-cd /Volumes/P5Plus/yunshu-build/wt-anenative2
+cd ${YVP_BUILD_ROOT}/wt-anenative2
 export PYTHONPATH=$PWD/python
-export TMPDIR=/Volumes/P5Plus/yunshu-build/tmp/anenative2
-exec /Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python scripts/research/anenative_gate1.py "$@"
+export TMPDIR=${YVP_BUILD_ROOT}/tmp/anenative2
+exec ${YVP_PYTHON} scripts/research/anenative_gate1.py "$@"

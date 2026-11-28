@@ -11,9 +11,13 @@ import concurrent.futures
 import json
 import shutil
 import statistics
+import sys
 import threading
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 
 
 def parser():
@@ -21,7 +25,7 @@ def parser():
     p.add_argument("--base-src", type=Path, required=True)
     p.add_argument("--cand-src", type=Path, required=True)
     p.add_argument(
-        "--model", default="/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp"
+        "--model", default=str(host.MODELS_PRIMARY / "Jundot/Qwen3.8-27B-oQ4e-mtp")
     )
     p.add_argument("--mode", choices=["identity", "speed"], default="identity")
     p.add_argument(
@@ -38,7 +42,7 @@ def parser():
     )
     p.add_argument(
         "--tokenizer",
-        default="/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp",
+        default=str(host.MODELS_PRIMARY / "Jundot/Qwen3.8-27B-oQ4e-mtp"),
         help="tokenizer dir for the length fit",
     )
     p.add_argument("--tokens", type=int, default=128)
@@ -200,7 +204,6 @@ def run_cell(server, a, scenario, shape, strict=True):
         from . import conc_probe, prompt_len
         from . import sampledspec_conc as sampled
     except ImportError:
-        import conc_probe
         import prompt_len
         import sampledspec_conc as sampled
 

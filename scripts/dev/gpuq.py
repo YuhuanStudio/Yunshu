@@ -345,9 +345,6 @@ def _read_rc(jid: str) -> int | None:
         return None
 
 
-AGED_SLICE_S = float(os.environ.get("GPUQ_AGED_SLICE_S", 20 * 60))
-
-
 MEM_RESERVE_S = float(os.environ.get("GPUQ_MEM_RESERVE_S", 30 * 60))
 
 
@@ -421,11 +418,6 @@ def _requeue(job: dict, path: Path) -> str:
     return jid
 
 
-def _last_run_start(pauser: Pauser) -> float:
-    resumes = [p[1] for p in pauser.pauses if p[1] is not None]
-    return max([pauser.job.get("started") or 0.0, *resumes])
-
-
 def _priority_step(pauser: Pauser, gate: ServingGate, now: float) -> bool:
     """Run admitted p>=0 work inside a p<=-1 pause; reclaim memory only by requeueing.
 
@@ -434,10 +426,6 @@ def _priority_step(pauser: Pauser, gate: ServingGate, now: float) -> bool:
     """
     if gate.busy:
         return False  # resident requests outrank every research priority
-    # A backlog job that aged into the interactive level (waited AGE_S) gets a
-    # guaranteed AGED_SLICE_S of running since it last started or resumed, so it
-    # makes progress; after that it yields to p0 work like any backlog job (a long
-    # aged job must not hold the GPU for hours while interactive work queues).
     if pauser.job.get("priority", 0) >= 0:
         return False  # only backlog (raw p<=-1) work is ever paused for priority
     if pauser.job.get("interleaved"):
@@ -449,12 +437,6 @@ def _priority_step(pauser: Pauser, gate: ServingGate, now: float) -> bool:
         return False  # being stopped for a requeue: the cancel path finishes it
     if _draining():
         return False  # a restart is waiting: start nothing new
-    if (
-        _eff_priority(pauser.job, now) >= 0
-        and not pauser.paused
-        and now - _last_run_start(pauser) < AGED_SLICE_S
-    ):
-        return False
     jobs = [j for j in _jobs() if j.get("device", "m5") in {"m5", "any"}]
     pending = _preempting(jobs)
     high = _admit(jobs, gate, preempt=True)

@@ -239,7 +239,7 @@ def drain_line(jobs: list[dict], now: float) -> str:
 
 
 def prio_note(j: dict, now: float, wt: int) -> str:
-    """'(eff pN)' on a pending job that aging has lifted above its declared priority."""
+    """'(eff pN)' on a pending job whose effective priority differs from the declared one (a lead cap)."""
     if j.get("state") != "pending":
         return ""
     e = _eff_priority(j, now, wt)

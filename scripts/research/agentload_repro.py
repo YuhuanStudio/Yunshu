@@ -24,6 +24,10 @@ import signal
 import subprocess
 import sys
 import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
 
 TOKEN = "agentload-secret"
 THINK_PROMPT = (
@@ -408,7 +412,7 @@ def main() -> int:
     ap.add_argument("model")
     ap.add_argument("--scenario", choices=("retry", "fair"), default="retry")
     ap.add_argument("--port", type=int, default=18991)
-    ap.add_argument("--home", default="/Volumes/P5Plus/yunshu-build/agentload-home")
+    ap.add_argument("--home", default=str(host.BUILD_ROOT / "agentload-home"))
     ap.add_argument("--out", required=True)
     ap.add_argument("--grace", type=float, default=120.0)
     ap.add_argument("--draft", default=os.environ.get("YUNSHU_DRAFT", ""))

@@ -31,20 +31,23 @@ import urllib.request
 import uuid
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 GPUQ = Path(os.environ.get("YV_GPUQ", str(REPO / "scripts/dev/gpuq")))
 PY = os.environ.get(
-    "AGENTCOMPAT_PYTHON", "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python"
+    "AGENTCOMPAT_PYTHON", host.PYTHON
 )
 CLIS_LATEST = Path(
     os.environ.get(
-        "AGENTIC_CLIS_LATEST", "/Volumes/P5Plus/yunshu-build/agentic-clis-latest"
+        "AGENTIC_CLIS_LATEST", str(host.BUILD_ROOT / "agentic-clis-latest")
     )
 )
 PINNED_CENSUS = os.environ.get("AGENTCOMPAT_PINNED_CENSUS", "")
 DOC = REPO / "docs" / "guides" / "AGENT_COMPAT.md"
-M3_MODELS_DIR = "/Volumes/P5Plus/models"
+M3_MODELS_DIR = str(host.MODELS_PRIMARY)
 SSH = [
     "ssh",
     "-i",
@@ -54,7 +57,7 @@ SSH = [
     "-o",
     "BatchMode=yes",
 ]
-M3_HOST = os.environ.get("M3_HOST", "yuhuan@192.168.50.55")
+M3_HOST = os.environ.get("M3_HOST", host.M3_HOST)
 # Ports on the laptop (its server and control socket) ...
 SERVER_PORT, CONTROL_PORT = 18994, 18995
 # ... and on this Mac: the forwards and the MCP fake use 18997-18999, outside the 18990-18996
@@ -181,7 +184,7 @@ def stage_census(out: Path) -> dict:
 
 def _newest_pinned() -> str:
     main = Path(
-        os.environ.get("YUNSHU_MAIN", "/Users/yuhuan/Documents/YuhuanStudio/Yunshu")
+        os.environ.get("YUNSHU_MAIN", host.MAIN_CHECKOUT)
     )
     cands = sorted(
         p

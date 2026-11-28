@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from tests.support.harness_path import use_harness
+from yunshu_verify import paths as host
 
 ROOT = Path(__file__).resolve().parents[2]
 use_harness()
@@ -346,7 +347,7 @@ def test_mlx_vlm_wire_1107_real_concurrent_probe_rows_are_read_and_drafting():
     import json as _json
 
     jl = Path(
-        "/Volumes/Micron/yunshu-fullcmp/wire-1107/mlx-vlm-server/"
+        f"{host.FULLCMP_ROOT}/wire-1107/mlx-vlm-server/"
         "SMOKE.smoke-mixed.mlx-vlm-server.8K.c4.code.o64.mixed.th-off.none.greedy.v0-r0.jsonl"
     )
     if not jl.exists():
@@ -373,7 +374,7 @@ def test_mlx_vlm_probe_counters_shared_by_all_but_one_response_are_batch_level()
     import json as _json
 
     jl = Path(
-        "/Volumes/Micron/yunshu-fullcmp/wire-1107/mlx-vlm-server/"
+        f"{host.FULLCMP_ROOT}/wire-1107/mlx-vlm-server/"
         "SMOKE.smoke-mixed.mlx-vlm-server.8K.c4.code.o64.mixed.th-off.none.greedy.v0-r0.jsonl"
     )
     if not jl.exists():
@@ -424,7 +425,7 @@ def test_concurrent_ar_verdict_passes_the_configured_dflash_mode_with_its_label_
         "SMOKE.smoke-conc-same.yunshu.1K.c2.code.o64.single.th-off.none.greedy.v0-r0.jsonl",
         "SMOKE.smoke-mixed.yunshu.8K.c4.code.o64.mixed.th-off.none.greedy.v0-r0.jsonl",
     ]
-    base = Path("/Volumes/Micron/yunshu-fullcmp/wire-1107y/yunshu")
+    base = host.FULLCMP_ROOT / "wire-1107y/yunshu"
     paths = [base / n for n in names]
     if not all(p.exists() for p in paths):
         pytest.skip("wire-1107y yunshu conc raw not on disk")

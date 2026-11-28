@@ -18,10 +18,13 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-DRAFTER = "/Volumes/P5Plus/models/incoai/Qwen3.8-27B-DFlash2"
+DRAFTER = f"{host.MODELS_PRIMARY}/incoai/Qwen3.8-27B-DFlash2"
 COMMON = {
     "YUNSHU_REPLAY_TOKEN_IDS": "1",
     "YUNSHU_APC_DISK": "0",  # no cross-server cache hits: every config prefills cold

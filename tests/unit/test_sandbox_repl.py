@@ -13,10 +13,11 @@ from yunshu_gateway.sandbox import containers as cont
 from yunshu_gateway.sandbox import repl as repl_mod
 from yunshu_gateway.sandbox.executor import CodeExecutor
 from yunshu_gateway.sandbox.srt import find_srt
+from yunshu_verify import paths as host
 
 _DEV = Path(
     os.environ.get(
-        "YUNSHU_TEST_SRT_BIN", "/Volumes/P5Plus/yunshu-build/srt/node_modules/.bin"
+        "YUNSHU_TEST_SRT_BIN", str(host.SRT_BIN)
     )
 )
 

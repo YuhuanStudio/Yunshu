@@ -27,8 +27,11 @@ from types import SimpleNamespace
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 REPO = Path(__file__).resolve().parents[2]
-PY = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python"
+PY = host.PYTHON
 DEFAULT_WINDOWS = ["prose-8k-0", "code-8k-0", "agent-8k-0", "agent-8k-1", "code-8k-1", "prose-8k-1"]
 
 
@@ -90,6 +93,7 @@ def load_windows(directory: Path, ids: list[str]) -> dict:
 def capture_arm(model: str, out: Path, arm: str, ids: list[str], profile: str) -> dict:
     arm_name = arm
     from kldcap import capture, corpus
+
     from yunshu_verify import target
 
     work = out / arm.replace("@", "_")

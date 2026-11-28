@@ -1,7 +1,7 @@
 """One gpuq M3 job: serve a model on loopback until told to stop (or a deadline), then write a receipt.
 
     gpuq submit --device m3 --mem-gb 9 --out OUT.jsonl --expect-complete --timeout 40 -- \
-        python scripts/research/agent_compat/m3_serve.py --model /Volumes/P5Plus/models/Qwen3.5-9B-MLX-4bit \
+        python scripts/research/agent_compat/m3_serve.py --model <models-dir>/Qwen3.5-9B-MLX-4bit \
         --port 18994 --control-port 18995 --minutes 35 --out OUT.jsonl
 
 Both ports bind 127.0.0.1 only; the M5 reaches them through `ssh -L`. The client stops the job by sending

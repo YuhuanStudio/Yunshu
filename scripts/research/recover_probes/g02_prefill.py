@@ -4,13 +4,17 @@ Arms are separate probes (one rep each; submit them alternately for interleaving
 (CHUNK, LONG_CHUNK) go through YUNSHU_RECOVER_CONSTS + the sitecustomize directory (see g01_conc.py).
 """
 
+import sys
 from pathlib import Path
 
 from . import Probe
 from .g01_conc import ALLOC, DRV, FN, M27, SERVED, SITE, consts_engage, serve  # noqa: F401
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 REPO = Path(__file__).resolve().parents[3]
-OUT = "/Volumes/P5Plus/yunshu-build/recover/out"
+OUT = f"{host.BUILD_ROOT}/recover/out"
 
 
 def chunk_probe(key, rows, consts):
@@ -193,7 +197,7 @@ def fn_probe(key, rows, ctx, env=(), profiled=False):
         argv=tuple(argv),
         engage=(r"\"ttft_s\": [0-9.]+", r"\"chunk_wall_s\": \[[0-9.]+"),
         env={
-            "TFB_WORK": "/Volumes/P5Plus/yunshu-build/tfnew",
+            "TFB_WORK": f"{host.BUILD_ROOT}/tfnew",
             "TFB_YUNSHU_SRC": str(REPO / "python"),
             "TFB_OUT": f"{OUT}/tfb-{key}",
             "TFB_PORT_LAST": "18996",

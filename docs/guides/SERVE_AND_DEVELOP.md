@@ -138,16 +138,15 @@ window, but never resets a reserved slot's deadline; time waiting behind other G
 toward the CPU admission timeout. It writes a single CPU summary to the log at completion;
 monitoring never adds log heartbeats that could mask a stalled command.
 
-Priority aging and starvation. A pending job at priority >= 0 gains one effective priority step per `GPUQ_AGE_S`
-(default 30 min) waited, up to the highest priority currently waiting, at most `GPUQ_AGE_MAX_LIFT` steps (default 2) and never
-above its lead cap (`priority_caps.json`). A p1 job behind a p3 stream therefore reaches p3 after 60 min and then wins on submit
-time, while a job more than two levels below another is never beaten by aging alone, however long it waited: unbounded aging
-had erased priority in a saturated queue (2026-11-27: 55 early-submitted p1 agentbench jobs aged to the top and ran before
-every later p4 merge gate, which waited 4-8 h). Bounded old work still keeps a share: a p >= 0 job that has waited over
-`GPUQ_AGE_STARVE_S` (default 2 h) without aging to the top gets one admission per lane per `GPUQ_AGE_STARVE_WINDOW_S`
-(default 1 h), recorded as `aged_admit` on the job; backlog jobs (p < 0) have their own path (`GPUQ_STARVE_S` 4 h,
-`GPUQ_STARVE_WINDOW_S` 6 h, `starved_admit`) and are considered first. `gpuq status` shows an aged pending job with its
-effective priority, for example `p1(eff p3)`. These are daemon-environment queue settings, not engine flags.
+Priority aging and starvation. Waiting never lifts a job above its declared priority (a job at p >= 0 keeps it; a lead cap in
+`priority_caps.json` only lowers it; a backlog job, p < 0, keeps its declared level too). After `GPUQ_AGE_S` (default 30 min) a pending
+job wins ties by submit time against jobs of the same declared priority, so an old p1 beats a fresh p1 stream of another owner. Waiting
+passes a higher priority only through a bounded admission: a p >= 0 job that waited over `GPUQ_AGE_STARVE_S` (default 2 h) gets one
+admission per lane per `GPUQ_AGE_STARVE_WINDOW_S` (default 1 h), recorded as `aged_admit`; a backlog job (p < 0) that waited
+`GPUQ_STARVE_S` (4 h) gets one per lane per `GPUQ_STARVE_WINDOW_S` (6 h), recorded as `starved_admit`, and is considered first.
+(2026-11-27: unbounded aging let 55 early p1 agentbench jobs run before every later p4 merge gate, which waited 4-8 h; 2026-11-28:
+the bounded lift still let a p4 job tie a fresh p6, and the p<0 lift to p0 is gone too.) These are daemon-environment queue settings,
+not engine flags.
 
 Only jobs explicitly submitted with `--quiet` must have foreign CPU below 90% of all cores (1620% on an 18-core Mac) for
 20 continuous seconds before starting. Selection first applies priority, aging and owner fairness,

@@ -18,11 +18,14 @@ from yunshu_engine.ane import convert
 from yunshu_engine.ane.native import NativeSession
 from yunshu_engine.ane.native.mil import mlp_program
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 
 def parser():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
-        "--model", default="/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp"
+        "--model", default=str(host.MODELS_PRIMARY / "Jundot/Qwen3.8-27B-oQ4e-mtp")
     )
     p.add_argument("--layers", default="40,41,42,43")
     p.add_argument("--duration", type=float, default=0.0, help="0 runs until SIGTERM")

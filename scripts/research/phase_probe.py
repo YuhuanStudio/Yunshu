@@ -29,6 +29,9 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import prompt_len  # noqa: E402
@@ -224,7 +227,7 @@ def main() -> int:
     ap.add_argument("--scenario", choices=("burst", "stagger"), default="burst")
     ap.add_argument("--port", type=int, default=18995)
     ap.add_argument(
-        "--home", default="/Volumes/P5Plus/yunshu-build/agentload-home-phase"
+        "--home", default=str(host.BUILD_ROOT / "agentload-home-phase")
     )
     ap.add_argument("--out", required=True)
     ap.add_argument(

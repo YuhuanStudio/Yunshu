@@ -16,10 +16,13 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import prompt_len  # noqa: E402
 
-PY = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python"
+PY = host.PYTHON
 FILLER = "The harbour town kept a ledger of tides, boats, weather and the names of every ship that passed. "
 PROMPT = "Write a long, detailed story about a lighthouse keeper and the sea. Keep going without stopping."
 

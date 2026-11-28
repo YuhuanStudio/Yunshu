@@ -1,8 +1,14 @@
+import sys
+from pathlib import Path
+
 from . import Probe
 
-F27 = "/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp"
-FN = "/Volumes/Micron/models/Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp"
-OUT = "/Volumes/P5Plus/yunshu-build/recover"
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
+F27 = f"{host.MODELS_PRIMARY}/Jundot/Qwen3.8-27B-oQ4e-mtp"
+FN = f"{host.MODELS_SECONDARY}/Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp"
+OUT = f"{host.BUILD_ROOT}/recover"
 
 PROBES = [
     Probe(

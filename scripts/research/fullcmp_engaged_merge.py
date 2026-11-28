@@ -18,6 +18,9 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fullcmp_engaged as fe  # noqa: E402
 
@@ -287,13 +290,13 @@ def _evaluable(ev):
 
 
 REAL_LOG_GLOBS = (
-    "/Volumes/Micron/yunshu-fullcmp/wire-1104/*/*.server.log",
-    "/Volumes/Micron/yunshu-fullcmp/wire-1105/*/*.server.log",
-    "/Volumes/Micron/yunshu-fullcmp/wire-1105-work/*/tfout/out/server-*.log",
-    "/Volumes/Micron/yunshu-fullcmp/wire-1103/*/*.server.log",
-    "/Volumes/Micron/yunshu-fullcmp/wire-1103-work/all6/tfout/out/server-*.log",
-    "/Volumes/Micron/yunshu-fullcmp/wire-1103-work/*/tfout/out/server-*.log",
-    "/Volumes/Micron/yunshu-fullcmp/smoke-v2/tfout-v2/out/server-*.log",
+    str(host.FULLCMP_ROOT / "wire-1104/*/*.server.log"),
+    str(host.FULLCMP_ROOT / "wire-1105/*/*.server.log"),
+    str(host.FULLCMP_ROOT / "wire-1105-work/*/tfout/out/server-*.log"),
+    str(host.FULLCMP_ROOT / "wire-1103/*/*.server.log"),
+    str(host.FULLCMP_ROOT / "wire-1103-work/all6/tfout/out/server-*.log"),
+    str(host.FULLCMP_ROOT / "wire-1103-work/*/tfout/out/server-*.log"),
+    str(host.FULLCMP_ROOT / "smoke-v2/tfout-v2/out/server-*.log"),
 )
 
 

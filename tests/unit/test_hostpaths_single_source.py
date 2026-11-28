@@ -95,9 +95,6 @@ def test_frontend_scripts_and_unit_conftest_name_no_machine_path():
     assert not bad, bad
 
 
-RESEARCH_LITERAL_CAP = 182  # lower it when a script is routed through paths.py
-
-
 def _research_files_with_literals() -> set[str]:
     out = set()
     for p in sorted((REPO / "scripts/research").rglob("*")):
@@ -114,8 +111,7 @@ def _research_files_with_literals() -> set[str]:
 
 def test_research_scripts_the_verify_tool_and_dev_scripts_invoke_name_no_machine_path():
     """MS-152: a research script that yunshu_verify, scripts/dev, scripts/verify or scripts/release names by path is part of the verification
-    flow (quality evals, fullcmp, m3sweep jobs) and takes machine paths from paths.py. The rest of scripts/research is one-off history under a
-    cap that may only fall."""
+    flow (quality evals, fullcmp, m3sweep jobs) and takes machine paths from paths.py. No research script names one at all (next test)."""
     ref = re.compile(r"scripts/research/[A-Za-z0-9_./-]+")
     used = set()
     for d in ("python/yunshu_verify", "scripts/dev", "scripts/verify", "scripts/release"):
@@ -127,5 +123,6 @@ def test_research_scripts_the_verify_tool_and_dev_scripts_invoke_name_no_machine
     assert not (used & dirty), sorted(used & dirty)
 
 
-def test_research_machine_path_files_only_shrink():
-    assert len(_research_files_with_literals()) <= RESEARCH_LITERAL_CAP
+def test_research_scripts_name_no_machine_path():
+    """MS-152: no research script spells a volume, home or helper address (the 183 files of 11-28 were routed through paths.py)."""
+    assert not _research_files_with_literals(), sorted(_research_files_with_literals())

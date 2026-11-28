@@ -1,6 +1,6 @@
 """Queue the full agentic matrix as resumable gpuq jobs (one server per job).
 
-    queue_matrix.py --snapshot /Volumes/P5Plus/yunshu-build/agentic/snapshot --out DIR \
+    queue_matrix.py --snapshot <build-root>/agentic/snapshot --out DIR \
         --checkpoint $M [--shards 12] [--passes 2] [--priority -3] [--dry-run]
 
 Combos: Yunshu (default settings) x {opencode, claude, codex}, TensorFold x {opencode} (TensorFold
@@ -17,8 +17,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-GPUQ = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/scripts/dev/gpuq"
-PY = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python"
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
+GPUQ = host.GPUQ_BIN
+PY = host.PYTHON
 COMBOS = [
     ("yunshu-default", "yunshu", "opencode"),
     ("yunshu-default", "yunshu", "claude"),

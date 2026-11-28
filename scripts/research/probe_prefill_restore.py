@@ -15,6 +15,9 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
 
 def direct_clone(c, *, min_capacity_tokens, eval_targets, clone):
@@ -54,7 +57,7 @@ def main():
     ap.add_argument("--ctx", type=int, default=32768)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument(
-        "--model", default="/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp"
+        "--model", default=str(host.MODELS_PRIMARY / "Jundot/Qwen3.8-27B-oQ4e-mtp")
     )
     ap.add_argument("--reps", type=int, default=3)
     ap.add_argument("--profile", action="store_true")
@@ -304,7 +307,7 @@ def main():
     a.out.parent.mkdir(parents=True, exist_ok=True)
     try:
         text = (
-            Path("/Volumes/P5Plus/yunshu-build/tfnew/prompts")
+            Path(host.BUILD_ROOT / "tfnew/prompts")
             / f"prose-{max(8192, a.ctx)}.txt"
         ).read_text()
         ids, _, salt = engine._executor.submit(
@@ -321,7 +324,7 @@ def main():
         if a.chat:
             reply = json.loads(
                 (
-                    Path("/Volumes/P5Plus/yunshu-build/codex/prefill2-http-final-0055")
+                    Path(host.CODEX_DIR / "prefill2-http-final-0055")
                     / f"turn2-reply-prose-{a.ctx}.json"
                 ).read_text()
             )["reply"]

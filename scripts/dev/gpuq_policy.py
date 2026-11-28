@@ -477,7 +477,7 @@ def _is_aged(job: dict, now: float) -> bool:
     )
 
 
-# Starvation admission. A backlog job (p < 0) is lifted to p0 by aging at most, and the backlog grace hold
+# Starvation admission. The backlog grace hold
 # keeps it out while any p>=0 job was submitted in the last BACKLOG_ACTIVE_S, so a never-idle queue parked a p-1
 # job for 23 h (2026-11-25). A p<0 job that has waited STARVE_S gets ONE admission per lane per STARVE_WINDOW_S
 # (counted from the last starved job's start or end, read from the job files, so a daemon restart keeps it) at
@@ -621,16 +621,10 @@ def starved_job(jobs: list[dict], pending: list[dict], now: float) -> dict | Non
 def _eff_priority(
     job: dict, now: float | None = None, ceiling: int | None = None
 ) -> int:
-    """Effective priority. A job at priority >= 0 keeps its declared priority (aging never lifts it: see the
-    Aging note; `ceiling` is kept for the callers). Backlog (priority < 0) keeps its one-step lift to 0 after AGE_S, so p-1 work is not starved
-    forever by a stream of p0 jobs while deep backlog (p-3) stays behind interactive work."""
+    """Effective priority: the declared one, clamped by a lead cap. Waiting never lifts it (see the Aging note);
+    a backlog job (p < 0) reaches the queue only through the bounded starvation admission (starved_job)."""
     p = job.get("priority", 0)
-    if p >= 0 or job.get("state") not in ("pending", "running"):
-        return p
-    waited = (now or clock.now()) - job.get("submitted", now or clock.now())
-    aged = min(0, p + 1) if waited >= AGE_S else p
-    # A lead cap (priority_caps.json) is a ceiling aging never lifts a job over.
-    return min(aged, job.get("priority_cap", aged))
+    return min(p, job.get("priority_cap", p))
 
 
 def interleave_budget(jobs: list[dict], now: float) -> tuple[float, float, float]:
@@ -728,7 +722,7 @@ def _pick(jobs: list[dict], eligible=None, interleave=False) -> dict | None:
                 "gate"
             ),  # --gate: a verdict job never waits behind a same-priority backlog
             j is not starved,
-            -max(j.get("priority", 0), 0),  # an aged p>=0 job never ties a higher declared priority (backlog lifts to p0 by design)
+            -max(j.get("priority", 0), 0),  # an aged job never ties a higher declared priority
             not _is_aged(j, now),
             j["submitted"] if _is_aged(j, now) else 0.0,
             not _is_short(j),

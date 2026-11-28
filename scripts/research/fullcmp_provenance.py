@@ -23,15 +23,19 @@ import glob
 import json
 import os
 import re
+import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+
 PIN_PATH = Path(
-    "/Volumes/P5Plus/yunshu-build/competitors/compsync/fullcmp-1103/yunshu_pin.json"
+    str(host.COMPETITORS / "compsync/fullcmp-1103/yunshu_pin.json")
 )
 CENSUS_PATH = Path(
-    "/Volumes/P5Plus/yunshu-build/competitors/compsync/fullcmp-1103/census.json"
+    str(host.COMPETITORS / "compsync/fullcmp-1103/census.json")
 )
-DEFAULT_TELEMETRY_DIR = "/Volumes/Micron/yunshu-fullcmp/raw"
+DEFAULT_TELEMETRY_DIR = str(host.FULLCMP_ROOT / "raw")
 # Required in every fullcmp cell: identifiers that the audit cross-checks against the manifest.
 REQUIRED_ENV = ("TFB_RUN_ID", "TFB_GROUP")  # the job id: see resolve_job_id
 _HEX64 = re.compile(r"[0-9a-f]{64}")
@@ -62,11 +66,11 @@ def same_path(a: str, b: str) -> bool:
 
 
 PB2_PIN_PATH = Path(
-    "/Volumes/P5Plus/yunshu-build/competitors/compsync/fullcmp-1103/yunshu_pb2_pin.json"
+    str(host.COMPETITORS / "compsync/fullcmp-1103/yunshu_pb2_pin.json")
 )
 
 NEXT_PIN_PATH = Path(
-    "/Volumes/P5Plus/yunshu-build/competitors/compsync/fullcmp-1103/yunshu_next_pin.json"
+    str(host.COMPETITORS / "compsync/fullcmp-1103/yunshu_next_pin.json")
 )
 
 

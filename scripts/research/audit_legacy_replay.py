@@ -17,8 +17,11 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
-MAIN = Path("/Users/yuhuan/Documents/YuhuanStudio/Yunshu")
+MAIN = Path(host.MAIN_CHECKOUT)
 GPUQ = MAIN / "scripts/dev/gpuq"
 
 

@@ -15,6 +15,9 @@ import shutil
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 
@@ -35,7 +38,7 @@ def main():
     p.add_argument(
         "--cache",
         type=Path,
-        default=Path("/Volumes/P5Plus/yunshu-build/codex/anenative-ffncache"),
+        default=host.BUILD_ROOT / "codex/anenative-ffncache",
     )
     p.add_argument("--decode-tokens", default="32")
     p.add_argument("--trace", action="store_true")

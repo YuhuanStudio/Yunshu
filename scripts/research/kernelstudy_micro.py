@@ -20,9 +20,12 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+
 ROOT = Path(__file__).resolve().parents[2]
-EXTERNAL = Path("/Volumes/Micron/yunshu-refsync/omlx/omlx/patches")
-MLX_ROOT = Path("/Volumes/Micron/yunshu-refsync/mlx")
+EXTERNAL = Path((host.MODELS_SECONDARY.parent / "yunshu-refsync") / "omlx/omlx/patches")
+MLX_ROOT = Path((host.MODELS_SECONDARY.parent / "yunshu-refsync") / "mlx")
 # The upstream sources this study harvests are read at the commit recorded in vendor.json
 # (git show), never from the clone's working tree: refsync fast-forwards the clone, and a
 # newer Steel header broke the harvest contract (2026-11-09).
@@ -269,7 +272,7 @@ def steel_header(root):
 
 
 def prefill(mx, context):
-    root = Path("/Volumes/Micron/yunshu-refsync/mlx")
+    root = Path((host.MODELS_SECONDARY.parent / "yunshu-refsync") / "mlx")
     header = steel_header(root)
     source = """
     threadgroup bfloat Qscratch[1];

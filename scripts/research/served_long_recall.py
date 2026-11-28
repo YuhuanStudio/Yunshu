@@ -18,11 +18,15 @@ import subprocess
 import sys
 import time
 import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(__file__))
 import stock_long_recall as slr  # noqa: E402
 
-BIN = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/yunshu"
+BIN = f"{host.MAIN_CHECKOUT}/.venv/bin/yunshu"
 
 
 def judge(reply: str, shelf: int) -> dict:

@@ -20,6 +20,9 @@ import time
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "dev"))
@@ -63,7 +66,7 @@ def main(argv=None) -> int:
     if a.engine == "yunshu":
         binp = os.environ.get(
             "TFB_YUNSHU_BIN",
-            "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/yunshu",
+            str(Path(host.MAIN_CHECKOUT) / ".venv/bin/yunshu"),
         )
         cmd = [binp, "serve", "-m", a.model, "--port", str(a.port)]
         env.update(

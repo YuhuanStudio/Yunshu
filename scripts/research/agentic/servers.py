@@ -12,26 +12,31 @@ import os
 import signal
 import socket
 import subprocess
+
+# 18990-18999 unless AGENTIC_PORT_LO / AGENTIC_PORT_HI narrow it (a worker limited to a few ports)
+import sys
 import time
 import urllib.request
 from pathlib import Path
 
-# 18990-18999 unless AGENTIC_PORT_LO / AGENTIC_PORT_HI narrow it (a worker limited to a few ports)
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 PORT_RANGE = range(
     int(os.environ.get("AGENTIC_PORT_LO", "18990")),
     int(os.environ.get("AGENTIC_PORT_HI", "18999")) + 1,
 )
 YUNSHU_MAIN = Path(
-    os.environ.get("YUNSHU_MAIN", "/Users/yuhuan/Documents/YuhuanStudio/Yunshu")
+    os.environ.get("YUNSHU_MAIN", host.MAIN_CHECKOUT)
 )
 YUNSHU_BIN = YUNSHU_MAIN / ".venv" / "bin" / "yunshu"
 TF_BIN = os.environ.get(
-    "AGENTIC_TF_BIN", "/Volumes/P5Plus/yunshu-test-envs/tensorfold/bin/tensorfold"
+    "AGENTIC_TF_BIN", str(host.TEST_ENVS / "tensorfold/bin/tensorfold")
 )
-TF_DRAFTER = "/Volumes/P5Plus/models/incoai/Qwen3.8-27B-DFlash2"
+TF_DRAFTER = str(host.MODELS_PRIMARY / "incoai/Qwen3.8-27B-DFlash2")
 SERVER_HOME = Path(
     os.environ.get(
-        "AGENTIC_SERVER_HOME", "/Volumes/P5Plus/yunshu-build/agentic/server-home"
+        "AGENTIC_SERVER_HOME", str(host.BUILD_ROOT / "agentic/server-home")
     )
 )
 

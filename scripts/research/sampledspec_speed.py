@@ -8,7 +8,11 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
 
 SAMPLING = {
     "greedy": dict(temperature=0, seed=17),
@@ -100,7 +104,7 @@ def main():
         index = 2 * a.rep_offset + local_index
         t.YUNSHU_SRC = str((a.base_src if arm == "base" else a.cand_src).resolve())
         label = f"sampledspec-speed-{a.out.stem}-{index}-{arm}"
-        apc = Path("/Volumes/Micron/yunshu-apc") / label
+        apc = host.APC_ROOT / label
         server = t.Srv(
             "yunshu",
             {

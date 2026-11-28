@@ -40,15 +40,17 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import ast
 import json
 import math
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+
 DEFAULT_OUT = Path(
-    "/Volumes/P5Plus/yunshu-build/competitors/compsync/fullcmp-1103/manifest.jsonl"
+    str(host.COMPETITORS / "compsync/fullcmp-1103/manifest.jsonl")
 )
 ROOT = Path(__file__).resolve().parents[2]
 AGENTIC = (
@@ -955,7 +957,7 @@ SMOKE_BATCH = "SMOKE"
 SMOKE_ENGINE = "yunshu"
 SMOKE_VARIANTS = (0, 1)
 SMOKE_REPS = 1
-SMOKE_OUT = Path("/Volumes/Micron/yunshu-fullcmp/smoke-manifest.jsonl")
+SMOKE_OUT = Path(host.FULLCMP_ROOT / "smoke-manifest.jsonl")
 
 
 def smoke_specs():
@@ -989,7 +991,7 @@ def build_smoke_rows():
     return rows
 
 
-SMOKE_CONC_OUT = Path("/Volumes/Micron/yunshu-fullcmp/smoke-conc-manifest.jsonl")
+SMOKE_CONC_OUT = Path(host.FULLCMP_ROOT / "smoke-conc-manifest.jsonl")
 SMOKE_CONC_SKIP = (
     "ollama",
     "lmstudio",
@@ -1261,10 +1263,10 @@ def top_cells(rows, n=8):
 # with the same spec path. Engines: every supported engine; a cell the census rules out is dropped.
 WIRE_1108_REPS = 1
 REAL_MANIFEST = Path(
-    "/Volumes/P5Plus/yunshu-build/competitors/compsync/fullcmp-1103/manifest.jsonl"
+    str(host.COMPETITORS / "compsync/fullcmp-1103/manifest.jsonl")
 )
 WIRE_1108_OUT = Path(
-    "/Volumes/P5Plus/yunshu-build/competitors/compsync/fullcmp-1103/wire-1103/wire_1108_manifest.jsonl"
+    str(host.COMPETITORS / "compsync/fullcmp-1103/wire-1103/wire_1108_manifest.jsonl")
 )
 WIRE_1108_SHAPES = (
     # (family slot, batch, spec overrides)            mechanism exercised

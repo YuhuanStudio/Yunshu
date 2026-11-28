@@ -1,4 +1,4 @@
-"""Generate the 65536-token prompts the same way /Volumes/P5Plus/yunshu-build/tfnew/gen_prompts.py
+"""Generate the 65536-token prompts the same way <build-root>/tfnew/gen_prompts.py
 made the 1K/8K/32K ones (same corpus order, same ask, same salt formula, binary-searched to the
 token budget). CPU only (tokenizer). Usage: gen_long_prompts.py [ctx ...] (default 65536)."""
 

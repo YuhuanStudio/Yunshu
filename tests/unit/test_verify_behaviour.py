@@ -165,7 +165,14 @@ class Mock:
             return self.tool_chat(body, prompt)
         with self.lock:
             self.live += 1
-        time.sleep(0.03)
+        if self.bugs.get("concurrent_mix"):
+            # rendezvous, not a fixed sleep: the planted bug needs two requests in flight at once,
+            # whatever the thread start-up jitter of a loaded host (a solo call pays the bounded wait)
+            end = time.monotonic() + 0.3
+            while self.live < 2 and time.monotonic() < end:
+                time.sleep(0.002)
+        else:
+            time.sleep(0.03)
         try:
             if "logprobs" in body or "nonce" in prompt or "session" in prompt:
                 toks = self.gen_tokens(prompt, body=body)

@@ -13,8 +13,11 @@ import time
 import uuid
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-OUT = Path("/Volumes/P5Plus/yunshu-build/lead/turn2gap")
+OUT = host.BUILD_ROOT / "lead/turn2gap"
 CASES = ("imm", "gap", "warm")
 
 
@@ -37,7 +40,7 @@ def follow_body(t, srv, text, first_text):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--tree", default="/Users/yuhuan/Documents/YuhuanStudio/Yunshu")
+    p.add_argument("--tree", default=host.MAIN_CHECKOUT)
     p.add_argument("--arm", default="base")
     p.add_argument("--ctx", type=int, default=32768)
     p.add_argument("--reps", type=int, default=2)
@@ -76,7 +79,7 @@ def main():
     env = {
         "YUNSHU_DRAFT": t.D,
         "YUNSHU_APC_DISK": "0",
-        "YUNSHU_APC_DISK_DIR": f"/Volumes/Micron/yunshu-apc/turn2gap-{a.arm}",
+        "YUNSHU_APC_DISK_DIR": f"{host.APC_ROOT}/turn2gap-{a.arm}",
         "YUNSHU_LOG_LEVEL": "DEBUG",
         **dict(e.split("=", 1) for e in a.env),
     }

@@ -19,8 +19,12 @@ import collections
 import json
 import sys
 import time
+from pathlib import Path
 
 import mlx.core as mx
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
 
 OPS: list[tuple[str, int, object]] = []
 ACTIVE = [False]
@@ -130,7 +134,7 @@ def main():
     model, processor = load(a.model)
     lm = model.language_model
     tok = getattr(processor, "tokenizer", processor)
-    text = open("/Volumes/P5Plus/yunshu-build/kld-corpus/v1/code-8k-0.txt").read()
+    text = open(str(host.BUILD_ROOT / "kld-corpus/v1/code-8k-0.txt")).read()
     ids = tok.encode(text)[: a.ctx]
     install_hooks(model)
     n_new = k * a.windows

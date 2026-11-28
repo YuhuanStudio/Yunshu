@@ -10,14 +10,15 @@ from pathlib import Path
 import pytest
 
 from tests.support.harness_path import use_harness
+from yunshu_verify import paths as host
 
 ROOT = Path(__file__).resolve().parents[2]
 use_harness()
 
 import fullcmp_engaged as fe  # noqa: E402
 
-LOGS = "/Volumes/Micron/yunshu-fullcmp/wire-1106c-work/all/tfout/out/server-{eng}-conc-0.log"
-RECS = "/Volumes/Micron/yunshu-fullcmp/wire-1106c/{eng}/*.jsonl"
+LOGS = str(host.FULLCMP_ROOT) + "/wire-1106c-work/all/tfout/out/server-{eng}-conc-0.log"
+RECS = str(host.FULLCMP_ROOT) + "/wire-1106c/{eng}/*.jsonl"
 
 
 def _real(eng):
@@ -190,7 +191,7 @@ def test_yunshu_sequential_wire_1105b_kapitsa_path_still_engages():
         j
         for j in sorted(
             glob.glob(
-                "/Volumes/Micron/yunshu-fullcmp/wire-1105b/kapitsa-0.2.26/*-r0.jsonl"
+                f"{host.FULLCMP_ROOT}/wire-1105b/kapitsa-0.2.26/*-r0.jsonl"
             )
         )
         if "telemetry" not in j

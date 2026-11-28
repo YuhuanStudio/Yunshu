@@ -23,10 +23,14 @@ import subprocess
 import sys
 import termios
 import time
+from pathlib import Path
 
 import census
 
-sys.path.insert(0, os.environ.get("YUNSHU_PYLIB", "/Volumes/P5Plus/yunshu-build/pylib"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
+sys.path.insert(0, os.environ.get("YUNSHU_PYLIB", str(host.BUILD_ROOT / "pylib")))
 import pyte  # noqa: E402  (terminal emulator: the TUIs redraw in place)
 from census_server import Census
 

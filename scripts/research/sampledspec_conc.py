@@ -14,9 +14,13 @@ import argparse
 import hashlib
 import json
 import shutil
+import sys
 import threading
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
 
 SHAPES = {
     "seeded": dict(temperature=1.0, top_p=0.95, top_k=20, seed=17, logprobs=True),
@@ -259,7 +263,7 @@ def main():
     for arm in arm_order(a.rep):
         t.YUNSHU_SRC = str((a.base_src if arm == "base" else a.cand_src).resolve())
         label = f"sampledspec-conc-{a.out.stem}-{arm}"
-        apc = Path("/Volumes/Micron/yunshu-apc") / label
+        apc = host.APC_ROOT / label
         server = t.Srv(
             "yunshu",
             {

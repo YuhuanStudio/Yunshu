@@ -1,11 +1,11 @@
 """CPU-only fail-closed contract for external-kernel screening."""
 
 import importlib.util
-from pathlib import Path
 
 import pytest
 
 from tests.support.harness_path import harness_path
+from yunshu_verify import paths as host
 
 SPEC = importlib.util.spec_from_file_location(
     "kernelstudy_micro",
@@ -75,7 +75,7 @@ def test_missing_long_context_fails():
 
 
 def test_steel_harvest_contract():
-    root = Path("/Volumes/Micron/yunshu-refsync/mlx")
+    root = host.MODELS_SECONDARY.parent / "yunshu-refsync/mlx"
     if not root.exists():
         pytest.skip("external source clone absent")
     header = probe.steel_header(root)

@@ -225,69 +225,30 @@ def test_label_reuse_preserves_all_previous_job_artifacts(q):
     assert all(p.read_bytes() == content for p, content in snapshot.items())
 
 
-def test_starved_backlog_job_ages_one_step(q, monkeypatch):
+def test_waiting_never_lifts_a_backlog_job(q, monkeypatch):
+    now = 100_000.0
+    monkeypatch.setattr(q.clock, "now", lambda: now)
+    old = dict(id="old", state="pending", priority=-1, submitted=now - 3 * q.gpuq_policy.AGE_S, env={})
+    fresh = dict(id="fresh", state="pending", priority=0, submitted=now - 5, env={})
+    # No lift to p0: the bounded starvation admission (STARVE_S) is the only way a backlog job passes p0 work.
+    assert q._eff_priority(old, now) == -1
+    assert q._pick([old, fresh])["id"] == "fresh"
+
+
+def test_old_running_backlog_job_is_preempted_like_any_backlog_job(q, monkeypatch):
+    monkeypatch.setattr(q.gpuq_policy, "free_memory_gb", lambda: 100.0)
     now = 100_000.0
     monkeypatch.setattr(q.clock, "now", lambda: now)
     old = dict(
-        id="old",
-        state="pending",
-        priority=-1,
-        submitted=now - q.gpuq_policy.AGE_S - 1,
-        env={},
+        id="old", state="running", priority=-1, submitted=now - 3 * q.gpuq_policy.AGE_S, started=now - 60, pid=1, env={}
     )
-    deep = dict(
-        id="deep",
-        state="pending",
-        priority=-3,
-        submitted=now - 3 * q.gpuq_policy.AGE_S,
-        env={},
-    )
-    fresh = dict(id="fresh", state="pending", priority=0, submitted=now - 5, env={})
-    # p-1 that waited AGE_S competes with p0 (older first); deep backlog only rises one step.
-    assert q._eff_priority(old, now) == 0
-    assert q._eff_priority(deep, now) == -2
-    assert q._pick([old, deep, fresh])["id"] == "old"
-    young = dict(old, id="young", submitted=now - 60)
-    assert q._pick([young, fresh])["id"] == "fresh"
-
-
-def test_aged_backlog_job_does_not_preempt_running_backlog(q):
-    now = 100_000.0
-    aged = dict(
-        id="aged",
-        state="pending",
-        priority=-1,
-        submitted=now - q.gpuq_policy.AGE_S - 1,
-        env={},
-    )
-    interactive = dict(id="p0", state="pending", priority=0, submitted=now, env={})
-    assert q._eff_priority(aged, now) == 0
-    assert [j["id"] for j in q._preempting([aged, interactive])] == ["p0"]
-
-
-def test_aged_running_backlog_job_is_not_preempted(q, monkeypatch):
-    now = 100_000.0
-    monkeypatch.setattr(q.clock, "now", lambda: now)
-    aged = dict(
-        id="aged",
-        state="running",
-        priority=-1,
-        submitted=now - q.gpuq_policy.AGE_S - 1,
-        started=now - 60,
-        pid=1,
-        env={},
-    )
-    fresh = dict(
-        id="fresh", state="running", priority=-1, submitted=now - 60, pid=2, env={}
-    )
-    assert q._eff_priority(aged, now) == 0
-    assert q._eff_priority(fresh, now) == -1
-    q._write(q.paths.jobs / "aged.json", aged)
+    q._write(q.paths.jobs / "old.json", old)
     q.submit(["true"], "interactive", 1, 0)
-    pauser = q.Pauser(aged, q.paths.jobs / "aged.json")
+    pauser = q.Pauser(old, q.paths.jobs / "old.json")
     monkeypatch.setattr(pauser, "_signal", lambda sig: None)
-    assert q._priority_step(pauser, q.ServingGate(), now) is False
-    assert not pauser.paused
+    monkeypatch.setattr(q, "_execute", lambda *a, **k: None)
+    q._priority_step(pauser, q.ServingGate(), now)
+    assert pauser.paused  # no aged slice: waiting earns a backlog job no guaranteed running time
 
 
 def test_priority_caps_demote_secondary_labels(q):
@@ -306,35 +267,6 @@ def test_priority_caps_demote_secondary_labels(q):
 def test_missing_priority_caps_change_nothing(q):
     job(q, "a", label="bigmoe-quality", state="pending", priority=0)
     assert q._jobs()[0]["priority"] == 0
-
-
-def test_aged_running_backlog_job_yields_after_its_slice(q, monkeypatch):
-    monkeypatch.setattr(q.gpuq_policy, "free_memory_gb", lambda: 100.0)
-    now = 100_000.0
-    monkeypatch.setattr(q.clock, "now", lambda: now)
-    aged = dict(
-        id="aged",
-        state="running",
-        priority=-1,
-        submitted=now - q.gpuq_policy.AGE_S - 1,
-        started=now - q.AGED_SLICE_S - 1,
-        pid=1,
-        env={},
-    )
-    q._write(q.paths.jobs / "aged.json", aged)
-    q.submit(["true"], "interactive", 1, 0)
-    pauser = q.Pauser(aged, q.paths.jobs / "aged.json")
-    monkeypatch.setattr(pauser, "_signal", lambda sig: None)
-    monkeypatch.setattr(q, "_execute", lambda *a, **k: None)
-    q._priority_step(pauser, q.ServingGate(), now)
-    assert pauser.paused
-    # A resume restarts the slice.
-    aged2 = dict(aged, id="aged2", pauses=[[now - 600, now - 60]])
-    q._write(q.paths.jobs / "aged2.json", aged2)
-    pauser2 = q.Pauser(aged2, q.paths.jobs / "aged2.json")
-    monkeypatch.setattr(pauser2, "_signal", lambda sig: None)
-    assert q._priority_step(pauser2, q.ServingGate(), now) is False
-    assert not pauser2.paused
 
 
 def test_short_checks_run_first_within_a_priority(q):
@@ -380,7 +312,7 @@ def test_running_p0_job_is_never_paused_for_priority(q, monkeypatch):
         state="running",
         priority=0,
         submitted=now - 3 * q.gpuq_policy.AGE_S,
-        started=now - 3 * q.AGED_SLICE_S,
+        started=now - 3 * 20 * 60,
         pid=1,
         env={},
     )

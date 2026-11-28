@@ -7,7 +7,7 @@ Run only through gpuq. One tree, three servers (DFlash, MTP, drafting off), each
 Every case's content and tool calls must be identical across the three servers.
 Writes JSON lines and a final ``complete`` record; exits nonzero on any mismatch.
 
-    TFB_WORK=/Volumes/P5Plus/yunshu-build/snapshot014/corpus TFB_EXACT_PROMPTS=1 \
+    TFB_WORK=<build-root>/snapshot014/corpus TFB_EXACT_PROMPTS=1 \
     python scripts/research/probe_tools_identity.py --src <tree>/python --out <jsonl>
 """
 

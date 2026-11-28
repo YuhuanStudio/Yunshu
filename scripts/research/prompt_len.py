@@ -13,8 +13,13 @@ template and a known media token count) and ``check_served_length`` on every tur
 from __future__ import annotations
 
 import math
+import sys
+from pathlib import Path
 
-DEFAULT_MODEL = "/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp"
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+
+DEFAULT_MODEL = str(host.MODELS_PRIMARY / "Jundot/Qwen3.8-27B-oQ4e-mtp")
 FILLER = (
     "The quick brown fox jumps over the lazy dog while the committee reviews "
     "quarterly figures, notes on weather, travel schedules and unrelated trivia. "

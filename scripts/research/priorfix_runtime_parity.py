@@ -5,10 +5,14 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import sys
 import time
 from pathlib import Path
 
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 
 
 class FixedInputTokenizer:
@@ -55,9 +59,9 @@ def omni():
 
     from yunshu_engine.omni_engine import _prepare_inputs
 
-    media = make_media("/Volumes/P5Plus/yunshu-build/codex/priorfix/omni-media")
+    media = make_media(str(host.CODEX_DIR / "priorfix/omni-media"))
     processor = AutoProcessor.from_pretrained(
-        "/Volumes/P5Plus/models/Qwen3-Omni-30B-A3B-Instruct-4bit"
+        str(host.MODELS_PRIMARY / "Qwen3-Omni-30B-A3B-Instruct-4bit")
     )
     fixtures = [
         [{"role": "user", "content": [{"type": "text", "text": "Say hello."}]}],
@@ -102,7 +106,7 @@ def retrieval(reference):
     from yunshu_engine.scoring_engine import qwen_input_ids
     from yunshu_engine.vl_embedding_engine import VLEmbeddingEngine
 
-    path = Path("/Volumes/P5Plus/models/Qwen3-Reranker-0.6B-4bit")
+    path = Path(host.MODELS_PRIMARY / "Qwen3-Reranker-0.6B-4bit")
     model, _ = load(str(path))
     tok = AutoTokenizer.from_pretrained(path)
     spec = spec_from_file_location(
@@ -158,12 +162,12 @@ def retrieval(reference):
     model = None
     upstream._model = None
     mx.clear_cache()
-    media = make_media("/Volumes/P5Plus/yunshu-build/codex/priorfix/vl-media")
+    media = make_media(str(host.CODEX_DIR / "priorfix/vl-media"))
 
     async def vl():
         rows = []
         for name in ["Qwen3-VL-Embedding-2B-4bit", "Qwen3-VL-Reranker-2B-4bit"]:
-            engine = VLEmbeddingEngine("/Volumes/P5Plus/models/" + name)
+            engine = VLEmbeddingEngine(str(host.MODELS_PRIMARY / name))
             await engine.start()
             if engine.is_reranker:
                 query = {"text": "a red ball"}
@@ -224,7 +228,7 @@ def classifier():
 
     from yunshu_engine.scoring_engine import load_sequence_classifier
 
-    path = Path("/Volumes/P5Plus/models/bge-reranker-v2-m3-mlx-affine8")
+    path = Path(host.MODELS_PRIMARY / "bge-reranker-v2-m3-mlx-affine8")
     config = json.loads((path / "config.json").read_text())
     ours = load_sequence_classifier(str(path), config)
     upstream = load_sequence_classification_model(path, config=config, strict=True)
@@ -262,7 +266,7 @@ def diffusion():
 
     from yunshu_engine.image_engine import ImageGenEngine, _compute_sigmas
 
-    path = "/Volumes/P5Plus/models/Z-Image-Turbo-MLX-4bit"
+    path = str(host.MODELS_PRIMARY / "Z-Image-Turbo-MLX-4bit")
     checkpoint_contract(path)
     ours = ImageGenEngine(path)
     ours.load()

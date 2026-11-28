@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import time
 import urllib.request
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
 
 
 def metrics(t, server):
@@ -67,7 +71,7 @@ def main():
     p.add_argument("--top-p", type=float, default=1)
     p.add_argument("--top-k", type=int, default=0)
     p.add_argument("--seed", type=int, default=17)
-    p.add_argument("--apc-dir", default="/Volumes/Micron/yunshu-apc/splitinv-rehearsal")
+    p.add_argument("--apc-dir", default=f"{host.APC_ROOT}/splitinv-rehearsal")
     p.add_argument(
         "--logprobs",
         action="store_true",
@@ -91,7 +95,7 @@ def main():
         "YUNSHU_DRAFT": t.D,
         "YUNSHU_NEXT_TURN_DELAY_S": "0",
         "YUNSHU_APC_DISK_DIR": str(
-            a.apc_dir or "/Volumes/Micron/yunshu-apc/splitinv-rehearsal"
+            a.apc_dir or f"{host.APC_ROOT}/splitinv-rehearsal"
         ),
     }
     a.out.parent.mkdir(parents=True, exist_ok=True)

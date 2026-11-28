@@ -41,6 +41,9 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bench_engines  # noqa: E402  (manifest id <-> harness id registry)
 import fullcmp_attribution as fat  # noqa: E402  (layer-1 / layer-2 attribution schema)
@@ -529,7 +532,7 @@ def rotate(order, rep):
 # sha256 of each corpus prompt FILE (`<sha>  <name>` lines). tfbench records the same bytes as
 # prompt_file_sha256 on every decode row; prompt_sha256 is the rendered request and is not a file hash.
 PROMPT_SHA_FILE = Path(
-    "/Volumes/P5Plus/yunshu-build/competitors/compsync/fullcmp-1103/prompt_files.sha256.txt"
+    str(host.COMPETITORS / "compsync/fullcmp-1103/prompt_files.sha256.txt")
 )
 
 
@@ -547,7 +550,7 @@ def load_prompt_file_table() -> dict:
     variant_manifest = (
         Path(
             os.environ.get(
-                "TFB_PROMPT_VARIANT_DIR", "/Volumes/Micron/yunshu-fullcmp/smoke-prompts"
+                "TFB_PROMPT_VARIANT_DIR", str(host.FULLCMP_ROOT / "smoke-prompts")
             )
         )
         / "manifest.json"
@@ -2330,7 +2333,7 @@ def recompute_table(run: Run, table_text: str, by_cell: dict):
 # A value whose input is not sourced is None with the reason, never a guess.
 # ---------------------------------------------------------------------------
 PEAKS_PATH = Path(
-    "/Volumes/P5Plus/yunshu-build/competitors/compsync/fullcmp-1103/peak_measured.json"
+    str(host.COMPETITORS / "compsync/fullcmp-1103/peak_measured.json")
 )
 
 # Spec-sheet values: SECONDARY only (column "vs spec sheet"). Never the MBU/MFU denominator.
@@ -2427,7 +2430,7 @@ MODELS = {
         "head_dim": 256,
         "kv_dtype_bytes": 2,  # bf16 KV (int8 KV is a separate lossy option)
         "gdn_state": {"heads": 48, "key_dim": 128, "value_dim": 128, "dtype_bytes": 4},
-        "config": "/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp/config.json",
+        "config": str(host.MODELS_PRIMARY / "Jundot/Qwen3.8-27B-oQ4e-mtp/config.json"),
     },
     "flashnext": {
         "name": "Qwen3.8-Flash-Next-oQ2.5e-mtp",
@@ -2443,7 +2446,7 @@ MODELS = {
         "head_dim": 256,
         "kv_dtype_bytes": 2,
         "gdn_state": None,  # not extracted; KV term excludes the indexer (indexer_kv_heads=1, dim 128)
-        "config": "/Volumes/Micron/models/Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp/config.json",
+        "config": str(host.MODELS_SECONDARY / "Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp/config.json"),
     },
 }
 

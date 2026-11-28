@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import glob
 import hashlib
+import importlib.util
 import json
 import mmap
 import os
@@ -28,14 +29,17 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 import httpx
-import importlib.util
 import numpy as np
 
-PY = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python"
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
+PY = host.PYTHON
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-CORPUS = "/Volumes/P5Plus/yunshu-build/kld-corpus/v1"
+CORPUS = str(host.BUILD_ROOT / "kld-corpus/v1")
 SAMPLES: list[dict] = []
 
 

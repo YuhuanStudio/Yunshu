@@ -1,9 +1,15 @@
+import sys
+from pathlib import Path
+
 from . import Probe
 
-M27 = "/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp"
-DSV4 = "/Volumes/P5Plus/models/DeepSeek-V4-Flash-0731-oQ2e-mtp"
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
+M27 = f"{host.MODELS_PRIMARY}/Jundot/Qwen3.8-27B-oQ4e-mtp"
+DSV4 = f"{host.MODELS_PRIMARY}/DeepSeek-V4-Flash-0731-oQ2e-mtp"
 RECEIPT = "scripts/research/recover_ab_receipt.py"
-OUT = "/Volumes/Micron/tmp/recover-"
+OUT = f"{host.SCRATCH_ROOT}/recover-"
 
 # E6: the 27B decode claims (docs/guides/ROUND_DRIVER.md: single request 75.5 -> 87.3 tok/s against 93 for the default lane;
 # CLAUDE.md: MTP decode 57 -> 80 tok/s, lossless) as a receipt: spec on == spec off text, plus the tok/s of each arm.

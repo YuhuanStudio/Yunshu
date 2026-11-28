@@ -36,10 +36,11 @@ from yunshu_gateway.server_tools.responses_loop import (
     input_item_to_messages,
 )
 from yunshu_gateway.wire.parsers.responses import ResponsesRequest
+from yunshu_verify import paths as host
 
 _DEV = Path(
     os.environ.get(
-        "YUNSHU_TEST_SRT_BIN", "/Volumes/P5Plus/yunshu-build/srt/node_modules/.bin"
+        "YUNSHU_TEST_SRT_BIN", str(host.SRT_BIN)
     )
 )
 EVENT = TypeAdapter(ResponseStreamEvent)

@@ -23,6 +23,10 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
 
 TOKEN = "defaultfix-secret"
 HOME = ""  # server HOME (its server.log), set by main()
@@ -216,7 +220,7 @@ def main():
     ap.add_argument("model")
     ap.add_argument("--port", type=int, default=18991)
     ap.add_argument("--long-tokens", type=int, default=33000)
-    ap.add_argument("--home", default="/Volumes/P5Plus/yunshu-build/defaultfix-home")
+    ap.add_argument("--home", default=str(host.BUILD_ROOT / "defaultfix-home"))
     a = ap.parse_args()
     expect(18990 <= a.port <= 18999, "port outside 18990-18999")
     global HOME

@@ -16,8 +16,12 @@ import re
 import signal
 import socket
 import subprocess
+import sys
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
 
 ROUND = re.compile(
     r"DFlash(?: chain)? round: at=(\d+) kind=(\w+) rows=(\d+) accepted=(\d+) match=(-?\d+) ms=([\d.]+)"
@@ -125,7 +129,7 @@ def parse_args(argv=None):
 
 def main(argv=None):
     args = parse_args(argv)
-    competitors = Path("/Volumes/P5Plus/yunshu-build/competitors")
+    competitors = host.BUILD_ROOT / "competitors"
     bench = load_module("kapitsa_bench", competitors / "kapitsa/bench/harness/bench.py")
     launcher = load_module("competitor_launcher", competitors / "harness/runjob.py")
     args.out.mkdir(parents=True, exist_ok=True)
@@ -144,7 +148,7 @@ def main(argv=None):
             PYTHONPATH=str(args.source / "python"),
             YUNSHU_LOG_LEVEL="DEBUG",
             SHORTDECODE_PLAIN="1" if args.plain else "0",
-            YUNSHU_APC_DISK_DIR=f"/Volumes/Micron/yunshu-apc/{args.out.name}",
+            YUNSHU_APC_DISK_DIR=f"{host.APC_ROOT}/{args.out.name}",
         )
     # Reserve only the documented pool, fail before loading weights if occupied.
     with socket.socket() as sock:

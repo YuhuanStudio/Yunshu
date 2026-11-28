@@ -22,6 +22,10 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 
 
 def chunks_of_source(root: str, seed: int):
@@ -77,7 +81,7 @@ def main() -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--port", type=int, default=18991)
     ap.add_argument("--turns", type=int, default=32)
-    ap.add_argument("--home", default="/Volumes/P5Plus/yunshu-build/metalbuf-home")
+    ap.add_argument("--home", default=str(host.BUILD_ROOT / "metalbuf-home"))
     ap.add_argument("--max-tokens", type=int, default=300)
     ap.add_argument("--extra-env", default="")
     ap.add_argument("--draft", default="")

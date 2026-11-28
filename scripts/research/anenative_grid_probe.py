@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -12,11 +13,14 @@ from yunshu_engine.ane import convert
 from yunshu_engine.ane.native import NativeSession
 from yunshu_engine.ane.native.mil import mlp_program
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 
 def parser():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
-        "--model", default="/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp"
+        "--model", default=str(host.MODELS_PRIMARY / "Jundot/Qwen3.8-27B-oQ4e-mtp")
     )
     p.add_argument("--layer", type=int, default=40)
     p.add_argument("--channels", type=int, default=2176)

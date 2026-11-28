@@ -13,6 +13,9 @@ import os
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tfbench as t  # noqa: E402
 
@@ -304,7 +307,7 @@ def main():
                     print(line, flush=True)
             log = server.log.read_text()
             proof = (
-                "drafter /Volumes/P5Plus/models/incoai/Qwen3.8-27B-DFlash2"
+                "drafter " + str(host.FLAGSHIP_DRAFT)
                 if a.mode == "tf"
                 else f"draft={a.draft}"
             )

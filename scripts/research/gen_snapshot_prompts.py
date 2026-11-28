@@ -3,10 +3,14 @@
 import argparse
 import hashlib
 import json
+import sys
 from pathlib import Path
 
 from snapshot_prompts import MODEL, assert_chat_prompt, exact_chat_prompt, token_count
 from tfbench import LONG_ASK
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 
 
 def generate(source, destination):
@@ -74,12 +78,12 @@ if __name__ == "__main__":
     parser.add_argument(
         "--source",
         type=Path,
-        default=Path("/Volumes/P5Plus/yunshu-build/tfnew/prompts"),
+        default=Path(host.BUILD_ROOT / "tfnew/prompts"),
     )
     parser.add_argument(
         "--destination",
         type=Path,
-        default=Path("/Volumes/P5Plus/yunshu-build/snapshot014/corpus/prompts"),
+        default=Path(host.BUILD_ROOT / "snapshot014/corpus/prompts"),
     )
     args = parser.parse_args()
     generate(args.source, args.destination)

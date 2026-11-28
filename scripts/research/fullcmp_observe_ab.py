@@ -44,6 +44,9 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
@@ -57,8 +60,8 @@ OUT_TOKENS = 256
 ARMS = {"A": "off", "B": "on"}
 PROMPTS = {"code-1024": ("code", 1024), "code-8192": ("code", 8192)}
 OUTLIER_FACTOR = 1.5
-RAW = Path("/Volumes/Micron/yunshu-fullcmp/observe_ab")
-COMPSYNC = Path("/Volumes/P5Plus/yunshu-build/competitors/compsync/fullcmp-1103")
+RAW = Path(host.FULLCMP_ROOT / "observe_ab")
+COMPSYNC = Path(host.COMPETITORS / "compsync/fullcmp-1103")
 THRESHOLDS_FILE = COMPSYNC / "rep_thresholds.json"
 OUT_JSON = COMPSYNC / "observe_ab.json"
 OBSERVE_ADDS = [

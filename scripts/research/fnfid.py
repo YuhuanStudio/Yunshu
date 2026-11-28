@@ -18,6 +18,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 H, KV, D, TOPK, BLOCK = 24, 2, 256, 512, 4
 
 
@@ -176,7 +179,7 @@ def prompts() -> list[dict]:
                 )
             )
     root = Path(
-        "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/docs/research/runs/2026-09-30-agtraffic/artifacts"
+        str(Path(host.MAIN_CHECKOUT) / "docs/research/runs/2026-09-30-agtraffic/artifacts")
     )
     for f in sorted(root.glob("cap-*/bodies/*-req.json")):
         body = json.loads(f.read_text())

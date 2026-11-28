@@ -15,6 +15,7 @@ import pytest
 from tests.support.evals_api_support import env  # noqa: F401  (fixture: fake engine route + evals routes)
 from yunshu_gateway import evals_answer_match as am
 from yunshu_gateway.sandbox.srt import find_srt
+from yunshu_verify import paths as host
 
 DATA = Path(__file__).resolve().parents[2] / "python/yunshu_cli/eval_data"
 
@@ -199,7 +200,7 @@ def test_extension_grader_is_validated_and_scored_over_the_routes(env):  # noqa:
 def test_python_tests_run_in_the_sandbox_not_in_process(tmp_path, monkeypatch):
     dev = Path(
         os.environ.get(
-            "YUNSHU_TEST_SRT_BIN", "/Volumes/P5Plus/yunshu-build/srt/node_modules/.bin"
+            "YUNSHU_TEST_SRT_BIN", str(host.SRT_BIN)
         )
     )
     if (dev / "srt").exists():

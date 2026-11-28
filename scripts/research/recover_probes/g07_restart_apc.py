@@ -1,6 +1,12 @@
+import sys
+from pathlib import Path
+
 from . import Probe
 
-M27 = "/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp"
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
+M27 = f"{host.MODELS_PRIMARY}/Jundot/Qwen3.8-27B-oQ4e-mtp"
 
 # Skipped: prefillk 207 (a CPU read of speed.jsonl), sweep 330 (Responses response.in_progress every 4 s with a 60 s Codex
 # TTFT) and sweep 395 (chat.py SDK check): no existing real-server script exercises either, each needs a new script.
@@ -16,7 +22,7 @@ PROBES = [
             "--model",
             M27,
             "--work",
-            "/Volumes/Micron/tmp/recover-apc-restart32k",
+            f"{host.SCRATCH_ROOT}/recover-apc-restart32k",
             "--ctx-tokens",
             "32768",
             "--stop",

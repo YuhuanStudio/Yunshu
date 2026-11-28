@@ -9,7 +9,7 @@ four viewports (desktop, iPad Pro 11 portrait / landscape, iPhone 15) taking a s
 500 ms and a layout-shift log (frontend/scripts/review-capture.mjs). The engine's /status stream and
 finished-request stream are recorded (metadata only) as a replay for the regression spec.
 
-Output: /Volumes/P5Plus/yunshu-build/console-review/RUN_NAME/{<viewport>/<page>/f-*.jpg, shifts.json,
+Output: <build-root>/console-review/RUN_NAME/{<viewport>/<page>/f-*.jpg, shifts.json,
 sheets/<viewport>-<page>.jpg, replay.jsonl, plan.json, summary.json}.
 """
 
@@ -28,10 +28,13 @@ import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
-OUT_ROOT = Path("/Volumes/P5Plus/yunshu-build/console-review")
+OUT_ROOT = (host.BUILD_ROOT / "console-review")
 VIEWPORTS = ("desktop", "ipad-portrait", "ipad-landscape", "iphone")
-MODEL = "/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp"
+MODEL = str(host.MODELS_PRIMARY / "Jundot/Qwen3.8-27B-oQ4e-mtp")
 _FORBIDDEN = ("prompt", "preview", "content", "message", "text", "input", "output")
 
 

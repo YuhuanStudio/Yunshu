@@ -30,6 +30,9 @@ import threading
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
@@ -47,7 +50,7 @@ def sh(cmd, **kw):
 
 def git_sha() -> str:
     src = os.environ.get("AGENTIC_YUNSHU_SRC")
-    main = os.environ.get("YUNSHU_MAIN", "/Users/yuhuan/Documents/YuhuanStudio/Yunshu")
+    main = os.environ.get("YUNSHU_MAIN", host.MAIN_CHECKOUT)
     if src and (Path(src).parent / "GIT_SHA").exists():  # a snapshot of the source tree
         return (Path(src).parent / "GIT_SHA").read_text().strip()
     where = str(Path(src).parent) if src else main

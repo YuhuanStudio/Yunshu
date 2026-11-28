@@ -13,6 +13,9 @@ import time
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 
 def disk_inventory(root):
     """Checkpoint sizes/counts only; never persist token IDs or prompt text."""
@@ -54,7 +57,7 @@ def ensure_spilled(
 
 def cleanup_scratch(root):
     path = Path(root)
-    if path.parent == Path("/Volumes/Micron/yunshu-apc") and path.name.startswith(
+    if path.parent == host.APC_ROOT and path.name.startswith(
         "ssdttft-"
     ):
         shutil.rmtree(path, ignore_errors=True)

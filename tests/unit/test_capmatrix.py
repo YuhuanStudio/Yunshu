@@ -94,8 +94,11 @@ def test_matrix_file_is_well_formed():
 def test_pass_and_fail_closed():
     ids = {"chat_basic", "stream_basic", "models_list", "error_shape"}
     srv, url = serve("good")
-    v = cm.run(mini(ids), url, "m", "yunshu", set())
-    srv.shutdown()
+    try:
+        v = cm.run(mini(ids), url, "m", "yunshu", set())
+    finally:
+        srv.shutdown()
+        srv.server_close()
     assert (
         v["complete"] and v["all_pass"] is False or v["counts"]["fail"] == 0
     )  # stream finish_reason checked below
@@ -103,8 +106,11 @@ def test_pass_and_fail_closed():
     assert v["rows"]["models_list"]["status"] == "pass"
     assert v["rows"]["error_shape"]["status"] == "pass"
     srv, url = serve("bad")
-    v = cm.run(mini(ids), url, "m", "yunshu", set())
-    srv.shutdown()
+    try:
+        v = cm.run(mini(ids), url, "m", "yunshu", set())
+    finally:
+        srv.shutdown()
+        srv.server_close()
     assert v["rows"]["chat_basic"]["status"] == "fail"
     assert not v["all_pass"]
 
@@ -120,12 +126,15 @@ def test_unreachable_server_is_error_not_skip():
 def test_na_only_by_declaration():
     m = cm.load_matrix()
     srv, url = serve("good")
-    v = cm.run(
-        mini({"regex_constraint", "vision_image"}), url, "m", "mlxlm", {"vision"}
-    )
-    srv.shutdown()
-    assert v["rows"]["regex_constraint"]["status"] == "na"
-    v2 = cm.run(mini({"vision_image"}), url, "m", "yunshu", set())
+    try:
+        v = cm.run(
+            mini({"regex_constraint", "vision_image"}), url, "m", "mlxlm", {"vision"}
+        )
+        assert v["rows"]["regex_constraint"]["status"] == "na"
+        v2 = cm.run(mini({"vision_image"}), url, "m", "yunshu", set())
+    finally:
+        srv.shutdown()
+        srv.server_close()
     assert (
         v2["rows"]["vision_image"]["status"] == "na"
         and "vision" in v2["rows"]["vision_image"]["detail"]

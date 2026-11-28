@@ -39,13 +39,16 @@ import time
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 # The pinned Yunshu tree this A/B runs (yunshu_pin.json). Defaults only: set in a copy of the
 # environment at launch, never in os.environ at import (that leaked into other tests' process env).
-PIN_YUNSHU_BIN = "/Volumes/P5Plus/yunshu-build/venv-fullcmp-yunshu/bin/yunshu"
-PIN_YUNSHU_SRC = "/Volumes/P5Plus/yunshu-build/wt-fullcmp-yunshu/python"
+PIN_YUNSHU_BIN = str(host.BUILD_ROOT / "venv-fullcmp-yunshu/bin/yunshu")
+PIN_YUNSHU_SRC = str(host.BUILD_ROOT / "wt-fullcmp-yunshu/python")
 
 import bench_engines as be  # noqa: E402
 import fullcmp_telemetry as tm  # noqa: E402
@@ -53,8 +56,8 @@ import tfbench as tb  # noqa: E402
 
 from yunshu_verify.psrun import ps_run  # noqa: E402
 
-TREE = "/Volumes/P5Plus/yunshu-build/wt-fullcmp-yunshu"
-RAW = Path("/Volumes/Micron/yunshu-fullcmp/sampler_ab")
+TREE = str(host.BUILD_ROOT / "wt-fullcmp-yunshu")
+RAW = Path(host.FULLCMP_ROOT / "sampler_ab")
 PORT = 18991  # one port, reused: each server is killed and confirmed closed before the next starts
 OUT_TOKENS = 128
 FOOTPRINT_FREE = tuple(p for p in tm.ALL_PROBES if p != "footprint")

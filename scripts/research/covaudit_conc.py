@@ -22,6 +22,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from covaudit_session import Srv, file_text, needle  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 TOOL = {
     "type": "function",
     "function": {
@@ -212,7 +215,7 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    home = Path(a.home or f"/Volumes/P5Plus/yunshu-build/covaudit/home-{out.stem}")
+    home = Path(a.home or f"{host.BUILD_ROOT}/covaudit/home-{out.stem}")
     sets = ["YUNSHU_APC_MEMORY_GB=0", "YUNSHU_APC_DISK=0", *a.set]
     srv = Srv(a.model, a.src, home, out.with_suffix(".server.log"), sets)
     rc = 2

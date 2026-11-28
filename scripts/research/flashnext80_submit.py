@@ -16,7 +16,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-GPUQ = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/scripts/dev/gpuq"
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
+GPUQ = host.GPUQ_BIN
 
 
 def split_command(argv: list[str]) -> tuple[list[str], list[str]]:
@@ -75,7 +78,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
     env = dict(os.environ)
-    env.setdefault("GPUQ_DIR", "/Volumes/P5Plus/yunshu-gpuq")
+    env.setdefault("GPUQ_DIR", host.GPUQ_DIR_DEFAULT)
     env.setdefault("GPUQ_OWNER", "sonnet-flashnext80")
     return subprocess.call([GPUQ, "submit", *options, "--", *command], env=env)
 

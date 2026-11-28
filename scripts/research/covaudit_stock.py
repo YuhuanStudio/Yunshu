@@ -22,6 +22,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from covaudit_conc import post  # noqa: E402
 from covaudit_session import Srv, file_text, needle  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 
 def png_b64() -> str:
     from PIL import Image, ImageDraw
@@ -137,7 +140,7 @@ def main(argv=None) -> int:
     srv = Srv(
         a.model,
         a.src,
-        Path(f"/Volumes/P5Plus/yunshu-build/covaudit/home-{out.stem}"),
+        Path(f"{host.BUILD_ROOT}/covaudit/home-{out.stem}"),
         out.with_suffix(".server.log"),
         ["YUNSHU_APC_MEMORY_GB=0", "YUNSHU_APC_DISK=0"],
     )

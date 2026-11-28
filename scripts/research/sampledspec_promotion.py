@@ -6,10 +6,14 @@ import argparse
 import concurrent.futures
 import json
 import shutil
+import sys
 import threading
 import time
 import urllib.request
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
 
 SAMPLING = (
     dict(temperature=0.7, top_p=1.0, top_k=0, seed=17),
@@ -197,7 +201,7 @@ def main():
     capture = args.out.with_suffix(".raw-ids.jsonl").resolve()
     if args.out.exists() or capture.exists():
         raise RuntimeError("refuse to reuse existing measurement/capture output")
-    apc = Path("/Volumes/Micron/yunshu-apc") / f"sampledspec-promotion-{args.out.stem}"
+    apc = host.APC_ROOT / f"sampledspec-promotion-{args.out.stem}"
     server = t.Srv(
         "yunshu",
         {

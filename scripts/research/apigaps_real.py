@@ -27,6 +27,10 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
 
 TOKEN = "apigaps-secret"
 
@@ -429,7 +433,7 @@ def main():
     )
     ap.add_argument("--port", type=int, default=18993)
     ap.add_argument("--token", action="store_true", help="serve with a token")
-    ap.add_argument("--home", default="/Volumes/P5Plus/yunshu-build/apigaps-home")
+    ap.add_argument("--home", default=str(host.BUILD_ROOT / "apigaps-home"))
     a = ap.parse_args()
     expect(18990 <= a.port <= 18999, "port outside 18990-18999")
     home = os.path.join(a.home, a.item)

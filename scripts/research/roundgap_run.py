@@ -23,16 +23,19 @@ import time
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import prompt_len  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-PROMPTS = Path("/Volumes/P5Plus/yunshu-build/tfnew/prompts")
-OQ4E = "/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp"
-TF4 = "/Volumes/P5Plus/models/TensorFold/Qwen3.8-27B-MLX-4bit"
-DRAFT = "/Volumes/P5Plus/models/incoai/Qwen3.8-27B-DFlash2"
-TF_BIN = "/Volumes/P5Plus/yunshu-test-envs/tensorfold-1.0.7/tensorfold-1.0.7-macos-arm64/bin/tensorfold-native"
-YUNSHU_BIN = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/yunshu"
+PROMPTS = host.BUILD_ROOT / "tfnew/prompts"
+OQ4E = f"{host.MODELS_PRIMARY}/Jundot/Qwen3.8-27B-oQ4e-mtp"
+TF4 = f"{host.MODELS_PRIMARY}/TensorFold/Qwen3.8-27B-MLX-4bit"
+DRAFT = f"{host.MODELS_PRIMARY}/incoai/Qwen3.8-27B-DFlash2"
+TF_BIN = f"{host.TEST_ENVS}/tensorfold-1.0.7/tensorfold-1.0.7-macos-arm64/bin/tensorfold-native"
+YUNSHU_BIN = f"{host.MAIN_CHECKOUT}/.venv/bin/yunshu"
 
 TF_DONE = re.compile(
     r"prompt=(\d+) cached=(\d+).*?tokens=(\d+).*?finish=(\w+).*?rounds=(\d+) accepted=(\d+)/(\d+)"

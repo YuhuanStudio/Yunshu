@@ -23,9 +23,12 @@ from pathlib import Path
 import mlx.core as mx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 
-M = "/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp"
-PROMPTS = Path("/Volumes/P5Plus/yunshu-build/tfnew/prompts")
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+
+M = str(host.MODELS_PRIMARY / "Jundot/Qwen3.8-27B-oQ4e-mtp")
+PROMPTS = Path(host.BUILD_ROOT / "tfnew/prompts")
 
 
 def prompt_ids(tok, ntok, kind="prose"):

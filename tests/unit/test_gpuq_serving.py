@@ -175,7 +175,9 @@ def test_config_file_and_env(q, monkeypatch):
     assert cfg["idle_resume_s"] == 7 and cfg["idle_start_s"] == 5
 
 
-def test_idle_gated_start(q, prod):
+def test_idle_gated_start(q, prod, monkeypatch):
+    now = [1000.0]  # injected clock: the idle window is stepped, not slept through
+    monkeypatch.setattr(q.clock, "now", lambda: now[0])
     g = _gate(q, prod)
     job, _ = _job(q, ["true"])
     prod.active = 1
@@ -186,7 +188,7 @@ def test_idle_gated_start(q, prod):
     assert (
         q.gpuq_policy._blocker(job, g) == "idle"
     )  # idle, but not for idle_start_s yet
-    time.sleep(0.35)
+    now[0] += 0.35
     g.poll()
     assert q.gpuq_policy._blocker(job, g) is None
     prod.queued = 1  # queued alone also counts as busy
@@ -268,7 +270,6 @@ def test_preempt_pause_resume_and_intervals(q, prod):
     pf = json.loads((q.paths.logs / f"{job['id']}.pauses.json").read_text())
     assert len(pf["pauses"]) == 1 and pf["pauses"][0][1] is None
     prod.active = 0
-    time.sleep(0.1)
     assert _state(pid).startswith("T")  # still inside the idle-resume window
     assert _wait_for(lambda: _state(pid)[:1] in "SR", 3.0)
     # The process resumes (SIGCONT) just before the record is written.
@@ -442,7 +443,9 @@ def test_gpuq_pause_and_serving_reader_parse_the_same_fixture(
             )
 
 
-def test_memory_admission(q, prod):
+def test_memory_admission(q, prod, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(q.clock, "now", lambda: now[0])
     g = _gate(q, prod, reserve_gb=16)
     job, _ = _job(q, ["true"], mem_gb=24)
     assert (
@@ -455,7 +458,7 @@ def test_memory_admission(q, prod):
     small, _ = _job(q, ["true"], mem_gb=0)
     assert q.gpuq_policy.mem_blocked(small, g, free=lambda: 1.0) is False
     g.poll()
-    time.sleep(0.35)
+    now[0] += 0.35
     g.poll()
     assert q.gpuq_policy._blocker(job, g, free=lambda: 39.0) == "mem"
     assert q.gpuq_policy._blocker(job, g, free=lambda: 60.0) is None
@@ -684,9 +687,11 @@ def test_interleaved_short_job_is_never_paused_for_priority(q, monkeypatch):
 def test_memory_blocked_head_holds_a_free_lane_briefly(q, prod, monkeypatch):
     """2026-11-11: a p3 60 GB probe waited 90 min while 14 GB p2 jobs took every release; the
     head now holds the free lane up to MEM_HOLD_MAX_S, then lets one smaller job run and holds again."""
+    clock = [1000.0]
+    monkeypatch.setattr(q.clock, "now", lambda: clock[0])
     g = _gate(q, prod, reserve_gb=16)
     g.poll()
-    time.sleep(0.35)
+    clock[0] += 0.35
     g.poll()
     big, _ = _job(q, ["true"], mem_gb=60, priority=3)
     small, _ = _job(q, ["true"], mem_gb=14, priority=2)
@@ -697,8 +702,6 @@ def test_memory_blocked_head_holds_a_free_lane_briefly(q, prod, monkeypatch):
         lambda job, gate, cpu=True: "mem" if job["mem_gb"] > 34 else None,
     )
     monkeypatch.setattr(q.gpuq_policy, "_cpu_blocker", lambda job, gate: None)
-    clock = [1000.0]
-    monkeypatch.setattr(q.clock, "now", lambda: clock[0])
     jobs = [big, small]
     assert (
         q._admit(jobs, g) is None

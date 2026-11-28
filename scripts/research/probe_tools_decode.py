@@ -7,7 +7,7 @@ costs on the same 32K exact snapshot prompt: one server with the tool grammar on
 and one with YUNSHU_TOOL_GRAMMAR=0, each serving the prompt without and with tools.
 
 Run only through gpuq:
-    TFB_WORK=/Volumes/P5Plus/yunshu-build/snapshot014/corpus TFB_EXACT_PROMPTS=1 \
+    TFB_WORK=<build-root>/snapshot014/corpus TFB_EXACT_PROMPTS=1 \
     python scripts/research/probe_tools_decode.py --src <tree>/python --out <jsonl>
 """
 

@@ -1,7 +1,13 @@
+import sys
+from pathlib import Path
+
 from . import Probe
 
-MODEL = "/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp"
-OUT = "/Volumes/P5Plus/yunshu-build/recover"
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
+MODEL = f"{host.MODELS_PRIMARY}/Jundot/Qwen3.8-27B-oQ4e-mtp"
+OUT = f"{host.BUILD_ROOT}/recover"
 # tfbench prints one JSON line per row: the session row carries the engaged mode read from the server log, and a
 # decode row per (ctx, kind) cell; a run that never reached a decode cell, or engaged another mode, fails.
 SESSION = r'"part": "session".*"engaged_spec_mode": "%s"'

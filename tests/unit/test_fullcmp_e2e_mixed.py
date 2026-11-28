@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 
 from tests.support.harness_path import harness_path
+from yunshu_verify import paths as host
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = harness_path()
@@ -33,7 +34,6 @@ import fullcmp_manifest as fm  # noqa: E402
 import fullcmp_run as fr  # noqa: E402
 import fullcmp_stub_session as sess  # noqa: E402
 
-from tests.support.fullcmp_e2e_support import FAKE_JOB_ID, _run_audit  # noqa: E402
 from tests.support.fullcmp_e2e_coverage_support import cell_type_key  # noqa: E402
 from tests.support.fullcmp_e2e_session_support import (  # noqa: E402
     _audit_clean,
@@ -41,6 +41,7 @@ from tests.support.fullcmp_e2e_session_support import (  # noqa: E402
     _records,
     _rows,
 )
+from tests.support.fullcmp_e2e_support import FAKE_JOB_ID, _run_audit  # noqa: E402
 
 ENGINES_UNDER_TEST = ("yunshu", "tf-1.2.1")
 MIXED_STUB = "fullcmp_stub_mixed"
@@ -147,14 +148,14 @@ def _long_prompt_variant_dir(tmp: Path, monkeypatch) -> None:
     """The long prompt needs a smoke variant (the audit wants two prompts per kind and ctx). No
     variant file exists for 128K on disk, so the test writes one into tmp: variant 0's corpus text
     with a marker in front. tfbench reads TFB_PROMPT_VARIANT_DIR from its environment."""
-    work = Path(os.environ.get("TFB_WORK", "/Volumes/P5Plus/yunshu-build/tfnew"))
+    work = Path(os.environ.get("TFB_WORK", str(host.BUILD_ROOT / "tfnew")))
     base = (work / "prompts" / "code-131072.txt").read_text()
     variants = tmp / "variants"
     variants.mkdir(parents=True, exist_ok=True)
     # the other smoke variants (the short requests' 32K sources) come along unchanged
     original = Path(
         os.environ.get(
-            "TFB_PROMPT_VARIANT_DIR", "/Volumes/Micron/yunshu-fullcmp/smoke-prompts"
+            "TFB_PROMPT_VARIANT_DIR", str(host.FULLCMP_ROOT / "smoke-prompts")
         )
     )
     for f in original.glob("*-v*.txt"):

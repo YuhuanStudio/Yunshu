@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import json
 import statistics
+import sys
 import time
 from pathlib import Path
 
@@ -15,6 +16,9 @@ import numpy as np
 
 from yunshu_engine.ane import convert
 from yunshu_engine.ane.ffn_split import AneFfn, Layer, QProj
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
 
 
 def load_layers(model: str, first: int, count: int, tiled: bool = False):
@@ -107,7 +111,7 @@ def _make_heavy(split, n):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument(
-        "--model", default="/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp"
+        "--model", default=str(host.MODELS_PRIMARY / "Jundot/Qwen3.8-27B-oQ4e-mtp")
     )
     p.add_argument("--first", type=int, default=40)
     p.add_argument("--layers", type=int, default=6)

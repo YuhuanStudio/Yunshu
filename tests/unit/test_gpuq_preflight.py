@@ -1,5 +1,6 @@
 import importlib.util
 import os
+import select
 import subprocess
 import sys
 import time
@@ -17,7 +18,7 @@ spec.loader.exec_module(pf)
 
 PY = sys.executable
 # Not /bin/sleep: macOS hides the environment of platform binaries; leftovers are Python servers.
-SLEEPER = [PY, "-c", "import time; time.sleep(30)"]
+SLEEPER = [PY, "-c", "import time; print('ready', flush=True); time.sleep(30)"]
 
 
 def test_preflight_catches_jobs_that_cannot_succeed(tmp_path):
@@ -88,18 +89,25 @@ def test_timeout_learned_from_same_kind():
 def test_reap_kills_only_this_jobs_leftovers(tmp_path):
     rc = str(tmp_path / "j1.rc")
     other = str(tmp_path / "j2.rc")
-    mine = subprocess.Popen(SLEEPER, env={**os.environ, "GPUQ_RC": rc})
-    theirs = subprocess.Popen(SLEEPER, env={**os.environ, "GPUQ_RC": other})
+    mine = subprocess.Popen(
+        SLEEPER, env={**os.environ, "GPUQ_RC": rc}, stdout=subprocess.PIPE
+    )
+    theirs = subprocess.Popen(
+        SLEEPER, env={**os.environ, "GPUQ_RC": other}, stdout=subprocess.PIPE
+    )
     try:
-        time.sleep(0.5)  # let both interpreters start
+        for p in (mine, theirs):  # readiness, bounded: both interpreters are running
+            ready, _, _ = select.select([p.stdout], [], [], 60)
+            assert ready and p.stdout.readline().strip() == b"ready"
         assert pf.reap(rc, grace_s=5) == [mine.pid]
         mine.wait(5)
-        time.sleep(0.1)
+        time.sleep(0.1)  # negative window only: a wrongly killed `theirs` would fail below
         assert theirs.poll() is None
     finally:
         for p in (mine, theirs):
             p.kill()
             p.wait()
+            p.stdout.close()
 
 
 def test_timeout_is_not_learned_from_unrelated_jobs():

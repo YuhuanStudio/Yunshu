@@ -19,6 +19,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import apc_restart_probe as arp  # noqa: E402
 import prompt_len  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 PORT = 18995
 CTX_TOKENS = 2048
 IDLE_SECONDS = 20
@@ -56,7 +59,7 @@ def reading(port: int, label: str) -> int:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--work", required=True, help="scratch dir (on Micron); HOME for the server goes under it")
-    ap.add_argument("--model", default="/Volumes/P5Plus/models/Qwen2.5-3B-Instruct-4bit")
+    ap.add_argument("--model", default=str(host.MODELS_PRIMARY / "Qwen2.5-3B-Instruct-4bit"))
     a = ap.parse_args()
     home = os.path.join(a.work, "home")
     os.makedirs(home, exist_ok=True)

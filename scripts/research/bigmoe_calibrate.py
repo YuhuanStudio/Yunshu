@@ -33,10 +33,13 @@ from pathlib import Path
 
 import numpy as np
 
-REPO = Path("/Users/yuhuan/Documents/YuhuanStudio/Yunshu")
-KLD_DIR = Path("/Volumes/P5Plus/yunshu-build/kld-corpus/v1")
-DATASETS = Path("/Volumes/P5Plus/datasets")
-AGENTBENCH = Path("/Volumes/P5Plus/yunshu-build/agentbench/runs")
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
+REPO = Path(host.MAIN_CHECKOUT)
+KLD_DIR = (host.BUILD_ROOT / "kld-corpus/v1")
+DATASETS = host.DATASETS
+AGENTBENCH = (host.BUILD_ROOT / "agentbench/runs")
 MIX = {"agent": 0.35, "code": 0.25, "prose": 0.15, "zh": 0.15, "qa": 0.10}
 CJK = re.compile(r"[㐀-鿿]")
 SHINGLE, STRIDE = 80, 40

@@ -30,9 +30,10 @@ from yunshu_gateway.server_tools.responses_loop import (
 )
 from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 from yunshu_gateway.wire.parsers.responses_messages import convert_to_messages
+from yunshu_verify import paths as host
 
 CODEX_BODIES = (
-    Path("/Users/yuhuan/Documents/YuhuanStudio/Yunshu")
+    Path(host.MAIN_CHECKOUT)
     / "docs"
     / "research"
     / "runs"

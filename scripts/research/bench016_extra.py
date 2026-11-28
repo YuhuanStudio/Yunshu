@@ -5,7 +5,11 @@ from __future__ import annotations
 import dataclasses
 import json
 import re
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
 
 
 def install(be, manifest: dict) -> None:
@@ -61,7 +65,7 @@ def install(be, manifest: dict) -> None:
                     "HOME": str(home),
                     "TMPDIR": str(home),
                     "XDG_CACHE_HOME": str(Path(home) / "cache"),
-                    "HF_HOME": "/Volumes/P5Plus/hf-cache",
+                    "HF_HOME": str(host.HF_CACHE),
                     "HF_HUB_OFFLINE": "1",
                     **{k: v.format(**values) for k, v in cfg.get("env", {}).items()},
                 },

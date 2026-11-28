@@ -31,17 +31,20 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import bench_engines as be  # noqa: E402
 import snapshot_corpus as sc  # noqa: E402
 
-MAIN = Path("/Users/yuhuan/Documents/YuhuanStudio/Yunshu")
+MAIN = Path(host.MAIN_CHECKOUT)
 GPUQ = str(MAIN / "scripts/dev/gpuq")
 AGENTBENCH = str(MAIN / "scripts/dev/agentbench")
 TFBENCH = str(HERE / "tfbench.py")
 PY = be.MAIN_PY
-BUILD = Path("/Volumes/P5Plus/yunshu-build/bench014")
+BUILD = (host.BUILD_ROOT / "bench014")
 DEFAULT_OUT = Path(__file__).resolve().parents[2] / "docs/research/snapshot014/runs"
 PRIORITY = 0
 LABEL_PREFIX = "snapshot014"
@@ -83,7 +86,7 @@ DECODE_GROUPS = (
     ("d128k-code", (131072,), ("code",)),
 )
 # Decode tok/s cells run N distinct prompts (snapshot_corpus); TTFT cells keep the single prompt.
-CORPUS_DIR = Path("/Volumes/P5Plus/yunshu-build/snapshot014/corpus/variants")
+CORPUS_DIR = (host.BUILD_ROOT / "snapshot014/corpus/variants")
 CORPUS_TOKENS = 1024
 CORPUS_GROUPS = (("cp1k", 1024), ("cp8k", 8192), ("cp32k", 32768))
 NEEDLE_GROUPS = (("n32k", 32768), ("n64k", 65536), ("n128k", 131072))
@@ -365,12 +368,12 @@ def job_env(engine: str, trees: dict) -> dict:
     env = {
         "TFB_OUT": str(BUILD / "work"),
         "TFB_PORT_LAST": "18999",
-        "TFB_WORK": "/Volumes/P5Plus/yunshu-build/snapshot014/corpus",
+        "TFB_WORK": str(host.BUILD_ROOT / "snapshot014/corpus"),
         "TFB_EXACT_PROMPTS": "1",
         "GPUQ_OWNER": "snapshot014",
-        "GPUQ_DIR": "/Volumes/P5Plus/yunshu-gpuq",
-        "TFB_YUNSHU_BIN": "/Volumes/P5Plus/yunshu-test-envs/snapshot014-yunshu/bin/yunshu",
-        "TFB_MLXLM_PY": "/Volumes/P5Plus/yunshu-test-envs/snapshot014-mlxlm/bin/python",
+        "GPUQ_DIR": host.GPUQ_DIR_DEFAULT,
+        "TFB_YUNSHU_BIN": str(host.TEST_ENVS / "snapshot014-yunshu/bin/yunshu"),
+        "TFB_MLXLM_PY": str(host.TEST_ENVS / "snapshot014-mlxlm/bin/python"),
     }
     if be.ENGINES[engine].kind == "yunshu":
         src = trees.get(engine)

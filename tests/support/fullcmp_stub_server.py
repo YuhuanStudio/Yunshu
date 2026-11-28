@@ -300,6 +300,8 @@ def stop_group(proc: subprocess.Popen, grace: float = KILL_GRACE_S) -> None:
     if pgid is not None:
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(pgid, signal.SIGKILL)
+    with contextlib.suppress(ValueError):  # a stopped process leaves the atexit registry
+        _SPAWNED.remove(proc)
 
 
 @contextlib.contextmanager

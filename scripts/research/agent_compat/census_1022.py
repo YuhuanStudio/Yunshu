@@ -14,6 +14,9 @@ import sys
 import threading
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 
 def parser():
     p = argparse.ArgumentParser(description=__doc__)
@@ -162,7 +165,7 @@ def main(argv=None):
     import census_diff
 
     old = Path(
-        "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/docs/research/agentapi/main-census-1007/census"
+        str(Path(host.MAIN_CHECKOUT) / "docs/research/agentapi/main-census-1007/census")
     )
     previous, current = (
         census_diff.signature(old),
@@ -190,8 +193,8 @@ def main(argv=None):
         YUNSHU_SEARXNG_URL=sx_url,
         YUNSHU_WEB_FETCH_ALLOW_PRIVATE="1",
         YUNSHU_APC_DISK="0",
-        YUNSHU_APC_DISK_DIR=f"/Volumes/Micron/yunshu-apc/{a.out.name}",
-        YUNSHU_DRAFT="/Volumes/P5Plus/models/incoai/Qwen3.8-27B-DFlash2",
+        YUNSHU_APC_DISK_DIR=f"{host.APC_ROOT}/{a.out.name}",
+        YUNSHU_DRAFT=str(host.MODELS_PRIMARY / "incoai/Qwen3.8-27B-DFlash2"),
     )
     # Every helper listener stays inside the reserved port pool as well.
     original_make = e.fake_searxng.make_server

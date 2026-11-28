@@ -15,6 +15,9 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 CANDIDATES = [
     "context_overflow",
@@ -76,7 +79,7 @@ def main(argv=None) -> int:
         print(f"{n}: {summarize(rc, out)} ({time.monotonic() - t0:.0f}s)", flush=True)
         if rc != 0:
             bad += 1
-            Path(f"/Volumes/P5Plus/yunshu-build/covaudit/orphan-{n}.log").write_text(
+            Path(f"{host.BUILD_ROOT}/covaudit/orphan-{n}.log").write_text(
                 out
             )
     print("RESULT", "FAIL" if bad else "PASS", f"{bad} failing of {len(names)}")

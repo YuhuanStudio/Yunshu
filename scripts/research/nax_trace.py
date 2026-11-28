@@ -2,7 +2,7 @@
 
 Run through gpuq with the metalrt interposer inserted:
 
-    env DYLD_INSERT_LIBRARIES=/Volumes/P5Plus/yunshu-build/metalrt/libmetalrt_trace2.dylib python nax_trace.py --out trace.json
+    env DYLD_INSERT_LIBRARIES=<metalrt-dir>/libmetalrt_trace2.dylib python nax_trace.py --out trace.json
 
 Each probe builds the op with the real shape, bit width and dtype of a served projection (weights are random: MLX's kernel choice depends on shape,
 dtype and quantization, not on values), runs it once to warm, then once under ``metalrt_cap_begin`` / ``metalrt_cap_end``; ``metalrt_profile`` names
@@ -17,7 +17,10 @@ import json
 import sys
 from pathlib import Path
 
-LIB = "/Volumes/P5Plus/yunshu-build/metalrt/libmetalrt_trace2.dylib"
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+
+LIB = str(host.METALRT / "libmetalrt_trace2.dylib")
 
 
 def is_nax(name: str) -> bool:

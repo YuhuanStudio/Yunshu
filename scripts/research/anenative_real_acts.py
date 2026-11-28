@@ -10,16 +10,20 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
 from anenative_splash_micro import load_layers
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 
 def main():
     p = argparse.ArgumentParser()
     p.add_argument(
-        "--model", default="/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp"
+        "--model", default=str(host.MODELS_PRIMARY / "Jundot/Qwen3.8-27B-oQ4e-mtp")
     )
     p.add_argument("--rows", type=int, default=1024)
     p.add_argument("--units", type=int, default=8)
@@ -29,7 +33,7 @@ def main():
     p.add_argument(
         "--corpus",
         type=Path,
-        default=Path("/Volumes/P5Plus/yunshu-build/snapshot014/corpus"),
+        default=host.BUILD_ROOT / "snapshot014/corpus",
     )
     a = p.parse_args()
 

@@ -25,6 +25,9 @@ from pathlib import Path
 
 import jsonschema
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "dev"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bench_engines  # noqa: E402
@@ -39,15 +42,15 @@ from gpuq_contention import was_contended  # noqa: E402
 # Identifies this harness in every request row (fullcmp audit: provenance_identity).
 HARNESS_ID = "tfbench/fullcmp-1"
 
-M = "/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp"
-D = "/Volumes/P5Plus/models/incoai/Qwen3.8-27B-DFlash2"
+M = f"{host.MODELS_PRIMARY}/Jundot/Qwen3.8-27B-oQ4e-mtp"
+D = f"{host.MODELS_PRIMARY}/incoai/Qwen3.8-27B-DFlash2"
 TF = {
-    "tf-old": "/Volumes/P5Plus/yunshu-test-envs/tensorfold-0.3.6.1/bin/tensorfold",
-    "tf-new": "/Volumes/P5Plus/yunshu-test-envs/tensorfold-0.6.1/bin/tensorfold",
+    "tf-old": f"{host.TEST_ENVS}/tensorfold-0.3.6.1/bin/tensorfold",
+    "tf-new": f"{host.TEST_ENVS}/tensorfold-0.6.1/bin/tensorfold",
 }
 is_yunshu_command = bench_engines.is_yunshu_command
 yunshu_args = bench_engines.yunshu_args
-DEFAULT_YUNSHU_BIN = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/yunshu"
+DEFAULT_YUNSHU_BIN = f"{host.MAIN_CHECKOUT}/.venv/bin/yunshu"
 YUNSHU_BIN = DEFAULT_YUNSHU_BIN
 YUNSHU_SRC = os.environ.get("TFB_YUNSHU_SRC", "")
 
@@ -80,11 +83,11 @@ def own_venv_bin(src: str, name: str) -> str | None:
     return path if os.path.exists(path) else None
 
 
-ROOT = Path("/Users/yuhuan/Documents/YuhuanStudio/Yunshu")
+ROOT = Path(host.MAIN_CHECKOUT)
 RUNS = ROOT / "docs/research/runs/2026-09-30-agtraffic/artifacts"
 BODIES = RUNS / "cap-opencode-fix-cart-discount-r1/bodies"
 BODIES2 = RUNS / "cap-opencode-polyglot-wordy-r1/bodies"
-WORK = Path(os.environ.get("TFB_WORK", "/Volumes/P5Plus/yunshu-build/tfnew"))
+WORK = Path(os.environ.get("TFB_WORK", f"{host.BUILD_ROOT}/tfnew"))
 # Server homes and logs go here (prompts stay in WORK); lets reruns keep their data apart.
 OUT = Path(os.environ.get("TFB_OUT", str(WORK)))
 
@@ -1289,7 +1292,7 @@ def corpus(kind):
 # real corpus prompt in WORK/prompts; variant N is <name>-v<N>.txt in this directory.
 PROMPT_VARIANT_DIR = Path(
     os.environ.get(
-        "TFB_PROMPT_VARIANT_DIR", "/Volumes/Micron/yunshu-fullcmp/smoke-prompts"
+        "TFB_PROMPT_VARIANT_DIR", f"{host.FULLCMP_ROOT}/smoke-prompts"
     )
 )
 

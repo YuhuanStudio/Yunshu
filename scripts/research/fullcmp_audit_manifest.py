@@ -38,6 +38,9 @@ import os
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "research"))
 
@@ -46,7 +49,7 @@ import fullcmp_reps as fr  # noqa: E402
 import fullcmp_run as frun  # noqa: E402
 
 RUN_DIR = frun.RUN_DIR
-VERIFY_RUNS = Path("/Volumes/P5Plus/yunshu-build/verify/runs")
+VERIFY_RUNS = Path(host.BUILD_ROOT / "verify/runs")
 DEFAULT_BATCHES = ("B1", "B2", "B4")
 RUN_ID = frun.RUN_ID
 
@@ -88,7 +91,7 @@ EXPECTED_MODE_PROBE = {
         ],
     },
     # 2026-11-03 wiring smoke: expected modes come from bench_engines.ENGINES; the regexes are
-    # filled from the real smoke log (see /Volumes/P5Plus/yunshu-build/competitors/compsync/
+    # filled from the real smoke log (see <build-root>/competitors/compsync/
     # fullcmp-1103/wire_smoke.md). mlx-lm has no speculative path: its engaged mode is stock AR.
     "tf-1.3.4": {
         "expected_mode": "dflash",
@@ -379,9 +382,9 @@ def _date(iso) -> str | None:
     return str(iso)[:10] if iso and str(iso)[:4].isdigit() else None
 
 
-COMP = "/Volumes/P5Plus/yunshu-build/competitors"
+COMP = str(host.COMPETITORS)
 # installs of the 2026-11-24 re-pin (the P5Plus disk is nearly full)
-COMP2 = "/Volumes/Micron/yunshu-fullcmp/competitors-1124"
+COMP2 = str(host.FULLCMP_ROOT / "competitors-1124")
 
 # Install path of the file each engine is launched from (the audit's pinned binary). The census
 # gives the release archive digest; the harness header records sha256 of the launched file, so the

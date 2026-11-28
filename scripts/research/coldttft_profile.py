@@ -14,6 +14,9 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 
 def exclusive(elapsed, children):
     return max(0.0, elapsed - children)
@@ -119,7 +122,7 @@ def install(*, plain=False):
 
     import ctypes
 
-    metal = ctypes.CDLL("/Volumes/P5Plus/yunshu-build/metalrt/libmetalrt_trace2.dylib")
+    metal = ctypes.CDLL(str(host.BUILD_ROOT / "metalrt/libmetalrt_trace2.dylib"))
     metal.metalrt_end.argtypes = [ctypes.c_char_p, ctypes.c_int]
     original = PromptProcessingBatch.prompt_step
 

@@ -1,6 +1,12 @@
+import sys
+from pathlib import Path
+
 from . import Probe
 
-M27 = "/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp"
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
+M27 = f"{host.MODELS_PRIMARY}/Jundot/Qwen3.8-27B-oQ4e-mtp"
 
 # Skipped: SWEEP4 258 (probe_258_fit submitted), DELTA D1112-03 and conc 195 (CPU decisions).
 PROBES = [
@@ -19,7 +25,7 @@ PROBES = [
             "--out",
             "2048",
             "--result",
-            "/Volumes/Micron/tmp/recover-memg10.json",
+            f"{host.SCRATCH_ROOT}/recover-memg10.json",
         ),
         engage=(
             r"(?m)^base_cold: \d+ tok",
@@ -50,7 +56,7 @@ PROBES = [
             "--reps",
             "1",
             "--out",
-            "/Volumes/Micron/tmp/recover-mem-ladder.jsonl",
+            f"{host.SCRATCH_ROOT}/recover-mem-ladder.jsonl",
         ),
         engage=(r'"arm": "bf16"', r'"arm": "int8"', r'"complete": true'),
         note="peak footprint ladder 8K/32K for the default and int8 KV (242: how far the peak sits from any memory-limit backstop; 282: the KV precision lever). Delete the out file before a rerun (appends)",

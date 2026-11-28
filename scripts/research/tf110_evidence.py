@@ -4,8 +4,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
 
 DONE = re.compile(
     r"prompt=(\d+) cached=(\d+).*?tokens=(\d+).*?finish=(\w+).*?rounds=(\d+) accepted=(\d+)/(\d+)"
@@ -176,7 +181,7 @@ def main() -> None:
     p.add_argument("--tokenizer", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument(
-        "--jobs", type=Path, default=Path("/Volumes/P5Plus/yunshu-gpuq/jobs")
+        "--jobs", type=Path, default=Path(os.environ.get("GPUQ_DIR", host.GPUQ_DIR_DEFAULT)) / "jobs"
     )
     args = p.parse_args()
     from tokenizers import Tokenizer

@@ -16,6 +16,7 @@ from yunshu_gateway.wire.parsers.anthropic import (
 from yunshu_gateway.wire.parsers.completions import CompletionRequest
 from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 from yunshu_gateway.wire.parsers.responses import ResponsesRequest
+from yunshu_verify import paths as host
 
 # Qwen3.8-27B-oQ4e-mtp/generation_config.json
 QWEN = {"temperature": 1.0, "top_k": 20, "top_p": 0.95}
@@ -169,7 +170,7 @@ def test_per_model_in_multi_model_mode(tmp_path, monkeypatch):
 
 
 def test_real_qwen_file_shape():
-    p = Path("/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp")
+    p = host.MODELS_PRIMARY / "Jundot/Qwen3.8-27B-oQ4e-mtp"
     if not (p / "generation_config.json").exists():
         pytest.skip("27B not on disk")
     got = sd.read_generation_config(p)

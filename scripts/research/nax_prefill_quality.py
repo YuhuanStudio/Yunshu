@@ -15,6 +15,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
 HEADER_TOKENS = 3
 PREFILL_ROWS = 2048
@@ -51,7 +54,7 @@ def main():
     p.add_argument("--items", type=int, default=200)
     p.add_argument("--prompt-tokens", type=int, default=DEFAULT_PROMPT_TOKENS)
     p.add_argument(
-        "--model", default="/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp"
+        "--model", default=str(host.MODELS_PRIMARY / "Jundot/Qwen3.8-27B-oQ4e-mtp")
     )
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--dry-run", action="store_true")

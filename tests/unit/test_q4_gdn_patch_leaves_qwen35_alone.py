@@ -8,9 +8,10 @@ from pathlib import Path
 import pytest
 
 from tests.support.harness_path import harness_path
+from yunshu_verify import paths as host
 
 ROOT = Path(__file__).resolve().parents[2]
-CKPT = Path("/Volumes/Micron/models/tiny/qwen35")
+CKPT = host.TINY_ROOT / "qwen35"
 SCRIPT = harness_path("q4_patch_shared_class_probe.py")
 
 
@@ -31,7 +32,7 @@ def _metal() -> bool:
 def test_qwen35_logits_equal_with_and_without_the_q4_patch():
     env = {
         "PYTHONPATH": str(ROOT / "python"),
-        "HOME": str(Path("/Volumes/P5Plus/yunshu-build/modv2e/home")),
+        "HOME": str(host.BUILD_ROOT / "modv2e/home"),
     }
     proc = subprocess.run(
         [sys.executable, str(SCRIPT), str(CKPT)],

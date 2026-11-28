@@ -20,6 +20,9 @@ import time
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+
 PORTS = range(18990, 19000)
 STAGE_RE = re.compile(
     r"turn stages: ids=(\d+) hit=(\d+) \| standing=([\d.]+) vocab=([\d.]+) add=([\d.]+) "
@@ -200,10 +203,10 @@ runpy.run_module("yunshu_cli", run_name="__main__")
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument(
-        "--model", default="/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp"
+        "--model", default=str(host.MODELS_PRIMARY / "Jundot/Qwen3.8-27B-oQ4e-mtp")
     )
     ap.add_argument(
-        "--prompt", default="/Volumes/P5Plus/yunshu-build/tfnew/prompts/code-32768.txt"
+        "--prompt", default=str(host.BUILD_ROOT / "tfnew/prompts/code-32768.txt")
     )
     ap.add_argument("--out", required=True)
     ap.add_argument("--max-tokens", type=int, default=256)

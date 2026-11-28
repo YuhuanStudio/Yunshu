@@ -1,7 +1,7 @@
 """Does the console jump under a REAL engine's bursty updates? (run through gpuq with a small model)
 
-    GPUQ_DIR=/Volumes/P5Plus/yunshu-gpuq GPUQ_OWNER=brand scripts/dev/gpuq submit --label brand-tiny-live-jump \
-        --priority 0 -- python scripts/research/brand_live_jump.py RUN_NAME --model /Volumes/P5Plus/models/Qwen3.5-0.8B-MLX-bf16
+    GPUQ_DIR=<gpuq-dir> GPUQ_OWNER=brand scripts/dev/gpuq submit --label brand-tiny-live-jump \
+        --priority 0 -- python scripts/research/brand_live_jump.py RUN_NAME --model <models-dir>/Qwen3.5-0.8B-MLX-bf16
 
 Starts `yunshu serve -m MODEL` (the console process comes with it), builds the console, drives a bursty
 load of short streamed chats (bursts of 2-8 concurrent requests, one every 100-400 ms inside a burst, a
@@ -9,7 +9,7 @@ few longer ones, a cancel, short idle gaps) and, while it runs, records the boxe
 element, every animation started and every changing number (frontend/scripts/live-jump-real.mjs, the
 same rules as browser/live-jump.spec.ts) on the overview and requests pages.
 
-Output: /Volumes/P5Plus/yunshu-build/claude-alt/brand/live/RUN_NAME/{jump.json, strip/*.jpg, summary.json}.
+Output: <build-root>/claude-alt/brand/live/RUN_NAME/{jump.json, strip/*.jpg, summary.json}.
 Exit 0 only when the load ran clean AND every jump rule passed.
 """
 
@@ -27,9 +27,12 @@ import threading
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
-OUT_ROOT = Path("/Volumes/P5Plus/yunshu-build/claude-alt/brand/live")
-MODEL = "/Volumes/P5Plus/models/Qwen3.5-0.8B-MLX-bf16"
+OUT_ROOT = (host.BUILD_ROOT / "claude-alt/brand/live")
+MODEL = str(host.MODELS_PRIMARY / "Qwen3.5-0.8B-MLX-bf16")
 
 
 def build_plan(seed: int, seconds: float) -> list[tuple[float, str]]:

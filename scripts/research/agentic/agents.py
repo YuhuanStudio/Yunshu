@@ -20,14 +20,18 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlparse
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 CLIS = Path(
-    os.environ.get("AGENTIC_CLIS", "/Volumes/P5Plus/yunshu-test-envs/agentic-clis")
+    os.environ.get("AGENTIC_CLIS", str(host.TEST_ENVS / "agentic-clis"))
 )
-BUILD = Path(os.environ.get("AGENTIC_BUILD", "/Volumes/P5Plus/yunshu-build/agentic"))
+BUILD = Path(os.environ.get("AGENTIC_BUILD", str(host.BUILD_ROOT / "agentic")))
 BIN = CLIS / "node_modules" / ".bin"
 PYENV = CLIS / "pyenv"
 CODEX_BIN = (
@@ -161,7 +165,7 @@ def sandbox_profile(writable: list[Path]) -> str:
 
 
 # --- Anthropic sandbox-runtime (srt), installed on the external disk only -------------------
-SRT_DIR = Path(os.environ.get("AGENTIC_SRT", "/Volumes/P5Plus/yunshu-build/srt"))
+SRT_DIR = Path(os.environ.get("AGENTIC_SRT", str(host.BUILD_ROOT / "srt")))
 SRT_CLI = SRT_DIR / "node_modules/@anthropic-ai/sandbox-runtime/dist/cli.js"
 NODE = os.environ.get("AGENTIC_NODE", "/opt/homebrew/bin/node")
 SANDBOX_MODE = os.environ.get("AGENTIC_SANDBOX", "srt")  # "srt" | "seatbelt"

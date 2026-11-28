@@ -1,4 +1,4 @@
-"""Run a real, isolated SearXNG (venv under /Volumes/P5Plus/yunshu-test-envs/searxng) and check that
+"""Run a real, isolated SearXNG (venv under <test-envs>/searxng) and check that
 Yunshu's SearXNG provider parses its JSON. Loopback only (port 18997); the instance is killed on exit.
 
     python searxng_probe.py "python programming language"
@@ -16,7 +16,10 @@ import time
 import urllib.request
 from pathlib import Path
 
-ROOT = Path("/Volumes/P5Plus/yunshu-test-envs/searxng")
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
+ROOT = host.TEST_ENVS / "searxng"
 PORT = 18997
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[2] / "python"))

@@ -24,6 +24,9 @@ import threading
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(
@@ -357,7 +360,7 @@ def main():
             if name.startswith("sdk"):
                 sdk_py = os.environ.get(
                     "SDK_PYTHON",
-                    "/Volumes/P5Plus/yunshu-test-cache/api-ext/sdkvenv/bin/python",
+                    str(host.TEST_CACHE / "api-ext/sdkvenv/bin/python"),
                 )
                 skip = a.sdk_skip
                 cmd = [

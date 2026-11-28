@@ -50,7 +50,20 @@ def _server(observe=True, missing_route=None, telemetry="ok"):
 
     srv = HTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    _SERVERS.append(srv)
     return srv
+
+
+_SERVERS: list = []
+
+
+@pytest.fixture(autouse=True)
+def _close_servers():
+    yield
+    while _SERVERS:
+        srv = _SERVERS.pop()
+        srv.shutdown()
+        srv.server_close()
 
 
 def _home(tmp_path):

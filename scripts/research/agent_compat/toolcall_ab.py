@@ -23,6 +23,9 @@ from pathlib import Path
 
 import httpx
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(
@@ -58,7 +61,7 @@ def main():
     a = ap.parse_args()
     root = sorted(
         glob.glob(
-            "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/docs/research/runs/*-agent-census"
+            str(Path(host.MAIN_CHECKOUT) / "docs/research/runs/*-agent-census")
         )
     )[-1]
     with open(f"{root}/{a.session}/requests.jsonl") as f:

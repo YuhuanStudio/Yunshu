@@ -22,6 +22,9 @@ from agentic import servers
 from soak_realistic import Client, idle_verdict, memory_ledger
 from soak_realistic import main as soak_main
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 
 def parse_vm(swapusage: str, vm_stat: str, pressure: str) -> dict:
     row: dict = {}
@@ -116,7 +119,7 @@ def main():
     is_27b = "27B" in Path(a.model).name
     if is_27b:
         os.environ["AGENTIC_YUNSHU_DRAFTER"] = (
-            "/Volumes/P5Plus/models/incoai/Qwen3.8-27B-DFlash2"
+            str(host.MODELS_PRIMARY / "incoai/Qwen3.8-27B-DFlash2")
         )
     Path(os.environ["TMPDIR"]).mkdir(parents=True, exist_ok=True)
     server, _ = servers.start_server(

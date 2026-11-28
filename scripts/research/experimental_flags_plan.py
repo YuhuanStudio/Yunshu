@@ -13,9 +13,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 from yunshu_engine import settings
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
 
 EVIDENCE = {
     "YUNSHU_QWEN4_LANE": (
@@ -54,12 +58,12 @@ def plan():
     for name, spec in flags.items():
         area, status, evidence, finding = EVIDENCE[name]
         job = [
-            "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python",
+            host.PYTHON,
             "scripts/research/audit_flag_matrix.py",
             "--out",
-            "/Volumes/P5Plus/yunshu-build/codex/audit-flags/timing.json",
+            str(host.BUILD_ROOT / "codex/audit-flags/timing.json"),
             "--require-smoke",
-            "/Volumes/P5Plus/yunshu-build/codex/audit-flags/smoke.json",
+            str(host.BUILD_ROOT / "codex/audit-flags/smoke.json"),
         ]
         if area == "gpu_sampler":
             job = [
@@ -68,7 +72,7 @@ def plan():
                 "--checkpoint",
                 "<text-only mlx-lm checkpoint>",
                 "--out",
-                "/Volumes/P5Plus/yunshu-build/codex/audit-flags/gpu_sampler.json",
+                str(host.BUILD_ROOT / "codex/audit-flags/gpu_sampler.json"),
             ]
         if area == "apc_seam":
             job = [
@@ -77,10 +81,10 @@ def plan():
                 "--checkpoint",
                 "<Qwen3.8-27B checkpoint>",
                 "--out",
-                "/Volumes/P5Plus/yunshu-build/codex/audit-flags/apc_seam.json",
+                str(host.BUILD_ROOT / "codex/audit-flags/apc_seam.json"),
             ]
         if area == "k02":
-            job = ["sh", "/Volumes/P5Plus/yunshu-build/codex/k02_matrix.sh"]
+            job = ["sh", str(host.BUILD_ROOT / "codex/k02_matrix.sh")]
         rows.append(
             {
                 "flag": name,

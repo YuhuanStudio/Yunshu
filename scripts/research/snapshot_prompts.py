@@ -1,9 +1,13 @@
 """CPU-only, exact-token snapshot corpus; never imports MLX."""
 
+import sys
 from functools import lru_cache
 from pathlib import Path
 
-MODEL = Path("/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp")
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
+MODEL = host.MODELS_PRIMARY / "Jundot/Qwen3.8-27B-oQ4e-mtp"
 
 
 @lru_cache(maxsize=1)

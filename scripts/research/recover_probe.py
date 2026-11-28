@@ -15,12 +15,15 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from recover_probes import KEY_RE, Probe, all_probes  # noqa: E402
 
 REPO = HERE.parents[1]
-PY = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python"
+PY = host.PYTHON
 
 
 def judge(rc: int, output: str, engage: tuple[str, ...]) -> dict:

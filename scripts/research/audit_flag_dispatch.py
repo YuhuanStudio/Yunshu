@@ -12,10 +12,14 @@ import importlib.util
 import json
 import os
 import subprocess
+import sys
 import time
 from pathlib import Path
 
-MAIN = Path("/Users/yuhuan/Documents/YuhuanStudio/Yunshu")
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
+MAIN = Path(host.MAIN_CHECKOUT)
 GPUQ = MAIN / "scripts/dev/gpuq"
 PYTHON = MAIN / ".venv/bin/python"
 

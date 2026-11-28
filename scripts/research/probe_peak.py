@@ -22,7 +22,7 @@ Timing rule: warm-up iterations first, then each iteration is timed around op() 
 so lazy graphs are fully materialised inside the timer.
 
 Run only through gpuq (no direct GPU use):
-    GPUQ_DIR=/Volumes/P5Plus/yunshu-gpuq scripts/dev/gpuq run --priority 1 --quiet --timeout 10 \
+    GPUQ_DIR=$GPUQ_DIR scripts/dev/gpuq run --priority 1 --quiet --timeout 10 \
         --label peak-probe -- <venv python> scripts/research/probe_peak.py --out PATH
     add --pilot for the one-rep small-size pilot.
 

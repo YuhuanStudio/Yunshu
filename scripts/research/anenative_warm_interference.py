@@ -13,10 +13,14 @@ import os
 import shutil
 import signal
 import subprocess
+import sys
 import time
 from pathlib import Path
 
 from anenative_tfbench import metrics_only
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
 
 
 def parser():
@@ -51,11 +55,11 @@ def main():
         raise ValueError("invalid shape or server source")
     a.out.mkdir(parents=True, exist_ok=True)
     root = Path(__file__).resolve().parents[2]
-    ane_python = "/Volumes/P5Plus/venvs/anesplit-mlx/bin/python"
+    ane_python = str(host.VENVS / "anesplit-mlx/bin/python")
     workers = {}
     logs = []
     server = None
-    apc = Path("/Volumes/Micron/yunshu-apc") / f"anenative-warm-{a.tag}"
+    apc = host.APC_ROOT / f"anenative-warm-{a.tag}"
 
     def pause_all():
         for proc in workers.values():
@@ -119,7 +123,7 @@ def main():
                 "YUNSHU_APC_DISK": "0",
                 "YUNSHU_APC_DISK_DIR": str(apc),
                 "YUNSHU_NEXT_TURN_PREFILL": "off",
-                "YUNSHU_DRAFT": "/Volumes/P5Plus/models/incoai/Qwen3.8-27B-DFlash2",
+                "YUNSHU_DRAFT": str(host.MODELS_PRIMARY / "incoai/Qwen3.8-27B-DFlash2"),
             }
             server = t.start_server("yunshu", env, "anenative-warm-" + a.tag, model=t.M)
             if server.engaged_spec_mode != "dflash":

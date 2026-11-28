@@ -1,7 +1,13 @@
+import sys
+from pathlib import Path
+
 from . import Probe
 
-FN = "/Volumes/Micron/models/Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp"
-NEMO = "/Volumes/Micron/models/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-4bit"
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
+FN = f"{host.MODELS_SECONDARY}/Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp"
+NEMO = f"{host.MODELS_SECONDARY}/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-4bit"
 
 # Skipped: SWEEP4 302 (no local NVFP4 global-scale checkpoint exists to serve).
 PROBES = [
@@ -16,7 +22,7 @@ PROBES = [
             "--model",
             NEMO,
             "--work",
-            "/Volumes/Micron/tmp/recover-nemotron-apc",
+            f"{host.SCRATCH_ROOT}/recover-nemotron-apc",
             "--ctx-tokens",
             "16384",
             "--stop",
@@ -36,7 +42,7 @@ PROBES = [
             "--model",
             FN,
             "--out-dir",
-            "/Volumes/Micron/tmp/recover-fn-nextturn",
+            f"{host.SCRATCH_ROOT}/recover-fn-nextturn",
             "--phases",
             "cold,warm,turn2",
             "--ctx",

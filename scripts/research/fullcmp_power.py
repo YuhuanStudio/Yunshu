@@ -6,7 +6,7 @@ which is unavailable on the measurement machine. This adapter runs a sudoless IO
 process in JSON/pipe mode and turns its stream into power rows on the same clock as the telemetry marks
 (`time.time()` epoch seconds, the `t` of a "mark" row).
 
-Tools (binaries live under /Volumes/P5Plus/yunshu-build/tools, see TOOLS.json):
+Tools (binaries live under <build-root>/tools, see TOOLS.json):
     macmon  `macmon pipe -i MS` prints one JSON object per interval (no root).
     mactop  `mactop -headless -interval MS` prints JSON samples (no root).
 
@@ -24,12 +24,17 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 import threading
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
+from pathlib import Path
 
-TOOLS_DIR = "/Volumes/P5Plus/yunshu-build/tools"
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+
+TOOLS_DIR = str(host.BUILD_ROOT / "tools")
 BINARIES = {
     "macmon": f"{TOOLS_DIR}/macmon-v0.10.0/macmon",
     "mactop": f"{TOOLS_DIR}/mactop-0.2.7/mactop",

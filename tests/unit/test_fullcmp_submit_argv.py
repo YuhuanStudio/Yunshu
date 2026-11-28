@@ -15,6 +15,7 @@ import pytest
 from fullcmp_pin_io import stub_pin_io  # noqa: E402
 
 from tests.support.harness_path import use_harness
+from yunshu_verify import paths as host
 
 
 @pytest.fixture(autouse=True)
@@ -30,7 +31,7 @@ import bench_engines as be  # noqa: E402
 import fullcmp_run as fr  # noqa: E402
 import gpuq_preflight  # noqa: E402
 
-MAIN_CHECKOUT = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu"
+MAIN_CHECKOUT = host.MAIN_CHECKOUT
 
 B1_ENGINES = sorted(e for e in be.MANIFEST_ENGINES if e not in be.UNSUPPORTED_ENGINES)
 

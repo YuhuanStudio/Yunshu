@@ -16,13 +16,17 @@ import subprocess
 import sys
 import time
 import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "python"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import stock_needle as sn  # noqa: E402
 
-BIN = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/yunshu"
+BIN = f"{host.MAIN_CHECKOUT}/.venv/bin/yunshu"
 
 
 def items(facts: int, n_items: int, nonces: str) -> list[tuple[str, int]]:

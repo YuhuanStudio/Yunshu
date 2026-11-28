@@ -15,8 +15,11 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[3]
-PYTHON = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python"
+PYTHON = host.PYTHON
 
 
 def serve():

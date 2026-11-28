@@ -15,7 +15,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import prompt_len  # noqa: E402
 
-TFB_DIR = "/Volumes/P5Plus/yunshu-build/wt-kernelstudy/scripts/research"
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
+TFB_DIR = str(host.BUILD_ROOT / "wt-kernelstudy/scripts/research")
 # tfbench.LONG_ASK_ALLOW: the LONG_ASK suffix decode_prompt appends is ~33 tokens on top of the file's length
 LONG_ASK_ALLOW = 40
 
@@ -52,7 +55,7 @@ def main():
     if a.dry_run:
         print("dry-run ok", summarize_selftest())
         return
-    os.environ.setdefault("TFB_WORK", "/Volumes/P5Plus/yunshu-build/snapshot014/corpus")
+    os.environ.setdefault("TFB_WORK", str(host.BUILD_ROOT / "snapshot014/corpus"))
     os.environ["TFB_EXACT_PROMPTS"] = "1"
     os.environ["TFB_YUNSHU_SRC"] = a.src
     os.environ.setdefault("TFB_PORT_LAST", "18996")
@@ -62,7 +65,7 @@ def main():
 
     env = {
         "YUNSHU_APC_DISK": "0",
-        "YUNSHU_DRAFT": "/Volumes/P5Plus/models/incoai/Qwen3.8-27B-DFlash2",
+        "YUNSHU_DRAFT": str(host.MODELS_PRIMARY / "incoai/Qwen3.8-27B-DFlash2"),
     }
     srv = tfbench.start_server("yunshu", env, f"convfuse-id-{a.tag}")
     result = {"tag": a.tag, "runs": []}

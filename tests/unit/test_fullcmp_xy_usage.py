@@ -72,6 +72,7 @@ def test_send_reads_x_yunshu_from_the_final_usage_object():
         r = tfbench.send(f"http://127.0.0.1:{srv.server_port}", _body())
     finally:
         srv.shutdown()
+        srv.server_close()
     assert r["_xy_speculative"] == SPEC
 
 
@@ -88,6 +89,7 @@ def test_send_top_level_x_yunshu_still_wins_and_absent_stays_none():
         r = tfbench.send(f"http://127.0.0.1:{srv.server_port}", _body())
     finally:
         srv.shutdown()
+        srv.server_close()
     assert r["_xy_speculative"] == SPEC
     srv = _serve(
         _final({"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2})
@@ -96,4 +98,5 @@ def test_send_top_level_x_yunshu_still_wins_and_absent_stays_none():
         r2 = tfbench.send(f"http://127.0.0.1:{srv.server_port}", _body())
     finally:
         srv.shutdown()
+        srv.server_close()
     assert r2["_xy_speculative"] is None

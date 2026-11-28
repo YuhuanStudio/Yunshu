@@ -4,7 +4,9 @@ import pytest
 from scripts.research import phaseb_conc as p
 from scripts.research import prompt_len
 
-SMALL_TOK = "/Volumes/P5Plus/models/Qwen3.5-0.8B-MLX-bf16"
+from yunshu_verify import paths as host
+
+SMALL_TOK = str(host.MODELS_PRIMARY / "Qwen3.5-0.8B-MLX-bf16")
 
 
 class _WordTok:

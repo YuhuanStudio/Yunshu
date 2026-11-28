@@ -10,16 +10,20 @@ import os
 import re
 import signal
 import subprocess
+import sys
 import threading
 import time
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+
 ROOT = Path(__file__).resolve().parents[3]
-RAPID = Path("/Users/yuhuan/Documents/YuhuanStudio/Yunshu/reference/Rapid-MLX")
+RAPID = Path(Path(host.MAIN_CHECKOUT) / "reference/Rapid-MLX")
 PYTHONS = {
-    "rapid": "/Volumes/P5Plus/yunshu-test-envs/rapid-mlx/.venv/bin/python",
-    "yunshu": "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python",
+    "rapid": str(host.TEST_ENVS / "rapid-mlx/.venv/bin/python"),
+    "yunshu": host.PYTHON,
 }
 
 
@@ -97,8 +101,8 @@ def run_arm(args, engine, rep, size, write):
         RAPID_MLX_TELEMETRY="0",
         DO_NOT_TRACK="1",
         RAPIDMLX_NO_UPDATE_CHECK="1",
-        HF_HOME="/Volumes/P5Plus/hf-cache",
-        UV_CACHE_DIR="/Volumes/P5Plus/yunshu-test-envs/-cache",
+        HF_HOME=str(host.HF_CACHE),
+        UV_CACHE_DIR=str(host.TEST_ENVS / "-cache"),
         XDG_CACHE_HOME=str(arm / "cache"),
         TMPDIR=str(arm / "tmp"),
         PYTHONPATH=str(ROOT / "python"),

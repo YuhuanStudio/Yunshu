@@ -23,9 +23,13 @@ import subprocess
 import sys
 import time
 import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
 
 TOKEN = "codeexec2-secret"
-SRT_BIN = "/Volumes/P5Plus/yunshu-build/srt/node_modules/.bin"
+SRT_BIN = str(host.BUILD_ROOT / "srt/node_modules/.bin")
 CI = {"type": "code_interpreter", "container": {"type": "auto"}}
 SH = {"type": "shell", "environment": {"type": "container_auto"}}
 INCLUDE = ["code_interpreter_call.outputs"]
@@ -521,7 +525,7 @@ def main():
     ap.add_argument("model")
     ap.add_argument("--suite", choices=tuple(SUITES), default="small")
     ap.add_argument("--port", type=int, default=0, help="0: first free in 18990-18999")
-    ap.add_argument("--home", default="/Volumes/P5Plus/yunshu-build/codeexec2-home")
+    ap.add_argument("--home", default=str(host.BUILD_ROOT / "codeexec2-home"))
     a = ap.parse_args()
     a.port = a.port or pick_port()
     expect(18990 <= a.port <= 18999, "port outside 18990-18999")

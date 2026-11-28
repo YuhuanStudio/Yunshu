@@ -22,15 +22,18 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 HERE = Path(__file__).resolve().parent
 TASKS_DIR = HERE / "tasks"
 POLYGLOT_ROOT = Path(
     os.environ.get(
         "AGENTIC_POLYGLOT",
-        "/Volumes/P5Plus/datasets/agentic/polyglot-benchmark/python/exercises/practice",
+        str(host.DATASETS / "agentic/polyglot-benchmark/python/exercises/practice"),
     )
 )
-PYTHON = "/Volumes/P5Plus/yunshu-test-envs/agentic-clis/pyenv/bin/python"
+PYTHON = str(host.TEST_ENVS / "agentic-clis/pyenv/bin/python")
 
 POLYGLOT = [
     "proverb",

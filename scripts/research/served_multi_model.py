@@ -17,11 +17,14 @@ import tempfile
 import threading
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "scripts" / "research"))
 
-TINY = Path("/Volumes/Micron/models/tiny")
+TINY = host.TINY_ROOT
 PROMPTS = [
     "List three primes and then explain why 91 is not prime.",
     "Write a short haiku about autumn rain.",
@@ -117,7 +120,7 @@ def _server(families: list[str], log: Path, snap_dir: Path | None = None):
     from research.agentic.servers import Server, start_server
 
     models = Path(
-        tempfile.mkdtemp(prefix="multi-", dir="/Volumes/P5Plus/yunshu-build/modv2e")
+        tempfile.mkdtemp(prefix="multi-", dir=f"{host.BUILD_ROOT}/modv2e")
     )
     for f in families:
         (models / f).symlink_to(TINY / f)
@@ -166,7 +169,7 @@ def run_diff(a) -> int:
     )
     fams = a.families.split(",")
     snap_dir = Path(
-        tempfile.mkdtemp(prefix="snap-", dir="/Volumes/P5Plus/yunshu-build/modv2e")
+        tempfile.mkdtemp(prefix="snap-", dir=f"{host.BUILD_ROOT}/modv2e")
     )
     os.environ["SNAP_DIR"] = str(snap_dir)
     server = None

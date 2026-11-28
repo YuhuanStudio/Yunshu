@@ -25,15 +25,18 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 HERE = Path(__file__).resolve().parent
 AGENTIC = Path(os.environ.get("AGENTIC_SRC") or "/nonexistent")
 if not AGENTIC.is_dir():
     for cand in (
         HERE.parent / "agentic",
         Path(
-            "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.claude/worktrees/agent-ab474b259e82063f7/scripts/research/agentic"
+            str(Path(host.MAIN_CHECKOUT) / ".claude/worktrees/agent-ab474b259e82063f7/scripts/research/agentic")
         ),
-        Path("/Users/yuhuan/Documents/YuhuanStudio/Yunshu/scripts/research/agentic"),
+        Path(host.MAIN_CHECKOUT) / "scripts/research/agentic",
     ):
         if (cand / "agents.py").is_file():
             AGENTIC = cand
@@ -47,12 +50,12 @@ from census_server import Census  # noqa: E402
 OUT_ROOT = Path(
     os.environ.get(
         "CENSUS_OUT",
-        "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/docs/research/runs/"
+        str(Path(host.MAIN_CHECKOUT) / "docs/research/runs/")
         + time.strftime("%Y-%m-%d")
         + "-agent-census",
     )
 )
-BUILD = Path("/Volumes/P5Plus/yunshu-build/agent-compat")
+BUILD = host.BUILD_ROOT / "agent-compat"
 MCP = str(HERE / "tiny_mcp.py")
 PY = sys.executable
 PNG = base64.b64decode(

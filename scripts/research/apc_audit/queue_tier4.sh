@@ -6,14 +6,15 @@
 # RAM budget is small (4 GiB: about two 30K checkpoints) or large (32 GiB). Results (private) land in
 # docs/research/runs/<day>-tier4 of the main checkout; the replay is session_replay.py.
 set -e
-MAIN=/Users/yuhuan/Documents/YuhuanStudio/Yunshu
+eval "$(python3 "$(git rev-parse --show-toplevel)/python/yunshu_verify/paths.py" --sh)"
+MAIN=$YVP_MAIN_CHECKOUT
 WT=$(cd "$(dirname "$0")/../../.." && pwd)
 SRC=${SRC:-$WT/python}
 OUT=$MAIN/docs/research/runs/${TIER4_DAY:-2026-10-02}-tier4
-M=/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp
+M=$YVP_MODELS_PRIMARY/Jundot/Qwen3.8-27B-oQ4e-mtp
 TEMPLATE=$MAIN/docs/research/runs/2026-09-30-agtraffic/artifacts/cap-opencode-fix-cart-discount-r1/bodies/0002-req.json
-SCRATCH=/Volumes/P5Plus/yunshu-scratch/tier4/run${SUFFIX:-}   # a fresh tree per run label (no pre-warmed caches)
-INTERNAL=/Users/yuhuan/.yunshu/cache/tier4-apc${SUFFIX:-}   # the real internal SSD; removed after the run
+SCRATCH=$(dirname "$YVP_BUILD_ROOT")/yunshu-scratch/tier4/run${SUFFIX:-}   # a fresh tree per run label (no pre-warmed caches)
+INTERNAL=$HOME/.yunshu/cache/tier4-apc${SUFFIX:-}   # the real internal SSD; removed after the run
 PY=$MAIN/.venv/bin/python
 SCRIPT=$WT/scripts/research/apc_audit/session_replay.py
 mkdir -p "$OUT"

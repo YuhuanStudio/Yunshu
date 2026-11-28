@@ -28,6 +28,7 @@ from yunshu_gateway.server_tools.anthropic_loop import (
     drop_programmatic_calls,
     normalize_history,
 )
+from yunshu_verify import paths as host
 
 V = {
     "0522": {"type": "code_execution_20250522", "name": "code_execution"},
@@ -37,7 +38,7 @@ V = {
 }
 _DEV = Path(
     os.environ.get(
-        "YUNSHU_TEST_SRT_BIN", "/Volumes/P5Plus/yunshu-build/srt/node_modules/.bin"
+        "YUNSHU_TEST_SRT_BIN", str(host.SRT_BIN)
     )
 )
 WEATHER = {

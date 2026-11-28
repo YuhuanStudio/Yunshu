@@ -20,17 +20,20 @@ import json
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import bench_engines as be  # noqa: E402
 import bench_snapshot as bs  # noqa: E402
 
 REPO = HERE.parents[1]
-BUILD = Path("/Volumes/P5Plus/yunshu-build/refsync")
+BUILD = host.BUILD_ROOT / "refsync"
 OUT_DEFAULT = Path(
-    "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/docs/research/refsync/runs"
+    f"{host.MAIN_CHECKOUT}/docs/research/refsync/runs"
 )
-MAIN_VENV_YUNSHU = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/yunshu"
+MAIN_VENV_YUNSHU = f"{host.MAIN_CHECKOUT}/.venv/bin/yunshu"
 
 SETS = {
     "27b": {

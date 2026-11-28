@@ -1,13 +1,14 @@
 #!/bin/bash
 # Lead-only full run: final main, >=3 reps; submit/wait one cell at a time, fail closed.
 set -euo pipefail
+eval "$(python3 "$(git rev-parse --show-toplevel)/python/yunshu_verify/paths.py" --sh)"  # machine paths: one source
 : "${ROOT:?set ROOT to final-main worktree}"
 : "${OUT:?set OUT to a new results directory}"
-MANIFEST=${MANIFEST:-/Volumes/P5Plus/yunshu-build/competitors/compsync/manifest.json}
-PY=/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python
-GPUQ=/Users/yuhuan/Documents/YuhuanStudio/Yunshu/scripts/dev/gpuq
-export GPUQ_DIR=/Volumes/P5Plus/yunshu-gpuq GPUQ_OWNER=compsync-final
-export TFB_WORK=/Volumes/P5Plus/yunshu-build/snapshot014/corpus TFB_EXACT_PROMPTS=1
+MANIFEST=${MANIFEST:-$YVP_BUILD_ROOT/competitors/compsync/manifest.json}
+PY=$YVP_PYTHON
+GPUQ=$YVP_MAIN_CHECKOUT/scripts/dev/gpuq
+export GPUQ_DIR=$YVP_GPUQ_DIR GPUQ_OWNER=compsync-final
+export TFB_WORK=$YVP_BUILD_ROOT/snapshot014/corpus TFB_EXACT_PROMPTS=1
 export PYTHONDONTWRITEBYTECODE=1
 export TMPDIR="$OUT/tmp"
 test ! -e "$OUT" || { echo "OUT already exists; choose a new results directory"; exit 1; }

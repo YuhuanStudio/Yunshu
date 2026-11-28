@@ -1,7 +1,7 @@
 """Logits of a tiny Flash-Next checkpoint on a fixed prompt, loaded through the engine's own loader (hooks, sanitize,
 PLE handling), for comparing the n-gram (PLE) table layouts (bf16 reference vs FP8 shard_N + weight_scale).
 
-    python scripts/research/ple_fp8_logits.py --model /Volumes/Micron/models/tiny/flashnext_pleq8 --out ple_fp8.npz
+    python scripts/research/ple_fp8_logits.py --model <models-dir>/tiny/flashnext_pleq8 --out ple_fp8.npz
 
 Runs MLX: go through gpuq (scripts/dev/gpuq run -- ...). Writes the last-position logits for every prompt to ``--out``
 (an .npz with float32 arrays) and prints the PLE table's loaded dtype and scale, so the run shows which layout was read.

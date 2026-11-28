@@ -13,7 +13,7 @@ the first / time after the first). Per batch: aggregate decode tok/s (all
 completion tokens / wall) and mean TTFT.
 
     python scripts/research/bench_context_batch.py --url http://127.0.0.1:18764 \
-        --model Qwen3.8-27B --tokenizer /Volumes/.../Qwen3.8-27B-oQ4e-mtp \
+        --model Qwen3.8-27B --tokenizer <models-dir>/Qwen3.8-27B-oQ4e-mtp \
         --pid 1234 --output runs/speed-yunshu.jsonl
 """
 

@@ -19,6 +19,9 @@ from pathlib import Path
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 REC: dict[str, dict[int, list[np.ndarray]]] = {}
 CUR: list[str | None] = [None]
 
@@ -112,7 +115,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("model")
     ap.add_argument("out")
-    ap.add_argument("--corpus", default="/Volumes/P5Plus/yunshu-build/kld-corpus/v1")
+    ap.add_argument("--corpus", default=str(host.BUILD_ROOT / "kld-corpus/v1"))
     ap.add_argument("--window", type=int, default=4096)
     ap.add_argument("--decode", type=int, default=128)
     ap.add_argument("--fraction", type=float, default=0.5)

@@ -15,11 +15,12 @@ import pytest
 
 from yunshu_engine import decision_engine as de
 from yunshu_engine.decision_engine import Option, Question
+from yunshu_verify import paths as host
 
 CANDIDATES = [
     os.environ.get("YUNSHU_CLEF_DIR", ""),
-    "/Volumes/P5Plus/models/Clef-MLX/Clef-MLX-4bit",
-    "/Volumes/P5Plus/models/_clef_meta/Clef-MLX-4bit",
+    str(host.MODELS_PRIMARY / "Clef-MLX/Clef-MLX-4bit"),
+    str(host.MODELS_PRIMARY / "_clef_meta/Clef-MLX-4bit"),
 ]
 
 

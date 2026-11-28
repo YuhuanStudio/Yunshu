@@ -15,12 +15,15 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 sys.path.insert(0, str(Path(__file__).resolve().parent / "agentic"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "dev"))
 
-CORPUS = Path("/Volumes/P5Plus/yunshu-build/snapshot014/corpus/prompts")
-DRAFTER = "/Volumes/P5Plus/models/incoai/Qwen3.8-27B-DFlash2"
-MODEL = "/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp"
+CORPUS = host.BUILD_ROOT / "snapshot014/corpus/prompts"
+DRAFTER = f"{host.MODELS_PRIMARY}/incoai/Qwen3.8-27B-DFlash2"
+MODEL = f"{host.MODELS_PRIMARY}/Jundot/Qwen3.8-27B-oQ4e-mtp"
 CHARS_PER_TOK = (
     3.9  # corrected from usage.prompt_tokens on the first request of each ctx
 )
@@ -73,7 +76,7 @@ def main() -> int:
     ap.add_argument("--samplings", nargs="+", default=list(SAMPLINGS))
     a = ap.parse_args()
 
-    os.environ["AGENTIC_SERVER_HOME"] = "/Volumes/P5Plus/yunshu-build/specsample-home"
+    os.environ["AGENTIC_SERVER_HOME"] = f"{host.BUILD_ROOT}/specsample-home"
     os.environ["YUNSHU_APC_DISK"] = "0"
     if a.mode == "dflash":
         os.environ["YUNSHU_DRAFT"] = DRAFTER

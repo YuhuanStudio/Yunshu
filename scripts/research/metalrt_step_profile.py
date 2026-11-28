@@ -22,12 +22,15 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 import os
 
 # must be the image DYLD_INSERT_LIBRARIES loaded: a second copy would have its own (unswizzled) state
 DYLIB = Path(
     os.environ.get("DYLD_INSERT_LIBRARIES")
-    or "/Volumes/P5Plus/yunshu-build/metalrt/libmetalrt_trace.dylib"
+    or str(host.METALRT / "libmetalrt_trace.dylib")
 )
 
 

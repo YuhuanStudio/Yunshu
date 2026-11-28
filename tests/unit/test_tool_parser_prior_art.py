@@ -18,10 +18,9 @@ from pathlib import Path
 import pytest
 
 from yunshu_engine import tool_format as tf
+from yunshu_verify import paths as host
 
-_MAIN = Path(
-    "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/reference/mlx-lm/mlx_lm/tool_parsers"
-)
+_MAIN = Path(host.MAIN_CHECKOUT) / "reference/mlx-lm/mlx_lm/tool_parsers"
 
 
 def _find_ref() -> Path | None:

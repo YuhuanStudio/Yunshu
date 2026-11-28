@@ -224,7 +224,9 @@ def test_thinking_cell_splits_reasoning_from_content(chain):
 
 def test_image_cells_are_accepted_and_report_image_tokens(chain):
     if chain["rows"][0]["engine"] != "yunshu":
-        pytest.xfail(
+        # not an xfail: nothing here would run for this engine; the strict xfail
+        # test_images_on_tf_1_2_1_are_valid carries the tf-1.2.1 image expectation
+        pytest.skip(
             "tf-1.2.1: no image rows in its chain; see test_images_on_tf_1_2_1_are_valid"
         )
     assert _rows_of(chain, "images")

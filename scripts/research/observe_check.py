@@ -23,6 +23,9 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+
 DEBUG_ROUTES = (
     "engine",
     "system",
@@ -45,7 +48,7 @@ OBSERVED = (
     "YUNSHU_REPLAY_TOKEN_IDS",
     "YUNSHU_DEBUG_STREAM_CAPTURE",
 )
-YUNSHU = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/yunshu"
+YUNSHU = str(Path(host.MAIN_CHECKOUT) / ".venv/bin/yunshu")
 
 
 def get(url: str, timeout: float = 30.0):

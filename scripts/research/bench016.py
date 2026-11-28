@@ -14,6 +14,9 @@ import sys
 import tarfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import bench_engines as be  # noqa: E402
@@ -23,8 +26,8 @@ import refsync_jobs as rs  # noqa: E402
 from yunshu_verify.psrun import ps_stdout  # noqa: E402
 
 ROOT = HERE.parents[1]
-GPUQ = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/scripts/dev/gpuq"
-QUEUE = Path("/Volumes/P5Plus/yunshu-gpuq")
+GPUQ = host.GPUQ_BIN
+QUEUE = Path(host.GPUQ_DIR_DEFAULT)
 ACTIVE = {"pending", "running", "paused", "wait-slot", "held"}
 
 
@@ -252,12 +255,12 @@ def controller(manifest: dict, path: Path) -> int:
         **os.environ,
         "GPUQ_DIR": str(QUEUE),
         "GPUQ_OWNER": "bench016",
-        "TFB_WORK": "/Volumes/P5Plus/yunshu-build/snapshot014/corpus",
+        "TFB_WORK": str(host.BUILD_ROOT / "snapshot014/corpus"),
         "TFB_EXACT_PROMPTS": "1",
         "TFB_EXPECT_YUNSHU_SHA": manifest["yunshu_sha"],
         "TFB_YUNSHU_SRC": manifest["yunshu_src"],
         "TMPDIR": str(build),
-        "UV_CACHE_DIR": "/Volumes/P5Plus/yunshu-test-envs/bench016/cache",
+        "UV_CACHE_DIR": str(host.TEST_ENVS / "bench016/cache"),
     }
     state = (
         json.loads((build / "state.json").read_text())

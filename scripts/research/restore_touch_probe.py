@@ -11,6 +11,9 @@ import time
 import weakref
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 
 def install():
     import mlx.core as mx
@@ -212,7 +215,7 @@ def main():
         import urllib.request
 
         sys.path.insert(
-            0, "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/scripts/research"
+            0, f"{host.MAIN_CHECKOUT}/scripts/research"
         )
         import tfbench as t
 
@@ -251,7 +254,7 @@ def main():
         t.start_server = start
     sys.argv = ["warmprobe", *rest]
     runpy.run_path(
-        "/Volumes/P5Plus/yunshu-build/lead/warmttft/warmprobe.py", run_name="__main__"
+        f"{host.BUILD_ROOT}/lead/warmttft/warmprobe.py", run_name="__main__"
     )
     print(json.dumps({"complete": True}))
 

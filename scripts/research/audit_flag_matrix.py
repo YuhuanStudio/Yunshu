@@ -28,13 +28,16 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tfbench  # noqa: E402  (default_drafter: the model-matched drafter rule)
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
-MAIN = Path("/Users/yuhuan/Documents/YuhuanStudio/Yunshu")
+MAIN = Path(host.MAIN_CHECKOUT)
 CAPTURES = MAIN / "docs/research/runs/2026-09-30-agent-census"
 CORPORA = MAIN / "reference/omlx/omlx/admin/bench_corpora"
-MODEL = Path("/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp")
-TINY_SRC = Path("/Volumes/P5Plus/models/Qwen3.5-0.8B-MLX-bf16")
-TINY = Path("/Volumes/P5Plus/yunshu-build/audit/tiny-mtp")
+MODEL = (host.MODELS_PRIMARY / "Jundot/Qwen3.8-27B-oQ4e-mtp")
+TINY_SRC = (host.MODELS_PRIMARY / "Qwen3.5-0.8B-MLX-bf16")
+TINY = (host.BUILD_ROOT / "audit/tiny-mtp")
 
 
 def ensure_tiny_mtp(src=TINY_SRC, dst=TINY):

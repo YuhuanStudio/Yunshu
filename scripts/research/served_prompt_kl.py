@@ -20,8 +20,11 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 REPO = Path(__file__).resolve().parents[2]
-PY = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python"
+PY = host.PYTHON
 CORPUS = [  # (name, source file relative to the repo, characters)
     ("short", "docs/ARCHITECTURES.md", 1200),
     ("mid", "docs/ARCHITECTURES.md", 6000),
@@ -138,7 +141,7 @@ def parse_scores(scores: list, topk: int) -> list[dict]:
 def capture(a: argparse.Namespace) -> int:
     import httpx
 
-    home = f"/Volumes/P5Plus/yunshu-build/agentload-home-spkl-{a.port}"
+    home = f"{host.BUILD_ROOT}/agentload-home-spkl-{a.port}"
     os.makedirs(home, exist_ok=True)
     env = dict(
         os.environ,

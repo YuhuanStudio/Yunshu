@@ -7,11 +7,11 @@ elements carrying a pid). One test reads the real dev0 trace export of the e6774
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 
 from tests.support.harness_path import use_harness
+from yunshu_verify import paths as host
 
 use_harness()
 import fullcmp_attribution as fa  # noqa: E402
@@ -176,8 +176,8 @@ def test_steps_from_log_takes_the_largest_decode_step_count():
     assert cen.steps_from_log("nothing") is None
 
 
-REAL = Path("/Volumes/Micron/yunshu-fullcmp/xctrace/inspect2")
-REAL_LOG = Path("/Volumes/Micron/yunshu-fullcmp/xctrace/runs/125846/server.log")
+REAL = host.FULLCMP_ROOT / "xctrace/inspect2"
+REAL_LOG = host.FULLCMP_ROOT / "xctrace/runs/125846/server.log"
 
 
 def test_real_dev0_trace_export_gives_a_plausible_census():

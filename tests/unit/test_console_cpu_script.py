@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import importlib.util
+import select
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 from tests.support.harness_path import harness_path
@@ -40,15 +40,25 @@ def test_summary_statistics():
 
 def test_the_sampler_measures_a_busy_process_and_an_idle_one():
     mod = load()
-    busy = subprocess.Popen([sys.executable, "-c", "while True: pass"])
-    idle = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    busy = subprocess.Popen(
+        [sys.executable, "-c", "print('ready', flush=True)\nwhile True: pass"],
+        stdout=subprocess.PIPE,
+    )
+    idle = subprocess.Popen(
+        [sys.executable, "-c", "import time; print('ready', flush=True); time.sleep(30)"],
+        stdout=subprocess.PIPE,
+    )
     try:
-        time.sleep(0.5)
+        for p in (busy, idle):  # readiness, bounded: both interpreters are up before sampling
+            ready, _, _ = select.select([p.stdout], [], [], 60)
+            assert ready and p.stdout.readline().strip() == b"ready"
         b = mod.sampler(busy.pid, 2 / 60, every=0.5)
         i = mod.sampler(idle.pid, 2 / 60, every=0.5)
     finally:
-        busy.kill()
-        idle.kill()
+        for p in (busy, idle):
+            p.kill()
+            p.wait(timeout=10)
+            p.stdout.close()
     assert b and i
     busy_pct = mod.summarize(b)["cpu_mean_pct"]
     idle_pct = mod.summarize(i)["cpu_mean_pct"]

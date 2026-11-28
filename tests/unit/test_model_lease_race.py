@@ -63,13 +63,16 @@ async def test_scope_released_on_error_and_cancel():
             raise RuntimeError("boom")
     assert mgr._entries["m"].leases == 0
 
+    leased = asyncio.Event()
+
     async def work():
         with lease_scope():
             await mgr.get_engine("m")
+            leased.set()
             await asyncio.sleep(60)
 
     t = asyncio.create_task(work())
-    await asyncio.sleep(0.05)
+    await asyncio.wait_for(leased.wait(), 30)
     assert mgr._entries["m"].leases == 1
     t.cancel()
     with pytest.raises(asyncio.CancelledError):

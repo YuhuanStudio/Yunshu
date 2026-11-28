@@ -25,6 +25,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from agentic.servers import free_ports
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 LABEL = "com.yuhuanstudio.yunshu"
 
 
@@ -107,7 +110,7 @@ def main():
     a = ap.parse_args()
     a.output = a.output.absolute()
     root = a.output.parent / a.output.stem
-    if not str(root).startswith("/Volumes/P5Plus/") or a.output.exists():
+    if not str(root).startswith(str(host.BUILD_ROOT.parent) + "/") or a.output.exists():
         ap.error("unique P5Plus output required")
     python_bin, wheel, model = (p.absolute() for p in (a.python_bin, a.wheel, a.model))
     target = f"gui/{os.getuid()}/{LABEL}"

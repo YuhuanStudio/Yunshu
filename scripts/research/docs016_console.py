@@ -16,6 +16,9 @@ from pathlib import Path
 from scripts.research.agentic.servers import free_ports
 from scripts.research.console_real_server import get, post, stop_tree
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -165,7 +168,7 @@ def main() -> int:
         "YUNSHU_CONSOLE_DB": str(work / "history.sqlite"),
         "YUNSHU_CONSOLE_PORT": str(cp),
         "YUNSHU_APC_DISK_DIR": str(work / "apc"),
-        "HF_HOME": "/Volumes/P5Plus/hf-cache",
+        "HF_HOME": str(host.HF_CACHE),
     }
     if args.context_file:
         env["YUNSHU_DRAFT"] = "mtp"

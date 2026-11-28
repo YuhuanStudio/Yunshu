@@ -26,12 +26,15 @@ import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 XCTRACE = "/Applications/Xcode.app/Contents/Developer/usr/bin/xctrace"
 TEMPLATE = "Metal System Trace"
-MICRON_ROOT = Path("/Volumes/Micron/yunshu-fullcmp")
+MICRON_ROOT = Path(host.FULLCMP_ROOT)
 XCTRACE_DIR = MICRON_ROOT / "xctrace"
 TMP_DIR = MICRON_ROOT / "tmp"
 CELL = "code-1k-out128"

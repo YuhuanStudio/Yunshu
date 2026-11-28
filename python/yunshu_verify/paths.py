@@ -86,6 +86,11 @@ FULLCMP_ROOT = Path(os.environ.get("YV_FULLCMP_ROOT", str(MODELS_SECONDARY.paren
 COMPETITORS = BUILD_ROOT / "competitors"
 CODEX_DIR = BUILD_ROOT / "codex"
 MLXMAIN_WHEELS = BUILD_ROOT / "mlxmain-wheels"
+APC_ROOT = Path(os.environ.get("YV_APC_ROOT", str(MODELS_SECONDARY.parent / "yunshu-apc")))  # SSD prefix-cache tier of the bench runs
+SCRATCH_ROOT = Path(os.environ.get("YV_SCRATCH_ROOT", str(MODELS_SECONDARY.parent / "tmp")))  # throwaway work dirs of research scripts
+VENVS = Path(os.environ.get("YV_VENVS", str(MODELS_PRIMARY.parent / "venvs")))
+HF_CACHE = Path(os.environ.get("YV_HF_CACHE", str(MODELS_PRIMARY.parent / "hf-cache")))
+GPUQ_BIN = str(Path(MAIN_CHECKOUT) / "scripts/dev/gpuq")
 
 
 def shell_exports() -> str:

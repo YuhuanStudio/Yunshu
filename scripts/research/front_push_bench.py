@@ -25,12 +25,15 @@ import time
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).parent))
 from console_real_server import stop_tree  # noqa: E402
 
-MODEL = "/Volumes/P5Plus/models/Qwen2.5-3B-Instruct-4bit"
-STATIC = Path("/Volumes/P5Plus/yunshu-build/front-dist-b")
+MODEL = str(host.MODELS_PRIMARY / "Qwen2.5-3B-Instruct-4bit")
+STATIC = Path(host.BUILD_ROOT / "front-dist-b")
 
 
 def window_cpu(samples: list[tuple[float, float]], t0: float, t1: float) -> dict:

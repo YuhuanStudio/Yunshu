@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from tests.support.harness_path import use_harness
+from yunshu_verify import paths as host
 
 ROOT = Path(__file__).resolve().parents[2]
 use_harness()
@@ -220,7 +221,7 @@ def test_real_wire_1107y_conc_profile_cell_finds_its_log_from_the_session_header
     """Failing-before (wire-1107y): the conc cell's rows carry no engine_log_path (only the session header does);
     the profile stage must read it there, not fail with 'no engine_log_path'."""
     real = Path(
-        "/Volumes/Micron/yunshu-fullcmp/wire-1107y/profile/yunshu/"
+        f"{host.FULLCMP_ROOT}/wire-1107y/profile/yunshu/"
         "SMOKE.smoke-conc-distinct.yunshu.1K.c2.code.o64.single.th-off.none.greedy.v0-prof.jsonl"
     )
     if not real.exists():

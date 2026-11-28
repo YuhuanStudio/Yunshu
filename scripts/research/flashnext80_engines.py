@@ -20,12 +20,17 @@ import time
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(__file__))
+from pathlib import Path
+
 import prompt_len  # noqa: E402
 from memory_ab import code_doc, log_tail, stop_server  # noqa: E402
 from process_memory import system_used_bytes  # noqa: E402
 
-TF_BIN = "/Volumes/P5Plus/yunshu-test-envs/tensorfold-0.6.1/bin/tensorfold"
-YUNSHU_PY = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python"
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
+TF_BIN = str(host.TEST_ENVS / "tensorfold-0.6.1/bin/tensorfold")
+YUNSHU_PY = host.PYTHON
 GB = 1e9
 
 

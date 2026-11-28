@@ -57,6 +57,7 @@ def test_check_host_matches_the_auth_mode(token):
         assert res["host_without_token"] == (401 if token else 200)
     finally:
         srv.shutdown()
+        srv.server_close()
 
 
 def test_check_host_fails_when_a_tokenless_server_refuses():
@@ -66,6 +67,7 @@ def test_check_host_fails_when_a_tokenless_server_refuses():
             mod.check_host(f"http://127.0.0.1:{srv.server_port}", {}, None)
     finally:
         srv.shutdown()
+        srv.server_close()
 
 
 def test_server_log_path_is_unique_per_run():

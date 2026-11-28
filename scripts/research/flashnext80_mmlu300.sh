@@ -3,16 +3,17 @@
 # Resumable: every round continues the same jsonl, finished ids are skipped.
 # Usage: flashnext80_mmlu300.sh VIEW_DIR [ROUNDS]
 set -eu
+eval "$(python3 "$(git rev-parse --show-toplevel)/python/yunshu_verify/paths.py" --sh)"
 V=${1:?view dir}
 ROUNDS=${2:-4}
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-export GPUQ_DIR=${GPUQ_DIR:-/Volumes/P5Plus/yunshu-gpuq} GPUQ_OWNER=${GPUQ_OWNER:-sonnet-flashnext80}
-export PAIRED_OUT=${PAIRED_OUT:-/Volumes/P5Plus/yunshu-build/flashnext80/mmlu300}
+export GPUQ_DIR=${GPUQ_DIR:-$YVP_GPUQ_DIR} GPUQ_OWNER=${GPUQ_OWNER:-sonnet-flashnext80}
+export PAIRED_OUT=${PAIRED_OUT:-$YVP_BUILD_ROOT/flashnext80/mmlu300}
 export PAIRED_TREE=$ROOT PAIRED_PORT_LAST=18999
 mkdir -p "$PAIRED_OUT"
-G=/Users/yuhuan/Documents/YuhuanStudio/Yunshu/scripts/dev/gpuq
+G=$YVP_MAIN_CHECKOUT/scripts/dev/gpuq
 # The paired-eval env is pinned to an older mlx-vlm without qwen4_exp (and lxml): serve with the main env.
-PY=/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python
+PY=$YVP_PYTHON
 export PAIRED_PY=$PY
 for r in $(seq ${FIRST:-0} $((ROUNDS - 1))); do
   "$G" submit --label "flashnext80-mmlu300-r$r" --timeout 20 --stall 12 --priority 0 --mem-gb 95 --quiet -- \

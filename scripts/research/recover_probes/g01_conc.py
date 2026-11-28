@@ -6,12 +6,16 @@ directory; the wrapper fails the run when an override was not applied in the ser
 come from submitting the arm probes alternately (each probe is one rep).
 """
 
+import sys
 from pathlib import Path
 
 from . import Probe
 
-M27 = "/Volumes/P5Plus/models/Jundot/Qwen3.8-27B-oQ4e-mtp"
-FN = "/Volumes/Micron/models/Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp"
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
+M27 = f"{host.MODELS_PRIMARY}/Jundot/Qwen3.8-27B-oQ4e-mtp"
+FN = f"{host.MODELS_SECONDARY}/Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp"
 SITE = str(Path(__file__).resolve().parents[1] / "recover_consts_site")
 DRV = "yunshu_engine.round_driver.driver"
 ALLOC = "yunshu_engine.round_driver.allocate"

@@ -9,7 +9,11 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
 
 SAMPLING = {
     "greedy": dict(temperature=0, seed=17),
@@ -34,7 +38,7 @@ def main():
     prompts = {(c, k): t.decode_prompt(k, c, True) for c in a.ctx for k in a.kind}
     t.YUNSHU_SRC = str(a.src.resolve())
     label = f"sampled-measure-{a.out.stem}"
-    apc = Path("/Volumes/Micron/yunshu-apc") / label
+    apc = host.APC_ROOT / label
     env = {
         "YUNSHU_APC_DISK": "0",
         "YUNSHU_APC_MEMORY_GB": "0",

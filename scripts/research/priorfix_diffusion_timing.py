@@ -5,9 +5,13 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import sys
 import time
 from pathlib import Path
 from statistics import median
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 
 
 def plan():
@@ -39,7 +43,7 @@ def summarize(rows):
 
 def parser():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--model", default="/Volumes/P5Plus/models/Z-Image-Turbo-MLX-4bit")
+    p.add_argument("--model", default=str(host.MODELS_PRIMARY / "Z-Image-Turbo-MLX-4bit"))
     p.add_argument("--out", required=True)
     p.add_argument("--dry-run", action="store_true")
     return p

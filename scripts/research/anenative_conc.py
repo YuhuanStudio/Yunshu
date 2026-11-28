@@ -17,6 +17,9 @@ from pathlib import Path
 
 import httpx
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 
@@ -126,7 +129,7 @@ def main():
     p.add_argument(
         "--cache",
         type=Path,
-        default=Path("/Volumes/P5Plus/yunshu-build/codex/anenative-ffncache"),
+        default=host.BUILD_ROOT / "codex/anenative-ffncache",
     )
     a = p.parse_args()
     os.environ.update(

@@ -17,7 +17,10 @@ import time
 import urllib.request
 from pathlib import Path
 
-BIN = "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/yunshu"
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
+BIN = f"{host.MAIN_CHECKOUT}/.venv/bin/yunshu"
 GIB = 1 << 30
 
 

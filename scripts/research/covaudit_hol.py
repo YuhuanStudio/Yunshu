@@ -22,6 +22,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from covaudit_session import Srv, file_text, needle  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
+
 TOOL = {
     "type": "function",
     "function": {
@@ -154,7 +157,7 @@ def run_arm(name: str, src: str, model: str, a) -> list:
     srv = Srv(
         model,
         src,
-        Path(f"/Volumes/P5Plus/yunshu-build/covaudit/home-hol-{name}"),
+        Path(f"{host.BUILD_ROOT}/covaudit/home-hol-{name}"),
         out.with_name(f"{out.stem}-{name}.server.log"),
         [],
     )

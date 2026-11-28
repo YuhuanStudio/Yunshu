@@ -9,6 +9,8 @@ import json
 
 import pytest
 
+from yunshu_verify import paths as host
+
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_lm")
 
@@ -17,7 +19,7 @@ from pathlib import Path
 
 from tests.support.cpu_models import session_dir
 
-TINY = Path(os.environ.get("YUNSHU_TINY_QWEN35", "/Volumes/Micron/models/tiny/qwen35"))
+TINY = Path(os.environ.get("YUNSHU_TINY_QWEN35", str(host.TINY_ROOT / "qwen35")))
 
 
 @pytest.fixture(autouse=True)

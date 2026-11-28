@@ -7,8 +7,6 @@ NumPy reference implementation of the centroid-masking algorithm.
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import mlx.core as mx
 import numpy as np
 import pytest
@@ -22,10 +20,11 @@ from yunshu_engine.gemma4_assistant import (
     GemmaRMSNorm,
     load_assistant_drafter,
 )
+from yunshu_verify import paths as host
 
 # The real checkpoints live on the external model disk. These were relative "models/..." paths,
 # which never exist from the repo root, so the real-weight tests always skipped (found 2026-11-10).
-_MODELS = Path("/Volumes/P5Plus/models")
+_MODELS = host.MODELS_PRIMARY
 _REAL_DRAFTER = _MODELS / "gemma-4-E4B-it-assistant-bf16"
 _REAL_TARGET = _MODELS / "gemma-4-e4b-it-bf16"
 

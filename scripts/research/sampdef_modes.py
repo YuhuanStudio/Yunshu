@@ -19,6 +19,10 @@ import subprocess
 import sys
 import time
 import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
 
 TOKEN = "sampdef-secret"
 FIELDS = ("temperature", "top_p", "top_k", "presence_penalty")
@@ -147,7 +151,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("model")
     ap.add_argument("--port", type=int, default=18992)
-    ap.add_argument("--home", default="/Volumes/P5Plus/yunshu-build/sampdef-home2")
+    ap.add_argument("--home", default=f"{host.BUILD_ROOT}/sampdef-home2")
     a = ap.parse_args()
     expect(18990 <= a.port <= 18999, "port outside 18990-18999")
     os.makedirs(a.home, exist_ok=True)

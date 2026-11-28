@@ -14,13 +14,17 @@ from __future__ import annotations
 import hashlib
 import json
 import statistics
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402
 
 CORPUS_N = 10
 CORPUS_CTXS = (1024, 8192, 32768)
 KINDS = ("prose", "code")
 SALT0, SALT_STEP = 300, 11
-REPO = Path("/Users/yuhuan/Documents/YuhuanStudio/Yunshu")
+REPO = Path(host.MAIN_CHECKOUT)
 PATTERNS = {
     "prose": [
         "reference/vllm/docs/**/*.md",

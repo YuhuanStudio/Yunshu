@@ -24,6 +24,9 @@ import urllib.request
 from io import BytesIO
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+
 
 def image_url(kind: int, size: int = 224, tall: int | None = None) -> str:
     from PIL import Image, ImageDraw
@@ -319,7 +322,7 @@ def main() -> None:
     a.out.parent.mkdir(parents=True, exist_ok=True)
     cmd = [
         os.environ.get(
-            "YUNSHU_BIN", "/Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/yunshu"
+            "YUNSHU_BIN", str(Path(host.MAIN_CHECKOUT) / ".venv/bin/yunshu")
         ),
         "serve",
         "-m",

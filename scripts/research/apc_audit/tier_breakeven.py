@@ -4,7 +4,7 @@ No model, no GPU: it probes each directory with ``yunshu_engine.apc_storage.prob
 sequential read / write, 4 KiB read latency) and, for a checkpoint of ``STATE + KV * tokens`` bytes,
 compares the restore time (raw and zstd-encoded) with the prefill time of the same tokens.
 
-    tier_breakeven.py --dir internal=~/.yunshu/cache/probe --dir tb4=/Volumes/P5Plus/x \
+    tier_breakeven.py --dir internal=~/.yunshu/cache/probe --dir tb4=<dir> \
         --sim hdd=180/12 --sim nas=110/3 --prefill-tps 885 --out breakeven.json
 
 Checkpoint sizes of the Qwen3.8-27B (measured by tier_roofline.py): 154 MB of recurrent state per
