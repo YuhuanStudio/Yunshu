@@ -14,6 +14,8 @@ different lengths inside one left-padded BatchKVCache-style buffer. Compares:
   runs)
 - ragged_int8: the same kernel over int8 K/V + fp16 32-dim group scales
   (YUNSHU_KV_PRECISION=int8)
+- ragged_tile / ragged_int8_tile: the token-tile kernel the packed Qwen3.5 layer's decode and
+  verify run (bf16 / int8 K/V; the int8 one dequantizes each 64-key step into scratch)
 - ideal_rows: per-row SDPA on exact slices (B launches; lower bound on bytes).
   At B=1 this is plain MLX fast SDPA over the row.
 - ragged_per_head / ragged_int8_per_head: the per-query-head kernel (one
@@ -201,11 +203,18 @@ def main():
         "ragged_int8_per_head": lambda qq: ra.ragged_decode_attention(
             qq, rkq, rvq, lens, scale, None, rks, rvs, impl="per_head"
         ),
+        "ragged_tile": lambda qq: ra.ragged_decode_attention(
+            qq, rk, rv, lens, scale, impl="tile", row_lengths=lengths
+        ),
+        "ragged_int8_tile": lambda qq: ra.ragged_decode_attention(
+            qq, rkq, rvq, lens, scale, None, rks, rvs, impl="tile", row_lengths=lengths
+        ),
         "ideal_rows": ideal,
     }
     paths = {n: (lambda f=f: f(q)) for n, f in qpaths.items()}
     paths["upstream_fallback"] = fallback
     kv_bytes["ragged_int8_per_head"] = kv_bytes["ragged_int8"]
+    kv_bytes["ragged_int8_tile"] = kv_bytes["ragged_int8"]
     row = {"lengths": lengths, "cap": cap}
     if a.ab:
         names = [

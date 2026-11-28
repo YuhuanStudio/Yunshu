@@ -13,7 +13,25 @@ from typing import Any
 import mlx.core as mx
 
 from yunshu_engine.arch.qwen35 import tree_verify as tv
-from yunshu_engine.blocks.mlp import layer_mlps
+from yunshu_engine.blocks.mlp import DenseMLP, layer_mlps
+from yunshu_engine.kernels.group_sums import clear_group_sums
+
+
+def _compiled_tail(layer: Any, block: DenseMLP, verifier: Any) -> Callable[[mx.array, mx.array], mx.array]:
+    """The layer's residual add + feed-forward as one ``mx.compile`` d function, kept on the block itself (it dies with the
+    model; mx.compile keeps one trace per window width) and keyed by the verifier whose kernels it traced."""
+    tails: dict[int, Callable[[mx.array, mx.array], mx.array]] = block.__dict__.setdefault("_compiled_tails", {})
+    fn = tails.get(id(verifier))
+    if fn is None:
+
+        def tail(h: mx.array, r: mx.array) -> mx.array:
+            h = h + r
+            out = h + block.verified(verifier, layer.post_attention_layernorm(h))
+            clear_group_sums()  # the verify kernels' trace-time side table holds tracers: drop them
+            return out
+
+        fn = tails[id(verifier)] = mx.compile(tail)
+    return fn
 
 
 def decoder_loop(
@@ -25,9 +43,16 @@ def decoder_loop(
 ) -> mx.array:
     """``h`` [1, N, D] through every layer; ``mix(i, layer, normed)`` is the layer's sequence mixer output (the
     out-projected residual branch); ``after(i, h)`` runs once the layer's output is built (capture, early submission).
-    Returns the hidden state before the final norm."""
+    Returns the hidden state before the final norm.
+
+    Without ``after`` a dense layer's residual add + feed-forward is one ``mx.compile`` d function per layer (the dispatch
+    glue of a verify round is host-bound; the kernels and their bits are unchanged). The attention / GDN mixer stays eager:
+    it writes slot buffers in place and takes python ints a trace would bake in."""
     layers = lm.model.layers
     for i, (layer, block) in enumerate(zip(layers, layer_mlps(lm).current(layers), strict=True)):
+        if after is None and isinstance(block, DenseMLP):
+            h = _compiled_tail(layer, block, verifier)(h, mix(i, layer, layer.input_layernorm(h)))
+            continue
         h = h + mix(i, layer, layer.input_layernorm(h))
         h = h + block.verified(verifier, layer.post_attention_layernorm(h))
         if after is not None:
