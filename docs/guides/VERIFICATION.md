@@ -410,7 +410,8 @@ The long trend run (base against candidate at 32K / 128K on 27B and Flash-Next) 
   | `--suite NAME\|LIST`, `--quick` | a suite or a comma list of stages (`--quick` is `--suite quick`) |
   | `--label NAME` | required: names the run directory; reusing a label with other parameters is refused |
   | `--env K=V`, `--cand-env K=V`, `--base-env K=V` | server settings: both arms, the candidate, the base |
-  | `--reps N`, `--speed-tol PCT`, `--ctx T1,T2,...` | speed rounds (default 4, minimum 4), regression tolerance (default 2 %), TTFT sizes in tokens (about 14.6 tokens per fact) |
+  | `--reps N`, `--speed-tol PCT`, `--ctx T1,T2,...` | speed rounds (default 4, minimum 4), regression tolerance (default 2 %), TTFT sizes in tokens (about 14.6 tokens per fact); the default is 1024,8192,32768 |
+  | `--short` | the cheaper short-only speed plan (1K and 8K, no 32K cells). The stage numbers carry `short_only` and the verdict line says "SHORT-ONLY: no 32K+ cell, says nothing about long contexts"; an explicit `--ctx` without a 32K+ size is labelled the same way |
   | `--probe-ms-tol PCT` | probe timing tolerance (default 3 %) |
   | `--engaged SPEC` (repeatable) | smoke must see the candidate path: `log:REGEX` or `spec:MODE` (`field:` is refused) |
   | `--engaged-na REASON` | the change is not behind an engaged path (a kernel on every path, a scheduler). A suite with a timing stage (`speed`, `speed_long`, `speed_ttft_long`, `gspec_speed`, `conc`, `round_profile`) must give `--engaged`, or change files that name exactly one speculative mode (a `dflash` / `mtp` / `ngram` / `draftlm` file of `python/yunshu_engine` derives `spec:<mode>`), or this reason: otherwise it is refused at submit ("feature not engaged check missing"). `smoke` is added to such a suite and the candidate's engagement is checked after the first arm session: a path that did not run ends the run as FAIL ("feature not engaged") before any timing round or paired-speed job. An A/A is exempt |
@@ -657,3 +658,9 @@ for image and video generation, and Realtime voice-session cells (only wire-cont
 requests and Realtime client-secret and session creation); a receipts view in the console; and the removal of the older
 tools still in the repo (`scripts/verify/verify_*.py` and the other scripts listed in the introduction; `yv` itself is
 gone). Coverage numbers come from `yunshu-verify coverage`; this guide does not repeat them.
+
+* **Long cells are the default (long-requests-first).** A `speed` plan without `--ctx` carries a 32K long cell next to 1K and 8K: cold, warm and
+  prefix-hit TTFT at 32K and `decode_ctx@32k` (decode tokens/s of one stream from a warm 32K prompt). Long cells take 4-5 pairs
+  (`LONG_MIN_PAIRS`), and `plan_long` sizes the job budget, chunk and timeout from the prefill cost plus the decode window (`DECODE_CTX_S`).
+  The paired job keeps the plain memory reservation (a 32K KV is a few GB), so both arms stay resident. `--short` is the only way to a short-only plan;
+  `tests/unit/test_verify_token_sizing.py` pins that a default plan has a 32K cell.

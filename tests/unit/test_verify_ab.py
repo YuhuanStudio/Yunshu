@@ -1790,7 +1790,9 @@ def test_paired_speed_is_one_quiet_job_with_both_servers_resident(
         "ttft_warm",
         "ttft_prefix",
         "ttft_cold",
+        "decode_ctx",  # the default plan carries the 32K cells (long-requests-first)
     }
+    assert any(w["size"] >= 32768 for w in spec["workloads"])
     assert stage(v, "speed")["numbers"]["pairs"] == [ROW]
 
 

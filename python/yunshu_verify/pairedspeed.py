@@ -72,7 +72,9 @@ DEFAULT_TOKENS = (
     1024,
     8192,
 )  # the TTFT sizes when --ctx is not given (the old 70 and 560 facts at about 14.6 tokens each)
+LONG_DEFAULT_TOKENS = 32768  # the long cell every default speed plan carries (long-requests-first): `ab --short` drops it and the verdict says "short-only"
 TTFT_KINDS = ("ttft_cold", "ttft_warm", "ttft_prefix")
+DECODE_CTX_KIND = "decode_ctx"  # decode tokens/s of one stream from a warm prompt of ``size`` tokens (decode at 32K context)
 CONC_KIND = "conc_decode"  # tag = the number of simultaneous streams: warm prompts of ``size`` tokens decoding together, per-stream tokens/s
 CONC_SIZE = 8192  # decode under concurrency does not need a cold 32K prefill per sample (190 s, ten pairs would be an hour): the prompts are warm, the streams really overlap
 CONC_STREAMS = (1, 2)
@@ -90,6 +92,7 @@ TIMEOUT_S_PER_TOKEN = 0.012  # about 8x the measured 27B cold prefill (1.5 ms/to
 PREFILL_S_PER_TOKEN = (
     0.0015  # measured 27B cold prefill (189 s at 128K): sizes the budget of a long run
 )
+DECODE_CTX_S = 30.0  # one decode_ctx sample on a warm long prompt (160 tokens at 10-30 tok/s plus the warm-up repeat)
 LOAD_S = 300.0  # one server start (a 27B load plus warm-up)
 
 
@@ -117,7 +120,7 @@ class Workload:
     def name(self) -> str:
         if self.tag:
             return f"{self.kind}:{self.tag}"
-        if self.size and self.kind in TTFT_KINDS:
+        if self.size and self.kind in (*TTFT_KINDS, DECODE_CTX_KIND):
             return f"{self.kind}@{tokensize.fmt_tokens(self.size)}"
         return f"{self.kind}@{self.size}" if self.size else self.kind
 
@@ -127,11 +130,15 @@ class Workload:
 
     @property
     def metric(self) -> str:
-        return "decode_tps" if self.kind in ("decode", CONC_KIND) else "ttft_ms"
+        return (
+            "decode_tps"
+            if self.kind in ("decode", CONC_KIND, DECODE_CTX_KIND)
+            else "ttft_ms"
+        )
 
     @property
     def higher_is_better(self) -> bool:
-        return self.kind in ("decode", CONC_KIND)
+        return self.kind in ("decode", CONC_KIND, DECODE_CTX_KIND)
 
 
 AGENT_BODIES_ENV = "VERIFY_AGENT_BODIES"  # a directory of recorded agent request bodies (Chat Completions JSON), e.g. from agentbench
@@ -177,6 +184,11 @@ def min_n(w: Workload, group: int = 1) -> int:
     return MIN_PAIRS if group == 1 else MIN_GROUPS
 
 
+def short_only(sizes: Iterable[int]) -> bool:
+    """True when a speed plan has no long (32K+) cell: its verdict says nothing about long contexts and is labelled so."""
+    return not any(is_long(s) for s in sizes)
+
+
 def plan_long(sizes: Iterable[int], resident: bool, pairs: int = 0) -> dict:
     """Budget and chunk of a run whose ``--ctx`` has a long target: enough for ``LONG_MIN_PAIRS`` blocks of every workload on both arms
     (cold prefill twice per pair: the sample and its warm-up) plus the loads; ``pairs`` replaces ``LONG_MIN_PAIRS`` (``--long-pairs``).
@@ -185,7 +197,9 @@ def plan_long(sizes: Iterable[int], resident: bool, pairs: int = 0) -> dict:
     if not big:
         return {}
     n = pairs or LONG_MIN_PAIRS
-    per_block = sum(2 * 2 * s * PREFILL_S_PER_TOKEN for s in big)
+    per_block = sum(2 * 2 * s * PREFILL_S_PER_TOKEN for s in big) + sum(
+        DECODE_CTX_S for _ in big
+    )  # the decode_ctx cell: one decode window per pair on a warm prompt
     loads = 2 if resident else 2 * n // LONG_CHUNK
     return {
         "budget_s": round(n * per_block * 1.25 + loads * LOAD_S),
@@ -272,11 +286,11 @@ class beating:
         return False
 
 
-def ctx_sizes(ctx: str | None) -> list[int]:
-    """The TTFT token targets of ``--ctx`` (``1024,8192``), or the defaults. ValueError on a non-integer, a target under 64 tokens, or
-    two targets with one metric label (``1000,1024`` would share ``1k``)."""
+def ctx_sizes(ctx: str | None, short: bool = False) -> list[int]:
+    """The TTFT token targets of ``--ctx`` (``1024,8192``), or the defaults: 1K, 8K and the long cell (32K) unless ``short``. ValueError on a
+    non-integer, a target under 64 tokens, or two targets with one metric label (``1000,1024`` would share ``1k``)."""
     if not ctx:
-        return list(DEFAULT_TOKENS)
+        return list(DEFAULT_TOKENS) if short else [*DEFAULT_TOKENS, LONG_DEFAULT_TOKENS]
     out = [int(x) for x in ctx.split(",")]
     if any(x < 64 for x in out):
         raise ValueError(f"--ctx targets must be at least 64 tokens: {ctx!r}")
@@ -330,7 +344,11 @@ def fit_targets(
     prefix_sizes = {w.size for w in workloads if w.kind == "ttft_prefix"}
     fitted: dict[int, tuple[int, int]] = {}
     for w in workloads:
-        if w.kind in (*TTFT_KINDS, CONC_KIND) and w.size and w.size not in fitted:
+        if (
+            w.kind in (*TTFT_KINDS, CONC_KIND, DECODE_CTX_KIND)
+            and w.size
+            and w.size not in fitted
+        ):
             margin = tail_margin if w.size in prefix_sizes else 0
             n, _, toks = tokensize.fit(w.size - margin, count, notes_text)
             fitted[w.size] = (n, toks)
@@ -372,13 +390,19 @@ def default_workloads(
     for n in sizes:
         lp = long_pairs if is_long(n) else 0
         cap = (max(LONG_MAX_PAIRS, lp)) if is_long(n) else 0
+        if is_long(
+            n
+        ):  # decode speed behind a long context: a cold 32K prefill is not needed per sample (the prompt is warm)
+            out.append(Workload(DECODE_CTX_KIND, n, cap, min_pairs=lp))
         if resident or is_long(n):  # see SWAP_EXCLUDED
             out.append(Workload("ttft_warm", n, cap or 80, min_pairs=lp))
         if (
             n >= PREFIX_MIN_TOKENS
         ):  # a hybrid model snapshots every 2048 tokens: a shorter prefix is not reusable with a new tail
             out.append(Workload("ttft_prefix", n, cap or 40, min_pairs=lp))
-        out.append(Workload("ttft_cold", n, cap or (12 if n <= 2048 else 8), min_pairs=lp))
+        out.append(
+            Workload("ttft_cold", n, cap or (12 if n <= 2048 else 8), min_pairs=lp)
+        )
     for b in bodies:  # real agent traffic: a recorded request cold (nonce) and its follow-up on a warm prefix
         out += [
             Workload("agentic_cold", 0, 8, tag=b),
@@ -660,7 +684,11 @@ def summarize(
         verdict = "regression"
     elif worse_hi < -tol_pct and not small:
         verdict = "improvement"
-    elif worse_hi <= tol_pct or (small and floor_applies) or (w.kind == "ttft_warm" and half_ms < WARM_FLOOR_MS):  # a warm cell whose whole interval is under the ms floor cannot tell its effect from level noise: ok (a decided regression / improvement above still wins)
+    elif (
+        worse_hi <= tol_pct
+        or (small and floor_applies)
+        or (w.kind == "ttft_warm" and half_ms < WARM_FLOOR_MS)
+    ):  # a warm cell whose whole interval is under the ms floor cannot tell its effect from level noise: ok (a decided regression / improvement above still wins)
         verdict = "ok"
     else:
         verdict = "inconclusive"
@@ -817,8 +845,8 @@ class Sampler:
                     client, model, self.warm[w.size], 1
                 )  # fills the prefix cache, not measured
         for w in workloads:
-            if w.kind == CONC_KIND:
-                for i in range(int(w.tag)):
+            if w.kind in (CONC_KIND, DECODE_CTX_KIND):
+                for i in range(int(w.tag or 1)):
                     if (w.size, i) not in self.conc:
                         # no per-arm nonce: both arms decode the same text, so the draft acceptance is the same
                         self.conc[(w.size, i)] = (
@@ -898,7 +926,7 @@ class Sampler:
     def _conc_sample(self, w: Workload) -> dict:
         """``int(w.tag)`` simultaneous streams from warm prompts: the engine's own per-stream decode tokens/s, averaged. A sample whose streams did
         not run together, or whose prompt was not served from the cache, is not what its name says."""
-        texts = [self.conc[(w.size, i)] for i in range(int(w.tag))]
+        texts = [self.conc[(w.size, i)] for i in range(int(w.tag or 1))]
         for t in texts:  # an unmeasured repeat: the prompt is the newest in the cache (the same reason as ttft_warm) and a hit is checked
             if not ask(self.client, self.model, t, 1)["cached"]:
                 raise RuntimeError(f"{w.name}: a warm prompt reported cached_tokens=0")
@@ -966,7 +994,7 @@ class Sampler:
                     f"decode sample stopped after {r['completion_tokens']} tokens"
                 )
             return r
-        if w.kind == CONC_KIND:
+        if w.kind in (CONC_KIND, DECODE_CTX_KIND):
             return self._conc_sample(w)
         if w.kind == "ttft_cold":
             r = ask(
@@ -1041,7 +1069,13 @@ def ready(w: Workload, row: dict, tol_pct: float = TOL_PCT) -> bool:
     mde = row.get("mde_pct")
     if row.get("verdict") == "drift":
         return True
-    if mde is not None and w.kind == "ttft_warm" and row.get("base_median") and mde / 100.0 * row["base_median"] < WARM_FLOOR_MS and row.get("n_pairs", 0) >= min_n(w):
+    if (
+        mde is not None
+        and w.kind == "ttft_warm"
+        and row.get("base_median")
+        and mde / 100.0 * row["base_median"] < WARM_FLOOR_MS
+        and row.get("n_pairs", 0) >= min_n(w)
+    ):
         return True  # the interval is already narrower than the warm floor in ms: more pairs only measure the machine's level noise
     return mde is not None and mde <= tol_pct / 2.0
 
@@ -1400,7 +1434,9 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=None) -> 
     arms_spec = {a["name"]: a for a in spec["arms"]}
     servers: list = []
     started = [0]  # server starts so far: every start has its own log file
-    per_arm: dict[str, int] = {}  # starts of each arm: the n-th start of both arms is one residency and shares its nonce
+    per_arm: dict[
+        str, int
+    ] = {}  # starts of each arm: the n-th start of both arms is one residency and shares its nonce
 
     def start(name: str):
         a = arms_spec[name]

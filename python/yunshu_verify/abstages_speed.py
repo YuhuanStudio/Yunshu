@@ -239,7 +239,9 @@ class SpeedStages(StageHost):
             else self.tol
         )
         sizes = (
-            [ps.CONC_SIZE] if conc else ps.ctx_sizes(self.a.ctx)
+            [ps.CONC_SIZE]
+            if conc
+            else ps.ctx_sizes(self.a.ctx, getattr(self.a, "short", False))
         )  # token targets, fitted to the served tokenizer by the worker
         loads = (
             1 + 2 * (ps.RESIDENCIES - 1) if self.resident() else 4
@@ -355,6 +357,10 @@ class SpeedStages(StageHost):
             "tol_pct": tol,
             "client_wall_is_secondary": True,
         }
+        if not conc and ps.short_only(sizes):
+            nums["short_only"] = (
+                True  # no 32K+ cell: the verdict is labelled (long-requests-first)
+            )
         if not self.resident():
             nums["excluded_cells"] = [
                 f"{k}: {ps.SWAP_EXCLUDED_WHY}" for k in ps.SWAP_EXCLUDED
@@ -388,7 +394,9 @@ class SpeedStages(StageHost):
             self.a.models_dir,
             "speed_long" in self.stages
             or "speed_ttft_long" in self.stages
-            or any(ps.is_long(s) for s in ps.ctx_sizes(self.a.ctx)),
+            or any(
+                ps.is_long(s) for s in ps.ctx_sizes(self.a.ctx, True)
+            ),  # the default 32K cell keeps the plain reservation: a 32K KV is a few GB, the long headroom is the 128K peak and would end the resident mode of every 27B A/B
         )
 
     def stage_gspec_speed(self) -> dict:

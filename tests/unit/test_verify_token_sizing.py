@@ -84,9 +84,22 @@ def test_a_fact_sized_legacy_workload_keeps_its_old_name():
     assert ps.Workload("ttft_warm", 70, 60).name == "ttft_warm@70"
 
 
-def test_ctx_sizes_are_tokens_and_default_to_1k_and_8k():
+def test_ctx_sizes_are_tokens_and_default_to_1k_8k_and_32k():
     assert ps.ctx_sizes("1024,8192") == [1024, 8192]
-    assert ps.ctx_sizes(None) == [1024, 8192]
+    assert ps.ctx_sizes(None) == [1024, 8192, 32768]  # long-requests-first: a default plan carries a long cell
+    assert ps.ctx_sizes(None, short=True) == [1024, 8192]
+
+
+def test_a_default_speed_plan_has_a_32k_ttft_and_decode_cell_and_short_only_is_labelled():
+    names = {w.name for w in ps.default_workloads(ps.ctx_sizes(None), bodies=[])}
+    assert {"ttft_cold@32k", "ttft_warm@32k", "decode_ctx@32k"} <= names
+    assert ps.plan_long(ps.ctx_sizes(None), True)["budget_s"] > 0  # costed: budget, chunk and job timeout come from the long prefill
+    short = ps.ctx_sizes(None, short=True)
+    assert ps.short_only(short) and not ps.short_only(ps.ctx_sizes(None))
+    assert ps.short_only(ps.ctx_sizes("1024,8192"))  # an explicit short --ctx is short-only too
+    assert not any(w.name.endswith("@32k") for w in ps.default_workloads(short, bodies=[]))
+    w = next(w for w in ps.default_workloads(ps.ctx_sizes(None), bodies=[]) if w.kind == ps.DECODE_CTX_KIND)
+    assert w.metric == "decode_tps" and w.higher_is_better
 
 
 @pytest.mark.parametrize("bad", ["12,x", "32,8192", "1000,1024"])

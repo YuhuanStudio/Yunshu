@@ -340,7 +340,7 @@ def _underpowered_cells(a) -> int | None:
         if not {"speed", *scoreboard.LONG_STAGES} & set(stages):
             return None
         entry = session.catalog_entry(a.model)
-        sizes = ps.ctx_sizes(a.ctx)
+        sizes = ps.ctx_sizes(a.ctx, getattr(a, "short", False))
         skipped = tuple(getattr(a, "skip_ttft_prefill", None) or ())
         names = [
             w.name

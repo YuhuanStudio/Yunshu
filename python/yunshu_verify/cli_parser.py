@@ -377,7 +377,12 @@ def main(argv: list[str] | None = None) -> int:
     ab_.add_argument(
         "--speed-tol", type=float, help="percent regression tolerance (default 2)"
     )
-    ab_.add_argument("--ctx", help="TTFT sizes in tokens, e.g. 1024,8192")
+    ab_.add_argument("--ctx", help="TTFT sizes in tokens, e.g. 1024,8192 (default 1024,8192,32768: the plan carries a long cell)")
+    ab_.add_argument(
+        "--short",
+        action="store_true",
+        help="the cheaper short-only speed plan (no 32K ttft / decode cells); the verdict is labelled 'short-only' (an explicit --ctx without a 32K+ size is too)",
+    )
     ab_.add_argument(
         "--long-pairs",
         type=int,

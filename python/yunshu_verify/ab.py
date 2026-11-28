@@ -764,7 +764,7 @@ def _numbers_text(s: dict) -> str:
         ]
         return "; ".join(parts) + (
             "; one arm resident at a time" if n.get("resident") is False else ""
-        )
+        ) + ("; SHORT-ONLY: no 32K+ cell, says nothing about long contexts" if n.get("short_only") else "")
     if s["name"] in ("identity", "gspec_identity"):
         return "; ".join(
             f"{k} {n[k]['compared']} items, {len(n[k]['mismatches'])} mismatches"
