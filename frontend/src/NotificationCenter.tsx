@@ -18,7 +18,11 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { FRESH_ROW, useFreshIds } from "./fresh-rows";
-import { NOTIF_HREF, type NotifTone } from "./notifications";
+import {
+  NOTIF_HREF,
+  groupNotifications,
+  type NotifTone,
+} from "./notifications";
 import { describeNotification } from "./notification-text";
 import { relative } from "./i18n/format.ts";
 import { t, useLocale } from "./i18n/index.ts";
@@ -34,8 +38,10 @@ const TONES: Record<NotifTone, { icon: LucideIcon; tint: string }> = {
 /** The bell in the top bar: the session's events, newest first, read when the panel closes. */
 export function NotificationCenter() {
   useLocale();
-  const { notifications, unread, markRead, clearAll } = useSignals();
-  const fresh = useFreshIds(notifications.map((n) => n.id));
+  const { notifications, unread, markRead, markGroup, clearAll } =
+    useSignals();
+  const groups = groupNotifications(notifications);
+  const fresh = useFreshIds(groups.map((g) => g.latest.id));
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLSpanElement>(null);
   const change = (next: boolean) => {
@@ -78,39 +84,56 @@ export function NotificationCenter() {
         <NotificationPanel
           title={t("shell.notif.title")}
           unreadCount={unread}
-          empty={!notifications.length}
+          empty={!groups.length}
           labels={{
             unread: t("shell.notif.unread"),
             empty: t("shell.notif.empty"),
           }}
           footer={
-            notifications.length ? (
-              <Button
-                size="sm"
-                variant="ghost"
-                className="my-1"
-                onClick={clearAll}
-              >
-                {t("shell.notif.clear")}
-              </Button>
+            groups.length ? (
+              <div className="flex items-center justify-center gap-1">
+                {unread > 0 && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="my-1"
+                    onClick={markRead}
+                  >
+                    {t("shell.notif.markAll")}
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="my-1"
+                  onClick={clearAll}
+                >
+                  {t("shell.notif.clear")}
+                </Button>
+              </div>
             ) : undefined
           }
         >
-          {notifications.map((n) => {
+          {groups.map((g) => {
+            const n = g.latest;
             const { icon: Icon, tint } = TONES[n.tone];
             const { title, body } = describeNotification(n);
             return (
               <NotificationItem
-                key={n.id}
+                key={g.key}
                 className={fresh(n.id) ? FRESH_ROW : undefined}
                 icon={<Icon size={14} />}
                 iconClassName={tint}
                 title={title}
+                count={g.count}
                 body={body}
                 time={relative((Date.now() - n.at) / 1000)}
-                unread={!n.read}
+                unread={g.unread}
                 href={NOTIF_HREF[n.kind]}
-                onSelect={() => change(false)}
+                onSelect={() => {
+                  markGroup(g.key);
+                  change(false);
+                }}
               />
             );
           })}

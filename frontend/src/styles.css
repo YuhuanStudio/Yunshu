@@ -187,6 +187,22 @@ output {
   font-family: var(--font-sans);
 }
 
+/* The top bar floats over the page; the page pads past it with --bar-clear (safe area or 16 px + the 48 px bar + 12 px). */
+.shell-column {
+  --bar-clear: calc(max(1rem, env(safe-area-inset-top)) + 3.75rem);
+}
+/* Controls inside the floating bar sit on its surface instead of being cards of their own. */
+.float-bar .card {
+  background: transparent;
+  box-shadow: none;
+  border-color: transparent;
+}
+@media (hover: hover) {
+  .float-bar button.card:hover {
+    background: var(--bg-hover, var(--accent-subtle));
+  }
+}
+
 /* Safe areas (viewport-fit=cover): nothing sits under the Dynamic Island or the home indicator. */
 .safe-top-4 {
   padding-top: max(1rem, env(safe-area-inset-top));
