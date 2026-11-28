@@ -209,44 +209,8 @@ export function addEvents(
 }
 export const markAllRead = (list: readonly NotifRecord[]): NotifRecord[] =>
   list.map((n) => (n.read ? n : { ...n, read: true }));
-
-/** What repeats is one thing: events of one kind about one subject (`model.loaded:<id>`) share a group. */
-export const groupKey = (n: { id: string }) => {
-  const at = n.id.lastIndexOf(":");
-  return at < 0 ? n.id : n.id.slice(0, at);
-};
-export interface NotifGroup {
-  key: string;
-  /** The newest event of the group: its text and time are what the row shows. */
-  latest: NotifRecord;
-  count: number;
-  /** Any event of the group is unread. */
-  unread: boolean;
-}
-/** The list as groups, newest group first (the list is newest first). */
-export function groupNotifications(
-  list: readonly NotifRecord[],
-): NotifGroup[] {
-  const groups = new Map<string, NotifGroup>();
-  for (const n of list) {
-    const key = groupKey(n);
-    const g = groups.get(key);
-    if (!g) groups.set(key, { key, latest: n, count: 1, unread: !n.read });
-    else {
-      g.count += 1;
-      g.unread ||= !n.read;
-    }
-  }
-  return [...groups.values()];
-}
-export const markGroupRead = (
-  list: readonly NotifRecord[],
-  key: string,
-): NotifRecord[] =>
-  list.map((n) => (!n.read && groupKey(n) === key ? { ...n, read: true } : n));
-/** What the bell counts: groups with something unread, not every repeat. */
 export const unreadCount = (list: readonly NotifRecord[]) =>
-  groupNotifications(list).filter((g) => g.unread).length;
+  list.reduce((n, r) => n + (r.read ? 0 : 1), 0);
 
 const KINDS = new Set<string>(Object.keys(NOTIF_HREF));
 /** Tolerant load: anything malformed is dropped, never thrown. */

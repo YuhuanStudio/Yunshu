@@ -19,22 +19,18 @@ import {
   type MemoryLedgerData,
 } from "./memory-api.ts";
 import {
-  NOTIF_HREF,
   STORAGE_KEY,
   TOAST_TONES,
   addEvents,
   initialTracker,
   loadNotifications,
-  groupKey,
   markAllRead,
-  markGroupRead,
   observe,
   unreadCount,
   type DownloadFact,
   type NotifRecord,
 } from "./notifications.ts";
 import { describeNotification } from "./notification-text.ts";
-import { t } from "./i18n/index.ts";
 import { useRecentRequests, type Recent } from "./recentRequests.ts";
 import type { Engine } from "./ui.tsx";
 
@@ -54,8 +50,6 @@ export interface Signals {
   notifications: readonly NotifRecord[];
   unread: number;
   markRead: () => void;
-  /** Marks one group (a kind about one subject) read. */
-  markGroup: (key: string) => void;
   clearAll: () => void;
 }
 
@@ -67,7 +61,6 @@ const quiet: Signals = {
   notifications: [],
   unread: 0,
   markRead: () => undefined,
-  markGroup: () => undefined,
   clearAll: () => undefined,
 };
 const SignalsContext = createContext<Signals>(quiet);
@@ -264,16 +257,7 @@ export function useShellSignals(
     for (const e of events) {
       if (!TOAST_TONES.includes(e.tone)) continue;
       const { title, body } = describeNotification(e);
-      // One toast per group: a repeat replaces it instead of stacking, and it leads to what to look at.
-      (e.tone === "error" ? toast.error : toast.warning)(title, body, {
-        id: groupKey(e),
-        action: {
-          label: t("shell.notif.view"),
-          onClick: () => {
-            location.hash = NOTIF_HREF[e.kind].slice(1);
-          },
-        },
-      });
+      (e.tone === "error" ? toast.error : toast.warning)(title, body);
     }
   }, [scope, engine.phase, calm, engine.status, facts, downloads]);
   useEffect(() => {
@@ -291,10 +275,6 @@ export function useShellSignals(
     () => setNotifications((list) => markAllRead(list)),
     [setNotifications],
   );
-  const markGroup = useCallback(
-    (key: string) => setNotifications((list) => markGroupRead(list, key)),
-    [setNotifications],
-  );
   const clearAll = useCallback(
     () => setNotifications(() => []),
     [setNotifications],
@@ -308,18 +288,8 @@ export function useShellSignals(
       notifications,
       unread: unreadCount(notifications),
       markRead,
-      markGroup,
       clearAll,
     }),
-    [
-      ledger,
-      ledgerState,
-      recent,
-      verdict,
-      notifications,
-      markRead,
-      markGroup,
-      clearAll,
-    ],
+    [ledger, ledgerState, recent, verdict, notifications, markRead, clearAll],
   );
 }

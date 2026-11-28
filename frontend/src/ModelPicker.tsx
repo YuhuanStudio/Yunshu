@@ -1,15 +1,13 @@
 import { useMemo, type ReactNode } from "react";
 import {
   CapabilityIcon,
-  getModelDeveloperId,
-  getProviderName,
-} from "@yuhuanowo/yunui/ai";
-import {
   ModelMultiSelect,
   ModelSelect,
+  getModelDeveloperId,
+  getProviderName,
   type ModelSelectFilter,
   type ModelSelectOption,
-} from "@yuhuanowo/yunui/pickers";
+} from "@yuhuanowo/yunui/ai";
 import { t } from "./i18n/index.ts";
 import { ModelModalities } from "./ModelModalities";
 import { identityOf, modalitiesOf, useModelDirectory } from "./model-directory";

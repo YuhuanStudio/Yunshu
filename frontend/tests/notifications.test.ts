@@ -7,8 +7,6 @@ import {
   loadNotifications,
   markAllRead,
   observe,
-  groupNotifications,
-  markGroupRead,
   unreadCount,
   type DownloadFact,
   type Observation,
@@ -221,34 +219,4 @@ test("a corrupt saved list loads as empty or drops bad rows", () => {
   };
   const bad = { id: "y", kind: "nope", at: 1, vars: {}, read: false };
   assert.equal(loadNotifications(JSON.stringify([good, bad])).length, 1);
-});
-
-test("repeats of one kind about one subject are one group: counted once, read together", () => {
-  const rec = (key: string, at: number, read = false) => ({
-    id: `memory.warn:${key}:${at}`,
-    kind: "memory.warn" as const,
-    tone: "warn" as const,
-    at,
-    vars: {},
-    read,
-  });
-  // newest first, as the list is kept
-  const list = [
-    rec("mem", 5),
-    rec("other:sub", 4),
-    rec("mem", 3),
-    rec("mem", 1, true),
-  ];
-  const groups = groupNotifications(list);
-  assert.deepEqual(
-    groups.map((g) => [g.key, g.count, g.unread, g.latest.at]),
-    [
-      ["memory.warn:mem", 3, true, 5],
-      ["memory.warn:other:sub", 1, true, 4],
-    ],
-  );
-  assert.equal(unreadCount(list), 2);
-  const read = markGroupRead(list, "memory.warn:mem");
-  assert.equal(unreadCount(read), 1);
-  assert.equal(read.filter((n) => n.read).length, 3);
 });

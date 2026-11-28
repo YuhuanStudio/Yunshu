@@ -1,3 +1,4 @@
+import { ModelRail } from "./ModelRail";
 import {
   lazy,
   Suspense,
@@ -27,8 +28,7 @@ import {
   ScrollFade,
   runViewTransition,
 } from "@yuhuanowo/yunui";
-import { AlertLayer } from "./AlertLayer.tsx";
-import { Sidebar } from "@yuhuanowo/yunui/patterns";
+import { Banner, Sidebar } from "@yuhuanowo/yunui/patterns";
 import { YunUIProvider } from "@yuhuanowo/yunui/adapters";
 import {
   Activity,
@@ -75,6 +75,8 @@ import {
   useLocale,
 } from "./i18n/index.ts";
 import {
+  ConnectionState,
+  OfflineLine,
   elapsed,
   modelLabel,
   sizeGb,
@@ -98,11 +100,6 @@ import {
   type Page,
 } from "./route";
 const AskAI = lazy(() => import("./docs/AskAI"));
-// The sidebar rail draws model icons and names from the YunUI AI entry (the icon library, ~20 KB gzip); loading it
-// after first paint keeps it out of the shared entry. It sits at the sidebar's bottom edge, so its arrival moves nothing.
-const ModelRail = lazy(() =>
-  import("./ModelRail").then((m) => ({ default: m.ModelRail })),
-);
 
 const Dashboard = lazyPage(() =>
   import("./Dashboard").then((m) => ({ default: m.Dashboard })),
@@ -740,7 +737,7 @@ export default function App() {
   return (
     <YunUIProvider adapters={adapters}>
       <SignalsProvider value={signals}>
-        <Toaster position="top-right" offset={72} />
+        <Toaster position="bottom-center" offset={56} />
         <div className="relative h-dvh overflow-hidden bg-(--bg-window)">
           <a href="#main-content" className="skip-link" onClick={skipToMain}>
             {t("shell.nav.skip")}
@@ -844,22 +841,17 @@ export default function App() {
                     />
                   </div>
                 </div>
-                <Suspense fallback={null}>
-                  <ModelRail
-                    models={loadedModels}
-                    pending={engine.status == null}
-                  />
-                </Suspense>
+                <ModelRail
+                  models={loadedModels}
+                  pending={engine.status == null}
+                />
               </div>
             }
           />
           <div
-            className={`relative flex h-dvh min-w-0 flex-col shell-column [--island-clear:3.75rem] transition-[padding] duration-(--dur-slow) ease-(--ease-standard) ${collapsed ? "lg:pl-0" : "lg:pl-64"}`}
+            className={`relative flex h-dvh min-w-0 flex-col [--island-clear:3.75rem] transition-[padding] duration-(--dur-slow) ease-(--ease-standard) ${collapsed ? "lg:pl-0" : "lg:pl-64"}`}
           >
-            <header
-              className={`safe-x pointer-events-none absolute inset-x-0 top-0 z-30 pt-[max(1rem,env(safe-area-inset-top))] transition-[left] duration-(--dur-slow) ease-(--ease-standard) ${collapsed ? "lg:left-0" : "lg:left-64"}`}
-            >
-              <div className="float-bar pointer-events-auto flex h-12 items-center gap-2 px-3 sm:gap-4">
+            <header className="safe-top-4 safe-x sticky top-0 z-30 flex shrink-0 items-center gap-2 px-4 pt-4 sm:gap-4 lg:px-6">
               <span className="relative -ml-2 inline-flex lg:hidden">
                 <IconButton
                   icon={<Menu size={20} />}
@@ -981,49 +973,110 @@ export default function App() {
                   />
                 </div>
               )}
-              </div>
             </header>
-            <AlertLayer
-              engine={engine}
-              showConnection={page !== "docs"}
-              busyText={busy ? busyAction(busy) : null}
-              notice={notice}
-              onDismissNotice={() => setNotice(null)}
-              onConfigure={() => navigate("settings")}
-              onToken={unlock}
-              onLoadAnother={
-                page === "models"
-                  ? null
-                  : () => go(routeHref("models", { action: "load" }))
-              }
-              stale={
-                engine.phase === "offline" &&
-                engine.status != null &&
-                ENGINE_PAGES.has(page)
-                  ? Math.max(0, (staleNow - (engine.updatedAt ?? staleNow)) / 1000)
-                  : null
-              }
-            />
             <main
               id="main-content"
               tabIndex={-1}
               className="flex min-h-0 flex-1 flex-col outline-none"
             >
+              {(busy || notice) && (
+                <div className="mx-auto w-full max-w-7xl shrink-0 space-y-2 px-4 pt-4 lg:px-6">
+                  {busy && (
+                    <div role="status">
+                      <Banner
+                        tone="neutral"
+                        icon={<Spinner size="sm" />}
+                        title={t("shell.busy.waiting", {
+                          action: busyAction(busy),
+                        })}
+                      />
+                    </div>
+                  )}
+                  {notice && (
+                    <div role={notice.error ? "alert" : "status"}>
+                      <Banner
+                        tone={notice.error ? "critical" : "info"}
+                        title={notice.text}
+                        dismissible
+                        dismissLabel={t("shell.busy.dismiss")}
+                        onDismiss={() => setNotice(null)}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
               <div key={revision} className="flex min-h-0 flex-1 flex-col">
+                {
+                  <div
+                    className={
+                      engine.phase === "online"
+                        ? "hidden"
+                        : "mx-auto w-full max-w-7xl shrink-0 px-4 pt-4 lg:px-6"
+                    }
+                  >
+                    <ConnectionState
+                      engine={engine}
+                      configure={() => navigate("settings")}
+                      onToken={unlock}
+                    />
+                  </div>
+                }
+                <OfflineLine engine={engine} />
+                {engine.phase === "online" && engine.status?.load_error && (
+                  <div
+                    className="mx-auto w-full max-w-7xl shrink-0 px-4 pt-4 lg:px-6"
+                    data-testid="load-error"
+                  >
+                    <Banner
+                      tone="warning"
+                      title={t("shell.loadError.title")}
+                      description={engine.status.load_error}
+                      actions={
+                        page === "models" ? undefined : (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() =>
+                              go(routeHref("models", { action: "load" }))
+                            }
+                          >
+                            {t("shell.loadError.action")}
+                          </Button>
+                        )
+                      }
+                    />
+                  </div>
+                )}
+                {engine.phase === "offline" &&
+                  engine.status != null &&
+                  ENGINE_PAGES.has(page) && (
+                    <p
+                      className="mx-auto w-full max-w-7xl shrink-0 px-4 pt-2 text-xs tabular-nums text-muted-foreground lg:px-6"
+                      data-testid="engine-needed"
+                      role="status"
+                    >
+                      {t("shell.stale.note", {
+                        age: elapsed(
+                          Math.max(
+                            0,
+                            (staleNow - (engine.updatedAt ?? staleNow)) / 1000,
+                          ),
+                        ),
+                      })}
+                    </p>
+                  )}
                 <PageBoundary page={page} onDocs={() => navigate("docs")}>
                   <Suspense fallback={<PageFallback />}>
                     {page === "playground" ? (
-                      <div className="flex min-h-0 flex-1 flex-col pt-(--bar-clear)">
-                        <Playground
-                          connection={connection}
-                          engine={engine}
-                          initialModel={testModel}
-                        />
-                      </div>
+                      <Playground
+                        connection={connection}
+                        engine={engine}
+                        initialModel={testModel}
+                      />
                     ) : (
                       <ScrollFade
                         data-testid="page-scroll"
-                        className="relative min-h-0 flex-1 overflow-y-scroll scroll-pt-(--bar-clear) p-4 pb-[calc(var(--island-clear)+1rem)] pt-(--bar-clear) [scrollbar-gutter:stable] lg:p-6 lg:pb-[calc(var(--island-clear)+1rem)] lg:pt-(--bar-clear)"
+                        className="relative min-h-0 flex-1 overflow-y-scroll p-4 pb-[calc(var(--island-clear)+1rem)] [scrollbar-gutter:stable] lg:p-6 lg:pb-[calc(var(--island-clear)+1rem)]"
                       >
                         <div
                           key={page}

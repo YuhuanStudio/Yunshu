@@ -173,7 +173,6 @@ export function ConnectionState({
     return (
       <div role="status" data-testid="outage-calm" data-kind={outage.kind}>
         <Banner
-          floating
           tone="neutral"
           icon={outage.kind === "paused" ? undefined : <Spinner size="sm" />}
           title={title}
@@ -186,7 +185,6 @@ export function ConnectionState({
     return (
       <div role="status" data-testid="outage-down">
         <Banner
-          floating
           tone="warning"
           title={t("common.outage.downTitle", { s: elapsed(outage.downS) })}
           description={
@@ -242,7 +240,6 @@ export function ConnectionState({
   return (
     <div role="status">
       <Banner
-        floating
         tone={engine.phase === "connecting" ? "neutral" : "warning"}
         title={cause.title}
         description={description}
@@ -295,7 +292,7 @@ export function OfflineLine({ engine }: { engine: Engine }) {
     .join(" ");
   return (
     <p
-      className="card w-fit max-w-full self-center bg-popover px-3 py-1.5 text-xs font-medium tabular-nums text-warning shadow-md"
+      className="mx-auto w-full max-w-7xl shrink-0 px-4 pt-2 text-xs font-medium text-warning lg:px-6"
       data-testid="offline-line"
       role="status"
     >
