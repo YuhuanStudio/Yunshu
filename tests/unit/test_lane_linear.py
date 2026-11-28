@@ -313,3 +313,33 @@ def test_convert_frees_replaced_layers_batch_by_batch(monkeypatch):
     assert lane_linear.convert(m)["converted"] == 12
     # layer k's eval happens with at most the layer being converted still referenced
     assert alive_at_eval and max(alive_at_eval) <= 2, alive_at_eval
+
+
+def test_a_decode_projection_never_enters_module_getattr(monkeypatch):
+    """The hot path reads arrays by item and the per-module defaults (nt, sk) from the class: Module.__getattr__ (a Python call,
+    and a raise for a missing name) ran 8 times per projection per decode step before; a per-module override still wins."""
+    mx.random.seed(1)
+    lin = nn.Linear(512, 3072, bias=False)
+    lin.set_dtype(mx.bfloat16)
+    lane = lane_linear.LaneLinear.from_quantized(
+        nn.QuantizedLinear.from_linear(lin, group_size=64, bits=4)
+    )
+    x = mx.random.normal((1, 512)).astype(mx.bfloat16)
+    want = lane(x)
+    mx.eval(want)
+    seen: list[str] = []
+    orig = nn.Module.__getattr__
+
+    def spy(self, key):
+        seen.append(key)
+        return orig(self, key)
+
+    monkeypatch.setattr(nn.Module, "__getattr__", spy)
+    got = lane(x)
+    mx.eval(got)
+    monkeypatch.undo()
+    assert mx.array_equal(got, want).item()
+    assert not seen, seen
+    assert lane.nt == lane_linear.lane_qmm.NT and lane.sk is None
+    lane.sk = 8
+    assert lane.sk == 8 and lane_linear.LaneLinear.sk is None

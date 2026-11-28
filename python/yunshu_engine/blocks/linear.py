@@ -191,6 +191,12 @@ class LaneLinear(nn.Module):
     """A quantized projection whose every call runs the row-invariant lane
     matmul (in 128-row pieces above 128 rows)."""
 
+    # Per-module overrides (the drafter's split-K, a stacked tile width) are instance attributes. The defaults live on
+    # the class: ``getattr(self, "sk", None)`` on an nn.Module that lacks the attribute runs ``Module.__getattr__`` and
+    # raises inside it, twice per projection per decode step (994 calls a round on 27B, host profile 1126).
+    nt = lane_qmm.NT
+    sk: int | None = None
+
     def __init__(self, weight, scales, biases, bits: int, group_size: int, bias=None):
         super().__init__()
         self.bits = int(bits)
@@ -257,18 +263,19 @@ class LaneLinear(nn.Module):
             if prefill_narrow
             else (16 if 16 < m <= 48 and self.output_dims < 100_000 else None)
         )
+        # arrays are items of the Module dict: indexing skips Module.__getattr__ (a Python call per read)
         return lane_qmm.lane_matmul(
             cache_input if cache_input is not None else x2,
-            self.weight,
-            self.sbt,
+            self["weight"],
+            self["sbt"],
             tiled=self.tiled,
-            nt=getattr(self, "nt", lane_qmm.NT),
+            nt=self.nt,
             group=self.group_size,
             row_block=block,
             row_limit=PIECE,
             # a per-module split (the drafter's) is tuned for draft rows, not for a
             # context-window projection (2047 rows at a warm hit: +18 ms TTFT)
-            sk=getattr(self, "sk", None) if m <= 32 else None,
+            sk=self.sk if m <= 32 else None,
             prefill_narrow=prefill_narrow,
         )
 

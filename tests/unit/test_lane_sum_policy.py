@@ -32,6 +32,11 @@ class Projection(SimpleNamespace):
     def __contains__(self, key):
         return False
 
+    def __getitem__(self, key):  # a Module's arrays are dict items (LaneLinear._rows reads them by item)
+        return getattr(self, key)
+
+    nt = ll.LaneLinear.nt  # the class defaults a real module inherits
+    sk = ll.LaneLinear.sk
     _rows = ll.LaneLinear._rows
 
 
