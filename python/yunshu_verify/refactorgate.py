@@ -1,6 +1,9 @@
-"""The default gate of a commit that declares itself lossless or a refactor: refactor equivalence (``refequiv``) first.
+"""The default gate of a candidate whose commits all declare themselves lossless or a refactor: refactor equivalence (``refequiv``) first.
 
-A candidate commit declares it with a subject starting ``refactor`` (optionally ``refactor(scope):``) or a ``Lossless: yes`` trailer line.
+A commit declares it with a subject starting ``refactor`` (optionally ``refactor(scope):``) or a ``Lossless: yes`` trailer line; a
+``Lossless: no`` trailer declares the opposite. EVERY engine-touching non-merge commit of ``base..cand`` must declare lossless (one
+undeclared or ``no`` commit means the candidate is not declared lossless: fail closed; docs / tests / scripts commits and merges need none). ``scripts/dev/commit_lossless_check.py`` is the commit-msg check that makes
+the declaration mandatory for a commit touching engine code, so the default does not depend on an author remembering a convention.
 The dispatch trace of a decode round and a prefill span must be identical and the host time within noise; then the speed stages (paired
 wall-clock pairs) are skipped, because equivalent dispatch traces cannot differ in speed beyond what the host time already bounds. A
 trace that differs, or an unclear host time, runs the whole suite as given. ``--refactor`` forces the gate, ``--no-refequiv`` skips it.
@@ -13,11 +16,39 @@ import re
 SPEED_STAGES = ("speed", "speed_long", "speed_ttft_long", "gspec_speed", "conc")
 _SUBJECT = re.compile(r"^refactor(\([^)]*\))?[:!]", re.I)
 _TRAILER = re.compile(r"^lossless:\s*yes\s*$", re.I | re.M)
+_TRAILER_NO = re.compile(r"^lossless:\s*no\b", re.I | re.M)
 
 
 def declares_lossless(message: str) -> bool:
+    if _TRAILER_NO.search(message or ""):
+        return False
     subject = (message or "").strip().splitlines()[0] if (message or "").strip() else ""
     return bool(_SUBJECT.match(subject) or _TRAILER.search(message or ""))
+
+
+def range_declares_lossless(commits: list[tuple[str, list[str]]]) -> tuple[bool, str]:
+    """(every engine-touching commit of the range declares lossless, why). ``commits`` is (message, changed paths) of each non-merge commit.
+    A commit touching only documentation / tests / scripts / the verify tool (impact.classify) needs no declaration; a range with no
+    engine-touching commit declares nothing."""
+    from . import impact
+
+    engine = [(m, n) for m, n in commits if (m or "").strip() and (lambda i: i.everything or i.models)(impact.classify(n))]
+    if not engine:
+        return False, "no engine-touching commit to read a declaration from"
+    undeclared = [m.strip().splitlines()[0][:60] for m, _ in engine if not declares_lossless(m)]
+    if undeclared:
+        return False, f"{len(undeclared)} of {len(engine)} engine commit(s) do not declare lossless (first: {undeclared[0]!r})"
+    return True, f"all {len(engine)} engine commit(s) declare lossless"
+
+
+def range_commits(base: str, cand: str, git) -> list[tuple[str, list[str]]]:
+    """(message, changed paths) of every non-merge commit of ``base..cand`` (``git`` is abrun.git)."""
+    out = git("log", "--no-merges", "--name-only", "--format=%x01%B%x02", f"{base}..{cand}")
+    commits = []
+    for block in out.split("\x01")[1:]:
+        msg, _, names = block.partition("\x02")
+        commits.append((msg, [n for n in names.split("\n") if n.strip()]))
+    return commits
 
 
 def stages_after_gate(stages: list[str], results: list[dict]) -> tuple[list[str], str]:

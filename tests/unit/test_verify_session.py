@@ -511,3 +511,56 @@ def test_port_ownership_does_not_call_lsof(script, tmp_path, monkeypatch):
     finally:
         monkeypatch.undo()
         srv.stop()
+
+
+def _session_exit(tmp_path, monkeypatch, statuses):
+    import types
+
+    from yunshu_verify import cli, cli_run, session
+
+    def fake_run_model(entry, plan, items, emit, **kw):
+        for i, st in enumerate(statuses):
+            emit({"t": "cell", "cell_id": f"c{i}", "status": st, "reasons": []})
+
+    monkeypatch.setattr(session, "run_model", fake_run_model)
+    monkeypatch.setattr(session, "catalog_entry", lambda m: {"id": "m", "traits": ["chat"]})
+    monkeypatch.setattr(cli_run, "_items_provider", lambda: lambda cell: [])
+    a = types.SimpleNamespace(
+        model="m", record_golden=False, tier=None, only=[], skip_done=False,
+        events=str(tmp_path / "ev.jsonl"), run_id="r", models_dir=None,
+    )
+    return cli.cmd_session(a), _event_rows(tmp_path / "ev.jsonl")[-1]
+
+
+def test_a_session_with_a_fail_or_inconclusive_cell_does_not_exit_zero(tmp_path, monkeypatch):
+    """2026-11-28: vrest-seed-gemma was gpuq 'done rc=0' while its only cell was INCONCLUSIVE."""
+    assert _session_exit(tmp_path, monkeypatch, ["PASS", "N/A"])[0] == 0
+    rc, last = _session_exit(tmp_path, monkeypatch, ["PASS", "INCONCLUSIVE"])
+    assert rc == 4 and last.get("complete") is True
+    assert _session_exit(tmp_path, monkeypatch, ["INCONCLUSIVE", "FAIL"])[0] == 1
+    assert _session_exit(tmp_path, monkeypatch, ["FAIL", "NOT_RUN"])[0] == 3
+
+
+def test_an_m3_session_whose_cell_failed_is_a_verdict_not_an_infra_run(tmp_path, monkeypatch):
+    """cmd_session now exits 1 / 4 for a FAIL / INCONCLUSIVE cell; the M3 lane must not read that exit as a broken session."""
+    import types
+
+    from yunshu_verify import cli_run, m3, session
+
+    for rc, cell_status in ((1, "FAIL"), (4, "INCONCLUSIVE"), (3, "NOT_RUN")):
+        seen = {}
+
+        def fake_run_on_m3(entry, run_id, tier, only, emit, *a, rc=rc, cell_status=cell_status, **k):
+            emit({"t": "cell", "cell_id": "c", "status": cell_status, "reasons": [], "run_id": run_id})
+            emit({"t": "complete", "complete": True, "run_id": run_id})
+            return rc
+
+        monkeypatch.setattr(m3, "run_on_m3", fake_run_on_m3)
+        monkeypatch.setattr(session, "catalog_entry", lambda m: {"id": "m", "traits": [], "devices": ["m3"]})
+        monkeypatch.setattr(cli_run, "_finish", lambda store, run_id, started, cells, sessions, failed, *a, seen=seen, **k: seen.update(failed=failed) or 0)
+        monkeypatch.setattr(m3, "preflight", lambda *a, **k: None)
+        monkeypatch.setattr(cli_run.cov, "load_specs", lambda: [])
+        monkeypatch.setattr(cli_run.manifest, "build", lambda: [])
+        a = types.SimpleNamespace(model="m", device="m3", tier=None, only=[], results=str(tmp_path / f"r{rc}"), models_dir=None, no_lock=False, cost=None)
+        cli_run.cmd_run(a)
+        assert seen["failed"] is (rc == 3), (rc, seen)

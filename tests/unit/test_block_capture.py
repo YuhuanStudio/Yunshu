@@ -101,26 +101,27 @@ def test_a_failed_cell_fails_the_job_but_the_other_cells_still_run(tmp_path):
 
 
 def test_blocks_submits_one_job_per_model_at_priority_3(tmp_path, monkeypatch):
+    from yunshu_verify import blocksrun as br
     from yunshu_verify import cli_refequiv as cr
 
     subs = []
     monkeypatch.setattr(
-        cr.abrun,
+        br.abrun,
         "resolve_arm",
         lambda *a, **k: SimpleNamespace(
             path=tmp_path, python=None, commit="abcdef1234567890"
         ),
     )
-    monkeypatch.setattr(cr.target, "preflight_tree", lambda *a, **k: None)
-    monkeypatch.setattr(cr.queue, "TREE", tmp_path)
-    monkeypatch.setattr(cr.session, "model_dirs", lambda d: [tmp_path])
+    monkeypatch.setattr(br.target, "preflight_tree", lambda *a, **k: None)
+    monkeypatch.setattr(br.queue, "TREE", tmp_path)
+    monkeypatch.setattr(br.session, "model_dirs", lambda d: [tmp_path])
     monkeypatch.setattr(
-        cr.session, "catalog_entry", lambda mid: {"dir": mid, "mem_gb": 46}
+        br.session, "catalog_entry", lambda mid: {"dir": mid, "mem_gb": 46}
     )
     for m in bk.PLANS:
         (tmp_path / m).mkdir()
     monkeypatch.setattr(
-        cr,
+        br,
         "Gpuq",
         lambda: SimpleNamespace(
             submit=lambda label, argv, **k: subs.append((label, argv, k)) or "j1"
@@ -135,6 +136,10 @@ def test_blocks_submits_one_job_per_model_at_priority_3(tmp_path, monkeypatch):
         check=False,
         write=False,
         commit=None,
+        run=False,
+        noise=False,
+        rep=0,
+        fresh=False,
     )
     assert cr.cmd_blocks(a) == 0
     assert len(subs) == len(bk.PLANS) and all(k["priority"] == 3 for _, _, k in subs)

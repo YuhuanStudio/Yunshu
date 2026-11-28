@@ -33,6 +33,10 @@ class InfraError(RuntimeError):
     """Something in the tool or the queue broke (exit 2), not a verdict about the candidate."""
 
 
+class CancelledError(InfraError):
+    """The operator cancelled a job in gpuq: the run stops without a verdict, and it is not an infrastructure failure."""
+
+
 # ── gpuq client ──────────────────────────────────────────────────────────
 class Job:
     def __init__(self, d: dict):
@@ -199,14 +203,18 @@ class Gpuq:
             j = self.job(nxt)
         return j
 
-    def wait(self, jid: str, max_seconds: int = 3000) -> Job:
-        """Block until the job (or its requeued copy) is terminal. Never concludes from a cut-off wait."""
+    def wait(self, jid: str, max_seconds: int = 3000, progress=None, slice_s: int = 300) -> Job:
+        """Block until the job (or its requeued copy) is terminal. Never concludes from a cut-off wait.
+        ``progress(job, waited_s)`` is called after every slice (``slice_s``) so a long queue wait is not silent."""
+        t0 = time.monotonic()
         while True:
             j = self.resolve(jid)
             if j.terminal:
                 return j
+            if progress is not None:
+                progress(j, time.monotonic() - t0)
             subprocess.run(
-                [self.bin, "wait", "--max-seconds", str(max_seconds), j.id],
+                [self.bin, "wait", "--max-seconds", str(min(max_seconds, slice_s) if progress else max_seconds), j.id],
                 capture_output=True,
             )
 

@@ -451,18 +451,14 @@ def _defer_for_quiet(winner: dict, pending: list[dict], blockers: dict, now: flo
     return cands[0]
 
 
-# Aging (bounded). A waiting job at priority >= 0 gains +1 per AGE_S waited, up to the highest priority currently
-# waiting (_waiting_top) and by at most AGE_MAX_LIFT steps. So a p1 behind a p3 stream reaches p3 after 2 * AGE_S =
-# 60 min and then wins on submit time (2026-11-17: p1/p2 merge gates and A/A runs waited 2.5-3.7 h behind p3 streams).
-# The lift is bounded because unbounded aging erased priority in a saturated queue (2026-11-27: every job reached the
-# top, FIFO then ran 55 early p1 agentbench jobs for hours while ~10 later p4 merge gates waited 4-8 h): a job more
-# than AGE_MAX_LIFT levels below another is never beaten by aging alone, whatever it has waited. The bound keeps the
-# 11-17 intent (two levels cover p1/p2 gates behind p3/p4 streams of other lines) and lets later high-priority work
-# through. Old low-priority work is not starved forever: after AGE_STARVE_S a job that aging cannot lift to the top
-# gets ONE admission per lane per AGE_STARVE_WINDOW_S (see starved_job, the same path as p<0 backlog).
-# Env: GPUQ_AGE_S, GPUQ_AGE_MAX_LIFT, GPUQ_AGE_STARVE_S, GPUQ_AGE_STARVE_WINDOW_S.
+# Aging. Priority is never inverted by waiting (2026-11-28 audit: a p4 that waited 60 min reached eff p6, tied a fresh p6
+# and won by age; p3 verification jobs then sat 6 h behind p4/p6 work). A pending job at priority >= 0 keeps its
+# declared priority; waiting AGE_S only wins it a tie by submit time against jobs of the SAME declared priority
+# (an old p1 beats a fresh p1 stream of another owner). A lower-priority job that waited AGE_STARVE_S gets ONE
+# admission per lane per AGE_STARVE_WINDOW_S (see starved_job, the same path as p<0 backlog): that bounded share is
+# the only way waiting lets a job pass a higher declared priority.
+# Env: GPUQ_AGE_S, GPUQ_AGE_STARVE_S, GPUQ_AGE_STARVE_WINDOW_S.
 AGE_S = float(os.environ.get("GPUQ_AGE_S", 30 * 60))
-AGE_MAX_LIFT = int(os.environ.get("GPUQ_AGE_MAX_LIFT", 2))
 AGE_STARVE_S = float(os.environ.get("GPUQ_AGE_STARVE_S", 2 * 3600))
 AGE_STARVE_WINDOW_S = float(os.environ.get("GPUQ_AGE_STARVE_WINDOW_S", 3600))
 
@@ -625,18 +621,10 @@ def starved_job(jobs: list[dict], pending: list[dict], now: float) -> dict | Non
 def _eff_priority(
     job: dict, now: float | None = None, ceiling: int | None = None
 ) -> int:
-    """Effective priority. A pending job at priority >= 0 ages one step per AGE_S waited, at most AGE_MAX_LIFT
-    steps, up to `ceiling` (the queue passes _waiting_top) and never above its lead cap (priority_caps.json).
-    Backlog (priority < 0) keeps its one-step lift to 0 after AGE_S, so p-1 work is not starved
+    """Effective priority. A job at priority >= 0 keeps its declared priority (aging never lifts it: see the
+    Aging note; `ceiling` is kept for the callers). Backlog (priority < 0) keeps its one-step lift to 0 after AGE_S, so p-1 work is not starved
     forever by a stream of p0 jobs while deep backlog (p-3) stays behind interactive work."""
     p = job.get("priority", 0)
-    if p >= 0 and job.get("state") == "pending":
-        t = now or clock.now()
-        steps = min(int(max(0.0, t - job.get("submitted", t)) // AGE_S), AGE_MAX_LIFT)
-        limit = job.get("priority_cap", math.inf)
-        if ceiling is not None:
-            limit = min(limit, max(p, ceiling))
-        return int(min(p + steps, limit))
     if p >= 0 or job.get("state") not in ("pending", "running"):
         return p
     waited = (now or clock.now()) - job.get("submitted", now or clock.now())
@@ -740,6 +728,7 @@ def _pick(jobs: list[dict], eligible=None, interleave=False) -> dict | None:
                 "gate"
             ),  # --gate: a verdict job never waits behind a same-priority backlog
             j is not starved,
+            -max(j.get("priority", 0), 0),  # an aged p>=0 job never ties a higher declared priority (backlog lifts to p0 by design)
             not _is_aged(j, now),
             j["submitted"] if _is_aged(j, now) else 0.0,
             not _is_short(j),

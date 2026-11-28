@@ -6,7 +6,6 @@ import pytest
 
 mx = pytest.importorskip("mlx.core")
 
-from mlx_vlm.models.cache import ArraysCache, KVCache  # noqa: E402
 
 from tests.support.apc_write_behind_support import (  # noqa: E402,F401
     _cache,
@@ -151,24 +150,26 @@ def test_a_checkpoint_larger_than_the_queue_goes_alone_into_an_empty_one(tmp_pat
 def test_store_does_not_wait_for_a_file_being_written(tmp_path):
     """Upstream joins the writer queue at the start of every store; a flush of several
     checkpoints then waited out each file's disk write (the first decode step's prelude)."""
-    import time
-
     m = _disk_mgr(tmp_path, persist_on_store=True)
     gate, started = threading.Event(), threading.Event()
     real = m.disk._write_payload_impl
 
     def slow(shard_id, hashes, payload):
         started.set()
-        gate.wait(10)
+        gate.wait(120)
         return real(shard_id, hashes, payload)
 
     m.disk._write_payload_impl = slow
     m.begin_request()
     assert m.store_exact_cache(_ids(2000), _cache(96))
-    assert started.wait(5)  # file one is being written (and held)
-    t = time.perf_counter()
-    assert m.store_exact_cache(_ids(5000), _cache(96))  # must not wait for it
-    assert time.perf_counter() - t < 1.0
+    assert started.wait(30)  # file one is being written (and held)
+    # "must not wait for it" is an ordering fact, not a stopwatch: the call returns while the writer is still held (a call that
+    # waited would block until the 120 s gate timeout and fail the 60 s join)
+    out: list = []
+    th = threading.Thread(target=lambda: out.append(m.store_exact_cache(_ids(5000), _cache(96))))
+    th.start()
+    th.join(60)
+    assert not th.is_alive() and out == [True] and not gate.is_set()
     gate.set()
     m.disk.flush()  # outside an admission, flush still waits for the writer
     assert len(_files(tmp_path)) == 2

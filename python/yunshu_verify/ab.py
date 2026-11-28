@@ -691,6 +691,7 @@ EXIT = {
     "FAIL": 1,
     "INFRA_ERROR": 2,
     "INCOMPLETE": 2,
+    "CANCELLED": 5,  # the operator cancelled a job: no verdict, and not an infrastructure failure
     "INCONCLUSIVE": 3,
     "NO_VERDICT": 4,  # `ab` ended without running a suite (impact says unaffected, every stage dropped): never 0, only PASS is 0
     "N/A": 4,  # every stage did not apply: no PASS / FAIL was reached, so the exit is never 0
@@ -698,9 +699,11 @@ EXIT = {
 
 
 
-def overall(stages: list[dict], planned: list[str], infra: str = "") -> tuple[str, int]:
+def overall(stages: list[dict], planned: list[str], infra: str = "", cancelled: str = "") -> tuple[str, int]:
     done = {s["name"]: s for s in stages}
     rows = [done.get(n) or {"name": n, "status": "NOT_RUN"} for n in planned]
+    if cancelled:
+        return "CANCELLED", EXIT["CANCELLED"]
     if infra:
         return "INFRA_ERROR", 2
     if any(r["status"] == "FAIL" for r in rows):
@@ -720,6 +723,16 @@ def overall(stages: list[dict], planned: list[str], infra: str = "") -> tuple[st
     if all(r["status"] == "PASS" for r in live):
         return "PASS", 0
     return "INCOMPLETE", 2
+
+
+def infra_cause(stages: list[dict], planned: list[str]) -> str:
+    """Why a run with no raised error ended INFRA_ERROR: the reasons of its INFRA stages (a run never ends INFRA with an empty cause)."""
+    parts = [
+        f"{s['name']}: {'; '.join(str(r) for r in (s.get('reasons') or [])[:3]) or 'no reason recorded'}"
+        for s in stages
+        if s.get("status") == "INFRA" and s["name"] in planned
+    ]
+    return " | ".join(parts)[:600] or "no stage recorded a cause (a stage ended INFRA without reasons)"
 
 
 def numbers_en(s: dict) -> str:
@@ -773,6 +786,7 @@ def render_md(v: dict) -> str:
         "FAIL": "失敗",
         "INCONCLUSIVE": "無法判定（量測不可信，不是通過也不是回歸）",
         "INFRA_ERROR": "基礎設施錯誤",
+        "CANCELLED": "操作員取消",
         "INCOMPLETE": "未完成",
         "N/A": "不適用",
     }[v["overall"]]
@@ -795,6 +809,8 @@ def render_md(v: dict) -> str:
     ]
     if v["infra_error"]:
         lines.append(f"- 基礎設施錯誤：{v['infra_error']}")
+    if v.get("cancelled"):
+        lines.append(f"- 操作員取消：{v['cancelled']}")
     if v.get("unported"):
         lines.append(
             f"- 此 suite 未含 yv 的階段：{', '.join(v['unported'])}（尚未移植）"

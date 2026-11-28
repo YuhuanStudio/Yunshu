@@ -89,12 +89,13 @@ def test_worktree_add_for_one_snapshot_never_runs_twice_at_once(tmp_path, monkey
 
     monkeypatch.setattr(queue.subprocess, "run", slow_run)
     results: list = []
-    ts = [
-        threading.Thread(
-            target=lambda: results.append(queue.snapshot_tree(lambda s: None))
-        )
-        for _ in range(6)
-    ]
+    start = threading.Barrier(6)  # all six reach snapshot_tree together, so an unserialised add would overlap inside the 0.4 s checkout
+
+    def one():
+        start.wait(30)
+        results.append(queue.snapshot_tree(lambda s: None))
+
+    ts = [threading.Thread(target=one) for _ in range(6)]
     for t in ts:
         t.start()
     for t in ts:

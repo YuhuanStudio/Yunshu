@@ -7,7 +7,7 @@ from typing import Any, cast
 
 from . import REPO_ROOT, ab, queue
 from .abhost import StageHost
-from .abplan import save_state
+from .abplan import job_label, save_state
 
 
 class KldStages(StageHost):
@@ -36,7 +36,7 @@ class KldStages(StageHost):
             out.write_text("")
             run_argv = [str(a).replace("{out}", str(out)) for a in argv]
             jid = self.gq.submit(
-                f"ab-{self.a.label[:30]}-{key}",
+                job_label(self.a.label, key),
                 run_argv,
                 timeout_min=timeout_min,
                 mem_gb=mem_gb,

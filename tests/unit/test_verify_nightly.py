@@ -190,6 +190,14 @@ def test_nightly_runs_housekeeping(monkeypatch):
 
 
 def test_housekeeping_runs_tree_gc_and_branch_sweep(monkeypatch, tmp_path):
+    """Hermetic (2026-11-28 audit): it used to sync the REAL main checkout's PERF_TREND.md from the real results store."""
+    from yunshu_verify import perf_trend_log
+
+    monkeypatch.setattr(
+        perf_trend_log,
+        "candidates",
+        lambda *a, **k: pytest.fail("housekeeping read a results store from a unit test"),
+    )
     seen = []
     monkeypatch.setattr(
         housekeeping.subprocess,
@@ -201,7 +209,7 @@ def test_housekeeping_runs_tree_gc_and_branch_sweep(monkeypatch, tmp_path):
         "sweep_branches",
         lambda repo, apply: seen.append(("sweep", apply)) or [],
     )
-    housekeeping.run(apply=True, repo=tmp_path)
+    housekeeping.run(apply=True, repo=tmp_path, main_checkout=tmp_path / "main")  # never the real checkout or results store
     assert (
         str(tmp_path / "scripts/dev/yv_tree_gc.py") in seen[0] and "--apply" in seen[0]
     )

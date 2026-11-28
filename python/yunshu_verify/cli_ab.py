@@ -192,10 +192,19 @@ def _refactor_gate(a) -> int | None:
         cand = abrun.resolve_arm("cand", a.cand, pin=True)
         if _is_aa(a):
             return None  # an A/A: the same tree on both arms, nothing to compare
-        message = abrun.git("log", "-1", "--format=%B", cand.commit)
+        base = abrun.resolve_arm("base", a.base, pin=True)
+        try:  # every engine-touching commit of base..cand declares it, not only the tip
+            commits = refactorgate.range_commits(base.commit, cand.commit, abrun.git)
+        except abrun.InfraError:
+            commits = []
+        if not commits:  # the arms share a commit or the candidate is an ancestor of the base: the tip decides, whatever it touches
+            tip = abrun.git("log", "-1", "--format=%B", cand.commit)
+            commits = [(tip, ["python/yunshu_engine/"])]
     except (ValueError, abrun.InfraError):
         return None
-    if not (getattr(a, "refactor", False) or refactorgate.declares_lossless(message)):
+    declared, why_declared = refactorgate.range_declares_lossless(commits)
+    if not (getattr(a, "refactor", False) or declared):
+        print(f"yunshu-verify ab: refequiv is not the default gate here ({why_declared}); declare 'Lossless: yes' in the commit or pass --refactor")
         return None
     if a.env or a.cand_env or a.base_env:
         print(
@@ -225,7 +234,7 @@ def _refactor_gate(a) -> int | None:
         mode=None,
         reps=12,
         steps=24,
-        priority=2,
+        priority=a.priority,
         models_dir=a.models_dir,
         results=None,
         gate=True,
@@ -285,7 +294,7 @@ def _prefill_proxy_gate(a) -> None:
         prefill_nth=2,
         base_env=shared + list(a.base_env or []),
         cand_env=shared + list(a.cand_env or []),
-        priority=2,
+        priority=a.priority,
         models_dir=a.models_dir,
         results=None,
     )

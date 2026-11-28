@@ -139,22 +139,20 @@ def cmd_run(a) -> int:
                 file=sys.stderr,
             )
             return 2
-        failed = (
-            m3.run_on_m3(
-                entry,
-                run_id,
-                a.tier,
-                a.only or [],
-                emit,
-                a.models_dir,
-                a.no_lock,
-                getattr(a, "cost", None),
-            )
-            != 0
-            or not complete[
-                0
-            ]  # a helper run that ended without its closing record proves nothing
+        rc = m3.run_on_m3(
+            entry,
+            run_id,
+            a.tier,
+            a.only or [],
+            emit,
+            a.models_dir,
+            a.no_lock,
+            getattr(a, "cost", None),
         )
+        # exit 1 / 4 = the session ran out and a cell FAILed / was INCONCLUSIVE (cmd_session): those are verdicts, not an INFRA run
+        failed = rc not in SessionExit.ran_to_a_verdict or not complete[
+            0
+        ]  # a helper run that ended without its closing record proves nothing
     return _finish(
         store,
         run_id,
@@ -174,6 +172,13 @@ def _done_cells(path) -> set[str]:
         for e in queue.read_events(path)
         if e["t"] == "cell" and e.get("status") in ("PASS", "FAIL", "N/A")
     }
+
+
+class SessionExit:
+    """Exit codes of ``cmd_session`` (a closing ``complete`` record is always written first)."""
+
+    ok, not_run, fail, inconclusive = 0, 3, 1, 4
+    ran_to_a_verdict = (0, 1, 4)
 
 
 def cmd_session(a) -> int:
@@ -204,7 +209,11 @@ def cmd_session(a) -> int:
         str
     ] = []  # a requested cell that never ran, or a session that did not finish, is never a successful job
 
+    not_green: dict[str, list[str]] = {"FAIL": [], "INCONCLUSIVE": []}
+
     def emit(ev: dict) -> None:
+        if ev["t"] == "cell" and ev.get("status") in not_green:
+            not_green[ev["status"]].append(ev["cell_id"])
         if ev["t"] == "cell" and ev.get("status") in ("NOT_RUN", "INFRA"):
             not_run.append(
                 f"{ev['cell_id']} {ev['status']}: {'; '.join(ev.get('reasons') or ['no reason'])[:200]}"
@@ -232,14 +241,18 @@ def cmd_session(a) -> int:
     )
     emit(
         {"t": "complete", "complete": True, "run_id": a.run_id}
-    )  # the verdict is the ingester's, not the exit code's: only a cell that never ran fails the job (the closing record is written first)
+    )  # the closing record is written first, so a non-zero exit never makes the queue rerun the job: 3 a cell never ran, 1 a cell FAIL, 4 a cell INCONCLUSIVE
     if not_run:
         print(
             f"FAILED: {not_run[0]}"
             + (f" (+{len(not_run) - 1} more)" if len(not_run) > 1 else ""),
             flush=True,
         )
-        return 3
+        return SessionExit.not_run
+    for status, rc in (("FAIL", SessionExit.fail), ("INCONCLUSIVE", SessionExit.inconclusive)):  # fail closed: a queue view of this job must not read green
+        if not_green[status]:
+            print(f"session verdict: {len(not_green[status])} {status}: {' '.join(not_green[status][:5])}", flush=True)
+            return rc
     return 0
 
 

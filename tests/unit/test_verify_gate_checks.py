@@ -36,6 +36,7 @@ GATE_ROWS = {
     "gate.stage.soak-realistic": "soak-realistic",
     "gate.stage.agent-sessions": "agent-sessions",
     "gate.stage.long": "long",
+    "gate.stage.blocks": "blocks",
 }
 
 

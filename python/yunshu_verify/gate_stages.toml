@@ -61,3 +61,12 @@ prefix = "long."
 timeout_min = 0
 mem_gb = 0
 stall_min = 0
+
+# Optional (not in `default`): the per-block performance contracts of 27B and Flash-Next (MS-138): one capture job per model, then `blocks --check`.
+# Run it with `yunshu-verify gate --stages blocks` for a kernel / perf change; the stage submits its own gpuq jobs (limits are per job, in blocks.PLANS).
+[stage.blocks]
+runner = "verify"
+prefix = "blocks."
+timeout_min = 0
+mem_gb = 0
+stall_min = 0

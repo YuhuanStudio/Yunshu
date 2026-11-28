@@ -200,6 +200,7 @@ def test_rounds_of_one_run_are_not_remeasures(tmp_path):
         ("failed", 1, "prefill dispatch trace: DIFFERENT, 1 vs 2\n", {}, "verdict"),
         ("failed", 2, "refusing to submit: the interpreter cannot run\n", {}, "harness"),
         ("failed", 1, "SKIPPED [1] t.py:1: could not import 'm': No module named 'm'\n" + "x\n" * 70 + "5 failed, 19485 passed, 210 skipped in 305s\n", {}, "verdict"),
+        ("failed", 4, "cell seeded_cold_equals_warm INCONCLUSIVE\nsession verdict: 1 INCONCLUSIVE: seeded_cold_equals_warm\n", {}, "verdict"),
         ("failed", 1, "something unknown\n", {}, "other"),
     ],
 )
@@ -219,7 +220,9 @@ def test_a_cancel_followed_by_a_newer_job_of_the_gate_is_superseded(tmp_path):
 
 
 def test_gpuq_ledger_subcommand_prints_the_table(tmp_path):
-    import os, subprocess, sys
+    import os
+    import subprocess
+    import sys
     from pathlib import Path
 
     _job(tmp_path, "1101-a", "yv-ab-m", "done", 0, 0, 0, 600)

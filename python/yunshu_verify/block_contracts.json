@@ -768,58 +768,7 @@
     },
     "unfinished": 0
    },
-   "mode": "mtp",
-   "prefill": {
-    "blocks": {
-     "attention": {
-      "bytes": 35376748790,
-      "dispatches": 1510,
-      "gpu_us": 183749.3,
-      "predicted_us": 67299.8,
-      "roofline_pct": 36.6,
-      "share_pct": 23.0
-     },
-     "embed": {
-      "bytes": 1587360704,
-      "dispatches": 101,
-      "gpu_us": 5807.6,
-      "predicted_us": 3138.0,
-      "roofline_pct": 54.0,
-      "share_pct": 0.7
-     },
-     "gdn": {
-      "bytes": 39899013312,
-      "dispatches": 1538,
-      "gpu_us": 213177.9,
-      "predicted_us": 75560.5,
-      "roofline_pct": 35.4,
-      "share_pct": 26.7
-     },
-     "moe": {
-      "bytes": 76284787882,
-      "dispatches": 3050,
-      "gpu_us": 392963.2,
-      "predicted_us": 144744.2,
-      "roofline_pct": 36.8,
-      "share_pct": 49.2
-     },
-     "norm_residual": {
-      "bytes": 455400676,
-      "dispatches": 128,
-      "gpu_us": 2293.9,
-      "predicted_us": 1114.9,
-      "roofline_pct": 48.6,
-      "share_pct": 0.3
-     }
-    },
-    "gpu_us": 797991.9,
-    "headless": 0,
-    "layers": {
-     "attention": 6,
-     "gdn": 13
-    },
-    "unfinished": 0
-   }
+   "mode": "mtp"
   },
   "qwen3.8-flash-next-oq2.5e-mtp:mtp:32768": {
    "commit": "380f15da",
@@ -891,58 +840,7 @@
     },
     "unfinished": 0
    },
-   "mode": "mtp",
-   "prefill": {
-    "blocks": {
-     "attention": {
-      "bytes": 61207712270,
-      "dispatches": 1596,
-      "gpu_us": 333526.5,
-      "predicted_us": 115187.9,
-      "roofline_pct": 34.5,
-      "share_pct": 24.2
-     },
-     "embed": {
-      "bytes": 2416529098,
-      "dispatches": 98,
-      "gpu_us": 8667.0,
-      "predicted_us": 4664.0,
-      "roofline_pct": 53.8,
-      "share_pct": 0.6
-     },
-     "gdn": {
-      "bytes": 67642775232,
-      "dispatches": 1526,
-      "gpu_us": 369120.0,
-      "predicted_us": 126973.0,
-      "roofline_pct": 34.4,
-      "share_pct": 26.8
-     },
-     "moe": {
-      "bytes": 128293120204,
-      "dispatches": 3123,
-      "gpu_us": 663976.9,
-      "predicted_us": 241150.3,
-      "roofline_pct": 36.3,
-      "share_pct": 48.1
-     },
-     "norm_residual": {
-      "bytes": 911035912,
-      "dispatches": 129,
-      "gpu_us": 4436.7,
-      "predicted_us": 1956.7,
-      "roofline_pct": 44.1,
-      "share_pct": 0.3
-     }
-    },
-    "gpu_us": 1379727.0,
-    "headless": 0,
-    "layers": {
-     "attention": 6,
-     "gdn": 13
-    },
-    "unfinished": 0
-   }
+   "mode": "mtp"
   },
   "qwen3.8-flash-next-oq2.5e-mtp:off:1024": {
    "commit": "380f15da",
@@ -1014,58 +912,7 @@
     },
     "unfinished": 0
    },
-   "mode": "off",
-   "prefill": {
-    "blocks": {
-     "attention": {
-      "bytes": 35374385998,
-      "dispatches": 1510,
-      "gpu_us": 183161.0,
-      "predicted_us": 67299.4,
-      "roofline_pct": 36.7,
-      "share_pct": 23.1
-     },
-     "embed": {
-      "bytes": 1587541250,
-      "dispatches": 101,
-      "gpu_us": 5856.1,
-      "predicted_us": 3138.0,
-      "roofline_pct": 53.6,
-      "share_pct": 0.7
-     },
-     "gdn": {
-      "bytes": 39896455824,
-      "dispatches": 1538,
-      "gpu_us": 211738.5,
-      "predicted_us": 75560.1,
-      "roofline_pct": 35.7,
-      "share_pct": 26.7
-     },
-     "moe": {
-      "bytes": 76279689746,
-      "dispatches": 3050,
-      "gpu_us": 389687.7,
-      "predicted_us": 144743.5,
-      "roofline_pct": 37.1,
-      "share_pct": 49.2
-     },
-     "norm_residual": {
-      "bytes": 455400676,
-      "dispatches": 128,
-      "gpu_us": 2234.2,
-      "predicted_us": 1114.9,
-      "roofline_pct": 49.9,
-      "share_pct": 0.3
-     }
-    },
-    "gpu_us": 792677.5,
-    "headless": 0,
-    "layers": {
-     "attention": 6,
-     "gdn": 13
-    },
-    "unfinished": 0
-   }
+   "mode": "off"
   },
   "qwen3.8-flash-next-oq2.5e-mtp:off:32768": {
    "commit": "380f15da",
@@ -1137,58 +984,7 @@
     },
     "unfinished": 0
    },
-   "mode": "off",
-   "prefill": {
-    "blocks": {
-     "attention": {
-      "bytes": 61204277198,
-      "dispatches": 1596,
-      "gpu_us": 329218.2,
-      "predicted_us": 115187.0,
-      "roofline_pct": 35.0,
-      "share_pct": 23.9
-     },
-     "embed": {
-      "bytes": 2416488618,
-      "dispatches": 98,
-      "gpu_us": 8376.0,
-      "predicted_us": 4664.0,
-      "roofline_pct": 55.7,
-      "share_pct": 0.6
-     },
-     "gdn": {
-      "bytes": 67639062976,
-      "dispatches": 1526,
-      "gpu_us": 363714.0,
-      "predicted_us": 126972.2,
-      "roofline_pct": 34.9,
-      "share_pct": 26.4
-     },
-     "moe": {
-      "bytes": 128285760956,
-      "dispatches": 3123,
-      "gpu_us": 671630.3,
-      "predicted_us": 241148.5,
-      "roofline_pct": 35.9,
-      "share_pct": 48.8
-     },
-     "norm_residual": {
-      "bytes": 911019240,
-      "dispatches": 129,
-      "gpu_us": 4465.6,
-      "predicted_us": 1956.7,
-      "roofline_pct": 43.8,
-      "share_pct": 0.3
-     }
-    },
-    "gpu_us": 1377404.1,
-    "headless": 0,
-    "layers": {
-     "attention": 6,
-     "gdn": 13
-    },
-    "unfinished": 0
-   }
+   "mode": "off"
   }
  },
  "schema": 1

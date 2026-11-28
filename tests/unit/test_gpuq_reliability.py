@@ -915,18 +915,24 @@ def test_job_end_sweeps_a_background_child_that_ignored_sigint(q, tmp_path):
     root = subprocess.Popen(
         ["/bin/sh", "-c", f"sleep 60 & echo $! > {pidfile}; wait"],
         start_new_session=True,
+        # root cause of the 2026-11-28 flake: a pytest started as a background job of a non-interactive shell inherits SIGINT as
+        # ignored, so the shell never died on the cancel's SIGINT (the 10 s wait expiring). Only the shell's own disposition is reset;
+        # its background child still gets the non-interactive shell's ignore, which is the case under test.
+        preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
     )
-    for _ in range(100):
+    for _ in range(1200):
         if pidfile.exists() and pidfile.read_text().strip():
             break
         time.sleep(0.05)
+    else:
+        raise AssertionError("the shell never wrote the background child's pid")
     child = int(pidfile.read_text())
     try:
         os.killpg(root.pid, signal.SIGINT)  # what a cancel sends
-        root.wait(timeout=10)
+        root.wait(timeout=60)
         os.kill(child, 0)  # the background child survived the SIGINT: the bug
-        assert child in q._sweep_group(root.pid, grace_s=5)
-        for _ in range(100):
+        assert child in q._sweep_group(root.pid, grace_s=30)
+        for _ in range(1200):
             try:
                 os.kill(child, 0)
             except ProcessLookupError:

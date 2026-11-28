@@ -390,7 +390,7 @@ FAIL_CLASSES = ("verdict", "infra", "timeout", "harness", "preempted", "supersed
 
 # (class, regex over the log tail): the first hit wins. A job that ran to a verdict FAIL measured something; the rest burned GPU for nothing.
 CLASS_RULES = (
-    ("verdict", re.compile(r"trace: DIFFERENT|dispatch trace differs|RESULT FAIL|\bDIFFERS\b|!= solo|hit != cold|cand-base median|\bFAIL \(|\d+ failed, \d+ passed")),
+    ("verdict", re.compile(r"trace: DIFFERENT|dispatch trace differs|RESULT FAIL|\bDIFFERS\b|!= solo|hit != cold|cand-base median|\bFAIL \(|\d+ failed, \d+ passed|session verdict: \d+ (?:FAIL|INCONCLUSIVE)")),
     ("infra", re.compile(r"INFRA|ReadTimeout|RemoteProtocolError|not ready after|load failed|cannot be served|stream produced no token|out of memory|OOM|Insufficient Memory|kIOGPU|port \d+ is not free")),
     ("harness", re.compile(r"refusing to submit|unrecognized arguments|the following arguments are required|unknown probe|FileNotFoundError|ModuleNotFoundError|No module named|cannot construct served length|empty capture|only \d+ of \d+ windows|only \d+ paired reps|NOT_RUN|usage:")),
 )

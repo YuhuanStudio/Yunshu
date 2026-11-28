@@ -910,6 +910,11 @@ legacy = "gate.stage.long"
 command = "yunshu-verify gate --stages long"
 note = "not a gate.sh stage: runs `yunshu-verify ab --suite long-gate` (32K-128K identity, APC, concurrent sub-agents) and judges its verdict.json with judge_long (fail closed on a missing verdict, a non-PASS overall, a missing or non-PASS planned stage)."
 
+[[command]]
+legacy = "gate.stage.blocks"
+command = "yunshu-verify gate --stages blocks"
+note = "optional stage (not in the default set): `yunshu-verify blocks --run` for 27B and Flash-Next (one capture job per model, then the per-block contract check; fail closed on a missing capture, a missing contract row, an unattributable round or layer counts that are not the checkpoint's)."
+
 # ── the M3 helper's correctness sweep (retired scripts/dev/m3sweep; now python/yunshu_verify/m3sweep.py) ──
 # Each key runs the same job (scripts/research/m3sweep_jobs.py, the argv pinned by tests/unit/test_verify_m3sweep.py) as one
 # m3run session of the committed ref, judged fail-closed (record, exit code, complete and pass output, device m3).

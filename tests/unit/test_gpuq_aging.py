@@ -48,53 +48,26 @@ def test_old_p1_beats_fresh_p1_stream_of_other_owner():
     assert gpuq._pick([ran, ran2, old, *fresh])["id"] == "old"
 
 
-def test_old_p0_ties_p1_instead_of_waiting_forever():
-    assert gpuq._eff_priority(job("gate0", 3000, 0, "c")) == 1
-    assert gpuq._eff_priority(job("fresh", 10, 1, "d")) == 1
-    assert gpuq._eff_priority(job("young", 10, 0, "c")) == 0
-
-
-def test_p1_outranks_newly_arriving_p3_after_two_steps():
-    """A p1 behind a steady stream of fresh p3 jobs loses until it has aged to p3, then wins on submit time."""
+def test_waiting_never_lifts_a_declared_priority():
     age = gpuq.gpuq_policy.AGE_S
-    now = time.time()
-    p1 = job("p1", 0, 1, "a")
-    winners = []
-    for k in range(0, 11):  # elapsed 0 .. 2.5 * AGE_S in quarter-AGE_S steps
-        elapsed = k * age / 4
-        p1["submitted"] = now - elapsed - 1
-        arrivals = [
-            dict(job(f"p3-{k}-{i}", 0, 3, "b"), submitted=now - 1 + i * 0.001)
-            for i in range(3)
-        ]
-        winners.append((elapsed, gpuq._pick([p1, *arrivals], None)["id"]))
-    assert all(w.startswith("p3") for e, w in winners if e < 2 * age)
-    assert [w for e, w in winners if e >= 2 * age] == ["p1"] * 3
+    assert gpuq._eff_priority(job("gate0", 3000, 0, "c")) == 0
+    assert gpuq._eff_priority(job("old", 50 * age, 1, "a"), None, 5) == 1
+    assert gpuq._eff_priority(job("capped", 50 * age, 1, "a", priority_cap=1), None, 3) == 1
 
 
-def test_aging_climbs_to_waiting_top_not_past_it():
+def test_aged_p4_never_ties_or_beats_a_fresh_p6():
+    """2026-11-28: a p4 that waited 60 min reached eff p6, tied a fresh p6 and won by age; also not a fresh p5."""
     age = gpuq.gpuq_policy.AGE_S
-    waiting = job("p0", 100 * age, 0, "a")
-    assert gpuq._eff_priority(waiting, None, 2) == 2
-    assert gpuq._eff_priority(waiting, None, 0) == 0
+    for waited in (age + 1, 2 * age, 3 * age):  # inside AGE_STARVE_S; the bounded share is tested below
+        old4 = job("old4", waited, 4, "a")
+        assert gpuq._pick([old4, job("p6", 5, 6, "b")])["id"] == "p6"
+        assert gpuq._pick([old4, job("p5", 5, 5, "b")])["id"] == "p5"
+        assert gpuq._pick([old4, job("p6", 5, 6, "b"), job("p5", 5, 5, "c")])["id"] == "p6"
 
 
-def test_lead_cap_is_a_hard_ceiling_for_aging():
+def test_same_priority_old_job_still_wins_by_age():
     age = gpuq.gpuq_policy.AGE_S
-    capped = job("capped", 50 * age, 1, "a", priority_cap=1)
-    fresh_p2 = job("p2", 1, 2, "b")
-    assert gpuq._eff_priority(capped, None, 2) == 1
-    assert gpuq._eff_priority(capped, None, 3) == 1
-    # aging never lifts it; only the starvation share (after AGE_STARVE_S) admits it ahead of p2
-    young = job("capped-y", 3 * age, 1, "a", priority_cap=1)
-    assert gpuq._pick([young, fresh_p2])["id"] == "p2"
-    capped0 = job("capped0", 50 * age, 0, "a", priority_cap=0)
-    assert gpuq._eff_priority(capped0, None, 5) == 0
-
-
-def test_aging_lift_is_bounded_even_without_a_ceiling():
-    age = gpuq.gpuq_policy.AGE_S
-    assert gpuq._eff_priority(job("p1", 50 * age, 1, "a")) == 1 + gpuq.gpuq_policy.AGE_MAX_LIFT
+    assert gpuq._pick([job("old", 3 * age, 3, "a"), job("new", 5, 3, "b")])["id"] == "old"
 
 
 def test_1127_saturated_p1_queue_does_not_park_later_p4_gates():
@@ -104,7 +77,7 @@ def test_1127_saturated_p1_queue_does_not_park_later_p4_gates():
     old = [job(f"ab{i}", pol.AGE_STARVE_S - 600 - i, 1, "bench") for i in range(55)]
     p4 = [job(f"g{i}", 600 + i, 4, "gate") for i in range(10)]
     assert gpuq._pick([*old, *p4])["id"].startswith("g")
-    assert gpuq._eff_priority(old[0], None, 4) == 1 + pol.AGE_MAX_LIFT < 4
+    assert gpuq._eff_priority(old[0], None, 4) == 1
 
 
 def test_1127_old_p1_still_runs_within_the_bound():
@@ -131,5 +104,5 @@ def test_status_shows_effective_priority():
     j = job("aged", 3 * gpuq.gpuq_policy.AGE_S, 1, "a")
     top = job("top", 1, 3, "b")
     wt = gpuq.gpuq_policy._waiting_top([j, top])
-    assert gpuq_views.prio_note(j, time.time(), wt) == "(eff p3)"
+    assert gpuq_views.prio_note(j, time.time(), wt) == ""  # waiting never lifts a priority
     assert gpuq_views.prio_note(top, time.time(), wt) == ""

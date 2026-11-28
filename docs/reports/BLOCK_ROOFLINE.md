@@ -7,6 +7,9 @@ predicted prices every dispatch at max(bound bytes / 540 GB/s, 3 us launch floor
 (compute, latency, serialisation). Bound bytes count an allocated KV buffer whole and, for MoE decode, only the routed experts. Prefill is compute-bound, so
 its byte roofline is a floor, not a target. One op per command buffer adds a fixed launch / drain cost (~20 us) to every dispatch, so blocks of many tiny dispatches (norm_residual, sampler, embed) read far from the roofline here while the served round fuses them into few command buffers: read their gap as a dispatch-count cost. roofline % above 100 means the bound-byte range overstates what the kernel touches (an allocated KV or weight range counts whole). Contract tolerance: dispatches and layer counts exact, GPU time +10 % (+30 us), bytes +5 %.
 
+Flash-Next has no prefill rows: its prefill graph has no per-layer norm dispatches to split the layers by (19 of 48 layers were found), and a layer count that is not
+the checkpoint's is an error (`blocks.PHASES`).
+
 ## qwen2.5-7b-instruct-4bit:off:1024 decode (8.8 ms, layers {'attention': 28, 'gdn': 0}, commit 380f15da)
 
 | block | dispatches | GPU ms | share % | MB | predicted ms | roofline % |
@@ -146,16 +149,6 @@ its byte roofline is a floor, not a target. One op per command buffer adds a fix
 | head | 16 | 1.32 | 8.1 | 706 | 1.31 | 98.9 |
 | sampler | 57 | 0.16 | 1.0 | 10 | 0.17 | 107.0 |
 
-## qwen3.8-flash-next-oq2.5e-mtp:mtp:1024 prefill (798.0 ms, layers {'attention': 6, 'gdn': 13}, commit 380f15da)
-
-| block | dispatches | GPU ms | share % | MB | predicted ms | roofline % |
-|---|---|---|---|---|---|---|
-| embed | 101 | 5.81 | 0.7 | 1587 | 3.14 | 54.0 |
-| attention | 1510 | 183.75 | 23.0 | 35377 | 67.30 | 36.6 |
-| gdn | 1538 | 213.18 | 26.7 | 39899 | 75.56 | 35.4 |
-| moe | 3050 | 392.96 | 49.2 | 76285 | 144.74 | 36.8 |
-| norm_residual | 128 | 2.29 | 0.3 | 455 | 1.11 | 48.6 |
-
 ## qwen3.8-flash-next-oq2.5e-mtp:mtp:32768 decode (21.1 ms, layers {'attention': 13, 'gdn': 36}, commit 380f15da)
 
 | block | dispatches | GPU ms | share % | MB | predicted ms | roofline % |
@@ -167,16 +160,6 @@ its byte roofline is a floor, not a target. One op per command buffer adds a fix
 | norm_residual | 106 | 0.80 | 3.8 | 11 | 0.32 | 39.8 |
 | head | 3 | 1.31 | 6.2 | 683 | 1.27 | 96.6 |
 | sampler | 57 | 1.93 | 9.1 | 228 | 0.54 | 27.8 |
-
-## qwen3.8-flash-next-oq2.5e-mtp:mtp:32768 prefill (1379.7 ms, layers {'attention': 6, 'gdn': 13}, commit 380f15da)
-
-| block | dispatches | GPU ms | share % | MB | predicted ms | roofline % |
-|---|---|---|---|---|---|---|
-| embed | 98 | 8.67 | 0.6 | 2417 | 4.66 | 53.8 |
-| attention | 1596 | 333.53 | 24.2 | 61208 | 115.19 | 34.5 |
-| gdn | 1526 | 369.12 | 26.8 | 67643 | 126.97 | 34.4 |
-| moe | 3123 | 663.98 | 48.1 | 128293 | 241.15 | 36.3 |
-| norm_residual | 129 | 4.44 | 0.3 | 911 | 1.96 | 44.1 |
 
 ## qwen3.8-flash-next-oq2.5e-mtp:off:1024 decode (14.3 ms, layers {'attention': 12, 'gdn': 36}, commit 380f15da)
 
@@ -190,16 +173,6 @@ its byte roofline is a floor, not a target. One op per command buffer adds a fix
 | head | 10 | 0.61 | 4.3 | 679 | 1.28 | 209.8 |
 | sampler | 9 | 0.67 | 4.7 | 3 | 0.03 | 4.0 |
 
-## qwen3.8-flash-next-oq2.5e-mtp:off:1024 prefill (792.7 ms, layers {'attention': 6, 'gdn': 13}, commit 380f15da)
-
-| block | dispatches | GPU ms | share % | MB | predicted ms | roofline % |
-|---|---|---|---|---|---|---|
-| embed | 101 | 5.86 | 0.7 | 1588 | 3.14 | 53.6 |
-| attention | 1510 | 183.16 | 23.1 | 35374 | 67.30 | 36.7 |
-| gdn | 1538 | 211.74 | 26.7 | 39896 | 75.56 | 35.7 |
-| moe | 3050 | 389.69 | 49.2 | 76280 | 144.74 | 37.1 |
-| norm_residual | 128 | 2.23 | 0.3 | 455 | 1.11 | 49.9 |
-
 ## qwen3.8-flash-next-oq2.5e-mtp:off:32768 decode (17.7 ms, layers {'attention': 12, 'gdn': 36}, commit 380f15da)
 
 | block | dispatches | GPU ms | share % | MB | predicted ms | roofline % |
@@ -211,16 +184,6 @@ its byte roofline is a floor, not a target. One op per command buffer adds a fix
 | norm_residual | 102 | 0.77 | 4.3 | 11 | 0.31 | 39.8 |
 | head | 10 | 0.66 | 3.7 | 679 | 1.28 | 194.1 |
 | sampler | 9 | 0.72 | 4.1 | 3 | 0.03 | 3.8 |
-
-## qwen3.8-flash-next-oq2.5e-mtp:off:32768 prefill (1377.4 ms, layers {'attention': 6, 'gdn': 13}, commit 380f15da)
-
-| block | dispatches | GPU ms | share % | MB | predicted ms | roofline % |
-|---|---|---|---|---|---|---|
-| embed | 98 | 8.38 | 0.6 | 2416 | 4.66 | 55.7 |
-| attention | 1596 | 329.22 | 23.9 | 61204 | 115.19 | 35.0 |
-| gdn | 1526 | 363.71 | 26.4 | 67639 | 126.97 | 34.9 |
-| moe | 3123 | 671.63 | 48.8 | 128286 | 241.15 | 35.9 |
-| norm_residual | 129 | 4.47 | 0.3 | 911 | 1.96 | 43.8 |
 
 ## Decode blocks furthest from the roofline (time the byte model does not explain, largest first)
 

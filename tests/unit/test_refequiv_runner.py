@@ -142,7 +142,7 @@ def test_cli_refequiv_submits_one_job_with_both_trees_and_reports(
             out.write_text(json.dumps([res]))
             return "j1"
 
-        def wait(self, jid):
+        def wait(self, jid, **kw):
             return type("J", (), {"state": "done", "rc": 0})()
 
         def log_tail(self, jid, n=12):

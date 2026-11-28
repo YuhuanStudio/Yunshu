@@ -95,6 +95,13 @@ def read_state(d: Path) -> dict:
     return json.loads(p.read_text()) if p.exists() else {}
 
 
+def job_label(label: str, key: str) -> str:
+    """The gpuq label of one A/B job. A long run label keeps a readable head plus a hash of the whole label, so two run labels that
+    share their first 30 characters (two models) never collide into 'duplicate active label' (2026-11-28 audit)."""
+    short = label if len(label) <= 30 else f"{label[:21]}-{hashlib.sha1(label.encode()).hexdigest()[:8]}"
+    return f"ab-{short}-{key}"
+
+
 def save_state(d: Path, st: dict) -> None:
     st["updated"] = time.time()
     tmp = d / "state.json.tmp"

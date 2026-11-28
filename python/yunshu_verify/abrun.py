@@ -57,6 +57,7 @@ from .abplan import (  # noqa: F401  (re-exported: tests and callers use abrun.<
     arm_plan,
     conc_streams,
     declared_drafter,
+    job_label,
     read_state,
     save_state,
     sha,
@@ -81,7 +82,7 @@ CONFIRM_ENV = "no-confirm"
 DYLD_TRACE = str(paths.METALRT / "libmetalrt_trace2.dylib")
 
 
-from .gpuq import InfraError  # noqa: E402  (the tool or the queue broke: exit 2, not a verdict about the candidate)
+from .gpuq import CancelledError, InfraError  # noqa: E402  (the tool or the queue broke: exit 2, not a verdict about the candidate)
 
 
 def git(*args: str, cwd: Path | str | None = None) -> str:
@@ -866,7 +867,7 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
             mem, mem_why = self.job_mem_gb(arms, timing)
             self.log(f"{key}: memory {mem:.0f} GB ({mem_why})")
             jid = self.gq.submit(
-                f"ab-{self.a.label[:30]}-{key}",
+                job_label(self.a.label, key),
                 argv,
                 timeout_min=timeout_min,
                 mem_gb=mem,
@@ -946,7 +947,7 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
     def refuse_cancelled(j) -> None:
         """A job the operator cancelled in gpuq is the operator's answer, not a failure to retry: the run ends INFRA and never resubmits it."""
         if getattr(j, "state", None) == "cancelled":
-            raise InfraError(
+            raise CancelledError(
                 f"job {j.id} was cancelled by the operator (gpuq cancel); the run stops and does not resubmit it"
             )
 
@@ -1309,7 +1310,7 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
         if rc is not None:
             return rc
         started = time.time()
-        infra, stages = "", []
+        infra, cancelled, stages = "", "", []
         self.log(
             f"run {self.run_id}; base {self.base.key} cand {self.cand.key}; suite {self.suite_name} {self.stages}; {self.rounds} rounds; dir {self.dir}"
         )
@@ -1322,11 +1323,15 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
                 f"chunk paused: {e}; finished jobs are kept, rerun the same command to continue (no verdict yet)"
             )
             return ChunkPause.exit_code
+        except CancelledError as e:
+            cancelled = str(e)
         except InfraError as e:
             infra = str(e)
         except Exception as e:  # noqa: BLE001 - the tool's own bug is an infra error, never a pass
             infra = f"{type(e).__name__}: {e}\n{traceback.format_exc()[-800:]}"
-        verdict, code = ab.overall(stages, self.stages, infra)
+        verdict, code = ab.overall(stages, self.stages, infra, cancelled)
+        if verdict == "INFRA_ERROR" and not infra:  # an INFRA run always carries its cause (10 of 61 in 7 days had none)
+            infra = ab.infra_cause(stages, self.stages)
         ld = self.layerdiff_on_failure(stages) if not infra else None
         v = {
             "label": self.a.label,
@@ -1340,6 +1345,7 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
             "cand_env": self.cand_env,
             "base_env": self.base_env,
             "infra_error": infra,
+            "cancelled": cancelled,
             "stages": stages,
             "unported": self.unported,
             "gpu_minutes": round(
@@ -1742,6 +1748,7 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
             "PASS": "PASS",
             "FAIL": "FAIL",
             "INFRA_ERROR": "INFRA",
+            "CANCELLED": "NOT_RUN",
             "INCONCLUSIVE": "INCONCLUSIVE",
             "N/A": "N/A",
         }.get(v["overall"], "NOT_RUN")

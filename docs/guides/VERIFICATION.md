@@ -387,8 +387,19 @@ The long trend run (base against candidate at 32K / 128K on 27B and Flash-Next) 
   reported with their numbers.
 
 * **Exit codes.** `0` PASS, `1` FAIL, `2` INFRA_ERROR (the tool, git, the queue, a missing arm, a parameter the tool
-  refuses; or a stage that did not run), `3` INCONCLUSIVE. Any stage with INFRA makes the run INFRA_ERROR, never a
+  refuses; or a stage that did not run), `3` INCONCLUSIVE, `4` no verdict (nothing to run), `5` CANCELLED (the operator cancelled a job in gpuq: no verdict, not an
+  infrastructure failure, never resubmitted). An INFRA_ERROR always names its cause. Any stage with INFRA makes the run INFRA_ERROR, never a
   regression. `ab-wait` returns the same codes.
+* **Lossless commits and the refequiv gate.** `ab` runs the refequiv gate first (and skips the speed pairs when the dispatch traces
+  and host time match) when every engine-touching non-merge commit of `base..cand` declares itself lossless: a `Lossless: yes`
+  trailer or a `refactor` subject (`Lossless: no` overrides). One undeclared engine commit means the gate is not the default and
+  `ab` prints why. `scripts/dev/commit_lossless_check.py <msg-file>` is the commit-msg check that requires the trailer on a commit that
+  touches engine code. Both gates run at the A/B's priority, print the queue state every 5 minutes while they wait, and declare a
+  timeout learned from the model's finished refequiv jobs (p95 x 1.5 + 3 min).
+* **Session jobs.** `yunshu-verify session` (the GPU queue job) writes its closing record first, then exits 0 (all cells green),
+  1 (a cell FAILed), 4 (a cell INCONCLUSIVE) or 3 (a cell never ran), so the queue views never show a non-green session as done.
+* **Repeat loops.** `scripts/dev/m3run --repeat N -- CMD` runs N real helper runs (the result cache is forced off) and ends with
+  `REPEAT N runs: a passed, b failed, c invalid`; a cached replay is invalid and never a repeat.
 * **Flags** (`yunshu-verify ab --help` is the authority):
 
   | Flag | Meaning |
@@ -506,38 +517,35 @@ call counts.
 
 ## Per-block performance contracts (`blocks`)
 
-`yunshu-verify blocks` measures where a decode round and a prefill span spend GPU time, per block, and holds that against a
-baselined contract (MS-138).
+`python/yunshu_verify/block_contracts.json` (page: `docs/reports/BLOCK_ROOFLINE.md`) holds, per model / mode / context, one decode round and one prefill span
+attributed to blocks (embed, attention, gdn, mlp, moe, norm_residual, head, sampler): dispatches, bound bytes and GPU time of each. A capture job loads a model
+once per cell of its plan (`refequiv/blocks.py` `PLANS`) with one op per command buffer and keeps the raw dumps under `<results>/blocks/<commit>/<model>/`.
 
 ```bash
-scripts/dev/yunshu-verify blocks [--model ID]... [--tree main] [--priority 3]   # one capture job per model (gpuq)
-scripts/dev/yunshu-verify blocks --check [--commit HEX]                         # CPU: attribute the captures, compare with the contract
-scripts/dev/yunshu-verify blocks --write [--commit HEX]                         # re-baseline (say why in the commit)
+yunshu-verify blocks --run                      # the nightly / pre-merge cell: 27B + Flash-Next, submit what is not captured, wait, check; exit 0 only when every planned cell holds
+yunshu-verify blocks --run --model qwen2.5-7b-instruct-4bit --priority 1   # any plan; --priority is the gpuq priority (default 3)
+yunshu-verify gate --stages blocks              # the same cell as an optional gate stage (not in the default set): for a kernel / perf change
+yunshu-verify blocks --tree <ref> [--rep N]     # submit the captures only (one gpuq job per model); --rep N>=1 repeats the same commit into <commit>-rN
+yunshu-verify blocks --check [--commit C]       # attribute captures that finished and check them (submits nothing)
+yunshu-verify blocks --noise --commit C         # GPU-time spread of every block between repetition 0 and 1 of one commit
+yunshu-verify blocks --write [--commit C]       # re-baseline the contract rows and the page from the captures (say why in the commit)
 ```
 
-* **Capture.** One gpuq job per model (`--tree` is pinned to its commit; priority 3; the Flash-Next job reserves 72 GB) loads
-  the model once per plan cell with one op per command buffer and writes the raw dispatch trace, bound-byte and command-buffer
-  dumps of one decode round and one prefill span per cell under `<results>/blocks/<commit>/<model>/`. The plans
-  (`refequiv/blocks.py` `PLANS`): Qwen3.8-27B oQ4e-mtp and Flash-Next oQ2.5e-mtp at `mtp` and `off` (drafting off) for 1K and 32K
-  contexts (the 32K prefill cell is the 8th chunk, which attends a non-empty KV), and Qwen2.5-7B-Instruct-4bit (the generic
-  dense family) `off` at 1K and 16K. Raw dumps are kept so the attribution can be improved on the CPU without another GPU job.
-* **Attribution.** A command buffer holds one op, so every dispatch has its own GPU interval. Dispatches are assigned to a block
-  by their position in the layer (the norm / core-kernel / norm sequence of each decoder layer): `embed`, `attention`, `gdn` (and
-  its replay tail), `mlp` or `moe`, `norm_residual` (fused add + RMSNorm counts here), `head` and `sampler`. Attribution fails
-  closed when no core kernel is recognised or more than 3 % of the round's time stays in no named block; the layer count of each
-  kind (27B: 16 attention + 48 GDN, Flash-Next 12 + 36, Qwen2.5-7B 28) is part of the contract.
-* **Contract.** `python/yunshu_verify/block_contracts.json` holds the baseline rows. `--check` prints `holds` or
-  `breaks the contract` per row (exit 1 on a break or a capture error); a block fails when its dispatch count or layer count
-  differs, its GPU time exceeds the baseline by 10 % (plus 30 us) or its bound bytes by 5 %, and an improvement is listed with
-  a hint to re-baseline. `--write` re-baselines the rows and regenerates `docs/reports/BLOCK_ROOFLINE.md` (never edit that file
-  by hand).
-* **Reading `roofline %`.** Predicted time prices every dispatch at `max(bound bytes / 540 GB/s, 3 us)`; 100 is the byte
-  roofline, and a low value is time the bytes do not explain (compute, latency, serialisation). Times are one op per command
-  buffer, so they are attribution time, not the served round time, and blocks of many tiny dispatches (`norm_residual`,
-  `sampler`, `embed`) read far from the roofline there: read their gap as a dispatch-count cost. MoE decode counts only the
-  selected experts' bytes (that byte model is still to be rechecked, so the Flash-Next `moe` figure is provisional). Prefill is compute-bound, so its
-  byte roofline is a floor, not a target. At baseline the farthest from roofline in decode were the 27B `gdn` block (65-66 %,
-  14 ms), the 27B `mtp` `mlp` (84-87 %) and the Flash-Next `moe` (60-62 %).
+A run is resumable: a model whose cells are all captured for the commit is not submitted again, and a job killed half way keeps the cells it wrote (each is
+written atomically; `--fresh` captures them again). Each job is its own gpuq job per model, so the cell never holds the GPU for more than one model load.
+
+**Fails closed.** The check is an error, never a silent pass, when a planned cell has no usable capture (its job failed or did not run), a planned cell has no
+contract row, a dump is empty, a round does not split into layers, more than 3 % of its GPU time lands in no block (kernel names the attribution does not know),
+or the attributed layer counts are not the checkpoint's. The expected counts come from the checkpoint's `config.json` (`layer_types`: `linear_attention` = gdn,
+the rest attention; an `mtp` decode round adds the MTP head's layer), not from the stored contract, so a baseline cannot bake in a wrong split. A contract
+phase the capture lacks, a block the contract does not have, more dispatches than the contract, and a command buffer that never finished all fail.
+
+Flash-Next has no prefill rows: its prefill graph inlines the norms into fused elementwise kernels, so the layers cannot be split by them (19 of 48 were
+found); the old rows with those wrong counts were removed rather than carried (`blocks.PHASES`).
+
+**Tolerance** (`GPU_TOL_PCT`, `GPU_ABS_US`, `BYTES_TOL_PCT` in `refequiv/blocks.py`) is sized from the capture noise: `blocks --noise` takes two captures of the
+same commit and reports every block's spread, and fails when a block spreads wider than the tolerance (the contract would fail an unchanged tree). Dispatches,
+layers and bound bytes are deterministic for one commit; only GPU time carries noise. Measurement: see below.
 
 ## Release gate
 

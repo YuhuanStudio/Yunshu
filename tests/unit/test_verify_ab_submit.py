@@ -147,3 +147,13 @@ def test_an_underpowered_decode_only_env_ab_is_refused_at_submit_not_after_the_p
     assert rc == 2 and "REFUSED" in err and "decode:prose" in err
     assert "ttft_warm" not in err, "the cell the proxy drops is not named"
     assert not (tmp_path / "res").exists()
+
+
+def test_labels_sharing_thirty_characters_get_distinct_gpuq_labels():
+    from yunshu_verify.abplan import job_label
+
+    head = "keeper-aa-speed_ttft_long-qwen3.8-"
+    a, b = job_label(head + "27b-oq4e-mtp", "a0"), job_label(head + "flash-next-oq2.5e", "a0")
+    assert a != b and a.endswith("-a0") and a.startswith("ab-keeper-aa-speed_ttft_-")
+    assert job_label("short-label", "a0") == "ab-short-label-a0"
+    assert job_label(head + "27b-oq4e-mtp", "a0") == a  # stable: a resubmission still finds its own job

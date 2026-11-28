@@ -334,7 +334,7 @@ def run_gate(
         marker_ok = marker.exists() and marker.read_text().strip() == commit
         # the tools under $GATE_ROOT must still be this commit's install, else a pass is stale
         # (also for partial-stage runs; the long suite builds its own arms and needs no install)
-        fresh = marker_ok or name == "long"
+        fresh = marker_ok or name in ("long", "blocks")
         base_ref = ""
         if name == "long":
             base_ref = env.get("GATE_LONG_BASE") or long_base(repo)
@@ -359,6 +359,22 @@ def run_gate(
                     "job": prior[-1].get("job"),
                 }
             )
+            continue
+        if name == "blocks":
+            from . import blocksrun
+
+            models = [m for m in env.get("GATE_BLOCKS_MODELS", "").split(",") if m] or list(blocksrun.TIER1)
+            log(f"gate blocks: per-block contracts of {', '.join(models)} at {commit[:12]}")
+            try:
+                ok, reasons, where = blocksrun.run(models, commit, env.get("MODELS_DIR"), runs and str(runs), priority, g=gq, log=log)
+            except (InfraError, KeyError) as exc:
+                ok, reasons, where = False, [f"blocks: {exc}"], "-"
+            rd.append(name, {"ev": "stage_complete", "passed": ok, "reasons": reasons, "job": where, "fp": fp})
+            results.append({"name": name, "status": "PASS" if ok else "FAIL", "reasons": reasons, "job": where})
+            log(f"gate blocks: {'PASS' if ok else 'FAIL'} {'; '.join(reasons)[:300]}")
+            if not ok:
+                failed = name
+                break
             continue
         if name == "long":
             model = env.get("M", "")

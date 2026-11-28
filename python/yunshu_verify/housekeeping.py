@@ -73,7 +73,7 @@ def sweep_branches(repo: Path, apply: bool) -> list[str]:
     return done
 
 
-def run(apply: bool, repo: Path = REPO) -> int:
+def run(apply: bool, repo: Path = REPO, main_checkout: Path | None = None) -> int:
     """Tree GC then branch sweep; returns 0 unless the tree GC itself failed (a failure is printed, not fatal for the models)."""
     cmd = [
         sys.executable,
@@ -91,7 +91,7 @@ def run(apply: bool, repo: Path = REPO) -> int:
         from . import perf_trend_log
 
         try:
-            written = perf_trend_log.sync(Path(paths.MAIN_CHECKOUT))  # the main checkout, never a snapshot tree
+            written = perf_trend_log.sync(Path(main_checkout or paths.MAIN_CHECKOUT))  # the main checkout, never a snapshot tree
         except (OSError, ValueError) as exc:
             print(f"housekeeping: PERF_TREND sync failed: {exc}")
         else:

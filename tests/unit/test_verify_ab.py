@@ -1862,7 +1862,8 @@ def test_paired_speed_job_without_a_complete_record_is_infra(
 
 
 def test_a_job_the_operator_cancelled_is_never_resubmitted(tmp_path, repo, monkeypatch):
-    """gpuq cancel is an answer: one submit, an INFRA verdict that names the cancel (the old loop reran it as an incomplete job)."""
+    """gpuq cancel is an answer: one submit, a CANCELLED verdict that names the cancel, not INFRA (27 of 61 'INFRA' runs in 7 days
+    were operator cancels); the old loop reran it as an incomplete job."""
     r = repo
     a = args(tmp_path, repo, base=str(r), suite="identity")
     monkeypatch.setattr(abrun, "resolve_model_dir", lambda entry, dirs: tmp_path)
@@ -1872,11 +1873,18 @@ def test_a_job_the_operator_cancelled_is_never_resubmitted(tmp_path, repo, monke
     code = rn.run()
     v = json.loads((rn.dir / "verdict.json").read_text())
     assert len(gq.submits) == 1, "no second attempt after a cancel"
-    assert (
-        v["overall"] == "INFRA_ERROR"
-        and code == 2
-        and "cancelled by the operator" in v["infra_error"]
-    )
+    assert v["overall"] == "CANCELLED" and code == 5 and not v["infra_error"]
+    assert "cancelled by the operator" in v["cancelled"]
+    assert "操作員取消" in (rn.dir / "verdict.md").read_text()
+
+
+def test_an_infra_stage_without_a_raised_error_still_carries_its_cause(tmp_path, repo, monkeypatch):
+    from yunshu_verify import ab
+
+    stages = [{"name": "identity", "status": "INFRA", "reasons": ["arm base: server never ready", "x"]}]
+    assert ab.overall(stages, ["identity"]) == ("INFRA_ERROR", 2)
+    assert ab.infra_cause(stages, ["identity"]) == "identity: arm base: server never ready; x"
+    assert ab.infra_cause([{"name": "identity", "status": "INFRA", "reasons": []}], ["identity"]) == "identity: no reason recorded"
 
 
 class _SmokeStub(ExtraStages):

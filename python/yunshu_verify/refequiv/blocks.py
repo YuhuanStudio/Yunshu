@@ -47,6 +47,37 @@ PLANS: dict[str, tuple[tuple[str, int, int], ...]] = {
 }
 
 
+# Phases whose per-block attribution holds. Flash-Next's prefill splits into layers by their norms, and its prefill graph has none per layer (the
+# norms are inlined into fused elementwise kernels: 19 of 48 layers were found), so its prefill is not attributed rather than recorded with wrong layers.
+PHASES: dict[str, tuple[str, ...]] = {"qwen3.8-flash-next-oq2.5e-mtp": ("decode",)}
+ALL_PHASES = ("decode", "prefill")
+
+
+def phases(model: str) -> tuple[str, ...]:
+    return PHASES.get(model, ALL_PHASES)
+
+
+def expected_layers(cfg: dict, mode: str, phase: str) -> dict:
+    """{attention, gdn} layer counts a captured window must show, from the checkpoint's config.json (text_config nested or flat): ``layer_types``
+    (linear_attention = gdn, any other = attention), else every layer is attention; an ``mtp`` decode round also runs the MTP head's layers."""
+    c = cfg.get("text_config") or cfg
+    types = c.get("layer_types") or ["full_attention"] * int(c["num_hidden_layers"])
+    out = {"attention": 0, "gdn": 0}
+    for t in types:
+        out["gdn" if t == "linear_attention" else "attention"] += 1
+    if mode == "mtp" and phase == "decode":
+        out["attention"] += int(c.get("mtp_num_hidden_layers") or 0)
+    return out
+
+
+def load_config(model_dir: str | Path) -> dict | None:
+    try:
+        cfg: dict = json.loads((Path(model_dir) / "config.json").read_text())
+    except (OSError, ValueError):
+        return None
+    return cfg
+
+
 MEM_GB: dict[str, float] = {
     "qwen3.8-flash-next-oq2.5e-mtp": 72.0
 }  # gpuq reservation where the catalog default is too small (Flash-Next peaked at 64.6 GB against 60)
@@ -96,13 +127,23 @@ def capture_main(a) -> int:
     a.out_dir.mkdir(parents=True, exist_ok=True)
     bad = 0
     for mode, ctx, nth in parse_plan(a.plan):
+        done = a.out_dir / f"{cell_name(mode, ctx)}.json"
+        if (
+            done.exists() and not a.fresh
+        ):  # resumable: a cell a failed or preempted job already wrote is kept
+            print(f"{mode}:{ctx}: kept {done.name}", flush=True)
+            continue
         try:
             ready = capture_cell(a.tree, a.model, mode, ctx, nth, a.out_dir)
         except Exception as exc:  # a failed cell is reported and the rest still run; the job fails at the end
             print(f"{mode}:{ctx}: FAILED {exc!r}", file=sys.stderr, flush=True)
             bad += 1
             continue
-        (a.out_dir / f"{cell_name(mode, ctx)}.json").write_text(json.dumps(ready))
+        tmp = done.with_suffix(".tmp")
+        tmp.write_text(json.dumps(ready))
+        tmp.replace(
+            done
+        )  # atomic: a killed job never leaves a half-written cell that the resume would keep
         print(
             f"{mode}:{ctx}: captured decode {len(ready['decode_trace'].splitlines())} / prefill {len(ready['prefill_trace'].splitlines())} dispatches",
             flush=True,
@@ -313,11 +354,17 @@ def key(model: str, mode: str, ctx: int) -> str:
     return f"{model}:{mode}:{ctx}"
 
 
-def row_from_ready(ready: dict, moe: tuple[int, int] | None = None) -> dict:
-    """The per-block row of one cell's raw capture (fails closed on a missing dump or an unattributable round)."""
+def row_from_ready(
+    ready: dict,
+    moe: tuple[int, int] | None = None,
+    cfg: dict | None = None,
+    phase_names: tuple[str, ...] = ALL_PHASES,
+) -> dict:
+    """The per-block row of one cell's raw capture (fails closed on a missing dump, an unattributable round, or, with ``cfg``, a layer count that is
+    not the checkpoint's: kernel names this attribution does not know show up as missing layers)."""
     cell = ready["cell"]
     out = {"mode": cell["mode"], "ctx": cell["ctx"]}
-    for what in ("decode", "prefill"):
+    for what in phase_names:
         for k in (f"{what}_trace", f"{what}_bytes", f"{what}_cbs"):
             if not ready.get(k):
                 raise RuntimeError(
@@ -331,16 +378,18 @@ def row_from_ready(ready: dict, moe: tuple[int, int] | None = None) -> dict:
         out[what] = attribute(
             ready[f"{what}_trace"], ready[f"{what}_bytes"], ready[f"{what}_cbs"], frac
         )
+        if cfg is not None:
+            want = expected_layers(cfg, cell["mode"], what)
+            if out[what]["layers"] != want:
+                raise ValueError(
+                    f"{what}: attributed layers {out[what]['layers']} != the checkpoint's {want} (a kernel name the attribution does not know, or a layer boundary it misses)"
+                )
     return out
 
 
 def baseline(row: dict, commit: str) -> dict:
-    return {
-        "commit": commit,
-        "mode": row["mode"],
-        "ctx": row["ctx"],
-        "decode": row["decode"],
-        "prefill": row["prefill"],
+    return {"commit": commit, "mode": row["mode"], "ctx": row["ctx"]} | {
+        p: row[p] for p in ALL_PHASES if p in row
     }
 
 
@@ -348,7 +397,10 @@ def check(contract: dict, fresh: dict) -> list[str]:
     """The blocks of a freshly captured row that regress past the stored contract ([] = holds). Dispatches and layer counts are exact; GPU time
     carries GPU_TOL_PCT (plus GPU_ABS_US) and bound bytes BYTES_TOL_PCT. A block that did not exist in the contract is a regression."""
     out = []
-    for phase in ("decode", "prefill"):
+    for phase in (p for p in ALL_PHASES if p in contract):
+        if phase not in fresh:
+            out.append(f"{phase}: not captured (the contract has it)")
+            continue
         c, f = contract[phase], fresh[phase]
         if f.get("unfinished"):
             out.append(
@@ -383,7 +435,7 @@ def check(contract: dict, fresh: dict) -> list[str]:
 def improvements(contract: dict, fresh: dict) -> list[str]:
     """Blocks that got cheaper than the contract by more than its tolerance (a reason to re-baseline, so the contract keeps biting)."""
     out = []
-    for phase in ("decode", "prefill"):
+    for phase in (p for p in ALL_PHASES if p in contract and p in fresh):
         for b, cb in contract[phase]["blocks"].items():
             fb = fresh[phase]["blocks"].get(b)
             if (
@@ -403,7 +455,9 @@ def problems(doc: dict) -> list[str]:
         out.append(f"schema {doc.get('schema')!r}, want {SCHEMA}")
     for k, row in sorted((doc.get("rows") or {}).items()):
         try:
-            for phase in ("decode", "prefill"):
+            if "decode" not in row:
+                out.append(f"{k}: no decode phase")
+            for phase in (x for x in ALL_PHASES if x in row):
                 p = row[phase]
                 if p.get("unfinished"):
                     out.append(f"{k}/{phase}: recorded with unfinished command buffers")
@@ -439,10 +493,13 @@ def render_table(doc: dict) -> str:
         "(compute, latency, serialisation). Bound bytes count an allocated KV buffer whole and, for MoE decode, only the routed experts. Prefill is compute-bound, so",
         "its byte roofline is a floor, not a target. One op per command buffer adds a fixed launch / drain cost (~20 us) to every dispatch, so blocks of many tiny dispatches (norm_residual, sampler, embed) read far from the roofline here while the served round fuses them into few command buffers: read their gap as a dispatch-count cost. roofline % above 100 means the bound-byte range overstates what the kernel touches (an allocated KV or weight range counts whole). Contract tolerance: dispatches and layer counts exact, GPU time +10 % (+30 us), bytes +5 %.",
         "",
+        "Flash-Next has no prefill rows: its prefill graph has no per-layer norm dispatches to split the layers by (19 of 48 layers were found), and a layer count that is not",
+        "the checkpoint's is an error (`blocks.PHASES`).",
+        "",
     ]
     gaps = []
     for k, row in sorted(doc["rows"].items()):
-        for phase in ("decode", "prefill"):
+        for phase in (x for x in ALL_PHASES if x in row):
             p = row[phase]
             lines += [f"## {k} {phase} ({p['gpu_us'] / 1000:.1f} ms, layers {p['layers']}, commit {row['commit'][:8]})", "",
                       "| block | dispatches | GPU ms | share % | MB | predicted ms | roofline % |", "|---|---|---|---|---|---|---|"]  # fmt: skip
@@ -465,7 +522,8 @@ def render_table(doc: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def load(path: Path = FILE) -> dict:
+def load(path: Path | None = None) -> dict:
+    path = path or FILE
     return (
         json.loads(path.read_text())
         if path.exists()
@@ -473,19 +531,73 @@ def load(path: Path = FILE) -> dict:
     )
 
 
-def harvest(root: Path, moe_of=lambda model: None) -> tuple[dict, list[str]]:
-    """({key: row}, errors) of every raw capture under ``root`` (<root>/<model>/<mode>-<ctx>.json); one bad cell does not hide the others."""
+def harvest(
+    root: Path, moe_of=lambda model: None, cfg_of=lambda model: None
+) -> tuple[dict, list[str]]:
+    """({key: row}, errors) of every raw capture under ``root`` (<root>/<model>/<mode>-<ctx>.json); one bad cell does not hide the others.
+    ``cfg_of(model)`` is the checkpoint's config.json: with it every row's layer counts are checked against the checkpoint."""
     rows, errs = {}, []
     for f in sorted(root.glob("*/*.json")):
         try:
             ready = json.loads(f.read_text())
             cell = ready["cell"]
-            rows[key(f.parent.name, cell["mode"], cell["ctx"])] = row_from_ready(
-                ready, moe_of(f.parent.name)
+            model = f.parent.name
+            rows[key(model, cell["mode"], cell["ctx"])] = row_from_ready(
+                ready, moe_of(model), cfg_of(model), phases(model)
             )
         except (KeyError, ValueError, RuntimeError) as exc:
             errs.append(f"{f.parent.name}/{f.name}: {exc}")
     return rows, errs
+
+
+def planned_keys(models) -> list[str]:
+    """Every (model, mode, ctx) key the plans of ``models`` capture: a capture set that lacks one is incomplete, not a pass."""
+    return [key(m, mode, ctx) for m in models for mode, ctx, _ in PLANS[m]]
+
+
+# ── noise of the capture ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+def noise(a: dict, b: dict) -> list[dict]:
+    """Per (phase, block) spread of the GPU time between two captures of one cell: [{phase, block, a_us, b_us, spread_us, spread_pct}], where
+    spread_pct is |a - b| / min(a, b), the largest relative step either capture could take to reach the other. Dispatch counts and layers are
+    compared too: a difference there is a fault (the same commit must give the same graph) and is returned as ``{"fault": ...}``."""
+    out: list[dict] = []
+    for phase in (p for p in ALL_PHASES if p in a and p in b):
+        pa, pb = a[phase], b[phase]
+        if pa["layers"] != pb["layers"]:
+            out.append({"fault": f"{phase}: layers {pa['layers']} != {pb['layers']}"})
+        for blk in sorted(set(pa["blocks"]) | set(pb["blocks"])):
+            x, y = pa["blocks"].get(blk), pb["blocks"].get(blk)
+            if x is None or y is None:
+                out.append({"fault": f"{phase}/{blk}: in one capture only"})
+                continue
+            if x["dispatches"] != y["dispatches"]:
+                out.append(
+                    {
+                        "fault": f"{phase}/{blk}: dispatches {x['dispatches']} != {y['dispatches']}"
+                    }
+                )
+            lo = min(x["gpu_us"], y["gpu_us"])
+            out.append({
+                "phase": phase, "block": blk, "a_us": x["gpu_us"], "b_us": y["gpu_us"],
+                "spread_us": round(abs(x["gpu_us"] - y["gpu_us"]), 1),
+                "spread_pct": round(100.0 * abs(x["gpu_us"] - y["gpu_us"]) / lo, 1) if lo > 0 else None,
+            })  # fmt: skip
+    return out
+
+
+def noise_uncovered(rows: list[dict]) -> list[str]:
+    """Blocks whose spread between two captures exceeds the contract's tolerance (GPU_TOL_PCT + GPU_ABS_US): the tolerance would fail an unchanged tree."""
+    out = []
+    for r in rows:
+        if "fault" in r:
+            out.append(r["fault"])
+        elif (
+            r["spread_us"] > min(r["a_us"], r["b_us"]) * GPU_TOL_PCT / 100 + GPU_ABS_US
+        ):
+            out.append(
+                f"{r['phase']}/{r['block']}: {r['a_us']:.0f} vs {r['b_us']:.0f} us ({r['spread_pct']} %) is wider than the tolerance"
+            )
+    return out
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -498,6 +610,11 @@ def main(argv: list[str] | None = None) -> int:
         "--plan", required=True, help="mode:ctx:prefill_nth,... (mode mtp|off)"
     )
     c.add_argument("--out-dir", type=Path, required=True)
+    c.add_argument(
+        "--fresh",
+        action="store_true",
+        help="capture every cell again (default: keep the cells already written)",
+    )
     c.set_defaults(fn=capture_main)
     a = ap.parse_args(argv)
     return a.fn(a)

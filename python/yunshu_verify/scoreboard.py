@@ -17,6 +17,15 @@ from . import paths
 
 DEFAULT_RESULTS = paths.RESULTS
 DECISIVE = ("PASS", "FAIL")
+VERDICTS = ("PASS", "FAIL", "INCONCLUSIVE")  # a run that measured and answered; INFRA / CANCELLED / NOT_RUN runs never ran a comparison
+
+
+class Target:
+    """Numeric targets the scoreboard is judged against (2026-11-28: none were written down)."""
+
+    aa_fail_rate = 0.05  # an A/A run is a FAIL by chance only: the tests' alpha
+    aa_not_green_rate = 0.15  # FAIL + INCONCLUSIVE of the A/A runs that reached a verdict
+    decode_mde_pct = 2.0  # median decode_tps limit_pct (the CI half width the protocol can resolve), 27B / Flash-Next
 
 
 def load_runs(results: Path, since: float = 0.0) -> list[dict]:
@@ -52,9 +61,19 @@ def _norm(status: str | None) -> str:
     return "INFRA" if s.startswith("INFRA") else s
 
 
+def _overall(run: dict) -> str:
+    """A run's verdict class. Before the CANCELLED verdict an operator cancel was stored as INFRA_ERROR with the cancel in its cause."""
+    o = _norm(run.get("overall"))
+    if o == "INFRA" and "cancelled by the operator" in str(run.get("infra_error") or ""):
+        return "CANCELLED"
+    return o
+
+
 def scoreboard(runs: list[dict]) -> dict:
-    overall = Counter(_norm(r.get("overall")) for r in runs)
-    n = len(runs)
+    overall = Counter(_overall(r) for r in runs)
+    cancelled = overall.pop("CANCELLED", 0)  # the operator's answer: neither a verdict nor an infrastructure failure
+    n = len(runs) - cancelled
+    runs = [r for r in runs if _overall(r) != "CANCELLED"]
     decisive = sum(overall[k] for k in DECISIVE)
     gpu_min = sum(float(r.get("gpu_minutes") or 0) for r in runs)
     stages: dict[str, Counter] = defaultdict(Counter)
@@ -68,10 +87,14 @@ def scoreboard(runs: list[dict]) -> dict:
                 for c in (s.get("numbers") or {}).get("cells", []):
                     if isinstance(c.get("limit_pct"), (int, float)):
                         mde[c.get("metric", "?")].append(float(c["limit_pct"]))
-    aa = [r for r in runs if is_aa(r)]
+    aa_all = [r for r in runs if is_aa(r)]
+    # the rate is over A/A runs that reached a verdict: a run refused at submit (duplicate label) or ended INFRA measured nothing and
+    # used to dilute it (2026-11-28: 29% of 77 'runs', 24 of which never ran; 60% not green over the 62 that did)
+    aa = [r for r in aa_all if _overall(r) in VERDICTS]
     aa_bad = [r for r in aa if _norm(r.get("overall")) in ("FAIL", "INCONCLUSIVE")]
     return {
         "runs": n,
+        "cancelled": cancelled,
         "overall": dict(overall),
         "decisive_rate": decisive / n if n else None,
         "infra_rate": overall["INFRA"] / n if n else None,
@@ -83,7 +106,9 @@ def scoreboard(runs: list[dict]) -> dict:
             k: round(statistics.median(v), 2) for k, v in sorted(mde.items())
         },
         "aa_runs": len(aa),
+        "aa_never_ran": len(aa_all) - len(aa),
         "aa_false_alarm_rate": len(aa_bad) / len(aa) if aa else None,
+        "aa_fail_rate": sum(_norm(r.get("overall")) == "FAIL" for r in aa) / len(aa) if aa else None,
         "aa_fail_runs": sum(_norm(r.get("overall")) == "FAIL" for r in aa),
         "aa_by_stage": dict(
             Counter(
@@ -152,8 +177,12 @@ def render(sb: dict) -> str:
         f"A/B runs {sb['runs']}: " + " ".join(f"{k} {v}" for k, v in sorted(o.items())),
         f"decisive (PASS+FAIL) {pct(sb['decisive_rate'])}, INFRA {pct(sb['infra_rate'])}, "
         f"GPU-min per decisive verdict {sb['gpu_min_per_decisive']} (total {sb['gpu_min_total']} min)",
-        f"A/A false alarms {pct(sb['aa_false_alarm_rate'])} of {sb['aa_runs']} A/A runs (FAIL {sb['aa_fail_runs']}; by stage {sb['aa_by_stage']})",
+        f"A/A not green {pct(sb['aa_false_alarm_rate'])} (target <= {pct(Target.aa_not_green_rate)}), FAIL {pct(sb['aa_fail_rate'])} "
+        f"(target <= {pct(Target.aa_fail_rate)}) of {sb['aa_runs']} A/A runs with a verdict ({sb['aa_never_ran']} never ran: excluded; "
+        f"by stage {sb['aa_by_stage']})",
     ]
+    if sb.get("cancelled"):
+        lines.append(f"{sb['cancelled']} operator-cancelled run(s) excluded")
     if sb["stage_gpu_min"]:
         lines.append(
             "GPU-min by stage (runs since stage minutes were recorded): "
@@ -168,6 +197,7 @@ def render(sb: dict) -> str:
         lines.append(
             "speed MDE (median limit %): "
             + ", ".join(f"{k} {v}" for k, v in sb["speed_mde_pct_median"].items())
+            + f" (target: decode_tps <= {Target.decode_mde_pct})"
         )
     return "\n".join(lines)
 

@@ -40,6 +40,19 @@ def test_no_machine_path_literals_in_dev_and_release_scripts():
     )
 
 
+def test_no_machine_path_literals_in_the_shipped_python_packages():
+    """python/ (the engine, gateway, verify tool, console) names no volume, home or helper address either: only paths.py does (MS-152)."""
+    this_machine = re.compile(r"/Users/yuhuan|/Volumes/(?:P5Plus|Micron)|192\.168\.50\.")  # generic examples (/Volumes/NAME, private IP ranges) are fine
+    bad = []
+    for p in sorted((REPO / "python").rglob("*.py")):
+        if p.name == "paths.py" and p.parent.name == "yunshu_verify":
+            continue
+        for n, line in enumerate(p.read_text(errors="replace").splitlines(), 1):
+            if this_machine.search(line):
+                bad.append(f"{p.relative_to(REPO)}:{n}: {line.strip()[:100]}")
+    assert not bad, "machine path outside python/yunshu_verify/paths.py:\n" + "\n".join(bad)
+
+
 def test_paths_sh_exports_every_value_shell_scripts_read():
     out = subprocess.run(
         [sys.executable, str(REPO / "python/yunshu_verify/paths.py"), "--sh"],

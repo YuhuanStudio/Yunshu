@@ -52,7 +52,7 @@ def test_refequiv_submits_from_the_snapshot_tree_only(tmp_path, monkeypatch):
             Path(argv[argv.index("--out") + 1]).write_text(json.dumps([]))
             return "j1"
 
-        def wait(self, jid):
+        def wait(self, jid, **kw):
             return type("J", (), {"state": "done", "rc": 0})()
 
         def log_tail(self, jid, n=12):
