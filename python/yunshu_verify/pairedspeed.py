@@ -184,6 +184,16 @@ def min_n(w: Workload, group: int = 1) -> int:
     return MIN_PAIRS if group == 1 else MIN_GROUPS
 
 
+KNOWN_KINDS = frozenset({"decode", CONC_KIND, DECODE_CTX_KIND, *TTFT_KINDS, "agentic_cold", "agentic_warm"})
+
+
+def check_workloads(workloads: Iterable[dict]) -> None:
+    """ValueError naming the first workload kind this tool does not run: a spec written by a newer planner must be refused before a model loads."""
+    for w in workloads:
+        if w.get("kind") not in KNOWN_KINDS:
+            raise ValueError(f"unknown workload kind {w.get('kind')!r}: the harness is older than the planner that wrote this spec")
+
+
 def short_only(sizes: Iterable[int]) -> bool:
     """True when a speed plan has no long (32K+) cell: its verdict says nothing about long contexts and is labelled so."""
     return not any(is_long(s) for s in sizes)
@@ -1430,6 +1440,7 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=None) -> 
     set_heartbeat(emit)
     set_deadline(spec.get("job_timeout_s"))
     factory = server_factory or Server
+    check_workloads(spec["workloads"])
     workloads = [Workload(**w) for w in spec["workloads"]]
     arms_spec = {a["name"]: a for a in spec["arms"]}
     servers: list = []

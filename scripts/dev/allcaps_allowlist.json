@@ -481,6 +481,7 @@
  "yunshu_verify/executors/ws_case.py:DEFAULT_WITHIN": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_verify/gate.py:LONG_SUITE": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_verify/gpuq.py:LINE_ENV": "verification-tool constant (a probe / scheduler knob of yunshu_verify, not an engine tuning setting)",
+ "yunshu_verify/harness.py:HARNESS_ENV": "env var name that pins a run's frozen harness tree (verify-tool plumbing, not an engine tunable)",
  "yunshu_verify/hol.py:ASR_SECONDS": "verification-tool constant (a probe / scheduler knob of yunshu_verify, not an engine tuning setting)",
  "yunshu_verify/hol.py:CHAT_TOKENS": "verification-tool constant (a probe / scheduler knob of yunshu_verify, not an engine tuning setting)",
  "yunshu_verify/hol.py:FIRE_AFTER_S": "verification-tool constant (a probe / scheduler knob of yunshu_verify, not an engine tuning setting)",

@@ -664,3 +664,12 @@ gone). Coverage numbers come from `yunshu-verify coverage`; this guide does not 
   (`LONG_MIN_PAIRS`), and `plan_long` sizes the job budget, chunk and timeout from the prefill cost plus the decode window (`DECODE_CTX_S`).
   The paired job keeps the plain memory reservation (a 32K KV is a few GB), so both arms stay resident. `--short` is the only way to a short-only plan;
   `tests/unit/test_verify_token_sizing.py` pins that a default plan has a 32K cell.
+
+* **Planner and harness are one frozen tree** (`python/yunshu_verify/harness.py`, one helper for every command). `cli_parser.main` re-executes any
+  subcommand that can queue a job from the run's snapshot (`YV_HARNESS_TREE`; a detached `ab` child and every `ab-wait` resume reuse the tree pinned in
+  `<run>/harness.json`), so the code that plans a run is the code its jobs run, and uncommitted edits of the live checkout are in neither. Only the
+  read-only views and the in-job workers are exempt (`harness.NO_HARNESS`, pinned by a test): a new subcommand is a harness command by default.
+  `Gpuq.submit` parses every queued `yunshu-verify <sub> ...` job with its own tree's parser (`--parse-only`) before queueing, and the speed stage also
+  validates its spec in the harness tree (`speed-pairs-worker --check`): an unknown command, flag or workload kind, or a tree too old to answer, is an
+  INFRA error at plan time. The worker validates the kinds again before loading a model, and every start imports all modules (`cli.pin_modules`).
+  (fixpath6: the planner emitted `decode_ctx` into a spec its older snapshot could not run, and the job died hours later.)

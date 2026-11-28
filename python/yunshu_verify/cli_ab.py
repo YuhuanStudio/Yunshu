@@ -15,6 +15,7 @@ from . import (
     REPO_ROOT,
     ab,
     abrun,
+    harness,
     paths,
     queue,
     session,
@@ -607,6 +608,16 @@ def cmd_speed_pairs_worker(a) -> int:
     """The queue job of the paired speed stage: both servers, interleaved blocks, one result event, a closing complete record."""
     from . import pairedspeed
 
+    if getattr(a, "check", False):  # plan time: refuse a spec this harness cannot run, before anything is queued
+        try:
+            pairedspeed.check_workloads(json.loads(Path(a.spec).read_text())["workloads"])
+        except ValueError as exc:
+            print(f"speed-pairs-worker --check: {exc}", flush=True)
+            return 2
+        return 0
+    if not a.events:
+        print("speed-pairs-worker: --events is required", flush=True)
+        return 2
     events = Path(a.events)
 
     def emit(ev: dict) -> None:
@@ -726,6 +737,7 @@ def cmd_ab_orphans(a) -> int:
 
 
 def _spawn_ab(rd: Path, args: list[str]) -> subprocess.Popen:
+    tree = harness.pinned_harness(rd)  # the child plans from the same frozen tree its jobs run from, on a resume too
     log = open(rd / "ab.log", "a")  # noqa: SIM115
     return subprocess.Popen(
         [sys.executable, "-m", "yunshu_verify", "ab", *args],
@@ -734,8 +746,8 @@ def _spawn_ab(rd: Path, args: list[str]) -> subprocess.Popen:
         stdin=subprocess.DEVNULL,
         start_new_session=True,  # its own session: the launching shell or agent exiting cannot take the orchestrator down
         preexec_fn=lambda: signal.signal(signal.SIGHUP, signal.SIG_IGN),  # noqa: PLW1509
-        env=dict(os.environ, PYTHONPATH=f"{REPO_ROOT / 'python'}:{REPO_ROOT}"),
-        cwd=str(REPO_ROOT),
+        env=dict(os.environ, PYTHONPATH=f"{tree / 'python'}:{tree}", **{harness.HARNESS_ENV: str(tree)}),
+        cwd=str(tree),
     )
 
 

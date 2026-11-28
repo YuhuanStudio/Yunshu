@@ -12,7 +12,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
-from yunshu_verify import abrun, cli, cli_ab, session  # noqa: E402
+from yunshu_verify import abrun, cli, cli_ab, queue, session  # noqa: E402
 
 
 def git(repo: Path, *args: str) -> str:
@@ -52,6 +52,7 @@ def repo(tmp_path, monkeypatch):
         ),
     )
     monkeypatch.setattr(session, "catalog_entry", lambda m: {"id": m})
+    monkeypatch.setattr(queue, "snapshot_tree", lambda *a, **k: r)  # the detached child is pinned to a frozen tree; this repo stands in for it
     popen = []
     real = subprocess.Popen
     mine = threading.get_ident()

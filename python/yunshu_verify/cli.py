@@ -17,8 +17,8 @@ from .cli_ab import (
     _underpowered_cells,
     a_root,
     cmd_ab,
-    cmd_ab_reprioritize,
     cmd_ab_orphans,
+    cmd_ab_reprioritize,
     cmd_ab_status,
     cmd_ab_wait,
     cmd_ab_worker,
@@ -46,9 +46,9 @@ from .cli_info import (
     cmd_tiers,
 )
 from .cli_refequiv import (
+    cmd_blocks,
     cmd_cold_ab,
     cmd_cold_ab_worker,
-    cmd_blocks,
     cmd_contracts,
     cmd_hol_probe,
     cmd_refequiv,
@@ -125,7 +125,28 @@ __all__ = [
 ]
 
 
+def pin_modules() -> int:
+    """Import every yunshu_verify module now (0.15 s, no MLX): a lazy ``from . import x`` hours into a run would otherwise load whatever a
+    live checkout holds by then, and a planner that mixes two commits writes cells its own jobs cannot run (fixpath6 ``decode_ctx``)."""
+    import importlib
+    import pkgutil
+
+    import yunshu_verify as pkg
+
+    n = 0
+    for m in pkgutil.walk_packages(pkg.__path__, "yunshu_verify."):
+        if m.name.endswith(".__main__"):
+            continue
+        try:
+            importlib.import_module(m.name)
+            n += 1
+        except Exception:  # noqa: BLE001  (an optional dependency missing here is that module's own error when it is used)
+            pass
+    return n
+
+
 def main(argv: list[str] | None = None) -> int:
+    pin_modules()
     from .cli_parser import main as _main
 
     return _main(argv)

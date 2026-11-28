@@ -113,6 +113,10 @@ class Gpuq:
     ) -> str:
         """Queue one job. ``supersede``: a newer head replaces its own older gate, so after this job is queued every job
         of the same line (cwd) and the same label up to the commit shas that has not started is cancelled."""
+        from . import harness
+
+        if why := harness.job_refusal(argv):  # a command or flag the job's own tree cannot parse: refused now, not in the job
+            raise InfraError(why)
         cmd = [
             self.bin,
             "submit",

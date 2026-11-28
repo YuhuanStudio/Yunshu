@@ -13,6 +13,7 @@ from . import cli as C  # noqa: N812
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="yunshu-verify", description=C.__doc__)
+    ap.add_argument("--parse-only", action="store_true", help="parse the command line with this tree's own parser and exit 0 / 2 without running anything: the planner checks every queued tool job with it")
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser(
         "coverage",
@@ -503,7 +504,8 @@ def main(argv: list[str] | None = None) -> int:
         "speed-pairs-worker", help="the queue job of the paired speed stage of ab"
     )
     pw.add_argument("--spec", required=True)
-    pw.add_argument("--events", required=True)
+    pw.add_argument("--events")
+    pw.add_argument("--check", action="store_true", help="validate the spec (workload kinds) and exit 0 / 2 without loading a model: the planner runs it in the harness tree before queueing")
     pw.set_defaults(fn=C.cmd_speed_pairs_worker)
     ao = sub.add_parser("ab-orphans", help="A/B runs whose orchestrator died before a verdict (jobs may still be in gpuq); --resume NAME relaunches one")
     ao.add_argument("--resume", metavar="NAME")
@@ -688,6 +690,11 @@ def main(argv: list[str] | None = None) -> int:
     rc.add_argument("--results", metavar="DIR")
     rc.set_defaults(fn=C.cmd_recalibrate_est)
     a = ap.parse_args(argv)
+    if a.parse_only:
+        return 0
+    from . import harness
+
+    harness.enter_harness(a.cmd, bool(getattr(a, "no_snapshot", False)), list(sys.argv[1:] if argv is None else argv))
     from .interpreter import require
 
     if require(

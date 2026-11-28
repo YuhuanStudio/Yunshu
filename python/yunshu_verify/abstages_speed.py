@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any, cast
@@ -11,6 +12,23 @@ from typing import Any, cast
 from . import ab, queue
 from .abhost import StageHost
 from .abplan import RESIDENT_MAX_GB, SPEED_STALL_MIN, arm_plan, conc_streams
+from .gpuq import InfraError
+
+
+def harness_refusal(tree: Path, spec_file: Path) -> str | None:
+    """Ask the harness tree itself (``speed-pairs-worker --check``, CPU only, no model) whether it can run this spec; the reason when it cannot.
+    A tree older than the planner has no ``--check`` and refuses too: planner and harness must come from one snapshot."""
+    r = subprocess.run(
+        [sys.executable, "-m", "yunshu_verify", "speed-pairs-worker", "--spec", str(spec_file), "--check"],
+        env=dict(os.environ, PYTHONPATH=f"{tree / 'python'}:{tree}"),
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    if r.returncode == 0:
+        return None
+    tail = (r.stdout + r.stderr).strip().splitlines()[-1:] or ["no output"]
+    return f"the harness tree {tree} cannot run this speed spec (planner and harness differ): {tail[0][:200]}"
 
 
 class SpeedStages(StageHost):
@@ -294,6 +312,8 @@ class SpeedStages(StageHost):
         spec_file = self.dir / f"{key}.spec.json"
         spec_file.write_text(json.dumps(spec, indent=1))
         tree = self.queue_tree()
+        if why := harness_refusal(tree, spec_file):
+            raise InfraError(why)  # at plan time, not hours later in the speed job (fixpath6: ValueError decode_ctx)
         argv = [
             "env",
             f"PYTHONPATH={tree / 'python'}:{tree}",
