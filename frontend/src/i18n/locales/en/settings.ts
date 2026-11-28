@@ -24,8 +24,7 @@ const settings: Shape<typeof zh> = {
     "Stores the token as plain text in this browser's localStorage so you need not enter it after a reload. Keep it off on a shared computer; turning it off deletes the stored token at once.",
   "connection.rememberFailed":
     "The browser would not store it; the token stays in this page's memory only.",
-  "connection.tokenPlaceholder":
-    "Leave empty when the server has no authentication",
+  "connection.tokenPlaceholder": "Optional",
   "connection.showToken": "Show token",
   "connection.hideToken": "Hide token",
   "connection.save": "Save and connect",

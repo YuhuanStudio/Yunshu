@@ -116,12 +116,17 @@ export function HostPanel({
           data-testid="host-unavailable"
         >
           {t("overview.host.unavailable")}
-          {tm.reason && (
-            <span className="ml-2 text-xs">
-              {t("overview.host.reasonPrefix")}
-              <span className="font-mono">{tm.reason}</span>
-            </span>
-          )}
+          {tm.reason &&
+            (has(`overview.host.reason.${tm.reason}`) ? (
+              <span className="ml-2">
+                {tr(`overview.host.reason.${tm.reason}`)}
+              </span>
+            ) : (
+              <span className="ml-2 text-xs">
+                {t("overview.host.reasonPrefix")}
+                <span className="font-mono">{tm.reason}</span>
+              </span>
+            ))}
         </p>
       ) : (
         <>

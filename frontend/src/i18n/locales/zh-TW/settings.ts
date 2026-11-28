@@ -20,7 +20,7 @@ const settings = {
   "connection.rememberHelp":
     "把權杖以明文存在這個瀏覽器的 localStorage，重新整理後不必再輸入。共用電腦請保持關閉；關閉時會立即刪除已存的權杖。",
   "connection.rememberFailed": "瀏覽器不允許儲存，權杖只保留在此頁記憶體。",
-  "connection.tokenPlaceholder": "服務沒有啟用驗證時可留空",
+  "connection.tokenPlaceholder": "選填",
   "connection.showToken": "顯示權杖",
   "connection.hideToken": "隱藏權杖",
   "connection.save": "儲存並連線",

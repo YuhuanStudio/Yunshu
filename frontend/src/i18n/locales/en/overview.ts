@@ -335,5 +335,15 @@ const overview: Shape<typeof zh> = {
   "models.chartAria": "Per-model time series",
   "quick.snippetModel": "Model in the snippet",
   "tip.hitZero": "0% means none of these requests hit a cached prefix: the prompts were all different, or the part they shared was shorter than the cache block (layers other than Qwen3.5 / Flash-Next store checkpoints on a 2048-token grid, so a shorter shared prefix is not kept).",
+  "host.reason.telemetry_disabled": "Host telemetry is switched off. Turn it on with YUNSHU_TELEMETRY=on (or run with --observe) to see power, GPU and temperature here.",
+  "strip.prefillWorking": "Prefilling {total} tokens · {time} so far",
+  "chart.collectingWhy": "A prompt is being read. The curve starts once output is produced.",
+  "speed.notStarted": "Not started",
+  "speed.running": "In progress",
+  "speed.notYet": "No decode yet",
+  "speed.windowNone": "No decode in {s}s",
+  "lane.prefilling": "prefilling",
+  "stats.noneYet": "No finished request",
+  "stats.notReported": "Not reported",
 };
 export default overview;

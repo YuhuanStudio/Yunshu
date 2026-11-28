@@ -75,11 +75,17 @@ export function StateStrip({
       progress = a.progress;
       left = a.preparing
         ? t("overview.strip.preparing")
-        : t("overview.strip.prefill", {
-            pct: a.progress != null ? number(a.progress, 0) + "%" : "",
-            done: number(row?.processed_tokens, 0),
-            total: number(row?.prompt_tokens, 0),
-          });
+        : a.progress == null
+          ? t("overview.strip.prefillWorking", {
+              total: number(row?.prompt_tokens, 0),
+              time:
+                a.prefillElapsedS != null ? elapsed(a.prefillElapsedS) : "…",
+            })
+          : t("overview.strip.prefill", {
+              pct: number(a.progress, 0) + "%",
+              done: number(row?.processed_tokens, 0),
+              total: number(row?.prompt_tokens, 0),
+            });
       right =
         row?.tokens_per_second != null
           ? row.eta_s != null
@@ -153,6 +159,24 @@ export function StateStrip({
   );
 }
 
+/** A stat tile's value slot when nothing is measured: words, never a dash; the same muted style on every tile. */
+export function NoValue({
+  children,
+  testId,
+}: {
+  children: ReactNode;
+  testId?: string;
+}) {
+  return (
+    <span
+      className="text-base font-semibold text-muted-foreground"
+      data-testid={testId}
+    >
+      {children}
+    </span>
+  );
+}
+
 /**
  * Decode and prefill as two stat cards of the same grid. Each number carries its
  * own label (即時合計 / 最近一筆); the window mean is a separate, labelled line.
@@ -178,18 +202,29 @@ export function SpeedPair({ status }: { status: EngineStatus }) {
         icon={icon}
         label={term}
         value={
-          <HugWidth>
-            <span className="tabular-nums">
-              <LiveNumber
-                value={headline.value}
-                format={(v) => fixed(v)}
-                jumpKey={headline.kind}
-              />
-            </span>
-            <span className="ml-1 text-xs font-normal text-muted-foreground">
-              tok/s
-            </span>
-          </HugWidth>
+          headline.value == null ? (
+            // Nothing decoded: say why in words, not "— tok/s".
+            <NoValue testId={testId + "-none"}>
+              {status.requests.active === 0
+                ? t("overview.speed.notYet")
+                : testId === "speed-prefill"
+                  ? t("overview.speed.running")
+                  : t("overview.speed.notStarted")}
+            </NoValue>
+          ) : (
+            <HugWidth>
+              <span className="tabular-nums">
+                <LiveNumber
+                  value={headline.value}
+                  format={(v) => fixed(v)}
+                  jumpKey={headline.kind}
+                />
+              </span>
+              <span className="ml-1 text-xs font-normal text-muted-foreground">
+                tok/s
+              </span>
+            </HugWidth>
+          )
         }
         subtext={
           <>
@@ -212,7 +247,11 @@ export function SpeedPair({ status }: { status: EngineStatus }) {
               <>
                 {" · "}
                 <span className="whitespace-nowrap">
-                  {windowText} {windowMean == null ? "—" : fixed(windowMean)}
+                  {windowMean == null
+                    ? t("overview.speed.windowNone", {
+                        s: Math.round(f.windowS),
+                      })
+                    : `${windowText} ${fixed(windowMean)}`}
                 </span>
               </>
             )}

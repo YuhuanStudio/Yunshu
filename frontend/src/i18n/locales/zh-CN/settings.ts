@@ -23,7 +23,7 @@ const settings: Shape<typeof zh> = {
   "connection.rememberHelp":
     "把令牌以明文存在这个浏览器的 localStorage，刷新后不必再输入。共用电脑请保持关闭；关闭时会立即删除已存的令牌。",
   "connection.rememberFailed": "浏览器不允许存储，令牌只保留在此页内存。",
-  "connection.tokenPlaceholder": "服务未启用验证时可留空",
+  "connection.tokenPlaceholder": "选填",
   "connection.showToken": "显示令牌",
   "connection.hideToken": "隐藏令牌",
   "connection.save": "保存并连接",

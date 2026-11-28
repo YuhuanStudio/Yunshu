@@ -70,6 +70,7 @@ import { totalsFrom } from "./engineView";
 import {
   FoldSection,
   HealthLine,
+  NoValue,
   SpeedPair,
   StateStrip,
   TotalsLine,
@@ -268,12 +269,18 @@ function RequestLane({
               tok
             </Slot>
             <Slot ch={13} align="right" className="text-foreground">
-              <LiveNumber
-                value={row.tokens_per_second ?? null}
-                format={(v) => fixed(v)}
-                jumpKey={row.request_id + phase}
-              />
-              {row.tokens_per_second == null ? "" : " tok/s"}
+              {(row.tokens_per_second != null || phase === "decode") && (
+                <LiveNumber
+                  value={row.tokens_per_second ?? null}
+                  format={(v) => fixed(v)}
+                  jumpKey={row.request_id + phase}
+                />
+              )}
+              {row.tokens_per_second == null
+                ? phase === "prefill" || phase === "starting"
+                  ? t("overview.lane.prefilling")
+                  : ""
+                : " tok/s"}
             </Slot>
             <Slot ch={7} align="right">
               {elapsed(row.elapsed_s)}
@@ -765,11 +772,15 @@ export function Dashboard({
                   label={t("overview.stats.ttft")}
                   value={
                     <span title={t("overview.tip.ttft")}>
-                      <StatValue
-                        text={
-                          last?.ttft_ms == null ? "—" : formatMs(last.ttft_ms)
-                        }
-                      />
+                      {last?.ttft_ms == null ? (
+                        <NoValue testId="ttft-none">
+                          {last
+                            ? t("overview.stats.notReported")
+                            : t("overview.stats.noneYet")}
+                        </NoValue>
+                      ) : (
+                        <StatValue text={formatMs(last.ttft_ms)} />
+                      )}
                     </span>
                   }
                   subtext={
@@ -793,7 +804,13 @@ export function Dashboard({
                           : t("overview.tip.hit")
                       }
                     >
-                      {hit.pct == null ? "—" : `${number(hit.pct, 0)}%`}
+                      {hit.pct == null ? (
+                        <NoValue testId="hit-none">
+                          {t("overview.stats.noneYet")}
+                        </NoValue>
+                      ) : (
+                        `${number(hit.pct, 0)}%`
+                      )}
                     </span>
                   }
                   subtext={prefixHitWindow(
@@ -867,26 +884,6 @@ export function Dashboard({
                 />
               </div>
             </div>
-            <SeriesChart
-              busy={busy}
-              className="mt-3"
-              data={heroData}
-              series={rates[heroMetric as "decode" | "prefill"]}
-              height={150}
-              idleLabel={t("overview.chart.quiet")}
-              ariaLabel={
-                heroMetric === "decode"
-                  ? t("overview.hero.ariaDecode")
-                  : t("overview.hero.ariaPrefill")
-              }
-              formatX={clock}
-              formatY={formatNumber}
-              maxGap={12000}
-              liveWindowMs={heroWiden ? 900_000 : heroSpanMs}
-              smoothed
-              tools={{ smooth: true }}
-              markers={marksIn(end - (heroWiden ? 900_000 : heroSpanMs), end)}
-            />
             {(heroMark || heroWiden) && (
               <p
                 className="mt-1 text-xs text-muted-foreground"
@@ -909,6 +906,26 @@ export function Dashboard({
                   .join(" · ")}
               </p>
             )}
+            <SeriesChart
+              busy={busy}
+              className="mt-3"
+              data={heroData}
+              series={rates[heroMetric as "decode" | "prefill"]}
+              height={150}
+              idleLabel={t("overview.chart.quiet")}
+              ariaLabel={
+                heroMetric === "decode"
+                  ? t("overview.hero.ariaDecode")
+                  : t("overview.hero.ariaPrefill")
+              }
+              formatX={clock}
+              formatY={formatNumber}
+              maxGap={12000}
+              liveWindowMs={heroWiden ? 900_000 : heroSpanMs}
+              smoothed
+              tools={{ smooth: true }}
+              markers={marksIn(end - (heroWiden ? 900_000 : heroSpanMs), end)}
+            />
           </div>
         </div>
         <div className="flex min-w-0 flex-col gap-3 p-4 max-lg:order-1">

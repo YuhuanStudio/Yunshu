@@ -57,9 +57,17 @@ export const windowLabel = (status: EngineStatus | null | undefined) =>
 const isPrefillRow = (row: RequestRow) =>
   row.phase === "prefill" || row.phase === "starting";
 
+/** Seconds at 0 processed tokens after which a prefill's progress counts as unknown. */
+const STUCK_PREFILL_S = 5;
+
 export function prefillPercent(row: RequestRow): number | null {
   // Progress of the part that has to be computed; the cache hit is separate (prefill-split.ts).
-  return prefillSplit(row)?.percentOfComputed ?? null;
+  // 0 is "the engine reported no chunk progress yet" (a single-chunk prefill stays at 0 until it ends), not
+  // "0 % done": it is unknown, and the callers show the elapsed time instead of a stuck 0 %.
+  // A request that has run a few seconds with nothing processed is the single-chunk case; the first seconds of a
+  // normal prefill still read 0 %, so the pill does not flip between a time and a percentage.
+  const pct = prefillSplit(row)?.percentOfComputed ?? null;
+  return pct === 0 && (row.elapsed_s ?? 0) >= STUCK_PREFILL_S ? null : pct;
 }
 
 export interface Activity {
@@ -74,6 +82,8 @@ export interface Activity {
   preparing: boolean;
   /** 0-100 for the prefilling request; null when the engine did not report it. */
   progress: number | null;
+  /** Seconds the prefilling request has run; what the display shows while `progress` is unknown. */
+  prefillElapsedS: number | null;
   /** 即時合計 decode tok/s, null while nothing decodes. */
   decodeNow: number | null;
   /** Tokens written so far by the first decoding request. */
@@ -114,6 +124,8 @@ export function activity(status: EngineStatus): Activity {
     prefilling,
     preparing: prefilling?.phase === "starting",
     progress: prefilling ? prefillPercent(prefilling) : null,
+    prefillElapsedS:
+      prefilling && finite(prefilling.elapsed_s) ? prefilling.elapsed_s : null,
     decodeNow: steady
       ? steady.tps
       : finite(status.throughput.live_decode_tps)
@@ -362,7 +374,12 @@ export function livePill(
       tone: "away",
     };
   if (a.phase === "prefill") {
-    const pct = a.progress != null ? `${fix0(a.progress)}%` : "";
+    const pct =
+      a.progress != null
+        ? `${fix0(a.progress)}%`
+        : a.prefillElapsedS != null && !a.preparing
+          ? `${fix0(a.prefillElapsedS)} s` // i18n-ignore
+          : "";
     const decode =
       a.counts.decode > 0 && a.decodeNow != null
         ? t("shell.engine.live.decode", { tps: fix1(a.decodeNow) })

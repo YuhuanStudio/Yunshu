@@ -322,5 +322,15 @@ const overview: Shape<typeof zh> = {
   "models.chartAria": "各模型时序图",
   "quick.snippetModel": "示例使用的模型",
   "tip.hitZero": "0% 表示这些请求没有命中已缓存的前缀：提示词各不相同，或共用的部分短于缓存块（Qwen3.5 / Flash-Next 以外的层以 2048 token 为一格存检查点，较短的共用前缀不会被存）。",
+  "host.reason.telemetry_disabled": "主机遥测已关闭。设置 YUNSHU_TELEMETRY=on（或以 --observe 启动）后，这里会显示功耗、GPU 与温度。",
+  "strip.prefillWorking": "预填 {total} 个 token · 已 {time}",
+  "chart.collectingWhy": "正在读取提示词；开始输出后曲线就会出现。",
+  "speed.notStarted": "尚未开始",
+  "speed.running": "进行中",
+  "speed.notYet": "尚无解码",
+  "speed.windowNone": "{s} 秒内没有解码",
+  "lane.prefilling": "预填中",
+  "stats.noneYet": "尚无完成请求",
+  "stats.notReported": "未上报",
 };
 export default overview;

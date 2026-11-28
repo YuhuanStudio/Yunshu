@@ -304,11 +304,11 @@ export function Models({
             <Thead>
               <Tr>
                 <Th>{t("models.list.col.model")}</Th>
-                <Th className="w-32">{t("models.list.col.state")}</Th>
+                <Th className="w-28">{t("models.list.col.state")}</Th>
                 <Th className="hidden w-24 xl:table-cell">
                   {t("models.list.col.size")}
                 </Th>
-                <Th className="w-48">{t("models.list.col.activity")}</Th>
+                <Th className="w-44">{t("models.list.col.activity")}</Th>
                 <Th className="hidden w-32 min-[1400px]:table-cell">
                   {t("models.list.col.keep")}
                 </Th>
@@ -322,7 +322,13 @@ export function Models({
                     <div className="flex items-start gap-2">
                       {tools(model.id)}
                       <div className="min-w-0 flex-1">
-                        <ModelName id={model.id} link modalities />
+                        {/* The Model column has the room: a long name wraps (name + id lines), it is never cut to "Deep…". */}
+                        <ModelName
+                          id={model.id}
+                          link
+                          modalities
+                          truncate={false}
+                        />
                         {model.error && (
                           <p className="mt-1 max-w-xs break-words text-xs text-error">
                             {model.error}
@@ -332,7 +338,7 @@ export function Models({
                     </div>
                   </Td>
                   <Td>
-                    <div className="w-28">
+                    <div className="w-24">
                       <StatusIndicator
                         status={
                           model.error

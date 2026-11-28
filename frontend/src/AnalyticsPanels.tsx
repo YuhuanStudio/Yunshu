@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { Activity } from "lucide-react";
 import { Card, EmptyState } from "@yuhuanowo/yunui";
 import type {
   ColumnChartProps,
@@ -122,11 +123,13 @@ export function SeriesChart({
       >
         <EmptyState
           size="inline"
+          icon={<Activity size={22} />}
           title={
             busy
               ? t("overview.chart.collecting")
               : (idleLabel ?? t("overview.chart.idle"))
           }
+          description={busy ? t("overview.chart.collectingWhy") : undefined}
         />
       </div>
     );

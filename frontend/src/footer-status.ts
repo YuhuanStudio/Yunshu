@@ -233,7 +233,9 @@ export function footerPills(input: FooterInput): FooterPill[] {
         ? `${n(a.progress)}%`
         : a.preparing
           ? t("shell.engine.phase.starting")
-          : "—";
+          : a.prefillElapsedS != null
+            ? `${n(Math.round(a.prefillElapsedS))} s` // i18n-ignore
+            : "—";
   if (a.phase === "idle")
     value = idleDetail(status, Date.now(), true) ?? undefined;
   const loadingModel =

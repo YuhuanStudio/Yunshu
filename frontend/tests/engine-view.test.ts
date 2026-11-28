@@ -88,6 +88,32 @@ test("a request in prefill is never called idle", () => {
   assert.equal(livePill("online", s).phase, "預填");
 });
 
+test("a single-chunk prefill with no processed tokens has unknown progress and shows its elapsed time, never 0%", () => {
+  const s = status({
+    requests: {
+      active: 1,
+      queued: 0,
+      prefill: 1,
+      decode: 0,
+      items: [
+        {
+          request_id: "a",
+          elapsed_s: 70,
+          phase: "prefill",
+          prompt_tokens: 7786,
+          processed_tokens: 0,
+        },
+      ],
+    },
+  });
+  const a = activity(s);
+  assert.equal(a.progress, null);
+  assert.equal(a.prefillElapsedS, 70);
+  const pill = livePill("online", s);
+  assert.ok(!pill.detail.includes("0%"));
+  assert.ok(pill.detail.includes("70 s"));
+});
+
 test("idle: the top bar says 閒置, the card labels the last request", () => {
   const s = status({ last });
   assert.equal(livePill("online", s).phase, "閒置");
