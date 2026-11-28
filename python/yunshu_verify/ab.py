@@ -136,6 +136,7 @@ STAGES = {k: STAGES[k] for k in ORDER}
 SUITES = {
     "quick": ("smoke", "probe", "identity", "apc", "kld", "speed"),
     "tiny": ("smoke", "identity", "apc", "speed", "memory"),
+    "tiny-correctness": ("smoke", "identity", "apc"),  # the stages `--device m3` can run on the helper Mac
     "full": ("smoke", "identity", "apc", "quality", "kld", "speed", "memory"),
     "long": ("identity", "apc", "speed_long", "memory_long", "longqa", "conc"),
     "long-gate": ("identity", "apc", "conc"),

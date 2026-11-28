@@ -605,6 +605,7 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
             lambda m: print(f"[ab {time.strftime('%H:%M:%S')}] {m}", flush=True)
         )
         self.gq = gq or queue.gpuq_client()
+        self.lane = "m5"  # "m3": the correctness stages run on the helper Mac (abm3)
         self.trees, self.results = trees, results
         self.gpu_s = 0.0
         self.loads = 0
@@ -669,6 +670,17 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
                     *dirs,
                 ]
             self.model_dir = resolve_model_dir(self.entry, dirs)
+            self.lane = "m5"
+            want = getattr(a, "device", "m5")
+            if want in ("m3", "auto"):  # the helper Mac runs the correctness stages of an allowlisted tiny checkpoint (abm3)
+                from . import abm3
+
+                why = abm3.refusal(self.entry, self.stages, a, self.base, self.cand)
+                if why is None:
+                    self.lane = "m3"
+                    a.no_ref_cache = a.no_base_reuse = True  # a base capture from the helper is never reused for the M5, or the other way round
+                elif want == "m3":
+                    raise ValueError(f"--device m3: {why}")
         except (ValueError, KeyError, FileNotFoundError, InfraError) as e:
             return reject(str(e))
         self.long_ctx = any(
@@ -698,6 +710,7 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
             self.rounds,
             self.spec_off,
             self.tol,
+            self.lane,
             a.ctx,
             bool(getattr(a, "followup_drift_ok", False)),
         )
@@ -823,19 +836,11 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
         if rec.get("final"):
             return cast("dict[str, Any]", rec)
         events = d / f"{key}.events.jsonl"
+        if getattr(self, "lane", "m5") == "m3":
+            return self.submit_m3(key, arms, rnd, events)
         if not rec.get("job"):
             events.write_text("")
-            spec = {
-                "run_id": self.run_id,
-                "round": rnd,
-                "model": self.entry["id"],
-                "model_dir": str(self.model_dir),
-                "arms": [self.arm_spec(r) for r in arms],
-                "capture_dir": str(d / "captures" / key),
-                "log_dir": str(d / "logs"),
-            }
-            spec["cells"] = round_cell_overrides(self.a.ctx)
-            spec["shape"] = self.job_shape()
+            spec = self.job_spec(key, arms, rnd)
             spec_file = d / f"{key}.spec.json"
             spec_file.write_text(json.dumps(spec, indent=1))
             (d / "captures" / key).mkdir(parents=True, exist_ok=True)
@@ -927,6 +932,45 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
         }
         if not rec["complete"]:
             rec["tail"] = self.gq.log_tail(j.id, 6)
+        self.state["jobs"][key] = rec
+        save_state(d, self.state)
+        return rec
+
+    def job_spec(self, key: str, arms: list[dict], rnd: int) -> dict:
+        """The spec of one arm-session job (the queue job and the helper-Mac job run the same worker on it)."""
+        d = self.dir
+        spec = {
+            "run_id": self.run_id,
+            "round": rnd,
+            "model": self.entry["id"],
+            "model_dir": str(self.model_dir),
+            "arms": [self.arm_spec(r) for r in arms],
+            "capture_dir": str(d / "captures" / key),
+            "log_dir": str(d / "logs"),
+        }
+        spec["cells"] = round_cell_overrides(self.a.ctx)
+        spec["shape"] = self.job_shape()
+        return spec
+
+    def submit_m3(self, key: str, arms: list[dict], rnd: int, events: Path) -> dict:
+        """The helper-Mac lane of ``--device m3``: one ``m3run`` job runs both arms (abm3), no queue job; the record has the shape a queue job's has."""
+        from . import abm3
+
+        d = self.dir
+        spec = self.job_spec(key, arms, rnd)
+        (d / "captures" / key).mkdir(parents=True, exist_ok=True)
+        self.log(f"{key}: helper Mac (m3run), arms {', '.join(r['name'] for r in arms)}")
+        complete, rc, wall = abm3.run(
+            self.entry, spec, self.base.commit, self.cand.commit, d, events, d / "captures" / key,
+            queue.TREE, self.a.models_dir, key, log=self.log,
+        )  # fmt: skip
+        rec = {
+            "job": f"m3:{key}", "events": str(events), "timing": False, "arms": [r["name"] for r in arms],
+            "capture_dir": str(d / "captures" / key), "final": True, "complete": complete, "contended": False, "paused": False,
+            "state": "done" if rc == 0 else "failed", "rc": rc, "gpu_s": 0.0, "device": "m3", "m3_s": round(wall, 1),
+        }  # fmt: skip
+        if not complete:
+            rec["tail"] = f"m3run exit {rc}: see the run's ab.log"
         self.state["jobs"][key] = rec
         save_state(d, self.state)
         return rec
@@ -1340,6 +1384,7 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
             "base": self.base.to_json(),
             "cand": self.cand.to_json(),
             "model": self.entry["id"],
+            "device": self.lane,
             "suite": self.suite_name,
             "env": self.env,
             "cand_env": self.cand_env,

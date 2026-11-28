@@ -380,6 +380,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     ab_.add_argument("--ctx", help="TTFT sizes in tokens, e.g. 1024,8192 (default 1024,8192,32768: the plan carries a long cell)")
     ab_.add_argument(
+        "--device",
+        choices=("m5", "m3", "auto"),
+        default="m5",
+        help="m3: run the correctness stages (smoke, identity, apc) of an allowlisted tiny checkpoint on the helper Mac through m3run, both arms in one job (refused for timing stages, other models, --engaged); auto: m3 when allowed, else the M5 queue",
+    )
+    ab_.add_argument(
         "--short",
         action="store_true",
         help="the cheaper short-only speed plan (no 32K ttft / decode cells); the verdict is labelled 'short-only' (an explicit --ctx without a 32K+ size is too)",
@@ -497,8 +503,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     ab_.set_defaults(fn=C.cmd_ab)
     aw = sub.add_parser("ab-worker", help="the queue job of one A/B round")
-    aw.add_argument("--spec", required=True)
-    aw.add_argument("--events", required=True)
+    aw.add_argument("--spec")
+    aw.add_argument("--spec-m3", metavar="REL", help="the spec file at $M3_MODELS/REL (m3run quotes the command, so the helper's variable cannot be written in it)")
+    aw.add_argument("--events")
+    aw.add_argument("--stdout-events", action="store_true", help="print events as VERIFY-EVENT lines (the helper-Mac lane of `ab --device m3`)")
+    aw.add_argument("--expand-env", action="store_true", help="expand ${VAR} placeholders of the spec from the environment (the helper lane's tree and model paths)")
     aw.set_defaults(fn=C.cmd_ab_worker)
     pw = sub.add_parser(
         "speed-pairs-worker", help="the queue job of the paired speed stage of ab"

@@ -673,3 +673,9 @@ gone). Coverage numbers come from `yunshu-verify coverage`; this guide does not 
   validates its spec in the harness tree (`speed-pairs-worker --check`): an unknown command, flag or workload kind, or a tree too old to answer, is an
   INFRA error at plan time. The worker validates the kinds again before loading a model, and every start imports all modules (`cli.pin_modules`).
   (fixpath6: the planner emitted `decode_ctx` into a spec its older snapshot could not run, and the job died hours later.)
+
+* **Receipts from the result store** (`python -m yunshu_verify.receipts ...`, output only): `model-support` (one row per catalog model), `family-support`
+  (one row per architecture family, each cell the worst newest status among the family's models and how many ran it; a family with no verdict is
+  `NOT_RUN`), `compare A B` (speed by commit) and `accuracy [--model ID]` (arithmetic accuracy per investigation: one row per A/B label and KLD stage with
+  KLD mean / p99, top-1 agreement and the perplexity delta, from `kld`, `kld_ref` and `kld_ref_decode`; the per-block contracts track time and bytes, not accuracy).
+

@@ -379,7 +379,9 @@ def test_the_round_spec_written_for_the_worker_carries_the_ctx_overrides(
         run_priority=lambda: 1,
         job_shape=lambda: {},
         log=lambda *a: None,
+        lane="m5",
     )
+    fake.job_spec = lambda key, arms, rnd: abrun.Runner.job_spec(fake, key, arms, rnd)
     with pytest.raises(SubmitStopError):
         abrun.Runner.submit(fake, "k", [{"name": "base", "cells": []}], 1, False)
     spec = json.loads((d / "k.spec.json").read_text())

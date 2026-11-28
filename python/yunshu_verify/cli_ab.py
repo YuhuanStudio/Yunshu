@@ -572,7 +572,11 @@ def cmd_ab(a) -> int:
 
 def cmd_ab_worker(a) -> int:
     """What the queue job of one A/B round runs: the arm sessions in order, events appended to --events, a closing complete record."""
-    events = Path(a.events)
+    stdout_events = bool(getattr(a, "stdout_events", False))  # the helper lane: events travel as VERIFY-EVENT lines on stdout
+    events = Path(a.events) if a.events else None
+    if events is None and not stdout_events:
+        print("ab-worker: --events is required (or --stdout-events)", flush=True)
+        return 2
     not_run: list[
         str
     ] = []  # a cell that never ran (a broken venv, a model that did not load) must not leave a job that looks done
@@ -584,13 +588,30 @@ def cmd_ab_worker(a) -> int:
             )
         elif ev["t"] == "session" and ev.get("status") == "INFRA":
             not_run.append(f"session {ev.get('session_id', '?')} INFRA")
-        with events.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(ev, sort_keys=True, default=str) + "\n")
+        if stdout_events:
+            print("VERIFY-EVENT " + json.dumps(ev, sort_keys=True, default=str), flush=True)
+        else:
+            assert events is not None
+            with events.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(ev, sort_keys=True, default=str) + "\n")
         if ev["t"] == "cell":
             print(f"cell {ev['cell_id']} {ev['variant']} {ev['status']}", flush=True)
 
-    spec = json.loads(Path(a.spec).read_text())
+    spec_path = Path(os.environ["M3_MODELS"]) / a.spec_m3 if getattr(a, "spec_m3", None) else Path(a.spec) if a.spec else None
+    if spec_path is None:
+        print("ab-worker: --spec or --spec-m3 is required", flush=True)
+        return 2
+    spec = json.loads(spec_path.read_text())
+    if getattr(a, "expand_env", False):  # the helper lane: ${M3_TREE_BASE} etc. name paths on this machine
+        from .abm3 import expand_env
+
+        spec = expand_env(spec)
     abrun.worker(spec, emit)
+    if stdout_events:  # the capture files the orchestrator reads, sent back as events
+        from .abm3 import capture_events
+
+        for ev in capture_events(Path(spec["capture_dir"])):
+            emit(ev)
     emit(
         {"t": "complete", "complete": True, "run_id": spec["run_id"]}
     )  # written first: the queue keys its retries on this record, not on the exit code

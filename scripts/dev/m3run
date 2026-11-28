@@ -2,7 +2,7 @@
 # Run a command on the helper Mac (the user's M3 Max) against this checkout's exact tree, so small-model
 # correctness checks and unit suites do not wait behind 27B timing jobs in the M5's GPU queue.
 #
-#   scripts/dev/m3run [--model PATH]... [--no-lock] [--committed] [--no-cache] [--stall-min M] -- CMD ARGS...
+#   scripts/dev/m3run [--model PATH]... [--also-tree NAME=REF]... [--no-lock] [--committed] [--no-cache] [--stall-min M] -- CMD ARGS...
 #   scripts/dev/m3run --repeat N [options] -- CMD ARGS...   N real runs in a row (never the result cache), one summary line each
 #   scripts/dev/m3run --status
 #
@@ -70,11 +70,12 @@ REPO=${M3_REPO:-$YVP_M3_REPO}
 SSH=(ssh -i "$KEY" -o BatchMode=yes -o ConnectTimeout=10 "$HOST")
 guard="$(dirname "$0")/m3run_guard.py"
 cache="$(dirname "$0")/m3run_cache.py"
-models=() rels=() lock=1 committed=0 stall=15 status=0 nocache=0
+models=() rels=() alsos=() lock=1 committed=0 stall=15 status=0 nocache=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --model) models+=("$2"); rels+=("$(basename "${2%/}")"); shift 2 ;;
     --model-at) rels+=("$2"); models+=("$3"); shift 3 ;;   # REL PATH: sync PATH to $M3_MODELS/REL (a catalog dir such as tiny/flashnext keeps its subdirectory)
+    --also-tree) alsos+=("$2"); shift 2 ;;   # NAME=REF: one more commit of this repo as a detached worktree on the helper, exported as $M3_TREE_<NAME> (an A/B needs the harness, base and candidate trees at once)
     --no-lock) lock=0; shift ;;
     --committed) committed=1; shift ;;
     --no-cache) nocache=1; shift ;;
@@ -125,10 +126,27 @@ if [ $nocache = 0 ] && python3 "$cache" get --tree "$tree" --models "${rels[@]+"
   exit 0
 fi
 job="$(date +%s)-$$-$RANDOM"
-ref="refs/m5/$name-$job"   # one ref per job: concurrent runs of one worktree shared refs/m5/<name>, so pushes collided on its lock and a finishing job deleted the ref of a queued one
+ref="refs/m5/$name-$job"
+# --also-tree NAME=REF: NAME is [A-Z][A-Z0-9_]*, REF a commit of this repo; each is pushed under its own per-job ref and checked out next to the main worktree
+extra_add="" extra_rm="" extra_refs="" extra_push=()
+for spec in "${alsos[@]+"${alsos[@]}"}"; do
+  an=${spec%%=*}; ar=${spec#*=}
+  case "$an" in [A-Z]*) ;; *) echo "m3run: --also-tree NAME must start with an uppercase letter: $spec" >&2; exit 2 ;; esac
+  case "$an" in *[!A-Z0-9_]*) echo "m3run: --also-tree NAME may only hold A-Z 0-9 _: $spec" >&2; exit 2 ;; esac
+  [ "$ar" != "$spec" ] || { echo "m3run: --also-tree wants NAME=REF: $spec" >&2; exit 2; }
+  xsha=$(git -C "$top" rev-parse --verify "$ar^{commit}" 2>/dev/null) || { echo "m3run: --also-tree $an: $ar is not a commit of $top" >&2; exit 2; }
+  xref="refs/m5/$name-$job-$an"
+  extra_push+=("$xsha:$xref")
+  extra_add+="git worktree add -q --detach \"\$wt-$an\" $xsha; export M3_TREE_$an=\"\$top/\$wt-$an\"; "
+  extra_rm+="git worktree remove --force \"\$wt-$an\" >/dev/null 2>&1 || rm -rf -- \"\$wt-$an\"; git update-ref -d $xref 2>/dev/null; "
+  extra_refs+="git update-ref -d $xref 2>/dev/null; "
+done   # one ref per job: concurrent runs of one worktree shared refs/m5/<name>, so pushes collided on its lock and a finishing job deleted the ref of a queued one
 . "$(dirname "$0")/m3run_push.sh"
 t_start=$(date +%s)
 GIT_SSH_COMMAND="ssh -i $KEY -o BatchMode=yes" m3_push "$top" "$sha" "$ref" "ssh://$HOST$REPO"
+for xp in "${extra_push[@]+"${extra_push[@]}"}"; do
+  GIT_SSH_COMMAND="ssh -i $KEY -o BatchMode=yes" m3_push "$top" "${xp%%:*}" "${xp#*:}" "ssh://$HOST$REPO"
+done
 t_pushed=$(date +%s)
 
 i=0
@@ -156,7 +174,7 @@ export M3RUN_TOP=\$\$ M3RUN_CLIENT=\$client   # the queued shell's pid and clien
 export M3RUN_REC=$recq
 myq=\$(date +%s)
 printf 'id=%s\nstate=queued\nlock=%s\npid=%s\nclient=%s\nqueued=%s\nwt=%s\nsha=%s\ncmd=%s\n' $job $lock "\$\$" "\$client" "\$myq" $wtq $shaq $cmdq > "\$M3RUN_REC"
-trap 'rm -f -- "\$M3RUN_REC" $acqq $superq; git update-ref -d $(q1 "$ref") 2>/dev/null' EXIT
+trap 'rm -f -- "\$M3RUN_REC" $acqq $superq; git update-ref -d $(q1 "$ref") 2>/dev/null; $extra_refs' EXIT
 # A newer submission replaces this worktree's older identical command that is still queued (not started): mark each such record
 # superseded; its queued shell sees the marker on its next lock attempt and exits. A running job is never touched.
 if [ $lock = 1 ]; then
@@ -207,7 +225,7 @@ run() {
   jtmp=\$PWD/.m3-home/tmp/$job
   top=\$PWD
   gonemark=\$top/.m3-home/tmp/$job.gone
-  trap 'kill "\$wpid" 2>/dev/null; cd "\$top"; git worktree remove --force "\$wt" >/dev/null 2>&1 || rm -rf -- "\$wt"; git worktree prune; for i in 1 2 3 4 5; do chmod -R u+w "\$jtmp" 2>/dev/null; rm -rf -- "\$jtmp" 2>/dev/null; [ -e "\$jtmp" ] || break; sleep 2; done; rm -f -- "\$gonemark"; git update-ref -d $(q1 "$ref") 2>/dev/null; rm -f -- "\$M3RUN_REC"' EXIT
+  trap 'kill "\$wpid" 2>/dev/null; cd "\$top"; git worktree remove --force "\$wt" >/dev/null 2>&1 || rm -rf -- "\$wt"; $extra_rm git worktree prune; for i in 1 2 3 4 5; do chmod -R u+w "\$jtmp" 2>/dev/null; rm -rf -- "\$jtmp" 2>/dev/null; [ -e "\$jtmp" ] || break; sleep 2; done; rm -f -- "\$gonemark"; git update-ref -d $(q1 "$ref") 2>/dev/null; rm -f -- "\$M3RUN_REC"' EXIT
   mkdir -p "\$jtmp"
   # 11-25 the helper's disk filled again (136 GB in 711 leftover per-job temp dirs: a test child still writing when the
   # EXIT trap ran made rm fail "Directory not empty"); besides the retrying trap, every job sweeps temp dirs older than 6 h.
@@ -236,6 +254,7 @@ run() {
   wpid=\$!
   disown "\$wpid"   # its end (killed by the EXIT trap on a normal finish) is not a job-control message
   git worktree add -q --detach "\$wt" $sha
+  $extra_add
   if [ ! -e .venv/.m5-lock-sha ] || [ "\$(cat .venv/.m5-lock-sha)" != "\$(git rev-parse $sha:uv.lock)" ]; then
     HOME=\$PWD/.m3-home UV_CACHE_DIR=\$PWD/.uv-cache UV_PROJECT_ENVIRONMENT=\$PWD/.venv \\
       ~/.local/bin/uv sync -q --frozen --all-extras --dev --project "\$wt"
