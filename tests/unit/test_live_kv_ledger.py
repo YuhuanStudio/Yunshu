@@ -100,10 +100,9 @@ def _rows(d, Request, tag: int):
         pytest.param(
             True,
             marks=pytest.mark.xfail(
-                strict=False,
-                reason="5 MB not visible to Python: lazy-graph temporaries suspected, MS row. The gap depends on the step order: "
-                "with the MTP row's decode credit after a prefill step (HOL line) the round passes, with one decode step per prefill "
-                "step it showed the gap (main 6561c66e5, M3 xfailed)",
+                strict=True,
+                reason="5 MB not visible to Python: lazy-graph temporaries suspected, MS row (the step order is pinned: one decode "
+                "step per prefill step; with the wall-clock decode credit the gap came and went with timing)",
             ),
         ),
         False,
@@ -128,6 +127,9 @@ def test_live_kv_matches_the_allocator_delta_of_the_rows(tiny, draft):
         stop_tokens=set(),
         chunk=128,
     )
+    # the decode credit is wall-clock service time: it changes which steps ran by the time of the measured window (and so which
+    # lazy temporaries are alive). Pinned off, prefill and decode steps alternate, the same window every run.
+    d._credit_prefill = lambda elapsed, was_decoding: None
     assert d.live_kv_bytes() == (0, 0)  # idle: nothing held
     _rows(d, Request, 0)
     while d.busy():

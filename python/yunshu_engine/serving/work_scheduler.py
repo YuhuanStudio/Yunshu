@@ -14,7 +14,6 @@ from dataclasses import dataclass
 
 AGING_S = 10.0
 MAX_PREFILL_SKIPS = 1
-DECODE_QUANTUM_S = 0.075
 # Decode-first (vLLM chunked prefill, SGLang mixed batches): every running row
 # advances alongside each prefill chunk. Separate generators cannot share a
 # forward pass here, so a prefill atom of t seconds earns decode time
@@ -62,7 +61,9 @@ def decode_quantum(atom_s: float, early: bool = True) -> float:
         from .. import settings
 
         share = settings.get("YUNSHU_DECODE_TAIL_SHARE")
-    return min(DECODE_QUANTUM_MAX_S, max(DECODE_QUANTUM_S, share * atom_s))
+    # No absolute floor: the old 75 ms floor (two 27B-class decode steps) owed rows of a small model (~1 ms steps) dozens of decode steps
+    # after a 40 ms prefill step: a new 4K request on Qwen3.5-2B took 1.07 s beside two streams instead of 0.62 s (measured 2026-11-28).
+    return min(DECODE_QUANTUM_MAX_S, share * atom_s)
 
 
 @dataclass(frozen=True)

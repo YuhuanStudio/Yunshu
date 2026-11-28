@@ -21,14 +21,13 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "python"))
 from yunshu_engine.serving.work_scheduler import (  # noqa: E402
-    DECODE_QUANTUM_S,
     FIXED_S,
     PREFILL_TOKEN_S,
     Work,
 )
 
 ATOM = 2048
-QUANTUM = [DECODE_QUANTUM_S]
+QUANTUM = [0.075]
 STEP_S = 0.025
 CPT = 4.15
 
@@ -143,7 +142,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--runs", default="docs/research/runs")
     ap.add_argument("--atom", type=int, default=ATOM)
-    ap.add_argument("--quantum", type=float, default=DECODE_QUANTUM_S)
+    ap.add_argument("--quantum", type=float, default=0.075)
     ap.add_argument("--offsets", default="0,1.5,3")
     a = ap.parse_args()
     ATOM = a.atom
