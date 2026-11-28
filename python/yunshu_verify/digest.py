@@ -205,6 +205,15 @@ def mark_read(root: Path, run_id: str) -> None:
         f.write(json.dumps({"event": "read", "id": run_id, "ts": time.time()}) + "\n")
 
 
+def queue_roots(root: Path) -> list[Path]:
+    """Every result root under ``root`` that has a digest queue: ``root`` itself and its direct subdirectories (an A/B started with ``--results <root>/ab``
+    or another directory publishes its digest next to its own store, so the queue of the default root alone showed nothing for such a run)."""
+    out = [root] if (root / QUEUE_DIR / "UNREAD.jsonl").exists() else []
+    if root.is_dir():
+        out += [d for d in sorted(root.iterdir()) if d.is_dir() and (d / QUEUE_DIR / "UNREAD.jsonl").exists()]
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     """``python -m yunshu_verify.digest unread | read RUN_ID | backfill``: list the queue, mark one read, or digest every stored run (all land unread)."""
     import argparse
@@ -217,11 +226,23 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--root")
     a = ap.parse_args(argv)
     st = ResultStore(a.root)
+    roots = [st.root] if a.root else (queue_roots(st.root) or [st.root])  # without --root: the default root and every queue under it
     if a.cmd == "unread":
-        for e in unread(st.root):
-            print(f"[sev {e['severity']}] {e['id']}  {e['title']}\n    {e['path']}")
+        n = 0
+        for r in roots:
+            for e in unread(r):
+                n += 1
+                print(f"[sev {e['severity']}] {e['id']}  {e['title']}\n    {e['path']}" + (f"\n    queue: {r}" if r != st.root else ""))
+        if not n:
+            print(f"no unread digest (searched: {', '.join(str(r) for r in roots)})")
     elif a.cmd == "read" and a.run_id:
-        mark_read(st.root, a.run_id)
+        for r in roots:
+            if any(e["id"] == a.run_id for e in unread(r)):
+                mark_read(r, a.run_id)
+                break
+        else:
+            print(f"{a.run_id}: not in any unread queue (searched: {', '.join(str(r) for r in roots)})")
+            return 1
     elif a.cmd == "backfill":
         n = 0
         for (rid,) in st.db.execute(

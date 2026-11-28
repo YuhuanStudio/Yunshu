@@ -309,6 +309,11 @@ class SpeedStages(StageHost):
         spec["job_timeout_s"] = (
             job_timeout_min * 60
         )  # the worker ends itself before the queue's timeout (pairedspeed.set_deadline)
+        spec["workloads"], na_cells = ps.split_warm(spec["workloads"], self.entry.get("apc_warm_na"))
+        if na_cells and not spec["workloads"]:
+            why = next(iter(na_cells.values()))
+            self.log(f"{stage}: not applicable on {self.entry['id']}: {why}")
+            return {"name": stage, "status": "N/A", "reasons": [why], "numbers": {"not_applicable": na_cells}}
         spec_file = self.dir / f"{key}.spec.json"
         spec_file.write_text(json.dumps(spec, indent=1))
         tree = self.queue_tree()
@@ -377,6 +382,8 @@ class SpeedStages(StageHost):
             "tol_pct": tol,
             "client_wall_is_secondary": True,
         }
+        if na_cells:
+            nums["not_applicable"] = na_cells  # dropped at plan time: the prefix cache of this model cannot hold a warm prompt
         if not conc and ps.short_only(sizes):
             nums["short_only"] = (
                 True  # no 32K+ cell: the verdict is labelled (long-requests-first)

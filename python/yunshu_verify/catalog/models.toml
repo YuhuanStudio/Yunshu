@@ -267,6 +267,7 @@ mem_gb = 115  # ~100 GiB checkpoint: big-model job reservation (--mem-gb 115)
 refequiv_estream = 0.3  # refequiv: pinned resident expert share on both trees (the automatic plan takes the whole budget: 107 GiB planned, OOM-killed under the trace interposer, 11-24)
 refequiv_timeout_min = 150  # every rep is a streamed prefill from the SSD (reads every routed expert): the default 36 min budget does not cover 3 workers x 8 reps
 mem_gb_refequiv = 57  # refequiv reservation: measured A/A peaks 53.0 / 53.6 / 54 GB (jobs 1124-073801, 092854, 182941; serial, resident share 0.3, interposer without buffer retention), ceil(peak + 3)
+apc_warm_na = "expert streaming leaves about 5 GiB of cache budget (apc_capacity_unmeasured): the prefix cache cannot hold a warm prompt (cached_tokens=0), so the warm TTFT, prefix, conc and decode-at-context cells cannot be measured"
 traits = ["chat", "vision", "parallel_tools", "expert_stream", "wired_hold", "routed_moe"]  # wired_hold: engaged_wired_limit_generation; expert_stream: the engaged_flash_next_wired_and_stream cell proves expert_stream@generic here
 nightly = true
 cand_env = ["YUNSHU_NGRAM_DEFAULT=1"]

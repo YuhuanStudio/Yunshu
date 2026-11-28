@@ -184,6 +184,20 @@ def min_n(w: Workload, group: int = 1) -> int:
     return MIN_PAIRS if group == 1 else MIN_GROUPS
 
 
+WARM_KINDS = frozenset({"ttft_warm", "ttft_prefix", CONC_KIND, DECODE_CTX_KIND, "agentic_warm"})  # cells that need the prefix cache to hold a warm prompt
+
+
+def split_warm(workloads: list[dict], reason: str | None) -> tuple[list[dict], dict[str, str]]:
+    """``(runnable, not_applicable)`` for a model whose prefix cache cannot hold a warm prompt (catalog ``apc_warm_na``): the warm cells are dropped at
+    plan time with the reason instead of failing a GPU job on ``cached_tokens=0``. A model without the declaration keeps every cell (a cache that
+    stops holding prompts there is a regression and fails closed)."""
+    if not reason:
+        return list(workloads), {}
+    keep = [w for w in workloads if w.get("kind") not in WARM_KINDS]
+    names = {Workload(**w).name: reason for w in workloads if w.get("kind") in WARM_KINDS}
+    return keep, names
+
+
 KNOWN_KINDS = frozenset({"decode", CONC_KIND, DECODE_CTX_KIND, *TTFT_KINDS, "agentic_cold", "agentic_warm"})
 
 
