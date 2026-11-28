@@ -64,3 +64,20 @@ export function lastRate(
   }
   return null;
 }
+
+/** Cached share of the prompt tokens over this model's recent text requests; null when none carried a prompt. */
+export function cacheHitShare(
+  rows: readonly Row[],
+  n = 20,
+): { share: number; n: number } | null {
+  let cached = 0,
+    prompt = 0,
+    used = 0;
+  for (const r of rows.slice(0, n)) {
+    if (r.modality || !r.prompt_tokens) continue;
+    cached += Math.min(r.cached_tokens ?? 0, r.prompt_tokens);
+    prompt += r.prompt_tokens;
+    used++;
+  }
+  return prompt > 0 ? { share: cached / prompt, n: used } : null;
+}

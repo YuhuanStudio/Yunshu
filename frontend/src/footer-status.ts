@@ -234,7 +234,9 @@ export function footerPills(input: FooterInput): FooterPill[] {
         : a.preparing
           ? t("shell.engine.phase.starting")
           : a.prefillElapsedS != null
-            ? `${n(Math.round(a.prefillElapsedS))} s` // i18n-ignore
+            ? t("shell.engine.live.seconds", {
+                n: n(Math.round(a.prefillElapsedS)),
+              })
             : "—";
   if (a.phase === "idle")
     value = idleDetail(status, Date.now(), true) ?? undefined;

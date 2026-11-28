@@ -1,6 +1,6 @@
 import { t } from "./i18n/index.ts";
 import { useState } from "react";
-import { Play, Square, Zap } from "lucide-react";
+import { Pin, PinOff, Play, Square, Zap } from "lucide-react";
 import {
   Button,
   Dialog,
@@ -32,6 +32,7 @@ export function ModelActions({
   test,
   requestUnload,
   freeGb,
+  page = false,
 }: {
   model: Model;
   connection: Connection;
@@ -42,7 +43,10 @@ export function ModelActions({
   requestUnload: (model: Model, button: HTMLButtonElement) => void;
   /** Free GB from the memory ledger; undefined when the server has no ledger. Informs only. */
   freeGb?: number | null;
+  /** The model page's action row (Yunxin's header rhythm): a primary "Try in Playground", outline Warm up / Load / Unload / Pin. */
+  page?: boolean;
 }) {
+  const quiet = page ? "outline" : "secondary";
   const [checking, setChecking] = useState(false),
     [review, setReview] = useState<FitResult | null>(null);
   const load = () => {
@@ -70,12 +74,22 @@ export function ModelActions({
       ? fitVerdict(model.size_gb, freeGb)
       : null;
   return (
-    <div className="flex flex-wrap items-center gap-1">
-      <div className="flex flex-nowrap items-center gap-1 whitespace-nowrap">
+    <div
+      className={
+        page ? "flex flex-wrap gap-2.5" : "flex flex-wrap items-center gap-1"
+      }
+    >
+      <div
+        className={
+          page
+            ? "flex flex-wrap gap-2.5"
+            : "flex flex-nowrap items-center gap-1 whitespace-nowrap"
+        }
+      >
         {model.loaded ? (
           <>
             <Button
-              variant="secondary"
+              variant={page ? "default" : "secondary"}
               size="sm"
               disabled={!online || !supportsChat(model)}
               title={
@@ -85,10 +99,13 @@ export function ModelActions({
               }
               onClick={() => test(model.id)}
             >
-              {t("models.actions.test")}
+              {page && <Play size={15} />}
+              {page
+                ? t("models.detail.tryPlayground")
+                : t("models.actions.test")}
             </Button>
             <Button
-              variant="secondary"
+              variant={quiet}
               size="sm"
               disabled={!online || !!busy}
               onClick={() =>
@@ -102,32 +119,44 @@ export function ModelActions({
             </Button>
           </>
         ) : (
-          <Reasoned
-            reason={
-              !online
-                ? t("models.actions.offlineReason")
-                : model.loading
-                  ? t("models.actions.loadingReason")
-                  : busy
-                    ? t("models.actions.busyReason")
-                    : null
-            }
-          >
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={!online || !!busy || model.loading || checking}
-              title={fit?.text}
-              onClick={() => void startLoad()}
+          <>
+            {page && supportsChat(model) && (
+              <Button
+                size="sm"
+                disabled
+                title={t("models.detail.tryNeedsLoad")}
+              >
+                <Play size={15} />
+                {t("models.detail.tryPlayground")}
+              </Button>
+            )}
+            <Reasoned
+              reason={
+                !online
+                  ? t("models.actions.offlineReason")
+                  : model.loading
+                    ? t("models.actions.loadingReason")
+                    : busy
+                      ? t("models.actions.busyReason")
+                      : null
+              }
             >
-              <Play size={12} />
-              {checking
-                ? t("models.fit.checking")
-                : busy?.endsWith(model.id)
-                  ? t("models.actions.working")
-                  : t("models.actions.load")}
-            </Button>
-          </Reasoned>
+              <Button
+                variant={quiet}
+                size="sm"
+                disabled={!online || !!busy || model.loading || checking}
+                title={fit?.text}
+                onClick={() => void startLoad()}
+              >
+                <Play size={12} />
+                {checking
+                  ? t("models.fit.checking")
+                  : busy?.endsWith(model.id)
+                    ? t("models.actions.working")
+                    : t("models.actions.load")}
+              </Button>
+            </Reasoned>
+          </>
         )}
         {model.loaded && (
           <Reasoned
@@ -144,7 +173,7 @@ export function ModelActions({
             }
           >
             <Button
-              variant="secondary"
+              variant={quiet}
               size="sm"
               disabled={!online || !!busy || model.loading || model.pinned}
               onClick={(e) => requestUnload(model, e.currentTarget)}
@@ -155,6 +184,24 @@ export function ModelActions({
                 : t("models.actions.unload")}
             </Button>
           </Reasoned>
+        )}
+        {page && model.loaded && (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!online || !!busy || model.loading}
+            onClick={() =>
+              void perform(
+                `${model.pinned ? "unpin" : "pin"}:${model.id}`,
+                () => loadModel(connection, model.id, { pin: !model.pinned }),
+              )
+            }
+          >
+            {model.pinned ? <PinOff size={12} /> : <Pin size={12} />}
+            {model.pinned
+              ? t("models.detail.facts.unpin")
+              : t("models.detail.facts.pin")}
+          </Button>
         )}
         <ModelManagement
           connection={connection}

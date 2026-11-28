@@ -788,7 +788,7 @@ export function Dashboard({
                       ? t("overview.stats.latestAge", {
                           age: elapsed(Math.max(0, Date.now() / 1000 - last.t)),
                         })
-                      : t("overview.stats.noFinished")
+                      : t("overview.stats.ttftFills")
                   }
                 />
                 <StatCard

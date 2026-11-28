@@ -117,12 +117,9 @@ async function install(page: Page, memory: unknown | null) {
   });
 }
 
-/** The ledger sits on the model page's Memory tab (section nav, not a button row). */
+/** The engine-wide ledger is on Diagnostics, Memory tab (not on the one-model page). */
 async function openMemoryTab(page: Page) {
-  await page
-    .getByRole("navigation", { name: "模型頁分頁" })
-    .getByRole("button", { name: "記憶體", exact: true })
-    .click();
+  await page.locator(".nav-tab", { hasText: "記憶體" }).first().click();
 }
 
 test.describe("models page, mobile and memory ledger", () => {
@@ -210,7 +207,7 @@ test.describe("models page, mobile and memory ledger", () => {
   }) => {
     await install(page, ledger());
     await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto("/console/#/models/org%2Fbig", {
+    await page.goto("/console/#/diagnostics", {
       waitUntil: "domcontentloaded",
     });
     await openMemoryTab(page);
@@ -245,7 +242,7 @@ test.describe("models page, mobile and memory ledger", () => {
         },
       }),
     );
-    await page.goto("/console/#/models/org%2Fbig", {
+    await page.goto("/console/#/diagnostics", {
       waitUntil: "domcontentloaded",
     });
     await openMemoryTab(page);
@@ -260,7 +257,7 @@ test.describe("models page, mobile and memory ledger", () => {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await install(page, null);
-    await page.goto("/console/#/models/org%2Fbig", {
+    await page.goto("/console/#/diagnostics", {
       waitUntil: "domcontentloaded",
     });
     await openMemoryTab(page);

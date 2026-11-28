@@ -1,36 +1,36 @@
-import { StableHeight } from "./StableHeight";
 import { isCalm } from "./outage-view";
-import { ModelLive } from "./ModelLive";
-import { modelRows } from "./model-live";
 import { ModelFacts } from "./ModelFacts";
+import {
+  ModelCardRaw,
+  ModelChips,
+  ModelMemory,
+  ModelPerformance,
+  ModelRecent,
+  Section,
+  engineChips,
+} from "./ModelSections";
+import { parseProfile } from "./model-profile";
+import { modelRows } from "./model-live";
 import { useSignals } from "./signals";
 import { familyOfKind, shownKind } from "./model-activity";
 import { t } from "./i18n/index.ts";
-import { useEffect, useState } from "react";
-import {
-  Button,
-  Card,
-  EmptyState,
-  Gauge,
-  SegmentedBar,
-  StatusIndicator,
-  NavTabs,
-} from "@yuhuanowo/yunui";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Button, Card, EmptyState } from "@yuhuanowo/yunui";
+import { IDBadge } from "@yuhuanowo/yunui/model";
 import { ModelName } from "./ModelName";
-import { CodeBlock } from "./LazyCodeBlock";
+import { LocalModelIcon } from "./ui";
+import { identityOf, useModelDirectory } from "./model-directory";
 import { DetailList, DetailRow } from "@yuhuanowo/yunui/patterns";
 import {
   ArrowLeft,
   Box,
-  FileJson,
+  ChevronDown,
   Gauge as GaugeIcon,
-  MemoryStick,
+  Loader,
   Timer,
+  TriangleAlert,
 } from "lucide-react";
 import { getModel, type Connection } from "./api";
-import { ModelSize } from "./ModelSize";
-import { MemoryLedgerView } from "./MemoryLedger";
-import type { LedgerState } from "./memory-api";
 import { ModelActions, type Perform } from "./ModelActions";
 import { FitPanel, useFit } from "./FitPanel";
 import { PreparePanel } from "./PreparePanel";
@@ -42,8 +42,7 @@ import {
 import { LoadingElapsed } from "./loading-clock";
 import { localFacts } from "./LocalInventory";
 import type { LocalModel } from "./admin-models-api";
-import { SectionCard, number, type Engine, type Model } from "./ui";
-import { modelState, retention } from "./model-state";
+import { SectionCard, type Engine, type Model } from "./ui";
 
 type SamplingSet = Record<string, { value: number; source: string }>;
 
@@ -99,7 +98,77 @@ function SamplingDefaults({ card }: { card: unknown }) {
   );
 }
 
-/** Per-model page: only facts the status and model endpoints report. */
+/** Yunxin's description block: clamped to three lines, "Show more" when it overflows, and the source disclaimer. */
+function Description({ text }: { text: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [clamped, setClamped] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || expanded) return;
+    setClamped(el.scrollHeight - el.clientHeight > 2);
+  }, [text, expanded]);
+  return (
+    <div
+      className="max-w-2xl text-[15px] text-muted-foreground"
+      data-testid="model-description"
+    >
+      <p ref={ref} className={expanded ? "" : "line-clamp-3"}>
+        {text}
+      </p>
+      {(clamped || expanded) && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="mt-1 h-auto px-1 text-primary"
+          onClick={() => setExpanded((e) => !e)}
+        >
+          {expanded ? t("models.detail.showLess") : t("models.detail.showMore")}
+          <ChevronDown
+            size={14}
+            className={`transition-transform ${expanded ? "rotate-180" : ""}`}
+          />
+        </Button>
+      )}
+      <p className="mt-1.5 text-xs text-muted-foreground">
+        {t("models.detail.descDisclaimer")}
+      </p>
+    </div>
+  );
+}
+
+/** Yunxin's state banner (its suspended-supply banner), for a real condition only: loading or a load error. */
+function Banner({
+  tone,
+  icon,
+  children,
+  role = "status",
+}: {
+  tone: "amber" | "red";
+  icon: ReactNode;
+  children: ReactNode;
+  role?: "status" | "alert";
+}) {
+  return (
+    <div
+      role={role}
+      className={
+        tone === "amber"
+          ? "mt-8 flex items-start gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-300"
+          : "mt-8 flex items-start gap-2.5 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-300"
+      }
+    >
+      <span className="mt-0.5 flex-none">{icon}</span>
+      <span>{children}</span>
+    </div>
+  );
+}
+
+/**
+ * Per-model page, composed as Yunxin's model-detail-view: one scrolling page. Header (icon, developer, name, id,
+ * description, actions), then a main column of sections beside a sticky quick-facts column. Only facts the status
+ * and model endpoints report; what is not measured says so.
+ */
 export function ModelDetail({
   id,
   engine,
@@ -110,7 +179,7 @@ export function ModelDetail({
   test,
   requestUnload,
   back,
-  ledger,
+  freeGb,
   local,
 }: {
   id: string;
@@ -122,10 +191,14 @@ export function ModelDetail({
   test: (id: string) => void;
   requestUnload: (model: Model, button: HTMLButtonElement) => void;
   back: () => void;
-  ledger?: LedgerState;
+  /** Free GB from the memory ledger; undefined when the server has no ledger. Informs the Load hint only. */
+  freeGb?: number | null;
   /** Disk facts for this model from /models/local, when the server has them. */
   local?: LocalModel | null;
 }) {
+  useModelDirectory();
+  const { recent } = useSignals();
+  const liveRows = modelRows(recent.rows, id).length > 0;
   const model = engine.status?.models.find((m) => m.id === id);
   const fitState = useFit(
     connection,
@@ -133,9 +206,6 @@ export function ModelDetail({
     online && !!model && !model.loaded && !model.loading,
   );
   const options = useEngineOptions(connection, online);
-  const { recent } = useSignals();
-  const liveRows = modelRows(recent.rows, id).length > 0;
-  const [tab, setTab] = useState(model?.loaded ? "live" : "capabilities");
   const [card, setCard] = useState<unknown>(null),
     [cardError, setCardError] = useState("");
   useEffect(() => {
@@ -154,7 +224,7 @@ export function ModelDetail({
     return () => controller.abort();
   }, [connection.baseUrl, connection.token, id, online]);
   const backLink = (
-    <Button size="sm" variant="ghost" className="-ml-2" onClick={back}>
+    <Button size="sm" variant="ghost" className="-ml-2 mb-4" onClick={back}>
       <ArrowLeft size={14} />
       {t("models.detail.back")}
     </Button>
@@ -183,174 +253,106 @@ export function ModelDetail({
         </Card>
       </>
     );
-  const state = modelState(model);
   // KV precision, expert streaming, drafters and the prefix cache describe a text decoder only.
   const textModel = familyOfKind(shownKind(model)) === "text";
-  const total = engine.status?.memory.total_gb,
-    active = engine.status?.memory.active_gb;
-  const share =
-    model.size_gb && total
-      ? Math.min(100, (model.size_gb / total) * 100)
-      : null;
-  const memorySegments =
-    model.loaded && model.size_gb && total && active != null
-      ? [
-          {
-            value: Math.min(model.size_gb, active),
-            tone: "accent" as const,
-            label: t("models.detail.weights"),
-          },
-          {
-            value: Math.max(0, active - model.size_gb),
-            tone: "neutral" as const,
-            label: t("models.detail.otherActive"),
-          },
-        ]
-      : null;
+  const identity = identityOf(model.id);
+  const profile = card ? parseProfile(card) : null;
+  // The README paragraph is the card's `yunshu.description`; the top-level `description` is OpenRouter's synthesized
+  // "vlm, arch, params" string and must not be shown as a README summary.
+  const description = (card as { yunshu?: { description?: unknown } } | null)
+    ?.yunshu?.description;
+  const chips = engineChips(profile, model.loaded);
   return (
     <>
+      {backLink}
       <header className="space-y-4" data-testid="model-header">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          {backLink}
-          <div className="flex flex-wrap items-center gap-2">
-            <ModelActions
-              model={model}
-              connection={connection}
-              online={online}
-              busy={busy}
-              perform={perform}
-              test={test}
-              requestUnload={requestUnload}
-              freeGb={ledger ? (ledger.data?.free_gb ?? undefined) : undefined}
-            />
+        <div className="flex items-center gap-4">
+          <span className="flex-none">
+            <LocalModelIcon id={model.id} size={52} />
+          </span>
+          <div className="min-w-0 flex-1">
+            {identity.developer && (
+              <div className="mb-0.5 text-sm font-medium capitalize text-muted-foreground">
+                {identity.developer}
+              </div>
+            )}
+            <h1 className="heading-lg break-words leading-tight">
+              {identity.name}
+            </h1>
+            <div className="mt-2">
+              <IDBadge text={model.id} truncate={false} />
+            </div>
           </div>
         </div>
-        <ModelName id={model.id} size="header" as="h1" modalities />
-        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-          <StatusIndicator status={state.status}>{state.text}</StatusIndicator>
-          {model.loading && <LoadingElapsed id={model.id} />}
-          {local && !local.complete && (
-            <span className="text-warning">{t("models.local.incomplete")}</span>
-          )}
-        </p>
+        {typeof description === "string" && description && (
+          <Description text={description} />
+        )}
+        <ModelActions
+          page
+          model={model}
+          connection={connection}
+          online={online}
+          busy={busy}
+          perform={perform}
+          test={test}
+          requestUnload={requestUnload}
+          freeGb={freeGb}
+        />
       </header>
-      {model.error && (
-        <p role="alert" className="text-sm text-error">
-          {model.error}
-        </p>
+      {model.loading && (
+        <Banner
+          tone="amber"
+          icon={<Loader size={16} className="animate-spin" />}
+        >
+          {t("models.detail.banner.loading")} <LoadingElapsed id={model.id} />
+        </Banner>
       )}
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
-        <StableHeight watch={tab} className="min-w-0">
-          <NavTabs
-            ariaLabel={t("models.detail.tab.aria")}
-            activeKey={tab}
-            onChange={setTab}
-            tabs={[
-              { key: "live", label: t("models.detail.tab.live") },
-              { key: "memory", label: t("models.detail.tab.memory") },
-              {
-                key: "capabilities",
-                label: t("models.detail.tab.capabilities"),
-              },
-              { key: "card", label: t("models.detail.tab.card") },
-            ]}
-          />
-          {tab === "live" && (
-            <div className="mt-6 space-y-6">
-              {(model.loaded || liveRows) && <ModelLive model={model} />}
-              {!model.loaded && !liveRows && (
-                <Card>
-                  <EmptyState
-                    size="inline"
-                    icon={<Timer size={22} />}
-                    title={t("models.detail.live.emptyTitle")}
-                    description={t("models.detail.live.emptyDescription")}
-                  />
-                </Card>
-              )}
-            </div>
+      {model.error && (
+        <Banner tone="red" role="alert" icon={<TriangleAlert size={16} />}>
+          {model.error}
+        </Banner>
+      )}
+      <div className="mt-8 grid grid-cols-1 items-start gap-6 lg:grid-cols-[1fr_300px] lg:gap-8">
+        <div className="order-2 min-w-0 space-y-8 lg:order-1">
+          {model.loaded || liveRows ? (
+            <ModelPerformance
+              model={model}
+              layer={model.loaded ? profile?.serving?.layer : null}
+            />
+          ) : (
+            <Section
+              title={t("models.detail.perf.title")}
+              hint={t("models.detail.live.emptyDescription")}
+              data-testid="model-performance"
+            >
+              <Card>
+                <EmptyState
+                  size="inline"
+                  icon={<Timer size={22} />}
+                  title={t("models.detail.live.emptyTitle")}
+                />
+              </Card>
+            </Section>
           )}
-          {tab === "memory" && (
-            <div className="mt-6 space-y-6">
-              <SectionCard
-                icon={MemoryStick}
-                title={t("models.detail.memory.title")}
-                description={
-                  model.loaded
-                    ? t("models.detail.memory.loadedDescription")
-                    : t("models.detail.memory.unloadedDescription")
-                }
-              >
-                {share == null ? (
-                  <p className="text-sm text-muted-foreground">
-                    {t("models.detail.memory.unknown")}
-                  </p>
-                ) : (
-                  <div className="flex flex-wrap items-center gap-6">
-                    <Gauge
-                      value={share}
-                      size={96}
-                      thickness={8}
-                      tone={share > 85 ? "warning" : "accent"}
-                      label={
-                        <span className="text-base font-semibold">{`${number(share, 0)}%`}</span>
-                      }
-                      ariaLabel={t("models.detail.memory.gaugeAria", {
-                        percent: number(share, 0),
-                      })}
-                    />
-                    <div className="min-w-0 flex-1 space-y-3">
-                      <p className="text-sm tabular-nums">
-                        <ModelSize gb={model.size_gb} />
-                        <span className="text-muted-foreground">
-                          {" "}
-                          {t("models.detail.memory.ofTotal", {
-                            total: number(total, 0),
-                          })}
-                        </span>
-                      </p>
-                      {memorySegments && (
-                        <SegmentedBar
-                          segments={memorySegments}
-                          total={total}
-                          legend
-                          height={8}
-                          formatValue={(v) => `${number(v)} GB`}
-                          label={t("models.detail.memory.barLabel")}
-                        />
-                      )}
-                    </div>
-                  </div>
-                )}
-              </SectionCard>
-              <SectionCard
-                icon={MemoryStick}
-                title={t("models.detail.holders.title")}
-                description={t("models.detail.holders.description")}
-              >
-                {ledger?.unsupported ? (
-                  <p
-                    className="text-sm text-muted-foreground"
-                    data-testid="memory-ledger-unsupported"
-                  >
-                    {t("models.detail.holders.unsupported")}
-                  </p>
-                ) : ledger?.data ? (
-                  <MemoryLedgerView data={ledger.data} />
-                ) : (
-                  <p role="status" className="text-sm text-muted-foreground">
-                    {ledger?.error
-                      ? t("models.detail.holders.error", {
-                          error: ledger.error,
-                        })
-                      : t("models.detail.holders.loading")}
-                  </p>
-                )}
-              </SectionCard>
-            </div>
-          )}
-          {tab === "capabilities" && (
-            <div className="mt-6 space-y-6">
+          <ModelMemory model={model} totalGb={engine.status?.memory.total_gb}>
+            <a
+              className="text-sm underline underline-offset-2"
+              href="#/diagnostics"
+              data-testid="engine-memory-link"
+            >
+              {t("models.detail.memory.engineLink")}
+            </a>
+          </ModelMemory>
+          <ModelRecent model={model} />
+          <Section
+            title={t("models.detail.caps.title")}
+            hint={t("models.detail.caps.hint")}
+            data-testid="model-capabilities"
+          >
+            <div className="space-y-3">
+              <div className="card p-5">
+                <ModelChips chips={chips} />
+              </div>
               <ModelProfile
                 card={card}
                 cardError={cardError}
@@ -387,33 +389,9 @@ export function ModelDetail({
               />
               <SamplingDefaults card={card} />
             </div>
-          )}
-          {tab === "card" && (
-            <div className="mt-6 space-y-6">
-              <SectionCard
-                icon={FileJson}
-                title={t("models.detail.card.title")}
-                description={t("models.detail.card.description")}
-              >
-                {cardError ? (
-                  <p role="alert" className="text-sm text-error">
-                    {cardError}
-                  </p>
-                ) : card ? (
-                  <CodeBlock language="json">
-                    {JSON.stringify(card, null, 2)}
-                  </CodeBlock>
-                ) : (
-                  <p role="status" className="text-sm text-muted-foreground">
-                    {online
-                      ? t("models.detail.card.loading")
-                      : t("models.detail.card.offline")}
-                  </p>
-                )}
-              </SectionCard>
-            </div>
-          )}
-        </StableHeight>
+          </Section>
+          <ModelCardRaw card={card} error={cardError} online={online} />
+        </div>
         <ModelFacts
           model={model}
           card={card}
@@ -422,7 +400,6 @@ export function ModelDetail({
           online={online}
           busy={busy}
           perform={perform}
-          textModel={textModel}
         />
       </div>
     </>

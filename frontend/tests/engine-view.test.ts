@@ -111,7 +111,7 @@ test("a single-chunk prefill with no processed tokens has unknown progress and s
   assert.equal(a.prefillElapsedS, 70);
   const pill = livePill("online", s);
   assert.ok(!pill.detail.includes("0%"));
-  assert.ok(pill.detail.includes("70 s"));
+  assert.ok(pill.detail.includes("70 秒"));
 });
 
 test("idle: the top bar says 閒置, the card labels the last request", () => {

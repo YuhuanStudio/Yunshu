@@ -64,7 +64,6 @@ const overview = {
     "Metal 記憶體：目前被 MLX 使用的統一記憶體；下方是總量與本次峰值。",
   "stats.latestAge": "最近一筆 · {age}前",
   "stats.ageShort": "{age}前",
-  "stats.noFinished": "尚無完成請求",
   "stats.prefixRate": "前綴命中率",
   "stats.metal": "Metal 記憶體",
   "stats.scope": "解碼、預填、首 token 延遲與前綴命中率只計文字與視覺模型；語音、圖像、嵌入模型見下方各自的卡片。記憶體為所有已載入模型。",
@@ -331,5 +330,6 @@ const overview = {
   "lane.prefilling": "預填中",
   "stats.noneYet": "尚無完成請求",
   "stats.notReported": "未回報",
+  "stats.ttftFills": "有請求完成後顯示",
 };
 export default overview;

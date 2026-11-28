@@ -1,6 +1,7 @@
 import { StableHeight } from "./StableHeight";
 import { isCalm } from "./outage-view";
 import { memoryPairText } from "./byte-format";
+import { MemoryLedger } from "./MemoryLedger";
 import { useEffect, useState } from "react";
 import {
   Button,
@@ -773,6 +774,15 @@ export function Diagnostics({
                     </div>
                   ))}
                 </div>
+              </SectionCard>
+            )}
+            {group === "memory" && (
+              <SectionCard
+                icon={MemoryStick}
+                title={t("models.detail.holders.title")}
+                description={t("models.detail.holders.description")}
+              >
+                <MemoryLedger />
               </SectionCard>
             )}
             {results.map((row) => (

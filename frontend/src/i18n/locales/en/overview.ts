@@ -68,7 +68,6 @@ const overview: Shape<typeof zh> = {
     "Metal memory: unified memory MLX holds now; below it the total and this run\u2019s peak.",
   "stats.latestAge": "Last request · {age} ago",
   "stats.ageShort": "{age} ago",
-  "stats.noFinished": "No finished requests",
   "stats.prefixRate": "Prefix hit rate",
   "stats.metal": "Metal memory",
   "stats.scope": "Decode, prefill, TTFT and prefix hit rate count the text and vision models only; speech, image and embedding models are in their own cards below. Memory is every loaded model.",
@@ -345,5 +344,6 @@ const overview: Shape<typeof zh> = {
   "lane.prefilling": "prefilling",
   "stats.noneYet": "No finished request",
   "stats.notReported": "Not reported",
+  "stats.ttftFills": "Appears when a request finishes",
 };
 export default overview;

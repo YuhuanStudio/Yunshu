@@ -1,20 +1,36 @@
 import type { ReactNode } from "react";
-import { Badge, Button, Card, CustomSelect } from "@yuhuanowo/yunui";
+import { Badge, CustomSelect, StatusIndicator, Tag } from "@yuhuanowo/yunui";
+import {
+  AudioLines,
+  Braces,
+  Brain,
+  Eye,
+  FileText,
+  Image as ImageIcon,
+  ScanText,
+  Search,
+  Tags,
+  Volume2,
+  Wrench,
+  type LucideIcon,
+} from "lucide-react";
 import { ByteValue } from "./ByteValue";
-import { loadModel, warmupModel, type Connection } from "./api";
+import { warmupModel, type Connection } from "./api";
 import type { LocalModel } from "./admin-models-api";
 import { has, t, tr } from "./i18n/index.ts";
 import { identityOf, modalitiesOf } from "./model-directory";
 import { parseMemory, shownKind } from "./model-activity";
-import { parseProfile, type Profile } from "./model-profile";
+import { parseProfile } from "./model-profile";
+import { modelState } from "./model-state";
 import type { Perform } from "./ModelActions";
 import { ModelSize } from "./ModelSize";
 import { elapsed, number, type Model } from "./ui";
 
 const KEEP = ["5m", "15m", "1h", "-1"] as const;
 
+// Yunxin's quick-facts heading.
 const heading =
-  "text-xs font-medium uppercase tracking-wide text-muted-foreground";
+  "text-xs uppercase tracking-wide text-muted-foreground font-medium";
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -34,23 +50,34 @@ const paramsText = (n: number): string =>
     ? `${number(n / 1e9, n >= 1e10 ? 0 : 1)}B`
     : `${number(n / 1e6, 0)}M`;
 
-/** What the engine runs for a loaded text model, as short tags. */
-function engagedTags(p: Profile | null): string[] {
-  const s = p?.serving;
-  if (!s) return [];
-  const tags: string[] = [];
-  if (s.layer) tags.push(s.layer);
-  if (s.drafter?.inUse)
-    tags.push(t("models.detail.facts.drafter", { kind: s.drafter.kind ?? "" }));
-  if (p?.prefixCache?.supported) tags.push(t("models.detail.facts.prefix"));
-  if (s.expertStreaming?.active) tags.push(t("models.detail.facts.streaming"));
-  return tags;
+const CAP_ICON: Record<string, LucideIcon> = {
+  vision: Eye,
+  audio: AudioLines,
+  tools: Wrench,
+  thinking: Brain,
+  structured_output: Braces,
+  embedding: Tags,
+  rerank: Search,
+  classify: Tags,
+  transcription: AudioLines,
+  speech: Volume2,
+  image_generation: ImageIcon,
+  ocr: ScanText,
+  decision: FileText,
+};
+
+/** The capability tags the model card carries, in Yunxin's order (vision, tools, reasoning, ...). */
+export function capabilityTags(card: unknown): string[] {
+  const tags = (card as { capability_tags?: unknown } | null)?.capability_tags;
+  return Array.isArray(tags)
+    ? Object.keys(CAP_ICON).filter((k) => tags.includes(k))
+    : [];
 }
 
 /**
- * The model page's quick-facts column (Yunxin's model-detail-view rhythm: a compact card of label / value rows with
- * small section headings, sticky beside the tabs). It holds what the header line does not say: type, developer, size,
- * context, keep-alive and what is engaged. State stays in the header; the entity (icon, name, id) is not repeated.
+ * The model page's quick-facts column, as Yunxin's model-detail-view "quick facts" card: a small muted title,
+ * label-left / mono-value-right rows, then Modalities (In chips -> Out chips) and Capabilities (icon chips).
+ * Engaged optimizations are the page's Capabilities section; pin / warm up / unload are in the header.
  */
 export function ModelFacts({
   model,
@@ -60,7 +87,6 @@ export function ModelFacts({
   online,
   busy,
   perform,
-  textModel,
 }: {
   model: Model;
   card: unknown;
@@ -69,7 +95,6 @@ export function ModelFacts({
   online: boolean;
   busy: string | null;
   perform: Perform;
-  textModel: boolean;
 }) {
   const identity = identityOf(model.id);
   const profile = card ? parseProfile(card) : null;
@@ -81,52 +106,61 @@ export function ModelFacts({
   const bits = local?.quantBits ?? profile?.quantBits ?? null;
   const context = local?.contextLength ?? profile?.contextLength ?? null;
   const memory = model.loaded ? parseMemory(model) : null;
-  const tags = model.loaded && textModel ? engagedTags(profile) : [];
+  const caps = capabilityTags(card);
+  const state = modelState(model);
   const keepValue =
     model.keep_alive_s != null ? keepKey(model.keep_alive_s) : "";
   return (
     <aside
-      className="order-first space-y-4 lg:order-none lg:sticky lg:top-20 lg:self-start"
+      className="order-1 space-y-4 lg:order-2 lg:sticky lg:top-20"
       data-testid="model-facts"
     >
-      <Card className="space-y-4 p-5">
+      <div className="card space-y-4 p-5">
         <h2 className={heading}>{t("models.detail.facts.title")}</h2>
-        <dl className="space-y-3">
+        <dl className="space-y-4">
+          <Fact label={t("models.detail.facts.state")}>
+            <StatusIndicator status={state.status}>
+              {state.text}
+            </StatusIndicator>
+          </Fact>
           <Fact label={t("models.detail.facts.type")}>
             {has(`models.kind.${kind}`) ? tr(`models.kind.${kind}`) : kind}
           </Fact>
-          {identity.developer && (
-            <Fact label={t("models.detail.facts.developer")}>
-              {identity.developer}
-            </Fact>
-          )}
           {params && (
-            <Fact label={t("models.detail.facts.parameters")}>{params}</Fact>
+            <Fact label={t("models.detail.facts.parameters")}>
+              <span className="font-mono">{params}</span>
+            </Fact>
           )}
           {bits != null && (
             <Fact label={t("models.detail.facts.quant")}>
-              {t("models.local.quant", { bits })}
+              <span className="font-mono">
+                {t("models.local.quant", { bits })}
+              </span>
             </Fact>
           )}
           {context != null && (
             <Fact label={t("models.detail.facts.context")}>
-              <span className="tabular-nums">
+              <span className="font-mono tabular-nums">
                 {t("models.local.context", { tokens: number(context, 0) })}
               </span>
             </Fact>
           )}
           <Fact label={t("models.detail.facts.disk")}>
-            {local?.sizeBytes != null ? (
-              <ByteValue bytes={local.sizeBytes} />
-            ) : model.size_gb != null && model.size_gb > 0 ? (
-              <ByteValue bytes={model.size_gb * 2 ** 30} />
-            ) : (
-              <ModelSize gb={model.size_gb} />
-            )}
+            <span className="font-mono">
+              {local?.sizeBytes != null ? (
+                <ByteValue bytes={local.sizeBytes} />
+              ) : model.size_gb != null && model.size_gb > 0 ? (
+                <ByteValue bytes={model.size_gb * 2 ** 30} />
+              ) : (
+                <ModelSize gb={model.size_gb} />
+              )}
+            </span>
           </Fact>
           {memory?.totalBytes != null && (
             <Fact label={t("models.detail.facts.memory")}>
-              <ByteValue bytes={memory.totalBytes} />
+              <span className="font-mono">
+                <ByteValue bytes={memory.totalBytes} />
+              </span>
             </Fact>
           )}
           {local && (
@@ -140,36 +174,18 @@ export function ModelFacts({
           )}
           {model.loaded && model.idle_s != null && (
             <Fact label={t("models.detail.facts.idle")}>
-              <span className="tabular-nums">{elapsed(model.idle_s)}</span>
+              <span className="font-mono tabular-nums">
+                {elapsed(model.idle_s)}
+              </span>
             </Fact>
           )}
-        </dl>
-        {model.loaded && (
-          <div className="space-y-2 border-t border-border/60 pt-3">
-            <h3 className={heading}>{t("models.detail.facts.keep")}</h3>
-            {model.pinned ? (
-              <>
-                <p className="text-sm font-medium">
-                  {t("models.retention.pinned")}
-                </p>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="w-full"
-                  disabled={!online || !!busy}
-                  onClick={() =>
-                    void perform(`unpin:${model.id}`, () =>
-                      loadModel(connection, model.id, { pin: false }),
-                    )
-                  }
-                >
-                  {t("models.detail.facts.unpin")}
-                </Button>
-              </>
-            ) : (
-              <>
+          {model.loaded && (
+            <Fact label={t("models.detail.facts.keep")}>
+              {model.pinned ? (
+                <span>{t("models.retention.pinned")}</span>
+              ) : (
                 <CustomSelect
-                  className="w-full"
+                  className="w-36"
                   aria-label={t("models.detail.facts.keepAria")}
                   value={keepValue}
                   placeholder={t("models.retention.serverDefault")}
@@ -188,74 +204,70 @@ export function ModelFacts({
                     label: t(`models.lease.${k === "-1" ? "forever" : k}`),
                   }))}
                 />
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="w-full"
-                  disabled={!online || !!busy}
-                  onClick={() =>
-                    void perform(`pin:${model.id}`, () =>
-                      loadModel(connection, model.id, { pin: true }),
-                    )
-                  }
-                >
-                  {t("models.detail.facts.pin")}
-                </Button>
-                {model.expires_in_s != null && (
-                  <p className="text-xs text-muted-foreground">
-                    {t("models.retention.releaseIn", {
-                      time: elapsed(model.expires_in_s),
-                    })}
-                  </p>
-                )}
-              </>
-            )}
-          </div>
+              )}
+            </Fact>
+          )}
+        </dl>
+        {model.loaded && !model.pinned && model.expires_in_s != null && (
+          <p className="text-xs text-muted-foreground">
+            {t("models.retention.releaseIn", {
+              time: elapsed(model.expires_in_s),
+            })}
+          </p>
         )}
         {(inputs.length > 0 || outputs.length > 0) && (
-          <div className="space-y-2 border-t border-border/60 pt-3">
-            <h3 className={heading}>{t("models.detail.facts.modalities")}</h3>
-            <dl
-              className="grid grid-cols-[3rem_minmax(0,1fr)] items-start gap-x-2 gap-y-2"
-              aria-label={t("models.detail.facts.modalities")}
-            >
-              {(
-                [
-                  ["in", inputs, "secondary"],
-                  ["out", outputs, "info"],
-                ] as const
-              ).map(([dir, list, variant]) =>
-                list.length ? (
-                  <div key={dir} className="contents">
-                    <dt className="pt-0.5 text-xs text-muted-foreground">
-                      {t(`models.detail.facts.${dir}`)}
-                    </dt>
-                    <dd className="flex flex-wrap gap-1.5">
-                      {list.map((m) => (
-                        <Badge key={m} variant={variant}>
-                          {modalityLabel(m)}
-                        </Badge>
-                      ))}
-                    </dd>
-                  </div>
-                ) : null,
-              )}
-            </dl>
-          </div>
-        )}
-        {tags.length > 0 && (
-          <div className="space-y-2 border-t border-border/60 pt-3">
-            <h3 className={heading}>{t("models.detail.facts.engaged")}</h3>
-            <div className="flex flex-wrap gap-1.5">
-              {tags.map((tag) => (
-                <Badge key={tag} variant="secondary">
-                  {tag}
-                </Badge>
-              ))}
+          <div className="pt-1">
+            <h3 className={`${heading} mb-2`}>
+              {t("models.detail.facts.modalities")}
+            </h3>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span
+                className="contents"
+                role="group"
+                aria-label={t("models.detail.facts.in")}
+              >
+                {inputs.map((m) => (
+                  <Badge key={`in-${m}`} variant="secondary">
+                    {modalityLabel(m)}
+                  </Badge>
+                ))}
+              </span>
+              <span className="text-sm text-muted-foreground" aria-hidden>
+                →
+              </span>
+              <span
+                className="contents"
+                role="group"
+                aria-label={t("models.detail.facts.out")}
+              >
+                {outputs.map((m) => (
+                  <Badge key={`out-${m}`} variant="info">
+                    {modalityLabel(m)}
+                  </Badge>
+                ))}
+              </span>
             </div>
           </div>
         )}
-      </Card>
+        {caps.length > 0 && (
+          <div className="pt-1">
+            <h3 className={`${heading} mb-2`}>
+              {t("models.detail.facts.capabilities")}
+            </h3>
+            <div className="flex flex-wrap gap-1.5">
+              {caps.map((c) => {
+                const Icon = CAP_ICON[c];
+                return (
+                  <Tag key={c}>
+                    <Icon size={13} className="text-muted-foreground" />
+                    {tr(`models.detail.cap.${c}`)}
+                  </Tag>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
     </aside>
   );
 }

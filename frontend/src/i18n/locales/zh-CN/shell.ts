@@ -224,5 +224,6 @@ const shell: Shape<typeof zh> = {
   "side.railWorking": "正在处理请求",
   "side.railIdle": "空闲",
   "side.railMore": "还有 {n} 个",
+  "engine.live.seconds": "{n} 秒",
 };
 export default shell;

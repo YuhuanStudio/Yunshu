@@ -410,6 +410,8 @@ class ModelCard:
     # Effective sampling defaults for a request that omits them: {param: {value, source}}.
     sampling_defaults: dict = field(default_factory=dict)
     created: int = 0
+    # First prose paragraph of the checkpoint's README (plain text, capped); None when it has none.
+    description: str | None = None
     path: str | None = None
 
     def to_dict(self) -> dict:
@@ -918,6 +920,128 @@ def _apply_engine(card: ModelCard, engine: Any) -> None:
         )
 
 
+def _readme_paragraphs(text: str) -> tuple[list[str], list[str]]:
+    """(base_model ids from the front matter, prose paragraphs) of a README: headings, lists, tables, code, HTML and
+    image lines are skipped; links and emphasis are flattened."""
+    import re
+
+    lines = text.splitlines()
+    bases: list[str] = []
+    if lines and lines[0].strip() == "---":
+        end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
+        front = lines[1:end] if end is not None else []
+        lines = lines[end + 1 :] if end is not None else []
+        for i, raw in enumerate(front):
+            if raw.startswith("base_model:"):
+                rest = raw.split(":", 1)[1].strip()
+                if rest:
+                    bases.append(rest.strip("'\""))
+                else:
+                    for item in front[i + 1 :]:
+                        if not item.strip().startswith("-"):
+                            break
+                        bases.append(item.strip()[1:].strip().strip("'\""))
+    paras: list[list[str]] = []
+    cur: list[str] = []
+    fenced = False
+    for raw in lines:
+        line = raw.strip()
+        if line.startswith("```"):
+            fenced = not fenced
+            continue
+        prose = (
+            line
+            and not fenced
+            and not line.startswith(("#", "-", "*", ">", "|", "<", "!", "[!", "+", "="))
+            and not re.match(r"\d+[.)] ", line)
+        )
+        if prose:
+            cur.append(line)
+        elif cur:
+            paras.append(cur)
+            cur = []
+    if cur:
+        paras.append(cur)
+    out = []
+    for para in paras:
+        t = " ".join(para)
+        t = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", t)
+        t = re.sub(r"[*_`]{1,3}", "", t)
+        t = re.sub(r"\s+", " ", t).strip()
+        if t:
+            out.append(t)
+    return bases, out
+
+
+def _is_conversion_note(paragraph: str) -> bool:
+    import re
+
+    # a lead-in to code ("Or from the command line:") or a fragment is not a description
+    if paragraph.endswith(":") or len(paragraph) < 25:
+        return True
+    return bool(
+        re.search(
+            r"convert(ed)?\b.*\b(to|into|with|using|from)\b|\bmlx[- ](conversion|format|version|lm|vlm)\b"
+            r"|\bconversion of\b|\bfor apple silicon\b|\bmlx-(lm|vlm|audio)\b|\bquantiz(ed|ation) (version|of)\b|\blicen[sc]e\b|\binherits\b",
+            paragraph,
+            re.I,
+        )
+    )
+
+
+def _read_readme(path: Path) -> str | None:
+    try:
+        with open(path / "README.md", encoding="utf-8", errors="replace") as f:
+            return f.read(64 * 1024)
+    except OSError:
+        return None
+
+
+def _hub_snapshot(repo: str, hub_cache: Path | None) -> Path | None:
+    if "/" not in repo:
+        return None
+    if hub_cache is None:
+        import os
+
+        home = os.environ.get("HF_HOME")
+        hub_cache = (
+            Path(os.environ.get("HF_HUB_CACHE") or (Path(home) / "hub" if home else ""))
+            if (os.environ.get("HF_HUB_CACHE") or home)
+            else Path.home() / ".cache" / "huggingface" / "hub"
+        )
+    snaps = sorted((hub_cache / ("models--" + repo.replace("/", "--")) / "snapshots").glob("*"))
+    return snaps[-1] if snaps else None
+
+
+def readme_summary(model_path: Path, hub_cache: Path | None = None) -> str | None:
+    """The first real prose paragraph of the checkpoint's README, as plain text, or None.
+
+    MLX conversion notes ("converted to MLX format from ...", usage and variant boilerplate) are skipped. When the
+    checkpoint's own README has nothing else, the README of its `base_model` (read from the local Hugging Face cache
+    only, never downloaded) is used. The text is the author's own, never synthesized; None omits the page block.
+    """
+    text = _read_readme(model_path)
+    bases: list[str] = []
+    candidates: list[str] = []
+    if text:
+        bases, paras = _readme_paragraphs(text)
+        candidates = [p for p in paras if not _is_conversion_note(p)]
+    if not candidates:
+        for repo in bases:
+            snap = _hub_snapshot(repo, hub_cache)
+            upstream = _read_readme(snap) if snap else None
+            if upstream:
+                candidates = [p for p in _readme_paragraphs(upstream)[1] if not _is_conversion_note(p)]
+                if candidates:
+                    break
+    if not candidates:
+        return None
+    out = candidates[0]
+    if len(out) > 600:
+        out = out[:600].rsplit(" ", 1)[0].rstrip(".,;: ") + "…"
+    return out
+
+
 def _derive(p: Path, mid: str, model_type_name: str | None) -> ModelCard:
     config = _read_json(p / "config.json") or {}
     if not config:
@@ -998,6 +1122,7 @@ def _derive(p: Path, mid: str, model_type_name: str | None) -> ModelCard:
         supported_parameters=list(TEXT_PARAMETERS) if text_like else [],
         generation_defaults=_generation_defaults(p),
         sampling_defaults=_effective_sampling(p) if text_like else {},
+        description=readme_summary(p),
         path=str(p),
     )
     if not tools_ok:

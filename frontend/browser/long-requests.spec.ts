@@ -100,10 +100,10 @@ test("the model page shows the last measured prefill with its age when the windo
   await install(page);
   await page.goto("/console/#/models/org%2Flong-prefill");
   const live = page.getByTestId("model-live");
-  await expect(live.getByTestId("model-last-known")).toContainText(
-    "Cold prefill 112 tok/s",
-  );
-  await expect(live.getByTestId("model-last-known")).toContainText("ago");
+  const prefill = page.getByTestId("stat-prefill_tps");
+  await expect(prefill).toContainText("112");
+  await expect(prefill).toContainText("tok/s");
+  await expect(prefill).toContainText("ago");
   // the requests are prefill only: named, not a decode speed that went missing
   const rows = live.getByTestId("model-recent-row");
   await expect(rows).toHaveCount(3);

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  cacheHitShare,
   lastRate,
   modelRows,
   rowSpeed,
@@ -80,4 +81,22 @@ test("a decode speed over a handful of tokens is a short reply, a long reply is 
     "decode_tps",
   );
   assert.equal(unknown && shortReply(unknown), false);
+});
+
+test("the cache-hit card is the cached share of the prompt tokens over this model's recent text requests", () => {
+  const rows = [
+    row("a", { prompt_tokens: 1000, cached_tokens: 750 }),
+    row("b", { prompt_tokens: 1000, cached_tokens: 0 }),
+    // a request of another modality carries no prompt: not counted
+    row("c", { modality: "asr" }),
+    // cached can never exceed the prompt
+    row("d", { prompt_tokens: 10, cached_tokens: 99 }),
+  ];
+  const hit = cacheHitShare(rows);
+  assert.equal(hit?.n, 3);
+  assert.equal(
+    Math.round((hit?.share ?? 0) * 1000),
+    Math.round((760 / 2010) * 1000),
+  );
+  assert.equal(cacheHitShare([row("e", { modality: "asr" })]), null);
 });

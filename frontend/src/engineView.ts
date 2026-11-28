@@ -378,7 +378,7 @@ export function livePill(
       a.progress != null
         ? `${fix0(a.progress)}%`
         : a.prefillElapsedS != null && !a.preparing
-          ? `${fix0(a.prefillElapsedS)} s` // i18n-ignore
+          ? t("shell.engine.live.seconds", { n: fix0(a.prefillElapsedS) })
           : "";
     const decode =
       a.counts.decode > 0 && a.decodeNow != null

@@ -231,5 +231,6 @@ const shell: Shape<typeof zh> = {
   "side.railWorking": "Working on a request",
   "side.railIdle": "Idle",
   "side.railMore": "{n} more",
+  "engine.live.seconds": "{n} s",
 };
 export default shell;

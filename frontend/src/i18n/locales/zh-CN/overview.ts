@@ -66,7 +66,6 @@ const overview: Shape<typeof zh> = {
   "tip.metal": "Metal 内存：当前被 MLX 使用的统一内存；下方是总量与本次峰值。",
   "stats.latestAge": "最近一笔 · {age}前",
   "stats.ageShort": "{age}前",
-  "stats.noFinished": "暂无已完成的请求",
   "stats.prefixRate": "前缀命中率",
   "stats.metal": "Metal 内存",
   "stats.scope": "解码、预填充、首 token 延迟与前缀命中率只计文本与视觉模型；语音、图像、嵌入模型见下方各自的卡片。内存为所有已加载模型。",
@@ -332,5 +331,6 @@ const overview: Shape<typeof zh> = {
   "lane.prefilling": "预填中",
   "stats.noneYet": "尚无完成请求",
   "stats.notReported": "未上报",
+  "stats.ttftFills": "有请求完成后显示",
 };
 export default overview;

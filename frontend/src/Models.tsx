@@ -54,7 +54,6 @@ import { LocalInventory } from "./LocalInventory";
 import { LoadingElapsed } from "./loading-clock";
 import { ModelManagement } from "./ModelManagement";
 import { ModelActions, type Perform } from "./ModelActions";
-import { ModelDetail } from "./ModelDetail";
 import { modelState, retention } from "./model-state";
 import { SegmentedTray } from "./SegmentedTray";
 import { ModelRowTools } from "./ModelRowTools";
@@ -78,6 +77,10 @@ function matchesQuery(id: string, query: string): boolean {
 }
 // The card grid is the second view: its code (YunUI's ModelCard) loads only for a person who chose it.
 const ModelCards = lazy(() => import("./ModelCards"));
+// The model page (charts, table, facts) loads only for a person who opens one, so the library route stays small.
+const ModelDetail = lazy(() =>
+  import("./ModelDetail").then((m) => ({ default: m.ModelDetail })),
+);
 
 // The comparison opens on the first tick, never on first paint: its code loads then.
 const ModelCompare = lazy(() =>
@@ -409,21 +412,32 @@ export function Models({
   return (
     <DashboardPage data-testid="models">
       {selected ? (
-        <ModelDetail
-          id={selected}
-          engine={engine}
-          connection={connection}
-          online={online}
-          busy={busy}
-          perform={perform}
-          test={test}
-          requestUnload={requestUnload}
-          back={() => open(null)}
-          ledger={ledger}
-          local={
-            local.data?.models.find((m) => m.registeredAs === selected) ?? null
+        <Suspense
+          fallback={
+            <div
+              aria-hidden="true"
+              className="min-h-[70vh]"
+              data-testid="model-detail-loading"
+            />
           }
-        />
+        >
+          <ModelDetail
+            id={selected}
+            engine={engine}
+            connection={connection}
+            online={online}
+            busy={busy}
+            perform={perform}
+            test={test}
+            requestUnload={requestUnload}
+            back={() => open(null)}
+            freeGb={freeGb}
+            local={
+              local.data?.models.find((m) => m.registeredAs === selected) ??
+              null
+            }
+          />
+        </Suspense>
       ) : (
         <>
           <PageHeader

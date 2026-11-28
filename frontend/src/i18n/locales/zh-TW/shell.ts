@@ -222,5 +222,6 @@ const shell = {
   "side.railWorking": "正在處理請求",
   "side.railIdle": "閒置",
   "side.railMore": "還有 {n} 個",
+  "engine.live.seconds": "{n} 秒",
 };
 export default shell;

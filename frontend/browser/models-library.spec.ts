@@ -743,11 +743,8 @@ test.describe("cache", () => {
 
   test("the memory ledger links to the cache", async ({ page }) => {
     await install(page, world());
-    await openModels(page, "/org%2Fbig");
-    await page
-      .getByTestId("models")
-      .getByRole("button", { name: /Memory|記憶體/ })
-      .click();
+    await page.goto("/console/#/diagnostics");
+    await page.locator(".nav-tab", { hasText: /Memory|記憶體/ }).first().click();
     await expect(page.getByTestId("ledger-cache-link").first()).toHaveAttribute(
       "href",
       "#/cache",
