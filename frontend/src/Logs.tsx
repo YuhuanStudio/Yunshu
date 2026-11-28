@@ -48,10 +48,6 @@ type PreviousBlock = { endedAt: number; records: LogRecord[] };
 const LEVELS = ["all", "INFO", "WARNING", "ERROR"] as const;
 type LevelChoice = (typeof LEVELS)[number];
 
-/** `#/logs/range/<from>/<to>` (epoch seconds), written by the request detail and Diagnostics links. */
-export function logsRangeHash(from: number, to: number) {
-  return `#/logs/range/${Math.floor(from)}/${Math.ceil(to)}`;
-}
 function parseRange(hash: string): { from: number; to: number } | null {
   const m = /^#\/logs\/range\/(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)$/.exec(hash);
   return m ? { from: Number(m[1]), to: Number(m[2]) } : null;

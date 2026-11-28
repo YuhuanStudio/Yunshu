@@ -8,6 +8,8 @@ const errors = {
   "status.server": "引擎內部錯誤（HTTP {status}），請查看引擎日誌。",
   "status.other": "引擎回傳 HTTP {status}。",
   "failure.network": "無法連線到引擎，請確認服務位址與引擎是否在執行。",
+  "failure.paused": "主控台正為一次量測暫停，之後會自動恢復。",
+  "failure.waiting": "引擎正在重啟或切換，之後會自動恢復。",
   "failure.timeout": "引擎回應逾時，請稍後再試。",
   "failure.json": "引擎回傳了無法解析的內容（不是有效的 JSON）。",
   "failure.empty": "引擎回傳了空的內容。",

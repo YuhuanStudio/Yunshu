@@ -7,6 +7,12 @@ const downloads = {
   "add.title": "新增下載",
   "add.description":
     "輸入儲存庫即可；版本與檔案樣式可留空，留空會取得整個模型。",
+  "hub.label": "在 Hugging Face 上尋找",
+  "hub.placeholder": "依名稱搜尋，例如 qwen3 4b",
+  "hub.none": "找不到符合的模型。",
+  "hub.failed": "無法搜尋 Hugging Face。",
+  "hub.downloads": "{n} 次下載",
+  "hub.likes": "{n} 個讚",
   "add.repo": "儲存庫",
   "add.repoInvalid": "格式應為 org/name。",
   "add.revision": "版本（分支或標籤）",

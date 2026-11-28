@@ -1,4 +1,11 @@
+import { getCalm } from "./calm-state.ts";
 import { t } from "./i18n/index.ts";
+
+/** What a failed call to an engine that is away on purpose says: one calm sentence, not "cannot reach". */
+const unreachable = () => {
+  const calm = getCalm();
+  return calm ? t(`errors.failure.${calm}`) : t("errors.failure.network");
+};
 
 /** Localised copy for API failures. Raw backend text is kept apart as the details. */
 export type FailureKind = "network" | "timeout" | "json" | "empty" | "field";
@@ -10,7 +17,7 @@ export function statusMessage(status: number): string {
   if (status === 409) return t("errors.status.409");
   if (status === 429) return t("errors.status.429");
   if (status === 400 || status === 422) return t("errors.status.rejected");
-  if (status === 502 || status === 504) return t("errors.failure.network");
+  if (status === 502 || status === 504) return unreachable();
   if (status >= 500) return t("errors.status.server", { status });
   return t("errors.status.other", { status });
 }
@@ -18,7 +25,7 @@ export function statusMessage(status: number): string {
 export function failureMessage(kind: FailureKind): string {
   switch (kind) {
     case "network":
-      return t("errors.failure.network");
+      return unreachable();
     case "timeout":
       return t("errors.failure.timeout");
     case "json":

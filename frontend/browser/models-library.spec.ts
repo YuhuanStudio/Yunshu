@@ -641,6 +641,68 @@ test.describe("models library", () => {
     await openPage(page, "cache");
     await expect(page.getByTestId("cache-unsupported")).toBeVisible();
   });
+
+  test("sort, pin and compare: pinned first, the order is kept, ticks compare side by side", async ({
+    page,
+  }) => {
+    const w = world();
+    w.models = [
+      model("org/zeta", {
+        size_gb: 4,
+        parameters: 8e9,
+        quantization: { bits: 4 },
+        context_length: 32768,
+      }),
+      model("org/alpha", { size_gb: 20 }),
+      model("org/mid", { size_gb: 9 }),
+      model("org/other", { size_gb: 1 }),
+      model("org/last", { size_gb: 2 }),
+    ];
+    await install(page, w);
+    await openModels(page);
+    const names = async () =>
+      page
+        .getByTestId("models")
+        .locator("tbody tr")
+        .evaluateAll((rows) =>
+          rows.map((r) => r.querySelector("a")?.textContent?.trim() ?? ""),
+        );
+    const row = (id: string) =>
+      page.locator(
+        `[data-testid="model-row-tools"][data-model-id="${id}"]:visible`,
+      );
+    expect((await names())[0]).toContain("zeta"); // engine order
+    await page.getByRole("button", { name: "服務順序" }).click();
+    await page.getByRole("option", { name: "大小（大到小）" }).click();
+    expect((await names())[0]).toContain("alpha");
+    // a pin goes first and survives a reload (this browser only)
+    await row("org/other").getByTestId("model-pin").click();
+    expect((await names())[0]).toContain("other");
+    await page.reload();
+    await expect(page.getByTestId("models")).toBeVisible();
+    expect((await names())[0]).toContain("other");
+    await expect(row("org/other").getByTestId("model-pin")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    // compare: one tick says what is missing, two show the table with reasons for empty values
+    await row("org/zeta").getByTestId("model-compare-tick").click();
+    const cmp = page.getByTestId("model-compare");
+    await expect(cmp).toContainText("再勾選一個模型");
+    await row("org/mid").getByTestId("model-compare-tick").click();
+    await expect(cmp).toContainText("比較 2 個模型");
+    await expect(cmp).toContainText("8B");
+    await expect(cmp).toContainText("32K");
+    await expect(cmp.getByText("無資料").first()).toBeVisible();
+    if (SHOTS) {
+      await page.getByTestId("page-scroll").evaluate((e) => (e.scrollTop = 0));
+      mkdirSync(SHOTS, { recursive: true });
+      await page.screenshot({ path: `${SHOTS}/models-library-compare.png` });
+    }
+    await cmp.getByRole("button", { name: "清除比較" }).click();
+    await expect(cmp).toHaveCount(0);
+    await noOverflow(page);
+  });
 });
 
 test.describe("cache", () => {

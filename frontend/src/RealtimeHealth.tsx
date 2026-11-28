@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Button } from "@yuhuanowo/yunui";
+import { Button, EmptyValue } from "@yuhuanowo/yunui";
 import { StreamHealth, type StreamState } from "@yuhuanowo/yunui/patterns";
 import type { Connection } from "./api";
 import { t, useLocale } from "./i18n/index.ts";
@@ -18,6 +18,10 @@ import {
  */
 export function RealtimeHealth({ connection }: { connection: Connection }) {
   useLocale();
+  // A number nothing measured says so in a word, the reason on hover (YunUI's EmptyValue), never a bare dash.
+  const empty = (why: string) => (
+    <EmptyValue label={t("diagnostics.realtime.empty")} why={why} />
+  );
   const [probe, setProbe] = useState<RealtimeProbe>(IDLE_PROBE);
   const alive = useRef(true);
   useEffect(() => {
@@ -31,7 +35,8 @@ export function RealtimeHealth({ connection }: { connection: Connection }) {
     probe.state === "closed" && probe.firstEventMs != null
       ? "open"
       : probe.state;
-  const ms = (v: number | null) => (v == null ? null : number(v, 0));
+  const ms = (v: number | null) =>
+    v == null ? empty(t("diagnostics.realtime.notMeasured")) : number(v, 0);
   return (
     <StreamHealth
       className="mt-4"
@@ -63,31 +68,32 @@ export function RealtimeHealth({ connection }: { connection: Connection }) {
         {
           label: t("diagnostics.realtime.open"),
           value: ms(probe.openMs),
-          unit: "ms",
+          unit: probe.openMs == null ? undefined : "ms",
           source: t("diagnostics.realtime.browser"),
-          unknownTitle: t("diagnostics.realtime.notMeasured"),
         },
         {
           label: t("diagnostics.realtime.first"),
           value:
             probe.firstEventMs == null
-              ? null
+              ? empty(t("diagnostics.realtime.notMeasured"))
               : `${number(probe.firstEventMs, 0)}`,
-          unit: probe.firstEventType ? `ms · ${probe.firstEventType}` : "ms",
+          unit:
+            probe.firstEventMs == null
+              ? undefined
+              : probe.firstEventType
+                ? `ms · ${probe.firstEventType}`
+                : "ms",
           source: t("diagnostics.realtime.browser"),
-          unknownTitle: t("diagnostics.realtime.notMeasured"),
         },
         {
           label: t("diagnostics.realtime.latency"),
-          value: null,
+          value: empty(t("diagnostics.realtime.serverMissing")),
           source: t("diagnostics.realtime.server"),
-          unknownTitle: t("diagnostics.realtime.serverMissing"),
         },
         {
           label: t("diagnostics.realtime.buffer"),
-          value: null,
+          value: empty(t("diagnostics.realtime.serverMissing")),
           source: t("diagnostics.realtime.server"),
-          unknownTitle: t("diagnostics.realtime.serverMissing"),
         },
       ]}
       note={t("diagnostics.realtime.note", {

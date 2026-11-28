@@ -149,3 +149,8 @@ export function withoutIntent(hash: string): string {
   for (const [k, v] of query) if (k !== "action" && k !== "model") keep[k] = v;
   return routeHref(page, keep, sub);
 }
+
+/** `#/logs/range/<from>/<to>` (epoch seconds), written by the request detail and Diagnostics links. */
+export function logsRangeHash(from: number, to: number) {
+  return `#/logs/range/${Math.floor(from)}/${Math.ceil(to)}`;
+}

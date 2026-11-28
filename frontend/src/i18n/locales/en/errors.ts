@@ -14,6 +14,8 @@ const errors: Shape<typeof zh> = {
   "status.other": "The engine returned HTTP {status}.",
   "failure.network":
     "Cannot reach the engine. Check the server address and that the engine is running.",
+  "failure.paused": "The console is paused for a measurement and resumes by itself.",
+  "failure.waiting": "The engine is restarting or switching; this resumes by itself.",
   "failure.timeout": "The engine timed out. Try again shortly.",
   "failure.json": "The engine returned content that is not valid JSON.",
   "failure.empty": "The engine returned an empty response.",

@@ -45,12 +45,15 @@ test("realtime health: first event measured by the browser, server rows honest",
   await card.getByTestId("realtime-test").click();
   await expect(card).toContainText("連得上，引擎有回應");
   await expect(card).toContainText("session.created");
-  // Nobody measured the server side: an em dash with its reason, never 0.
+  // Nobody measured the server side: "not measured" with its reason on hover (no bare dash), never 0.
   const latency = card
     .locator("dt", { hasText: "伺服器延遲" })
     .locator("xpath=following-sibling::dd[1]");
-  await expect(latency).toHaveText("—");
-  await expect(latency).toHaveAttribute("title", /沒有回報/);
+  await expect(latency).toHaveText("未測量");
+  await expect(latency.locator("[title]").first()).toHaveAttribute(
+    "title",
+    /沒有回報/,
+  );
 });
 
 test("realtime health: a refused socket is a failure, not a success", async ({

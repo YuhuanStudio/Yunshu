@@ -95,10 +95,12 @@ import {
   type Engine,
   StatValue,
 } from "./ui";
-import { formatMs } from "./RequestTimeline";
+import { formatMs } from "./duration";
 import { phaseDurations } from "./request-insight";
 import { HostPanel } from "./HostPanel";
-import { ModelsActivity, ModelsChart } from "./ModelsActivity";
+import { ModelsActivity } from "./ModelsActivity";
+import { routeHref } from "./route";
+import { ModelsChart } from "./ModelsChart";
 import { familyOfKind, shownKind } from "./model-activity";
 import { parseMemory } from "./model-activity.ts";
 import { useHostTelemetry } from "./host-hook";
@@ -619,6 +621,13 @@ export function Dashboard({
         <ModelsActivity
           status={status}
           onOpen={(id) => navigate("models", id)}
+          onAct={
+            online
+              ? (id, action) => {
+                  location.hash = routeHref("models", { action, model: id });
+                }
+              : undefined
+          }
         />
       ) : (
         <Card className="min-w-0 p-0">

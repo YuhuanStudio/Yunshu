@@ -8,7 +8,7 @@ import { gbTotalText } from "./byte-format";
 import { modelsFreeMemory } from "./memory-api";
 import { has, t, tr } from "./i18n/index.ts";
 import { unloadImpact } from "./model-impact";
-import { useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import {
   Button,
   Card,
@@ -33,7 +33,6 @@ import {
   PageHeader,
   SectionRow,
 } from "@yuhuanowo/yunui/patterns";
-import { ModelCard, isKnownCapability } from "@yuhuanowo/yunui/ai";
 import { Box, Download, LayoutGrid, RefreshCw, Table2 } from "lucide-react";
 import { loadModel, unloadModel, type Connection } from "./api";
 import { useRouteAction } from "./useRouteAction";
@@ -55,8 +54,17 @@ import { LocalInventory } from "./LocalInventory";
 import { LoadingElapsed } from "./loading-clock";
 import { ModelManagement } from "./ModelManagement";
 import { ModelActions, type Perform } from "./ModelActions";
-import { ModelDetail, modelState, retention } from "./ModelDetail";
+import { ModelDetail } from "./ModelDetail";
+import { modelState, retention } from "./model-state";
 import { SegmentedTray } from "./SegmentedTray";
+import { ModelRowTools } from "./ModelRowTools";
+import {
+  SORTS,
+  sortModels,
+  toggleCompare,
+  usePinnedModels,
+  type Sort,
+} from "./model-library";
 export type { Perform } from "./ModelActions";
 
 /** A search matches the display name, the id or the developer, in any case. */
@@ -68,6 +76,14 @@ function matchesQuery(id: string, query: string): boolean {
     x.toLowerCase().includes(q),
   );
 }
+// The card grid is the second view: its code (YunUI's ModelCard) loads only for a person who chose it.
+const ModelCards = lazy(() => import("./ModelCards"));
+
+// The comparison opens on the first tick, never on first paint: its code loads then.
+const ModelCompare = lazy(() =>
+  import("./ModelCompare").then((m) => ({ default: m.ModelCompare })),
+);
+
 export function Models({
   engine,
   connection,
@@ -95,7 +111,14 @@ export function Models({
       ["table", "cards"] as const,
       "table",
     ),
+    [sort, setSort] = useStoredChoice(
+      "yunshu.console.models.sort",
+      SORTS,
+      "default" as Sort,
+    ),
+    [compared, setCompared] = useState<string[]>([]),
     [unloading, setUnloading] = useState<Model | null>(null);
+  const { pinned, toggle: togglePin } = usePinnedModels();
   const opener = useRef<HTMLButtonElement | null>(null);
   const online = isOnline(engine);
   const impact = unloadImpact(engine.status, unloading?.id ?? "");
@@ -119,11 +142,29 @@ export function Models({
     (m) => m.registeredAs == null && matchesQuery(m.id, query),
   );
   const freeGb = ledger.data ? (ledger.data.free_gb ?? null) : undefined;
-  const rows = (engine.status?.models ?? []).filter(
-    (m) =>
-      (filter === "all" || m.loaded || m.loading) &&
-      (kind === "all" || m.kind === kind) &&
-      matchesQuery(m.id, query),
+  const rows = sortModels(
+    (engine.status?.models ?? []).filter(
+      (m) =>
+        (filter === "all" || m.loaded || m.loading) &&
+        (kind === "all" || m.kind === kind) &&
+        matchesQuery(m.id, query),
+    ),
+    sort,
+    pinned,
+    modelLabel,
+  );
+  // a model that left the engine's list drops out of the comparison
+  const comparedModels = compared
+    .map((id) => engine.status?.models.find((m) => m.id === id))
+    .filter((m): m is Model => !!m);
+  const tools = (id: string) => (
+    <ModelRowTools
+      id={id}
+      pinned={pinned.has(id)}
+      compared={compared.includes(id)}
+      onPin={togglePin}
+      onCompare={(x) => setCompared((c) => toggleCompare(c, x))}
+    />
   );
   const restore = (e: Event) => {
     if (opener.current?.isConnected) {
@@ -192,38 +233,17 @@ export function Models({
             </span>
           }
         />
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {items.map((model) => {
-            const state = modelState(model);
-            return (
-              <ModelCard
-                key={model.id}
-                name={modelLabel(model.id)}
-                icon={<LocalModelIcon id={model.id} />}
-                ids={modelLabel(model.id) === model.id ? [] : [model.id]}
-                capabilities={
-                  /vlm|omni/i.test(model.kind) && isKnownCapability("vision")
-                    ? ["vision"]
-                    : []
-                }
-                description={
-                  <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums">
-                    <StatusIndicator status={state.status}>
-                      {state.text}
-                    </StatusIndicator>
-                    <ModelModalities identity={identityOf(model.id)} />
-                    <span>
-                      <ModelSize gb={model.size_gb} />
-                    </span>
-                    <span>{retention(model)}</span>
-                    {model.loaded && <ModelActivityCell model={model} />}
-                  </span>
-                }
-                onClick={() => open(model.id)}
-              />
-            );
-          })}
-        </div>
+        <Suspense
+          fallback={
+            <div
+              aria-hidden="true"
+              className="h-28"
+              data-testid="model-cards-loading"
+            />
+          }
+        >
+          <ModelCards items={items} open={open} tools={tools} />
+        </Suspense>
       </div>
     ) : (
       <div className="space-y-3">
@@ -263,6 +283,7 @@ export function Models({
                       </p>
                     )}
                   </div>
+                  {tools(model.id)}
                 </div>
                 <ModelActions
                   model={model}
@@ -298,12 +319,17 @@ export function Models({
               {items.map((model) => (
                 <Tr key={model.id}>
                   <Td>
-                    <ModelName id={model.id} link modalities />
-                    {model.error && (
-                      <p className="mt-1 max-w-xs break-words text-xs text-error">
-                        {model.error}
-                      </p>
-                    )}
+                    <div className="flex items-start gap-2">
+                      {tools(model.id)}
+                      <div className="min-w-0 flex-1">
+                        <ModelName id={model.id} link modalities />
+                        {model.error && (
+                          <p className="mt-1 max-w-xs break-words text-xs text-error">
+                            {model.error}
+                          </p>
+                        )}
+                      </div>
+                    </div>
                   </Td>
                   <Td>
                     <div className="w-28">
@@ -455,6 +481,17 @@ export function Models({
                 { value: "loaded", label: t("models.list.filterLoaded") },
               ]}
             />
+            <CustomSelect
+              className="w-full sm:w-44 sm:shrink-0"
+              aria-label={t("models.list.sort.aria")}
+              value={sort}
+              onChange={(v) => setSort(v as Sort)}
+              // i18n-keys: models.list.sort.
+              options={SORTS.map((k) => ({
+                value: k,
+                label: t(`models.list.sort.${k}`),
+              }))}
+            />
             {kinds.length > 1 && (
               <CustomSelect
                 className="w-full sm:w-40 sm:shrink-0"
@@ -489,6 +526,15 @@ export function Models({
               ]}
             />
           </Card>
+          {comparedModels.length > 0 && (
+            <Suspense fallback={null}>
+              <ModelCompare
+                models={comparedModels}
+                onRemove={(id) => setCompared((c) => c.filter((x) => x !== id))}
+                onClear={() => setCompared([])}
+              />
+            </Suspense>
+          )}
           {running > 0 && (
             <Card
               className="flex flex-wrap items-center gap-3 px-5 py-3 text-sm"

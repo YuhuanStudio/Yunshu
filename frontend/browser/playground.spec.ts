@@ -488,6 +488,25 @@ test("chat reply shows per-reply stats with TTFT and cache badge", async ({
   await verifyClean();
 });
 
+test("a request page opens the Playground on the model that served it", async ({
+  page,
+}) => {
+  const api = createApiFixture();
+  await api.attach(page);
+  const playground = await openPlayground(page, api);
+  await expect(playground).toContainText("Qwen3.8-27B");
+  await page.evaluate(() => {
+    location.hash = "#/playground?action=use&model=Qwen3.5-9B";
+  });
+  await expect(
+    playground.getByRole("button", { name: /Qwen3\.5-9B/ }).first(),
+  ).toBeVisible();
+  // the intent is consumed: a reload or Back does not repeat it
+  await expect
+    .poll(() => page.evaluate(() => location.hash))
+    .toBe("#/playground");
+});
+
 test("reply stats sit on the model-name line; copy/regenerate appear on hover or focus only", async ({
   page,
 }) => {

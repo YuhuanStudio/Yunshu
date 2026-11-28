@@ -290,6 +290,13 @@ test.describe("requests: find the slow one", () => {
     await expect(cause).toContainText("未命中");
     const link = cause.getByRole("link", { name: "查看這段時間的日誌" });
     await expect(link).toHaveAttribute("href", /^#\/logs\/range\/\d+\/\d+$/);
+    // the model that served it opens in the Playground (the prompt is not recorded: the link says so)
+    const tryIt = cause.getByTestId("request-try-playground");
+    await expect(tryIt).toHaveAttribute(
+      "href",
+      /^#\/playground\?action=use&model=/,
+    );
+    await expect(tryIt).toHaveAttribute("title", /提示詞本身/);
     await page.keyboard.press("Escape");
     await requests
       .getByRole("row")

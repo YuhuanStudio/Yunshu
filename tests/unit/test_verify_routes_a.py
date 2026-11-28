@@ -58,6 +58,8 @@ class _HubStub:
                 200,
                 {"downloads": [{"id": "job1", "state": "done"}], "free_bytes": 10**9},
             )
+        if method == "GET" and path.startswith("/v1/yunshu/downloads/search?"):
+            return _Resp(200, {"data": [{"repo": "mlx-community/x", "downloads": 5}]})
         if method == "GET" and path == "/v1/yunshu/downloads/job1":
             return _Resp(200, self.final)
         if method == "DELETE" and path == "/v1/yunshu/downloads/job1":

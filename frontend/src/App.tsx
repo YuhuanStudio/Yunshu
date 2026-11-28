@@ -1,4 +1,3 @@
-import { ModelRail } from "./ModelRail";
 import {
   lazy,
   Suspense,
@@ -28,7 +27,8 @@ import {
   ScrollFade,
   runViewTransition,
 } from "@yuhuanowo/yunui";
-import { Banner, Sidebar } from "@yuhuanowo/yunui/patterns";
+import { AlertLayer } from "./AlertLayer.tsx";
+import { Sidebar } from "@yuhuanowo/yunui/patterns";
 import { YunUIProvider } from "@yuhuanowo/yunui/adapters";
 import {
   Activity,
@@ -74,15 +74,7 @@ import {
   tr,
   useLocale,
 } from "./i18n/index.ts";
-import {
-  ConnectionState,
-  OfflineLine,
-  elapsed,
-  modelLabel,
-  sizeGb,
-  useMinWidth,
-  useNow,
-} from "./ui";
+import { elapsed, modelLabel, sizeGb, useMinWidth, useNow } from "./ui";
 import { NotificationCenter } from "./NotificationCenter";
 import { ShortcutsSheet } from "./Shortcuts";
 import { SignalsProvider, useShellSignals } from "./signals";
@@ -100,6 +92,11 @@ import {
   type Page,
 } from "./route";
 const AskAI = lazy(() => import("./docs/AskAI"));
+// The sidebar rail draws model icons and names from the YunUI AI entry (the icon library, ~20 KB gzip); loading it
+// after first paint keeps it out of the shared entry. It sits at the sidebar's bottom edge, so its arrival moves nothing.
+const ModelRail = lazy(() =>
+  import("./ModelRail").then((m) => ({ default: m.ModelRail })),
+);
 
 const Dashboard = lazyPage(() =>
   import("./Dashboard").then((m) => ({ default: m.Dashboard })),
@@ -296,6 +293,9 @@ function PageTabs({
   );
 }
 
+import { setCalm } from "./calm-state.ts";
+import { isCalm } from "./outage-view.ts";
+
 export default function App() {
   const locale = useLocale();
   const docTitle = useDocTitle();
@@ -327,6 +327,15 @@ export default function App() {
     ),
     [testModel, setTestModel] = useState("");
   const engine = useEngine(connection);
+  // Errors raised while the engine is away on purpose (a measurement pause, a restart) say so calmly.
+  const outageKind = engine.outage.kind;
+  setCalm(
+    engine.phase === "online" || !isCalm(outageKind)
+      ? null
+      : outageKind === "paused"
+        ? "paused"
+        : "waiting",
+  );
   const staleNow = useNow(engine.phase === "offline");
   const signals = useShellSignals(engine, connection);
   // Phones (< 640px): the top bar is the hamburger and the title only; search and the bell
@@ -841,19 +850,24 @@ export default function App() {
                     />
                   </div>
                 </div>
-                <ModelRail
-                  models={loadedModels}
-                  pending={engine.status == null}
-                />
+                <Suspense fallback={null}>
+                  <ModelRail
+                    models={loadedModels}
+                    pending={engine.status == null}
+                  />
+                </Suspense>
               </div>
             }
           />
           <div
-            className={`relative flex h-dvh min-w-0 flex-col [--island-clear:3.75rem] transition-[padding] duration-(--dur-slow) ease-(--ease-standard) ${collapsed ? "lg:pl-0" : "lg:pl-64"}`}
+            className={`relative flex h-dvh min-w-0 flex-col shell-column [--island-clear:3.75rem] transition-[padding] duration-(--dur-slow) ease-(--ease-standard) ${collapsed ? "lg:pl-0" : "lg:pl-64"}`}
           >
-            <header className="safe-top-4 safe-x sticky top-0 z-30 flex shrink-0 items-center gap-2 px-4 pt-4 sm:gap-4 lg:px-6">
-              <span className="relative -ml-2 inline-flex lg:hidden">
+            <header
+              className={`shell-bar safe-top-4 safe-x pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center gap-2 px-4 pt-4 transition-[left] duration-(--dur-slow) ease-(--ease-standard) sm:gap-4 lg:px-6 [&>*]:pointer-events-auto ${collapsed ? "lg:left-0" : "lg:left-64"}`}
+            >
+              <span className="relative inline-flex lg:hidden">
                 <IconButton
+                  className="card rounded-full"
                   icon={<Menu size={20} />}
                   label={t("shell.nav.open")}
                   onClick={() => setMenu(true)}
@@ -874,7 +888,7 @@ export default function App() {
                 inert={!collapsed || undefined}
                 onClick={() => setCollapsed(false)}
                 aria-label={t("shell.nav.expand")}
-                className={`hidden shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-[max-width,margin,padding,opacity,background-color,color] duration-(--dur-base) ease-(--ease-standard) hover:bg-muted hover:text-foreground lg:flex ${collapsed ? "-ml-2 max-w-12 p-2 opacity-100" : "pointer-events-none -ml-4 max-w-0 overflow-hidden p-0 opacity-0"}`}
+                className={`hidden shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-[max-width,margin,padding,opacity,background-color,color] duration-(--dur-base) ease-(--ease-standard) hover:bg-muted hover:text-foreground lg:flex ${collapsed ? "card -ml-2 max-w-12 p-2 opacity-100" : "pointer-events-none -ml-4 max-w-0 overflow-hidden p-0 opacity-0"}`}
               >
                 <PanelLeftOpen size={18} className="shrink-0" />
               </Button>
@@ -916,11 +930,13 @@ export default function App() {
                   )}
                 </BreadcrumbList>
               </Breadcrumb>
-              <span
-                className="min-w-0 flex-1 truncate text-sm font-semibold sm:hidden"
-                data-testid="mobile-title"
-              >
-                {pageTitle(page)}
+              <span className="flex min-w-0 flex-1 sm:hidden">
+                <span
+                  className="card min-w-0 truncate rounded-full px-3 py-1.5 text-sm font-semibold"
+                  data-testid="mobile-title"
+                >
+                  {pageTitle(page)}
+                </span>
               </span>
               {/* The pill sits left, right after the breadcrumb: its width follows its text and only its
                   right edge moves, so nothing shifts when the phase or the numbers change. */}
@@ -974,109 +990,50 @@ export default function App() {
                 </div>
               )}
             </header>
+            <AlertLayer
+              engine={engine}
+              showConnection={page !== "docs"}
+              busyText={busy ? busyAction(busy) : null}
+              notice={notice}
+              onDismissNotice={() => setNotice(null)}
+              onConfigure={() => navigate("settings")}
+              onToken={unlock}
+              onLoadAnother={
+                page === "models"
+                  ? null
+                  : () => go(routeHref("models", { action: "load" }))
+              }
+              stale={
+                engine.phase === "offline" &&
+                engine.status != null &&
+                ENGINE_PAGES.has(page)
+                  ? Math.max(
+                      0,
+                      (staleNow - (engine.updatedAt ?? staleNow)) / 1000,
+                    )
+                  : null
+              }
+            />
             <main
               id="main-content"
               tabIndex={-1}
               className="flex min-h-0 flex-1 flex-col outline-none"
             >
-              {(busy || notice) && (
-                <div className="mx-auto w-full max-w-7xl shrink-0 space-y-2 px-4 pt-4 lg:px-6">
-                  {busy && (
-                    <div role="status">
-                      <Banner
-                        tone="neutral"
-                        icon={<Spinner size="sm" />}
-                        title={t("shell.busy.waiting", {
-                          action: busyAction(busy),
-                        })}
-                      />
-                    </div>
-                  )}
-                  {notice && (
-                    <div role={notice.error ? "alert" : "status"}>
-                      <Banner
-                        tone={notice.error ? "critical" : "info"}
-                        title={notice.text}
-                        dismissible
-                        dismissLabel={t("shell.busy.dismiss")}
-                        onDismiss={() => setNotice(null)}
-                      />
-                    </div>
-                  )}
-                </div>
-              )}
               <div key={revision} className="flex min-h-0 flex-1 flex-col">
-                {
-                  <div
-                    className={
-                      engine.phase === "online"
-                        ? "hidden"
-                        : "mx-auto w-full max-w-7xl shrink-0 px-4 pt-4 lg:px-6"
-                    }
-                  >
-                    <ConnectionState
-                      engine={engine}
-                      configure={() => navigate("settings")}
-                      onToken={unlock}
-                    />
-                  </div>
-                }
-                <OfflineLine engine={engine} />
-                {engine.phase === "online" && engine.status?.load_error && (
-                  <div
-                    className="mx-auto w-full max-w-7xl shrink-0 px-4 pt-4 lg:px-6"
-                    data-testid="load-error"
-                  >
-                    <Banner
-                      tone="warning"
-                      title={t("shell.loadError.title")}
-                      description={engine.status.load_error}
-                      actions={
-                        page === "models" ? undefined : (
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onClick={() =>
-                              go(routeHref("models", { action: "load" }))
-                            }
-                          >
-                            {t("shell.loadError.action")}
-                          </Button>
-                        )
-                      }
-                    />
-                  </div>
-                )}
-                {engine.phase === "offline" &&
-                  engine.status != null &&
-                  ENGINE_PAGES.has(page) && (
-                    <p
-                      className="mx-auto w-full max-w-7xl shrink-0 px-4 pt-2 text-xs tabular-nums text-muted-foreground lg:px-6"
-                      data-testid="engine-needed"
-                      role="status"
-                    >
-                      {t("shell.stale.note", {
-                        age: elapsed(
-                          Math.max(
-                            0,
-                            (staleNow - (engine.updatedAt ?? staleNow)) / 1000,
-                          ),
-                        ),
-                      })}
-                    </p>
-                  )}
                 <PageBoundary page={page} onDocs={() => navigate("docs")}>
                   <Suspense fallback={<PageFallback />}>
                     {page === "playground" ? (
-                      <Playground
-                        connection={connection}
-                        engine={engine}
-                        initialModel={testModel}
-                      />
+                      <div className="flex min-h-0 flex-1 flex-col pt-(--bar-clear)">
+                        <Playground
+                          connection={connection}
+                          engine={engine}
+                          initialModel={testModel}
+                        />
+                      </div>
                     ) : (
                       <ScrollFade
                         data-testid="page-scroll"
-                        className="relative min-h-0 flex-1 overflow-y-scroll p-4 pb-[calc(var(--island-clear)+1rem)] [scrollbar-gutter:stable] lg:p-6 lg:pb-[calc(var(--island-clear)+1rem)]"
+                        className="relative min-h-0 flex-1 overflow-y-scroll scroll-pt-(--bar-clear) p-4 pb-[calc(var(--island-clear)+var(--alert-clear,0px)+1rem)] pt-[calc(var(--bar-clear)+1rem)] [scrollbar-gutter:stable] lg:p-6 lg:pb-[calc(var(--island-clear)+var(--alert-clear,0px)+1rem)] lg:pt-[calc(var(--bar-clear)+1.5rem)]"
                       >
                         <div
                           key={page}

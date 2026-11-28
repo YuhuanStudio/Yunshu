@@ -292,7 +292,7 @@ export function OfflineLine({ engine }: { engine: Engine }) {
     .join(" ");
   return (
     <p
-      className="mx-auto w-full max-w-7xl shrink-0 px-4 pt-2 text-xs font-medium text-warning lg:px-6"
+      className="card w-fit max-w-full px-3 py-1.5 text-xs font-medium text-warning"
       data-testid="offline-line"
       role="status"
     >

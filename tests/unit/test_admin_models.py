@@ -9,12 +9,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-
-from tests.support.memory_ledger import charge
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from tests.support.gateway_registry import registry
+from tests.support.memory_ledger import charge
 from yunshu_engine import paths
 from yunshu_gateway import downloads as dl
 from yunshu_gateway.routers import admin_models as am
@@ -51,6 +50,14 @@ class FakeHub:
 
     def cache_dir(self):
         return self.cache or paths.models_dir()
+
+    def search(self, query, limit, mlx_only):
+        self.searched = (query, limit, mlx_only)
+        if query == "boom":
+            raise RuntimeError("hub unreachable")
+        return [
+            {"repo": "mlx-community/Qwen3-4B-4bit", "downloads": 10, "likes": 2, "pipeline": "text-generation"}
+        ][:limit]
 
     def download(self, repo, revision, patterns, local_dir, on_file, on_bytes):
         out = (
@@ -721,3 +728,25 @@ def test_local_inventory_lists_single_text_engine_explicit_path(env, monkeypatch
     row = next(m for m in rows if m["path"] == str(ext.resolve()))
     assert row["loaded"] is True and row["source"] == "path"
     assert row["complete"] is True
+
+
+def test_hub_search_lists_repos_and_validates_the_query(env):
+    client, hub, _reg, _tmp = env
+    r = client.get("/v1/yunshu/downloads/search", params={"q": "qwen3", "limit": 5})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["object"] == "list" and body["query"] == "qwen3"
+    assert body["data"][0]["repo"] == "mlx-community/Qwen3-4B-4bit"
+    assert hub.searched == ("qwen3", 5, True)  # MLX repos by default
+    client.get("/v1/yunshu/downloads/search", params={"q": "qwen3", "mlx": "false"})
+    assert hub.searched == ("qwen3", 12, False)
+    # the route is not read as a download job id
+    assert client.get("/v1/yunshu/downloads/search").status_code == 422
+    assert client.get("/v1/yunshu/downloads/search", params={"q": "a"}).status_code == 422
+    assert client.get("/v1/yunshu/downloads/search", params={"q": "ab", "limit": 99}).status_code == 422
+
+
+def test_hub_search_failure_is_a_clear_502(env):
+    client, *_ = env
+    r = client.get("/v1/yunshu/downloads/search", params={"q": "boom"})
+    assert r.status_code == 502 and "cannot search the hub" in r.json()["detail"]

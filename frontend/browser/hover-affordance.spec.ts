@@ -907,6 +907,8 @@ async function installHelpers(page: Page) {
             (el.getAttribute("role") === "radio" &&
               el.getAttribute("aria-checked") === "true") ||
             el.getAttribute("aria-current") === "page" ||
+            // the active tab of a button-mode NavTabs: selected, so it needs no hover change
+            el.getAttribute("aria-current") === "true" ||
             el.getAttribute("data-state") === "active",
           durMs,
         };

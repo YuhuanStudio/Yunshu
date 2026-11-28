@@ -1,6 +1,6 @@
 import { prefixHit, prefixHitWindow } from "./request-kpi";
 import { ModelInline } from "./ModelName";
-import { ModelFilter, UnitRateText, UnitsText } from "./ModelsActivity";
+import { ModelFilter, UnitRateText, UnitsText } from "./RequestParts";
 import { pageOwnsEscape } from "./escape-guard.ts";
 import { liveSlots } from "./live-slots";
 import { FRESH_ROW, useFreshIds } from "./fresh-rows";
@@ -8,7 +8,7 @@ import { ErrorNote } from "./error-note";
 import { RequestWaterfall } from "./RequestWaterfall";
 import { SpeculationDetail } from "./SpeculationDetail";
 import { LatencyDistribution } from "./LatencyDistribution";
-import { SparkTip } from "./AnalyticsPanels";
+import { SparkTip } from "./SparkTip";
 import { SpeculationPanel } from "./SpeculationPanel";
 import { ObservePanel } from "./ObservePanel";
 import { useRequestArchive } from "./useRequestArchive";
@@ -58,7 +58,14 @@ import {
 import { Activity, Copy, Gauge, Timer, Zap } from "lucide-react";
 import { t } from "./i18n/index.ts";
 import { rollingMedian, trendDelta } from "./analytics";
-import { ArrowDown, ArrowUp, Download, ScrollText, Search } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Download,
+  MessageSquare,
+  ScrollText,
+  Search,
+} from "lucide-react";
 import { ApiError, cancelRequest, requestJson, type Connection } from "./api";
 import {
   causeOf,
@@ -94,13 +101,8 @@ import {
 import type { Perform } from "./Models";
 import { finishLabel, outcomeLabel } from "./recentRequests";
 import { useSignals } from "./signals";
-import {
-  RequestBreakdown,
-  RequestTimeline,
-  durationUnit,
-  durationValue,
-  formatMs,
-} from "./RequestTimeline";
+import { RequestBreakdown, RequestTimeline } from "./RequestTimeline";
+import { durationUnit, durationValue, formatMs } from "./duration";
 import {
   SLOW_TOTAL_MS,
   SLOW_TTFT_MS,
@@ -113,7 +115,7 @@ import {
   type SortKey,
   type SortState,
 } from "./request-insight";
-import { logsRangeHash } from "./Logs";
+import { logsRangeHash, routeHref } from "./route";
 import { LiveNumber } from "./LiveNumber";
 import { HugWidth } from "./HugWidth";
 
@@ -595,6 +597,21 @@ export function Requests({
             {t("requests.detail.cause")}
           </p>
           <p className="text-sm tabular-nums">{causeOf(view)}</p>
+          {view.model && !view.modality && (
+            <Button size="sm" variant="ghost" asChild className="-ml-2">
+              <a
+                title={t("requests.detail.tryPlaygroundWhy")}
+                href={routeHref("playground", {
+                  action: "use",
+                  model: view.model,
+                })}
+                data-testid="request-try-playground"
+              >
+                <MessageSquare size={14} />
+                {t("requests.detail.tryPlayground")}
+              </a>
+            </Button>
+          )}
           {rowMs(view) != null && (
             <Button size="sm" variant="ghost" asChild className="-ml-2">
               <a

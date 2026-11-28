@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ModelEntity } from "@yuhuanowo/yunui/ai";
+import { ModelEntity } from "@yuhuanowo/yunui/model";
 import { LocalModelIcon } from "./ui";
 import { ModelModalities } from "./ModelModalities";
 import { routeHref } from "./route";

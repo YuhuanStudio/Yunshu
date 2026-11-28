@@ -168,6 +168,8 @@ const requests: Shape<typeof zh> = {
   "cause.balanced": "没有单一阶段占一半以上，总计 {total}。",
   "detail.cause": "时间花在哪里",
   "detail.logs": "查看这段时间的日志",
+  "detail.tryPlayground": "在推理测试中试用此模型",
+  "detail.tryPlaygroundWhy": "以这个请求使用的模型打开推理测试。请求记录不保留提示词本身，所以输入框是空的。",
   "list.colTtft": "TTFT",
   "list.colTotal": "总计",
   "list.sortBy": "排序",

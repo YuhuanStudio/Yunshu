@@ -64,6 +64,10 @@ class Hub(Protocol):
 
     def cache_dir(self) -> Path: ...
 
+    def search(
+        self, query: str, limit: int, mlx_only: bool
+    ) -> list[dict[str, Any]]: ...
+
 
 def matches(name: str, patterns: list[str] | None) -> bool:
     return not patterns or any(fnmatch.fnmatch(name, p) for p in patterns)
@@ -113,6 +117,26 @@ class HFHub:
         from huggingface_hub import constants
 
         return Path(constants.HF_HUB_CACHE)
+
+    def search(self, query, limit, mlx_only):
+        """Public model search on the hub, most downloaded first (``mlx_only``: repos tagged ``mlx``)."""
+        from huggingface_hub import HfApi
+
+        found = HfApi().list_models(
+            search=query,
+            filter="mlx" if mlx_only else None,
+            sort="downloads",
+            limit=limit,
+        )
+        return [
+            {
+                "repo": m.id,
+                "downloads": m.downloads,
+                "likes": m.likes,
+                "pipeline": m.pipeline_tag,
+            }
+            for m in found
+        ]
 
 
 def _existing_parent(p: Path) -> Path:

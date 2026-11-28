@@ -130,6 +130,43 @@ export const startDownload = (c: Connection, body: DownloadRequest) =>
     timeoutMs: 60_000, // the hub is asked for the file list before the 202
   }).then(parseJob);
 
+/** One repository found on the Hugging Face hub (`GET /v1/yunshu/downloads/search`). */
+export type HubResult = {
+  repo: string;
+  downloads: number | null;
+  likes: number | null;
+  pipeline: string | null;
+};
+export const searchHub = (
+  c: Connection,
+  q: string,
+  signal?: AbortSignal,
+): Promise<HubResult[]> =>
+  requestJson<unknown>(c, "/yunshu/downloads/search", {
+    search: { q, limit: "12" },
+    timeoutMs: 20_000,
+    signal,
+  }).then((body) =>
+    (Array.isArray(rec(body).data)
+      ? (rec(body).data as unknown[])
+      : []
+    ).flatMap((x) => {
+      const r = rec(x);
+      const repo = str(r.repo);
+      return repo
+        ? [
+            {
+              repo,
+              downloads: num(r.downloads),
+              likes: num(r.likes),
+              updated: str(r.updated),
+              pipeline: str(r.pipeline),
+            },
+          ]
+        : [];
+    }),
+  );
+
 export const cancelDownload = (c: Connection, id: string) =>
   requestJson<unknown>(c, `/yunshu/downloads/${encodeURIComponent(id)}`, {
     method: "DELETE",

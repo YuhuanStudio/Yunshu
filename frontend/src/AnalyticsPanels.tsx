@@ -11,9 +11,7 @@ import { Card, EmptyState } from "@yuhuanowo/yunui";
 import type {
   ColumnChartProps,
   MetricChartProps,
-  SparklineTipProps,
 } from "@yuhuanowo/yunui/charts";
-import { Sparkline } from "@yuhuanowo/yunui";
 import { t, useLocale } from "./i18n/index.ts";
 import { initialAxis, nextAxis } from "./motion/axis-core";
 import { reducedMotion } from "./motion/ticker";
@@ -22,7 +20,6 @@ import { reducedMotion } from "./motion/ticker";
 // carries it, and a chart reserves its final height while the chunk arrives.
 const ConsoleChart = lazy(() => import("./charts/ConsoleChart"));
 const ConsoleColumns = lazy(() => import("./charts/ConsoleColumns"));
-const ConsoleSparkTip = lazy(() => import("./charts/SparkTip"));
 
 /**
  * A number that follows `target` with an ease-out over `ms`, re-rendering only while it moves (the
@@ -191,17 +188,6 @@ export function Columns(props: ColumnChartProps) {
       fallback={<div style={{ height: props.height ?? 150 }} aria-hidden />}
     >
       <ConsoleColumns {...props} />
-    </Suspense>
-  );
-}
-
-/** A sparkline that reads out the sample under the pointer; a plain sparkline until the chart chunk arrives. */
-export function SparkTip(props: SparklineTipProps) {
-  const { readout, ...plain } = props;
-  void readout;
-  return (
-    <Suspense fallback={<Sparkline {...plain} />}>
-      <ConsoleSparkTip {...props} />
     </Suspense>
   );
 }

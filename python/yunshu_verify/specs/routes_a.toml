@@ -7,6 +7,7 @@ tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated ex
 covers = [
   "route:POST /v1/yunshu/downloads", "route:GET /v1/yunshu/downloads",
   "route:GET /v1/yunshu/downloads/{job_id}", "route:DELETE /v1/yunshu/downloads/{job_id}",
+  "route:GET /v1/yunshu/downloads/search",
 ]
 level = "L1"
 kind = "http_case"
@@ -20,6 +21,7 @@ step = [
     {json = "files.0.name", eq = "README.md"},
   ]},
   {method = "GET", path = "/v1/yunshu/downloads", expect = [{status = 200}, {json = "downloads.*.id", contains = "${jid}"}, {json = "downloads.?id=${jid}.state", eq = ["done"]}, {json = "free_bytes", gt = 0}]},
+  {method = "GET", path = "/v1/yunshu/downloads/search?q=qwen3%204b", expect = [{status = 200}, {json = "data.0.repo", nonempty = true}, {json = "data.0.downloads", gt = 0}]},
   {method = "DELETE", path = "/v1/yunshu/downloads/${jid}", expect = [{status = 200}, {json = "state", eq = "done"}]},
 ]
 

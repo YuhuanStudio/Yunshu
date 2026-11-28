@@ -12,21 +12,36 @@ const Multi = lazy(() =>
   import("./ModelPicker").then((m) => ({ default: m.ModelMultiPicker })),
 );
 
-const slot = (className?: string) => (
-  <div aria-hidden="true" className={`h-9 ${className ?? ""}`} />
+/** A trigger is 20 px of content (the icon) plus 16 px of padding and the 2 px border (YunUI's picker trigger). */
+const slot = (
+  className?: string,
+  size: "compact" | "single" | "multi" = "single",
+) => (
+  <div
+    aria-hidden="true"
+    className={`${size === "multi" ? "h-[2.875rem]" : size === "compact" ? "h-8" : "h-[2.375rem]"} ${className ?? ""}`}
+  />
 );
 
-export function ModelPicker(props: ComponentProps<typeof Single>) {
+/** `compact`: the page sizes the trigger to 32 px, so the slot holds that. */
+export function ModelPicker({
+  compact,
+  ...props
+}: ComponentProps<typeof Single> & { compact?: boolean }) {
   return (
-    <Suspense fallback={slot(props.className)}>
+    <Suspense fallback={slot(props.className, compact ? "compact" : "single")}>
       <Single {...props} />
     </Suspense>
   );
 }
 
-export function ModelMultiPicker(props: ComponentProps<typeof Multi>) {
+/** `compact`: the page sizes the trigger to 32 px (a toolbar), so the slot holds that. */
+export function ModelMultiPicker({
+  compact,
+  ...props
+}: ComponentProps<typeof Multi> & { compact?: boolean }) {
   return (
-    <Suspense fallback={slot(props.className)}>
+    <Suspense fallback={slot(props.className, compact ? "compact" : "multi")}>
       <Multi {...props} />
     </Suspense>
   );

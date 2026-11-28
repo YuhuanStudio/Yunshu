@@ -165,6 +165,8 @@ const requests = {
   "cause.balanced": "沒有單一階段占一半以上，總計 {total}。",
   "detail.cause": "時間花在哪裡",
   "detail.logs": "查看這段時間的日誌",
+  "detail.tryPlayground": "在推理測試中試用此模型",
+  "detail.tryPlaygroundWhy": "以這個請求使用的模型開啟推理測試。請求紀錄不保留提示詞本身，所以輸入框是空的。",
   "list.colTtft": "TTFT",
   "list.colTotal": "總計",
   "list.sortBy": "排序",

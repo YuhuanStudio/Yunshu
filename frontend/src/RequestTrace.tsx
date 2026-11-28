@@ -12,7 +12,7 @@ import {
   turnStages,
 } from "./request-story";
 import { diagnose, type Cause } from "./request-insight";
-import { formatMs } from "./RequestTimeline";
+import { formatMs } from "./duration";
 import type { RequestEnergy, RequestLatency } from "./latency-api";
 
 /** One request as the console sees it: a live item, a detail poll or a `last` record. */

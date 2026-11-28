@@ -10,7 +10,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { identityOf, modalitiesOf } from "./model-directory";
-import { ModelIcon, getModelIconPath } from "@yuhuanowo/yunui/ai";
+import { ModelIcon, getModelIconPath } from "@yuhuanowo/yunui/model";
 
 // YunUI's ModelIcon defaults to jsDelivr; the console is local-first, so
 // resolve the icon files that ship in the package to bundled asset URLs. Each

@@ -177,6 +177,8 @@ const requests: Shape<typeof zh> = {
   "cause.balanced": "No single stage takes half or more; {total} in total.",
   "detail.cause": "Where the time went",
   "detail.logs": "Logs around this request",
+  "detail.tryPlayground": "Try this model in the Playground",
+  "detail.tryPlaygroundWhy": "Opens the Playground on this request's model. The prompt itself is not kept in the request log, so it starts empty.",
   "list.colTtft": "TTFT",
   "list.colTotal": "Total",
   "list.sortBy": "Sort",

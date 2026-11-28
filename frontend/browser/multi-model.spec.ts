@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 type Json = Record<string, unknown>;
 const GiB = 2 ** 30;
@@ -109,6 +109,25 @@ test("the overview shows a card for every loaded model, each in its own unit", a
   // memory of each model, not one shared figure
   await expect(page.getByTestId("model-card-org/image-small").getByTestId("model-memory")).toContainText("6");
   await expect(page.getByTestId("model-card-org/asr-small").getByTestId("model-memory")).toContainText("512");
+});
+
+test("a model card unloads from the overview: the Models page asks first, then nothing is unloaded without the answer", async ({ page }) => {
+  await install(page);
+  const unloads: Json[] = [];
+  await page.route("**/v1/models/unload", (route) => {
+    unloads.push(route.request().postDataJSON());
+    return route.fulfill({ json: { status: "unloaded" } });
+  });
+  await page.goto("/console/#/overview");
+  const card = page.getByTestId("model-card-org/llm-small");
+  await card.getByTestId("model-act-unload").click();
+  await expect(page).toHaveURL(/#\/models$/);
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("org/llm-small");
+  expect(unloads).toEqual([]);
+  await dialog.getByRole("button", { name: "Keep model" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(unloads).toEqual([]);
 });
 
 test("the model chart has a chip per model and takes a model off and back", async ({ page }) => {
@@ -352,9 +371,14 @@ test("model page tab strip keeps the scroll position and shows one active tab", 
     const other = tabs.nth((i + 1) % n);
     await other.hover();
     await page.waitForTimeout(500); // past the underline's grow transition
+    const width = (loc: Locator) =>
+      loc.evaluate((el) => parseFloat(getComputedStyle(el, "::after").width));
     expect(
-      await other.evaluate((el) => getComputedStyle(el, "::after").width),
-    ).toBe("0px");
+      await width(other),
+      "a hovered tab shows YunUI's small hover underline (about a quarter of the tab), never a full one",
+    ).toBeLessThanOrEqual(
+      ((await other.boundingBox())?.width ?? 0) * 0.3,
+    );
   }
 });
 

@@ -1,4 +1,10 @@
-import { expect, test, type Page, type Route } from "@playwright/test";
+import {
+  expect,
+  test,
+  type Locator,
+  type Page,
+  type Route,
+} from "@playwright/test";
 
 type Win = { __copied: string[] };
 
@@ -179,14 +185,16 @@ async function checkStrip(
     expect(await scroller(), `tab ${i} keeps the scroll position`).toBe(before);
     await expect(strip.locator(".nav-tab.active")).toHaveCount(1);
     await expect(strip.locator("[aria-current]")).toHaveCount(1);
-    // hovering another tab draws no underline: only the active tab has one
+    // hovering another tab shows YunUI's small hover underline, never the active tab's full one
     const other = tabs.nth((i + 1) % n);
     await other.hover();
     await page.waitForTimeout(500); // past the underline's grow transition
-    const bar = await other.evaluate(
-      (el) => getComputedStyle(el, "::after").width,
-    );
-    expect(bar, "a hovered tab has no underline").toBe("0px");
+    const width = (loc: Locator) =>
+      loc.evaluate((el) => parseFloat(getComputedStyle(el, "::after").width));
+    expect(
+      await width(other),
+      "a hovered tab shows YunUI's small hover underline (about a quarter of the tab), never a full one",
+    ).toBeLessThanOrEqual(((await other.boundingBox())?.width ?? 0) * 0.3);
   }
 }
 
@@ -225,4 +233,77 @@ test("settings section tabs keep the scroll position and show one active tab", a
   await page.goto("/console/#/settings", { waitUntil: "domcontentloaded" });
   // the first seven tabs are the settings sections; the rest are other pages that live under Settings
   await checkStrip(page, "", 7, 40);
+});
+
+/** The smallest vertical gap between cards that sit one under another in the same box (null when none do). */
+const cardGap = (page: Page) =>
+  page.evaluate(() => {
+    const cards = [
+      ...document.querySelectorAll("[data-page-wrap] .card"),
+    ].filter((c) => (c as HTMLElement).offsetHeight > 0);
+    const byParent = new Map<Element, Element[]>();
+    for (const c of cards)
+      byParent.set(c.parentElement!, [
+        ...(byParent.get(c.parentElement!) ?? []),
+        c,
+      ]);
+    let min: number | null = null;
+    for (const list of byParent.values()) {
+      const rects = list
+        .map((c) => c.getBoundingClientRect())
+        .sort((a, b) => a.top - b.top);
+      for (let i = 1; i < rects.length; i++) {
+        // stacked, not side by side
+        if (rects[i].top < rects[i - 1].bottom - 1) continue;
+        const gap = rects[i].top - rects[i - 1].bottom;
+        min = min == null ? gap : Math.min(min, gap);
+      }
+    }
+    return min;
+  });
+
+test("diagnostics: cards one under another keep at least 16 px between them on every tab, and the last one clears the status capsules", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await install(page, true);
+  await page.goto("/console/#/diagnostics", { waitUntil: "domcontentloaded" });
+  await expect(page.getByTestId("health-checks")).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  const tabs = page
+    .getByRole("navigation", { name: "診斷類別" })
+    .first()
+    .locator(".nav-tab");
+  const n = await tabs.count();
+  expect(n).toBeGreaterThan(1);
+  for (let i = 0; i < n; i++) {
+    await tabs.nth(i).evaluate((el) => (el as HTMLElement).click());
+    await page.waitForTimeout(600);
+    const gap = await cardGap(page);
+    if (gap != null)
+      expect(
+        gap,
+        `tab ${i}: cards are not glued together`,
+      ).toBeGreaterThanOrEqual(16);
+  }
+  // at the end of the page the last card sits above the floating status capsules
+  await page
+    .getByTestId("page-scroll")
+    .evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await page.waitForTimeout(300);
+  const clear = await page.evaluate(() => {
+    const bottoms = [...document.querySelectorAll("[data-page-wrap] .card")]
+      .filter((c) => (c as HTMLElement).offsetHeight > 0)
+      .map((c) => c.getBoundingClientRect().bottom);
+    const caps = [
+      ...document.querySelectorAll(
+        "[data-testid=status-band] [data-island-capsule]",
+      ),
+    ].map((c) => c.getBoundingClientRect().top);
+    return { last: Math.max(...bottoms), capsule: Math.min(...caps) };
+  });
+  expect(
+    clear.last,
+    "the last card ends above the capsules",
+  ).toBeLessThanOrEqual(clear.capsule);
 });

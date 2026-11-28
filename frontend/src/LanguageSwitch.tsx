@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { LanguageSwitcher } from "@yuhuanowo/yunui/ai";
+import { LanguageSwitcher } from "@yuhuanowo/yunui/language";
 import {
   LOCALES,
   LOCALE_NAMES,

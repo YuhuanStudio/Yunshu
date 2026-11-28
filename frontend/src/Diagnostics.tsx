@@ -131,15 +131,21 @@ export function healthChecks(
   system: unknown,
   systemState: "ok" | "disabled" | "error" | "pending",
   systemReason?: string | null,
+  calm?: "paused" | "waiting" | null,
 ): Health[] {
   const rows: Health[] = [];
   if (!status) {
+    // A paused or restarting engine is one calm state, not an unreadable one.
     rows.push({
       key: "engine",
       name: t("diagnostics.health.engine.name"),
-      status: "offline",
-      value: t("diagnostics.health.engine.unreadable"),
-      hint: t("diagnostics.health.engine.unreachableHint"),
+      status: calm ? "neutral" : "offline",
+      value: calm
+        ? t(`diagnostics.calm.${calm}.value`)
+        : t("diagnostics.health.engine.unreadable"),
+      hint: calm
+        ? t(`diagnostics.calm.${calm}.hint`)
+        : t("diagnostics.health.engine.unreachableHint"),
     });
   } else {
     const running = ["running", "ready"].includes(status.state);
@@ -224,12 +230,16 @@ export function healthChecks(
           ? t("diagnostics.health.debug.ok")
           : systemState === "pending"
             ? t("diagnostics.health.debug.pending")
-            : t("diagnostics.health.debug.failed"),
+            : calm
+              ? t(`diagnostics.calm.${calm}.value`)
+              : t("diagnostics.health.debug.failed"),
       hint:
-        systemState === "error"
-          ? t("diagnostics.health.debug.hintError") +
-            (systemReason ? ` (${systemReason})` : "")
-          : t("diagnostics.health.debug.hintOk"),
+        systemState === "error" && calm
+          ? t(`diagnostics.calm.${calm}.hint`)
+          : systemState === "error"
+            ? t("diagnostics.health.debug.hintError") +
+              (systemReason ? ` (${systemReason})` : "")
+            : t("diagnostics.health.debug.hintOk"),
     });
   const cpu = metric(at(system, "cpu", "percent"));
   if (cpu != null)
@@ -361,9 +371,14 @@ export function Diagnostics({
   const system = overviewSystem,
     engineCounters = results.find((r) => r.key === "engine")?.data,
     request = results.find((r) => r.key === "requests")?.data;
-  const checks = healthChecks(status, system, systemState, systemReason);
   // A routine restart, switch or measurement pause is waiting, never a fault.
   const waiting = !status && isCalm(engine.outage.kind);
+  const calm = waiting
+    ? engine.outage.kind === "paused"
+      ? "paused"
+      : "waiting"
+    : null;
+  const checks = healthChecks(status, system, systemState, systemReason, calm);
   const verdict: Verdict = waiting
     ? { level: "waiting", reasons: [] }
     : healthVerdict(checks, systemState);
@@ -564,9 +579,11 @@ export function Diagnostics({
               status={
                 verdict.level === "ok"
                   ? "online"
-                  : verdict.level === "attention" || verdict.level === "waiting"
-                    ? "away"
-                    : "offline"
+                  : verdict.level === "waiting"
+                    ? "neutral"
+                    : verdict.level === "attention"
+                      ? "away"
+                      : "offline"
               }
             >
               <span
@@ -768,14 +785,16 @@ export function Diagnostics({
                 action={
                   <StatusIndicator
                     className="gap-1.5 text-xs text-muted-foreground"
-                    status={row.error ? "away" : "online"}
+                    status={row.error ? (calm ? "neutral" : "away") : "online"}
                   >
                     {row.error
-                      ? row.status === 404
-                        ? t("diagnostics.row.disabled")
-                        : row.status === 401 || row.status === 403
-                          ? t("diagnostics.row.unauthorized")
-                          : t("diagnostics.row.failed")
+                      ? calm
+                        ? t(`diagnostics.calm.${calm}.value`)
+                        : row.status === 404
+                          ? t("diagnostics.row.disabled")
+                          : row.status === 401 || row.status === 403
+                            ? t("diagnostics.row.unauthorized")
+                            : t("diagnostics.row.failed")
                       : t("diagnostics.row.ok")}
                   </StatusIndicator>
                 }
@@ -783,8 +802,10 @@ export function Diagnostics({
                 {row.error ? (
                   <ErrorNote
                     tone="muted"
-                    message={row.error}
-                    detail={row.detail}
+                    message={
+                      calm ? t(`diagnostics.calm.${calm}.hint`) : row.error
+                    }
+                    detail={calm ? undefined : row.detail}
                     className="text-sm"
                   />
                 ) : (

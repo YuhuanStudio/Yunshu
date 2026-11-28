@@ -11,6 +11,12 @@ const downloads: Shape<typeof zh> = {
   "add.title": "Add a download",
   "add.description":
     "Enter a repository; leave the revision and patterns empty to get the whole model.",
+  "hub.label": "Find on Hugging Face",
+  "hub.placeholder": "Search by name, for example qwen3 4b",
+  "hub.none": "Nothing found for this search.",
+  "hub.failed": "The hub could not be searched.",
+  "hub.downloads": "{n} downloads",
+  "hub.likes": "{n} likes",
   "add.repo": "Repository",
   "add.repoInvalid": "Use the form org/name.",
   "add.revision": "Revision (branch or tag)",

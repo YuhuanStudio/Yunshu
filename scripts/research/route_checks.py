@@ -539,6 +539,7 @@ def _console_events(c: Ctx):
     "POST /v1/yunshu/downloads",
     "GET /v1/yunshu/downloads",
     "GET /v1/yunshu/downloads/{job_id}",
+    "GET /v1/yunshu/downloads/search",
     "DELETE /v1/yunshu/downloads/{job_id}",
     served=True,
 )
@@ -580,6 +581,14 @@ def _console_downloads(c: Ctx):
         "list lacks the finished job",
     )
     expect(ls["free_bytes"], "list: no free-space figure")
+    found = c.req("GET", "/v1/yunshu/downloads/search", params={"q": "qwen3 4b"})
+    expect(found.status_code == 200, f"hub search {found.status_code} {found.text[:100]}")
+    hits = found.json()["data"]
+    expect(hits and all("/" in h["repo"] for h in hits), f"hub search found nothing: {hits}")
+    expect(
+        [h["downloads"] for h in hits] == sorted((h["downloads"] for h in hits), reverse=True),
+        "hub search is not most downloaded first",
+    )
     d = c.req("DELETE", f"/v1/yunshu/downloads/{job['id']}")
     expect(
         d.status_code == 200 and d.json()["state"] == "done",

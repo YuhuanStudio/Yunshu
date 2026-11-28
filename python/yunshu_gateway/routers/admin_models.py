@@ -157,6 +157,24 @@ async def list_downloads(request: Request) -> dict[str, Any]:
     }
 
 
+@router.get("/yunshu/downloads/search")
+async def search_hub(
+    request: Request,
+    q: str = Query(min_length=2, max_length=100),
+    limit: int = Query(12, ge=1, le=30),
+    mlx: bool = True,
+) -> dict[str, Any]:
+    """Search the Hugging Face hub for a model to download (network only; nothing is read from or written to the engine)."""
+    _check_permission(request, "admin")
+    try:
+        results = await asyncio.to_thread(dl.get_registry().hub.search, q, limit, mlx)
+    except Exception as exc:  # noqa: BLE001 - no network, a hub outage, a rate limit
+        raise HTTPException(
+            502, f"cannot search the hub: {type(exc).__name__}: {exc}"
+        ) from exc
+    return {"object": "list", "query": q, "data": results}
+
+
 @router.get("/yunshu/downloads/{job_id}")
 async def get_download(job_id: str, request: Request) -> dict[str, Any]:
     _check_permission(request, "can_infer")

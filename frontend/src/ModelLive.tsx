@@ -1,13 +1,14 @@
 import { useMemo } from "react";
 import { EmptyValue, Table, Tbody, Td, Th, Thead, Tr } from "@yuhuanowo/yunui";
 import { Activity, History } from "lucide-react";
-import { SparkTip } from "./AnalyticsPanels";
+import { SparkTip } from "./SparkTip";
 import { ByteValue } from "./ByteValue";
 import type { EngineModelStatus } from "./api";
 import { relative } from "./i18n/format.ts";
-import { formatMs } from "./RequestTimeline";
+import { formatMs } from "./duration";
 import { has, t, tr } from "./i18n/index.ts";
-import { ModelActivityBlock, UnitRateText, UnitsText } from "./ModelsActivity";
+import { ModelActivityBlock } from "./ModelsActivity";
+import { UnitRateText, UnitsText } from "./RequestParts";
 import { parseMemory } from "./model-activity";
 import {
   lastRate,

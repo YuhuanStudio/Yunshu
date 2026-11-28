@@ -21,7 +21,7 @@ import {
   type Metric,
 } from "./latency-distribution";
 import { t, tr, useLocale } from "./i18n/index.ts";
-import { formatMs } from "./RequestTimeline";
+import { formatMs } from "./duration";
 import type { Row } from "./RequestTrace";
 import { SegmentedTray } from "./SegmentedTray";
 import { number } from "./ui";

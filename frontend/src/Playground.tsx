@@ -65,7 +65,7 @@ import {
   type Dialect,
   type TokenLogprob,
 } from "./stream";
-import { ModelPicker } from "./ModelPicker";
+import { ModelPicker } from "./LazyModelPicker";
 import { ErrorNote } from "./error-note";
 import { UNDO_WINDOW_MS, thinkingOpen } from "./playground-ui-state";
 
@@ -111,6 +111,7 @@ import {
   type Preset,
 } from "./playground-library.ts";
 import { t, tr, useLocale } from "./i18n/index.ts";
+import { useRouteAction } from "./useRouteAction";
 const CodeBlock = lazy(() =>
   import("@yuhuanowo/yunui/code").then((m) => ({ default: m.CodeBlock })),
 );
@@ -456,6 +457,11 @@ export function Playground({
     canSend = compare
       ? runnable(chosen) && runnable(chosenB)
       : runnable(chosen);
+  // `#/playground?action=use&model=<id>`: a request's page opens the Playground on the model that served it.
+  useRouteAction("playground", (action, q) => {
+    const wanted = q.get("model");
+    if (action === "use" && wanted) setModel(wanted);
+  });
   useEffect(() => {
     if (!model && models.length)
       setModel(
@@ -765,8 +771,9 @@ export function Playground({
       className={`${fill ? "w-full" : "max-sm:w-full"} ${loading ? "pointer-events-none opacity-60" : ""}`}
     >
       <ModelPicker
+        compact
         label={label}
-        className={`${fill ? "w-full" : "w-60 max-sm:w-full"} [&_button]:h-8`}
+        className={`${fill ? "w-full" : "w-60 max-sm:w-full"} [&>div>button]:h-8`}
         models={models}
         value={value}
         onChange={onChange}
@@ -1104,7 +1111,7 @@ export function Playground({
             )}
           <div role="group" aria-label={t("playground.header.apiFormat")}>
             <CustomSelect
-              className="w-full [&_button]:h-8 [&_button]:text-xs"
+              className="w-full [&>div>button]:h-8 [&>div>button]:text-xs"
               value={dialect}
               disabled={loading}
               onChange={(v) => setDialect(v as Dialect)}

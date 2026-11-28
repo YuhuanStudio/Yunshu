@@ -6,7 +6,7 @@ import {
   type RequestLatency,
 } from "./latency-api";
 import { t, tr, useLocale } from "./i18n/index.ts";
-import { formatMs } from "./RequestTimeline";
+import { formatMs } from "./duration";
 import { number } from "./ui";
 
 /**

@@ -11,6 +11,8 @@ const errors: Shape<typeof zh> = {
   "status.server": "引擎内部错误（HTTP {status}），请查看引擎日志。",
   "status.other": "引擎返回 HTTP {status}。",
   "failure.network": "无法连接到引擎，请确认服务地址与引擎是否在运行。",
+  "failure.paused": "控制台正为一次测量暂停，之后会自动恢复。",
+  "failure.waiting": "引擎正在重启或切换，之后会自动恢复。",
   "failure.timeout": "引擎响应超时，请稍后再试。",
   "failure.json": "引擎返回了无法解析的内容（不是有效的 JSON）。",
   "failure.empty": "引擎返回了空内容。",

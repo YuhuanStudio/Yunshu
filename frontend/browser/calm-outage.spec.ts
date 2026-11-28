@@ -56,6 +56,12 @@ test("a measurement pause reads as paused: neutral banner, no health fault anywh
     "waiting",
   );
   await expect(page.getByTestId("offline-line")).toHaveCount(0);
+  // one calm state in the cards too: no "Cannot reach", no "Failed", no "did not respond" while paused
+  const body = page.getByTestId("diagnostics");
+  await expect(body).not.toContainText("無法連線到引擎");
+  await expect(body).not.toContainText("沒有回應");
+  await expect(body).not.toContainText("讀取失敗");
+  await expect(body).toContainText("自動恢復");
   for (const hash of ["#/overview", "#/models", "#/cache", "#/settings"]) {
     await page.evaluate((h) => (location.hash = h), hash);
     await expect(page.getByTestId("outage-calm")).toBeVisible();

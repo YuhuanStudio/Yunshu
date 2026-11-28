@@ -112,11 +112,13 @@ output {
 }
 .text-3xl,
 .text-2xl,
-[data-yunui-density="compact"] .heading-entity,
+/* ModelEntity's header name is YunUI's heading-lg, which compact density shrinks to 16: the console lifts it to its 22/28 step. */
+[data-yunui-density="compact"] .heading-lg,
 [data-yunui-density="compact"] .yunui-stat-value {
   font-size: 22px;
   line-height: 28px;
 }
+.text-sm.font-semibold,
 .text-base.font-semibold,
 .text-lg.font-semibold {
   font-size: 14px;
@@ -185,6 +187,19 @@ output {
 /* The engine pill carries a model name, which is prose, not a measurement: sans, not mono. */
 .pill-sans .font-mono {
   font-family: var(--font-sans);
+}
+
+/* The top bar's pills float over the page; the page pads past them with --bar-clear (safe area or 16 px, plus the pill row). */
+.shell-column {
+  --bar-clear: calc(max(1rem, env(safe-area-inset-top)) + 2.5rem);
+}
+
+/* Each pill of the floating top bar sits on its own surface, the one the status capsules at the bottom use
+   (elevated fill, hairline border, soft shadow), so scrolled content never shows through or behind it. */
+.shell-bar .card {
+  background: var(--bg-elevated);
+  border-color: var(--border-default, var(--border));
+  box-shadow: 0 6px 20px -8px rgb(0 0 0 / 0.35);
 }
 
 /* Safe areas (viewport-fit=cover): nothing sits under the Dynamic Island or the home indicator. */

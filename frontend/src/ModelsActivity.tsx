@@ -1,37 +1,28 @@
-import { EmptyValue } from "@yuhuanowo/yunui";
+import { Button, EmptyValue } from "@yuhuanowo/yunui";
+import { Play, Square } from "lucide-react";
 import { ModelName } from "./ModelName";
-import { ModelMultiPicker } from "./LazyModelPicker";
-import { identityOf } from "./model-directory";
 import { useMemo, useState } from "react";
 import { Card, StatusIndicator } from "@yuhuanowo/yunui";
-import type { MetricSeries } from "@yuhuanowo/yunui/charts";
-import { ChartCard, SeriesChart } from "./AnalyticsPanels";
-import { SegmentedTray } from "./SegmentedTray";
 import { ByteValue } from "./ByteValue";
 import type { EngineModelStatus, EngineStatus } from "./api";
 import { has, t, tr } from "./i18n/index.ts";
 import {
-  UNIT_KEYS,
   unitRate,
-  modelSeriesData,
-  type ChartMetric as Metric,
   orderModels,
   parseActivity,
   parseMemory,
   type ActivityView,
   type RateView,
 } from "./model-activity.ts";
-import type { SeriesPoint } from "./series";
 import { relative } from "./i18n/format.ts";
 import { lastRate, shortReply } from "./model-live";
 import { useSignals } from "./signals";
 import { clock, elapsed, modelLabel, number, sizeGb } from "./ui";
+import { unitLabel } from "./RequestParts";
 
 /** The label of a rate or unit; an id the console has no wording for shows as its own name. */
 const rateLabel = (id: string) =>
   has(`models.rate.${id}`) ? tr(`models.rate.${id}`) : id;
-const unitLabel = (id: string) =>
-  has(`models.unit.${id}`) ? tr(`models.unit.${id}`) : id;
 
 /** A rate with its unit, "—" when the engine measured nothing in the window (unknown is not 0). */
 export function rateText(r: RateView): string {
@@ -131,9 +122,12 @@ export function RateList({
 export function ModelCard({
   model,
   onOpen,
+  onAct,
 }: {
   model: EngineModelStatus;
   onOpen: (id: string) => void;
+  /** Load or unload from the card: the Models page answers it (an unload asks first and says what it would interrupt). */
+  onAct?: (id: string, action: "load" | "unload") => void;
 }) {
   const activity = parseActivity(model);
   const memory = parseMemory(model);
@@ -207,6 +201,27 @@ export function ModelCard({
             {t("overview.models.noActivity")}
           </p>
         )}
+        {onAct && (
+          <div className="relative z-10 mt-3 flex justify-end">
+            <Button
+              size="sm"
+              variant="secondary"
+              data-testid={`model-act-${model.loaded ? "unload" : "load"}`}
+              disabled={model.loading || (model.loaded && model.pinned)}
+              title={
+                model.loaded && model.pinned
+                  ? t("models.actions.pinnedReason")
+                  : undefined
+              }
+              onClick={() => onAct(model.id, model.loaded ? "unload" : "load")}
+            >
+              {model.loaded ? <Square size={12} /> : <Play size={12} />}
+              {model.loaded
+                ? t("models.actions.unload")
+                : t("models.actions.load")}
+            </Button>
+          </div>
+        )}
       </div>
     </Card>
   );
@@ -245,10 +260,12 @@ export function ModelActivityCell({ model }: { model: EngineModelStatus }) {
 export function ModelsActivity({
   status,
   onOpen,
+  onAct,
   max = 12,
 }: {
   status: EngineStatus | null;
   onOpen: (id: string) => void;
+  onAct?: (id: string, action: "load" | "unload") => void;
   max?: number;
 }) {
   const models = useMemo(
@@ -263,110 +280,10 @@ export function ModelsActivity({
         data-testid="model-cards"
       >
         {models.map((m) => (
-          <ModelCard key={m.id} model={m} onOpen={onOpen} />
+          <ModelCard key={m.id} model={m} onOpen={onOpen} onAct={onAct} />
         ))}
       </div>
     </div>
-  );
-}
-
-/**
- * One line per loaded model over the page's time range (the recorded per-model series from the console, so it is
- * full on load and works for every range). A model can be taken off the chart (and put back) with its chip.
- */
-export function ModelsChart({
-  status,
-  points,
-  liveWindowMs,
-  maxGap,
-  max = 12,
-}: {
-  status: EngineStatus | null;
-  points: readonly SeriesPoint[];
-  liveWindowMs?: number;
-  maxGap: number;
-  max?: number;
-}) {
-  const [metric, setMetric] = useState<Metric>("requests");
-  const [hidden, setHidden] = useState<string[]>([]);
-  const models = useMemo(
-    () => orderModels(status?.models ?? []).slice(0, max),
-    [status?.models, max],
-  );
-  const loaded = models.filter((m) => m.loaded);
-  const shown = loaded.map((m) => m.id).filter((id) => !hidden.includes(id));
-  const data = useMemo(
-    () => modelSeriesData(points, shown, metric),
-    [points, shown, metric],
-  );
-  const series: MetricSeries[] = shown.map((id) => ({
-    key: id,
-    label: modelLabel(id),
-    raw: metric !== "memory",
-  }));
-  const busy = loaded.some((m) => (parseActivity(m)?.active ?? 0) > 0);
-  if (!status || loaded.length === 0) return null;
-  return (
-    <ChartCard
-      data-testid="models-chart"
-      title={t("overview.models.chartTitle")}
-      description={t("overview.models.chartDesc")}
-      action={
-        <SegmentedTray
-          aria-label={t("overview.models.metric")}
-          value={metric}
-          onChange={setMetric}
-          options={[
-            { value: "requests", label: t("overview.models.mRequests") },
-            { value: "active", label: t("overview.models.mActive") },
-            { value: "memory", label: t("overview.models.mMemory") },
-          ]}
-        />
-      }
-    >
-      <div
-        className="mb-2 flex flex-wrap gap-1.5"
-        role="group"
-        aria-label={t("overview.models.pick")}
-      >
-        {loaded.map((m) => {
-          const on = !hidden.includes(m.id);
-          return (
-            <button
-              key={m.id}
-              type="button"
-              aria-pressed={on}
-              data-testid={`model-chip-${m.id}`}
-              onClick={() =>
-                setHidden((h) =>
-                  on ? [...h, m.id] : h.filter((x) => x !== m.id),
-                )
-              }
-              className={`rounded-full border px-2.5 py-0.5 text-xs transition-colors ${
-                on
-                  ? "border-foreground/40 bg-muted text-foreground"
-                  : "border-border text-muted-foreground"
-              }`}
-            >
-              {modelLabel(m.id)}
-            </button>
-          );
-        })}
-      </div>
-      <SeriesChart
-        busy={busy}
-        data={data}
-        series={series}
-        height={200}
-        ariaLabel={t("overview.models.chartAria")}
-        formatX={clock}
-        formatY={(v: number) => number(v, metric === "memory" ? 1 : 0)}
-        maxGap={maxGap}
-        liveWindowMs={liveWindowMs}
-        tools={{ expand: true }}
-        expandTitle={t("overview.models.chartTitle")}
-      />
-    </ChartCard>
   );
 }
 
@@ -439,93 +356,6 @@ export function ModelActivityBlock({
             ))}
         </dl>
       )}
-    </div>
-  );
-}
-
-// i18n-keys: requests.unit.
-const unitCountLabel = (id: string, n: number) =>
-  has(`requests.unit.${id}`)
-    ? tr(`requests.unit.${id}`, { n: number(n, id === "audio_s" ? 1 : 0) })
-    : `${n} ${id}`;
-
-/** What a non-text request measured ("32 items", "120 chars · 8.0 s audio"): the usage column of a request row. */
-export function UnitsText({
-  modality,
-  units,
-  tokens,
-}: {
-  modality?: string;
-  units?: Record<string, number>;
-  tokens?: number;
-}) {
-  if (!modality || !units) return null;
-  const parts = UNIT_KEYS.filter((k) => units[k] != null && units[k] > 0).map(
-    (k) => unitCountLabel(k, units[k]),
-  );
-  if (tokens) parts.push(unitCountLabel("tokens", tokens));
-  return (
-    <span data-testid="request-units" data-modality={modality}>
-      {parts.length ? parts.join(" · ") : "—"}
-    </span>
-  );
-}
-
-/** The request's own speed in its family's unit, "—" when it could not be told. */
-export function UnitRateText({
-  modality,
-  units,
-}: {
-  modality?: string;
-  units?: Record<string, number>;
-}) {
-  const r = unitRate(modality, units);
-  return (
-    <span data-testid="request-unit-rate">
-      {r ? `${number(r.value, r.digits)} ${unitLabel(r.unit)}` : "—"}
-    </span>
-  );
-}
-
-/** Models to show in a list: pick one or several from a searchable picker; nothing picked shows every model. Hidden with one model. */
-const kindOf = (id: string): string => identityOf(id).kind ?? "";
-
-export function ModelFilter({
-  models,
-  selected,
-  onChange,
-  className = "",
-  reserve = false,
-}: {
-  models: readonly string[];
-  selected: readonly string[];
-  onChange: (next: string[]) => void;
-  className?: string;
-  /** Hold the filter's row while there is nothing to pick (it has a row of its own). */
-  reserve?: boolean;
-}) {
-  // On a row of its own the row is held while there is nothing to pick, so the filter arriving with the second
-  // model's first request does not push the list down.
-  if (models.length < 2)
-    return reserve ? (
-      <div
-        aria-hidden="true"
-        className={`h-9 ${className}`}
-        data-testid="request-model-filter-slot"
-      />
-    ) : null;
-  return (
-    <div
-      className={`flex flex-wrap items-center gap-1.5 ${className}`}
-      data-testid="request-model-filter"
-    >
-      <ModelMultiPicker
-        label={t("requests.list.modelFilter")}
-        models={models.map((id) => ({ id, kind: kindOf(id) }))}
-        value={[...selected]}
-        onChange={onChange}
-        className="w-full sm:w-72"
-      />
     </div>
   );
 }

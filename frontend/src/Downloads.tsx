@@ -27,6 +27,7 @@ import { useDownloads } from "./admin-hooks";
 import { bytesText, rateText } from "./byte-format";
 import { detailText } from "./errors";
 import { ByteValue } from "./ByteValue";
+import { HubSearch } from "./HubSearch";
 import { Reasoned } from "./Reasoned";
 import {
   elapsed,
@@ -313,6 +314,14 @@ export default function Downloads({
         description={t("downloads.add.description")}
       >
         <form onSubmit={onSubmit} className="space-y-4">
+          <HubSearch
+            connection={connection}
+            online={online}
+            onPick={(r) => {
+              setRepo(r);
+              setFocusRepo((n) => n + 1);
+            }}
+          />
           <div className="grid gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
             <div className="space-y-1.5">
               <Label htmlFor="dl-repo">{t("downloads.add.repo")}</Label>
