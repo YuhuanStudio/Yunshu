@@ -79,3 +79,41 @@ test("a restart reads as restarting, and only a long outage escalates", async ({
   await expect(calm).toHaveAttribute("data-kind", "restarting");
   await expect(page.getByTestId("outage-down")).toHaveCount(0);
 });
+
+for (const [name, list] of [
+  ["a measurement pause", { pause: { reason: "speed job", until: null } }],
+  ["a restart", {}],
+] as const)
+  test(`${name}: one state is one alert, no toast, no second bar, and the overview does not say Healthy`, async ({
+    page,
+  }) => {
+    await away(page, list);
+    await page.goto("/console/#/overview");
+    const calm = page.getByTestId("outage-calm");
+    await expect(calm).toBeVisible({ timeout: 25_000 });
+    // give a late "engine unreachable" toast every chance to show
+    await page.waitForTimeout(4000);
+    const layer = page.getByTestId("alert-layer");
+    // exactly one alert in the layer (its direct children): the calm banner (the age of the data is inside it, not a bar under it)
+    await expect(layer.locator(":scope > *")).toHaveCount(1);
+    await expect(page.getByTestId("engine-needed")).toHaveCount(0);
+    await expect(page.getByTestId("offline-line")).toHaveCount(0);
+    await expect(
+      page.locator("[data-sonner-toast], [data-yunui=toast]"),
+    ).toHaveCount(0);
+    // compact: one Banner, never a stack that can cover a details panel
+    const box = await layer.boundingBox();
+    expect(box!.height).toBeLessThan(150);
+    // the health line is paused / reconnecting, not Healthy
+    const health = page.getByTestId("health-verdict");
+    await expect(health).toHaveAttribute("data-level", /away|waiting/);
+    await expect(health).toHaveText(/^(已暫停|重新連線中)/);
+    // and the Requests page keeps its bottom clear of the layer (nothing under it is hidden)
+    await page.evaluate(() => (location.hash = "#/requests"));
+    // its tiles say the state in words, never a dash, and the footer is not a fault (no HTTP code)
+    await expect(page.getByTestId("requests")).toContainText(
+      /暫停中|引擎重啟中/,
+    );
+    await expect(page.getByTestId("requests")).not.toContainText("HTTP 502");
+    await expect(layer.locator(":scope > *")).toHaveCount(1);
+  });

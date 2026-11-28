@@ -393,5 +393,8 @@ const requests: Shape<typeof zh> = {
   "unit.pages": "{n} 页",
   "unit.tokens": "{n} token",
   "tile.hitNone": "加权 · 已完成 {count} 个，没有重用任何缓存前缀",
+  "tile.calmPaused": "暂停中",
+  "tile.calmRestarting": "引擎重启中",
+  "footer.calm": "{state}，结束后自动更新。",
 };
 export default requests;

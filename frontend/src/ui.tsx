@@ -128,11 +128,14 @@ export function ConnectionState({
   engine,
   configure,
   onToken,
+  note,
 }: {
   engine: Engine;
   configure: () => void;
   /** Set when the console can take a token in place; the banner then shows the unlock form. */
   onToken?: (token: string, remember: boolean) => void;
+  /** One more fact for a calm outage's description (the age of the data the page still shows): one state, one banner. */
+  note?: string;
 }) {
   const offline = engine.phase === "offline";
   const now = useNow(offline);
@@ -176,7 +179,9 @@ export function ConnectionState({
           tone="neutral"
           icon={outage.kind === "paused" ? undefined : <Spinner size="sm" />}
           title={title}
-          description={facts.filter(Boolean).join(t("common.sentenceGap"))}
+          description={[...facts, note]
+            .filter(Boolean)
+            .join(t("common.sentenceGap"))}
         />
       </div>
     );

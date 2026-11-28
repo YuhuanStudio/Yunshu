@@ -331,5 +331,10 @@ const overview = {
   "stats.noneYet": "尚無完成請求",
   "stats.notReported": "未回報",
   "stats.ttftFills": "有請求完成後顯示",
+  "health.paused": "已暫停",
+  "health.reconnecting": "重新連線中",
+  "health.pausedDetail": "主控台因量測暫停；恢復後會重新判斷健康狀態。",
+  "health.reconnectingDetail": "引擎沒有回應；恢復連線後會重新判斷健康狀態。",
+  "speed.prefillNone": "尚無預填",
 };
 export default overview;

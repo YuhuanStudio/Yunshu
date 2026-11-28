@@ -276,6 +276,18 @@ export function useShellSignals(
       });
     }
   }, [scope, engine.phase, calm, engine.status, facts, downloads]);
+  // An outage that turns out to be routine (a pause, a restart) is already one calm banner: the "engine unreachable"
+  // toast and bell entry raised by the first failed poll, before the outage was classified, are withdrawn.
+  useEffect(() => {
+    if (!calm) return;
+    toast.dismiss("engine.offline:off");
+    setNotifications((list) => {
+      const next = list.filter(
+        (n) => !(n.kind === "engine.offline" && Date.now() - n.at < 20_000),
+      );
+      return next.length === list.length ? list : next;
+    });
+  }, [calm]);
   useEffect(() => {
     try {
       sessionStorage.setItem(

@@ -67,6 +67,7 @@ import { has, t, tr, useLocale } from "./i18n/index.ts";
 import { observationCsv } from "./analytics";
 import { chartRows, windowPoints } from "./series";
 import { totalsFrom } from "./engineView";
+import { isCalm } from "./outage-view";
 import {
   FoldSection,
   HealthLine,
@@ -699,6 +700,13 @@ export function Dashboard({
               <HealthLine
                 verdict={verdict}
                 checking={!status}
+                away={
+                  online || !isCalm(engine.outage.kind)
+                    ? null
+                    : engine.outage.kind === "paused"
+                      ? "paused"
+                      : "reconnecting"
+                }
                 navigate={navigate}
               />
               <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-muted-foreground">

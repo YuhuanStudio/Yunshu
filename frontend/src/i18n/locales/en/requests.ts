@@ -417,5 +417,8 @@ const requests: Shape<typeof zh> = {
   "unit.pages": "{n} pages",
   "unit.tokens": "{n} tokens",
   "tile.hitNone": "Weighted · {count} finished, none reused a cached prefix",
+  "tile.calmPaused": "Paused",
+  "tile.calmRestarting": "Engine restarting",
+  "footer.calm": "{state}: the list updates by itself when it ends.",
 };
 export default requests;

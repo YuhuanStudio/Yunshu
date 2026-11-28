@@ -391,5 +391,8 @@ const requests = {
   "unit.pages": "{n} 頁",
   "unit.tokens": "{n} token",
   "tile.hitNone": "加權 · 已完成 {count} 個，沒有重用任何快取前綴",
+  "tile.calmPaused": "暫停中",
+  "tile.calmRestarting": "引擎重啟中",
+  "footer.calm": "{state}，結束後自動更新。",
 };
 export default requests;

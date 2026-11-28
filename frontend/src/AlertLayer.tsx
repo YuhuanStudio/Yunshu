@@ -3,6 +3,7 @@ import { Button, Spinner } from "@yuhuanowo/yunui";
 import { Banner } from "@yuhuanowo/yunui/patterns";
 import { t, tr, useLocale } from "./i18n/index.ts";
 import { elapsed } from "./i18n/format.ts";
+import { isCalm } from "./outage-view";
 import { ConnectionState, OfflineLine, type Engine } from "./ui.tsx";
 
 /**
@@ -167,6 +168,8 @@ export function AlertLayer({
     );
   }
   const [all, setAll] = useState(false);
+  // A routine pause or restart is one banner: the age of the data the page still shows is part of it, not a bar under it.
+  const calmOutage = engine.phase !== "online" && isCalm(engine.outage.kind);
   // The page keeps its bottom clear of this layer (--alert-clear on the shell column), so the last card is never hidden behind it.
   const layer = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -222,13 +225,18 @@ export function AlertLayer({
                 engine={engine}
                 configure={onConfigure}
                 onToken={onToken}
+                note={
+                  calmOutage && stale != null
+                    ? t("shell.stale.note", { age: elapsed(stale) })
+                    : undefined
+                }
               />
             </Plate>
           )}
           <OfflineLine engine={engine} />
         </>
       )}
-      {stale != null && (
+      {stale != null && !calmOutage && (
         <p
           className="card w-fit max-w-full px-3 py-1.5 text-xs tabular-nums text-muted-foreground"
           data-testid="engine-needed"

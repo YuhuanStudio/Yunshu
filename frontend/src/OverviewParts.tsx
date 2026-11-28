@@ -205,10 +205,14 @@ export function SpeedPair({ status }: { status: EngineStatus }) {
           headline.value == null ? (
             // Nothing decoded: say why in words, not "— tok/s".
             <NoValue testId={testId + "-none"}>
-              {status.requests.active === 0
-                ? t("overview.speed.notYet")
-                : testId === "speed-prefill"
-                  ? t("overview.speed.running")
+              {testId === "speed-prefill"
+                ? // The prefill tile says its own reason (all from cache, prefilling now), never a decode message.
+                  (headline.short ??
+                  (status.requests.active > 0
+                    ? t("overview.speed.running")
+                    : t("overview.speed.prefillNone")))
+                : status.requests.active === 0
+                  ? t("overview.speed.notYet")
                   : t("overview.speed.notStarted")}
             </NoValue>
           ) : (
@@ -238,6 +242,11 @@ export function SpeedPair({ status }: { status: EngineStatus }) {
                 ? ` · ${t("overview.stats.ageShort", { age: elapsed(Math.max(0, Date.now() / 1000 - status.last.t)) })}`
                 : ""}
               {headline.note &&
+              !(
+                testId === "speed-prefill" &&
+                headline.value == null &&
+                headline.short
+              ) &&
               headline.kind !== "live" &&
               (headline.kind !== "last" || status.requests.active > 0)
                 ? ` · ${headline.short ?? headline.note}`
@@ -347,9 +356,12 @@ export function TotalsLine({ totals }: { totals: Totals | null }) {
 export function HealthLine({
   verdict,
   checking,
+  away = null,
   navigate,
 }: {
   verdict: Verdict;
+  /** The engine is not answering: "paused" (a measurement) or "reconnecting". The last verdict is stale, so it is not shown. */
+  away?: "paused" | "reconnecting" | null;
   /** No status yet: say nothing about health rather than guess. */
   checking: boolean;
   navigate: (page: string) => void;
@@ -358,43 +370,51 @@ export function HealthLine({
   const { level, reasons } = verdict;
   const shown = reasons.slice(0, 3);
   const more = reasons.length - shown.length;
-  const text = checking
-    ? t("overview.health.checking")
-    : level === "ok"
-      ? t("overview.health.okDetail")
-      : shown
-          // i18n-keys: overview.health.reason.
-          .map((r) => tr(`overview.health.reason.${r.code}`, r.vars))
-          .join(t("overview.health.sep")) +
-        (more > 0 ? t("overview.health.more", { n: more }) : "");
+  const text = away
+    ? t(`overview.health.${away}Detail`)
+    : checking
+      ? t("overview.health.checking")
+      : level === "ok"
+        ? t("overview.health.okDetail")
+        : shown
+            // i18n-keys: overview.health.reason.
+            .map((r) => tr(`overview.health.reason.${r.code}`, r.vars))
+            .join(t("overview.health.sep")) +
+          (more > 0 ? t("overview.health.more", { n: more }) : "");
   const target = reasons[0] ? HEALTH_TARGET[reasons[0].code] : null;
   return (
     <div
       role="status"
       data-testid="health-verdict"
-      data-level={checking ? "checking" : level}
+      data-level={away ? "away" : checking ? "checking" : level}
       className="flex min-h-8 min-w-0 flex-nowrap items-center gap-x-3 text-sm"
     >
       <StatusIndicator
         status={
-          checking || level === "ok"
-            ? checking
-              ? "neutral"
-              : "online"
-            : level === "watch"
-              ? "away"
-              : "offline"
+          away
+            ? "away"
+            : checking || level === "ok"
+              ? checking
+                ? "neutral"
+                : "online"
+              : level === "watch"
+                ? "away"
+                : "offline"
         }
       />
       <span
-        className={`text-base font-semibold ${level === "bad" && !checking ? "text-error" : ""}`}
+        className={`text-base font-semibold ${level === "bad" && !checking && !away ? "text-error" : ""}`}
       >
         {/* i18n-keys: overview.health. */}
-        {checking ? "—" : tr(`overview.health.${level}`)}
+        {away
+          ? t(`overview.health.${away}`)
+          : checking
+            ? "—"
+            : tr(`overview.health.${level}`)}
       </span>
       {/* The action sits before the truncating reason text: placed after it, the button rode the
           width of the uptime/clock text beside this line and moved under live load. */}
-      {!checking && level !== "ok" && target && (
+      {!checking && !away && level !== "ok" && target && (
         <Button
           className="w-20 shrink-0"
           size="sm"

@@ -332,5 +332,10 @@ const overview: Shape<typeof zh> = {
   "stats.noneYet": "尚无完成请求",
   "stats.notReported": "未上报",
   "stats.ttftFills": "有请求完成后显示",
+  "health.paused": "已暂停",
+  "health.reconnecting": "重新连线中",
+  "health.pausedDetail": "控制台因测量暂停；恢复后会重新判断健康状态。",
+  "health.reconnectingDetail": "引擎没有响应；恢复连接后会重新判断健康状态。",
+  "speed.prefillNone": "尚无预填",
 };
 export default overview;

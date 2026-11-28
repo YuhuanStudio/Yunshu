@@ -101,6 +101,8 @@ import {
 import type { Perform } from "./Models";
 import { finishLabel, outcomeLabel } from "./recentRequests";
 import { useSignals } from "./signals";
+import { isCalm } from "./outage-view";
+import { NoValue } from "./OverviewParts";
 import { RequestBreakdown, RequestTimeline } from "./RequestTimeline";
 import { durationUnit, durationValue, formatMs } from "./duration";
 import {
@@ -427,6 +429,13 @@ export function Requests({
   };
   const liveDecode =
     status?.throughput.live_decode_tps ?? status?.throughput.window_decode_tps;
+  // A routine pause or restart: tiles with no number say so in words (never a dash) and the footer is not a fault.
+  const calmWord =
+    engine.phase !== "online" && isCalm(engine.outage.kind)
+      ? engine.outage.kind === "paused"
+        ? t("requests.tile.calmPaused")
+        : t("requests.tile.calmRestarting")
+      : null;
   const tiles = [
     {
       label: t("requests.tile.activeLabel"),
@@ -766,6 +775,8 @@ export function Requests({
                       </span>
                     )}
                   </HugWidth>
+                ) : tile.value === "—" && calmWord ? (
+                  <NoValue>{calmWord}</NoValue>
                 ) : (
                   <StatValue text={tile.value} unit={tile.unit} />
                 )
@@ -1409,11 +1420,16 @@ export function Requests({
                     )}
                   </p>
                 )}
-                {recent.error && (
-                  <p role="status" className="text-warning">
-                    {t("requests.footer.error", { error: recent.error })}
-                  </p>
-                )}
+                {recent.error &&
+                  (calmWord ? (
+                    <p role="status" className="text-muted-foreground">
+                      {t("requests.footer.calm", { state: calmWord })}
+                    </p>
+                  ) : (
+                    <p role="status" className="text-warning">
+                      {t("requests.footer.error", { error: recent.error })}
+                    </p>
+                  ))}
               </div>
             </Card>
           </div>

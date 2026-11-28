@@ -345,5 +345,10 @@ const overview: Shape<typeof zh> = {
   "stats.noneYet": "No finished request",
   "stats.notReported": "Not reported",
   "stats.ttftFills": "Appears when a request finishes",
+  "health.paused": "Paused",
+  "health.reconnecting": "Reconnecting",
+  "health.pausedDetail": "The console is paused for a measurement; health returns when it resumes.",
+  "health.reconnectingDetail": "The engine is not answering; health returns once it is back.",
+  "speed.prefillNone": "No prefill yet",
 };
 export default overview;
