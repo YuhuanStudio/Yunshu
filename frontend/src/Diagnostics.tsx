@@ -727,7 +727,7 @@ export function Diagnostics({
               ]}
             />
           </div>
-          <StableHeight watch={group} className="space-y-6">
+          <StableHeight watch={group} panelsClassName="space-y-6">
             {loading && (
               <Card className="p-4 text-sm text-muted-foreground" role="status">
                 {t("diagnostics.loading", {

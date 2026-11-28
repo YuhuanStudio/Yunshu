@@ -23,11 +23,15 @@ function scrollParent(el: HTMLElement | null): HTMLElement | null {
 export function StableHeight({
   watch,
   className,
+  panelsClassName,
   children,
 }: {
   /** The active tab key: a change starts a hold. */
   watch: string;
+  /** Classes for the box itself (its place in the parent layout, e.g. min-w-0). */
   className?: string;
+  /** Classes for the element that holds the panels (spacing between them, e.g. space-y-6). */
+  panelsClassName?: string;
   children: ReactNode;
 }) {
   const outer = useRef<HTMLDivElement>(null);
@@ -77,7 +81,10 @@ export function StableHeight({
       className={className}
       style={min ? { minHeight: min } : undefined}
     >
-      <div ref={inner}>{children}</div>
+      {/* panelsClassName (e.g. space-y-6) spaces the panels: they are this element's children, not outer's */}
+      <div ref={inner} className={panelsClassName}>
+        {children}
+      </div>
     </div>
   );
 }
