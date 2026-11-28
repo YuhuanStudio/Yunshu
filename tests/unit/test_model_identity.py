@@ -1,0 +1,91 @@
+"""Display name, developer and family of a model: derived from the id and config model_type, catalog override first."""
+
+import json
+
+import pytest
+
+from yunshu_engine import model_identity, paths
+from yunshu_engine.model_identity import (
+    derive_display_name,
+    developer_from_card,
+    identity,
+)
+
+
+@pytest.mark.parametrize(
+    ("model_id", "name"),
+    [
+        ("gemma-4-e2b-it-4bit", "Gemma 4 E2B IT"),
+        ("gemma-4-e4b-it-bf16", "Gemma 4 E4B IT"),
+        ("Qwen3.5-0.8B-MLX-bf16", "Qwen3.5 0.8B"),
+        ("Qwen2.5-7B-Instruct-4bit", "Qwen2.5 7B Instruct"),
+        ("Jundot/Qwen3.8-27B-oQ4e-mtp", "Qwen3.8 27B"),
+        ("Qwen3-Embedding-0.6B", "Qwen3 Embedding 0.6B"),
+        ("Kokoro-82M-bf16", "Kokoro 82M"),
+        ("whisper-small-mlx", "Whisper Small"),
+        ("Z-Image-Turbo-MLX-4bit", "Z-Image Turbo"),
+        ("DeepSeek-V4-Flash-0731-oQ2e-mtp", "DeepSeek V4 Flash 0731"),
+    ],
+)
+def test_display_name_drops_packaging_and_spells_the_name(model_id, name):
+    assert derive_display_name(model_id) == name
+
+
+def test_developer_and_family_come_from_config_model_type_then_name():
+    assert identity("gemma-4-e2b-it-4bit", "gemma4") == {
+        "display_name": "Gemma 4 E2B IT",
+        "developer": "Google",
+        "family_name": "Gemma",
+    }
+    assert identity("Z-Image-Turbo-MLX-4bit")["developer"] == "Tongyi-MAI"
+    assert identity("some-unknown-thing")["developer"] is None
+
+
+def test_catalog_override_wins_and_is_case_insensitive(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "home", lambda: tmp_path)
+    monkeypatch.setattr(model_identity, "_CATALOG", None)
+    (tmp_path / "model_catalog.json").write_text(
+        json.dumps(
+            {"My-Finetune-4bit": {"display_name": "Acme Chat 1", "developer": "Acme"}}
+        )
+    )
+    got = identity("my-finetune-4bit", "qwen3")
+    assert (
+        got["display_name"] == "Acme Chat 1"
+        and got["developer"] == "Acme"
+        and got["family_name"] == "Qwen"
+    )
+
+
+def _card(tmp_path, readme: str, name="m"):
+    d = tmp_path / name
+    d.mkdir()
+    (d / "README.md").write_text(readme)
+    return d
+
+
+def test_developer_is_the_organisation_the_checkpoints_own_card_names(tmp_path):
+    # Z-Image is Tongyi Lab (Alibaba), named by its base_model; it is not Z.ai / GLM.
+    z = _card(
+        tmp_path,
+        "---\nlibrary_name: mlx\nbase_model: Tongyi-MAI/Z-Image-Turbo\n---\n# Z-Image\n",
+        "z",
+    )
+    assert (
+        identity("Z-Image-Turbo-MLX-4bit", None, z)["developer"]
+        == "Tongyi Lab (Alibaba)"
+    )
+    # a conversion whose base_model is a training recipe: the "converted from" link names the developer
+    k = _card(
+        tmp_path,
+        "---\nbase_model:\n- yl4579/StyleTTS2-LJSpeech\n---\nConverted from [`hexagrad/Kokoro-82M`]() with mlx-audio.\n",
+        "k",
+    )
+    assert identity("Kokoro-82M-bf16", None, k)["developer"] == "Hexgrad"
+    # a fine-tune of a Qwen architecture by another organisation is that organisation's model
+    f = _card(tmp_path, "---\nbase_model: openjev/openjev\n---\n", "f")
+    assert identity("openjev-MLX-4bit", "qwen3_5", f)["developer"] == "openjev"
+    # re-hosters never count; no card and a generic architecture name nothing
+    r = _card(tmp_path, "See https://huggingface.co/mlx-community/x\n", "r")
+    assert developer_from_card(r) == (None, None)
+    assert identity("ms-marco-MiniLM-L-6-v2", "bert")["developer"] is None

@@ -1,0 +1,182 @@
+import { useMemo, type ReactNode } from "react";
+import {
+  CapabilityIcon,
+  ModelMultiSelect,
+  ModelSelect,
+  getModelDeveloperId,
+  getProviderName,
+  type ModelSelectFilter,
+  type ModelSelectOption,
+} from "@yuhuanowo/yunui/ai";
+import { t } from "./i18n/index.ts";
+import { ModelModalities } from "./ModelModalities";
+import { identityOf, modalitiesOf, useModelDirectory } from "./model-directory";
+import { LocalModelIcon, number, type Model } from "./ui";
+
+/** Minimum a picker needs of a model: the id, and optionally whether it is loaded and how big it is. */
+export type PickableModel = Pick<Model, "id" | "kind"> &
+  Partial<Pick<Model, "loaded" | "size_gb">>;
+
+export interface PickerOptionRules {
+  /** A reason a model cannot be chosen (shown as its detail, row disabled), or undefined. */
+  disabledReason?: (m: PickableModel) => string | undefined;
+}
+
+/** Options for YunUI's ModelSelect / ModelMultiSelect: icon, display name, the id under it, modality glyphs, size. */
+export function modelOptions(
+  models: PickableModel[],
+  rules: PickerOptionRules = {},
+): ModelSelectOption[] {
+  const rows = models.map((m): ModelSelectOption => {
+    const identity = identityOf(m.id);
+    // The engine's developer groups the list; YunUI's table only when the engine reports none.
+    const developer = identity.developer
+      ? identity.developer.toLowerCase()
+      : getModelDeveloperId(m.id);
+    const reason = rules.disabledReason?.(m);
+    const sees = modalitiesOf(identity).inputs.includes("image");
+    return {
+      id: m.id,
+      label: identity.name,
+      group: developer,
+      groupLabel: identity.developer ?? getProviderName(developer),
+      searchText: [m.id, m.kind, identity.developer, identity.family]
+        .filter(Boolean)
+        .join(" "),
+      icon: <LocalModelIcon id={m.id} size={20} />,
+      badges: (
+        <span className="inline-flex items-center gap-1">
+          <ModelModalities identity={identity} />
+          {sees && <CapabilityIcon capability="vision" size={12} />}
+        </span>
+      ),
+      detail: <span className="font-mono text-[11px]">{m.id}</span>,
+      meta: reason ? (
+        <span className="text-xs text-muted-foreground">{reason}</span>
+      ) : m.size_gb != null ? (
+        <span className="tabular-nums">
+          {t("models.picker.sizeGb", { gb: number(m.size_gb, 1) })}
+        </span>
+      ) : undefined,
+      disabled: !!reason,
+    };
+  });
+  // Models that are loaded come first inside their group: they answer now.
+  const loaded = new Set(models.filter((m) => m.loaded).map((m) => m.id));
+  return rows.sort(
+    (a, b) => Number(loaded.has(b.id)) - Number(loaded.has(a.id)),
+  );
+}
+
+function pickerFilters(models: PickableModel[]): ModelSelectFilter[] {
+  const loaded = new Set(models.filter((m) => m.loaded).map((m) => m.id));
+  return [
+    {
+      key: "loaded",
+      node: <span>{t("models.picker.filterLoaded")}</span>,
+      match: (o) => loaded.has(o.id),
+    },
+    {
+      key: "vision",
+      node: (
+        <span className="inline-flex items-center gap-1">
+          <CapabilityIcon capability="vision" size={12} />
+          {t("models.picker.filterVision")}
+        </span>
+      ),
+      match: (o) => modalitiesOf(identityOf(o.id)).inputs.includes("image"),
+    },
+  ];
+}
+
+const baseLabels = () => ({
+  search: t("models.picker.search"),
+  clearSearch: t("models.picker.clearSearch"),
+  clearFilters: t("models.picker.clearFilters"),
+  all: t("models.picker.all"),
+  noResults: t("models.picker.noResults"),
+});
+
+/** Choose one model by name (id under it, icon, modalities); never a typed id. */
+export function ModelPicker({
+  models,
+  value,
+  onChange,
+  className = "w-60",
+  rules,
+  label,
+  align,
+}: {
+  models: PickableModel[];
+  value: string;
+  onChange: (id: string) => void;
+  /** Open the panel toward the left (a picker at the right edge of a clipped panel). */
+  align?: "start" | "end";
+  className?: string;
+  rules?: PickerOptionRules;
+  /** Accessible name of the control. */
+  label?: string;
+}): ReactNode {
+  useModelDirectory();
+  const options = modelOptions(models, rules);
+  const filters = useMemo(() => pickerFilters(models), [models]);
+  return (
+    <div role="group" aria-label={label} className={className}>
+      <ModelSelect
+        className="w-full"
+        options={options}
+        value={value}
+        onChange={onChange}
+        filters={filters}
+        labels={{
+          placeholder: t("models.picker.placeholder"),
+          ...baseLabels(),
+        }}
+      />
+    </div>
+  );
+}
+
+/** Choose several models; chips in the trigger, search, group select-all. */
+export function ModelMultiPicker({
+  models,
+  value,
+  onChange,
+  className = "w-72",
+  rules,
+  label,
+  max,
+}: {
+  models: PickableModel[];
+  value: string[];
+  onChange: (ids: string[]) => void;
+  className?: string;
+  rules?: PickerOptionRules;
+  label?: string;
+  max?: number;
+}): ReactNode {
+  useModelDirectory();
+  const options = modelOptions(models, rules);
+  const filters = useMemo(() => pickerFilters(models), [models]);
+  return (
+    <div role="group" aria-label={label} className={className}>
+      <ModelMultiSelect
+        className="w-full"
+        options={options}
+        value={value}
+        onChange={onChange}
+        filters={filters}
+        max={max}
+        labels={{
+          placeholder: t("models.picker.placeholderMulti"),
+          clear: t("models.picker.clear"),
+          maxReached: max ? t("models.picker.maxReached", { max }) : undefined,
+          selectedCount: (count) => t("models.picker.selectedCount", { count }),
+          removeChip: (name) => t("models.picker.removeChip", { name }),
+          moreCount: (count) => t("models.picker.moreCount", { count }),
+          ...baseLabels(),
+        }}
+      />
+    </div>
+  );
+}

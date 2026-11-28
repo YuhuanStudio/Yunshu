@@ -1,6 +1,6 @@
 import { splitBytes } from "./byte-format.ts";
 
-/** A byte count with its unit small and muted right after the number (no gap). */
+/** A byte count, `3.3 GB`: the unit small and muted after one space. */
 export function ByteValue({
   bytes,
   className = "",
@@ -14,6 +14,7 @@ export function ByteValue({
       {value}
       {unit && (
         <span className="text-xs font-normal text-muted-foreground">
+          {" "}
           {unit}
         </span>
       )}

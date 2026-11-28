@@ -47,13 +47,13 @@ export function splitBytes(v: number | null | undefined): {
   };
 }
 
-/** Plain text form, for titles and aria labels: `12.3GB`. */
+/** Plain text form, for titles and aria labels: `12.3 GB`. */
 export function bytesText(v: number | null | undefined): string {
   const s = splitBytes(v);
-  return s.value + s.unit;
+  return s.unit ? `${s.value} ${s.unit}` : s.value;
 }
 
-/** Transfer rate, `45MB/s`. */
+/** Transfer rate, `45 MB/s`. */
 export function rateText(bps: number | null | undefined): string {
   if (bps == null || !Number.isFinite(bps) || bps <= 0) return "—";
   return `${bytesText(bps)}/s`; // i18n-ignore

@@ -42,6 +42,7 @@ import { familyOfKind, shownKind } from "./model-activity";
 import { useRouteAction } from "./useRouteAction";
 import { CacheLifecyclePanel } from "./CacheLifecyclePanel";
 import { number, percent, relative } from "./i18n/format";
+import { ModelInline } from "./ModelName";
 import { SectionCard, UnavailableNotice, modelLabel, type Engine } from "./ui";
 
 export function tierLabel(name: string): string {
@@ -153,8 +154,8 @@ function ModelCacheCard({
   return (
     <SectionCard
       icon={Database}
-      title={modelLabel(cache.model)}
-      description={cache.model}
+      title={<ModelInline id={cache.model} />}
+      description={<span className="font-mono">{cache.model}</span>}
       data-testid="cache-model"
     >
       {cache.error ? (

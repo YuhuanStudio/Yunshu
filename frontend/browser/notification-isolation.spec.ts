@@ -16,12 +16,15 @@ const status = {
     prompt_tokens: 0,
     completion_tokens: 0,
     live_decode_tps: null,
-    mean_prefill_tps: null,
-    mean_decode_tps: null,
+    cold_prefill_tps: null,
+    window_decode_tps: null,
   },
 };
 async function switchConnection(page: Page, token = "") {
-  await page.getByRole("button", { name: /^開啟設定/ }).click();
+  await page
+    .locator("nav[aria-label='控制台導覽']")
+    .getByText("設定", { exact: true })
+    .click();
   await page
     .getByLabel("服務位址", { exact: true })
     .fill(`${new URL(page.url()).origin}/server-b`);
@@ -74,7 +77,10 @@ for (const kind of ["url", "token"] as const) {
     await expect(page.getByTestId("bell-badge")).toBeHidden();
     if (kind === "url") await switchConnection(page);
     else {
-      await page.getByRole("button", { name: /^開啟設定/ }).click();
+      await page
+        .locator("nav[aria-label='控制台導覽']")
+        .getByText("設定", { exact: true })
+        .click();
       await page.getByLabel("存取權杖", { exact: true }).fill("service-b");
       await page
         .getByRole("button", { name: "儲存並連線", exact: true })
@@ -112,7 +118,10 @@ test("changing credentials does not inherit the previous unread list", async ({
   uptime = 2;
   await page.getByRole("button", { name: "更新", exact: true }).click();
   await expect(page.getByTestId("bell-badge")).toBeVisible();
-  await page.getByRole("button", { name: /^開啟設定/ }).click();
+  await page
+    .locator("nav[aria-label='控制台導覽']")
+    .getByText("設定", { exact: true })
+    .click();
   const field = page.getByLabel("存取權杖", { exact: true });
   await expect(async () => {
     await field.fill("service-b");

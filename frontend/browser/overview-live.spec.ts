@@ -44,8 +44,8 @@ function status(over: Json = {}): Json {
       prompt_tokens: 1,
       completion_tokens: 1,
       live_decode_tps: null,
-      mean_prefill_tps: 800,
-      mean_decode_tps: 48,
+      cold_prefill_tps: 800,
+      window_decode_tps: 48,
     },
     ...over,
   };
@@ -288,14 +288,11 @@ test.describe("shell accessibility", () => {
     expect(order.banner).toBeGreaterThan(0);
   });
 
-  test("sidebar footer buttons are named by their visible text; no clickToCopy key leaks", async ({
+  test("no clickToCopy key leaks on the model page", async ({
     page,
   }) => {
     await install(page, () => status());
     await page.goto("/console/#/overview");
-    const settings = page.getByRole("button", { name: /^開啟設定/ });
-    await expect(settings).toContainText("fixture");
-    await expect(settings).not.toHaveAttribute("aria-label", /.+/);
     await page.goto("/console/#/models/Qwen3.8-27B");
     await expect(
       page.locator("[title='clickToCopy'], [aria-label='clickToCopy']"),

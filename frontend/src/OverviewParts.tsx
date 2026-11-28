@@ -279,11 +279,13 @@ export function TotalsLine({ totals }: { totals: Totals | null }) {
           t("overview.totals.prefill"),
           totals.prefillTps != null
             ? `${number(totals.prefillTps, 0)} tok/s`
-            : "—",
+            : t("models.rate.empty.prefill_tps"),
         ],
         [
           t("overview.totals.decode"),
-          totals.decodeTps != null ? `${fixed(totals.decodeTps)} tok/s` : "—",
+          totals.decodeTps != null
+            ? `${fixed(totals.decodeTps)} tok/s`
+            : t("models.rate.empty.decode_tps"),
         ],
       ]
     : [];

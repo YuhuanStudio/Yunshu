@@ -1,3 +1,4 @@
+import { identityFromStatus, updateModelDirectory } from "./model-directory";
 import { activity, type ActivityPhase } from "./engineView";
 import { joinOrQueue } from "./single-flight.ts";
 import {
@@ -272,6 +273,7 @@ export function useEngine(connection: Connection): UseEngineResult {
             connectionKey !== connectionKeyRef.current
           )
             return;
+          updateModelDirectory(status.models.map(identityFromStatus));
           if (status.console_process) {
             // The recorder's alerts change on the scale of seconds, not at the 4 Hz the status moves.
             const cached = alertsRef.current;
@@ -344,7 +346,7 @@ export function useEngine(connection: Connection): UseEngineResult {
                 : initialState(connectionKey);
             const restarted =
               previous.status !== null &&
-              status.uptime_s < previous.status.uptime_s;
+              status.uptime_s + 2 < previous.status.uptime_s;
             if (restarted) historyAskedRef.current = null;
             const samples = restarted ? [] : previous.history;
             // A restart keeps the chart history but marks the break, so the line

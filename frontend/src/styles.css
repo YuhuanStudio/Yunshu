@@ -112,6 +112,7 @@ output {
 }
 .text-3xl,
 .text-2xl,
+[data-yunui-density="compact"] .heading-entity,
 [data-yunui-density="compact"] .yunui-stat-value {
   font-size: 22px;
   line-height: 28px;

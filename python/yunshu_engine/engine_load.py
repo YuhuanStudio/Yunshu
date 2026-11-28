@@ -244,6 +244,7 @@ class LoadMixin:
             self._config.get("vision_config") or thinker_cfg.get("vision_config")
         )
         self._has_audio = _config_has_audio(self._config)
+        self._has_speech_out = "talker_config" in self._config  # a Talker: the model answers in speech (Qwen3-Omni)
         self._kv_format = self._text_kv_format(model_path, text=self._text_mode)
         if self._text_mode:
             self._load_text_checkpoint(model_path)
@@ -380,6 +381,7 @@ class LoadMixin:
         self._resolve_reasoning_channel_ids()
         self._has_vision = False
         self._has_audio = False
+        self._has_speech_out = False
         # per-model settings.json: the checkpoint's default for enable_thinking and the MoE top-k cap
         from .model_settings import load_model_settings
 

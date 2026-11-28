@@ -46,7 +46,7 @@ async def status():
         "memory": {"active_gb": 12.0, "active_bytes": 12 * 1024**3, "cache_gb": 1.0, "cache_bytes": 1024**3, "peak_gb": 14.0, "peak_bytes": 14 * 1024**3, "total_gb": 64.0, "total_bytes": 64 * 1024**3},
         "requests": {"active": len(items), "queued": 0, "prefill": 0, "decode": len(items), "items": items},
         "last": state["ring"][-1] if state["ring"] else None,
-        "throughput": {"window_s": 60, "requests": len(state["ring"]), "prompt_tokens": 0, "completion_tokens": 0, "live_decode_tps": 42.0 if busy else None, "mean_prefill_tps": None, "mean_decode_tps": None},
+        "throughput": {"window_s": 60, "requests": len(state["ring"]), "prompt_tokens": 0, "completion_tokens": 0, "live_decode_tps": 42.0 if busy else None, "cold_prefill_tps": None, "window_decode_tps": None},
     }
 
 

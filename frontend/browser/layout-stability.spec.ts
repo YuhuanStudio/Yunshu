@@ -67,8 +67,8 @@ function frame(i: number) {
       prompt_tokens: 1,
       completion_tokens: 1,
       live_decode_tps: n % 3 ? decode[n] : null,
-      mean_prefill_tps: [8, 120, 1234, 99999, 5, 45, 17, 800][n],
-      mean_decode_tps: decode[(n + 3) % 8],
+      cold_prefill_tps: [8, 120, 1234, 99999, 5, 45, 17, 800][n],
+      window_decode_tps: decode[(n + 3) % 8],
     },
   };
 }

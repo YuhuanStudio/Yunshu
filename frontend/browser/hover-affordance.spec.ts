@@ -238,8 +238,8 @@ async function install(context: BrowserContext) {
               prompt_tokens: 4000,
               completion_tokens: 800,
               live_decode_tps: 34,
-              mean_prefill_tps: 800,
-              mean_decode_tps: 35,
+              cold_prefill_tps: 800,
+              window_decode_tps: 35,
             },
           }),
         );

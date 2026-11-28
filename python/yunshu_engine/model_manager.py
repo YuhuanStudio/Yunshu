@@ -140,10 +140,12 @@ def canonical_model_type(kind: str) -> str:
 
 def model_kind(model_type: ModelType, engine: Any = None) -> str:
     """A model's kind from its capabilities, never from a class name: "llm", "vlm", "omni", or the lower-cased
-    ModelType name for the other modalities ("tts", "asr", "ocr", "image_gen", ...). A loaded text engine's own
-    flags win over the load-time classification (audio -> omni, vision -> vlm)."""
+    ModelType name for the other modalities ("tts", "asr", "ocr", "image_gen", ...). "omni" means the model answers
+    in speech (speech-to-speech or a Talker); a model that only takes audio in (Gemma 4 E2B/E4B) stays "vlm" or "llm"
+    and its audio input is in the card's input_modalities. A loaded text engine's own flags win over the load-time
+    classification (speech out -> omni, vision -> vlm)."""
     if model_type in (ModelType.LLM, ModelType.VLM, ModelType.STS):
-        if model_type is ModelType.STS or getattr(engine, "_has_audio", False) is True:
+        if model_type is ModelType.STS or getattr(engine, "_has_speech_out", False) is True:
             return "omni"
         if getattr(engine, "has_vision", False) is True:
             return "vlm"

@@ -131,8 +131,8 @@ function createApiFixture() {
         prompt_tokens: 8_400 + sample * 10,
         completion_tokens: 1_200 + sample * 3,
         live_decode_tps: 34 + sample / 10,
-        mean_prefill_tps: 780 + sample,
-        mean_decode_tps: 39 + sample / 10,
+        cold_prefill_tps: 780 + sample,
+        window_decode_tps: 39 + sample / 10,
       },
     };
   };
@@ -447,14 +447,20 @@ test("auth, model lifecycle, warmup and request cancellation use the real /v1 AP
   await expect(page.getByTestId("overview")).toBeVisible();
   await expect(page.getByText("需要有效的存取權杖")).toBeVisible();
 
-  await page.getByRole("button", { name: /^開啟設定/ }).click();
+  await page
+    .locator("nav[aria-label='控制台導覽']")
+    .getByText("設定", { exact: true })
+    .click();
   const tokenInput = page.getByLabel("存取權杖");
   await tokenInput.fill("wrong-playwright-token");
   await page.getByRole("button", { name: "儲存並連線", exact: true }).click();
   await page.getByRole("link", { name: "引擎總覽", exact: true }).click();
   await expect(page.getByText("需要有效的存取權杖")).toBeVisible();
 
-  await page.getByRole("button", { name: /^開啟設定/ }).click();
+  await page
+    .locator("nav[aria-label='控制台導覽']")
+    .getByText("設定", { exact: true })
+    .click();
   await tokenInput.fill(api.token);
   await page.getByRole("button", { name: "儲存並連線", exact: true }).click();
   await page.getByRole("link", { name: "引擎總覽", exact: true }).click();
@@ -482,19 +488,19 @@ test("auth, model lifecycle, warmup and request cancellation use the real /v1 AP
 
   await page.getByRole("link", { name: "模型庫", exact: true }).click();
   const models = page.getByTestId("models");
-  const detailButton = models.getByRole("button", {
-    name: "Qwen3.8-27B",
-    exact: true,
-  });
-  await detailButton.focus();
-  await detailButton.click();
-  const details = page.getByRole("dialog");
+  // A library row opens the model's own page (no JSON dialog); the sidebar link returns to the library.
+  await models
+    .getByRole("link", { name: /Qwen3\.8-27B/ })
+    .first()
+    .click();
   await expect(
-    details.getByRole("heading", { name: "Qwen3.8-27B", exact: true }),
+    page.getByRole("heading", { level: 1, name: /Qwen3\.8-27B/ }),
   ).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(details).toBeHidden();
-  await expect(detailButton).toBeFocused();
+  await page
+    .getByLabel("控制台導覽")
+    .getByRole("link", { name: "模型庫", exact: true })
+    .click();
+  await expect(models).toBeVisible();
 
   const qwenSmall = models.getByRole("row").filter({ hasText: "Qwen3.5-9B" });
   api.requireNextLoad401();
@@ -553,7 +559,10 @@ test("stream send/stop and changing service URL resets sampled history", async (
     "stream integration",
   );
   await page.goto("/console/");
-  await page.getByRole("button", { name: /^開啟設定/ }).click();
+  await page
+    .locator("nav[aria-label='控制台導覽']")
+    .getByText("設定", { exact: true })
+    .click();
   await fillToken(page, api.token);
   await page.getByRole("button", { name: "儲存並連線", exact: true }).click();
   await page.getByRole("link", { name: "推理測試", exact: true }).click();
@@ -590,7 +599,10 @@ test("stream send/stop and changing service URL resets sampled history", async (
     )
     .toBe(1);
 
-  await page.getByRole("button", { name: /^開啟設定/ }).click();
+  await page
+    .locator("nav[aria-label='控制台導覽']")
+    .getByText("設定", { exact: true })
+    .click();
   await page
     .getByLabel("服務位址")
     .fill(

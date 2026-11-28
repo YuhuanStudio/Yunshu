@@ -1,7 +1,8 @@
 import { t } from "./i18n/index.ts";
 import { Button, Card, StatusIndicator } from "@yuhuanowo/yunui";
 import { SectionRow } from "@yuhuanowo/yunui/patterns";
-import { HardDrive, Play } from "lucide-react";
+import { Play } from "lucide-react";
+import { ModelName } from "./ModelName";
 import { loadModel, type Connection } from "./api";
 import { isUnsupported, type LocalModel } from "./admin-models-api";
 import { ByteValue } from "./ByteValue";
@@ -99,12 +100,8 @@ export function LocalInventory({
               data-testid="local-row"
               className="flex flex-wrap items-start gap-x-4 gap-y-2 rounded-md px-3 py-3"
             >
-              <HardDrive
-                size={16}
-                className="mt-0.5 shrink-0 text-muted-foreground"
-              />
               <div className="min-w-0 flex-1 basis-60">
-                <p className="break-all text-sm font-medium">{m.id}</p>
+                <ModelName id={m.id} modalities />
                 <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                   <ByteValue bytes={m.sizeBytes} />
                   {localFacts(m).map((f) => (

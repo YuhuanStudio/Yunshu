@@ -22,7 +22,9 @@ def _safe_card(path: str, **kw) -> ModelCard:
     except Exception:
         logger.debug("model card derivation failed for %s", path, exc_info=True)
         mid = kw.get("model_id") or Path(path).name
-        card = ModelCard(id=mid, display_name=mid.rsplit("/", 1)[-1], kind="chat")
+        from yunshu_engine.model_identity import identity
+
+        card = ModelCard(id=mid, display_name=identity(mid)["display_name"] or mid, kind="chat")
         card.created = kw.get("created") or int(time.time())
         card.state = {"loaded": kw.get("loaded", False), "status": "unknown"}
         return card

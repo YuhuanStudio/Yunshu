@@ -42,15 +42,7 @@ import {
   ChatTurn,
   CompactComposer,
 } from "./chat/ChatSurface";
-import {
-  CapabilityIcon,
-  getModelDeveloperId,
-  getProviderName,
-  AgentRunStatus,
-  ModelSelect,
-  ThinkingBlock,
-  type ModelSelectOption,
-} from "@yuhuanowo/yunui/ai";
+import { AgentRunStatus, ThinkingBlock } from "@yuhuanowo/yunui/ai";
 import { PageHeader } from "@yuhuanowo/yunui/patterns";
 import {
   SlidersHorizontal,
@@ -73,6 +65,7 @@ import {
   type Dialect,
   type TokenLogprob,
 } from "./stream";
+import { ModelPicker } from "./ModelPicker";
 import { ErrorNote } from "./error-note";
 import { UNDO_WINDOW_MS, thinkingOpen } from "./playground-ui-state";
 
@@ -84,7 +77,6 @@ import {
 } from "./playground-code";
 import { cancelRequest, loadModel, type Connection } from "./api";
 import {
-  LocalModelIcon,
   modelLabel,
   fixed,
   number,
@@ -466,11 +458,20 @@ export function Playground({
       : runnable(chosen);
   useEffect(() => {
     if (!model && models.length)
-      setModel(models.find((m) => m.loaded)?.id ?? models[0].id);
+      setModel(
+        (
+          models.find((m) => m.loaded && supportsChat(m)) ??
+          models.find((m) => m.loaded) ??
+          models[0]
+        ).id,
+      );
   }, [model, models]);
   useEffect(() => {
     if (compare && !modelB && models.length)
-      setModelB(models.find((m) => m.loaded && m.id !== model)?.id ?? model);
+      setModelB(
+        models.find((m) => m.loaded && supportsChat(m) && m.id !== model)?.id ??
+          model,
+      );
   }, [compare, modelB, model, models]);
   async function attach(files: File[]) {
     const file = files[0];
@@ -754,42 +755,6 @@ export function Playground({
           : undefined,
     };
   })();
-  const modelOptions: ModelSelectOption[] = models.map((x) => {
-    const developer = getModelDeveloperId(x.id),
-      chat = supportsChat(x),
-      reason = !chat ? t("playground.model.notChat") : undefined;
-    return {
-      id: x.id,
-      label: modelLabel(x.id),
-      group: developer,
-      groupLabel: getProviderName(developer),
-      searchText: `${x.id} ${x.kind}`,
-      icon: <LocalModelIcon id={x.id} size={20} />,
-      badges: isVlm(x) ? (
-        <CapabilityIcon capability="vision" size={13} />
-      ) : undefined,
-      detail:
-        reason ??
-        (x.loaded
-          ? t("playground.model.loadedDetail", { type: x.kind })
-          : t("playground.model.loadHere")),
-      meta: <span className="tabular-nums">{number(x.size_gb, 1)} GB</span>,
-      disabled: !!reason,
-    };
-  });
-  const modelFilters = [
-    {
-      key: "vision",
-      node: (
-        <span className="inline-flex items-center gap-1">
-          <CapabilityIcon capability="vision" size={12} />
-          {t("playground.model.vision")}
-        </span>
-      ),
-      title: t("playground.model.visionTitle"),
-      match: (o: ModelSelectOption) => isVlm(models.find((m) => m.id === o.id)),
-    },
-  ];
   const modelSelect = (
     value: string,
     onChange: (v: string) => void,
@@ -798,18 +763,16 @@ export function Playground({
   ) => (
     <div
       className={`${fill ? "w-full" : "max-sm:w-full"} ${loading ? "pointer-events-none opacity-60" : ""}`}
-      role="group"
-      aria-label={label}
     >
-      <ModelSelect
-        className={`${fill ? "w-full" : "w-60 max-sm:w-full"} [&_button]:h-8 [&_button]:text-xs`}
-        options={modelOptions}
+      <ModelPicker
+        label={label}
+        className={`${fill ? "w-full" : "w-60 max-sm:w-full"} [&_button]:h-8`}
+        models={models}
         value={value}
         onChange={onChange}
-        filters={modelFilters}
-        labels={{
-          placeholder: t("playground.model.placeholder"),
-          search: t("playground.model.search"),
+        rules={{
+          disabledReason: (m) =>
+            supportsChat(m) ? undefined : t("models.picker.notChat"),
         }}
       />
     </div>
@@ -1568,9 +1531,7 @@ export function Playground({
           title={t("playground.composer.params")}
           closeLabel={t("playground.params.close")}
         >
-          <div className="-mx-4 -my-2">
-            {panelBody}
-          </div>
+          <div className="-mx-4 -my-2">{panelBody}</div>
         </Sheet>
       )}
       <Dialog open={codeOpen} onOpenChange={setCodeOpen}>

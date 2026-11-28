@@ -1,4 +1,7 @@
 import { isCalm } from "./outage-view";
+import { ModelName } from "./ModelName";
+import { ModelModalities } from "./ModelModalities";
+import { identityOf, useModelDirectory } from "./model-directory";
 import { ModelActivityCell } from "./ModelsActivity";
 import { shownKind } from "./model-activity";
 import { gbTotalText } from "./byte-format";
@@ -11,8 +14,8 @@ import {
   Card,
   Dialog,
   DialogContent,
-  DialogFooter,
   DialogTitle,
+  CustomSelect,
   DialogDescription,
   EmptyState,
   Progress,
@@ -30,10 +33,9 @@ import {
   PageHeader,
   SectionRow,
 } from "@yuhuanowo/yunui/patterns";
-import { CodeBlock } from "./LazyCodeBlock";
-import { IDBadge, ModelCard, isKnownCapability } from "@yuhuanowo/yunui/ai";
+import { ModelCard, isKnownCapability } from "@yuhuanowo/yunui/ai";
 import { Box, Download, LayoutGrid, RefreshCw, Table2 } from "lucide-react";
-import { getModel, loadModel, unloadModel, type Connection } from "./api";
+import { loadModel, unloadModel, type Connection } from "./api";
 import { useRouteAction } from "./useRouteAction";
 import {
   elapsed,
@@ -41,7 +43,6 @@ import {
   LocalModelIcon,
   isOnline,
   modelLabel,
-  number,
   useStoredChoice,
   type Engine,
   type Model,
@@ -57,6 +58,16 @@ import { ModelActions, type Perform } from "./ModelActions";
 import { ModelDetail, modelState, retention } from "./ModelDetail";
 import { SegmentedTray } from "./SegmentedTray";
 export type { Perform } from "./ModelActions";
+
+/** A search matches the display name, the id or the developer, in any case. */
+function matchesQuery(id: string, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  const i = identityOf(id);
+  return [i.name, id, i.developer ?? "", i.family ?? ""].some((x) =>
+    x.toLowerCase().includes(q),
+  );
+}
 export function Models({
   engine,
   connection,
@@ -75,6 +86,7 @@ export function Models({
   selected: string | null;
   open: (id: string | null) => void;
 }) {
+  useModelDirectory();
   const [query, setQuery] = useState(""),
     [filter, setFilter] = useState("all"),
     [kind, setKind] = useState("all"),
@@ -83,12 +95,8 @@ export function Models({
       ["table", "cards"] as const,
       "table",
     ),
-    [details, setDetails] = useState<Model | null>(null),
-    [metadata, setMetadata] = useState<unknown>(null),
-    [detailError, setDetailError] = useState(""),
     [unloading, setUnloading] = useState<Model | null>(null);
-  const opener = useRef<HTMLButtonElement | null>(null),
-    detailSequence = useRef(0);
+  const opener = useRef<HTMLButtonElement | null>(null);
   const online = isOnline(engine);
   const impact = unloadImpact(engine.status, unloading?.id ?? "");
   const interrupts = impact.rows.length + impact.unattributed > 0;
@@ -108,16 +116,14 @@ export function Models({
     lastFinished.current = finishedCount;
   }, [finishedCount]); // eslint-disable-line react-hooks/exhaustive-deps
   const unregistered = (local.data?.models ?? []).filter(
-    (m) =>
-      m.registeredAs == null &&
-      m.id.toLowerCase().includes(query.toLowerCase()),
+    (m) => m.registeredAs == null && matchesQuery(m.id, query),
   );
   const freeGb = ledger.data ? (ledger.data.free_gb ?? null) : undefined;
   const rows = (engine.status?.models ?? []).filter(
     (m) =>
       (filter === "all" || m.loaded || m.loading) &&
       (kind === "all" || m.kind === kind) &&
-      m.id.toLowerCase().includes(query.toLowerCase()),
+      matchesQuery(m.id, query),
   );
   const restore = (e: Event) => {
     if (opener.current?.isConnected) {
@@ -125,20 +131,6 @@ export function Models({
       opener.current.focus();
     }
   };
-  async function show(model: Model, button: HTMLButtonElement) {
-    opener.current = button;
-    setDetails(model);
-    setMetadata(null);
-    setDetailError("");
-    const seq = ++detailSequence.current;
-    try {
-      const value = await getModel(connection, model.id);
-      if (seq === detailSequence.current) setMetadata(value);
-    } catch (e) {
-      if (seq === detailSequence.current)
-        setDetailError(e instanceof Error ? e.message : String(e));
-    }
-  }
   const memTotal = engine.status?.memory.total_gb,
     memActive = engine.status?.memory.active_gb,
     memFree = modelsFreeMemory({
@@ -208,7 +200,7 @@ export function Models({
                 key={model.id}
                 name={modelLabel(model.id)}
                 icon={<LocalModelIcon id={model.id} />}
-                ids={[model.id]}
+                ids={modelLabel(model.id) === model.id ? [] : [model.id]}
                 capabilities={
                   /vlm|omni/i.test(model.kind) && isKnownCapability("vision")
                     ? ["vision"]
@@ -219,7 +211,7 @@ export function Models({
                     <StatusIndicator status={state.status}>
                       {state.text}
                     </StatusIndicator>
-                    <span>{shownKind(model)}</span>
+                    <ModelModalities identity={identityOf(model.id)} />
                     <span>
                       <ModelSize gb={model.size_gb} />
                     </span>
@@ -251,16 +243,8 @@ export function Models({
             return (
               <Card key={model.id} className="space-y-3 p-4">
                 <div className="flex min-w-0 items-start gap-3">
-                  <LocalModelIcon id={model.id} />
                   <div className="min-w-0 flex-1">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-auto max-w-full whitespace-normal break-words p-0 text-left"
-                      onClick={(e) => void show(model, e.currentTarget)}
-                    >
-                      {modelLabel(model.id)}
-                    </Button>
+                    <ModelName id={model.id} link modalities />
                     <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-muted-foreground">
                       <StatusIndicator status={state.status}>
                         <span className="text-foreground">{state.text}</span>
@@ -299,12 +283,12 @@ export function Models({
             <Thead>
               <Tr>
                 <Th>{t("models.list.col.model")}</Th>
-                <Th className="w-40">{t("models.list.col.state")}</Th>
-                <Th className="hidden w-24 md:table-cell">
+                <Th className="w-32">{t("models.list.col.state")}</Th>
+                <Th className="hidden w-24 xl:table-cell">
                   {t("models.list.col.size")}
                 </Th>
                 <Th className="w-48">{t("models.list.col.activity")}</Th>
-                <Th className="hidden w-32 xl:table-cell">
+                <Th className="hidden w-32 min-[1400px]:table-cell">
                   {t("models.list.col.keep")}
                 </Th>
                 <Th className="w-72">{t("models.list.col.actions")}</Th>
@@ -314,31 +298,12 @@ export function Models({
               {items.map((model) => (
                 <Tr key={model.id}>
                   <Td>
-                    <div className="flex min-w-0 items-start gap-3">
-                      <LocalModelIcon id={model.id} />
-                      <div className="min-w-0">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="h-auto max-w-72 whitespace-normal break-all p-0 text-left"
-                          onClick={(e) => void show(model, e.currentTarget)}
-                        >
-                          {modelLabel(model.id)}
-                        </Button>
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                          <span className="text-xs text-muted-foreground">
-                            {shownKind(model)}
-                            {/vlm|omni/i.test(model.kind) &&
-                              ` · ${t("models.local.cap.vision")}`}
-                          </span>
-                        </div>
-                        {model.error && (
-                          <p className="mt-1 max-w-xs break-words text-xs text-error">
-                            {model.error}
-                          </p>
-                        )}
-                      </div>
-                    </div>
+                    <ModelName id={model.id} link modalities />
+                    {model.error && (
+                      <p className="mt-1 max-w-xs break-words text-xs text-error">
+                        {model.error}
+                      </p>
+                    )}
                   </Td>
                   <Td>
                     <div className="w-28">
@@ -381,13 +346,13 @@ export function Models({
                       </div>
                     </div>
                   </Td>
-                  <Td className="hidden tabular-nums md:table-cell">
+                  <Td className="hidden tabular-nums xl:table-cell">
                     <ModelSize gb={model.size_gb} />
                   </Td>
                   <Td>
                     <ModelActivityCell model={model} />
                   </Td>
-                  <Td className="hidden tabular-nums text-muted-foreground xl:table-cell">
+                  <Td className="hidden tabular-nums text-muted-foreground min-[1400px]:table-cell">
                     {retention(model)}
                   </Td>
                   <Td>
@@ -469,8 +434,8 @@ export function Models({
               </div>
             }
           />
-          <Card className="flex flex-wrap items-center gap-3 p-4">
-            <div className="w-full sm:w-auto sm:max-w-xs [&>*]:w-full">
+          <Card className="flex flex-wrap items-center gap-3 p-3 sm:flex-nowrap">
+            <div className="w-full min-w-0 sm:flex-1 sm:basis-48 [&>*]:w-full">
               <SearchInput
                 id="models-search"
                 className="w-full"
@@ -480,8 +445,9 @@ export function Models({
                 placeholder={t("models.list.searchPlaceholder")}
               />
             </div>
-            <SegmentedTray
-              fillOnPhone
+            <CustomSelect
+              className="w-full sm:w-40 sm:shrink-0"
+              aria-label={t("models.list.statusAria")}
               value={filter}
               onChange={setFilter}
               options={[
@@ -490,19 +456,23 @@ export function Models({
               ]}
             />
             {kinds.length > 1 && (
-              <SegmentedTray
-                fillOnPhone
+              <CustomSelect
+                className="w-full sm:w-40 sm:shrink-0"
+                aria-label={t("models.list.kindAria")}
                 value={kind}
                 onChange={setKind}
                 options={[
                   { value: "all", label: t("models.list.kindAll") },
-                  ...kinds.map((k) => ({ value: k, label: k })),
+                  ...kinds.map((k) => ({
+                    value: k,
+                    label: has(`models.kind.${k}`) ? tr(`models.kind.${k}`) : k,
+                  })),
                 ]}
               />
             )}
             <SegmentedTray
               fillOnPhone
-              className="sm:ml-auto"
+              className="sm:shrink-0"
               value={view}
               onChange={(v) => setView(v as "table" | "cards")}
               options={[
@@ -708,53 +678,6 @@ export function Models({
                 : t("models.unload.confirm")}
             </Button>
           </div>
-        </DialogContent>
-      </Dialog>
-      <Dialog
-        open={!!details}
-        onOpenChange={(open) => {
-          if (!open) {
-            setDetails(null);
-            detailSequence.current++;
-          }
-        }}
-      >
-        <DialogContent
-          closeLabel={t("models.info.close")}
-          onCloseAutoFocus={restore}
-        >
-          <DialogTitle>
-            {details ? modelLabel(details.id) : t("models.info.title")}
-          </DialogTitle>
-          <DialogDescription>{t("models.info.description")}</DialogDescription>
-          {detailError ? (
-            <p role="alert" className="text-sm text-error">
-              {detailError}
-            </p>
-          ) : metadata ? (
-            <CodeBlock language="json">
-              {JSON.stringify(metadata, null, 2)}
-            </CodeBlock>
-          ) : (
-            <p role="status" className="text-sm text-muted-foreground">
-              {t("models.info.loading")}
-            </p>
-          )}
-          {details && (
-            <DialogFooter>
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  const id = details.id;
-                  setDetails(null);
-                  detailSequence.current++;
-                  open(id);
-                }}
-              >
-                {t("models.info.openDetail")}
-              </Button>
-            </DialogFooter>
-          )}
         </DialogContent>
       </Dialog>
     </DashboardPage>

@@ -128,7 +128,6 @@ const overview: Shape<typeof zh> = {
   "concurrency.aria": "请求阶段并行数时序图",
   "models.title": "模型",
   "models.library": "模型库",
-  "models.open": "{name}，打开模型库",
   "models.loading": "加载中",
   "models.unloadIn": "{t} 后卸载",
   "models.pinned": "固定保留",
@@ -321,5 +320,7 @@ const overview: Shape<typeof zh> = {
   "models.mMemory": "内存",
   "models.pick": "图表中的模型",
   "models.chartAria": "各模型时序图",
+  "quick.snippetModel": "示例使用的模型",
+  "tip.hitZero": "0% 表示这些请求没有命中已缓存的前缀：提示词各不相同，或共用的部分短于缓存块（Qwen3.5 / Flash-Next 以外的层以 2048 token 为一格存检查点，较短的共用前缀不会被存）。",
 };
 export default overview;

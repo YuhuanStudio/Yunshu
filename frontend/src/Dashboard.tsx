@@ -1,3 +1,5 @@
+import { ModelPicker } from "./LazyModelPicker";
+import { ModelInline } from "./ModelName";
 import { prefixHit, prefixHitWindow } from "./request-kpi";
 import { gbTotalText } from "./byte-format";
 import { LiveNumber } from "./LiveNumber";
@@ -241,16 +243,13 @@ function RequestLane({
             </Slot>
             <span
               title={row.request_id}
-              className="min-w-0 max-w-[9rem] shrink truncate font-mono text-xs text-muted-foreground"
+              className="min-w-0 max-w-[7rem] shrink truncate font-mono text-xs text-muted-foreground"
             >
               {row.request_id}
             </span>
             {row.model && (
-              <span
-                title={row.model}
-                className="hidden min-w-0 flex-1 truncate text-xs text-muted-foreground sm:inline"
-              >
-                · {modelLabel(row.model)}
+              <span className="hidden min-w-[9rem] flex-1 text-xs text-muted-foreground sm:inline-flex">
+                <ModelInline id={row.model} />
               </span>
             )}
           </div>
@@ -517,7 +516,12 @@ export function Dashboard({
     return typeof v === "number" && Number.isFinite(v) && v !== 0;
   });
   const baseUrl = serviceRoot(connection.baseUrl);
-  const quickModel = (loaded.find(supportsChat) ?? loaded[0])?.id ?? "";
+  const chatLoaded = loaded.filter(supportsChat);
+  const [quickChoice, setQuickChoice] = useState("");
+  const quickModel =
+    chatLoaded.find((m) => m.id === quickChoice)?.id ??
+    (chatLoaded[0] ?? loaded[0])?.id ??
+    "";
   const curl =
     buildIntegrations(baseUrl, quickModel).find((i) => i.id === "curl")?.code ??
     "";
@@ -602,34 +606,30 @@ export function Dashboard({
   const modelsFirst = (status?.models.filter((m) => m.loaded).length ?? 0) > 1;
   const modelsSection = (
     <FoldSection title={t("overview.models.title")}>
-        <SectionRow
-          title={t("overview.models.title")}
-          action={
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => navigate("models")}
-            >
-              {t("overview.models.library")}
-              <ArrowRight size={13} />
-            </Button>
-          }
+      <SectionRow
+        title={t("overview.models.title")}
+        action={
+          <Button size="sm" variant="ghost" onClick={() => navigate("models")}>
+            {t("overview.models.library")}
+            <ArrowRight size={13} />
+          </Button>
+        }
+      />
+      {status?.models.length ? (
+        <ModelsActivity
+          status={status}
+          onOpen={(id) => navigate("models", id)}
         />
-        {status?.models.length ? (
-          <ModelsActivity
-            status={status}
-            onOpen={(id) => navigate("models", id)}
-          />
-        ) : (
-          <Card className="min-w-0 p-0">
-            <p className="px-5 py-5 text-sm text-muted-foreground sm:px-6">
-              {status
-                ? t("overview.models.none")
-                : t("overview.models.connectFirst")}
-            </p>
-          </Card>
-        )}
-      </FoldSection>
+      ) : (
+        <Card className="min-w-0 p-0">
+          <p className="px-5 py-5 text-sm text-muted-foreground sm:px-6">
+            {status
+              ? t("overview.models.none")
+              : t("overview.models.connectFirst")}
+          </p>
+        </Card>
+      )}
+    </FoldSection>
   );
 
   return (
@@ -733,81 +733,92 @@ export function Dashboard({
         >
           {status && (
             <>
-            {status.models.some((m) => m.loaded && familyOfKind(shownKind(m)) !== "text") && (
-              <p className="mb-2 text-xs text-muted-foreground" data-testid="stats-scope">
-                {t("overview.stats.scope")}
-              </p>
-            )}
-            <div
-              className={`grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-5 max-sm:[&>:last-child]:col-span-2 ${dim}`}
-              data-testid="overview-stats"
-              data-stat-grid=""
-            >
-              <SpeedPair status={status} />
-              <StatCard
-                compact
-                valueFirst
-                icon={Timer}
-                label={t("overview.stats.ttft")}
-                value={
-                  <span title={t("overview.tip.ttft")}>
-                    <StatValue
-                      text={
-                        last?.ttft_ms == null ? "—" : formatMs(last.ttft_ms)
-                      }
-                    />
-                  </span>
-                }
-                subtext={
-                  last
-                    ? t("overview.stats.latestAge", {
-                        age: elapsed(Math.max(0, Date.now() / 1000 - last.t)),
-                      })
-                    : t("overview.stats.noFinished")
-                }
-              />
-              <StatCard
-                compact
-                valueFirst
-                icon={Gauge}
-                label={t("overview.stats.prefixRate")}
-                value={
-                  <span title={t("overview.tip.hit")}>
-                    {hit.pct == null ? "—" : `${number(hit.pct, 0)}%`}
-                  </span>
-                }
-                subtext={prefixHitWindow(
-                  hit,
-                  recentRequests.supported === true,
-                )}
-              />
-              <StatCard
-                compact
-                valueFirst
-                icon={HardDrive}
-                label={t("overview.stats.metal")}
-                value={
-                  <HugWidth>
-                    <span
-                      className="tabular-nums"
-                      title={t("overview.tip.metal")}
-                    >
-                      <LiveNumber
-                        value={memory?.active_gb ?? null}
-                        digits={1}
+              {status.models.some(
+                (m) => m.loaded && familyOfKind(shownKind(m)) !== "text",
+              ) && (
+                <p
+                  className="mb-2 text-xs text-muted-foreground"
+                  data-testid="stats-scope"
+                >
+                  {t("overview.stats.scope")}
+                </p>
+              )}
+              <div
+                className={`grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-5 max-sm:[&>:last-child]:col-span-2 ${dim}`}
+                data-testid="overview-stats"
+                data-stat-grid=""
+              >
+                <SpeedPair status={status} />
+                <StatCard
+                  compact
+                  valueFirst
+                  icon={Timer}
+                  label={t("overview.stats.ttft")}
+                  value={
+                    <span title={t("overview.tip.ttft")}>
+                      <StatValue
+                        text={
+                          last?.ttft_ms == null ? "—" : formatMs(last.ttft_ms)
+                        }
                       />
                     </span>
-                    <span className="ml-1 text-xs font-normal text-muted-foreground">
-                      GB
+                  }
+                  subtext={
+                    last
+                      ? t("overview.stats.latestAge", {
+                          age: elapsed(Math.max(0, Date.now() / 1000 - last.t)),
+                        })
+                      : t("overview.stats.noFinished")
+                  }
+                />
+                <StatCard
+                  compact
+                  valueFirst
+                  icon={Gauge}
+                  label={t("overview.stats.prefixRate")}
+                  value={
+                    <span
+                      title={
+                        hit.pct === 0
+                          ? `${t("overview.tip.hit")} ${t("overview.tip.hitZero")}`
+                          : t("overview.tip.hit")
+                      }
+                    >
+                      {hit.pct == null ? "—" : `${number(hit.pct, 0)}%`}
                     </span>
-                  </HugWidth>
-                }
-                subtext={t("overview.stats.metalSub", {
-                  total: number(memory?.total_gb),
-                  peak: number(memory?.peak_gb),
-                })}
-              />
-            </div>
+                  }
+                  subtext={prefixHitWindow(
+                    hit,
+                    recentRequests.supported === true,
+                  )}
+                />
+                <StatCard
+                  compact
+                  valueFirst
+                  icon={HardDrive}
+                  label={t("overview.stats.metal")}
+                  value={
+                    <HugWidth>
+                      <span
+                        className="tabular-nums"
+                        title={t("overview.tip.metal")}
+                      >
+                        <LiveNumber
+                          value={memory?.active_gb ?? null}
+                          digits={1}
+                        />
+                      </span>
+                      <span className="ml-1 text-xs font-normal text-muted-foreground">
+                        GB
+                      </span>
+                    </HugWidth>
+                  }
+                  subtext={t("overview.stats.metalSub", {
+                    total: number(memory?.total_gb),
+                    peak: number(memory?.peak_gb),
+                  })}
+                />
+              </div>
             </>
           )}
         </SkeletonSwap>
@@ -999,6 +1010,20 @@ export function Dashboard({
             onClick={() => navigate("diagnostics")}
           />
         </div>
+        {chatLoaded.length > 1 && (
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-sm text-muted-foreground">
+              {t("overview.quick.snippetModel")}
+            </span>
+            <ModelPicker
+              label={t("overview.quick.snippetModel")}
+              models={chatLoaded}
+              value={quickModel}
+              onChange={setQuickChoice}
+              className="w-72 max-w-full"
+            />
+          </div>
+        )}
         <CodeBlock code={curl} language="bash" filename="curl" />
       </FoldSection>
 

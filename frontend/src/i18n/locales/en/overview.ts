@@ -133,7 +133,6 @@ const overview: Shape<typeof zh> = {
   "concurrency.aria": "Concurrent requests by phase over time",
   "models.title": "Models",
   "models.library": "Models",
-  "models.open": "{name}, open Models",
   "models.loading": "Loading",
   "models.unloadIn": "Unloads in {t}",
   "models.pinned": "Pinned",
@@ -334,5 +333,7 @@ const overview: Shape<typeof zh> = {
   "models.mMemory": "Memory",
   "models.pick": "Models on the chart",
   "models.chartAria": "Per-model time series",
+  "quick.snippetModel": "Model in the snippet",
+  "tip.hitZero": "0% means none of these requests hit a cached prefix: the prompts were all different, or the part they shared was shorter than the cache block (layers other than Qwen3.5 / Flash-Next store checkpoints on a 2048-token grid, so a shorter shared prefix is not kept).",
 };
 export default overview;

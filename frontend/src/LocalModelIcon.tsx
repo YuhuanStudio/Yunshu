@@ -1,20 +1,35 @@
 import { useEffect, useState } from "react";
 import {
-  ModelIcon,
-  getDeveloperIconPath,
-  getModelDeveloperId,
-} from "@yuhuanowo/yunui/ai";
+  AudioLines,
+  Boxes,
+  Box,
+  Image as ImageIcon,
+  ListOrdered,
+  MessageSquare,
+  Video,
+  type LucideIcon,
+} from "lucide-react";
+import { identityOf, modalitiesOf } from "./model-directory";
+import { ModelIcon, getModelIconPath } from "@yuhuanowo/yunui/ai";
 
 // YunUI's ModelIcon defaults to jsDelivr; the console is local-first, so
 // resolve the icon files that ship in the package to bundled asset URLs. Each
 // icon loads on demand, so the files are not inlined into one chunk.
-const bundledIcons = import.meta.glob<string>(
-  "../node_modules/@yuhuanowo/yunui/icons/models/*.{webp,png,jpeg}",
-  { query: "?url", import: "default" },
-);
-const iconByFile = new Map(
+const bundledIcons = {
+  ...import.meta.glob<string>(
+    "../node_modules/@yuhuanowo/yunui/icons/models/*.{webp,png,jpeg}",
+    { query: "?url", import: "default" },
+  ),
+  // Brand tiles for developers without model-family art (Cloudflare, Liquid AI, BAAI ...): only the ones a local
+  // model is likely to come from, so the bundle does not carry every provider.
+  ...import.meta.glob<string>(
+    "../node_modules/@yuhuanowo/yunui/icons/providers/{cloudflare,liquid,baai,ai2,ibm,upstage,jina,huggingface}.webp",
+    { query: "?url", import: "default" },
+  ),
+};
+const iconByKey = new Map(
   Object.entries(bundledIcons).map(([path, load]) => [
-    path.split("/").at(-1) ?? path,
+    path.split("/icons/")[1] ?? path,
     load,
   ]),
 );
@@ -26,12 +41,15 @@ export default function LocalModelIcon({
   id: string;
   size?: number;
 }) {
-  const developer = getModelDeveloperId(id);
-  const file = getDeveloperIconPath(developer)?.split("/").at(-1);
+  const identity = identityOf(id);
+  // The developer comes from the engine (the checkpoint's own card); the icon from YunUI's registry.
+  const path = getModelIconPath(identity.developer, id);
+  const file = path?.replace(/^\/icons\//, "");
+  const developer = identity.developer ?? "";
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    const load = file ? iconByFile.get(file) : undefined;
+    const load = file ? iconByKey.get(file) : undefined;
     setUrl(null);
     void load?.().then(
       (value) => live && setUrl(value),
@@ -41,24 +59,52 @@ export default function LocalModelIcon({
       live = false;
     };
   }, [file]);
-  // The slot has its final size from the first paint; the icon fills it when it loads,
-  // so nothing around it moves.
+  // The slot has its final size from the first paint. Until the icon file loads, and for a family YunUI has no
+  // icon for (Kokoro, Z-Image, an unknown fine-tune), a neutral tile with the modality glyph fills it, so no
+  // row is ever left without an icon and nothing around it moves when the file arrives.
+  if (!url) return <ModalityTile id={id} size={size} />;
   return (
     <span
       data-icon-slot=""
-      aria-hidden={url ? undefined : "true"}
+      aria-hidden="true"
       className="inline-flex shrink-0 items-center justify-center"
       style={{ width: size, height: size }}
     >
-      {url && (
-        <ModelIcon
-          iconUrl={url}
-          developer={developer}
-          provider={developer}
-          size={size}
-          rounded
-        />
-      )}
+      <ModelIcon
+        iconUrl={url}
+        developer={developer}
+        provider={developer}
+        size={size}
+        rounded
+      />
+    </span>
+  );
+}
+
+const GLYPH: Record<string, LucideIcon> = {
+  text: MessageSquare,
+  image: ImageIcon,
+  audio: AudioLines,
+  video: Video,
+  embedding: Boxes,
+  score: ListOrdered,
+};
+
+/** A neutral tile with the glyph of what the model gives out (its first output modality). */
+function ModalityTile({ id, size }: { id: string; size: number }) {
+  const identity = identityOf(id);
+  const { outputs, inputs } = modalitiesOf(identity);
+  // A speech or image model is drawn by what it makes; a text model by chat.
+  const out = outputs.find((m) => m !== "text") ?? outputs[0] ?? inputs[0];
+  const Glyph = (out && GLYPH[out]) || Box;
+  return (
+    <span
+      data-icon-slot=""
+      aria-hidden="true"
+      className="inline-flex shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground"
+      style={{ width: size, height: size }}
+    >
+      <Glyph size={Math.round(size * 0.5)} strokeWidth={1.75} />
     </span>
   );
 }

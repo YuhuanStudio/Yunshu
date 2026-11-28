@@ -48,8 +48,8 @@ function status(sample: number, alias: string) {
       prompt_tokens: 1000,
       completion_tokens: 50,
       live_decode_tps: 40,
-      mean_prefill_tps: 800,
-      mean_decode_tps: 35,
+      cold_prefill_tps: 800,
+      window_decode_tps: 35,
     },
   };
 }

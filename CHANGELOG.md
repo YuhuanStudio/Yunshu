@@ -33,6 +33,7 @@ patch release collects them.
   Gemma 4 assistant checkpoint (`YUNSHU_GEMMA4_ASSISTANT`).
 ### Upgrade notes / breaking changes
 
+- A model whose checkpoint takes audio in but does not answer in speech (Gemma 4 E2B / E4B) is kind `vlm` (or `llm`), no longer `omni`; `omni` means speech out (a Talker or speech-to-speech). Its audio input is in `input_modalities`.
 - `GET /v1/yunshu/status` `throughput.mean_prefill_tps` / `mean_decode_tps` are now `cold_prefill_tps` / `window_decode_tps`, and the console's per-model Prefill / Decode rates use the same rule: token-weighted (sum of tokens over sum of seconds) instead of a mean of per-request rates, and the prefill rate counts only requests with a real prefill (at least 512 uncached tokens, at least as many as restored from the cache). Warm turns (a few hundred uncached tokens, time dominated by the cache restore) had pulled Qwen3.8-27B to ~280 tok/s on screen while a cold prefill ran ~900. `x_yunshu` gains `prefill_tokens` and `decode_tokens`; the console overview's page totals read "Cold prefill (token-weighted)".
 - `yunshu serve` on a non-loopback `--host` with no token and no API keys is refused unless `--allow-unauthenticated`; it was a warning.
 - Public `/health/ready` returns a coarse `reason_code`; the full load error (`reason`) is for loopback callers and authenticated ones.
@@ -97,6 +98,7 @@ patch release collects them.
 
 ### Added
 
+- Models have a name, not just an id: `display_name` ("Gemma 4 E2B IT" for `gemma-4-e2b-it-4bit`), `developer` and `family_name` come from the id and `config.json` (override per id in `~/.yunshu/model_catalog.json`); `/v1/models`, `/v1/yunshu/models/local` and `/v1/yunshu/status` `models[]` carry them, and status also carries `parameters`, `quantization`, `input_modalities`, `output_modalities` and `context_length`, so the console shows name + id + icon without re-deriving anything.
 - The console shows what memory admission and idle return did: verdicts per request (admitted / held / refused), 503
   `memory_busy` refusals with the last reason, the KV the LLM runner admitted but has not allocated, the restore pool
   against its limit and the idle trims on the model page, and the retained-anchor bytes against their budget on the

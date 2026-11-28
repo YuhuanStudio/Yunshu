@@ -41,12 +41,6 @@ const playground: Shape<typeof zh> = {
   "error.imageType": "Choose a PNG, JPEG or WebP image under 8 MB.",
   "error.imageRead": "Could not read the image",
   "error.stopped": "Generation stopped. The partial reply is kept below.",
-  "model.notChat": "Not a text chat model",
-  "model.loadedDetail": "{type} · Loaded",
-  "model.vision": "Vision",
-  "model.visionTitle": "Models that accept image input",
-  "model.placeholder": "Select a model",
-  "model.search": "Search models",
   "model.testModel": "Test model",
   "model.compareModel": "Compare model",
   "empty.compareTitle": "Compare two setups",
@@ -131,7 +125,6 @@ const playground: Shape<typeof zh> = {
   "image.pick": "Choose or drop an image",
   "image.hint":
     "PNG, JPEG or WebP, up to 8 MB. The image is sent with the prompt to the selected VLM.",
-  "model.loadHere": "Not loaded · load it below",
   "model.loadAction": "Load {name} ({size})",
   "model.loadingNow": "Loading {name}…",
   "compare.specNote":

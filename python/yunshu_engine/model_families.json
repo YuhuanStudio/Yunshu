@@ -1,0 +1,170 @@
+{
+ "spelling": {
+  "z-image": "Z-Image",
+  "bge": "BGE",
+  "deepseek": "DeepSeek",
+  "gemma": "Gemma",
+  "glm": "GLM",
+  "gpt-oss": "gpt-oss",
+  "kokoro": "Kokoro",
+  "minicpm": "MiniCPM",
+  "ocr": "OCR",
+  "paddleocr": "PaddleOCR",
+  "whisper": "Whisper"
+ },
+ "families": [
+  [
+   "qwen",
+   "Qwen",
+   "Qwen"
+  ],
+  [
+   "gemma",
+   "Google",
+   "Gemma"
+  ],
+  [
+   "llama",
+   "Meta",
+   "Llama"
+  ],
+  [
+   "mistral",
+   "Mistral AI",
+   "Mistral"
+  ],
+  [
+   "mixtral",
+   "Mistral AI",
+   "Mixtral"
+  ],
+  [
+   "phi",
+   "Microsoft",
+   "Phi"
+  ],
+  [
+   "deepseek",
+   "DeepSeek",
+   "DeepSeek"
+  ],
+  [
+   "glm",
+   "Z.ai",
+   "GLM"
+  ],
+  [
+   "chatglm",
+   "Z.ai",
+   "GLM"
+  ],
+  [
+   "kimi",
+   "Moonshot AI",
+   "Kimi"
+  ],
+  [
+   "minimax",
+   "MiniMax",
+   "MiniMax"
+  ],
+  [
+   "nemotron",
+   "NVIDIA",
+   "Nemotron"
+  ],
+  [
+   "whisper",
+   "OpenAI",
+   "Whisper"
+  ],
+  [
+   "gpt_oss",
+   "OpenAI",
+   "gpt-oss"
+  ],
+  [
+   "kokoro",
+   "Hexgrad",
+   "Kokoro"
+  ],
+  [
+   "smollm",
+   "Hugging Face",
+   "SmolLM"
+  ],
+  [
+   "olmo",
+   "Ai2",
+   "OLMo"
+  ],
+  [
+   "granite",
+   "IBM",
+   "Granite"
+  ],
+  [
+   "laya",
+   "Laya",
+   "Laya"
+  ]
+ ],
+ "name_families": [
+  [
+   "z-image",
+   "Tongyi-MAI",
+   "Z-Image"
+  ],
+  [
+   "kokoro",
+   "Hexgrad",
+   "Kokoro"
+  ],
+  [
+   "whisper",
+   "OpenAI",
+   "Whisper"
+  ],
+  [
+   "wan",
+   "Alibaba",
+   "Wan"
+  ],
+  [
+   "lance",
+   "Lance",
+   "Lance"
+  ],
+  [
+   "bge",
+   "BAAI",
+   "BGE"
+  ],
+  [
+   "embeddinggemma",
+   "Google",
+   "EmbeddingGemma"
+  ]
+ ],
+ "hub_orgs": {
+  "qwen": "Qwen",
+  "google": "Google",
+  "zai-org": "Z.ai",
+  "tongyi-mai": "Tongyi Lab (Alibaba)",
+  "hexgrad": "Hexgrad",
+  "hexagrad": "Hexgrad",
+  "openai": "OpenAI",
+  "liquidai": "Liquid AI",
+  "cloudflare": "Cloudflare",
+  "nvidia": "NVIDIA",
+  "bytedance-research": "ByteDance",
+  "bytedance": "ByteDance",
+  "bytedance-seed": "ByteDance",
+  "baai": "BAAI",
+  "meta-llama": "Meta",
+  "facebook": "Meta",
+  "mistralai": "Mistral AI",
+  "deepseek-ai": "DeepSeek",
+  "microsoft": "Microsoft"
+ }
+}

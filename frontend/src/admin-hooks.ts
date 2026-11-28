@@ -11,6 +11,7 @@ import {
   type LocalInventory,
   type Unsupported,
 } from "./admin-models-api.ts";
+import { identityFromLocal, updateModelDirectory } from "./model-directory.ts";
 import { pushLive, subscribePush, type PushTopic } from "./push.ts";
 import { getCache, type CacheOverview } from "./admin-cache-api.ts";
 import {
@@ -139,7 +140,12 @@ export const useLocalInventory = (c: Connection, enabled: boolean) =>
   usePolled<LocalInventory>(
     c,
     enabled,
-    (conn, signal) => listLocalModels(conn, false, signal),
+    async (conn, signal) => {
+      const inventory = await listLocalModels(conn, false, signal);
+      if (inventory === UNSUPPORTED) return inventory;
+      updateModelDirectory(inventory.models.map(identityFromLocal));
+      return inventory;
+    },
     () => 20_000,
   );
 

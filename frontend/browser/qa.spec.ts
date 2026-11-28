@@ -116,7 +116,7 @@ test.describe("verification page", () => {
     await mock(page);
     await page.goto(QA_URL);
     await expect(
-      page.getByTestId("page-tabs").getByRole("tab", { name: "品質驗證" }),
-    ).toHaveAttribute("aria-selected", "true");
+      page.getByTestId("page-tabs").getByRole("button", { name: "品質驗證" }),
+    ).toHaveAttribute("aria-current", "true");
   });
 });

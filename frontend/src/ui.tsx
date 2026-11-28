@@ -1,3 +1,4 @@
+import { nameOf } from "./model-directory";
 import {
   Alert,
   Button,
@@ -64,8 +65,8 @@ export function Slot({
     </span>
   );
 }
-export const modelLabel = (id: string) =>
-  id.split("/").filter(Boolean).at(-1) ?? id;
+/** The name to show for a model id: the engine's display name when the directory knows the id, else the id. */
+export const modelLabel = (id: string) => nameOf(id);
 export const isOnline = (engine: Engine) => engine.phase === "online";
 /** Ticks once a second while `enabled`, otherwise holds still (no timer, no re-render). */
 export function useNow(enabled: boolean): number {
@@ -367,7 +368,7 @@ export function SectionCard({
     </Card>
   );
 }
-export const supportsChat = (model: Model | undefined) =>
+export const supportsChat = (model: Pick<Model, "kind"> | undefined) =>
   !!model && /llm|vlm|batched|omni/i.test(model.kind);
 // YunUI's ModelIcon and its developer table are loaded only when a page shows
 // a model icon, so the shell does not ship them.
@@ -410,7 +411,7 @@ export function Readout({
   hint,
 }: {
   label: string;
-  value: string;
+  value: ReactNode;
   unit?: string;
   hint?: string;
 }) {
@@ -583,12 +584,7 @@ export function StatValue({ text, unit }: { text: string; unit?: string }) {
   // sample reads as jumping (live numbers are paced readouts, see LiveNumber).
   const figure = <span className="tabular-nums">{value}</span>;
   if (!u || value === "—") return <HugWidth>{figure}</HugWidth>;
-  if (u === "%")
-    return (
-      <HugWidth>
-        {figure}%
-      </HugWidth>
-    );
+  if (u === "%") return <HugWidth>{figure}%</HugWidth>;
   return (
     <HugWidth>
       {figure}

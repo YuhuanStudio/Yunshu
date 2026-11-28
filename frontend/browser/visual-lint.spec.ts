@@ -54,8 +54,8 @@ const status = {
     prompt_tokens: 32812,
     completion_tokens: 2048,
     live_decode_tps: null,
-    mean_prefill_tps: null,
-    mean_decode_tps: null,
+    cold_prefill_tps: null,
+    window_decode_tps: null,
   },
 };
 

@@ -122,8 +122,8 @@ function installFixture(page: Page, recent: Recent[] | null = null) {
         prompt_tokens: 1000,
         completion_tokens: 200,
         live_decode_tps: 33 + sample,
-        mean_prefill_tps: 800,
-        mean_decode_tps: 35,
+        cold_prefill_tps: 800,
+        window_decode_tps: 35,
       },
     };
   };

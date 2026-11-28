@@ -51,8 +51,8 @@ test("a decoding row keeps its TTFT while its running total grows", async ({
           prompt_tokens: 0,
           completion_tokens: 0,
           live_decode_tps: 41.5,
-          mean_prefill_tps: 800,
-          mean_decode_tps: 35,
+          cold_prefill_tps: 800,
+          window_decode_tps: 35,
         },
       });
     }

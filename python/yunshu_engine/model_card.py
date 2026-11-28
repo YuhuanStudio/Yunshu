@@ -379,6 +379,8 @@ class ModelCard:
     display_name: str
     kind: str  # chat | vlm | omni | embedding | reranker | asr | tts | sts | image | ocr | video
     family: str | None = None  # config model_type (text model_type for nested configs)
+    developer: str | None = None  # "Google" (model_identity: config model_type table, catalog override)
+    family_name: str | None = None  # "Gemma"
     architecture: str | None = None
     parameters: int | None = None
     quantization: dict | None = None
@@ -803,8 +805,19 @@ def _effective_sampling(model_path: Path) -> dict:
     return defaults_by_mode(model_path)
 
 
-def _display_name(model_id: str) -> str:
-    return model_id.rsplit("/", 1)[-1]
+def _identity(model_id: str, family: str | None, model_path: Path | str | None) -> dict:
+    from .model_identity import identity
+
+    return identity(model_id, family, model_path)
+
+
+def _identity_fields(model_id: str, family: str | None, model_path: Path | str | None) -> dict:
+    ident = _identity(model_id, family, model_path)
+    return {
+        "display_name": ident["display_name"],
+        "developer": ident["developer"],
+        "family_name": ident["family_name"],
+    }
 
 
 _STATIC_CACHE: dict[tuple[str, float, str], ModelCard] = {}
@@ -853,7 +866,7 @@ def build_model_card(
     card = replace(
         base,
         id=mid,
-        display_name=_display_name(mid),
+        **_identity_fields(mid, base.family, p),
         created=created or int(mtime) or int(time.time()),
         # replace() is shallow: runtime facts applied below must not reach the cache
         prefix_cache=dict(base.prefix_cache),
@@ -942,7 +955,7 @@ def _derive(p: Path, mid: str, model_type_name: str | None) -> ModelCard:
 
     card = ModelCard(
         id=mid,
-        display_name=_display_name(mid),
+        display_name=_identity(mid, family, p)["display_name"],
         kind=kind,
         family=family,
         architecture=archs[0] if archs else None,

@@ -33,8 +33,8 @@ const status = (models: unknown[]) => ({
     prompt_tokens: 0,
     completion_tokens: 0,
     live_decode_tps: null,
-    mean_prefill_tps: null,
-    mean_decode_tps: null,
+    cold_prefill_tps: null,
+    window_decode_tps: null,
   },
 });
 
@@ -115,6 +115,14 @@ async function install(page: Page, memory: unknown | null) {
     if (path.startsWith("/v1/models/")) return json(200, { id: "card" });
     return json(404, { detail: "fixture" });
   });
+}
+
+/** The ledger sits on the model page's Memory tab (section nav, not a button row). */
+async function openMemoryTab(page: Page) {
+  await page
+    .getByRole("navigation", { name: "模型頁分頁" })
+    .getByRole("button", { name: "記憶體", exact: true })
+    .click();
 }
 
 test.describe("models page, mobile and memory ledger", () => {
@@ -205,6 +213,7 @@ test.describe("models page, mobile and memory ledger", () => {
     await page.goto("/console/#/models/org%2Fbig", {
       waitUntil: "domcontentloaded",
     });
+    await openMemoryTab(page);
     const l = page.getByTestId("memory-ledger");
     await expect(l).toBeVisible();
     const table = l.getByRole("table", { name: "記憶體持有者" });
@@ -239,6 +248,7 @@ test.describe("models page, mobile and memory ledger", () => {
     await page.goto("/console/#/models/org%2Fbig", {
       waitUntil: "domcontentloaded",
     });
+    await openMemoryTab(page);
     await expect(
       page.getByTestId("memory-ledger").getByText("接近上限"),
     ).toBeVisible();
@@ -253,6 +263,7 @@ test.describe("models page, mobile and memory ledger", () => {
     await page.goto("/console/#/models/org%2Fbig", {
       waitUntil: "domcontentloaded",
     });
+    await openMemoryTab(page);
     await expect(page.getByTestId("memory-ledger-unsupported")).toBeVisible();
     await expect(page.getByTestId("memory-ledger")).toHaveCount(0);
     expect(errors).toEqual([]);

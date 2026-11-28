@@ -23,13 +23,24 @@ class Plain:
     _has_audio = True
 
 
+class Talker:
+    has_vision = True
+    _has_audio = True
+    _has_speech_out = True
+
+
 @pytest.mark.parametrize(
     ("model_type", "engine", "kind"),
     [
         (ModelType.LLM, Engine(), "llm"),  # the old class-name rule called this a VLM
         (ModelType.VLM, SomethingElse(), "vlm"),
         (ModelType.LLM, SomethingElse(), "vlm"),  # the engine's own flag wins
-        (ModelType.VLM, Plain(), "omni"),
+        (
+            ModelType.VLM,
+            Plain(),
+            "llm",
+        ),  # audio in, no speech out: not omni (Gemma 4 E2B/E4B)
+        (ModelType.VLM, Talker(), "omni"),  # a Talker answers in speech
         (ModelType.STS, None, "omni"),
         (ModelType.VLM, None, "vlm"),  # unloaded: the load-time classification
         (ModelType.LLM, None, "llm"),
@@ -53,3 +64,43 @@ def test_single_model_row_has_kind_and_no_class_name(monkeypatch):
     (row,) = yunshu._models(registry())
     assert row["kind"] == "vlm"
     assert "type" not in row
+
+
+def test_status_row_names_a_retrieval_checkpoint_by_what_it_is(monkeypatch, tmp_path):
+    """Qwen3-Embedding loads through the LLM engine (kind llm); the status row says embedding, from the checkpoint."""
+    import json
+
+    from yunshu_gateway.routers.yunshu import snapshot as yunshu
+
+    d = tmp_path / "Qwen3-Embedding-0.6B"
+    d.mkdir()
+    (d / "config.json").write_text(
+        json.dumps(
+            {
+                "model_type": "qwen3",
+                "architectures": ["Qwen3ForCausalLM"],
+                "hidden_size": 8,
+            }
+        )
+    )
+    entry = SimpleNamespace(
+        model_id="Qwen3-Embedding-0.6B",
+        model_path=str(d),
+        model_type=ModelType.LLM,
+        engine=None,
+        is_loaded=False,
+        is_loading=False,
+        is_pinned=False,
+        estimated_bytes=0,
+        last_access=0.0,
+        load_error=None,
+    )
+    manager = SimpleNamespace(
+        list_entries=lambda: [entry],
+        effective_keep_alive=lambda e: None,
+        expires_in=lambda e: None,
+    )
+    monkeypatch.setattr(registry(), "model_manager", manager)
+    (row,) = yunshu._models(registry())
+    assert row["kind"] == "embedding"
+    assert row["display_name"] == "Qwen3 Embedding 0.6B" and "card_kind" not in row

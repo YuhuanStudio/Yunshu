@@ -32,8 +32,8 @@ const status = (items: Items, extra: Record<string, unknown> = {}) => ({
     prompt_tokens: 0,
     completion_tokens: 0,
     live_decode_tps: items.some((i) => i.phase === "decode") ? 60 : null,
-    mean_prefill_tps: null,
-    mean_decode_tps: null,
+    cold_prefill_tps: null,
+    window_decode_tps: null,
   },
   ...extra,
 });

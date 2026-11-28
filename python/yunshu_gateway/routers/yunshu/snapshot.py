@@ -84,7 +84,12 @@ def _model_memory(engine: Any, estimated_bytes: int | None) -> dict[str, Any]:
     """The per-model memory block, at most 2 s old (status is polled every second; the counters need no more)."""
     now = time.monotonic()
     hit = _MEMORY_BLOCKS.get(id(engine))
-    if hit is not None and now - hit[0] < 2.0 and hit[1] is not None and hit[1]() is engine:
+    if (
+        hit is not None
+        and now - hit[0] < 2.0
+        and hit[1] is not None
+        and hit[1]() is engine
+    ):
         return dict(hit[2])
     block = _model_memory_uncached(engine, estimated_bytes)
     try:
@@ -130,7 +135,44 @@ def _activity_by_model(
     rows: list[dict[str, Any]], kind: str, model_id: str
 ) -> dict[str, Any]:
     active = sum(1 for r in rows if r.get("model") == model_id)
-    return modality_metrics.activity(model_id, modality_metrics.modality_of_kind(kind), active=active)
+    return modality_metrics.activity(
+        model_id, modality_metrics.modality_of_kind(kind), active=active
+    )
+
+
+def _identity_of(
+    model_id: str, path: str | None, model_type: ModelType | None
+) -> dict[str, Any]:
+    """The human identity of a model for the console: display name, developer, family, parameters, quantisation and
+    the modalities the checkpoint takes in and gives out (a card derived from config.json, cached per checkpoint)."""
+    from yunshu_gateway.model_cards import _safe_card
+
+    if not path:
+        from yunshu_engine.model_identity import identity
+
+        ident = identity(model_id)
+        return {
+            "display_name": ident["display_name"],
+            "developer": ident["developer"],
+            "family_name": ident["family_name"],
+        }
+    card = _safe_card(
+        path, model_id=model_id, model_type_name=model_type.name if model_type else None
+    )
+    q = card.quantization or {}
+    return {
+        "card_kind": card.kind,
+        "display_name": card.display_name,
+        "developer": card.developer,
+        "family_name": card.family_name,
+        "parameters": card.parameters,
+        "quantization": {"bits": q.get("bits"), "group_size": q.get("group_size")}
+        if q
+        else None,
+        "input_modalities": card.input_modalities,
+        "output_modalities": card.output_modalities,
+        "context_length": (card.context or {}).get("length"),
+    }
 
 
 def _models(
@@ -143,12 +185,19 @@ def _models(
         now = time.monotonic()
         for e in manager.list_entries():
             ka = manager.effective_keep_alive(e)
+            who = _identity_of(e.model_id, getattr(e, "model_path", None), e.model_type)
+            kind = model_kind(e.model_type, e.engine if e.is_loaded else None)
+            card_kind = who.pop("card_kind", None)
+            if kind in ("llm", "vlm") and card_kind in ("embedding", "reranker"):
+                # Qwen3-Embedding / -Reranker load through the LLM engine; the checkpoint says what they are.
+                kind = card_kind
             rows.append(
                 {
                     "id": e.model_id,
                     "model": e.model_id,
                     "unload_in_flight_policy": "reject",
-                    "kind": model_kind(e.model_type, e.engine if e.is_loaded else None),
+                    "kind": kind,
+                    **who,
                     "loaded": e.is_loaded,
                     "loading": e.is_loading,
                     "pinned": e.is_pinned,

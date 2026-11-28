@@ -115,8 +115,8 @@ async function install(page: Page, opts: { admin?: boolean } = {}) {
         prompt_tokens: 0,
         completion_tokens: 0,
         live_decode_tps: null,
-        mean_prefill_tps: null,
-        mean_decode_tps: 42,
+        cold_prefill_tps: null,
+        window_decode_tps: 42,
       },
     }),
   );

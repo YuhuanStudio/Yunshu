@@ -258,8 +258,8 @@ const status = (models: unknown[]) => ({
     prompt_tokens: 0,
     completion_tokens: 0,
     live_decode_tps: null,
-    mean_prefill_tps: null,
-    mean_decode_tps: null,
+    cold_prefill_tps: null,
+    window_decode_tps: null,
   },
 });
 
@@ -407,9 +407,9 @@ test.describe("downloads", () => {
     const rows = page.getByTestId("download-row");
     await expect(rows).toHaveCount(4);
     const running = rows.filter({ hasText: "Qwen3-4B-4bit" });
-    await expect(running.getByTestId("download-stats")).toContainText("3.2GB");
+    await expect(running.getByTestId("download-stats")).toContainText("3.2 GB");
     await expect(running.getByTestId("download-stats")).toContainText(
-      "45.0MB/s",
+      "45.0 MB/s",
     );
     await expect(running.getByTestId("download-stats")).toContainText("3 / 12");
     await expect(running.getByRole("progressbar")).toBeVisible();
@@ -457,7 +457,7 @@ test.describe("downloads", () => {
     await page.getByRole("button", { name: "開始下載" }).click();
     const banner = page.getByText("磁碟空間不足");
     await expect(banner).toBeVisible();
-    await expect(page.getByText(/需要 40.0GB，目前只剩 6.0GB/)).toBeVisible();
+    await expect(page.getByText(/需要 40.0 GB，目前只剩 6.0 GB/)).toBeVisible();
     await expect(page.getByLabel("儲存庫")).toHaveValue("org/too-big"); // kept so it can be fixed
   });
 
@@ -590,7 +590,7 @@ test.describe("models library", () => {
       "data-verdict",
       "tight",
     );
-    await expect(card).toContainText("22.0GB");
+    await expect(card).toContainText("22.0 GB");
   });
 
   test("loading shows elapsed time and never reads as loaded; pinned unload says why", async ({
@@ -652,7 +652,7 @@ test.describe("cache", () => {
     await openPage(page, "cache");
     const tiers = page.getByTestId("cache-tier");
     await expect(tiers).toHaveCount(3);
-    await expect(tiers.filter({ hasText: "記憶體層" })).toContainText("2.4GB");
+    await expect(tiers.filter({ hasText: "記憶體層" })).toContainText("2.4 GB");
     await expect(tiers.filter({ hasText: "SSD 層" })).toContainText("31");
     await expect(page.getByTestId("cache-lookups")).toContainText("95");
     await expect(page.getByTestId("cache-lookups")).toContainText("79.2%");
@@ -673,13 +673,19 @@ test.describe("cache", () => {
       .getByRole("dialog")
       .getByRole("button", { name: "清除", exact: true })
       .click();
-    await expect(page.getByTestId("cache-cleared")).toContainText("釋放 2.4GB");
+    await expect(page.getByTestId("cache-cleared")).toContainText(
+      "釋放 2.4 GB",
+    );
     await noOverflow(page);
   });
 
   test("the memory ledger links to the cache", async ({ page }) => {
     await install(page, world());
     await openModels(page, "/org%2Fbig");
+    await page
+      .getByTestId("models")
+      .getByRole("button", { name: /Memory|記憶體/ })
+      .click();
     await expect(page.getByTestId("ledger-cache-link").first()).toHaveAttribute(
       "href",
       "#/cache",

@@ -137,8 +137,8 @@ function createApiFixture() {
         prompt_tokens: 8_400 + sample * 10,
         completion_tokens: 1_200 + sample * 3,
         live_decode_tps: 34 + sample / 10,
-        mean_prefill_tps: 780 + sample,
-        mean_decode_tps: 39 + sample / 10,
+        cold_prefill_tps: 780 + sample,
+        window_decode_tps: 39 + sample / 10,
       },
     };
   };
@@ -358,7 +358,10 @@ async function openPlayground(
   // Let the first (unauthorised) poll settle before typing the token; a late 401 re-rendering
   // the shell mid-fill is a race the test creates.
   await expect(page.getByTestId("live-phase")).toContainText("未授權");
-  await page.getByRole("button", { name: /^開啟設定/ }).click();
+  await page
+    .locator("nav[aria-label='控制台導覽']")
+    .getByText("設定", { exact: true })
+    .click();
   // The settings page is still hydrating its lazy sections right after navigation, and a controlled
   // field can drop a value typed in that window: type again until it sticks.
   const field = page.getByLabel("存取權杖");

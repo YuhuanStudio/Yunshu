@@ -185,8 +185,8 @@ Paths without `/v1` (`/messages`, `/tokenize`, `/detokenize`, `/apply-template`,
 | GET | `/v1/messages/batches/{batch_id}/results` | Anthropic | spec | Message Batches |
 | POST | `/v1/messages/count_tokens` | Anthropic | spec | Counts like generation renders |
 | GET | `/v1/models` | OpenAI | gaps | Each item carries OpenAI, Anthropic, OpenRouter, vLLM, LM Studio fields and the `yunshu` card |
-| POST | `/v1/models/load` | Yunshu | extension | Model lifecycle; access: admin; `pin` on load is accepted and has no effect |
-| POST | `/v1/models/unload/{model_id:path}` | Yunshu | extension | Model lifecycle; access: admin; `pin` on load is accepted and has no effect |
+| POST | `/v1/models/load` | Yunshu | extension | Model lifecycle; access: admin; `pin` on load pins the model (true) or releases the pin (false); absent leaves it as is |
+| POST | `/v1/models/unload/{model_id:path}` | Yunshu | extension | Model lifecycle; access: admin; `pin` on load pins the model (true) or releases the pin (false); absent leaves it as is |
 | GET | `/v1/models/{model_id:path}` | OpenAI | gaps | Each item carries OpenAI, Anthropic, OpenRouter, vLLM, LM Studio fields and the `yunshu` card |
 | POST | `/v1/ocr` | OpenAI | extension | Not an OpenAI route (GLM-OCR) |
 | POST | `/v1/omni/speech/stream` | OpenAI | extension | Qwen3-Omni speech-to-speech SSE |
@@ -534,7 +534,7 @@ this section.
 | `POST /v1/completions` | `best_of` | implemented; 400 with `stream: true` or several prompts |
 | `POST /v1/responses` | `include: ["message.output_text.logprobs"]` | does not turn logprobs on; the extension `logprobs: true` does |
 | `GET /v1/responses/{id}` | stored background responses | carry no `x_yunshu` object (`api_matrix.json`, checked on the polled response) |
-| `POST /v1/models/load` | `pin` | accepted, has no effect |
+| `POST /v1/models/load` | `pin` | pins (true) / unpins (false) the model |
 | `POST /v1/evals/{id}/runs/{run_id}/cancel` | a run that already finished | 200 with the run unchanged (like cancelling a finished response), not an error |
 | `POST /v1/batches` | `completion_window` | only `24h` is accepted (400 otherwise); `endpoint` is one of `/v1/chat/completions`, `/v1/completions`, `/v1/embeddings`, `/v1/responses`; each line's `url` must equal it; at most 50000 lines (Message Batches: 100000 requests) |
 | `POST /v1beta/models/{model}:generateContent` | `candidateCount` other than 1 | 400 |

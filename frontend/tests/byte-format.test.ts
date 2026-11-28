@@ -5,7 +5,7 @@ import { parseMemory } from "../src/memory-api.ts";
 import { parseEngineStatus } from "../src/api.ts";
 
 test("a 128 GiB machine reads 128 GB, as macOS shows it", () => {
-  assert.equal(bytesText(137438953472), "128GB");
+  assert.equal(bytesText(137438953472), "128 GB");
   assert.deepEqual(splitBytes(137438953472), { value: "128", unit: "GB" });
   assert.equal(splitBytes(1024 * 1024 * 5).unit, "MB");
 });

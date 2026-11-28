@@ -1,4 +1,5 @@
 import type { EngineStatus } from "./api.ts";
+import { nameOf } from "./model-directory.ts";
 import { HEALTH, type FinishedFact } from "./health.ts";
 import type { EngineConnectionPhase } from "./useEngine.ts";
 
@@ -120,7 +121,8 @@ export function observe(
       offlineAnnounced = true;
     }
     if (after && before) {
-      const restarted = after.uptime_s < before.uptime_s;
+      // Two status answers can arrive out of order (a slow one after a newer one): a restart is a drop of more than a poll, not any dip.
+      const restarted = after.uptime_s + 2 < before.uptime_s;
       if (restarted) push("engine.restart", "restart");
       else if (offlineAnnounced) push("engine.back", "back");
       offlineAnnounced = false;
@@ -129,7 +131,7 @@ export function observe(
         for (const m of after.models) {
           const old = was.get(m.id);
           if (!old) continue;
-          const name = leaf(m.id);
+          const name = nameOf(m.id);
           if (m.loaded && !old.loaded)
             push("model.loaded", m.id, { model: name });
           else if (

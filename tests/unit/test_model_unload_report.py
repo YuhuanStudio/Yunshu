@@ -147,6 +147,16 @@ def test_load_with_pin_pins_the_model_and_says_so(monkeypatch):
     assert manager.pinned == [("real-id", True)]
 
 
+def test_load_with_pin_false_releases_the_pin(monkeypatch):
+    # The console's Pin in memory button toggles: pin=false must reach the manager (it used to be indistinguishable
+    # from "no pin field") and the answer says the model is no longer pinned.
+    manager = _LoadManager()
+    client = _app(monkeypatch, manager)
+    r = client.post("/v1/models/load", json={"model": "alias", "pin": False})
+    assert r.status_code == 200 and r.json()["pinned"] is False, r.text
+    assert manager.pinned == [("real-id", False)]
+
+
 def test_manager_set_pinned_marks_the_entry():
     manager = MM.ModelManager.__new__(MM.ModelManager)
     import threading

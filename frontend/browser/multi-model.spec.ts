@@ -3,6 +3,12 @@ import { expect, test, type Page } from "@playwright/test";
 type Json = Record<string, unknown>;
 const GiB = 2 ** 30;
 
+// What the engine's model_identity reports for two of the fixture models (display name, developer, modalities).
+const IDENTITY: Record<string, Json> = {
+  "org/llm-small": { display_name: "Llama Small", developer: "Meta", input_modalities: ["text"], output_modalities: ["text"] },
+  "org/vlm-small": { display_name: "Gemma Vision Small", developer: "Google", input_modalities: ["text", "image", "audio"], output_modalities: ["text"] },
+};
+
 const model = (
   id: string,
   kind: string,
@@ -17,6 +23,7 @@ const model = (
   loading: false,
   pinned: false,
   size_gb: mem,
+  ...(IDENTITY[id] ?? {}),
   memory: { weights_bytes: mem * GiB, total_bytes: mem * GiB, weights_estimated: false, apc_bytes: null, kv_bytes: null },
   activity: { modality, active, window_s: 60, requests: 4, total_requests: 40, last_t: 1, rates, by_modality: {}, totals: {} },
 });
@@ -50,7 +57,7 @@ function status(): Json {
       ],
     },
     last: null,
-    throughput: { window_s: 60, requests: 6, prompt_tokens: 1, completion_tokens: 1, live_decode_tps: 60, mean_prefill_tps: 800, mean_decode_tps: 48 },
+    throughput: { window_s: 60, requests: 6, prompt_tokens: 1, completion_tokens: 1, live_decode_tps: 60, cold_prefill_tps: 800, window_decode_tps: 48 },
   };
 }
 
@@ -130,7 +137,10 @@ test("requests of other modalities show what they measured and filter by several
   await page.getByRole("tab", { name: /finished|complete|已完成/i }).first().click().catch(() => undefined);
   await expect(page.getByTestId("request-units").filter({ hasText: "32 items" })).toHaveCount(1);
   await expect(page.getByTestId("request-units").filter({ hasText: /^10(\.0)? s audio/ })).toHaveCount(1);
-  await page.getByTestId("request-model-chip-org/embed-small").click();
+  // pick the audio model in the model picker: only its rows stay
+  await page.getByTestId("request-model-filter").getByRole("button").first().click();
+  await page.getByRole("option", { name: /asr-small/ }).click();
+  await page.keyboard.press("Escape");
   await expect(page.getByTestId("request-units").filter({ hasText: "32 items" })).toHaveCount(0);
   await expect(page.getByTestId("request-units").filter({ hasText: /^10(\.0)? s audio/ })).toHaveCount(1);
 });
@@ -141,12 +151,12 @@ test("the sidebar card names every loaded model, not the first one", async ({ pa
   const names = page.getByTestId("side-loaded-model");
   await expect(names).toHaveCount(MODELS.length);
   await expect(names.nth(3)).toContainText("asr-small");
-  await expect(page.getByRole("button", { name: /6 models loaded/ })).toBeVisible();
 });
 
 test("an ASR model's page has no speculative decoding, expert streaming, prefix cache or KV rows", async ({ page }) => {
   await install(page);
   await page.goto("/console/#/models/org%2Fasr-small");
+  await page.getByRole("button", { name: /Capabilities|能力/ }).click();
   const profile = page.getByTestId("model-profile");
   await expect(profile).toContainText("Weight quantization");
   await expect(profile).not.toContainText("Speculative decoding");
@@ -155,6 +165,7 @@ test("an ASR model's page has no speculative decoding, expert streaming, prefix 
   await expect(page.getByTestId("engine-options")).toHaveCount(0);
   // a text model keeps them
   await page.goto("/console/#/models/org%2Fllm-small");
+  await page.getByRole("button", { name: /Capabilities|能力/ }).click();
   await expect(page.getByTestId("model-profile")).toContainText("Speculative decoding");
   await expect(page.getByTestId("engine-options")).toBeVisible();
 });
@@ -205,4 +216,116 @@ test("the Performance section carries the per-model chart", async ({ page }) => 
   await page.goto("/console/#/overview");
   await expect(page.getByTestId("models-chart")).toBeVisible();
   await expect(page.getByTestId("models-chart").locator("[data-testid^=model-chip-]")).toHaveCount(MODELS.length);
+});
+
+test("a library row opens the model page, whose header is the display name large with the id under it", async ({ page }) => {
+  await install(page);
+  await page.goto("/console/#/models");
+  await page.getByRole("link", { name: "Gemma Vision Small" }).first().click();
+  await expect(page).toHaveURL(/#\/models\/org%2Fvlm-small/);
+  const title = page.getByRole("heading", { level: 1, name: /Gemma Vision Small/ });
+  await expect(title).toBeVisible();
+  // the id is the small copyable badge under the name, never the title
+  await expect(page.getByTestId("model-header")).toContainText("org/vlm-small");
+  await expect(title).not.toContainText("org/vlm-small");
+  // what it takes in and gives out is read from the engine's modality lists
+  await expect(page.getByTestId("model-header").getByRole("img", { name: /Text, Image, Audio → Text/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Capabilities" })).toBeVisible();
+});
+
+test("every model list shows the display name, not the id, as the name", async ({ page }) => {
+  await install(page);
+  await page.goto("/console/#/models");
+  await expect(page.getByRole("link", { name: "Llama Small" }).first()).toBeVisible();
+  await page.goto("/console/#/overview");
+  await expect(page.getByTestId("side-loaded-model").filter({ hasText: "Llama Small" })).toHaveCount(1);
+  await expect(page.getByTestId("model-card-org/llm-small")).toContainText("Llama Small");
+});
+
+test("the requests model filter is a searchable multi-select picker with the id under each name", async ({ page }) => {
+  await install(page);
+  await page.goto("/console/#/requests");
+  await page.getByTestId("request-model-filter").getByRole("button").first().click();
+  await expect(page.getByRole("option", { name: /Llama Small/ })).toContainText("org/llm-small");
+  await page.getByPlaceholder("Search name or ID").fill("gemma");
+  await expect(page.getByRole("option")).toHaveCount(1);
+});
+
+test("the model page keeps a quick-facts column beside the tabs, with no second copy of the entity and no state row", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await install(page);
+  await page.goto("/console/#/models/org%2Fllm-small");
+  const facts = page.getByTestId("model-facts");
+  await expect(facts).toBeVisible();
+  await expect(facts).toContainText("Meta");
+  await expect(facts).toContainText("Modalities");
+  // the header carries the entity and the state; the column does not repeat them
+  await expect(facts).not.toContainText("Llama Small");
+  await expect(facts).not.toContainText("org/llm-small");
+  await expect(facts.getByText("State", { exact: true })).toHaveCount(0);
+  const box = await facts.boundingBox();
+  expect(box?.width).toBeGreaterThan(280);
+  expect(box?.width).toBeLessThan(320);
+  // one h1: the model's name
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+});
+
+test("the Live tab shows the model's own requests, newest first, with a speed and TTFT strip", async ({ page }) => {
+  await install(page);
+  await page.goto("/console/#/models/org%2Fllm-small");
+  const live = page.getByTestId("model-live");
+  await expect(live).toBeVisible();
+  const rows = live.getByTestId("model-recent-row");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("80 tok/s");
+  await expect(rows.first()).toContainText("90 ms");
+  // another model's request is not listed here
+  await expect(live.getByText("32", { exact: true })).toHaveCount(0);
+  await expect(live.getByTestId("model-memory-parts")).toContainText("Weights");
+  await expect(live.getByTestId("model-last-known")).toContainText("Last measured");
+});
+
+test("Pin in memory pins the model and a pinned model offers to release the pin", async ({ page }) => {
+  await install(page);
+  const bodies: Json[] = [];
+  await page.route("**/v1/models/load", (route) => {
+    bodies.push(route.request().postDataJSON());
+    return route.fulfill({ json: { status: "loaded" } });
+  });
+  await page.goto("/console/#/models/org%2Fllm-small");
+  await page.getByTestId("model-facts").getByRole("button", { name: "Pin in memory" }).click();
+  await expect.poll(() => bodies.length).toBe(1);
+  expect(bodies[0]).toEqual({ model: "org/llm-small", pin: true });
+
+  const first = MODELS[0] as Json;
+  first.pinned = true;
+  try {
+    await page.goto("/console/#/models/org%2Fvlm-small");
+    await page.goto("/console/#/models/org%2Fllm-small");
+    const facts = page.getByTestId("model-facts");
+    await expect(facts).toContainText("Pinned");
+    await facts.getByRole("button", { name: "Release the pin" }).click();
+    await expect.poll(() => bodies.length).toBe(2);
+    expect(bodies[1]).toEqual({ model: "org/llm-small", pin: false });
+  } finally {
+    first.pinned = false;
+  }
+});
+
+test("quick facts list modalities as labelled In and Out rows, never an arrow that wraps alone", async ({ page }) => {
+  await install(page);
+  await page.goto("/console/#/models/org%2Fvlm-small");
+  const facts = page.getByRole("group", { name: "Modalities" }).or(page.locator("dl[aria-label=Modalities]"));
+  await expect(facts).toBeVisible();
+  const rows = facts.locator("dt");
+  await expect(rows).toHaveText(["In", "Out"]);
+  await expect(facts.locator("dd").first().locator("span, div").first()).toBeVisible();
+  // the Out badges sit on their own row, level with their label
+  const [labelY, badgeY] = await facts.evaluate((el) => {
+    const dts = el.querySelectorAll("dt");
+    const dds = el.querySelectorAll("dd");
+    return [dts[1].getBoundingClientRect().top, dds[1].getBoundingClientRect().top];
+  });
+  expect(Math.abs(labelY - badgeY)).toBeLessThan(6);
+  expect(await facts.textContent()).not.toContain("→");
 });

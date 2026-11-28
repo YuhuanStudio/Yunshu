@@ -31,8 +31,8 @@ async function install(page: Page) {
                 prompt_tokens: 0,
                 completion_tokens: 0,
                 live_decode_tps: null,
-                mean_prefill_tps: 800,
-                mean_decode_tps: 35,
+                cold_prefill_tps: 800,
+                window_decode_tps: 35,
               },
             }
           : { detail: "fixture endpoint not found" },

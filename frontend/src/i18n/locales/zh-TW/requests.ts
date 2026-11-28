@@ -388,5 +388,6 @@ const requests = {
   "unit.docs": "{n} 份文件",
   "unit.pages": "{n} 頁",
   "unit.tokens": "{n} token",
+  "tile.hitNone": "加權 · 已完成 {count} 個，沒有重用任何快取前綴",
 };
 export default requests;

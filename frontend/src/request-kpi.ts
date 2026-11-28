@@ -42,6 +42,9 @@ export function prefixHit(rows: readonly HitSource[]): PrefixHit {
 /** The window line under the KPI: states what it is weighted over, identically on every page. */
 export function prefixHitWindow(hit: PrefixHit, recorded: boolean): string {
   if (hit.pct == null) return t("requests.tile.noFinished");
+  // Nothing reused: say what that means instead of leaving a bare 0%.
+  if (hit.pct === 0)
+    return t("requests.tile.hitNone", { count: number(hit.count, 0) });
   return (
     t(recorded ? "requests.tile.hitServer" : "requests.tile.hitPage", {
       count: number(hit.count, 0),

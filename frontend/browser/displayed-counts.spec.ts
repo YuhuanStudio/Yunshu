@@ -57,8 +57,8 @@ function status(n: number) {
       prompt_tokens: 0,
       completion_tokens: 0,
       live_decode_tps: 40,
-      mean_prefill_tps: null,
-      mean_decode_tps: 35,
+      cold_prefill_tps: null,
+      window_decode_tps: 35,
     },
   };
 }

@@ -1,4 +1,5 @@
 import { prefixHit, prefixHitWindow } from "./request-kpi";
+import { ModelInline } from "./ModelName";
 import { ModelFilter, UnitRateText, UnitsText } from "./ModelsActivity";
 import { pageOwnsEscape } from "./escape-guard.ts";
 import { liveSlots } from "./live-slots";
@@ -233,7 +234,7 @@ export function Requests({
     [limit, setLimit] = useState(PAGE),
     [copied, setCopied] = useState<string | null>(null),
     [query, setQuery] = useState(""),
-    [modelsOff, setModelsOff] = useState<string[]>([]),
+    [modelsOn, setModelsOn] = useState<string[]>([]),
     [detail, setDetail] = useState<Row | null>(null),
     [cancel, setCancel] = useState<Row | null>(null),
     opener = useRef<HTMLButtonElement | null>(null),
@@ -339,8 +340,9 @@ export function Requests({
           : row.phase === "complete")) &&
       (outcome === "all" ||
         (row.phase === "complete" && row.outcome === outcome)) &&
-      !(row.model && modelsOff.includes(row.model)) &&
-      `${row.id} ${row.model ?? ""}`
+      (modelsOn.length === 0 ||
+        (!!row.model && modelsOn.includes(row.model))) &&
+      `${row.id} ${row.model ?? ""} ${row.model ? modelLabel(row.model) : ""}`
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
   );
@@ -410,7 +412,10 @@ export function Requests({
       ? [((r.cached_tokens ?? 0) / (r.prompt_tokens ?? 1)) * 100]
       : [],
   );
-  const promptSum = textFinished.reduce((n, r) => n + (r.prompt_tokens ?? 0), 0),
+  const promptSum = textFinished.reduce(
+      (n, r) => n + (r.prompt_tokens ?? 0),
+      0,
+    ),
     cachedSum = textFinished.reduce((n, r) => n + (r.cached_tokens ?? 0), 0);
   const hit = prefixHit([...finished].sort((a, b) => (a.t ?? 0) - (b.t ?? 0)));
   const retention = {
@@ -646,9 +651,11 @@ export function Requests({
         <Readout
           label={t("requests.detail.model")}
           value={
-            view.model
-              ? modelLabel(view.model)
-              : t("requests.detail.notReported")
+            view.model ? (
+              <ModelInline id={view.model} />
+            ) : (
+              t("requests.detail.notReported")
+            )
           }
         />
         {!done && (
@@ -794,6 +801,15 @@ export function Requests({
           />
         </div>
         <div className="grid w-full grid-cols-3 items-center gap-2 sm:flex sm:w-auto sm:flex-wrap">
+          {xl && (
+            <ModelFilter
+              models={[
+                ...new Set(rows.flatMap((r) => (r.model ? [r.model] : []))),
+              ]}
+              selected={modelsOn}
+              onChange={setModelsOn}
+            />
+          )}
           <SegmentedTray
             fillOnPhone
             className="col-span-3 sm:col-auto"
@@ -868,12 +884,18 @@ export function Requests({
             </>
           )}
         </div>
+        {!xl && (
+          <ModelFilter
+            models={[
+              ...new Set(rows.flatMap((r) => (r.model ? [r.model] : []))),
+            ]}
+            selected={modelsOn}
+            onChange={setModelsOn}
+            reserve={!xl}
+            className={xl ? "" : "w-full"}
+          />
+        )}
       </div>
-      <ModelFilter
-        models={[...new Set(rows.flatMap((r) => (r.model ? [r.model] : [])))]}
-        off={modelsOff}
-        setOff={setModelsOff}
-      />
       <WorkspaceLayout
         detailLabel={t("requests.detail.title")}
         list={
@@ -1092,9 +1114,11 @@ export function Requests({
                                   title={row.model ?? undefined}
                                   className="mt-0.5 truncate text-xs text-muted-foreground"
                                 >
-                                  {row.model
-                                    ? modelLabel(row.model)
-                                    : t("requests.list.modelUnknown")}
+                                  {row.model ? (
+                                    <ModelInline id={row.model} />
+                                  ) : (
+                                    t("requests.list.modelUnknown")
+                                  )}
                                 </p>
                                 <p className="mt-0.5 truncate text-xs tabular-nums text-muted-foreground md:hidden">
                                   {/* The time column is gone on phones; the time rides on this line. */}
@@ -1137,31 +1161,31 @@ export function Requests({
                                     />
                                   </span>
                                 ) : (
-                                <>
-                                <span className="block truncate">
-                                  {number(row.prompt_tokens, 0)} /{" "}
-                                  {number(row.completion_tokens, 0)}
-                                </span>
-                                <span
-                                  className="block text-xs text-muted-foreground"
-                                  title={t("requests.list.cachedOf", {
-                                    cached: number(row.cached_tokens, 0),
-                                    prompt: number(row.prompt_tokens, 0),
-                                  })}
-                                >
-                                  {t("requests.list.cachedShort", {
-                                    cached: number(row.cached_tokens, 0),
-                                    pct: number(
-                                      (row.prompt_tokens ?? 0) > 0
-                                        ? ((row.cached_tokens ?? 0) /
-                                            (row.prompt_tokens ?? 1)) *
-                                            100
-                                        : 0,
-                                      0,
-                                    ),
-                                  })}
-                                </span>
-                                </>
+                                  <>
+                                    <span className="block truncate">
+                                      {number(row.prompt_tokens, 0)} /{" "}
+                                      {number(row.completion_tokens, 0)}
+                                    </span>
+                                    <span
+                                      className="block text-xs text-muted-foreground"
+                                      title={t("requests.list.cachedOf", {
+                                        cached: number(row.cached_tokens, 0),
+                                        prompt: number(row.prompt_tokens, 0),
+                                      })}
+                                    >
+                                      {t("requests.list.cachedShort", {
+                                        cached: number(row.cached_tokens, 0),
+                                        pct: number(
+                                          (row.prompt_tokens ?? 0) > 0
+                                            ? ((row.cached_tokens ?? 0) /
+                                                (row.prompt_tokens ?? 1)) *
+                                                100
+                                            : 0,
+                                          0,
+                                        ),
+                                      })}
+                                    </span>
+                                  </>
                                 )}
                               </Td>
                               <Td

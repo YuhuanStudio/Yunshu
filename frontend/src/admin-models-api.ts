@@ -170,6 +170,11 @@ export type LocalModel = {
   sizeBytes: number | null;
   modelType: string | null;
   kind: string | null;
+  /** Engine-derived name, developer and modalities (model_identity.py); null on an older engine. */
+  displayName: string | null;
+  developer: string | null;
+  inputModalities: string[];
+  outputModalities: string[];
   architecture: string | null;
   parameters: string | null;
   quantBits: number | null;
@@ -200,6 +205,10 @@ export function parseLocal(raw: unknown): LocalInventory {
         sizeBytes: num(x.size_bytes),
         modelType: str(x.model_type),
         kind: str(x.kind),
+        displayName: str(x.display_name),
+        developer: str(x.developer),
+        inputModalities: strs(x.input_modalities),
+        outputModalities: strs(x.output_modalities),
         architecture: str(x.architecture),
         parameters: typeof x.parameters === "string" ? x.parameters : null,
         quantBits: num(rec(x.quantization).bits),

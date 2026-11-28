@@ -171,8 +171,7 @@ load on the first image / audio request (about 0.3 / 0.6 GB more), the text towe
 Without `YUNSHU_AUTH_TOKEN` (and without managed keys) these are open to a caller on this machine (the console, `curl` on
 loopback) and denied to every other address; with a token they need it (the `admin` scope or the owner token), as does every
 route except the public ones (`/health*`, `/version`, `/docs`, `/redoc`, `/openapi.json`, the console assets). `YUNSHU_AUTH_DISABLED=1` opens them to
-everyone. They cover model lifecycle (`POST /v1/models/load`, `/v1/models/unload/{id}`; `pin` on load is accepted and has no
-effect) and the `/debug/*` diagnostics, which are only mounted with `YUNSHU_DEBUG_ROUTES=1`.
+everyone. They cover model lifecycle (`POST /v1/models/load`, `/v1/models/unload/{id}`; `pin` on load pins (true) or releases the pin (false) of a model) and the `/debug/*` diagnostics, which are only mounted with `YUNSHU_DEBUG_ROUTES=1`.
 
 ---
 

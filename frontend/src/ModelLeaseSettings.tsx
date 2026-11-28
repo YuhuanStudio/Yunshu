@@ -8,10 +8,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@yuhuanowo/yunui";
+import { ModelPicker } from "./ModelPicker";
 import { SettingRow } from "@yuhuanowo/yunui/patterns";
 import { warmupModel, type Connection } from "./api";
 import { MemoryStick } from "lucide-react";
-import { SectionCard, modelLabel, type Engine } from "./ui";
+import { SectionCard, type Engine } from "./ui";
 import type { Perform } from "./Models";
 export function ModelLeaseSettings({
   connection,
@@ -45,21 +46,13 @@ export function ModelLeaseSettings({
         title={t("models.lease.model")}
         description={t("models.lease.modelHint")}
         control={
-          <Select value={model || undefined} onValueChange={setModel}>
-            <SelectTrigger
-              aria-label={t("models.lease.modelAria")}
-              className="w-full sm:w-64"
-            >
-              <SelectValue placeholder={t("models.lease.modelPlaceholder")} />
-            </SelectTrigger>
-            <SelectContent>
-              {eligible.map((item) => (
-                <SelectItem key={item.id} value={item.id}>
-                  {modelLabel(item.id)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <ModelPicker
+            label={t("models.lease.modelAria")}
+            models={eligible}
+            value={model}
+            onChange={setModel}
+            className="w-full sm:w-72"
+          />
         }
       />
       <SettingRow

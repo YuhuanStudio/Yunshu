@@ -82,8 +82,8 @@ function makeStatus(sample: number) {
       prompt_tokens: 1_000 + sample * 100,
       completion_tokens: 500 + sample * 50,
       live_decode_tps: 25 + sample,
-      mean_prefill_tps: 500 + sample * 10,
-      mean_decode_tps: 30 + sample,
+      cold_prefill_tps: 500 + sample * 10,
+      window_decode_tps: 30 + sample,
     },
   };
 }
@@ -242,7 +242,7 @@ test.describe("analytics dashboard contracts", () => {
     const csv = await readFile(path!, "utf8");
     expect(csv.charCodeAt(0)).toBe(0xfeff);
     expect(csv.trimEnd().split(/\r?\n/)).toHaveLength(7); // header plus the six samples in the selected fifteen-minute window
-    expect(csv).toContain('"mean_decode_tps_window"');
+    expect(csv).toContain('"window_decode_tps"');
     expect(fixture.unexpected).toEqual([]);
     expect(pageErrors).toEqual([]);
   });

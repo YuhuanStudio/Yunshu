@@ -35,5 +35,12 @@ export default defineConfig({
         // it ran the suite against a live engine and another build (32 failures, 2026-10-25). Opt in explicitly.
         reuseExistingServer: process.env.PLAYWRIGHT_REUSE === "1",
         timeout: 30_000,
+        // The dev/preview server proxies /v1 to a console on 8100 by default. A foreign engine answered there and
+        // fed real data into fixture-less requests (7 failures, 2026-11-28): the suite owns its proxy target, a
+        // port nothing listens on, unless a run opts in with VITE_CONSOLE_PROXY.
+        env: {
+          VITE_CONSOLE_PROXY:
+            process.env.VITE_CONSOLE_PROXY ?? "http://127.0.0.1:1",
+        },
       },
 });

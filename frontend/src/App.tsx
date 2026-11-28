@@ -1,6 +1,4 @@
-import { isCalm } from "./outage-view";
-import { SegmentedTray } from "./SegmentedTray";
-import { gbTotalText } from "./byte-format";
+import { ModelRail } from "./ModelRail";
 import {
   lazy,
   Suspense,
@@ -22,9 +20,9 @@ import {
   CommandPalette,
   IconButton,
   Kbd,
+  NavTabs,
   Spinner,
   Toaster,
-  StatusIndicator,
   useCommandPaletteShortcut,
   type CommandPaletteItem,
   ScrollFade,
@@ -80,7 +78,6 @@ import {
   ConnectionState,
   OfflineLine,
   elapsed,
-  fixed,
   modelLabel,
   sizeGb,
   useMinWidth,
@@ -246,12 +243,12 @@ function PageTabs({
   if (!tabs) return null;
   return (
     <div className="mb-4" data-testid="page-tabs">
-      <SegmentedTray
-        aria-label={t("shell.nav.tabs")}
-        value={page}
-        onChange={(v) => navigate(v)}
-        options={tabs.map((id) => ({
-          value: id,
+      <NavTabs
+        ariaLabel={t("shell.nav.tabs")}
+        activeKey={page}
+        onChange={navigate}
+        tabs={tabs.map((id) => ({
+          key: id,
           // i18n-keys: shell.page.
           label: tr(`shell.page.${id}`),
         }))}
@@ -315,7 +312,6 @@ export default function App() {
   }, []);
   const [help, setHelp] = useState(false);
   const loadedModels = engine.status?.models.filter((m) => m.loaded) ?? [];
-  const loadedModel = loadedModels[0];
   const [palette, setPalette] = useState(false),
     [query, setQuery] = useState("");
   // Focus goes back to whatever opened the palette (button or shortcut).
@@ -806,97 +802,10 @@ export default function App() {
                     />
                   </div>
                 </div>
-                <Button
-                  variant="outline"
-                  className="mb-3 h-auto rounded-[20px] bg-(--bg-card) w-full flex-col items-start gap-0 px-3 py-2.5 text-left font-normal hover:bg-(--bg-elevated)"
-                  onClick={() => navigate("models")}
-                >
-                  <span className="sr-only">{t("shell.side.openModels")}</span>
-                  <span className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">
-                    <StatusIndicator
-                      status={
-                        engine.phase !== "online"
-                          ? isCalm(engine.outage.kind)
-                            ? "away"
-                            : "offline"
-                          : loadedModel
-                            ? "online"
-                            : "neutral"
-                      }
-                    />
-                    {engine.phase !== "online"
-                      ? engine.outage.kind === "restarting"
-                        ? t("shell.engine.live.restarting")
-                        : engine.outage.kind === "switching"
-                          ? t("shell.engine.live.switching")
-                          : engine.outage.kind === "paused"
-                            ? t("shell.engine.live.paused")
-                            : t("shell.side.offline")
-                      : loadedModels.length > 1
-                        ? t("shell.side.loadedMany", { n: loadedModels.length })
-                        : loadedModel
-                          ? t("shell.side.loaded")
-                          : t("shell.side.noModel")}
-                  </span>
-                  <span
-                    className={`block w-full ${loadedModels.length > 1 ? "" : "truncate text-base"} font-semibold ${engine.phase === "online" ? "" : "text-muted-foreground"}`}
-                  >
-                    {loadedModels.length > 1
-                      ? loadedModels.slice(0, 6).map((m) => (
-                          <span
-                            key={m.id}
-                            data-testid="side-loaded-model"
-                            className="block truncate text-sm font-medium leading-5"
-                          >
-                            {modelLabel(m.id)}
-                          </span>
-                        ))
-                      : loadedModel
-                      ? modelLabel(loadedModel.id)
-                      : engine.phase === "online"
-                        ? t("shell.side.pick")
-                        : t("shell.side.waiting")}
-                  </span>
-                  {engine.status?.memory.total_gb != null && (
-                    <span className="mt-0.5 block w-full truncate text-xs tabular-nums text-muted-foreground">
-                      {t("shell.side.memory", {
-                        used: fixed(engine.status?.memory.active_gb),
-                        total: gbTotalText(engine.status?.memory.total_gb ?? 0),
-                      })}
-                    </span>
-                  )}
-                </Button>
-                <Button
-                  variant="outline"
-                  className={`h-auto rounded-[20px] bg-(--bg-card) w-full justify-start gap-3 px-3 py-2.5 text-left font-normal hover:bg-(--bg-elevated) ${page === "settings" ? "bg-(--bg-elevated)" : ""}`}
-                  aria-current={page === "settings" ? "page" : undefined}
-                  onClick={() => navigate("settings")}
-                >
-                  <SettingsIcon
-                    size={16}
-                    className="shrink-0 text-muted-foreground"
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="sr-only">
-                      {t("shell.side.openSettings")}
-                    </span>
-                    <span className="block truncate text-sm font-medium">
-                      {(() => {
-                        try {
-                          return new URL(connection.baseUrl, location.href)
-                            .host;
-                        } catch {
-                          return connection.baseUrl;
-                        }
-                      })()}
-                    </span>
-                    <span className="block truncate text-xs tabular-nums text-muted-foreground">
-                      {engine.status?.version
-                        ? `yunshu ${engine.status.version}`
-                        : t("shell.side.localFirst")}
-                    </span>
-                  </span>
-                </Button>
+                <ModelRail
+                  models={loadedModels}
+                  pending={engine.status == null}
+                />
               </div>
             }
           />

@@ -414,5 +414,6 @@ const requests: Shape<typeof zh> = {
   "unit.docs": "{n} documents",
   "unit.pages": "{n} pages",
   "unit.tokens": "{n} tokens",
+  "tile.hitNone": "Weighted · {count} finished, none reused a cached prefix",
 };
 export default requests;

@@ -126,7 +126,6 @@ const overview = {
   "concurrency.aria": "請求階段並行數時序圖",
   "models.title": "模型",
   "models.library": "模型庫",
-  "models.open": "{name}，開啟模型庫",
   "models.loading": "載入中",
   "models.unloadIn": "{t} 後卸載",
   "models.pinned": "固定保留",
@@ -320,5 +319,7 @@ const overview = {
   "models.mMemory": "記憶體",
   "models.pick": "圖表中的模型",
   "models.chartAria": "各模型時序圖",
+  "quick.snippetModel": "範例使用的模型",
+  "tip.hitZero": "0% 表示這些請求沒有命中已快取的前綴：提示詞各不相同，或共用的部分短於快取區塊（Qwen3.5 / Flash-Next 以外的層以 2048 token 為一格存檢查點，較短的共用前綴不會被存）。",
 };
 export default overview;
