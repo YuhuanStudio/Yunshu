@@ -1,4 +1,8 @@
-import { identityFromStatus, updateModelDirectory } from "./model-directory";
+import {
+  identityFromStatus,
+  identityOf,
+  updateModelDirectory,
+} from "./model-directory";
 import { activity, type ActivityPhase } from "./engineView";
 import { joinOrQueue } from "./single-flight.ts";
 import {
@@ -552,16 +556,23 @@ export function useEngine(connection: Connection): UseEngineResult {
             );
             return;
           }
+          // A page opened while the engine is away has seen nothing: show what this device last saw, marked old
+          // (names and ids too, for the models the directory does not know yet).
+          const keptStatus = refused
+            ? null
+            : lastKnownStatus(apiConnection.baseUrl);
+          if (keptStatus)
+            updateModelDirectory(
+              keptStatus.status.models
+                .filter((m) => !identityOf(m.id).named)
+                .map(identityFromStatus),
+            );
           setState((current) => {
             const previous =
               current.connectionKey === connectionKey
                 ? current
                 : initialState(connectionKey);
-            // A page opened while the engine is away has seen nothing: show what this device last saw, marked old.
-            const kept =
-              previous.status === null && !refused
-                ? lastKnownStatus(apiConnection.baseUrl)
-                : null;
+            const kept = previous.status === null ? keptStatus : null;
             return {
               ...previous,
               ...(kept ? { status: kept.status, updatedAt: kept.at } : {}),
