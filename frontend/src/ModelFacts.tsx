@@ -68,7 +68,12 @@ const CAP_ICON: Record<string, LucideIcon> = {
 
 /** The capability tags the model card carries, in Yunxin's order (vision, tools, reasoning, ...). */
 export function capabilityTags(card: unknown): string[] {
-  const tags = (card as { capability_tags?: unknown } | null)?.capability_tags;
+  // The card's flat tags live in its `yunshu` block (the top level is the OpenAI / OpenRouter shape).
+  const c = card as {
+    yunshu?: { capability_tags?: unknown };
+    capability_tags?: unknown;
+  } | null;
+  const tags = c?.yunshu?.capability_tags ?? c?.capability_tags;
   return Array.isArray(tags)
     ? Object.keys(CAP_ICON).filter((k) => tags.includes(k))
     : [];

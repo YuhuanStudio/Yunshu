@@ -42,6 +42,8 @@ const CLIENT_CAP = 4000;
 /** Rows in the DOM: the newest ones. "Show earlier" reveals more; copy and download still take every record. */
 const WINDOW_ROWS = 300;
 const RING_LIMIT = 2000;
+/** A following window that has grown past this many rows is trimmed back to WINDOW_ROWS in one step. */
+const TRIM_ROWS = WINDOW_ROWS * 3;
 /** Earlier engine processes whose lines stay readable after a restart (newest blocks win). */
 const MAX_PREVIOUS = 3;
 type PreviousBlock = { endedAt: number; records: LogRecord[] };
@@ -164,12 +166,11 @@ export default function Logs({ connection }: { connection: Connection }) {
     const seen = new Set(prev.slice(-incoming.length - 50).map((r) => r.id));
     const fresh = incoming.filter((r) => !seen.has(r.id));
     if (!fresh.length) return;
-    if (!followRef.current) {
-      setUnseen((n) => n + fresh.length);
-      // The window is the newest `shown` rows: grow it by what was appended, so the row a reader
-      // scrolled up to stays where it is (Safari has no scroll anchoring to do it for us).
-      setShown((n) => n + fresh.length);
-    }
+    if (!followRef.current) setUnseen((n) => n + fresh.length);
+    // The window is the newest `shown` rows: grow it by what was appended, following or not. A window of fixed size
+    // drops the oldest row per appended row, which slides every visible row up by one row height (a layout shift);
+    // the window is trimmed in one step instead (see TRIM_ROWS), anchored at the bottom, where nothing visible moves.
+    setShown((n) => n + fresh.length);
     const next = prev.concat(fresh);
     recordsRef.current =
       next.length > CLIENT_CAP ? next.slice(-CLIENT_CAP) : next;
@@ -337,10 +338,14 @@ export default function Logs({ connection }: { connection: Connection }) {
     restarted,
   ]);
 
+  // Following, a window that has outgrown TRIM_ROWS is cut back to WINDOW_ROWS in one step (the newest rows stay).
+  useLayoutEffect(() => {
+    if (follow && shown > TRIM_ROWS) setShown(WINDOW_ROWS);
+  }, [follow, shown]);
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && follow) el.scrollTop = el.scrollHeight;
-  }, [records, follow, load]);
+  }, [records, follow, load, shown]);
 
   const onScroll = () => {
     const el = scroller.current;

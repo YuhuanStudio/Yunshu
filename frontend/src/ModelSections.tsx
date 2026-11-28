@@ -846,3 +846,36 @@ export function ModelCardRaw({
     </Section>
   );
 }
+
+/** Yunxin's ghost "show more" disclosure around dense detail: collapsed by default. */
+export function Disclosure({
+  label,
+  hideLabel,
+  children,
+  ...props
+}: {
+  label: string;
+  hideLabel: string;
+  children: ReactNode;
+  "data-testid"?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div {...props}>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="h-auto px-1 text-primary"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        {open ? hideLabel : label}
+        <ChevronDown
+          size={14}
+          className={`transition-transform ${open ? "rotate-180" : ""}`}
+        />
+      </Button>
+      {open && <div className="mt-3 space-y-3">{children}</div>}
+    </div>
+  );
+}

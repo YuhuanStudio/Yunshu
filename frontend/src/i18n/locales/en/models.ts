@@ -481,5 +481,7 @@ const models: Shape<typeof zh> = {
   "detail.memory.engineLink": "See the engine's memory (all models)",
   "detail.perf.subCold": "uncached prompts, last {s} s",
   "detail.perf.subCacheGrid": "cache blocks are 2,048 tokens here; shorter prompts never hit",
+  "detail.caps.planShow": "Show how this model runs on this Mac",
+  "detail.caps.planHide": "Hide the run plan",
 };
 export default models;

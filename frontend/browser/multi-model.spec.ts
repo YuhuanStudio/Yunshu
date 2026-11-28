@@ -175,6 +175,8 @@ test("the sidebar card names every loaded model, not the first one", async ({ pa
 test("an ASR model's page has no speculative decoding, expert streaming, prefix cache or KV rows", async ({ page }) => {
   await install(page);
   await page.goto("/console/#/models/org%2Fasr-small");
+  // the run plan is behind a disclosure on the calm page
+  await page.getByTestId("model-plan-disclosure").getByRole("button").click();
   const profile = page.getByTestId("model-profile");
   await expect(profile).toContainText("Weight quantization");
   await expect(profile).not.toContainText("Speculative decoding");
@@ -183,6 +185,9 @@ test("an ASR model's page has no speculative decoding, expert streaming, prefix 
   await expect(page.getByTestId("engine-options")).toHaveCount(0);
   // a text model keeps them
   await page.goto("/console/#/models/org%2Fllm-small");
+  // the page instance stays mounted across the hash change, so the disclosure is still open
+  const plan = page.getByTestId("model-plan-disclosure").getByRole("button");
+  if ((await plan.getAttribute("aria-expanded")) !== "true") await plan.click();
   await expect(page.getByTestId("model-profile")).toContainText("Speculative decoding");
   await expect(page.getByTestId("engine-options")).toBeVisible();
 });
@@ -377,4 +382,17 @@ test("quick facts show modalities as In chips, an arrow, then Out chips", async 
   await expect(facts.getByRole("group", { name: "In" })).toContainText("Image");
   await expect(facts.getByRole("group", { name: "Out" })).toContainText("Text");
   await expect(facts).toContainText("→");
+});
+
+test("quick facts end with the capability chips from the model card's yunshu block (vision, tools, reasoning)", async ({ page }) => {
+  await install(page);
+  await page.route("**/v1/models/org%2Fllm-small", (route) =>
+    route.fulfill({
+      json: { id: "org/llm-small", yunshu: { capability_tags: ["chat", "tools", "tool_use", "vision", "thinking", "reasoning"] } },
+    }),
+  );
+  await page.goto("/console/#/models/org%2Fllm-small");
+  const facts = page.getByTestId("model-facts");
+  await expect(facts.getByText("Capabilities", { exact: true })).toBeVisible();
+  for (const name of ["Vision", "Tools", "Reasoning"]) await expect(facts.getByText(name, { exact: true })).toBeVisible();
 });

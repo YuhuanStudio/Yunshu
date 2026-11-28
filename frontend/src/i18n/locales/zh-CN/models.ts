@@ -460,5 +460,7 @@ const models: Shape<typeof zh> = {
   "detail.memory.engineLink": "查看引擎整体内存（所有模型）",
   "detail.perf.subCold": "未命中缓存的提示，最近 {s} 秒",
   "detail.perf.subCacheGrid": "此层的缓存块为 2,048 token；较短的提示不会命中",
+  "detail.caps.planShow": "显示这个模型在这台 Mac 上怎么跑",
+  "detail.caps.planHide": "收起执行规划",
 };
 export default models;

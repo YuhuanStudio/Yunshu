@@ -1,6 +1,7 @@
 import { isCalm } from "./outage-view";
 import { ModelFacts } from "./ModelFacts";
 import {
+  Disclosure,
   ModelCardRaw,
   ModelChips,
   ModelMemory,
@@ -353,16 +354,6 @@ export function ModelDetail({
               <div className="card p-5">
                 <ModelChips chips={chips} />
               </div>
-              <ModelProfile
-                card={card}
-                cardError={cardError}
-                loaded={model.loaded}
-                fit={fitState.fit}
-                sizeGb={model.size_gb ?? null}
-                options={options}
-                textModel={textModel}
-              />
-              {textModel && <EngineOptionsCard options={options} />}
               {!model.loaded && !model.loading && !fitState.unsupported && (
                 <SectionCard
                   icon={GaugeIcon}
@@ -387,7 +378,23 @@ export function ModelDetail({
                 online={online}
                 loaded={model.loaded}
               />
-              <SamplingDefaults card={card} />
+              <Disclosure
+                label={t("models.detail.caps.planShow")}
+                hideLabel={t("models.detail.caps.planHide")}
+                data-testid="model-plan-disclosure"
+              >
+                <ModelProfile
+                  card={card}
+                  cardError={cardError}
+                  loaded={model.loaded}
+                  fit={fitState.fit}
+                  sizeGb={model.size_gb ?? null}
+                  options={options}
+                  textModel={textModel}
+                />
+                {textModel && <EngineOptionsCard options={options} />}
+                <SamplingDefaults card={card} />
+              </Disclosure>
             </div>
           </Section>
           <ModelCardRaw card={card} error={cardError} online={online} />
