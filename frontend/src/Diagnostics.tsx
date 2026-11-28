@@ -1,3 +1,4 @@
+import { StableHeight } from "./StableHeight";
 import { isCalm } from "./outage-view";
 import { memoryPairText } from "./byte-format";
 import { useEffect, useState } from "react";
@@ -524,7 +525,8 @@ export function Diagnostics({
             value={
               <StatValue
                 text={number(
-                  status?.memory.active_gb ?? gb(at(system, "gpu", "active_bytes")),
+                  status?.memory.active_gb ??
+                    gb(at(system, "gpu", "active_bytes")),
                 )}
                 unit="GB"
               />
@@ -725,167 +727,178 @@ export function Diagnostics({
               ]}
             />
           </div>
-          {loading && (
-            <Card className="p-4 text-sm text-muted-foreground" role="status">
-              {t("diagnostics.loading", {
-                items: list(groups[group].map((item) => groupTitle(item.key))),
-              })}
-            </Card>
-          )}
-          {group === "requests" && request !== undefined && (
-            <SectionCard
-              icon={Timer}
-              title={t("diagnostics.latency.title")}
-              description={t("diagnostics.latency.description")}
-            >
-              <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-                {["p50", "p90", "p95", "p99"].map((key) => (
-                  <div key={key}>
-                    <p className="text-xs text-muted-foreground">{key}</p>
-                    <p className="mt-2 text-2xl font-semibold tabular-nums">
-                      {number(metric(at(request, "latency_percentiles", key)))}{" "}
-                      <span className="text-xs">ms</span>
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </SectionCard>
-          )}
-          {results.map((row) => (
-            <SectionCard
-              key={row.key}
-              icon={groupIcon[group]}
-              title={groupTitle(row.key)}
-              description={<span className="font-mono">{row.path}</span>}
-              className="min-w-0"
-              action={
-                <StatusIndicator
-                  className="gap-1.5 text-xs text-muted-foreground"
-                  status={row.error ? "away" : "online"}
-                >
-                  {row.error
-                    ? row.status === 404
-                      ? t("diagnostics.row.disabled")
-                      : row.status === 401 || row.status === 403
-                        ? t("diagnostics.row.unauthorized")
-                        : t("diagnostics.row.failed")
-                    : t("diagnostics.row.ok")}
-                </StatusIndicator>
-              }
-            >
-              {row.error ? (
-                <ErrorNote
-                  tone="muted"
-                  message={row.error}
-                  detail={row.detail}
-                  className="text-sm"
-                />
-              ) : (
-                <div className="space-y-4">
-                  <DetailList className="grid gap-x-8 gap-y-2 sm:grid-cols-2">
-                    {Object.entries(
-                      row.data && typeof row.data === "object" ? row.data : {},
-                    )
-                      .filter(
-                        ([, value]) =>
-                          typeof value === "number" ||
-                          typeof value === "boolean" ||
-                          typeof value === "string",
-                      )
-                      .slice(0, 12)
-                      .map(([key, value]) => (
-                        <DetailRow
-                          key={key}
-                          label={key}
-                          value={
-                            typeof value === "number"
-                              ? number(value, 2)
-                              : String(value)
-                          }
-                        />
-                      ))}
-                  </DetailList>
-                  {Array.isArray(at(row.data, "caches")) && (
-                    <Table scrollLabel={t("diagnostics.cache.scroll")}>
-                      <Thead>
-                        <Tr>
-                          <Th>{t("diagnostics.cache.model")}</Th>
-                          <Th>{t("diagnostics.cache.prefixHit")}</Th>
-                          <Th>{t("diagnostics.cache.resident")}</Th>
-                          <Th>SSD</Th>
-                        </Tr>
-                      </Thead>
-                      <Tbody>
-                        {(at(row.data, "caches") as unknown[]).map(
-                          (cache, index) => (
-                            <Tr key={index}>
-                              <Td>
-                                <span className="block max-w-44 truncate text-xs">
-                                  {String(at(cache, "model_id") ?? "—")}
-                                </span>
-                              </Td>
-                              <Td>
-                                {number(
-                                  metric(at(cache, "apc", "token_hit_rate")) ==
-                                    null
-                                    ? undefined
-                                    : Number(
-                                        at(cache, "apc", "token_hit_rate"),
-                                      ) * 100,
-                                )}
-                                %
-                              </Td>
-                              <Td>
-                                {number(
-                                  metric(at(cache, "apc", "resident_bytes")) ==
-                                    null
-                                    ? undefined
-                                    : Number(
-                                        at(cache, "apc", "resident_bytes"),
-                                      ) /
-                                        2 ** 20,
-                                )}{" "}
-                                MB
-                              </Td>
-                              <Td>
-                                {number(
-                                  metric(at(cache, "apc", "disk_bytes")) == null
-                                    ? undefined
-                                    : Number(at(cache, "apc", "disk_bytes")) /
-                                        2 ** 20,
-                                )}{" "}
-                                MB
-                              </Td>
-                            </Tr>
-                          ),
-                        )}
-                      </Tbody>
-                    </Table>
-                  )}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    aria-expanded={!!expanded[row.key]}
-                    onClick={() =>
-                      setExpanded((current) => ({
-                        ...current,
-                        [row.key]: !current[row.key],
-                      }))
-                    }
-                  >
-                    {expanded[row.key]
-                      ? t("diagnostics.raw.hide")
-                      : t("diagnostics.raw.show")}
-                  </Button>
-                  {expanded[row.key] && (
-                    <CodeBlock language="json">
-                      {JSON.stringify(row.data, null, 2) ?? "null"}
-                    </CodeBlock>
-                  )}
+          <StableHeight watch={group} className="space-y-6">
+            {loading && (
+              <Card className="p-4 text-sm text-muted-foreground" role="status">
+                {t("diagnostics.loading", {
+                  items: list(
+                    groups[group].map((item) => groupTitle(item.key)),
+                  ),
+                })}
+              </Card>
+            )}
+            {group === "requests" && request !== undefined && (
+              <SectionCard
+                icon={Timer}
+                title={t("diagnostics.latency.title")}
+                description={t("diagnostics.latency.description")}
+              >
+                <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+                  {["p50", "p90", "p95", "p99"].map((key) => (
+                    <div key={key}>
+                      <p className="text-xs text-muted-foreground">{key}</p>
+                      <p className="mt-2 text-2xl font-semibold tabular-nums">
+                        {number(
+                          metric(at(request, "latency_percentiles", key)),
+                        )}{" "}
+                        <span className="text-xs">ms</span>
+                      </p>
+                    </div>
+                  ))}
                 </div>
-              )}
-            </SectionCard>
-          ))}
+              </SectionCard>
+            )}
+            {results.map((row) => (
+              <SectionCard
+                key={row.key}
+                icon={groupIcon[group]}
+                title={groupTitle(row.key)}
+                description={<span className="font-mono">{row.path}</span>}
+                className="min-w-0"
+                action={
+                  <StatusIndicator
+                    className="gap-1.5 text-xs text-muted-foreground"
+                    status={row.error ? "away" : "online"}
+                  >
+                    {row.error
+                      ? row.status === 404
+                        ? t("diagnostics.row.disabled")
+                        : row.status === 401 || row.status === 403
+                          ? t("diagnostics.row.unauthorized")
+                          : t("diagnostics.row.failed")
+                      : t("diagnostics.row.ok")}
+                  </StatusIndicator>
+                }
+              >
+                {row.error ? (
+                  <ErrorNote
+                    tone="muted"
+                    message={row.error}
+                    detail={row.detail}
+                    className="text-sm"
+                  />
+                ) : (
+                  <div className="space-y-4">
+                    <DetailList className="grid gap-x-8 gap-y-2 sm:grid-cols-2">
+                      {Object.entries(
+                        row.data && typeof row.data === "object"
+                          ? row.data
+                          : {},
+                      )
+                        .filter(
+                          ([, value]) =>
+                            typeof value === "number" ||
+                            typeof value === "boolean" ||
+                            typeof value === "string",
+                        )
+                        .slice(0, 12)
+                        .map(([key, value]) => (
+                          <DetailRow
+                            key={key}
+                            label={key}
+                            value={
+                              typeof value === "number"
+                                ? number(value, 2)
+                                : String(value)
+                            }
+                          />
+                        ))}
+                    </DetailList>
+                    {Array.isArray(at(row.data, "caches")) && (
+                      <Table scrollLabel={t("diagnostics.cache.scroll")}>
+                        <Thead>
+                          <Tr>
+                            <Th>{t("diagnostics.cache.model")}</Th>
+                            <Th>{t("diagnostics.cache.prefixHit")}</Th>
+                            <Th>{t("diagnostics.cache.resident")}</Th>
+                            <Th>SSD</Th>
+                          </Tr>
+                        </Thead>
+                        <Tbody>
+                          {(at(row.data, "caches") as unknown[]).map(
+                            (cache, index) => (
+                              <Tr key={index}>
+                                <Td>
+                                  <span className="block max-w-44 truncate text-xs">
+                                    {String(at(cache, "model_id") ?? "—")}
+                                  </span>
+                                </Td>
+                                <Td>
+                                  {number(
+                                    metric(
+                                      at(cache, "apc", "token_hit_rate"),
+                                    ) == null
+                                      ? undefined
+                                      : Number(
+                                          at(cache, "apc", "token_hit_rate"),
+                                        ) * 100,
+                                  )}
+                                  %
+                                </Td>
+                                <Td>
+                                  {number(
+                                    metric(
+                                      at(cache, "apc", "resident_bytes"),
+                                    ) == null
+                                      ? undefined
+                                      : Number(
+                                          at(cache, "apc", "resident_bytes"),
+                                        ) /
+                                          2 ** 20,
+                                  )}{" "}
+                                  MB
+                                </Td>
+                                <Td>
+                                  {number(
+                                    metric(at(cache, "apc", "disk_bytes")) ==
+                                      null
+                                      ? undefined
+                                      : Number(at(cache, "apc", "disk_bytes")) /
+                                          2 ** 20,
+                                  )}{" "}
+                                  MB
+                                </Td>
+                              </Tr>
+                            ),
+                          )}
+                        </Tbody>
+                      </Table>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-expanded={!!expanded[row.key]}
+                      onClick={() =>
+                        setExpanded((current) => ({
+                          ...current,
+                          [row.key]: !current[row.key],
+                        }))
+                      }
+                    >
+                      {expanded[row.key]
+                        ? t("diagnostics.raw.hide")
+                        : t("diagnostics.raw.show")}
+                    </Button>
+                    {expanded[row.key] && (
+                      <CodeBlock language="json">
+                        {JSON.stringify(row.data, null, 2) ?? "null"}
+                      </CodeBlock>
+                    )}
+                  </div>
+                )}
+              </SectionCard>
+            ))}
+          </StableHeight>
         </>
       )}
     </DashboardPage>

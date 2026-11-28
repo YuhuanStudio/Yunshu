@@ -129,11 +129,100 @@ test("settings groups connection, appearance, retention and shortcuts", async ({
   await expect(
     settings.getByRole("button", { name: "儲存並連線" }),
   ).toBeVisible();
+  await page.goto("/console/#/settings/appearance");
   await expect(
     settings.getByRole("switch", { name: "深色介面" }),
   ).toBeVisible();
+  await page.goto("/console/#/settings/models");
   await expect(
     settings.getByRole("combobox", { name: "閒置保留時間" }),
   ).toBeVisible();
+  await page.goto("/console/#/settings/shortcuts");
   await expect(settings.getByText("開啟命令面板")).toBeVisible();
+});
+
+/** One tab strip: every tab switch keeps the scroll position, and exactly one tab looks selected (hover never does). */
+async function checkStrip(
+  page: Page,
+  ariaLabel: string,
+  limit = Infinity,
+  offset = 160,
+) {
+  const strip = ariaLabel
+    ? page.getByRole("navigation", { name: ariaLabel }).first()
+    : page.getByTestId("page-tabs");
+  const tabs = strip.locator(".nav-tab");
+  await expect(tabs.first()).toBeVisible();
+  const n = Math.min(await tabs.count(), limit);
+  expect(n).toBeGreaterThan(1);
+  const scroller = () =>
+    page.evaluate(() => {
+      const el = document.querySelector("[data-testid=page-scroll]");
+      return el ? el.scrollTop : -1;
+    });
+  for (let i = 0; i < n; i++) {
+    // scroll so the strip sits `offset` px below the top edge (or as far as the page allows), then switch
+    await strip.evaluate((nav, off) => {
+      const el = document.querySelector("[data-testid=page-scroll]");
+      if (el) el.scrollTop += nav.getBoundingClientRect().top - off;
+    }, offset);
+    const before = await scroller();
+    // the page really scrolled (a page too short to scroll would pass this test for nothing)
+    expect(before, `tab ${i}: the page is scrolled`).toBeGreaterThan(20);
+    const top = await tabs
+      .nth(i)
+      .evaluate((el) => Math.round(el.getBoundingClientRect().top));
+    expect(top, `tab ${i} is in view without scrolling`).toBeLessThan(700);
+    // a DOM click: Playwright's own click scrolls the target into view, which would hide a jump of the page
+    await tabs.nth(i).evaluate((el) => (el as HTMLElement).click());
+    await page.waitForTimeout(700);
+    expect(await scroller(), `tab ${i} keeps the scroll position`).toBe(before);
+    await expect(strip.locator(".nav-tab.active")).toHaveCount(1);
+    await expect(strip.locator("[aria-current]")).toHaveCount(1);
+    // hovering another tab draws no underline: only the active tab has one
+    const other = tabs.nth((i + 1) % n);
+    await other.hover();
+    await page.waitForTimeout(500); // past the underline's grow transition
+    const bar = await other.evaluate(
+      (el) => getComputedStyle(el, "::after").width,
+    );
+    expect(bar, "a hovered tab has no underline").toBe("0px");
+  }
+}
+
+test("diagnostics section tabs keep the scroll position and show one active tab", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 700 });
+  await install(page, true);
+  // tall panels in every section, so the page scrolls on each tab and a clamped scroll position would show
+  // The first section is tall and the others short (answered after 300 ms, so a switch also shows the section loading):
+  // switching to a shorter panel would clamp the scroll position and jump the tab strip away.
+  await page.route("**/debug/**", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const tall = /\/debug\/(system|engine)$/.test(
+      new URL(route.request().url()).pathname,
+    );
+    await json(
+      route,
+      Object.fromEntries(
+        Array.from({ length: tall ? 60 : 4 }, (_, i) => [`k${i}`, i]),
+      ),
+    );
+  });
+  await page.goto("/console/#/diagnostics", { waitUntil: "domcontentloaded" });
+  await expect(page.getByTestId("health-checks")).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await page.waitForTimeout(1500);
+  await checkStrip(page, "診斷類別");
+});
+
+test("settings section tabs keep the scroll position and show one active tab", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 300 });
+  await install(page, false);
+  await page.goto("/console/#/settings", { waitUntil: "domcontentloaded" });
+  // the first seven tabs are the settings sections; the rest are other pages that live under Settings
+  await checkStrip(page, "", 7, 40);
 });

@@ -4,9 +4,7 @@ import type { Shape } from "../../types.ts";
 const settings: Shape<typeof zh> = {
   title: "Settings",
   description: "Connect to the local server and adjust console preferences.",
-  "nav.label": "Settings sections",
   "nav.connection": "Engine connection",
-  "nav.jump": "Jump to section",
   "nav.appearance": "Appearance",
   "nav.models": "Model retention",
   "nav.config": "Effective settings",

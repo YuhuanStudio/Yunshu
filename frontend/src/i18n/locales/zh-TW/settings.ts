@@ -1,9 +1,7 @@
 const settings = {
   title: "設定",
   description: "連線到本機服務，並調整控制台偏好。",
-  "nav.label": "設定分類",
   "nav.connection": "引擎連線",
-  "nav.jump": "跳到區段",
   "nav.appearance": "外觀",
   "nav.models": "模型保留",
   "nav.config": "有效設定",

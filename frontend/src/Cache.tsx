@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFlip } from "./motion/flip";
-import { t } from "./i18n/index.ts";
+import { has, t, tr } from "./i18n/index.ts";
 import {
   Button,
   Card,
@@ -23,7 +23,14 @@ import {
   StatCard,
   StatGrid,
 } from "@yuhuanowo/yunui/patterns";
-import { Database, Gauge, Layers, MemoryStick, Trash2 } from "lucide-react";
+import {
+  Database,
+  Gauge,
+  Info,
+  Layers,
+  MemoryStick,
+  Trash2,
+} from "lucide-react";
 import type { Connection } from "./api";
 import {
   clearableTier,
@@ -461,17 +468,34 @@ export default function Cache({
             />
           ))}
           {noCache.some((m) => !caches.some((c) => c.model === m.id)) && (
-            <p
-              className="text-sm text-muted-foreground"
+            <SectionCard
+              icon={Info}
+              title={t("cache.noPrefix.title")}
+              description={t("cache.noPrefix.description")}
               data-testid="cache-no-prefix"
             >
-              {t("cache.noPrefix", {
-                models: noCache
+              <ul className="divide-y divide-border">
+                {noCache
                   .filter((m) => !caches.some((c) => c.model === m.id))
-                  .map((m) => modelLabel(m.id))
-                  .join(", "),
-              })}
-            </p>
+                  .map((m) => {
+                    const family = familyOfKind(shownKind(m));
+                    return (
+                      <li
+                        key={m.id}
+                        className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2 text-sm"
+                        data-testid="cache-no-prefix-row"
+                      >
+                        <ModelInline id={m.id} />
+                        <span className="text-muted-foreground">
+                          {has(`cache.noPrefix.reason.${family}`)
+                            ? tr(`cache.noPrefix.reason.${family}`)
+                            : t("cache.noPrefix.reason.other")}
+                        </span>
+                      </li>
+                    );
+                  })}
+              </ul>
+            </SectionCard>
           )}
           <CacheLifecyclePanel connection={connection} enabled={online} />
           <p className="text-xs text-muted-foreground">

@@ -187,6 +187,10 @@ test("the cache page names the loaded models that keep no prefix cache", async (
   await expect(note).toBeVisible();
   for (const id of ["org/asr-small", "org/tts-small", "org/image-small"]) await expect(note).toContainText(id.split("/")[1]);
   await expect(note).not.toContainText("llm-small");
+  // each says why, in its own terms
+  await expect(note).toContainText("Transcription: each request is new audio");
+  await expect(note).toContainText("Speech synthesis");
+  await expect(note.getByTestId("cache-no-prefix-row")).toHaveCount(4);
 });
 
 test("the models table says how each model is kept, and its activity cell does not repeat the size", async ({ page }) => {
@@ -309,6 +313,48 @@ test("Pin in memory pins the model and a pinned model offers to release the pin"
     expect(bodies[1]).toEqual({ model: "org/llm-small", pin: false });
   } finally {
     first.pinned = false;
+  }
+});
+
+test("model page tab strip keeps the scroll position and shows one active tab", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 380 });
+  await install(page);
+  await page.goto("/console/#/models/org%2Fllm-small");
+  const strip = page
+    .getByRole("navigation", { name: "Model sections" })
+    .first();
+  const tabs = strip.locator(".nav-tab");
+  await expect(tabs.first()).toBeVisible();
+  await page.waitForTimeout(1500);
+  const n = await tabs.count();
+  expect(n).toBeGreaterThan(1);
+  const scrollTop = () =>
+    page.evaluate(
+      () =>
+        document.querySelector("[data-testid=page-scroll]")?.scrollTop ?? -1,
+    );
+  for (let i = 0; i < Math.min(n, 4); i++) {
+    await strip.evaluate((nav) => {
+      const el = document.querySelector("[data-testid=page-scroll]");
+      if (el) el.scrollTop += nav.getBoundingClientRect().top - 40;
+    });
+    const before = await scrollTop();
+    expect(before, `tab ${i}: the page is scrolled`).toBeGreaterThan(20);
+    // a DOM click: Playwright's own click scrolls the target into view, which would hide a jump of the page
+    await tabs.nth(i).evaluate((el) => (el as HTMLElement).click());
+    await page.waitForTimeout(700);
+    expect(await scrollTop(), `tab ${i} keeps the scroll position`).toBe(
+      before,
+    );
+    await expect(strip.locator(".nav-tab.active")).toHaveCount(1);
+    const other = tabs.nth((i + 1) % n);
+    await other.hover();
+    await page.waitForTimeout(500); // past the underline's grow transition
+    expect(
+      await other.evaluate((el) => getComputedStyle(el, "::after").width),
+    ).toBe("0px");
   }
 });
 

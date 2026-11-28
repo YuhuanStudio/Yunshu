@@ -123,7 +123,7 @@ test("settings lists effective config with changed rows and masked secrets", asy
   page,
 }) => {
   await install(page);
-  await page.goto("/console/#/settings", { waitUntil: "domcontentloaded" });
+  await page.goto("/console/#/settings/config", { waitUntil: "domcontentloaded" });
   const view = page.getByTestId("config-view");
   await expect(view.getByText("YUNSHU_PORT", { exact: true })).toBeVisible();
   await expect(view.locator('tr[data-changed="true"]')).toHaveCount(2);
@@ -141,7 +141,7 @@ test("settings lists effective config with changed rows and masked secrets", asy
 
 test("settings config falls back calmly on 404", async ({ page }) => {
   await install(page, { config: 404 });
-  await page.goto("/console/#/settings", { waitUntil: "domcontentloaded" });
+  await page.goto("/console/#/settings/config", { waitUntil: "domcontentloaded" });
   await expect(page.getByTestId("config-view")).toContainText(
     "尚未提供有效設定",
   );

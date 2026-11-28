@@ -278,7 +278,7 @@ async function open(page: Page, hash: string) {
   await fixture.install();
   await page.goto(`/console/#/${hash}`, { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("main")).toBeVisible();
-  await expect(page.getByTestId(hash === "api" ? "api" : hash)).toBeVisible();
+  await expect(page.getByTestId(hash.split("/")[0])).toBeVisible();
   await expect
     .poll(
       () =>
@@ -371,7 +371,7 @@ test.describe("fixture-only API controls", () => {
   test("sends the selected keep-alive duration through the fixture warmup endpoint", async ({
     page,
   }) => {
-    const { fixture, pageErrors } = await open(page, "settings");
+    const { fixture, pageErrors } = await open(page, "settings/models");
     const keepAlive = page.getByRole("combobox", { name: "閒置保留時間" });
     await keepAlive.click();
     await page.getByRole("option", { name: "15 分鐘", exact: true }).click();

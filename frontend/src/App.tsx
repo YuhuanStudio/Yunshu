@@ -90,6 +90,7 @@ import { rememberedToken, rememberIfApplied } from "./token-store";
 import {
   CHORDS,
   PAGES,
+  SETTINGS_SECTIONS,
   TABS,
   topPage,
   VERBS,
@@ -233,14 +234,52 @@ const DIM_PAGES = new Set<string>([
 /** The tab strip of a page that has tabs (models, diagnostics, settings and the pages that live in them). */
 function PageTabs({
   page,
+  sub,
   navigate,
 }: {
   page: Page;
-  navigate: (page: string) => void;
+  sub: string | null;
+  navigate: (page: string, id?: string | null) => void;
 }) {
   useLocale();
+  const keyboard = useMinWidth(640);
   const tabs = TABS[topPage(page)];
   if (!tabs) return null;
+  if (topPage(page) === "settings") {
+    // One strip: the settings sections, then the pages that live under Settings.
+    const section = (SETTINGS_SECTIONS as readonly string[]).includes(sub ?? "")
+      ? (sub as string)
+      : "connection";
+    return (
+      <div className="mb-4" data-testid="page-tabs">
+        <NavTabs
+          ariaLabel={t("shell.nav.tabs")}
+          activeKey={page === "settings" ? section : page}
+          onChange={(key) =>
+            (SETTINGS_SECTIONS as readonly string[]).includes(key)
+              ? navigate("settings", key)
+              : navigate(key)
+          }
+          tabs={[
+            ...SETTINGS_SECTIONS.filter(
+              // the shortcuts list is for a keyboard: not offered on a phone
+              (key) => key !== "shortcuts" || keyboard,
+            ).map((key) => ({
+              key: key as string,
+              label: t(`settings.nav.${key}`),
+            })),
+            ...tabs
+              .filter((id) => id !== "settings")
+              .map((id) => ({
+                key: id as string,
+                // i18n-keys: shell.page.
+                label: tr(`shell.page.${id}`),
+              })),
+          ]}
+        />
+      </div>
+    );
+  }
   return (
     <div className="mb-4" data-testid="page-tabs">
       <NavTabs
@@ -1063,7 +1102,7 @@ export default function App() {
                               : ""
                           }`}
                         >
-                          <PageTabs page={page} navigate={navigate} />
+                          <PageTabs page={page} sub={sub} navigate={navigate} />
                           {page === "diagnostics" && (
                             <Diagnostics
                               connection={connection}
@@ -1101,6 +1140,7 @@ export default function App() {
                           )}
                           {page === "settings" && (
                             <Settings
+                              section={sub}
                               connection={connection}
                               save={save}
                               dark={dark}

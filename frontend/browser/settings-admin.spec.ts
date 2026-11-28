@@ -332,7 +332,11 @@ test("settings rows stack on a phone: no squeezed column, no sideways overflow",
   await page.goto("/console/#/settings", { waitUntil: "domcontentloaded" });
   const settings = page.getByTestId("settings");
   await expect(settings.getByLabel("存取權杖")).toBeVisible();
+  await expectNoSqueeze(page, "[data-testid=settings]");
+  await page.goto("/console/#/settings/service");
   await expect(page.getByTestId("service-body")).toBeVisible();
+  await expectNoSqueeze(page, "[data-testid=settings]");
+  await page.goto("/console/#/settings/network");
   await expect(page.getByTestId("cors-editor")).toBeVisible();
   await expectNoSqueeze(page, "[data-testid=settings]");
 });
@@ -372,7 +376,9 @@ test("editing settings: inline 422 error, preview, save summary with reload and 
   page,
 }) => {
   const calls = await install(page);
-  await page.goto("/console/#/settings", { waitUntil: "domcontentloaded" });
+  await page.goto("/console/#/settings/config", {
+    waitUntil: "domcontentloaded",
+  });
   const view = page.getByTestId("config-view");
   await expect(
     view.getByRole("switch", { name: "YUNSHU_PREFILL_GDN" }),
@@ -411,7 +417,9 @@ test("experimental settings need confirmation; secrets are write-only", async ({
   page,
 }) => {
   const calls = await install(page);
-  await page.goto("/console/#/settings", { waitUntil: "domcontentloaded" });
+  await page.goto("/console/#/settings/config", {
+    waitUntil: "domcontentloaded",
+  });
   const view = page.getByTestId("config-view");
   const token = view.getByLabel("YUNSHU_AUTH_TOKEN");
   await expect(token).toHaveValue("");
@@ -432,7 +440,9 @@ test("service status, restart confirmation and CORS validation", async ({
   page,
 }) => {
   const calls = await install(page);
-  await page.goto("/console/#/settings", { waitUntil: "domcontentloaded" });
+  await page.goto("/console/#/settings/service", {
+    waitUntil: "domcontentloaded",
+  });
   const svc = page.getByTestId("service-section");
   await expect(svc).toContainText("4242");
   await expect(svc).toContainText("由 launchd 管理");
@@ -440,6 +450,7 @@ test("service status, restart confirmation and CORS validation", async ({
   await page.getByRole("button", { name: "重新啟動" }).last().click();
   await expect(svc.getByText("已安排重新啟動")).toBeVisible();
   expect(calls.some((c) => c.path === "/service/restart")).toBe(true);
+  await page.goto("/console/#/settings/network");
   const cors = page.getByTestId("cors-section");
   await cors.getByLabel("新增來源").fill("https://a.com/path");
   await cors.getByRole("button", { name: "新增" }).click();
@@ -459,10 +470,13 @@ test("old servers answer 404: calm fallback, no crash", async ({ page }) => {
     json(r, { detail: "x" }, 404),
   );
   await page.route("**/v1/yunshu/cors", (r) => json(r, { detail: "x" }, 404));
-  await page.goto("/console/#/settings", { waitUntil: "domcontentloaded" });
+  await page.goto("/console/#/settings/service", {
+    waitUntil: "domcontentloaded",
+  });
   await expect(page.getByTestId("service-section")).toContainText(
     "沒有服務管理",
   );
+  await page.goto("/console/#/settings/network");
   await expect(page.getByTestId("cors-section")).toContainText("沒有服務管理");
 });
 
@@ -548,10 +562,14 @@ test("settings uses the standard page header; effective config shows localized d
   await expect(
     page.getByRole("heading", { name: "設定", level: 1 }),
   ).toBeVisible();
-  // One section nav: a tray on wide screens, a Select on phones; never a side column.
-  const nav = page.getByTestId("settings-nav");
-  await expect(nav.locator('[data-variant="tray"]')).toBeVisible();
+  // One strip: the sections and the pages under Settings in the page tabs; no second nav, never a side column.
+  await expect(page.getByTestId("page-tabs")).toContainText("引擎連線");
+  await expect(page.getByTestId("page-tabs")).toContainText("API 接入");
+  await expect(page.getByTestId("settings-nav")).toHaveCount(0);
   await expect(page.getByTestId("settings-sidebar")).toHaveCount(0);
+  await page.goto("/console/#/settings/config", {
+    waitUntil: "domcontentloaded",
+  });
   const view = page.getByTestId("config-view");
   const row = view.locator('tr[data-name="YUNSHU_LOG_LEVEL"]');
   await expect(row).toBeVisible();
@@ -563,15 +581,16 @@ test("settings uses the standard page header; effective config shows localized d
   await expect(row).toContainText(/[一-鿿]/);
 });
 
-test("phone settings: section picker is a Select under the standard header", async ({
+test("phone settings: the one strip scrolls sideways and leaves out the keyboard shortcuts", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 402, height: 874 });
   await install(page);
   await page.goto("/console/#/settings", { waitUntil: "domcontentloaded" });
-  const nav = page.getByTestId("settings-nav");
-  await expect(nav.getByRole("combobox")).toBeVisible();
-  await expect(nav.locator('[data-variant="tray"]')).toHaveCount(0);
+  const tabs = page.getByTestId("page-tabs");
+  await expect(tabs).toContainText("引擎連線");
+  await expect(tabs).not.toContainText("鍵盤快速鍵");
+  await expect(page.getByTestId("settings-nav")).toHaveCount(0);
 });
 
 test("phone settings: no rules between rows, no duplicated section title, the address help states the default port 8000", async ({
@@ -580,10 +599,6 @@ test("phone settings: no rules between rows, no duplicated section title, the ad
   await page.setViewportSize({ width: 402, height: 874 });
   await install(page);
   await page.goto("/console/#/settings", { waitUntil: "domcontentloaded" });
-  const trigger = page.getByTestId("settings-nav").getByRole("combobox");
-  await expect(trigger).toBeVisible();
-  // The picker names its job, the card below names the section: they never say the same words.
-  await expect(trigger).not.toHaveText("引擎連線");
   const card = page.locator("#settings-connection");
   await expect(card).toContainText("服務位址");
   await expect(card).toContainText("8000");
@@ -656,4 +671,30 @@ test("phone keys: the list is stacked cards, not a table that scrolls sideways",
       .map((n) => n.tagName),
   );
   expect(scrolls).toEqual([]);
+});
+
+test("settings is one strip of sections and shows one section at a time; Keys and API access are in the same strip", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await install(page);
+  await page.goto("/console/#/settings/appearance", {
+    waitUntil: "domcontentloaded",
+  });
+  const settings = page.getByTestId("settings");
+  await expect(settings.getByRole("switch", { name: "深色介面" })).toBeVisible();
+  // the other sections are not on the page
+  await expect(settings.getByLabel("存取權杖")).toHaveCount(0);
+  await expect(page.getByTestId("config-view")).toHaveCount(0);
+  // exactly one tab strip, sections then Keys and API access
+  await expect(page.getByTestId("page-tabs")).toHaveCount(1);
+  const strip = page.getByTestId("page-tabs");
+  for (const name of ["引擎連線", "外觀", "鍵盤快速鍵", "API 接入"])
+    await expect(strip.getByRole("button", { name })).toBeVisible();
+  await strip.getByRole("button", { name: "引擎連線" }).click();
+  await expect(page).toHaveURL(/#\/settings\/connection$/);
+  await expect(settings.getByLabel("存取權杖")).toBeVisible();
+  await strip.getByRole("button", { name: "API 接入" }).click();
+  await expect(page).toHaveURL(/#\/api$/);
+  await expect(page.getByTestId("page-tabs")).toBeVisible();
 });

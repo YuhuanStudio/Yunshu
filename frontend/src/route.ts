@@ -21,6 +21,18 @@ export const PAGES = [
 ] as const;
 export type Page = (typeof PAGES)[number];
 
+/** The sections of the Settings page; one shows at a time (`#/settings/<section>`, the first when absent). */
+export const SETTINGS_SECTIONS = [
+  "connection",
+  "appearance",
+  "models",
+  "config",
+  "service",
+  "network",
+  "shortcuts",
+] as const;
+export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
+
 /**
  * The console has six top-level pages. The rest are tabs of one of them and keep their own address,
  * so `#/downloads`, `#/logs`, `#/keys` ... still open (the old links keep working) and show their
@@ -61,7 +73,8 @@ export function parseRoute(hash: string): Route {
   let sub: string | null = null;
   try {
     sub =
-      (page === "models" || page === "docs") && rest.length
+      (page === "models" || page === "docs" || page === "settings") &&
+      rest.length
         ? decodeURIComponent(rest.join("/"))
         : null;
   } catch {

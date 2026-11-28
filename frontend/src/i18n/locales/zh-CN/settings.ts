@@ -4,9 +4,7 @@ import type { Shape } from "../../types.ts";
 const settings: Shape<typeof zh> = {
   title: "设置",
   description: "连接到本机服务，并调整控制台偏好。",
-  "nav.label": "设置分类",
   "nav.connection": "引擎连接",
-  "nav.jump": "跳到分区",
   "nav.appearance": "外观",
   "nav.models": "模型保留",
   "nav.config": "生效设置",

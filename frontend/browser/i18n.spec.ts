@@ -188,7 +188,9 @@ test.describe("switching", () => {
     page,
   }) => {
     await install(page);
-    await page.goto("/console/#/settings", { waitUntil: "domcontentloaded" });
+    await page.goto("/console/#/settings/appearance", {
+      waitUntil: "domcontentloaded",
+    });
     await expect(page.getByTestId("settings")).toBeVisible();
     await page
       .getByTestId("settings")
@@ -196,7 +198,7 @@ test.describe("switching", () => {
       .click();
     await page.getByText("简体中文", { exact: true }).last().click();
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hans-CN");
-    await expect(page.getByTestId("settings")).toContainText("引擎连接");
+    await expect(page.getByTestId("page-tabs")).toContainText("引擎连接");
   });
 });
 

@@ -1253,7 +1253,7 @@ test("hover and focus affordance: interactive things respond, static things do n
   const overlays: Overlay[] = [
     {
       name: "settings+select",
-      route: "settings",
+      route: "settings/config",
       open: (p) =>
         p.getByRole("combobox", { name: "YUNSHU_LOG_LEVEL" }).click(),
     },

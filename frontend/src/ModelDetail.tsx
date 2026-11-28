@@ -1,3 +1,4 @@
+import { StableHeight } from "./StableHeight";
 import { isCalm } from "./outage-view";
 import { ModelLive } from "./ModelLive";
 import { modelRows } from "./model-live";
@@ -260,7 +261,7 @@ export function ModelDetail({
         </p>
       )}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
-        <div className="min-w-0">
+        <StableHeight watch={tab} className="min-w-0">
           <NavTabs
             ariaLabel={t("models.detail.tab.aria")}
             activeKey={tab}
@@ -433,7 +434,7 @@ export function ModelDetail({
               </SectionCard>
             </div>
           )}
-        </div>
+        </StableHeight>
         <ModelFacts
           model={model}
           card={card}
