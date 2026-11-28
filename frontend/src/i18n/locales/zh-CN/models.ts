@@ -57,7 +57,7 @@ const models: Shape<typeof zh> = {
   "lease.apply": "应用并预热",
   "lease.none": "当前没有可调整的模型。需由多模型服务注册非固定模型。",
   "detail.back": "返回模型库",
-  "detail.missingTitle": "服务没有注册这个模型",
+  "detail.missingTitle": "找不到这个模型",
   "detail.waitingTitle": "等待模型列表",
   "detail.missingDescription":
     "模型可能已被删除或重命名；返回模型库查看当前列表。",
@@ -340,6 +340,8 @@ const models: Shape<typeof zh> = {
   "modality.inLabel": "输入：{list}",
   "modality.outLabel": "输出：{list}",
   "picker.placeholder": "选择模型",
+  "picker.paused": "因测量暂停",
+  "picker.waiting": "引擎重启中",
   "picker.placeholderMulti": "选择一个或多个模型",
   "picker.search": "搜索名称或 ID",
   "picker.clearSearch": "清除搜索",

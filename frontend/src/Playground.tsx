@@ -803,6 +803,17 @@ export function Playground({
         models={models}
         value={value}
         onChange={onChange}
+        unavailable={
+          models.length === 0 &&
+          engine.phase !== "online" &&
+          isCalm(engine.outage.kind)
+            ? t(
+                engine.outage.kind === "paused"
+                  ? "models.picker.paused"
+                  : "models.picker.waiting",
+              )
+            : undefined
+        }
         rules={{
           disabledReason: (m) =>
             supportsChat(m) ? undefined : t("models.picker.notChat"),

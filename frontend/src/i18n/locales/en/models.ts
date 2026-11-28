@@ -60,7 +60,7 @@ const models: Shape<typeof zh> = {
   "lease.none":
     "No adjustable models. A multi-model server must register unpinned models.",
   "detail.back": "Back to models",
-  "detail.missingTitle": "The server has not registered this model",
+  "detail.missingTitle": "Model not found",
   "detail.waitingTitle": "Waiting for the model list",
   "detail.missingDescription":
     "The model may have been deleted or renamed; go back to Models to see the current list.",
@@ -361,6 +361,8 @@ const models: Shape<typeof zh> = {
   "modality.inLabel": "Takes in: {list}",
   "modality.outLabel": "Gives out: {list}",
   "picker.placeholder": "Choose a model",
+  "picker.paused": "Paused for a measurement",
+  "picker.waiting": "Engine restarting",
   "picker.placeholderMulti": "Choose one or more models",
   "picker.search": "Search name or ID",
   "picker.clearSearch": "Clear search",

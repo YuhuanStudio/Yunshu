@@ -717,7 +717,11 @@ export function Dashboard({
                         ? (status?.state ?? t("overview.status.connected"))
                         : engine.phase === "connecting"
                           ? t("overview.status.connecting")
-                          : t("overview.status.offline")}
+                          : engine.outage.kind === "paused"
+                            ? t("overview.health.paused")
+                            : isCalm(engine.outage.kind)
+                              ? t("overview.health.reconnecting")
+                              : t("overview.status.offline")}
                     </span>
                   </StatusIndicator>
                 )}

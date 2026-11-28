@@ -1,5 +1,9 @@
 import { useMemo, type ReactNode } from "react";
-import { CapabilityIcon, getModelDeveloperId, getProviderName } from "@yuhuanowo/yunui/model";
+import {
+  CapabilityIcon,
+  getModelDeveloperId,
+  getProviderName,
+} from "@yuhuanowo/yunui/model";
 import {
   ModelMultiSelect,
   ModelSelect,
@@ -104,6 +108,7 @@ export function ModelPicker({
   rules,
   label,
   align,
+  unavailable,
 }: {
   models: PickableModel[];
   value: string;
@@ -114,12 +119,21 @@ export function ModelPicker({
   rules?: PickerOptionRules;
   /** Accessible name of the control. */
   label?: string;
+  /** Why nothing can be chosen right now (the engine is away on purpose): the picker is disabled and says it. */
+  unavailable?: string;
 }): ReactNode {
   useModelDirectory();
   const options = modelOptions(models, rules);
   const filters = useMemo(() => pickerFilters(models), [models]);
   return (
-    <div role="group" aria-label={label} className={className}>
+    <div
+      role="group"
+      aria-label={label}
+      aria-disabled={unavailable ? true : undefined}
+      data-testid={unavailable ? "picker-unavailable" : undefined}
+      className={`${className ?? ""}${unavailable ? " pointer-events-none opacity-60" : ""}`}
+      {...(unavailable ? { inert: true } : {})}
+    >
       <ModelSelect
         className="w-full"
         options={options}
@@ -127,7 +141,7 @@ export function ModelPicker({
         onChange={onChange}
         filters={filters}
         labels={{
-          placeholder: t("models.picker.placeholder"),
+          placeholder: unavailable ?? t("models.picker.placeholder"),
           ...baseLabels(),
         }}
       />

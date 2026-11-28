@@ -759,7 +759,7 @@ export function Requests({
               icon={tile.icon}
               label={tile.label}
               value={
-                "liveValue" in tile ? (
+                "liveValue" in tile && !(tile.liveValue == null && calmWord) ? (
                   <HugWidth>
                     <span className="tabular-nums">
                       <LiveNumber
@@ -775,7 +775,7 @@ export function Requests({
                       </span>
                     )}
                   </HugWidth>
-                ) : tile.value === "—" && calmWord ? (
+                ) : (tile.value === "—" || "liveValue" in tile) && calmWord ? (
                   <NoValue>{calmWord}</NoValue>
                 ) : (
                   <StatValue text={tile.value} unit={tile.unit} />

@@ -54,7 +54,7 @@ const models = {
   "lease.apply": "套用並預熱",
   "lease.none": "目前沒有可調整的模型。需由多模型服務註冊非固定模型。",
   "detail.back": "返回模型庫",
-  "detail.missingTitle": "服務沒有註冊這個模型",
+  "detail.missingTitle": "找不到這個模型",
   "detail.waitingTitle": "等待模型清單",
   "detail.missingDescription":
     "模型可能已被刪除或重新命名；返回模型庫查看目前清單。",
@@ -338,6 +338,8 @@ const models = {
   "modality.inLabel": "輸入：{list}",
   "modality.outLabel": "輸出：{list}",
   "picker.placeholder": "選擇模型",
+  "picker.paused": "因量測暫停",
+  "picker.waiting": "引擎重啟中",
   "picker.placeholderMulti": "選擇一個或多個模型",
   "picker.search": "搜尋名稱或 ID",
   "picker.clearSearch": "清除搜尋",
