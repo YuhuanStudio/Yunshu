@@ -37,7 +37,7 @@ def test_only_a_running_quiet_m5_job_with_a_live_process_is_measuring(gq):
     assert [m["id"] for m in cpu_heavy.measuring(gq)] == ["t1"]
 
 
-def test_a_command_waits_while_a_timing_job_measures_then_runs_and_is_registered_only_while_it_runs(gq):
+def test_strict_mode_waits_while_a_timing_job_measures_then_runs_and_is_registered_only_while_it_runs(gq):
     job(gq, "t1")
     waits = []
 
@@ -53,15 +53,15 @@ def test_a_command_waits_while_a_timing_job_measures_then_runs_and_is_registered
         seen["cmd"] = cmd
         return 7
 
-    rc = cpu_heavy.main(["--label", "pw", "--", "npx", "playwright", "test"], sleep=sleep, run=run)
-    assert rc == 7 and len(waits) == 3 and seen == {"holders": ["pw"], "cmd": ["npx", "playwright", "test"]}
+    rc = cpu_heavy.main(["--wait-for-measuring", "--label", "pw", "--", "npx", "playwright", "test"], sleep=sleep, run=run)
+    assert rc == 7 and len(waits) == 3 and seen["holders"] == ["pw"] and seen["cmd"][-3:] == ["npx", "playwright", "test"]
     assert cpu_heavy.holders(gq) == [], "the registration is removed when the command ends"
 
 
-def test_waiting_past_the_bound_exits_75_without_starting_the_command(gq):
+def test_strict_mode_waiting_past_the_bound_exits_75_without_starting_the_command(gq):
     job(gq, "t1")
     ran = []
-    rc = cpu_heavy.main(["--max-wait-min", "0", "--", "true"], sleep=lambda s: None, run=lambda c: ran.append(c) or 0)
+    rc = cpu_heavy.main(["--wait-for-measuring", "--max-wait-min", "0", "--", "true"], sleep=lambda s: None, run=lambda c: ran.append(c) or 0)
     assert rc == 75 and ran == []
 
 
@@ -80,3 +80,12 @@ def test_a_stale_holder_record_is_removed(gq):
 def test_the_shell_wrapper_runs_the_command_and_returns_its_status(gq):
     r = subprocess.run([str(ROOT / "scripts/dev/cpu-heavy"), "--", sys.executable, "-c", "import sys; sys.exit(3)"], env={**os.environ, "GPUQ_DIR": str(gq)}, capture_output=True, text=True, timeout=60)
     assert r.returncode == 3
+
+
+def test_the_default_runs_at_once_even_while_a_timing_job_measures_niced_at_background_qos(gq):
+    """The GPU must never idle for a frontend suite: no wait by default, the command runs niced and at background QoS."""
+    job(gq, "t1")
+    seen = {}
+    rc = cpu_heavy.main(["--", "npx", "playwright", "test"], sleep=lambda s: pytest.fail("the default must not wait"), run=lambda c: seen.update(cmd=c) or 0)
+    assert rc == 0 and seen["cmd"][:2] == ["nice", "-n"] and seen["cmd"][-3:] == ["npx", "playwright", "test"]
+    assert "taskpolicy" in seen["cmd"] or not cpu_heavy.shutil.which("taskpolicy")

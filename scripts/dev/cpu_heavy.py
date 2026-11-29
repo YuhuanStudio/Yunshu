@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
-"""Run a CPU-heavy command (a Playwright full suite, a vite build, a local test fan-out) without disturbing a timing measurement on this Mac.
+"""Run a CPU-heavy command (a Playwright full suite, a vite build, a local test fan-out) so that it cannot hold the GPU idle or disturb a timing job.
 
-    scripts/dev/cpu-heavy [--max-wait-min N] [--label NAME] -- COMMAND ARGS...
+    scripts/dev/cpu-heavy [--label NAME] [--wait-for-measuring] [--max-wait-min N] -- COMMAND ARGS...
 
-The M5's speed / TTFT jobs (gpuq ``--quiet``) measure host-sensitive numbers for tens of minutes; the quiet window only checked CPU when they started, so
-three parallel Playwright suites that began later gave a Flash-Next negative control a load average of 6.5 and a +39% drift. Two rules, one registry:
+The command runs at macOS background QoS (``taskpolicy -b``: efficiency cores, throttled I/O) and nice 10. gpuq's CPU sampler does not count a process
+niced to 10 or more as foreign load, so a frontend suite neither delays the admission of a timing job (the first version HELD timing jobs for a live holder:
+the M5 sat idle with ten p5 jobs queued) nor trips its contention bound. The holder record in ``$GPUQ_DIR/cpu-heavy`` is kept for attribution only.
+``--wait-for-measuring`` additionally waits while a timing job runs (the strict mode; exit 75 after ``--max-wait-min``).
 
-* this wrapper WAITS while a timing job runs on the M5 (state running, quiet) and registers itself as a holder while COMMAND runs;
-* gpuq does not START a timing job while a holder is alive (bounded: ``HOLD_S``, then it starts and is flagged contended like any busy host), and a
-  running timing job whose foreign CPU passes ``GPUQ_MEASURE_CPU_PCT`` is flagged contended and rerun by ``yunshu-verify ab``.
-
-Exit status: COMMAND's own; 75 when the wait for the measurement exceeded ``--max-wait-min`` (the command did not start).
+Exit status: COMMAND's own.
 """
 
 from __future__ import annotations
@@ -18,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -26,8 +25,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 
-HOLD_S = 1800.0  # a timing job waits at most this long for holders to finish, then runs (contended)
 POLL_S = 15.0
+BACKGROUND = ["nice", "-n", "10", "taskpolicy", "-b"]  # E-cores + throttled I/O + nice 10: invisible to gpuq's foreign-CPU sampler
 
 
 def root() -> Path:
@@ -81,6 +80,7 @@ def register(base: Path, label: str, cmd: list[str]) -> Path:
 
 def main(argv: list[str] | None = None, *, sleep=time.sleep, run=subprocess.call) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--wait-for-measuring", action="store_true", help="also wait while a timing job runs (strict)")
     ap.add_argument("--max-wait-min", type=float, default=240.0)
     ap.add_argument("--label", default="")
     ap.add_argument("cmd", nargs=argparse.REMAINDER)
@@ -92,7 +92,7 @@ def main(argv: list[str] | None = None, *, sleep=time.sleep, run=subprocess.call
     base = root()
     t0 = time.time()
     shown = 0.0
-    while True:
+    while a.wait_for_measuring:
         busy = measuring(base)
         if not busy:
             break
@@ -105,7 +105,7 @@ def main(argv: list[str] | None = None, *, sleep=time.sleep, run=subprocess.call
         sleep(POLL_S)
     rec = register(base, a.label or Path(cmd[0]).name, cmd)
     try:
-        return int(run(cmd))
+        return int(run([*(BACKGROUND if shutil.which("taskpolicy") else ["nice", "-n", "10"]), *cmd]))
     finally:
         rec.unlink(missing_ok=True)
 

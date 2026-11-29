@@ -1021,28 +1021,24 @@ def test_swapout_bytes_reads_vm_stat(monkeypatch):
     assert h.swapout_bytes() == 3 * 16384
 
 
-def test_a_timing_job_waits_for_a_cpu_heavy_holder_but_only_for_a_bounded_time(q, monkeypatch):
-    """11-29: three Playwright suites ran beside a Flash-Next speed job; a registered cpu-heavy command now holds the timing job's start (HOLD_S), then it runs."""
+def test_a_cpu_heavy_holder_never_holds_a_timing_job_and_its_niced_cpu_is_not_foreign_load(q, monkeypatch):
+    """11-29: the first cpu-heavy held timing jobs for a live holder and the M5 sat idle with ten p5 jobs queued. The holder record is attribution only; the
+    command runs niced (and at background QoS), which the sampler already ignores."""
     import cpu_heavy
 
     h = helper()
     jid = q.submit(["true"], "timing", 1, 0, quiet=True, cpu_config=dict(window_s=0))
     path = q.paths.jobs / (jid + ".json")
-    ticks = [100.0]
     gate = q.ServingGate()
     gate.cpu = h.QuietGate()
-    monkeypatch.setattr(q.clock, "now", lambda: ticks[0])
+    monkeypatch.setattr(q.clock, "now", lambda: 100.0)
     monkeypatch.setattr(gate.cpu, "sample", lambda now: sample(20, now))
     monkeypatch.setattr(cpu_heavy, "holders", lambda base=None: [{"label": "playwright", "pid": 4242}])
-    assert q.gpuq_policy._blocker(q._read(path), gate) == "cpu"
-    assert "cpu-heavy holder playwright" in q._read(path)["quiet_hold_reason"]
-    while ticks[0] < 100.0 + cpu_heavy.HOLD_S - 4:  # the daemon polls every few seconds: the wait is continuous
-        ticks[0] += 4.0
-        assert q.gpuq_policy._blocker(q._read(path), gate) == "cpu"
-    while q.gpuq_policy._blocker(q._read(path), gate) == "cpu":
-        ticks[0] += 4.0
-        assert ticks[0] < 100.0 + cpu_heavy.HOLD_S + 20, "the hold must end at HOLD_S"
-    assert ticks[0] >= 100.0 + cpu_heavy.HOLD_S, "after HOLD_S it starts and is flagged contended like any busy host"
+    assert q.gpuq_policy._blocker(q._read(path), gate) is None, "a live holder must not hold the GPU idle"
+    rows = "\n".join(f"{p} 1 {p} {nice} {pct} 0:10.00 {name}" for p, nice, pct, name in ((11, 10, 700.0, "chrome"), (12, 0, 5.0, "bash")))
+    monkeypatch.setattr(h, "process_snapshot", lambda: rows)
+    s = h.CpuSampler().sample()
+    assert s["foreign_cpu_pct"] == 5.0, "a process niced to 10 (the cpu-heavy wrapper) is not foreign load"
 
 
 def test_a_running_timing_job_is_contended_at_a_quarter_of_the_cores_not_at_saturation(q):

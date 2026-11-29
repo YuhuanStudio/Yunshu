@@ -110,19 +110,7 @@ def _cpu_blocker(job: dict, gate: ServingGate):
     blocked = gate.cpu.blocked(job, sample, now)
     cpu = sample["foreign_cpu_pct"]
     cfg = contention_config(job)
-    holder = None
-    if not blocked:  # a CPU-heavy command registered through scripts/dev/cpu-heavy: wait for it (bounded), it waits for us once we run
-        import cpu_heavy
-
-        live = cpu_heavy.holders(paths.root)
-        if live:
-            job.setdefault("quiet_wait_started", now)
-            if now - job["quiet_wait_started"] < cpu_heavy.HOLD_S:
-                blocked = True
-                holder = f"cpu-heavy holder {live[0].get('label')} (pid {live[0].get('pid')}) is running"
-    if holder:
-        reason = holder
-    elif not blocked:
+    if not blocked:
         reason = (
             "quiet timeout; running contended"
             if job.get("quiet_timeout")
