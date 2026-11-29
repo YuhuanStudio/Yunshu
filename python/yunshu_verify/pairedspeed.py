@@ -28,6 +28,7 @@ import time
 import uuid
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, cast
 
 from . import tokensize
@@ -217,6 +218,143 @@ def check_workloads(workloads: Iterable[dict]) -> None:
             raise ValueError(
                 f"unknown workload kind {w.get('kind')!r}: the harness is older than the planner that wrote this spec"
             )
+
+
+def fit_sizes(sizes: list[int], window: int | None, gen: int = 160, margin: int = 512) -> tuple[list[int], list[int]]:
+    """``(kept, dropped)`` of the TTFT / decode-at-context / prefix + tail sizes for a model window: a size fits when the prompt, its generation and the margin do.
+    The smallest size is always kept; an unknown window drops nothing."""
+    if not window:
+        return list(sizes), []
+    kept = [s for s in sizes if s + gen + margin <= window]
+    if not kept and sizes:
+        kept = [min(sizes)]
+    return kept, [s for s in sizes if s not in kept]
+
+
+STREAM_BLOCK = 8  # samples per cell per arm in one residency block of the streamed profile
+STREAM_GROUPS_RUN = 6  # groups (a base block and a cand block each) of a run that accepts its MDE (--allow-underpowered)
+STREAM_MIN_GROUPS = 4
+STREAM_MAX_GROUPS = 16
+STREAM_BUDGET_CAP_S = 7200.0  # the longest job the profile plans (two hours)
+STREAM_PRIOR = {"decode": (24.0, 7.0), "ttft": (21.0, 3.0)}  # (seconds per sample, CV %) when the model has no history: measured GLM-5.3, the slower of the two
+STREAM_PRIOR_LOAD_S = 45.0
+STREAM_TTFT_DECIDES_AFTER = 2  # groups: a cold TTFT cell (CV about 2%) is decided early and drops out
+
+
+def history_costs(ab_root: Path, model_id: str) -> dict[str, dict]:
+    """What the model's earlier speed jobs measured, from their events, per workload: ``wall_s`` (median seconds one sample took), ``cv_pct`` (the median CV
+    of the base arm's samples WITHIN a residency block: pooling blocks of different runs mixed builds and gave CVs of 17-20%) and ``sigma_g_pct`` (the spread
+    of the block deltas, candidate over base: the noise of one group, which includes the drift between residencies), plus the median model load time under
+    ``"_load_s"``. ``sigma_g_pct`` comes only from streamed-profile runs (chunk == STREAM_BLOCK). {} when there is no history. The streamed plan sizes its budget and states its MDE from this."""
+    cvs: dict[str, list[float]] = {}
+    walls: dict[str, list[float]] = {}
+    deltas: dict[str, list[float]] = {}
+    loads: list[float] = []
+    for d in sorted(Path(ab_root).glob("*/verdict.json")) if Path(ab_root).is_dir() else []:
+        try:
+            if json.loads(d.read_text()).get("model") != model_id:
+                continue
+        except (OSError, ValueError):
+            continue
+        for f in d.parent.glob("speed.pairs*.events.jsonl"):
+            try:
+                evs = [json.loads(x) for x in f.read_text().splitlines() if x.strip()]
+            except (OSError, ValueError):
+                continue
+            chunk = next((int(e["chunk"]) for e in evs if e.get("t") == "plan" and e.get("chunk")), 1)
+            per: dict[str, list[dict]] = {}
+            for e in evs:
+                if e.get("t") == "pair" and e.get("base") is not None and e.get("cand") is not None and e.get("wall_base_ms"):
+                    per.setdefault(e["workload"], []).append(e)
+                elif e.get("t") == "arm" and e.get("load_s"):
+                    loads.append(float(e["load_s"]))
+            for w, rows in per.items():
+                walls.setdefault(w, []).extend(float(r["wall_base_ms"]) / 1000.0 for r in rows)
+                if chunk > 1:  # blocks of ``chunk`` consecutive samples are one residency
+                    for i in range(0, len(rows) - chunk + 1, chunk):
+                        blk = rows[i : i + chunk]
+                        b = [float(r["base"]) for r in blk]
+                        c = [float(r["cand"]) for r in blk]
+                        if statistics.mean(b) > 0 and len(b) >= 3:
+                            cvs.setdefault(w, []).append(100.0 * statistics.pstdev(b) / statistics.mean(b))
+                            if chunk == STREAM_BLOCK:  # only the streamed profile's own blocks (ABBA, the first-loaded arm's cold start cancels): the single-swap runs before it
+                                # read +7-9% in the first block of every job, a bias the alternating order removes, not a spread to plan for
+                                deltas.setdefault(w, []).append(100.0 * (statistics.median(c) / statistics.median(b) - 1.0))
+    out: dict[str, dict] = {}
+    for w, c in cvs.items():
+        out[w] = {"wall_s": statistics.median(walls[w]), "cv_pct": statistics.median(c), "n": len(c) * chunk}
+        if len(deltas.get(w, [])) >= 5:  # a few block deltas are no spread estimate
+            out[w]["sigma_g_pct"] = statistics.stdev(deltas[w])
+    if loads:
+        out["_load_s"] = {"wall_s": statistics.median(loads), "cv_pct": 0.0, "n": len(loads)}
+    return out
+
+
+def mde_pct(cv_pct: float, n_per_arm: int) -> float:
+    """The half width (percent) of a 95% interval on a difference of two arms' means from ``n_per_arm`` samples each of coefficient of variation ``cv_pct``."""
+    return 1.96 * cv_pct * (2.0 / max(1, n_per_arm)) ** 0.5
+
+
+def streamed_plan(history: dict[str, dict], tol_pct: float, sizes: list[int], *, allow_underpowered: bool = False) -> dict:
+    """The streamed-giant profile (a 100+ GB expert-streamed checkpoint: one sample is 15-45 s, one arm swap about 40 s; the generic protocol fitted ONE group in
+    its 1800 s budget and ended every cell 'time budget' after 1 pair). Cells: decode prose and code (code is where draft acceptance differs most) and the cold
+    1K TTFT; zh and cold 8K only through ``--ctx``. Blocks of ``STREAM_BLOCK`` samples per cell per arm, one load per arm per block, the arm order alternating
+    (A B | B A: the resident arm stays resident), cells that decided drop out. ``groups`` is the smallest count whose expected MDE is within the tolerance;
+    when that needs more than ``STREAM_BUDGET_CAP_S`` the plan is ``underpowered``: refused unless ``allow_underpowered``, then ``STREAM_GROUPS_RUN`` groups
+    and the plan line states the MDE it can reach. Returns workloads (dicts), chunk, budget_s, groups, per-cell expected MDE at that count and the line."""
+    cells = [("decode", "prose", 0), ("decode", "code", 0)] + [("ttft_cold", "", s) for s in sizes if s < LONG_TOKENS]
+    prior_from = []
+    info = []
+    for kind, tag, size in cells:
+        w = Workload(kind, size, 1, tag=tag)
+        h = history.get(w.name)
+        wall, cv = (h["wall_s"], h["cv_pct"]) if h else STREAM_PRIOR["decode" if kind == "decode" else "ttft"]
+        if not h:
+            prior_from.append(w.name)
+        info.append((w, wall, max(cv, 0.5), (h or {}).get("sigma_g_pct")))
+    load_s = (history.get("_load_s") or {}).get("wall_s", STREAM_PRIOR_LOAD_S)
+    k = STREAM_BLOCK
+
+    def cost(groups: int) -> float:
+        total = 0.0
+        for g in range(groups):
+            alive = [wall for w, wall, _, _ in info if w.kind == "decode" or g < STREAM_TTFT_DECIDES_AFTER]
+            total += 2 * k * sum(alive) + 2 * load_s
+        return total
+
+    def cell_mde(cv: float, sg: float | None, groups: int) -> float:
+        """The larger of the sampling noise (CV over the samples of one arm) and, when the history has block deltas, the group noise over the groups (it holds the drift
+        between residencies, which more samples per block do not average away)."""
+        m = mde_pct(cv, groups * k)
+        return max(m, 1.96 * sg / groups**0.5) if sg else m
+
+    def worst(groups: int) -> float:
+        return max(cell_mde(cv, sg, groups) for w, _, cv, sg in info if w.kind == "decode")
+
+    need = next((g for g in range(STREAM_MIN_GROUPS, STREAM_MAX_GROUPS + 1) if worst(g) <= tol_pct), None)
+    capped = need is not None and 1.25 * cost(need) + 120 <= STREAM_BUDGET_CAP_S
+    underpowered = not capped
+    groups = need if capped else STREAM_GROUPS_RUN
+    budget = min(STREAM_BUDGET_CAP_S, 1.25 * cost(groups) + 120)
+    mdes = {w.name: round(cell_mde(cv, sg, groups), 2) for w, _, cv, sg in info}
+    line = (
+        f"streamed profile: cells {', '.join(w.name for w, _, _, _ in info)}; {k} samples/block, {groups} groups, budget {budget / 60:.0f} min; "
+        + "expected MDE " + ", ".join(f"{n} +-{m:.1f}%" for n, m in mdes.items())
+        + f" (tolerance {tol_pct:g}%"
+        + (f"; NOT reachable within {STREAM_BUDGET_CAP_S / 3600:g} h: underpowered" if underpowered else "")
+        + (f"; no history for {', '.join(prior_from)}: prior sigma" if prior_from else "; sigma from the model's own earlier runs")
+        + ")"
+    )
+    return {
+        "workloads": [Workload(w.kind, w.size, groups * k, tag=w.tag).__dict__ for w, _, _, _ in info],
+        "chunk": k,
+        "groups": groups,
+        "budget_s": round(budget),
+        "expected_mde": mdes,
+        "underpowered": underpowered,
+        "refused": underpowered and not allow_underpowered,
+        "line": line,
+    }
 
 
 def short_only(sizes: Iterable[int]) -> bool:

@@ -341,6 +341,16 @@ def _underpowered_cells(a) -> int | None:
         if not {"speed", *scoreboard.LONG_STAGES} & set(stages):
             return None
         entry = session.catalog_entry(a.model)
+        if entry.get("streamed_giant") and "speed" in stages:  # the streamed profile states its own MDE; the generic history rule does not apply
+            tol = float(a.speed_tol) if a.speed_tol else ps.TOL_PCT
+            ssizes = [s for s in ps.ctx_sizes(a.ctx, True) if s < ps.LONG_TOKENS] if a.ctx else [1024]
+            hist = ps.history_costs(Path(a.results or default_root()) / "ab", str(entry["id"]))
+            plan = ps.streamed_plan(hist, tol, ssizes or [1024], allow_underpowered=bool(getattr(a, "allow_underpowered", False)))
+            print(f"yunshu-verify ab: {plan['line']}", file=sys.stderr if plan["refused"] else sys.stdout)
+            if plan["refused"]:
+                print("yunshu-verify ab: REFUSED: the tolerance is not reachable within the budget cap; --allow-underpowered runs it and states that MDE", file=sys.stderr)
+                return 2
+            return None
         sizes = ps.ctx_sizes(a.ctx, getattr(a, "short", False))
         skipped = tuple(getattr(a, "skip_ttft_prefill", None) or ())
         names = [

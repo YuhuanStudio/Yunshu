@@ -232,6 +232,11 @@ class SpeedStages(StageHost):
             if conc
             else ps.ctx_sizes(self.a.ctx, getattr(self.a, "short", False))
         )  # token targets, fitted to the served tokenizer by the worker
+        window_dropped: list[int] = []
+        if not conc:  # every sized cell fits the model window at plan time (composed length), not 11 minutes into the job
+            from .abrun import WINDOW_MARGIN, model_window
+
+            sizes, window_dropped = ps.fit_sizes(sizes, model_window(self.model_dir), 160, WINDOW_MARGIN)
         loads = (
             1 + 2 * (ps.RESIDENCIES - 1) if self.resident() else 4
         )  # every residency restart loads both arms
@@ -247,11 +252,22 @@ class SpeedStages(StageHost):
                 or (ps.BUDGET_S if self.resident() else ps.BUDGET_ALTERNATING_S)
             )
         )
+        streamed = None
+        if not conc and stage == "speed" and self.entry.get("streamed_giant"):
+            # a 100+ GB expert-streamed checkpoint: one sample takes 15-45 s, the generic protocol fitted one group in its budget (1 pair per cell, 'time budget').
+            # Cells, block size, groups and budget come from the model's own history; the plan says up front what MDE it can reach.
+            hist = ps.history_costs(self.dir.parent, str(self.entry["id"]))
+            ssizes = [s for s in sizes if s < ps.LONG_TOKENS] if self.a.ctx else [1024]  # cold 8K and zh only when asked for
+            streamed = ps.streamed_plan(hist, tol, ssizes or [1024], allow_underpowered=bool(getattr(self.a, "allow_underpowered", False)))
+            self.log(streamed["line"])
+            if streamed["refused"]:
+                raise InfraError(f"{streamed['line']}: pass --allow-underpowered to run it and state that MDE")
+            budget = float(self.a.budget_min) * 60 if self.a.budget_min else float(streamed["budget_s"])
         spec: dict[str, Any] = {
             "run_id": self.run_id,
             "model_dir": str(self.model_dir),
             "arms": [self.arm_spec({"name": n}) for n in ("base", "cand")],
-            "workloads": [
+            "workloads": streamed["workloads"] if streamed else [
                 w.__dict__ | {}
                 for w in (
                     ps.conc_workloads(streams=conc_streams(self.a))
@@ -274,7 +290,9 @@ class SpeedStages(StageHost):
             "log_dir": str(self.dir / "logs"),
             "canary": stage == "speed",  # the worker samples the machine canary before its servers load and after they stop
         }
-        if plan:
+        if streamed:
+            spec["chunk"] = streamed["chunk"]
+        elif plan:
             spec["chunk"] = plan["chunk"]
         job_timeout_min = (
             budget + ps.LOAD_S * loads + 2 * plan.get("block_s", 0)
@@ -357,6 +375,10 @@ class SpeedStages(StageHost):
             "client_wall_is_secondary": True,
             "canary_samples": (canaries.get("pre"), canaries.get("post")),
         }
+        if streamed:
+            nums["streamed_plan"] = {k: streamed[k] for k in ("groups", "chunk", "budget_s", "expected_mde", "underpowered", "line")}
+        if window_dropped:
+            nums["window_dropped"] = {ps.tokensize.fmt_tokens(s): "prompt + generation + margin exceed the model window" for s in window_dropped}
         if na_cells:
             nums["not_applicable"] = na_cells  # dropped at plan time: the prefix cache of this model cannot hold a warm prompt
         if not conc and ps.short_only(sizes):

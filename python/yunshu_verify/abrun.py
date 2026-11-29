@@ -326,10 +326,24 @@ def model_window(model_dir: Path) -> int | None:
     return None
 
 
-def window_overrides(model_dir: Path, cell_ids: list[str]) -> dict:
-    """Cell overrides that drop the sized prompts that cannot fit the model's window (prompt + generation + WINDOW_MARGIN): the Gemma-4 A/Bs asked for a
-    131072-token prompt of a 131072-token model and ended INFRA 11 minutes into 12 jobs (130 GPU-min in 3 days). The shortest prompt of a cell is kept
-    so a cell never loses all of them (an unfit shortest prompt is the cell's own error at run time)."""
+FACT_TOKENS = 23  # tokens per note fact: the larger of the measured 14.6 (Qwen) and 23 (Flash-Next); a plan that drops too little is the cost this guards
+FOLLOWUP_TOKENS = 64  # the follow-up turn and the chat template around it
+
+
+def composed_tokens(params: dict, size: int) -> int:
+    """The tokens one request of a cell can reach for a prompt of ``size`` tokens: the prompt, the generation, and for a follow-up the first reply and the new
+    turn that ride along in its history, plus the margin. (A decode-long 131072-token prompt of a 131072-token model, and a 131102-token follow-up of g4 winrows,
+    ended INFRA 11 minutes into a job: the first fix only looked at ``prompts``.)"""
+    gen = int(params.get("max_tokens", 160 if params.get("mode") == "followup" else 8))
+    history = gen + FOLLOWUP_TOKENS if params.get("mode") == "followup" else 0
+    return size + gen + history + WINDOW_MARGIN
+
+
+def window_overrides(model_dir: Path, cell_ids: list[str], overrides: dict | None = None) -> dict:
+    """Cell overrides that drop the sized prompts that cannot fit the model's window, for EVERY kind of cell that builds a prompt: named ``prompts`` (decode
+    long), ``tokens`` lists (cold TTFT, follow-up, prefix + tail, whatever ``--ctx`` rewrote: ``overrides`` are applied first) and ``facts`` lists, each judged by
+    ``composed_tokens``. The smallest size is kept so a cell never loses all of them (an unfit smallest size is the cell's own error at run time). {} when the
+    window is unknown or everything fits."""
     window = model_window(model_dir)
     if not window:
         return {}
@@ -337,13 +351,22 @@ def window_overrides(model_dir: Path, cell_ids: list[str]) -> dict:
     by_id = {c.id: c for c in cov.load_specs()}
     for cid in cell_ids:
         c = by_id.get(cid)
-        prompts = (c.params.get("prompts") if c else None) or []
-        if not prompts or not all("tokens" in k for k in prompts):
+        if c is None:
             continue
-        gen = int(c.params.get("max_tokens", 0))
-        keep = [k for k in prompts if int(k["tokens"]) + gen + WINDOW_MARGIN <= window]
-        if len(keep) < len(prompts):
-            out[cid] = {"prompts": keep or [min(prompts, key=lambda k: int(k["tokens"]))]}
+        p = {**c.params, **(overrides or {}).get(cid, {})}
+        prompts = p.get("prompts") or []
+        if prompts and all("tokens" in k for k in prompts):
+            keep = [k for k in prompts if composed_tokens(p, int(k["tokens"])) <= window]
+            if len(keep) < len(prompts):
+                out[cid] = {"prompts": keep or [min(prompts, key=lambda k: int(k["tokens"]))]}
+        elif isinstance(p.get("tokens"), list) and p["tokens"]:
+            keep_t = [t for t in p["tokens"] if composed_tokens(p, int(t)) <= window]
+            if len(keep_t) < len(p["tokens"]):
+                out[cid] = {"tokens": keep_t or [min(p["tokens"])]}
+        elif isinstance(p.get("facts"), list) and p["facts"]:
+            keep_f = [f for f in p["facts"] if composed_tokens(p, int(f) * FACT_TOKENS) <= window]
+            if len(keep_f) < len(p["facts"]):
+                out[cid] = {"facts": keep_f or [min(p["facts"])]}
     return out
 
 
@@ -985,10 +1008,8 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
             "capture_dir": str(d / "captures" / key),
             "log_dir": str(d / "logs"),
         }
-        spec["cells"] = {
-            **window_overrides(self.model_dir, [c for r in arms for c in r["cells"]]),
-            **round_cell_overrides(self.a.ctx),
-        }
+        ctx_cells = round_cell_overrides(self.a.ctx)
+        spec["cells"] = {**ctx_cells, **window_overrides(self.model_dir, [c for r in arms for c in r["cells"]], ctx_cells)}
         spec["shape"] = self.job_shape()
         return spec
 

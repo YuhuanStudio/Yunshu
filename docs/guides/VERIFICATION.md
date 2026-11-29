@@ -702,3 +702,23 @@ gone). Coverage numbers come from `yunshu-verify coverage`; this guide does not 
   "drift" between a canary taken under 402-579% foreign CPU at 18:06 and one at 00:05). A model that cannot keep two copies resident (Flash-Next) alternates arms
   per residency, 6 samples a swap: its decode cap is `DECODE_PAIRS_ALT` (180 samples) and its budget 3000 s, against 60 samples (10 groups, MDE 2-4%) before.
 
+* **Negative controls (11-29/30): detection is proven at 2x the tolerance.** A deliberate slowdown of 4% of every decode step (blocking GPU matmul work sized from the
+  measured step time; a host sleep is hidden by the pipelined decode and measured -1% for 7% intended) FAILs on the 27B resident run in all three decode cells
+  (-3.6 to -3.8%) and on the Flash-Next alternating run in `decode:code` (-3.1%, worseness CI [2.24, 4.47]) and `decode:zh` (-3.8%, [2.7, 5.26]). Flash-Next
+  `decode:prose` read -2.62% (CI [1.6, 4.73], MDE 1.57%): the injected 3.9% per step is only ~2.6% per token there (speculative rounds amortise the per-step cost), and a
+  true 2.6% effect is "real but not provably beyond the 2% tolerance" (inconclusive), which is the right verdict. A FAIL needs an effect above tolerance + MDE.
+  The background-QoS rule is confirmed: a 27B A/A with the console Playwright suite running at background QoS (3 shards; load average 3.2-3.5, foreign CPU
+  peak 860% / mean 124%) PASSed with decode MDE 0.4-1.0% (`fv2-qos-load`).
+
+* **Streamed giants (catalog `streamed_giant`: GLM-5.3, DeepSeek-V4) have their own speed profile.** One sample takes 15-45 s and one arm load about 40 s, so the generic
+  alternating protocol fitted ONE group in its 1800 s budget and every cell ended "time budget" with a single pair. The profile runs `decode:prose`, `decode:code` (where
+  draft acceptance differs most) and cold `ttft_cold@1k` (zh and cold 8K only through `--ctx`), `STREAM_BLOCK` = 8 samples per cell per arm per residency block, the arm
+  order alternating (A B | B A: the resident arm stays resident and the first-loaded arm's cold start cancels), cells that decided dropping out. The group count and the
+  budget are planned from the model's own earlier runs (seconds per sample, within-block CV, load time; a streamed-profile history adds the block-to-block spread) and the plan
+  is printed at submit and stored in `numbers.streamed_plan`: e.g. GLM-5.3 `6 groups, budget 120 min; expected MDE decode:prose +-1.5%, decode:code +-2.3%, ttft_cold@1k
+  +-0.6% (tolerance 2%; NOT reachable within 2 h: underpowered)`. A tolerance the cap (`STREAM_BUDGET_CAP_S`, 2 h) cannot reach is refused unless `--allow-underpowered`,
+  which then runs `STREAM_GROUPS_RUN` groups and states that MDE; the tolerance is never widened.
+* **Every prompt-building cell fits the model window at plan time** by its composed length (prompt + generation + for a follow-up the first reply and the new turn + 512):
+  named prompts, `tokens` lists (cold TTFT, follow-up, `--ctx` rewrites judged after the rewrite), `facts` lists (23 tokens per fact) and the paired-speed sizes; what does not fit
+  is dropped and listed (`numbers.window_dropped`), the smallest size is always kept.
+
