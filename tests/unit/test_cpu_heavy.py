@@ -91,40 +91,60 @@ def test_the_default_runs_at_once_even_while_a_timing_job_measures_niced_at_back
     assert "taskpolicy" in seen["cmd"] or not cpu_heavy.shutil.which("taskpolicy")
 
 
-def test_a_playwright_suite_runs_as_a_background_rest_pass_then_a_strict_normal_priority_timing_pass(gq):
-    """The console full suite failed its frame-rate and layout-stability specs on E-cores (171-175 frames vs 300): those specs run at normal priority, never beside a GPU timing job."""
+class FakeGq:
+    def __init__(self, rc=0, fail=None):
+        self.rc, self.fail, self.submitted = rc, fail, []
+
+    def submit(self, label, argv, **kw):
+        if self.fail:
+            raise self.fail
+        self.submitted.append((label, argv, kw))
+        return "job1"
+
+    def wait(self, jid):
+        return type("J", (), {"id": jid, "rc": self.rc})()
+
+    def log_text(self, jid):
+        return "timing pass log"
+
+
+def test_a_playwright_suite_runs_a_background_rest_pass_then_the_timing_pass_as_a_quiet_gpuq_job(gq):
+    """The console full suite failed its frame-rate specs on E-cores (171-175 frames vs 300); polling for a gap starved (47+ min, timing jobs back to back):
+    the timing pass is a quiet 1 GB gpuq job at the caller's priority, so the scheduler slots it between timing jobs and it never overlaps one."""
+    job(gq, "t1")  # a timing job is measuring: the rest pass does not care, the timing pass never polls for it
+    calls = []
+    fake = FakeGq()
+    rc = cpu_heavy.main(["--label", "pw", "--priority", "5", "--", "node", "scripts/browser-shards.mjs", "3"], sleep=lambda s: pytest.fail("no polling"),
+                        run=lambda cmd, env=None: calls.append((cmd, env["PLAYWRIGHT_PASS"])) or 0, gq=fake)
+    assert rc == 0 and [c[1] for c in calls] == ["rest"], "only the rest pass runs locally"
+    assert calls[0][0][0] == "nice" and any("browser-shards.mjs" in c for c in calls[0][0]), "at background QoS, at once"
+    (label, argv, kw), = fake.submitted
+    assert label.startswith("cpu-heavy-timing-") and argv[:2] == ["env", "PLAYWRIGHT_PASS=timing"] and argv[2] == "node"
+    assert kw["quiet"] is True and kw["mem_gb"] == 1 and kw["priority"] == 5 and kw["timeout_min"] == 30.0
+
+
+def test_the_timing_pass_job_priority_timeout_and_exit_status_follow_the_caller(gq):
+    fake = FakeGq(rc=4)
+    rc = cpu_heavy.main(["--priority", "3", "--timing-timeout-min", "12", "--", "playwright", "test"], run=lambda c, env=None: 0, gq=fake)
+    assert rc == 4 and fake.submitted[0][2]["priority"] == 3 and fake.submitted[0][2]["timeout_min"] == 12.0
+
+
+def test_without_a_queue_the_timing_pass_falls_back_to_the_strict_wait(gq):
     job(gq, "t1")
-    calls, waits = [], []
+    waits, calls = [], []
 
     def sleep(s):
         waits.append(s)
-        if len(waits) == 2:  # the timing job ends while the timing pass is waiting
+        if len(waits) == 2:
             (gq / "jobs" / "t1.json").write_text(json.dumps({"id": "t1", "state": "done", "quiet": True, "pid": os.getpid()}))
 
-    def run(cmd, env=None):
-        calls.append((cmd, (env or {}).get("PLAYWRIGHT_PASS"), len(waits)))
-        return 0
-
-    rc = cpu_heavy.main(["--label", "pw", "--", "node", "scripts/browser-shards.mjs", "3"], sleep=sleep, run=run)
-    assert rc == 0 and [c[1] for c in calls] == ["rest", "timing"]
-    rest, timing = calls
-    assert rest[0][0] == "nice" and any("browser-shards.mjs" in c for c in rest[0]) and rest[2] == 0, "the rest pass starts at once, at background QoS"
-    assert timing[0][0] == "node" and "nice" not in timing[0] and "taskpolicy" not in timing[0], "the timing pass runs at normal priority"
-    assert timing[2] == 2, "and only after the measuring wait"
+    rc = cpu_heavy.main(["--", "playwright", "test"], sleep=sleep, run=lambda c, env=None: calls.append(env["PLAYWRIGHT_PASS"]) or 0, gq=FakeGq(fail=RuntimeError("gpuq submit refused")))
+    assert rc == 0 and calls == ["rest", "timing"] and len(waits) == 2
 
 
 def test_a_failure_in_either_pass_fails_the_run_and_no_split_runs_one_pass(gq):
-    rcs = iter([0, 3])
-    assert cpu_heavy.main(["--", "playwright", "test"], sleep=lambda s: None, run=lambda c, env=None: next(rcs)) == 3
-    rcs = iter([5, 0])
-    assert cpu_heavy.main(["--", "playwright", "test"], sleep=lambda s: None, run=lambda c, env=None: next(rcs)) == 5
+    assert cpu_heavy.main(["--", "playwright", "test"], sleep=lambda s: None, run=lambda c, env=None: 0, gq=FakeGq(rc=3)) == 3
+    assert cpu_heavy.main(["--", "playwright", "test"], sleep=lambda s: None, run=lambda c, env=None: 5, gq=FakeGq(rc=0)) == 5
     calls = []
     cpu_heavy.main(["--no-split", "--", "playwright", "test"], sleep=lambda s: None, run=lambda c, env=None: calls.append(env) or 0)
     assert calls == [None]
-
-
-def test_the_timing_pass_exits_75_when_a_timing_job_keeps_measuring(gq):
-    job(gq, "t1")
-    calls = []
-    rc = cpu_heavy.main(["--max-wait-min", "0", "--", "playwright", "test"], sleep=lambda s: None, run=lambda c, env=None: calls.append(env["PLAYWRIGHT_PASS"]) or 0)
-    assert rc == 75 and calls == ["rest"], "the rest pass ran; the timing pass never overlapped the measurement"

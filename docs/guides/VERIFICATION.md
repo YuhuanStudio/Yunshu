@@ -685,8 +685,10 @@ gone). Coverage numbers come from `yunshu-verify coverage`; this guide does not 
   trips its contention bound; its holder record in `$GPUQ_DIR/cpu-heavy` is attribution only. (The first version held timing jobs for a live holder and the M5
   sat idle with ten p5 jobs queued.) A Playwright command runs as two passes (`--no-split` disables): the specs listed in
   `frontend/browser/timing-specs.ts` (frame counts, layout stability, live motion, real-load replay: they record 171-175 frames against 300 required on E-cores)
-  run afterwards at normal priority and only while no timing job is measuring (`PLAYWRIGHT_PASS=timing`, exit 75 after `--max-wait-min`), everything
-  else runs at background QoS at once (`PLAYWRIGHT_PASS=rest`). `--wait-for-measuring` is the strict mode (waits while a timing job runs, exit 75 after `--max-wait-min`). (b) A running
+  run as a gpuq JOB (`PLAYWRIGHT_PASS=timing`): quiet, 1 GB declared memory, its own timeout (`--timing-timeout-min`, default 30) and the caller's
+  priority (`--priority`, default 5), so the scheduler slots it between timing jobs like any other quiet job and it never overlaps a measuring one (polling for a
+  gap starved: timing jobs run back to back and one pass waited 47+ min); `cpu-heavy` waits for that job and returns its status. Without a reachable queue it
+  falls back to the strict wait (exit 75 after `--max-wait-min`). Everything else runs at background QoS at once (`PLAYWRIGHT_PASS=rest`). `--wait-for-measuring` is the strict mode (waits while a timing job runs, exit 75 after `--max-wait-min`). (b) A running
   timing job is flagged contended when its foreign CPU passes `GPUQ_MEASURE_CPU_PCT` (default 25% of the cores; the 90% bound still decides admission).
   (c) `ab` reruns a contended speed job up to twice; one still contended after that is void as `ENV:` (INCONCLUSIVE, never a FAIL, never counted as noise;
   the measured verdict is kept in `numbers.measured_verdict`).

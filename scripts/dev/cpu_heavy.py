@@ -10,8 +10,11 @@ the M5 sat idle with ten p5 jobs queued) nor trips its contention bound. The hol
 
 A Playwright command (``playwright``, ``browser-shards.mjs`` or ``test:browser`` in the command) runs as TWO passes (``--no-split`` disables): the specs of
 ``frontend/browser/timing-specs.ts`` (frame counts, layout stability, motion: they record too few frames on E-cores, 171-175 against 300 required) run at
-NORMAL priority and strictly after the measuring wait (``PLAYWRIGHT_PASS=timing``), everything else at background QoS right away
-(``PLAYWRIGHT_PASS=rest``). The rest pass runs first, so the GPU never waits for the timing pass.
+NORMAL priority as a gpuq JOB (``PLAYWRIGHT_PASS=timing``): a quiet (``--quiet``) host-exclusive job of 1 GB declared memory, its own timeout
+(``--timing-timeout-min``, default 30) and the caller's priority (``--priority``, default 5), so the scheduler slots it BETWEEN timing jobs like any other quiet
+job and it never overlaps a measuring one. (Polling for a gap starved: the M5 runs timing jobs back to back, one pass waited 47+ min.) Everything else runs
+at background QoS right away (``PLAYWRIGHT_PASS=rest``), first, so the GPU never waits for it. If gpuq cannot be reached the timing pass falls back to the
+strict wait (exit 75 after ``--max-wait-min``).
 
 Exit status: COMMAND's own (a split run: the first non-zero of the two passes).
 """
@@ -19,6 +22,7 @@ Exit status: COMMAND's own (a split run: the first non-zero of the two passes).
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import shutil
@@ -87,9 +91,28 @@ def is_playwright(cmd: list[str]) -> bool:
     return any("playwright" in c or "browser-shards" in c or "test:browser" in c for c in cmd)
 
 
-def main(argv: list[str] | None = None, *, sleep=time.sleep, run=subprocess.call) -> int:
+def run_timing_job(cmd: list[str], *, label: str, priority: int, timeout_min: float, gq=None) -> int:
+    """The timing pass as a gpuq job: quiet, 1 GB, the caller's priority. Returns the job's exit status (1 when it never produced one); a queue that cannot be
+    reached raises ``OSError``/``RuntimeError`` for the caller's strict-wait fallback."""
+    if gq is None:
+        from yunshu_verify.gpuq import Gpuq
+
+        gq = Gpuq()
+    jid = gq.submit(
+        label, ["env", "PLAYWRIGHT_PASS=timing", *cmd], timeout_min=timeout_min, mem_gb=1, stall_min=15, priority=priority, quiet=True, cwd=Path.cwd(),
+    )
+    print(f"cpu-heavy: timing pass queued as {jid} (priority {priority}, quiet, timeout {timeout_min:g} min)", file=sys.stderr, flush=True)
+    job = gq.wait(jid)
+    with contextlib.suppress(Exception):
+        print(gq.log_text(job.id)[-2000:], file=sys.stderr)
+    return int(job.rc) if job.rc is not None else 1
+
+
+def main(argv: list[str] | None = None, *, sleep=time.sleep, run=subprocess.call, gq=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--wait-for-measuring", action="store_true", help="also wait while a timing job runs (strict)")
+    ap.add_argument("--priority", type=int, default=5, help="gpuq priority of the timing pass (default 5)")
+    ap.add_argument("--timing-timeout-min", type=float, default=30.0, help="timeout of the timing-pass job (default 30)")
     ap.add_argument("--no-split", action="store_true", help="run a Playwright command as one background pass (no timing pass)")
     ap.add_argument("--max-wait-min", type=float, default=240.0)
     ap.add_argument("--label", default="")
@@ -109,9 +132,13 @@ def main(argv: list[str] | None = None, *, sleep=time.sleep, run=subprocess.call
                 return rc
             return int(run([*background, *cmd]))
         rc_rest = int(run([*background, *cmd], env={**os.environ, "PLAYWRIGHT_PASS": "rest"}))
-        if rc := wait_for_measuring(base, a.max_wait_min, sleep):  # the timing pass is always strict: it never overlaps a GPU timing job
-            return rc
-        rc_timing = int(run(list(cmd), env={**os.environ, "PLAYWRIGHT_PASS": "timing"}))
+        try:  # a gpuq job takes its turn between timing jobs; it never overlaps a measuring one
+            rc_timing = run_timing_job(list(cmd), label=f"cpu-heavy-timing-{a.label or Path(cmd[0]).name}"[:60], priority=a.priority, timeout_min=a.timing_timeout_min, gq=gq)
+        except (OSError, RuntimeError, ImportError) as exc:  # no queue to ask: wait for a gap instead
+            print(f"cpu-heavy: gpuq unavailable ({exc}); waiting for a gap in the timing jobs", file=sys.stderr)
+            if rc := wait_for_measuring(base, a.max_wait_min, sleep):
+                return rc
+            rc_timing = int(run(list(cmd), env={**os.environ, "PLAYWRIGHT_PASS": "timing"}))
         return rc_rest or rc_timing
     finally:
         rec.unlink(missing_ok=True)
