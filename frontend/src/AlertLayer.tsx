@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Spinner } from "@yuhuanowo/yunui";
 import { Banner } from "@yuhuanowo/yunui/patterns";
 import { t, tr, useLocale } from "./i18n/index.ts";
-import { elapsed } from "./i18n/format.ts";
+import { age, elapsed } from "./i18n/format.ts";
 import { isCalm } from "./outage-view";
 import { ConnectionState, OfflineLine, type Engine } from "./ui.tsx";
 
@@ -168,7 +168,7 @@ export function AlertLayer({
     );
   }
   const [all, setAll] = useState(false);
-  // A routine pause or restart is one banner: the age of the data the page still shows is part of it, not a bar under it.
+  // A routine pause or restart is one small line: the age of the data the page still shows is part of it, not a bar under it.
   const calmOutage = engine.phase !== "online" && isCalm(engine.outage.kind);
   // The page ends above this layer (--alert-reserve on the shell column), so no card is ever hidden behind it.
   const layer = useRef<HTMLDivElement>(null);
@@ -224,20 +224,26 @@ export function AlertLayer({
       )}
       {showConnection && (
         <>
-          {engine.phase !== "online" && (
-            <Plate>
+          {engine.phase !== "online" &&
+            (calmOutage ? (
               <ConnectionState
                 engine={engine}
                 configure={onConfigure}
-                onToken={onToken}
                 note={
-                  calmOutage && stale != null
-                    ? t("shell.stale.note", { age: elapsed(stale) })
+                  stale != null
+                    ? t("shell.stale.short", { age: age(stale) })
                     : undefined
                 }
               />
-            </Plate>
-          )}
+            ) : (
+              <Plate>
+                <ConnectionState
+                  engine={engine}
+                  configure={onConfigure}
+                  onToken={onToken}
+                />
+              </Plate>
+            ))}
           <OfflineLine engine={engine} />
         </>
       )}

@@ -205,6 +205,7 @@ const shell = {
   "island.nav.modelsLoaded": "{n} 個已載入",
   "island.nav.diagnostics": "診斷",
   "island.nav.logs": "日誌",
+  "stale.short": "資料停在 {age}前",
   "stale.note":
     "此頁需要引擎；現在顯示的是 {age}前的最後資料，引擎回來後會自動更新。",
   "loadError.title": "模型載入失敗",

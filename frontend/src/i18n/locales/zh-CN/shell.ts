@@ -207,6 +207,7 @@ const shell: Shape<typeof zh> = {
   "island.nav.modelsLoaded": "{n} 个已加载",
   "island.nav.diagnostics": "诊断",
   "island.nav.logs": "日志",
+  "stale.short": "数据停在 {age}前",
   "stale.note":
     "此页需要引擎；现在显示的是 {age}前的最后数据，引擎恢复后会自动更新。",
   "loadError.title": "模型加载失败",

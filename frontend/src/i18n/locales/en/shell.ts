@@ -214,6 +214,7 @@ const shell: Shape<typeof zh> = {
   "island.nav.modelsLoaded": "{n} loaded",
   "island.nav.diagnostics": "Diagnostics",
   "island.nav.logs": "Logs",
+  "stale.short": "data from {age} ago",
   "stale.note":
     "This page needs the engine; it shows the last data from {age} ago and updates itself when the engine is back.",
   "loadError.title": "The model failed to load",

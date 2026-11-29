@@ -126,6 +126,14 @@ export function elapsed(seconds: number | null | undefined): string {
   return unitFormat("second", 1).format(seconds);
 }
 
+/** How old something is, in whole units (`26s`, `3m 4s`): a data age that ticks once a second needs no decimal. */
+export function age(seconds: number | null | undefined): string {
+  if (seconds == null) return "—";
+  return seconds < 60
+    ? unitFormat("second").format(Math.floor(seconds))
+    : elapsed(seconds);
+}
+
 export function list(items: string[]): string {
   const l = L();
   return memo(

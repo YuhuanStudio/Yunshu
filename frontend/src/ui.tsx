@@ -10,7 +10,7 @@ import {
 } from "@yuhuanowo/yunui";
 import { Banner } from "@yuhuanowo/yunui/patterns";
 import { HugWidth } from "./HugWidth";
-import { Check, Copy, RefreshCw, type LucideIcon } from "lucide-react";
+import { Check, Copy, Pause, RefreshCw, type LucideIcon } from "lucide-react";
 import {
   Suspense,
   lazy,
@@ -134,7 +134,7 @@ export function ConnectionState({
   configure: () => void;
   /** Set when the console can take a token in place; the banner then shows the unlock form. */
   onToken?: (token: string, remember: boolean) => void;
-  /** One more fact for a calm outage's description (the age of the data the page still shows): one state, one banner. */
+  /** The age of the data the page still shows, as a short phrase: a calm outage is one line with it. */
   note?: string;
 }) {
   const offline = engine.phase === "offline";
@@ -173,16 +173,29 @@ export function ConnectionState({
         : outage.kind === "paused"
           ? [t("common.outage.pausedWhy", { reason: outage.reason || "—" })]
           : [t("common.outage.following")];
+    // One line in the alert layer's chip style: the title and the age of the data; the reason (often a long job name)
+    // stays out of the line, in the tooltip and for screen readers. Details live in the status pill's sheet.
+    const short =
+      outage.kind === "restarting" ? facts.filter(Boolean).at(-1) : note;
+    const full = [...facts, note].filter(Boolean).join(t("common.sentenceGap"));
     return (
-      <div role="status" data-testid="outage-calm" data-kind={outage.kind}>
-        <Banner
-          tone="neutral"
-          icon={outage.kind === "paused" ? undefined : <Spinner size="sm" />}
-          title={title}
-          description={[...facts, note]
-            .filter(Boolean)
-            .join(t("common.sentenceGap"))}
-        />
+      <div
+        role="status"
+        data-testid="outage-calm"
+        data-kind={outage.kind}
+        title={full}
+        className="card !w-fit max-w-full self-end inline-flex min-w-0 items-center gap-2 rounded-full px-3 py-1.5 text-xs text-muted-foreground"
+      >
+        {outage.kind === "paused" ? (
+          <Pause size={12} className="shrink-0" aria-hidden="true" />
+        ) : (
+          <Spinner size="sm" />
+        )}
+        <span className="shrink-0 font-medium text-foreground">{title}</span>
+        {short ? (
+          <span className="min-w-0 truncate tabular-nums">{short}</span>
+        ) : null}
+        <span className="sr-only">{full}</span>
       </div>
     );
   }

@@ -60,9 +60,12 @@ for (const [name, list] of [
     await expect(
       page.locator("[data-sonner-toast], [data-yunui=toast]"),
     ).toHaveCount(0);
-    // compact: one Banner, never a stack that can cover a details panel
+    // compact: one single-line chip (title + data age), never a paragraph banner over the page
     const box = await layer.boundingBox();
-    expect(box!.height).toBeLessThan(150);
+    expect(box!.height).toBeLessThan(48);
+    const chip = await calm.boundingBox();
+    expect(chip!.height).toBeLessThan(40);
+    expect(chip!.width).toBeLessThan(box!.width);
     // the health line is paused / reconnecting, not Healthy
     const health = page.getByTestId("health-verdict");
     await expect(health).toHaveAttribute("data-level", /away|waiting/);
