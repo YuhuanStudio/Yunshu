@@ -689,7 +689,10 @@ gone). Coverage numbers come from `yunshu-verify coverage`; this guide does not 
   priority (`--priority`, default 5), so the scheduler slots it between timing jobs like any other quiet job and it never overlaps a measuring one (polling for a
   gap starved: timing jobs run back to back and one pass waited 47+ min); `cpu-heavy` waits for that job and returns its status. Without a reachable queue it
   falls back to the strict wait (exit 75 after `--max-wait-min`). Everything else runs at background QoS at once (`PLAYWRIGHT_PASS=rest`). `--wait-for-measuring` is the strict mode (waits while a timing job runs, exit 75 after `--max-wait-min`). (b) A running
-  timing job is flagged contended when its foreign CPU passes `GPUQ_MEASURE_CPU_PCT` (default 25% of the cores; the 90% bound still decides admission).
-  (c) `ab` reruns a contended speed job up to twice; one still contended after that is void as `ENV:` (INCONCLUSIVE, never a FAIL, never counted as noise;
+  timing job is flagged contended by SUSTAINED foreign load over its measurement window, not by a peak: the pre-start baseline (the admission sample, capped at
+  half the bound, so a steady process such as a status line is in it) is subtracted from every poll, and the job is contended when the polls at or above
+  `GPUQ_MEASURE_CPU_PCT` (default 25% of the cores) after the baseline cover at least 5% of the elapsed window (decided from the first minute), or the mean
+  excess stays at 40% of the bound over at least five minutes. The peak stays a note (`foreign_cpu_max_pct`); the 90% saturation bound still flags at once.
+  (Three GLM-5.3 reruns were flagged by 2 s spikes of 537 / 585 / 627%, 0.1-1.5% of a 2000 s window, and ran three times.) (c) `ab` reruns a contended speed job up to twice; one still contended after that is void as `ENV:` (INCONCLUSIVE, never a FAIL, never counted as noise;
   the measured verdict is kept in `numbers.measured_verdict`).
 

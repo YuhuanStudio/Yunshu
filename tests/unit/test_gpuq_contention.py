@@ -1041,20 +1041,48 @@ def test_a_cpu_heavy_holder_never_holds_a_timing_job_and_its_niced_cpu_is_not_fo
     assert s["foreign_cpu_pct"] == 5.0, "a process niced to 10 (the cpu-heavy wrapper) is not foreign load"
 
 
-def test_a_running_timing_job_is_contended_at_a_quarter_of_the_cores_not_at_saturation(q):
-    """The Flash-Next negative control saw a 764% peak (183% mean) under the 1620% bound and was never flagged; its base arm drifted +39%."""
+_FEED = [0]
+
+
+def _feed(q, series, admission, peaks=(), step=2.0, bound=450.0):
+    """Run a ContentionMonitor over ``series`` (one poll every ``step`` s) after an admission sample; ``peaks`` are poll indexes forced to a spike."""
     h = helper()
-    assert h.DEFAULTS["measure_pct"] == 25.0 * (os.cpu_count() or 8) < 90.0 * (os.cpu_count() or 8)
-    bounds = dict(threshold_pct=1620.0, measure_pct=450.0)
-    jid = q.submit(["true"], "t", 1, 0, quiet=True, cpu_config=bounds)
-    job = q._read(q.paths.jobs / (jid + ".json"))
-    mon = h.ContentionMonitor(job, q.paths.jobs / (jid + ".json"), q.paths.logs, q._write, q._read)
-    mon.sampler = types.SimpleNamespace(owned=set(), sample=lambda pid, now=None: sample(500, time.time()))
-    mon.record("poll")
-    assert job["contended"] is True and "foreign_cpu" in job["contention_reasons"]
-    jid2 = q.submit(["true"], "loud", 1, 0, cpu_config=bounds)  # a job that asked for no quiet CPU keeps the saturation bound
-    job2 = q._read(q.paths.jobs / (jid2 + ".json"))
-    mon2 = h.ContentionMonitor(job2, q.paths.jobs / (jid2 + ".json"), q.paths.logs, q._write, q._read)
-    mon2.sampler = types.SimpleNamespace(owned=set(), sample=lambda pid, now=None: sample(500, time.time()))
-    mon2.record("poll")
-    assert not job2.get("contended")
+    _FEED[0] += 1
+    jid = q.submit(["true"], f"feed{_FEED[0]}", 1, 0, quiet=True, cpu_config=dict(threshold_pct=1620.0, measure_pct=bound))
+    path = q.paths.jobs / (jid + ".json")
+    job = q._read(path)
+    job["started"] = 1000.0
+    job["cpu_admission_sample"] = sample(admission, 1000.0)
+    mon = h.ContentionMonitor(job, path, q.paths.logs, q._write, q._read)
+    t = 1000.0
+    for i, cpu in enumerate(series):
+        t += step
+        v = 585 if i in peaks else cpu
+        mon.sampler = types.SimpleNamespace(owned=set(), sample=lambda pid, now=None, v=v, t=t: dict(sample(v, t), since=t - step))
+        mon.record("poll", now=t)
+    return job
+
+
+def test_peaks_do_not_make_a_timing_job_contended_but_sustained_load_does(q):
+    """fv2-rerun-fixmodm7-glm-5.3 ran three times: each run was flagged by 2 s spikes of 537 / 585 / 627% (0.1-1.5% of a 2000 s window) and its verdict waited.
+    A job is contended by sustained foreign load over its window (>= 5% of it above the bound after the pre-start baseline, or a mean excess of 40% of the
+    bound); the peak stays a note."""
+    fixture = json.loads((Path(__file__).parent / "fixtures" / "glm_rerun_cpu_samples_1129.json").read_text())
+    for name, run in fixture.items():
+        # the saved periodic samples stand for the window; the 13 / 4 / 1 two-second spikes of the real polls are put back on top of them
+        series = [c for c in run["series"] for _ in range(15)]  # a 30 s sample covers 15 polls of 2 s
+        spikes = {".r0": range(100, 126, 2), ".r1": range(100, 108, 2), ".r2": [100]}.get(name, [])
+        job = _feed(q, series, run["admission"], peaks=set(spikes))
+        assert not job.get("contended"), (name, job.get("contention_reasons"), job.get("foreign_cpu_above_s"))
+        assert job["foreign_cpu_max_pct"] >= 585, "the peak is still recorded as a note"
+    steady = _feed(q, [700] * 120, 100)  # 700% for 240 s from the start of the window: sustained
+    assert steady["contended"] and "foreign_cpu_sustained" in steady["contention_reasons"]
+    late = _feed(q, [100] * 150 + [700] * 40 + [100] * 110, 100)  # a Playwright suite that starts mid-job and runs for a fifth of it
+    assert late["contended"]
+    mean_high = _feed(q, [330] * 200, 100)  # no single poll at the bound, but a mean excess of 230% (>= 40% of 450) over 400 s
+    assert mean_high["contended"]
+    steady_user = _feed(q, [250] * 200, 250)  # a steady process present before the start (the baseline) is not load
+    assert not steady_user["contended"] and steady_user["foreign_cpu_baseline_pct"] == 225
+    assert not _feed(q, [100] * 20, 100).get("contended"), "no decision before a minute of the window has been seen"
+    saturated = _feed(q, [1700] * 3, 100)  # the saturation bound still applies at once
+    assert saturated["contended"]

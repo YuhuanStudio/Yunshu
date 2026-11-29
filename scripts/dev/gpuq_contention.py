@@ -35,6 +35,10 @@ _DEFAULT_THRESHOLD = 90.0 * (os.cpu_count() or 8)
 # A timing (--quiet) job counts as contended at a much lower foreign CPU WHILE IT RUNS: the 11-29 Flash-Next negative control read 764% peak / 183% mean
 # (three Playwright suites, load average 6.5) under the 1620% bound, was never flagged, and its base arm drifted +39%. Host-bound decode (a 23 ms step)
 # feels a quarter of the machine busy; admission keeps the saturation bound (a long quiet window is not required to START).
+SUSTAINED_FRAC = 0.05  # of the elapsed window the polls at or above the measure bound (after the baseline) must cover
+SUSTAINED_MEAN = 0.4  # of the measure bound: a mean excess this high is sustained load even without a single high poll
+SUSTAINED_MIN_S = 60.0  # no decision before this much of the window has been observed
+SUSTAINED_MEAN_MIN_S = 300.0  # the mean rule needs five minutes of window (the first polls after the start are the noisiest)
 _MEASURE_THRESHOLD = 25.0 * (os.cpu_count() or 8)
 DEFAULTS = dict(
     measure_pct=_MEASURE_THRESHOLD,
@@ -431,6 +435,33 @@ class ContentionMonitor:
                 [job.get("started", time.time()), job.get("started", time.time())]
             )
 
+    def _sustained(self, row, cpu, now):
+        """A timing job is contended by SUSTAINED foreign load over its measurement window, not by a peak (a 30-60 min job always sees one: three GLM-5.3
+        reruns were flagged by 2 s spikes of 537 / 585 / 627% that were 0.1-1.5% of the window, and ran three times). The pre-start baseline (the admission
+        sample, capped at half the bound: a steady user process such as a status line is in it) is subtracted from every poll; the job is contended when
+        the polls whose excess is at or above ``measure_pct`` cover at least ``SUSTAINED_FRAC`` of the elapsed window, or the mean excess stays at or above
+        ``SUSTAINED_MEAN`` x ``measure_pct``. The peak stays a note (``foreign_cpu_max_pct``); the instantaneous saturation bound still applies."""
+        measure = self.cfg.get("measure_pct", self.cfg["threshold_pct"])
+        if self.job.get("foreign_cpu_baseline_pct") is None:
+            adm = (self.job.get("cpu_admission_sample") or {}).get("foreign_cpu_pct")
+            self.job["foreign_cpu_baseline_pct"] = min(adm if adm is not None else 0.0, measure / 2)
+        base = self.job["foreign_cpu_baseline_pct"]
+        dt = max(0.0, row["time"] - row["since"]) if row.get("since") is not None and row.get("time") is not None else 0.0
+        excess = max(0.0, cpu - base)
+        self.job["foreign_cpu_excess_sum_pct"] = self.job.get("foreign_cpu_excess_sum_pct", 0.0) + excess
+        if excess >= measure:
+            self.job["foreign_cpu_above_s"] = self.job.get("foreign_cpu_above_s", 0.0) + dt
+        elapsed = now - float(self.job.get("started") or now)
+        n = max(1, self.count)
+        mean_excess = self.job["foreign_cpu_excess_sum_pct"] / n
+        above = self.job.get("foreign_cpu_above_s", 0.0)
+        if elapsed >= SUSTAINED_MIN_S and (above >= SUSTAINED_FRAC * elapsed or (elapsed >= SUSTAINED_MEAN_MIN_S and mean_excess >= SUSTAINED_MEAN * measure)):
+            self.job["contended"] = True
+            reasons = self.job.setdefault("contention_reasons", [])
+            if "foreign_cpu_sustained" not in reasons:
+                reasons.append("foreign_cpu_sustained")
+            self.events.append([row["since"], row["time"]])
+
     def record(self, phase, now=None):
         now = time.time() if now is None else now
         row = self.sampler.sample(self.job.get("pid"), now=now)
@@ -445,8 +476,9 @@ class ContentionMonitor:
             self.count += 1
             self.total += cpu
             self.maximum = max(self.maximum, cpu)
-        limit = min(self.cfg["threshold_pct"], self.cfg.get("measure_pct", self.cfg["threshold_pct"])) if requires_quiet(self.job) else self.cfg["threshold_pct"]
-        if cpu is None or cpu >= limit:
+        if requires_quiet(self.job) and cpu is not None and cpu < self.cfg["threshold_pct"]:
+            self._sustained(row, cpu, now)
+        if cpu is None or cpu >= self.cfg["threshold_pct"]:
             self.job["contended"] = True
             reason = "sampling_error" if cpu is None else "foreign_cpu"
             reasons = self.job.setdefault("contention_reasons", [])
@@ -483,6 +515,9 @@ class ContentionMonitor:
             foreign_cpu_max_pct=self.maximum,
             foreign_cpu_mean_pct=self.total / self.count if self.count else None,
             foreign_cpu_sum_pct=self.total,
+            foreign_cpu_baseline_pct=self.job.get("foreign_cpu_baseline_pct"),
+            foreign_cpu_above_s=self.job.get("foreign_cpu_above_s", 0.0),
+            foreign_cpu_excess_sum_pct=self.job.get("foreign_cpu_excess_sum_pct", 0.0),
             foreign_cpu_sample_count=self.count,
             contention_config=self.cfg,
             foreign_model_processes=list(self.models.values()),
