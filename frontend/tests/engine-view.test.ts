@@ -7,10 +7,12 @@ import {
   activity,
   decodeHeadline,
   livePill,
+  prefillProgressText,
   tabTitle,
   totalsFrom,
   windowLabel,
 } from "../src/engineView.ts";
+import { footerPills } from "../src/footer-status.ts";
 import { percentileWhenEnough } from "../src/analytics.ts";
 import { parseServerHistory } from "../src/history-api.ts";
 import {
@@ -112,6 +114,34 @@ test("a single-chunk prefill with no processed tokens has unknown progress and s
   const pill = livePill("online", s);
   assert.ok(!pill.detail.includes("0%"));
   assert.ok(pill.detail.includes("70 秒"));
+});
+
+test("a prefill with no chunk progress reads the same text in the pill and the band: 0% while young, seconds once stuck", () => {
+  const s = status({
+    requests: {
+      active: 1,
+      queued: 0,
+      prefill: 1,
+      decode: 0,
+      items: [
+        {
+          request_id: "a",
+          elapsed_s: 8,
+          phase: "prefill",
+          prompt_tokens: 7786,
+          processed_tokens: 0,
+        },
+      ],
+    },
+  });
+  const a = activity(s);
+  assert.equal(a.progress, null);
+  assert.equal(prefillProgressText(a), "8 秒");
+  assert.equal(livePill("online", s).detail, "8 秒");
+  const band = footerPills({ phase: "online", errorStatus: null, status: s, gpuBusy: null, ledger: null }).find(
+    (p) => p.key === "now",
+  );
+  assert.equal(band?.value, "8 秒");
 });
 
 test("idle: the top bar says 閒置, the card labels the last request", () => {

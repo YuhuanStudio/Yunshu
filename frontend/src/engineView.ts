@@ -63,11 +63,22 @@ const STUCK_PREFILL_S = 5;
 export function prefillPercent(row: RequestRow): number | null {
   // Progress of the part that has to be computed; the cache hit is separate (prefill-split.ts).
   // 0 is "the engine reported no chunk progress yet" (a single-chunk prefill stays at 0 until it ends), not
-  // "0 % done": it is unknown, and the callers show the elapsed time instead of a stuck 0 %.
-  // A request that has run a few seconds with nothing processed is the single-chunk case; the first seconds of a
-  // normal prefill still read 0 %, so the pill does not flip between a time and a percentage.
+  // "0 % done": after a few seconds it is unknown and the callers show the elapsed time instead of a stuck 0 %.
+  // The first seconds of a normal prefill still read 0 %, so the pill does not flip between a time and a
+  // percentage on every request that starts. Every surface reads this through prefillProgressText.
   const pct = prefillSplit(row)?.percentOfComputed ?? null;
   return pct === 0 && (row.elapsed_s ?? 0) >= STUCK_PREFILL_S ? null : pct;
+}
+
+/**
+ * How far a prefill is, as one short text: a percentage once the engine reports chunk progress, else the
+ * seconds it has run; null while the request is only being prepared or nothing is known. The top pill, the
+ * status band and the phone pill all use it.
+ */
+export function prefillProgressText(a: Activity): string | null {
+  if (a.progress != null) return `${number(a.progress, 0)}%`;
+  if (a.preparing || a.prefillElapsedS == null) return null;
+  return t("shell.engine.live.seconds", { n: number(a.prefillElapsedS, 0) });
 }
 
 export interface Activity {
@@ -374,12 +385,7 @@ export function livePill(
       tone: "away",
     };
   if (a.phase === "prefill") {
-    const pct =
-      a.progress != null
-        ? `${fix0(a.progress)}%`
-        : a.prefillElapsedS != null && !a.preparing
-          ? t("shell.engine.live.seconds", { n: fix0(a.prefillElapsedS) })
-          : "";
+    const pct = prefillProgressText(a) ?? "";
     const decode =
       a.counts.decode > 0 && a.decodeNow != null
         ? t("shell.engine.live.decode", { tps: fix1(a.decodeNow) })

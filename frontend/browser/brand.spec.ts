@@ -219,11 +219,13 @@ test("the same tile marks the docs title, the Ask AI dialog and the assistant's 
     localStorage.setItem("yunshu.console.url", location.origin),
   );
   await page.goto("/console/#/docs");
-  const docs = page.getByTestId("docs");
-  const title = docs.locator('img[src="/console/yuhuanstudio-logo.png"]:visible').first();
+  // the docs have no header of their own now: the console's sidebar carries the tile
+  const title = page
+    .locator('img[src="/console/yuhuanstudio-logo.png"]:visible')
+    .first();
   await expect(title).toBeVisible();
   await shot(page, "docs-nav", { x: 256, y: 0, width: 1184, height: 200 });
-  await docs.getByRole("button", { name: /AI 問答/ }).click();
+  await page.getByTestId("docs-ask-open").click();
   const dialog = page.getByTestId("docs-ask");
   await expect(
     dialog.locator('img[src="/console/yuhuanstudio-logo.png"]').first(),

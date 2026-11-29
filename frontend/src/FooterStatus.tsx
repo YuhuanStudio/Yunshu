@@ -5,7 +5,6 @@ import {
   StatusPill,
   StatusPillBar,
 } from "@yuhuanowo/yunui/patterns";
-import { ChevronUp } from "lucide-react";
 import type { Connection } from "./api";
 import { ISLAND_CAPSULE, useMinWidth, type Engine } from "./ui";
 import { footerPills, gpuBusyFraction, type FooterPill } from "./footer-status";
@@ -23,6 +22,24 @@ const StatusIslandContent = lazy(() =>
 import { LiveNumber } from "./LiveNumber";
 import { HeldText } from "./HeldText";
 import { useHostTelemetry } from "./host-hook";
+
+/** Width in em of the widest phase word of the current language (CJK counts 1 em, Latin 0.62 em, semibold). */
+function phaseWordWidthEm(): number {
+  const words = [
+    ...Object.values(phaseLabels),
+    t("shell.engine.phase.starting"),
+    t("shell.engine.live.loading"),
+    t("shell.engine.live.connecting"),
+    t("shell.engine.live.offline"),
+    t("shell.engine.live.paused"),
+    t("shell.engine.live.restarting"),
+    t("shell.engine.live.switching"),
+    t("shell.engine.live.unauthorized"),
+  ];
+  const width = (w: string) =>
+    [...w].reduce((n, c) => n + (c.charCodeAt(0) > 0x2e80 ? 1 : 0.62), 0);
+  return Math.ceil(Math.max(...words.map(width)) * 10) / 10;
+}
 
 const TONE_COLOR: Record<FooterPill["tone"], string> = {
   neutral: "var(--text-primary)",
@@ -120,12 +137,15 @@ export function FooterStatus({
         : lead.tone === "warning"
           ? "away"
           : "neutral";
-  const toggle = () => setOpen((v) => !v);
+  const pressOnCapsule = useRef(false);
+  const toggle = () => {
+    pressOnCapsule.current = false;
+    setOpen((v) => !v);
+  };
   // Which capsule the card grew from. Tapping another capsule while open glides the card to it (no
   // close and reopen): the island's outside-press close is skipped for a press that lands on a capsule,
   // and a resize event makes the island re-measure against its new anchor.
   const [openKey, setOpenKey] = useState<string | null>(null);
-  const pressOnCapsule = useRef(false);
   useEffect(() => {
     const down = (e: PointerEvent) => {
       pressOnCapsule.current = !!(e.target as Element | null)?.closest?.(
@@ -172,6 +192,14 @@ export function FooterStatus({
       </Suspense>
     </StatusIsland>
   );
+  // The pill sits in the top bar, right side, in the title pill's style. The card still grows from the
+  // bottom edge (YunUI's island is a bottom sheet on a phone), so its anchor is a point on that edge.
+  const pill = useRef<HTMLButtonElement | null>(null);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && !open) pill.current?.focus({ preventScroll: true });
+    wasOpen.current = open;
+  }, [open]);
   if (wide)
     return (
       <>
@@ -224,32 +252,39 @@ export function FooterStatus({
     online && engine.status && live.phase === phaseLabels.idle
       ? idleDetail(engine.status, Date.now(), true)
       : null;
-  const secondary = online
-    ? [live.phase, idleShort ?? live.detail]
-        .filter(Boolean)
-        .join(idleShort ? " · " : " ")
-    : (lead.value ?? "");
+  const detail = online ? (idleShort ?? live.detail) : "";
   return (
     <>
-      <div className="flex justify-center px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <Button
-          variant="outline"
-          ref={(el: HTMLButtonElement | null) => {
-            anchorRef.current = el;
-          }}
-          className="h-8 w-80 max-w-full gap-2 rounded-full bg-(--bg-elevated) px-3 text-[11px] shadow-[0_6px_20px_-8px_rgb(0_0_0/0.35)]"
-          aria-haspopup="dialog"
-          aria-expanded={open}
-          data-testid="footer-compact"
-          onClick={toggle}
+      <span
+        ref={(el) => {
+          anchorRef.current = el;
+        }}
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-x-0 bottom-0 h-0"
+      />
+      <Button
+        variant="ghost"
+        ref={pill}
+        data-island-capsule=""
+        className="card bar-pill min-w-0 max-w-full gap-2 rounded-full px-3 py-0 text-sm"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        data-testid="footer-compact"
+        onClick={toggle}
+      >
+        <StatusIndicator status={live.tone} />
+        {/* As wide as the widest phase word of this language, so a phase change does not resize the pill;
+            every number in the detail holds its own width (HeldText), like the desktop pill. */}
+        <span
+          className="shrink-0 text-left font-semibold text-foreground"
+          style={{ minWidth: `${phaseWordWidthEm()}em` }}
         >
-          <StatusIndicator status={dot} />
-          <span className="truncate tabular-nums">
-            {[lead.label, secondary].filter(Boolean).join(" · ")}
-          </span>
-          <ChevronUp size={13} className="shrink-0 text-muted-foreground" />
-        </Button>
-      </div>
+          {live.phase}
+        </span>
+        <span className="min-w-0 truncate tabular-nums text-muted-foreground">
+          <HeldText text={detail} />
+        </span>
+      </Button>
       {island}
     </>
   );

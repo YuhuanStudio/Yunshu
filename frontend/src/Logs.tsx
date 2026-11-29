@@ -1,4 +1,5 @@
 import { FRESH_ROW, useFreshIds } from "./fresh-rows";
+import { PageHead } from "./PageHead";
 import {
   memo,
   useCallback,
@@ -15,7 +16,7 @@ import {
   IconButton,
   Input,
 } from "@yuhuanowo/yunui";
-import { DashboardPage, PageHeader } from "@yuhuanowo/yunui/patterns";
+import { DashboardPage } from "@yuhuanowo/yunui/patterns";
 import {
   ArrowDownToLine,
   Copy,
@@ -428,7 +429,7 @@ export default function Logs({ connection }: { connection: Connection }) {
     const kind = load === "missing" ? "missing" : load;
     return (
       <DashboardPage width="7xl" data-testid="logs">
-        <PageHeader
+        <PageHead
           title={t("logs.page.title")}
           description={t("logs.page.description")}
         />
@@ -445,33 +446,27 @@ export default function Logs({ connection }: { connection: Connection }) {
 
   return (
     <DashboardPage width="7xl" data-testid="logs">
-      <PageHeader
+      <PageHead
         title={t("logs.page.title")}
         description={t("logs.page.description")}
-        actions={
-          <div className="flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={!records.length}
-              onClick={() =>
-                copy(lines(), t("logs.copiedAll", { count: records.length }))
-              }
-            >
-              <Copy size={13} />
-              {t("logs.action.copyVisible")}
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={!records.length}
-              onClick={download}
-            >
-              <Download size={13} />
-              {t("logs.action.download")}
-            </Button>
-          </div>
-        }
+        actions={[
+          {
+            key: "copy",
+            primary: true,
+            icon: <Copy size={13} />,
+            label: t("logs.action.copyVisible"),
+            disabled: !records.length,
+            onSelect: () =>
+              copy(lines(), t("logs.copiedAll", { count: records.length })),
+          },
+          {
+            key: "download",
+            icon: <Download size={13} />,
+            label: t("logs.action.download"),
+            disabled: !records.length,
+            onSelect: download,
+          },
+        ]}
       />
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex flex-wrap items-center gap-2">

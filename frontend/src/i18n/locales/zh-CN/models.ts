@@ -82,6 +82,7 @@ const models: Shape<typeof zh> = {
   "list.offlineReason": "引擎未连接，连接后才能导入模型",
   "list.busyReason": "另一项操作进行中",
   "list.refresh": "刷新",
+  "list.filters": "筛选",
   "list.searchAria": "搜索模型",
   "list.statusAria": "按状态筛选",
   "list.kindAria": "按类型筛选",

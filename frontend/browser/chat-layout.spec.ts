@@ -130,10 +130,7 @@ test.describe("phone", () => {
     await installEngine(page);
     await installAsk(page, "Use **APC**. " + "z".repeat(300));
     await page.goto("/console/#/docs");
-    await page
-      .getByTestId("docs")
-      .getByRole("button", { name: /AI 問答/ })
-      .click();
+    await page.getByTestId("docs-ask-open").click();
     const dialog = page.getByTestId("docs-ask");
     await expect(dialog).toBeVisible();
     const field = dialog.locator("textarea");
@@ -263,10 +260,7 @@ test.describe("desktop", () => {
     await installEngine(page);
     await installAsk(page);
     await page.goto("/console/#/docs");
-    await page
-      .getByTestId("docs")
-      .getByRole("button", { name: /AI 問答/ })
-      .click();
+    await page.getByTestId("docs-ask-open").click();
     const dialog = page.getByTestId("docs-ask");
     const field = dialog.locator("textarea");
     const d = (await dialog.boundingBox())!;
@@ -320,10 +314,7 @@ test.describe("desktop", () => {
     await installEngine(page);
     await installAsk(page);
     await page.goto("/console/#/docs");
-    await page
-      .getByTestId("docs")
-      .getByRole("button", { name: /AI 問答/ })
-      .click();
+    await page.getByTestId("docs-ask-open").click();
     const dialog = page.getByTestId("docs-ask");
     await expect(dialog).toBeVisible();
     const d = (await dialog.boundingBox())!;

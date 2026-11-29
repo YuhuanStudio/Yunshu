@@ -43,6 +43,9 @@ const docs: Shape<typeof zh> = {
   "reference.link": "OpenAPI ↗",
   sse: "服务器发送事件（SSE）",
   "toc.title": "本页内容",
+  "nav.back": "返回控制台",
+  "nav.reference": "交互式 API 参考（OpenAPI）",
+  "pager": "上一页与下一页",
   prev: "上一页",
   next: "下一页",
   copyLink: "复制此段落的链接",
@@ -65,12 +68,9 @@ const docs: Shape<typeof zh> = {
     "由引擎 OpenAPI schema 生成的交互参考。请求通过此 console 的同源代理。",
   "reference.guides": "端点指南",
   "reference.operation": "API 操作",
-  "fd.openSidebar": "打开文档目录",
-  "fd.closeSidebar": "关闭文档目录",
   "fd.noHeadings": "这一页没有章节",
   "fd.copyText": "复制代码",
   "fd.copiedText": "已复制代码",
-  "fd.collapse": "收起文档目录",
 };
 
 export default docs;

@@ -43,9 +43,6 @@ const framework = {
 
 /** The fumadocs UI strings, in the console's language (keys are fumadocs' own). */
 const uiStrings = () => ({
-  "Open Sidebar(sidebar)(aria-label)": t("docs.fd.openSidebar"),
-  "Close Sidebar(sidebar)(aria-label)": t("docs.fd.closeSidebar"),
-  "Collapse Sidebar(sidebar)(aria-label)": t("docs.fd.collapse"),
   "On this page(table of contents)": t("docs.toc.title"),
   "No Headings(table of contents)": t("docs.fd.noHeadings"),
   "Previous Page(pagination)": t("docs.prev"),

@@ -410,6 +410,9 @@ test("phone profile (402x874): logs and diagnostics have no horizontal overflow"
       () => document.documentElement.scrollWidth - window.innerWidth,
     );
   expect(await over()).toBeLessThanOrEqual(1);
-  for (const name of ["暫停", "複製可見行", "下載可見行"])
+  for (const name of ["暫停", "複製可見行"])
     await expect(page.getByRole("button", { name })).toBeInViewport();
+  // the secondary action sits in the page's "..." menu on a phone
+  await page.getByTestId("page-more").click();
+  await expect(page.getByRole("menuitem", { name: "下載可見行" })).toBeInViewport();
 });

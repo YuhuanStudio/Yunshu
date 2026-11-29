@@ -196,6 +196,34 @@ output {
 
 /* Each pill of the floating top bar sits on its own surface, the one the status capsules at the bottom use
    (elevated fill, hairline border, soft shadow), so scrolled content never shows through or behind it. */
+/* One height for every pill in the top bar (breadcrumb, title, live and status pills, docs / ask / search /
+   language, and the round icon buttons), so they cannot drift apart. */
+:root {
+  --bar-pill-h: 2.375rem;
+}
+.shell-bar .bar-pill {
+  height: var(--bar-pill-h);
+  min-height: var(--bar-pill-h);
+}
+/* A ghost Button carries no border of its own; every pill reads as the same bordered object. */
+.shell-bar .card.bar-pill,
+.shell-bar .card.bar-pill-icon {
+  border: 1px solid var(--border-default, var(--border));
+}
+/* YunUI's language pill is a wrapper around a fixed h-9 trigger. */
+.shell-bar .bar-pill button {
+  height: var(--bar-pill-h);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default, var(--border));
+  box-shadow: 0 6px 20px -8px rgb(0 0 0 / 0.35);
+}
+.shell-bar .bar-pill-icon {
+  height: var(--bar-pill-h);
+  width: var(--bar-pill-h);
+  min-height: var(--bar-pill-h);
+  min-width: var(--bar-pill-h);
+  padding: 0;
+}
 .shell-bar .card {
   background: var(--bg-elevated);
   border-color: var(--border-default, var(--border));

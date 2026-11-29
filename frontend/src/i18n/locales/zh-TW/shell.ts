@@ -120,6 +120,7 @@ const shell = {
   "page.downloads": "下載",
   "page.cache": "快取",
   "page.docs": "文件",
+  "page.moreActions": "更多操作",
   "cmd.docs": "文件",
   "page.keys": "金鑰",
   "nav.section.manage": "管理",

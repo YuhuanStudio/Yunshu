@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PageHead } from "./PageHead";
 import {
   Card,
   EmptyState,
@@ -17,7 +18,6 @@ import {
 } from "@yuhuanowo/yunui";
 import {
   DashboardPage,
-  PageHeader,
   StatCard,
   StatGrid,
 } from "@yuhuanowo/yunui/patterns";
@@ -552,7 +552,7 @@ export default function Qa({ connection }: { connection: Connection }) {
   const selectedRun = list.find((r) => r.id === selected);
   const cells = useQaCells(connection, selected, list.length > 0);
   const header = (
-    <PageHeader title={t("qa.title")} description={t("qa.description")} />
+    <PageHead title={t("qa.title")} description={t("qa.description")} />
   );
   if (runs.unsupported)
     return (

@@ -1,4 +1,5 @@
 import { StableHeight } from "./StableHeight";
+import { PageHead } from "./PageHead";
 import { isCalm } from "./outage-view";
 import { memoryPairText } from "./byte-format";
 import { MemoryLedger } from "./MemoryLedger";
@@ -22,7 +23,6 @@ import {
   DashboardPage,
   DetailList,
   DetailRow,
-  PageHeader,
   SectionRow,
   StatCard,
   StatGrid,
@@ -439,51 +439,46 @@ export function Diagnostics({
   const hasSystem = system !== undefined;
   return (
     <DashboardPage data-testid="diagnostics">
-      <PageHeader
+      <PageHead
         title={t("diagnostics.page.title")}
         description={t("diagnostics.page.description")}
-        actions={
-          <div className="flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={loading}
-              onClick={() => void copyBundle()}
-            >
-              {copied === "done" ? <Check size={13} /> : <Copy size={13} />}
-              {copied === "done"
+        actions={[
+          {
+            key: "copy",
+            primary: true,
+            icon: copied === "done" ? <Check size={13} /> : <Copy size={13} />,
+            label:
+              copied === "done"
                 ? t("diagnostics.action.copied")
                 : copied === "failed"
                   ? t("diagnostics.action.copyFailed")
-                  : t("diagnostics.action.copy")}
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={bundle.state === "busy"}
-              onClick={() => void saveBundle()}
-            >
-              <Download size={13} />
-              {bundle.state === "busy"
+                  : t("diagnostics.action.copy"),
+            disabled: loading,
+            onSelect: () => void copyBundle(),
+          },
+          {
+            key: "bundle",
+            icon: <Download size={13} />,
+            label:
+              bundle.state === "busy"
                 ? t("diagnostics.action.bundling")
-                : t("diagnostics.action.bundle")}
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={loading}
-              onClick={() => {
-                void engine.refresh();
-                setRefresh((n) => n + 1);
-              }}
-            >
-              <RefreshCw size={13} />
-              {loading
-                ? t("diagnostics.action.refreshing")
-                : t("diagnostics.action.refresh")}
-            </Button>
-          </div>
-        }
+                : t("diagnostics.action.bundle"),
+            disabled: bundle.state === "busy",
+            onSelect: () => void saveBundle(),
+          },
+          {
+            key: "refresh",
+            icon: <RefreshCw size={13} />,
+            label: loading
+              ? t("diagnostics.action.refreshing")
+              : t("diagnostics.action.refresh"),
+            disabled: loading,
+            onSelect: () => {
+              void engine.refresh();
+              setRefresh((n) => n + 1);
+            },
+          },
+        ]}
       />
       <RealtimeHealth connection={connection} />
       <SupportBundlePreview endpoints={results.map((r) => r.path)} />

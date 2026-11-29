@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { PageHead } from "./PageHead";
 import { useFlip } from "./motion/flip";
 import { has, t, tr } from "./i18n/index.ts";
 import {
@@ -19,7 +20,6 @@ import {
 } from "@yuhuanowo/yunui";
 import {
   DashboardPage,
-  PageHeader,
   StatCard,
   StatGrid,
 } from "@yuhuanowo/yunui/patterns";
@@ -428,7 +428,7 @@ export default function Cache({
       : null;
 
   const header = (
-    <PageHeader title={t("cache.title")} description={t("cache.description")} />
+    <PageHead title={t("cache.title")} description={t("cache.description")} />
   );
   if (polled.unsupported)
     return (

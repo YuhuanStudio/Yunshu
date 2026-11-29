@@ -24,7 +24,7 @@ export function LivePill({
   const pill = livePill(phase, status, outage);
   return (
     <span
-      className="card inline-flex h-8 items-center gap-2 rounded-full px-3 text-xs text-muted-foreground"
+      className="card bar-pill inline-flex items-center gap-2 rounded-full px-3 text-xs text-muted-foreground"
       data-testid="live-phase"
       data-phase={pill.phase}
     >

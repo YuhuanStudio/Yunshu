@@ -50,6 +50,9 @@ const docs: Shape<typeof zh> = {
   "reference.link": "OpenAPI ↗",
   sse: "Server-Sent Events",
   "toc.title": "On this page",
+  "nav.back": "Back to the console",
+  "nav.reference": "Interactive reference (OpenAPI)",
+  "pager": "Previous and next page",
   prev: "Previous",
   next: "Next",
   copyLink: "Copy link to this section",
@@ -72,12 +75,9 @@ const docs: Shape<typeof zh> = {
     "Interactive reference generated from the engine OpenAPI schema. Requests use this console’s same-origin proxy.",
   "reference.guides": "Endpoint guides",
   "reference.operation": "API operation",
-  "fd.openSidebar": "Open page navigation",
-  "fd.closeSidebar": "Close page navigation",
   "fd.noHeadings": "No headings on this page",
   "fd.copyText": "Copy code",
   "fd.copiedText": "Code copied",
-  "fd.collapse": "Collapse page navigation",
 };
 
 export default docs;

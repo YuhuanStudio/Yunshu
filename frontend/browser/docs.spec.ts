@@ -174,27 +174,25 @@ for (const [hash, label] of [
 test.describe("phone", () => {
   test.use({ viewport: { width: 402, height: 874 } });
 
-  test("pages are chosen from the page navigation drawer and nothing overflows sideways", async ({
+  test("pages are chosen from the console drawer, which holds the docs tree, and nothing overflows sideways", async ({
     page,
   }) => {
     const errors = await open(page, "docs/api/chat-completions");
-    await expect(
-      page.getByRole("button", { name: "開啟文件目錄" }),
-    ).toBeVisible();
-    await expect(
-      page.getByTestId("docs-nav").getByRole("link", { name: "Responses" }),
-    ).toBeHidden();
-    await page.getByRole("button", { name: "開啟文件目錄" }).click();
-    await expect(
-      page
-        .locator("#nd-sidebar-mobile")
-        .getByRole("link", { name: "Responses", exact: true }),
-    ).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(page.locator("#nd-sidebar-mobile")).toBeHidden();
+    const link = page
+      .getByTestId("docs-nav")
+      .getByRole("link", { name: "Responses", exact: true });
+    // One navigation: the console's own drawer, closed until the menu button opens it.
+    await expect(link).not.toBeInViewport();
+    await page.getByRole("button", { name: "開啟導覽" }).click();
+    await expect(link).toBeInViewport();
+    await link.click();
+    await expect(page).toHaveURL(/#\/docs\/api\/responses$/);
+    await expect(link).not.toBeInViewport();
     await expect(
       article(page).getByRole("heading", { level: 1 }),
     ).toBeVisible();
+    // The page itself has no second header and no second menu button.
+    await expect(page.getByRole("button", { name: "開啟導覽" })).toHaveCount(1);
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - innerWidth,
     );

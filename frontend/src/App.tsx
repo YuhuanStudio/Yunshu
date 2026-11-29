@@ -47,6 +47,7 @@ import {
   Play,
   ScrollText,
   Search,
+  Sparkles,
   PanelLeftOpen,
   Settings as SettingsIcon,
   Stethoscope,
@@ -99,6 +100,7 @@ import {
   type Page,
 } from "./route";
 const AskAI = lazy(() => import("./docs/AskAI"));
+const DocsNav = lazy(() => import("./docs/DocsNav"));
 // The sidebar rail draws model icons and names from the YunUI AI entry (the icon library, ~20 KB gzip); loading it
 // after first paint keeps it out of the shared entry. It sits at the sidebar's bottom edge, so its arrival moves nothing.
 const ModelRail = lazy(() =>
@@ -789,6 +791,19 @@ export default function App() {
             collapsed={collapsed}
             onToggleCollapse={() => setCollapsed((v) => !v)}
             loading={engine.phase === "connecting" && !engine.status}
+            // On a docs page the console's own nav is the docs tree (the phone drawer too).
+            {...(page === "docs"
+              ? {
+                  children: (
+                    <Suspense fallback={null}>
+                      <DocsNav
+                        slug={sub || "index"}
+                        onNavigate={() => setMenu(false)}
+                      />
+                    </Suspense>
+                  ),
+                }
+              : {})}
             sections={[
               {
                 title: t("shell.nav.section.monitor"),
@@ -885,14 +900,14 @@ export default function App() {
             }
           />
           <div
-            className={`relative flex h-dvh min-w-0 flex-col shell-column [--island-clear:3.75rem] transition-[padding] duration-(--dur-slow) ease-(--ease-standard) ${collapsed ? "lg:pl-0" : "lg:pl-64"}`}
+            className={`relative flex h-dvh min-w-0 flex-col shell-column [--island-clear:0px] sm:[--island-clear:3.75rem] transition-[padding] duration-(--dur-slow) ease-(--ease-standard) ${collapsed ? "lg:pl-0" : "lg:pl-64"}`}
           >
             <header
               className={`shell-bar safe-top-4 safe-x pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center gap-2 px-4 pt-4 transition-[left] duration-(--dur-slow) ease-(--ease-standard) sm:gap-4 lg:px-6 [&>*]:pointer-events-auto ${collapsed ? "lg:left-0" : "lg:left-64"}`}
             >
               <span className="relative inline-flex lg:hidden">
                 <IconButton
-                  className="card rounded-full"
+                  className="card bar-pill-icon rounded-full"
                   icon={<Menu size={20} />}
                   label={t("shell.nav.open")}
                   onClick={() => setMenu(true)}
@@ -919,7 +934,7 @@ export default function App() {
               </Button>
               <Breadcrumb
                 aria-label={t("shell.nav.breadcrumb")}
-                className={`card w-fit overflow-hidden whitespace-nowrap px-3 py-2 max-sm:hidden ${sub ? "min-w-0" : "shrink-0"}`}
+                className={`card bar-pill flex w-fit items-center overflow-hidden whitespace-nowrap px-3 max-sm:hidden ${sub ? "min-w-0" : "shrink-0"}`}
               >
                 <BreadcrumbList className="flex-nowrap gap-2 overflow-hidden sm:gap-2">
                   <BreadcrumbItem className="shrink-0">
@@ -955,14 +970,33 @@ export default function App() {
                   )}
                 </BreadcrumbList>
               </Breadcrumb>
-              <span className="flex min-w-0 flex-1 sm:hidden">
+              <span className="flex min-w-0 shrink sm:hidden">
                 <span
-                  className="card min-w-0 truncate rounded-full px-3 py-1.5 text-sm font-semibold"
+                  className="card bar-pill inline-flex min-w-0 items-center rounded-full px-3 text-sm font-semibold"
                   data-testid="mobile-title"
                 >
                   {pageTitle(page)}
                 </span>
               </span>
+              {/* Phone: the status pill follows the title pill, as the live pill follows the breadcrumb on a desktop:
+                  its left edge is fixed, so a changing text only moves its right edge. */}
+              {!wide && (
+                <span className="flex min-w-0">
+                  <FooterStatus engine={engine} connection={connection} />
+                </span>
+              )}
+              {page === "docs" && !wide && (
+                <Button
+                  variant="ghost"
+                  type="button"
+                  data-testid="docs-ask-open"
+                  aria-label={t("docs.ask.title")}
+                  onClick={() => dispatchEvent(new Event("yunshu-docs-ask"))}
+                  className="card bar-pill-icon ml-auto shrink-0 rounded-full"
+                >
+                  <Sparkles size={14} aria-hidden="true" />
+                </Button>
+              )}
               {/* The pill sits left, right after the breadcrumb: its width follows its text and only its
                   right edge moves, so nothing shifts when the phase or the numbers change. */}
               {wide && (
@@ -974,12 +1008,26 @@ export default function App() {
               )}
               {wide && (
                 <div className="ml-auto flex shrink-0 items-center gap-1.5">
+                  {page === "docs" && (
+                    <Button
+                      variant="ghost"
+                      type="button"
+                      data-testid="docs-ask-open"
+                      onClick={() =>
+                        dispatchEvent(new Event("yunshu-docs-ask"))
+                      }
+                      className="card bar-pill inline-flex items-center gap-1.5 rounded-full px-3 py-0 text-xs text-muted-foreground transition-colors hover:text-foreground"
+                    >
+                      <Sparkles size={13} aria-hidden="true" />
+                      {t("docs.ask.title")}
+                    </Button>
+                  )}
                   <Button
                     variant="ghost"
                     type="button"
                     onClick={() => navigate("docs")}
                     data-testid="docs-link"
-                    className={`card inline-flex h-8 items-center gap-1.5 rounded-full px-3 py-0 text-xs transition-colors hover:text-foreground ${page === "docs" ? "text-foreground" : "text-muted-foreground"}`}
+                    className={`card bar-pill inline-flex items-center gap-1.5 rounded-full px-3 py-0 text-xs transition-colors hover:text-foreground ${page === "docs" ? "text-foreground" : "text-muted-foreground"}`}
                   >
                     <BookOpen size={13} />
                     <span className="max-xl:sr-only">
@@ -991,7 +1039,7 @@ export default function App() {
                     variant="ghost"
                     type="button"
                     onClick={openPalette}
-                    className="card inline-flex h-8 items-center gap-1.5 rounded-full px-3 py-0 text-xs text-muted-foreground transition-colors hover:text-foreground"
+                    className="card bar-pill inline-flex items-center gap-1.5 rounded-full px-3 py-0 text-xs text-muted-foreground transition-colors hover:text-foreground"
                   >
                     <Search size={13} />
                     <span className="max-xl:sr-only">
@@ -1001,9 +1049,11 @@ export default function App() {
                   </Button>
                   {/* YunUI ThemeToggle is next-themes backed; the console owns its
                   theme state (Settings shares it), so keep a pill IconButton. */}
-                  <LanguageSwitch variant="pill" />
+                  <span className="bar-pill inline-flex items-center">
+                    <LanguageSwitch variant="pill" />
+                  </span>
                   <IconButton
-                    className="card size-8 rounded-full"
+                    className="card bar-pill-icon rounded-full"
                     icon={dark ? <Sun size={16} /> : <Moon size={16} />}
                     label={
                       dark
@@ -1161,7 +1211,7 @@ export default function App() {
               className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 transition-[left] duration-(--dur-slow) ease-(--ease-standard) [&>*]:pointer-events-auto ${collapsed ? "lg:left-0" : "lg:left-64"}`}
               data-testid="status-band"
             >
-              <FooterStatus engine={engine} connection={connection} />
+              {wide && <FooterStatus engine={engine} connection={connection} />}
             </footer>
           </div>
           {askMounted && (

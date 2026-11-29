@@ -289,7 +289,7 @@ test("zh-TW pages carry no untranslated glossary words", async ({ page }) => {
   }
 });
 
-test("phone top bar is the hamburger and the title; search and the bell live in the menu", async ({
+test("phone top bar is the hamburger, the title and the status pill; search and the bell live in the menu", async ({
   page,
 }) => {
   for (const width of [390, 402]) {
@@ -301,7 +301,8 @@ test("phone top bar is the hamburger and the title; search and the bell live in 
     const controls = await header
       .locator("button:visible, a:visible, input:visible")
       .count();
-    expect(controls).toBe(1); // the hamburger
+    expect(controls).toBe(2); // the hamburger and the status pill
+    await expect(header.getByTestId("footer-compact")).toBeVisible();
     await expect(header.getByTestId("live-phase")).toHaveCount(0);
     await expect(header.getByTestId("bell-badge")).toHaveCount(0);
     const over = await page.evaluate(

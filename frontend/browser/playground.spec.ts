@@ -1416,7 +1416,12 @@ test("a select near the bottom edge flips above its trigger and stays put", asyn
   await api.attach(page);
   await openPlayground(page, api);
   await page.goto("/console/#/models");
-  const trigger = page.locator('button[aria-haspopup="listbox"]').nth(1);
+  // on a phone the Models selects sit in the Filters sheet
+  await page.getByTestId("models-filters").click();
+  const trigger = page
+    .getByRole("dialog", { name: "篩選" })
+    .locator('button[aria-haspopup="listbox"]')
+    .nth(1);
   await expect(trigger).toBeVisible();
   await trigger.scrollIntoViewIfNeeded();
   const tb = (await trigger.boundingBox())!;

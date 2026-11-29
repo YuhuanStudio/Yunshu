@@ -79,6 +79,7 @@ const models = {
   "list.offlineReason": "引擎未連線，連線後才能匯入模型",
   "list.busyReason": "另一項操作進行中",
   "list.refresh": "重新整理",
+  "list.filters": "篩選",
   "list.searchAria": "搜尋模型",
   "list.statusAria": "依狀態篩選",
   "list.kindAria": "依類型篩選",

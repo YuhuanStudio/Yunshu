@@ -1,4 +1,5 @@
 import { prefixHit, prefixHitWindow } from "./request-kpi";
+import { PageHead } from "./PageHead";
 import { ModelInline } from "./ModelName";
 import { ModelFilter, UnitRateText, UnitsText } from "./RequestParts";
 import { pageOwnsEscape } from "./escape-guard.ts";
@@ -53,7 +54,6 @@ import {
 import {
   DashboardPage,
   GroupLabel,
-  PageHeader,
   StatCard,
   StatGrid,
   TableState,
@@ -743,20 +743,19 @@ export function Requests({
   // The trend slot is reserved only once some tile has a trend to draw; before that the cards stay compact.
   return (
     <DashboardPage width="7xl" data-testid="requests">
-      <PageHeader
+      <PageHead
         title={t("requests.page.title")}
         description={t("requests.page.description")}
-        actions={
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={!shown.length}
-            onClick={() => csv(shown)}
-          >
-            <Download size={14} />
-            {t("requests.page.exportCsv")}
-          </Button>
-        }
+        actions={[
+          {
+            key: "csv",
+            primary: true,
+            icon: <Download size={14} />,
+            label: t("requests.page.exportCsv"),
+            disabled: !shown.length,
+            onSelect: () => csv(shown),
+          },
+        ]}
       />
       <StatGrid data-stat-grid="" data-testid="request-stats">
         {tiles.map((tile) => {

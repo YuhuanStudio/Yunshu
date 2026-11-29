@@ -128,6 +128,7 @@ const shell: Shape<typeof zh> = {
   "page.downloads": "Downloads",
   "page.cache": "Cache",
   "page.docs": "Docs",
+  "page.moreActions": "More actions",
   "cmd.docs": "Docs",
   "page.keys": "Keys",
   "nav.section.manage": "Manage",

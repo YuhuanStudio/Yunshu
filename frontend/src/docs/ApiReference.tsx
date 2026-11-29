@@ -7,6 +7,7 @@ import {
   SelectItem,
   Spinner,
 } from "@yuhuanowo/yunui";
+import { PageHeader } from "@yuhuanowo/yunui/patterns";
 import { createOpenAPIPageBase } from "fumadocs-openapi/ui/base";
 import { createShikiFactory } from "fumadocs-core/highlight/shiki";
 import { createHighlighterCore } from "shiki/core";
@@ -114,10 +115,10 @@ export default function ApiReference() {
   const [method, path] = operation.split(" ");
   return (
     <section className="space-y-6" data-testid="api-reference">
-      <h1 className="text-2xl font-semibold">{t("docs.reference")}</h1>
-      <p className="text-sm text-muted-foreground">
-        {t("docs.reference.description")}
-      </p>
+      <PageHeader
+        title={t("docs.reference")}
+        description={t("docs.reference.description")}
+      />
       <Select
         value={operation}
         onValueChange={(value) => {

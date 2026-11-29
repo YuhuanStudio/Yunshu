@@ -5,7 +5,7 @@ import { installEngine } from "./support/chat-fixture";
 // reachable, the open navigation must fit the screen and scroll, and nothing may overflow sideways.
 
 const LAST = "路線圖與提案"; // developers/roadmap, the last page of the tree (zh-TW)
-const NAV_TRIGGER = /跳到文件頁面|開啟文件目錄/;
+const MENU = "開啟導覽";
 
 async function open(page: Page, hash = "docs") {
   await installEngine(page);
@@ -13,17 +13,9 @@ async function open(page: Page, hash = "docs") {
   await expect(page.getByTestId("docs-article")).toBeVisible();
 }
 
-const trigger = (page: Page) =>
-  page
-    .getByRole("combobox", { name: NAV_TRIGGER })
-    .or(page.getByRole("button", { name: NAV_TRIGGER }));
-// The open navigation: the drawer on a phone (the popup before the page tree became fumadocs').
-const panel = (page: Page) =>
-  page.locator('#nd-sidebar-mobile, [role="listbox"]');
+// The docs tree is the console drawer's content on a phone.
 const entry = (page: Page, name: string) =>
-  panel(page)
-    .getByRole("option", { name, exact: true })
-    .or(panel(page).getByRole("link", { name, exact: true }));
+  page.getByTestId("docs-nav").getByRole("link", { name, exact: true });
 
 test.describe("phone", () => {
   test.use({
@@ -34,22 +26,19 @@ test.describe("phone", () => {
   });
   test.beforeEach(({ browserName }) => test.skip(browserName !== "webkit"));
 
-  test("the open page navigation fits the screen and reaches the last page", async ({
+  test("the open drawer fits the screen and reaches the last page", async ({
     page,
   }) => {
     await open(page);
-    await trigger(page).first().tap();
+    await page.getByRole("button", { name: MENU }).tap();
     const last = entry(page, LAST).first();
     await last.scrollIntoViewIfNeeded({ timeout: 5000 });
     await expect(last).toBeInViewport();
-    // The panel never grows past the screen (it was a 3070 px popup that could not scroll).
     const tallest = await page.evaluate(() =>
       Math.max(
-        ...[
-          ...document.querySelectorAll<HTMLElement>(
-            '[role="listbox"], [role="dialog"], [data-state="open"]',
-          ),
-        ].map((el) => el.getBoundingClientRect().height),
+        ...[...document.querySelectorAll<HTMLElement>("nav")].map(
+          (el) => el.getBoundingClientRect().height,
+        ),
       ),
     );
     expect(tallest).toBeLessThanOrEqual(874);
@@ -58,16 +47,8 @@ test.describe("phone", () => {
     await expect(
       page.getByTestId("docs-article").getByRole("heading", { level: 1 }),
     ).toHaveText(LAST);
-    // Choosing a page closes the navigation.
-    await expect(entry(page, LAST).first()).toBeHidden();
-  });
-
-  test("Escape closes the page navigation", async ({ page }) => {
-    await open(page);
-    await trigger(page).first().tap();
-    await expect(entry(page, "安裝").first()).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(entry(page, "安裝").first()).toBeHidden();
+    // Choosing a page closes the drawer.
+    await expect(entry(page, LAST).first()).not.toBeInViewport();
   });
 
   for (const hash of ["docs", "docs/api/chat-completions"]) {
@@ -124,7 +105,9 @@ test.describe("desktop", () => {
     const links = toc.getByRole("link");
     await expect(links.nth(1)).toBeVisible();
     const target = links.nth(1);
-    const id = (await target.getAttribute("href"))!.slice(1);
+    const id = new URLSearchParams(
+      (await target.getAttribute("href"))!.split("?")[1],
+    ).get("h")!;
     await target.click();
     await expect(page).toHaveURL(/#\/docs\/api\/chat-completions\?h=/);
     await expect(page.locator(`[id="${id}"]`)).toBeInViewport();

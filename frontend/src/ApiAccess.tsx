@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { PageHead } from "./PageHead";
 import { DocLink } from "./docs/DocLink";
 import {
   Select,
@@ -10,7 +11,6 @@ import {
 import { CodeBlock } from "./LazyCodeBlock";
 import {
   DashboardPage,
-  PageHeader,
   SectionRow,
 } from "@yuhuanowo/yunui/patterns";
 import {
@@ -73,7 +73,7 @@ export function ApiView({
   );
   return (
     <DashboardPage data-testid="api">
-      <PageHeader
+      <PageHead
         title={t("api.page.title")}
         description={t("api.page.description")}
       />

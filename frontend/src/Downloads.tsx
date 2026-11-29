@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { PageHead } from "./PageHead";
 import { useRouteAction } from "./useRouteAction";
 import { t } from "./i18n/index.ts";
 import {
@@ -21,7 +22,7 @@ import {
   Tr,
 } from "@yuhuanowo/yunui";
 import { IDBadge } from "@yuhuanowo/yunui/model";
-import { Banner, DashboardPage, PageHeader } from "@yuhuanowo/yunui/patterns";
+import { Banner, DashboardPage } from "@yuhuanowo/yunui/patterns";
 import { ArrowUpRight, Download, Info, RotateCcw, X } from "lucide-react";
 import { ApiError, type Connection } from "./api";
 import {
@@ -364,7 +365,7 @@ export default function Downloads({
   if (polled.unsupported)
     return (
       <DashboardPage data-testid="downloads">
-        <PageHeader
+        <PageHead
           title={t("downloads.title")}
           description={t("downloads.description")}
         />
@@ -378,7 +379,7 @@ export default function Downloads({
   const free = data?.freeBytes ?? null;
   return (
     <DashboardPage data-testid="downloads">
-      <PageHeader
+      <PageHead
         title={t("downloads.title")}
         description={t("downloads.description")}
       />

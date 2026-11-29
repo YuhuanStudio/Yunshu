@@ -1,4 +1,5 @@
 import { isCalm } from "./outage-view";
+import { PageHead } from "./PageHead";
 import { ModelName } from "./ModelName";
 import { ModelModalities } from "./ModelModalities";
 import { identityOf, useModelDirectory } from "./model-directory";
@@ -20,6 +21,7 @@ import {
   EmptyState,
   Progress,
   SearchInput,
+  Sheet,
   StatusIndicator,
   Table,
   Thead,
@@ -30,10 +32,16 @@ import {
 } from "@yuhuanowo/yunui";
 import {
   DashboardPage,
-  PageHeader,
   SectionRow,
 } from "@yuhuanowo/yunui/patterns";
-import { Box, Download, LayoutGrid, RefreshCw, Table2 } from "lucide-react";
+import {
+  Box,
+  Download,
+  LayoutGrid,
+  RefreshCw,
+  SlidersHorizontal,
+  Table2,
+} from "lucide-react";
 import { loadModel, unloadModel, type Connection } from "./api";
 import { useRouteAction } from "./useRouteAction";
 import {
@@ -42,6 +50,7 @@ import {
   LocalModelIcon,
   isOnline,
   modelLabel,
+  useMinWidth,
   useStoredChoice,
   type Engine,
   type Model,
@@ -108,6 +117,8 @@ export function Models({
   open: (id: string | null) => void;
 }) {
   useModelDirectory();
+  const phone = !useMinWidth(640);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [query, setQuery] = useState(""),
     [filter, setFilter] = useState("all"),
     [kind, setKind] = useState("all"),
@@ -455,6 +466,71 @@ export function Models({
         </Card>
       </div>
     );
+  const full = phone ? "w-full" : null;
+  const activeFilters =
+    (filter !== "all" ? 1 : 0) +
+    (kind !== "all" ? 1 : 0) +
+    (sort !== "default" ? 1 : 0);
+  const filterControls = (
+    <>
+      <CustomSelect
+        className={full ?? "w-full sm:w-40 sm:shrink-0"}
+        aria-label={t("models.list.statusAria")}
+        value={filter}
+        onChange={setFilter}
+        options={[
+          { value: "all", label: t("models.list.filterAll") },
+          { value: "loaded", label: t("models.list.filterLoaded") },
+        ]}
+      />
+      <CustomSelect
+        className={full ?? "w-full sm:w-44 sm:shrink-0"}
+        aria-label={t("models.list.sort.aria")}
+        value={sort}
+        onChange={(v) => setSort(v as Sort)}
+        // i18n-keys: models.list.sort.
+        options={SORTS.map((k) => ({
+          value: k,
+          label: t(`models.list.sort.${k}`),
+        }))}
+      />
+      {kinds.length > 1 && (
+        <CustomSelect
+          className={full ?? "w-full sm:w-40 sm:shrink-0"}
+          aria-label={t("models.list.kindAria")}
+          value={kind}
+          onChange={setKind}
+          options={[
+            { value: "all", label: t("models.list.kindAll") },
+            ...kinds.map((k) => ({
+              value: k,
+              label: has(`models.kind.${k}`) ? tr(`models.kind.${k}`) : k,
+            })),
+          ]}
+        />
+      )}
+    </>
+  );
+  const viewTray = (
+    <SegmentedTray
+      fillOnPhone
+      className="sm:shrink-0"
+      value={view}
+      onChange={(v) => setView(v as "table" | "cards")}
+      options={[
+        {
+          value: "table",
+          label: t("models.list.viewTable"),
+          icon: Table2,
+        },
+        {
+          value: "cards",
+          label: t("models.list.viewCards"),
+          icon: LayoutGrid,
+        },
+      ]}
+    />
+  );
   return (
     <DashboardPage data-testid="models">
       {selected ? (
@@ -486,48 +562,51 @@ export function Models({
         </Suspense>
       ) : (
         <>
-          <PageHeader
+          <PageHead
             title={t("models.list.title")}
             description={t("models.list.description")}
-            actions={
-              <div className="flex flex-wrap gap-2">
-                <ModelManagement
-                  connection={connection}
-                  disabled={!online || !!busy}
-                  disabledReason={
-                    !online
-                      ? t("models.list.offlineReason")
-                      : busy
-                        ? t("models.list.busyReason")
-                        : undefined
-                  }
-                  perform={perform}
-                />
-                {!downloads.unsupported && (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => {
-                      location.hash = "/downloads";
-                    }}
-                  >
-                    <Download size={14} />
-                    {t("models.list.download")}
-                  </Button>
-                )}
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => void engine.refresh()}
-                >
-                  <RefreshCw size={14} />
-                  {t("models.list.refresh")}
-                </Button>
-              </div>
-            }
+            actions={[
+              {
+                key: "import",
+                primary: true,
+                node: (
+                  <ModelManagement
+                    connection={connection}
+                    disabled={!online || !!busy}
+                    disabledReason={
+                      !online
+                        ? t("models.list.offlineReason")
+                        : busy
+                          ? t("models.list.busyReason")
+                          : undefined
+                    }
+                    perform={perform}
+                  />
+                ),
+                label: null,
+              },
+              ...(downloads.unsupported
+                ? []
+                : [
+                    {
+                      key: "download",
+                      icon: <Download size={14} />,
+                      label: t("models.list.download"),
+                      onSelect: () => {
+                        location.hash = "/downloads";
+                      },
+                    },
+                  ]),
+              {
+                key: "refresh",
+                icon: <RefreshCw size={14} />,
+                label: t("models.list.refresh"),
+                onSelect: () => void engine.refresh(),
+              },
+            ]}
           />
           <Card className="flex flex-wrap items-center gap-3 p-3 sm:flex-nowrap">
-            <div className="w-full min-w-0 sm:flex-1 sm:basis-48 [&>*]:w-full">
+            <div className="min-w-0 flex-1 sm:basis-48 [&>*]:w-full">
               <SearchInput
                 id="models-search"
                 className="w-full"
@@ -537,60 +616,40 @@ export function Models({
                 placeholder={t("models.list.searchPlaceholder")}
               />
             </div>
-            <CustomSelect
-              className="w-full sm:w-40 sm:shrink-0"
-              aria-label={t("models.list.statusAria")}
-              value={filter}
-              onChange={setFilter}
-              options={[
-                { value: "all", label: t("models.list.filterAll") },
-                { value: "loaded", label: t("models.list.filterLoaded") },
-              ]}
-            />
-            <CustomSelect
-              className="w-full sm:w-44 sm:shrink-0"
-              aria-label={t("models.list.sort.aria")}
-              value={sort}
-              onChange={(v) => setSort(v as Sort)}
-              // i18n-keys: models.list.sort.
-              options={SORTS.map((k) => ({
-                value: k,
-                label: t(`models.list.sort.${k}`),
-              }))}
-            />
-            {kinds.length > 1 && (
-              <CustomSelect
-                className="w-full sm:w-40 sm:shrink-0"
-                aria-label={t("models.list.kindAria")}
-                value={kind}
-                onChange={setKind}
-                options={[
-                  { value: "all", label: t("models.list.kindAll") },
-                  ...kinds.map((k) => ({
-                    value: k,
-                    label: has(`models.kind.${k}`) ? tr(`models.kind.${k}`) : k,
-                  })),
-                ]}
-              />
+            {phone ? (
+              <>
+                <Button
+                  variant="secondary"
+                  data-testid="models-filters"
+                  aria-haspopup="dialog"
+                  onClick={() => setFiltersOpen(true)}
+                >
+                  <SlidersHorizontal size={14} />
+                  {t("models.list.filters")}
+                  {activeFilters > 0 && (
+                    <span className="tabular-nums text-muted-foreground">
+                      {activeFilters}
+                    </span>
+                  )}
+                </Button>
+                <Sheet
+                  open={filtersOpen}
+                  onClose={() => setFiltersOpen(false)}
+                  title={t("models.list.filters")}
+                  closeLabel={t("shell.nav.close")}
+                >
+                  <div className="flex flex-col gap-3">
+                    {filterControls}
+                    {viewTray}
+                  </div>
+                </Sheet>
+              </>
+            ) : (
+              <>
+                {filterControls}
+                {viewTray}
+              </>
             )}
-            <SegmentedTray
-              fillOnPhone
-              className="sm:shrink-0"
-              value={view}
-              onChange={(v) => setView(v as "table" | "cards")}
-              options={[
-                {
-                  value: "table",
-                  label: t("models.list.viewTable"),
-                  icon: Table2,
-                },
-                {
-                  value: "cards",
-                  label: t("models.list.viewCards"),
-                  icon: LayoutGrid,
-                },
-              ]}
-            />
           </Card>
           {comparedModels.length > 0 && (
             <Suspense fallback={null}>

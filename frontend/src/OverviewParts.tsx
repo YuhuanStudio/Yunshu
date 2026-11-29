@@ -426,7 +426,7 @@ export function HealthLine({
         </Button>
       )}
       <span
-        className="min-w-0 flex-1 truncate text-muted-foreground"
+        className="min-w-0 flex-1 text-muted-foreground max-sm:line-clamp-2 sm:truncate"
         title={text}
       >
         <HeldText text={text} />

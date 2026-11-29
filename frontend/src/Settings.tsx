@@ -1,7 +1,8 @@
 import { useState } from "react";
+import { PageHead } from "./PageHead";
 import { DocLink } from "./docs/DocLink";
 import { Button, Input, Kbd, PasswordInput, Switch } from "@yuhuanowo/yunui";
-import { Banner, DashboardPage, PageHeader } from "@yuhuanowo/yunui/patterns";
+import { Banner, DashboardPage } from "@yuhuanowo/yunui/patterns";
 import { Keyboard, Link2, Palette, ShieldCheck } from "lucide-react";
 import { StackRow } from "./stack-row";
 import { t, useLocale } from "./i18n/index.ts";
@@ -90,7 +91,7 @@ export function Settings({
   ];
   return (
     <DashboardPage data-testid="settings">
-      <PageHeader
+      <PageHead
         title={t("settings.title")}
         description={t("settings.description")}
       />

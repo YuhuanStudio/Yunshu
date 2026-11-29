@@ -40,6 +40,9 @@ const docs = {
   "reference.link": "OpenAPI ↗",
   sse: "伺服器傳送事件（SSE）",
   "toc.title": "本頁內容",
+  "nav.back": "返回控制台",
+  "nav.reference": "互動式 API 參考（OpenAPI）",
+  "pager": "上一頁與下一頁",
   prev: "上一頁",
   next: "下一頁",
   copyLink: "複製此段落的連結",
@@ -62,12 +65,9 @@ const docs = {
     "由引擎 OpenAPI schema 產生的互動參考。請求經由此 console 的同源代理。",
   "reference.guides": "端點指南",
   "reference.operation": "API 操作",
-  "fd.openSidebar": "開啟文件目錄",
-  "fd.closeSidebar": "關閉文件目錄",
   "fd.noHeadings": "這一頁沒有章節",
   "fd.copyText": "複製程式碼",
   "fd.copiedText": "已複製程式碼",
-  "fd.collapse": "收合文件目錄",
 };
 
 export default docs;

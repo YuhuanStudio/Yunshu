@@ -122,6 +122,7 @@ const shell: Shape<typeof zh> = {
   "page.downloads": "下载",
   "page.cache": "缓存",
   "page.docs": "文档",
+  "page.moreActions": "更多操作",
   "cmd.docs": "文档",
   "page.keys": "密钥",
   "nav.section.manage": "管理",

@@ -31,9 +31,7 @@ for (const locale of ["en", "zh-TW", "zh-CN"]) {
     await page.goto("/console/#/docs");
     const title =
       locale === "en" ? "Ask AI" : locale === "zh-TW" ? "AI 問答" : "AI 问答";
-    await page
-      .getByTestId("docs")
-      .getByRole("button", { name: title, exact: true })
+    await page.getByTestId("docs-ask-open")
       .click();
     const dialog = page.getByTestId("docs-ask");
     await expect(dialog).toBeVisible();
@@ -130,9 +128,7 @@ test("no engine and paused states show clear guidance; palette opens Ask AI", as
   await expect(page.getByTestId("docs-ask").locator("textarea")).toBeDisabled();
   await page.keyboard.press("Escape");
   code = "measurement_paused";
-  await page
-    .getByTestId("docs")
-    .getByRole("button", { name: "Ask AI", exact: true })
+  await page.getByTestId("docs-ask-open")
     .click();
   await expect(page.getByTestId("docs-ask")).toContainText(
     "Ask AI is paused during measurement.",
@@ -159,9 +155,7 @@ test("stop cancels a pending answer and prevents a second request in the tab", a
     await route.abort().catch(() => {});
   });
   await page.goto("/console/#/docs");
-  await page
-    .getByTestId("docs")
-    .getByRole("button", { name: "Ask AI", exact: true })
+  await page.getByTestId("docs-ask-open")
     .click();
   const dialog = page.getByTestId("docs-ask");
   const input = dialog.locator("textarea");
@@ -204,9 +198,7 @@ for (const theme of ["light", "dark"]) {
       }),
     );
     await page.goto("/console/#/docs");
-    await page
-      .getByTestId("docs")
-      .getByRole("button", { name: "Ask AI", exact: true })
+    await page.getByTestId("docs-ask-open")
       .click();
     const dialog = page.getByTestId("docs-ask");
     await expect(dialog.locator("textarea")).toBeDisabled();

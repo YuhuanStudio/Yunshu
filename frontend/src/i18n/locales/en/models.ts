@@ -88,6 +88,7 @@ const models: Shape<typeof zh> = {
   "list.offlineReason": "Engine offline; connect to import models",
   "list.busyReason": "Another operation is in progress",
   "list.refresh": "Refresh",
+  "list.filters": "Filters",
   "list.searchAria": "Search models",
   "list.statusAria": "Filter by status",
   "list.kindAria": "Filter by type",

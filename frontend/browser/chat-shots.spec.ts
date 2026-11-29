@@ -105,16 +105,7 @@ for (const [name, viewport] of Object.entries(sizes)) {
       await page.getByTestId("docs").waitFor();
       await page.waitForTimeout(800);
       await shot(page, "docs-home");
-      const trigger = page.getByTestId("docs-nav").getByRole("combobox");
-      if (await trigger.isVisible().catch(() => false)) {
-        await trigger.click();
-        await page.waitForTimeout(400);
-        await shot(page, "docs-dropdown-open");
-        await page.keyboard.press("Escape");
-      }
-      await page
-        .getByTestId("docs")
-        .getByRole("button", { name: /AI 問答/ })
+      await page.getByTestId("docs-ask-open")
         .click();
       await page.waitForTimeout(500);
       await shot(page, "ask-empty");

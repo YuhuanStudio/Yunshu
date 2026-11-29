@@ -1,6 +1,11 @@
 import { memoryPairText } from "./byte-format.ts";
 import type { EngineStatus } from "./api.ts";
-import { activity, idleDetail, phaseLabels } from "./engineView.ts";
+import {
+  activity,
+  idleDetail,
+  phaseLabels,
+  prefillProgressText,
+} from "./engineView.ts";
 import { offlineCause } from "./errors.ts";
 import { has, t, tr } from "./i18n/index.ts";
 import { fixed } from "./i18n/format.ts";
@@ -229,15 +234,8 @@ export function footerPills(input: FooterInput): FooterPill[] {
     value = a.decodeNow != null ? `${n(a.decodeNow)} tok/s` : "—";
   else if (a.phase === "prefill")
     value =
-      a.progress != null
-        ? `${n(a.progress)}%`
-        : a.preparing
-          ? t("shell.engine.phase.starting")
-          : a.prefillElapsedS != null
-            ? t("shell.engine.live.seconds", {
-                n: n(Math.round(a.prefillElapsedS)),
-              })
-            : "—";
+      prefillProgressText(a) ??
+      (a.preparing ? t("shell.engine.phase.starting") : "—");
   if (a.phase === "idle")
     value = idleDetail(status, Date.now(), true) ?? undefined;
   const loadingModel =

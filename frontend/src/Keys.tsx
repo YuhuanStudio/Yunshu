@@ -1,4 +1,5 @@
 import { useRouteAction } from "./useRouteAction";
+import { PageHead } from "./PageHead";
 import { DocLink } from "./docs/DocLink";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -33,7 +34,7 @@ import {
   ScrollFade,
   Tag,
 } from "@yuhuanowo/yunui";
-import { Banner, DashboardPage, PageHeader } from "@yuhuanowo/yunui/patterns";
+import { Banner, DashboardPage } from "@yuhuanowo/yunui/patterns";
 import {
   BarChart3,
   KeyRound,
@@ -158,16 +159,22 @@ export default function Keys({ connection }: { connection: Connection }) {
 
   return (
     <DashboardPage data-testid="keys">
-      <PageHeader
+      <PageHead
         title={t("keys.title")}
         description={t("keys.description")}
         actions={
-          phase === "ok" ? (
-            <Button size="sm" onClick={() => setEditing("new")}>
-              <Plus size={14} />
-              {t("keys.create")}
-            </Button>
-          ) : undefined
+          phase === "ok"
+            ? [
+                {
+                  key: "create",
+                  primary: true,
+                  emphasis: true,
+                  icon: <Plus size={14} />,
+                  label: t("keys.create"),
+                  onSelect: () => setEditing("new"),
+                },
+              ]
+            : []
         }
       />
       <DocLink slug="api/overview" label={t("docs.link.keys")} />

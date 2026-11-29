@@ -1,4 +1,5 @@
 import { ModelPicker } from "./LazyModelPicker";
+import { PageHead } from "./PageHead";
 import { ModelInline } from "./ModelName";
 import { prefixHit, prefixHitWindow } from "./request-kpi";
 import { gbTotalText } from "./byte-format";
@@ -57,7 +58,6 @@ import {
   DetailList,
   DetailRow,
   HoverRow,
-  PageHeader,
   SectionRow,
   StatCard,
   StatGrid,
@@ -574,7 +574,7 @@ export function Dashboard({
   )
     return (
       <DashboardPage width="7xl" data-testid="overview">
-        <PageHeader
+        <PageHead
           title={t("overview.page.title")}
           description={t("overview.page.descConnect")}
         />
@@ -651,44 +651,38 @@ export function Dashboard({
 
   return (
     <DashboardPage width="7xl" data-testid="overview">
-      <PageHeader
+      <PageHead
         title={t("overview.page.title")}
         description={t("overview.page.desc")}
-        actions={
-          <div className="flex items-center gap-1.5">
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => engine.setPolling(!engine.polling)}
-            >
-              {engine.polling ? <Pause size={13} /> : <Play size={13} />}
-              {engine.polling
-                ? t("overview.actions.pause")
-                : t("overview.actions.resume")}
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => void engine.refresh()}
-            >
-              <RefreshCw size={13} />
-              {t("overview.actions.refresh")}
-            </Button>
-            <Button
-              size="sm"
-              disabled={
-                !online ||
-                !status?.models.some(
-                  (model) => model.loaded && supportsChat(model),
-                )
-              }
-              onClick={() => navigate("playground")}
-            >
-              <Play size={13} />
-              {t("overview.actions.test")}
-            </Button>
-          </div>
-        }
+        actions={[
+          {
+            key: "pause",
+            icon: engine.polling ? <Pause size={13} /> : <Play size={13} />,
+            label: engine.polling
+              ? t("overview.actions.pause")
+              : t("overview.actions.resume"),
+            onSelect: () => engine.setPolling(!engine.polling),
+          },
+          {
+            key: "refresh",
+            icon: <RefreshCw size={13} />,
+            label: t("overview.actions.refresh"),
+            onSelect: () => void engine.refresh(),
+          },
+          {
+            key: "test",
+            primary: true,
+            emphasis: true,
+            icon: <Play size={13} />,
+            label: t("overview.actions.test"),
+            disabled:
+              !online ||
+              !status?.models.some(
+                (model) => model.loaded && supportsChat(model),
+              ),
+            onSelect: () => navigate("playground"),
+          },
+        ]}
       />
       <StaleStamp engine={engine} />
       {/* One status block: verdict and version on top, the phase pipeline under it. */}
@@ -711,7 +705,15 @@ export function Dashboard({
               />
               <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-muted-foreground">
                 {(!online || (status && status.state !== "running")) && (
-                  <StatusIndicator status={online ? "away" : "offline"}>
+                  <StatusIndicator
+                    status={online ? "away" : "offline"}
+                    // the health line above already says "Paused" / "Reconnecting": a phone says it once
+                    className={
+                      !online && isCalm(engine.outage.kind)
+                        ? "max-sm:hidden"
+                        : undefined
+                    }
+                  >
                     <span className="text-foreground">
                       {online
                         ? (status?.state ?? t("overview.status.connected"))
@@ -976,7 +978,8 @@ export function Dashboard({
           {/* Five rows of reserved space: requests come and go inside it, nothing below moves. */}
           <div
             className="relative flex-1"
-            style={{ minHeight: online ? LANE_AREA_PX : 0 }}
+            // offline there are no lanes to reserve room for, but the empty-state line below still needs its own row
+            style={{ minHeight: online ? LANE_AREA_PX : 44 }}
           >
             <ul
               className="divide-y divide-border/60 [&>li:has(+li[aria-hidden])]:border-b-0 [&>li[aria-hidden]]:border-0"
