@@ -2,16 +2,27 @@ import { useEffect, useState } from "react";
 import { useRouteAction } from "./useRouteAction";
 import { t } from "./i18n/index.ts";
 import {
+  Badge,
   Button,
   Card,
   EmptyState,
   Input,
   Label,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
   Progress,
   StatusIndicator,
+  Table,
+  Tbody,
+  Td,
+  Th,
+  Thead,
+  Tr,
 } from "@yuhuanowo/yunui";
+import { IDBadge } from "@yuhuanowo/yunui/model";
 import { Banner, DashboardPage, PageHeader } from "@yuhuanowo/yunui/patterns";
-import { Download, RotateCcw, X } from "lucide-react";
+import { ArrowUpRight, Download, Info, RotateCcw, X } from "lucide-react";
 import { ApiError, type Connection } from "./api";
 import {
   cancelDownload,
@@ -30,8 +41,16 @@ import { ByteValue } from "./ByteValue";
 import { HubSearch } from "./HubSearch";
 import { Reasoned } from "./Reasoned";
 import {
+  Entity,
+  ENTITY_CELL,
+  Hanging,
+  NUM_CELL,
+  TABLE_CLASS,
+} from "./table-parts";
+import {
   elapsed,
   fixed,
+  LocalModelIcon,
   SectionCard,
   UnavailableNotice,
   type Engine,
@@ -77,134 +96,189 @@ function JobRow({
   const pct = percentDone(job),
     active = isActive(job),
     resumable = job.state === "cancelled" || job.state === "failed";
+  // Everything that is not the row's own figures sits behind one info popover, so no row grows a second line.
+  const notes = [
+    job.error && { tone: "error", text: job.error },
+    job.alreadyPresent && {
+      tone: "muted",
+      text: t("downloads.alreadyPresent"),
+    },
+    job.state === "done" &&
+      !job.registered &&
+      !job.alreadyPresent && {
+        tone: "muted",
+        text: t("downloads.notRegistered"),
+      },
+    active &&
+      job.activeFiles.length > 0 && {
+        tone: "mono",
+        text: job.activeFiles.join(", "),
+      },
+  ].filter(Boolean) as { tone: string; text: string }[];
   return (
-    <div
-      className="space-y-2 rounded-md px-3 py-3"
-      data-testid="download-row"
-      data-state={job.state}
-    >
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <div className="min-w-0 flex-1 basis-56">
-          <p className="break-all text-sm font-medium">{job.repo}</p>
-          <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-            <StatusIndicator status={jobStatus(job)}>
-              <span className="text-foreground">{jobLabel(job)}</span>
-            </StatusIndicator>
-            {job.revision && <span>{job.revision}</span>}
-            {job.patterns.length > 0 && (
-              <span className="font-mono">{job.patterns.join(", ")}</span>
-            )}
-          </p>
+    <Tr data-testid="download-row" data-state={job.state}>
+      <Td label={t("downloads.col.repo")} className={ENTITY_CELL}>
+        <Entity
+          icon={<LocalModelIcon id={job.repo} size={28} />}
+          name={job.repo}
+          title={job.repo}
+          badges={
+            job.revision ? (
+              <Badge variant="secondary" className="shrink-0">
+                {job.revision}
+              </Badge>
+            ) : undefined
+          }
+          id={
+            job.patterns.length > 0 ? (
+              <IDBadge text={job.patterns.join(", ")} truncate />
+            ) : undefined
+          }
+        />
+      </Td>
+      <Td
+        label={t("downloads.col.state")}
+        className="whitespace-nowrap text-center"
+        data-state-cell=""
+      >
+        <div className="flex items-center justify-center gap-1">
+          <StatusIndicator
+            className="gap-1.5 whitespace-nowrap text-xs text-muted-foreground"
+            status={jobStatus(job)}
+          >
+            {jobLabel(job)}
+          </StatusIndicator>
+          {notes.length > 0 && (
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="h-6 w-6"
+                  aria-label={t("downloads.details")}
+                  title={t("downloads.details")}
+                >
+                  <Info size={13} />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-72 space-y-2 text-xs">
+                {notes.map((n) => (
+                  <p
+                    key={n.text}
+                    className={`break-words ${n.tone === "error" ? "text-error" : "text-muted-foreground"} ${n.tone === "mono" ? "font-mono" : ""}`}
+                  >
+                    {n.text}
+                  </p>
+                ))}
+              </PopoverContent>
+            </Popover>
+          )}
         </div>
-        <div className="flex items-center gap-1">
-          {active && (
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={busy}
-              onClick={() => onCancel(job)}
-            >
-              <X size={12} />
-              {t("downloads.cancel")}
-            </Button>
-          )}
-          {resumable && (
-            <Reasoned reason={busy ? t("downloads.busyReason") : null}>
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={busy}
-                onClick={() => onResume(job)}
-              >
-                <RotateCcw size={12} />
-                {t("downloads.resume")}
-              </Button>
-            </Reasoned>
-          )}
-          {job.state === "done" && job.registered && (
-            <a
-              className="text-sm underline underline-offset-2"
-              href={`#/models/${encodeURIComponent(job.repo)}`}
-            >
-              {t("downloads.openModel")}
-            </a>
-          )}
-        </div>
-      </div>
-      {(active || job.state === "done") && (
-        <div className="space-y-1.5">
-          {pct != null ? (
-            <Progress
-              className="h-1.5"
-              value={pct}
-              label={t("downloads.progressAria", { repo: job.repo })}
-            />
-          ) : (
-            active && (
+      </Td>
+      <Td
+        label={t("downloads.col.progress")}
+        className={NUM_CELL}
+        data-testid="download-stats"
+      >
+        {active || job.state === "done" ? (
+          <div className="relative ml-auto w-fit min-w-14 sm:min-w-28">
+            <div>
+              <ByteValue bytes={job.bytesDone} />
+              <span className="hidden text-xs text-muted-foreground sm:inline">
+                {" / "}
+                <ByteValue bytes={job.bytesTotal} />
+              </span>
+            </div>
+            {pct != null ? (
               <Progress
-                className="h-1.5"
-                indeterminate
+                className="absolute left-0 right-0 top-full mt-1 h-1"
+                value={pct}
                 label={t("downloads.progressAria", { repo: job.repo })}
               />
-            )
-          )}
-          <p
-            className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 text-xs text-muted-foreground tabular-nums"
-            data-testid="download-stats"
+            ) : (
+              active && (
+                <Progress
+                  className="absolute left-0 right-0 top-full mt-1 h-1"
+                  indeterminate
+                  label={t("downloads.progressAria", { repo: job.repo })}
+                />
+              )
+            )}
+          </div>
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        )}
+      </Td>
+      <Td
+        label={t("downloads.col.speed")}
+        className={`hidden md:table-cell ${NUM_CELL}`}
+        title={t("downloads.rateTitle")}
+      >
+        {active ? (
+          <Hanging
+            under={t("downloads.eta", {
+              time: job.etaS == null ? "—" : elapsed(job.etaS),
+            })}
           >
-            <span>
-              <ByteValue bytes={job.bytesDone} className="text-foreground" />
-              {" / "}
-              <ByteValue bytes={job.bytesTotal} />
-              {pct != null && ` · ${fixed(pct, 0)}%`}
-            </span>
-            {active && (
-              <>
-                <span title={t("downloads.rateTitle")}>
-                  {rateText(job.rateBps)}
-                </span>
-                <span>
-                  {t("downloads.eta", {
-                    time: job.etaS == null ? "—" : elapsed(job.etaS),
-                  })}
-                </span>
-              </>
-            )}
-            {job.filesTotal != null && job.filesTotal > 0 && (
-              <span>
-                {t("downloads.files", {
-                  done: job.filesDone ?? 0,
-                  total: job.filesTotal,
-                })}
-              </span>
-            )}
-          </p>
-          {active && job.activeFiles.length > 0 && (
-            <p className="truncate font-mono text-xs text-muted-foreground">
-              {job.activeFiles.join(", ")}
-            </p>
-          )}
-        </div>
-      )}
-      {job.alreadyPresent && (
-        <p className="text-xs text-muted-foreground">
-          {t("downloads.alreadyPresent")}
-        </p>
-      )}
-      {job.state === "done" && !job.registered && !job.alreadyPresent && (
-        <p className="text-xs text-muted-foreground">
-          {t("downloads.notRegistered")}
-        </p>
-      )}
-      {job.error && (
-        <details className="text-xs text-muted-foreground">
-          <summary className="cursor-pointer text-error">
-            {t("downloads.failedSummary")}
-          </summary>
-          <p className="mt-1 break-words">{job.error}</p>
-        </details>
-      )}
-    </div>
+            {rateText(job.rateBps)}
+          </Hanging>
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        )}
+      </Td>
+      <Td
+        label={t("downloads.col.files")}
+        className={`hidden lg:table-cell ${NUM_CELL} text-muted-foreground`}
+      >
+        {job.filesTotal != null && job.filesTotal > 0
+          ? `${job.filesDone ?? 0} / ${job.filesTotal}`
+          : "—"}
+      </Td>
+      <Td className="w-px whitespace-nowrap pl-1 text-right">
+        {active ? (
+          <Button
+            size="icon"
+            variant="ghost"
+            className="h-8 w-8"
+            disabled={busy}
+            aria-label={`${t("downloads.cancel")} ${job.repo}`}
+            title={t("downloads.cancel")}
+            onClick={() => onCancel(job)}
+          >
+            <X size={14} />
+          </Button>
+        ) : resumable ? (
+          <Reasoned reason={busy ? t("downloads.busyReason") : null}>
+            <Button
+              size="icon"
+              variant="ghost"
+              className="h-8 w-8"
+              disabled={busy}
+              aria-label={`${t("downloads.resume")} ${job.repo}`}
+              title={t("downloads.resume")}
+              onClick={() => onResume(job)}
+            >
+              <RotateCcw size={14} />
+            </Button>
+          </Reasoned>
+        ) : job.state === "done" && job.registered ? (
+          <Button
+            asChild
+            size="icon"
+            variant="ghost"
+            className="h-8 w-8"
+            title={t("downloads.openModel")}
+          >
+            <a
+              href={`#/models/${encodeURIComponent(job.repo)}`}
+              aria-label={`${t("downloads.openModel")} ${job.repo}`}
+            >
+              <ArrowUpRight size={14} />
+            </a>
+          </Button>
+        ) : null}
+      </Td>
+    </Tr>
   );
 }
 
@@ -420,19 +494,37 @@ export default function Downloads({
           )}
         </form>
       </SectionCard>
-      <Card className="p-2">
+      <Card className="overflow-hidden p-0">
         {data && data.jobs.length > 0 ? (
-          <div className="space-y-1">
-            {data.jobs.map((j) => (
-              <JobRow
-                key={j.id}
-                job={j}
-                busy={pending}
-                onCancel={(x) => void cancel(x)}
-                onResume={resume}
-              />
-            ))}
-          </div>
+          <Table scrollLabel={t("downloads.col.repo")} className={TABLE_CLASS}>
+            <Thead>
+              <Tr>
+                <Th className="w-full">{t("downloads.col.repo")}</Th>
+                <Th className="text-center">{t("downloads.col.state")}</Th>
+                <Th align="right">{t("downloads.col.progress")}</Th>
+                <Th align="right" className="hidden md:table-cell">
+                  {t("downloads.col.speed")}
+                </Th>
+                <Th align="right" className="hidden lg:table-cell">
+                  {t("downloads.col.files")}
+                </Th>
+                <Th className="w-px">
+                  <span className="sr-only">{t("downloads.col.actions")}</span>
+                </Th>
+              </Tr>
+            </Thead>
+            <Tbody>
+              {data.jobs.map((j) => (
+                <JobRow
+                  key={j.id}
+                  job={j}
+                  busy={pending}
+                  onCancel={(x) => void cancel(x)}
+                  onResume={resume}
+                />
+              ))}
+            </Tbody>
+          </Table>
         ) : (
           <EmptyState
             size="inline"

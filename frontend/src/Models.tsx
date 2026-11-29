@@ -5,7 +5,7 @@ import { identityOf, useModelDirectory } from "./model-directory";
 import { ModelActivityCell } from "./ModelsActivity";
 import { shownKind } from "./model-activity";
 import { gbTotalText } from "./byte-format";
-import { modelsFreeMemory } from "./memory-api";
+import { fitVerdict, modelsFreeMemory } from "./memory-api";
 import { has, t, tr } from "./i18n/index.ts";
 import { unloadImpact } from "./model-impact";
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
@@ -48,6 +48,7 @@ import {
   StaleStamp,
 } from "./ui";
 import { ModelSize } from "./ModelSize";
+import { ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
 import { useSignals } from "./signals";
 import { useDownloads, useLocalInventory } from "./admin-hooks";
 import { isActive } from "./admin-models-api";
@@ -304,107 +305,151 @@ export function Models({
           })}
         </div>
         <Card className="hidden overflow-hidden md:block">
-          <Table scrollLabel={title} className="min-w-[760px] table-fixed">
+          <Table
+            scrollLabel={title}
+            className={`table-fixed min-w-[640px] ${TABLE_CLASS}`}
+          >
             <Thead>
               <Tr>
                 <Th>{t("models.list.col.model")}</Th>
-                <Th className="w-32">{t("models.list.col.state")}</Th>
-                <Th className="hidden w-24 xl:table-cell">
+                <Th className="w-36 text-center">
+                  {t("models.list.col.state")}
+                </Th>
+                <Th align="right" className="hidden w-24 xl:table-cell">
                   {t("models.list.col.size")}
                 </Th>
-                <Th className="w-44">{t("models.list.col.activity")}</Th>
-                <Th className="hidden w-32 min-[1400px]:table-cell">
+                <Th className="w-48">{t("models.list.col.activity")}</Th>
+                <Th
+                  align="right"
+                  className="hidden w-36 min-[1400px]:table-cell"
+                >
                   {t("models.list.col.keep")}
                 </Th>
-                <Th className="w-72">{t("models.list.col.actions")}</Th>
+                <Th className="w-24">
+                  <span className="sr-only">
+                    {t("models.list.col.actions")}
+                  </span>
+                </Th>
               </Tr>
             </Thead>
             <Tbody>
-              {items.map((model) => (
-                <Tr key={model.id}>
-                  <Td>
-                    <div className="flex items-start gap-2">
-                      {tools(model.id)}
-                      <div className="min-w-0 flex-1">
-                        {/* The Model column has the room: a long name wraps (name + id lines), it is never cut to "Deep…". */}
-                        <ModelName
-                          id={model.id}
-                          link
-                          modalities
-                          truncate={false}
-                        />
-                        {model.error && (
-                          <p className="mt-1 max-w-xs break-words text-xs text-error">
-                            {model.error}
-                          </p>
+              {items.map((model) => {
+                const fit =
+                  !model.loaded && !model.loading && freeGb !== undefined
+                    ? fitVerdict(model.size_gb, freeGb)
+                    : null;
+                return (
+                  <Tr key={model.id} data-model-row={model.id}>
+                    <Td
+                      label={t("models.list.col.model")}
+                      className={ENTITY_CELL}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        {tools(model.id)}
+                        <div className="min-w-0 flex-1">
+                          <ModelName id={model.id} link modalities />
+                          {model.error && (
+                            <p
+                              className="mt-1 truncate text-xs text-error"
+                              title={model.error}
+                            >
+                              {model.error}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </Td>
+                    <Td
+                      label={t("models.list.col.state")}
+                      className="whitespace-nowrap text-center"
+                    >
+                      {/* The cell is the state line only, so it centres on the row like every other cell; while loading, the
+                        elapsed time sits on the same line and the bar hangs under it without adding height. */}
+                      <div className="relative flex w-full justify-center">
+                        <StatusIndicator
+                          className="text-xs text-muted-foreground"
+                          status={
+                            model.error
+                              ? "busy"
+                              : model.loading
+                                ? "away"
+                                : model.loaded
+                                  ? "online"
+                                  : "neutral"
+                          }
+                        >
+                          <span className="whitespace-nowrap">
+                            {model.loading
+                              ? t("models.state.loading")
+                              : model.error
+                                ? t("models.state.failed")
+                                : model.loaded
+                                  ? t("models.state.loaded")
+                                  : t("models.state.notLoaded")}
+                            {model.loading && (
+                              <span className="ml-1.5">
+                                <LoadingElapsed id={model.id} bare />
+                              </span>
+                            )}
+                          </span>
+                        </StatusIndicator>
+                        {!model.loaded && !model.loading && fit && (
+                          <span
+                            data-testid={
+                              fit.verdict !== "unknown" ? "fit-hint" : undefined
+                            }
+                            data-verdict={
+                              fit.verdict !== "unknown"
+                                ? fit.verdict
+                                : undefined
+                            }
+                            className={`absolute left-1/2 top-full mt-0.5 -translate-x-1/2 whitespace-nowrap text-[10px] ${fit.verdict === "no" ? "text-error" : "text-muted-foreground"}`}
+                          >
+                            {fit.verdict !== "unknown" ? fit.text : ""}
+                          </span>
+                        )}
+                        {model.loading && (
+                          <Progress
+                            indeterminate
+                            className="absolute inset-x-0 top-full mt-1 h-1"
+                            label={t("models.list.loadingAria", {
+                              name: modelLabel(model.id),
+                            })}
+                          />
                         )}
                       </div>
-                    </div>
-                  </Td>
-                  <Td>
-                    {/* The cell is the state line only, so it centres on the row like every other cell; while loading, the
-                        elapsed time sits on the same line and the bar hangs under it without adding height. */}
-                    <div className="relative w-full">
-                      <StatusIndicator
-                        status={
-                          model.error
-                            ? "busy"
-                            : model.loading
-                              ? "away"
-                              : model.loaded
-                                ? "online"
-                                : "neutral"
-                        }
-                      >
-                        <span className="whitespace-nowrap text-foreground">
-                          {model.loading
-                            ? t("models.state.loading")
-                            : model.error
-                              ? t("models.state.failed")
-                              : model.loaded
-                                ? t("models.state.loaded")
-                                : t("models.state.notLoaded")}
-                          {model.loading && (
-                            <span className="ml-1.5 text-xs text-muted-foreground">
-                              <LoadingElapsed id={model.id} bare />
-                            </span>
-                          )}
-                        </span>
-                      </StatusIndicator>
-                      {model.loading && (
-                        <Progress
-                          indeterminate
-                          className="absolute inset-x-0 top-full mt-1 h-1"
-                          label={t("models.list.loadingAria", {
-                            name: modelLabel(model.id),
-                          })}
-                        />
-                      )}
-                    </div>
-                  </Td>
-                  <Td className="hidden tabular-nums xl:table-cell">
-                    <ModelSize gb={model.size_gb} />
-                  </Td>
-                  <Td>
-                    <ModelActivityCell model={model} />
-                  </Td>
-                  <Td className="hidden tabular-nums text-muted-foreground min-[1400px]:table-cell">
-                    {retention(model)}
-                  </Td>
-                  <Td>
-                    <ModelActions
-                      model={model}
-                      connection={connection}
-                      online={online}
-                      busy={busy}
-                      perform={perform}
-                      test={test}
-                      requestUnload={requestUnload}
-                      freeGb={freeGb}
-                    />
-                  </Td>
-                </Tr>
-              ))}
+                    </Td>
+                    <Td
+                      label={t("models.list.col.size")}
+                      className={`hidden xl:table-cell ${NUM_CELL}`}
+                    >
+                      <ModelSize gb={model.size_gb} />
+                    </Td>
+                    <Td label={t("models.list.col.activity")}>
+                      <ModelActivityCell model={model} />
+                    </Td>
+                    <Td
+                      label={t("models.list.col.keep")}
+                      className={`hidden min-[1400px]:table-cell ${NUM_CELL} text-muted-foreground`}
+                    >
+                      {retention(model)}
+                    </Td>
+                    <Td className="w-px whitespace-nowrap pl-1 text-right">
+                      <ModelActions
+                        compact
+                        model={model}
+                        connection={connection}
+                        online={online}
+                        busy={busy}
+                        perform={perform}
+                        test={test}
+                        requestUnload={requestUnload}
+                        freeGb={freeGb}
+                      />
+                    </Td>
+                  </Tr>
+                );
+              })}
             </Tbody>
           </Table>
         </Card>

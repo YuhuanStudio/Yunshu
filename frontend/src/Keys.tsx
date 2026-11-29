@@ -3,7 +3,13 @@ import { DocLink } from "./docs/DocLink";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   SegmentedSelect,
+  Badge,
   Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
   Checkbox,
   ConfirmModal,
   EmptyState,
@@ -28,7 +34,18 @@ import {
   Tag,
 } from "@yuhuanowo/yunui";
 import { Banner, DashboardPage, PageHeader } from "@yuhuanowo/yunui/patterns";
-import { BarChart3, KeyRound, Plus, TriangleAlert } from "lucide-react";
+import {
+  BarChart3,
+  KeyRound,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  RotateCw,
+  Trash2,
+  TriangleAlert,
+} from "lucide-react";
+import { IDBadge } from "@yuhuanowo/yunui/model";
+import { Entity, EntityIcon, NUM_CELL, TABLE_CLASS } from "./table-parts";
 import { Columns } from "./AnalyticsPanels";
 import type { Connection } from "./api";
 import { AdminError } from "./admin-settings-api";
@@ -196,17 +213,19 @@ export default function Keys({ connection }: { connection: Connection }) {
               />
             ) : wide ? (
               <ScrollFade className="overflow-auto">
-                <Table scrollLabel={t("keys.table.aria")}>
+                <Table
+                  scrollLabel={t("keys.table.aria")}
+                  className={TABLE_CLASS}
+                >
                   <Thead>
                     <Tr>
-                      <Th>{t("keys.table.name")}</Th>
-                      <Th>{t("keys.table.scopes")}</Th>
-                      <Th>{t("keys.table.requests")}</Th>
-                      <Th>{t("keys.table.tokens")}</Th>
-                      <Th>{t("keys.table.lastUsed")}</Th>
-                      <Th>{t("keys.table.expires")}</Th>
-                      <Th>{t("keys.table.enabled")}</Th>
-                      <Th>
+                      <Th className="w-full">{t("keys.table.name")}</Th>
+                      <Th align="right">{t("keys.table.requests")}</Th>
+                      <Th align="right">{t("keys.table.tokens")}</Th>
+                      <Th align="right">{t("keys.table.lastUsed")}</Th>
+                      <Th align="right">{t("keys.table.expires")}</Th>
+                      <Th className="text-center">{t("keys.table.enabled")}</Th>
+                      <Th className="w-px">
                         <span className="sr-only">
                           {t("keys.table.actions")}
                         </span>
@@ -451,6 +470,35 @@ function KeyCard({
   );
 }
 
+function QuotaFigure({
+  used,
+  quota,
+  label,
+}: {
+  used: number;
+  quota: number | null;
+  label: string;
+}) {
+  const fill = quotaFill(used, quota);
+  return (
+    <div className="relative ml-auto w-fit min-w-24">
+      <div>
+        {number(used, 0)}{" "}
+        <span className="text-xs text-muted-foreground">
+          {quota ? `/ ${number(quota, 0)}` : t("keys.unlimited")}
+        </span>
+      </div>
+      {fill != null && (
+        <Progress
+          className="absolute left-0 right-0 top-full mt-1 h-1"
+          value={Math.min(100, fill * 100)}
+          label={label}
+        />
+      )}
+    </div>
+  );
+}
+
 function KeyRow({
   k,
   onToggle,
@@ -466,70 +514,107 @@ function KeyRow({
 }) {
   return (
     <Tr data-key-id={k.id}>
-      <Td className="min-w-40 align-top">
-        <span className="block text-sm font-medium">{k.name}</span>
-        <span className="font-mono text-xs text-muted-foreground">
-          {k.prefix}…
-        </span>
-      </Td>
-      <Td className="whitespace-nowrap align-top">
-        <span className="flex gap-1">
-          {k.scopes.map((s) => (
-            <Tag key={s} className="whitespace-nowrap">
+      <Td label={t("keys.table.name")} className="w-full">
+        <Entity
+          icon={
+            <EntityIcon>
+              <KeyRound size={14} />
+            </EntityIcon>
+          }
+          name={k.name}
+          badges={k.scopes.map((s) => (
+            <Badge
+              key={s}
+              variant={s === "admin" ? "warning" : "secondary"}
+              className="shrink-0 whitespace-nowrap"
+            >
               {t(`keys.scope.${s}`)}
-            </Tag>
+            </Badge>
           ))}
-        </span>
+          id={<IDBadge text={`${k.prefix}…`} truncate />}
+        />
       </Td>
-      <Td className="align-top">
-        <QuotaCell
+      <Td label={t("keys.table.requests")} className={NUM_CELL}>
+        <QuotaFigure
           used={k.window.requests}
           quota={k.quotas.requests_per_day}
           label={t("keys.table.requests")}
         />
       </Td>
-      <Td className="align-top">
-        <QuotaCell
+      <Td label={t("keys.table.tokens")} className={NUM_CELL}>
+        <QuotaFigure
           used={k.window.tokens}
           quota={k.quotas.tokens_per_day}
           label={t("keys.table.tokens")}
         />
       </Td>
-      <Td className="whitespace-nowrap align-top text-sm text-muted-foreground">
+      <Td
+        label={t("keys.table.lastUsed")}
+        className={`${NUM_CELL} text-muted-foreground`}
+      >
         {k.lastUsed == null
           ? "—"
           : relative(Math.max(0, Date.now() / 1000 - k.lastUsed))}
       </Td>
-      <Td className="whitespace-nowrap align-top text-sm">
+      <Td label={t("keys.table.expires")} className={NUM_CELL}>
         {k.expires == null ? (
           <span className="text-muted-foreground">{t("keys.never")}</span>
         ) : k.expired ? (
-          <StatusIndicator status="offline" className="gap-1.5 text-sm">
+          <StatusIndicator
+            status="offline"
+            className="justify-end gap-1.5 text-xs text-muted-foreground"
+          >
             {t("keys.expired")}
           </StatusIndicator>
         ) : (
           dateTime(k.expires * 1000)
         )}
       </Td>
-      <Td className="align-top">
-        <Switch
-          label={t("keys.toggleAria", { name: k.name })}
-          checked={k.enabled}
-          onCheckedChange={onToggle}
-        />
+      <Td label={t("keys.table.enabled")} className="text-center">
+        <div className="flex justify-center">
+          <Switch
+            label={t("keys.toggleAria", { name: k.name })}
+            checked={k.enabled}
+            onCheckedChange={onToggle}
+          />
+        </div>
       </Td>
-      <Td className="whitespace-nowrap align-top">
-        <span className="flex gap-1">
-          <Button size="sm" variant="ghost" onClick={onEdit}>
-            {t("keys.edit")}
+      <Td className="w-px whitespace-nowrap pl-1 text-right">
+        <div className="flex items-center justify-end gap-0.5">
+          <Button
+            size="icon"
+            variant="ghost"
+            className="h-8 w-8"
+            aria-label={`${t("keys.edit")} ${k.name}`}
+            title={t("keys.edit")}
+            onClick={onEdit}
+          >
+            <Pencil size={14} />
           </Button>
-          <Button size="sm" variant="ghost" onClick={onRotate}>
-            {t("keys.rotate.button")}
-          </Button>
-          <Button size="sm" variant="ghost" onClick={onDelete}>
-            {t("keys.delete.button")}
-          </Button>
-        </span>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                size="icon"
+                variant="ghost"
+                className="h-8 w-8"
+                aria-label={t("keys.moreActions", { name: k.name })}
+              >
+                <MoreHorizontal size={16} />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={onRotate}>
+                <RotateCw size={14} />
+                {t("keys.rotate.button")}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem className="text-error" onSelect={onDelete}>
+                <Trash2 size={14} />
+                {t("keys.delete.button")}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </Td>
     </Tr>
   );

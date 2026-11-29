@@ -28,6 +28,10 @@ import {
   Button,
   Card,
   Dialog,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   DialogContent,
   DialogDescription,
   DialogTitle,
@@ -55,7 +59,24 @@ import {
   TableState,
   WorkspaceLayout,
 } from "@yuhuanowo/yunui/patterns";
-import { Activity, Copy, Gauge, Timer, Zap } from "lucide-react";
+import {
+  Activity,
+  Copy,
+  Gauge,
+  MoreHorizontal,
+  PanelRight,
+  Timer,
+  X,
+  Zap,
+} from "lucide-react";
+import { IDBadge } from "@yuhuanowo/yunui/model";
+import {
+  Entity,
+  EntityIcon,
+  Hanging,
+  NUM_CELL,
+  TABLE_CLASS,
+} from "./table-parts";
 import { t } from "./i18n/index.ts";
 import { rollingMedian, trendDelta } from "./analytics";
 import {
@@ -90,6 +111,7 @@ import {
   fixed,
   isOnline,
   modelLabel,
+  LocalModelIcon,
   number,
   phaseDot,
   Readout,
@@ -181,39 +203,28 @@ function SortTh({
   sort,
   setSort,
   className,
+  align,
   children,
 }: {
   k: SortKey;
   sort: SortState;
   setSort: (s: SortState) => void;
   className?: string;
+  align?: "left" | "right" | "center";
   children: ReactNode;
 }) {
   const on = sort.key === k;
   return (
     <Th
       className={className}
-      aria-sort={
-        on ? (sort.dir === "asc" ? "ascending" : "descending") : "none"
+      align={align}
+      title={t("requests.list.sortHint")}
+      sortDirection={on ? sort.dir : false}
+      onSort={() =>
+        setSort({ key: k, dir: on && sort.dir === "desc" ? "asc" : "desc" })
       }
     >
-      <Button
-        variant="ghost"
-        size="sm"
-        title={t("requests.list.sortHint")}
-        className="h-auto gap-1 whitespace-nowrap p-0 font-[inherit] text-[length:inherit] hover:bg-transparent hover:text-foreground"
-        onClick={() =>
-          setSort({ key: k, dir: on && sort.dir === "desc" ? "asc" : "desc" })
-        }
-      >
-        {children}
-        {on &&
-          (sort.dir === "asc" ? (
-            <ArrowUp size={12} />
-          ) : (
-            <ArrowDown size={12} />
-          ))}
-      </Button>
+      {children}
     </Th>
   );
 }
@@ -936,7 +947,8 @@ export function Requests({
               >
                 <TooltipProvider delayDuration={200}>
                   <Table
-                    className="table-fixed md:min-w-[640px]"
+                    // py-2: an entity row (name + id chip) must stay inside the fixed live lane height (styles.css .live-request-slot).
+                    className={`table-fixed md:min-w-[640px] [&_td]:py-2 ${TABLE_CLASS}`}
                     scrollLabel={t("requests.list.tableLabel")}
                   >
                     <Thead>
@@ -949,16 +961,21 @@ export function Requests({
                         >
                           {t("requests.list.colTime")}
                         </SortTh>
-                        <Th className="min-w-56">
-                          {t("requests.list.colRequest")}
+                        <Th>{t("requests.list.colRequest")}</Th>
+                        <Th className="hidden w-28 text-center md:table-cell">
+                          {t("requests.list.colStatus")}
                         </Th>
-                        <Th className="hidden w-32 whitespace-nowrap xl:table-cell">
+                        <Th
+                          align="right"
+                          className="hidden w-32 whitespace-nowrap min-[1536px]:table-cell"
+                        >
                           {t("requests.list.colUsage")}
                         </Th>
                         <SortTh
                           k="ttft"
                           sort={sort}
                           setSort={setSort}
+                          align="right"
                           className="hidden w-[5.25rem] whitespace-nowrap md:table-cell"
                         >
                           {t("requests.list.colTtft")}
@@ -967,6 +984,7 @@ export function Requests({
                           k="total"
                           sort={sort}
                           setSort={setSort}
+                          align="right"
                           className="hidden w-24 whitespace-nowrap md:table-cell"
                         >
                           {t("requests.list.colTotal")}
@@ -975,14 +993,15 @@ export function Requests({
                           k="tps"
                           sort={sort}
                           setSort={setSort}
+                          align="right"
                           className="hidden w-16 whitespace-nowrap md:table-cell"
                         >
                           tok/s
                         </SortTh>
-                        <Th className="hidden w-[5rem] whitespace-nowrap min-[1800px]:table-cell">
+                        <Th className="hidden w-[5rem] whitespace-nowrap text-center min-[1800px]:table-cell">
                           {t("requests.list.colSpec")}
                         </Th>
-                        <Th className="w-32">
+                        <Th className="w-[4.5rem]">
                           <span className="sr-only">
                             {t("requests.list.colActions")}
                           </span>
@@ -999,8 +1018,9 @@ export function Requests({
                               className="live-request-slot invisible"
                             >
                               <Td className="max-sm:hidden" />
-                              <Td className="min-w-44" />
-                              <Td className="hidden xl:table-cell" />
+                              <Td />
+                              <Td className="hidden md:table-cell" />
+                              <Td className="hidden min-[1536px]:table-cell" />
                               <Td className="hidden md:table-cell" />
                               <Td className="hidden md:table-cell" />
                               <Td className="hidden md:table-cell" />
@@ -1021,6 +1041,24 @@ export function Requests({
                             row.phase === "complete"
                               ? slowParts(row, rule)
                               : { ttft: false, total: false };
+                        const statusNode =
+                          row.phase !== "complete" ||
+                          (row.outcome && row.outcome !== "completed") ? (
+                            <StatusIndicator
+                              className="shrink-0 gap-1.5 whitespace-nowrap font-sans text-xs text-muted-foreground"
+                              status={
+                                row.phase === "complete"
+                                  ? outcomeDot(row.outcome)
+                                  : phaseDot(row.phase)
+                              }
+                            >
+                              {row.phase === "complete"
+                                ? row.outcome
+                                  ? outcomeLabel(row.outcome)
+                                  : ""
+                                : phaseLabel(row.phase)}
+                            </StatusIndicator>
+                          ) : undefined;
                         const when = rowMs(row),
                           now = engine.updatedAt ?? Date.now();
                         const ttftText =
@@ -1061,7 +1099,8 @@ export function Requests({
                                     { time: clock(boundary.at) },
                                   )}
                                 </Td>
-                                <Td className="hidden py-1 xl:table-cell" />
+                                <Td className="hidden py-1 md:table-cell" />
+                                <Td className="hidden py-1 min-[1536px]:table-cell" />
                                 <Td className="hidden py-1 md:table-cell" />
                                 <Td className="hidden py-1 md:table-cell" />
                                 <Td className="hidden py-1 md:table-cell" />
@@ -1109,45 +1148,42 @@ export function Requests({
                                 )}
                               </Td>
                               <Td
-                                className="min-w-44"
+                                label={t("requests.list.colRequest")}
                                 data-testid="request-identity"
                               >
-                                <div className="flex min-w-0 items-center gap-2">
-                                  {(row.phase !== "complete" ||
-                                    (row.outcome &&
-                                      row.outcome !== "completed")) && (
-                                    <StatusIndicator
-                                      className="shrink-0 gap-1.5 whitespace-nowrap font-sans text-xs text-muted-foreground"
-                                      status={
-                                        row.phase === "complete"
-                                          ? outcomeDot(row.outcome)
-                                          : phaseDot(row.phase)
-                                      }
-                                    >
-                                      {row.phase === "complete"
-                                        ? row.outcome
-                                          ? outcomeLabel(row.outcome)
-                                          : ""
-                                        : phaseLabel(row.phase)}
-                                    </StatusIndicator>
-                                  )}
-                                  <span
-                                    title={row.id}
-                                    className="min-w-0 flex-1 truncate font-mono text-xs"
-                                  >
-                                    {shortId(row.id)}
-                                  </span>
-                                </div>
-                                <p
+                                <Entity
+                                  icon={
+                                    row.model ? (
+                                      <LocalModelIcon
+                                        id={row.model}
+                                        size={28}
+                                      />
+                                    ) : (
+                                      <EntityIcon>
+                                        <Activity size={14} />
+                                      </EntityIcon>
+                                    )
+                                  }
                                   title={row.model ?? undefined}
-                                  className="mt-0.5 truncate text-xs text-muted-foreground"
-                                >
-                                  {row.model ? (
-                                    <ModelInline id={row.model} />
-                                  ) : (
-                                    t("requests.list.modelUnknown")
-                                  )}
-                                </p>
+                                  name={
+                                    row.model
+                                      ? modelLabel(row.model)
+                                      : t("requests.list.modelUnknown")
+                                  }
+                                  badges={
+                                    <span className="md:hidden">
+                                      {statusNode}
+                                    </span>
+                                  }
+                                  id={
+                                    <span title={row.id}>
+                                      <IDBadge
+                                        text={shortId(row.id)}
+                                        truncate
+                                      />
+                                    </span>
+                                  }
+                                />
                                 <p className="mt-0.5 truncate text-xs tabular-nums text-muted-foreground md:hidden">
                                   {/* The time column is gone on phones; the time rides on this line. */}
                                   {when != null && (
@@ -1168,9 +1204,9 @@ export function Requests({
                                         })
                                       : `${elapsed(row.elapsed_s)} · ${fixed(speedValue)} tok/s`}
                                 </p>
-                                {/* Below lg the usage column is gone; the same numbers ride on a line of their own. */}
+                                {/* Below 1536 px the usage column is gone; the same numbers ride on a line of their own. */}
                                 {row.phase === "complete" && (
-                                  <p className="mt-0.5 truncate text-xs tabular-nums text-muted-foreground xl:hidden">
+                                  <p className="mt-0.5 truncate text-xs tabular-nums text-muted-foreground min-[1536px]:hidden">
                                     {t("requests.list.mobileUsage", {
                                       prompt: number(row.prompt_tokens, 0),
                                       out: number(row.completion_tokens, 0),
@@ -1179,7 +1215,23 @@ export function Requests({
                                   </p>
                                 )}
                               </Td>
-                              <Td className="hidden whitespace-nowrap tabular-nums xl:table-cell">
+                              <Td
+                                label={t("requests.list.colStatus")}
+                                className="hidden whitespace-nowrap text-center md:table-cell"
+                                data-state-cell=""
+                              >
+                                <div className="flex justify-center">
+                                  {statusNode ?? (
+                                    <span className="text-xs text-muted-foreground">
+                                      {outcomeLabel("completed")}
+                                    </span>
+                                  )}
+                                </div>
+                              </Td>
+                              <Td
+                                label={t("requests.list.colUsage")}
+                                className={`hidden min-[1536px]:table-cell ${NUM_CELL}`}
+                              >
                                 {row.modality ? (
                                   <span className="block truncate">
                                     <UnitsText
@@ -1189,35 +1241,35 @@ export function Requests({
                                     />
                                   </span>
                                 ) : (
-                                  <>
-                                    <span className="block truncate">
-                                      {number(row.prompt_tokens, 0)} /{" "}
-                                      {number(row.completion_tokens, 0)}
-                                    </span>
-                                    <span
-                                      className="block text-xs text-muted-foreground"
-                                      title={t("requests.list.cachedOf", {
-                                        cached: number(row.cached_tokens, 0),
-                                        prompt: number(row.prompt_tokens, 0),
-                                      })}
-                                    >
-                                      {t("requests.list.cachedShort", {
-                                        cached: number(row.cached_tokens, 0),
-                                        pct: number(
-                                          (row.prompt_tokens ?? 0) > 0
-                                            ? ((row.cached_tokens ?? 0) /
-                                                (row.prompt_tokens ?? 1)) *
-                                                100
-                                            : 0,
-                                          0,
-                                        ),
-                                      })}
-                                    </span>
-                                  </>
+                                  <Hanging
+                                    under={
+                                      <span
+                                        title={t("requests.list.cachedOf", {
+                                          cached: number(row.cached_tokens, 0),
+                                          prompt: number(row.prompt_tokens, 0),
+                                        })}
+                                      >
+                                        {t("requests.list.cachedShort", {
+                                          cached: number(row.cached_tokens, 0),
+                                          pct: number(
+                                            (row.prompt_tokens ?? 0) > 0
+                                              ? ((row.cached_tokens ?? 0) /
+                                                  (row.prompt_tokens ?? 1)) *
+                                                  100
+                                              : 0,
+                                            0,
+                                          ),
+                                        })}
+                                      </span>
+                                    }
+                                  >
+                                    {number(row.prompt_tokens, 0)} /{" "}
+                                    {number(row.completion_tokens, 0)}
+                                  </Hanging>
                                 )}
                               </Td>
                               <Td
-                                className={`hidden whitespace-nowrap tabular-nums md:table-cell ${slowAt.ttft ? "text-warning" : ""}`}
+                                className={`hidden md:table-cell ${NUM_CELL} ${slowAt.ttft ? "text-warning" : ""}`}
                                 title={
                                   slowAt.ttft
                                     ? t("requests.list.slowMark")
@@ -1235,7 +1287,7 @@ export function Requests({
                                 )}
                               </Td>
                               <Td
-                                className={`hidden whitespace-nowrap tabular-nums md:table-cell ${slowAt.total ? "text-warning" : ""}`}
+                                className={`hidden md:table-cell ${NUM_CELL} ${slowAt.total ? "text-warning" : ""}`}
                                 title={
                                   slowAt.total
                                     ? t("requests.list.slowMark")
@@ -1246,7 +1298,9 @@ export function Requests({
                                   ? totalText
                                   : elapsed(row.elapsed_s)}
                               </Td>
-                              <Td className="hidden whitespace-nowrap tabular-nums md:table-cell">
+                              <Td
+                                className={`hidden md:table-cell ${NUM_CELL}`}
+                              >
                                 {row.modality ? (
                                   <UnitRateText
                                     modality={row.modality}
@@ -1256,39 +1310,55 @@ export function Requests({
                                   fixed(speedValue)
                                 )}
                               </Td>
-                              <Td className="hidden min-[1800px]:table-cell">
+                              <Td className="hidden text-center min-[1800px]:table-cell">
                                 {speculativeText(row) ?? (
                                   <span className="text-muted-foreground">
                                     —
                                   </span>
                                 )}
                               </Td>
-                              <Td>
-                                <div className="flex justify-end gap-1 whitespace-nowrap">
+                              <Td className="whitespace-nowrap pl-1 text-right">
+                                <div className="flex items-center justify-end gap-0.5">
+                                  {row.phase !== "complete" && (
+                                    <DropdownMenu>
+                                      <DropdownMenuTrigger asChild>
+                                        <Button
+                                          variant="ghost"
+                                          size="icon"
+                                          className="h-8 w-8"
+                                          aria-label={t(
+                                            "requests.list.moreActions",
+                                          )}
+                                        >
+                                          <MoreHorizontal size={16} />
+                                        </Button>
+                                      </DropdownMenuTrigger>
+                                      <DropdownMenuContent align="end">
+                                        <DropdownMenuItem
+                                          disabled={!isOnline(engine) || !!busy}
+                                          className="text-error"
+                                          onSelect={() => setCancel(row)}
+                                        >
+                                          <X size={14} />
+                                          {t("requests.list.cancel")}
+                                        </DropdownMenuItem>
+                                      </DropdownMenuContent>
+                                    </DropdownMenu>
+                                  )}
                                   <Button
                                     variant="ghost"
-                                    size="sm"
+                                    size="icon"
+                                    className="h-8 w-8"
+                                    aria-label={t("requests.list.details")}
+                                    title={t("requests.list.details")}
                                     onClick={(e) => {
                                       e.currentTarget.focus();
                                       detailOpener.current = e.currentTarget;
                                       setDetail(row);
                                     }}
                                   >
-                                    {t("requests.list.details")}
+                                    <PanelRight size={14} />
                                   </Button>
-                                  {row.phase !== "complete" && (
-                                    <Button
-                                      variant="ghost"
-                                      size="sm"
-                                      disabled={!isOnline(engine) || !!busy}
-                                      onClick={(e) => {
-                                        opener.current = e.currentTarget;
-                                        setCancel(row);
-                                      }}
-                                    >
-                                      {t("requests.list.cancel")}
-                                    </Button>
-                                  )}
                                 </div>
                               </Td>
                             </Tr>

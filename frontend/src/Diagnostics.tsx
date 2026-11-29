@@ -48,6 +48,9 @@ import { requestServerJson } from "./management-api";
 import { downloadBundle } from "./admin-logs-api";
 import { detailText } from "./errors.ts";
 import { ErrorNote } from "./error-note";
+import { ModelName } from "./ModelName";
+import { ByteValue } from "./ByteValue";
+import { ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
 import { RealtimeHealth } from "./RealtimeHealth";
 import { SupportBundlePreview } from "./SupportBundlePreview";
 import { has, t, tr } from "./i18n/index.ts";
@@ -846,61 +849,71 @@ export function Diagnostics({
                         ))}
                     </DetailList>
                     {Array.isArray(at(row.data, "caches")) && (
-                      <Table scrollLabel={t("diagnostics.cache.scroll")}>
+                      <Table
+                        scrollLabel={t("diagnostics.cache.scroll")}
+                        className={TABLE_CLASS}
+                      >
                         <Thead>
                           <Tr>
-                            <Th>{t("diagnostics.cache.model")}</Th>
-                            <Th>{t("diagnostics.cache.prefixHit")}</Th>
-                            <Th>{t("diagnostics.cache.resident")}</Th>
-                            <Th>SSD</Th>
+                            <Th className="w-full">
+                              {t("diagnostics.cache.model")}
+                            </Th>
+                            <Th align="right">
+                              {t("diagnostics.cache.prefixHit")}
+                            </Th>
+                            <Th align="right">
+                              {t("diagnostics.cache.resident")}
+                            </Th>
+                            <Th align="right">SSD</Th>
                           </Tr>
                         </Thead>
                         <Tbody>
                           {(at(row.data, "caches") as unknown[]).map(
-                            (cache, index) => (
-                              <Tr key={index}>
-                                <Td>
-                                  <span className="block max-w-44 truncate text-xs">
-                                    {String(at(cache, "model_id") ?? "—")}
-                                  </span>
-                                </Td>
-                                <Td>
-                                  {number(
-                                    metric(
-                                      at(cache, "apc", "token_hit_rate"),
-                                    ) == null
-                                      ? undefined
-                                      : Number(
-                                          at(cache, "apc", "token_hit_rate"),
-                                        ) * 100,
-                                  )}
-                                  %
-                                </Td>
-                                <Td>
-                                  {number(
-                                    metric(
-                                      at(cache, "apc", "resident_bytes"),
-                                    ) == null
-                                      ? undefined
-                                      : Number(
-                                          at(cache, "apc", "resident_bytes"),
-                                        ) /
-                                          2 ** 20,
-                                  )}{" "}
-                                  MB
-                                </Td>
-                                <Td>
-                                  {number(
-                                    metric(at(cache, "apc", "disk_bytes")) ==
-                                      null
-                                      ? undefined
-                                      : Number(at(cache, "apc", "disk_bytes")) /
-                                          2 ** 20,
-                                  )}{" "}
-                                  MB
-                                </Td>
-                              </Tr>
-                            ),
+                            (cache, index) => {
+                              const id = String(at(cache, "model_id") ?? "");
+                              const hit = metric(
+                                at(cache, "apc", "token_hit_rate"),
+                              );
+                              const resident = metric(
+                                at(cache, "apc", "resident_bytes"),
+                              );
+                              const disk = metric(
+                                at(cache, "apc", "disk_bytes"),
+                              );
+                              return (
+                                <Tr key={index}>
+                                  <Td
+                                    label={t("diagnostics.cache.model")}
+                                    className={ENTITY_CELL}
+                                  >
+                                    {id ? (
+                                      <ModelName id={id} />
+                                    ) : (
+                                      <span className="text-muted-foreground">
+                                        —
+                                      </span>
+                                    )}
+                                  </Td>
+                                  <Td
+                                    label={t("diagnostics.cache.prefixHit")}
+                                    className={NUM_CELL}
+                                  >
+                                    {hit == null
+                                      ? "—"
+                                      : `${number(hit * 100)}%`}
+                                  </Td>
+                                  <Td
+                                    label={t("diagnostics.cache.resident")}
+                                    className={NUM_CELL}
+                                  >
+                                    <ByteValue bytes={resident} />
+                                  </Td>
+                                  <Td label="SSD" className={NUM_CELL}>
+                                    <ByteValue bytes={disk} />
+                                  </Td>
+                                </Tr>
+                              );
+                            },
                           )}
                         </Tbody>
                       </Table>

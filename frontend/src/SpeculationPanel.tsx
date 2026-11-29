@@ -11,6 +11,8 @@ import {
 import { requestServerJson } from "./management-api";
 import type { Connection } from "./api";
 import { number } from "./ui";
+import { ModelName } from "./ModelName";
+import { ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
 import { DepthBars } from "./SpeculationDetail";
 
 /**
@@ -56,38 +58,39 @@ export function SpeculationPanel({
           {t("requests.spec.none")}
         </p>
       ) : (
-        <Table scrollLabel={t("requests.spec.title")}>
+        <Table scrollLabel={t("requests.spec.title")} className={TABLE_CLASS}>
           <Thead>
             <Tr>
-              <Th>{t("requests.spec.col.mode")}</Th>
-              <Th>{t("requests.spec.col.requests")}</Th>
-              <Th title={t("requests.spec.acceptHelp")}>
+              <Th className="w-full">{t("requests.spec.col.mode")}</Th>
+              <Th align="right">{t("requests.spec.col.requests")}</Th>
+              <Th align="right" title={t("requests.spec.acceptHelp")}>
                 {t("requests.spec.col.accept")}
               </Th>
-              <Th>{t("requests.spec.col.tokens")}</Th>
-              <Th>{t("requests.spec.col.rounds")}</Th>
+              <Th align="right" className="hidden sm:table-cell">
+                {t("requests.spec.col.tokens")}
+              </Th>
+              <Th align="right">{t("requests.spec.col.rounds")}</Th>
             </Tr>
           </Thead>
           <Tbody>
             {s.modes.map((m) => (
               <Tr key={m.mode} data-mode={m.mode}>
-                <Td className="font-mono text-xs">{m.mode}</Td>
-                <Td className="tabular-nums">{number(m.requests, 0)}</Td>
-                <Td
-                  className="whitespace-nowrap tabular-nums"
-                  title={t("requests.spec.acceptHelp")}
-                >
+                <Td className={`${ENTITY_CELL} font-mono text-xs`}>
+                  <span className="block truncate">{m.mode}</span>
+                </Td>
+                <Td className={NUM_CELL}>{number(m.requests, 0)}</Td>
+                <Td className={NUM_CELL} title={t("requests.spec.acceptHelp")}>
                   {m.acceptance == null
                     ? "—"
                     : `${number(m.acceptance * 100, 1)}%`}
                 </Td>
-                <Td className="whitespace-nowrap tabular-nums">
+                <Td className={`hidden sm:table-cell ${NUM_CELL}`}>
                   {m.counted === 0
                     ? "—"
                     : `${number(m.accepted, 0)} / ${number(m.drafted, 0)}`}
                 </Td>
                 <Td
-                  className="whitespace-nowrap tabular-nums"
+                  className={NUM_CELL}
                   title={
                     m.copyRounds > 0
                       ? t("requests.spec.copy", {
@@ -142,33 +145,35 @@ export function SpeculationPanel({
             </p>
             <Table
               scrollLabel={t("requests.spec.counters.title")}
-              className="mt-2"
+              className={`mt-2 ${TABLE_CLASS}`}
             >
               <Thead>
                 <Tr>
-                  <Th>{t("requests.spec.counters.model")}</Th>
-                  <Th>{t("requests.spec.counters.cycles")}</Th>
-                  <Th>{t("requests.spec.counters.accepts")}</Th>
-                  <Th>{t("requests.spec.counters.rejects")}</Th>
-                  <Th>{t("requests.spec.counters.adaptive")}</Th>
+                  <Th className="w-full">
+                    {t("requests.spec.counters.model")}
+                  </Th>
+                  <Th align="right">{t("requests.spec.counters.cycles")}</Th>
+                  <Th align="right">{t("requests.spec.counters.accepts")}</Th>
+                  <Th align="right">{t("requests.spec.counters.rejects")}</Th>
+                  <Th align="right">{t("requests.spec.counters.adaptive")}</Th>
                 </Tr>
               </Thead>
               <Tbody>
                 {counters.map((c) => (
                   <Tr key={c.model}>
-                    <Td className="max-w-40 truncate text-sm" title={c.model}>
-                      {c.model.split("/").filter(Boolean).at(-1) ?? "—"}
+                    <Td className={ENTITY_CELL} title={c.model}>
+                      <ModelName id={c.model} />
                     </Td>
-                    <Td className="tabular-nums">
+                    <Td className={NUM_CELL}>
                       {c.mtp ? number(c.mtp.cycles, 0) : "—"}
                     </Td>
-                    <Td className="tabular-nums">
+                    <Td className={NUM_CELL}>
                       {c.mtp ? number(c.mtp.accepts, 0) : "—"}
                     </Td>
-                    <Td className="tabular-nums">
+                    <Td className={NUM_CELL}>
                       {c.mtp ? number(c.mtp.rejects, 0) : "—"}
                     </Td>
-                    <Td className="whitespace-nowrap tabular-nums">
+                    <Td className={NUM_CELL}>
                       {c.adaptive
                         ? t("requests.spec.counters.adaptiveValue", {
                             accepted: number(c.adaptive.accepted, 0),

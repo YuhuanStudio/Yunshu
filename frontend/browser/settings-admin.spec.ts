@@ -550,7 +550,11 @@ test("keys: list with quotas, secret shown once on create, rotate, delete confir
     "ysk-zz99-secret-value",
   );
   expect(created).toBe(true);
-  await page.getByRole("button", { name: "刪除" }).first().click();
+  await page
+    .getByRole("button", { name: /的更多動作/ })
+    .first()
+    .click();
+  await page.getByRole("menuitem", { name: "刪除" }).click();
   await expect(page.getByText("無法復原")).toBeVisible();
 });
 
@@ -682,7 +686,9 @@ test("settings is one strip of sections and shows one section at a time; Keys an
     waitUntil: "domcontentloaded",
   });
   const settings = page.getByTestId("settings");
-  await expect(settings.getByRole("switch", { name: "深色介面" })).toBeVisible();
+  await expect(
+    settings.getByRole("switch", { name: "深色介面" }),
+  ).toBeVisible();
   // the other sections are not on the page
   await expect(settings.getByLabel("存取權杖")).toHaveCount(0);
   await expect(page.getByTestId("config-view")).toHaveCount(0);

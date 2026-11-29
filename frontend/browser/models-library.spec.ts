@@ -408,10 +408,8 @@ test.describe("downloads", () => {
     await expect(rows).toHaveCount(4);
     const running = rows.filter({ hasText: "Qwen3-4B-4bit" });
     await expect(running.getByTestId("download-stats")).toContainText("3.2 GB");
-    await expect(running.getByTestId("download-stats")).toContainText(
-      "45.0 MB/s",
-    );
-    await expect(running.getByTestId("download-stats")).toContainText("3 / 12");
+    await expect(running).toContainText("45.0 MB/s");
+    await expect(running).toContainText("3 / 12");
     await expect(running.getByRole("progressbar")).toBeVisible();
     // finished + registered links to the model
     await expect(
@@ -604,9 +602,10 @@ test.describe("models library", () => {
     await expect(booting).toContainText(/載入中\s*\d+\s*秒/);
     await expect(booting).not.toContainText("已載入");
     const big = page.getByRole("row").filter({ hasText: "big" });
-    await expect(big.getByRole("button", { name: "卸載" })).toBeDisabled();
-    await big.getByTestId("reasoned").focus();
-    await expect(page.getByRole("tooltip").first()).toContainText("已固定保留");
+    await big.getByRole("button", { name: /的更多操作/ }).click();
+    const unload = page.getByRole("menuitem", { name: "卸載" });
+    await expect(unload).toBeDisabled();
+    await expect(unload).toHaveAttribute("title", /已固定保留/);
   });
 
   test("download entry point and running-download notice", async ({ page }) => {
@@ -745,7 +744,10 @@ test.describe("cache", () => {
   test("the memory ledger links to the cache", async ({ page }) => {
     await install(page, world());
     await page.goto("/console/#/diagnostics");
-    await page.locator(".nav-tab", { hasText: /Memory|記憶體/ }).first().click();
+    await page
+      .locator(".nav-tab", { hasText: /Memory|記憶體/ })
+      .first()
+      .click();
     await expect(page.getByTestId("ledger-cache-link").first()).toHaveAttribute(
       "href",
       "#/cache",

@@ -1,8 +1,9 @@
 import { t } from "./i18n/index.ts";
 import { useState } from "react";
-import { Pin, PinOff, Play, Square, Zap } from "lucide-react";
+import { Pin, PinOff, Play, Power, Square, Zap } from "lucide-react";
 import {
   Button,
+  DropdownMenuItem,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -33,6 +34,7 @@ export function ModelActions({
   requestUnload,
   freeGb,
   page = false,
+  compact = false,
 }: {
   model: Model;
   connection: Connection;
@@ -45,6 +47,8 @@ export function ModelActions({
   freeGb?: number | null;
   /** The model page's action row (Yunxin's header rhythm): a primary "Try in Playground", outline Warm up / Load / Unload / Pin. */
   page?: boolean;
+  /** A table row: one ghost icon button for the primary action (Test, or Load when not loaded) and the rest in the "..." menu. */
+  compact?: boolean;
 }) {
   const quiet = page ? "outline" : "secondary";
   const [checking, setChecking] = useState(false),
@@ -73,6 +77,137 @@ export function ModelActions({
     !model.loaded && !model.loading && freeGb !== undefined
       ? fitVerdict(model.size_gb, freeGb)
       : null;
+  const dialog = (
+    <Dialog open={!!review} onOpenChange={(o) => !o && setReview(null)}>
+      <DialogContent closeLabel={t("models.fit.close")}>
+        <DialogTitle>
+          {t("models.fit.dialogTitle", { id: model.id })}
+        </DialogTitle>
+        <DialogDescription>
+          {review?.verdict === "wont_fit"
+            ? t("models.fit.dialogWont")
+            : t("models.fit.dialogTight")}
+        </DialogDescription>
+        {review && <FitPanel fit={review} />}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={() => setReview(null)}>
+            {t("models.fit.cancel")}
+          </Button>
+          <Reasoned
+            reason={
+              review?.verdict === "wont_fit" ? t("models.fit.wontReason") : null
+            }
+          >
+            <Button
+              disabled={review?.verdict === "wont_fit"}
+              onClick={() => {
+                setReview(null);
+                load();
+              }}
+            >
+              {t("models.fit.loadAnyway")}
+            </Button>
+          </Reasoned>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+  if (compact) {
+    const loadReason = !online
+      ? t("models.actions.offlineReason")
+      : model.loading
+        ? t("models.actions.loadingReason")
+        : busy
+          ? t("models.actions.busyReason")
+          : null;
+    const unloadReason = model.pinned
+      ? t("models.actions.pinnedReason")
+      : model.loading
+        ? t("models.actions.loadingReason")
+        : !online
+          ? t("models.actions.offlineReason")
+          : busy
+            ? t("models.actions.busyReason")
+            : null;
+    return (
+      <div className="flex items-center justify-end gap-0.5 whitespace-nowrap">
+        {model.loaded ? (
+          <Button
+            size="icon"
+            variant="ghost"
+            className="h-8 w-8"
+            disabled={!online || !supportsChat(model)}
+            aria-label={t("models.actions.test")}
+            title={
+              supportsChat(model)
+                ? t("models.actions.testTitleChat")
+                : t("models.actions.testTitleApi")
+            }
+            onClick={() => test(model.id)}
+          >
+            <Play size={14} />
+          </Button>
+        ) : (
+          <Reasoned reason={loadReason}>
+            <Button
+              size="icon"
+              variant="ghost"
+              className="h-8 w-8"
+              disabled={!online || !!busy || model.loading || checking}
+              aria-label={t("models.actions.load")}
+              title={fit?.text ?? t("models.actions.load")}
+              onClick={() => void startLoad()}
+            >
+              <Power size={14} />
+            </Button>
+          </Reasoned>
+        )}
+        <ModelManagement
+          connection={connection}
+          modelId={model.id}
+          disabled={!online || !!busy || model.loading}
+          perform={perform}
+          extraItems={
+            model.loaded ? (
+              <>
+                <DropdownMenuItem
+                  disabled={!online || !!busy}
+                  onSelect={() =>
+                    void perform(`warmup:${model.id}`, () =>
+                      warmupModel(connection, {
+                        model: model.id,
+                        max_tokens: 1,
+                      }),
+                    )
+                  }
+                >
+                  <Zap size={14} />
+                  {t("models.actions.warmup")}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={!!unloadReason}
+                  title={unloadReason ?? undefined}
+                  onSelect={(e) => {
+                    const trigger = document.querySelector<HTMLButtonElement>(
+                      `[data-model-row="${CSS.escape(model.id)}"] [aria-haspopup="menu"]`,
+                    );
+                    requestUnload(
+                      model,
+                      trigger ?? (e.currentTarget as HTMLButtonElement),
+                    );
+                  }}
+                >
+                  <Square size={14} />
+                  {t("models.actions.unload")}
+                </DropdownMenuItem>
+              </>
+            ) : undefined
+          }
+        />
+        {dialog}
+      </div>
+    );
+  }
   return (
     <div
       className={

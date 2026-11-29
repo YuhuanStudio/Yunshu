@@ -131,9 +131,15 @@ test.describe("models page, mobile and memory ledger", () => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/console/#/models", { waitUntil: "domcontentloaded" });
       const models = page.getByTestId("models");
-      for (const name of ["測試", "預熱", "卸載"]) {
+      // Phone cards carry every action as a button; a table row keeps Test and the "..." menu (warm up and unload live in it).
+      const names =
+        width < 768 ? ["測試", "預熱", "卸載"] : ["測試", "的更多操作"];
+      for (const name of names) {
         const button = models
-          .getByRole("button", { name, exact: true })
+          .getByRole("button", {
+            name: name === "的更多操作" ? /的更多操作/ : name,
+            exact: name !== "的更多操作",
+          })
           .first();
         await expect(button).toBeVisible();
         const box = await button.boundingBox();

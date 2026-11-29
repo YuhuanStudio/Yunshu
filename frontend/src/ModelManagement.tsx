@@ -1,5 +1,5 @@
 import { t } from "./i18n/index.ts";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import {
   Button,
   Dialog,
@@ -30,6 +30,7 @@ export function ModelManagement({
   disabled,
   disabledReason,
   perform,
+  extraItems,
 }: {
   connection: Connection;
   modelId?: string;
@@ -37,6 +38,8 @@ export function ModelManagement({
   /** Why the controls are disabled; shown as a tooltip on the import button. */
   disabledReason?: string;
   perform: Perform;
+  /** Row actions that sit in the same "..." menu, above alias and delete (the table row's warm up / unload). */
+  extraItems?: ReactNode;
 }) {
   const [operation, setOperation] = useState<Operation>(null);
   const [repository, setRepository] = useState("");
@@ -115,6 +118,12 @@ export function ModelManagement({
               if (operation) event.preventDefault();
             }}
           >
+            {extraItems && (
+              <>
+                {extraItems}
+                <DropdownMenuSeparator />
+              </>
+            )}
             <DropdownMenuItem
               onSelect={() => {
                 setAlias("");

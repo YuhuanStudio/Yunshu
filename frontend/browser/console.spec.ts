@@ -508,7 +508,8 @@ test("auth, model lifecycle, warmup and request cancellation use the real /v1 AP
   await expect(page.getByRole("alert")).toContainText("驗證失敗");
   await qwenSmall.getByRole("button", { name: "載入", exact: true }).click();
   await expect(qwenSmall.getByText("已載入", { exact: true })).toBeVisible();
-  await qwenSmall.getByRole("button", { name: "預熱", exact: true }).click();
+  await qwenSmall.getByRole("button", { name: /的更多操作/ }).click();
+  await page.getByRole("menuitem", { name: "預熱", exact: true }).click();
   await expect(
     page
       .getByRole("status")
@@ -517,13 +518,15 @@ test("auth, model lifecycle, warmup and request cancellation use the real /v1 AP
   expect(api.warmupCount).toBe(1);
 
   api.conflictNextUnload("Qwen3.5-9B");
-  await qwenSmall.getByRole("button", { name: "卸載", exact: true }).click();
+  await qwenSmall.getByRole("button", { name: /的更多操作/ }).click();
+  await page.getByRole("menuitem", { name: "卸載", exact: true }).click();
   const unloadDialog = page.getByRole("dialog");
   await unloadDialog.getByRole("button", { name: "卸載", exact: true }).click();
   // The zh-TW line is the alert; the backend text sits behind 詳細資訊.
   await expect(page.getByRole("alert")).toContainText("狀態衝突");
   await expect(qwenSmall.getByText("已載入", { exact: true })).toBeVisible();
-  await qwenSmall.getByRole("button", { name: "卸載", exact: true }).click();
+  await qwenSmall.getByRole("button", { name: /的更多操作/ }).click();
+  await page.getByRole("menuitem", { name: "卸載", exact: true }).click();
   await page
     .getByRole("dialog")
     .getByRole("button", { name: "卸載", exact: true })
@@ -532,7 +535,8 @@ test("auth, model lifecycle, warmup and request cancellation use the real /v1 AP
 
   await page.getByRole("link", { name: "請求與效能", exact: true }).click();
   const activeRow = page.getByRole("row").filter({ hasText: "qa-active-1" });
-  await activeRow.getByRole("button", { name: "取消", exact: true }).click();
+  await activeRow.getByRole("button", { name: "更多動作" }).click();
+  await page.getByRole("menuitem", { name: "取消", exact: true }).click();
   const cancelDialog = page.getByRole("dialog");
   await cancelDialog
     .getByRole("button", { name: "確認取消", exact: true })
