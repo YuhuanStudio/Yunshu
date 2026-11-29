@@ -1848,6 +1848,17 @@ def test_paired_speed_in_a_contended_job_is_not_a_pass(tmp_path, repo, monkeypat
     assert v["overall"] == "INCONCLUSIVE" and "timing not trusted" in " ".join(
         stage(v, "speed")["reasons"]
     )
+    st = stage(v, "speed")
+    assert st["reasons"][0].startswith("ENV: ") and st["numbers"]["env_void"] is True  # void as ENV, not noise
+
+
+def test_a_regression_measured_in_a_contended_job_is_void_not_a_fail(tmp_path, repo, monkeypatch):
+    """A slowdown seen while the host was busy is not evidence about the change: ENV, rerun when quiet (the FN negative control read +39% base drift under load)."""
+    why = ["decode: +6.0% worse (CI of worseness [5.1, 6.9], 24 pairs, tolerance 2.0%)"]
+    script = {"capture": digest_capture(), "pairs": {"verdict": "FAIL", "why": why, "rows": [{**ROW, "verdict": "regression"}]}}
+    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, script, gq_kw={"contended": [0, 1, 2]}, suite="speed")
+    st = stage(v, "speed")
+    assert v["overall"] == "INCONCLUSIVE" and st["numbers"]["measured_verdict"] == "FAIL" and st["reasons"][0].startswith("ENV: ")
 
 
 def test_paired_speed_job_without_a_complete_record_is_infra(

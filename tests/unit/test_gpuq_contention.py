@@ -147,6 +147,7 @@ def test_submit_quiet_cli_and_configuration(q, monkeypatch, capsys):
     data = q._read(q.paths.jobs / (capsys.readouterr().out.strip() + ".json"))
     assert data["quiet"]
     assert data["contention_config"] == dict(
+        measure_pct=25.0 * (os.cpu_count() or 8),
         host_swap_mb=1073.741824,
         memory_floor_mb=4096.0,
         threshold_pct=80,
@@ -1018,3 +1019,46 @@ def test_swapout_bytes_reads_vm_stat(monkeypatch):
         lambda *a, **k: h.subprocess.CompletedProcess(a, 0, out, ""),
     )
     assert h.swapout_bytes() == 3 * 16384
+
+
+def test_a_timing_job_waits_for_a_cpu_heavy_holder_but_only_for_a_bounded_time(q, monkeypatch):
+    """11-29: three Playwright suites ran beside a Flash-Next speed job; a registered cpu-heavy command now holds the timing job's start (HOLD_S), then it runs."""
+    import cpu_heavy
+
+    h = helper()
+    jid = q.submit(["true"], "timing", 1, 0, quiet=True, cpu_config=dict(window_s=0))
+    path = q.paths.jobs / (jid + ".json")
+    ticks = [100.0]
+    gate = q.ServingGate()
+    gate.cpu = h.QuietGate()
+    monkeypatch.setattr(q.clock, "now", lambda: ticks[0])
+    monkeypatch.setattr(gate.cpu, "sample", lambda now: sample(20, now))
+    monkeypatch.setattr(cpu_heavy, "holders", lambda base=None: [{"label": "playwright", "pid": 4242}])
+    assert q.gpuq_policy._blocker(q._read(path), gate) == "cpu"
+    assert "cpu-heavy holder playwright" in q._read(path)["quiet_hold_reason"]
+    while ticks[0] < 100.0 + cpu_heavy.HOLD_S - 4:  # the daemon polls every few seconds: the wait is continuous
+        ticks[0] += 4.0
+        assert q.gpuq_policy._blocker(q._read(path), gate) == "cpu"
+    while q.gpuq_policy._blocker(q._read(path), gate) == "cpu":
+        ticks[0] += 4.0
+        assert ticks[0] < 100.0 + cpu_heavy.HOLD_S + 20, "the hold must end at HOLD_S"
+    assert ticks[0] >= 100.0 + cpu_heavy.HOLD_S, "after HOLD_S it starts and is flagged contended like any busy host"
+
+
+def test_a_running_timing_job_is_contended_at_a_quarter_of_the_cores_not_at_saturation(q):
+    """The Flash-Next negative control saw a 764% peak (183% mean) under the 1620% bound and was never flagged; its base arm drifted +39%."""
+    h = helper()
+    assert h.DEFAULTS["measure_pct"] == 25.0 * (os.cpu_count() or 8) < 90.0 * (os.cpu_count() or 8)
+    bounds = dict(threshold_pct=1620.0, measure_pct=450.0)
+    jid = q.submit(["true"], "t", 1, 0, quiet=True, cpu_config=bounds)
+    job = q._read(q.paths.jobs / (jid + ".json"))
+    mon = h.ContentionMonitor(job, q.paths.jobs / (jid + ".json"), q.paths.logs, q._write, q._read)
+    mon.sampler = types.SimpleNamespace(owned=set(), sample=lambda pid, now=None: sample(500, time.time()))
+    mon.record("poll")
+    assert job["contended"] is True and "foreign_cpu" in job["contention_reasons"]
+    jid2 = q.submit(["true"], "loud", 1, 0, cpu_config=bounds)  # a job that asked for no quiet CPU keeps the saturation bound
+    job2 = q._read(q.paths.jobs / (jid2 + ".json"))
+    mon2 = h.ContentionMonitor(job2, q.paths.jobs / (jid2 + ".json"), q.paths.logs, q._write, q._read)
+    mon2.sampler = types.SimpleNamespace(owned=set(), sample=lambda pid, now=None: sample(500, time.time()))
+    mon2.record("poll")
+    assert not job2.get("contended")

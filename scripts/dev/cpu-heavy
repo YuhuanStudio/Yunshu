@@ -1,0 +1,3 @@
+#!/bin/sh
+# scripts/dev/cpu-heavy [--max-wait-min N] [--label NAME] -- COMMAND ARGS...   (see scripts/dev/cpu_heavy.py)
+exec python3 "$(dirname "$0")/cpu_heavy.py" "$@"

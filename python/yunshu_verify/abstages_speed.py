@@ -401,12 +401,17 @@ class SpeedStages(StageHost):
             nums["settings"] = (
                 arm_settings  # the non-default settings each arm's server reported running with
             )
+        if rec.get("contended") or rec.get("paused"):
+            # still contended after the automatic reruns: the host, not the change, shaped these numbers. Void as ENV (never a FAIL, never counted as noise).
+            nums["env_void"] = True
+            nums["measured_verdict"] = res["verdict"]
+            return self.stage_result(
+                stage, [], [], nums,
+                [f"ENV: the host was busy during the measurement (job CPU-contended or paused, {1 + ab.TIMING_RETRIES} attempts): timing not trusted, rerun when quiet (the measured verdict was {res['verdict']})"],
+            )  # fmt: skip
         if res["verdict"] == "FAIL":
             return self.stage_result(stage, res["why"], [], nums)
-        inc = list(res["why"])
-        if rec.get("contended") or rec.get("paused"):
-            inc.append("the job was CPU-contended or paused: timing not trusted")
-        return self.stage_result(stage, [], [], nums, inc)
+        return self.stage_result(stage, [], [], nums, list(res["why"]))
 
     def resident(self) -> bool:
         """Both arms fit on the GPU together (twice the model's measured peak within the resident ceiling)."""

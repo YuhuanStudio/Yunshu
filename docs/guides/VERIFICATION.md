@@ -679,3 +679,11 @@ gone). Coverage numbers come from `yunshu-verify coverage`; this guide does not 
   `NOT_RUN`), `compare A B` (speed by commit) and `accuracy [--model ID]` (arithmetic accuracy per investigation: one row per A/B label and KLD stage with
   KLD mean / p99, top-1 agreement and the perplexity delta, from `kld`, `kld_ref` and `kld_ref_decode`; the per-block contracts track time and bytes, not accuracy).
 
+* **Measurements are protected from CPU-heavy work.** (a) `scripts/dev/cpu-heavy [--max-wait-min N] [--label NAME] -- COMMAND ...` runs a Playwright
+  full suite, a vite build or a local test fan-out only while no timing job (gpuq `--quiet`) runs on the M5, and registers itself as a holder while it
+  runs; gpuq does not start a timing job while a holder is alive (at most 30 min, then it starts and is flagged like any busy host). Exit 75 when the
+  wait exceeded `--max-wait-min`. (b) A running timing job is flagged contended when its foreign CPU passes `GPUQ_MEASURE_CPU_PCT` (default 25% of the
+  cores; the 90% saturation bound still decides admission), because the Flash-Next negative control (764% peak, 183% mean, load average 6.5) was never
+  flagged and drifted +39%. (c) `ab` reruns a contended speed job up to twice; a job still contended after that is void as `ENV:` (INCONCLUSIVE, never a
+  FAIL and never counted as noise; the measured verdict is kept in `numbers.measured_verdict`).
+

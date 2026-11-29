@@ -25,6 +25,8 @@ SEVERITY = {"regression": 3, "anomaly": 2, "env": 2, "noise": 1, "inconclusive":
 
 def cause_of(reason: str) -> str:
     """The class of an INCONCLUSIVE reason (the 11-24 census): the same causes, named."""
+    if reason.startswith("ENV:"):
+        return "host busy during the measurement (voided, not noise)"
     if "noise" in reason and "above" in reason:
         return "rounds-protocol noise above the bound"
     if "not decided" in reason:

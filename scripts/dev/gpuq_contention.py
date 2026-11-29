@@ -32,7 +32,12 @@ STALE_FLAG_S = 10.0
 # machine that is nearly saturated, 90% of all cores (1620% on an 18-core M5 Max). Lower
 # thresholds flagged ordinary background work that did not move GPU-bound timings.
 _DEFAULT_THRESHOLD = 90.0 * (os.cpu_count() or 8)
+# A timing (--quiet) job counts as contended at a much lower foreign CPU WHILE IT RUNS: the 11-29 Flash-Next negative control read 764% peak / 183% mean
+# (three Playwright suites, load average 6.5) under the 1620% bound, was never flagged, and its base arm drifted +39%. Host-bound decode (a 23 ms step)
+# feels a quarter of the machine busy; admission keeps the saturation bound (a long quiet window is not required to START).
+_MEASURE_THRESHOLD = 25.0 * (os.cpu_count() or 8)
 DEFAULTS = dict(
+    measure_pct=_MEASURE_THRESHOLD,
     threshold_pct=_DEFAULT_THRESHOLD,
     window_s=20.0,
     max_wait_s=300.0,
@@ -43,6 +48,7 @@ DEFAULTS = dict(
     memory_floor_mb=4096.0,  # 4 GB free+inactive; independent of old swap stock
 )
 ENV = dict(
+    measure_pct="GPUQ_MEASURE_CPU_PCT",
     threshold_pct="GPUQ_CPU_THRESHOLD",
     window_s="GPUQ_QUIET_WINDOW_S",
     max_wait_s="GPUQ_QUIET_MAX_WAIT_S",
@@ -439,7 +445,8 @@ class ContentionMonitor:
             self.count += 1
             self.total += cpu
             self.maximum = max(self.maximum, cpu)
-        if cpu is None or cpu >= self.cfg["threshold_pct"]:
+        limit = min(self.cfg["threshold_pct"], self.cfg.get("measure_pct", self.cfg["threshold_pct"])) if requires_quiet(self.job) else self.cfg["threshold_pct"]
+        if cpu is None or cpu >= limit:
             self.job["contended"] = True
             reason = "sampling_error" if cpu is None else "foreign_cpu"
             reasons = self.job.setdefault("contention_reasons", [])
