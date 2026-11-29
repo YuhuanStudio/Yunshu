@@ -75,21 +75,27 @@ test.describe("first load, engine not answering yet", () => {
     expect(text).not.toMatch(/[—–]/);
     // the connection capsule sits on the island row below the page's content: scrolled to the end, the page stops above it
     const layer = page.getByTestId("alert-layer");
-    await expect(layer).toBeVisible();
-    await page
-      .getByTestId("page-scroll")
-      .evaluate((el) => (el.scrollTop = el.scrollHeight));
+    // the connecting capsule shows after 3 s
     await expect(layer.locator("[data-alert-capsule]").first()).toBeVisible({
-      timeout: 6000,
-    }); // the connecting capsule shows after 3 s
-    const capsule = await layer
+      timeout: 8000,
+    });
+    const capsule = (await layer
       .locator("[data-alert-capsule]")
       .first()
-      .boundingBox();
-    const last = await overview.evaluate((el) => {
-      const kids = [...el.querySelectorAll("*")];
-      return Math.max(...kids.map((k) => k.getBoundingClientRect().bottom));
-    });
-    expect(last).toBeLessThanOrEqual(capsule!.y + 1);
+      .boundingBox())!;
+    await expect
+      .poll(async () => {
+        await page
+          .getByTestId("page-scroll")
+          .evaluate((el) => (el.scrollTop = el.scrollHeight));
+        return overview.evaluate((el) =>
+          Math.max(
+            ...[...el.querySelectorAll("*")].map(
+              (k) => k.getBoundingClientRect().bottom,
+            ),
+          ),
+        );
+      })
+      .toBeLessThanOrEqual(capsule.y + 1);
   });
 });

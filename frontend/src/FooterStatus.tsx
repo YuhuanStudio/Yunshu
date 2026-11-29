@@ -11,7 +11,7 @@ import { ISLAND_CAPSULE, useMinWidth, type Engine } from "./ui";
 import { footerPills, gpuBusyFraction, type FooterPill } from "./footer-status";
 import { t } from "./i18n/index.ts";
 import { useSignals } from "./signals";
-import { idleDetail, livePill, phaseLabels } from "./engineView";
+import { idleDetail, liveDot, livePill, phaseLabels } from "./engineView";
 import type { IslandDot } from "./StatusIslandContent";
 
 // Loaded on first open: the island carries the meter, sparkline and host card.
@@ -273,7 +273,7 @@ export function FooterStatus({
         data-testid="footer-compact"
         onClick={toggle}
       >
-        <StatusIndicator status={live.tone} />
+        <StatusIndicator status={liveDot(live.tone)} />
         {/* As wide as the widest phase word of this language, so a phase change does not resize the pill;
             every number in the detail holds its own width (HeldText), like the desktop pill. */}
         <span

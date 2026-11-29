@@ -1,5 +1,6 @@
 import type { EngineStatus, RequestRow } from "./api";
 import { prefillSplit } from "./prefill-split.ts";
+import { connectionTone } from "./connection-tone.ts";
 import { t } from "./i18n/index.ts";
 import { elapsed, fixed, number } from "./i18n/format.ts";
 
@@ -291,7 +292,7 @@ export interface LivePill {
   phase: string;
   /** Number or progress that goes with it; "" when there is none. */
   detail: string;
-  tone: "online" | "away" | "offline" | "neutral";
+  tone: "online" | "away" | "error" | "neutral";
 }
 
 const fix1 = (v: number) => fixed(v, 1);
@@ -320,6 +321,19 @@ export function idleDetail(
   });
 }
 
+/** YunUI StatusIndicator name for a pill tone (red is its "busy"). */
+export const liveDot = (tone: LivePill["tone"]) =>
+  tone === "error" ? "busy" : tone;
+
+/** The pill's dot for a connection state, from the one shared tone. */
+const liveTone = (
+  connection: "connecting" | "online" | "offline" | "unauthorized",
+  outage?: "restarting" | "switching" | "paused" | "down" | "none",
+): LivePill["tone"] => {
+  const tone = connectionTone(connection, outage);
+  return tone === "neutral" ? "neutral" : tone === "warning" ? "away" : "error";
+};
+
 export function livePill(
   connection: "connecting" | "online" | "offline" | "unauthorized",
   status: EngineStatus | null,
@@ -338,25 +352,25 @@ export function livePill(
             ? t("shell.engine.live.paused")
             : t("shell.engine.live.switching"),
       detail: "",
-      tone: "away",
+      tone: liveTone(connection, outage),
     };
   if (connection === "offline")
     return {
       phase: t("shell.engine.live.offline"),
       detail: "",
-      tone: "offline",
+      tone: liveTone(connection, outage),
     };
   if (connection === "unauthorized")
     return {
       phase: t("shell.engine.live.unauthorized"),
       detail: "",
-      tone: "offline",
+      tone: liveTone(connection, outage),
     };
   if (!status)
     return {
       phase: t("shell.engine.live.connecting"),
       detail: "",
-      tone: "away",
+      tone: liveTone("connecting", outage),
     };
   const a = activity(status);
   // A model that is loading is work the engine is doing: never "idle".

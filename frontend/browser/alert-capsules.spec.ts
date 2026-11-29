@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { away } from "./support/away";
 
@@ -151,14 +151,52 @@ async function bandCapsule(page: Page) {
     .boundingBox())!;
 }
 
-/** The connection capsule has the tone of the band's engine capsule for the same state (desktop; a phone's band is one button). */
+/** The colour of the first status dot inside an element (a StatusPill's or a StatusIndicator's), as the browser paints it. */
+const dotColor = (el: Locator) =>
+  el.evaluate((root) => {
+    for (const d of root.querySelectorAll("*")) {
+      const r = d.getBoundingClientRect();
+      const bg = getComputedStyle(d).backgroundColor;
+      if (
+        r.width >= 4 &&
+        r.width <= 12 &&
+        Math.abs(r.width - r.height) < 1 &&
+        !/rgba\(.*, 0\)|transparent/.test(bg)
+      )
+        return bg;
+    }
+    return null;
+  });
+
+/**
+ * One state, one colour: the connection capsule, the status band's engine capsule (desktop) and the top-bar pill (desktop LivePill,
+ * the phone's compact pill) all take their tone from connectionTone. Neutral is checked by tone name only (the pill's neutral dot is
+ * YunUI's muted dot); an amber or red dot must be the same colour in all three.
+ */
 async function expectBandTone(page: Page, tone: string) {
   const capsule = page.locator("[data-alert-capsule]").first();
   await expect(capsule).toHaveAttribute("data-tone", tone);
-  if ((page.viewportSize()?.width ?? 0) < 640) return;
-  await expect(
-    page.locator('[data-testid="status-band"] li').first(),
-  ).toHaveAttribute("data-tone", tone);
+  const wide = (page.viewportSize()?.width ?? 0) >= 640;
+  if (wide)
+    await expect(
+      page.locator('[data-testid="status-band"] li').first(),
+    ).toHaveAttribute("data-tone", tone);
+  if (tone === "neutral") return;
+  const mine = await dotColor(capsule);
+  expect(mine, "the capsule has a dot").not.toBeNull();
+  const top = page
+    .locator(
+      wide
+        ? '[data-testid="live-phase"]'
+        : 'header [data-testid="footer-compact"]',
+    )
+    .first();
+  expect(await dotColor(top), "top-bar pill dot").toBe(mine);
+  if (wide)
+    expect(
+      await dotColor(page.locator('[data-testid="status-band"] li').first()),
+      "band capsule dot",
+    ).toBe(mine);
 }
 
 async function shot(page: Page, name: string, vw: number, dark: boolean) {
@@ -331,6 +369,7 @@ for (const vw of [1440, 390])
           timeout: 15_000,
         });
         await expectCapsules(page, vw, 1, "unauthorized", dark);
+        if (!BEFORE) await expectBandTone(page, "warning");
         if (BEFORE) return;
         const c = page.getByTestId("connection-state");
         await c.getByRole("button", { name: "輸入權杖" }).click();

@@ -1,3 +1,4 @@
+import { connectionTone } from "./connection-tone.ts";
 import { memoryPairText } from "./byte-format.ts";
 import type { EngineStatus } from "./api.ts";
 import {
@@ -133,7 +134,7 @@ export function footerPills(input: FooterInput): FooterPill[] {
               ? "shell.engine.live.paused"
               : "shell.engine.live.switching",
         ),
-        tone: "warning",
+        tone: connectionTone(phase, input.calm),
         dot: true,
         help: t("shell.footer.engine.help", { state: cause.short }),
       });
@@ -144,12 +145,7 @@ export function footerPills(input: FooterInput): FooterPill[] {
       label: text,
       plain: true,
       value: phase === "offline" ? cause.short : undefined,
-      tone:
-        phase === "connecting"
-          ? "neutral"
-          : phase === "unauthorized"
-            ? "warning"
-            : "danger",
+      tone: connectionTone(phase, input.calm),
       dot: true,
       help: t("shell.footer.engine.help", { state: cause.short }),
     });

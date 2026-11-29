@@ -1,7 +1,7 @@
 import { StatusIndicator } from "@yuhuanowo/yunui";
 import type { EngineStatus } from "./api";
 import { HeldText } from "./HeldText";
-import { livePill } from "./engineView";
+import { liveDot, livePill } from "./engineView";
 import type { EngineConnectionPhase } from "./useEngine";
 import type { OutageView } from "./outage-view";
 
@@ -28,7 +28,7 @@ export function LivePill({
       data-testid="live-phase"
       data-phase={pill.phase}
     >
-      <StatusIndicator status={pill.tone} />
+      <StatusIndicator status={liveDot(pill.tone)} />
       <span className="inline-block whitespace-nowrap">
         <span className="leading-4 text-foreground">{pill.phase}</span>
         {pill.detail ? (

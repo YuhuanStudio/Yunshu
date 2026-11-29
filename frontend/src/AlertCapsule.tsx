@@ -9,6 +9,7 @@ import { StatusPill } from "@yuhuanowo/yunui/patterns";
 import { X } from "lucide-react";
 import { age, clock } from "./i18n/format.ts";
 import { t } from "./i18n/index.ts";
+import { connectionTone } from "./connection-tone.ts";
 import { offlineCause } from "./errors";
 import { uptimeText } from "./footer-status";
 import { isCalm } from "./outage-view";
@@ -231,8 +232,7 @@ export function ConnectionCapsule({
     return (
       <AlertCapsule
         testid="outage-calm"
-        // the band's engine capsule reads a routine pause / restart amber ("away"): one state, one colour
-        tone="warning"
+        tone={connectionTone(engine.phase, outage.kind)}
         kind={outage.kind}
         title={title}
         phrase={phrase}
@@ -244,7 +244,7 @@ export function ConnectionCapsule({
     return (
       <AlertCapsule
         testid="outage-down"
-        tone="danger"
+        tone={connectionTone(engine.phase, outage.kind)}
         title={t("common.outage.downTitle", { s: age(outage.downS) })}
         tip={[
           outage.engines.length
@@ -328,14 +328,7 @@ export function ConnectionCapsule({
     <AlertCapsule
       testid="connection-state"
       kind={engine.phase}
-      // the band's tone for the same state: connecting is neutral, offline is red, a refused token is amber
-      tone={
-        engine.phase === "connecting"
-          ? "neutral"
-          : engine.phase === "offline"
-            ? "danger"
-            : "warning"
-      }
+      tone={connectionTone(engine.phase, outage.kind)}
       title={cause.title}
       phrase={phrase}
       phraseTestId={offline ? "offline-line" : undefined}
