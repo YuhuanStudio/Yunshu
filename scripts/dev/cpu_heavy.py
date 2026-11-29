@@ -8,7 +8,12 @@ niced to 10 or more as foreign load, so a frontend suite neither delays the admi
 the M5 sat idle with ten p5 jobs queued) nor trips its contention bound. The holder record in ``$GPUQ_DIR/cpu-heavy`` is kept for attribution only.
 ``--wait-for-measuring`` additionally waits while a timing job runs (the strict mode; exit 75 after ``--max-wait-min``).
 
-Exit status: COMMAND's own.
+A Playwright command (``playwright``, ``browser-shards.mjs`` or ``test:browser`` in the command) runs as TWO passes (``--no-split`` disables): the specs of
+``frontend/browser/timing-specs.ts`` (frame counts, layout stability, motion: they record too few frames on E-cores, 171-175 against 300 required) run at
+NORMAL priority and strictly after the measuring wait (``PLAYWRIGHT_PASS=timing``), everything else at background QoS right away
+(``PLAYWRIGHT_PASS=rest``). The rest pass runs first, so the GPU never waits for the timing pass.
+
+Exit status: COMMAND's own (a split run: the first non-zero of the two passes).
 """
 
 from __future__ import annotations
@@ -78,9 +83,14 @@ def register(base: Path, label: str, cmd: list[str]) -> Path:
     return f
 
 
+def is_playwright(cmd: list[str]) -> bool:
+    return any("playwright" in c or "browser-shards" in c or "test:browser" in c for c in cmd)
+
+
 def main(argv: list[str] | None = None, *, sleep=time.sleep, run=subprocess.call) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--wait-for-measuring", action="store_true", help="also wait while a timing job runs (strict)")
+    ap.add_argument("--no-split", action="store_true", help="run a Playwright command as one background pass (no timing pass)")
     ap.add_argument("--max-wait-min", type=float, default=240.0)
     ap.add_argument("--label", default="")
     ap.add_argument("cmd", nargs=argparse.REMAINDER)
@@ -90,24 +100,37 @@ def main(argv: list[str] | None = None, *, sleep=time.sleep, run=subprocess.call
         print("cpu-heavy: no command (put it after --)", file=sys.stderr)
         return 2
     base = root()
-    t0 = time.time()
-    shown = 0.0
-    while a.wait_for_measuring:
+    background = BACKGROUND if shutil.which("taskpolicy") else ["nice", "-n", "10"]
+    split = is_playwright(cmd) and not a.no_split
+    rec = register(base, a.label or Path(cmd[0]).name, cmd)
+    try:
+        if not split:
+            if a.wait_for_measuring and (rc := wait_for_measuring(base, a.max_wait_min, sleep)):
+                return rc
+            return int(run([*background, *cmd]))
+        rc_rest = int(run([*background, *cmd], env={**os.environ, "PLAYWRIGHT_PASS": "rest"}))
+        if rc := wait_for_measuring(base, a.max_wait_min, sleep):  # the timing pass is always strict: it never overlaps a GPU timing job
+            return rc
+        rc_timing = int(run(list(cmd), env={**os.environ, "PLAYWRIGHT_PASS": "timing"}))
+        return rc_rest or rc_timing
+    finally:
+        rec.unlink(missing_ok=True)
+
+
+def wait_for_measuring(base: Path, max_wait_min: float, sleep) -> int:
+    """0 once no timing job is measuring; 75 after ``max_wait_min``."""
+    t0, shown = time.time(), 0.0
+    while True:
         busy = measuring(base)
         if not busy:
-            break
-        if time.time() - t0 > a.max_wait_min * 60:
-            print(f"cpu-heavy: a timing job is still measuring after {a.max_wait_min:g} min ({busy[0]['label']}); not started", file=sys.stderr)
+            return 0
+        if time.time() - t0 > max_wait_min * 60:
+            print(f"cpu-heavy: a timing job is still measuring after {max_wait_min:g} min ({busy[0]['label']}); not started", file=sys.stderr)
             return 75
         if time.time() - shown >= 60:
             print(f"cpu-heavy: waiting for the timing job {busy[0]['label']} ({(time.time() - t0) / 60:.0f} min so far)", file=sys.stderr, flush=True)
             shown = time.time()
         sleep(POLL_S)
-    rec = register(base, a.label or Path(cmd[0]).name, cmd)
-    try:
-        return int(run([*(BACKGROUND if shutil.which("taskpolicy") else ["nice", "-n", "10"]), *cmd]))
-    finally:
-        rec.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

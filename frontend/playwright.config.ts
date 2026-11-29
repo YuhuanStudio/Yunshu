@@ -1,8 +1,16 @@
 import { defineConfig, devices } from "@playwright/test";
+import { TIMING_SPECS } from "./browser/timing-specs";
 const port = process.env.PLAYWRIGHT_PORT ?? "18999";
 const origin = `http://127.0.0.1:${port}`;
 export default defineConfig({
   testDir: "./browser",
+  // PLAYWRIGHT_PASS=rest|timing splits the suite: scripts/dev/cpu-heavy runs "rest" at background QoS and "timing" at normal priority, never beside a
+  // GPU timing job (frame-count and layout-stability specs fail on E-cores: 171-175 frames recorded against 300 required). Unset: every spec.
+  ...(process.env.PLAYWRIGHT_PASS === "timing"
+    ? { testMatch: TIMING_SPECS.map((f) => `**/${f}`) }
+    : process.env.PLAYWRIGHT_PASS === "rest"
+      ? { testIgnore: TIMING_SPECS.map((f) => `**/${f}`) }
+      : {}),
   outputDir: process.env.PLAYWRIGHT_OUTPUT_DIR ?? "test-results",
   timeout: 30_000,
   fullyParallel: false,

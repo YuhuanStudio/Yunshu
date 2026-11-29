@@ -683,7 +683,10 @@ gone). Coverage numbers come from `yunshu-verify coverage`; this guide does not 
   runs a Playwright full suite, a vite build or a local test fan-out niced to 10 at macOS background QoS (`taskpolicy -b`: efficiency cores, throttled
   I/O). gpuq's CPU sampler does not count a process niced to 10 or more as foreign load, so the command neither delays the admission of a timing job nor
   trips its contention bound; its holder record in `$GPUQ_DIR/cpu-heavy` is attribution only. (The first version held timing jobs for a live holder and the M5
-  sat idle with ten p5 jobs queued.) `--wait-for-measuring` is the strict mode (waits while a timing job runs, exit 75 after `--max-wait-min`). (b) A running
+  sat idle with ten p5 jobs queued.) A Playwright command runs as two passes (`--no-split` disables): the specs listed in
+  `frontend/browser/timing-specs.ts` (frame counts, layout stability, live motion, real-load replay: they record 171-175 frames against 300 required on E-cores)
+  run afterwards at normal priority and only while no timing job is measuring (`PLAYWRIGHT_PASS=timing`, exit 75 after `--max-wait-min`), everything
+  else runs at background QoS at once (`PLAYWRIGHT_PASS=rest`). `--wait-for-measuring` is the strict mode (waits while a timing job runs, exit 75 after `--max-wait-min`). (b) A running
   timing job is flagged contended when its foreign CPU passes `GPUQ_MEASURE_CPU_PCT` (default 25% of the cores; the 90% bound still decides admission).
   (c) `ab` reruns a contended speed job up to twice; one still contended after that is void as `ENV:` (INCONCLUSIVE, never a FAIL, never counted as noise;
   the measured verdict is kept in `numbers.measured_verdict`).
