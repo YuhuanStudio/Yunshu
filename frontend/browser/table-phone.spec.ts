@@ -5,6 +5,7 @@ import { installTables } from "./support/tables-fixture";
 // tall cell or pushes the row wider), and the row's status stays visible. Yunxin's MobileProviderCard composition.
 type Target = {
   name: string;
+  hash?: string;
   /** the row's name element (must truncate with an ellipsis) */
   nameSel?: string;
   /** the row's status/primary-state element (must be inside the viewport) */
@@ -32,6 +33,10 @@ const PAGES: Target[] = [
     },
   },
   { name: "models" },
+  { name: "config", hash: "settings/config" },
+  { name: "api" },
+  { name: "qa" },
+  { name: "model-detail", hash: "models/org%2Fqwen-mlx" },
 ];
 
 for (const target of PAGES)
@@ -43,7 +48,7 @@ for (const target of PAGES)
       localStorage.setItem("yunshu.console.url", location.origin),
     );
     await installTables(page.context());
-    await page.goto(`/console/#/${target.name}`);
+    await page.goto(`/console/#/${target.hash ?? target.name}`);
     await target.before?.(page);
     await page.waitForTimeout(1500);
     const g = await page.evaluate(

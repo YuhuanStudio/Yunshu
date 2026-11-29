@@ -106,6 +106,7 @@ import { ModelsChart } from "./ModelsChart";
 import { familyOfKind, shownKind } from "./model-activity";
 import { parseMemory } from "./model-activity.ts";
 import { useHostTelemetry } from "./host-hook";
+import { NUM_CELL, TABLE_CLASS } from "./table-parts";
 // Color follows the entity: decode is slot 1 and prefill slot 2 on every chart of the page; context
 // series (the sum, the reserve pool) are the de-emphasis gray.
 const memorySeries = (): MetricSeries[] => [
@@ -1171,22 +1172,29 @@ export function Dashboard({
                 </Button>
                 {table && (
                   <ScrollFade className="mt-3 max-h-60 overflow-auto">
-                    <Table scrollLabel={t("overview.throughput.tableLabel")}>
+                    <Table
+                      scrollLabel={t("overview.throughput.tableLabel")}
+                      className={TABLE_CLASS}
+                    >
                       <Thead>
                         <Tr>
-                          <Th>{t("overview.throughput.colTime")}</Th>
-                          <Th>{t("overview.series.decode")}</Th>
-                          <Th>{t("overview.series.prefill")}</Th>
-                          <Th>Metal GB</Th>
+                          <Th className="w-full">
+                            {t("overview.throughput.colTime")}
+                          </Th>
+                          <Th align="right">{t("overview.series.decode")}</Th>
+                          <Th align="right">{t("overview.series.prefill")}</Th>
+                          <Th align="right">Metal GB</Th>
                         </Tr>
                       </Thead>
                       <Tbody>
                         {points.slice(-200).map((p) => (
                           <Tr key={p.at}>
-                            <Td>{clock(p.at)}</Td>
-                            <Td>{number(p.decode)}</Td>
-                            <Td>{number(p.prefill)}</Td>
-                            <Td>{number(p.memActive)}</Td>
+                            <Td className="w-full tabular-nums">
+                              {clock(p.at)}
+                            </Td>
+                            <Td className={NUM_CELL}>{number(p.decode)}</Td>
+                            <Td className={NUM_CELL}>{number(p.prefill)}</Td>
+                            <Td className={NUM_CELL}>{number(p.memActive)}</Td>
                           </Tr>
                         ))}
                       </Tbody>

@@ -85,6 +85,7 @@ import {
 import { cancelRequest, loadModel, type Connection } from "./api";
 import {
   modelLabel,
+  LocalModelIcon,
   fixed,
   number,
   sizeGb,
@@ -120,6 +121,7 @@ import {
 } from "./playground-library.ts";
 import { t, tr, useLocale } from "./i18n/index.ts";
 import { useRouteAction } from "./useRouteAction";
+import { Entity, ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
 const CodeBlock = lazy(() =>
   import("@yuhuanowo/yunui/code").then((m) => ({ default: m.CodeBlock })),
 );
@@ -1618,24 +1620,24 @@ export function Playground({
               ) : (
                 <Table
                   scrollLabel={t("playground.compare.tableAria")}
-                  className="min-w-[560px]"
+                  className={TABLE_CLASS}
                 >
                   <Thead>
                     <Tr>
-                      <Th>{t("playground.compare.col.run")}</Th>
-                      <Th className="text-right">
-                        {t("playground.compare.col.ttft")}
+                      <Th className="w-full">
+                        {t("playground.compare.col.run")}
                       </Th>
-                      <Th className="text-right">
-                        {t("playground.compare.col.tps")}
-                      </Th>
-                      <Th className="text-right">
+                      <Th align="right">{t("playground.compare.col.ttft")}</Th>
+                      <Th align="right">{t("playground.compare.col.tps")}</Th>
+                      <Th align="right">
                         {t("playground.compare.col.tokens")}
                       </Th>
-                      <Th className="text-right">
+                      <Th align="right">
                         {t("playground.compare.col.cached")}
                       </Th>
-                      <Th>{t("playground.compare.col.finish")}</Th>
+                      <Th className="text-center">
+                        {t("playground.compare.col.finish")}
+                      </Th>
                     </Tr>
                   </Thead>
                   <Tbody>
@@ -1645,50 +1647,90 @@ export function Playground({
                         ? runStats(pair[0].timing, now)
                         : null;
                       const delta = (v?: number, base?: number, d = 0) =>
-                        i > 0 && v !== undefined && base !== undefined ? (
-                          <span className="ml-1 text-xs text-muted-foreground">
-                            {signed(v - base, d)}
-                          </span>
-                        ) : null;
+                        i > 0 && v !== undefined && base !== undefined
+                          ? signed(v - base, d)
+                          : undefined;
                       return (
                         <Tr
                           key={i}
                           data-testid={`compare-row-${columnLetter(i).toLowerCase()}`}
                         >
-                          <Td className="whitespace-nowrap">
-                            <span className="text-xs font-medium text-muted-foreground">
-                              {columnLetter(i)}
-                            </span>{" "}
-                            {modelLabel(colModels[i])}{" "}
-                            <span className="text-xs text-muted-foreground">
-                              {t("playground.compare.order", { n: i + 1 })}
+                          <Td
+                            label={t("playground.compare.col.run")}
+                            className={ENTITY_CELL}
+                          >
+                            <Entity
+                              icon={
+                                <LocalModelIcon id={colModels[i]} size={28} />
+                              }
+                              name={modelLabel(colModels[i])}
+                              title={colModels[i]}
+                              badges={
+                                <span className="shrink-0 whitespace-nowrap text-xs font-normal text-muted-foreground">
+                                  {columnLetter(i)} ·{" "}
+                                  {t("playground.compare.order", { n: i + 1 })}
+                                </span>
+                              }
+                            />
+                          </Td>
+                          <Td
+                            label={t("playground.compare.col.ttft")}
+                            className={NUM_CELL}
+                          >
+                            <span>
+                              {st?.ttftMs !== undefined
+                                ? `${number(st.ttftMs, 0)} ms`
+                                : "—"}
+                              {delta(st?.ttftMs, first?.ttftMs) && (
+                                <span className="ml-1 text-xs text-muted-foreground">
+                                  {delta(st?.ttftMs, first?.ttftMs)}
+                                </span>
+                              )}
                             </span>
                           </Td>
-                          <Td className="whitespace-nowrap text-right font-mono tabular-nums">
-                            {st?.ttftMs !== undefined
-                              ? `${number(st.ttftMs, 0)} ms`
-                              : "—"}
-                            {delta(st?.ttftMs, first?.ttftMs)}
+                          <Td
+                            label={t("playground.compare.col.tps")}
+                            className={NUM_CELL}
+                          >
+                            <span>
+                              {st?.tokensPerSecond !== undefined
+                                ? number(st.tokensPerSecond, 1)
+                                : "—"}
+                              {delta(
+                                st?.tokensPerSecond,
+                                first?.tokensPerSecond,
+                                1,
+                              ) && (
+                                <span className="ml-1 text-xs text-muted-foreground">
+                                  {delta(
+                                    st?.tokensPerSecond,
+                                    first?.tokensPerSecond,
+                                    1,
+                                  )}
+                                </span>
+                              )}
+                            </span>
                           </Td>
-                          <Td className="whitespace-nowrap text-right font-mono tabular-nums">
-                            {st?.tokensPerSecond !== undefined
-                              ? number(st.tokensPerSecond, 1)
-                              : "—"}
-                            {delta(
-                              st?.tokensPerSecond,
-                              first?.tokensPerSecond,
-                              1,
-                            )}
-                          </Td>
-                          <Td className="text-right font-mono tabular-nums">
+                          <Td
+                            label={t("playground.compare.col.tokens")}
+                            className={NUM_CELL}
+                          >
                             {st ? number(st.tokens, 0) : "—"}
                           </Td>
-                          <Td className="text-right font-mono tabular-nums">
+                          <Td
+                            label={t("playground.compare.col.cached")}
+                            className={NUM_CELL}
+                          >
                             {st?.cachedTokens !== undefined
                               ? number(st.cachedTokens, 0)
                               : "—"}
                           </Td>
-                          <Td>{run?.finishReason ?? "—"}</Td>
+                          <Td
+                            label={t("playground.compare.col.finish")}
+                            className="whitespace-nowrap text-center text-xs text-muted-foreground"
+                          >
+                            {run?.finishReason ?? "—"}
+                          </Td>
                         </Tr>
                       );
                     })}

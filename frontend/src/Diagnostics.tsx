@@ -48,16 +48,17 @@ import { requestServerJson } from "./management-api";
 import { downloadBundle } from "./admin-logs-api";
 import { detailText } from "./errors.ts";
 import { ErrorNote } from "./error-note";
-import { ModelName } from "./ModelName";
 import { ByteValue } from "./ByteValue";
-import { ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
+import { Entity, ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
 import { RealtimeHealth } from "./RealtimeHealth";
 import { SupportBundlePreview } from "./SupportBundlePreview";
 import { has, t, tr } from "./i18n/index.ts";
 import { list } from "./i18n/format.ts";
 import {
+  LocalModelIcon,
   SectionCard,
   StatValue,
+  modelLabel,
   clock,
   elapsed,
   number,
@@ -882,7 +883,13 @@ export function Diagnostics({
                                     className={ENTITY_CELL}
                                   >
                                     {id ? (
-                                      <ModelName id={id} />
+                                      <Entity
+                                        icon={
+                                          <LocalModelIcon id={id} size={28} />
+                                        }
+                                        name={modelLabel(id)}
+                                        title={id}
+                                      />
                                     ) : (
                                       <span className="text-muted-foreground">
                                         —

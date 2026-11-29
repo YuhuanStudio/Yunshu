@@ -48,6 +48,7 @@ import { dateTime, number, percent } from "./i18n/format";
 import { has, t, tr } from "./i18n/index.ts";
 import QaLine from "./QaLine";
 import { SectionCard, UnavailableNotice } from "./ui";
+import { ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
 
 const tone = (status: string | null) =>
   status == null
@@ -181,15 +182,15 @@ function AbSection({
                 ) : (
                   <Table
                     scrollLabel={`${t("qa.ab.title")} ${st.stage}`}
-                    className="min-w-[480px]"
+                    className={TABLE_CLASS}
                   >
                     <Thead>
                       <Tr>
-                        <Th>{t("qa.ab.metric")}</Th>
-                        <Th className="text-right">{t("qa.ab.context")}</Th>
-                        <Th className="text-right">{t("qa.ab.delta")}</Th>
-                        <Th className="text-right">{t("qa.ab.noise")}</Th>
-                        <Th className="text-right">{t("qa.ab.samples")}</Th>
+                        <Th className="w-full">{t("qa.ab.metric")}</Th>
+                        <Th align="right">{t("qa.ab.context")}</Th>
+                        <Th align="right">{t("qa.ab.delta")}</Th>
+                        <Th align="right">{t("qa.ab.noise")}</Th>
+                        <Th align="right">{t("qa.ab.samples")}</Th>
                       </Tr>
                     </Thead>
                     <Tbody>
@@ -198,21 +199,23 @@ function AbSection({
                           key={`${r.metric}@${r.ctx ?? ""}`}
                           data-testid="qa-ab-row"
                         >
-                          <Td className="font-mono text-xs">{r.metric}</Td>
-                          <Td className="text-right tabular-nums">
-                            {r.ctx ?? "—"}
+                          <Td className={ENTITY_CELL}>
+                            <span className="block truncate font-mono text-xs">
+                              {r.metric}
+                            </span>
                           </Td>
-                          <Td className="text-right tabular-nums">
+                          <Td className={NUM_CELL}>{r.ctx ?? "—"}</Td>
+                          <Td className={NUM_CELL}>
                             {r.deltaPct == null
                               ? "—"
                               : `${number(r.deltaPct, 2)} %`}
                           </Td>
-                          <Td className="text-right tabular-nums text-muted-foreground">
+                          <Td className={`${NUM_CELL} text-muted-foreground`}>
                             {r.noisePct == null
                               ? "—"
                               : `±${number(r.noisePct, 2)} %`}
                           </Td>
-                          <Td className="text-right tabular-nums">
+                          <Td className={NUM_CELL}>
                             {r.n == null ? "—" : number(r.n, 0)}
                           </Td>
                         </Tr>
@@ -225,14 +228,14 @@ function AbSection({
             {d.arms.length > 0 && (
               <div className="space-y-2">
                 <h3 className="text-sm font-medium">{t("qa.ab.arms")}</h3>
-                <Table scrollLabel={t("qa.ab.arms")} className="min-w-[480px]">
+                <Table scrollLabel={t("qa.ab.arms")} className={TABLE_CLASS}>
                   <Thead>
                     <Tr>
-                      <Th>{t("qa.ab.arm")}</Th>
-                      <Th className="text-right">{t("qa.ab.round")}</Th>
-                      <Th>{t("qa.ab.cell")}</Th>
-                      <Th>{t("qa.runs.verdict")}</Th>
-                      <Th className="text-right">{t("qa.ab.wall")}</Th>
+                      <Th className="w-full">{t("qa.ab.arm")}</Th>
+                      <Th align="right">{t("qa.ab.round")}</Th>
+                      <Th className="whitespace-nowrap">{t("qa.ab.cell")}</Th>
+                      <Th className="text-center">{t("qa.runs.verdict")}</Th>
+                      <Th align="right">{t("qa.ab.wall")}</Th>
                     </Tr>
                   </Thead>
                   <Tbody>
@@ -241,15 +244,19 @@ function AbSection({
                         key={`${a.arm}.${a.round}.${a.cell}.${i}`}
                         data-testid="qa-ab-arm"
                       >
-                        <Td className="font-mono text-xs">{a.arm}</Td>
-                        <Td className="text-right tabular-nums">
-                          {a.round ?? "—"}
+                        <Td className={ENTITY_CELL}>
+                          <span className="block truncate font-mono text-xs">
+                            {a.arm}
+                          </span>
                         </Td>
-                        <Td className="font-mono text-xs">{a.cell}</Td>
-                        <Td>
+                        <Td className={NUM_CELL}>{a.round ?? "—"}</Td>
+                        <Td className="whitespace-nowrap font-mono text-xs">
+                          {a.cell}
+                        </Td>
+                        <Td className="text-center">
                           <Verdict status={a.status} />
                         </Td>
-                        <Td className="text-right tabular-nums">
+                        <Td className={NUM_CELL}>
                           {a.wallS == null ? "—" : number(a.wallS, 1)}
                         </Td>
                       </Tr>
@@ -452,27 +459,29 @@ function TrendChart({
             </summary>
             <Table
               scrollLabel={t("qa.chart.table")}
-              className="mt-2 min-w-[480px]"
+              className={`mt-2 ${TABLE_CLASS}`}
             >
               <Thead>
                 <Tr>
-                  <Th>{t("qa.chart.commit")}</Th>
-                  <Th>{t("qa.chart.time")}</Th>
-                  <Th className="text-right">{t("qa.chart.value")}</Th>
-                  <Th className="text-right">{t("qa.chart.noise")}</Th>
+                  <Th className="w-full">{t("qa.chart.commit")}</Th>
+                  <Th className="whitespace-nowrap">{t("qa.chart.time")}</Th>
+                  <Th align="right">{t("qa.chart.value")}</Th>
+                  <Th align="right">{t("qa.chart.noise")}</Th>
                 </Tr>
               </Thead>
               <Tbody>
                 {points.map((p, i) => (
                   <Tr key={`${p.runId}.${p.ctx ?? ""}.${i}`}>
-                    <Td className="font-mono">{short(p.commit, p.runId)}</Td>
-                    <Td className="tabular-nums text-muted-foreground">
+                    <Td className={ENTITY_CELL}>
+                      <span className="block truncate font-mono text-xs">
+                        {short(p.commit, p.runId)}
+                      </span>
+                    </Td>
+                    <Td className="whitespace-nowrap tabular-nums text-muted-foreground">
                       {p.time == null ? "—" : dateTime(p.time)}
                     </Td>
-                    <Td className="text-right tabular-nums">
-                      {number(p.value, 3)}
-                    </Td>
-                    <Td className="text-right tabular-nums">
+                    <Td className={NUM_CELL}>{number(p.value, 3)}</Td>
+                    <Td className={NUM_CELL}>
                       {p.noise == null ? "—" : number(p.noise, 3)}
                     </Td>
                   </Tr>
@@ -506,13 +515,13 @@ function CoverageTrend({ runs }: { runs: QaCoverageRun[] }) {
           ariaLabel={t("qa.covTrend.share")}
           format={(v) => percent(v, 0)}
         />
-        <Table scrollLabel={t("qa.covTrend.title")} className="min-w-[560px]">
+        <Table scrollLabel={t("qa.covTrend.title")} className={TABLE_CLASS}>
           <Thead>
             <Tr>
-              <Th>{t("qa.covTrend.run")}</Th>
-              <Th className="text-right">{t("qa.coverage.items")}</Th>
+              <Th className="w-full">{t("qa.covTrend.run")}</Th>
+              <Th align="right">{t("qa.coverage.items")}</Th>
               {statuses.map((s) => (
-                <Th key={s} className="text-right">
+                <Th key={s} align="right">
                   {statusText(s)}
                 </Th>
               ))}
@@ -521,14 +530,14 @@ function CoverageTrend({ runs }: { runs: QaCoverageRun[] }) {
           <Tbody>
             {runs.map((r) => (
               <Tr key={r.runId} data-testid="qa-coverage-run">
-                <Td className="font-mono text-xs">
-                  {short(r.commit, r.runId)}
+                <Td className={ENTITY_CELL}>
+                  <span className="block truncate font-mono text-xs">
+                    {short(r.commit, r.runId)}
+                  </span>
                 </Td>
-                <Td className="text-right tabular-nums">
-                  {number(r.items, 0)}
-                </Td>
+                <Td className={NUM_CELL}>{number(r.items, 0)}</Td>
                 {statuses.map((s) => (
-                  <Td key={s} className="text-right tabular-nums">
+                  <Td key={s} className={NUM_CELL}>
                     {number(r.counts[s] ?? 0, 0)}
                   </Td>
                 ))}
@@ -629,15 +638,19 @@ export default function Qa({ connection }: { connection: Connection }) {
             {t("qa.runs.none")}
           </p>
         ) : (
-          <Table scrollLabel={t("qa.runs.title")} className="min-w-[640px]">
+          <Table scrollLabel={t("qa.runs.title")} className={TABLE_CLASS}>
             <Thead>
               <Tr>
-                <Th>{t("qa.runs.run")}</Th>
-                <Th>{t("qa.runs.tier")}</Th>
-                <Th>{t("qa.runs.device")}</Th>
-                <Th>{t("qa.runs.verdict")}</Th>
-                <Th className="text-right">{t("qa.runs.cellsHead")}</Th>
-                <Th className="text-right">{t("qa.runs.started")}</Th>
+                <Th className="w-full">{t("qa.runs.run")}</Th>
+                <Th className="whitespace-nowrap">{t("qa.runs.tier")}</Th>
+                <Th className="hidden whitespace-nowrap md:table-cell">
+                  {t("qa.runs.device")}
+                </Th>
+                <Th className="text-center">{t("qa.runs.verdict")}</Th>
+                <Th align="right">{t("qa.runs.cellsHead")}</Th>
+                <Th align="right" className="hidden md:table-cell">
+                  {t("qa.runs.started")}
+                </Th>
               </Tr>
             </Thead>
             <Tbody>
@@ -649,16 +662,22 @@ export default function Qa({ connection }: { connection: Connection }) {
                   className="cursor-pointer"
                   onClick={() => setPicked(r.id)}
                 >
-                  <Td className="font-mono text-xs">
-                    {r.commit ? r.commit.slice(0, 8) : r.id}
+                  <Td className={ENTITY_CELL}>
+                    <span className="block truncate font-mono text-xs">
+                      {r.commit ? r.commit.slice(0, 8) : r.id}
+                    </span>
                   </Td>
-                  <Td>{r.tier ?? "—"}</Td>
-                  <Td>{r.device ?? "—"}</Td>
-                  <Td>
+                  <Td className="whitespace-nowrap text-xs">{r.tier ?? "—"}</Td>
+                  <Td className="hidden whitespace-nowrap text-xs md:table-cell">
+                    {r.device ?? "—"}
+                  </Td>
+                  <Td className="text-center">
                     <Verdict status={r.verdict} />
                   </Td>
-                  <Td className="text-right tabular-nums">{cellCounts(r)}</Td>
-                  <Td className="text-right tabular-nums text-muted-foreground">
+                  <Td className={NUM_CELL}>{cellCounts(r)}</Td>
+                  <Td
+                    className={`hidden md:table-cell ${NUM_CELL} text-muted-foreground`}
+                  >
                     {r.startedAt == null ? "—" : dateTime(r.startedAt)}
                   </Td>
                 </Tr>
@@ -717,14 +736,14 @@ export default function Qa({ connection }: { connection: Connection }) {
           title={t("qa.trends.title")}
           description={t("qa.trends.description")}
         >
-          <Table scrollLabel={t("qa.trends.title")} className="min-w-[560px]">
+          <Table scrollLabel={t("qa.trends.title")} className={TABLE_CLASS}>
             <Thead>
               <Tr>
-                <Th>{t("qa.trends.metric")}</Th>
-                <Th>{t("qa.trends.model")}</Th>
-                <Th className="text-right">{t("qa.trends.latest")}</Th>
-                <Th className="text-right">{t("qa.trends.change")}</Th>
-                <Th className="text-right">{t("qa.trends.runs")}</Th>
+                <Th className="w-full">{t("qa.trends.metric")}</Th>
+                <Th className="whitespace-nowrap">{t("qa.trends.model")}</Th>
+                <Th align="right">{t("qa.trends.latest")}</Th>
+                <Th align="right">{t("qa.trends.change")}</Th>
+                <Th align="right">{t("qa.trends.runs")}</Th>
               </Tr>
             </Thead>
             <Tbody>
@@ -735,21 +754,21 @@ export default function Qa({ connection }: { connection: Connection }) {
                     key={`${s.model}:${s.cell}:${s.metric}`}
                     data-testid="qa-trend"
                   >
-                    <Td className="font-mono text-xs">
-                      {s.cell} / {s.metric}
+                    <Td className={ENTITY_CELL}>
+                      <span className="block truncate font-mono text-xs">
+                        {s.cell} / {s.metric}
+                      </span>
                     </Td>
-                    <Td className="text-xs text-muted-foreground">
+                    <Td className="whitespace-nowrap text-xs text-muted-foreground">
                       {s.model || "—"}
                     </Td>
-                    <Td className="text-right tabular-nums">
+                    <Td className={NUM_CELL}>
                       {number(s.values[s.values.length - 1], 3)} {s.unit}
                     </Td>
-                    <Td className="text-right tabular-nums text-muted-foreground">
+                    <Td className={`${NUM_CELL} text-muted-foreground`}>
                       {d == null ? "—" : percent(d, 1)}
                     </Td>
-                    <Td className="text-right tabular-nums">
-                      {number(s.values.length, 0)}
-                    </Td>
+                    <Td className={NUM_CELL}>{number(s.values.length, 0)}</Td>
                   </Tr>
                 );
               })}
@@ -765,13 +784,13 @@ export default function Qa({ connection }: { connection: Connection }) {
             runs: number(coverage.data.runs, 0),
           })}
         >
-          <Table scrollLabel={t("qa.coverage.title")} className="min-w-[480px]">
+          <Table scrollLabel={t("qa.coverage.title")} className={TABLE_CLASS}>
             <Thead>
               <Tr>
-                <Th>{t("qa.coverage.kind")}</Th>
-                <Th className="text-right">{t("qa.coverage.items")}</Th>
-                <Th className="text-right">{t("qa.coverage.green")}</Th>
-                <Th>{t("qa.coverage.worst")}</Th>
+                <Th className="w-full">{t("qa.coverage.kind")}</Th>
+                <Th align="right">{t("qa.coverage.items")}</Th>
+                <Th align="right">{t("qa.coverage.green")}</Th>
+                <Th className="text-center">{t("qa.coverage.worst")}</Th>
               </Tr>
             </Thead>
             <Tbody>
@@ -779,17 +798,19 @@ export default function Qa({ connection }: { connection: Connection }) {
                 .sort(([a], [b]) => a.localeCompare(b))
                 .map(([kind, row]) => (
                   <Tr key={kind} data-testid="qa-coverage-kind">
-                    <Td className="font-mono text-xs">{kind}</Td>
-                    <Td className="text-right tabular-nums">
+                    <Td className={ENTITY_CELL}>
+                      <span className="block truncate font-mono text-xs">
+                        {kind}
+                      </span>
+                    </Td>
+                    <Td className={NUM_CELL}>
                       {number(
                         Object.values(row).reduce((a, b) => a + b, 0),
                         0,
                       )}
                     </Td>
-                    <Td className="text-right tabular-nums">
-                      {percent(greenShare(row), 0)}
-                    </Td>
-                    <Td>
+                    <Td className={NUM_CELL}>{percent(greenShare(row), 0)}</Td>
+                    <Td className="text-center">
                       <Verdict status={worstStatus(row)} />
                     </Td>
                   </Tr>

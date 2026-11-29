@@ -41,13 +41,7 @@ import { detailText } from "./errors";
 import { ByteValue } from "./ByteValue";
 import { HubSearch } from "./HubSearch";
 import { Reasoned } from "./Reasoned";
-import {
-  Entity,
-  ENTITY_CELL,
-  Hanging,
-  NUM_CELL,
-  TABLE_CLASS,
-} from "./table-parts";
+import { Entity, ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
 import {
   elapsed,
   fixed,
@@ -216,13 +210,14 @@ function JobRow({
         title={t("downloads.rateTitle")}
       >
         {active ? (
-          <Hanging
-            under={t("downloads.eta", {
-              time: job.etaS == null ? "—" : elapsed(job.etaS),
-            })}
-          >
+          <span>
             {rateText(job.rateBps)}
-          </Hanging>
+            <span className="ml-1.5 text-xs text-muted-foreground">
+              {t("downloads.eta", {
+                time: job.etaS == null ? "—" : elapsed(job.etaS),
+              })}
+            </span>
+          </span>
         ) : (
           <span className="text-muted-foreground">—</span>
         )}

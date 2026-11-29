@@ -1,3 +1,4 @@
+import { centreOffsets } from "./support/row-align";
 import {
   expect,
   test,
@@ -693,6 +694,13 @@ test("compare can add a third and fourth column, runs them one after another and
   await expect(playground.getByTestId("compare-verdict-b")).toBeVisible();
   await expect(playground.getByTestId("compare-verdict-c")).toBeVisible();
   await expect(playground.getByTestId("compare-honesty")).toContainText("A 欄");
+  // every cell of a result row sits on the row's centre line (text and icons; the delta hangs under its figure)
+  const aligned = await centreOffsets(page, {
+    rows: '[data-testid^="compare-row-"]',
+    cells: ":scope > td",
+  });
+  expect(aligned.seen).toBeGreaterThan(8);
+  expect(aligned.off).toEqual([]);
   // a fourth column is the last: the add button goes away
   await add.click();
   await expect(page.getByTestId("compare-add-column")).toHaveCount(0);

@@ -3,6 +3,7 @@ import {
   Button,
   EmptyState,
   ScrollFade,
+  Badge,
   Input,
   Select,
   SelectContent,
@@ -22,6 +23,7 @@ import { requestServerJson } from "./management-api";
 import { t } from "./i18n/index.ts";
 import { SectionCard } from "./ui";
 import { CopyIconButton, ErrorNote } from "./error-note";
+import { ENTITY_CELL, TABLE_CLASS } from "./table-parts";
 type Operation = {
   method: string;
   path: string;
@@ -152,28 +154,40 @@ export function ApiCatalog({ connection }: { connection: Connection }) {
         )}
       </div>
       <ScrollFade className="max-h-[32rem] overflow-auto">
-        <Table scrollLabel={t("api.catalog.table.aria")}>
+        <Table
+          scrollLabel={t("api.catalog.table.aria")}
+          className={TABLE_CLASS}
+        >
           <Thead>
             <Tr>
-              <Th>{t("api.catalog.table.method")}</Th>
-              <Th>{t("api.catalog.table.path")}</Th>
-              <Th>{t("api.catalog.table.function")}</Th>
+              <Th className="w-20 text-center">
+                {t("api.catalog.table.method")}
+              </Th>
+              <Th className="w-full">{t("api.catalog.table.path")}</Th>
+              <Th className="hidden lg:table-cell">
+                {t("api.catalog.table.function")}
+              </Th>
             </Tr>
           </Thead>
           <Tbody>
             {rows.map((item) => (
               <Tr key={item.method + item.path}>
-                <Td>
-                  <span
-                    className={`text-xs font-medium tabular-nums ${item.method === "GET" ? "text-muted-foreground" : "text-foreground"}`}
+                <Td
+                  label={t("api.catalog.table.method")}
+                  className="text-center"
+                >
+                  <Badge
+                    variant={item.method === "GET" ? "secondary" : "info"}
+                    className="font-mono"
                   >
                     {item.method}
-                  </span>
+                  </Badge>
                 </Td>
-                <Td>
-                  <span className="inline-flex items-center gap-1">
+                <Td label={t("api.catalog.table.path")} className={ENTITY_CELL}>
+                  <span className="flex min-w-0 items-center gap-1">
                     <a
-                      className="break-all font-mono text-xs underline underline-offset-4"
+                      className="truncate font-mono text-xs underline underline-offset-4"
+                      title={item.path}
                       href={`${root}/docs#/${encodeURIComponent(item.tag)}/${encodeURIComponent(item.id)}`}
                       target="_blank"
                       rel="noreferrer"
@@ -189,8 +203,14 @@ export function ApiCatalog({ connection }: { connection: Connection }) {
                     />
                   </span>
                 </Td>
-                <Td>
-                  <span className="text-xs text-muted-foreground">
+                <Td
+                  label={t("api.catalog.table.function")}
+                  className="hidden max-w-[22rem] lg:table-cell"
+                >
+                  <span
+                    className="block truncate text-xs text-muted-foreground"
+                    title={item.summary}
+                  >
                     {item.summary}
                   </span>
                 </Td>

@@ -15,6 +15,7 @@ import { dateTime, gb, number } from "./i18n/format.ts";
 import { has, t, tr, useLocale } from "./i18n/index.ts";
 import type { MemoryLedgerData, MemoryOwner } from "./memory-api";
 import { useSignals } from "./signals.tsx";
+import { ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
 
 /** Capacity tones, as in Strata: warning from 80%, danger above 92% of unified memory. */
 export const LEDGER_WARN = 0.8,
@@ -327,20 +328,27 @@ export function MemoryLedgerView({
           <Table
             aria-label={t("overview.ledger.tableAria")}
             scrollLabel={t("overview.ledger.tableLabel")}
+            className={TABLE_CLASS}
           >
             <Thead>
               <Tr>
-                <Th>{t("overview.ledger.colOwner")}</Th>
-                <Th className="text-right">{t("overview.ledger.colSize")}</Th>
-                <Th>{t("overview.ledger.colReclaimable")}</Th>
+                <Th className="w-full">{t("overview.ledger.colOwner")}</Th>
+                <Th align="right">{t("overview.ledger.colSize")}</Th>
+                <Th className="text-center">
+                  {t("overview.ledger.colReclaimable")}
+                </Th>
               </Tr>
             </Thead>
             <Tbody>
               {data.owners.map((o, i) => (
                 <Tr key={`${o.kind}-${o.id}-${i}`}>
-                  <Td>{ownerLabel(o)}</Td>
+                  <Td className={ENTITY_CELL}>
+                    <span className="block truncate font-medium">
+                      {ownerLabel(o)}
+                    </span>
+                  </Td>
                   <Td
-                    className="text-right tabular-nums"
+                    className={NUM_CELL}
                     title={o.source ?? t("overview.ledger.noCounter")}
                   >
                     {o.gb == null ? (
@@ -357,7 +365,7 @@ export function MemoryLedgerView({
                       </>
                     )}
                   </Td>
-                  <Td className="text-muted-foreground">
+                  <Td className="whitespace-nowrap text-center text-xs text-muted-foreground">
                     {o.reclaimable
                       ? t("overview.ledger.reclaimable")
                       : t("overview.ledger.notReclaimable")}

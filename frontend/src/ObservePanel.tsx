@@ -22,6 +22,8 @@ import {
   parseInFlight,
   type DebugInFlight,
 } from "./observe-compare";
+import { IDBadge } from "@yuhuanowo/yunui/model";
+import { ENTITY_CELL, Hanging, NUM_CELL, TABLE_CLASS } from "./table-parts";
 
 const KEY = "yunshu.requests.debugData";
 
@@ -154,12 +156,25 @@ export function ObservePanel({
             description={t("requests.debug.emptyBody")}
           />
         ) : (
-          <Table scrollLabel={t("requests.debug.title")}>
+          <Table
+            scrollLabel={t("requests.debug.title")}
+            className={TABLE_CLASS}
+          >
             <Thead>
               <Tr>
-                <Th>{t("requests.debug.col.id")}</Th>
+                <Th className="w-full">{t("requests.debug.col.id")}</Th>
                 {(Object.keys(labels) as (keyof typeof labels)[]).map((k) => (
-                  <Th key={k}>{labels[k]}</Th>
+                  <Th
+                    key={k}
+                    align="right"
+                    className={
+                      k === "phase" || k === "tokens"
+                        ? ""
+                        : "hidden md:table-cell"
+                    }
+                  >
+                    {labels[k]}
+                  </Th>
                 ))}
               </Tr>
             </Thead>
@@ -173,19 +188,26 @@ export function ObservePanel({
                     data-testid="observe-row"
                     data-differs={bad ? "true" : "false"}
                   >
-                    <Td className="font-mono text-xs">{row.id.slice(-10)}</Td>
+                    <Td className={ENTITY_CELL} title={row.id}>
+                      <div className="max-w-[16rem]">
+                        <IDBadge text={row.id.slice(-10)} truncate />
+                      </div>
+                    </Td>
                     {cells.map((c) => (
                       <Td
                         key={c.key}
                         data-state={c.state}
-                        className={`tabular-nums text-xs ${c.state === "differs" ? "text-destructive" : c.state === "missing" ? "text-muted-foreground" : ""}`}
+                        className={`${c.key === "phase" || c.key === "tokens" ? "" : "hidden md:table-cell"} ${NUM_CELL} text-xs ${c.state === "differs" ? "text-destructive" : c.state === "missing" ? "text-muted-foreground" : ""}`}
                       >
-                        <div>
-                          {t("requests.debug.ui")}: {c.ui || "-"}
-                        </div>
-                        <div>
-                          {t("requests.debug.engine")}: {c.debug}
-                        </div>
+                        <span
+                          title={`${t("requests.debug.ui")} / ${t("requests.debug.engine")}`}
+                        >
+                          {c.ui || "-"}
+                          <span className="text-muted-foreground">
+                            {" / "}
+                            {c.debug}
+                          </span>
+                        </span>
                       </Td>
                     ))}
                   </Tr>

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { installTables } from "./support/tables-fixture";
+import { centreOffsets } from "./support/row-align";
 
 // Every cell of a table row centres on the row's middle line (user, 2026-11-29: 「你連高度中軸對齊都不對？？」, the
 // Models state cell sat 4 px high). Measured on what the eye sees, text and icons, not boxes, so an empty progress
@@ -23,6 +24,45 @@ const PAGES: Target[] = [
     name: "models",
     hash: "models",
     rows: '[data-testid="models"] table.yunui-table tbody tr',
+    cells: ":scope > td",
+  },
+  {
+    name: "observe",
+    hash: "requests",
+    rows: "[data-testid=observe-row]",
+    cells: ":scope > td",
+  },
+  {
+    name: "config",
+    hash: "settings/config",
+    rows: "table.yunui-table tbody tr",
+    cells: ":scope > td",
+  },
+  {
+    name: "api",
+    hash: "api",
+    rows: "table.yunui-table tbody tr",
+    cells: ":scope > td",
+  },
+  {
+    name: "overview",
+    hash: "overview",
+    rows: "table.yunui-table tbody tr",
+    cells: ":scope > td",
+    before: async (page) => {
+      await page.getByRole("button", { name: "檢視採樣數值" }).click();
+    },
+  },
+  {
+    name: "model-detail",
+    hash: "models/org%2Fqwen-mlx",
+    rows: "[data-testid=model-recent] tbody tr",
+    cells: ":scope > td",
+  },
+  {
+    name: "qa",
+    hash: "qa",
+    rows: "table.yunui-table tbody tr",
     cells: ":scope > td",
   },
   {
@@ -84,61 +124,7 @@ for (const target of PAGES)
           .click()
           .catch(() => {});
       await page.waitForTimeout(600);
-      const result = await page.evaluate(
-        ({ rows, cells }) => {
-          const off: { row: number; cell: string; off: number }[] = [];
-          let seen = 0;
-          document.querySelectorAll(rows).forEach((tr, ri) => {
-            const r = tr.getBoundingClientRect();
-            if (r.height === 0 || getComputedStyle(tr).visibility === "hidden")
-              return;
-            const mid = r.top + r.height / 2;
-            tr.querySelectorAll(cells).forEach((td) => {
-              if (getComputedStyle(td).display === "none") return;
-              const rects: DOMRect[] = [];
-              const walk = document.createTreeWalker(
-                td,
-                NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
-              );
-              for (let n = walk.nextNode(); n; n = walk.nextNode()) {
-                // a hanging secondary (absolute, under the figure) is not on the centre line by design
-                let hung = false;
-                for (
-                  let e: Element | null =
-                    n.nodeType === Node.TEXT_NODE
-                      ? n.parentElement
-                      : (n as Element);
-                  e && e !== td;
-                  e = e.parentElement
-                )
-                  if (getComputedStyle(e).position === "absolute") hung = true;
-                if (hung) continue;
-                if (n.nodeType === Node.TEXT_NODE) {
-                  if (!n.textContent!.trim()) continue;
-                  const range = document.createRange();
-                  range.selectNodeContents(n);
-                  rects.push(...range.getClientRects());
-                } else if ((n as Element).matches("svg, img"))
-                  rects.push((n as Element).getBoundingClientRect());
-              }
-              const vis = rects.filter((q) => q.height > 0 && q.width > 0);
-              if (!vis.length) return;
-              seen++;
-              const top = Math.min(...vis.map((q) => q.top));
-              const bottom = Math.max(...vis.map((q) => q.bottom));
-              const d = Math.abs((top + bottom) / 2 - mid);
-              if (d > 1.5)
-                off.push({
-                  row: ri,
-                  cell: td.textContent!.trim().slice(0, 24),
-                  off: Math.round(d * 10) / 10,
-                });
-            });
-          });
-          return { off, seen };
-        },
-        { rows: target.rows, cells: target.cells },
-      );
+      const result = await centreOffsets(page, target);
       expect(result.seen).toBeGreaterThan(3);
       expect(result.off).toEqual([]);
     });

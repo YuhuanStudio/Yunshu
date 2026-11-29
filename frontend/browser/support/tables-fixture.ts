@@ -169,13 +169,83 @@ export async function installTables(context: BrowserContext) {
   await context.addInitScript(() => {
     localStorage.setItem("yunshu.console.url", location.origin);
   });
-  await context.route("**/openapi.json", (r) => r.fulfill(json({ paths: {} })));
+  await context.route("**/openapi.json", (r) =>
+    r.fulfill(
+      json({
+        paths: {
+          "/v1/chat/completions": {
+            post: {
+              summary: "Create a chat completion",
+              tags: ["chat"],
+              operationId: "chat",
+            },
+          },
+          "/v1/models": {
+            get: {
+              summary: "List the models",
+              tags: ["models"],
+              operationId: "models",
+            },
+          },
+          "/v1/yunshu/status": {
+            get: {
+              summary: "Engine status and live requests",
+              tags: ["yunshu"],
+              operationId: "status",
+            },
+          },
+        },
+      }),
+    ),
+  );
   await context.route("**/v1/**", async (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname;
     const method = req.method();
     const nf = () => route.fulfill(json({ detail: "Not Found" }, 404));
     if (method !== "GET") return nf();
+    if (path === "/v1/yunshu/qa/runs")
+      return route.fulfill(
+        json({
+          object: "list",
+          data: [
+            {
+              run_id: "20261115-120000-abc12345-inproc",
+              tier: "merge",
+              device: "inproc",
+              verdict: "FAIL",
+              commit_sha: "abc12345deadbeef",
+              started: T + 100,
+              wall_s: 12.5,
+              cells: { PASS: 7, FAIL: 1 },
+            },
+            {
+              run_id: "20261115-110000-0123abcd-inproc",
+              tier: "merge",
+              device: "inproc",
+              verdict: "PASS",
+              commit_sha: "0123abcdcafe0000",
+              started: T,
+              wall_s: 11,
+              cells: { PASS: 8 },
+            },
+          ],
+        }),
+      );
+    if (path === "/v1/yunshu/qa/coverage")
+      return route.fulfill(
+        json({
+          runs_considered: 2,
+          items: 10,
+          by_kind: {
+            route: { PASS: 3, FAIL: 1 },
+            cli: { PASS: 5, EXCLUDED: 1 },
+          },
+          totals: { PASS: 8, FAIL: 1, EXCLUDED: 1 },
+        }),
+      );
+    if (/^\/v1\/yunshu\/qa\/runs\/[^/]+\/cells$/.test(path))
+      return route.fulfill(json({ object: "list", data: [] }));
     switch (path) {
       case "/v1/yunshu/status":
         return route.fulfill(
@@ -183,6 +253,7 @@ export async function installTables(context: BrowserContext) {
             object: "yunshu.status",
             version: "fixture-1.0",
             state: "ready",
+            observe: true,
             uptime_s: 93_784,
             load_error: null,
             models,
@@ -471,6 +542,20 @@ export async function installTables(context: BrowserContext) {
     }
   });
   await context.route("**/debug/**", (r) => {
+    if (new URL(r.request().url()).pathname === "/debug/requests")
+      return r.fulfill(
+        json({
+          active: 2,
+          in_flight: items.map((i) => ({
+            request_id: i.request_id,
+            has_stats: true,
+            phase: i.phase,
+            generated: 42,
+            t_admit_ms: 5,
+            t_first_ms: 900,
+          })),
+        }),
+      );
     if (new URL(r.request().url()).pathname === "/debug/kv-cache")
       return r.fulfill(
         json({

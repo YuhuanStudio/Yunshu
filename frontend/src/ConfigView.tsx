@@ -13,6 +13,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Badge,
   StatusIndicator,
   Switch,
   Table,
@@ -29,6 +30,7 @@ import {
   Search,
   SlidersHorizontal,
 } from "lucide-react";
+import { ENTITY_CELL, TABLE_CLASS } from "./table-parts";
 import { ApiError, requestJson, type Connection } from "./api";
 import {
   AdminError,
@@ -336,13 +338,22 @@ export function ConfigView({
             </Button>
           </div>
           <ScrollFade className="max-h-[40rem] overflow-auto">
-            <Table scrollLabel={t("diagnostics.config.table.aria")}>
+            <Table
+              scrollLabel={t("diagnostics.config.table.aria")}
+              className={TABLE_CLASS}
+            >
               <Thead>
                 <Tr>
-                  <Th>{t("diagnostics.config.table.name")}</Th>
+                  <Th className="w-full">
+                    {t("diagnostics.config.table.name")}
+                  </Th>
                   <Th>{t("diagnostics.config.table.value")}</Th>
-                  <Th>{t("settings.config.applies")}</Th>
-                  <Th>{t("diagnostics.config.table.source")}</Th>
+                  <Th className="text-center">
+                    {t("settings.config.applies")}
+                  </Th>
+                  <Th className="text-center">
+                    {t("diagnostics.config.table.source")}
+                  </Th>
                 </Tr>
               </Thead>
               <Tbody>
@@ -405,27 +416,36 @@ function ConfigRowView({
       data-changed={isChanged(row) ? "true" : undefined}
       className={edited ? "bg-muted/60" : undefined}
     >
-      <Td className="min-w-48 max-w-72 align-top">
-        <span className="break-all font-mono text-xs">{row.name}</span>
-        {describe(row) && (
-          <span
-            className="mt-0.5 line-clamp-2 block text-xs text-muted-foreground"
-            title={describe(row)}
-          >
-            {describe(row)}
+      <Td label={t("diagnostics.config.table.name")} className={ENTITY_CELL}>
+        <div
+          className="min-w-0"
+          title={`${row.name} · ${t("diagnostics.config.table.default")} ${formatConfigValue(row.default)}`}
+        >
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate font-mono text-xs font-medium">
+              {row.name}
+            </span>
+            {row.stability !== "stable" && (
+              <Badge
+                variant="warning"
+                className="shrink-0"
+                title={t("diagnostics.config.table.stability")}
+              >
+                {stabilityLabel(row.stability)}
+              </Badge>
+            )}
+          </div>
+          <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+            {t("diagnostics.config.table.default")}{" "}
+            <span className="font-mono">{formatConfigValue(row.default)}</span>
+            {describe(row) && ` · ${describe(row)}`}
           </span>
-        )}
-        {row.stability !== "stable" && (
-          <StatusIndicator
-            className="mt-1 gap-1.5 text-xs text-muted-foreground"
-            status="away"
-            title={t("diagnostics.config.table.stability")}
-          >
-            {stabilityLabel(row.stability)}
-          </StatusIndicator>
-        )}
+        </div>
       </Td>
-      <Td className="min-w-56 align-top">
+      <Td
+        label={t("diagnostics.config.table.value")}
+        className="py-5 sm:min-w-56"
+      >
         <div className="flex items-center gap-2">
           <div className="min-w-0 flex-1">
             <RowControl row={row} drafts={drafts} onEdit={onEdit} />
@@ -444,10 +464,7 @@ function ConfigRowView({
             </Button>
           )}
         </div>
-        <p className="mt-1 flex flex-wrap gap-x-1.5 break-all text-xs text-muted-foreground">
-          <span>{t("diagnostics.config.table.default")}</span>
-          <span className="font-mono">{formatConfigValue(row.default)}</span>
-        </p>
+
         {drafts[row.name] === null && (
           <p className="mt-1 text-xs">{t("settings.config.willReset")}</p>
         )}
@@ -464,10 +481,10 @@ function ConfigRowView({
           </p>
         )}
       </Td>
-      <Td className="align-top">
+      <Td label={t("settings.config.applies")} className="text-center">
         {applies && (
           <StatusIndicator
-            className="gap-1.5 whitespace-nowrap text-xs text-muted-foreground"
+            className="justify-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground"
             status={
               row.applies === "live"
                 ? "online"
@@ -480,7 +497,10 @@ function ConfigRowView({
           </StatusIndicator>
         )}
       </Td>
-      <Td className="align-top">
+      <Td
+        label={t("diagnostics.config.table.source")}
+        className="hidden whitespace-nowrap text-center sm:table-cell"
+      >
         <span
           className={`text-xs ${row.source === "default" ? "text-muted-foreground" : "font-medium"}`}
         >

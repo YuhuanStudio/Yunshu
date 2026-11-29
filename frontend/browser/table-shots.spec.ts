@@ -12,6 +12,10 @@ const PAGES = [
   "downloads",
   "diagnostics",
   "models",
+  "settings/config",
+  "api",
+  "qa",
+  "models/org%2Fqwen-mlx",
 ];
 test.skip(!dir, "set TABLE_SHOTS to take evidence shots");
 for (const name of PAGES)
@@ -42,6 +46,6 @@ for (const name of PAGES)
           .catch(() => {});
         await page.waitForTimeout(300);
         await page.screenshot({
-          path: `${dir}/${name}-${tag}-${width}-${scheme}.png`,
+          path: `${dir}/${name.replace(/\W+/g, "-")}-${tag}-${width}-${scheme}.png`,
         });
       });

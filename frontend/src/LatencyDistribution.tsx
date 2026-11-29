@@ -25,6 +25,7 @@ import { formatMs } from "./duration";
 import type { Row } from "./RequestTrace";
 import { SegmentedTray } from "./SegmentedTray";
 import { number } from "./ui";
+import { ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
 
 // i18n-keys: requests.dist.group., requests.dist.dim.
 const k = (ms: number) => (ms >= 1000 ? `${ms / 1000}s` : String(ms));
@@ -137,27 +138,29 @@ export function LatencyDistribution({ rows }: { rows: readonly Row[] }) {
         unit={t("requests.dist.unit")}
         markers={marks}
       />
-      <Table scrollLabel={t("requests.dist.tableAria")} className="mt-4">
+      <Table
+        scrollLabel={t("requests.dist.tableAria")}
+        className={`mt-4 ${TABLE_CLASS}`}
+      >
         <Thead>
           <Tr>
-            <Th>{t("requests.dist.col.group")}</Th>
-            <Th>{t("requests.dist.col.n")}</Th>
-            <Th>P50</Th>
-            <Th>P90</Th>
+            <Th className="w-full">{t("requests.dist.col.group")}</Th>
+            <Th align="right">{t("requests.dist.col.n")}</Th>
+            <Th align="right">P50</Th>
+            <Th align="right">P90</Th>
           </Tr>
         </Thead>
         <Tbody>
           {dist.groups.map((g) => (
             <Tr key={g.id} data-group={g.id}>
-              <Td
-                className="max-w-32 truncate text-sm"
-                title={groupLabel(g.id)}
-              >
-                {groupLabel(g.id)}
+              <Td className={ENTITY_CELL} title={groupLabel(g.id)}>
+                <span className="block truncate font-medium">
+                  {groupLabel(g.id)}
+                </span>
               </Td>
-              <Td className="tabular-nums">{number(g.n, 0)}</Td>
+              <Td className={NUM_CELL}>{number(g.n, 0)}</Td>
               <Td
-                className="whitespace-nowrap tabular-nums"
+                className={NUM_CELL}
                 title={
                   g.p50 == null
                     ? t("requests.dist.tooFew", { min: MIN_PERCENTILE_SAMPLES })
@@ -167,7 +170,7 @@ export function LatencyDistribution({ rows }: { rows: readonly Row[] }) {
                 {ms(g.p50)}
               </Td>
               <Td
-                className="whitespace-nowrap tabular-nums"
+                className={NUM_CELL}
                 title={
                   g.p90 == null
                     ? t("requests.dist.tooFew", { min: MIN_PERCENTILE_SAMPLES })

@@ -6,16 +6,14 @@ import { pageOwnsEscape } from "./escape-guard.ts";
 import { liveSlots } from "./live-slots";
 import { FRESH_ROW, useFreshIds } from "./fresh-rows";
 import { ErrorNote } from "./error-note";
-import { RequestWaterfall } from "./RequestWaterfall";
-import { SpeculationDetail } from "./SpeculationDetail";
-import { LatencyDistribution } from "./LatencyDistribution";
 import { SparkTip } from "./SparkTip";
-import { SpeculationPanel } from "./SpeculationPanel";
 import { ObservePanel } from "./ObservePanel";
 import { useRequestArchive } from "./useRequestArchive";
 import { ArchiveControls } from "./ArchiveControls";
 import {
   Fragment,
+  Suspense,
+  lazy,
   useEffect,
   useMemo,
   useRef,
@@ -29,10 +27,6 @@ import {
   Button,
   Card,
   Dialog,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
   DialogContent,
   DialogDescription,
   DialogTitle,
@@ -90,12 +84,7 @@ import {
 import { ApiError, cancelRequest, requestJson, type Connection } from "./api";
 import {
   causeOf,
-  PrefillMeter,
   StageRail,
-  TokenTrace,
-  CacheRead,
-  StreamPace,
-  TurnStages,
   finishedFromHistory,
   isLive,
   median,
@@ -125,7 +114,24 @@ import { finishLabel, outcomeLabel } from "./recentRequests";
 import { useSignals } from "./signals";
 import { isCalm } from "./outage-view";
 import { NoValue } from "./OverviewParts";
-import { RequestBreakdown, RequestTimeline } from "./RequestTimeline";
+// The breakdown, timeline and waterfall only open with a finished request in the inspector: their own chunk keeps
+// them out of the Requests first load (the check-bundle budget).
+// The row "..." menu loads with the first row that can be cancelled.
+const RequestRowMenu = lazy(() => import("./RequestRowMenu"));
+const RequestTraceViews = lazy(() => import("./RequestTraceViews"));
+const SpeculationDetail = lazy(() =>
+  import("./SpeculationDetail").then((m) => ({ default: m.SpeculationDetail })),
+);
+const RequestStages = lazy(() => import("./RequestStages"));
+// The two panels under the list appear as requests finish and nothing above them moves, so they load on their own.
+const LatencyDistribution = lazy(() =>
+  import("./LatencyDistribution").then((m) => ({
+    default: m.LatencyDistribution,
+  })),
+);
+const SpeculationPanel = lazy(() =>
+  import("./SpeculationPanel").then((m) => ({ default: m.SpeculationPanel })),
+);
 import { durationUnit, durationValue, formatMs } from "./duration";
 import {
   SLOW_TOTAL_MS,
@@ -652,9 +658,9 @@ export function Requests({
           className="space-y-4"
           aria-label={t("requests.detail.breakdownLabel")}
         >
-          <RequestBreakdown row={view} />
-          <RequestTimeline row={view} />
-          <RequestWaterfall row={view} />
+          <Suspense fallback={<div aria-hidden="true" className="min-h-40" />}>
+            <RequestStages row={view} />
+          </Suspense>
           <p className="text-xs text-muted-foreground">
             {t("requests.detail.timelineNote")}
           </p>
@@ -678,11 +684,9 @@ export function Requests({
             />
           </div>
         )}
-        <PrefillMeter row={view} />
-        <TokenTrace row={view} />
-        <CacheRead row={view} />
-        <StreamPace row={view} />
-        <TurnStages row={view} />
+        <Suspense fallback={null}>
+          <RequestTraceViews row={view} />
+        </Suspense>
       </section>
       <div className="grid grid-cols-2 gap-5">
         <Readout
@@ -737,7 +741,9 @@ export function Requests({
           unit="tok/s"
         />
       </div>
-      <SpeculationDetail row={view} />
+      <Suspense fallback={null}>
+        <SpeculationDetail row={view} />
+      </Suspense>
     </div>
   ) : null;
   // The trend slot is reserved only once some tile has a trend to draw; before that the cards stay compact.
@@ -1319,30 +1325,19 @@ export function Requests({
                               <Td className="whitespace-nowrap pl-1 text-right">
                                 <div className="flex items-center justify-end gap-0.5">
                                   {row.phase !== "complete" && (
-                                    <DropdownMenu>
-                                      <DropdownMenuTrigger asChild>
-                                        <Button
-                                          variant="ghost"
-                                          size="icon"
-                                          className="h-8 w-8"
-                                          aria-label={t(
-                                            "requests.list.moreActions",
-                                          )}
-                                        >
-                                          <MoreHorizontal size={16} />
-                                        </Button>
-                                      </DropdownMenuTrigger>
-                                      <DropdownMenuContent align="end">
-                                        <DropdownMenuItem
-                                          disabled={!isOnline(engine) || !!busy}
-                                          className="text-error"
-                                          onSelect={() => setCancel(row)}
-                                        >
-                                          <X size={14} />
-                                          {t("requests.list.cancel")}
-                                        </DropdownMenuItem>
-                                      </DropdownMenuContent>
-                                    </DropdownMenu>
+                                    <Suspense
+                                      fallback={
+                                        <span
+                                          aria-hidden="true"
+                                          className="inline-block h-8 w-8"
+                                        />
+                                      }
+                                    >
+                                      <RequestRowMenu
+                                        disabled={!isOnline(engine) || !!busy}
+                                        onCancel={() => setCancel(row)}
+                                      />
+                                    </Suspense>
                                   )}
                                   <Button
                                     variant="ghost"
@@ -1536,10 +1531,12 @@ export function Requests({
         }
       />
       {/* Under the list: these panels appear and grow as requests finish, and nothing above them moves. */}
-      {recent.supported && <LatencyDistribution rows={finished} />}
-      {recent.supported && (
-        <SpeculationPanel rows={finished} connection={connection} />
-      )}
+      <Suspense fallback={null}>
+        {recent.supported && <LatencyDistribution rows={finished} />}
+        {recent.supported && (
+          <SpeculationPanel rows={finished} connection={connection} />
+        )}
+      </Suspense>
       {!xl && (
         <Sheet
           open={!!detail}
