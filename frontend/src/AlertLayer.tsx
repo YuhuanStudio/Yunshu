@@ -1,22 +1,17 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Button, Spinner } from "@yuhuanowo/yunui";
-import { Banner } from "@yuhuanowo/yunui/patterns";
 import { t, tr, useLocale } from "./i18n/index.ts";
-import { age, elapsed } from "./i18n/format.ts";
+import { age } from "./i18n/format.ts";
 import { isCalm } from "./outage-view";
-import {
-  ConnectionState,
-  OfflineLine,
-  useMinWidth,
-  type Engine,
-} from "./ui.tsx";
+import { StatusPill } from "@yuhuanowo/yunui/patterns";
+import { AlertCapsule, ConnectionCapsule } from "./AlertCapsule.tsx";
+import { ISLAND_CAPSULE, useMinWidth, type Engine } from "./ui.tsx";
 
 /**
- * Every alert the shell shows, as one layer at the bottom right, above the status capsules: it floats over the page instead of pushing it, and
- * lets the page scroll and click around it. Each alert is YunUI's own Banner as its site renders it, on a solid page-colour plate so the content
- * scrolling under it does not show through its tint. It sits at the bottom so a persistent state never covers the controls at the top of a page. What is here is a state the person
- * can act on (the engine is away, a model failed, the host is degrading) or an operation in flight;
- * one-off events go to the bell and, when they need attention, a toast.
+ * Every alert the shell shows is a capsule (AlertCapsule: the status band's own YunUI StatusPill) in one right-aligned stack anchored on the
+ * island row: the most urgent sits on the row itself, the others stack upward, two at most and then a "+N" capsule. On a phone the same stack
+ * floats above the bottom island. It floats over the page instead of pushing it and lets the page scroll and click around it. What is here is
+ * a state the person can act on (the engine is away, a model failed, the host is degrading) or an operation in flight; one-off events go to the
+ * bell and, when they need attention, a toast.
  */
 export interface AlertNotice {
   error: boolean;
@@ -25,6 +20,12 @@ export interface AlertNotice {
 
 /** The two engine-side watches the console process raises (python/yunshu_console/poller.py), by their exact text. */
 const MAX_SHOWN = 2;
+/** How long a success notice stays. */
+/** Gap above the bottom edge off the island row: the safe area on a phone (which has no bottom island), a little air above the island on a tablet. */
+const EDGE = "max(0.75rem, env(safe-area-inset-bottom))";
+const NOTICE_MS = 6000;
+/** How long the engine must stay unanswered on first load before the connecting capsule shows. */
+const CONNECTING_MS = 3000;
 
 const WATCH: Record<string, { key: string; href: string }> = {
   "Footprint growth exceeds 1 GiB/h over the last 15–30 minutes": {
@@ -53,11 +54,6 @@ export function describeWatch(message: string): {
     action: tr(`shell.alert.watch.${known.key}.action`),
     href: known.href,
   };
-}
-
-/** The plate under one alert: the Banner's tint is translucent, so a floating alert needs its own opaque base. */
-function Plate({ children }: { children: ReactNode }) {
-  return <div className="rounded-[20px] bg-(--bg-window)">{children}</div>;
 }
 
 /** A set of dismissed alert keys that forgets a key once its alert is gone, so a returning alert shows again. */
@@ -111,82 +107,164 @@ export function AlertLayer({
     ...(loadError ? [`load:${loadError}`] : []),
     ...watches.map((m) => `watch:${m}`),
   ]);
-  // The actionable alerts, most urgent first; more than two fold behind a chip so a phone is never covered.
+  // The alerts, most urgent first: the first sits on the island row, the rest stack upward; more than two fold behind a "+N" capsule.
+  // A cold page load is "connecting" for a moment: the capsule shows only once that has lasted, so it never flashes.
+  const connecting = engine.phase === "connecting";
+  const [connectingLong, setConnectingLong] = useState(false);
+  useEffect(() => {
+    if (!connecting) return setConnectingLong(false);
+    const id = setTimeout(() => setConnectingLong(true), CONNECTING_MS);
+    return () => clearTimeout(id);
+  }, [connecting]);
   const items: ReactNode[] = [];
+  const calmOutage = engine.phase !== "online" && isCalm(engine.outage.kind);
+  if (
+    showConnection &&
+    engine.phase !== "online" &&
+    (engine.phase !== "connecting" || connectingLong)
+  )
+    items.push(
+      <ConnectionCapsule
+        key="connection"
+        engine={engine}
+        configure={onConfigure}
+        onToken={onToken}
+        note={
+          calmOutage && stale != null
+            ? t("shell.stale.short", { age: age(stale) })
+            : undefined
+        }
+        // the age of the data the page still shows belongs to the offline state, not to a capsule of its own
+        stale={!calmOutage ? stale : null}
+      />,
+    );
+  if (notice?.error)
+    items.push(
+      <NoticeCapsule
+        key="notice"
+        notice={notice}
+        onDismiss={onDismissNotice}
+      />,
+    );
   if (loadError && !isDismissed(`load:${loadError}`))
     items.push(
-      <div
+      <AlertCapsule
         key="load"
-        data-testid="load-error"
+        testid="load-error"
         role="alert"
-        className="rounded-[20px] bg-(--bg-window)"
-      >
-        <Banner
-          tone="warning"
-          title={t("shell.loadError.title")}
-          description={loadError}
-          dismissible
-          dismissLabel={t("shell.busy.dismiss")}
-          onDismiss={() => dismiss(`load:${loadError}`)}
-          actions={
-            onLoadAnother ? (
-              <Button size="sm" variant="secondary" onClick={onLoadAnother}>
-                {t("shell.loadError.action")}
-              </Button>
-            ) : undefined
-          }
-        />
-      </div>,
+        tone="warning"
+        title={t("shell.loadError.title")}
+        phrase={loadError}
+        tip={loadError}
+        actions={
+          onLoadAnother
+            ? [
+                {
+                  key: "another",
+                  label: t("shell.loadError.action"),
+                  onClick: onLoadAnother,
+                },
+              ]
+            : []
+        }
+        onDismiss={() => dismiss(`load:${loadError}`)}
+        dismissLabel={t("shell.busy.dismiss")}
+      />,
     );
   for (const message of watches) {
     if (isDismissed(`watch:${message}`)) continue;
     const w = describeWatch(message);
     items.push(
-      <div
+      <AlertCapsule
         key={message}
+        testid="watch-alert"
         role="alert"
-        data-testid="watch-alert"
-        className="rounded-[20px] bg-(--bg-window)"
-      >
-        <Banner
-          tone="warning"
-          title={w.title}
-          description={w.why || undefined}
-          dismissible
-          dismissLabel={t("shell.busy.dismiss")}
-          onDismiss={() => dismiss(`watch:${message}`)}
-          actions={
-            w.href ? (
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => {
-                  location.hash = w.href!.slice(1);
-                }}
-              >
-                {w.action}
-              </Button>
-            ) : undefined
-          }
-        />
-      </div>,
+        tone="warning"
+        title={w.title}
+        tip={w.why || undefined}
+        actions={
+          w.href
+            ? [
+                {
+                  key: "go",
+                  label: w.action,
+                  onClick: () => {
+                    location.hash = w.href!.slice(1);
+                  },
+                },
+              ]
+            : []
+        }
+        onDismiss={() => dismiss(`watch:${message}`)}
+        dismissLabel={t("shell.busy.dismiss")}
+      />,
     );
   }
+  if (notice && !notice.error)
+    items.push(
+      <NoticeCapsule
+        key="notice"
+        notice={notice}
+        onDismiss={onDismissNotice}
+      />,
+    );
+  if (busyText)
+    items.push(
+      <AlertCapsule
+        key="busy"
+        busy
+        title={`${busyText}…`}
+        phrase={t("shell.busy.short")}
+        tip={t("shell.busy.waiting", { action: busyText })}
+      />,
+    );
   const [all, setAll] = useState(false);
-  // A routine pause or restart is one small line: the age of the data the page still shows is part of it, not a bar under it.
-  const calmOutage = engine.phase !== "online" && isCalm(engine.outage.kind);
+  const wide = useMinWidth(640);
   // The page ends above this layer (--alert-reserve on the shell column), so no card is ever hidden behind it.
   const layer = useRef<HTMLDivElement>(null);
+  // The most urgent capsule sits on the island row when it fits beside the band's capsules; on a narrower column the whole stack floats above the row.
+  const [fits, setFits] = useState(true);
+  const onRow = wide && fits;
+  useEffect(() => {
+    const el = layer.current;
+    const column = el?.parentElement;
+    if (!el || !column || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const first = el.firstElementChild as HTMLElement | null;
+      const pills = column.querySelectorAll<HTMLElement>(
+        '[data-testid="status-band"] li',
+      );
+      if (!first || pills.length === 0) return setFits(true);
+      const left = column.getBoundingClientRect().left;
+      const bandRight =
+        Math.max(...[...pills].map((p) => p.getBoundingClientRect().right)) -
+        left;
+      const pad = parseFloat(getComputedStyle(el).paddingRight) || 0;
+      setFits(bandRight + 8 + first.offsetWidth + pad <= column.clientWidth);
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    observer.observe(column);
+    const band = column.querySelector('[data-testid="status-band"]');
+    if (band) observer.observe(band);
+    measure();
+    return () => observer.disconnect();
+  }, [wide, items.length]);
   useEffect(() => {
     const el = layer.current;
     const column = el?.parentElement;
     if (!el || !column || typeof ResizeObserver === "undefined") return;
     // While alerts are shown the scroll area ends above them (--alert-reserve), so they never sit over page content.
+    // When the first capsule is on the island row, which the page already clears, only the stack above it reserves room.
     const observer = new ResizeObserver(() => {
       const h = el.offsetHeight;
       column.style.setProperty(
         "--alert-reserve",
-        h > 0 ? `calc(${h}px + var(--island-clear) + 0.25rem)` : "0px",
+        h <= 0
+          ? "0px"
+          : onRow
+            ? `max(0px, calc(${h}px - var(--island-clear)))`
+            : `calc(${h}px + var(--island-clear) + ${EDGE})`,
       );
     });
     observer.observe(el);
@@ -194,100 +272,66 @@ export function AlertLayer({
       observer.disconnect();
       column.style.removeProperty("--alert-reserve");
     };
-  }, []);
-  const wide = useMinWidth(640);
-  const calmPill = showConnection &&
-    engine.phase !== "online" &&
-    calmOutage && (
-      <ConnectionState
-        engine={engine}
-        configure={onConfigure}
-        note={
-          stale != null
-            ? t("shell.stale.short", { age: age(stale) })
-            : undefined
-        }
-      />
-    );
+  }, [onRow]);
   const shown = all ? items : items.slice(0, MAX_SHOWN);
   const hidden = items.length - shown.length;
   return (
-    <>
-      {wide && calmPill && (
-        // the island row's right end: the footer's padding (px-4 lg:px-6, pb-3), so its bottom and height match the capsules
-        <div className="pointer-events-none absolute bottom-0 right-0 z-30 flex px-4 pb-3 lg:px-6 [&>*]:pointer-events-auto">
-          {calmPill}
-        </div>
+    <div
+      ref={layer}
+      data-testid="alert-layer"
+      className={`pointer-events-none absolute z-40 flex max-w-full flex-col-reverse items-end gap-2 px-4 lg:px-6 [&>*]:pointer-events-auto ${onRow ? "bottom-0 right-0 pb-3" : "inset-x-0"}`}
+      style={
+        onRow ? undefined : { bottom: `calc(var(--island-clear) + ${EDGE})` }
+      }
+    >
+      {shown}
+      {hidden > 0 && (
+        <button
+          type="button"
+          data-testid="alerts-more"
+          className="m-0 cursor-pointer appearance-none rounded-full border-0 bg-transparent p-0"
+          onClick={() => setAll(true)}
+        >
+          <StatusPill
+            dot={false}
+            label={
+              <span className="font-medium text-foreground">
+                {t("shell.alert.more", { n: hidden })}
+              </span>
+            }
+            className={ISLAND_CAPSULE}
+          />
+        </button>
       )}
-      <div
-        ref={layer}
-        data-testid="alert-layer"
-        className="pointer-events-none absolute inset-x-0 z-40 flex flex-col items-end gap-2 px-4 lg:px-6 [&>*]:pointer-events-auto [&>*]:w-full [&>*]:max-w-2xl"
-        style={{ bottom: "calc(var(--island-clear) + 0.25rem)" }}
-      >
-        {busyText && (
-          <div role="status" className="rounded-[20px] bg-(--bg-window)">
-            <Banner
-              tone="neutral"
-              icon={<Spinner size="sm" />}
-              title={t("shell.busy.waiting", { action: busyText })}
-            />
-          </div>
-        )}
-        {notice && (
-          <div
-            role={notice.error ? "alert" : "status"}
-            className="rounded-[20px] bg-(--bg-window)"
-          >
-            <Banner
-              tone={notice.error ? "critical" : "info"}
-              title={notice.text}
-              dismissible
-              dismissLabel={t("shell.busy.dismiss")}
-              onDismiss={onDismissNotice}
-            />
-          </div>
-        )}
-        {showConnection && (
-          <>
-            {engine.phase !== "online" &&
-              (calmOutage ? (
-                // wide: on the island row itself (below), same capsule, same baseline; phone: here, above the island
-                !wide && calmPill
-              ) : (
-                <Plate>
-                  <ConnectionState
-                    engine={engine}
-                    configure={onConfigure}
-                    onToken={onToken}
-                  />
-                </Plate>
-              ))}
-            <OfflineLine engine={engine} />
-          </>
-        )}
-        {stale != null && !calmOutage && (
-          <p
-            className="card w-fit max-w-full px-3 py-1.5 text-xs tabular-nums text-muted-foreground"
-            data-testid="engine-needed"
-            role="status"
-          >
-            {t("shell.stale.note", { age: elapsed(stale) })}
-          </p>
-        )}
-        {shown}
-        {hidden > 0 && (
-          <Button
-            size="sm"
-            variant="secondary"
-            className="card rounded-full"
-            data-testid="alerts-more"
-            onClick={() => setAll(true)}
-          >
-            {t("shell.alert.more", { n: hidden })}
-          </Button>
-        )}
-      </div>
-    </>
+    </div>
+  );
+}
+
+/** The result of what the person just did: an error stays until dismissed, a success fades after a few seconds. */
+function NoticeCapsule({
+  notice,
+  onDismiss,
+}: {
+  notice: AlertNotice;
+  onDismiss: () => void;
+}) {
+  // App re-renders on every poll and hands a new callback each time: the timer must not restart with it
+  const dismiss = useRef(onDismiss);
+  dismiss.current = onDismiss;
+  useEffect(() => {
+    if (notice.error) return;
+    const id = setTimeout(() => dismiss.current(), NOTICE_MS);
+    return () => clearTimeout(id);
+  }, [notice]);
+  return (
+    <AlertCapsule
+      testid="notice"
+      role={notice.error ? "alert" : "status"}
+      tone={notice.error ? "danger" : "neutral"}
+      title={notice.text}
+      tip={notice.text}
+      onDismiss={onDismiss}
+      dismissLabel={t("shell.busy.dismiss")}
+    />
   );
 }

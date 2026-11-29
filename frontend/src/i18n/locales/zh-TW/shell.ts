@@ -103,6 +103,7 @@ const shell = {
   "busy.copy": "正在建立模型別名",
   "busy.delete": "正在刪除模型",
   "busy.cancel": "正在取消請求",
+  "busy.short": "等待服務回應",
   "busy.waiting": "{action}… 等待服務回應。",
   "busy.dismiss": "關閉操作訊息",
   "engine.tab.offline": "離線 · {page} · {brand}",

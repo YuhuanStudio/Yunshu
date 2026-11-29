@@ -2,6 +2,10 @@ import type zh from "../zh-TW/common.ts";
 import type { Shape } from "../../types.ts";
 
 const common: Shape<typeof zh> = {
+  "capsule.offline": "Offline {t}",
+  "capsule.retryIn": "retry in {s}s",
+  "capsule.retryNow": "retrying",
+  "capsule.enterToken": "Enter token",
   retry: "Retry",
   configure: "Connection settings",
   lastOk: "Last connected at {time}; the last data is kept below.",
@@ -14,7 +18,6 @@ const common: Shape<typeof zh> = {
   sentenceGap: " ",
   offlineSince: "Engine offline since {time}, for {t}.",
   retryIn: "Retrying in {s} s.",
-  retryNow: "Retrying now…",
   engineMessage: "The engine said: {message}",
   retrying:
     "Temporarily unable to update; showing the last reading, retrying automatically",

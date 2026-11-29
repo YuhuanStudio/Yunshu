@@ -53,9 +53,10 @@ for (const [name, list] of [
     // give a late "engine unreachable" toast every chance to show
     await page.waitForTimeout(4000);
     const layer = page.getByTestId("alert-layer");
-    // exactly one alert: the calm capsule, and on a desktop it sits on the island row, not in the alert layer
+    // exactly one alert: the calm capsule, alone in the alert layer, on the island row
     await expect(calm).toHaveCount(1);
-    await expect(layer.locator(":scope > *")).toHaveCount(0);
+    await expect(layer.locator(":scope > *")).toHaveCount(1);
+    await expect(layer.getByTestId("outage-calm")).toHaveCount(1);
     await expect(page.getByTestId("engine-needed")).toHaveCount(0);
     await expect(page.getByTestId("offline-line")).toHaveCount(0);
     await expect(

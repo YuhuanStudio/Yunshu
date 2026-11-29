@@ -2,6 +2,10 @@ import type zh from "../zh-TW/common.ts";
 import type { Shape } from "../../types.ts";
 
 const common: Shape<typeof zh> = {
+  "capsule.offline": "已离线 {t}",
+  "capsule.retryIn": "下次重试 {s} 秒",
+  "capsule.retryNow": "重试中",
+  "capsule.enterToken": "输入令牌",
   retry: "重试",
   configure: "连接设置",
   lastOk: "最后一次成功连接于 {time}，下方保留上次的数据。",
@@ -14,7 +18,6 @@ const common: Shape<typeof zh> = {
   sentenceGap: "",
   offlineSince: "引擎自 {time} 离线，已 {t}。",
   retryIn: "{s} 秒后重试。",
-  retryNow: "正在重试…",
   engineMessage: "引擎返回：{message}",
   retrying: "暂时无法更新，数字为上一次读取，将自动重试",
   staleAt: "数据停在 {time}",

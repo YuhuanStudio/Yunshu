@@ -263,6 +263,8 @@ export function useShellSignals(
     setNotifications((list) => addEvents(list, events));
     for (const e of events) {
       if (!TOAST_TONES.includes(e.tone)) continue;
+      // the connection state has one place, the alert capsule: a toast would say it twice (and cover it on a phone)
+      if (e.kind === "engine.offline") continue;
       const { title, body } = describeNotification(e);
       // One toast per group: a repeat replaces it instead of stacking, and it leads to what to look at.
       (e.tone === "error" ? toast.error : toast.warning)(title, body, {
@@ -277,10 +279,9 @@ export function useShellSignals(
     }
   }, [scope, engine.phase, calm, engine.status, facts, downloads]);
   // An outage that turns out to be routine (a pause, a restart) is already one calm banner: the "engine unreachable"
-  // toast and bell entry raised by the first failed poll, before the outage was classified, are withdrawn.
+  // bell entry raised by the first failed poll, before the outage was classified, are withdrawn.
   useEffect(() => {
     if (!calm) return;
-    toast.dismiss("engine.offline:off");
     setNotifications((list) => {
       const next = list.filter(
         (n) => !(n.kind === "engine.offline" && Date.now() - n.at < 20_000),

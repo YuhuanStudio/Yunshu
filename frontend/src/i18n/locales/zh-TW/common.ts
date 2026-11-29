@@ -1,4 +1,8 @@
 const common = {
+  "capsule.offline": "已離線 {t}",
+  "capsule.retryIn": "下次重試 {s} 秒",
+  "capsule.retryNow": "重試中",
+  "capsule.enterToken": "輸入權杖",
   retry: "重試",
   configure: "連線設定",
   lastOk: "最後成功連線 {time}，下方保留上次資料。",
@@ -11,7 +15,6 @@ const common = {
   sentenceGap: "",
   offlineSince: "引擎自 {time} 離線，已 {t}。",
   retryIn: "{s} 秒後重試。",
-  retryNow: "正在重試…",
   engineMessage: "引擎回報：{message}",
   retrying: "暫時無法更新，數字為上一次讀取，將自動重試",
   staleAt: "資料停在 {time}",

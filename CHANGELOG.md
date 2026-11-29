@@ -179,6 +179,7 @@ patch release collects them.
 
 ### Changed
 
+- Console: every shell alert is a one-line capsule in the status band's own shape (connecting, offline with how long and when the next try is, no engine, a refused token with the token form in a popover, paused / restarting, busy, an action's result, a model load failure, the two watches), stacked at the right end of the status row (two shown, then a "+N" capsule) instead of paragraph banners over the page; the long explanations moved to the tooltip.
 - Concurrent decode on models that carry mRoPE state (Qwen3-Omni, the Qwen-VL family, GLM-OCR) shares projections and
   the stacked sparse-MoE block across rows instead of one upstream call per row (Qwen3-Omni-30B-A3B model step, 512-token context: 8 rows
   85.7 -> 57.4 ms, 4 rows 42.0 -> 31.3 ms; 8K context 4 rows 48.7 -> 39.9 ms; a served 4-stream run at 8K showed no

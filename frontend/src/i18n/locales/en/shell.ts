@@ -111,6 +111,7 @@ const shell: Shape<typeof zh> = {
   "busy.copy": "Creating the model alias",
   "busy.delete": "Deleting the model",
   "busy.cancel": "Cancelling the request",
+  "busy.short": "waiting for the server",
   "busy.waiting": "{action}… waiting for the server.",
   "busy.dismiss": "Dismiss message",
   "engine.tab.offline": "Offline · {page} · {brand}",

@@ -60,7 +60,7 @@ test("a restart without a saved list says so in words, not an empty picker", asy
 
 test.describe("first load, engine not answering yet", () => {
   test.use({ viewport: { width: 1440, height: 1000 } });
-  test("the Overview shows words, never dash glyphs, and the banner does not cover page content", async ({
+  test("the Overview shows words, never dash glyphs, and the capsule does not cover page content", async ({
     page,
   }) => {
     // the engine routes hang: the console is connecting, nothing is known yet
@@ -73,11 +73,23 @@ test.describe("first load, engine not answering yet", () => {
     await expect(overview).not.toContainText("未連線");
     const text = await overview.innerText();
     expect(text).not.toMatch(/[—–]/);
-    // the connection banner sits below the scrolling page, not over the quick-start curl block
+    // the connection capsule sits on the island row below the page's content: scrolled to the end, the page stops above it
     const layer = page.getByTestId("alert-layer");
     await expect(layer).toBeVisible();
-    const scroll = await page.getByTestId("page-scroll").boundingBox();
-    const banner = await layer.boundingBox();
-    expect(scroll!.y + scroll!.height).toBeLessThanOrEqual(banner!.y + 1);
+    await page
+      .getByTestId("page-scroll")
+      .evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await expect(layer.locator("[data-alert-capsule]").first()).toBeVisible({
+      timeout: 6000,
+    }); // the connecting capsule shows after 3 s
+    const capsule = await layer
+      .locator("[data-alert-capsule]")
+      .first()
+      .boundingBox();
+    const last = await overview.evaluate((el) => {
+      const kids = [...el.querySelectorAll("*")];
+      return Math.max(...kids.map((k) => k.getBoundingClientRect().bottom));
+    });
+    expect(last).toBeLessThanOrEqual(capsule!.y + 1);
   });
 });

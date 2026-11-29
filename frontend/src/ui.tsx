@@ -6,12 +6,10 @@ import {
   Card,
   Input,
   PasswordInput,
-  Spinner,
   Switch,
 } from "@yuhuanowo/yunui";
-import { Banner, StatusPill } from "@yuhuanowo/yunui/patterns";
 import { HugWidth } from "./HugWidth";
-import { Check, Copy, RefreshCw, type LucideIcon } from "lucide-react";
+import { Check, Copy, type LucideIcon } from "lucide-react";
 import {
   Suspense,
   useEffect,
@@ -22,9 +20,6 @@ import {
 import type { EngineStatus } from "./api";
 import { t } from "./i18n/index.ts";
 import type { useEngine } from "./useEngine";
-import { offlineCause } from "./errors";
-import { isCalm } from "./outage-view";
-import { uptimeText } from "./footer-status";
 export type Engine = ReturnType<typeof useEngine>;
 export type Model = EngineStatus["models"][number];
 export {
@@ -81,7 +76,7 @@ export function useNow(enabled: boolean): number {
 }
 
 /** The unlock form of a refused token: in place, so the page behind it stays. */
-function TokenPrompt({
+export function TokenPrompt({
   onToken,
 }: {
   onToken: (token: string, remember: boolean) => void;
@@ -127,209 +122,6 @@ function TokenPrompt({
 /** The status band's capsule box (YunUI StatusPill + this padding and shadow): every capsule on the island row uses it. */
 export const ISLAND_CAPSULE =
   "relative px-3 py-1.5 shadow-[0_6px_20px_-8px_rgb(0_0_0/0.35)]";
-
-export function ConnectionState({
-  engine,
-  configure,
-  onToken,
-  note,
-}: {
-  engine: Engine;
-  configure: () => void;
-  /** Set when the console can take a token in place; the banner then shows the unlock form. */
-  onToken?: (token: string, remember: boolean) => void;
-  /** The age of the data the page still shows, as a short phrase: a calm outage is one line with it. */
-  note?: string;
-}) {
-  const offline = engine.phase === "offline";
-  const now = useNow(offline);
-  if (engine.phase === "online") return null;
-  const outage = engine.outage;
-  // With --engine auto a restart is routine: a calm, neutral state with the facts, not a red alarm.
-  if (isCalm(outage.kind)) {
-    const title =
-      outage.kind === "restarting"
-        ? t("common.outage.restarting")
-        : outage.kind === "paused"
-          ? t("common.outage.paused")
-          : t("common.outage.switching", {
-              engine:
-                outage.kind === "switching" && outage.port != null
-                  ? `:${outage.port}`
-                  : outage.kind === "switching"
-                    ? outage.to
-                    : "",
-            });
-    const facts =
-      outage.kind === "restarting"
-        ? [
-            outage.wasUpS != null
-              ? t("common.outage.wasUp", { up: uptimeText(outage.wasUpS) })
-              : "",
-            outage.usualS != null
-              ? outage.usualS > outage.downS
-                ? t("common.outage.backIn", {
-                    s: elapsed(Math.max(1, outage.usualS - outage.downS)),
-                  })
-                : t("common.outage.longer", { usual: elapsed(outage.usualS) })
-              : t("common.outage.waiting", { s: elapsed(outage.downS) }),
-          ]
-        : outage.kind === "paused"
-          ? [t("common.outage.pausedWhy", { reason: outage.reason || "—" })]
-          : [t("common.outage.following")];
-    // One island capsule (the same YunUI StatusPill, padding and shadow as the status band's): the title and the age
-    // of the data; the reason (often a long job name) stays in the tooltip and for screen readers.
-    // a capsule holds a phrase, not a sentence: no closing full stop
-    const short = (
-      outage.kind === "restarting" ? facts.filter(Boolean).at(-1) : note
-    )?.replace(/[。.]$/, "");
-    const full = [...facts, note].filter(Boolean).join(t("common.sentenceGap"));
-    return (
-      <div
-        role="status"
-        data-testid="outage-calm"
-        data-kind={outage.kind}
-        title={full}
-        className="!w-fit max-w-full self-end"
-      >
-        <StatusPill
-          tone="neutral"
-          dot
-          label={
-            <span className="inline-block whitespace-nowrap">
-              <span className="text-foreground">{title}</span>
-              {short ? (
-                <span className="ml-1.5 tabular-nums text-muted-foreground">
-                  {short}
-                </span>
-              ) : null}
-              <span className="sr-only">{full}</span>
-            </span>
-          }
-          className={ISLAND_CAPSULE}
-        />
-      </div>
-    );
-  }
-  if (outage.kind === "down") {
-    return (
-      <div role="status" data-testid="outage-down">
-        <Banner
-          tone="warning"
-          title={t("common.outage.downTitle", { s: elapsed(outage.downS) })}
-          description={
-            outage.engines.length
-              ? t("common.outage.downEngines", {
-                  engines: outage.engines
-                    .map(
-                      (e) =>
-                        `:${e.port ?? e.url} ${e.state ?? t("common.outage.unknownState")}`,
-                    )
-                    .join(", "),
-                })
-              : t("common.outage.downNone")
-          }
-          actions={
-            <>
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => void engine.refresh()}
-              >
-                <RefreshCw size={13} />
-                {t("common.retry")}
-              </Button>
-              <Button size="sm" variant="ghost" onClick={configure}>
-                {t("common.configure")}
-              </Button>
-            </>
-          }
-        />
-      </div>
-    );
-  }
-  const cause = offlineCause(engine.phase, engine.errorStatus);
-  const description = [
-    cause.hint,
-    // A reachable gateway that answers with an error says what it said (a 502 / 504 is the console
-    // process or a proxy saying the engine is not there: that is "offline", not an engine message).
-    offline &&
-    engine.errorStatus != null &&
-    engine.errorStatus !== 502 &&
-    engine.errorStatus !== 504 &&
-    engine.error
-      ? t("common.engineMessage", { message: engine.error })
-      : "",
-    engine.updatedAt
-      ? t("common.lastOk", { time: clock(engine.updatedAt) })
-      : "",
-  ]
-    .filter(Boolean)
-    .join(t("common.sentenceGap"));
-  const prompt = engine.phase === "unauthorized" && onToken;
-  return (
-    <div role="status">
-      <Banner
-        tone={engine.phase === "connecting" ? "neutral" : "warning"}
-        title={cause.title}
-        description={description}
-        actions={
-          <>
-            {prompt && <TokenPrompt onToken={onToken} />}
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => void engine.refresh()}
-            >
-              <RefreshCw size={13} />
-              {t("common.retry")}
-            </Button>
-            <Button size="sm" variant="ghost" onClick={configure}>
-              {t("common.configure")}
-            </Button>
-          </>
-        }
-      />
-    </div>
-  );
-}
-
-/**
- * One line that always says the offline facts: since when, for how long, and when the next try is.
- * The banner's description is hidden on a phone, so this line is the one that is always there.
- */
-export function OfflineLine({ engine }: { engine: Engine }) {
-  const offline = engine.phase === "offline";
-  const now = useNow(offline);
-  if (!offline) return null;
-  // A routine restart already says it in the calm banner.
-  if (isCalm(engine.outage.kind)) return null;
-  const since = engine.offlineSince ?? engine.updatedAt ?? now;
-  const text = [
-    t("common.offlineSince", {
-      time: clock(since),
-      t: elapsed(Math.max(0, (now - since) / 1000)),
-    }),
-    engine.nextRetryAt != null
-      ? engine.nextRetryAt - now > 500
-        ? t("common.retryIn", {
-            s: Math.max(1, Math.ceil((engine.nextRetryAt - now) / 1000)),
-          })
-        : t("common.retryNow")
-      : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
-  return (
-    <p
-      className="card w-fit max-w-full px-3 py-1.5 text-xs font-medium text-warning"
-      data-testid="offline-line"
-      role="status"
-    >
-      {text}
-    </p>
-  );
-}
 
 /** 「資料停在 HH:MM」: shown over panels whose numbers are no longer being refreshed. */
 export function StaleStamp({ engine }: { engine: Engine }) {

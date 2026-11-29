@@ -127,6 +127,11 @@ test("a refused token keeps the overview and asks for the token in place", async
   await page.goto("/console/#/overview");
   await expect(page.getByRole("heading", { name: "引擎總覽" })).toBeVisible();
   await expect(page.getByText("連接本機推理引擎")).toHaveCount(0);
+  // the token is entered in a popover on the connection capsule
+  await page
+    .getByTestId("connection-state")
+    .getByRole("button", { name: "輸入權杖" })
+    .click();
   const field = page.getByLabel("解鎖金鑰").first();
   await expect(field).toBeVisible();
   await field.fill("secret");

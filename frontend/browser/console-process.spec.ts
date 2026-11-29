@@ -274,9 +274,17 @@ test("killing the engine mid-session: the console stays usable, says so, and kee
   // the offline state: since when, and when the next try is
   const banner = page.getByTestId("offline-line");
   await expect(banner).toBeVisible({ timeout: 20_000 });
-  await expect(banner).toContainText(/自 \d{1,2}:\d{2}:\d{2} 離線/);
-  await expect(banner).toContainText(/秒後重試|正在重試/);
-  await expect(page.getByTestId("engine-needed")).toBeVisible();
+  await expect(banner).toContainText(/已離線 .+/);
+  await expect(banner).toContainText(/下次重試|重試中/);
+  // the exact time it went away is in the capsule's tooltip
+  await expect(page.getByTestId("connection-state")).toHaveAttribute(
+    "title",
+    /自 \d{1,2}:\d{2}:\d{2} 離線/,
+  );
+  await expect(page.getByTestId("connection-state")).toHaveAttribute(
+    "title",
+    /此頁需要引擎/,
+  );
 
   // everything that does not need the engine keeps working: the docs, the settings, the shell
   await page.evaluate(() => (location.hash = "#/docs/getting-started/install"));
@@ -286,7 +294,10 @@ test("killing the engine mid-session: the console stays usable, says so, and kee
   await page.evaluate(() => (location.hash = "#/settings"));
   await expect(page.getByTestId("settings")).toBeVisible();
   await page.evaluate(() => (location.hash = "#/models"));
-  await expect(page.getByTestId("engine-needed")).toBeVisible();
+  await expect(page.getByTestId("connection-state")).toHaveAttribute(
+    "title",
+    /此頁需要引擎/,
+  );
   await page.evaluate(() => (location.hash = "#/overview"));
   await expect(page.getByTestId("overview-stats")).toBeVisible();
 
@@ -319,7 +330,7 @@ test("restarting the engine: the session reconnects, the data resumes and the ga
   await expect(page.getByTestId("offline-line")).toHaveCount(0, {
     timeout: 30_000,
   });
-  await expect(page.getByTestId("engine-needed")).toHaveCount(0);
+  await expect(page.getByTestId("connection-state")).toHaveCount(0);
 
   const m = await until("the recorded history with its gap", async () => {
     const h = await json(
