@@ -1,4 +1,5 @@
 import {
+  Fragment,
   lazy,
   Suspense,
   useEffect,
@@ -8,6 +9,7 @@ import {
 } from "react";
 import { BRAND_MARK_SRC } from "./BrandMark";
 import { lazyPage, warmPages } from "./lazy-page";
+import { breadcrumbTrail } from "./breadcrumb";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -639,6 +641,11 @@ export default function App() {
     const id = setTimeout(warmPages, 1500);
     return () => clearTimeout(id);
   }, []);
+  const crumbs = breadcrumbTrail(page, sub, {
+    doc: docTitle,
+    model: modelLabel,
+  });
+  const deep = crumbs.length > 1;
   const routeRef = useRef({ page, sub });
   const [leaving, setLeaving] = useState(false);
   const leaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
@@ -934,7 +941,7 @@ export default function App() {
               </Button>
               <Breadcrumb
                 aria-label={t("shell.nav.breadcrumb")}
-                className={`card bar-pill flex w-fit items-center overflow-hidden whitespace-nowrap px-3 max-sm:hidden ${sub ? "min-w-0" : "shrink-0"}`}
+                className={`card bar-pill flex w-fit items-center overflow-hidden whitespace-nowrap px-3 max-sm:hidden ${deep ? "min-w-0" : "shrink-0"}`}
               >
                 <BreadcrumbList className="flex-nowrap gap-2 overflow-hidden sm:gap-2">
                   <BreadcrumbItem className="shrink-0">
@@ -943,31 +950,22 @@ export default function App() {
                     </BreadcrumbLink>
                   </BreadcrumbItem>
                   <BreadcrumbSeparator />
-                  <BreadcrumbItem className={sub ? "min-w-0" : "shrink-0"}>
-                    {sub ? (
-                      <BreadcrumbLink
-                        href={page === "docs" ? "#/docs" : "#/models"}
-                      >
-                        {pageTitle(page)}
-                      </BreadcrumbLink>
-                    ) : (
-                      <BreadcrumbPage className="truncate">
-                        {pageTitle(page)}
-                      </BreadcrumbPage>
-                    )}
-                  </BreadcrumbItem>
-                  {sub && (
-                    <>
-                      <BreadcrumbSeparator />
-                      <BreadcrumbItem className="min-w-0">
-                        <BreadcrumbPage className="truncate">
-                          {page === "docs"
-                            ? (docTitle ?? "…")
-                            : modelLabel(sub)}
-                        </BreadcrumbPage>
+                  {crumbs.map((c, i) => (
+                    <Fragment key={`${i}:${c.label}`}>
+                      {i > 0 && <BreadcrumbSeparator />}
+                      <BreadcrumbItem className={deep ? "min-w-0" : "shrink-0"}>
+                        {c.href ? (
+                          <BreadcrumbLink href={c.href}>
+                            {c.label}
+                          </BreadcrumbLink>
+                        ) : (
+                          <BreadcrumbPage className="truncate">
+                            {c.label}
+                          </BreadcrumbPage>
+                        )}
                       </BreadcrumbItem>
-                    </>
-                  )}
+                    </Fragment>
+                  ))}
                 </BreadcrumbList>
               </Breadcrumb>
               <span className="flex min-w-0 shrink sm:hidden">
