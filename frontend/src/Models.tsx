@@ -308,7 +308,7 @@ export function Models({
             <Thead>
               <Tr>
                 <Th>{t("models.list.col.model")}</Th>
-                <Th className="w-28">{t("models.list.col.state")}</Th>
+                <Th className="w-32">{t("models.list.col.state")}</Th>
                 <Th className="hidden w-24 xl:table-cell">
                   {t("models.list.col.size")}
                 </Th>
@@ -342,7 +342,9 @@ export function Models({
                     </div>
                   </Td>
                   <Td>
-                    <div className="w-24">
+                    {/* The cell is the state line only, so it centres on the row like every other cell; while loading, the
+                        elapsed time sits on the same line and the bar hangs under it without adding height. */}
+                    <div className="relative w-full">
                       <StatusIndicator
                         status={
                           model.error
@@ -362,24 +364,22 @@ export function Models({
                               : model.loaded
                                 ? t("models.state.loaded")
                                 : t("models.state.notLoaded")}
+                          {model.loading && (
+                            <span className="ml-1.5 text-xs text-muted-foreground">
+                              <LoadingElapsed id={model.id} bare />
+                            </span>
+                          )}
                         </span>
                       </StatusIndicator>
                       {model.loading && (
-                        <div className="mt-1 text-xs">
-                          <LoadingElapsed id={model.id} />
-                        </div>
+                        <Progress
+                          indeterminate
+                          className="absolute inset-x-0 top-full mt-1 h-1"
+                          label={t("models.list.loadingAria", {
+                            name: modelLabel(model.id),
+                          })}
+                        />
                       )}
-                      <div className="mt-1 h-1">
-                        {model.loading && (
-                          <Progress
-                            indeterminate
-                            className="h-1"
-                            label={t("models.list.loadingAria", {
-                              name: modelLabel(model.id),
-                            })}
-                          />
-                        )}
-                      </div>
                     </div>
                   </Td>
                   <Td className="hidden tabular-nums xl:table-cell">

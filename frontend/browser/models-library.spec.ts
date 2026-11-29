@@ -600,7 +600,8 @@ test.describe("models library", () => {
     await openModels(page);
     const booting = page.getByRole("row").filter({ hasText: "booting" });
     await expect(booting).toContainText("載入中");
-    await expect(booting).toContainText(/已耗時/);
+    // the elapsed time sits on the state line in whole seconds ("載入中 4 秒")
+    await expect(booting).toContainText(/載入中\s*\d+\s*秒/);
     await expect(booting).not.toContainText("已載入");
     const big = page.getByRole("row").filter({ hasText: "big" });
     await expect(big.getByRole("button", { name: "卸載" })).toBeDisabled();

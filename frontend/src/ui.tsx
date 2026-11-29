@@ -8,9 +8,9 @@ import {
   Spinner,
   Switch,
 } from "@yuhuanowo/yunui";
-import { Banner } from "@yuhuanowo/yunui/patterns";
+import { Banner, StatusPill } from "@yuhuanowo/yunui/patterns";
 import { HugWidth } from "./HugWidth";
-import { Check, Copy, Pause, RefreshCw, type LucideIcon } from "lucide-react";
+import { Check, Copy, RefreshCw, type LucideIcon } from "lucide-react";
 import {
   Suspense,
   lazy,
@@ -124,6 +124,10 @@ function TokenPrompt({
   );
 }
 
+/** The status band's capsule box (YunUI StatusPill + this padding and shadow): every capsule on the island row uses it. */
+export const ISLAND_CAPSULE =
+  "relative px-3 py-1.5 shadow-[0_6px_20px_-8px_rgb(0_0_0/0.35)]";
+
 export function ConnectionState({
   engine,
   configure,
@@ -173,10 +177,12 @@ export function ConnectionState({
         : outage.kind === "paused"
           ? [t("common.outage.pausedWhy", { reason: outage.reason || "—" })]
           : [t("common.outage.following")];
-    // One line in the alert layer's chip style: the title and the age of the data; the reason (often a long job name)
-    // stays out of the line, in the tooltip and for screen readers. Details live in the status pill's sheet.
-    const short =
-      outage.kind === "restarting" ? facts.filter(Boolean).at(-1) : note;
+    // One island capsule (the same YunUI StatusPill, padding and shadow as the status band's): the title and the age
+    // of the data; the reason (often a long job name) stays in the tooltip and for screen readers.
+    // a capsule holds a phrase, not a sentence: no closing full stop
+    const short = (
+      outage.kind === "restarting" ? facts.filter(Boolean).at(-1) : note
+    )?.replace(/[。.]$/, "");
     const full = [...facts, note].filter(Boolean).join(t("common.sentenceGap"));
     return (
       <div
@@ -184,18 +190,24 @@ export function ConnectionState({
         data-testid="outage-calm"
         data-kind={outage.kind}
         title={full}
-        className="card !w-fit max-w-full self-end inline-flex min-w-0 items-center gap-2 rounded-full px-3 py-1.5 text-xs text-muted-foreground"
+        className="!w-fit max-w-full self-end"
       >
-        {outage.kind === "paused" ? (
-          <Pause size={12} className="shrink-0" aria-hidden="true" />
-        ) : (
-          <Spinner size="sm" />
-        )}
-        <span className="shrink-0 font-medium text-foreground">{title}</span>
-        {short ? (
-          <span className="min-w-0 truncate tabular-nums">{short}</span>
-        ) : null}
-        <span className="sr-only">{full}</span>
+        <StatusPill
+          tone="neutral"
+          dot
+          label={
+            <span className="inline-block whitespace-nowrap">
+              <span className="text-foreground">{title}</span>
+              {short ? (
+                <span className="ml-1.5 tabular-nums text-muted-foreground">
+                  {short}
+                </span>
+              ) : null}
+              <span className="sr-only">{full}</span>
+            </span>
+          }
+          className={ISLAND_CAPSULE}
+        />
       </div>
     );
   }

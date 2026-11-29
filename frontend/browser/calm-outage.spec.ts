@@ -53,19 +53,25 @@ for (const [name, list] of [
     // give a late "engine unreachable" toast every chance to show
     await page.waitForTimeout(4000);
     const layer = page.getByTestId("alert-layer");
-    // exactly one alert in the layer (its direct children): the calm banner (the age of the data is inside it, not a bar under it)
-    await expect(layer.locator(":scope > *")).toHaveCount(1);
+    // exactly one alert: the calm capsule, and on a desktop it sits on the island row, not in the alert layer
+    await expect(calm).toHaveCount(1);
+    await expect(layer.locator(":scope > *")).toHaveCount(0);
     await expect(page.getByTestId("engine-needed")).toHaveCount(0);
     await expect(page.getByTestId("offline-line")).toHaveCount(0);
     await expect(
       page.locator("[data-sonner-toast], [data-yunui=toast]"),
     ).toHaveCount(0);
-    // compact: one single-line chip (title + data age), never a paragraph banner over the page
-    const box = await layer.boundingBox();
-    expect(box!.height).toBeLessThan(48);
-    const chip = await calm.boundingBox();
-    expect(chip!.height).toBeLessThan(40);
-    expect(chip!.width).toBeLessThan(box!.width);
+    // the same capsule as the status band: same height, same bottom edge (it was a smaller chip floating above the row)
+    const pill = (await calm.locator(":scope > *").first().boundingBox())!;
+    // the trigger button is inset inside the capsule's border: measure the capsule itself
+    const capsule = (await page
+      .getByTestId("footer-trigger")
+      .locator("xpath=ancestor::*[contains(@class,'rounded-full')][1]")
+      .boundingBox())!;
+    expect(Math.abs(pill.height - capsule.height)).toBeLessThanOrEqual(0.5);
+    expect(
+      Math.abs(pill.y + pill.height - (capsule.y + capsule.height)),
+    ).toBeLessThanOrEqual(0.5);
     // the health line is paused / reconnecting, not Healthy
     const health = page.getByTestId("health-verdict");
     await expect(health).toHaveAttribute("data-level", /away|waiting/);
@@ -77,5 +83,5 @@ for (const [name, list] of [
       /暫停中|引擎重啟中/,
     );
     await expect(page.getByTestId("requests")).not.toContainText("HTTP 502");
-    await expect(layer.locator(":scope > *")).toHaveCount(1);
+    await expect(page.getByTestId("outage-calm")).toHaveCount(1);
   });

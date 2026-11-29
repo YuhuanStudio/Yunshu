@@ -7,7 +7,7 @@ import {
 } from "@yuhuanowo/yunui/patterns";
 import { ChevronUp } from "lucide-react";
 import type { Connection } from "./api";
-import { useMinWidth, type Engine } from "./ui";
+import { ISLAND_CAPSULE, useMinWidth, type Engine } from "./ui";
 import { footerPills, gpuBusyFraction, type FooterPill } from "./footer-status";
 import { t } from "./i18n/index.ts";
 import { useSignals } from "./signals";
@@ -208,7 +208,7 @@ export function FooterStatus({
                 tone={p.tone}
                 dot={p.dot}
                 help={p.help}
-                className={`relative px-3 py-1.5 shadow-[0_6px_20px_-8px_rgb(0_0_0/0.35)] transition-[translate,box-shadow] duration-(--dur-fast) ease-(--ease-standard) hover:-translate-y-px hover:shadow-[0_10px_24px_-8px_rgb(0_0_0/0.4)] ${open && openKey === p.key ? "-translate-y-px" : ""}`}
+                className={`${ISLAND_CAPSULE} transition-[translate,box-shadow] duration-(--dur-fast) ease-(--ease-standard) hover:-translate-y-px hover:shadow-[0_10px_24px_-8px_rgb(0_0_0/0.4)] ${open && openKey === p.key ? "-translate-y-px" : ""}`}
               />
             ))}
           </StatusPillBar>

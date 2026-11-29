@@ -4,7 +4,12 @@ import { Banner } from "@yuhuanowo/yunui/patterns";
 import { t, tr, useLocale } from "./i18n/index.ts";
 import { age, elapsed } from "./i18n/format.ts";
 import { isCalm } from "./outage-view";
-import { ConnectionState, OfflineLine, type Engine } from "./ui.tsx";
+import {
+  ConnectionState,
+  OfflineLine,
+  useMinWidth,
+  type Engine,
+} from "./ui.tsx";
 
 /**
  * Every alert the shell shows, as one layer at the bottom right, above the status capsules: it floats over the page instead of pushing it, and
@@ -190,84 +195,99 @@ export function AlertLayer({
       column.style.removeProperty("--alert-reserve");
     };
   }, []);
+  const wide = useMinWidth(640);
+  const calmPill = showConnection &&
+    engine.phase !== "online" &&
+    calmOutage && (
+      <ConnectionState
+        engine={engine}
+        configure={onConfigure}
+        note={
+          stale != null
+            ? t("shell.stale.short", { age: age(stale) })
+            : undefined
+        }
+      />
+    );
   const shown = all ? items : items.slice(0, MAX_SHOWN);
   const hidden = items.length - shown.length;
   return (
-    <div
-      ref={layer}
-      data-testid="alert-layer"
-      className="pointer-events-none absolute inset-x-0 z-40 flex flex-col items-end gap-2 px-4 lg:px-6 [&>*]:pointer-events-auto [&>*]:w-full [&>*]:max-w-2xl"
-      style={{ bottom: "calc(var(--island-clear) + 0.25rem)" }}
-    >
-      {busyText && (
-        <div role="status" className="rounded-[20px] bg-(--bg-window)">
-          <Banner
-            tone="neutral"
-            icon={<Spinner size="sm" />}
-            title={t("shell.busy.waiting", { action: busyText })}
-          />
+    <>
+      {wide && calmPill && (
+        // the island row's right end: the footer's padding (px-4 lg:px-6, pb-3), so its bottom and height match the capsules
+        <div className="pointer-events-none absolute bottom-0 right-0 z-30 flex px-4 pb-3 lg:px-6 [&>*]:pointer-events-auto">
+          {calmPill}
         </div>
       )}
-      {notice && (
-        <div
-          role={notice.error ? "alert" : "status"}
-          className="rounded-[20px] bg-(--bg-window)"
-        >
-          <Banner
-            tone={notice.error ? "critical" : "info"}
-            title={notice.text}
-            dismissible
-            dismissLabel={t("shell.busy.dismiss")}
-            onDismiss={onDismissNotice}
-          />
-        </div>
-      )}
-      {showConnection && (
-        <>
-          {engine.phase !== "online" &&
-            (calmOutage ? (
-              <ConnectionState
-                engine={engine}
-                configure={onConfigure}
-                note={
-                  stale != null
-                    ? t("shell.stale.short", { age: age(stale) })
-                    : undefined
-                }
-              />
-            ) : (
-              <Plate>
-                <ConnectionState
-                  engine={engine}
-                  configure={onConfigure}
-                  onToken={onToken}
-                />
-              </Plate>
-            ))}
-          <OfflineLine engine={engine} />
-        </>
-      )}
-      {stale != null && !calmOutage && (
-        <p
-          className="card w-fit max-w-full px-3 py-1.5 text-xs tabular-nums text-muted-foreground"
-          data-testid="engine-needed"
-          role="status"
-        >
-          {t("shell.stale.note", { age: elapsed(stale) })}
-        </p>
-      )}
-      {shown}
-      {hidden > 0 && (
-        <Button
-          size="sm"
-          variant="secondary"
-          className="card rounded-full"
-          data-testid="alerts-more"
-          onClick={() => setAll(true)}
-        >
-          {t("shell.alert.more", { n: hidden })}
-        </Button>
-      )}
-    </div>
+      <div
+        ref={layer}
+        data-testid="alert-layer"
+        className="pointer-events-none absolute inset-x-0 z-40 flex flex-col items-end gap-2 px-4 lg:px-6 [&>*]:pointer-events-auto [&>*]:w-full [&>*]:max-w-2xl"
+        style={{ bottom: "calc(var(--island-clear) + 0.25rem)" }}
+      >
+        {busyText && (
+          <div role="status" className="rounded-[20px] bg-(--bg-window)">
+            <Banner
+              tone="neutral"
+              icon={<Spinner size="sm" />}
+              title={t("shell.busy.waiting", { action: busyText })}
+            />
+          </div>
+        )}
+        {notice && (
+          <div
+            role={notice.error ? "alert" : "status"}
+            className="rounded-[20px] bg-(--bg-window)"
+          >
+            <Banner
+              tone={notice.error ? "critical" : "info"}
+              title={notice.text}
+              dismissible
+              dismissLabel={t("shell.busy.dismiss")}
+              onDismiss={onDismissNotice}
+            />
+          </div>
+        )}
+        {showConnection && (
+          <>
+            {engine.phase !== "online" &&
+              (calmOutage ? (
+                // wide: on the island row itself (below), same capsule, same baseline; phone: here, above the island
+                !wide && calmPill
+              ) : (
+                <Plate>
+                  <ConnectionState
+                    engine={engine}
+                    configure={onConfigure}
+                    onToken={onToken}
+                  />
+                </Plate>
+              ))}
+            <OfflineLine engine={engine} />
+          </>
+        )}
+        {stale != null && !calmOutage && (
+          <p
+            className="card w-fit max-w-full px-3 py-1.5 text-xs tabular-nums text-muted-foreground"
+            data-testid="engine-needed"
+            role="status"
+          >
+            {t("shell.stale.note", { age: elapsed(stale) })}
+          </p>
+        )}
+        {shown}
+        {hidden > 0 && (
+          <Button
+            size="sm"
+            variant="secondary"
+            className="card rounded-full"
+            data-testid="alerts-more"
+            onClick={() => setAll(true)}
+          >
+            {t("shell.alert.more", { n: hidden })}
+          </Button>
+        )}
+      </div>
+    </>
   );
 }
