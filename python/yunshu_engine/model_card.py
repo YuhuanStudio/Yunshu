@@ -573,20 +573,10 @@ def _context(kind: str, config: dict, text_cfg: dict) -> dict:
         "decision",
     ):
         return {}
-    length = None
-    source = None
-    for holder, label in ((text_cfg, "text_config"), (config, "config")):
-        for key in (
-            "max_position_embeddings",
-            "max_seq_len",
-            "n_positions",
-            "seq_length",
-        ):
-            if isinstance(holder.get(key), int):
-                length, source = holder[key], f"{label}.{key}"
-                break
-        if length:
-            break
+    from . import context_limit
+
+    hit = context_limit.from_config(config)
+    length, source = (hit if hit else (None, None))
     rope = text_cfg.get("rope_scaling") or text_cfg.get("rope_parameters") or {}
     native = length
     if isinstance(rope, dict):
@@ -898,12 +888,41 @@ def build_model_card(
     return card
 
 
+def _apply_chat_profile(card: ModelCard, engine: Any) -> None:
+    """Reasoning controls the template's text did not give the card's regexes: the rungs and the thinking switch the loaded engine
+    probed from the checkpoint's own template (chat_profile)."""
+    getter = getattr(engine, "_chat_profile", None)
+    if getter is None:
+        return
+    profile = getter()
+    reasoning = card.reasoning
+    if not isinstance(reasoning, dict):
+        return
+    if profile.effort_levels and not reasoning.get("effort_levels"):
+        levels = list(profile.effort_levels)
+        reasoning.update(
+            supported=True,
+            effort_levels=levels,
+            default_effort=profile.effort_default,
+            effort_field="reasoning_effort",
+            budget_field="thinking_budget",
+            output_field="reasoning_content",
+            effort_aliases={a: normalize_effort(a, levels) for a in ("minimal", "high") if normalize_effort(a, levels) in levels},
+        )
+    if profile.reasoning_open and not reasoning.get("supported"):
+        reasoning.update(supported=True, toggle=profile.thinking_switch, default_enabled=profile.thinking_default, budget_field="thinking_budget", output_field="reasoning_content")
+
+
 def _apply_engine(card: ModelCard, engine: Any) -> None:
     """Runtime facts only a loaded engine knows."""
     try:
         card.serving = _serving(engine)
     except Exception:
         logger.debug("serving facts unavailable", exc_info=True)
+    try:
+        _apply_chat_profile(card, engine)
+    except Exception:
+        logger.debug("chat profile facts unavailable", exc_info=True)
     try:
         stats = engine.get_stats() if hasattr(engine, "get_stats") else {}
     except Exception:

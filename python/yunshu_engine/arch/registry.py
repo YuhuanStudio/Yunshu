@@ -191,6 +191,12 @@ def _declared(model_type: object, model_name: str = "") -> tuple[str, Traits] | 
     return None
 
 
+def declares(model_type: object, model_name: str = "") -> bool:
+    """True when some arch declares Traits for this ``model_type`` (longest prefix) or model name: the family has an entry
+    even if no ``ArchEntry`` lists its type (Gemma-4 runs the generic layer with its own Traits)."""
+    return _declared(model_type, model_name) is not None
+
+
 def traits(model_type: object, model_name: str = "") -> Traits:
     """Declared ``Traits`` of a config ``model_type`` or model name; the all-default ``Traits()`` when none."""
     found = _declared(model_type, model_name)

@@ -135,7 +135,7 @@ _MODEL_TYPE_REMAP = engine_kind.MODEL_TYPE_REMAP
 
 def canonical_model_type(kind: str) -> str:
     """``kind`` (a config ``model_type``, lowercased with ``_``) under the name mlx-lm loads it as."""
-    return _MODEL_TYPE_REMAP.get(kind, kind)
+    return engine_kind.remap(kind)
 
 
 def model_kind(model_type: ModelType, engine: Any = None) -> str:

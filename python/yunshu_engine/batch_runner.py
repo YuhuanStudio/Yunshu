@@ -55,7 +55,12 @@ logger = logging.getLogger(__name__)
 _itl_edges = tuple(0.0005 * 1.25**i for i in range(48))
 
 
+PROBING = [False]  # set by Engine._load_probe: the probe's tokens are not served traffic (no inter-token sample)
+
+
 def _record_itl(gap: float) -> None:
+    if PROBING[0]:
+        return
     """One inter-token gap into ServerMetrics (the ITL percentiles the console and /metrics read)."""
     try:
         from .server_metrics import get_server_metrics

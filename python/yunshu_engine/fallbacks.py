@@ -7,6 +7,7 @@ never be silent: ``record`` counts every fallback and logs the first one of each
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import threading
 
@@ -51,3 +52,18 @@ def reset() -> None:
     with _LOCK:
         _COUNTS.clear()
         _FIRST.clear()
+
+
+@contextlib.contextmanager
+def untraced():
+    """Counts and first-detail records made inside the block are put back on exit (the load probe's own fallbacks are not served traffic)."""
+    with _LOCK:
+        saved = (dict(_COUNTS), dict(_FIRST))
+    try:
+        yield
+    finally:
+        with _LOCK:
+            _COUNTS.clear()
+            _COUNTS.update(saved[0])
+            _FIRST.clear()
+            _FIRST.update(saved[1])

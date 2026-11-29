@@ -70,6 +70,8 @@ class ToolFormat:
     alternate_ends: tuple[str, ...] = ()
     # the format's tool-result turn marker, when the model may emit it inside its reasoning (tool_thinking recovery)
     observation_token: str = ""
+    # data a derived format carries for its grammar (``response_template``: the call's key names, the message header and close)
+    meta: Any = field(default=None, compare=False)
     # how a call's end marker is searched for (resolved from ``_SPAN_RULES`` by name)
     span: SpanRule = field(init=False, repr=False, compare=False)
 
@@ -92,6 +94,9 @@ class SpanRule:
 _NO_RULE = SpanRule()
 _DSML_PARAMETER = ("<｜DSML｜parameter ", "</｜DSML｜parameter>")
 _SPAN_RULES: dict[str, SpanRule] = {
+    "response_template": SpanRule(json_end=True),
+    "template_probe": SpanRule(quote="string"),
+    "template_probe_json": SpanRule(json_end=True),
     **{
         n: SpanRule(quote="string")
         for n in ("hermes", "yunshu_json", "harmony", "deepseek", "kimi_k2")
@@ -654,11 +659,165 @@ def native_format(tokenizer: Any) -> ToolFormat | None:
     return _upstream(name)
 
 
+_PROBE_NAME = "zq_probe_fn"
+_PROBE_VALUE = "zq_probe_val"
+_PROBE_ANCHOR = "zq_probe_reply"
+
+
+def probe_format(tokenizer: Any) -> ToolFormat | None:
+    """The tool-call format of a chat template no table knows, read from the template itself: render an assistant turn that calls
+    ``zq_probe_fn(city="zq_probe_val")`` and one that does not, and take what the call adds. Supported: a JSON object holding the function
+    name and an arguments object between fixed start / end text (``<tool_call>{...}</tool_call>`` and its relatives); anything else (the name
+    inside the markers, XML or Python-style arguments) is None, so the caller keeps its unconstrained fallback and says so."""
+    if tokenizer is None or not getattr(tokenizer, "chat_template", None):
+        return None
+    cached = getattr(tokenizer, "_yunshu_tool_probe", None)
+    if cached is not None:  # False: probed, nothing readable
+        return cached or None
+    found = _probe_format(tokenizer)
+    try:
+        tokenizer._yunshu_tool_probe = found if found is not None else False
+    except Exception:  # noqa: BLE001 - a tokenizer that refuses attributes is probed again next time
+        pass
+    return found
+
+
+def _probe_format(tokenizer: Any) -> ToolFormat | None:
+    tools = [
+        {
+            "type": "function",
+            "function": {
+                "name": _PROBE_NAME,
+                "description": "probe",
+                "parameters": {"type": "object", "properties": {"city": {"type": "string"}}},
+            },
+        }
+    ]
+    user = [{"role": "user", "content": "probe question"}]
+    call = {"id": "c1", "type": "function", "function": {"name": _PROBE_NAME, "arguments": {"city": _PROBE_VALUE}}}
+    try:
+        plain = tokenizer.apply_chat_template([*user, {"role": "assistant", "content": _PROBE_ANCHOR}], tokenize=False, tools=tools)
+        called = tokenizer.apply_chat_template(
+            [*user, {"role": "assistant", "content": _PROBE_ANCHOR, "tool_calls": [call]}], tokenize=False, tools=tools
+        )
+    except Exception:  # noqa: BLE001 - a template that cannot render a call has nothing to read
+        return None
+    if isinstance(plain, list):
+        plain = plain[0]
+    if isinstance(called, list):
+        called = called[0]
+    if not isinstance(plain, str) or not isinstance(called, str) or _PROBE_NAME not in called:
+        return None
+    # the call is what follows the reply text the template renders for both turns (anchored on it, so a marker that shares its first
+    # characters with the turn's closing text is not cut), up to the turn's own closing text
+    anchor = called.find(_PROBE_ANCHOR)
+    plain_tail = plain[plain.find(_PROBE_ANCHOR) + len(_PROBE_ANCHOR) :] if _PROBE_ANCHOR in plain else ""
+    if anchor < 0 or _PROBE_ANCHOR not in plain:
+        return None
+    after = called[anchor + len(_PROBE_ANCHOR) :]
+    middle = after[: len(after) - len(plain_tail)] if plain_tail and after.endswith(plain_tail) else after
+    name_at = middle.find(_PROBE_NAME)
+    if name_at < 0:
+        return None
+    # the JSON object around the name: the nearest "{" before it whose balanced value parses and holds the name and the argument
+    for open_at in range(name_at, -1, -1):
+        if middle[open_at] != "{":
+            continue
+        try:
+            value, length = json.JSONDecoder().raw_decode(middle[open_at:])
+        except ValueError:
+            continue
+        if not isinstance(value, dict):
+            continue
+        name_key = next((k for k, v in value.items() if v == _PROBE_NAME), None)
+        args_key = next((k for k, v in value.items() if isinstance(v, dict) and _PROBE_VALUE in json.dumps(v)), None)
+        if name_key is None or args_key is None:
+            continue
+        start, end = middle[:open_at].strip(), middle[open_at + length :].strip()
+        if not start or _PROBE_NAME in start or _PROBE_NAME in end:
+            return None
+
+        def parse(body: str, _tools: Any, name_key: str = name_key, args_key: str = args_key) -> list[Call]:
+            obj, _ = json.JSONDecoder().raw_decode(body.lstrip())
+            args = obj[args_key]
+            if isinstance(args, str):
+                args = json.loads(args)
+            if not isinstance(obj[name_key], str) or not isinstance(args, dict):
+                raise ValueError("not a function call")
+            return [_call(obj[name_key], args)]
+
+        return ToolFormat("template_probe" if end else "template_probe_json", start, end, parse)
+    return None
+
+
+def _placeholder_path(value: Any) -> list[str] | None:
+    """``"{content.args}"`` -> ["args"] (the path below ``content``); None for anything else."""
+    if isinstance(value, str) and value.startswith("{content.") and value.endswith("}"):
+        return value[len("{content.") : -1].split(".")
+    return None
+
+
+def template_format(tokenizer: Any) -> ToolFormat | None:
+    """The tool-call format the checkpoint's own ``response_template`` declares (a JSON call body after a kind marker, mapped onto a
+    function call by the template's transform), or None. It states exactly what the model writes, so it outranks a guess from the chat
+    template's text."""
+    from .chat_profile import for_tokenizer
+
+    syntax = for_tokenizer(tokenizer).tool_syntax
+    if syntax is None:
+        return None
+    function = syntax.transform.get("function") if isinstance(syntax.transform, dict) else None
+    name_path = _placeholder_path((function or {}).get("name"))
+    args_path = _placeholder_path((function or {}).get("arguments"))
+    if not name_path or not args_path:
+        return None
+
+    def dig(obj: Any, path: list[str]) -> Any:
+        for key in path:
+            obj = obj[key]
+        return obj
+
+    def parse(body: str, _tools: Any) -> list[Call]:
+        value, _end = json.JSONDecoder().raw_decode(body.lstrip())
+        name = dig(value, name_path)
+        if not isinstance(name, str):
+            raise ValueError("no function name in the tool call")
+        args = dig(value, args_path)
+        if isinstance(args, str):
+            args = json.loads(args)
+        if not isinstance(args, dict):
+            raise ValueError("tool call arguments must be an object")
+        return [_call(name, args)]
+
+    frame = for_tokenizer(tokenizer).frame
+    meta = {
+        "name_key": name_path[-1],
+        "args_key": args_path[-1],
+        "header": frame.header if frame else None,
+        "close": frame.close if frame else None,
+    }
+    return ToolFormat("response_template", syntax.start, "", parse, meta=meta)
+
+
 def formats_for_tokenizer(tokenizer: Any) -> tuple[ToolFormat, ...]:
     """The formats to try, in order: the model's native format, the
     ``yunshu_json`` form the injected tool prompt asks for, and a bare JSON
     call message."""
-    native = native_format(tokenizer) if tokenizer is not None else None
+    native = None
+    if tokenizer is not None:
+        try:
+            native = template_format(tokenizer)
+        except Exception:  # noqa: BLE001 - a malformed response_template leaves the guess from the chat template
+            logger.debug("response_template tool format unavailable", exc_info=True)
+        native = native or native_format(tokenizer)
+        if native is None:
+            # no table, no response_template, no mlx-vlm parser: what the template itself writes for a call
+            try:
+                native = probe_format(tokenizer)
+            except Exception:  # noqa: BLE001
+                native = None
+            if native is not None:
+                logger.info("Tool-call format read from the chat template: %s ... %s", native.start, native.end or "(JSON end)")
     if native is HARMONY:
         return (native, HARMONY_SUFFIX, *_FALLBACK)
     return (native, *_FALLBACK) if native is not None else _FALLBACK

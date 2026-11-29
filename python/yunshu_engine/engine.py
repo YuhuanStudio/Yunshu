@@ -275,7 +275,81 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             raise
         self._running = True
         self._start_time = time.monotonic()
+        await self._load_probe()
         await self._warm_prompt_prefill()
+
+    def _probe_prompt_ids(self) -> list[int]:
+        """The probe's prompt: what a chat request renders (the template's tokens for one short user turn), so the first step takes the
+        shapes the serving kernels cover; a bare one-token prompt is a shape no request has (Flash-Next's GDN prework declines it)."""
+        tok = self._tokenizer
+        try:
+            text = tok.apply_chat_template(
+                [{"role": "user", "content": "Hello"}], tokenize=False, add_generation_prompt=True
+            )
+            ids = [int(i) for i in tok.encode(text, add_special_tokens=False)]
+            if len(ids) > 1:
+                return ids[-64:]
+        except Exception:  # noqa: BLE001 - a tokenizer with no chat template: the bare prompt
+            pass
+        return [int(i) for i in tok.encode("Hello", add_special_tokens=False)][:8] or [0]
+
+    async def _load_probe(self) -> None:
+        """One real generation step through the serving path at load. A block or geometry assumption that does not hold for
+        this family (a module spelled another way, a call convention, a cache shape) must fail here, loudly with the probe's own
+        error text, not as a 500 on the first request of a model that reported itself loaded.
+
+        It leaves no trace: no prefix-cache read or write (an empty write plan), no inter-token sample, the block-use counters put
+        back, and the buffers it touched released before the engine reports ready."""
+        if self._tokenizer is None or getattr(self, "_batch_runner", None) is None:
+            return
+        from . import batch_runner, engagement, fallbacks
+        from .mlx_executor import sync_and_clear_cache
+
+        t0 = time.monotonic()
+        batch_runner.PROBING[0] = True
+        try:
+            with engagement.untraced(), fallbacks.untraced():
+                ids = self._probe_prompt_ids()
+                params = self._runner_kwargs(
+                    max_tokens=2,
+                    temperature=0.0,
+                    top_p=1.0,
+                    top_k=0,
+                    min_p=0.0,
+                    seed=None,
+                    stop=None,
+                    stop_token_ids=[],
+                    repetition_penalty=1.0,
+                    logprobs=False,
+                    top_logprobs=None,
+                    enable_thinking=None,
+                    thinking_budget=None,
+                    cancel_event=threading.Event(),
+                    kwargs={},
+                )
+                call = _RunnerCall(
+                    self._generate_vlm_runner_text,
+                    ids,
+                    extras={},
+                    prompt_kwargs=None,
+                    apc_semantic_hash=None,
+                    prompt_cache_plan={"writes": []},
+                    **params,
+                )
+                await call()
+        except Exception as exc:
+            logger.error("load probe failed for %s", self._model_path, exc_info=True)
+            with contextlib.suppress(Exception):
+                await self.stop()
+            raise RuntimeError(f"{self.model_name}: load probe: {type(exc).__name__}: {exc}") from exc
+        finally:
+            batch_runner.PROBING[0] = False
+        with contextlib.suppress(Exception):
+            await asyncio.get_running_loop().run_in_executor(
+                self._executor,  # type: ignore[arg-type]  # ScopedExecutor
+                sync_and_clear_cache,
+            )
+        logger.info("Load probe ok: one generation step through the serving path in %.0f ms", (time.monotonic() - t0) * 1000)
 
     async def _dispose_failed_start(self, after_load: bool = False) -> None:
         """Stop the engine a failed or cancelled ``start`` left half built. ``after_load``: the load thread may
@@ -1148,27 +1222,19 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         disk = getattr(self._apc_backend, "disk", None)
         if disk is None or not hasattr(disk, "validator"):
             return
-        from .apc_manager import check_loaded_cache
+        from .apc_cache_check import Validator
         from .mtp_checkpoint import mtp_head_layers
 
         try:
             template = lm.make_cache()
         except Exception:
             template = None
-        args = getattr(lm, "args", None)
-        kv_heads = getattr(args, "num_key_value_heads", None)
-        # the config's explicit head_dim; the module property derives it from the hidden size
-        # and heads, which is wrong when a family sets head_dim itself
-        head_dim = getattr(args, "head_dim", None) or getattr(lm, "head_dim", None)
-        if not isinstance(head_dim, int):
-            head_dim = None
-
         # the round driver's MTP drafting checkpoints carry the head's KV after the target's
-        # (mlx-vlm's text config drops mtp_num_hidden_layers: read the checkpoint's config)
-        head_layers = mtp_head_layers(self._model_path)
-        disk.validator = lambda tokens, cache: check_loaded_cache(
-            tokens, cache, template, kv_heads, head_dim, head_layers
-        )
+        # (mlx-vlm's text config drops mtp_num_hidden_layers: read the checkpoint's config); the geometry of every other layer
+        # is learned from the live caches (no config field names: a family with a second attention geometry is not special)
+        validator = Validator(template, mtp_head_layers(self._model_path))
+        disk.validator = validator
+        self._apc_validator = validator
 
     def _apc_disk_tier(self):
         """The APC SSD tier (on by default; ``YUNSHU_APC_DISK=0`` switches it off).
@@ -1480,7 +1546,12 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             else:
                 co, cc = getattr(self, "_reasoning_channel_ids", (None, None))
                 if co is not None and cc is not None:
-                    cached = (co, cc, "<|channel>", "<channel|>", True)
+                    names = getattr(
+                        self,
+                        "_reasoning_channel_names",
+                        ("<|channel>", "<channel|>", True),
+                    )
+                    cached = (co, cc, names[0], names[1], names[2])
                 else:
                     cached = (None, None, "<think>", "</think>", False)
             self._reasoning_markers_cache = cached
@@ -1766,6 +1837,8 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 in_think = think_end is None or think_end not in tail[last_open + 1 :]
         thinking_tokens = 0
         count = 0
+        framing_ids = getattr(self, "_message_framing_ids", None)
+        in_header = False
         tool_marker = (
             self._tool_call_marker_id() if (tool_spec or tools_declared) else None
         )
@@ -1854,10 +1927,27 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                         lp,
                     )
                     return
-                if think_start is not None and token in (think_start, think_end):
+                # A framed-message family (the checkpoint's response_template): the message token, a text kind marker and the
+                # recipient between them only mark the frame; the tool kind marker stays in the text as the call's start.
+                swallow = False
+                if framing_ids is not None:
+                    if token == framing_ids[0]:
+                        in_header = swallow = True
+                    elif in_header:
+                        if token in framing_ids[1]:
+                            in_header, swallow = False, True
+                        elif token in (framing_ids[2], think_start):
+                            in_header = False
+                        else:
+                            swallow = True
+                if swallow or (
+                    think_start is not None and token in (think_start, think_end)
+                ):
                     # The tags only switch state; they are never shown as text.
-                    in_think = token == think_start
-                    label_buf = "" if (channel and in_think) else None
+                    if not swallow:
+                        in_think = token == think_start
+                        label_buf = "" if (channel and in_think) else None
+                        in_header = False
                     state = "reasoning" if in_think else "normal"
                     if lp is not None and count < max_tokens:
                         # a generated token owns one logprobs entry (OpenAI) though the tag shows no text: report it on its own event
@@ -2320,11 +2410,12 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         return int(v) if isinstance(v, int) and v > 0 else None
 
     def context_limit(self) -> int:
-        """The model's context length from its config (0 = unknown)."""
-        for key in ("max_position_embeddings", "context_length", "max_seq_len"):
-            v = self._config_value(key)
-            if isinstance(v, int) and v > 0:
-                return v
-        return 0
+        """The model's context length (0 = unknown): ``context_limit.resolve`` over the live model and the checkpoint config."""
+        from . import context_limit
+
+        hit = context_limit.resolve(
+            model=getattr(self, "_model", None), config=getattr(self, "_config", None)
+        )
+        return hit[0] if hit else 0
 
     # ── Helpers ──

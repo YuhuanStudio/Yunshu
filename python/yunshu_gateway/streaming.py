@@ -393,61 +393,26 @@ def get_max_context_window(
     if engine is None:
         return None
 
-    # Check the model for the real context window. mlx-lm Model objects
-    # store their ModelArgs in `.args`, NOT `.config` — the old code only checked
-    # `.config`, so for every standard mlx-lm LLM the config branch was dead and it
-    # fell through to tokenizer.model_max_length, which is often far larger than
-    # the true window (e.g. Qwen2.5-3B: model_max_length=131072 vs real 32768),
-    # letting over-long prompts past the guard into RoPE-extrapolated garbage. The
-    # model's own value MUST win over the tokenizer fallback. Mirror the correct
-    # resolver in routers/tokenize.py (_resolve_context_limit).
-    model = getattr(engine, "_model", None)
-    if model is not None:
-        for attr in ("max_seq_len", "max_position_embeddings"):
-            v = getattr(model, attr, None)
-            if isinstance(v, int) and v > 0:
-                return v
-        for sub in ("config", "args"):
-            s = getattr(model, sub, None)
-            if s is not None:
-                for key in (
-                    "max_position_embeddings",
-                    "max_seq_len",
-                    "n_positions",
-                    "context_length",
-                ):
-                    val = getattr(s, key, None)
-                    if val is None and isinstance(s, dict):
-                        val = s.get(key)
-                    if isinstance(val, int) and val > 0:
-                        return int(val)
+    # The model's own value wins over the tokenizer's (Qwen2.5-3B: tokenizer 131072 against a real 32768 let over-long prompts into
+    # RoPE-extrapolated garbage); one resolver serves the card, the engine, this guard and /tokenize.
+    from yunshu_engine import context_limit
 
-    # Engine-level config dict (VLM path)
-    for cfg_attr in ("_config", "config"):
-        cfg = getattr(engine, cfg_attr, None)
-        if isinstance(cfg, dict):
-            for k in ("max_position_embeddings", "context_length", "max_seq_len"):
-                v = cfg.get(k)
-                if isinstance(v, int) and v > 0:
-                    return int(v)
-            tc = cfg.get("text_config") or (cfg.get("thinker_config") or {}).get(
-                "text_config"
-            )
-            if isinstance(tc, dict):
-                for k in ("max_position_embeddings", "context_length", "max_seq_len"):
-                    v = tc.get(k)
-                    if isinstance(v, int) and v > 0:
-                        return int(v)
-
-    # Tokenizer fallback (least trustworthy — only when the model exposed nothing)
-    if trusted_only:
-        return None
-    tokenizer = getattr(engine, "_tokenizer", None)
-    if tokenizer is not None:
-        model_max = getattr(tokenizer, "model_max_length", None)
-        if model_max is not None and model_max < 1_000_000:
-            return int(model_max)
-
+    config = next(
+        (
+            c
+            for c in (getattr(engine, "_config", None), getattr(engine, "config", None))
+            if isinstance(c, dict)
+        ),
+        None,
+    )
+    hit = context_limit.resolve(
+        model=getattr(engine, "_model", None),
+        config=config,
+        tokenizer=getattr(engine, "_tokenizer", None),
+        trusted_only=trusted_only,
+    )
+    if hit:
+        return hit[0]
     return None
 
 

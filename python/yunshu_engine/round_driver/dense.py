@@ -151,7 +151,12 @@ def unsupported(lm: Any) -> str | None:
             return f"layer {i} has feed-forward sandwich norms"
         if spec.attention.kind in ("plain_gqa", "qk_norm_gqa"):
             # the ragged slot kernels take head_dim a multiple of 32, whichever class runs the attention
-            d = int(attn.q_proj.weight.shape[0]) // int(attn.n_heads)
+            from yunshu_engine.blocks.attn_plain import head_counts
+
+            try:
+                d = int(attn.q_proj.weight.shape[0]) // head_counts(attn)[0]
+            except AttributeError as exc:
+                return f"layer {i} attention head counts not readable ({exc})"
             if d % 32 or getattr(attn, "head_dim", d) != d:
                 return f"layer {i} head_dim {d} is not a multiple of 32 (or differs from the declared one)"
     return None
@@ -168,15 +173,19 @@ def rows_unexact(lm: Any) -> str | None:
     one-row decode whatever shares the call. A fp16 / fp32 projection stays on the generic per-row layer."""
     body, _top = _parts(lm)
     for i, layer in enumerate(body.layers):
-        for name, lin in (
-            ("q_proj", _base(layer.self_attn.q_proj)),
-            ("k_proj", _base(layer.self_attn.k_proj)),
-            ("v_proj", _base(layer.self_attn.v_proj)),
-            ("o_proj", _base(layer.self_attn.o_proj)),
-            ("gate_proj", _base(layer.mlp.gate_proj)),
-            ("up_proj", _base(layer.mlp.up_proj)),
-            ("down_proj", _base(layer.mlp.down_proj)),
-        ):
+        try:
+            projections = (
+                ("q_proj", _base(layer.self_attn.q_proj)),
+                ("k_proj", _base(layer.self_attn.k_proj)),
+                ("v_proj", _base(layer.self_attn.v_proj)),
+                ("o_proj", _base(layer.self_attn.o_proj)),
+                ("gate_proj", _base(layer.mlp.gate_proj)),
+                ("up_proj", _base(layer.mlp.up_proj)),
+                ("down_proj", _base(layer.mlp.down_proj)),
+            )
+        except AttributeError as exc:  # a family whose attention / MLP is spelled another way (latent q, fused gate_up ...)
+            return f"layer {i} has no plain q/k/v/o + gate/up/down projections ({exc})"
+        for name, lin in projections:
             if not isinstance(lin, nn.QuantizedLinear):
                 # a bf16 projection is row-exact per projection (blocks.linear.float_rows): the multi-row GEMV on the shapes whose
                 # stock one-row kernel it repeats, one stock one-row call per row on the others (K not a multiple of 128, split-K

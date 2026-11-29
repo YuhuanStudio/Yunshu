@@ -314,138 +314,19 @@ def check_loaded_cache(
     head_dim=None,
     head_layers=0,
 ):
-    """Structural check of an exact checkpoint read back from disk; True when it is
-    consistent with the live model.
+    """Structural check of an exact checkpoint read back from disk; True when it is consistent with the live model.
 
-    ``template`` is ``model.make_cache()`` (same layer count / cache classes); ``kv_heads``
-    and ``head_dim`` (optional) pin the attention geometry. Offsets must agree with the
-    token count and every tensor must have a plausible rank, dtype and batch of one. A
-    corrupt or foreign file fails here and the caller falls back to a cold prefill.
+    The checks live in ``apc_cache_check`` (structure from the cache objects; the engine's validator also learns each layer's
+    geometry from live caches). ``kv_heads`` / ``head_dim`` are optional explicit pins on every attention layer, for a caller
+    that knows the geometry; the engine passes none. ``head_layers``: the MTP head's layer count (the drafting checkpoints
+    carry the head's KV after the target's layers)."""
+    from . import apc_cache_check
 
-    ``head_layers``: the MTP head's layer count. The round driver's drafting checkpoints
-    carry the head's KV after the target's layers (``RoundDriver.apc_salt``), so such a
-    checkpoint holds ``len(template) + head_layers`` caches, the tail plain ``KVCache``
-    with the target's attention geometry (gate agent.restart_idle, 0.1.7: every MTP
-    checkpoint read back after a restart was dropped as foreign, 0 of 41375 cached).
-    """
-    from mlx_vlm.models.cache import CacheList, KVCache, RotatingKVCache
-
-    def _no(why):
-        check_loaded_cache.last_reason = (
-            why  # what the SSD tier logs when it drops a file
-        )
-        return False
-
-    n_tokens = len(token_ids)
-    if not prompt_cache or n_tokens <= 0:
-        return _no("empty cache or no tokens")
-    heads = max(0, int(head_layers or 0))
-    if template is not None and len(prompt_cache) != len(template):
-        if not heads or len(prompt_cache) != len(template) + heads:
-            return _no(
-                f"{len(prompt_cache)} caches against the template's {len(template)} (head layers {heads})"
-            )
-
-    def layer_ok(c, tmpl, head_layer):
-        if head_layer:
-            if not isinstance(
-                c, KVCache
-            ):  # Flash-Next's head layers are a KVCache subclass carrying indexer keys
-                return _no(f"an MTP head layer is {type(c).__name__}, not a KVCache")
-        elif tmpl is not None and type(tmpl).__name__ != type(c).__name__:
-            return _no(
-                f"layer class {type(c).__name__} against the template's {type(tmpl).__name__}"
-            )
-        keys, values = getattr(c, "keys", None), getattr(c, "values", None)
-        if keys is not None or values is not None:
-            if keys is None or values is None or isinstance(keys, (tuple, list)):
-                return _no(f"{type(c).__name__}: keys/values missing or tuple-valued")
-            offset = int(getattr(c, "offset", 0))
-            if keys.ndim != 4 or values.ndim != 4:
-                return _no(
-                    f"{type(c).__name__}: keys {getattr(keys, 'shape', None)} values {getattr(values, 'shape', None)} are not rank 4"
-                )
-            rotating = isinstance(c, RotatingKVCache)
-            if rotating:
-                # Absolute position can exceed the ring's physical token rows.
-                # Validate its native metadata rather than treating it as a
-                # truncated dense cache. Multi-token prefill may hold >window
-                # rows until the next decode update normalises the ring.
-                if (
-                    offset != n_tokens
-                    or not 0 <= c.keep < c.max_size
-                    or not 0 < c._idx <= keys.shape[2]
-                    or (
-                        tmpl is not None
-                        and (c.max_size, c.keep) != (tmpl.max_size, tmpl.keep)
-                    )
-                ):
-                    return _no(
-                        f"rotating cache metadata off (offset {offset}, tokens {n_tokens})"
-                    )
-            if (
-                keys.ndim != 4
-                or keys.shape[0] != 1
-                or keys.shape[:3] != values.shape[:3]
-                # a keys-only cache (compressed attention) keeps an empty placeholder value tensor
-                or (values.shape[-1] != 0 and keys.dtype != values.dtype)
-                or (not rotating and not offset == n_tokens <= keys.shape[2])
-                # a keys-only (compressed / latent) cache has one latent head of its own width, not the config's
-                or (
-                    kv_heads is not None
-                    and values.shape[-1] != 0
-                    and keys.shape[1] != kv_heads
-                )
-                or (
-                    head_dim is not None
-                    and values.shape[-1] != 0
-                    and keys.shape[3] != head_dim
-                )
-            ):
-                return _no(
-                    f"{type(c).__name__}: keys {tuple(keys.shape)} values {tuple(values.shape)} {keys.dtype}/{values.dtype} offset {offset} tokens {n_tokens}, wanted kv_heads {kv_heads} head_dim {head_dim}"
-                )
-            return True
-        if isinstance(
-            c, CacheList
-        ):  # a composite layer: each part must pass on its own
-            parts = getattr(tmpl, "caches", None)
-            if parts is not None and len(parts) != len(c.caches):
-                return _no(
-                    f"CacheList of {len(c.caches)} parts against the template's {len(parts)}"
-                )
-            return all(
-                layer_ok(sub, parts[j] if parts is not None else None, False)
-                for j, sub in enumerate(c.caches)
-            )
-        state = getattr(c, "cache", None)
-        if state is None:
-            state = getattr(c, "state", None)
-        if state is None:
-            return True  # an empty layer
-        if tmpl is not None:
-            tstate = getattr(tmpl, "cache", None)
-            if tstate is not None and len(tstate) != len(state):
-                return _no(
-                    f"{type(c).__name__}: {len(state)} state arrays against the template's {len(tstate)}"
-                )
-        for a in state:
-            if a is None:
-                continue
-            if a.ndim < 2 or a.shape[0] != 1 or a.size == 0:
-                return _no(
-                    f"{type(c).__name__}: a state array of shape {tuple(a.shape)} is not batch-1 non-empty"
-                )
-        return True
-
-    return all(
-        layer_ok(
-            c,
-            template[i] if template is not None and i < len(template) else None,
-            template is not None and i >= len(template),
-        )
-        for i, c in enumerate(prompt_cache)
-    )
+    why = apc_cache_check.check(
+        token_ids, prompt_cache, template, None, head_layers
+    ) or apc_cache_check.pin_problem(prompt_cache, kv_heads, head_dim)
+    check_loaded_cache.last_reason = why  # what the SSD tier logs when it drops a file
+    return why is None
 
 
 check_loaded_cache.last_reason = None  # type: ignore[attr-defined]  # function attribute
@@ -997,7 +878,10 @@ class SpillDiskStore(DiskBlockStore):
                     self.quarantine(
                         path,
                         "structure does not match the model: "
-                        + str(getattr(check_loaded_cache, "last_reason", None)),
+                        + str(
+                            getattr(self.validator, "last_reason", None)
+                            or getattr(check_loaded_cache, "last_reason", None)
+                        ),
                     )
                 return None
         return loaded
@@ -2887,6 +2771,9 @@ class YunshuAPCManager(APCManager):
         and shares nothing, so no sharing call enforced the budget): the one place that
         enforces it is the end of every store.
         """
+        learn = getattr(getattr(getattr(self, "disk", None), "validator", None), "learn", None)
+        if learn is not None:
+            learn(prompt_cache)  # the SSD validator learns each layer's geometry from the live caches it will see read back
         try:
             return self._store_exact_cache(token_ids, prompt_cache, **kwargs)
         finally:

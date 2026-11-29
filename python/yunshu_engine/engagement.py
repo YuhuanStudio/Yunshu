@@ -72,3 +72,22 @@ def reset() -> None:
         _last.clear()
         _ms.clear()
         _cheap_base.update({k: cell[0] for k, cell in _cheap.items()})
+
+
+@contextmanager
+def untraced():
+    """Counters changed inside the block are put back on exit (a load probe's block uses must not show as served traffic)."""
+    with _lock:
+        saved = (dict(_counts), dict(_last), dict(_ms), {k: cell[0] for k, cell in _cheap.items()})
+    try:
+        yield
+    finally:
+        with _lock:
+            _counts.clear()
+            _counts.update(saved[0])
+            _last.clear()
+            _last.update(saved[1])
+            _ms.clear()
+            _ms.update(saved[2])
+            for k, cell in _cheap.items():
+                cell[0] = saved[3].get(k, cell[0])

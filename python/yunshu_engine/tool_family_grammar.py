@@ -19,6 +19,8 @@ QUOTE_TOKEN = (
 
 def _row(family: str) -> dict[str, str]:
     """The grammar shape of a tool family (arch/formats/tool_family_shapes.py TABLE)."""
+    if family == "response_template":  # the checkpoint's own declaration (ToolFormat.meta), not a table row
+        return {"call": "framed_json", "start": "call"}
     row = formats.table("tool_family_shapes").get(family)
     if row is None:
         raise ValueError(f"unsupported native grammar: {family}")
@@ -170,6 +172,19 @@ def build_native_grammar(
                 (lit(fmt.start) + " " if fmt.start else "")
                 + body
                 + (" " + lit(fmt.end) if fmt.end else "")
+            )
+        elif row["call"] == "framed_json":
+            meta = fmt.meta
+            call_schema = {
+                "type": "object",
+                "properties": {meta["name_key"]: {"const": name}, meta["args_key"]: schema},
+                "required": [meta["name_key"], meta["args_key"]],
+                "additionalProperties": False,
+            }
+            envelope = (
+                (lit(meta["header"]) + " " + _q(name) + " " if meta.get("header") else "")
+                + f"{lit(fmt.start)} {js(call_schema)}"
+                + (" " + lit(meta["close"]) if meta.get("close") else "")
             )
         elif row["call"] == "channel":
             channel = '("commentary" | "analysis")'

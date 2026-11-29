@@ -276,6 +276,26 @@ class LoadMixin:
         logger.info("Loaded model via mlx_vlm (vision=%s)", self._has_vision)
         self._finish_engine_load(model_path)
 
+    def _note_generic_family(self, config: dict, hooks: Any) -> None:
+        """A model_type no arch entry claims runs on mlx-vlm's own forward: say so once per load (what it gets and what it does not)."""
+        text = config.get("text_config")
+        types = [config.get("model_type"), text.get("model_type") if isinstance(text, dict) else None]
+        name_hint = str(getattr(self, "model_name", "") or "")
+        if hooks.family != "generic" or any(
+            isinstance(t, str) and (registry.resolve(t) or registry.declares(t, name_hint)) for t in types
+        ):
+            return
+        name = next((t for t in types if isinstance(t, str) and t), "?")
+        from . import engagement
+
+        engagement.count("generic_family")
+        logger.info(
+            "model_type %r has no Yunshu family entry: serving it on mlx-vlm's own forward (generic layer: no drafter, "
+            "stock prefill, per-row caches; prefix cache, sampling, tools, constrained decoding and the chat profile "
+            "come from the checkpoint itself)",
+            name,
+        )
+
     def _extend_context(self, hooks, config: dict) -> None:
         """``YUNSHU_YARN_FACTOR``: the family declares the extension in the config the model is built from and in the
         engine's own copy (the context limit the gateway reads); a family without one refuses to load."""
@@ -424,6 +444,7 @@ class LoadMixin:
         config = mlx_vlm_load_config(model_path)
         hooks = registry.load_hooks(config)
         self._hooks = hooks
+        self._note_generic_family(config, hooks)
         from . import mlx_env
 
         mlx_env.apply_ops_cap(hooks.max_ops_per_buffer)
@@ -787,6 +808,8 @@ class LoadMixin:
         the decode path can segment on them at the TOKEN level instead.
         Returns (None, None) for models without these tokens (the common case)."""
         self._reasoning_channel_ids: tuple[int | None, int | None] = (None, None)
+        self._reasoning_channel_names = ("<|channel>", "<channel|>", True)
+        self._message_framing_ids: tuple[int, frozenset[int], int | None] | None = None
         tok = getattr(self, "_tokenizer", None)
         if tok is None:
             return
@@ -808,3 +831,44 @@ class LoadMixin:
                 open_id,
                 close_id,
             )
+        # every other family: what the checkpoint's own tokenizer / template says (chat_profile), not a name table
+        profile = self._chat_profile()
+        if open_id is None and profile.reasoning_open and profile.reasoning_close:
+            o, c = _single(profile.reasoning_open), _single(profile.reasoning_close)
+            if o is not None and c is not None and "<think>" != profile.reasoning_open:
+                self._reasoning_channel_ids = (o, c)
+                self._reasoning_channel_names = (
+                    profile.reasoning_open,
+                    profile.reasoning_close,
+                    bool(profile.reasoning_label),
+                )
+                logger.info(
+                    "Reasoning tokens from the %s: %s ... %s",
+                    profile.source.get("reasoning", "checkpoint"),
+                    profile.reasoning_open,
+                    profile.reasoning_close,
+                )
+        frame = profile.frame
+        if frame is not None and frame.header:
+            header = _single(frame.header)
+            kinds = frozenset(
+                i
+                for field, toks in frame.kinds.items()
+                if field == "content"
+                for i in (_single(t) for t in toks)
+                if i is not None
+            )
+            tool = next((i for i in (_single(t) for t in frame.kinds.get("tool_calls", ())) if i is not None), None)
+            if header is not None and kinds:
+                self._message_framing_ids = (header, kinds, tool)
+                logger.info("Framed-message output from the %s: header %s", profile.source.get("frame", "checkpoint"), frame.header)
+
+    def _chat_profile(self):
+        """What this checkpoint's tokenizer and chat template say about its chat format (``chat_profile``), derived once."""
+        cached = self.__dict__.get("_chat_profile_cache")
+        if cached is None:
+            from . import chat_profile
+
+            cached = chat_profile.derive(getattr(self, "_tokenizer", None), getattr(self, "_model_path", None))
+            self._chat_profile_cache = cached
+        return cached

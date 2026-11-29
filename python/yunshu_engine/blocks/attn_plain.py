@@ -13,11 +13,35 @@ from .kv import slot_attention
 from .protocol import Invariance, KVSpec
 from .registry import register
 
+_Q_HEADS = ("n_heads", "num_heads", "num_attention_heads", "n_head")
+_KV_HEADS = ("n_kv_heads", "num_kv_heads", "num_key_value_heads", "n_kv_head")
+
+
+def _first_int(module: Any, names: tuple[str, ...]) -> int | None:
+    for name in names:
+        v = getattr(module, name, None)
+        if isinstance(v, int) and not isinstance(v, bool) and v > 0:
+            return v
+    return None
+
 
 def head_counts(module: Any) -> tuple[int, int]:
-    """(query heads, KV heads) from the module's own attributes (either upstream spelling)."""
-    h = getattr(module, "n_heads", None) or module.num_attention_heads
-    hkv = getattr(module, "n_kv_heads", None) or module.num_key_value_heads
+    """(query heads, KV heads) from the module's own attributes (every upstream spelling), else from the projection widths
+    over its head dimension. Raises ``AttributeError`` when neither says (the plan then keeps the upstream forward)."""
+    h, hkv = _first_int(module, _Q_HEADS), _first_int(module, _KV_HEADS)
+    if h is None or hkv is None:
+        hd = _first_int(module, ("head_dim",))
+        if hd:
+            for proj, current in (("q_proj", h), ("k_proj", hkv)):
+                weight = getattr(getattr(module, proj, None), "weight", None)
+                if weight is not None and current is None:
+                    width = int(weight.shape[0])
+                    if proj == "q_proj":
+                        h = width // hd
+                    else:
+                        hkv = width // hd
+    if h is None or hkv is None:
+        raise AttributeError(f"{type(module).__name__}: head counts not found (neither attributes nor projection widths)")
     return int(h), int(hkv)
 
 
@@ -31,6 +55,7 @@ class PlainGQA:
 
     @classmethod
     def bind(cls, module: Any, cfg: Any = None, index: int = 0) -> Self:
+        head_counts(module)  # a module the block cannot read fails the bind (the plan keeps the upstream forward), not a request
         return cls(module, index)
 
     def __call__(self, x: Any, spans: Any, lane: Any, cache: Any) -> Any:

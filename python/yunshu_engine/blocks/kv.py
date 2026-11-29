@@ -484,7 +484,9 @@ def slot_attention(
     from ..kernels import ragged_attention as ra
 
     B, T = len(plan.slots), plan.T
-    H, HKV = int(attn.n_heads), int(attn.n_kv_heads)
+    from .attn_plain import head_counts
+
+    H, HKV = head_counts(attn)
     q = linear(attn.q_proj, h)
     k = linear(attn.k_proj, h)
     v = linear(attn.v_proj, h)

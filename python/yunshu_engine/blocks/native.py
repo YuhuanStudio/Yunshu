@@ -72,10 +72,21 @@ class BlockedAttention(_Wrapper):
             self[key] = value
         _adopt(self, module)
 
-    def __call__(self, x: Any, mask: Any = None, cache: Any = None, **kw: Any) -> Any:
+    def __call__(self, x: Any, *args: Any, **kw: Any) -> Any:
         block = self._bound.attention(self._index)
-        if block is None:
-            return self._wrapped(x, mask, cache, **kw)
+        if block is None or len(args) > 2:
+            if block is not None:
+                # a layer that passes more than (mask, cache) after x (ministral3: an attention scale first) is not the
+                # convention the block's native call reads: the model's own module runs
+                from .. import fallbacks
+
+                fallbacks.record(
+                    "native_attention_signature",
+                    f"{type(self._wrapped).__name__} is called with {len(args)} positional arguments after x",
+                )
+            return self._wrapped(x, *args, **kw)
+        mask = args[0] if args else kw.pop("mask", None)
+        cache = args[1] if len(args) > 1 else kw.pop("cache", None)
         engagement.count(f"{block.kind}_native")
         return block.native(x, mask, cache, **kw)
 

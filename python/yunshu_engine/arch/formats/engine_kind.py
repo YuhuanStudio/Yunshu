@@ -173,9 +173,29 @@ DISCOVERY_KIND_FOR_TYPE: dict[str, str] = {
 }
 
 
+_LIVE_REMAP: dict[str, str] | None = None
+
+
+def live_remap() -> dict[str, str]:
+    """The remap tables of the installed libraries (mlx-vlm over mlx-lm over the copy above): a checkpoint whose type mlx-vlm
+    itself renames (``cohere2_vision`` -> ``aya_vision``) must be classified under the name that has a model package."""
+    global _LIVE_REMAP
+    if _LIVE_REMAP is None:
+        merged = dict(MODEL_TYPE_REMAP)
+        for module in ("mlx_lm.utils", "mlx_vlm.utils"):
+            try:
+                table = getattr(__import__(module, fromlist=["MODEL_REMAPPING"]), "MODEL_REMAPPING", None)
+            except Exception:  # noqa: BLE001 - a library that cannot import leaves the copy
+                continue
+            if isinstance(table, dict):
+                merged.update({str(k): str(v) for k, v in table.items()})
+        _LIVE_REMAP = merged
+    return _LIVE_REMAP
+
+
 def remap(model_type: str) -> str:
     """The name mlx-lm / mlx-vlm import for ``model_type`` (itself when it is not remapped)."""
-    return MODEL_TYPE_REMAP.get(model_type, model_type)
+    return live_remap().get(model_type, model_type)
 
 
 def is_vision_type(remapped: str) -> bool:

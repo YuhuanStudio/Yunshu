@@ -1215,7 +1215,7 @@ class TieredDiskStore(SpillDiskStore):
                 tier._invalid(
                     e.path,
                     "structure does not match the model: "
-                    + str(check_loaded_cache.last_reason),
+                    + str(getattr(self.validator, "last_reason", None) or check_loaded_cache.last_reason),
                 )
                 tier.drop(h)
                 return None

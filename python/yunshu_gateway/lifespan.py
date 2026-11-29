@@ -238,6 +238,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 "FATAL: model '%s' load failed: %s — server not ready",
                 DEFAULT_MODEL,
                 e,
+                exc_info=True,  # the failing frame is what a bug report needs
             )
 
     elif _is_multi_model_enabled():

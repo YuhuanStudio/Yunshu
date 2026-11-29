@@ -648,9 +648,9 @@ def compile_tool_grammar(
     end_id = _token_id(tokenizer, "</tool_call>")
     if style is None or (style == "json" and (start_id is None or end_id is None)):
         from .tool_family_grammar import build_native_grammar
-        from .tool_format import INJECTED_JSON, native_format
+        from .tool_format import INJECTED_JSON, native_format, template_format
 
-        fmt = native_format(tokenizer)
+        fmt = template_format(tokenizer) or native_format(tokenizer)  # the checkpoint's own declaration first
         if fmt is None and style == "json":
             fmt = INJECTED_JSON
         choice = normalize_tool_choice(tool_choice)

@@ -108,6 +108,12 @@ class TextModelAdapter:
             hasattr(model, "layers") or hasattr(getattr(model, "model", None), "layers")
         ):
             raise ValueError("text round driver: not an mlx-lm language model")
+        inner = getattr(model, "model", model)
+        if getattr(inner, "embed_tokens", None) is None:
+            raise ValueError(
+                f"text round driver: {type(model).__module__} has no token embedding (embed_tokens): the round driver cannot "
+                "build prompt features for it"
+            )
         self.model = model
         self.language_model = TextLM(model)
 
@@ -128,6 +134,26 @@ class TextModelAdapter:
         return TextFeatures(embed(input_ids))
 
 
+def refuse_mlx_lm_only(path: str | Path) -> None:
+    """Yunshu loads and generates through mlx-vlm only (mlx-lm is a helper library): an architecture only mlx-lm implements is
+    refused at load, with the reason, instead of being served through a path nothing else runs."""
+    import importlib.util
+    import json
+
+    from yunshu_engine.arch.formats import engine_kind
+
+    try:
+        config = json.loads((Path(path) / "config.json").read_text())
+    except (OSError, ValueError):
+        return
+    model_type = engine_kind.remap(str(config.get("model_type", "")).lower().replace("-", "_"))
+    if model_type and importlib.util.find_spec(f"mlx_vlm.models.{model_type}") is None:
+        raise RuntimeError(
+            f"model_type {model_type!r} is implemented only in mlx-lm. Yunshu loads and generates through mlx-vlm only, so this "
+            f"architecture is not served; it needs an mlx-vlm model implementation (mlx_vlm.models.{model_type})."
+        )
+
+
 def load_text_model(
     path: str | Path, quantization: dict | None = None
 ) -> TextModelAdapter:
@@ -137,6 +163,7 @@ def load_text_model(
     quantized. The tokenizer is not loaded here (the engine's tokenizer path owns it)."""
     from mlx_lm.utils import load_model
 
+    refuse_mlx_lm_only(path)
     # ``quantization`` ({"bits": .., "group_size": ..}) overrides the checkpoint's config.json value
     # (YUNSHU_QUANT_CONFIG), the contract of mlx-lm's ``model_config``
     model_config = {"quantization": quantization} if quantization else {}

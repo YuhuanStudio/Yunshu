@@ -252,54 +252,17 @@ def _resolve_context_limit(registry: EngineRegistry, model_id: str) -> int:
                 if e.is_loaded and e.engine and e.model_id.lower() == model_id.lower():
                     engines.append(e.engine)
                     break
+        from .. import streaming
+
         for eng in engines:
-            # 1) Direct attrs on engine (LLM path)
+            # attributes a modality engine carries itself, then the one resolver over its model and config
             for attr in ("max_position_embeddings", "context_length", "max_seq_len"):
                 v = getattr(eng, attr, None)
                 if isinstance(v, int) and v > 0:
                     return v
-            # 2) engine._model.{max_seq_len, config.max_position_embeddings, args.max_seq_len}
-            mdl = getattr(eng, "_model", None) or getattr(eng, "model", None)
-            if mdl is not None:
-                for attr in ("max_seq_len", "max_position_embeddings"):
-                    v = getattr(mdl, attr, None)
-                    if isinstance(v, int) and v > 0:
-                        return v
-                for sub in ("config", "args"):
-                    s = getattr(mdl, sub, None)
-                    if s is not None:
-                        for attr in (
-                            "max_position_embeddings",
-                            "max_seq_len",
-                            "context_length",
-                        ):
-                            v = getattr(s, attr, None)
-                            if isinstance(v, int) and v > 0:
-                                return v
-            # 3) engine._config / engine.config dict (VLM path)
-            for cfg_attr in ("_config", "config"):
-                cfg = getattr(eng, cfg_attr, None)
-                if isinstance(cfg, dict):
-                    for k in (
-                        "max_position_embeddings",
-                        "context_length",
-                        "max_seq_len",
-                    ):
-                        v = cfg.get(k)
-                        if isinstance(v, int) and v > 0:
-                            return v
-                    tc = cfg.get("text_config") or cfg.get("thinker_config", {}).get(
-                        "text_config"
-                    )
-                    if isinstance(tc, dict):
-                        for k in (
-                            "max_position_embeddings",
-                            "context_length",
-                            "max_seq_len",
-                        ):
-                            v = tc.get(k)
-                            if isinstance(v, int) and v > 0:
-                                return v
+            window = streaming.get_max_context_window(model_id, eng, trusted_only=True)
+            if window:
+                return window
     return 0
 
 

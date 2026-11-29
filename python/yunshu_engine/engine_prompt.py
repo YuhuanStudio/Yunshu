@@ -475,7 +475,9 @@ class PromptMixin:
                     if isinstance(t, str) and (lv := reasoning_levels(t)[0])
                 ),
                 [],
-            )
+            ) or list(
+                self._chat_profile().effort_levels if hasattr(self, "_chat_profile") else ()
+            )  # a template the regexes do not read: the probed rungs
         if not supported:
             return None
         kwargs.pop("reasoning_effort", None)
@@ -488,6 +490,18 @@ class PromptMixin:
                 str(effort), getattr(self, "_template_effort_levels", [])
             )
         }
+
+    def _thinking_off_effort(self, enable_thinking: bool | None) -> dict:
+        """The template effort a thinking-off request renders for a template that has no thinking switch but an effort ladder with
+        a "none" rung (Inkling-2: ``reasoning_effort`` none ... max); the profile read it from the template. An explicit
+        ``reasoning_effort`` in the request overrides it later."""
+        if enable_thinking is not False:
+            return {}
+        chat_profile = getattr(self, "_chat_profile", None)
+        profile = chat_profile() if chat_profile is not None else None
+        if profile is not None and profile.thinking_switch is None and "none" in profile.effort_levels:
+            return {"reasoning_effort": "none"}
+        return {}
 
     def _prepare_template_messages(self, messages: list[dict]) -> list[dict]:
         """Role remap, family adapter and special-token defusing: every text render of a
@@ -594,6 +608,7 @@ class PromptMixin:
                     tpl_kwargs["add_generation_prompt"] = True
                 if enable_thinking is not None:
                     tpl_kwargs["enable_thinking"] = enable_thinking
+                    tpl_kwargs.update(self._thinking_off_effort(enable_thinking))
                 _extra, _now = answer_now.split(template_extra)
                 tpl_kwargs.update(_extra or {})
                 try:
@@ -758,6 +773,7 @@ class PromptMixin:
         tpl_kwargs: dict = {"tokenize": False, "add_generation_prompt": True}
         if enable_thinking is not None:
             tpl_kwargs["enable_thinking"] = enable_thinking
+            tpl_kwargs.update(self._thinking_off_effort(enable_thinking))
         if num_audios > 0:
             tpl_kwargs["num_audios"] = num_audios
         rest, now = answer_now.split(extra)
@@ -808,6 +824,7 @@ class PromptMixin:
             tok_kwargs = {"tokenize": False, "add_generation_prompt": True}
             if enable_thinking is not None:
                 tok_kwargs["enable_thinking"] = enable_thinking
+                tok_kwargs.update(self._thinking_off_effort(enable_thinking))
             tok_kwargs.update(extra or {})
             template_text = self._tokenizer.apply_chat_template(
                 vlm_messages,
@@ -869,8 +886,32 @@ class PromptMixin:
                     ids.add(eid)
                 elif isinstance(eid, list):
                     ids.update(i for i in eid if isinstance(i, int))
+        self._add_template_turn_end(ids)
         self._eos_ids_cache = sorted(ids)
         return self._eos_ids_cache
+
+    def _add_template_turn_end(self, ids: set[int]) -> None:
+        """The token the chat template writes after an assistant turn ends the turn when the tokenizer and the generation config
+        did not name it (a stray turn would run on into the next role). Not for a framed-message family (its message end is not
+        the end of the reply) and never the reasoning close."""
+        chat_profile = getattr(self, "_chat_profile", None)
+        tok = getattr(self, "_tokenizer", None)
+        if chat_profile is None or tok is None:
+            return
+        try:
+            profile = chat_profile()
+            end = profile.turn_end
+            if not end or profile.frame is not None or end == profile.reasoning_close:
+                return
+            token = tok.encode(end, add_special_tokens=False)
+        except Exception:  # noqa: BLE001 - an aid, never a reason to fail a request
+            return
+        if len(token) == 1 and int(token[0]) not in ids:
+            ids.add(int(token[0]))
+            from . import engagement
+
+            engagement.count("turn_end_stop_from_template")
+            logger.info("Turn end %s (written by the chat template) added to the stop tokens", end)
 
     def _generation_suppress_ids(self) -> list[int]:
         """``suppress_tokens`` from the checkpoint's generation_config.json (token ids the

@@ -38,8 +38,9 @@ class SlidingWindowAttention:
         self.m = module
         self.window = window
         self.index = index
-        self.n_heads = int(module.n_heads)
-        self.n_kv_heads = int(module.n_kv_heads)
+        from .attn_plain import head_counts
+
+        self.n_heads, self.n_kv_heads = head_counts(module)
 
     @classmethod
     def bind(cls, module: Any, cfg: Any, index: int = 0) -> SlidingWindowAttention:
