@@ -722,3 +722,6 @@ gone). Coverage numbers come from `yunshu-verify coverage`; this guide does not 
   named prompts, `tokens` lists (cold TTFT, follow-up, `--ctx` rewrites judged after the rewrite), `facts` lists (23 tokens per fact) and the paired-speed sizes; what does not fit
   is dropped and listed (`numbers.window_dropped`), the smallest size is always kept.
 
+* **A pass the caller chose is honoured.** `cpu-heavy -- env PLAYWRIGHT_PASS=timing npx playwright test ...` (or `PLAYWRIGHT_PASS` in the inherited environment) runs only that pass: `timing` goes to the
+  gpuq timing job alone (never also to the background pass, where a blank page renders 5-10 fps and every frame-count spec fails), `rest` runs at background QoS alone; any other value is refused (exit 2).
+

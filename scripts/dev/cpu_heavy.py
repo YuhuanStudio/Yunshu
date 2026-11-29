@@ -87,6 +87,15 @@ def register(base: Path, label: str, cmd: list[str]) -> Path:
     return f
 
 
+def requested_pass(cmd: list[str]) -> str | None:
+    """The ``PLAYWRIGHT_PASS`` the caller already chose: an ``env`` prefix in the command (``cpu-heavy -- env PLAYWRIGHT_PASS=timing npx playwright test``) or the inherited
+    environment; None when it is unset. The wrapper owns the split, so a caller's value is honoured, never combined with the other pass."""
+    for c in cmd:
+        if c.startswith("PLAYWRIGHT_PASS="):
+            return c.split("=", 1)[1]
+    return os.environ.get("PLAYWRIGHT_PASS") or None
+
+
 def is_playwright(cmd: list[str]) -> bool:
     return any("playwright" in c or "browser-shards" in c or "test:browser" in c for c in cmd)
 
@@ -125,8 +134,22 @@ def main(argv: list[str] | None = None, *, sleep=time.sleep, run=subprocess.call
     base = root()
     background = BACKGROUND if shutil.which("taskpolicy") else ["nice", "-n", "10"]
     split = is_playwright(cmd) and not a.no_split
+    chosen = requested_pass(cmd) if is_playwright(cmd) else None
+    if chosen not in (None, "rest", "timing"):
+        print(f"cpu-heavy: PLAYWRIGHT_PASS={chosen} is neither rest nor timing; leave it unset and cpu-heavy runs both passes", file=sys.stderr)
+        return 2
     rec = register(base, a.label or Path(cmd[0]).name, cmd)
     try:
+        if chosen == "rest":  # the caller asked for the rest pass only: background QoS, no timing job
+            return int(run([*background, *cmd], env={**os.environ, "PLAYWRIGHT_PASS": "rest"}))
+        if chosen == "timing":  # the caller asked for the timing pass only: it goes to the gpuq timing job, never to the background pass (a blank page renders 5-10 fps there)
+            try:
+                return run_timing_job(list(cmd), label=f"cpu-heavy-timing-{a.label or Path(cmd[0]).name}"[:60], priority=a.priority, timeout_min=a.timing_timeout_min, gq=gq)
+            except (OSError, RuntimeError, ImportError) as exc:
+                print(f"cpu-heavy: gpuq unavailable ({exc}); waiting for a gap in the timing jobs", file=sys.stderr)
+                if rc := wait_for_measuring(base, a.max_wait_min, sleep):
+                    return rc
+                return int(run(list(cmd), env={**os.environ, "PLAYWRIGHT_PASS": "timing"}))
         if not split:
             if a.wait_for_measuring and (rc := wait_for_measuring(base, a.max_wait_min, sleep)):
                 return rc

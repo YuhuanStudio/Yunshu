@@ -21,3 +21,6 @@ timing job. The `timing` pass (frame counts, layout stability, live motion, real
 required) runs afterwards at normal priority as a quiet gpuq job (1 GB, `--priority` default 5, `--timing-timeout-min` default 30) that takes a turn between GPU
 timing jobs and never overlaps one; `cpu-heavy` waits for it (if gpuq is unreachable it waits for a gap: exit 75 after `--max-wait-min`, default 240). `PLAYWRIGHT_PASS=rest|timing` selects a pass by hand. A new spec that asserts frames, motion, layout shift or a time budget
 goes into `browser/timing-specs.ts` (`tests/timing-specs.test.ts` checks the list); a mixed spec stays out, split it instead.
+To run ONE pass by hand, set it in the environment of the wrapper's own command, not by prefixing the command: `PLAYWRIGHT_PASS=timing scripts/dev/cpu-heavy -- npx playwright test ...`
+(or `-- env PLAYWRIGHT_PASS=timing npx playwright test ...`); a pass you chose is honoured and runs alone (`timing` only as the gpuq timing job, `rest` only at background
+QoS); any other value is refused. Never rely on the wrapper to run both when you already set one.

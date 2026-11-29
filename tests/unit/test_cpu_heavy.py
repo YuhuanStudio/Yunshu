@@ -148,3 +148,37 @@ def test_a_failure_in_either_pass_fails_the_run_and_no_split_runs_one_pass(gq):
     calls = []
     cpu_heavy.main(["--no-split", "--", "playwright", "test"], sleep=lambda s: None, run=lambda c, env=None: calls.append(env) or 0)
     assert calls == [None]
+
+
+def test_a_command_that_already_chose_its_pass_runs_only_that_pass(gq, monkeypatch):
+    """W-CONSOLE14: `cpu-heavy -- env PLAYWRIGHT_PASS=timing npx playwright test ...` ran the timing specs twice, once in the background rest pass (a blank page renders 5-10 fps
+    there, every frame-count spec failed) and once as the gpuq timing job. A pass chosen by an env prefix or the inherited environment is honoured and never combined."""
+    monkeypatch.delenv("PLAYWRIGHT_PASS", raising=False)
+    local, fake = [], FakeGq()
+    cmd = ["env", "PLAYWRIGHT_PASS=timing", "npx", "playwright", "test"]
+    assert cpu_heavy.main(["--", *cmd], run=lambda c, env=None: local.append(c) or 0, gq=fake) == 0
+    assert local == [] and len(fake.submitted) == 1 and fake.submitted[0][1][:2] == ["env", "PLAYWRIGHT_PASS=timing"], "timing goes only to the gpuq timing job"
+    local, fake = [], FakeGq()
+    assert cpu_heavy.main(["--", "env", "PLAYWRIGHT_PASS=rest", "npx", "playwright", "test"], run=lambda c, env=None: local.append((c, env["PLAYWRIGHT_PASS"])) or 0, gq=fake) == 0
+    assert [e for _, e in local] == ["rest"] and local[0][0][0] == "nice" and fake.submitted == [], "rest goes only to the background pass"
+    monkeypatch.setenv("PLAYWRIGHT_PASS", "timing")  # inherited
+    fake = FakeGq()
+    assert cpu_heavy.main(["--", "npx", "playwright", "test"], run=lambda c, env=None: pytest.fail("no background pass"), gq=fake) == 0 and len(fake.submitted) == 1
+    monkeypatch.setenv("PLAYWRIGHT_PASS", "all")
+    assert cpu_heavy.main(["--", "npx", "playwright", "test"], run=lambda c, env=None: pytest.fail("refused"), gq=FakeGq()) == 2, "an unknown pass is refused"
+    monkeypatch.delenv("PLAYWRIGHT_PASS")
+    assert cpu_heavy.requested_pass(["make", "build"]) is None
+
+
+def test_a_chosen_timing_pass_falls_back_to_the_strict_wait_without_a_queue(gq, monkeypatch):
+    monkeypatch.delenv("PLAYWRIGHT_PASS", raising=False)
+    job(gq, "t1")
+    waits, calls = [], []
+
+    def sleep(s):
+        waits.append(s)
+        if len(waits) == 2:
+            (gq / "jobs" / "t1.json").write_text(json.dumps({"id": "t1", "state": "done", "quiet": True, "pid": os.getpid()}))
+
+    rc = cpu_heavy.main(["--", "env", "PLAYWRIGHT_PASS=timing", "playwright", "test"], sleep=sleep, run=lambda c, env=None: calls.append(env["PLAYWRIGHT_PASS"]) or 0, gq=FakeGq(fail=RuntimeError("down")))
+    assert rc == 0 and calls == ["timing"] and len(waits) == 2
