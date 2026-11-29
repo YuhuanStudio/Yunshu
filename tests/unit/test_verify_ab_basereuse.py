@@ -32,7 +32,6 @@ def run(tmp_path, repo, monkeypatch, label, suite="identity", script=None, **kw)
     monkeypatch.setattr(refcache, "tree_id", lambda p: TOOL["id"] if str(p) in (str(abrun.REPO_ROOT), str(abrun.queue.TREE)) else real_tree_id(p))
     (tmp_path / label).mkdir(exist_ok=True)
     logs: list[str] = []
-    monkeypatch.setattr(abrun.Runner, "canary", lambda self, tag: {"matmul_ms": 2.5, "copy_gbps": 480.0})
     out = tv.run_ab(
         tmp_path / label,
         repo,
@@ -131,7 +130,6 @@ def raw_runner(tmp_path, repo, monkeypatch, gq, **kw):  # noqa: F811
     monkeypatch.setattr(abrun.cov, "evaluate_repo", tv._repo_coverage_once)
     monkeypatch.setattr(abrun, "resolve_model_dir", lambda entry, dirs: tmp_path)
     monkeypatch.setattr(abrun.queue, "resolve_model_dir", lambda entry, dirs: tmp_path)
-    monkeypatch.setattr(abrun.Runner, "canary", lambda self, tag: {"matmul_ms": 2.5, "copy_gbps": 480.0})
     a = tv.args(tmp_path, repo, base=str(repo), suite="speed_long", label="chunk", **kw)
     return abrun.Runner(a, gq=gq, log=lambda m: None, results=Path(a.results))
 

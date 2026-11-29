@@ -186,44 +186,15 @@ class SpeedStages(StageHost):
             ),
         )
 
-    def canary(self, tag: str) -> dict | None:
-        """M6: one machine-state canary (a short gpuq job); None when it did not produce a sample."""
-        from . import canary
-
-        argv = [
-            "env",
-            f"PYTHONPATH={self.queue_tree() / 'python'}",
-            sys.executable,
-            "-m",
-            "yunshu_verify.canary",
-            "--out",
-            "{out}",
-        ]
-        rec = self.submit_raw(
-            f"canary.{tag}",
-            argv,
-            timeout_min=4,
-            mem_gb=8,
-            out_name=f"canary.{tag}.jsonl",
-            quiet=True,
-            stall_min=3,
-        )
-        if not rec.get("complete") or rec.get("rc") != 0:
-            return None
-        rows = [
-            e
-            for e in queue.read_events_any(Path(rec["events"]))
-            if e.get("t") == "canary"
-        ]
-        return {m: rows[-1].get(m) for m in canary.METRICS} if rows else None
-
     def stage_speed(self) -> dict:
-        """The paired speed stage between two canaries: a machine whose speed drifted over the stage cannot give a verdict (M6)."""
+        """The paired speed stage between two canaries: a machine whose speed drifted over the stage cannot give a verdict (M6). The canaries are taken INSIDE
+        the speed job, before its servers load and after they stop, so they bracket exactly the attempt that gave the numbers: the former separate jobs ran
+        up to six hours apart across a contended first attempt and its rerun (fv2-negctrl4-4pct-fn: pre 402-579% foreign CPU at 18:06, post at 00:05) and
+        each waited its own turn in the queue."""
         from . import canary
 
-        pre = self.canary("pre")
         out = self.stage_speed_pairs()
-        post = self.canary("post")
+        pre, post = out["numbers"].pop("canary_samples", (None, None))
         ok, why = canary.in_band(pre, post)
         out["numbers"]["canary"] = {"pre": pre, "post": post, "in_band": ok, "why": why}
         if not ok and out["status"] in (
@@ -287,6 +258,7 @@ class SpeedStages(StageHost):
                     if conc
                     else ps.default_workloads(
                         sizes,
+                        decode_pairs=60 if self.resident() else ps.DECODE_PAIRS_ALT,
                         bodies=sorted(ps.agent_bodies()),
                         resident=self.resident(),
                         long_pairs=long_pairs,
@@ -300,6 +272,7 @@ class SpeedStages(StageHost):
             "budget_s": budget,
             "resident": self.resident(),
             "log_dir": str(self.dir / "logs"),
+            "canary": stage == "speed",  # the worker samples the machine canary before its servers load and after they stop
         }
         if plan:
             spec["chunk"] = plan["chunk"]
@@ -376,11 +349,13 @@ class SpeedStages(StageHost):
                 )
             return self.stage_result(stage, [], [why], {})
         res = rows[-1]
+        canaries = {e.get("phase"): {m: e.get(m) for m in ("matmul_ms", "copy_gbps")} for e in queue.read_events_any(Path(rec["events"])) if e.get("t") == "canary" and "error" not in e}
         nums = {
             "pairs": res["rows"],
             "resident": res["resident"],
             "tol_pct": tol,
             "client_wall_is_secondary": True,
+            "canary_samples": (canaries.get("pre"), canaries.get("post")),
         }
         if na_cells:
             nums["not_applicable"] = na_cells  # dropped at plan time: the prefix cache of this model cannot hold a warm prompt

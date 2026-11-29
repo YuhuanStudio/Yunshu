@@ -54,7 +54,8 @@ DRIFT_GROWTH_PCT = (
     25.0  # and the later half's median differs from the earlier half's by this much
 )
 BUDGET_S = 780.0
-BUDGET_ALTERNATING_S = 1800.0  # one arm resident at a time: every swap is a model load
+DECODE_PAIRS_ALT = 180  # decode samples per cell when one arm is resident at a time: a swap takes 6 samples (chunk), so 60 samples were 10 groups (MDE 2-4%) against 48-52 pairs of a resident run
+BUDGET_ALTERNATING_S = 3000.0  # one arm resident at a time: every swap is a model load (and the larger decode cap needs the time)
 PREFIX_MIN_TOKENS = 3072  # the 2048-token checkpoint grid: a prefix shorter than 2 grid steps is not reusable (identity.LONG_PREFIX, 240 facts, is about 3.4k tokens)
 ABS_FLOOR_MS = 0.5  # a time metric whose median moved by less than this is timer granularity, never a regression
 # A warm TTFT is a few tens of ms (27B at 8K: 13 ms server total, 6-8 ms of it the CPU-side cache lookup, 3-7 ms wait_first), so a percent interval

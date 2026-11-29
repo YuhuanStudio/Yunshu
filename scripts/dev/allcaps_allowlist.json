@@ -528,6 +528,7 @@
  "yunshu_verify/pairedspeed.py:DEADLINE_MARGIN_S": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_verify/pairedspeed.py:DECODE_CTX_KIND": "workload kind name of the long-context decode cell (verify tool vocabulary, not an engine tunable)",
  "yunshu_verify/pairedspeed.py:DECODE_CTX_S": "seconds one decode_ctx sample is costed at in the job budget (verify-tool cost model)",
+ "yunshu_verify/pairedspeed.py:DECODE_PAIRS_ALT": "decode samples per cell when one arm is resident at a time (verify-tool protocol size, COST/negctrl4 finding)",
  "yunshu_verify/pairedspeed.py:DRIFT_GROWTH_PCT": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_verify/pairedspeed.py:DRIFT_MIN_N": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_verify/pairedspeed.py:DRIFT_RHO": "unreviewed: PM-SWEEP-411 baseline",

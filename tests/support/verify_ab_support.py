@@ -117,6 +117,10 @@ class FakeGq:
         self.flags[jid] = (n in self.contended, n in self.paused)
         res = self.script.get("pairs") or {"verdict": "PASS", "why": [], "rows": []}
         rows = [{"t": "result", "resident": spec["resident"], **res}]
+        if spec.get("canary"):  # M6: a quiet machine unless the script says otherwise (own tests: test_verify_canary.py)
+            quiet = {"matmul_ms": 2.5, "copy_gbps": 480.0}
+            pre, post = self.script.get("canary", (quiet, quiet))
+            rows = [{"t": "canary", "phase": "pre", **pre}, *rows, {"t": "canary", "phase": "post", **post}]
         if n not in self.incomplete:
             rows.append({"t": "complete", "complete": True, "run_id": spec["run_id"]})
         Path(kw["out"]).write_text("".join(json.dumps(r) + "\n" for r in rows))
@@ -340,9 +344,6 @@ def run_ab(tmp_path, repo, monkeypatch, script, gq_kw=None, **kw):
         queue, "resolve_model_dir", lambda entry, dirs: tmp_path
     )  # the gpuq memory reservation of an entry with no catalog mem_gb weighs its checkpoint: a host without the 7B must not fail the test
     gq = FakeGq(script, **(gq_kw or {}))
-    monkeypatch.setattr(
-        abrun.Runner, "canary", lambda self, tag: {"matmul_ms": 2.5, "copy_gbps": 480.0}
-    )  # M6: a quiet machine (own tests: test_verify_canary.py)
     rn = abrun.Runner(a, gq=gq, log=lambda m: None, results=Path(a.results))
     code = rn.run()
     v = json.loads((rn.dir / "verdict.json").read_text())

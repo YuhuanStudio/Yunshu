@@ -654,6 +654,18 @@ def cmd_speed_pairs_worker(a) -> int:
             print(json.dumps(ev, sort_keys=True), flush=True)
 
     spec = json.loads(Path(a.spec).read_text())
+
+    def canary(phase: str) -> None:  # the machine canary of the speed stage, inside this job: it brackets this attempt only
+        if not spec.get("canary"):
+            return
+        from . import canary as cn
+
+        try:
+            emit({"t": "canary", "phase": phase, **cn.measure()})
+        except Exception as exc:  # noqa: BLE001  (no sample: the stage fails closed on a missing canary)
+            emit({"t": "canary", "phase": phase, "error": f"{type(exc).__name__}: {exc}"})
+
+    canary("pre")
     try:
         pairedspeed.worker(spec, emit)
     except (
@@ -662,6 +674,7 @@ def cmd_speed_pairs_worker(a) -> int:
         emit({"t": "deadline", "why": str(exc)})
         print(f"FAILED: deadline: {exc}", flush=True)
         return 3
+    canary("post")
     emit({"t": "complete", "complete": True, "run_id": spec["run_id"]})
     return 0
 

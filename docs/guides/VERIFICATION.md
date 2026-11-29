@@ -696,3 +696,9 @@ gone). Coverage numbers come from `yunshu-verify coverage`; this guide does not 
   (Three GLM-5.3 reruns were flagged by 2 s spikes of 537 / 585 / 627%, 0.1-1.5% of a 2000 s window, and ran three times.) (c) `ab` reruns a contended speed job up to twice; one still contended after that is void as `ENV:` (INCONCLUSIVE, never a FAIL, never counted as noise;
   the measured verdict is kept in `numbers.measured_verdict`).
 
+* **The machine canary brackets the accepted attempt, and an alternating run has the power of a resident one.** The speed job samples the canary itself (matmul
+  time and copy bandwidth) before its servers load and after they stop (`spec.canary`, events `canary` with `phase`), so a rerun after a contended first attempt
+  is judged against its own canaries (the old separate canary jobs ran up to six hours apart and each waited its own queue turn: fv2-negctrl4-4pct-fn read +8.4%
+  "drift" between a canary taken under 402-579% foreign CPU at 18:06 and one at 00:05). A model that cannot keep two copies resident (Flash-Next) alternates arms
+  per residency, 6 samples a swap: its decode cap is `DECODE_PAIRS_ALT` (180 samples) and its budget 3000 s, against 60 samples (10 groups, MDE 2-4%) before.
+

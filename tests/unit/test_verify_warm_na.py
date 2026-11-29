@@ -60,3 +60,17 @@ def test_digest_unread_without_root_finds_the_queues_under_the_default_root(tmp_
     assert "no unread digest (searched:" in capsys.readouterr().out
     assert digest.main(["read", "nope"]) == 1
 
+
+
+def test_an_alternating_run_gets_a_larger_decode_cap_so_it_has_the_statistical_power_of_a_resident_one(tmp_path, repo, monkeypatch):  # noqa: F811
+    """fv2-negctrl4-4pct-fn: Flash-Next cannot keep two copies resident, so arms alternate per residency (6 samples a swap): the 60-sample cap was 10 groups
+    (MDE 2-4%, two decode cells undecided) where the 27B run had 48-52 pairs. The alternating run's cap and budget are larger."""
+    from yunshu_verify import abrun
+
+    monkeypatch.setattr(abrun.Runner, "resident", lambda self: False)
+    _, v, gq, _ = run_ab(tmp_path / "alt", repo, monkeypatch, BASE_SCRIPT, suite="speed", ctx="1024")
+    dec = [w for w in gq.submits[0]["spec"]["workloads"] if w["kind"] == "decode"]
+    assert dec and all(w["max_pairs"] == ps.DECODE_PAIRS_ALT for w in dec) and gq.submits[0]["spec"]["budget_s"] >= ps.BUDGET_ALTERNATING_S
+    monkeypatch.setattr(abrun.Runner, "resident", lambda self: True)
+    _, v, gq, _ = run_ab(tmp_path / "res", repo, monkeypatch, BASE_SCRIPT, suite="speed", ctx="1024")
+    assert all(w["max_pairs"] == 60 for w in gq.submits[0]["spec"]["workloads"] if w["kind"] == "decode")
