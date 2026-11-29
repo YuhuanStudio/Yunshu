@@ -140,6 +140,7 @@ export function ModelPicker({
         value={value}
         onChange={onChange}
         filters={filters}
+        align={align}
         labels={{
           placeholder: unavailable ?? t("models.picker.placeholder"),
           ...baseLabels(),

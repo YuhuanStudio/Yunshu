@@ -1242,3 +1242,320 @@ test.describe("phone compare layout", () => {
     ).toBe(0);
   });
 });
+
+// The side panel sits at the right edge: a model dropdown opened from it must stay inside the window and must not
+// give the panel or the page a sideways scroll (it opened to the right and ran off the screen, 2026-11-29).
+for (const width of [1440, 1100])
+  test(`side panel model pickers open inside the window at ${width} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const api = createApiFixture();
+    await api.attach(page);
+    await openPlayground(page, api);
+    await page.getByRole("tab", { name: "比較", exact: true }).click();
+    for (const name of ["測試模型", "比較模型"]) {
+      const group = page.getByRole("group", { name, exact: true }).last();
+      await group.locator("button").first().click();
+      const panel = page.locator('[data-yunui="model-select-panel"]').last();
+      await expect(panel).toBeVisible();
+      const box = (await panel.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+      // and nothing clips it: both edges of the panel are the panel itself, not whatever is behind it
+      for (const x of [box.x + 6, box.x + box.width - 6]) {
+        const inside = await page.evaluate(
+          ([px, py]) =>
+            !!document
+              .elementFromPoint(px, py)
+              ?.closest('[data-yunui="model-select-panel"]'),
+          [x, box.y + 30],
+        );
+        expect(inside, `panel edge at x=${Math.round(x)} is visible`).toBe(
+          true,
+        );
+      }
+      const sideways = await page.evaluate(() =>
+        [document.scrollingElement!, ...document.querySelectorAll("*")]
+          .filter((el) => {
+            const s = getComputedStyle(el);
+            return (
+              (s.overflowX === "auto" ||
+                s.overflowX === "scroll" ||
+                el === document.scrollingElement) &&
+              el.scrollWidth > el.clientWidth + 1
+            );
+          })
+          .map(
+            (el) =>
+              `${el.tagName}.${(el.className || "").toString().slice(0, 60)}`,
+          ),
+      );
+      expect(sideways).toEqual([]);
+      await page.keyboard.press("Escape");
+    }
+  });
+
+// Height cap and flip, in a real layout (not mocked geometry): a long list in a short window is capped to the room
+// below the trigger, and a select near the bottom edge flips above; neither moves between frames.
+// Rects after the pop-in animation has finished (its scale would otherwise read as movement).
+const frames = async (page: Page, selector: string, n = 10) => {
+  await page.evaluate(() =>
+    Promise.all(document.getAnimations().map((a) => a.finished)),
+  );
+  return page.evaluate(
+    ([sel, count]) =>
+      new Promise<
+        Array<{ x: number; y: number; r: number; b: number; placement: string }>
+      >((resolve) => {
+        const out: Array<{
+          x: number;
+          y: number;
+          r: number;
+          b: number;
+          placement: string;
+        }> = [];
+        const tick = () => {
+          const el = document.querySelector<HTMLElement>(sel as string)!;
+          const rect = el.getBoundingClientRect();
+          out.push({
+            x: rect.x,
+            y: rect.y,
+            r: rect.right,
+            b: rect.bottom,
+            placement: el.dataset.placement ?? "",
+          });
+          if (out.length >= (count as number)) resolve(out);
+          else requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+    [selector, n] as const,
+  );
+};
+
+test("a long model list in a short window is capped to the room below the trigger and stays put", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 520 });
+  const api = createApiFixture();
+  for (let i = 0; i < 14; i++)
+    api.models.push({
+      id: `Fixture-Model-${i}`,
+      kind: "llm",
+      loaded: true,
+      loading: false,
+      pinned: false,
+      size_gb: 3 + i,
+      idle_s: null,
+      keep_alive_s: null,
+      expires_in_s: null,
+    });
+  await api.attach(page);
+  await openPlayground(page, api);
+  const trigger = page
+    .getByRole("group", { name: "測試模型", exact: true })
+    .last()
+    .locator("button")
+    .first();
+  await trigger.click();
+  const sel = '[data-yunui="model-select-panel"]';
+  await expect(page.locator(sel)).toBeVisible();
+  const samples = await frames(page, sel);
+  const first = samples[0];
+  for (const s of samples) {
+    expect(Math.abs(s.y - first.y)).toBeLessThan(0.5);
+    expect(Math.abs(s.b - first.b)).toBeLessThan(0.5);
+  }
+  const tb = (await trigger.boundingBox())!;
+  expect(first.placement).toBe("bottom");
+  expect(first.y).toBeGreaterThanOrEqual(tb.y + tb.height);
+  expect(first.b).toBeLessThanOrEqual(520);
+  expect(first.x).toBeGreaterThanOrEqual(0);
+  expect(first.r).toBeLessThanOrEqual(1440);
+  // the list scrolls inside the capped panel
+  const scrolls = await page
+    .locator(`${sel} [role="listbox"]`)
+    .evaluate((el) => {
+      const box = el.parentElement!;
+      return box.scrollHeight > box.clientHeight;
+    });
+  expect(scrolls).toBe(true);
+});
+
+test("scrolling the side panel until the trigger is out of view hides the open picker, and it returns with the trigger", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 420 });
+  const api = createApiFixture();
+  await api.attach(page);
+  await openPlayground(page, api);
+  const trigger = page
+    .getByRole("group", { name: "測試模型", exact: true })
+    .last()
+    .locator("button")
+    .first();
+  await trigger.click();
+  const panel = page.locator('[data-yunui="model-select-panel"]');
+  await expect(panel).toBeVisible();
+  const scroller = page
+    .getByTestId("playground-panel")
+    .locator("> div")
+    .first();
+  await scroller.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await expect(panel).toBeHidden();
+  await scroller.evaluate((el) => (el.scrollTop = 0));
+  await expect(panel).toBeVisible();
+});
+
+test("a select near the bottom edge flips above its trigger and stays put", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const api = createApiFixture();
+  await api.attach(page);
+  await openPlayground(page, api);
+  await page.goto("/console/#/models");
+  const trigger = page.locator('button[aria-haspopup="listbox"]').nth(1);
+  await expect(trigger).toBeVisible();
+  await trigger.scrollIntoViewIfNeeded();
+  const tb = (await trigger.boundingBox())!;
+  // leave 40 px under the trigger: too little for the three options, plenty above
+  await page.setViewportSize({
+    width: 390,
+    height: Math.round(tb.y + tb.height + 40),
+  });
+  await trigger.click();
+  const sel = "body > [data-placement]";
+  await expect(page.locator(sel)).toBeVisible();
+  const samples = await frames(page, sel);
+  const first = samples[0];
+  for (const s of samples) expect(Math.abs(s.y - first.y)).toBeLessThan(0.5);
+  expect(first.placement).toBe("top");
+  expect(first.b).toBeLessThanOrEqual(tb.y);
+  expect(first.y).toBeGreaterThanOrEqual(0);
+});
+
+test("Tab leaves a ModelSelect panel for the control after the trigger, not the end of the page", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const api = createApiFixture();
+  await api.attach(page);
+  await openPlayground(page, api);
+  const trigger = page
+    .getByRole("group", { name: "測試模型", exact: true })
+    .last()
+    .locator("button")
+    .first();
+  await trigger.click();
+  await expect(page.getByRole("combobox")).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  // Tab through the whole panel and out: focus never drops to the end of the page (the panel is the last child of body)
+  await trigger.click();
+  await expect(page.getByRole("combobox")).toBeFocused();
+  for (let i = 0; i < 14; i++) {
+    await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe(
+      "BODY",
+    );
+  }
+});
+
+// A select inside the phone settings sheet floats above the sheet (portaled to body, not clipped by the sheet's
+// scroll area), stays fully inside the window and still selects on a click without closing the sheet.
+test("a select in the phone settings sheet floats inside the window and picks without closing the sheet", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const api = createApiFixture();
+  await api.attach(page);
+  await openPlayground(page, api);
+  await page.getByRole("button", { name: "生成參數" }).click();
+  const trigger = page
+    .getByRole("group", { name: "API 格式" })
+    .locator("button")
+    .first();
+  await expect(trigger).toBeVisible();
+  await trigger.click();
+  const options = page.getByRole("listbox");
+  await expect(options).toBeVisible();
+  const box = (await options.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+  expect(box.y + box.height).toBeLessThanOrEqual(844);
+  const top = await page.evaluate(
+    ([x, y]) => !!document.elementFromPoint(x, y)?.closest('[role="listbox"]'),
+    [box.x + box.width / 2, box.y + box.height / 2],
+  );
+  expect(top, "the options are on top of the sheet").toBe(true);
+  await options.getByRole("option", { name: "Responses" }).click();
+  await expect(trigger).toContainText("Responses");
+  await expect(page.getByRole("dialog")).toBeVisible();
+});
+
+// Compare mode puts one w-60 picker per column and the add button in the header next to the 對話 / 比較 tabs; at
+// tablet widths the row did not wrap and the add button ran under the tabs (2026-11-29, 1100 px).
+for (const width of [1100, 1024, 820])
+  test(`compare header: pickers, add button and mode tabs do not overlap at ${width} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const api = createApiFixture();
+    await api.attach(page);
+    await openPlayground(page, api);
+    await page.getByRole("tab", { name: "比較", exact: true }).click();
+    const add = page.getByTestId("compare-add-column");
+    await expect(add).toBeVisible();
+    // two columns, then three
+    for (const columns of [2, 3]) {
+      if (columns === 3) await add.click();
+      await expect(
+        page.getByTestId("playground-pickers").locator("> *"),
+      ).toHaveCount(columns + 1);
+      const boxes = await page.evaluate(() => {
+        const rect = (el: Element) => {
+          const r = el.getBoundingClientRect();
+          return { x: r.x, y: r.y, w: r.width, h: r.height };
+        };
+        const toolbar = document.querySelector(
+          '[data-testid="playground-toolbar"]',
+        )!;
+        return {
+          tabs: [...toolbar.querySelectorAll('[role="tab"]')].map(rect),
+          // the picker wrappers, then the add button (the last child)
+          pickers: [
+            ...document.querySelectorAll(
+              '[data-testid="playground-pickers"] > *',
+            ),
+          ].map(rect),
+        };
+      });
+      const hit = (
+        a: { x: number; y: number; w: number; h: number },
+        b: typeof a,
+      ) =>
+        a.x < b.x + b.w - 1 &&
+        b.x < a.x + a.w - 1 &&
+        a.y < b.y + b.h - 1 &&
+        b.y < a.y + a.h - 1;
+      expect(boxes.tabs.length).toBe(2);
+      const row = boxes.pickers;
+      for (const tab of boxes.tabs)
+        for (const item of row)
+          expect(
+            hit(item, tab),
+            `${columns} columns: item at x=${Math.round(item.x)} y=${Math.round(item.y)} under a mode tab`,
+          ).toBe(false);
+      for (let i = 0; i < row.length; i++)
+        for (let j = i + 1; j < row.length; j++)
+          expect(hit(row[i], row[j]), JSON.stringify(boxes)).toBe(false);
+      for (const item of [...row, ...boxes.tabs]) {
+        expect(item.x).toBeGreaterThanOrEqual(0);
+        expect(item.x + item.w).toBeLessThanOrEqual(width + 0.5);
+      }
+    }
+  });

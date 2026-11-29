@@ -803,6 +803,8 @@ export function Playground({
       <ModelPicker
         compact
         label={label}
+        // In the side panel the list hangs on the trigger's right edge and floats leftward over the page.
+        align={fill ? "end" : "start"}
         className={`${fill ? "w-full" : "w-60 max-sm:w-full"} [&>div>button]:h-8`}
         models={models}
         value={value}
@@ -1041,7 +1043,10 @@ export function Playground({
   };
   /** The model picker of compare column `i` (1 and up), with a remove button once there are more than two. */
   const extraSelect = (i: number, fill: boolean) => (
-    <div key={i} className="flex w-full items-center gap-1">
+    <div
+      key={i}
+      className={`flex items-center gap-1 ${fill ? "w-full" : "max-sm:w-full"}`}
+    >
       {modelSelect(
         colModels[i],
         (v) => setExtraModels((p) => p.map((x, j) => (j === i - 1 ? v : x))),
@@ -1150,7 +1155,10 @@ export function Playground({
         </div>
       )}
       {!wide && !(compare && phone) && (
-        <div className="flex min-w-0 flex-1 items-center gap-2 max-sm:flex-col max-sm:items-stretch">
+        <div
+          className="flex min-w-0 flex-1 flex-wrap items-center gap-2 max-sm:flex-col max-sm:items-stretch sm:basis-auto"
+          data-testid="playground-pickers"
+        >
           {modelSelect(model, setModel, t("playground.model.testModel"))}
           {compare &&
             colModels.slice(1).map((_, k) => extraSelect(k + 1, false))}
