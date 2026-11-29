@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from .. import hermetic, paths
-from . import basecache, cost
+from . import accepted, basecache, cost
 from . import trace_diff as td
 from .basecache import BaseCache
 
@@ -683,7 +683,10 @@ def main(argv: list[str] | None = None) -> int:
             base_cache=None if a.no_base_cache else BaseCache(),
             **({"serial": True} if a.serial else {}),
         )
+        accepted.apply(r)
         print(describe(r), flush=True)
+        if r["status"] == "ACCEPTED":
+            print(accepted.describe(r), flush=True)
         results.append(r)
         failed |= r["status"] == "FAIL"
         a.out.write_text(json.dumps(results, indent=1))

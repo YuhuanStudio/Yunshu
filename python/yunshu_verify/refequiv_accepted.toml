@@ -1,0 +1,16 @@
+# Accepted refequiv trace changes (see refequiv/accepted.py). One [[accepted]] per (base commit, candidate commit, checkpoint, modes):
+#   base / cand   commit prefixes of the two trees the gate compared
+#   model         substring of the checkpoint directory name
+#   modes         refequiv modes the entry covers
+#   kernels       regex every differing kernel name (either trace) must match
+#   counts_equal  the dispatch counts must be equal (default true)
+#   reason        why the trace change is intended, with the evidence that carries the output identity
+# A pair not listed here, or a different kernel in a listed pair, stays FAIL.
+
+[[accepted]]
+base = "7e2d01d16"
+cand = "61c5e5c2f"
+model = "27b-oq4e-mtp"
+modes = ["mtp", "dflash"]
+kernels = "^CV2ISigmoid"
+reason = "CVERIFY: mx.compile fuses each dense layer's residual add + feed-forward elementwise chain (64 per-round Sigmoid/Broadcast/Multiply chains become one fused kernel); dispatch count equal, host time per round 14180 -> 13323 us (faster); output identity from the A/B (base vs cand 10/10, spec on vs off 10/10) and the probe's bit-equal chosen-token logprobs"
