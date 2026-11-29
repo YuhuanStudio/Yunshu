@@ -250,6 +250,7 @@ const playground: Shape<typeof zh> = {
   "ocr.failed": "识别失败，请查看引擎日志。",
   "compare.column": "模型 {side}",
   "compare.removeColumn": "移除栏 {side}",
+  "compare.editColumns": "编辑栏位与取样",
   "compare.addColumn": "加入模型",
   "compare.tableAria": "比较结果",
   "compare.col.run": "运行",

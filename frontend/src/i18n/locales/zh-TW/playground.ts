@@ -247,6 +247,7 @@ const playground = {
   "ocr.failed": "辨識失敗，請看引擎日誌。",
   "compare.column": "模型 {side}",
   "compare.removeColumn": "移除欄 {side}",
+  "compare.editColumns": "編輯欄位與取樣",
   "compare.addColumn": "加入模型",
   "compare.tableAria": "比較結果",
   "compare.col.run": "執行",

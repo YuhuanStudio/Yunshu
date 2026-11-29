@@ -271,6 +271,7 @@ const playground: Shape<typeof zh> = {
   "ocr.failed": "It failed; see the engine log.",
   "compare.column": "Model {side}",
   "compare.removeColumn": "Remove column {side}",
+  "compare.editColumns": "Edit columns and sampling",
   "compare.addColumn": "Add model",
   "compare.tableAria": "Compare results",
   "compare.col.run": "Run",

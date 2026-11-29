@@ -358,7 +358,8 @@ async function openPlayground(
   // The live pill only exists from 640 px up; narrower, the engine's own answer is the signal.
   const pill = (page.viewportSize()?.width ?? 1280) >= 640;
   await page.goto("/console/#/settings");
-  if (pill) await expect(page.getByTestId("live-phase")).toContainText("未授權");
+  if (pill)
+    await expect(page.getByTestId("live-phase")).toContainText("未授權");
   // The settings page is still hydrating its lazy sections right after navigation, and a controlled
   // field can drop a value typed in that window: type again until it sticks.
   const field = page.getByLabel("存取權杖");
@@ -1197,4 +1198,47 @@ test("library: rename and overwrite a preset, branch a conversation, export and 
   await expect(
     page.getByText(/已匯入 1 個預設、2 則紀錄/).first(),
   ).toBeVisible();
+});
+
+test.describe("phone compare layout", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  test("the column pickers and sampling fold behind one summary line, and the results are cards, not a sideways table", async ({
+    page,
+  }) => {
+    const api = createApiFixture();
+    await api.attach(page);
+    await installDiagnostics(
+      page,
+      api.expectedResponses,
+      "compare-phone-cards",
+    );
+    const playground = await openPlayground(page, api);
+    await page.getByRole("tab", { name: "比較", exact: true }).click();
+    const columns = page.getByTestId("compare-columns");
+    const toggle = page.getByTestId("compare-columns-toggle");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    // folded: one summary row, not a stack of pickers and sampler rows
+    expect((await columns.boundingBox())!.height).toBeLessThan(60);
+    await expect(toggle).toContainText("A");
+    await page.getByTestId("compare-add-column").first().click();
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(columns.getByRole("tab", { name: "貪婪 T=0" })).toHaveCount(3);
+    await toggle.click();
+    await playground.locator("textarea").first().fill("same prompt");
+    await page.getByRole("button", { name: "傳送測試", exact: true }).click();
+    const table = playground.getByTestId("compare-table");
+    await expect(table.getByTestId("compare-row-c")).toContainText("tok/s");
+    // cards: no <table>, nothing scrolls sideways, every card fits the phone
+    await expect(table.locator("table")).toHaveCount(0);
+    for (const k of ["a", "b", "c"]) {
+      const box = await table.getByTestId(`compare-row-${k}`).boundingBox();
+      expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+    }
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - innerWidth,
+      ),
+    ).toBe(0);
+  });
 });
