@@ -209,14 +209,22 @@ def test_the_helper_lane_produces_the_same_verdict_as_the_queue_lane(tmp_path, r
     assert [(st["name"], st["status"]) for st in strip(v3)] == [(st["name"], st["status"]) for st in strip(v5)]
 
 
-def test_ab_device_defaults_to_m5_until_the_m3_lane_is_proven_equal(monkeypatch):
-    """`auto` would route tiny A/Bs to the helper before its verdicts are shown to equal the M5's: m3 and auto are explicit opt-ins."""
+def test_ab_device_defaults_to_auto_and_auto_falls_back_to_the_m5_queue(monkeypatch):
+    """Proven 11-29 on tiny-qwen35 (fv2-m3proof-*): the PASS pair and the identity-FAIL pair give the same verdicts on the M3 and the M5, so `auto` is the default."""
     from yunshu_verify import cli, interpreter
 
     seen = []
     monkeypatch.setattr(cli, "cmd_ab", lambda a: seen.append(a.device) or 0)
     monkeypatch.setattr(interpreter, "require", lambda c: 0)
     base = ["ab", "--base", "a", "--cand", "b", "--model", "m", "--label", "l"]
-    for extra in ([], ["--device", "auto"], ["--device", "m3"]):
+    for extra in ([], ["--device", "m5"], ["--device", "m3"]):
         assert cli_parser.main([*base, *extra]) == 0
-    assert seen == ["m5", "auto", "m3"]
+    assert seen == ["auto", "m5", "m3"]
+
+
+def test_auto_runs_on_the_queue_when_the_helper_refuses(tmp_path, repo, monkeypatch):  # noqa: F811
+    from tests.support.verify_ab_support import BASE_SCRIPT, run_ab
+
+    monkeypatch.setattr(abm3, "refusal", lambda *a, **k: "stage speed needs the M5")
+    code, v, gq, _ = run_ab(tmp_path, repo, monkeypatch, BASE_SCRIPT, suite="smoke,identity,apc", device="auto")
+    assert v["device"] == "m5" and gq.submits, "auto must use the gpuq lane when the helper lane is refused"

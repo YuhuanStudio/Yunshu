@@ -382,8 +382,8 @@ def main(argv: list[str] | None = None) -> int:
     ab_.add_argument(
         "--device",
         choices=("m5", "m3", "auto"),
-        default="m5",
-        help="m3: run the correctness stages (smoke, identity, apc) of an allowlisted tiny checkpoint on the helper Mac through m3run, both arms in one job (refused for timing stages, other models, --engaged); auto: m3 when allowed, else the M5 queue",
+        default="auto",
+        help="auto (default): m3 when the run is allowed there (smoke / identity / apc only, an allowlisted tiny checkpoint), else the M5 queue; m5: always the queue. m3: run the correctness stages (smoke, identity, apc) of an allowlisted tiny checkpoint on the helper Mac through m3run, both arms in one job (refused for timing stages, other models, --engaged); auto: m3 when allowed, else the M5 queue",
     )
     ab_.add_argument(
         "--short",
