@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazyPart } from "./lazy-page";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Button, StatusIndicator } from "@yuhuanowo/yunui";
 import {
   StatusIsland,
@@ -14,7 +15,7 @@ import { idleDetail, livePill, phaseLabels } from "./engineView";
 import type { IslandDot } from "./StatusIslandContent";
 
 // Loaded on first open: the island carries the meter, sparkline and host card.
-const StatusIslandContent = lazy(() =>
+const StatusIslandContent = lazyPart(() =>
   import("./StatusIslandContent").then((m) => ({
     default: m.StatusIslandContent,
   })),

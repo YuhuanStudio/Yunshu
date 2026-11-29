@@ -1,16 +1,17 @@
+import { lazyPart } from "../lazy-page";
 import { Button } from "@yuhuanowo/yunui";
 import { Link2 } from "lucide-react";
 import { t } from "../i18n";
-import { lazy, type ComponentProps, type ReactNode } from "react";
+import { type ComponentProps, type ReactNode } from "react";
 import defaults from "fumadocs-ui/mdx";
 import { Callout } from "fumadocs-ui/components/callout";
 import { Tabs, Tab } from "fumadocs-ui/components/tabs";
-const Accordions = lazy(() =>
+const Accordions = lazyPart(() =>
   import("fumadocs-ui/components/accordion").then((m) => ({
     default: m.Accordions,
   })),
 );
-const Accordion = lazy(() =>
+const Accordion = lazyPart(() =>
   import("fumadocs-ui/components/accordion").then((m) => ({
     default: m.Accordion,
   })),

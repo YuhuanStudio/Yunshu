@@ -60,6 +60,27 @@ async function recovering<T>(load: () => Promise<T>): Promise<T> {
   }
 }
 
+/** React.lazy for any part of the console (a picker, a chart, a menu), with the same recovery as a page: a tab opened
+ *  on an older build asks for a chunk the rebuilt console no longer has; it reloads once onto the new build instead of
+ *  leaving the part missing (pickers that never open, styles that never arrive). Every lazy import goes through here or
+ *  lazyPage (lazy-imports.test.ts). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- same constraint as React.lazy
+export function lazyPart<T extends ComponentType<any>>(
+  load: () => Promise<{ default: T }>,
+) {
+  return lazy(() => recovering(load));
+}
+
+/** Vite's own report of a failed preload (a modulepreload or a lazy stylesheet of an older build): same rule. */
+export function installStaleBuildReload(): void {
+  window.addEventListener("vite:preloadError", (event) => {
+    if (mayReload()) {
+      event.preventDefault();
+      location.reload();
+    }
+  });
+}
+
 const warmers: Array<() => void> = [];
 type Preloadable = { preload: () => void };
 /** Load every page chunk in the background (call when the browser is idle): a later route change then

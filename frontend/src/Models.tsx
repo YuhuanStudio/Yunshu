@@ -1,3 +1,4 @@
+import { lazyPart } from "./lazy-page";
 import { isCalm } from "./outage-view";
 import { PageHead } from "./PageHead";
 import { ModelName } from "./ModelName";
@@ -9,7 +10,7 @@ import { gbTotalText } from "./byte-format";
 import { fitVerdict, modelsFreeMemory } from "./memory-api";
 import { has, t, tr } from "./i18n/index.ts";
 import { unloadImpact } from "./model-impact";
-import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import {
   Button,
   Card,
@@ -30,10 +31,7 @@ import {
   Th,
   Td,
 } from "@yuhuanowo/yunui";
-import {
-  DashboardPage,
-  SectionRow,
-} from "@yuhuanowo/yunui/patterns";
+import { DashboardPage, SectionRow } from "@yuhuanowo/yunui/patterns";
 import {
   Box,
   Download,
@@ -87,14 +85,14 @@ function matchesQuery(id: string, query: string): boolean {
   );
 }
 // The card grid is the second view: its code (YunUI's ModelCard) loads only for a person who chose it.
-const ModelCards = lazy(() => import("./ModelCards"));
+const ModelCards = lazyPart(() => import("./ModelCards"));
 // The model page (charts, table, facts) loads only for a person who opens one, so the library route stays small.
-const ModelDetail = lazy(() =>
+const ModelDetail = lazyPart(() =>
   import("./ModelDetail").then((m) => ({ default: m.ModelDetail })),
 );
 
 // The comparison opens on the first tick, never on first paint: its code loads then.
-const ModelCompare = lazy(() =>
+const ModelCompare = lazyPart(() =>
   import("./ModelCompare").then((m) => ({ default: m.ModelCompare })),
 );
 

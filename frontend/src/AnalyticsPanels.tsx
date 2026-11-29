@@ -1,5 +1,5 @@
+import { lazyPart } from "./lazy-page";
 import {
-  lazy,
   Suspense,
   useEffect,
   useMemo,
@@ -19,8 +19,8 @@ import { reducedMotion } from "./motion/ticker";
 
 // The chart code (YunUI MetricChart, ColumnChart, SparklineTip) is its own chunk: no route's first load
 // carries it, and a chart reserves its final height while the chunk arrives.
-const ConsoleChart = lazy(() => import("./charts/ConsoleChart"));
-const ConsoleColumns = lazy(() => import("./charts/ConsoleColumns"));
+const ConsoleChart = lazyPart(() => import("./charts/ConsoleChart"));
+const ConsoleColumns = lazyPart(() => import("./charts/ConsoleColumns"));
 
 /**
  * A number that follows `target` with an ease-out over `ms`, re-rendering only while it moves (the

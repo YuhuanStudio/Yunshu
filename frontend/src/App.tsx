@@ -1,6 +1,5 @@
 import {
   Fragment,
-  lazy,
   Suspense,
   useEffect,
   useRef,
@@ -8,7 +7,7 @@ import {
   type AnchorHTMLAttributes,
 } from "react";
 import { BRAND_MARK_SRC } from "./BrandMark";
-import { lazyPage, warmPages } from "./lazy-page";
+import { lazyPage, warmPages, lazyPart } from "./lazy-page";
 import { breadcrumbTrail } from "./breadcrumb";
 import {
   Breadcrumb,
@@ -101,11 +100,11 @@ import {
   routeHref,
   type Page,
 } from "./route";
-const AskAI = lazy(() => import("./docs/AskAI"));
-const DocsNav = lazy(() => import("./docs/DocsNav"));
+const AskAI = lazyPart(() => import("./docs/AskAI"));
+const DocsNav = lazyPart(() => import("./docs/DocsNav"));
 // The sidebar rail draws model icons and names from the YunUI AI entry (the icon library, ~20 KB gzip); loading it
 // after first paint keeps it out of the shared entry. It sits at the sidebar's bottom edge, so its arrival moves nothing.
-const ModelRail = lazy(() =>
+const ModelRail = lazyPart(() =>
   import("./ModelRail").then((m) => ({ default: m.ModelRail })),
 );
 

@@ -1,3 +1,4 @@
+import { lazyPart } from "./lazy-page";
 import { prefixHit, prefixHitWindow } from "./request-kpi";
 import { PageHead } from "./PageHead";
 import { ModelInline } from "./ModelName";
@@ -13,7 +14,6 @@ import { ArchiveControls } from "./ArchiveControls";
 import {
   Fragment,
   Suspense,
-  lazy,
   useEffect,
   useMemo,
   useRef,
@@ -117,19 +117,19 @@ import { NoValue } from "./OverviewParts";
 // The breakdown, timeline and waterfall only open with a finished request in the inspector: their own chunk keeps
 // them out of the Requests first load (the check-bundle budget).
 // The row "..." menu loads with the first row that can be cancelled.
-const RequestRowMenu = lazy(() => import("./RequestRowMenu"));
-const RequestTraceViews = lazy(() => import("./RequestTraceViews"));
-const SpeculationDetail = lazy(() =>
+const RequestRowMenu = lazyPart(() => import("./RequestRowMenu"));
+const RequestTraceViews = lazyPart(() => import("./RequestTraceViews"));
+const SpeculationDetail = lazyPart(() =>
   import("./SpeculationDetail").then((m) => ({ default: m.SpeculationDetail })),
 );
-const RequestStages = lazy(() => import("./RequestStages"));
+const RequestStages = lazyPart(() => import("./RequestStages"));
 // The two panels under the list appear as requests finish and nothing above them moves, so they load on their own.
-const LatencyDistribution = lazy(() =>
+const LatencyDistribution = lazyPart(() =>
   import("./LatencyDistribution").then((m) => ({
     default: m.LatencyDistribution,
   })),
 );
-const SpeculationPanel = lazy(() =>
+const SpeculationPanel = lazyPart(() =>
   import("./SpeculationPanel").then((m) => ({ default: m.SpeculationPanel })),
 );
 import { durationUnit, durationValue, formatMs } from "./duration";

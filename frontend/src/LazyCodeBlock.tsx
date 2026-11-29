@@ -1,8 +1,9 @@
-import { Suspense, lazy, type ComponentProps } from "react";
+import { lazyPart } from "./lazy-page";
+import { Suspense, type ComponentProps } from "react";
 
 // The highlighter (shiki core, ~57 KB gzip) loads only when a code block is shown,
 // not with every route that merely contains one.
-const CodeBlockImpl = lazy(() =>
+const CodeBlockImpl = lazyPart(() =>
   import("@yuhuanowo/yunui/code").then((m) => ({ default: m.CodeBlock })),
 );
 type Props = ComponentProps<typeof CodeBlockImpl>;

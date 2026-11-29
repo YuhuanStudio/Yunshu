@@ -1,6 +1,7 @@
+import { lazyPart } from "../lazy-page";
 // # Upstream (inspired): YuhuanStudio/Yunxin 6d671e87871b, Apache-2.0;
 // frontend/src/components/docs/ai-search.tsx. UX reference; independent local transport.
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import {
   Button,
   Dialog,
@@ -30,7 +31,7 @@ import {
   type Source,
 } from "./ask-api";
 
-const Markdown = lazy(() =>
+const Markdown = lazyPart(() =>
   import("@yuhuanowo/yunui/content").then((m) => ({
     default: m.MarkdownRenderer,
   })),

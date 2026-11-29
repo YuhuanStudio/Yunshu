@@ -1,6 +1,6 @@
+import { lazyPart } from "./lazy-page";
 import {
   Suspense,
-  lazy,
   useEffect,
   useMemo,
   useState,
@@ -8,10 +8,7 @@ import {
 } from "react";
 import { Spinner } from "@yuhuanowo/yunui";
 import { PageHeader } from "@yuhuanowo/yunui/patterns";
-import {
-  DocsBody,
-  PageLastUpdate,
-} from "fumadocs-ui/layouts/docs/page";
+import { DocsBody, PageLastUpdate } from "fumadocs-ui/layouts/docs/page";
 import { DocsProvider } from "./docs/provider";
 import { PageActions } from "./docs/PageActions";
 import "./docs/fumadocs.css";
@@ -24,7 +21,7 @@ import { TocAside, TocCompact } from "./docs/DocsToc";
 import type { Node } from "fumadocs-core/page-tree";
 import type { DocsToc } from "./docs/types.ts";
 
-const ApiReference = lazy(() => import("./docs/ApiReference"));
+const ApiReference = lazyPart(() => import("./docs/ApiReference"));
 
 type Loaded = {
   slug: string;
@@ -116,7 +113,10 @@ function DocsContent({ sub }: { sub: string | null }) {
   }, [toc, slug, locale]);
   const components = useMemo(() => mdxComponents(slug), [slug]);
   const info = toc?.pages[slug];
-  const flat = useMemo(() => (toc ? flatten(toc.pageTree.children) : []), [toc]);
+  const flat = useMemo(
+    () => (toc ? flatten(toc.pageTree.children) : []),
+    [toc],
+  );
 
   if (toc && !info && slug !== "api/reference")
     return (

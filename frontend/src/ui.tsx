@@ -1,3 +1,4 @@
+import { lazyPart } from "./lazy-page";
 import { nameOf } from "./model-directory";
 import {
   Alert,
@@ -13,7 +14,6 @@ import { HugWidth } from "./HugWidth";
 import { Check, Copy, RefreshCw, type LucideIcon } from "lucide-react";
 import {
   Suspense,
-  lazy,
   useEffect,
   useState,
   type HTMLAttributes,
@@ -417,7 +417,7 @@ export const supportsChat = (model: Pick<Model, "kind"> | undefined) =>
   !!model && /llm|vlm|batched|omni/i.test(model.kind);
 // YunUI's ModelIcon and its developer table are loaded only when a page shows
 // a model icon, so the shell does not ship them.
-const LazyModelIcon = lazy(() => import("./LocalModelIcon"));
+const LazyModelIcon = lazyPart(() => import("./LocalModelIcon"));
 export function LocalModelIcon({
   id,
   size = 28,

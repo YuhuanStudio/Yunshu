@@ -1,12 +1,6 @@
+import { lazyPart } from "./lazy-page";
 import { createDeltaBatcher } from "./delta-batch.ts";
-import {
-  lazy,
-  Suspense,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   CustomSelect,
   toast,
@@ -122,10 +116,10 @@ import {
 import { t, tr, useLocale } from "./i18n/index.ts";
 import { useRouteAction } from "./useRouteAction";
 import { Entity, ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
-const CodeBlock = lazy(() =>
+const CodeBlock = lazyPart(() =>
   import("@yuhuanowo/yunui/code").then((m) => ({ default: m.CodeBlock })),
 );
-const Markdown = lazy(() =>
+const Markdown = lazyPart(() =>
   import("@yuhuanowo/yunui/content").then((m) => ({
     default: m.MarkdownRenderer,
   })),
@@ -226,13 +220,13 @@ function ReplyStats({
 }
 
 // The tools tester is a dialog opened on demand: its schema validator and rounds loop load with it.
-const ToolsTester = lazy(() =>
+const ToolsTester = lazyPart(() =>
   import("./ToolsTester").then((m) => ({ default: m.ToolsTester })),
 );
-const OcrDialog = lazy(() =>
+const OcrDialog = lazyPart(() =>
   import("./OcrDialog").then((m) => ({ default: m.OcrDialog })),
 );
-const TokenConfidencePanel = lazy(() =>
+const TokenConfidencePanel = lazyPart(() =>
   import("./TokenConfidencePanel").then((m) => ({
     default: m.TokenConfidencePanel,
   })),

@@ -6,7 +6,9 @@ import "katex/dist/katex.min.css";
 import "@yuhuanowo/yunui/content.css";
 import "./styles.css";
 import { initI18n } from "./i18n/index.ts";
+import { installStaleBuildReload } from "./lazy-page";
 
+installStaleBuildReload();
 exposePushStats();
 // `?push=0`: poll like the previous console (A/B measurements, and a way out if a proxy mangles streams).
 if (new URLSearchParams(location.search).get("push") === "0")

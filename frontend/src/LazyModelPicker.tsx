@@ -1,14 +1,15 @@
-import { lazy, Suspense, type ComponentProps } from "react";
+import { lazyPart } from "./lazy-page";
+import { Suspense, type ComponentProps } from "react";
 
 /**
  * The model pickers pull in YunUI's popover and picker code: not needed to paint a page, only to open one. A page
  * whose first paint should not wait for them (the overview, requests) uses these; the slot keeps the trigger's
  * height until the code arrives.
  */
-const Single = lazy(() =>
+const Single = lazyPart(() =>
   import("./ModelPicker").then((m) => ({ default: m.ModelPicker })),
 );
-const Multi = lazy(() =>
+const Multi = lazyPart(() =>
   import("./ModelPicker").then((m) => ({ default: m.ModelMultiPicker })),
 );
 
