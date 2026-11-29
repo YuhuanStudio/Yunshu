@@ -184,28 +184,38 @@ def min_n(w: Workload, group: int = 1) -> int:
     return MIN_PAIRS if group == 1 else MIN_GROUPS
 
 
-WARM_KINDS = frozenset({"ttft_warm", "ttft_prefix", CONC_KIND, DECODE_CTX_KIND, "agentic_warm"})  # cells that need the prefix cache to hold a warm prompt
+WARM_KINDS = frozenset(
+    {"ttft_warm", "ttft_prefix", CONC_KIND, DECODE_CTX_KIND, "agentic_warm"}
+)  # cells that need the prefix cache to hold a warm prompt
 
 
-def split_warm(workloads: list[dict], reason: str | None) -> tuple[list[dict], dict[str, str]]:
+def split_warm(
+    workloads: list[dict], reason: str | None
+) -> tuple[list[dict], dict[str, str]]:
     """``(runnable, not_applicable)`` for a model whose prefix cache cannot hold a warm prompt (catalog ``apc_warm_na``): the warm cells are dropped at
     plan time with the reason instead of failing a GPU job on ``cached_tokens=0``. A model without the declaration keeps every cell (a cache that
     stops holding prompts there is a regression and fails closed)."""
     if not reason:
         return list(workloads), {}
     keep = [w for w in workloads if w.get("kind") not in WARM_KINDS]
-    names = {Workload(**w).name: reason for w in workloads if w.get("kind") in WARM_KINDS}
+    names = {
+        Workload(**w).name: reason for w in workloads if w.get("kind") in WARM_KINDS
+    }
     return keep, names
 
 
-KNOWN_KINDS = frozenset({"decode", CONC_KIND, DECODE_CTX_KIND, *TTFT_KINDS, "agentic_cold", "agentic_warm"})
+KNOWN_KINDS = frozenset(
+    {"decode", CONC_KIND, DECODE_CTX_KIND, *TTFT_KINDS, "agentic_cold", "agentic_warm"}
+)
 
 
 def check_workloads(workloads: Iterable[dict]) -> None:
     """ValueError naming the first workload kind this tool does not run: a spec written by a newer planner must be refused before a model loads."""
     for w in workloads:
         if w.get("kind") not in KNOWN_KINDS:
-            raise ValueError(f"unknown workload kind {w.get('kind')!r}: the harness is older than the planner that wrote this spec")
+            raise ValueError(
+                f"unknown workload kind {w.get('kind')!r}: the harness is older than the planner that wrote this spec"
+            )
 
 
 def short_only(sizes: Iterable[int]) -> bool:
@@ -338,6 +348,12 @@ def count_tokens(client, model: str, text: str) -> int:
             f"POST /v1/messages/count_tokens -> {r.status_code}: {r.text[:200]}"
         )
     return int(r.json()["input_tokens"])
+
+
+class CacheMiss(RuntimeError):
+    """A cell's warm-cache precondition failed (the repeated prompt reported cached_tokens=0, the prefix plus a fresh tail hit nothing). Decided per
+    arm: both arms miss = the cell is not applicable to this model (a protocol limit; the other cells decide the verdict), only the candidate misses =
+    a regression (the cache stopped holding prompts), only the base misses = a note. 576 GPU-min in 3 days ended INCONCLUSIVE on this."""
 
 
 class NotApplicable(RuntimeError):
@@ -953,7 +969,7 @@ class Sampler:
         texts = [self.conc[(w.size, i)] for i in range(int(w.tag or 1))]
         for t in texts:  # an unmeasured repeat: the prompt is the newest in the cache (the same reason as ttft_warm) and a hit is checked
             if not ask(self.client, self.model, t, 1)["cached"]:
-                raise RuntimeError(f"{w.name}: a warm prompt reported cached_tokens=0")
+                raise CacheMiss(f"{w.name}: a warm prompt reported cached_tokens=0")
         spans: list[tuple[float, float]] = []
 
         def one(t: str) -> dict:
@@ -1038,7 +1054,7 @@ class Sampler:
             ask(self.client, self.model, self.warm[w.size], 1)
             r = ask(self.client, self.model, self.warm[w.size], 1)
             if not r["cached"]:
-                raise RuntimeError(
+                raise CacheMiss(
                     f"{w.name}: a repeated prompt reported cached_tokens=0 (no prefix cache hit)"
                 )
             return r
@@ -1050,7 +1066,7 @@ class Sampler:
                 1,
             )
             if not r["cached"]:
-                raise RuntimeError(
+                raise CacheMiss(
                     f"{w.name}: a cached prefix plus a fresh tail reported cached_tokens=0"
                 )
             if r["prompt_tokens"] - r["cached"] > PIECE_TOKENS:
@@ -1074,6 +1090,9 @@ class Run:
     na: set[str] = field(
         default_factory=set
     )  # workloads that cannot be measured on this model by design (NotApplicable): a subset of ``failed``
+    cache_lost: set[str] = field(
+        default_factory=set
+    )  # warm-cache precondition missed in the candidate only: a regression (a subset of ``failed``)
     failed: dict[str, str] = field(
         default_factory=dict
     )  # a workload whose sample was not what its name says (cached 0, a short generation, no header)
@@ -1304,22 +1323,35 @@ def run_pairs(
             last = clock() - t_round
             continue
         for i, w in enumerate(list(live)):
-            order = ("base", "cand") if (block + i) % 2 == 0 else ("cand", "base")
-            nonce = uuid.uuid4().hex[:10]
-            got = {}
-            try:
-                for arm in order:
-                    got[arm] = arms[arm].sample(w, nonce)
-                record(
-                    run, w, got, block, "".join(a[0] for a in order), emit, residency
+            for rep in range(reps_per_block(run, w, live)):
+                order = (
+                    ("base", "cand") if (block + i + rep) % 2 == 0 else ("cand", "base")
                 )
-            except (
-                RuntimeError
-            ) as exc:  # this workload cannot be measured; the others go on
-                run.failed[w.name] = str(exc)[:300]
-                if isinstance(exc, NotApplicable):
-                    run.na.add(w.name)
-                live.remove(w)
+                nonce = uuid.uuid4().hex[:10]
+                got = {}
+                arm = order[0]
+                try:
+                    for arm in order:
+                        got[arm] = arms[arm].sample(w, nonce)
+                    record(
+                        run,
+                        w,
+                        got,
+                        block,
+                        "".join(a[0] for a in order),
+                        emit,
+                        residency,
+                    )
+                except (
+                    RuntimeError
+                ) as exc:  # this workload cannot be measured; the others go on
+                    run.failed[w.name] = str(exc)[:300]
+                    if isinstance(exc, NotApplicable):
+                        run.na.add(w.name)
+                    elif isinstance(exc, CacheMiss):
+                        _decide_cache_miss(arms, w, nonce, arm, exc, run)
+                    live.remove(w)
+                    break
         block += 1
         if block % CHECK_EVERY == 0 or any(
             is_long(w.size) for w in live
@@ -1344,6 +1376,8 @@ def run_pairs(
                 row["na"] = (
                     True  # not applicable to this model: listed, never INCONCLUSIVE
                 )
+            if w.name in run.cache_lost:
+                row["cache_lost"] = True
         row["stopped"] = run.stopped.get(w.name, "")
         wb, wc = run.wall[w.name]["base"], run.wall[w.name]["cand"]
         if wb and wc:
@@ -1377,12 +1411,13 @@ def overall(rows: list[dict]) -> tuple[str, list[str]]:
         for r in rows
         if r["verdict"] == "regression"
     ]
+    bad += [f"{r['metric']}: {r['why']}" for r in rows if r.get("cache_lost")]
     if bad:
         return "FAIL", bad
     inv = [
         f"{r['metric']}: not measurable: {r['why']}"
         for r in rows
-        if r["verdict"] == "invalid" and not r.get("na")
+        if r["verdict"] == "invalid" and not r.get("na") and not r.get("cache_lost")
     ]
     inc = (
         void_drift
@@ -1394,6 +1429,57 @@ def overall(rows: list[dict]) -> tuple[str, list[str]]:
         ]
     )
     return ("INCONCLUSIVE", inc) if inc else ("PASS", [])
+
+
+REPS_MAX = 8  # a cheap workload takes at most this many pairs per block
+
+
+def reps_per_block(run: Run, w: Workload, live: list[Workload]) -> int:
+    """Pairs of ``w`` in this block. A block samples every live workload once, so one cold 32K TTFT pair (minutes) ran beside one decode pair (seconds):
+    12 decode cells of 3 days ended INCONCLUSIVE on the time budget with a single pair. A workload whose measured sample cost is below the costliest live
+    one takes proportionally more pairs in the block (up to ``REPS_MAX`` and its pair cap), so the budget is shared by time, not by turns."""
+
+    def cost(x: Workload) -> float | None:
+        ws = run.wall.get(x.name, {})
+        recent = [v for a in ("base", "cand") for v in ws.get(a, [])[-3:]]
+        return statistics.median(recent) if recent else None
+
+    mine, costs = cost(w), [c for c in (cost(x) for x in live) if c]
+    if not mine or len(costs) < 2:
+        return 1
+    have = len(run.pairs[w.name]["base"])
+    return max(1, min(REPS_MAX, int(max(costs) / mine), max(1, w.max_pairs - have)))
+
+
+def _decide_cache_miss(
+    arms: dict, w: Workload, nonce: str, failed_arm: str, exc: Exception, run: Run
+) -> None:
+    """The failed arm missed the warm cache: ask the other arm the same question once. Both miss: not applicable. Candidate only: a regression."""
+    other = "base" if failed_arm == "cand" else "cand"
+    try:
+        arms[other].sample(w, nonce)
+        both = False
+    except CacheMiss:
+        both = True
+    except (
+        RuntimeError
+    ):  # the other arm failed in another way: no verdict about the cache
+        return
+    if both:
+        run.na.add(w.name)
+        run.failed[w.name] = f"both arms: {exc}"[:300]
+    elif failed_arm == "cand":
+        run.cache_lost.add(w.name)
+        run.failed[w.name] = (
+            f"the candidate lost the warm cache, the base kept it: {exc}"[:300]
+        )
+    else:
+        run.na.add(w.name)
+        run.failed[w.name] = (
+            f"only the base missed the warm cache (the candidate gained it): {exc}"[
+                :300
+            ]
+        )
 
 
 class Lazy:

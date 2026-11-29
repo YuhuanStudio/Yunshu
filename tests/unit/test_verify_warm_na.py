@@ -59,3 +59,4 @@ def test_digest_unread_without_root_finds_the_queues_under_the_default_root(tmp_
     assert digest.main(["read", "r1"]) == 0 and digest.main(["unread"]) == 0
     assert "no unread digest (searched:" in capsys.readouterr().out
     assert digest.main(["read", "nope"]) == 1
+

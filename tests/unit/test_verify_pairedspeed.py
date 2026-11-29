@@ -640,3 +640,59 @@ def test_the_daily_command_asks_for_the_bars_pairs_on_long_cells():
 
     cmd = daily.argv("27b", "20261125")
     assert cmd[cmd.index("--long-pairs") + 1] == "10"
+
+
+class Missing:
+    """An arm whose warm cells miss the prefix cache (cached_tokens=0)."""
+
+    def __init__(self, rng, miss: bool):
+        self.inner, self.miss = Scripted(rng), miss
+
+    def sample(self, w, nonce):
+        if self.miss and w.kind in ps.WARM_KINDS:
+            raise ps.CacheMiss(f"{w.name}: a repeated prompt reported cached_tokens=0 (no prefix cache hit)")
+        return self.inner.sample(w, nonce)
+
+
+def test_a_warm_cell_that_misses_the_cache_in_both_arms_is_not_applicable_and_the_other_cells_decide():
+    """576 GPU-min in 3 days ended INCONCLUSIVE on this: the decode cell had decided, the warm cell was a protocol limit of the model."""
+    rng = random.Random(21)
+    arms = {"base": Missing(rng, True), "cand": Missing(rng, True)}
+    _, rows = ps.run_pairs(arms, [DEC, WARM], budget_s=60)
+    warm = next(r for r in rows if r["metric"].startswith("ttft") and r["verdict"] == "invalid")
+    assert warm.get("na") and "both arms" in warm["why"]
+    assert ps.overall(rows)[0] == "PASS", ps.overall(rows)
+
+
+def test_a_warm_cell_that_misses_in_the_candidate_only_is_a_regression():
+    rng = random.Random(22)
+    arms = {"base": Missing(rng, False), "cand": Missing(rng, True)}
+    _, rows = ps.run_pairs(arms, [DEC, WARM], budget_s=60)
+    verdict, why = ps.overall(rows)
+    assert verdict == "FAIL" and any("lost the warm cache" in x for x in why)
+
+
+def test_a_warm_cell_that_misses_in_the_base_only_is_a_note_not_a_failure():
+    rng = random.Random(23)
+    arms = {"base": Missing(rng, True), "cand": Missing(rng, False)}
+    _, rows = ps.run_pairs(arms, [DEC, WARM], budget_s=60)
+    assert ps.overall(rows)[0] == "PASS" and any("only the base missed" in r.get("why", "") for r in rows)
+
+
+def test_a_cheap_decode_cell_takes_more_pairs_per_block_beside_a_costly_long_cell():
+    """12 decode cells of 3 days ended INCONCLUSIVE on the time budget with ONE pair, because a block gave every workload one pair and a cold 32K TTFT pair took minutes."""
+    run = ps.Run()
+    cold = ps.Workload("ttft_cold", 32768, 5)
+    dec = ps.Workload("decode", 0, 60, tag="prose")
+    for w, ms in ((cold, 190_000.0), (dec, 3_000.0)):
+        run.pairs[w.name] = {"base": [], "cand": []}
+        run.wall[w.name] = {"base": [ms] * 2, "cand": [ms] * 2}
+    assert ps.reps_per_block(run, cold, [cold, dec]) == 1
+    assert ps.reps_per_block(run, dec, [dec]) == 1, "alone it keeps one pair per block"
+    assert ps.reps_per_block(run, dec, [cold, dec]) == ps.REPS_MAX  # 190 s / 3 s = 63, capped
+    run.pairs[dec.name]["base"] = [1.0] * 58
+    assert ps.reps_per_block(run, dec, [cold, dec]) == 2, "never past the cell's own pair cap"
+    fresh = ps.Run()
+    fresh.pairs[dec.name] = {"base": [], "cand": []}
+    fresh.wall[dec.name] = {"base": [], "cand": []}
+    assert ps.reps_per_block(fresh, dec, [cold, dec]) == 1, "no cost measured yet: one pair"

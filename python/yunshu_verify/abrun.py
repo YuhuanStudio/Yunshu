@@ -310,6 +310,43 @@ def parse_kv(items: list | None) -> dict:
     return out
 
 
+WINDOW_MARGIN = 512  # tokens kept free under the window: the notes are fitted to a target within a few tokens (131100 for 131072), plus the chat template
+
+
+def model_window(model_dir: Path) -> int | None:
+    """The model's maximum positions from its config.json (text_config first), None when unreadable: the plan cannot check then and says nothing."""
+    try:
+        cfg = json.loads((Path(model_dir) / "config.json").read_text())
+    except (OSError, ValueError):
+        return None
+    for c in (cfg.get("text_config") or {}, cfg):
+        w = c.get("max_position_embeddings")
+        if isinstance(w, int) and w > 0:
+            return w
+    return None
+
+
+def window_overrides(model_dir: Path, cell_ids: list[str]) -> dict:
+    """Cell overrides that drop the sized prompts that cannot fit the model's window (prompt + generation + WINDOW_MARGIN): the Gemma-4 A/Bs asked for a
+    131072-token prompt of a 131072-token model and ended INFRA 11 minutes into 12 jobs (130 GPU-min in 3 days). The shortest prompt of a cell is kept
+    so a cell never loses all of them (an unfit shortest prompt is the cell's own error at run time)."""
+    window = model_window(model_dir)
+    if not window:
+        return {}
+    out: dict = {}
+    by_id = {c.id: c for c in cov.load_specs()}
+    for cid in cell_ids:
+        c = by_id.get(cid)
+        prompts = (c.params.get("prompts") if c else None) or []
+        if not prompts or not all("tokens" in k for k in prompts):
+            continue
+        gen = int(c.params.get("max_tokens", 0))
+        keep = [k for k in prompts if int(k["tokens"]) + gen + WINDOW_MARGIN <= window]
+        if len(keep) < len(prompts):
+            out[cid] = {"prompts": keep or [min(prompts, key=lambda k: int(k["tokens"]))]}
+    return out
+
+
 def round_cell_overrides(ctx: str | None) -> dict:
     """``--ctx`` (token targets) for the speed_long cells that take TTFT / follow-up sizes; the executor fits the notes to them. The
     decode and concurrent cells keep their own spec sizes (their prompts carry names or a single size, not a TTFT ladder)."""
@@ -948,7 +985,10 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
             "capture_dir": str(d / "captures" / key),
             "log_dir": str(d / "logs"),
         }
-        spec["cells"] = round_cell_overrides(self.a.ctx)
+        spec["cells"] = {
+            **window_overrides(self.model_dir, [c for r in arms for c in r["cells"]]),
+            **round_cell_overrides(self.a.ctx),
+        }
         spec["shape"] = self.job_shape()
         return spec
 

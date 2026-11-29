@@ -124,13 +124,24 @@ def build(db, run_id: str) -> dict[str, Any] | None:
                 }
             )
         if protocol == "paired" and verdict == "inconclusive" and mde is not None:
-            findings.append(
-                {
-                    "kind": "noise",
-                    "what": f"{metric} MDE {mde:.1f}% after {n} pairs",
-                    "detail": "interval wider than the tolerance allows",
-                }
-            )
+            if tol is not None and mde <= tol and delta is not None and abs(delta) > mde:
+                findings.append(  # a real effect (its interval excludes zero) that is not provably beyond the tolerance: not noise
+                    {
+                        "kind": "inconclusive",
+                        "what": f"{metric} {delta:+.1f}% is real but near the tolerance {tol}% (interval +-{mde:.1f}% after {n} pairs)",
+                        "detail": f"the interval excludes 0 and straddles {tol}%: it is decided as a regression only when the effect exceeds {tol + mde:.1f}%",
+                    }
+                )
+            else:
+                findings.append(
+                    {
+                        "kind": "noise",
+                        "what": f"{metric} MDE {mde:.1f}% after {n} pairs",
+                        "detail": "interval wider than the tolerance allows"
+                        if tol is None or mde > tol
+                        else "interval narrow, effect inside it: indistinguishable from zero",
+                    }
+                )
         if cmed is not None:
             z = robust_z(
                 cmed, _history(db, model, metric, run_id, started or time.time())
