@@ -285,3 +285,31 @@ def test_a_module_without_a_scale_attribute_fails_the_bind_instead_of_running_un
     plain.o_proj = nn.Linear(D, D, bias=False)
     with pytest.raises(AttributeError, match="scale"):
         registry.bind("attention", "plain_gqa", plain, {}, 0)
+
+
+def test_lfm2_out_proj_with_q_layernorm_before_rope_and_spark_fused_q_k_v_proj_bind():
+    """Spellings of stages the block already computes: LFM2 (out_proj, q_layernorm / k_layernorm before rope), Spark (q_k_v_proj fused, g_proj gate, out_proj)."""
+    from types import SimpleNamespace as NS
+
+    from mlx_lm.models.lfm2 import Attention as Lfm2
+
+    lfm2 = _randomize(Lfm2(NS(hidden_size=D, num_attention_heads=H, num_key_value_heads=HKV, norm_eps=1e-5, rope_theta=1e4, rope_parameters={"rope_theta": 1e4})))
+    assert probe.attention_kind(lfm2, {}, 0).kind == "staged_gqa"
+    cases = [lfm2]
+    try:
+        from mlx_vlm.models.spark2_5.language import Attention as Spark
+
+        cfg = NS(hidden_size=D, num_attention_heads=H, num_key_value_heads=HKV, head_dim=HD, attention_bias=False, headwise_attn_output_gate=True,
+                 gate_attn_act_mode="sigmoid", layer_types=["full_attention"], sliding_window=None, rope_for=lambda t: (HD, 1e4))  # fmt: skip
+        spark = _randomize(Spark(cfg, 0))
+    except ImportError:
+        spark = None
+    if spark is not None:
+        assert probe.attention_kind(spark, {}, 0).kind == "staged_gqa"
+        cases.append(spark)
+    for module in cases:
+        registry.reset_self_check_cache()
+        block = registry.bind("attention", "staged_gqa", module, {}, 0)
+        x = mx.random.normal((1, 5, D), key=mx.random.key(2))
+        want, have = module(x, "causal", None), block.native(x, "causal", None)
+        assert float(mx.max(mx.abs(want - have)).item()) <= 1e-3 * float(mx.max(mx.abs(want)).item())

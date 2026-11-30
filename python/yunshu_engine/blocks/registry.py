@@ -32,6 +32,7 @@ MODULES: dict[tuple[str, str], str] = {
     ("mlp", "swiglu_dense"): "yunshu_engine.blocks.mlp",
     ("mlp", "geglu_dense"): "yunshu_engine.blocks.mlp",
     ("mlp", "plain_mlp"): "yunshu_engine.blocks.mlp",
+    ("mlp", "gated_mlp"): "yunshu_engine.blocks.mlp",
     ("mlp", "routed_moe"): "yunshu_engine.blocks.mlp_routed",
     ("kv", "compressed"): "yunshu_engine.blocks.kv_compressed",
     ("kv", "mla_latent_indexed"): "yunshu_engine.blocks.kv_indexed",
@@ -121,7 +122,9 @@ def _attention_self_check(made: Any, module: Any) -> None:
         _refuse(made, f"{type(module).__name__} has {', '.join(unhandled)}, which {type(made).__name__} does not compute (a parameterless stage included)")
     proj = getattr(module, "q_proj", None)  # nn.Module is a dict: an empty one is falsy, so no `or`
     if proj is None:
-        proj = getattr(module, "qkv_proj", None)
+        from .stage_names import FUSED_QKV, first_of
+
+        proj = first_of(module, FUSED_QKV)
     if proj is None or not hasattr(made, "native"):
         return
     base = _unwrapped_projection(proj)
@@ -165,7 +168,7 @@ def _attention_self_check(made: Any, module: Any) -> None:
     _CHECKED[key] = None
 
 
-_PROJECTION_CHILDREN = frozenset(("q_proj", "k_proj", "v_proj", "o_proj", "qkv_proj", "dense", "rope", "rotary_emb", "indexer"))
+_PROJECTION_CHILDREN = frozenset(("q_proj", "k_proj", "v_proj", "o_proj", "qkv_proj", "q_k_v_proj", "dense", "out_proj", "rope", "rotary_emb", "indexer"))
 
 
 def _unhandled_children(made: Any, module: Any) -> list[str]:

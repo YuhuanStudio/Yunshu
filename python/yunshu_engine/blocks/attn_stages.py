@@ -31,7 +31,7 @@ import mlx.nn as nn
 from .attn_plain import head_counts
 from .protocol import Invariance, KVSpec
 from .registry import register
-from .stage_names import GATES, POST_NORMS, PRE_NORMS, STAGE_NAMES, SUB_NORM, VALUE_NORM
+from .stage_names import FUSED_QKV, GATES, OUT_PROJ, POST_NORMS, PRE_NORM_PAIRS, STAGE_NAMES, SUB_NORM, VALUE_NORM, first_of
 
 
 def _sigmoid(g: mx.array) -> mx.array:
@@ -66,16 +66,15 @@ class StagedGQA:
             raise ValueError("staged_gqa: the attention has no `scale` attribute")
         self.n_heads, self.n_kv_heads = head_counts(module)
         declared = getattr(module, "head_dim", None)
-        self.fused = getattr(module, "qkv_proj", None)  # one projection of [queries | keys | values] (Phi-3)
-        self.out_proj = getattr(module, "o_proj", None)
-        if self.out_proj is None:
-            self.out_proj = getattr(module, "dense", None)  # Phi names the output projection ``dense``
+        self.fused = first_of(module, FUSED_QKV)  # one projection of [queries | keys | values] (Phi-3, Spark)
+        self.out_proj = first_of(module, OUT_PROJ)  # o_proj; Phi names it dense, LFM2 out_proj
         if self.out_proj is None:
             raise ValueError("staged_gqa: the attention has no o_proj / dense")
         first = self.fused if self.fused is not None else module.q_proj
         self.head_dim = int(declared) if isinstance(declared, int) and declared > 0 else self._width(first) // self.n_heads
         self.rope = has_rope(module)
-        self.q_norm, self.k_norm = (getattr(module, n, None) for n in PRE_NORMS)  # a shared-KV layer norms its queries only
+        self.q_norm = first_of(module, [p[0] for p in PRE_NORM_PAIRS])  # a shared-KV layer norms its queries only
+        self.k_norm = first_of(module, [p[1] for p in PRE_NORM_PAIRS])
         self.post = all(getattr(module, n, None) is not None for n in POST_NORMS)
         self.v_norm = getattr(module, VALUE_NORM, None)
         self.k_eq_v = getattr(module, "v_proj", None) is None and bool(getattr(module, "use_k_eq_v", False))

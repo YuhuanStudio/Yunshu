@@ -342,3 +342,72 @@ class PlainMLP:
 
 
 register("mlp", PlainMLP)
+
+
+# gated feed-forwards whose projections are not named gate / up / down: ((the two input projections), the output projection). Which input is the
+# gate, and the gate activation, are not readable from the module: the bind probe takes the (order, activation) that reproduces it bit for bit
+GATED_ALIASES = ((("c_fc_0", "c_fc_1"), "c_proj"), (("w1", "w3"), "w2"), (("w1", "w2"), "c_proj"))
+
+
+def gated_alias(mlp: Any) -> tuple[tuple[str, str], str] | None:
+    for pair, down in GATED_ALIASES:
+        if all(getattr(mlp, name, None) is not None for name in (*pair, down)):
+            return pair, down
+    return None
+
+
+def _gated_activations() -> tuple[tuple[str, Callable[[mx.array, mx.array], mx.array]], ...]:
+    import mlx.nn as nn
+
+    return (
+        ("swiglu", _swiglu()),
+        ("geglu_approx", lambda gate, up: nn.gelu_approx(gate) * up),
+        ("geglu", lambda gate, up: nn.gelu(gate) * up),
+    )
+
+
+class GatedMLP:
+    """``down(act(gate(x), up(x)))`` over differently named projections (Qwen-1 w1 / w2 / c_proj, EXAONE c_fc_0 / c_fc_1 / c_proj, Llama-style w1 / w3 / w2)."""
+
+    kind: ClassVar[str] = "gated_mlp"
+    invariance: ClassVar[Invariance] = Invariance(False)
+
+    def __init__(self, mlp: Any, index: int = 0, swap: bool = False, activation: str | None = None) -> None:
+        self.mlp = mlp
+        self.index = int(index)
+        found = gated_alias(mlp)
+        if found is None:
+            raise ValueError("gated_mlp: no (gate, up, down) projection spelling")
+        (first, second), down = found
+        gate, up = (second, first) if swap else (first, second)
+        self.gate, self.up, self.down = getattr(mlp, gate), getattr(mlp, up), getattr(mlp, down)
+        self.activation = activation
+        self._act = dict(_gated_activations()).get(activation or "")
+
+    @property
+    def probe_projection(self) -> Any:
+        return self.gate
+
+    @classmethod
+    def bind(cls, module: Any, cfg: Any = None, index: int = 0) -> Self:
+        from .registry import projection_input
+
+        probe = cls(module, index, activation="swiglu")
+        width, dtype = projection_input(probe.gate)
+        x = mx.random.normal((1, 4, width), key=mx.random.key(0)).astype(dtype)
+        want = module(x)
+        for swap in (False, True):
+            for name, _ in _gated_activations():
+                made = cls(module, index, swap, name)
+                if bool(mx.array_equal(made.native(x), want)):
+                    return made
+        raise ValueError("gated_mlp: no (gate order, activation) reproduces the module")
+
+    def native(self, x: mx.array) -> mx.array:
+        return self.down(self._act(self.gate(x), self.up(x)))
+
+    def __call__(self, x2d: mx.array, spans: Any, lane: Any) -> mx.array:
+        raise NotImplementedError("gated_mlp: per-row native call only (the dense layer lists the kind as unproven)")
+
+
+register("mlp", GatedMLP)

@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from yunshu_engine.arch.plan import BlockChoice
-from yunshu_engine.blocks.stage_names import STAGE_NAMES
+from yunshu_engine.blocks.stage_names import FUSED_QKV, OUT_PROJ, STAGE_NAMES, first_of
 
 _PROJECTIONS = ("q_proj", "k_proj", "v_proj", "o_proj")
 _ROPE_NAMES = (
@@ -40,7 +40,7 @@ def _gated_query(module: Any) -> bool:
 
 
 # the sparse-attention indexer is reported by the kv probe (see (a) in attention_kind), not a skipped stage
-_KNOWN_CHILDREN = frozenset((*_PROJECTIONS, "qkv_proj", "dense", *_ROPE_NAMES, "q_norm", "k_norm", "indexer"))
+_KNOWN_CHILDREN = frozenset((*_PROJECTIONS, *FUSED_QKV, "dense", "out_proj", *_ROPE_NAMES, "q_norm", "k_norm", "indexer"))
 
 
 def _is_stage(value: Any) -> bool:
@@ -114,9 +114,9 @@ def attention_kind(module: Any, cfg: dict[str, Any], index: int) -> BlockChoice:
     if module is None:
         return BlockChoice("other", unsupported="no attention module")
     k_eq_v = bool(getattr(module, "use_k_eq_v", False))  # full-attention layers whose values are the raw keys have no v_proj
-    fused = hasattr(module, "qkv_proj")  # one projection of queries, keys and values
-    dense_out = not hasattr(module, "o_proj") and hasattr(module, "dense")  # the output projection under Phi's name
-    out_name = "dense" if dense_out else "o_proj"
+    fused = first_of(module, FUSED_QKV) is not None  # one projection of queries, keys and values
+    out_name = next((n for n in OUT_PROJ if getattr(module, n, None) is not None), "o_proj")  # o_proj, Phi's dense, LFM2's out_proj
+    dense_out = out_name != "o_proj"
     wanted = (out_name,) if fused else ("q_proj", "k_proj", "v_proj", out_name)
     missing = [name for name in wanted if not hasattr(module, name) and not (name == "v_proj" and k_eq_v)]
     no_rope = not any(getattr(module, name, None) is not None for name in _ROPE_NAMES)  # absent, or None (global layers without rope)

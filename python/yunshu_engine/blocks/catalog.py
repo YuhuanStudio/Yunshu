@@ -108,6 +108,13 @@ _ROWS: tuple[BlockSpec, ...] = (
     ),
     _row(
         "mlp",
+        "gated_mlp",
+        "two input projections and an output projection under other names (c_fc_0 / c_fc_1 / c_proj, w1 / w3 / w2, w1 / w2 / c_proj); the gate order "
+        "and activation (swiglu, geglu_approx, geglu) are the ones the bind probe finds bit-equal",
+        reason="bound for the per-row ``native`` call only; the dense layer lists the kind as unproven",
+    ),
+    _row(
+        "mlp",
         "swiglu_fused_dense",
         "gate_up_proj (gate and up in one projection) and down_proj",
         validated_on=("glm5",),

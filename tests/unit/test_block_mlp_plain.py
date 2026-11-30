@@ -103,3 +103,44 @@ def test_real_library_feed_forwards():
         assert bool(mx.array_equal(block.native(x), module(x)))
         bound += 1
     assert bound >= 2
+
+
+def test_gated_feed_forwards_under_other_names_bind_with_the_probed_gate_order():
+    """qwen (w1 / w2 / c_proj: the silu input is w2), exaone (c_fc_0 gate), a Llama-style w1 / w3 / w2: every order and name is found by the bind probe."""
+    from mlx_lm.models import exaone, qwen
+
+    modules = []
+    for cls, args in (
+        (qwen.MLP, SimpleNamespace(hidden_size=D, intermediate_size=2 * F, no_bias=True)),
+        (exaone.MLP, SimpleNamespace(hidden_size=D, intermediate_size=F, mlp_bias=False)),
+    ):
+        modules.append(cls(args))
+
+    class LlamaStyle(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.w1, self.w3, self.w2 = nn.Linear(D, F, bias=False), nn.Linear(D, F, bias=False), nn.Linear(F, D, bias=False)
+
+        def __call__(self, x):
+            return self.w2(nn.silu(self.w1(x)) * self.w3(x))
+
+    modules.append(LlamaStyle())
+    for module in modules:
+        assert mlp_kind(module, {}, 0).kind == "gated_mlp"
+        block = registry.bind("mlp", "gated_mlp", module, {}, 0)
+        x = mx.random.normal((1, 3, D), key=mx.random.key(3))
+        assert bool(mx.array_equal(block.native(x), module(x))), type(module).__name__
+    assert modules[0] is not None and registry.bind("mlp", "gated_mlp", modules[0], {}, 0).activation == "swiglu"
+
+
+def test_a_gated_alias_mlp_with_an_unknown_activation_is_refused():
+    class Odd(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.w1, self.w3, self.w2 = nn.Linear(D, F, bias=False), nn.Linear(D, F, bias=False), nn.Linear(F, D, bias=False)
+
+        def __call__(self, x):
+            return self.w2(nn.softplus(self.w1(x)) * self.w3(x))
+
+    with pytest.raises(ValueError, match="gated_mlp"):
+        registry.bind("mlp", "gated_mlp", Odd(), {}, 0)

@@ -119,6 +119,7 @@ ADAPTER = FamilyAdapter(
             ("mlp", "swiglu_dense"),
             ("mlp", "geglu_dense"),
             ("mlp", "plain_mlp"),
+            ("mlp", "gated_mlp"),
         }
     ),
     probe=supports,
