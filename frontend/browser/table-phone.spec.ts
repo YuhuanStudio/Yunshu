@@ -19,12 +19,12 @@ const PAGES: Target[] = [
   { name: "logs" },
   {
     name: "downloads",
-    nameSel: "[data-testid=download-row] td span.truncate",
+    nameSel: "[data-testid=download-row] td span.font-medium",
     statusSel: "[data-testid=download-row] [data-state-cell]",
   },
   {
     name: "diagnostics",
-    nameSel: "table.yunui-table td .truncate",
+    nameSel: "table.yunui-table td span.font-medium",
     before: async (page) => {
       await page
         .locator("button.nav-tab", { hasText: "快取" })
@@ -79,8 +79,11 @@ for (const target of PAGES)
         return {
           pageScroll: document.documentElement.scrollWidth - vw,
           overflowing,
-          nameTruncates: name.every(
-            (e) => getComputedStyle(e).textOverflow === "ellipsis",
+          // a name wraps (after a slash, underscore or hyphen first) instead of widening the table or being cut
+          nameWraps: name.every(
+            (e) =>
+              getComputedStyle(e).whiteSpace === "normal" &&
+              getComputedStyle(e).overflowWrap !== "normal",
           ),
           names: name.length,
           statusInside: status.every((e) => {
@@ -96,7 +99,7 @@ for (const target of PAGES)
     expect(g.overflowing).toEqual([]);
     if (target.nameSel) {
       expect(g.names).toBeGreaterThan(0);
-      expect(g.nameTruncates).toBe(true);
+      expect(g.nameWraps).toBe(true);
     }
     if (target.statusSel) {
       expect(g.statuses).toBeGreaterThan(0);

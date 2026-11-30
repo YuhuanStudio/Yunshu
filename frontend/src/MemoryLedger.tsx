@@ -1,3 +1,4 @@
+import { pairText } from "./pair-text.ts";
 import {
   Gauge,
   SegmentedBar,
@@ -181,7 +182,10 @@ export function AdmissionPanel({ data }: { data: MemoryLedgerData }) {
             pool?.bytes == null
               ? t("overview.ledger.unknown")
               : data.limits.restore_pool_gb
-                ? `${bytesText(pool.bytes)} / ${gbText(data.limits.restore_pool_gb, 1)}`
+                ? pairText(
+                    bytesText(pool.bytes),
+                    gbText(data.limits.restore_pool_gb, 1),
+                  )
                 : bytesText(pool.bytes)
           }
           testid="admission-restore-pool"

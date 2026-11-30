@@ -226,6 +226,7 @@ export function ModelActions({
             <Button
               variant={page ? "default" : "secondary"}
               size="sm"
+              className="h-8"
               disabled={!online || !supportsChat(model)}
               title={
                 supportsChat(model)
@@ -242,6 +243,7 @@ export function ModelActions({
             <Button
               variant={quiet}
               size="sm"
+              className="h-8"
               disabled={!online || !!busy}
               onClick={() =>
                 void perform(`warmup:${model.id}`, () =>
@@ -258,6 +260,7 @@ export function ModelActions({
             {page && supportsChat(model) && (
               <Button
                 size="sm"
+                className="h-8"
                 disabled
                 title={t("models.detail.tryNeedsLoad")}
               >
@@ -279,6 +282,7 @@ export function ModelActions({
               <Button
                 variant={quiet}
                 size="sm"
+                className="h-8"
                 disabled={!online || !!busy || model.loading || checking}
                 title={fit?.text}
                 onClick={() => void startLoad()}
@@ -310,6 +314,7 @@ export function ModelActions({
             <Button
               variant={quiet}
               size="sm"
+              className="h-8"
               disabled={!online || !!busy || model.loading || model.pinned}
               onClick={(e) => requestUnload(model, e.currentTarget)}
             >
@@ -324,6 +329,7 @@ export function ModelActions({
           <Button
             variant="outline"
             size="sm"
+            className="h-8"
             disabled={!online || !!busy || model.loading}
             onClick={() =>
               void perform(
@@ -343,6 +349,7 @@ export function ModelActions({
           modelId={model.id}
           disabled={!online || !!busy || model.loading}
           perform={perform}
+          triggerClassName="rounded-[11px]"
         />
       </div>
       {/* The hint line keeps its slot whether or not there is a verdict, so polled free memory never moves the row. */}

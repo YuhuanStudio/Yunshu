@@ -75,6 +75,7 @@ import {
   CopyField,
   SectionCard,
   UnavailableNotice,
+  dateOnly,
   dateTime,
   number,
   relative,
@@ -574,7 +575,11 @@ function KeyRow({
             {t("keys.expired")}
           </StatusIndicator>
         ) : (
-          dateTime(k.expires * 1000)
+          // the date alone below 1280 px: the whole table has to fit the card (the time is in the tooltip)
+          <span title={dateTime(k.expires * 1000)}>
+            <span className="xl:hidden">{dateOnly(k.expires * 1000)}</span>
+            <span className="max-xl:hidden">{dateTime(k.expires * 1000)}</span>
+          </span>
         )}
       </Td>
       <Td label={t("keys.table.enabled")} className="text-center">

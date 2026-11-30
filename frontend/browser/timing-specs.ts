@@ -10,6 +10,7 @@ export const TIMING_SPECS: string[] = [
   "layout-stability.spec.ts",
   "live-animation-rate.spec.ts",
   "live-jump.spec.ts",
+  "island-motion.spec.ts",
   "live-motion.spec.ts",
   "live-stability.spec.ts",
   "logs-tail.spec.ts",

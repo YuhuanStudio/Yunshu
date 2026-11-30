@@ -106,7 +106,7 @@ function DocsContent({ sub }: { sub: string | null }) {
   useEffect(() => {
     setDocTitle(
       slug === "api/reference"
-        ? t("docs.reference")
+        ? t("docs.nav.reference")
         : (toc?.pages[slug]?.title ?? null),
     );
     return () => setDocTitle(null);

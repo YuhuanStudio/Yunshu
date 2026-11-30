@@ -1,3 +1,4 @@
+import { pairText } from "./pair-text.ts";
 import { useEffect, useMemo, useState } from "react";
 import { Table, Tbody, Td, Th, Thead, Tr } from "@yuhuanowo/yunui";
 import { ChartCard } from "./AnalyticsPanels";
@@ -87,7 +88,7 @@ export function SpeculationPanel({
                 <Td className={`hidden sm:table-cell ${NUM_CELL}`}>
                   {m.counted === 0
                     ? "—"
-                    : `${number(m.accepted, 0)} / ${number(m.drafted, 0)}`}
+                    : pairText(number(m.accepted, 0), number(m.drafted, 0))}
                 </Td>
                 <Td
                   className={NUM_CELL}

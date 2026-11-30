@@ -60,6 +60,7 @@ const diagnostics = {
   "health.debug.pending": "讀取中",
   "health.description":
     "只用 /v1/yunshu/status 與 /debug/system 的實際回報判斷。",
+  "health.waiting.hint": "引擎回應後顯示",
   "health.engine.name": "引擎狀態",
   "health.engine.unreachableHint":
     "/v1/yunshu/status 沒有回應，請確認引擎位址與存取權杖。",

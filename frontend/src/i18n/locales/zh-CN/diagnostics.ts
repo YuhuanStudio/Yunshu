@@ -63,6 +63,7 @@ const diagnostics: Shape<typeof zh> = {
   "health.debug.pending": "读取中",
   "health.description":
     "仅根据 /v1/yunshu/status 与 /debug/system 的实际返回判断。",
+  "health.waiting.hint": "引擎响应后显示",
   "health.engine.name": "引擎状态",
   "health.engine.unreachableHint":
     "/v1/yunshu/status 没有响应，请确认引擎地址与访问令牌。",

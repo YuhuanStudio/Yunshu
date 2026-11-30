@@ -52,7 +52,22 @@ export async function centreOffsets(
               if (!n.textContent!.trim()) continue;
               const range = document.createRange();
               range.selectNodeContents(n);
-              rects.push(...range.getClientRects());
+              // text clipped by a box (a line-clamped description: the lines past the clamp) is not visible, so it is not on any line
+              let clip: DOMRect | null = null;
+              for (
+                let e: Element | null = n.parentElement;
+                e && e !== td && !clip;
+                e = e.parentElement
+              )
+                if (["hidden", "clip"].includes(getComputedStyle(e).overflowY))
+                  clip = e.getBoundingClientRect();
+              rects.push(
+                ...[...range.getClientRects()].filter(
+                  (q) =>
+                    !clip ||
+                    (q.top >= clip.top - 1 && q.bottom <= clip.bottom + 1),
+                ),
+              );
             } else if ((n as Element).matches("svg, img"))
               rects.push((n as Element).getBoundingClientRect());
           }

@@ -1,3 +1,4 @@
+import { isEmptyValue } from "./pair-text.ts";
 import { useCallback, useEffect, useState } from "react";
 import { Button, Progress, StatusIndicator } from "@yuhuanowo/yunui";
 import { Rocket } from "lucide-react";
@@ -127,9 +128,18 @@ export function PreparePanel({
               label={t("models.prepare.progressAria")}
             />
             <p className="text-xs text-muted-foreground tabular-nums">
-              <ByteValue bytes={job?.bytesDone} className="text-foreground" />
-              {" / "}
-              <ByteValue bytes={job?.bytesTotal} />
+              {isEmptyValue(job?.bytesDone) && isEmptyValue(job?.bytesTotal) ? (
+                "—"
+              ) : (
+                <>
+                  <ByteValue
+                    bytes={job?.bytesDone}
+                    className="text-foreground"
+                  />
+                  {" / "}
+                  <ByteValue bytes={job?.bytesTotal} />
+                </>
+              )}
               {" · "}
               {t("models.prepare.eta", {
                 time: job?.etaS == null ? "—" : elapsed(job.etaS),

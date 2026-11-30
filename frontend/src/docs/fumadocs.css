@@ -28,6 +28,10 @@
 [data-testid="docs-article"] {
   overflow-wrap: anywhere;
 }
+/* a table cell breaks between words, never inside one (the page-wide "anywhere" is for long paths and urls in prose) */
+[data-testid="docs-article"] :is(th, td) {
+  overflow-wrap: normal;
+}
 [data-testid="docs-article"] pre {
   overflow-wrap: normal;
 }

@@ -70,7 +70,6 @@ const docs: Shape<typeof zh> = {
   "actions.copied": "Copied",
   "actions.failed": "Could not copy this page",
   updated: "Last updated",
-  reference: "Generated API reference",
   "reference.description":
     "Interactive reference generated from the engine OpenAPI schema. Requests use this console’s same-origin proxy.",
   "reference.guides": "Endpoint guides",

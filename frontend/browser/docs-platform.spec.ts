@@ -47,7 +47,7 @@ test("OpenAPI try it sends GET models through same origin with auth", async ({
   await expect(page.getByTestId("api-reference")).toContainText("/v1/models");
   await expect(
     page.getByRole("navigation", { name: "Current location" }),
-  ).toContainText("Generated API reference");
+  ).toContainText("Interactive reference (OpenAPI)");
   await page.getByRole("button", { name: "Try in Playground" }).click();
   await page
     .getByLabel("Authorization", { exact: true })

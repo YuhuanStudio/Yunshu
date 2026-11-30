@@ -1,5 +1,4 @@
-import { lazyPart } from "./lazy-page";
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, StatusIndicator } from "@yuhuanowo/yunui";
 import {
   StatusIsland,
@@ -14,12 +13,37 @@ import { useSignals } from "./signals";
 import { idleDetail, liveDot, livePill, phaseLabels } from "./engineView";
 import type { IslandDot } from "./StatusIslandContent";
 
-// Loaded on first open: the island carries the meter, sparkline and host card.
-const StatusIslandContent = lazyPart(() =>
-  import("./StatusIslandContent").then((m) => ({
-    default: m.StatusIslandContent,
-  })),
-);
+type IslandContentComponent =
+  typeof import("./StatusIslandContent").StatusIslandContent;
+
+/**
+ * Where the island grows from, read from the capsule's real rect when it opens: the whole card is placed so that the capsule is the
+ * pill it opens from and closes back into (styles.css reads these as --island-*). On a phone the capsule is the pill in the top bar and
+ * the card grows downward from it; on a wide screen it is a capsule in the band at the bottom and the card grows upward from it.
+ */
+function placeIsland(capsule: Element, anchor: Element | null, phone: boolean) {
+  const c = capsule.getBoundingClientRect();
+  const a = (anchor ?? capsule).getBoundingClientRect();
+  const vw = window.innerWidth;
+  // the card's own left edge and width, as YunUI's island computes them
+  const width = phone ? vw - 24 : Math.min(360, vw - 24);
+  const left = phone ? 12 : Math.min(Math.max(12, a.left), vw - width - 12);
+  const root = document.documentElement;
+  root.dataset.islandFrom = phone ? "top" : "bottom";
+  // the card settles 8 px clear of its capsule (the other capsules of the band stay tappable, the header pills stay visible) and moves
+  // between that place and the capsule by translation alone while it opens and closes
+  root.style.setProperty(
+    "--island-y",
+    String(phone ? c.bottom + 8 : c.top - 8),
+  );
+  root.style.setProperty("--island-shift", String(c.height + 8));
+  root.style.setProperty("--island-pl", String(Math.max(0, c.left - left)));
+  root.style.setProperty(
+    "--island-pr",
+    String(Math.max(0, left + width - c.right)),
+  );
+  root.style.setProperty("--island-ph", String(c.height));
+}
 import { LiveNumber } from "./LiveNumber";
 import { HeldText } from "./HeldText";
 import { useHostTelemetry } from "./host-hook";
@@ -99,6 +123,19 @@ export function FooterStatus({
   const online = engine.phase === "online";
   const { ledger } = useSignals();
   const wide = useMinWidth(640);
+  // The island's content is its own chunk (the meter, sparkline and host card), fetched as soon as the footer mounts so the card opens with
+  // its content already rendered: the clip then reveals content, never an empty box that fills in.
+  const [IslandContent, setIslandContent] =
+    useState<IslandContentComponent | null>(null);
+  useEffect(() => {
+    let live = true;
+    void import("./StatusIslandContent").then(
+      (m) => live && setIslandContent(() => m.StatusIslandContent),
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLElement | null>(null);
   const host = useHostTelemetry(connection, online && open);
@@ -138,9 +175,11 @@ export function FooterStatus({
         : lead.tone === "warning"
           ? "away"
           : "neutral";
+  const pill = useRef<HTMLButtonElement | null>(null);
   const pressOnCapsule = useRef(false);
   const toggle = () => {
     pressOnCapsule.current = false;
+    if (pill.current) placeIsland(pill.current, anchorRef.current, true);
     setOpen((v) => !v);
   };
   // Which capsule the card grew from. Tapping another capsule while open glides the card to it (no
@@ -163,12 +202,20 @@ export function FooterStatus({
   const openFrom = (key: string, el: HTMLElement) => {
     pressOnCapsule.current = false;
     anchorRef.current = el;
+    placeIsland(el.closest("li") ?? el, el, false);
     if (open && openKey === key) return setOpen(false);
+    if (open) setSwapped(true);
     setOpenKey(key);
     if (open)
       requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
     else setOpen(true);
   };
+  // The content cross-fades only when the card switches capsules while it is open; while it opens the content is there from the first
+  // frame at full opacity (the cross-fade class is not on it).
+  const [swapped, setSwapped] = useState(false);
+  useEffect(() => {
+    if (!open) setSwapped(false);
+  }, [open]);
   const island = (
     <StatusIsland
       open={open}
@@ -176,10 +223,12 @@ export function FooterStatus({
       anchorRef={anchorRef}
       label={t("shell.footer.sheetTitle")}
     >
-      <Suspense fallback={null}>
-        {/* keyed by capsule: switching capsules cross-fades the content (styles.css, island-swap) */}
-        <div key={openKey ?? ""} className="island-swap flex flex-col gap-2">
-          <StatusIslandContent
+      {IslandContent && (
+        <div
+          key={openKey ?? ""}
+          className={`${swapped ? "island-swap " : ""}flex flex-col gap-2`}
+        >
+          <IslandContent
             engine={engine}
             connection={connection}
             ledger={online ? ledger : null}
@@ -190,12 +239,11 @@ export function FooterStatus({
             onNavigate={() => setOpen(false)}
           />
         </div>
-      </Suspense>
+      )}
     </StatusIsland>
   );
   // The pill sits in the top bar, right side, in the title pill's style. The card still grows from the
   // bottom edge (YunUI's island is a bottom sheet on a phone), so its anchor is a point on that edge.
-  const pill = useRef<HTMLButtonElement | null>(null);
   const wasOpen = useRef(false);
   useEffect(() => {
     if (wasOpen.current && !open) pill.current?.focus({ preventScroll: true });

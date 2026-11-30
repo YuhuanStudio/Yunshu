@@ -356,10 +356,15 @@ export function Models({
                       <div className="flex items-center gap-2.5">
                         {tools(model.id)}
                         <div className="min-w-0 flex-1">
-                          <ModelName id={model.id} link modalities />
+                          <ModelName
+                            id={model.id}
+                            link
+                            modalities
+                            className="wrap-name"
+                          />
                           {model.error && (
                             <p
-                              className="mt-1 truncate text-xs text-error"
+                              className="mt-1 text-xs text-error [overflow-wrap:anywhere]"
                               title={model.error}
                             >
                               {model.error}
@@ -603,8 +608,8 @@ export function Models({
               },
             ]}
           />
-          <Card className="flex flex-wrap items-center gap-3 p-3 sm:flex-nowrap">
-            <div className="min-w-0 flex-1 sm:basis-48 [&>*]:w-full">
+          <Card className="flex flex-wrap items-center gap-3 p-3 xl:flex-nowrap">
+            <div className="min-w-0 flex-1 basis-48 [&>*]:w-full">
               <SearchInput
                 id="models-search"
                 className="w-full"

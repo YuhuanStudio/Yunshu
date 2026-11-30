@@ -116,7 +116,7 @@ export default function ApiReference() {
   return (
     <section className="space-y-6" data-testid="api-reference">
       <PageHeader
-        title={t("docs.reference")}
+        title={t("docs.nav.reference")}
         description={t("docs.reference.description")}
       />
       <Select

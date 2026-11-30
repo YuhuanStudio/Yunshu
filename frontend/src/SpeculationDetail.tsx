@@ -1,3 +1,4 @@
+import { pairText } from "./pair-text.ts";
 import { has, t, tr, useLocale } from "./i18n/index.ts";
 import type { Row } from "./RequestTrace";
 import { specStory, type DepthStat } from "./speculation";
@@ -79,7 +80,7 @@ export function SpeculationDetail({
           unit={s.acceptance == null ? undefined : "%"}
           hint={
             s.drafted != null && s.accepted != null
-              ? `${number(s.accepted, 0)} / ${number(s.drafted, 0)}`
+              ? pairText(number(s.accepted, 0), number(s.drafted, 0))
               : undefined
           }
         />

@@ -292,7 +292,7 @@ export function ModelPerformance({
         hint={t("models.detail.perf.hint")}
         data-testid="model-performance"
       >
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
           {stats.map((s) => (
             <MetricCard
               key={s.key}

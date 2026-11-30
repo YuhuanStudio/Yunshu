@@ -1,3 +1,4 @@
+import { EMPTY, pairText } from "./pair-text.ts";
 import { fixed, number } from "./i18n/format.ts";
 
 const UNITS = ["B", "KB", "MB", "GB", "TB"] as const; // i18n-ignore
@@ -68,5 +69,7 @@ export const gbTotalText = (total: number): string =>
   Math.abs(total - Math.round(total)) < 0.05
     ? number(total, 0)
     : fixed(total, 1);
-export const memoryPairText = (used: number, total: number): string =>
-  `${fixed(used, 1)} / ${gbTotalText(total)} GB`; // i18n-ignore
+export const memoryPairText = (used: number, total: number): string => {
+  const pair = pairText(fixed(used, 1), gbTotalText(total));
+  return pair === EMPTY ? pair : `${pair} GB`; // i18n-ignore
+};

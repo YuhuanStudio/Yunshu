@@ -179,6 +179,7 @@ patch release collects them.
 
 ### Changed
 
+- Console: a page-by-page audit (every page and dialog at 1440 / 1024 / 390, light and dark, on eight-model data) and its fixes: table names wrap instead of truncating (breaking after a slash, underscore or hyphen first), the Keys table fits its card, the Diagnostics page no longer shifts on first load or when an offline engine returns (the resource tiles, the CPU row and the offline health rows hold their place), the API reference has one name everywhere, same-row buttons share a height and radius, the Models toolbar no longer overlaps its search box at 1024, Model detail's tiles no longer collapse at 1024, and the status island opens from and closes into the tapped capsule's real rectangle (the top-bar pill on a phone) on its real box with no scaling, oval or blank frame.
 - Console: every shell alert is a one-line capsule in the status band's own shape (connecting, offline with how long and when the next try is, no engine, a refused token with the token form in a popover, paused / restarting, busy, an action's result, a model load failure, the two watches), stacked at the right end of the status row (two shown, then a "+N" capsule) instead of paragraph banners over the page; the long explanations moved to the tooltip.
 - Concurrent decode on models that carry mRoPE state (Qwen3-Omni, the Qwen-VL family, GLM-OCR) shares projections and
   the stacked sparse-MoE block across rows instead of one upstream call per row (Qwen3-Omni-30B-A3B model step, 512-token context: 8 rows

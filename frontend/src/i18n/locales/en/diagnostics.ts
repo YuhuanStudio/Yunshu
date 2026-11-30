@@ -66,6 +66,7 @@ const diagnostics: Shape<typeof zh> = {
   "health.debug.pending": "Reading",
   "health.description":
     "Based only on what /v1/yunshu/status and /debug/system report.",
+  "health.waiting.hint": "Shown once the engine answers",
   "health.engine.name": "Engine state",
   "health.engine.unreachableHint":
     "/v1/yunshu/status did not respond. Check the engine address and access token.",

@@ -34,8 +34,8 @@ const qa: Shape<typeof zh> = {
   "runs.cellsHead": "Cells",
   "runs.started": "Started",
   "runs.cells": "{green} of {total} green",
-  "cells.title": "Cells of run {run}",
-  "cells.description": "Only cells that are not green, with the reason.",
+  "cells.title": "Cells that are not green",
+  "cells.description": "Run {run}: only cells that are not green, with the reason.",
   "cells.allGreen":
     "All {count, plural, one {# cell is} other {# cells are}} green.",
   "coverage.title": "Coverage",

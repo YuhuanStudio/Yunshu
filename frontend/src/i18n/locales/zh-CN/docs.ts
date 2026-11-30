@@ -63,7 +63,6 @@ const docs: Shape<typeof zh> = {
   "actions.copied": "已复制",
   "actions.failed": "无法复制此页",
   updated: "最后更新",
-  reference: "自动生成的 API 参考",
   "reference.description":
     "由引擎 OpenAPI schema 生成的交互参考。请求通过此 console 的同源代理。",
   "reference.guides": "端点指南",

@@ -1,3 +1,4 @@
+import { pairText } from "./pair-text.ts";
 import { useState } from "react";
 import { LiveNumber } from "./LiveNumber";
 import { PrefillBar } from "./PrefillBar";
@@ -368,7 +369,7 @@ function MachineCard({ host, now }: { host: HostState; now: number }) {
             ? DASH
             : tm.watts.package == null
               ? fixed(tm.watts.gpu, 1)
-              : `${fixed(tm.watts.gpu, 1)} / ${fixed(tm.watts.package, 1)}`
+              : pairText(fixed(tm.watts.gpu, 1), fixed(tm.watts.package, 1))
         }
         unit={tm.watts.gpu == null ? undefined : "W"}
         title={tm.watts.gpu == null ? why("watts.gpu", "watts") : undefined}

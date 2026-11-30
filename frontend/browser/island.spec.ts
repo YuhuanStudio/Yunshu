@@ -128,6 +128,8 @@ test("live values do not move the card while they update", async ({ page }) => {
   await trigger(page).click();
   const island = page.getByRole("dialog", { name: "引擎狀態" });
   await expect(page.getByTestId("island-tps")).toBeVisible();
+  // the card is whole once the host's machine card is in (it opens with its content now, the host figures follow a moment later)
+  await expect(page.getByTestId("island-machine")).toBeVisible();
   const a = await island.boundingBox();
   await page.waitForTimeout(7000);
   const b = await island.boundingBox();
@@ -190,7 +192,9 @@ test("each capsule is its own island: the card grows from the capsule that was t
   await expect(island.getByTestId("island-live")).toBeVisible();
   await expect(island.getByTestId("island-memory")).toHaveCount(0);
   if (process.env.ISLAND_SHOTS)
-    await page.screenshot({ path: `${process.env.ISLAND_SHOTS}/island-from-last.png` });
+    await page.screenshot({
+      path: `${process.env.ISLAND_SHOTS}/island-from-last.png`,
+    });
   // tapping the open capsule again closes it
   await last.click();
   await expect(island).toBeHidden();

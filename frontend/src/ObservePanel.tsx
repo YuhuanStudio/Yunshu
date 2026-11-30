@@ -41,6 +41,9 @@ function stored(): boolean | null {
  * generated tokens, admit / first-token times) next to what this page displays. On by default when the
  * engine reports observe mode; the lead uses it to supervise instead of trusting either side alone.
  */
+/** The comparison marks a missing value with "-" or an empty string. */
+const emptyValue = (v: string) => v === "" || v === "-";
+
 export function ObservePanel({
   rows,
   connection,
@@ -202,11 +205,18 @@ export function ObservePanel({
                         <span
                           title={`${t("requests.debug.ui")} / ${t("requests.debug.engine")}`}
                         >
-                          {c.ui || "-"}
-                          <span className="text-muted-foreground">
-                            {" / "}
-                            {c.debug}
-                          </span>
+                          {emptyValue(c.ui) && emptyValue(c.debug) ? (
+                            // nothing on either side: one dash, the console's empty-cell convention
+                            <span className="text-muted-foreground">—</span>
+                          ) : (
+                            <>
+                              {emptyValue(c.ui) ? "—" : c.ui}
+                              <span className="text-muted-foreground">
+                                {" / "}
+                                {emptyValue(c.debug) ? "—" : c.debug}
+                              </span>
+                            </>
+                          )}
                         </span>
                       </Td>
                     ))}

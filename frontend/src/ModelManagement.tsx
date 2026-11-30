@@ -31,6 +31,7 @@ export function ModelManagement({
   disabledReason,
   perform,
   extraItems,
+  triggerClassName = "",
 }: {
   connection: Connection;
   modelId?: string;
@@ -40,6 +41,8 @@ export function ModelManagement({
   perform: Perform;
   /** Row actions that sit in the same "..." menu, above alias and delete (the table row's warm up / unload). */
   extraItems?: ReactNode;
+  /** Extra classes for the ⋯ trigger: a card's text buttons are 11 px rounded, a table row's icon buttons 14 px. */
+  triggerClassName?: string;
 }) {
   const [operation, setOperation] = useState<Operation>(null);
   const [repository, setRepository] = useState("");
@@ -105,7 +108,8 @@ export function ModelManagement({
             <Button
               ref={opener}
               variant="ghost"
-              size="sm"
+              size="icon"
+              className={`h-8 w-8 ${triggerClassName}`}
               disabled={busy}
               aria-label={t("models.manage.moreActions", { id: modelId })}
             >

@@ -1,3 +1,4 @@
+import { pairText } from "./pair-text.ts";
 import { useState } from "react";
 import { PageHead } from "./PageHead";
 import {
@@ -16,11 +17,7 @@ import {
   Thead,
   Tr,
 } from "@yuhuanowo/yunui";
-import {
-  DashboardPage,
-  StatCard,
-  StatGrid,
-} from "@yuhuanowo/yunui/patterns";
+import { DashboardPage, StatCard, StatGrid } from "@yuhuanowo/yunui/patterns";
 import { ClipboardCheck, Layers, ListChecks, Timer } from "lucide-react";
 import type { Connection } from "./api";
 import {
@@ -70,8 +67,8 @@ const statusText = (status: string | null) =>
 
 function Verdict({ status }: { status: string | null }) {
   return (
-    <StatusIndicator status={tone(status)}>
-      <span className="text-sm">{statusText(status)}</span>
+    <StatusIndicator className="whitespace-nowrap" status={tone(status)}>
+      <span className="whitespace-nowrap text-sm">{statusText(status)}</span>
     </StatusIndicator>
   );
 }
@@ -447,7 +444,7 @@ function TrendChart({
             values={points.map((p) => p.value)}
             labels={points.map(label)}
             ariaLabel={t("qa.chart.aria", {
-              series: `${current?.cell ?? ""} / ${current?.metric ?? ""}`,
+              series: pairText(current?.cell, current?.metric),
               n: number(points.length, 0),
               value: number(last?.value ?? 0, 3),
             })}
@@ -692,8 +689,8 @@ export default function Qa({ connection }: { connection: Connection }) {
       {selected && (
         <SectionCard
           icon={ListChecks}
-          title={t("qa.cells.title", { run: selected })}
-          description={t("qa.cells.description")}
+          title={t("qa.cells.title")}
+          description={t("qa.cells.description", { run: selected })}
         >
           {cells.data == null ? (
             <p className="text-sm text-muted-foreground">{t("qa.loading")}</p>

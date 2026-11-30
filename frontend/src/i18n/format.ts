@@ -88,6 +88,10 @@ export const dateTime = (t: number | Date) =>
     hourCycle: "h23",
   }).format(t);
 
+/** The date alone, for a column too narrow for the time. */
+export const dateOnly = (t: number | Date) =>
+  dateFormat("d", { dateStyle: "medium" }).format(t);
+
 /** "3 seconds ago" in the active locale; `now` is injectable for tests. */
 export function relative(seconds: number): string {
   const l = L();

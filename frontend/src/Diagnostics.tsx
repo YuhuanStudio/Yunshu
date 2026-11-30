@@ -1,3 +1,4 @@
+import { pairText } from "./pair-text.ts";
 import { StableHeight } from "./StableHeight";
 import { PageHead } from "./PageHead";
 import { isCalm } from "./outage-view";
@@ -152,6 +153,18 @@ export function healthChecks(
         ? t(`diagnostics.calm.${calm}.hint`)
         : t("diagnostics.health.engine.unreachableHint"),
     });
+    // The rows the page has once the engine answers are here already, empty: the list does not grow (and move everything under it)
+    // the moment the engine comes back.
+    for (const key of ["models", "memory", "queue", "throughput"] as const)
+      rows.push({
+        key,
+        name: t(`diagnostics.health.${key}.name`),
+        status: "neutral",
+        value: "—",
+        hint: t("diagnostics.health.waiting.hint"),
+        bar:
+          key === "memory" ? { value: 0, total: 1, tone: "accent" } : undefined,
+      });
   } else {
     const running = ["running", "ready"].includes(status.state);
     rows.push({
@@ -171,7 +184,7 @@ export function healthChecks(
       key: "models",
       name: t("diagnostics.health.models.name"),
       status: loaded > 0 ? "online" : "neutral",
-      value: `${loaded} / ${status.models.length}`,
+      value: pairText(loaded, status.models.length),
       hint:
         loaded > 0
           ? t("diagnostics.health.models.hintLoaded")
@@ -247,6 +260,17 @@ export function healthChecks(
             : t("diagnostics.health.debug.hintOk"),
     });
   const cpu = metric(at(system, "cpu", "percent"));
+  // The CPU row arrives with /debug/system, after the page is already on screen: its place is held until then (and when the read fails)
+  // so the checks do not grow by a row (and push everything under them down) on every first load.
+  if (cpu == null && systemState !== "disabled")
+    rows.push({
+      key: "cpu",
+      name: t("diagnostics.health.cpu.name"),
+      status: "neutral",
+      value: "—",
+      hint: t("diagnostics.health.waiting.hint"),
+      bar: { value: 0, total: 1, tone: "accent" },
+    });
   if (cpu != null)
     rows.push({
       key: "cpu",
@@ -437,7 +461,9 @@ export function Diagnostics({
     setTimeout(() => setCopied("idle"), 2500);
   }
   const debugOff = systemState === "disabled";
-  const hasSystem = system !== undefined;
+  // The resource tiles hold their place while /debug/system is still being read (and when the read fails): they arrived with the data
+  // before and pushed the health checks 178 px down on every first load. Only a /debug that is switched off has no tiles.
+  const hasSystem = system !== undefined || !debugOff;
   return (
     <DashboardPage data-testid="diagnostics">
       <PageHead

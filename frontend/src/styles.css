@@ -543,57 +543,93 @@ body {
   }
 }
 
-/* Status island motion, Dynamic Island style (YunUI StatusIsland, data-yunui="status-island").
-   Opening grows the card out of the tapped capsule: it starts squeezed to about the capsule's size at the
-   capsule (YunUI sets transform-origin there) and springs to full size; the content fades up just after.
-   Switching capsules glides the card (left/width) and cross-fades its content. Closing is a quick shrink. */
-:root {
-  /* a critically damped spring with ~3 % overshoot, as a CSS linear() curve */
-  --island-spring: linear(
-    0,
-    0.0081,
-    0.0313 2.6%,
-    0.1234 5.4%,
-    0.4425 12.1%,
-    0.6413 16.5%,
-    0.7915 20.9%,
-    0.8993 25.3%,
-    0.9701 29.7%,
-    1.0106 34.3%,
-    1.0282 38.7%,
-    1.0316 43.1%,
-    1.0247 50.5%,
-    1.0047 63.8%,
-    0.9991 76.5%,
-    1
-  );
+/* Status island motion, Dynamic Island style (YunUI StatusIsland, data-yunui="status-island"). The card opens from the capsule that was
+   tapped and closes back into it. FooterStatus reads that capsule's real rect when it opens (--island-y / -pl / -pr / -ph, and
+   html[data-island-from]): on a phone the capsule is the pill in the top bar and the card hangs from its top edge and grows downward; on
+   a wide screen the capsule is in the band at the bottom and the card sits on its bottom edge and grows upward. The card settles 8 px clear of the capsule (so the other capsules stay tappable and the header pills visible) and is translated
+   from the capsule's place while it opens and closes: the pill it opens from is exactly that capsule's rectangle.
+   The card is never scaled: it is the real box, always the final rounded rectangle in the final opaque surface colour with its content
+   already rendered, and clip-path animates which part of it is shown, from the capsule's rectangle (radius = half its height) to the
+   whole card (radius 22 px). Every clip edge is inside the card or on its edge, so every visible corner is round; the shadow is a drop-shadow on the outer box. No overshoot. The scrim fades
+   with the card and ends with it. Switching capsules glides the card (left/width) and cross-fades its content. */
+html[data-island-from="top"] [data-yunui="status-island"] {
+  top: calc(var(--island-y) * 1px) !important;
+  bottom: auto !important;
+  max-height: calc(100dvh - var(--island-y) * 1px - 12px) !important;
+}
+html[data-island-from="top"] [data-yunui="status-island"] > div {
+  max-height: calc(100dvh - var(--island-y) * 1px - 12px) !important;
+}
+html[data-island-from="bottom"] [data-yunui="status-island"] {
+  top: auto !important;
+  bottom: calc(100dvh - var(--island-y) * 1px) !important;
+  max-height: calc(var(--island-y) * 1px - 12px) !important;
+}
+html[data-island-from="bottom"] [data-yunui="status-island"] > div {
+  max-height: calc(var(--island-y) * 1px - 12px) !important;
 }
 @media (prefers-reduced-motion: no-preference) {
   [data-yunui="status-island"] {
+    /* the shadow is the outer box's, drawn from what the clip shows (the card's own box-shadow would be cropped by the clip) */
+    filter: drop-shadow(0 14px 22px rgb(0 0 0 / 0.14))
+      drop-shadow(0 2px 6px rgb(0 0 0 / 0.08));
     transition:
-      left 460ms var(--island-spring),
-      width 460ms var(--island-spring);
+      left 320ms var(--ease-out),
+      width 320ms var(--ease-out);
   }
   [data-yunui="status-island"] > div {
+    opacity: 1;
+    scale: 1;
+    translate: 0 0;
+    clip-path: inset(0 round 22px);
+    box-shadow: none !important;
+    /* while the shown part is no bigger than the capsule the card is not there at all (opacity 0, flipped at once, never translucent):
+       the capsule's own label shows, so the pill never reads empty. The card appears (and starts growing) one frame after the open starts
+       and goes (as the shrink ends) when the close reaches the pill. */
     transition:
-      opacity 180ms var(--ease-standard),
-      scale 480ms var(--island-spring),
-      translate 480ms var(--island-spring),
-      border-radius 480ms var(--island-spring);
+      clip-path 200ms var(--ease-out) 16ms,
+      translate 200ms var(--ease-out) 16ms,
+      opacity 0s linear 16ms;
   }
-  [data-yunui="status-island"][data-state="closed"] > div {
-    scale: 0.42 0.14;
-    translate: 0 6px;
+  html[data-island-from="top"]
+    [data-yunui="status-island"][data-state="closed"]
+    > div {
+    clip-path: inset(
+      0 calc(var(--island-pr) * 1px) calc(100% - var(--island-ph) * 1px)
+        calc(var(--island-pl) * 1px) round calc(var(--island-ph) * 0.5px)
+    );
+    translate: 0 calc(var(--island-shift) * -1px);
     opacity: 0;
-    border-radius: 999px;
     transition:
-      opacity 140ms var(--ease-in),
-      scale 150ms var(--ease-in),
-      translate 150ms var(--ease-in),
-      border-radius 150ms var(--ease-in);
+      clip-path 90ms var(--ease-in),
+      translate 90ms var(--ease-in),
+      opacity 0s linear 90ms;
+  }
+  html[data-island-from="bottom"]
+    [data-yunui="status-island"][data-state="closed"]
+    > div {
+    clip-path: inset(
+      calc(100% - var(--island-ph) * 1px) calc(var(--island-pr) * 1px) 0
+        calc(var(--island-pl) * 1px) round calc(var(--island-ph) * 0.5px)
+    );
+    translate: 0 calc(var(--island-shift) * 1px);
+    opacity: 0;
+    transition:
+      clip-path 90ms var(--ease-in),
+      translate 90ms var(--ease-in),
+      opacity 0s linear 90ms;
+  }
+  [data-yunui="status-island-scrim"] {
+    transition-duration: 200ms !important;
+    transition-timing-function: var(--ease-out) !important;
+  }
+  body:has([data-yunui="status-island"][data-state="closed"])
+    [data-yunui="status-island-scrim"] {
+    transition-duration: 90ms !important;
+    transition-timing-function: var(--ease-in) !important;
   }
   [data-yunui="status-island"][data-state="open"] .island-swap {
-    animation: island-content-in 220ms var(--ease-out) 40ms both;
+    animation: island-content-in 220ms var(--ease-out) both;
   }
 }
 @keyframes island-content-in {
@@ -607,4 +643,35 @@ body {
     translate: 0 0;
     filter: blur(0);
   }
+}
+
+/* The page tab strip (settings, API, keys, diagnostics ...) fits its row from a tablet up: eight tabs at the default padding were 5 px
+   wider than the column at 1024 px and the strip scrolled. On a phone it scrolls by design (swipe). */
+@media (min-width: 640px) {
+  [data-testid="page-tabs"] .nav-tab {
+    padding-inline: 0.875rem;
+  }
+}
+
+/* A model entity whose display name may wrap (a table row) while its mono id chip keeps its one line with an ellipsis: YunUI's `truncate`
+   prop covers both, so the name alone is released here. */
+.wrap-name > div > div:first-child > :first-child {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: break-word;
+}
+
+/* A live lane has one fixed height (a vacant lane is as tall as a filled one, or the rows below it move when a request ends): its entity
+   keeps the name and the status badge on one line, the name ellipsised. Tables elsewhere let the name wrap. */
+.live-request-slot [data-entity-row] {
+  flex-wrap: nowrap;
+}
+.live-request-slot [data-entity-name] wbr {
+  display: none; /* a <wbr> is a break opportunity even under nowrap */
+}
+.live-request-slot [data-entity-name] {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

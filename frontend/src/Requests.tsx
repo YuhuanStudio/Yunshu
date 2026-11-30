@@ -1,3 +1,4 @@
+import { pairOf } from "./pair-text.ts";
 import { lazyPart } from "./lazy-page";
 import { prefixHit, prefixHitWindow } from "./request-kpi";
 import { PageHead } from "./PageHead";
@@ -1249,10 +1250,15 @@ export function Requests({
                                   <Hanging
                                     under={
                                       <span
-                                        title={t("requests.list.cachedOf", {
-                                          cached: number(row.cached_tokens, 0),
-                                          prompt: number(row.prompt_tokens, 0),
-                                        })}
+                                        title={pairOf(
+                                          (cached, prompt) =>
+                                            t("requests.list.cachedOf", {
+                                              cached,
+                                              prompt,
+                                            }),
+                                          number(row.cached_tokens, 0),
+                                          number(row.prompt_tokens, 0),
+                                        )}
                                       >
                                         {t("requests.list.cachedShort", {
                                           cached: number(row.cached_tokens, 0),

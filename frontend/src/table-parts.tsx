@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 
 /**
  * The one table composition of the console (the Yunxin model-page tables, same YunUI): auto layout where the entity
@@ -52,6 +52,20 @@ export function EntityIcon({ children }: { children: ReactNode }) {
   );
 }
 
+/** A name that may wrap: it breaks after a slash, underscore or hyphen first (org/ running-one), mid-word only when nothing else fits. */
+export function breakable(text: string) {
+  return text.split(/([/_-])/).map((part, i) =>
+    i % 2 ? (
+      <Fragment key={i}>
+        {part}
+        <wbr />
+      </Fragment>
+    ) : (
+      part
+    ),
+  );
+}
+
 /**
  * The entity cell: icon, then a name line (`font-medium truncate` plus shrink-0 badges) and an optional id line
  * under it. Pass `id` as a node (an IDBadge) so it keeps its own truncation.
@@ -73,8 +87,13 @@ export function Entity({
     <div className="flex items-center gap-2.5" title={title}>
       {icon}
       <div className="min-w-0">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate font-medium">{name}</span>
+        <div
+          data-entity-row=""
+          className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5"
+        >
+          <span data-entity-name="" className="min-w-0 break-words font-medium">
+            {typeof name === "string" ? breakable(name) : name}
+          </span>
           {badges}
         </div>
         {id != null && <div className="mt-0.5 max-w-[16rem]">{id}</div>}

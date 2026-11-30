@@ -1,3 +1,4 @@
+import { pairOf } from "./pair-text.ts";
 import {
   Button,
   Card,
@@ -81,11 +82,16 @@ export function StateStrip({
               time:
                 a.prefillElapsedS != null ? elapsed(a.prefillElapsedS) : "…",
             })
-          : t("overview.strip.prefill", {
-              pct: number(a.progress, 0) + "%",
-              done: number(row?.processed_tokens, 0),
-              total: number(row?.prompt_tokens, 0),
-            });
+          : pairOf(
+              (done, total) =>
+                t("overview.strip.prefill", {
+                  pct: number(a.progress, 0) + "%",
+                  done,
+                  total,
+                }),
+              number(row?.processed_tokens, 0),
+              number(row?.prompt_tokens, 0),
+            );
       right =
         row?.tokens_per_second != null
           ? row.eta_s != null

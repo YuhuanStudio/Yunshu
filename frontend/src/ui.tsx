@@ -33,6 +33,7 @@ export {
   bytes,
   relative,
   dateTime,
+  dateOnly,
 } from "./i18n/format.ts";
 import { clock, clockShort, elapsed, number } from "./i18n/format.ts";
 /**
@@ -340,7 +341,7 @@ export function CopyField({
   }
   return (
     <div className={className}>
-      <label className="text-xs text-muted-foreground">
+      <label className="block text-xs text-muted-foreground">
         {label}
         <div className="mt-1.5 flex items-center gap-2">
           <Input

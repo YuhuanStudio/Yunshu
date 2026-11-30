@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { Banner } from "@yuhuanowo/yunui/patterns";
 import {
   Button,
@@ -30,7 +37,7 @@ import {
   Search,
   SlidersHorizontal,
 } from "lucide-react";
-import { ENTITY_CELL, TABLE_CLASS } from "./table-parts";
+import { ENTITY_CELL, TABLE_CLASS, breakable } from "./table-parts";
 import { ApiError, requestJson, type Connection } from "./api";
 import {
   AdminError,
@@ -351,7 +358,7 @@ export function ConfigView({
                   <Th className="text-center">
                     {t("settings.config.applies")}
                   </Th>
-                  <Th className="text-center">
+                  <Th className="hidden text-center sm:table-cell">
                     {t("diagnostics.config.table.source")}
                   </Th>
                 </Tr>
@@ -395,6 +402,47 @@ export function ConfigView({
   );
 }
 
+/**
+ * A setting's description at two lines: some are a dozen lines long (the whole story of a flag) and made the row enormous. The full text is
+ * the tooltip, and a click or Enter / Space on the clamped text opens it in place (a touch screen has no tooltip) and closes it again.
+ */
+function ClampedText({
+  text,
+  children,
+}: {
+  text: string;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const [clamped, setClamped] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && !open) setClamped(el.scrollHeight > el.clientHeight + 1);
+  });
+  const toggle = clamped || open;
+  return (
+    <span
+      ref={ref}
+      title={text}
+      data-clamped={clamped ? "" : undefined}
+      role={toggle ? "button" : undefined}
+      tabIndex={toggle ? 0 : undefined}
+      aria-expanded={toggle ? open : undefined}
+      onClick={() => toggle && setOpen((v) => !v)}
+      onKeyDown={(e) => {
+        if (toggle && (e.key === "Enter" || e.key === " ")) {
+          e.preventDefault();
+          setOpen((v) => !v);
+        }
+      }}
+      className={`mt-0.5 break-words text-xs text-muted-foreground ${open ? "block" : "line-clamp-2"} ${toggle ? "cursor-pointer" : ""}`}
+    >
+      {children}
+    </span>
+  );
+}
+
 function ConfigRowView({
   row,
   drafts,
@@ -422,8 +470,8 @@ function ConfigRowView({
           title={`${row.name} · ${t("diagnostics.config.table.default")} ${formatConfigValue(row.default)}`}
         >
           <div className="flex min-w-0 items-center gap-1.5">
-            <span className="truncate font-mono text-xs font-medium">
-              {row.name}
+            <span className="min-w-0 break-words font-mono text-xs font-medium">
+              {breakable(row.name)}
             </span>
             {row.stability !== "stable" && (
               <Badge
@@ -435,11 +483,13 @@ function ConfigRowView({
               </Badge>
             )}
           </div>
-          <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+          <ClampedText
+            text={`${t("diagnostics.config.table.default")} ${formatConfigValue(row.default)}${describe(row) ? ` · ${describe(row)}` : ""}`}
+          >
             {t("diagnostics.config.table.default")}{" "}
             <span className="font-mono">{formatConfigValue(row.default)}</span>
             {describe(row) && ` · ${describe(row)}`}
-          </span>
+          </ClampedText>
         </div>
       </Td>
       <Td

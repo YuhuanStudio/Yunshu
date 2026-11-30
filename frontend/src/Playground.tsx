@@ -1165,13 +1165,19 @@ export function Playground({
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
         {wide ? (
           <>
-            <Button variant="ghost" size="sm" onClick={viewCode.onClick}>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8"
+              onClick={viewCode.onClick}
+            >
               {viewCode.icon}
               {viewCode.label}
             </Button>
             <Button
               variant="secondary"
               size="sm"
+              className="h-8"
               disabled={newTestAction.disabled}
               onClick={newTestAction.onClick}
             >
@@ -1184,6 +1190,7 @@ export function Playground({
             <Button
               variant="secondary"
               size="sm"
+              className="h-8"
               disabled={loading}
               aria-label={t("playground.composer.params")}
               onClick={(e) => {
@@ -1201,6 +1208,7 @@ export function Playground({
                 <Button
                   variant="ghost"
                   size="sm"
+                  className="h-8 w-8 px-0"
                   aria-label={t("playground.menu.more")}
                 >
                   <MoreHorizontal size={16} />

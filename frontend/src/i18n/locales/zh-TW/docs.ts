@@ -60,7 +60,6 @@ const docs = {
   "actions.copied": "已複製",
   "actions.failed": "無法複製此頁",
   updated: "最後更新",
-  reference: "自動產生的 API 參考",
   "reference.description":
     "由引擎 OpenAPI schema 產生的互動參考。請求經由此 console 的同源代理。",
   "reference.guides": "端點指南",

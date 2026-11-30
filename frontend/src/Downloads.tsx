@@ -1,3 +1,4 @@
+import { isEmptyValue, pairText } from "./pair-text.ts";
 import { useEffect, useState } from "react";
 import { PageHead } from "./PageHead";
 import { useRouteAction } from "./useRouteAction";
@@ -178,11 +179,18 @@ function JobRow({
         {active || job.state === "done" ? (
           <div className="relative ml-auto w-fit min-w-14 sm:min-w-28">
             <div>
-              <ByteValue bytes={job.bytesDone} />
-              <span className="hidden text-xs text-muted-foreground sm:inline">
-                {" / "}
-                <ByteValue bytes={job.bytesTotal} />
-              </span>
+              {isEmptyValue(job.bytesDone) && isEmptyValue(job.bytesTotal) ? (
+                // nothing known yet: one dash, not "— / —"
+                <span className="text-muted-foreground">—</span>
+              ) : (
+                <>
+                  <ByteValue bytes={job.bytesDone} />
+                  <span className="hidden text-xs text-muted-foreground sm:inline">
+                    {" / "}
+                    <ByteValue bytes={job.bytesTotal} />
+                  </span>
+                </>
+              )}
             </div>
             {pct != null ? (
               <Progress
@@ -227,7 +235,7 @@ function JobRow({
         className={`hidden lg:table-cell ${NUM_CELL} text-muted-foreground`}
       >
         {job.filesTotal != null && job.filesTotal > 0
-          ? `${job.filesDone ?? 0} / ${job.filesTotal}`
+          ? pairText(job.filesDone ?? 0, job.filesTotal)
           : "—"}
       </Td>
       <Td className="w-px whitespace-nowrap pl-1 text-right">

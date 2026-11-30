@@ -1,3 +1,4 @@
+import { pairText } from "../pair-text.ts";
 import { Fragment, type ReactNode } from "react";
 import {
   Tooltip,
@@ -92,7 +93,7 @@ export function MessageStats({
     detail.push([
       t("playground.stat.cached"),
       stats.promptTokens
-        ? `${number(stats.cachedTokens, 0)} / ${number(stats.promptTokens, 0)}`
+        ? pairText(number(stats.cachedTokens, 0), number(stats.promptTokens, 0))
         : number(stats.cachedTokens, 0),
     ]);
   detail.push([
