@@ -3,11 +3,8 @@ stop in both arms) and the 80% completion rule voided decode_ctx@32k. The engine
 
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
-
-import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python"))
