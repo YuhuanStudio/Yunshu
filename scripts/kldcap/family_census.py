@@ -16,11 +16,20 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-TIMEOUT_S = 1500  # one family's gpuq job: the queue wait plus seconds of GPU
+TIMEOUT_S = 7200  # one family's gpuq job: the queue wait (short jobs interleave between the long ones, so hours behind p6 work) plus seconds of GPU
+
+
+def job_output(out: str) -> str:
+    """``gpuq run`` prints a status line naming the job's log (``log=PATH``), not the job's own output: the probe's result is in that log."""
+    for part in out.split():
+        if part.startswith("log=") and Path(part[4:]).exists():
+            return out + "\n" + Path(part[4:]).read_text(errors="replace")
+    return out
 
 
 def judge(out: str, returncode: int) -> tuple[bool, dict | str]:
-    """(ok, the probe's result or why there is none) for the output of one family's gpuq job."""
+    """(ok, the probe's result or why there is none) for the output of one family's gpuq job (its status line plus the log it names)."""
+    out = job_output(out)
     line = next((x for x in reversed(out.splitlines()) if x.startswith('{"arch"')), "")
     try:
         got = json.loads(line)

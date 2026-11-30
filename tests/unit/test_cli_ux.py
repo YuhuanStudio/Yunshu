@@ -23,6 +23,10 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.delenv("YUNSHU_MODELS_DIR", raising=False)
     monkeypatch.delenv("YUNSHU_MODEL", raising=False)
     monkeypatch.delenv("YUNSHU_GATEWAY_URL", raising=False)
+    # Rich wraps every error box and path to the terminal width (80 when there is no tty): a tmp path under the M3's .m3-home/tmp/<job>/pytest-of-user is ~100 characters, and a wrap
+    # inside "does not exist" failed test_output_in_a_missing_directory_is_refused_before_any_request on every M3 run of one job layout and passed on another. A fixed wide terminal
+    # makes the output independent of where the tests run.
+    monkeypatch.setenv("COLUMNS", "500")
     monkeypatch.setattr(discovery, "scan_hf_cache", lambda: [])
     monkeypatch.setattr(discovery, "model_type_name", lambda p: "LLM")
     yield
@@ -447,3 +451,13 @@ def test_a_url_that_is_not_an_address_is_a_usage_error(bad):
         r = runner.invoke(app, ["--json", *cmd, "--url", bad])
         assert r.exit_code == 2, (cmd, r.output)
         assert "not a server address" in json.loads(r.stdout)["error"], (cmd, r.output)
+
+
+@pytest.mark.parametrize("name_length", range(1, 120, 9))
+def test_error_text_does_not_depend_on_the_length_of_the_path_it_names(tmp_path, monkeypatch, name_length):
+    """The terminal-wrap flake (D8): a path of the wrong length put a line break inside 'does not exist' of Rich's error box. Whatever the length, the message is on one line."""
+    import httpx
+
+    monkeypatch.setattr(httpx, "post", lambda *a, **kw: (_ for _ in ()).throw(AssertionError("a request was sent")))
+    r = runner.invoke(app, ["--json", "speak", "hi", "--out", str(tmp_path / ("d" * name_length) / "x.bin")])
+    assert r.exit_code == 2 and "does not exist" in r.output, r.output

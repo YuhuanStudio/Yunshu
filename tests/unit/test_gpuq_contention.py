@@ -1044,7 +1044,7 @@ def test_a_cpu_heavy_holder_never_holds_a_timing_job_and_its_niced_cpu_is_not_fo
 _FEED = [0]
 
 
-def _feed(q, series, admission, peaks=(), step=2.0, bound=450.0):
+def _feed(q, series, admission, peaks=(), step=2.0, bound=450.0, niced=0.0):
     """Run a ContentionMonitor over ``series`` (one poll every ``step`` s) after an admission sample; ``peaks`` are poll indexes forced to a spike."""
     h = helper()
     _FEED[0] += 1
@@ -1058,7 +1058,7 @@ def _feed(q, series, admission, peaks=(), step=2.0, bound=450.0):
     for i, cpu in enumerate(series):
         t += step
         v = 585 if i in peaks else cpu
-        mon.sampler = types.SimpleNamespace(owned=set(), sample=lambda pid, now=None, v=v, t=t: dict(sample(v, t), since=t - step))
+        mon.sampler = types.SimpleNamespace(owned=set(), sample=lambda pid, now=None, v=v, t=t: dict(sample(v, t), since=t - step, niced_cpu_pct=niced))
         mon.record("poll", now=t)
     return job
 
@@ -1086,3 +1086,21 @@ def test_peaks_do_not_make_a_timing_job_contended_but_sustained_load_does(q):
     assert not _feed(q, [100] * 20, 100).get("contended"), "no decision before a minute of the window has been seen"
     saturated = _feed(q, [1700] * 3, 100)  # the saturation bound still applies at once
     assert saturated["contended"]
+
+
+def test_a_niced_burner_makes_a_timing_job_contended_and_is_recorded(q, monkeypatch):
+    """D9 (W-GENGAP): a cpu-heavy build, niced and at background QoS, swung Qwen3-Omni reps 61-90 tok/s while gpuq said quiet, because the sampler ignored every process
+    niced to 10 or more. Admission still ignores it (a holder never delays a timing job), but its CPU is sampled and COUNTS in the measurement of a timing job."""
+    h = helper()
+    rows = "\n".join(f"{p} 1 {p} {nice} {pct} 0:10.00 {name}" for p, nice, pct, name in ((11, 10, 700.0, "clang"), (12, 15, 200.0, "node"), (13, 0, 5.0, "bash")))
+    monkeypatch.setattr(h, "process_snapshot", lambda: rows)
+    s = h.CpuSampler().sample()
+    assert s["foreign_cpu_pct"] == 5.0 and s["niced_cpu_pct"] == 900.0
+    assert [p["name"] for p in s["top_niced"]] == ["clang", "node"]
+    burner = _feed(q, [100] * 120, 100, niced=700.0)  # 4 minutes beside a 7-core niced burner: the foreign load alone is the 100% baseline
+    assert burner["contended"] and "foreign_cpu_sustained" in burner["contention_reasons"] and "niced_cpu_present" in burner["contention_reasons"]
+    assert burner["niced_cpu_max_pct"] == 700.0 and burner["niced_cpu_mean_pct"] == 700.0
+    quiet = _feed(q, [100] * 120, 100)  # the same window without it
+    assert not quiet.get("contended") and quiet["niced_cpu_max_pct"] == 0.0
+    light = _feed(q, [100] * 120, 100, niced=40.0)  # a status line's worth of niced work is recorded, not contention
+    assert not light.get("contended") and light["niced_cpu_max_pct"] == 40.0

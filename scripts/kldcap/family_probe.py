@@ -21,7 +21,7 @@ def main(argv: list[str]) -> int:
         mx.set_default_device(mx.cpu)
     out = Path(tempfile.mkdtemp())
     os.environ["KLD_CACHE_DIR"] = str(out)
-    (out / "_current.json").write_text(json.dumps({"wid": "w0", "forced": []}))
+    expect = out / "_current.json"
     from tests.support.cpu_serve import serve
 
     from . import capture
@@ -29,6 +29,10 @@ def main(argv: list[str]) -> int:
     arch = capture.detect_arch(model_dir)
     capture.install("base", arch)
     with serve(model_dir, YUNSHU_DRAFT="off", YUNSHU_APC_DISK="0", YUNSHU_APC_MEMORY_GB="0", YUNSHU_NEXT_TURN_PREFILL="off") as (client, _engine):
+        # the server's own load probe and a warm-up request run first, as in kldcap.capture.run: the window is only armed for the measured prompt (armed earlier, the 16-token load probe
+        # consumed it and the family "passed" with a window of 16 positions)
+        client.post("/v1/completions", json={"model": "x", "prompt": "Say hi.", "max_tokens": 8, "temperature": 0})
+        expect.write_text(json.dumps({"wid": "w0", "forced": []}))
         r = client.post("/v1/completions", json={"model": "x", "prompt": "the quick brown fox " * 30, "max_tokens": 1, "temperature": 0})
         assert r.status_code == 200, r.text
         prompt_tokens = r.json()["usage"]["prompt_tokens"]

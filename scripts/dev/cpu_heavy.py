@@ -5,7 +5,10 @@
 
 The command runs at macOS background QoS (``taskpolicy -b``: efficiency cores, throttled I/O) and nice 10. gpuq's CPU sampler does not count a process
 niced to 10 or more as foreign load, so a frontend suite neither delays the admission of a timing job (the first version HELD timing jobs for a live holder:
-the M5 sat idle with ten p5 jobs queued) nor trips its contention bound. The holder record in ``$GPUQ_DIR/cpu-heavy`` is kept for attribution only.
+the M5 sat idle with ten p5 jobs queued) nor trips ADMISSION. The holder record in ``$GPUQ_DIR/cpu-heavy`` is attribution (and carries the command's process group).
+Background QoS is NOT quiet for a host-bound decode though (D9, W-GENGAP: a cpu-heavy build swung Qwen3-Omni reps 61-90 tok/s while gpuq said quiet): while a timing
+(``--quiet``) job is measuring, the wrapper STOPS its command's process group (SIGSTOP) and continues it when no timing job runs, so the two never overlap; the sampler
+also counts niced CPU in a timing job's measurement (``niced_cpu_pct``). Every finished command is one line of ``cpu-heavy/history.jsonl`` (start, end, seconds paused).
 ``--wait-for-measuring`` additionally waits while a timing job runs (the strict mode; exit 75 after ``--max-wait-min``).
 
 A Playwright command (``playwright``, ``browser-shards.mjs`` or ``test:browser`` in the command) runs as TWO passes (``--no-split`` disables): the specs of
@@ -26,6 +29,7 @@ import contextlib
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -62,6 +66,9 @@ def holders(base: Path | None = None) -> list[dict]:
         if _alive(rec.get("pid")):
             out.append(rec)
         else:
+            if rec.get("pgid"):  # the wrapper died (SIGKILL) possibly while it held its command stopped for a timing job: never leave it frozen
+                with contextlib.suppress(OSError):
+                    os.killpg(int(rec["pgid"]), signal.SIGCONT)
             f.unlink(missing_ok=True)
     return out
 
@@ -77,6 +84,64 @@ def measuring(base: Path | None = None) -> list[dict]:
         if d.get("state") == "running" and d.get("quiet") and d.get("device", "m5") in ("m5", "any") and _alive(d.get("pid")):
             out.append({"id": d.get("id"), "label": d.get("label"), "started": d.get("started")})
     return out
+
+
+def history_append(base: Path, row: dict) -> None:
+    """One line per finished cpu-heavy command (``cpu-heavy/history.jsonl``): which numbers ran beside background work is answerable afterwards."""
+    with contextlib.suppress(OSError):
+        with (base / "cpu-heavy" / "history.jsonl").open("a") as f:
+            f.write(json.dumps(row) + "\n")
+
+
+def run_managed(cmd: list[str], env: dict | None = None, *, base: Path | None = None, poll_s: float = 1.0, rec: Path | None = None, label: str = "") -> int:
+    """Run ``cmd`` (the background command) in its own process group and STOP that group while a timing job measures (gpuq ``--quiet`` job running), continuing it after.
+    Background QoS is not quiet for a host-bound decode (D9: a cpu-heavy build swung Qwen3-Omni reps 61-90 tok/s while gpuq said quiet), so the command no longer runs beside
+    a measurement at all. Only this wrapper's own child group is signalled; it always continues the group on any exit (and a dead wrapper's group is continued by ``holders``)."""
+    base = base or root()
+    proc = subprocess.Popen(cmd, env=env, start_new_session=True)
+    if rec is not None:
+        with contextlib.suppress(OSError, ValueError):
+            data = json.loads(rec.read_text())
+            data["pgid"] = proc.pid
+            rec.write_text(json.dumps(data))
+    stopped_at: float | None = None
+    paused_s, pauses = 0.0, 0
+    started = time.time()
+
+    def go() -> None:
+        nonlocal stopped_at, paused_s
+        if stopped_at is not None:
+            with contextlib.suppress(OSError):
+                os.killpg(proc.pid, signal.SIGCONT)
+            paused_s += time.time() - stopped_at
+            stopped_at = None
+
+    try:
+        while True:
+            try:
+                rc = proc.wait(timeout=poll_s)
+                break
+            except subprocess.TimeoutExpired:
+                pass
+            busy = measuring(base)
+            if busy and stopped_at is None:
+                with contextlib.suppress(OSError):
+                    os.killpg(proc.pid, signal.SIGSTOP)
+                stopped_at, pauses = time.time(), pauses + 1
+                print(f"cpu-heavy: stopped while the timing job {busy[0]['label']} measures (continues when it ends)", file=sys.stderr, flush=True)
+            elif not busy and stopped_at is not None:
+                go()
+                print("cpu-heavy: continued", file=sys.stderr, flush=True)
+    except BaseException:
+        go()
+        with contextlib.suppress(OSError):
+            os.killpg(proc.pid, signal.SIGINT)
+        proc.wait()
+        raise
+    finally:
+        go()
+    history_append(base, {"label": label, "cmd": cmd[:4], "start": started, "end": time.time(), "paused_s": round(paused_s, 1), "pauses": pauses, "rc": rc})
+    return int(rc)
 
 
 def register(base: Path, label: str, cmd: list[str]) -> Path:
@@ -117,7 +182,7 @@ def run_timing_job(cmd: list[str], *, label: str, priority: int, timeout_min: fl
     return int(job.rc) if job.rc is not None else 1
 
 
-def main(argv: list[str] | None = None, *, sleep=time.sleep, run=subprocess.call, gq=None) -> int:
+def main(argv: list[str] | None = None, *, sleep=time.sleep, run=None, gq=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--wait-for-measuring", action="store_true", help="also wait while a timing job runs (strict)")
     ap.add_argument("--priority", type=int, default=5, help="gpuq priority of the timing pass (default 5)")
@@ -139,6 +204,9 @@ def main(argv: list[str] | None = None, *, sleep=time.sleep, run=subprocess.call
         print(f"cpu-heavy: PLAYWRIGHT_PASS={chosen} is neither rest nor timing; leave it unset and cpu-heavy runs both passes", file=sys.stderr)
         return 2
     rec = register(base, a.label or Path(cmd[0]).name, cmd)
+    if run is None:  # the real run: the command is stopped while a timing job measures (an injected ``run`` is the tests')
+        def run(c, env=None):
+            return run_managed(c, env, base=base, rec=rec, label=a.label or Path(cmd[0]).name)
     try:
         if chosen == "rest":  # the caller asked for the rest pass only: background QoS, no timing job
             return int(run([*background, *cmd], env={**os.environ, "PLAYWRIGHT_PASS": "rest"}))

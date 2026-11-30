@@ -182,3 +182,77 @@ def test_a_chosen_timing_pass_falls_back_to_the_strict_wait_without_a_queue(gq, 
 
     rc = cpu_heavy.main(["--", "env", "PLAYWRIGHT_PASS=timing", "playwright", "test"], sleep=sleep, run=lambda c, env=None: calls.append(env["PLAYWRIGHT_PASS"]) or 0, gq=FakeGq(fail=RuntimeError("down")))
     assert rc == 0 and calls == ["timing"] and len(waits) == 2
+
+
+def _beat_size(path):
+    return path.stat().st_size if path.exists() else 0
+
+
+def _stable(path, window=0.5, deadline=30.0):
+    """True once the heartbeat file has not grown for ``window`` s (the burner is stopped); False if it keeps growing for ``deadline``."""
+    import time
+
+    end = time.monotonic() + deadline
+    while time.monotonic() < end:
+        before = _beat_size(path)
+        time.sleep(window)
+        if _beat_size(path) == before:
+            return True
+    return False
+
+
+def _growing(path, deadline=30.0):
+    import time
+
+    before = _beat_size(path)
+    end = time.monotonic() + deadline
+    while time.monotonic() < end:
+        time.sleep(0.2)
+        if _beat_size(path) > before:
+            return True
+    return False
+
+
+def test_a_timing_job_sees_the_cpu_heavy_burner_stopped_and_it_continues_afterwards(gq, tmp_path, monkeypatch):
+    """D9: background QoS is not quiet for a host-bound decode. While a timing job measures, the wrapper stops its command's process group and continues it when none does."""
+    import threading
+
+    beat, stop = tmp_path / "beat", tmp_path / "stop"
+    code = f"import os,time\nf=open({str(beat)!r},'a')\nwhile not os.path.exists({str(stop)!r}):\n f.write('x'); f.flush(); time.sleep(.02)\n"
+    busy: list = []
+    monkeypatch.setattr(cpu_heavy, "measuring", lambda base=None: list(busy))
+    (gq / "cpu-heavy").mkdir()
+    out = {}
+    t = threading.Thread(target=lambda: out.update(rc=cpu_heavy.run_managed([sys.executable, "-c", code], base=gq, poll_s=0.1, label="burner")))
+    t.start()
+    try:
+        assert _growing(beat), "the burner runs while no timing job measures"
+        busy.append({"id": "t1", "label": "speed"})  # a timed job starts
+        assert _stable(beat), "the burner was not stopped while the timing job measures"
+        busy.clear()
+        assert _growing(beat), "the burner did not continue after the timing job ended"
+    finally:
+        stop.touch()
+        t.join(timeout=60)
+    assert out["rc"] == 0
+    hist = [json.loads(x) for x in (gq / "cpu-heavy" / "history.jsonl").read_text().splitlines()]
+    assert hist[-1]["label"] == "burner" and hist[-1]["pauses"] == 1 and hist[-1]["paused_s"] > 0
+
+
+def test_a_dead_wrapper_never_leaves_its_command_stopped(gq):
+    """A wrapper killed with SIGKILL while it held its command stopped: the next look at the holder records continues the recorded group (and nothing else)."""
+    import signal
+    import time
+
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+    try:
+        os.killpg(child.pid, signal.SIGSTOP)
+        (gq / "cpu-heavy").mkdir(exist_ok=True)
+        (gq / "cpu-heavy" / "9999999.json").write_text(json.dumps({"pid": 2**22 + 11, "label": "dead", "pgid": child.pid}))
+        assert cpu_heavy.holders(gq) == []
+        time.sleep(0.5)
+        state = subprocess.run(["ps", "-o", "stat=", "-p", str(child.pid)], capture_output=True, text=True).stdout.strip()
+        assert state and not state.startswith("T"), f"the orphaned group is still stopped ({state!r})"
+    finally:
+        child.kill()
+        child.wait()

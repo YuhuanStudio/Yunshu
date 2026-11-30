@@ -4,7 +4,9 @@ CPU is summed in percent of one core, never divided by the machine's core count.
 ps supplies the initial estimate; subsequent samples use CPU-time deltas over the
 actual wall interval. A job's descendants and process group are excluded, including
 children reparented while its session remains alive. Sampling errors fail closed.
-Foreign processes with nice >= 10 are background work and excluded.
+Foreign processes with nice >= 10 are background work: they never hold or delay ADMISSION (``foreign_cpu_pct``), but their CPU is sampled (``niced_cpu_pct``, the top
+few in ``top_niced``) and COUNTS in a timing job's measurement: scripts/dev/cpu-heavy runs builds and suites niced at background QoS, which is not "quiet" for a host-bound
+decode (W-GENGAP: a cpu-heavy build swung Qwen3-Omni reps 61-90 tok/s while gpuq said quiet). cpu-heavy also stops its commands while a timing job runs (D9).
 """
 
 from __future__ import annotations
@@ -208,6 +210,8 @@ class CpuSampler:
             time=now,
             since=since,
             foreign_cpu_pct=None,
+            niced_cpu_pct=None,
+            top_niced=[],
             load_1m=None,
             load_5m=None,
             top_cpu=[],
@@ -243,6 +247,7 @@ class CpuSampler:
                         break
                     self.owned.update(children)
             consumers = []
+            niced_consumers = []
             pcts = {}
             dt = now - since
             for p, (_, _, pct, seconds, name, nice) in processes.items():
@@ -253,10 +258,12 @@ class CpuSampler:
                     # its total CPU time. It can use several cores in that interval.
                     pct = seconds * 100 / dt
                 pcts[p] = pct
-                if p not in self.owned and p != os.getpid() and nice < 10:
-                    consumers.append(dict(pid=p, name=name, cpu_pct=round(pct, 2)))
+                if p not in self.owned and p != os.getpid():
+                    (consumers if nice < 10 else niced_consumers).append(dict(pid=p, name=name, cpu_pct=round(pct, 2)))
             row["foreign_cpu_pct"] = round(sum(p["cpu_pct"] for p in consumers), 2)
             row["top_cpu"] = sorted(consumers, key=lambda p: -p["cpu_pct"])[:8]
+            row["niced_cpu_pct"] = round(sum(p["cpu_pct"] for p in niced_consumers), 2)
+            row["top_niced"] = sorted(niced_consumers, key=lambda p: -p["cpu_pct"])[:5]
             row["foreign_models"] = self._foreign_models(processes, pcts)
             self.previous = {p: v[3] for p, v in processes.items()}
             self.previous_time = now
@@ -460,6 +467,8 @@ class ContentionMonitor:
             reasons = self.job.setdefault("contention_reasons", [])
             if "foreign_cpu_sustained" not in reasons:
                 reasons.append("foreign_cpu_sustained")
+            if self.job.get("niced_cpu_max_pct", 0.0) >= measure and "niced_cpu_present" not in reasons:
+                reasons.append("niced_cpu_present")  # background-QoS work (cpu-heavy) was part of it
             self.events.append([row["since"], row["time"]])
 
     def record(self, phase, now=None):
@@ -476,8 +485,11 @@ class ContentionMonitor:
             self.count += 1
             self.total += cpu
             self.maximum = max(self.maximum, cpu)
+        niced = row.get("niced_cpu_pct") or 0.0
+        self.job["niced_cpu_sum_pct"] = self.job.get("niced_cpu_sum_pct", 0.0) + niced
+        self.job["niced_cpu_max_pct"] = max(self.job.get("niced_cpu_max_pct", 0.0), niced)
         if requires_quiet(self.job) and cpu is not None and cpu < self.cfg["threshold_pct"]:
-            self._sustained(row, cpu, now)
+            self._sustained(row, cpu + niced, now)  # a timed job feels niced CPU too (the admission baseline stays the un-niced foreign load)
         if cpu is None or cpu >= self.cfg["threshold_pct"]:
             self.job["contended"] = True
             reason = "sampling_error" if cpu is None else "foreign_cpu"
@@ -519,6 +531,9 @@ class ContentionMonitor:
             foreign_cpu_above_s=self.job.get("foreign_cpu_above_s", 0.0),
             foreign_cpu_excess_sum_pct=self.job.get("foreign_cpu_excess_sum_pct", 0.0),
             foreign_cpu_sample_count=self.count,
+            niced_cpu_max_pct=self.job.get("niced_cpu_max_pct", 0.0),
+            niced_cpu_mean_pct=(self.job.get("niced_cpu_sum_pct", 0.0) / self.count) if self.count else None,
+            niced_cpu_sum_pct=self.job.get("niced_cpu_sum_pct", 0.0),
             contention_config=self.cfg,
             foreign_model_processes=list(self.models.values()),
             swapouts_start=self.job.get("swapouts_start"),

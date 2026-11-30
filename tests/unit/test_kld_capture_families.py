@@ -31,3 +31,12 @@ def test_a_family_passes_only_with_a_window_of_one_row_per_position():
     assert not family_census.judge(probe_line(True, 40), 0)[0]  # a window that lost positions
     ok, why = family_census.judge("Traceback ...", 1)
     assert not ok and "no result (rc 1)" in why
+
+
+def test_the_probe_result_is_read_from_the_log_the_gpuq_status_line_names(tmp_path):
+    """`gpuq run` prints only `<job>: done rc=0 ... log=PATH`; the first census run read that line and called every family 'no result'."""
+    log = tmp_path / "job.log"
+    log.write_text("INFO noise\n" + probe_line(True, 151) + "\ngpuq: done\n")
+    ok, got = family_census.judge(f"job: done rc=0 device=m5 missing_outputs=[] log={log}\n", 0)
+    assert ok and got["positions"] == 151
+    assert not family_census.judge("job: done rc=0 log=/nonexistent/x.log\n", 0)[0]
