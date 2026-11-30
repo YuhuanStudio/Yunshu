@@ -70,11 +70,17 @@ class QKNormGQA:
 
         return slot_attention(self._attn, x, self.index, spans, cache, linear, False)
 
-    def native(self, x: Any, mask: Any = None, cache: Any = None, **kw: Any) -> Any:
-        """The model's own per-row call: the staged block's arithmetic (q / k norms before rope) over the module's own parts."""
+    def native(
+        self, x: Any, mask: Any = None, cache: Any = None, shared_kv: Any = None, offset: Any = None, position_ids: Any = None
+    ) -> Any:
+        """The model's own per-row call: the staged block's arithmetic (q / k norms before rope) over the module's own parts. The keywords are
+        exactly the staged block's (not ``**kw``): BlockedAttention reads this signature to decide whether a layer's keywords fit, and a catch-all
+        here let Qwen3-Omni's ``position_embeddings`` through to a call that rejects it (every request failed)."""
         from .attn_stages import StagedGQA
 
-        return StagedGQA(self.module, self.index).native(x, mask, cache, **kw)
+        return StagedGQA(self.module, self.index).native(
+            x, mask, cache, shared_kv=shared_kv, offset=offset, position_ids=position_ids
+        )
 
     def kv_spec(self) -> KVSpec:
         return KVSpec("slot_ragged", self._hkv, self.head_dim)

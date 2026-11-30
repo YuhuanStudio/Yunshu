@@ -356,3 +356,28 @@ def test_a_removed_child_is_removed_from_the_wrapped_module_too():
     assert "q_proj" in attn
     del wrapper.q_proj
     assert "q_proj" not in wrapper and "q_proj" not in attn
+
+
+def test_every_attention_block_native_names_its_keywords():
+    """BlockedAttention decides from ``block.native``'s signature whether a layer's keywords fit (else the model's own module runs). A ``**kw``
+    catch-all on a block that delegates to a stricter call hides that: Qwen3-Omni passes ``position_embeddings``, qk_norm_gqa's catch-all let it
+    through to StagedGQA.native, and every request failed with a TypeError (main bdc5084e6)."""
+    import inspect
+
+    from yunshu_engine.blocks import attn_plain, attn_qk_norm, attn_stages, attn_window
+
+    for mod in (attn_plain, attn_qk_norm, attn_stages, attn_window):
+        for name, cls in inspect.getmembers(mod, inspect.isclass):
+            if cls.__module__ != mod.__name__ or not callable(getattr(cls, "native", None)):
+                continue
+            params = inspect.signature(cls.native).parameters.values()
+            assert not any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params), f"{mod.__name__}.{name}.native takes **kwargs"
+
+
+def test_a_keyword_the_block_does_not_take_runs_the_modules_own_forward():
+    from yunshu_engine.blocks.attn_qk_norm import QKNormGQA
+    from yunshu_engine.blocks.native import _takes_keywords
+
+    block = QKNormGQA.__new__(QKNormGQA)
+    assert not _takes_keywords(block, {"position_embeddings": object()})
+    assert _takes_keywords(block, {"position_ids": object()})
