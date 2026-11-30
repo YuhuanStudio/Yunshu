@@ -88,7 +88,9 @@ def _class_threshold(cls: type) -> tuple[int | None, bool]:
         if m:
             found = int(m.group(1))
             break
-    result = (found, True) if found is not None else (None if readable else SORT_AT, False)
+    result = (
+        (found, True) if found is not None else (None if readable else SORT_AT, False)
+    )
     _THRESHOLDS[calls] = result
     return result
 
@@ -281,7 +283,16 @@ class _ParkMixin:
 
         got = row_lockstep.intercept_module(self, args, kwargs)
         if got is row_lockstep.NOT_PARKED:
-            return type(self).stock_call(self, *args, **kwargs)
+            rows = row_lockstep._STACK["rows"]
+            if not rows:
+                return type(self).stock_call(self, *args, **kwargs)
+            _ACTIVE["rows"] = (
+                rows  # inside a stacked decoder-layer call (layer_rows): the rows are already on the batch axis
+            )
+            try:
+                return type(self).stock_call(self, *args, **kwargs)
+            finally:
+                _ACTIVE["rows"] = 0
         return got
 
 

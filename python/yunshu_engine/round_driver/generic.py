@@ -126,6 +126,11 @@ def row_adapter(lm: Any, row: Any):
 _log = logging.getLogger(__name__)
 
 
+def _carries_adapter(bank: Any, rows: list) -> bool:
+    """Some row of this step selects a LoRA adapter (its forward then differs per row beyond what a stacked layer call can carry)."""
+    return bank is not None and any(getattr(getattr(r, "req", None), "adapter", None) for r in rows)
+
+
 @contextlib.contextmanager
 def row_state(lm: Any, row: Any):
     """The model's own per-row state (``STATE_ATTRS``: mRoPE offsets) swapped in from ``row`` and saved back after."""
@@ -589,13 +594,15 @@ class GenericBatch(DecodeSet):
     def __init__(self, language_model: Any, kv_format: str = "bf16"):
         if kv_format not in KV_FORMATS:
             raise ValueError(f"generic round driver: unknown KV format {kv_format!r}")
-        from ..kernels import hc_rows, moe_rows, window_rows, window_ssm
+        from ..kernels import hc_rows, layer_rows, moe_rows, window_rows, window_ssm
 
         hc_rows.install(language_model)
         window_rows.install()
         window_rows.mark(language_model)
         window_ssm.mark(language_model)
         moe_rows.install(language_model)
+        if not any(hasattr(language_model, a) for a in STATE_ATTRS):  # per-row model state (mRoPE) keeps the per-projection lockstep
+            layer_rows.install(language_model)
         self.lm = language_model
         self.kv_format = kv_format
         self.rows: list = []
@@ -780,10 +787,13 @@ class GenericBatch(DecodeSet):
 
         before = {name: getattr(self.lm, name) for name in names}
         try:
-            return row_lockstep.run_rows(
-                [one(i, r) for i, r in zip(picks, rows, strict=True)],
-                swap if names or bank is not None or hc_tap.installed() else None,
-            )
+            from ..kernels import layer_rows
+
+            with layer_rows.suspended() if _carries_adapter(bank, rows) else contextlib.nullcontext():
+                return row_lockstep.run_rows(
+                    [one(i, r) for i, r in zip(picks, rows, strict=True)],
+                    swap if names or bank is not None or hc_tap.installed() else None,
+                )
         finally:
             if bank is not None:
                 bank.current = base_adapter

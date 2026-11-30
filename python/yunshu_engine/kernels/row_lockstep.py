@@ -256,6 +256,32 @@ class _ModuleCall:
         self.leaves = leaves
 
 
+class _LayerCall(_ModuleCall):
+    """A parked call of a whole decoder layer (``layer_rows``): the stacked arguments plus the per-row ones (cache, mask ...)."""
+
+    __slots__ = ("rowargs",)
+
+    def __init__(self, spec: Any, leaves: list[Any], rowargs: dict) -> None:
+        super().__init__(spec, leaves)
+        self.rowargs = rowargs
+
+
+_STACK = {"rows": 0}  # rows of the stacked decoder-layer call being run (0: none)
+
+
+class stack_rows:
+    """Scope of one stacked decoder-layer call: its projections over exactly that many positions are one shared GEMV, run at once."""
+
+    def __init__(self, rows: int) -> None:
+        self.rows = rows
+
+    def __enter__(self) -> None:
+        _STACK["rows"] = self.rows
+
+    def __exit__(self, *exc: Any) -> None:
+        _STACK["rows"] = 0
+
+
 class _Lockstep:
     def __init__(
         self,
@@ -342,6 +368,19 @@ class _Lockstep:
                 key = self.parked[first][0]
                 group = sorted(k for k, (kk, *_) in self.parked.items() if kk == key)
                 w = self.parked[first][1]
+                if isinstance(self.parked[first][2], _LayerCall):
+                    from . import layer_rows
+
+                    cap = layer_rows.row_cap(w)
+                    for lo in range(0, len(group), cap):
+                        part = group[lo : lo + cap]
+                        ys = layer_rows.run_part(
+                            w, [(c.spec, c.leaves, c.rowargs) for c in (self.parked[k][2] for k in part)]
+                        )
+                        for j, k in enumerate(part):
+                            self.parked.pop(k)
+                            self._advance(k, ys[j])
+                    continue
                 if isinstance(self.parked[first][2], _ModuleCall):
                     from . import moe_rows
 
@@ -470,6 +509,8 @@ def intercept(
     One position always shares; a window of 2..MAX_ROWS positions only when ``window`` says the window route would take the call
     (the call the serial row runs with one-row arithmetic per position: ``window_rows`` ``routed``)."""
     run = _RUN
+    if _STACK["rows"]:
+        return _stacked_projection(module, x)
     if run is None or not run.owns():
         return None
     n = positions_of(x)
@@ -514,3 +555,38 @@ def intercept_module(module: Any, args: tuple, kwargs: dict) -> Any:
         return NOT_PARKED
     spec, leaves = sig
     return run.park_key(("module", id(module), spec), module, _ModuleCall(spec, leaves))
+
+
+def intercept_layer(module: Any, args: tuple, kwargs: dict) -> Any:
+    """Called by a parking decoder layer (``layer_rows``): park at the layer inside a lockstep row and return the row's result of the
+    one stacked call, else ``NOT_PARKED`` (the caller runs its own stock call)."""
+    run = _RUN
+    if run is None or not run.owns():
+        return NOT_PARKED
+    from . import layer_rows
+
+    if layer_rows.is_suspended():
+        layer_rows._decline("row_adapters")
+        return NOT_PARKED
+    sig = layer_rows.call_signature(module, args, kwargs)
+    if isinstance(sig, str):
+        return NOT_PARKED
+    spec, leaves, rowargs = sig
+    return run.park_key(("layer", id(module), spec), module, _LayerCall(spec, leaves, rowargs))
+
+
+def _stacked_projection(module: Any, x: mx.array) -> mx.array | None:
+    """A projection inside a stacked decoder-layer call: the R rows' positions go through one shared GEMV now (None: not eligible)."""
+    rows = _STACK["rows"]
+    if positions_of(x) != rows or rows > MAX_ROWS:
+        return None
+    if is_quantized(module):
+        if not quantized_eligible(module, x):
+            return None
+        y = _quantized_rows(module, x.reshape(rows, x.shape[-1]))
+    else:
+        weight = module.weight
+        if not eligible(module, weight, x):
+            return None
+        y = rows_matmul(weight, x.reshape(rows, x.shape[-1]), module.get("bias"))
+    return y.reshape(*x.shape[:-1], -1)  # type: ignore[no-any-return]

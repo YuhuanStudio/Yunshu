@@ -193,6 +193,7 @@
  "yunshu_engine/kernels/int8_tile.py:N_STEP": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_engine/kernels/lane_virtual.py:MAX_MEMBERS": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_engine/kernels/moe_rows.py:MAX_ROWS": "rows of one stacked MoE call: the row-exact kernels' bound (== row_lockstep.MAX_ROWS, the row-exact qmv contract)",
+ "yunshu_engine/kernels/layer_rows.py:MAX_ROWS": "rows of one stacked decoder-layer call: the row-exact kernels' bound (== row_lockstep.MAX_ROWS, the row-exact qmv contract); a layer holding a sparse-MoE module takes fewer (its sort threshold)",
  "yunshu_engine/kernels/moe_rows.py:SORT_AT": "mirror of the upstream SwitchGLU constant (it sorts the routes of a call once indices.size >= 64): a stacked call stays below it",
  "yunshu_engine/kernels/nax_raw.py:ROUTER_BLOCK": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_engine/kernels/nax_raw.py:SMALL_N": "unreviewed: PM-SWEEP-411 baseline",

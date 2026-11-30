@@ -371,6 +371,7 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/kernels/patching.py": "other",  # PatchSet: scoped monkeypatching with restore (infrastructure)
     "yunshu_engine/kernels/install_registry.py": "other",  # install order + restore_all over every PatchSet module (infrastructure)
     "yunshu_engine/blocks/window_store.py": "other",  # DFlash drafter-window LRU + disk store (infrastructure; moved from arch/qwen35)
+    "yunshu_engine/blocks/rows.py": "other",  # the per-row argument carrier of a stacked decoder-layer call (stdlib only; no arithmetic)
     "yunshu_engine/kernels/_variant.py": "other",
     "yunshu_engine/kernels/gdn_replay.py": "2 gdn",
     "yunshu_engine/kernels/omlx/module_cache.py": "other",
@@ -458,6 +459,7 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/kernels/tensorfold/lane_widen_m5.py": "4 linear",
     "yunshu_engine/kernels/row_lockstep.py": "4 linear",
     "yunshu_engine/kernels/moe_rows.py": "other",  # the stacked sparse-MoE block of lockstep rows: a call-structure wrapper (park, stack on the batch axis, split); every projection / gather inside it is the row_lockstep / window_rows arithmetic, no kernel of its own (MODM MS-047)
+    "yunshu_engine/kernels/layer_rows.py": "other",  # the stacked decoder layer of lockstep rows: a call-structure wrapper (park at the layer, stack the rows on the batch axis, split); the projections, norms and the per-row attention inside it are the model's own (native_rows blocks)
     "yunshu_engine/kernels/window_rows.py": "4 linear",
     "yunshu_engine/kernels/window_ssm.py": "2 gdn",
 }
