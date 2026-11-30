@@ -15,7 +15,6 @@ import mlx.nn as nn
 
 from .. import engagement
 from . import bind
-from .rows import Rows, has_rows
 from .stage_names import attention_attr
 
 
@@ -118,8 +117,6 @@ class BlockedAttention(_Wrapper):
 
     def __call__(self, x: Any, *args: Any, **kw: Any) -> Any:
         block = self._bound.attention(self._index)
-        if block is not None and (args or kw) and has_rows(args, kw):
-            return self._rows_call(block, x, args, kw)
         if len(args) == 3 and block is not None and "position_ids" not in kw and _positions_follow_cache(self._wrapped):
             args, kw = args[:2], {**kw, "position_ids": args[2]}
         if block is not None and kw and not _takes_keywords(block, kw):
@@ -141,24 +138,6 @@ class BlockedAttention(_Wrapper):
         cache = args[1] if len(args) > 1 else kw.pop("cache", None)
         engagement.count(f"{block.kind}_native")
         return block.native(x, mask, cache, **kw)
-
-
-    def _rows_call(self, block: Any, x: Any, args: tuple, kw: dict) -> Any:
-        """The stacked decoder-layer call (``kernels.layer_rows``): ``mask`` / ``cache`` / ``shared_kv`` / ``offset`` arrive as ``Rows``."""
-        kw = dict(kw)
-        mask = args[0] if args else kw.pop("mask", None)
-        cache = args[1] if len(args) > 1 else kw.pop("cache", None)
-        shared = kw.pop("shared_kv", None)
-        offset = kw.pop("offset", None)
-        n = len(cache.items)
-        engagement.count(f"{block.kind}_native_rows")
-        return block.native_rows(
-            x,
-            mask.items if isinstance(mask, Rows) else [mask] * n,
-            cache.items,
-            shared.items if isinstance(shared, Rows) else [shared] * n,
-            offset.items if isinstance(offset, Rows) else [offset] * n,
-        )
 
 
 class Installed:

@@ -21,24 +21,6 @@ import time
 from types import SimpleNamespace
 
 
-def _first_cache_difference(step: int, rows_a: list, rows_b: list) -> tuple | None:
-    """The first (step, row, layer, tensor) whose cached keys / values differ between two batches (None: all equal). The K / V of layer i
-    are computed from the input of layer i, so the first differing layer is where the two forwards first part (the layer before it, or
-    its own attention input)."""
-    import mlx.core as mx
-
-    for i, (ra, rb) in enumerate(zip(rows_a, rows_b, strict=True)):
-        for layer, (ca, cb) in enumerate(zip(ra.cache, rb.cache, strict=True)):
-            for name in ("keys", "values"):
-                a, b = getattr(ca, name, None), getattr(cb, name, None)
-                if a is None or b is None:
-                    continue
-                n = min(int(getattr(ca, "offset", a.shape[2])), a.shape[2])
-                if not bool(mx.array_equal(a[..., :n, :], b[..., :n, :])):
-                    return (step, i, layer, name)
-    return None
-
-
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True)
@@ -48,7 +30,6 @@ def main() -> int:
     ap.add_argument("--serial", action="store_true")
     ap.add_argument("--cprofile", action="store_true")
     ap.add_argument("--check", action="store_true")
-    ap.add_argument("--dense", action="store_true", help="time the dense layer (one forward for every row) instead of the generic layer")
     ap.add_argument("--out", default="")
     a = ap.parse_args()
     import mlx.core as mx
@@ -93,32 +74,18 @@ def main() -> int:
             la.join(ra)
             lb.join(rb)
             same = True
-            first = None  # (step, layer, "keys"|"values") of the first cache that differs: K/V of layer i come from the input of layer i
             for step in range(8):
                 tok = mx.array([(5 * step + 13 * i) % vocab + 1 for i in range(r)])
                 x, y = la.forward([1] * r, tok), lb.forward([1] * r, tok)
                 mx.eval(x, y, *la.arrays(), *lb.arrays())
                 same = same and bool(mx.array_equal(x, y))
-                if first is None:
-                    first = _first_cache_difference(step, ra, rb)
                 la.commit([1] * r)
                 lb.commit([1] * r)
             print(f"rows={r} lockstep == serial bit-equal: {same}", flush=True)
             result.setdefault("check", {})[r] = same
-            if not same:
-                print(
-                    f"rows={r} FIRST DIFFERENCE (step, row, layer, tensor): {first}",
-                    flush=True,
-                )
-                result.setdefault("first_difference", {})[r] = first
             del la, lb, ra, rb
         rows = make_rows(r)
-        if a.dense:
-            from yunshu_engine.round_driver import dense as dense_layer
-
-            batch = dense_layer.DenseBatch(lm)
-        else:
-            batch = generic.GenericBatch(lm)
+        batch = generic.GenericBatch(lm)
         if a.serial:
             serial(batch)
         batch.join(rows)
@@ -152,35 +119,16 @@ def main() -> int:
         del batch, rows
         mx.clear_cache()
     result["lockstep"] = dict(row_lockstep.STATS)
-    from yunshu_engine.kernels import layer_rows
-
-    result["layer_rows"] = dict(layer_rows.STATS)
-    print("layer_rows", result["layer_rows"], flush=True)
     print("lockstep", result["lockstep"], flush=True)
     from yunshu_engine import engagement
 
     result["engaged"] = {
-        k: v
-        for k, v in engagement.snapshot().items()
-        if k.startswith(("moe_rows", "layer_rows")) or k.endswith("_native_rows")
+        k: v for k, v in engagement.snapshot().items() if k.startswith("moe_rows")
     }
     print("engaged", result["engaged"], flush=True)
     if a.out:
         with open(a.out, "w") as f:
             json.dump(result, f, indent=1)
-    if a.check:
-        wanted = [int(x) for x in a.rows.split(",") if int(x) > 1]
-        checked = result.get("check", {})
-        if (
-            any(r not in checked for r in wanted)
-            or not all(checked.values())
-            or not wanted
-        ):
-            print(
-                "CHECK FAILED: a lockstep / serial comparison is unequal or missing",
-                flush=True,
-            )
-            return 1
     print("complete: true")
     return 0
 

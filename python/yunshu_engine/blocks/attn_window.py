@@ -18,6 +18,7 @@ from .kv import _scatter_rows
 from .protocol import Invariance, KVSpec
 from .registry import register
 
+
 # the spellings families use for the window: mlx-lm / HF ``sliding_window``, ``window_size``; ``sliding_window_size`` (Inkling's config); the module's own
 # ``sliding`` (the window of a sliding layer, 0 on a global one)
 _WINDOW_NAMES = ("window_size", "sliding_window", "sliding_window_size", "sliding")
@@ -73,9 +74,7 @@ class SlidingWindowAttention:
         # with the other library's version reads the wrong mask shape)
         import sys
 
-        scaled_dot_product_attention = getattr(
-            sys.modules.get(type(m).__module__), "scaled_dot_product_attention", None
-        )
+        scaled_dot_product_attention = getattr(sys.modules.get(type(m).__module__), "scaled_dot_product_attention", None)
         if scaled_dot_product_attention is None:
             from mlx_vlm.models.base import scaled_dot_product_attention
 
@@ -87,7 +86,9 @@ class SlidingWindowAttention:
         else:
             keys = m.k_proj(x).reshape(B, L, self.n_kv_heads, d)
             values = (
-                keys if m.use_k_eq_v else m.v_proj(x).reshape(B, L, self.n_kv_heads, d)
+                keys
+                if m.use_k_eq_v
+                else m.v_proj(x).reshape(B, L, self.n_kv_heads, d)
             )
             offset = mx.array(cache.offset) if cache is not None else 0
             keys = m.k_norm(keys).transpose(0, 2, 1, 3)
@@ -101,84 +102,6 @@ class SlidingWindowAttention:
         )
         out = out.transpose(0, 2, 1, 3).reshape(B, L, -1)
         return m.o_proj(out), (keys, values), offset
-
-    def _staged(self) -> Any:
-        """The staged block over a module that does not follow the Gemma-4 call convention (gemma3: q/k norms, rope at the cache offset, sdpa with the
-        window mask); None when the staged block cannot read it."""
-        if "_staged_block" not in self.__dict__:
-            from .attn_stages import StagedGQA
-
-            try:
-                self.__dict__["_staged_block"] = StagedGQA(self.m, self.index)
-            except (AttributeError, ValueError):
-                self.__dict__["_staged_block"] = None
-        return self.__dict__["_staged_block"]
-
-    @property
-    def stackable(self) -> bool:
-        """Rows stack through the Gemma-4 arithmetic below, or through the staged block for any other module it can read."""
-        return hasattr(self.m, "use_k_eq_v") or self._staged() is not None
-
-    def native_rows(
-        self, x: mx.array, masks: list, caches: list, shared_kvs: list, offsets: list
-    ) -> Any:
-        """``native`` for R decode rows stacked on the batch axis (``x`` [R, 1, D]): projections, norms, rope (one offset per row) and the
-        output projection once over the rows, the row's own cache update and sdpa call once per row. Returns ``(output, Rows of
-        (keys, values), Rows of offsets)``."""
-        if not hasattr(self.m, "use_k_eq_v"):
-            return self._staged().native_rows(x, masks, caches, shared_kvs, offsets)
-        import sys
-
-        from .attn_stages import _stack_offsets
-        from .rows import Rows
-
-        m = self.m
-        sdpa = getattr(
-            sys.modules.get(type(m).__module__), "scaled_dot_product_attention", None
-        )
-        if sdpa is None:
-            from mlx_vlm.models.base import scaled_dot_product_attention as sdpa
-
-        r, n, _ = x.shape
-        d = int(m.head_dim)
-        queries = m.q_norm(m.q_proj(x).reshape(r, n, self.n_heads, d))
-        keys: list = []
-        values: list = []
-        if shared_kvs[0] is not None:
-            keys = [kv[0] for kv in shared_kvs]
-            values = [kv[1] for kv in shared_kvs]
-            offs = list(offsets)
-        else:
-            k = m.k_proj(x).reshape(r, n, self.n_kv_heads, d)
-            v = k if m.use_k_eq_v else m.v_proj(x).reshape(r, n, self.n_kv_heads, d)
-            offs = [mx.array(c.offset) if c is not None else 0 for c in caches]
-            k = m.rope(m.k_norm(k).transpose(0, 2, 1, 3), offset=_stack_offsets(offs))
-            v = m.v_norm(v).transpose(0, 2, 1, 3)
-            for i in range(r):
-                if caches[i] is not None:
-                    ki, vi = caches[i].update_and_fetch(k[i : i + 1], v[i : i + 1])
-                else:
-                    ki, vi = k[i : i + 1], v[i : i + 1]
-                keys.append(ki)
-                values.append(vi)
-        queries = m.rope(queries.transpose(0, 2, 1, 3), offset=_stack_offsets(offs))
-        outs = [
-            sdpa(
-                queries[i : i + 1],
-                keys[i],
-                values[i],
-                cache=caches[i],
-                scale=m.scale,
-                mask=masks[i],
-            )
-            for i in range(r)
-        ]
-        out = mx.concatenate(outs, axis=0).transpose(0, 2, 1, 3).reshape(r, n, -1)
-        return (
-            m.o_proj(out),
-            Rows(list(zip(keys, values, strict=True))),
-            Rows(list(offs)),
-        )
 
     def kv_spec(self) -> KVSpec:
         d = getattr(self.m, "head_dim", None)

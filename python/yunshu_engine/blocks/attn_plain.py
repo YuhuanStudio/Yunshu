@@ -87,12 +87,6 @@ class PlainGQA:
         )
         return m.o_proj(merge_heads(out))
 
-    def native_rows(self, x: Any, masks: list, caches: list, shared_kvs: list, offsets: list) -> Any:
-        """``native`` for R decode rows stacked on the batch axis: the staged block's arithmetic over the module's own parts (plain GQA is its no-stage case)."""
-        from .attn_stages import staged_for
-
-        return staged_for(self).native_rows(x, masks, caches, shared_kvs, offsets)
-
     def kv_spec(self) -> KVSpec:
         _, hkv = head_counts(self.module)
         h, _ = head_counts(self.module)
