@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-CELLS = ("load", "describe", "stream", "apc", "concurrent", "no5xx")
+CELLS = ("load", "describe", "stream", "apc", "concurrent", "reference", "no_dropped", "no5xx")
 
 
 def png_data_url(rgb: tuple[int, int, int]) -> str:
@@ -34,6 +34,9 @@ def build_qwen3_5(out: Path) -> None:
     from tests.support.cpu_models import build_qwen35_dir
 
     build_qwen35_dir(out)
+    from tests.support.zeroadapt_reference import scale_init_file
+
+    scale_init_file(out / "model.safetensors")  # a sane init: finite logits for the stock reference
     # the Qwen2 vocabulary the tests ship has no vision tokens: add them and point the config's ids at them
     tok = AutoTokenizer.from_pretrained(str(out))
     names = ["<|vision_start|>", "<|vision_end|>", "<|image_pad|>", "<|video_pad|>"]
@@ -350,6 +353,32 @@ def run_cells(out: Path) -> dict[str, tuple[str, str]]:
                     ]
                 assert solo == together, f"solo {solo!r} != concurrent {together!r}"
 
+            def c_no_dropped():
+                from tests.support import zeroadapt_reference as ref
+
+                return ref.dropped_weights_cell(_engine)
+
+            def c_reference():
+                import base64
+                import tempfile
+
+                from tests.support import zeroadapt_reference as ref
+
+                url = png_data_url((255, 0, 0))
+                with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as fh:
+                    fh.write(base64.b64decode(url.split(",", 1)[1]))
+                prompts = {
+                    "short image prompt": _msg((255, 0, 0), "Describe the image."),
+                    "long image prompt": _msg((255, 0, 0), "Describe the image carefully. " * 14),
+                    "text-only prompt": [{"role": "user", "content": "The quick brown fox jumps over the lazy dog. " * 8}],
+                }
+                bare = {
+                    name: [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": m[0]["content"][1]["text"]}]}]
+                    for name, m in prompts.items()
+                    if isinstance(m[0]["content"], list)
+                }
+                return ref.reference_cell(client, out, prompts, image_path=fh.name, template_prompts=bare, engine=_engine)
+
             def c_no5xx():
                 bad = [c for c in statuses if c >= 500]
                 assert not bad, (
@@ -361,6 +390,8 @@ def run_cells(out: Path) -> dict[str, tuple[str, str]]:
                 ("stream", c_stream),
                 ("apc", c_apc),
                 ("concurrent", c_concurrent),
+                ("reference", c_reference),
+                ("no_dropped", c_no_dropped),
                 ("no5xx", c_no5xx),
             ):
                 cell(name, fn)
@@ -381,6 +412,11 @@ def judge(family: str, out: Path) -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001
         return {"status": "untested", "msg": repr(exc)[:240]}
     cells = run_cells(out)
+    if cells.get("reference", ("", ""))[0] == "na" and "NaN" in cells["reference"][1]:
+        from tests.support.zeroadapt_reference import scale_init_file
+
+        scale_init_file(out / "model.safetensors")  # stock mlx-vlm overflowed on the random init: a sane init, then every cell again
+        cells = run_cells(out)
     ok = all(state in ("pass", "na") for state, _ in cells.values())
     return {"status": "pass" if ok else "fail", "cells": cells}
 

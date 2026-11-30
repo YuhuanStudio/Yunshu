@@ -65,7 +65,13 @@ class SlidingWindowAttention:
             if shared_kv is not None or offset is not None:
                 return m(x, mask, cache, shared_kv=shared_kv, offset=offset)
             return m(x, mask, cache)
-        from mlx_vlm.models.base import scaled_dot_product_attention
+        # the sdpa of the library the module comes from (mlx-lm and mlx-vlm spell the cache-aware mask handling differently: a rotating cache
+        # with the other library's version reads the wrong mask shape)
+        import sys
+
+        scaled_dot_product_attention = getattr(sys.modules.get(type(m).__module__), "scaled_dot_product_attention", None)
+        if scaled_dot_product_attention is None:
+            from mlx_vlm.models.base import scaled_dot_product_attention
 
         B, L, _ = x.shape
         d = int(m.head_dim)

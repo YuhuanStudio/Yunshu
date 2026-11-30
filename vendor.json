@@ -3032,8 +3032,11 @@
       "license": "MIT",
       "commit": "v0.8.1",
       "why": "transformers 5.24 ProcessorMixin.__call__ calls _merge_kwargs without the kwargs class; mlx-vlm main (checked 11-26) still requires it positionally; wrapper defaults it to EmbeddingGemma2ProcessorKwargs",
-      "source_sha256": "ae4723163a90d9fb02a779d4610699cabaca4a608dbdc43e319a53672a241eb2",
-      "installed_version": "0.8.1"
+      "source_sha256": "6fc577b82b05465a8cda578af0ddf746201e01ff132d3e33d80fa2fc43658eca",
+      "installed_version": "0.8.1",
+      "tests": [
+        "tests/unit/test_image_processor_fixes.py"
+      ]
     },
     {
       "kind": "patches",
@@ -3043,12 +3046,15 @@
       "package": "mlx-vlm",
       "module": "mlx_vlm.models.embedding_gemma2.processing_embedding_gemma2",
       "symbol": "EmbeddingGemma2Processor.validate_inputs",
-      "signature": "(self, images=None, text=None, videos=None, audio=None, **kwargs)",
+      "signature": "(self, images: ImageInput | list[ImageInput] | None=None, text: TextInput | PreTokenizedInput | list[TextInput] | list[PreTokenizedInput]=None, videos: VideoInput=None, audio: AudioInput=None, **kwargs: Unpack[ProcessingKwargs])",
       "license": "MIT",
       "commit": "v0.8.1",
       "why": "override calls super().validate_inputs without videos/audio; transformers 5.24 base check then rejects every <|audio|>/<|video|> text; wrapper passes all inputs to the base check (upstream main unchanged, checked 11-26)",
-      "source_sha256": "ae4723163a90d9fb02a779d4610699cabaca4a608dbdc43e319a53672a241eb2",
-      "installed_version": "0.8.1"
+      "source_sha256": "9b76ba50bebcb21c89870d9249883b295891aa3dfbc79446bbe7ad5bea2b8a3b",
+      "installed_version": "0.8.1",
+      "tests": [
+        "tests/unit/test_image_processor_fixes.py"
+      ]
     },
     {
       "kind": "patches",
@@ -3439,6 +3445,24 @@
       "why": "moe_rows reads the sort threshold (`do_sort = indices.size >= N`) from this call's source with inspect.getsource; a changed threshold or call shape changes which gather kernel the stacked decode rows must match",
       "source_sha256": "7b11853d87c7e43995426e3365f75563f2c3cf06dc11632ba8eb8e2cdd890177",
       "installed_version": "0.8.1"
+    },
+    {
+      "kind": "patches",
+      "path": "python/yunshu_engine/upstream_fixes.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "package": "mlx-vlm",
+      "module": "mlx_vlm.models.hy_v4.indexer",
+      "symbol": "_partition_scores",
+      "signature": "(top_k, masked)",
+      "license": "MIT",
+      "commit": "v0.8.1",
+      "why": "the shapeless-compiled top-k selection returns positions that are not the top k once the decode thread traced a shorter length (replaced by the same arithmetic uncompiled)",
+      "source_sha256": "274c7f47bd5e3d195294272859713ca36977c7252dbcb4d857d4fae31205052e",
+      "installed_version": "0.8.1",
+      "tests": [
+        "tests/unit/test_hy_v4_indexer_topk.py"
+      ]
     }
   ],
   "watch": [

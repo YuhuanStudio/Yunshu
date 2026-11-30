@@ -1,0 +1,2 @@
+# architectures that pass every cell except the reference cell (engine vs stock mlx-vlm) on the 11-30 census: each is an open numerics finding or a text-path (mlx-lm class) difference that waits for the mlx-vlm text loading; one that starts to pass must move to zeroadapt_census_pass.txt
+gemma4_text

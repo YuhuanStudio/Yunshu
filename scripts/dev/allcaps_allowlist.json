@@ -142,6 +142,7 @@
  "yunshu_engine/blocks/linear.py:STOCK_MIN_ROWS": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_engine/blocks/linear.py:WIDE_GROUP": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_engine/blocks/linear.py:WINDOW_MAX_ROWS": "default row bound of window_route (the kernels pass their own MAX_ROWS); same value, one rule in the route table",
+ "yunshu_engine/blocks/registry.py:ATTENTION_CHECK_RTOL": "attention bind self-check rule: a skipped norm / gate / scale moves the output by percent, rounding by 1e-6 (tests/unit/test_attention_bind_self_check.py); a correctness threshold, not a tuning knob",
  "yunshu_engine/blocks/span.py:ATTN_BLOCK": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_engine/blocks/span.py:LANE_TAIL": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_engine/blocks/span.py:TAIL_ALIGN": "unreviewed: PM-SWEEP-411 baseline",

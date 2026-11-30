@@ -911,6 +911,22 @@ def _apply_chat_profile(card: ModelCard, engine: Any) -> None:
         )
     if profile.reasoning_open and not reasoning.get("supported"):
         reasoning.update(supported=True, toggle=profile.thinking_switch, default_enabled=profile.thinking_default, budget_field="thinking_budget", output_field="reasoning_content")
+    _claim_default_reasoning(reasoning, profile)
+
+
+_EFFORT_OFF = ("", "none", "off", "false", "disabled")
+
+
+def _claim_default_reasoning(reasoning: dict, profile: Any) -> None:
+    """A template with no enable flag whose generation prompt reasons by itself (it pre-opens the block, or it states a reasoning effort and
+    the model opens its own block: Inkling-2) reasons on an empty request; the card says so instead of leaving ``default_enabled`` unclaimed."""
+    if not reasoning.get("supported") or reasoning.get("default_enabled") is not None or reasoning.get("toggle"):
+        return
+    if profile.thinking_switch:
+        return
+    effort = str(reasoning.get("default_effort") or profile.effort_default or "").lower()
+    if profile.prompt_preopens or (profile.reasoning_open and reasoning.get("effort_levels") and effort not in _EFFORT_OFF):
+        reasoning["default_enabled"] = True
 
 
 def _apply_engine(card: ModelCard, engine: Any) -> None:

@@ -80,9 +80,110 @@ def _own_input(module: Any) -> Any:
     return mx.random.normal((1, 2, width), key=mx.random.key(0)).astype(dtype)
 
 
+ATTENTION_CHECK_RTOL = 1e-3
+"""The rule: ``max |native - module| <= ATTENTION_CHECK_RTOL * max |module|`` on a fixed 5-token input (no cache, no mask). Not bit-exact on purpose:
+a block that reorders a reduction differs by ~1e-6 of the scale in float32 (1e-3 under bf16 rounding); a skipped norm, output gate or scale moves the
+output by percent (the Hunyuan-v1 skipped norm was 33%). Tests: tests/unit/test_attention_bind_self_check.py (a skipped gate and a skipped norm fail)."""
+
+_CHECKED: dict[tuple, str | None] = {}  # structure signature -> refusal reason (None: passed)
+
+
+def reset_self_check_cache() -> None:
+    _CHECKED.clear()
+
+
+def _attention_self_check(made: Any, module: Any) -> None:
+    """Refuse an attention block whose ``native`` call differs from the module's own forward on a fixed input (a stage the block does not
+    compute: a norm after rope, an output gate, a scale), by the rule in ``ATTENTION_CHECK_RTOL``. A call the module cannot take without model
+    state (shared KV, positions) is not checked. Structural: it runs once per distinct (block, module class, children, width, dtype)."""
+    import logging
+    import time
+
+    import mlx.core as mx
+
+    proj = getattr(module, "q_proj", None)
+    if proj is None or not hasattr(made, "native"):
+        return
+    base = _unwrapped_projection(proj)
+    try:
+        if hasattr(base, "scales"):
+            width, dtype = int(base.scales.shape[-1]) * int(base.group_size), base.scales.dtype
+        else:
+            width, dtype = int(base.weight.shape[-1]), base.weight.dtype
+    except AttributeError:  # an opaque wrapper: refused with its name, never silently unchecked
+        _refuse(made, f"cannot read the width of {type(proj).__name__} (an opaque wrapper around the q projection): the self-check cannot run")
+    try:
+        structure = tuple(sorted(module.children()))
+    except Exception:  # noqa: BLE001
+        structure = ()
+    key = (type(made).__name__, type(module).__name__, structure, width, str(dtype), getattr(made, "kind", ""))
+    if key in _CHECKED:  # structural: one probe per distinct layer structure, the verdict is reused for every layer of it
+        if _CHECKED[key] is not None:
+            _refuse(made, _CHECKED[key])
+        return
+    t0 = time.perf_counter()
+    x = mx.random.normal((1, 5, width), key=mx.random.key(1)).astype(dtype)
+    try:
+        got, want = made.native(x, None, None), module(x, None, None)
+        got, want = (got[0] if isinstance(got, tuple) else got), (want[0] if isinstance(want, tuple) else want)
+        mx.eval(got, want)
+    except Exception as exc:  # noqa: BLE001 - the module cannot take this bare call (it needs model state: shared KV, positions)
+        _CHECKED[key] = None
+        _skipped(made, f"{type(module).__name__} cannot be called bare ({type(exc).__name__}: {str(exc)[:80]})")
+        return
+    scale = float(mx.max(mx.abs(want.astype(mx.float32))).item()) or 1.0
+    worst = float(mx.max(mx.abs(got.astype(mx.float32) - want.astype(mx.float32))).item())
+    logging.getLogger(__name__).info(
+        "attention bind self-check %s on %s: %.1f ms, relative difference %.2e",
+        made.kind, type(module).__name__, (time.perf_counter() - t0) * 1e3, worst / scale,
+    )  # fmt: skip
+    if got.shape != want.shape or worst > ATTENTION_CHECK_RTOL * scale:
+        reason = (
+            f"{type(made).__name__}.native differs from {type(module).__name__} by {worst / scale:.2e} of the output scale "
+            f"(limit {ATTENTION_CHECK_RTOL:.0e}) on a probe input"
+        )
+        _CHECKED[key] = reason
+        _refuse(made, reason)
+    _CHECKED[key] = None
+
+
+def _unwrapped_projection(proj: Any) -> Any:
+    """The linear under a wrapper that adds a per-row delta on top of it (the per-row LoRA linear keeps its ``base``): the block computes the base
+    path, and the probe runs with no adapter selected, so the check reads and runs the base."""
+    seen = 0
+    while seen < 4 and not hasattr(proj, "scales") and getattr(proj, "weight", None) is None:
+        inner = proj.get("base") if hasattr(proj, "get") else None
+        if inner is None:
+            inner = getattr(proj, "base", None)
+        if inner is None:
+            break
+        proj, seen = inner, seen + 1
+    return proj
+
+
+def _skipped(made: Any, reason: str) -> None:
+    """Count a check that could not run (fallbacks + engagement; the census shows it)."""
+    from yunshu_engine import engagement, fallbacks
+
+    fallbacks.record("plan_bind_check_skipped", f"attention:{made.kind}: {reason}")
+    engagement.count(f"bind_check_skipped_attention_{made.kind}")
+
+
+def _refuse(made: Any, reason: str) -> None:
+    """Count the refusal (fallbacks + engagement: /v1/yunshu/status and the census show it) and refuse."""
+    from yunshu_engine import engagement, fallbacks
+
+    fallbacks.record("plan_bind_refused", f"attention:{made.kind}: {reason}")
+    engagement.count(f"bind_refused_attention_{made.kind}")
+    raise BindRefusedError(reason)
+
+
 def _self_check(block: str, made: Any, module: Any) -> None:
     """Refuse a dense MLP block whose ``native`` forward differs from the module's own on a tiny fixed input. A wrong
     activation probe (SiLU run for a GELU module) is caught here whatever caused it."""
+    if block == "attention":
+        _attention_self_check(made, module)
+        return
     if block != "mlp" or not hasattr(made, "native") or not hasattr(module, "gate_proj"):
         return
     import mlx.core as mx

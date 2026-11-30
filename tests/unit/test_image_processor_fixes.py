@@ -98,3 +98,31 @@ def test_embedding_gemma2_validate_inputs_sees_audio_and_video(token):
     proc.tokenizer = SimpleNamespace(init_kwargs={})
     media = {"audio": [np.zeros(160, np.float32)]} if token == "audio_token" else {"videos": [[_pixels(2)]]}
     proc.validate_inputs(text=["hi " + getattr(proc, token)], **media)
+
+
+def _bare_processor():
+    from types import SimpleNamespace
+
+    from mlx_vlm.models.embedding_gemma2.processing_embedding_gemma2 import EmbeddingGemma2Processor
+
+    proc = object.__new__(EmbeddingGemma2Processor)
+    for name, value in dict(
+        image_token="<|image|>", video_token="<|video|>", audio_token="<|audio|>", boa_token="<boa>", eoa_token="<eoa>",
+    ).items():
+        object.__setattr__(proc, name, value)
+    proc.tokenizer = SimpleNamespace(init_kwargs={}, model_input_names=[])
+    return proc
+
+
+def test_upstream_embedding_gemma2_processor_still_needs_the_wrappers():
+    """Without the wrappers the installed mlx-vlm + transformers still raise on both calls; when this fails upstream fixed it and the
+    matching wrapper (and its vendor.json entry) goes."""
+    image_processor_fixes.uninstall()
+    try:
+        proc = _bare_processor()
+        with pytest.raises(TypeError):
+            proc._merge_kwargs(tokenizer_init_kwargs={}, return_tensors="np")
+        with pytest.raises(ValueError):
+            proc.validate_inputs(text=["hi <|audio|>"], audio=[np.zeros(160, np.float32)])
+    finally:
+        image_processor_fixes.install()

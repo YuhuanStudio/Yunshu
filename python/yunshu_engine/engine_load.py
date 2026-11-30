@@ -519,7 +519,9 @@ class LoadMixin:
         hooks = registry.load_hooks(config)
         self._hooks = hooks
         self._note_generic_family(config, hooks)
-        from . import mlx_env
+        from . import mlx_env, upstream_fixes
+
+        upstream_fixes.install_for(config.get("model_type"))
 
         mlx_env.apply_ops_cap(hooks.max_ops_per_buffer)
         hooks.before_load(config)
@@ -665,6 +667,7 @@ class LoadMixin:
         model_params = set(dict(flatten_tree(model.parameters())).keys())
         weight_params = set(dict(weights).keys())
         extra = weight_params - model_params
+        self._dropped_weights = sorted(extra)  # the census asserts this is empty (a silently dropped tensor is a wrong model)
         if extra:
             dropped = scale_tensors_dropped(extra)
             if dropped:

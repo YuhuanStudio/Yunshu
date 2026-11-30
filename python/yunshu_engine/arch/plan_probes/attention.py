@@ -38,6 +38,34 @@ def _gated_query(module: Any) -> bool:
     return int(rows[0]) == 2 * int(heads) * int(dim)
 
 
+# the sparse-attention indexer is reported by the kv probe (see (a) in attention_kind), not a skipped stage
+_KNOWN_CHILDREN = frozenset((*_PROJECTIONS, *_ROPE_NAMES, "q_norm", "k_norm", "indexer"))
+
+
+def _is_stage(value: Any) -> bool:
+    """A sub-module (or a list / dict of them) or an array parameter: config dicts and scalars an attention keeps (rope_scaling ...) are not."""
+    if isinstance(value, (list, tuple)):
+        return any(_is_stage(v) for v in value)
+    if isinstance(value, dict):
+        return any(_is_stage(v) for v in value.values())
+    return callable(getattr(value, "parameters", None)) or hasattr(value, "shape")
+
+
+def _extra_stages(module: Any) -> list[str]:
+    """Names of the module's own sub-modules and parameters beyond the projections, rope and q_norm / k_norm (structure read from the
+    module; a module that cannot say returns nothing and keeps the old behaviour)."""
+    children = getattr(module, "children", None)
+    parameters = getattr(module, "parameters", None)
+    if not callable(children) or not callable(parameters):
+        return []
+    try:
+        names = [k for k, v in children().items() if k not in _KNOWN_CHILDREN and _is_stage(v)]
+        names += [k for k, v in parameters().items() if hasattr(v, "shape") and k not in _KNOWN_CHILDREN]
+    except Exception:  # noqa: BLE001 - a module that cannot be walked is not classified by this rule
+        return []
+    return sorted(set(names))
+
+
 def attention_kind(module: Any, cfg: dict[str, Any], index: int) -> BlockChoice:
     # (a) cfg kv_lora_rank > 0 -> MLA. Sparse-indexer keys (index_topk, a module `indexer`) keep the same kind;
     # the kv probe reports the indexer, so the attention choice stays usable.
@@ -88,6 +116,11 @@ def attention_kind(module: Any, cfg: dict[str, Any], index: int) -> BlockChoice:
     # (e) attention sinks are not served by the plain or QK-norm GQA blocks.
     if hasattr(module, "sinks"):
         return BlockChoice("other", unsupported="attention has sinks")
+    # (e2) the plain and QK-norm blocks compute projections, rope (norms before it) and attention; any other sub-module or own parameter
+    # is a stage they would skip (Hunyuan norms the heads after rope under other names, a gate, a temperature, ...): the model's own forward.
+    extra = _extra_stages(module)
+    if extra:
+        return BlockChoice("other", unsupported=f"attention has {', '.join(extra)} which no block computes")
     if hasattr(module, "q_norm") and hasattr(module, "k_norm"):
         if _gated_query(module):
             return BlockChoice("gated_qk_norm_gqa", unsupported="")

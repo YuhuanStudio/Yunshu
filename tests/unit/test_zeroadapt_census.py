@@ -22,12 +22,21 @@ PASSING = [
 ]
 
 
+REFERENCE_OPEN = [
+    line.strip()
+    for line in (Path(__file__).resolve().parents[1] / "fixtures" / "zeroadapt_census_reference_open.txt").read_text().splitlines()
+    if line.strip() and not line.startswith("#")
+]
+
+
 def test_the_passing_list_names_installed_architectures():
     assert set(PASSING) <= set(census.vlm_types())
+    assert set(REFERENCE_OPEN) <= set(census.vlm_types())
+    assert not set(PASSING) & set(REFERENCE_OPEN)
 
 
 def test_the_cells_are_the_documented_ones():
-    assert census.CELLS == ("load", "chat", "stream", "tool", "apc", "validator", "concurrent", "no5xx")
+    assert census.CELLS == ("load", "chat", "stream", "tool", "apc", "validator", "concurrent", "reference", "no_dropped", "speed_vs_stock", "no5xx")
 
 
 @pytest.mark.skipif(
@@ -47,6 +56,23 @@ def test_every_listed_architecture_passes_every_cell_with_no_family_entry():
                 "msg": verdict.get("msg"),
             }
     assert not failed, failed
+
+
+@pytest.mark.skipif(
+    not any("test_zeroadapt_census" in arg for arg in sys.argv),
+    reason="runs when named: m3run -- python -m pytest tests/unit/test_zeroadapt_census.py",
+)
+@pytest.mark.slow
+@pytest.mark.timeout(7200)
+def test_open_reference_findings_fail_only_the_reference_cell():
+    """A listed type still differs from stock mlx-vlm and nothing else broke; one that now agrees must move to the pass list."""
+    wrong = {}
+    for model_type in REFERENCE_OPEN:
+        verdict = census.isolated(model_type)
+        failed = {k for k, v in verdict.get("cells", {}).items() if v[0] == "fail"}
+        if failed != {"reference"}:
+            wrong[model_type] = {"status": verdict.get("status"), "failed": sorted(failed), "msg": verdict.get("msg")}
+    assert not wrong, wrong
 
 
 # packages that are not autoregressive language models: refused at load with a reason (or routed to the modality engine that owns them)

@@ -22,7 +22,7 @@ from typing import Any
 VOCAB = 152064  # the Qwen vocabulary padded, room for the tool / think markers the Qwen2 vocabulary lacks as single tokens
 MAX_PARAMS = 60_000_000
 MARKERS = ("<tool_call>", "</tool_call>", "<think>", "</think>", "<tool_response>", "</tool_response>")
-CELLS = ("load", "chat", "stream", "tool", "apc", "validator", "concurrent", "no5xx")
+CELLS = ("load", "chat", "stream", "tool", "apc", "validator", "concurrent", "reference", "no_dropped", "speed_vs_stock", "no5xx")
 PROMPT = "The quick brown fox jumps over the lazy dog. " * 12
 TOOLS = [
     {
@@ -208,7 +208,10 @@ def tiny_vlm_config(model_type: str) -> tuple[Any, dict]:
     return cls, cfg
 
 
-def build(model_type: str, out: Path) -> str | None:
+QUANT_MODES = {"affine4": ("affine", 4, 32), "mxfp8": ("mxfp8", 8, 32), "nvfp4": ("nvfp4", 4, 16)}  # name -> (mode, bits, group size)
+
+
+def build(model_type: str, out: Path, quant: str | None = None) -> str | None:
     """Write the tiny mlx-vlm checkpoint of ``model_type`` (language weights + tokenizer) into ``out``; None when written, else
     why it is unconstructible. The vision / audio towers are not written: the loader drops modules a checkpoint has no weights for."""
     import importlib
@@ -254,6 +257,13 @@ def build(model_type: str, out: Path) -> str | None:
             )
         )
         mx.eval(lm(mx.array([[1, 2, 3, 4]])))
+        if quant:  # the checkpoint a quantizing converter writes: packed weights + scales (+ biases) and a quantization block
+            import mlx.nn as nn
+
+            mode, bits, group = QUANT_MODES[quant]
+            nn.quantize(lm, group_size=group, bits=bits, mode=mode)
+            cfg["quantization"] = {"group_size": group, "bits": bits, "mode": mode}
+            mx.eval(lm(mx.array([[1, 2, 3, 4]])))
     except Exception as exc:  # noqa: BLE001 - any failure to build is the verdict
         import traceback
 
@@ -296,6 +306,17 @@ def _user(text: str) -> list[dict]:
 
 def _text(resp) -> str:
     return resp.json()["choices"][0]["message"].get("content") or ""
+
+
+def mutants_half(out: Path) -> bool:
+    """Whether the checkpoint's config says bfloat16 / float16 (its reference cell then runs in a float32 copy)."""
+    try:
+        cfg = json.loads((out / "config.json").read_text())
+    except (OSError, ValueError):
+        return False
+    text = cfg.get("text_config") or {}
+    dtype = str(cfg.get("torch_dtype") or cfg.get("dtype") or text.get("torch_dtype") or text.get("dtype") or "")
+    return dtype.replace("torch.", "") in ("bfloat16", "float16")
 
 
 def run_cells(out: Path) -> dict[str, tuple[str, str]]:
@@ -427,11 +448,47 @@ def run_cells(out: Path) -> dict[str, tuple[str, str]]:
                     together = [_text(r) for r in ex.map(lambda p: chat(client, _user(p), max_tokens=6), prompts)]
                 assert solo == together, f"solo {solo!r} != concurrent {together!r}"
 
+            def c_speed():
+                # a random CPU tiny has no meaningful decode rate: the cell is the engine-vs-stock speed verdict of a REAL checkpoint, run by
+                # ``python -m tests.support.zeroadapt_census --speed MODEL_DIR`` as a gpuq job (scripts/research/speed_vs_stock.py: decode < 0.95x or TTFT > 1.10x stock is SLOW)
+                return ("na", "needs a real checkpoint on the GPU: gpuq submit -- python -m tests.support.zeroadapt_census --speed MODEL_DIR")
+
+            def c_no_dropped():
+                from tests.support import zeroadapt_reference as ref
+
+                return ref.dropped_weights_cell(engine)
+
+            def c_reference():
+                from tests.support import zeroadapt_reference as ref
+
+                if engine is None:
+                    return ("na", "the model did not load")
+                path = "text loader (mlx-lm class)" if getattr(engine, "_text_mode", False) else "mlx-vlm path / generic layer"
+                if mutants_half(out):
+                    # a half-precision checkpoint: both sides in float32 with the tight tolerance (its own process: a second served engine)
+                    from tests.support import zeroadapt_mutants as mutants
+
+                    copy = mutants.fp32_copy(out)
+                    if copy is not None:
+                        import subprocess
+
+                        run = subprocess.run(
+                            [sys.executable, "-m", "tests.support.zeroadapt_census", "--refonly", str(copy)],
+                            capture_output=True, text=True, timeout=1500, cwd=Path(__file__).resolve().parents[2],
+                        )  # fmt: skip
+                        for line in run.stdout.splitlines():
+                            if line.startswith("REFCELL "):
+                                status, why = json.loads(line[8:])
+                                return (status, f"[load path: {path}; both sides float32] {why}")
+                        return ("fail", f"float32 reference run produced no verdict: {run.stderr[-200:]}")
+                status, why = ref.reference_cell(client, out, ref.prompts_text(), engine=engine)
+                return (status, f"[load path: {path}] {why}" if why else f"[load path: {path}]")
+
             def c_no5xx():
                 bad = [c for c in statuses if c >= 500]
                 assert not bad, f"{len(bad)} of {len(statuses)} requests answered 5xx on a model that loaded: {bad[:5]}"
 
-            for name, fn in (("chat", c_chat), ("stream", c_stream), ("tool", c_tool), ("apc", c_apc), ("validator", c_validator), ("concurrent", c_concurrent), ("no5xx", c_no5xx)):
+            for name, fn in (("chat", c_chat), ("stream", c_stream), ("tool", c_tool), ("apc", c_apc), ("validator", c_validator), ("concurrent", c_concurrent), ("reference", c_reference), ("no_dropped", c_no_dropped), ("speed_vs_stock", c_speed), ("no5xx", c_no5xx)):
                 cell(name, fn)
     except Exception as exc:  # noqa: BLE001
         result.setdefault("load", ("fail", repr(exc)[:240]))
@@ -443,16 +500,29 @@ def run_cells(out: Path) -> dict[str, tuple[str, str]]:
     return result
 
 
-def judge(model_type: str, out: Path) -> dict[str, Any]:
+def judge(spec: str, out: Path) -> dict[str, Any]:
+    """``spec``: an architecture, or ``architecture@quant`` (affine4, mxfp8, nvfp4) for the quantized checkpoint of it."""
+    model_type, _, quant = spec.partition("@")
     try:
-        why = build(model_type, out)
+        why = build(model_type, out, quant or None)
     except Exception as exc:  # noqa: BLE001 - a config class that raises while it is built is a generator gap, not a crash
         why = f"raised {exc!r}"[:200]
     if why is not None:
         return {"status": "untested", "msg": why}
+    from yunshu_engine import fallbacks
+
+    fallbacks.reset()
     cells = run_cells(out)
+    if cells.get("reference", ("", ""))[0] == "na" and "NaN" in cells["reference"][1]:
+        from tests.support.zeroadapt_reference import scale_init_file
+
+        scale_init_file(out / "model.safetensors")  # stock mlx-vlm overflowed on the random init: a sane init, then every cell again
+        fallbacks.reset()
+        cells = run_cells(out)
     ok = all(s in ("pass", "na") for s, _ in cells.values())
-    return {"status": "pass" if ok else "fail", "cells": cells}
+    # what the engine could not bind or refused to bind (attention probe stages, bind self-check, native signature): for the speed-vs-stock rows
+    binding = {k: v for k, v in fallbacks.counts().items() if k in ("plan_unsupported", "plan_bind_refused", "plan_bind_check_skipped", "plan_bind_failed", "native_attention_signature")}
+    return {"status": "pass" if ok else "fail", "cells": cells, "binding_fallbacks": binding}
 
 
 def judge_refusal(model_type: str, out: Path) -> dict[str, Any]:
@@ -551,6 +621,28 @@ if __name__ == "__main__":  # --one TYPE (a VERDICT line) | TYPE... / nothing (e
                 print(f"BUILD {t} {verdict}", flush=True)
     elif sys.argv[1:2] == ["--one"]:
         _one(sys.argv[2])
+    elif sys.argv[1:2] == ["--speed"]:  # engine vs stock decode speed of a real checkpoint (a GPU job: submit it through gpuq)
+        import subprocess
+        import tempfile
+
+        script = Path(__file__).resolve().parents[2] / "scripts" / "research" / "speed_vs_stock.py"
+        if not script.is_file():
+            print("SPEED " + json.dumps({"status": "fail", "msg": f"{script} is missing"}))
+            sys.exit(1)
+        out_json = Path(tempfile.mkdtemp(prefix="zeroadapt-speed-")) / "speed.json"
+        run = subprocess.run([sys.executable, str(script), sys.argv[2], "--out", str(out_json)])
+        data = json.loads(out_json.read_text()) if out_json.is_file() else {}
+        slow = [k for k, v in data.items() if isinstance(v, dict) and str(v.get("verdict", "")).startswith("SLOW")]
+        status = "pass" if run.returncode == 0 and data and not slow else "fail"  # fail closed: no result is not a pass
+        print("SPEED " + json.dumps({"status": status, "slow": slow, "result": data}), flush=True)
+        sys.exit(0 if status == "pass" else 1)
+    elif sys.argv[1:2] == ["--refonly"]:  # the reference cell alone on a directory (the float32 copy of a half-precision checkpoint)
+        import mlx.core as mx
+
+        from tests.support import zeroadapt_mutants as mutants
+
+        mx.set_default_device(mx.cpu)
+        print("REFCELL " + json.dumps(mutants.run(Path(sys.argv[2]))), flush=True)
     elif sys.argv[1:2] == ["--nonlm"]:
         import tempfile
 
