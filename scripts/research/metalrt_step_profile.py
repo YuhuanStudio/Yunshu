@@ -46,6 +46,11 @@ def parse_args(argv=None):
         action="store_true",
         help="capture one step and replay it serial/concurrent/ICB + per-kernel",
     )
+    ap.add_argument(
+        "--stock",
+        action="store_true",
+        help="dense: the model as mlx-vlm ships it (no Yunshu kernels, invariant lane projections or ragged cache)",
+    )
     ap.add_argument("--rows", type=int, nargs="+", default=[1])
     ap.add_argument("--ctx", type=int, default=1024)
     ap.add_argument("--steps", type=int, default=24)
@@ -241,20 +246,21 @@ def run_dense(a, mx, tracer):
 
     model, processor = load(str(a.model))
     lm = model.language_model
-    omlx.apply()
-    install_invariant(
-        lm,
-        providers=qwen35_omlx.invariant_providers(),
-    )
-    from yunshu_engine.arch.qwen35.hooks import _is_qwen35_attention
+    if not a.stock:
+        omlx.apply()
+        install_invariant(
+            lm,
+            providers=qwen35_omlx.invariant_providers(),
+        )
+        from yunshu_engine.arch.qwen35.hooks import _is_qwen35_attention
 
-    ragged_kv.register_attention_patcher(
-        _is_qwen35_attention,
-        ragged_kv.patch_qwen35_attention,
-        ragged_kv.patch_qwen35_verify,
-    )
-    ragged_kv.install(lm)
-    ragged_kv.set_dense_lane(True)
+        ragged_kv.register_attention_patcher(
+            _is_qwen35_attention,
+            ragged_kv.patch_qwen35_attention,
+            ragged_kv.patch_qwen35_verify,
+        )
+        ragged_kv.install(lm)
+        ragged_kv.set_dense_lane(True)
     ids = [(i * 7919) % 100000 + 1000 for i in range(a.ctx + max(a.rows) + 64)]
     cache = lm.make_cache()
     for s in range(0, a.ctx, 2048):
@@ -268,10 +274,19 @@ def run_dense(a, mx, tracer):
 
         emit(
             a,
-            measure(mx, tracer, step, a.steps, f"dense T={T}", {"T": T, "ctx": a.ctx}),
+            measure(
+                mx,
+                tracer,
+                step,
+                a.steps,
+                f"dense{'-stock' if a.stock else ''} T={T}",
+                {"T": T, "ctx": a.ctx},
+            ),
         )
         if a.replay:
-            replay_study(a, mx, tracer, step, f"dense T={T}")
+            replay_study(
+                a, mx, tracer, step, f"dense{'-stock' if a.stock else ''} T={T}"
+            )
 
 
 def run_flash(a, mx, tracer):
