@@ -94,6 +94,66 @@ def _sanity(cfg: dict) -> None:
             _sanity(v)
 
 
+# per-architecture values the name-based shrink cannot give (constraints between fields the config class checks); "text" is merged into the
+# nested text config, everything else into the top level
+_VLM_OVERRIDES: dict[str, dict[str, Any]] = {
+    "exaone4": {"sliding_window_pattern": "LG", "sliding_window": 64, "rope_scaling": None,
+                "layer_types": ["sliding_attention", "full_attention"], "num_hidden_layers": 2},
+    "kolibri1": {"layer_types": ["full_attention", "sliding_attention"], "sliding_window": 64, "num_experts": 4, "num_experts_per_tok": 2,
+                 "moe_intermediate_size": 32, "shared_expert_intermediate_size": 32},  # fmt: skip
+    "lfm3": {"layer_types": ["conv", "full_attention"], "conv_L_cache": 3},
+    "nemotron_nas": {"block_configs": [{"attention": {"n_heads_in_group": 2}, "ffn": {"ffn_mult": 2.0}}] * 2},
+    "mimo_v2": {"text": {"partial_rotary_factor": 0.5, "hybrid_layer_pattern": [0, 1], "moe_layer_freq": [0, 1], "swa_num_key_value_heads": 2, "num_key_value_heads": 2,
+                         "swa_num_attention_heads": 4, "head_dim": 16, "swa_head_dim": 16, "v_head_dim": 16, "swa_v_head_dim": 16}},  # fmt: skip
+    "gemma4": {"text": {"layer_types": ["sliding_attention", "full_attention"], "num_kv_shared_layers": 0, "hidden_size_per_layer_input": 16,
+                        "global_head_dim": 32, "head_dim": 16, "sliding_window": 64}},  # fmt: skip
+    "qwen3_5_text": {"layer_types": ["linear_attention", "full_attention"], "linear_num_value_heads": 2, "linear_num_key_heads": 2,
+                     "linear_key_head_dim": 16, "linear_value_head_dim": 16, "linear_conv_kernel_dim": 4, "full_attention_interval": 2},  # fmt: skip
+    "qwen3_5_moe_text": {"layer_types": ["linear_attention", "full_attention"], "linear_num_value_heads": 2, "linear_num_key_heads": 2,
+                         "linear_key_head_dim": 16, "linear_value_head_dim": 16, "linear_conv_kernel_dim": 4, "full_attention_interval": 2,
+                         "num_experts": 4, "num_experts_per_tok": 2, "moe_intermediate_size": 32, "shared_expert_intermediate_size": 32},  # fmt: skip
+    "jamba": {"layers_block_type": ...,"attn_layer_offset": 1, "attn_layer_period": 2, "expert_layer_offset": 1, "expert_layer_period": 2, "mamba_d_conv": 4,
+              "mamba_d_state": 16, "mamba_expand": 2, "mamba_dt_rank": 4},  # fmt: skip
+    "deepseek_v41": {"hidden_size": 64, "moe_intermediate_size": 32, "num_hidden_layers": 2, "num_attention_heads": 8, "num_key_value_heads": 1,
+                     "head_dim": 32, "qk_rope_head_dim": 8, "q_lora_rank": 32, "o_lora_rank": 32, "o_groups": 2, "index_n_heads": 4,
+                     "index_head_dim": 16, "index_topk": 4, "n_routed_experts": 4, "num_experts_per_tok": 2, "hc_mult": 2,
+                     "sliding_window": 8, "num_nextn_predict_layers": 0, "candidate_source_layer_id": 0, "candidate_topk_blocks": 2,
+                     "candidate_block_size": 4, "engram_layer_ids": [], "engram_vocab_size": 64, "engram_compressed_vocab_size": 32,
+                     "engram_n_heads": 2, "engram_head_dim": 8, "dspark_block_size": 2, "dspark_markov_rank": 8, "dspark_target_layer_ids": []},  # fmt: skip
+    "deepseek_v4": {"hidden_size": 64, "intermediate_size": 128, "moe_intermediate_size": 32, "num_hidden_layers": 2, "num_attention_heads": 8,
+                    "num_key_value_heads": 1, "head_dim": 32, "qk_rope_head_dim": 8, "q_lora_rank": 32, "o_lora_rank": 32, "o_groups": 2,
+                    "index_n_heads": 4, "index_head_dim": 16, "index_topk": 4, "index_block": 4, "index_keep": 2, "n_routed_experts": 4,
+                    "num_experts_per_tok": 2, "hc_mult": 2, "sliding_window": 8, "num_hash_layers": 1, "num_nextn_predict_layers": 0,
+                    "vision_n_layers": 0},  # fmt: skip
+    "glm5_next": {"text": {"hidden_size": 64, "intermediate_size": 128, "moe_intermediate_size": 32, "num_hidden_layers": 4,
+                           "num_attention_heads": 4, "num_key_value_heads": 4, "n_routed_experts": 4, "num_experts_per_tok": 2,
+                           "kv_lora_rank": 32, "q_lora_rank": 32, "qk_rope_head_dim": 0, "v_head_dim": 16, "qk_nope_head_dim": 16,
+                           "index_topk": 4, "index_head_dim": 16, "index_n_heads": 4, "linear_head_dim": 16, "linear_num_heads": 4,
+                           "first_k_dense_replace": 1, "num_nextn_predict_layers": 0, "hc_mult": 2, "index_kpool": 4}},  # fmt: skip
+    "raon1_mini": {"num_hidden_layers": 2, "rda_config": {"rda_layers": [1], "mla_layers": [2]}, "hidden_act": "situ",
+                   "moe_router_activation_func": "sigmoid", "num_experts": 4, "num_experts_per_token": 2, "hidden_size": 64,
+                   "num_attention_heads": 4, "head_dim": 16, "intermediate_size": 128, "moe_intermediate_size": 32, "q_lora_rank": 32,
+                   "kv_lora_rank": 32, "qk_nope_head_dim": 16, "qk_rope_head_dim": 8, "v_head_dim": 16, "rda_decay_rank": 8,
+                   "raon_mhc_streams": 2, "first_k_dense_replace": 1},  # fmt: skip
+    "muse_spark": {"audio_config": {"out_hidden_size": 64}, "vision_config": {"out_hidden_size": 64}},
+    "longcat_flash_sparse": {"hidden_size": 64, "ffn_hidden_size": 128, "expert_ffn_hidden_size": 32, "moe_topk": 2, "n_routed_experts": 4,
+                             "num_layers": 2, "num_attention_heads": 4, "kv_lora_rank": 32, "q_lora_rank": 32, "qk_rope_head_dim": 8,
+                             "qk_nope_head_dim": 16, "v_head_dim": 16, "index_n_heads": 2, "index_head_dim": 16, "index_topk": 4,
+                             "index_init_tokens": 1, "index_local_tokens": 2},  # fmt: skip
+    "ernie5_5_moe": {"hidden_act": "situ", "num_hidden_layers": 2, "num_attention_heads": 8, "o_groups": 2, "compress_ratios": [-2, -2],
+                     "n_routed_experts": 4, "num_experts_per_tok": 2, "hidden_size": 64, "head_dim": 16, "intermediate_size": 128,
+                     "q_lora_rank": 32, "kv_lora_rank": 32, "qk_rope_head_dim": 8, "o_lora_rank": 32, "sliding_window": 8,
+                     "hybrid_mla_num_attention_heads": 8, "hybrid_mla_q_lora_rank": 32, "hybrid_mla_kv_lora_rank": 32,
+                     "hybrid_mla_qk_nope_head_dim": 16, "hybrid_mla_qk_rope_head_dim": 8, "hybrid_mla_v_head_dim": 16,
+                     "index_n_heads": 4, "index_head_dim": 16, "index_topk": 4, "moe_intermediate_size": 32, "moe_latent_size": 32,
+                     "vha_rank": 4, "first_k_dense_replace": 1, "hc_mult": 2, "num_nextn_predict_layers": 0},  # fmt: skip
+    "granitemoehybrid": {"mamba_d_head": 32},
+    "limite": {"hidden_size": 64, "intermediate_size": 128, "num_attention_heads": 4, "num_key_value_heads": 2, "head_dim": 16,
+               "num_hidden_layers": 2, "attn_gate_channels": 16, "ve_dim": 16, "ve_gate_channels": 4, "ve_stored_heads": 2,
+               "mudd_inter": 16, "rope_n_pairs": 8, "sliding_window": 64},  # fmt: skip
+}
+
+
 def _dataclass_cfg(cls: Any, model_type: str) -> dict:
     import dataclasses
 
@@ -133,8 +193,17 @@ def tiny_vlm_config(model_type: str) -> tuple[Any, dict]:
             if isinstance(default, str):
                 text["model_type"] = default
             cfg["text_config"] = text
+    ov = dict(_VLM_OVERRIDES.get(model_type, {}))
+    text_ov = ov.pop("text", None)
+    cfg.update({k: v for k, v in ov.items() if v is not ...})
+    for k, v in ov.items():
+        if v is ...:  # a key the generator's shared values put there that this type's other config class refuses
+            cfg.pop(k, None)
+    if text_ov:
+        cfg.setdefault("text_config", {}).update(text_ov)
     for key in ("vision_config", "audio_config"):
-        cfg.pop(key, None)
+        if key not in ov:  # an override may state None itself (the class would build a default tower otherwise)
+            cfg.pop(key, None)
     _set_vocab(cfg)
     return cls, cfg
 
@@ -192,19 +261,22 @@ def build(model_type: str, out: Path) -> str | None:
         return f"{exc!r}"[:160] + f" at {Path(frame.filename).name}:{frame.lineno}"
     out.mkdir(parents=True, exist_ok=True)
     cfg.setdefault("max_position_embeddings", 4096)
+    # the tokenizer first: with a config.json beside it, the Hugging Face loader parses the tiny config with its own (stricter, other
+    # field spelling) config class for the type and can refuse a config mlx-vlm accepts
+    tok = build_tokenizer(out)
+    tok.add_special_tokens({"additional_special_tokens": [*tok.all_special_tokens, *MARKERS]})
+    tok.save_pretrained(str(out))
     (out / "config.json").write_text(json.dumps(cfg))
     # the text library's layout (no prefix) when it has the type: both loaders read it (main loads text-only checkpoints through
     # mlx-lm's classes, the mlx-vlm-only loader through its text classes); an mlx-vlm-only type keeps mlx-vlm's own prefix
-    prefix = "" if importlib.util.find_spec(f"mlx_lm.models.{model_type}") else "language_model."
+    flat = importlib.util.find_spec(f"mlx_lm.models.{model_type}") and "text_config" not in cfg
+    prefix = "" if flat else "language_model."  # a wrapper config (nested text_config) keeps mlx-vlm's own prefix
     # float32: the CPU device implements gather_mm (every routed-MoE family) for float32 only
     weights = {
         f"{prefix}{k}": v.astype(mx.float32) if mx.issubdtype(v.dtype, mx.floating) else v
         for k, v in tree_flatten(lm.parameters())
     }
     mx.save_safetensors(str(out / "model.safetensors"), weights)
-    tok = build_tokenizer(out)
-    tok.add_special_tokens({"additional_special_tokens": [*tok.all_special_tokens, *MARKERS]})
-    tok.save_pretrained(str(out))
     return None
 
 
@@ -401,6 +473,35 @@ def judge_refusal(model_type: str, out: Path) -> dict[str, Any]:
     return {"status": "pass" if ok else "fail", "msg": error[:300]}
 
 
+def judge_nonlm(model_type: str, out: Path) -> dict[str, Any]:
+    """A package that is not an autoregressive language model (diffusion LM, embedder, detector, segmenter): its checkpoint directory must
+    be refused at load with a reason that names the type, or served by the modality engine that owns it. Only the config is written (no
+    weights): the refusal / route is decided from it."""
+    from tests.support.cpu_models import build_tokenizer
+    from tests.support.cpu_serve import serve
+
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "config.json").write_text(json.dumps({"model_type": model_type, "architectures": [model_type], "hidden_size": 64, "vocab_size": 128}))
+    build_tokenizer(out)
+    import mlx.core as mx
+
+    mx.save_safetensors(str(out / "model.safetensors"), {"placeholder": mx.zeros((2, 2))})  # a weights file, so the load reaches the model
+    with serve(out) as (client, engine):
+        error = str(getattr(client.app.state, "load_error", "") or "")
+        routed = type(engine).__name__ if engine is not None else None
+    from yunshu_engine.arch.formats import engine_kind
+
+    if engine_kind.is_embedding(model_type):
+        return {"status": "pass", "msg": "routed to the embedding engine (engine_kind.is_embedding)"}
+    if error:
+        reason = error.replace(str(out), "<dir>").lower()
+        ok = any(p in reason for p in ("no language model", "diffusion language model", "not supported", "not served", "could not load"))
+        return {"status": "pass" if ok else "fail", "msg": f"refused: {error.replace(str(out), '<dir>')[:260]}"}
+    if routed and routed != "Engine":
+        return {"status": "pass", "msg": f"routed to {routed}"}
+    return {"status": "fail", "msg": f"loaded as {routed} with no refusal"}
+
+
 def _one(model_type: str) -> None:
     import tempfile
 
@@ -450,6 +551,19 @@ if __name__ == "__main__":  # --one TYPE (a VERDICT line) | TYPE... / nothing (e
                 print(f"BUILD {t} {verdict}", flush=True)
     elif sys.argv[1:2] == ["--one"]:
         _one(sys.argv[2])
+    elif sys.argv[1:2] == ["--nonlm"]:
+        import tempfile
+
+        import mlx.core as mx
+
+        mx.set_default_device(mx.cpu)
+        for t in sys.argv[2:]:
+            with tempfile.TemporaryDirectory(prefix=f"zeroadapt-nonlm-{t}-") as d:
+                try:
+                    verdict = judge_nonlm(t, Path(d) / t)
+                except Exception as exc:  # noqa: BLE001
+                    verdict = {"status": "fail", "msg": f"raised {exc!r}"[:260]}
+                print(f"NONLM {t} " + json.dumps(verdict), flush=True)
     elif sys.argv[1:2] == ["--refuse"]:
         import tempfile
 

@@ -47,3 +47,27 @@ def test_every_listed_architecture_passes_every_cell_with_no_family_entry():
                 "msg": verdict.get("msg"),
             }
     assert not failed, failed
+
+
+# packages that are not autoregressive language models: refused at load with a reason (or routed to the modality engine that owns them)
+NON_LANGUAGE = ["diffusion_gemma", "llada2_moe", "embedding_gemma2", "rfdetr", "rt_detr_v2", "sam3d_body"]
+
+
+@pytest.mark.skipif(
+    not any("test_zeroadapt_census" in arg for arg in sys.argv),
+    reason="runs when named: m3run -- python -m pytest tests/unit/test_zeroadapt_census.py",
+)
+@pytest.mark.slow
+@pytest.mark.timeout(1800)
+def test_non_language_packages_refuse_at_load_or_route():
+    import json
+    import subprocess
+
+    repo = Path(__file__).resolve().parents[2]
+    run = subprocess.run(
+        [sys.executable, "-m", "tests.support.zeroadapt_census", "--nonlm", *NON_LANGUAGE],
+        capture_output=True, text=True, timeout=1500, cwd=repo,
+    )  # fmt: skip
+    verdicts = {line.split(" ", 2)[1]: json.loads(line.split(" ", 2)[2]) for line in run.stdout.splitlines() if line.startswith("NONLM ")}
+    bad = {t: v for t, v in verdicts.items() if v["status"] != "pass"}
+    assert set(verdicts) == set(NON_LANGUAGE) and not bad, (verdicts, run.stderr[-300:])

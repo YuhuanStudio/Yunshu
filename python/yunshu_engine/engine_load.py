@@ -193,6 +193,15 @@ def _config_has_audio(config: dict) -> bool:
     return has(config) or has(config.get("thinker_config"))
 
 
+def refuse_without_language_model(model: Any, config: dict) -> None:
+    """An mlx-vlm architecture with no ``language_model`` (a detector, segmenter or encoder) is refused at load with the reason."""
+    if not hasattr(model, "language_model"):
+        raise RuntimeError(
+            f"model_type {config.get('model_type')!r}: this mlx-vlm architecture has no language model (a detector, segmenter "
+            "or encoder). Yunshu serves autoregressive language and vision-language models; this checkpoint is not served."
+        )
+
+
 class LoadMixin:
     """Load path of Engine (checkpoint load, text/vision build, quantization, post-load wiring)."""
 
@@ -495,6 +504,7 @@ class LoadMixin:
             model_config.model_path = str(model_path)
 
         model = model_class.Model(model_config)
+        refuse_without_language_model(model, config)
         weights = hooks.prepare_weights(
             model,
             weights,
