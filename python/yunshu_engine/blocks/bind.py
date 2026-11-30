@@ -20,6 +20,7 @@ from typing import Any
 
 from .. import fallbacks
 from . import registry
+from .stage_names import attention_attr
 
 logger = logging.getLogger(__name__)
 
@@ -67,9 +68,8 @@ def unwrapped(module: Any) -> Any:
 
 
 def _modules(layer: Any) -> dict[str, Any]:
-    attention = getattr(layer, "self_attn", None)
-    if attention is None:
-        attention = getattr(layer, "linear_attn", None)
+    name = attention_attr(layer)
+    attention = getattr(layer, name, None) if name else None
     return {"attention": unwrapped(attention), "mlp": unwrapped(getattr(layer, "mlp", None))}
 
 

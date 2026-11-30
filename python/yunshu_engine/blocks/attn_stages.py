@@ -54,6 +54,21 @@ def has_rope(module: Any) -> Any:
     return None
 
 
+_CALL_PARAMS = frozenset(("self", "x", "hidden_states", "mask", "attention_mask", "cache", "position_ids", "shared_kv", "offset"))
+
+
+def call_refusal(module: Any) -> str | None:
+    """Why the block's ``native`` call cannot stand for ``module(...)``: the module's call takes an argument the block does not pass (Qwen3-Omni's
+    ``position_embeddings`` of a multimodal rotary, an attention scale). Read from the signature, so the module keeps its own forward instead of the
+    served call failing (found by the Qwen3-Omni census run: the server did not load)."""
+    try:
+        params = inspect.signature(type(module).__call__).parameters
+    except (TypeError, ValueError):
+        return None
+    extra = [n for n, p in params.items() if n not in _CALL_PARAMS and p.kind not in (p.VAR_KEYWORD, p.VAR_POSITIONAL)]
+    return f"{type(module).__name__} is called with {', '.join(extra)}, which the block does not take" if extra else None
+
+
 class StagedGQA:
     kind: ClassVar[str] = "staged_gqa"
     invariance: ClassVar[Invariance] = Invariance(False)
@@ -62,6 +77,9 @@ class StagedGQA:
     def __init__(self, module: Any, index: int = 0, gate_activation: str | None = None):
         self.module = module
         self.index = int(index)
+        refusal = call_refusal(module)
+        if refusal:
+            raise ValueError(f"staged_gqa: {refusal}")
         if getattr(module, "scale", None) is None:  # the native call reads it; a module that scales inside its forward keeps that forward
             raise ValueError("staged_gqa: the attention has no `scale` attribute")
         self.n_heads, self.n_kv_heads = head_counts(module)

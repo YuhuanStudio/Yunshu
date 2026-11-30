@@ -40,7 +40,7 @@ def _gated_query(module: Any) -> bool:
 
 
 # the sparse-attention indexer is reported by the kv probe (see (a) in attention_kind), not a skipped stage
-_KNOWN_CHILDREN = frozenset((*_PROJECTIONS, *FUSED_QKV, "dense", "out_proj", *_ROPE_NAMES, "q_norm", "k_norm", "indexer"))
+_KNOWN_CHILDREN = frozenset((*_PROJECTIONS, *FUSED_QKV, "dense", "out_proj", "c_proj", *_ROPE_NAMES, "q_norm", "k_norm", "indexer"))
 
 
 def _is_stage(value: Any) -> bool:

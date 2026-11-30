@@ -313,3 +313,67 @@ def test_lfm2_out_proj_with_q_layernorm_before_rope_and_spark_fused_q_k_v_proj_b
         x = mx.random.normal((1, 5, D), key=mx.random.key(2))
         want, have = module(x, "causal", None), block.native(x, "causal", None)
         assert float(mx.max(mx.abs(want - have)).item()) <= 1e-3 * float(mx.max(mx.abs(want)).item())
+
+
+def test_a_layer_whose_attention_is_named_attn_binds_gpt_bigcode_c_attn_no_rope_and_openelm_fused_qkv():
+    """GPT-BigCode (``attn``, c_attn fused, c_proj output, no rope: learned positions) and OpenELM (``attn``, qkv_proj, out_proj, q/k norms)."""
+    from types import SimpleNamespace as NS
+
+    from mlx_lm.models import gpt_bigcode, openelm
+
+    from yunshu_engine.blocks.bind import bind_plan
+    from yunshu_engine.blocks.native import install
+    from yunshu_engine.arch.plan import BlockChoice, LayerPlan, LayerSpec
+
+    big = _randomize(gpt_bigcode.Attention(NS(n_embd=D, n_head=H, multi_query=True, attention_bias=True)))
+    elm = _randomize(openelm.Attention(NS(head_dim=HD, model_dim=D, num_query_heads=[H], num_kv_heads=[HKV], normalize_qk_projections=True, rms_norm_eps=1e-6, rope_freq_constant=1e4), 0))
+    for module in (big, elm):
+        registry.reset_self_check_cache()
+        assert probe.attention_kind(module, {}, 0).kind == "staged_gqa"
+        block = registry.bind("attention", "staged_gqa", module, {}, 0)
+        x = mx.random.normal((1, 5, D), key=mx.random.key(2))
+        want, have = module(x, "causal", None), block.native(x, "causal", None)
+        assert float(mx.max(mx.abs(want - have)).item()) <= 1e-3 * float(mx.max(mx.abs(want)).item())
+        layer = nn.Module()
+        layer.attn = module  # the attention sits under ``attn``, not ``self_attn``
+        spec = LayerSpec(0, BlockChoice("staged_gqa"), BlockChoice("other", unsupported="x"), BlockChoice("slot_ragged"))
+        bound = bind_plan([layer], LayerPlan((spec,)), {}, frozenset({("attention", "staged_gqa")}))
+        assert bound.attention(0) is not None
+        handle = install([layer], bound)
+        assert type(layer.attn).__name__ == "BlockedAttention" and handle.count == 1
+        handle.restore()
+        assert layer.attn is module
+
+
+def test_an_attn_child_that_is_not_an_attention_with_projections_is_not_taken():
+    from yunshu_engine.blocks.stage_names import attention_attr
+
+    layer = nn.Module()
+    layer.attn = nn.Module()  # a compressed / mixer attention without the projections the blocks read
+    assert attention_attr(layer) is None
+
+
+def test_a_module_called_with_arguments_the_block_does_not_take_keeps_its_own_forward():
+    """Qwen3-Omni: the text attention takes position_embeddings (multimodal rotary). The qk_norm native passed them on to a call that has no such argument and the
+    server did not load; the staged block refuses the bind, the qk_norm block runs the module itself."""
+    from mlx_lm.models.qwen3 import Attention
+
+    args = SimpleNamespace(hidden_size=D, num_attention_heads=H, num_key_value_heads=HKV, head_dim=HD, rms_norm_eps=1e-6, rope_theta=1e4, rope_scaling=None, max_position_embeddings=512)
+
+    class WithPositions(Attention):
+        def __call__(self, x, mask=None, cache=None, position_embeddings=None):
+            assert position_embeddings is not None
+            return super().__call__(x, mask, cache)
+
+    module = _randomize(WithPositions(args))
+    with pytest.raises(ValueError, match="position_embeddings"):
+        registry.bind("attention", "staged_gqa", module, {}, 0)
+    from types import SimpleNamespace as NS
+
+    from yunshu_engine.blocks.native import BlockedAttention
+
+    block = registry.bind("attention", "qk_norm_gqa", module, {}, 0)
+    wrapped = BlockedAttention(module, NS(attention=lambda i: block), 0)
+    x = mx.random.normal((1, 5, D), key=mx.random.key(2))
+    # the layer's keyword is not in the native signature: the module runs itself
+    assert bool(mx.array_equal(wrapped(x, "causal", None, position_embeddings=1), Attention.__call__(module, x, "causal", None)))

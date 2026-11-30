@@ -89,14 +89,16 @@ def text_config(lm: Any, cfg: Any = None) -> dict:
     return dict(checkpoint) if checkpoint else {}
 
 
+from ..blocks.stage_names import attention_attr  # noqa: E402
+
+
 def build_plan(lm: Any, cfg: Any = None) -> LayerPlan:
     """One LayerSpec per decoder layer: attention, MLP and KV choices from the probe tables."""
     config = text_config(lm, cfg)
     specs = []
     for index, layer in enumerate(decoder_layers(lm)):
-        module = getattr(layer, "self_attn", None)
-        if module is None:
-            module = getattr(layer, "linear_attn", None)
+        name = attention_attr(layer)
+        module = getattr(layer, name, None) if name else None
         mlp_module = getattr(layer, "mlp", None)
         attention = attention_kind(module, config, index)
         mlp = mlp_kind(mlp_module, config, index)

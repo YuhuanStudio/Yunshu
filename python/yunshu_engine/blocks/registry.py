@@ -168,7 +168,7 @@ def _attention_self_check(made: Any, module: Any) -> None:
     _CHECKED[key] = None
 
 
-_PROJECTION_CHILDREN = frozenset(("q_proj", "k_proj", "v_proj", "o_proj", "qkv_proj", "q_k_v_proj", "dense", "out_proj", "rope", "rotary_emb", "indexer"))
+_PROJECTION_CHILDREN = frozenset(("q_proj", "k_proj", "v_proj", "o_proj", "qkv_proj", "q_k_v_proj", "c_attn", "dense", "out_proj", "c_proj", "rope", "rotary_emb", "indexer"))
 
 
 def _unhandled_children(made: Any, module: Any) -> list[str]:

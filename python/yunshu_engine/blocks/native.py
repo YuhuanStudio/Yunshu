@@ -15,6 +15,7 @@ import mlx.nn as nn
 
 from .. import engagement
 from . import bind
+from .stage_names import attention_attr
 
 
 def unwrap(module: Any) -> Any:
@@ -143,15 +144,15 @@ class Installed:
     """What ``install`` swapped; ``restore`` puts the model's own ``self_attn`` back on every swapped layer (idempotent, any handle order)."""
 
     def __init__(self) -> None:
-        self.swaps: list[tuple[Any, Any]] = []
+        self.swaps: list[tuple[Any, Any, str]] = []  # (layer, the model's own module, the attribute it sits under)
 
     @property
     def count(self) -> int:
         return len(self.swaps)
 
     def restore(self) -> None:
-        for layer, original in reversed(self.swaps):
-            layer.self_attn = bind.unwrapped(original)  # the model's own module whatever order handles restore in
+        for layer, original, attr in reversed(self.swaps):
+            setattr(layer, attr, bind.unwrapped(original))  # the model's own module whatever order handles restore in
         self.swaps = []
 
 
@@ -161,9 +162,10 @@ def install(layers: list, bound: Any) -> Installed:
     for i, layer in enumerate(layers):
         if bound.attention(i) is None:
             continue
-        original = layer.self_attn  # restore puts back what was there; a layer bound again wraps the model's module, not a wrapper
-        layer.self_attn = BlockedAttention(bind.unwrapped(original), bound, i)
-        handle.swaps.append((layer, original))
+        attr = attention_attr(layer) or "self_attn"
+        original = getattr(layer, attr)  # restore puts back what was there; a layer bound again wraps the model's module, not a wrapper
+        setattr(layer, attr, BlockedAttention(bind.unwrapped(original), bound, i))
+        handle.swaps.append((layer, original, attr))
     return handle
 
 
