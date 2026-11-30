@@ -13,6 +13,7 @@ from yunshu_engine.arch.plan import BlockChoice
 _ATTENTION_TO_KV = {
     "plain_gqa": "slot_ragged",
     "qk_norm_gqa": "slot_ragged",
+    "staged_gqa": "slot_ragged",
     "gated_qk_norm_gqa": "slot_ragged",
     "sliding_window_attention": "rotating_window",
     "gated_delta": "recurrent_state",

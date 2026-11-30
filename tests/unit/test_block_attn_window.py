@@ -293,3 +293,20 @@ def test_a_shared_kv_layer_binds_and_runs_its_own_forward_natively():
     assert block.native(x, "causal", KVCache())  # binds (no raise); the slot decode alone refuses a shared layer
     with pytest.raises(NotImplementedError, match="shared-KV"):
         block(x[0], None, None, None)
+
+
+def test_the_window_is_found_under_every_config_name_families_use():
+    block = registry.get("attention", "sliding_window_attention")
+
+    class M:
+        n_heads, n_kv_heads = 2, 1
+
+    class Own(M):
+        sliding = 64  # the module's own window (a global layer carries 0)
+
+    assert block.bind(M(), {"sliding_window_size": 256}).window == 256
+    assert block.bind(Own(), {}).window == 64
+    cfg = type("Config", (), {"sliding_window_size": 32})()
+    assert block.bind(type("Holder", (M,), {"config": cfg})(), {}).window == 32
+    with pytest.raises(ValueError, match="window"):
+        block.bind(type("Global", (M,), {"sliding": 0})(), {})

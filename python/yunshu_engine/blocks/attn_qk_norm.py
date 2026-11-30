@@ -21,6 +21,7 @@ from .registry import register
 class QKNormGQA:
     kind: ClassVar[str] = "qk_norm_gqa"
     invariance: ClassVar[Invariance] = Invariance(False)
+    computes: ClassVar[frozenset[str]] = frozenset(("q_norm", "k_norm"))  # the self-check refuses a module with any other sub-module (v_norm ...)
 
     def __init__(self, module: Any, index: int = 0):
         # nn.Module is a dict: a parameterless RoPE is falsy, so test for None, never truthiness
@@ -68,6 +69,12 @@ class QKNormGQA:
             return norm(out.reshape(*out.shape[:-1], -1, d)).reshape(out.shape)
 
         return slot_attention(self._attn, x, self.index, spans, cache, linear, False)
+
+    def native(self, x: Any, mask: Any = None, cache: Any = None, **kw: Any) -> Any:
+        """The model's own per-row call: the staged block's arithmetic (q / k norms before rope) over the module's own parts."""
+        from .attn_stages import StagedGQA
+
+        return StagedGQA(self.module, self.index).native(x, mask, cache, **kw)
 
     def kv_spec(self) -> KVSpec:
         return KVSpec("slot_ragged", self._hkv, self.head_dim)

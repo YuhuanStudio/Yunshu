@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from yunshu_engine.arch.plan import BlockChoice
+from yunshu_engine.blocks.stage_names import STAGE_NAMES
 
 _PROJECTIONS = ("q_proj", "k_proj", "v_proj", "o_proj")
 _ROPE_NAMES = (
@@ -61,6 +62,10 @@ def _extra_stages(module: Any) -> list[str]:
     try:
         names = [k for k, v in children().items() if k not in _KNOWN_CHILDREN and _is_stage(v)]
         names += [k for k, v in parameters().items() if hasattr(v, "shape") and k not in _KNOWN_CHILDREN]
+        # a module with no parameters (a scale-free norm) is in neither tree: the module's own items hold it
+        items = getattr(module, "items", None)
+        if callable(items):
+            names += [k for k, v in items() if k not in _KNOWN_CHILDREN and callable(getattr(v, "parameters", None))]
     except Exception:  # noqa: BLE001 - a module that cannot be walked is not classified by this rule
         return []
     return sorted(set(names))
@@ -108,19 +113,23 @@ def attention_kind(module: Any, cfg: dict[str, Any], index: int) -> BlockChoice:
     # (d) no attention module at all, or one missing a projection / rope (names as dense.unsupported spells them).
     if module is None:
         return BlockChoice("other", unsupported="no attention module")
-    missing = [name for name in _PROJECTIONS if not hasattr(module, name)]
-    if not any(hasattr(module, name) for name in _ROPE_NAMES):
-        missing.append("rope")
+    k_eq_v = bool(getattr(module, "use_k_eq_v", False))  # full-attention layers whose values are the raw keys have no v_proj
+    missing = [name for name in _PROJECTIONS if not hasattr(module, name) and not (name == "v_proj" and k_eq_v)]
+    no_rope = not any(getattr(module, name, None) is not None for name in _ROPE_NAMES)  # absent, or None (global layers without rope)
     if missing:
-        return BlockChoice("other", unsupported=f"attention lacks {', '.join(missing)}")
+        return BlockChoice("other", unsupported=f"attention lacks {', '.join([*missing, *(['rope'] if no_rope else [])])}")
     # (e) attention sinks are not served by the plain or QK-norm GQA blocks.
     if hasattr(module, "sinks"):
         return BlockChoice("other", unsupported="attention has sinks")
     # (e2) the plain and QK-norm blocks compute projections, rope (norms before it) and attention; any other sub-module or own parameter
-    # is a stage they would skip (Hunyuan norms the heads after rope under other names, a gate, a temperature, ...): the model's own forward.
+    # is a stage they would skip (a temperature, a router, ...): the model's own forward. The stages ``staged_gqa`` computes (output gate,
+    # norms after rope, a norm over the merged heads) and a module without rope are its own kind.
     extra = _extra_stages(module)
-    if extra:
-        return BlockChoice("other", unsupported=f"attention has {', '.join(extra)} which no block computes")
+    unknown = [name for name in extra if name not in STAGE_NAMES]
+    if unknown:
+        return BlockChoice("other", unsupported=f"attention has {', '.join(unknown)} which no block computes")
+    if no_rope or any(name not in _KNOWN_CHILDREN for name in extra):
+        return BlockChoice("staged_gqa", unsupported="")
     if hasattr(module, "q_norm") and hasattr(module, "k_norm"):
         if _gated_query(module):
             return BlockChoice("gated_qk_norm_gqa", unsupported="")

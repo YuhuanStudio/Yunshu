@@ -286,8 +286,27 @@ def build(model_type: str, out: Path, quant: str | None = None) -> str | None:
         f"{prefix}{k}": v.astype(mx.float32) if mx.issubdtype(v.dtype, mx.floating) else v
         for k, v in tree_flatten(lm.parameters())
     }
+    if flat:
+        weights = unfuse_switch_gate_up(weights)
     mx.save_safetensors(str(out / "model.safetensors"), weights)
     return None
+
+
+def unfuse_switch_gate_up(weights: dict) -> dict:
+    """The text library's layout of a routed MLP: ``switch_mlp.gate_proj`` and ``up_proj``. mlx-vlm's class of the same type may hold them fused
+    (``switch_mlp.gate_up_proj``, gate rows then up rows on axis 1); the text loader refuses the fused names (laguna: "checkpoint does not cover
+    2 model parameters")."""
+    import mlx.core as mx
+
+    out = {}
+    for key, value in weights.items():
+        head, sep, tail = key.partition(".switch_mlp.gate_up_proj.")
+        if not sep:
+            out[key] = value
+            continue
+        gate, up = mx.split(value, 2, axis=1)
+        out[f"{head}.switch_mlp.gate_proj.{tail}"], out[f"{head}.switch_mlp.up_proj.{tail}"] = gate, up
+    return out
 
 
 def mlx_lm_only_types() -> list[str]:

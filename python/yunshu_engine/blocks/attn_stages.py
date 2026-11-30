@@ -1,0 +1,208 @@
+"""GQA attention with optional stages (``staged_gqa``): the stages a family adds to plain GQA, declared by structure.
+
+One block, not one per family. The stages (each present only when the module has it, in the position the module applies it):
+
+- per-head norm BEFORE rope: ``q_norm`` / ``k_norm`` (Qwen3, Afmoe, Laguna, Step3p5)
+- per-head norm AFTER rope: ``query_layernorm`` / ``key_layernorm`` (Hunyuan-v1)
+- no rope: the module has none (``rope is None``, or no ``rope`` / ``rotary_emb`` attribute at all: global layers of Afmoe, NoPE layers)
+- output gate: ``gate_proj`` (as wide as the merged heads, or one value per head) or ``g_proj`` (one value per head), multiplied
+  into the attention output before ``o_proj``; the gate activation (sigmoid, or softplus in float32) is the one that makes
+  the block reproduce the module on the bind probe
+- ``attn_sub_norm``: a norm over the merged heads before ``o_proj`` (BitNet)
+- ``v_norm``: a norm on the values before they enter the cache (Gemma-4); ``use_k_eq_v``: no ``v_proj``, the values are the raw keys
+- the tuple call convention (a module whose ``__call__`` takes ``shared_kv``: Gemma-4 returns ``(output, (keys, values), offset)``)
+  and ``SharedKVAttention`` (``kv_shared_attention``): a layer with queries and output only, reading the keys and values an earlier
+  layer returned
+
+The arithmetic is the module's own projections, norms, rope, cache and sdpa; ``native`` is the per-row call the generic layer
+makes. The slot-KV ``__call__`` is not implemented (the dense layer lists this kind as unproven), and ``registry.bind`` refuses a
+block whose ``native`` differs from the module's forward by more than ``ATTENTION_CHECK_RTOL``.
+"""
+
+from __future__ import annotations
+
+import inspect
+from typing import Any, ClassVar, Self
+
+import mlx.core as mx
+import mlx.nn as nn
+
+from .attn_plain import head_counts
+from .protocol import Invariance, KVSpec
+from .registry import register
+from .stage_names import GATES, POST_NORMS, PRE_NORMS, STAGE_NAMES, SUB_NORM, VALUE_NORM
+
+
+def _sigmoid(g: mx.array) -> mx.array:
+    return mx.sigmoid(g)
+
+
+def _softplus_f32(g: mx.array) -> mx.array:
+    return nn.softplus(g.astype(mx.float32))
+
+
+GATE_ACTIVATIONS = (("sigmoid", _sigmoid), ("softplus_f32", _softplus_f32))
+
+
+def has_rope(module: Any) -> Any:
+    """The module's rope callable, or None. ``nn.Module`` is a dict: a parameterless RoPE is falsy, so test for None."""
+    for name in ("rope", "rotary_emb"):
+        rope = getattr(module, name, None)
+        if rope is not None:
+            return rope
+    return None
+
+
+class StagedGQA:
+    kind: ClassVar[str] = "staged_gqa"
+    invariance: ClassVar[Invariance] = Invariance(False)
+    computes: ClassVar[frozenset[str]] = STAGE_NAMES
+
+    def __init__(self, module: Any, index: int = 0, gate_activation: str | None = None):
+        self.module = module
+        self.index = int(index)
+        self.n_heads, self.n_kv_heads = head_counts(module)
+        declared = getattr(module, "head_dim", None)
+        self.head_dim = int(declared) if isinstance(declared, int) and declared > 0 else self._width(module.q_proj) // self.n_heads
+        self.rope = has_rope(module)
+        self.q_norm, self.k_norm = (getattr(module, n, None) for n in PRE_NORMS)  # a shared-KV layer norms its queries only
+        self.post = all(getattr(module, n, None) is not None for n in POST_NORMS)
+        self.v_norm = getattr(module, VALUE_NORM, None)
+        self.k_eq_v = getattr(module, "v_proj", None) is None and bool(getattr(module, "use_k_eq_v", False))
+        self.shared_only = getattr(module, "k_proj", None) is None
+        self.tuple_call = "shared_kv" in inspect.signature(type(module).__call__).parameters
+        if self.shared_only and not self.tuple_call:
+            raise ValueError("a layer without k_proj must take shared_kv")
+        if getattr(module, "v_proj", None) is None and not (self.k_eq_v or self.shared_only):
+            raise ValueError("no v_proj, and neither use_k_eq_v nor a shared-KV layer")
+        self.gate = next((g for g in GATES if getattr(module, g, None) is not None), None)
+        self.sub_norm = getattr(module, SUB_NORM, None)
+        self.gate_activation = gate_activation
+        if self.gate is not None:
+            width = self._width(getattr(module, self.gate))
+            if width not in (self.n_heads, self.n_heads * self.head_dim):
+                raise ValueError(f"staged_gqa: {self.gate} is {width} wide, neither one per head nor the merged heads")
+            self.per_head_gate = width == self.n_heads
+            self._act = dict(GATE_ACTIVATIONS)[gate_activation or "sigmoid"]
+
+    @staticmethod
+    def _width(linear: Any) -> int:
+        """Output features of a (possibly quantized) linear."""
+        declared = getattr(linear, "out_features", None)
+        return int(declared) if isinstance(declared, int) else int(linear.weight.shape[0])
+
+    def probe_kwargs(self, x: Any) -> dict:
+        """Keywords the bind probe passes to both the block and the module (a shared-KV layer is called with the keys and values to read)."""
+        if not self.shared_only:
+            return {}
+        shape = (x.shape[0], self.n_kv_heads, x.shape[1], self.head_dim)
+        keys = mx.random.normal(shape, key=mx.random.key(5)).astype(x.dtype)
+        return {"shared_kv": (keys, keys * 0.5), "offset": 0}
+
+    @classmethod
+    def bind(cls, module: Any, cfg: Any = None, index: int = 0) -> Self:
+        probe = cls(module, index)
+        if probe.gate is None:
+            return probe
+        # the gate activation is not readable from the module: the one that reproduces it on a fixed input
+        from .registry import projection_input
+
+        width, dtype = projection_input(module.q_proj)
+        x = mx.random.normal((1, 5, width), key=mx.random.key(1)).astype(dtype)
+        kw = probe.probe_kwargs(x)
+        want = module(x, None, None, **kw)
+        want = want[0] if isinstance(want, tuple) else want
+        scale = float(mx.max(mx.abs(want.astype(mx.float32))).item()) or 1.0
+        reasons = []
+        for name, _ in GATE_ACTIVATIONS:
+            made = cls(module, index, name)
+            got = made.native(x, None, None, **kw)
+            got = got[0] if isinstance(got, tuple) else got
+            err = float(mx.max(mx.abs(got.astype(mx.float32) - want.astype(mx.float32))).item()) / scale
+            if err <= 1e-3:
+                return made
+            reasons.append(f"{name} {err:.1e}")
+        raise ValueError("staged_gqa: no gate activation reproduces the module (" + ", ".join(reasons) + ")")
+
+    def _rope(self, t: mx.array, offset: Any, position_ids: Any) -> mx.array:
+        if position_ids is not None:
+            return self.rope(t, offset, position_ids)
+        return self.rope(t, offset=offset)
+
+    def native(
+        self, x: mx.array, mask: Any = None, cache: Any = None, shared_kv: Any = None, offset: Any = None, position_ids: Any = None
+    ) -> Any:
+        """The model's own per-row call (``module(x, mask, cache)``; ``shared_kv`` / ``offset`` and the ``(output, (keys, values),
+        offset)`` return for a module of the tuple convention): the module's projections, norms, rope, native cache and sdpa."""
+        import sys
+
+        m = self.module
+        sdpa = getattr(sys.modules.get(type(m).__module__), "scaled_dot_product_attention", None)
+        if sdpa is None:
+            from mlx_lm.models.base import scaled_dot_product_attention as sdpa
+
+        b, n, _ = x.shape
+        d = self.head_dim
+        q = m.q_proj(x).reshape(b, n, self.n_heads, d)
+        if self.q_norm is not None:
+            q = self.q_norm(q)
+        if shared_kv is not None:
+            k, v = shared_kv  # the owning layer's keys and values, already normed, rotated and cached
+        else:
+            k = m.k_proj(x).reshape(b, n, self.n_kv_heads, d)
+            v = k if self.k_eq_v else m.v_proj(x).reshape(b, n, self.n_kv_heads, d)
+            if self.tuple_call:
+                offset = mx.array(cache.offset) if cache is not None else 0
+            else:
+                offset = cache.offset if cache is not None else 0
+            if self.k_norm is not None:
+                k = self.k_norm(k)
+            k = k.transpose(0, 2, 1, 3)
+            if self.rope is not None:
+                k = self._rope(k, offset, position_ids)
+            if self.post:
+                k = m.key_layernorm(k)
+            if self.v_norm is not None:
+                v = self.v_norm(v)
+            v = v.transpose(0, 2, 1, 3)
+            if cache is not None:
+                k, v = cache.update_and_fetch(k, v)
+        q = q.transpose(0, 2, 1, 3)
+        if self.rope is not None:
+            q = self._rope(q, offset, position_ids)
+        if self.post:
+            q = m.query_layernorm(q)
+        out = sdpa(q, k, v, cache=cache, scale=m.scale, mask=mask)
+        out = out.transpose(0, 2, 1, 3)
+        if self.gate is not None:
+            g = self._act(getattr(m, self.gate)(x)).astype(out.dtype)
+            out = out * g[..., None] if self.per_head_gate else (out.reshape(b, n, -1) * g)
+        out = out.reshape(b, n, -1)
+        if self.sub_norm is not None:
+            out = self.sub_norm(out)
+        out = m.o_proj(out)
+        return (out, (k, v), offset) if self.tuple_call else out
+
+    def __call__(self, x: Any, spans: Any, lane: Any, cache: Any) -> Any:
+        raise NotImplementedError("staged_gqa: slot-KV decode (the dense layer lists this kind as unproven)")
+
+    def kv_spec(self) -> KVSpec:
+        return KVSpec("slot_ragged", self.n_kv_heads, self.head_dim)
+
+
+class SharedKVAttention(StagedGQA):
+    """``kv_shared_attention``: queries and output only; the keys and values are the earlier layer's (``shared_kv``)."""
+
+    kind: ClassVar[str] = "kv_shared_attention"
+
+    def __init__(self, module: Any, index: int = 0, gate_activation: str | None = None):
+        super().__init__(module, index, gate_activation)
+        if not self.shared_only:
+            raise ValueError("kv_shared_attention: the layer has its own k_proj")
+
+    def kv_spec(self) -> KVSpec:
+        return KVSpec("shared", self.n_kv_heads, self.head_dim)
+
+
+register("attention", StagedGQA)
+register("attention", SharedKVAttention)

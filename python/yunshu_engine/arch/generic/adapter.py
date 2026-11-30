@@ -112,6 +112,9 @@ ADAPTER = FamilyAdapter(
     binds=frozenset(
         {
             ("attention", "plain_gqa"),
+            ("attention", "staged_gqa"),
+            ("attention", "qk_norm_gqa"),
+            ("attention", "kv_shared_attention"),
             ("attention", "sliding_window_attention"),
             ("mlp", "swiglu_dense"),
             ("mlp", "geglu_dense"),

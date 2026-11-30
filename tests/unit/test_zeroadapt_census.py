@@ -128,3 +128,13 @@ def test_every_image_family_passes_every_image_cell():
     verdicts = {line.split(" ", 2)[1]: json.loads(line.split(" ", 2)[2]) for line in run.stdout.splitlines() if line.startswith("IMAGE ")}
     bad = {t: v for t, v in verdicts.items() if v["status"] != "pass"}
     assert set(verdicts) == set(IMAGE_FAMILIES) and not bad, (bad, run.stderr[-300:])
+
+
+def test_a_fused_switch_gate_up_is_saved_in_the_text_librarys_layout():
+    mx = pytest.importorskip("mlx.core")
+    from tests.support.zeroadapt_census import unfuse_switch_gate_up
+
+    fused = mx.arange(2 * 6 * 3, dtype=mx.float32).reshape(2, 6, 3)
+    out = unfuse_switch_gate_up({"model.layers.1.mlp.switch_mlp.gate_up_proj.weight": fused, "model.embed.weight": mx.ones((2,))})
+    assert sorted(out) == ["model.embed.weight", "model.layers.1.mlp.switch_mlp.gate_proj.weight", "model.layers.1.mlp.switch_mlp.up_proj.weight"]
+    assert bool(mx.array_equal(out["model.layers.1.mlp.switch_mlp.gate_proj.weight"], fused[:, :3])) and bool(mx.array_equal(out["model.layers.1.mlp.switch_mlp.up_proj.weight"], fused[:, 3:]))

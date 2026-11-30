@@ -424,6 +424,8 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/blocks/draft_chain.py": "7 speculative",  # the one greedy draft chain of the per-row MTP heads (MODM-A s3)
     "yunshu_engine/blocks/attn_mla.py": "1 attention",  # MLAAttention (MODM M-6, not yet wired)
     "yunshu_engine/blocks/attn_plain.py": "1 attention",  # PlainGQA over slot_attention (MODM M-6, not yet wired)
+    "yunshu_engine/blocks/attn_stages.py": "1 attention",  # StagedGQA / SharedKVAttention: the stages families add to plain GQA (gate, post-rope norms, v_norm, no rope, shared KV), per-row native call
+    "yunshu_engine/blocks/stage_names.py": "other",  # the module child names the staged block computes (stdlib vocabulary of the probe and the block)
     "yunshu_engine/blocks/attn_qk_norm.py": "1 attention",  # QKNormGQA (MODM M-6, not yet wired)
     "yunshu_engine/blocks/dense_math.py": "other",  # shared head / rotary / gated-FFN expressions of the AR plain block and the non-AR engines (MS-072)
     "yunshu_engine/blocks/attn_window.py": "1 attention",  # SlidingWindowAttention (MODM M-8, not yet wired)

@@ -19,11 +19,16 @@ from .protocol import Invariance, KVSpec
 from .registry import register
 
 
+# the spellings families use for the window: mlx-lm / HF ``sliding_window``, ``window_size``; ``sliding_window_size`` (Inkling's config); the module's own
+# ``sliding`` (the window of a sliding layer, 0 on a global one)
+_WINDOW_NAMES = ("window_size", "sliding_window", "sliding_window_size", "sliding")
+
+
 def _window_of(module: Any, cfg: Any) -> int | None:
     for src in (module, getattr(module, "config", None), cfg):
         if src is None:
             continue
-        for name in ("window_size", "sliding_window"):
+        for name in _WINDOW_NAMES:
             value = src.get(name) if isinstance(src, dict) else getattr(src, name, None)
             if isinstance(value, int) and not isinstance(value, bool) and value > 0:
                 return value

@@ -43,6 +43,14 @@ _ROWS: tuple[BlockSpec, ...] = (
     _row("attention", "qk_norm_gqa", "q_proj,k_proj,v_proj,o_proj,rope and q_norm,k_norm"),
     _row(
         "attention",
+        "staged_gqa",
+        "q_proj,k_proj,v_proj,o_proj with an output gate (gate_proj / g_proj), norms after rope (query_layernorm / key_layernorm), "
+        "attn_sub_norm, or no rope; nothing else beyond q_norm,k_norm",
+        reason="bound for the per-row ``native`` call only; the slot-KV ``__call__`` raises NotImplementedError and the dense "
+        "layer lists the kind as unproven",
+    ),
+    _row(
+        "attention",
         "gated_qk_norm_gqa",
         "qk_norm_gqa structure and q_proj rows == 2 * heads * head_dim (output gate)",
         validated_on=("qwen35", "qwen4"),
@@ -79,7 +87,8 @@ _ROWS: tuple[BlockSpec, ...] = (
         "kv_shared_attention",
         "q_proj and o_proj with no k_proj / v_proj in a config with shared-KV layers",
         validated_on=("gemma4",),
-        served_by="reads an earlier layer's keys and values: the model's own forward",
+        reason="bound for the per-row ``native`` call only (the keys and values come in as ``shared_kv``); the slot-KV ``__call__`` raises "
+        "NotImplementedError and the dense layer lists the kind as unproven",
     ),
     _row("attention", "other", "else: the reason names the missing or extra attribute", reason="no structural block"),
     _row("mlp", "swiglu_dense", "gate_proj,up_proj,down_proj"),

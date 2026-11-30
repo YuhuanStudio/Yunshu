@@ -93,7 +93,7 @@ _FALLBACK = {("attention", "plain_gqa"), ("mlp", "swiglu_dense")}
 # Registered and CPU-proven, but not adopted by the dense layer until a real token-identity run passes on a checkpoint
 # that uses it (geglu_dense: only Gemma carries it, and Gemma's sandwich norms keep it on the generic layer anyway);
 # such a model keeps the generic layer.
-_UNPROVEN: set[tuple[str, str]] = {("mlp", "geglu_dense")}
+_UNPROVEN: set[tuple[str, str]] = {("mlp", "geglu_dense"), ("attention", "staged_gqa"), ("attention", "kv_shared_attention")}
 
 
 def _executable(block: str, kind: str) -> bool:

@@ -62,17 +62,46 @@ class _Wrapper(nn.Module):
             wrapped.pop(key, None)
 
 
+_SIGNATURES: dict[Any, tuple[bool, frozenset[str]] | None] = {}
+
+
 def _takes_keywords(block: Any, kw: dict) -> bool:
-    """Whether ``block.native`` accepts every keyword the layer passed (a ``**kwargs`` catch-all or each name)."""
+    """Whether ``block.native`` accepts every keyword the layer passed (a ``**kwargs`` catch-all or each name). The signature is read once per
+    block class: this runs on every layer of every decode step."""
     import inspect
 
-    try:
-        params = inspect.signature(block.native).parameters
-    except (TypeError, ValueError):
+    cls = type(block)
+    if cls not in _SIGNATURES:
+        try:
+            params = inspect.signature(block.native).parameters
+            _SIGNATURES[cls] = (
+                any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()),
+                frozenset(params),
+            )
+        except (TypeError, ValueError):
+            _SIGNATURES[cls] = None
+    known = _SIGNATURES[cls]
+    if known is None:
         return False
-    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
-        return True
-    return all(k in params for k in kw)
+    return known[0] or all(k in known[1] for k in kw)
+
+
+_POSITIONAL: dict[Any, bool] = {}
+
+
+def _positions_follow_cache(module: Any) -> bool:
+    """Whether the module's call is ``(x, mask, cache, position_ids)``: a third positional argument after x is then the position ids, which
+    the block's native call takes by keyword (a module whose first argument after x is something else, an attention scale, is not)."""
+    import inspect
+
+    cls = type(module)
+    if cls not in _POSITIONAL:
+        try:
+            names = list(inspect.signature(cls.__call__).parameters)[1:5]
+        except (TypeError, ValueError):
+            names = []
+        _POSITIONAL[cls] = names == ["x", "mask", "cache", "position_ids"]
+    return _POSITIONAL[cls]
 
 
 class BlockedAttention(_Wrapper):
@@ -87,6 +116,8 @@ class BlockedAttention(_Wrapper):
 
     def __call__(self, x: Any, *args: Any, **kw: Any) -> Any:
         block = self._bound.attention(self._index)
+        if len(args) == 3 and block is not None and "position_ids" not in kw and _positions_follow_cache(self._wrapped):
+            args, kw = args[:2], {**kw, "position_ids": args[2]}
         if block is not None and kw and not _takes_keywords(block, kw):
             args_fit = False  # the layer passes keywords (position_ids ...) the block's native call does not take
         else:

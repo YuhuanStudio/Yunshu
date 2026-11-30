@@ -148,6 +148,8 @@
  "yunshu_engine/blocks/span.py:TAIL_ALIGN": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_engine/blocks/speculative.py:DRIVER_MAX_ROWS": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_engine/blocks/speculative.py:LAST_HIDDEN": "unreviewed: PM-SWEEP-411 baseline",
+ "yunshu_engine/blocks/stage_names.py:SUB_NORM": "the module child name the staged attention block computes (structure vocabulary shared by the probe and the block)",
+ "yunshu_engine/blocks/stage_names.py:VALUE_NORM": "the module child name the staged attention block computes (structure vocabulary shared by the probe and the block)",
  "yunshu_engine/cache_observation.py:CONSOLE_REQUEST_CAP": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_engine/constrained_spec.py:PENALTY_CONTEXT": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_engine/copy_cost.py:MAX_PRICED_ROWS": "unreviewed: PM-SWEEP-411 baseline",

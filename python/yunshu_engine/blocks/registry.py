@@ -25,6 +25,8 @@ MODULES: dict[tuple[str, str], str] = {
     ("attention", "plain_gqa"): "yunshu_engine.blocks.attn_plain",
     ("attention", "gated_delta"): "yunshu_engine.blocks.gdn_window",
     ("attention", "qk_norm_gqa"): "yunshu_engine.blocks.attn_qk_norm",
+    ("attention", "staged_gqa"): "yunshu_engine.blocks.attn_stages",
+    ("attention", "kv_shared_attention"): "yunshu_engine.blocks.attn_stages",
     ("attention", "sliding_window_attention"): "yunshu_engine.blocks.attn_window",
     ("attention", "mla_attention"): "yunshu_engine.blocks.attn_mla",
     ("mlp", "swiglu_dense"): "yunshu_engine.blocks.mlp",
@@ -80,6 +82,22 @@ def _own_input(module: Any) -> Any:
     return mx.random.normal((1, 2, width), key=mx.random.key(0)).astype(dtype)
 
 
+def projection_input(proj: Any) -> tuple[int, Any]:
+    """(input features, floating dtype) of a linear: dense, affine-quantized (scales) or bit-packed (``in_features`` with an integer weight)."""
+    import mlx.core as mx
+
+    while "weight" not in proj and "scales" not in proj and "base" in proj:  # a per-request LoRA projection wraps the base layer
+        proj = proj["base"]
+    if hasattr(proj, "scales"):
+        return int(proj.scales.shape[-1]) * int(proj.group_size), proj.scales.dtype
+    weight = proj.weight
+    width = int(getattr(proj, "in_features", 0) or weight.shape[-1])
+    if mx.issubdtype(weight.dtype, mx.floating):
+        return width, weight.dtype
+    scale = getattr(proj, "weight_scale", None)
+    return width, scale.dtype if scale is not None and mx.issubdtype(scale.dtype, mx.floating) else mx.float32
+
+
 ATTENTION_CHECK_RTOL = 1e-3
 """The rule: ``max |native - module| <= ATTENTION_CHECK_RTOL * max |module|`` on a fixed 5-token input (no cache, no mask). Not bit-exact on purpose:
 a block that reorders a reduction differs by ~1e-6 of the scale in float32 (1e-3 under bf16 rounding); a skipped norm, output gate or scale moves the
@@ -101,15 +119,15 @@ def _attention_self_check(made: Any, module: Any) -> None:
 
     import mlx.core as mx
 
+    unhandled = _unhandled_children(made, module)
+    if unhandled:
+        _refuse(made, f"{type(module).__name__} has {', '.join(unhandled)}, which {type(made).__name__} does not compute (a parameterless stage included)")
     proj = getattr(module, "q_proj", None)
     if proj is None or not hasattr(made, "native"):
         return
     base = _unwrapped_projection(proj)
     try:
-        if hasattr(base, "scales"):
-            width, dtype = int(base.scales.shape[-1]) * int(base.group_size), base.scales.dtype
-        else:
-            width, dtype = int(base.weight.shape[-1]), base.weight.dtype
+        width, dtype = projection_input(base)
     except AttributeError:  # an opaque wrapper: refused with its name, never silently unchecked
         _refuse(made, f"cannot read the width of {type(proj).__name__} (an opaque wrapper around the q projection): the self-check cannot run")
     try:
@@ -124,7 +142,8 @@ def _attention_self_check(made: Any, module: Any) -> None:
     t0 = time.perf_counter()
     x = mx.random.normal((1, 5, width), key=mx.random.key(1)).astype(dtype)
     try:
-        got, want = made.native(x, None, None), module(x, None, None)
+        kw = made.probe_kwargs(x) if hasattr(made, "probe_kwargs") else {}
+        got, want = made.native(x, None, None, **kw), module(x, None, None, **kw)
         got, want = (got[0] if isinstance(got, tuple) else got), (want[0] if isinstance(want, tuple) else want)
         mx.eval(got, want)
     except Exception as exc:  # noqa: BLE001 - the module cannot take this bare call (it needs model state: shared KV, positions)
@@ -145,6 +164,21 @@ def _attention_self_check(made: Any, module: Any) -> None:
         _CHECKED[key] = reason
         _refuse(made, reason)
     _CHECKED[key] = None
+
+
+_PROJECTION_CHILDREN = frozenset(("q_proj", "k_proj", "v_proj", "o_proj", "rope", "rotary_emb", "indexer"))
+
+
+def _unhandled_children(made: Any, module: Any) -> list[str]:
+    """For a block that declares ``computes`` (the module children it applies besides the projections and rope): the module's sub-modules it does
+    not. Structural, so a parameterless stage (a scale-free value norm) is seen, and a block without a ``native`` call is covered too."""
+    computes = getattr(made, "computes", None)
+    items = getattr(module, "items", None)
+    if computes is None or not callable(items):
+        return []
+    return sorted(
+        k for k, v in items() if k not in _PROJECTION_CHILDREN and k not in computes and callable(getattr(v, "parameters", None))
+    )
 
 
 def _unwrapped_projection(proj: Any) -> Any:

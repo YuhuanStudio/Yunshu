@@ -39,7 +39,7 @@ FREE_MIN_TOKENS = (
 REPS = 3
 PROMPT_TOKENS_TOLERANCE = 0.05
 LOG_KEEP = re.compile(
-    r"Round driver|layer|lockstep|spec|draft|MTP|DFlash|DSpark|n-gram|ngram|packed|generic|dense|flashnext",
+    r"Round driver|layer|lockstep|spec|draft|MTP|DFlash|DSpark|n-gram|ngram|packed|generic|dense|flashnext|plan blocks bound|bind self-check",
     re.IGNORECASE,
 )
 
