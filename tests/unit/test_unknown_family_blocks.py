@@ -70,3 +70,39 @@ def test_rows_unexact_names_a_family_without_plain_projections_instead_of_raisin
     lm = SimpleNamespace(model=SimpleNamespace(layers=[layer], embed_tokens=nn.Embedding(8, 4)))
     why = dense.rows_unexact(lm)
     assert why is not None and "no plain q/k/v/o" in why
+
+
+class _KwModule(nn.Module):
+    def __call__(self, x, mask=None, cache=None, position_ids=None):  # Qwen2-VL's layer passes position_ids by keyword
+        return x + 2
+
+
+class _StrictBlock:
+    kind = "sliding_window_attention"
+
+    def native(self, x, mask=None, cache=None):
+        raise AssertionError("the block takes no position_ids: the model's own module must run")
+
+
+def test_a_layer_that_passes_keywords_the_block_does_not_take_runs_the_models_own_module():
+    fallbacks.reset()
+    bound = SimpleNamespace(attention=lambda i: _StrictBlock())
+    wrapped = BlockedAttention(_KwModule(), bound, 0)
+    out = wrapped(mx.zeros((1, 2)), None, None, position_ids=mx.zeros((3, 1, 2)))
+    assert float(out[0, 0]) == 2.0
+    assert "position_ids" in fallbacks.counts()["native_attention_signature"]["first"]
+
+
+def test_mask_and_cache_by_keyword_still_reach_the_block():
+    seen = {}
+
+    class Block:
+        kind = "plain_gqa"
+
+        def native(self, x, mask=None, cache=None):
+            seen.update(mask=mask, cache=cache)
+            return x
+
+    wrapped = BlockedAttention(_KwModule(), SimpleNamespace(attention=lambda i: Block()), 0)
+    wrapped(mx.zeros((1, 2)), mask="m", cache="c")
+    assert seen == {"mask": "m", "cache": "c"}

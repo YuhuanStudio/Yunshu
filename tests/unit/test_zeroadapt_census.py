@@ -74,9 +74,8 @@ def test_non_language_packages_refuse_at_load_or_route():
 
 
 # VLM families whose tiny (vision tower + processor + 2x2 image) passes every image cell: load, describe, stream, apc (same image hits, another
-# does not), concurrent, no5xx. Qwen2-VL (flat config layout: mlx-vlm's loader converts it to a text_config its builder here does not mimic)
-# is the first gap.
-IMAGE_FAMILIES = ["qwen3_5", "qwen3_vl", "qwen3_vl_moe"]
+# does not), concurrent, no5xx. qwen4_exp (Flash-Next) is covered by the T1 tiny checkpoint of tinyckpt (tiny://flashnext), not here.
+IMAGE_FAMILIES = ["qwen3_5", "qwen3_vl", "qwen3_vl_moe", "qwen2_vl", "qwen2_5_vl"]
 
 
 def test_the_image_families_are_the_ones_the_builder_knows():

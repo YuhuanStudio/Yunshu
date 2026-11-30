@@ -81,6 +81,7 @@ def _qwen_vl_dir(
     processor_class: str,
     vision: dict | None = None,
     text_extra: dict | None = None,
+    flat: bool = False,
 ) -> None:
     """A tiny Qwen3-VL-layout VLM built from the mlx-vlm classes of ``model_type`` (vision tower included), with the Qwen2-VL-style
     image processor files, the Qwen tokenizer plus the vision tokens, and the weights of the whole model."""
@@ -140,6 +141,10 @@ def _qwen_vl_dir(
     )
     model.set_dtype(mx.float32)
     mx.eval(model.parameters())
+    if flat:  # the original Qwen2-VL layout on disk: every text field at the top level, no text_config (mlx-vlm rebuilds it)
+        text = dict(cfg.pop("text_config"))
+        text.pop("model_type", None)
+        cfg.update(text)
     (out / "config.json").write_text(json.dumps(cfg))
     mx.save_safetensors(
         str(out / "model.safetensors"),
@@ -171,10 +176,32 @@ def build_qwen3_vl_moe(out: Path) -> None:
     )  # fmt: skip
 
 
+def build_qwen2_vl(out: Path) -> None:
+    _qwen_vl_dir(
+        out, "qwen2_vl", "qwen2_vl", "Qwen2VLProcessor",
+        vision=dict(model_type="qwen2_vl", depth=1, embed_dim=64, hidden_size=256, num_heads=2, mlp_ratio=2, patch_size=14,
+                    spatial_merge_size=2, temporal_patch_size=2, in_channels=3),
+        text_extra=dict(rope_scaling={"type": "mrope", "mrope_section": [12, 10, 10]}),
+        flat=True,
+    )  # fmt: skip
+
+
+def build_qwen2_5_vl(out: Path) -> None:
+    _qwen_vl_dir(
+        out, "qwen2_5_vl", "qwen2_5_vl", "Qwen2_5_VLProcessor",
+        vision=dict(model_type="qwen2_5_vl", depth=1, hidden_size=64, intermediate_size=128, out_hidden_size=256, num_heads=2,
+                    patch_size=14, spatial_merge_size=2, temporal_patch_size=2, window_size=56, fullatt_block_indexes=[0]),
+        text_extra=dict(rope_scaling={"type": "mrope", "mrope_section": [12, 10, 10]}),
+        flat=True,
+    )  # fmt: skip
+
+
 FAMILIES = {
     "qwen3_5": build_qwen3_5,
     "qwen3_vl": build_qwen3_vl,
     "qwen3_vl_moe": build_qwen3_vl_moe,
+    "qwen2_vl": build_qwen2_vl,
+    "qwen2_5_vl": build_qwen2_5_vl,
 }
 
 
@@ -229,7 +256,13 @@ def run_cells(out: Path) -> dict[str, tuple[str, str]]:
 
     class _Grab(logging.Handler):
         def emit(self, record: logging.LogRecord) -> None:
-            logs.append(record.getMessage()[:300])
+            text = record.getMessage()[:300]
+            if record.exc_info and record.exc_info[1] is not None:
+                import traceback
+
+                frames = traceback.extract_tb(record.exc_info[2])[-3:]
+                text += " [" + " <- ".join(f"{Path(f.filename).name}:{f.lineno}:{f.name}" for f in reversed(frames)) + "]"
+            logs.append(text)
 
     grab = _Grab(level=logging.WARNING)
     logging.getLogger().addHandler(grab)
@@ -241,7 +274,7 @@ def run_cells(out: Path) -> dict[str, tuple[str, str]]:
     try:
         with serve(out, YUNSHU_APC_DISK=0) as (client, _engine):
             if _engine is None:
-                raise RuntimeError(f"load failed: {str(getattr(client.app.state, 'load_error', ''))[-500:]}")
+                raise RuntimeError(f"load failed: {str(getattr(client.app.state, 'load_error', ''))[-300:]} LOG {logs[-3:]}")
             result["load"] = ("pass", "")
             proc = getattr(_engine, "_processor", None)
             result["processor"] = (

@@ -62,6 +62,19 @@ class _Wrapper(nn.Module):
             wrapped.pop(key, None)
 
 
+def _takes_keywords(block: Any, kw: dict) -> bool:
+    """Whether ``block.native`` accepts every keyword the layer passed (a ``**kwargs`` catch-all or each name)."""
+    import inspect
+
+    try:
+        params = inspect.signature(block.native).parameters
+    except (TypeError, ValueError):
+        return False
+    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return True
+    return all(k in params for k in kw)
+
+
 class BlockedAttention(_Wrapper):
     def __init__(self, module: Any, bound: Any, index: int):
         super().__init__()
@@ -74,7 +87,11 @@ class BlockedAttention(_Wrapper):
 
     def __call__(self, x: Any, *args: Any, **kw: Any) -> Any:
         block = self._bound.attention(self._index)
-        if block is None or len(args) > 2:
+        if block is not None and kw and not _takes_keywords(block, kw):
+            args_fit = False  # the layer passes keywords (position_ids ...) the block's native call does not take
+        else:
+            args_fit = len(args) <= 2
+        if block is None or not args_fit:
             if block is not None:
                 # a layer that passes more than (mask, cache) after x (ministral3: an attention scale first) is not the
                 # convention the block's native call reads: the model's own module runs
@@ -82,7 +99,7 @@ class BlockedAttention(_Wrapper):
 
                 fallbacks.record(
                     "native_attention_signature",
-                    f"{type(self._wrapped).__name__} is called with {len(args)} positional arguments after x",
+                    f"{type(self._wrapped).__name__} is called with {len(args)} positional arguments and keywords {sorted(kw)} after x",
                 )
             return self._wrapped(x, *args, **kw)
         mask = args[0] if args else kw.pop("mask", None)
