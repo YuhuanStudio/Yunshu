@@ -466,7 +466,7 @@ def run(args) -> int:
     prompts = json.loads(Path(args.prompts).read_text())
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    home = Path(args.home or f"/Volumes/P5Plus/yunshu-build/gencmp/home/{args.engine}")
+    home = Path(args.home or host.BUILD_ROOT / "gencmp" / "home" / args.engine)
     home.mkdir(parents=True, exist_ok=True)
     port = args.port
     free_port(port)

@@ -97,7 +97,16 @@ def test_frontend_scripts_and_unit_conftest_name_no_machine_path():
 
 def _research_files_with_literals() -> set[str]:
     out = set()
+    # a gitignored local file (scripts/research/local.env holds this machine's paths by design) is not committed code
+    ignored = set(
+        subprocess.run(
+            ["git", "ls-files", "--others", "--ignored", "--exclude-standard", "scripts/research"],
+            cwd=REPO, capture_output=True, text=True, check=False,
+        ).stdout.split()
+    )
     for p in sorted((REPO / "scripts/research").rglob("*")):
+        if str(p.relative_to(REPO)) in ignored:
+            continue
         if not p.is_file() or p.suffix in {".pyc", ".json", ".md", ".txt"} or "__pycache__" in p.parts:
             continue
         try:
