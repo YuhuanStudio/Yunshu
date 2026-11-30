@@ -71,3 +71,35 @@ def test_non_language_packages_refuse_at_load_or_route():
     verdicts = {line.split(" ", 2)[1]: json.loads(line.split(" ", 2)[2]) for line in run.stdout.splitlines() if line.startswith("NONLM ")}
     bad = {t: v for t, v in verdicts.items() if v["status"] != "pass"}
     assert set(verdicts) == set(NON_LANGUAGE) and not bad, (verdicts, run.stderr[-300:])
+
+
+# VLM families whose tiny (vision tower + processor + 2x2 image) passes every image cell: load, describe, stream, apc (same image hits, another
+# does not), concurrent, no5xx. Qwen2-VL (flat config layout: mlx-vlm's loader converts it to a text_config its builder here does not mimic)
+# is the first gap.
+IMAGE_FAMILIES = ["qwen3_5", "qwen3_vl", "qwen3_vl_moe"]
+
+
+def test_the_image_families_are_the_ones_the_builder_knows():
+    from tests.support import zeroadapt_image_census as image
+
+    assert set(IMAGE_FAMILIES) == set(image.FAMILIES)
+
+
+@pytest.mark.skipif(
+    not any("test_zeroadapt_census" in arg for arg in sys.argv),
+    reason="runs when named: m3run -- python -m pytest tests/unit/test_zeroadapt_census.py",
+)
+@pytest.mark.slow
+@pytest.mark.timeout(3000)
+def test_every_image_family_passes_every_image_cell():
+    import json
+    import subprocess
+
+    repo = Path(__file__).resolve().parents[2]
+    run = subprocess.run(
+        [sys.executable, "-m", "tests.support.zeroadapt_image_census", *IMAGE_FAMILIES],
+        capture_output=True, text=True, timeout=2800, cwd=repo,
+    )  # fmt: skip
+    verdicts = {line.split(" ", 2)[1]: json.loads(line.split(" ", 2)[2]) for line in run.stdout.splitlines() if line.startswith("IMAGE ")}
+    bad = {t: v for t, v in verdicts.items() if v["status"] != "pass"}
+    assert set(verdicts) == set(IMAGE_FAMILIES) and not bad, (bad, run.stderr[-300:])
