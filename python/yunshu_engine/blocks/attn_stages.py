@@ -10,6 +10,7 @@ One block, not one per family. The stages (each present only when the module has
   the block reproduce the module on the bind probe
 - ``attn_sub_norm``: a norm over the merged heads before ``o_proj`` (BitNet)
 - ``v_norm``: a norm on the values before they enter the cache (Gemma-4); ``use_k_eq_v``: no ``v_proj``, the values are the raw keys
+- one fused ``qkv_proj`` ([queries | keys | values], Phi-3) and an output projection named ``dense`` (Phi)
 - the tuple call convention (a module whose ``__call__`` takes ``shared_kv``: Gemma-4 returns ``(output, (keys, values), offset)``)
   and ``SharedKVAttention`` (``kv_shared_attention``): a layer with queries and output only, reading the keys and values an earlier
   layer returned
@@ -61,19 +62,28 @@ class StagedGQA:
     def __init__(self, module: Any, index: int = 0, gate_activation: str | None = None):
         self.module = module
         self.index = int(index)
+        if getattr(module, "scale", None) is None:  # the native call reads it; a module that scales inside its forward keeps that forward
+            raise ValueError("staged_gqa: the attention has no `scale` attribute")
         self.n_heads, self.n_kv_heads = head_counts(module)
         declared = getattr(module, "head_dim", None)
-        self.head_dim = int(declared) if isinstance(declared, int) and declared > 0 else self._width(module.q_proj) // self.n_heads
+        self.fused = getattr(module, "qkv_proj", None)  # one projection of [queries | keys | values] (Phi-3)
+        self.out_proj = getattr(module, "o_proj", None)
+        if self.out_proj is None:
+            self.out_proj = getattr(module, "dense", None)  # Phi names the output projection ``dense``
+        if self.out_proj is None:
+            raise ValueError("staged_gqa: the attention has no o_proj / dense")
+        first = self.fused if self.fused is not None else module.q_proj
+        self.head_dim = int(declared) if isinstance(declared, int) and declared > 0 else self._width(first) // self.n_heads
         self.rope = has_rope(module)
         self.q_norm, self.k_norm = (getattr(module, n, None) for n in PRE_NORMS)  # a shared-KV layer norms its queries only
         self.post = all(getattr(module, n, None) is not None for n in POST_NORMS)
         self.v_norm = getattr(module, VALUE_NORM, None)
         self.k_eq_v = getattr(module, "v_proj", None) is None and bool(getattr(module, "use_k_eq_v", False))
-        self.shared_only = getattr(module, "k_proj", None) is None
+        self.shared_only = self.fused is None and getattr(module, "k_proj", None) is None
         self.tuple_call = "shared_kv" in inspect.signature(type(module).__call__).parameters
         if self.shared_only and not self.tuple_call:
             raise ValueError("a layer without k_proj must take shared_kv")
-        if getattr(module, "v_proj", None) is None and not (self.k_eq_v or self.shared_only):
+        if self.fused is None and getattr(module, "v_proj", None) is None and not (self.k_eq_v or self.shared_only):
             raise ValueError("no v_proj, and neither use_k_eq_v nor a shared-KV layer")
         self.gate = next((g for g in GATES if getattr(module, g, None) is not None), None)
         self.sub_norm = getattr(module, SUB_NORM, None)
@@ -107,7 +117,7 @@ class StagedGQA:
         # the gate activation is not readable from the module: the one that reproduces it on a fixed input
         from .registry import projection_input
 
-        width, dtype = projection_input(module.q_proj)
+        width, dtype = projection_input(probe.fused if probe.fused is not None else module.q_proj)
         x = mx.random.normal((1, 5, width), key=mx.random.key(1)).astype(dtype)
         kw = probe.probe_kwargs(x)
         want = module(x, None, None, **kw)
@@ -143,14 +153,22 @@ class StagedGQA:
 
         b, n, _ = x.shape
         d = self.head_dim
-        q = m.q_proj(x).reshape(b, n, self.n_heads, d)
+        if self.fused is not None:
+            nq, nkv = self.n_heads * d, self.n_kv_heads * d
+            q, k, v = mx.split(self.fused(x), [nq, nq + nkv], axis=-1)
+            q = q.reshape(b, n, self.n_heads, d)
+        else:
+            q, k, v = m.q_proj(x).reshape(b, n, self.n_heads, d), None, None
         if self.q_norm is not None:
             q = self.q_norm(q)
         if shared_kv is not None:
             k, v = shared_kv  # the owning layer's keys and values, already normed, rotated and cached
         else:
-            k = m.k_proj(x).reshape(b, n, self.n_kv_heads, d)
-            v = k if self.k_eq_v else m.v_proj(x).reshape(b, n, self.n_kv_heads, d)
+            if self.fused is not None:
+                k, v = k.reshape(b, n, self.n_kv_heads, d), v.reshape(b, n, self.n_kv_heads, d)
+            else:
+                k = m.k_proj(x).reshape(b, n, self.n_kv_heads, d)
+                v = k if self.k_eq_v else m.v_proj(x).reshape(b, n, self.n_kv_heads, d)
             if self.tuple_call:
                 offset = mx.array(cache.offset) if cache is not None else 0
             else:
@@ -180,7 +198,7 @@ class StagedGQA:
         out = out.reshape(b, n, -1)
         if self.sub_norm is not None:
             out = self.sub_norm(out)
-        out = m.o_proj(out)
+        out = self.out_proj(out)
         return (out, (k, v), offset) if self.tuple_call else out
 
     def __call__(self, x: Any, spans: Any, lane: Any, cache: Any) -> Any:

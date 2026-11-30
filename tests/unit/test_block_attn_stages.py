@@ -250,3 +250,38 @@ def test_a_qk_norm_block_bound_on_a_module_with_a_value_norm_is_refused():
     with pytest.raises(registry.BindRefusedError, match="v_norm"):
         registry.bind("attention", "qk_norm_gqa", scale_free, {}, 0)
     assert registry.bind("attention", "staged_gqa", scale_free, {}, 0).kind == "staged_gqa"
+
+
+def test_phi3_fused_qkv_and_phi_dense_output_projections_bind():
+    from types import SimpleNamespace as NS
+
+    from mlx_lm.models.phi3 import Attention
+
+    args = NS(hidden_size=D, num_attention_heads=H, num_key_value_heads=HKV, max_position_embeddings=512, original_max_position_embeddings=512,
+              rope_theta=1e4, rope_traditional=False, rope_scaling=None, partial_rotary_factor=1.0, num_hidden_layers=2)  # fmt: skip
+    module = _randomize(Attention(args))
+    assert probe.attention_kind(module, {}, 0).kind == "staged_gqa"
+    block = registry.bind("attention", "staged_gqa", module, {}, 0)
+    x = mx.random.normal((1, 5, D), key=mx.random.key(2))
+    want, have = module(x, "causal", None), block.native(x, "causal", None)
+    assert float(mx.max(mx.abs(want - have)).item()) <= 1e-3 * float(mx.max(mx.abs(want)).item())
+    # Phi: separate q / k / v and an output projection named dense
+    plain = nn.Module()
+    for n in ("q_proj", "k_proj", "v_proj", "dense"):
+        setattr(plain, n, nn.Linear(D, D, bias=False))
+    plain.rope = nn.RoPE(HD)
+    assert probe.attention_kind(plain, {}, 0).kind == "staged_gqa"
+
+
+def test_a_module_without_a_scale_attribute_fails_the_bind_instead_of_running_unchecked():
+    """The bind self-check skips a module it cannot call bare; the block must not then fail at the first served token (PhiAttention scales inside its forward)."""
+    plain = nn.Module()
+    for n in ("q_proj", "k_proj", "v_proj", "dense"):
+        setattr(plain, n, nn.Linear(D, D, bias=False))
+    plain.rope = nn.RoPE(HD)
+    plain.n_heads = plain.n_kv_heads = H
+    with pytest.raises(ValueError, match="scale"):
+        registry.bind("attention", "staged_gqa", plain, {}, 0)
+    plain.o_proj = nn.Linear(D, D, bias=False)
+    with pytest.raises(AttributeError, match="scale"):
+        registry.bind("attention", "plain_gqa", plain, {}, 0)

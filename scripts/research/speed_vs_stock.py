@@ -196,6 +196,15 @@ def collect_eos(tok, model: str) -> list[int]:
     ids = _ids(getattr(tok, "eos_token_ids", None)) + _ids(
         getattr(tok, "eos_token_id", None)
     )
+    inner = getattr(tok, "tokenizer", tok)
+    for token in (getattr(inner, "eos_token", None), "<end_of_utterance>", "<|im_end|>", "<|eot_id|>", "<end_of_turn>"):
+        # the end-of-turn token a chat tokenizer ends a reply with (SmolVLM: <end_of_utterance>, not the config's eos id)
+        try:
+            tid = inner.convert_tokens_to_ids(token) if token else None
+        except Exception:  # noqa: BLE001
+            tid = None
+        if isinstance(tid, int) and tid >= 0 and tid != getattr(inner, "unk_token_id", None):
+            ids.append(tid)
     for name in ("config.json", "generation_config.json"):
         f = Path(model) / name
         if f.exists():

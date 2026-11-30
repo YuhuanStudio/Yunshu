@@ -502,8 +502,13 @@ def build_batch_runner(eng: Any, model_path: str):
             "q3",
             "q4",
         )
+        from .round_driver import dense as dense_layer
+
+        # a vision-language checkpoint's text stack decodes on the dense layer when its rope is the plain offset rotary (no multimodal
+        # positions): the prefill (images included) is the generic layer's either way
+        vlm_refusal = None if eng._text_mode else dense_layer.vlm_text_stack_refusal(lm_generic)
         dense_ok = (
-            eng._text_mode
+            (eng._text_mode or vlm_refusal is None)
             and not quant_kv
             and arch_registry.adapter("dense").probe(lm_generic)
         )
@@ -522,13 +527,12 @@ def build_batch_runner(eng: Any, model_path: str):
             logger.info("Dense layer: engaged")
         else:
             from . import fallbacks
-            from .round_driver import dense as dense_layer
 
             reason = (
                 "KV quantization (auto / 2-4 bit) runs on the generic layer"
                 if quant_kv
-                else "not a text-only checkpoint"
-                if not eng._text_mode
+                else f"vision-language checkpoint: {vlm_refusal}"
+                if vlm_refusal is not None
                 else dense_layer.why_not(lm_generic) or "unsupported"
             )
             logger.info("Dense layer: not applicable (generic layer): %s", reason)

@@ -93,7 +93,7 @@ _FALLBACK = {("attention", "plain_gqa"), ("mlp", "swiglu_dense")}
 # Registered and CPU-proven, but not adopted by the dense layer until a real token-identity run passes on a checkpoint
 # that uses it (geglu_dense: only Gemma carries it, and Gemma's sandwich norms keep it on the generic layer anyway);
 # such a model keeps the generic layer.
-_UNPROVEN: set[tuple[str, str]] = {("mlp", "geglu_dense"), ("attention", "staged_gqa"), ("attention", "kv_shared_attention")}
+_UNPROVEN: set[tuple[str, str]] = {("mlp", "geglu_dense"), ("attention", "staged_gqa"), ("attention", "kv_shared_attention"), ("mlp", "plain_mlp")}
 
 
 def _executable(block: str, kind: str) -> bool:
@@ -198,6 +198,46 @@ def rows_unexact(lm: Any) -> str | None:
             if getattr(lin, "mode", "affine") != "affine":
                 return f"layer {i} {name} quantization mode {lin.mode!r} is not affine"
     return None
+
+
+_PLAIN_ROPE_LIBRARIES = ("mlx.nn", "mlx_lm.")
+
+
+def vlm_text_stack_refusal(lm: Any) -> str | None:
+    """Why the text stack of a vision-language checkpoint cannot decode on the dense layer (None when it can). The dense layer reads
+    ``embed_tokens`` / ``layers`` / ``norm`` and rotates keys by the row's cache offset, so a stack whose positions are not the offset
+    (multimodal rotary: Qwen2/2.5/3-VL add per-row ``rope_deltas``) or whose embeddings are not the token table's (scaled / merged) must
+    keep its own forward. Read from the attention's rope class: the nn / mlx-lm rotary classes take ``rope(x, offset=...)`` and nothing else."""
+    try:
+        body, _ = _parts(lm)
+        layers = list(body.layers)
+    except (AttributeError, TypeError):
+        return "no decoder body (embed_tokens / layers / norm) found"
+    for i, layer in enumerate(layers):
+        attn = getattr(layer, "self_attn", None)
+        rope = getattr(attn, "rope", None) if attn is not None else None
+        if rope is None:
+            rope = getattr(attn, "rotary_emb", None) if attn is not None else None
+        if rope is None:
+            return f"layer {i} attention has no rope module"
+        library = type(rope).__module__
+        if not library.startswith(_PLAIN_ROPE_LIBRARIES):
+            return f"layer {i} rope is {type(rope).__name__} of {library} (positions that are not the cache offset)"
+    for holder in (lm, getattr(lm, "model", None)):
+        if holder is not None and any(hasattr(holder, n) for n in ("rope_deltas", "_rope_deltas", "position_ids")):
+            return "the text stack carries per-row rope deltas / position ids"
+    return None
+
+
+def new_row_cache(lm: Any) -> list:
+    """A fresh prompt cache of the language model: its own ``make_cache`` (mlx-lm models, the text wrapper), else mlx-vlm's prompt cache for the
+    stack (an mlx-vlm ``LanguageModel`` has no ``make_cache``: the generic layer builds its rows' caches the same way)."""
+    make = getattr(lm, "make_cache", None)
+    if callable(make):
+        return cast(list, make())
+    from .generic import new_cache
+
+    return new_cache(lm)
 
 
 def rows_exact(lm: Any) -> bool:
@@ -308,7 +348,7 @@ class DenseBatch(DecodeSet):
             or id(row) not in self._len
         ):
             return
-        cache = self.lm.make_cache()
+        cache = new_row_cache(self.lm)
         for i, c in enumerate(cache):
             got = self.slots.read_prefix(i, row.slot, row.n)
             if got is None:

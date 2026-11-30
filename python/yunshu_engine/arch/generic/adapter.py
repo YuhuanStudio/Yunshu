@@ -118,6 +118,7 @@ ADAPTER = FamilyAdapter(
             ("attention", "sliding_window_attention"),
             ("mlp", "swiglu_dense"),
             ("mlp", "geglu_dense"),
+            ("mlp", "plain_mlp"),
         }
     ),
     probe=supports,

@@ -40,7 +40,7 @@ def _gated_query(module: Any) -> bool:
 
 
 # the sparse-attention indexer is reported by the kv probe (see (a) in attention_kind), not a skipped stage
-_KNOWN_CHILDREN = frozenset((*_PROJECTIONS, *_ROPE_NAMES, "q_norm", "k_norm", "indexer"))
+_KNOWN_CHILDREN = frozenset((*_PROJECTIONS, "qkv_proj", "dense", *_ROPE_NAMES, "q_norm", "k_norm", "indexer"))
 
 
 def _is_stage(value: Any) -> bool:
@@ -114,7 +114,11 @@ def attention_kind(module: Any, cfg: dict[str, Any], index: int) -> BlockChoice:
     if module is None:
         return BlockChoice("other", unsupported="no attention module")
     k_eq_v = bool(getattr(module, "use_k_eq_v", False))  # full-attention layers whose values are the raw keys have no v_proj
-    missing = [name for name in _PROJECTIONS if not hasattr(module, name) and not (name == "v_proj" and k_eq_v)]
+    fused = hasattr(module, "qkv_proj")  # one projection of queries, keys and values
+    dense_out = not hasattr(module, "o_proj") and hasattr(module, "dense")  # the output projection under Phi's name
+    out_name = "dense" if dense_out else "o_proj"
+    wanted = (out_name,) if fused else ("q_proj", "k_proj", "v_proj", out_name)
+    missing = [name for name in wanted if not hasattr(module, name) and not (name == "v_proj" and k_eq_v)]
     no_rope = not any(getattr(module, name, None) is not None for name in _ROPE_NAMES)  # absent, or None (global layers without rope)
     if missing:
         return BlockChoice("other", unsupported=f"attention lacks {', '.join([*missing, *(['rope'] if no_rope else [])])}")
@@ -128,7 +132,7 @@ def attention_kind(module: Any, cfg: dict[str, Any], index: int) -> BlockChoice:
     unknown = [name for name in extra if name not in STAGE_NAMES]
     if unknown:
         return BlockChoice("other", unsupported=f"attention has {', '.join(unknown)} which no block computes")
-    if no_rope or any(name not in _KNOWN_CHILDREN for name in extra):
+    if no_rope or fused or dense_out or any(name not in _KNOWN_CHILDREN for name in extra):
         return BlockChoice("staged_gqa", unsupported="")
     if hasattr(module, "q_norm") and hasattr(module, "k_norm"):
         if _gated_query(module):

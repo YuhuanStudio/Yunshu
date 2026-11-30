@@ -101,6 +101,13 @@ _ROWS: tuple[BlockSpec, ...] = (
     ),
     _row(
         "mlp",
+        "plain_mlp",
+        "an (up, down) projection pair (up_proj / down_proj, c_fc / c_proj, fc1 / fc2, dense_h_to_4h / dense_4h_to_h, fc_in / fc_out) and no gate; "
+        "the activation is the module's own child or the candidate (gelu, gelu_approx, gelu_fast_approx, relu2, relu, silu) the bind probe finds bit-equal",
+        reason="bound for the per-row ``native`` call only; the dense layer lists the kind as unproven",
+    ),
+    _row(
+        "mlp",
         "swiglu_fused_dense",
         "gate_up_proj (gate and up in one projection) and down_proj",
         validated_on=("glm5",),

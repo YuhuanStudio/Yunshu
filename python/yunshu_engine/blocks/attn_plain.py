@@ -14,7 +14,7 @@ from .protocol import Invariance, KVSpec
 from .registry import register
 
 _Q_HEADS = ("n_heads", "num_heads", "num_attention_heads", "n_head")
-_KV_HEADS = ("n_kv_heads", "num_kv_heads", "num_key_value_heads", "n_kv_head")
+_KV_HEADS = ("n_kv_heads", "num_kv_heads", "num_key_value_heads", "n_kv_head", "n_kv")
 
 
 def _first_int(module: Any, names: tuple[str, ...]) -> int | None:
@@ -55,6 +55,8 @@ class PlainGQA:
 
     @classmethod
     def bind(cls, module: Any, cfg: Any = None, index: int = 0) -> Self:
+        if getattr(module, "scale", None) is None:  # native reads it: a module that scales inside its forward keeps that forward
+            raise AttributeError(f"{type(module).__name__}: no `scale` attribute")
         head_counts(module)  # a module the block cannot read fails the bind (the plan keeps the upstream forward), not a request
         return cls(module, index)
 

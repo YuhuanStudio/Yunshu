@@ -25,6 +25,7 @@ def _routed_layer(cfg: dict, index: int) -> bool:
 
 
 _SILU = ("silu", "swish")
+_PLAIN_PAIRS = (("up_proj", "down_proj"), ("c_fc", "c_proj"), ("fc1", "fc2"), ("dense_h_to_4h", "dense_4h_to_h"), ("fc_in", "fc_out"))  # = blocks.mlp.PLAIN_MLP_PAIRS
 
 
 def _gate_activation(cfg: dict) -> str | None:
@@ -54,4 +55,6 @@ def mlp_kind(module: Any, cfg: dict, index: int) -> BlockChoice:
         return BlockChoice("swiglu_dense")
     if all(hasattr(module, name) for name in ("gate_up_proj", "down_proj")):
         return BlockChoice("swiglu_fused_dense")
+    if any(all(hasattr(module, name) for name in pair) for pair in _PLAIN_PAIRS):
+        return BlockChoice("plain_mlp")  # no gate: down(act(up(x))); the activation is the module's own or the bind probe's pick
     return BlockChoice("other", unsupported="MLP is not gate / up / down SwiGLU")

@@ -31,6 +31,7 @@ MODULES: dict[tuple[str, str], str] = {
     ("attention", "mla_attention"): "yunshu_engine.blocks.attn_mla",
     ("mlp", "swiglu_dense"): "yunshu_engine.blocks.mlp",
     ("mlp", "geglu_dense"): "yunshu_engine.blocks.mlp",
+    ("mlp", "plain_mlp"): "yunshu_engine.blocks.mlp",
     ("mlp", "routed_moe"): "yunshu_engine.blocks.mlp_routed",
     ("kv", "compressed"): "yunshu_engine.blocks.kv_compressed",
     ("kv", "mla_latent_indexed"): "yunshu_engine.blocks.kv_indexed",
@@ -70,15 +71,11 @@ class BindRefusedError(ValueError):
     """A block's bind-time self-check found it not bit-equal to the module it would replace."""
 
 
-def _own_input(module: Any) -> Any:
+def _own_input(module: Any, projection: Any = None) -> Any:
     """A fixed tiny random input of the module's width and dtype: the first projection's input features."""
     import mlx.core as mx
 
-    proj = module.gate_proj
-    if hasattr(proj, "scales"):
-        width, dtype = int(proj.scales.shape[-1]) * int(proj.group_size), proj.scales.dtype
-    else:
-        width, dtype = int(proj.weight.shape[-1]), proj.weight.dtype
+    width, dtype = projection_input(projection if projection is not None else module.gate_proj)
     return mx.random.normal((1, 2, width), key=mx.random.key(0)).astype(dtype)
 
 
@@ -122,7 +119,9 @@ def _attention_self_check(made: Any, module: Any) -> None:
     unhandled = _unhandled_children(made, module)
     if unhandled:
         _refuse(made, f"{type(module).__name__} has {', '.join(unhandled)}, which {type(made).__name__} does not compute (a parameterless stage included)")
-    proj = getattr(module, "q_proj", None)
+    proj = getattr(module, "q_proj", None)  # nn.Module is a dict: an empty one is falsy, so no `or`
+    if proj is None:
+        proj = getattr(module, "qkv_proj", None)
     if proj is None or not hasattr(made, "native"):
         return
     base = _unwrapped_projection(proj)
@@ -166,7 +165,7 @@ def _attention_self_check(made: Any, module: Any) -> None:
     _CHECKED[key] = None
 
 
-_PROJECTION_CHILDREN = frozenset(("q_proj", "k_proj", "v_proj", "o_proj", "rope", "rotary_emb", "indexer"))
+_PROJECTION_CHILDREN = frozenset(("q_proj", "k_proj", "v_proj", "o_proj", "qkv_proj", "dense", "rope", "rotary_emb", "indexer"))
 
 
 def _unhandled_children(made: Any, module: Any) -> list[str]:
@@ -218,11 +217,12 @@ def _self_check(block: str, made: Any, module: Any) -> None:
     if block == "attention":
         _attention_self_check(made, module)
         return
-    if block != "mlp" or not hasattr(made, "native") or not hasattr(module, "gate_proj"):
+    probe_projection = getattr(made, "probe_projection", None)
+    if block != "mlp" or not hasattr(made, "native") or not (hasattr(module, "gate_proj") or probe_projection is not None):
         return
     import mlx.core as mx
 
-    x = _own_input(module)
+    x = _own_input(module, probe_projection)
     got, want = made.native(x), module(x)
     mx.eval(got, want)
     if got.shape != want.shape or not bool(mx.array_equal(got, want)):

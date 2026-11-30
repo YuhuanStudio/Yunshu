@@ -122,7 +122,7 @@ def test_object_without_decoder_body_gives_empty_plan():
 def test_log_plan_logs_summary_and_records_one_fallback_per_distinct_reason():
     _fresh_fallbacks()
     no_o = SimpleNamespace(q_proj=1, k_proj=1, v_proj=1, rope=1)
-    no_gate = SimpleNamespace(up_proj=1, down_proj=1)
+    no_gate = SimpleNamespace(up_proj=1, mid_proj=1)  # (a bare up / down pair is the plain_mlp kind)
     lm = _lm(
         _layer(attn=no_o),
         _layer(attn=no_o),

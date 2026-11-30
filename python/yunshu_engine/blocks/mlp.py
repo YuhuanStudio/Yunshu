@@ -269,3 +269,76 @@ def _fused(mlp: Any, x2d: mx.array) -> Any:
 
 register("mlp", DenseMLP)
 register("mlp", GegluDense)
+
+
+# the two-matrix feed-forward spellings (input projection, output projection); the activation between them is the module's own child
+# (``act`` / ``act_fn`` ...) or, when the module calls a function, the candidate that reproduces it on the bind probe
+PLAIN_MLP_PAIRS = (("up_proj", "down_proj"), ("c_fc", "c_proj"), ("fc1", "fc2"), ("dense_h_to_4h", "dense_4h_to_h"), ("fc_in", "fc_out"))
+_ACT_CHILDREN = ("act", "act_fn", "activation_fn", "activation")
+
+
+def plain_mlp_pair(mlp: Any) -> tuple[str, str] | None:
+    for pair in PLAIN_MLP_PAIRS:
+        if all(getattr(mlp, name, None) is not None for name in pair):
+            return pair
+    return None
+
+
+def _activation_candidates() -> tuple[tuple[str, Callable[[mx.array], mx.array]], ...]:
+    import mlx.nn as nn
+
+    return (
+        ("gelu", nn.gelu),
+        ("gelu_approx", nn.gelu_approx),
+        ("gelu_fast_approx", nn.gelu_fast_approx),
+        ("relu2", nn.relu2),
+        ("relu", nn.relu),
+        ("silu", nn.silu),
+    )
+
+
+class PlainMLP:
+    """``down(act(up(x)))``: a feed-forward with no gate (GPT / StarCoder / Phi / Nemotron / NanoChat style)."""
+
+    kind: ClassVar[str] = "plain_mlp"
+    invariance: ClassVar[Invariance] = Invariance(False)
+
+    def __init__(self, mlp: Any, index: int = 0, activation: str | None = None) -> None:
+        self.mlp = mlp
+        self.index = int(index)
+        pair = plain_mlp_pair(mlp)
+        if pair is None:
+            raise ValueError("plain_mlp: no (up, down) projection pair")
+        self.up, self.down = getattr(mlp, pair[0]), getattr(mlp, pair[1])
+        own = next((getattr(mlp, n) for n in _ACT_CHILDREN if getattr(mlp, n, None) is not None), None)
+        self.activation = activation
+        self._act = own if own is not None else dict(_activation_candidates()).get(activation or "")
+
+    @property
+    def probe_projection(self) -> Any:
+        return self.up
+
+    @classmethod
+    def bind(cls, module: Any, cfg: Any = None, index: int = 0) -> Self:
+        probe = cls(module, index)
+        if probe._act is not None:  # the module's own activation module
+            return probe
+        from .registry import projection_input
+
+        width, dtype = projection_input(probe.up)
+        x = mx.random.normal((1, 4, width), key=mx.random.key(0)).astype(dtype)
+        want = module(x)
+        for name, _ in _activation_candidates():
+            made = cls(module, index, name)
+            if bool(mx.array_equal(made.native(x), want)):
+                return made
+        raise ValueError("plain_mlp: no activation reproduces the module (its own function is not one of gelu / relu / relu2 / silu)")
+
+    def native(self, x: mx.array) -> mx.array:
+        return self.down(self._act(self.up(x)))
+
+    def __call__(self, x2d: mx.array, spans: Any, lane: Any) -> mx.array:
+        raise NotImplementedError("plain_mlp: per-row native call only (the dense layer lists the kind as unproven)")
+
+
+register("mlp", PlainMLP)
