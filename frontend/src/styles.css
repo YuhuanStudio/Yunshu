@@ -387,8 +387,11 @@ body {
 }
 
 /* Fixed live lanes: a completion frees its lane without moving surviving requests. */
+/* A lane keeps one height whether it holds a request or is vacant, or the rows below it move when a request ends. Below 768 px a
+   row's own height is 76.5-77 px (two lines in the request cell, padding, border): the slot must be at least that, or the lane
+   shrank by 5 px when it emptied (the phone Requests page, real-load-replay). The table row height is a minimum. */
 .live-request-slot {
-  height: 4.5rem;
+  height: 4.875rem;
 }
 @media (min-width: 768px) {
   .live-request-slot {

@@ -105,6 +105,7 @@ const shell = {
   "busy.cancel": "正在取消請求",
   "busy.short": "等待服務回應",
   "busy.waiting": "{action}… 等待服務回應。",
+  "page.loading": "載入中：{title}",
   "busy.dismiss": "關閉操作訊息",
   "engine.tab.offline": "離線 · {page} · {brand}",
   "cmd.verbs": "快速動作",

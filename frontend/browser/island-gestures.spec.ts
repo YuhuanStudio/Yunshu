@@ -49,6 +49,15 @@ async function open(page: Page) {
   await expect(page.getByRole("dialog", { name: "引擎狀態" })).toBeVisible();
 }
 
+/** The animation frame after a page's container mounts is when App's startAtTop resets the scroller once more: let it pass. */
+const afterMountFrame = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise((r) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => r(null))),
+      ),
+  );
+
 /** Dispatch a cancelable touchmove on `selector` and report whether the page may still react to it. */
 const touchMoveIsPrevented = (page: Page, selector: string) =>
   page.evaluate((sel) => {
@@ -97,10 +106,17 @@ test("the page scroller keeps its position and the body is pinned while the pane
   });
   await page.goto("/console/#/overview", { waitUntil: "domcontentloaded" });
   const scroller = page.getByTestId("page-scroll");
-  // the page must be tall enough to scroll 300 px before it is scrolled (on a slow host it had not laid out yet and the offset clamped to 0)
+  // The page must be settled before it is scrolled: a new page starts at its top (App's startAtTop sets scrollTop = 0 when the page's
+  // container mounts and again one animation frame later), and the overview mounts its loaded content after the first status arrives.
+  await expect(page.getByTestId("health-verdict")).toHaveAttribute(
+    "data-level",
+    "ok",
+  );
+  await expect(page.getByTestId("overview-stats")).toBeVisible();
   await expect
     .poll(() => scroller.evaluate((e) => e.scrollHeight - e.clientHeight))
     .toBeGreaterThan(300);
+  await afterMountFrame(page);
   await scroller.evaluate((e) => {
     e.scrollTop = 300;
   });
@@ -149,6 +165,8 @@ test("a new page opens at its top, not at the previous page's scroll offset", as
   await page.goto("/console/#/overview", { waitUntil: "domcontentloaded" });
   const scroller = page.getByTestId("page-scroll");
   await expect(page.getByTestId("overview")).toBeVisible();
+  await expect(page.getByTestId("overview-stats")).toBeVisible();
+  await afterMountFrame(page);
   await scroller.evaluate((e) => {
     e.style.minHeight = "0";
     const filler = document.createElement("div");
@@ -166,4 +184,57 @@ test("a new page opens at its top, not at the previous page's scroll offset", as
   ).toBeVisible();
   // The filler is still there, so a clamped offset cannot hide the bug: the page itself must have reset it.
   await expect.poll(() => scroller.evaluate((e) => e.scrollTop)).toBe(0);
+});
+
+test("a person who scrolls the moment a page appears is not pulled back to the top", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    localStorage.setItem("yunshu.console.url", location.origin),
+  );
+  await page.route("**/v1/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/v1/yunshu/status") return route.fulfill({ json: status });
+    return route.fulfill({ status: 404, json: { detail: "Not Found" } });
+  });
+  await page.goto("/console/#/overview", { waitUntil: "domcontentloaded" });
+  const scroller = page.getByTestId("page-scroll");
+  await expect(page.getByTestId("overview-stats")).toBeVisible();
+  await afterMountFrame(page);
+  // Go to another page and, in the same task the new page's container mounts (before the frame startAtTop resets in), scroll the way a
+  // trackpad flick would: a wheel event and the offset it causes. startAtTop must leave that alone.
+  const kept = await page.evaluate(
+    () =>
+      new Promise<number[]>((resolve) => {
+        const sc = document.querySelector<HTMLElement>(
+          '[data-testid="page-scroll"]',
+        )!;
+        const filler = document.createElement("div");
+        filler.style.height = "3000px";
+        sc.appendChild(filler);
+        const seen: number[] = [];
+        const observer = new MutationObserver(() => {
+          const wrap = document.querySelector("[data-page-wrap]");
+          if (!wrap || !wrap.querySelector('[data-testid="diagnostics"]'))
+            return;
+          observer.disconnect();
+          sc.dispatchEvent(
+            new WheelEvent("wheel", { deltaY: 200, bubbles: true }),
+          );
+          sc.scrollTop = 200;
+          let frames = 0;
+          const tick = () => {
+            seen.push(sc.scrollTop);
+            if (++frames < 4) requestAnimationFrame(tick);
+            else resolve(seen);
+          };
+          requestAnimationFrame(tick);
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+        location.hash = "#/diagnostics";
+      }),
+  );
+  expect(kept.length).toBe(4);
+  for (const top of kept) expect(top, `offsets ${kept}`).toBe(200);
+  expect(await scroller.evaluate((e) => e.scrollTop)).toBe(200);
 });

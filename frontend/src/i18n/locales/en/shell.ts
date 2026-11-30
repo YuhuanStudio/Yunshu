@@ -113,6 +113,7 @@ const shell: Shape<typeof zh> = {
   "busy.cancel": "Cancelling the request",
   "busy.short": "waiting for the server",
   "busy.waiting": "{action}… waiting for the server.",
+  "page.loading": "Loading {title}",
   "busy.dismiss": "Dismiss message",
   "engine.tab.offline": "Offline · {page} · {brand}",
   "cmd.verbs": "Quick actions",

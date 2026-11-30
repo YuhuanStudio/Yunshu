@@ -107,6 +107,7 @@ const shell: Shape<typeof zh> = {
   "busy.cancel": "正在取消请求",
   "busy.short": "等待服务响应",
   "busy.waiting": "{action}… 等待服务响应。",
+  "page.loading": "加载中：{title}",
   "busy.dismiss": "关闭操作消息",
   "engine.tab.offline": "离线 · {page} · {brand}",
   "cmd.verbs": "快速操作",

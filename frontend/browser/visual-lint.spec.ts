@@ -419,12 +419,47 @@ test("stat card meta never breaks inside a term", async ({ page }) => {
 test("phone lint: every page at 402px has no hairlines in cards and no stray rules", async ({
   page,
 }) => {
+  test.setTimeout(90_000);
   await page.setViewportSize({ width: 402, height: 874 });
   await install(page);
+  // Every frame, from the first page on, has a page heading a screen reader can reach: the page's own, the hidden "Loading ..." one of
+  // PageFallback while a chunk loads. A frame with none is a gap (the old page is hidden at 0 x 0 while the fallback shows).
+  await page.addInitScript(() => {
+    const w = window as unknown as { __noH1: number };
+    w.__noH1 = 0;
+    let seen = false;
+    const tick = () => {
+      const has = [...document.querySelectorAll("main h1")].some((h) => {
+        const r = h.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      });
+      if (has) seen = true;
+      else if (seen) w.__noH1++;
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  let previous = "";
   for (const p of PAGES) {
+    // These are route changes inside one document, not page loads. While the new page's chunk loads, React hides the old page
+    // (its h1 stays in the DOM at 0 x 0) and shows PageFallback, whose only heading is the hidden "Loading ..." one (data-loading). "Some h1 exists" is true then, and
+    // the lint ran in that gap (3 of 6 runs at background priority). Wait for the NEW page's visible h1.
     await page.goto(`/console/#/${p}`, { waitUntil: "domcontentloaded" });
-    await page.getByRole("heading", { level: 1 }).first().waitFor();
+    await page.waitForFunction((old) => {
+      const h = document.querySelector("main h1:not([data-loading])");
+      const r = h?.getBoundingClientRect();
+      return !!h && !!r && r.width > 0 && r.height > 0 && h.textContent !== old;
+    }, previous);
+    previous =
+      (await page
+        .locator("main h1:not([data-loading])")
+        .first()
+        .textContent()) ?? "";
     await page.waitForTimeout(600);
     expect(await lint(page), p).toEqual([]);
   }
+  expect(
+    await page.evaluate(() => (window as unknown as { __noH1: number }).__noH1),
+    "frames without a visible page heading while navigating",
+  ).toBe(0);
 });

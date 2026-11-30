@@ -228,8 +228,24 @@ function startAtTop(el: HTMLElement | null) {
   const scroller = el?.parentElement;
   if (!scroller) return;
   scroller.scrollTop = 0;
+  // The second reset (next frame) exists for the browser's offset restore; it must not undo a person who has already started
+  // scrolling in that frame (a trackpad flick as the page appears, more likely on a loaded host).
+  let touched = false;
+  const touch = () => {
+    touched = true;
+  };
+  const targets: [EventTarget, string][] = [
+    [scroller, "wheel"],
+    [scroller, "touchstart"],
+    [scroller, "pointerdown"],
+    [document, "keydown"],
+  ];
+  for (const [target, type] of targets)
+    target.addEventListener(type, touch, { passive: true });
   requestAnimationFrame(() => {
-    scroller.scrollTop = 0;
+    for (const [target, type] of targets)
+      target.removeEventListener(type, touch);
+    if (!touched) scroller.scrollTop = 0;
   });
 }
 
@@ -967,7 +983,9 @@ export default function App() {
                   ))}
                 </BreadcrumbList>
               </Breadcrumb>
-              <span className="flex min-w-0 shrink sm:hidden">
+              {/* the title keeps its width: when the status pill beside it grows with its detail, flex shrinking the title moved the
+                  pill's left edge (and the title's right edge) by up to 3.5 px under a burst; only the pill's own detail gives room */}
+              <span className="flex min-w-0 shrink-0 sm:hidden">
                 <span
                   className="card bar-pill inline-flex min-w-0 items-center rounded-full px-3 text-sm font-semibold"
                   data-testid="mobile-title"
@@ -1093,7 +1111,7 @@ export default function App() {
             >
               <div key={revision} className="flex min-h-0 flex-1 flex-col">
                 <PageBoundary page={page} onDocs={() => navigate("docs")}>
-                  <Suspense fallback={<PageFallback />}>
+                  <Suspense fallback={<PageFallback title={pageTitle(page)} />}>
                     {page === "playground" ? (
                       <div className="flex min-h-0 flex-1 flex-col pt-(--bar-clear)">
                         <Playground
@@ -1259,13 +1277,14 @@ function busyAction(key: string) {
   return tr(`shell.busy.${kind}`);
 }
 
-/** Holds the page area while a route chunk loads; same box as a page, no spinner. */
-function PageFallback() {
+/** Holds the page area while a route chunk loads; same box as a page, no spinner. A screen reader always has a page heading: the
+ * target page's title as a visually hidden h1 (data-loading, so a test can tell it from the page's own heading). */
+function PageFallback({ title }: { title: string }) {
   return (
-    <div
-      className="min-h-0 flex-1"
-      aria-busy="true"
-      data-testid="page-loading"
-    />
+    <div className="min-h-0 flex-1" aria-busy="true" data-testid="page-loading">
+      <h1 className="sr-only" data-loading="">
+        {t("shell.page.loading", { title })}
+      </h1>
+    </div>
   );
 }
