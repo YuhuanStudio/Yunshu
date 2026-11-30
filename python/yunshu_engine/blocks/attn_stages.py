@@ -31,7 +31,17 @@ import mlx.nn as nn
 from .attn_plain import head_counts
 from .protocol import Invariance, KVSpec
 from .registry import register
-from .stage_names import FUSED_QKV, GATES, OUT_PROJ, POST_NORMS, PRE_NORM_PAIRS, STAGE_NAMES, SUB_NORM, VALUE_NORM, first_of
+from .stage_names import (
+    FUSED_QKV,
+    GATES,
+    OUT_PROJ,
+    POST_NORMS,
+    PRE_NORM_PAIRS,
+    STAGE_NAMES,
+    SUB_NORM,
+    VALUE_NORM,
+    first_of,
+)
 
 
 def _sigmoid(g: mx.array) -> mx.array:
@@ -68,6 +78,20 @@ def call_refusal(module: Any) -> str | None:
     extra = [n for n, p in params.items() if n not in _CALL_PARAMS and p.kind not in (p.VAR_KEYWORD, p.VAR_POSITIONAL)]
     return f"{type(module).__name__} is called with {', '.join(extra)}, which the block does not take" if extra else None
 
+
+def _stack_offsets(offsets: list) -> Any:
+    """One rope offset per row as a vector (the rows' scalar offsets, ints or 0-d arrays)."""
+    if all(isinstance(o, int) for o in offsets):
+        return mx.array(offsets)
+    return mx.stack([mx.array(o) for o in offsets])
+
+
+def staged_for(block: Any) -> "StagedGQA":
+    """The staged block of a plain / qk-norm block's module, built once per block (its arithmetic is the stage-free case)."""
+    staged = block.__dict__.get("_staged")
+    if staged is None:
+        staged = block.__dict__["_staged"] = StagedGQA(block.module, block.index)
+    return staged
 
 class StagedGQA:
     kind: ClassVar[str] = "staged_gqa"
@@ -217,6 +241,82 @@ class StagedGQA:
             out = self.sub_norm(out)
         out = self.out_proj(out)
         return (out, (k, v), offset) if self.tuple_call else out
+
+    def native_rows(self, x: mx.array, masks: list, caches: list, shared_kvs: list, offsets: list) -> Any:
+        """``native`` for R decode rows stacked on the batch axis (``x`` [R, 1, D]; one entry per row in the lists): projections, norms,
+        rope (one offset per row), gate and the output projection run once over the rows; the row's own cache update and sdpa call run
+        once per row. Returns [R, 1, D]; the tuple convention returns ``Rows`` of per-row (keys, values) and of offsets."""
+        import sys
+
+        from .rows import Rows
+
+        m = self.module
+        sdpa = getattr(sys.modules.get(type(m).__module__), "scaled_dot_product_attention", None)
+        if sdpa is None:
+            from mlx_lm.models.base import scaled_dot_product_attention as sdpa
+
+        r, n, _ = x.shape
+        d = self.head_dim
+        if self.fused is not None:
+            nq, nkv = self.n_heads * d, self.n_kv_heads * d
+            q, k, v = mx.split(self.fused(x), [nq, nq + nkv], axis=-1)
+            q = q.reshape(r, n, self.n_heads, d)
+        else:
+            q, k, v = m.q_proj(x).reshape(r, n, self.n_heads, d), None, None
+        if self.q_norm is not None:
+            q = self.q_norm(q)
+        keys: list = []
+        values: list = []
+        if shared_kvs[0] is not None:
+            keys = [kv[0] for kv in shared_kvs]
+            values = [kv[1] for kv in shared_kvs]
+            offs = list(offsets)
+        else:
+            if self.fused is not None:
+                k, v = k.reshape(r, n, self.n_kv_heads, d), v.reshape(r, n, self.n_kv_heads, d)
+            else:
+                k = m.k_proj(x).reshape(r, n, self.n_kv_heads, d)
+                v = k if self.k_eq_v else m.v_proj(x).reshape(r, n, self.n_kv_heads, d)
+            if self.tuple_call:
+                offs = [mx.array(c.offset) if c is not None else 0 for c in caches]
+            else:
+                offs = [c.offset if c is not None else 0 for c in caches]
+            if self.k_norm is not None:
+                k = self.k_norm(k)
+            k = k.transpose(0, 2, 1, 3)
+            if self.rope is not None:
+                k = self._rope(k, _stack_offsets(offs), None)
+            if self.post:
+                k = m.key_layernorm(k)
+            if self.v_norm is not None:
+                v = self.v_norm(v)
+            v = v.transpose(0, 2, 1, 3)
+            for i in range(r):
+                if caches[i] is not None:
+                    ki, vi = caches[i].update_and_fetch(k[i : i + 1], v[i : i + 1])
+                else:
+                    ki, vi = k[i : i + 1], v[i : i + 1]
+                keys.append(ki)
+                values.append(vi)
+        q = q.transpose(0, 2, 1, 3)
+        if self.rope is not None:
+            q = self._rope(q, _stack_offsets(offs), None)
+        if self.post:
+            q = m.query_layernorm(q)
+        outs = [
+            sdpa(q[i : i + 1], keys[i], values[i], cache=caches[i], scale=m.scale, mask=masks[i]) for i in range(r)
+        ]
+        out = mx.concatenate(outs, axis=0).transpose(0, 2, 1, 3)
+        if self.gate is not None:
+            g = self._act(getattr(m, self.gate)(x)).astype(out.dtype)
+            out = out * g[..., None] if self.per_head_gate else (out.reshape(r, n, -1) * g)
+        out = out.reshape(r, n, -1)
+        if self.sub_norm is not None:
+            out = self.sub_norm(out)
+        out = self.out_proj(out)
+        if not self.tuple_call:
+            return out
+        return out, Rows(list(zip(keys, values, strict=True))), Rows(list(offs))
 
     def __call__(self, x: Any, spans: Any, lane: Any, cache: Any) -> Any:
         raise NotImplementedError("staged_gqa: slot-KV decode (the dense layer lists this kind as unproven)")

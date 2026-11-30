@@ -82,6 +82,12 @@ class QKNormGQA:
             x, mask, cache, shared_kv=shared_kv, offset=offset, position_ids=position_ids
         )
 
+    def native_rows(self, x: Any, masks: list, caches: list, shared_kvs: list, offsets: list) -> Any:
+        """``native`` for R decode rows stacked on the batch axis (the staged block's arithmetic)."""
+        from .attn_stages import staged_for
+
+        return staged_for(self).native_rows(x, masks, caches, shared_kvs, offsets)
+
     def kv_spec(self) -> KVSpec:
         return KVSpec("slot_ragged", self._hkv, self.head_dim)
 

@@ -37,18 +37,68 @@ def language_model_only(model_type: str):
         from mlx_vlm.utils import update_module_configs
 
         mod = importlib.import_module(f"mlx_vlm.models.{model_type}")
-        model_config = update_module_configs(cls.from_dict(cfg), mod, cfg, ["text", "audio"])
+        model_config = update_module_configs(
+            cls.from_dict(cfg), mod, cfg, ["text", "audio"]
+        )
         text = getattr(model_config, "text_config", None)
         language = importlib.import_module(f"mlx_vlm.models.{model_type}.language")
-        klass = getattr(mod, "LanguageModel", None) or getattr(language, "LanguageModel", None)
+        klass = getattr(mod, "LanguageModel", None) or getattr(
+            language, "LanguageModel", None
+        )
         if text is None or klass is None:
             return None, "no text_config / LanguageModel to build alone"
         import inspect
 
-        required = [p for p in inspect.signature(klass.__init__).parameters.values() if p.default is p.empty][1:]
+        required = [
+            p
+            for p in inspect.signature(klass.__init__).parameters.values()
+            if p.default is p.empty
+        ][1:]
         lm = klass(text, model_config) if len(required) >= 2 else klass(text)
     except Exception as exc:  # noqa: BLE001 - a type that cannot be built here is reported, not fatal
-        return None, f"language model alone: {exc!r}"[:160]
+        why_alone = f"language model alone: {exc!r}"[:160]
+        lm, why_full = full_model_language(model_type)
+        if lm is None:
+            return None, f"{why_alone}; full model: {why_full}"[:300]
+    return lm, None
+
+
+def full_model_language(model_type: str):
+    """(language model, None) of a served VLM built the way the model loader builds it: the whole model from the tiny config (text config from the
+    type's own TextConfig dataclass when the tiny config names none, vision and audio configs default), then ``model.language_model``; else (None, why)."""
+    import dataclasses
+    import importlib
+
+    from tests.support import zeroadapt_census as census
+
+    try:
+        from mlx_vlm.utils import update_module_configs
+
+        mod = importlib.import_module(f"mlx_vlm.models.{model_type}")
+        cfg_mod = importlib.import_module(f"mlx_vlm.models.{model_type}.config")
+        cls, cfg = census.tiny_vlm_config(model_type)
+        text_cls = getattr(cfg_mod, "TextConfig", None)
+        if (
+            not cfg.get("text_config")
+            and text_cls is not None
+            and dataclasses.is_dataclass(text_cls)
+        ):
+            cfg["text_config"] = census._dataclass_cfg(text_cls, model_type)
+        cfg.setdefault("vision_config", {})
+        cfg.setdefault("audio_config", {})
+        model_config = cls.from_dict(cfg)
+        model_config = update_module_configs(
+            model_config,
+            mod,
+            cfg,
+            ["text", "vision", "perceiver", "projector", "audio"],
+        )
+        model = mod.Model(model_config)
+        lm = getattr(model, "language_model", None)
+        if lm is None:
+            return None, "the built model has no language_model"
+    except Exception as exc:  # noqa: BLE001 - a type that cannot be built here is reported, not fatal
+        return None, f"{exc!r}"[:200]
     return lm, None
 
 
@@ -65,18 +115,24 @@ def one(model_type: str) -> dict:
 
     from yunshu_engine import fallbacks
     from yunshu_engine.arch import plan_build
+    from yunshu_engine.arch import registry as arch_registry
     from yunshu_engine.arch.generic.adapter import ADAPTER
     from yunshu_engine.blocks.bind import bind_plan
     from yunshu_engine.blocks.decoder import decoder_layers
     from yunshu_engine.round_driver.layer import language_model
 
+    if arch_registry.is_spec_model_type(model_type):
+        return {
+            "status": "n.a.",
+            "why": "packed layer (the Qwen3.5 family decodes on the packed layer, not the generic one)",
+        }
     with tempfile.TemporaryDirectory(prefix=f"bindcensus-{model_type}-") as d:
         out = Path(d) / model_type
         why = census.build(model_type, out)
         if why is None:
             model, _ = load(str(out))
             lm = language_model(model)
-        elif "needs the image census" in why:
+        elif "needs the image census" in why or "config not shrunk" not in why:
             # a multimodal type the text census cannot save: the plan is a property of the language model alone, built without a checkpoint
             lm, why = language_model_only(model_type)
             if lm is None:
@@ -98,7 +154,10 @@ def one(model_type: str) -> dict:
             fallbacks.reset()
             trial = plan_build.build_plan(lm, cfg)
             bind_plan(layers, trial, cfg, ADAPTER.binds)
-            if not any(k.startswith("plan_bind_refused") or k.startswith("plan_bind_failed") for k in fallbacks.counts()):
+            if not any(
+                k.startswith("plan_bind_refused") or k.startswith("plan_bind_failed")
+                for k in fallbacks.counts()
+            ):
                 chosen = candidate
                 break
         cfg["hidden_act"] = chosen
@@ -131,8 +190,49 @@ def one(model_type: str) -> dict:
             "kinds": dict(kinds),
             "unsupported": dict(reasons),
             "bound": bound.engaged(),
+            "stack": stackability(bound, layers),
             "bind": bind,
         }
+
+
+def stackability(bound, layers) -> dict:
+    """How many decoder layers run stacked across decode rows (``kernels.layer_rows``): their attention is a bound block with ``native_rows`` and
+    the layer holds no sparse-MoE module or router. ``refused`` counts why the others do not (one reason per layer)."""
+    from yunshu_engine.kernels import moe_rows
+
+    refused: dict[str, int] = defaultdict(int)
+    stacked = 0
+    for i, layer in enumerate(layers):
+        block = bound.attention(i)
+        if block is None:
+            refused["attention not bound"] += 1
+        elif not hasattr(block, "native_rows"):
+            refused[f"{block.kind} has no native_rows"] += 1
+        elif not getattr(block, "stackable", True):
+            refused[f"{block.kind} not stackable"] += 1
+        elif any(
+            moe_rows.is_sparse_moe(m) or hasattr(m, "router")
+            for _, m in layer.named_modules()
+            if m is not layer
+        ):
+            refused["layer holds a sparse-MoE module or router"] += 1
+        else:
+            stacked += 1
+    return {"layers": len(layers), "stacked": stacked, "refused": dict(refused)}
+
+
+def stack_gaps(rows: dict[str, dict]) -> dict[str, dict]:
+    """Architectures that bind their attention but leave decoder layers unstacked: arch -> {layers, stacked, refused}. Only rows with a stack record count."""
+    return {
+        arch: row["stack"]
+        for arch, row in sorted(rows.items())
+        if row.get("status") == "ok"
+        and row.get("stack")
+        and (
+            row["stack"]["layers"] == 0
+            or row["stack"]["stacked"] < row["stack"]["layers"]
+        )  # no decoder layers found is a gap, not a pass
+    }
 
 
 def isolated(model_type: str, timeout: int = 300) -> dict:
@@ -160,7 +260,10 @@ def table(rows: dict[str, dict]) -> list[tuple[str, int, list[str]]]:
             by_reason[f"plan_unsupported {reason}"].add(arch)
         for kind, info in row.get("bind", {}).items():
             by_reason[f"{kind}: {info['first']}"].add(arch)
-    return sorted(((r, len(a), sorted(a)) for r, a in by_reason.items()), key=lambda x: (-x[1], x[0]))
+    return sorted(
+        ((r, len(a), sorted(a)) for r, a in by_reason.items()),
+        key=lambda x: (-x[1], x[0]),
+    )
 
 
 def main(argv: list[str]) -> int:
@@ -189,6 +292,10 @@ def main(argv: list[str]) -> int:
         print("types:", dict(status))
         for reason, n, archs in table(rows):
             print(f"{n:3d}  {reason}\n       {' '.join(archs)}")
+        for arch, st in stack_gaps(rows).items():
+            print(
+                f"stack gap {arch}: {st['stacked']}/{st['layers']} layers stacked, refused {st['refused']}"
+            )
         return 0
     print(__doc__)
     return 2
