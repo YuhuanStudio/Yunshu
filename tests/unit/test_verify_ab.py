@@ -1443,6 +1443,47 @@ def test_memory_regression_beyond_tolerance_fails(tmp_path, repo, monkeypatch):
     assert code == 1 and "mem_peak_gib@8192" in " ".join(stage(v, "memory")["reasons"])
 
 
+def mem_metrics_by_name(cand_extra: dict[str, float]):
+    """The memory cell's gated metrics (Metal peak and active during the request, the idle state and the footprint after the idle release) plus its evidence-only ones
+    (the footprint right after the request and the allocator cache); ``cand_extra`` moves single metrics of the candidate."""
+    base = {"mem_peak_gib": 20.0, "mem_active_gib": 18.0, "mem_footprint_gib": 19.0, "mem_cache_gib": 0.6, "mem_idle_active_gib": 17.5, "mem_idle_other_gib": 0.0, "mem_idle_footprint_gib": 18.2}
+
+    def m(name, cid, rnd, n):
+        if cid != "ab_memory":
+            return []
+        return [{"name": k, "value": v + (cand_extra.get(k, 0.0) if name == "cand" else 0.0), "unit": "GiB", "kind": "memory", "ctx": 8192} for k, v in base.items()]
+
+    return m
+
+
+def test_an_allocator_cache_bump_in_the_footprint_does_not_fail_the_memory_cell(tmp_path, repo, monkeypatch):
+    """B11 (W-BLOCKCOV's 32K owner probe): the footprint right after a request carried +0.5 GiB that was +0.51 GiB of allocator cache, and the loaded-state footprint varies ~1 GiB run to run,
+    while Metal active bytes and the Metal peak were equal in both arms. The cell gates the peak, the active bytes and the idle-release state; the footprint and the cache are reported, never gated."""
+    code, v, _, _ = run_ab(
+        tmp_path,
+        repo,
+        monkeypatch,
+        {"capture": digest_capture(), "metrics": mem_metrics_by_name({"mem_footprint_gib": 2.0, "mem_cache_gib": 2.0})},
+        suite="memory",
+    )
+    st = stage(v, "memory")
+    assert st["status"] == "PASS", st["reasons"]
+    assert st["numbers"]["not_gated"]["cand"]["mem_cache_gib@8192"] == 2.6 and "mem_footprint_gib@8192" not in " ".join(c["metric"] for c in st["numbers"]["cells"])
+
+
+def test_the_active_bytes_and_the_idle_release_footprint_still_gate_the_memory_cell(tmp_path, repo, monkeypatch):
+    for label, extra, metric in (("a", {"mem_active_gib": 2.0}, "mem_active_gib@8192"), ("b", {"mem_idle_footprint_gib": 1.0}, "mem_idle_footprint_gib")):
+        code, v, _, _ = run_ab(
+            tmp_path,
+            repo,
+            monkeypatch,
+            {"capture": digest_capture(), "metrics": mem_metrics_by_name(extra)},
+            suite="memory",
+            label=f"t-{label}",
+        )
+        assert code == 1 and metric in " ".join(stage(v, "memory")["reasons"])
+
+
 def test_needle_net_loss_beyond_the_allowance_fails():
     base = {"ctx1": {"a": True, "b": True, "c": True}}
     assert ab.needle_compare(base, {"ctx1": {"a": True, "b": True, "c": False}})[
@@ -1517,6 +1558,22 @@ def test_conc_is_one_paired_job_of_warm_streams_with_a_five_percent_tolerance(
     assert [w["tag"] for w in spec["workloads"]] == ["1", "2"]
     assert spec["tol_pct"] == 5.0 and spec["resident"] is True
     assert stage(v, "conc")["numbers"]["pairs"] == [ROW]
+
+
+def test_engaged_stage_judges_the_stage_own_candidate_log_and_fails_closed(tmp_path, repo, monkeypatch):
+    """`--engaged log:REGEX --engaged-stage conc`: the regex is searched in the candidate servers' logs of the conc stage (a multi-row feature prints only when rows run together),
+    not in the single-row round-0 smoke log; a stage that left no candidate log, or a log without the line, fails."""
+    base = {"capture": digest_capture(), "pairs": {"verdict": "PASS", "why": [], "rows": [ROW]}}
+    kw = {"suite": "conc", "engaged": ["log:stacked layers: 2 rows"], "engaged_stage": "conc"}
+    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, {**base, "stage_log": "INFO driver: stacked layers: 2 rows\n"}, **kw)
+    st = stage(v, "conc")
+    assert code == 0 and st["status"] == "PASS" and st["numbers"]["engaged_ok"] is True and st["numbers"]["engaged_stage"] == "conc"
+    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, {**base, "stage_log": "INFO driver: one row\n"}, label="t2", **kw)
+    st = stage(v, "conc")
+    assert code == 1 and st["status"] == "FAIL" and "feature not engaged" in st["reasons"][0] and "conc server logs" in st["reasons"][0]
+    code, v, _, _ = run_ab(tmp_path, repo, monkeypatch, base, label="t3", **kw)  # the stage left no candidate log: nothing proves the path
+    st = stage(v, "conc")
+    assert st["status"] == "FAIL" and "recorded no candidate server log" in st["reasons"][0]
 
 
 def test_conc_regression_fails_and_speed_tol_overrides(tmp_path, repo, monkeypatch):

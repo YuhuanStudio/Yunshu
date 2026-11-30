@@ -246,6 +246,14 @@ def idle_state_metrics(idle: dict) -> list[dict]:
             "kind": "memory",
         },
     ]
+    out.append(  # the footprint after the idle-release window (the allocator pool is trimmed back): the process-level number that does not carry the request's cache
+        {
+            "name": "mem_idle_footprint_gib",
+            "value": round(idle["footprint"] / GIB, 3),
+            "unit": "GiB",
+            "kind": "memory",
+        }
+    )
     for kind, nbytes in sorted(idle["owners"].items()):
         if (
             kind != "other"
@@ -467,9 +475,23 @@ def run(cell: Cell, ctx: Ctx) -> Outcome | None:
                     "kind": "memory",
                     "ctx": rung,
                 },
-                {
+                {  # Metal active bytes after the request: the allocator cache is not in it (gated)
+                    "name": "mem_active_gib",
+                    "value": row["active_gib"],
+                    "unit": "GiB",
+                    "kind": "memory",
+                    "ctx": rung,
+                },
+                {  # the process footprint right after a request includes the allocator cache the request left (+0.5 GiB = +0.51 GiB of cache in the 32K owner probe): evidence, never gated
                     "name": "mem_footprint_gib",
                     "value": row["footprint_gib"],
+                    "unit": "GiB",
+                    "kind": "memory",
+                    "ctx": rung,
+                },
+                {
+                    "name": "mem_cache_gib",
+                    "value": round(after["cache"] / GIB, 3),
                     "unit": "GiB",
                     "kind": "memory",
                     "ctx": rung,

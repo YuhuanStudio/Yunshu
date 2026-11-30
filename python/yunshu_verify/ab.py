@@ -856,11 +856,14 @@ MEM_ABS_GIB = 0.25
 
 
 MEM_GATED = (
-    "mem_peak_gib",
-    "mem_footprint_gib",
+    "mem_peak_gib",  # Metal peak during the request
+    "mem_active_gib",  # Metal active bytes after it (no allocator cache in it)
     "mem_idle_active_gib",
     "mem_idle_other_gib",
-)  # mem_idle_excess_gib is evidence only
+    "mem_idle_footprint_gib",  # the process footprint after the idle-release window
+)  # evidence only, never gated: mem_idle_excess_gib, mem_footprint_gib (right after a request it carries the allocator cache and the loaded state's ~1 GiB run-to-run spread), mem_cache_gib
+MEM_EVIDENCE = ("mem_footprint_gib", "mem_cache_gib")
+MEM_IDLE_FOOTPRINT_GIB = 0.5  # after the idle release two arms' footprints matched in the 32K owner probe; half a GiB is above the loaded-state noise that remains
 MEM_OWNER_PREFIX = "mem_idle_owner_gib:"
 MEM_IDLE_ABS_GIB = 0.21  # the idle end states of two arms differ by no more than this (flat: they are not percentages of the model)
 
@@ -869,6 +872,8 @@ def _memory_limit(name: str, base: float, tol_pct: float, abs_gib: float) -> flo
     key = name.split("@")[0]
     if key in ("mem_idle_active_gib", "mem_idle_other_gib"):
         return MEM_IDLE_ABS_GIB
+    if key == "mem_idle_footprint_gib":
+        return MEM_IDLE_FOOTPRINT_GIB
     if key.startswith(
         MEM_OWNER_PREFIX
     ):  # an owner may grow with its own size (a cache holds what it stored), 1% of it

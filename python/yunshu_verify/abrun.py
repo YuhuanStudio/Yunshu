@@ -1546,7 +1546,7 @@ class Runner(IdentityStages, KldStages, SpeedStages, ExtraStages):
                 and capture_stages(main)
             ):
                 break  # no capture evidence at all: the later rounds cannot rescue the comparison
-            if rnd == 0 and engagement.perf_stages(main) and getattr(self.a, "engaged", None):
+            if rnd == 0 and engagement.perf_stages(main) and getattr(self.a, "engaged", None) and not getattr(self.a, "engaged_stage", None):  # --engaged-stage: the stage's own log is judged after it runs
                 # canary time: the candidate's own server log of the first arm session says whether the path under test ran; a
                 # timing round on a path that never engaged is hours of GPU for an INCONCLUSIVE (VERIFY-ROWS: both arms mtp, change DFlash-only)
                 refused = self.engagement_failures(need_arm=True)

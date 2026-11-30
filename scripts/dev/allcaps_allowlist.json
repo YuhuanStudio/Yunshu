@@ -416,6 +416,7 @@
  "yunshu_verify/ab.py:DEFAULT_ROUNDS": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_verify/ab.py:MEM_ABS_GIB": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_verify/ab.py:MEM_IDLE_ABS_GIB": "unreviewed: PM-SWEEP-411 baseline",
+ "yunshu_verify/ab.py:MEM_IDLE_FOOTPRINT_GIB": "flat limit of the footprint after the idle release between two arms (B11: they matched after 60 s idle; half a GiB is above the loaded-state noise that remains)",
  "yunshu_verify/ab.py:MEM_OWNER_PREFIX": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_verify/ab.py:MEM_TOL_PCT": "unreviewed: PM-SWEEP-411 baseline",
  "yunshu_verify/ab.py:MIN_ROUNDS": "unreviewed: PM-SWEEP-411 baseline",

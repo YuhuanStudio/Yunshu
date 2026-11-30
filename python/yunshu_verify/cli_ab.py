@@ -460,11 +460,16 @@ def _engagement_gate(a) -> int | None:
         stages = ab.parse_suite(a.suite)[1]
     except ValueError:
         return None
+    explicit = list(getattr(a, "engaged", None) or [])
+    na = getattr(a, "engaged_na", None)
+    if es := getattr(a, "engaged_stage", None):
+        if es not in stages:
+            return abrun.reject(f"--engaged-stage {es}: the stage is not in the suite ({', '.join(stages)}): nothing would check the path")
+        if not explicit or any(not x.startswith("log:") for x in explicit):
+            return abrun.reject("--engaged-stage needs --engaged log:REGEX items (spec:MODE reads the runner's mode, not a stage log)")
     perf = engagement.perf_stages(stages)
     if not perf:
         return None
-    explicit = list(getattr(a, "engaged", None) or [])
-    na = getattr(a, "engaged_na", None)
     derived: list[str] = []
     if not explicit and not (na or "").strip():
         if _is_aa(a):  # an A/A measures the tool: no path under test
@@ -487,7 +492,7 @@ def _engagement_gate(a) -> int | None:
     if derived:
         a.engaged = derived
         print(f"yunshu-verify ab: engagement derived from the changed files: {', '.join(derived)} (checked by smoke on the candidate's server log)")
-    if (getattr(a, "engaged", None) or []) and "smoke" not in stages:
+    if (getattr(a, "engaged", None) or []) and "smoke" not in stages and not getattr(a, "engaged_stage", None):
         a.suite = ",".join(["smoke", *stages])
         print("yunshu-verify ab: smoke added to the suite: it checks the candidate's engagement before any timing stage runs")
     return None

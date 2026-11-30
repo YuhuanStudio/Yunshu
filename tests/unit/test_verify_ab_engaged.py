@@ -64,3 +64,15 @@ def test_a_dflash_only_change_derives_spec_dflash_and_adds_smoke(monkeypatch):
     a = _a(suite="long-speed")
     assert cli_ab._engagement_gate(a) is None
     assert a.engaged == ["spec:dflash"] and a.suite.split(",") == ["smoke", "speed_long"]
+
+
+def test_engaged_stage_needs_its_stage_in_the_suite_and_log_regexes(monkeypatch, capsys):
+    """W-GENBATCH: a multi-row feature (stacked layers) prints only when two rows run together, so smoke's single-row round-0 log can never prove it."""
+    _differ(monkeypatch, ["python/yunshu_engine/round_driver/generic.py"])
+    assert cli_ab._engagement_gate(_a(suite="smoke,speed", engaged=["log:stacked"], engaged_stage="conc")) == 2
+    assert "not in the suite" in capsys.readouterr().err
+    assert cli_ab._engagement_gate(_a(suite="conc", engaged=["spec:mtp"], engaged_stage="conc")) == 2
+    assert "log:REGEX" in capsys.readouterr().err
+    assert cli_ab._engagement_gate(_a(suite="conc", engaged=[], engaged_stage="conc")) == 2
+    a = _a(suite="conc", engaged=["log:stacked"], engaged_stage="conc")
+    assert cli_ab._engagement_gate(a) is None and a.suite == "conc"  # no smoke is added: the stage's own log is the evidence

@@ -1886,7 +1886,8 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=None) -> 
         a = arms_spec[name]
         started[0] += 1
         per_arm[name] = per_arm.get(name, 0) + 1
-        log = Path(spec["log_dir"]) / f"{spec['run_id']}_{name}_{started[0]}.log"
+        stage_tag = f"{spec['log_stage']}_" if spec.get("log_stage") else ""  # the stage's own server logs: --engaged-stage reads them
+        log = Path(spec["log_dir"]) / f"{spec['run_id']}_{stage_tag}{name}_{started[0]}.log"
         srv = factory(
             Path(spec["model_dir"]),
             SESSION_ENV | dict(a.get("env") or {}),

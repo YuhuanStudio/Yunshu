@@ -406,12 +406,15 @@ def install_generic_prefill(arm: str, expect_file: Path, outdir: Path, ref_calls
             if expert_stream._RUN is not None:
                 bad = before != len(state["tokens"]) or (before == 0 and offset)  # a restored prefix; None: the cache exposes no offset (GLM CacheList)
             else:
-                bad = offset != len(state["tokens"])
+                bad = span_out_of_order(offset, before, len(state["tokens"]))
             if bad:
                 state["bad"] = True
+                print(f"kld capture: span of {int(args[0].shape[1])} tokens at cache offset {offset!r}, {len(state['tokens'])} recorded, {before} begun: window marked bad", file=sys.stderr, flush=True)
             elif not state["bad"]:
                 state["active"] = True
                 record(args[0], gen._logits_of(out), head=lambda h: h)
+        elif expect_file.exists():
+            print(f"kld capture: a model call with {len(args)} positional arguments is not a prompt span (kwargs {sorted(kwargs)})", file=sys.stderr, flush=True)
         return out
 
     gen._call = hooked_call
@@ -583,12 +586,19 @@ def install_decode(arm: str, expect_file: Path, outdir: Path, ref_calls) -> None
 
 
 def _cache_offset(cache) -> int | None:
-    """Tokens already in a row's attention cache (None: no cache exposes an offset)."""
+    """Tokens already in a row's attention cache (None: no cache layer exposes an integer offset: a CacheList, an array-valued offset)."""
     for layer in cache:
         off = getattr(layer, "offset", None)
         if isinstance(off, int):
             return off
     return None
+
+
+def span_out_of_order(offset: int | None, begun: int, recorded: int) -> bool:
+    """True when a prompt span does not continue the recorded prompt (an APC-restored prefix, an interleaved row). The cache offset says so when a layer exposes
+    one; a cache that exposes none (Inkling-2's, a GLM CacheList) must not mark every window bad, so the position is then the prompt tokens whose span began
+    before this one, which a span-by-span prefill keeps equal to the tokens recorded."""
+    return (begun != recorded) if offset is None else (offset != recorded)
 
 
 def flashnext_head(fn, lm, hidden):

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -214,6 +215,31 @@ class SpeedStages(StageHost):
         return out
 
     def stage_speed_pairs(self, stage: str = "speed") -> dict:
+        """The paired-speed stage, plus the ``--engaged-stage`` check on this stage's own candidate server logs."""
+        return self.apply_engaged_stage(stage, self._stage_speed_pairs(stage))
+
+    def apply_engaged_stage(self, stage: str, out: dict) -> dict:
+        """``--engaged-stage STAGE``: the ``--engaged log:REGEX`` items are judged on the candidate server logs of that stage (a feature that prints only when several rows
+        run together, e.g. the conc stage's stacked layers, never shows in the single-row round-0 captures smoke reads). Fails closed: a stage that recorded no candidate log
+        proves nothing."""
+        if getattr(self.a, "engaged_stage", None) != stage:
+            return out
+        from .abstages import engaged_specs
+
+        logs, _ = engaged_specs(list(getattr(self.a, "engaged", []) or []))
+        files = sorted((self.dir / "logs").glob(f"{self.run_id}_{stage}_cand_*.log"))
+        text = "\n".join(f.read_text(errors="replace") for f in files)
+        fail = [f"engaged: --engaged-stage {stage}: the stage recorded no candidate server log (it did not run): nothing proves the path"] if not files else [
+            f"engaged: feature not engaged: no line matching {rx!r} in the candidate's {stage} server logs ({len(files)} log(s))" for rx in logs if not re.search(rx, text)
+        ]
+        out["numbers"]["engaged"] = list(getattr(self.a, "engaged", []) or [])
+        out["numbers"]["engaged_stage"] = stage
+        out["numbers"]["engaged_ok"] = not fail
+        if fail:
+            out["status"], out["reasons"] = "FAIL", [*fail, *([] if out["status"] == "PASS" else out["reasons"])]
+        return out
+
+    def _stage_speed_pairs(self, stage: str = "speed") -> dict:
         """TTFT and decode speed of base and candidate: both servers resident, interleaved single requests, engine-side numbers, an
         adaptive stop on the bootstrap interval (``pairedspeed``). One gpuq job, at the idle-gated (quiet) timing priority."""
         from . import pairedspeed as ps
@@ -301,6 +327,7 @@ class SpeedStages(StageHost):
             "budget_s": budget,
             "resident": self.resident(),
             "log_dir": str(self.dir / "logs"),
+            "log_stage": stage,
             "pipelinable": ps.pipelinable(self.entry),
             "canary": stage == "speed",  # the worker samples the machine canary before its servers load and after they stop
         }

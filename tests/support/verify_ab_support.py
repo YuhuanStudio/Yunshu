@@ -124,6 +124,10 @@ class FakeGq:
         if n not in self.incomplete:
             rows.append({"t": "complete", "complete": True, "run_id": spec["run_id"]})
         Path(kw["out"]).write_text("".join(json.dumps(r) + "\n" for r in rows))
+        if self.script.get("stage_log") is not None and spec.get("log_stage"):  # the candidate server's own log of this stage (the real worker writes one per start)
+            log_dir = Path(spec["log_dir"])
+            log_dir.mkdir(parents=True, exist_ok=True)
+            (log_dir / f"{spec['run_id']}_{spec['log_stage']}_cand_1.log").write_text(self.script["stage_log"])
         return jid
 
     def submit_raw(self, label, argv, **kw):

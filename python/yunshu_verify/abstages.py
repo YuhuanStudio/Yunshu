@@ -165,7 +165,9 @@ class ExtraStages(StageHost):
                         f"engaged: the candidate fell back to the upstream path where the base did not: {', '.join(new)} (Kernel fallback in its server log)"
                     )
             nums["kernel_fallbacks"] = kinds
-        if not (fail or infra) and getattr(self.a, "engaged", None):
+        if getattr(self.a, "engaged_stage", None) and getattr(self.a, "engaged", None):
+            nums["engaged_stage"] = self.a.engaged_stage  # judged on that stage's own server logs, not on this single-row round-0 log
+        elif not (fail or infra) and getattr(self.a, "engaged", None):
             fail.extend(self.engagement_failures() or [])
             nums["engaged"] = list(self.a.engaged)
             nums["engaged_ok"] = not fail
@@ -243,8 +245,11 @@ class ExtraStages(StageHost):
         if fail or infra:
             return self.stage_result(name, fail, infra, {})
         vals: dict[str, dict[str, float]] = {"base": {}, "cand": {}}
+        evidence: dict[str, dict[str, float]] = {"base": {}, "cand": {}}
         for arm in vals:
             for e in self.events("metric", timing=False, arm=arm, cell=cell):
+                if e.get("kind") == "memory" and e["name"] in ab.MEM_EVIDENCE:
+                    evidence[arm][f"{e['name']}@{e['ctx']}" if e.get("ctx") else e["name"]] = float(e["value"])
                 if e.get("kind") == "memory" and (
                     e["name"] in ab.MEM_GATED
                     or e["name"].startswith(ab.MEM_OWNER_PREFIX)
@@ -259,7 +264,7 @@ class ExtraStages(StageHost):
         fail += [f"missing {m}" for m in cmp_["missing"]]
         if not cmp_["cells"]:
             fail.append("no memory metrics in either arm")
-        return self.stage_result(name, fail, [], {"cells": cmp_["cells"]})
+        return self.stage_result(name, fail, [], {"cells": cmp_["cells"], "not_gated": evidence})
 
     def stage_memory(self) -> dict:
         return self.memory_stage("memory", "ab_memory")

@@ -428,6 +428,12 @@ def main(argv: list[str] | None = None) -> int:
         help="smoke must see the candidate path: log:REGEX | spec:MODE (a suite with a timing stage needs this, a single speculative mode named by the changed files, or --engaged-na)",
     )
     ab_.add_argument(
+        "--engaged-stage",
+        choices=("speed", "conc"),
+        metavar="STAGE",
+        help="judge the --engaged log:REGEX items on this stage's own candidate server logs instead of the round-0 smoke log (a multi-row feature prints only when rows run together: conc); fails closed when the stage did not run",
+    )
+    ab_.add_argument(
         "--engaged-na",
         metavar="REASON",
         dest="engaged_na",
