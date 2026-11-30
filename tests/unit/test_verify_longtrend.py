@@ -11,7 +11,8 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 
-from yunshu_verify import ab, basereuse, jobest, longtrend as lt, paths  # noqa: E402
+from yunshu_verify import ab, basereuse, jobest, paths  # noqa: E402
+from yunshu_verify import longtrend as lt
 
 M27B = lt.MODELS["27b"]
 CELLS = list(ab.STAGES["speed_long"]["cells"])
@@ -125,3 +126,17 @@ def test_a_peak_whose_margin_exceeds_the_cap_says_swap_risk_whatever_is_declared
     peaks = {jobest.signature(ARMS): [98.0]}
     mem, why = jobest.measured_mem_gb(ARMS, peaks, 70.0)
     assert mem == 100.0 and "swap risk" in why
+
+
+def test_a_job_with_a_memory_cell_is_declared_from_the_peaks_of_any_job_that_ran_that_ladder():
+    """fv2-aa-27b-1201 (identity, speed, conc, speed_ttft_long, memory on 27B): no job of that shape on record, so the 70 GB catalog reservation was declared and gpuq saw 82 GB (OVERRUN,
+    swap 5.8 GB). The memory ladder sets a job's peak: earlier 27B jobs of other shapes that shared ab_memory peaked 75 GB."""
+    mine = [["ab_smoke", "ab_identity", "ab_memory"], ["ab_smoke", "ab_memory"]]
+    other = json.dumps([["ab_smoke", "ab_memory"], ["ab_smoke", "ab_memory"]])
+    unrelated = json.dumps([["ab_smoke", "ab_identity"]])
+    mem, why = jobest.measured_mem_gb(mine, {other: [75.0], unrelated: [95.0]}, 70.0)
+    assert mem == 79.0 and "measured peak 75.0 GB" in why  # the unrelated job's peak is not borrowed
+    assert jobest.measured_mem_gb(mine, {unrelated: [95.0]}, 70.0) == (70.0, "no peak history: catalog reservation")
+    assert jobest.measured_mem_gb([["ab_smoke"]], {other: [75.0]}, 70.0)[0] == 70.0  # no memory cell: nothing to borrow
+    shaped = json.dumps([[["ab_memory"]], {"rounds": 2}])
+    assert jobest.measured_mem_gb(mine, {shaped: [80.0]}, 70.0)[0] == 84.0  # a timing shape's base cell list counts too

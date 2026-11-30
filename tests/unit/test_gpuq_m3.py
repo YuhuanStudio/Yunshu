@@ -478,7 +478,7 @@ def test_remote_worker_cancel_kills_descendants(tmp_path):
     command = f'import subprocess,time; from pathlib import Path; subprocess.Popen([{sys.executable!r},"-c",{child!r}]); Path({str(ready)!r}).touch(); time.sleep(30)'
     payload = dict(
         env=_isolated_env(tmp_path),
-        timeout=5,
+        timeout=120,  # the worker's own limit: far above a loaded host's interpreter start
         cwd=str(tmp_path),
         pid=str(pid),
         rc=str(rc),
@@ -489,21 +489,29 @@ def test_remote_worker_cancel_kills_descendants(tmp_path):
         [sys.executable, str(DEV / "gpuq_remote_worker.py"), json.dumps(payload)]
     )
     try:
-        deadline = time.monotonic() + 3
-        while not beat.exists() and time.monotonic() < deadline:
+        deadline = time.monotonic() + 60  # two interpreter starts: seconds on a host at load ~30 (W-GENBATCH's sweep failed a 3 s wait)
+        while not (beat.exists() and ready.exists()) and time.monotonic() < deadline:
             time.sleep(0.01)
         assert ready.exists() and beat.exists()
         proc.terminate()
-        assert proc.wait(timeout=3) == 0
+        assert proc.wait(timeout=60) == 0
         assert rc.read_text() == "130"
+        # the descendants are gone when the heartbeat stops growing: wait for that condition (a live child writes every 20 ms and never lets it hold), not a fixed sleep
+        end = time.monotonic() + 30
         size = beat.stat().st_size
-        time.sleep(0.1)
-        assert beat.stat().st_size == size
+        while time.monotonic() < end:
+            time.sleep(0.3)
+            now = beat.stat().st_size
+            if now == size:
+                break
+            size = now
+        else:
+            raise AssertionError("the heartbeat of the descendant never stopped: the cancel left it running")
         assert not pid.exists()
     finally:
         if proc.poll() is None:
             proc.terminate()
-            proc.wait(timeout=3)
+            proc.wait(timeout=60)
 
 
 def test_paired_accuracy_report_refuses_mixed_devices(monkeypatch):

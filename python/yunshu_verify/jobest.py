@@ -211,10 +211,30 @@ def peak_history(results: Path, jobs_dir: Path, model: str, limit: int = 600, ti
     return out
 
 
+def _memory_cell_peaks(arm_cells: list[list[str]], peaks: dict[str, list[float]]) -> list[float]:
+    """Peaks of finished jobs (any shape) that shared a ``memory`` cell with this one: a memory ladder sets the job's peak whatever else runs beside it
+    (fv2-aa-27b-1201: no job of the identity,memory,conc shape on record, declared the 70 GB catalog reservation and held 82 GB; the memory cell of earlier 27B jobs peaked 75 GB)."""
+    mine = {c for a in arm_cells for c in a if "memory" in c}
+    if not mine:
+        return []
+    out: list[float] = []
+    for sig, xs in peaks.items():
+        try:
+            parsed = json.loads(sig)
+        except ValueError:
+            continue
+        base = parsed[0] if len(parsed) == 2 and isinstance(parsed[1], dict) else parsed
+        if any(c in mine for a in base if isinstance(a, list) for c in a):
+            out += xs
+    return out
+
+
 def measured_mem_gb(arm_cells: list[list[str]], peaks: dict[str, list[float]], declared_gb: float) -> tuple[float, str]:
     """(GB to declare, why): the larger of ``declared_gb`` and the highest measured peak of the same job shape x 1.05 (rounded up,
     capped at the queue budget); ``declared_gb`` unchanged with no history."""
     xs = peaks.get(signature(arm_cells)) or []
+    if not xs:
+        xs = _memory_cell_peaks(arm_cells, peaks)  # a job of another shape that ran the same memory ladder held what this one will
     if not xs:
         return declared_gb, "no peak history: catalog reservation"
     raw = math.ceil(max(xs) * PEAK_MARGIN)
