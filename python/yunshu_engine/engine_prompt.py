@@ -491,11 +491,17 @@ class PromptMixin:
             )
         }
 
-    def _thinking_off_effort(self, enable_thinking: bool | None) -> dict:
+    def _thinking_off_effort(
+        self, enable_thinking: bool | None, template_extra: dict | None = None
+    ) -> dict:
         """The template effort a thinking-off request renders for a template that has no thinking switch but an effort ladder with
         a "none" rung (Inkling-2: ``reasoning_effort`` none ... max); the profile read it from the template. An explicit
-        ``reasoning_effort`` in the request overrides it later."""
-        if enable_thinking is not False:
+        ``reasoning_effort`` in the request overrides it later. Not for an answer-now request (a compaction summary): it renders
+        the conversation's own prefix, and the effort sits at the START of this template, so a rung there would change every
+        token of the prefix and lose its cache (responses_compact_long_history: cached 0 of 21884)."""
+        if enable_thinking is not False or (
+            template_extra and answer_now.KEY in template_extra
+        ):
             return {}
         chat_profile = getattr(self, "_chat_profile", None)
         profile = chat_profile() if chat_profile is not None else None
@@ -608,7 +614,9 @@ class PromptMixin:
                     tpl_kwargs["add_generation_prompt"] = True
                 if enable_thinking is not None:
                     tpl_kwargs["enable_thinking"] = enable_thinking
-                    tpl_kwargs.update(self._thinking_off_effort(enable_thinking))
+                    tpl_kwargs.update(
+                        self._thinking_off_effort(enable_thinking, template_extra)
+                    )
                 _extra, _now = answer_now.split(template_extra)
                 tpl_kwargs.update(_extra or {})
                 try:
@@ -773,7 +781,7 @@ class PromptMixin:
         tpl_kwargs: dict = {"tokenize": False, "add_generation_prompt": True}
         if enable_thinking is not None:
             tpl_kwargs["enable_thinking"] = enable_thinking
-            tpl_kwargs.update(self._thinking_off_effort(enable_thinking))
+            tpl_kwargs.update(self._thinking_off_effort(enable_thinking, extra))
         if num_audios > 0:
             tpl_kwargs["num_audios"] = num_audios
         rest, now = answer_now.split(extra)
@@ -824,7 +832,7 @@ class PromptMixin:
             tok_kwargs = {"tokenize": False, "add_generation_prompt": True}
             if enable_thinking is not None:
                 tok_kwargs["enable_thinking"] = enable_thinking
-                tok_kwargs.update(self._thinking_off_effort(enable_thinking))
+                tok_kwargs.update(self._thinking_off_effort(enable_thinking, extra))
             tok_kwargs.update(extra or {})
             template_text = self._tokenizer.apply_chat_template(
                 vlm_messages,

@@ -107,6 +107,11 @@
    "laya",
    "Laya",
    "Laya"
+  ],
+  [
+   "inkling",
+   "Thinking Machines",
+   "Inkling"
   ]
  ],
  "name_families": [
@@ -165,6 +170,7 @@
   "facebook": "Meta",
   "mistralai": "Mistral AI",
   "deepseek-ai": "DeepSeek",
-  "microsoft": "Microsoft"
+  "microsoft": "Microsoft",
+  "thinkingmachines": "Thinking Machines"
  }
 }

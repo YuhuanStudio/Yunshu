@@ -67,6 +67,16 @@ VLM 路徑的限制：視覺語言模型會拒絕 LoRA adapter 與自訂 logits 
 
 此表描述的是程式碼所處理的範圍，並不保證某個系列的每個檢查點都能搭配每項功能運作。
 
+## Inkling-2-Mini(Thinking Machines)
+
+迴圈式混合專家模型:24 層中間的 12 層每個 token 執行三次,128 個專家、每次路由 8 個,總參數 26.4B、每趟啟用 3.4B,上下文 1M token,支援文字與圖片輸入。以 generic 層執行,引擎內沒有該家族的專用程式碼。
+
+- **權重:**採用原廠 `thinkingmachines/Inkling-2-Mini`(19.5 GB,專家為 NVFP4 與 MXFP8),即無損基準。張量排列不同的社群 MLX 轉檔不提供服務。
+- **輸出:**回覆是分框的訊息;伺服器將其拆成 `reasoning_content`、`content` 與 `tool_calls`,框標記不會出現在文字中。
+- **推理:**預設開啟。`reasoning_effort` 接受 `none` 到 `max`;`none` 使用模板最低一檔,原廠說明這並不會完全關閉推理。請設定 `max_tokens`:模型在長推理時可能陷入迴圈。
+- **前綴快取:**RAM 與 SSD 兩層。**推測解碼:**預設不啟用。
+- **記憶體:**M5 Max 上峰值約 27.6 GB。真實伺服器驗收(2026-11-30):載入、對話、串流、工具、推理與視覺皆通過。
+
 ## Qwen3.8-Flash-Next 在 80 GB 內執行(qwen4_exp)
 
 `Jundot/Qwen3.8-Flash-Next-oQ4e-mtp` 磁碟上 106 GB,其中 32 GB 是每層 n-gram 嵌入表(PLE)。Yunshu 從 SSD 逐列讀取 PLE,不載入整張表,常駐權重剩 74.3 GB(含 1.5 GB 的 MTP head)。

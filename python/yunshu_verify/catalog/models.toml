@@ -279,6 +279,17 @@ cand_env = ["YUNSHU_NGRAM_DEFAULT=1"]
 note = "generic layer via the glm5_next arch alias"
 
 [[model]]
+id = "inkling-2-mini"
+name = "Inkling-2-Mini"
+engine = "VLM"
+family = "inkling2_loop"
+devices = ["m5"]
+dir = "thinkingmachines/Inkling-2-Mini"
+mem_gb = 90  # measured bringup peak 87.2 GB (the 131K-prompt memory_ladder rung: MLX peak 78.9 GB over 47.7 GB resident) + 3; a short-prompt session peaks at 25-28 GB (famcheck 27.6, SDK check 24.9)
+traits = ["chat", "vision", "reasoning_cannot_disable"]
+note = "generic layer; looped MoE (middle 12 of 24 layers x 3 passes, 128 experts top-8), 20 windowed (1024) + 4 global layers, framed-message output (Traits.framing), official NVFP4 / MXFP8 checkpoint (the vendor release format, hence the lossless reference: model card thinkingmachines/Inkling-2-Mini, mixed NVFP4 and MXFP8); no drafter (the DSpark head in mtp.safetensors is not wired)"
+
+[[model]]
 id = "qwen3-asr-1.7b-bf16"
 nightly = true
 nightly_days = ["fri"]

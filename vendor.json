@@ -2201,6 +2201,21 @@
       "tests": [
         "tests/unit/test_copy_draft_block.py"
       ]
+    },
+    {
+      "kind": "inspired",
+      "path": "python/yunshu_engine/engine_load.py",
+      "repo": "https://github.com/Blaizzy/mlx-vlm",
+      "clone": "reference/mlx-vlm",
+      "upstream_paths": [
+        "mlx_vlm/utils.py"
+      ],
+      "commit": "v0.8.1",
+      "license": "MIT",
+      "why": "Engine._load_vision_model mirrors load_model / load_model_weights (quantization derivation, per-module predicate, scaled NVFP4 linears, weight install); tests/unit/test_load_model_mirror.py fails when upstream adds a step the mirror neither calls nor lists in SKIPPED",
+      "tests": [
+        "tests/unit/test_load_model_mirror.py"
+      ]
     }
   ],
   "patches": [

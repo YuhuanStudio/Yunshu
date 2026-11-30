@@ -14,7 +14,7 @@ before using tools, structured output, logprobs or media. See
 |---|---|---|---|
 | First tier | Qwen3.8-27B (oQ4e-mtp) and Qwen3.8-Flash-Next (`qwen4_exp`, default checkpoint oQ2.5e-mtp) | Fully tuned: own packed layer, MTP and DFlash2 drafting, split-invariant prefill, exact prefix cache, every lossless optimization engaged | Dated decode, TTFT and correctness evidence in BENCHMARKS; do not transfer numbers to other quantizations |
 | Tier 1 | The rest of the Qwen3.5 family (`qwen3_5`, `qwen3_6`, `qwen3_5_moe`: dense and MoE, any size) | Same packed layer, drafting and prefix cache as the first tier; exact feature support depends on checkpoint and backend | Per-checkpoint receipts below |
-| Generic | Every other mlx-vlm model (Gemma 4, Qwen3-Omni, DeepSeek-V4, GLM-5.3, ...) and every text-only mlx-lm model | The model's own upstream forward, one call per row, on the round driver: prefix cache, sampling, constrained decoding, tools, concurrency; no packed kernels, no MTP / DFlash | Upstream support alone is not an endpoint certification; model-specific media, template and capability restrictions apply |
+| Generic | Every other mlx-vlm model (Gemma 4, Qwen3-Omni, DeepSeek-V4, GLM-5.3, Inkling-2-Mini, ...) and every text-only mlx-lm model | The model's own upstream forward, one call per row, on the round driver: prefix cache, sampling, constrained decoding, tools, concurrency; no packed kernels, no MTP / DFlash | Upstream support alone is not an endpoint certification; model-specific media, template and capability restrictions apply |
 | Decisions | Clef / Clef-flash MLX joint schema head | Separate forward-only engine; [guide](DECISIONS.md); other decision heads are rejected | |
 | Other modalities | Audio, embeddings, image/video generation | Optional extras and model-specific routes; see API and configuration docs | |
 
@@ -29,6 +29,7 @@ the per-architecture feature manifests are generated in [architectures](../ARCHI
 | `qwen3_5`, `qwen3_6`, `qwen3_5_moe` | `qwen35` | Packed Qwen3.5 layer (`arch/qwen35/forward.py`): row-invariant lane projections, ragged slot KV, tree verify | Checkpoint MTP head or DFlash2 drafter |
 | `qwen4_exp` (Flash-Next) | `qwen4` | Flash-Next layer (`arch/qwen4/flashnext.py`, `flashnext_dflash.py`): hyper-connection, QSA attention, GDN and routed-MoE kernels, own row caches | Checkpoint MTP head or DFlash2 drafter |
 | `glm5_next` (GLM-5.3) | `generic` (declared alias) | Generic layer | Optional checkpoint MTP head (`YUNSHU_GENERIC_HEAD`) |
+| `inkling2_loop` (Inkling-2-Mini, Thinking Machines) | `generic` (fallback; output framing and tool format declared in `arch/generic` Traits) | Generic layer: the loop (middle 12 of 24 layers, three passes) and the windowed / global attention run as upstream's own forward; one cache per layer application | None by default (the DSpark head in `mtp.safetensors` is not wired); n-gram / suffix opt-in |
 | Any other vision-language `model_type` | `generic` (fallback) | Generic layer: the model's upstream forward per row | n-gram / suffix, draft LM, Gemma-4 assistant, DeepSeek-V4 DSpark head: all opt-in |
 | Text-only mlx-lm model | `dense` (chosen by structure) when its probe accepts the model and the KV is bf16 or int8, else `generic` | Dense layer (shared slot-buffer decode) or generic layer | n-gram / suffix, draft LM: opt-in |
 
@@ -161,6 +162,20 @@ One `yunshu serve` per checkpoint on the M5 (default settings), then through the
 | `Lance-3B-bf16` | qwen2_5_vl image specialist | FAIL | untested | untested | untested | untested | load: RuntimeError: server not ready after 174s; :     127.0.0.1:62413 - "GET /v1/yunshu/status HTTP/1; chat: load failed; stream: load failed; tools: load failed; vision: load failed |
 
 `Lance-3B-bf16` is an image-to-image specialist, not a chat checkpoint: the server never became ready within 174 s (the reason was not captured; not re-run). Qwen3.5-4B (broken Hugging Face cache link), DeepSeek-V4-Flash and Qwen3.8-Flash-Next were not run.
+
+## Inkling-2-Mini (Thinking Machines, `inkling2_loop`)
+
+A looped mixture-of-experts model: 24 layers whose middle 12 (layers 6 to 17) run three times per token (48 layer applications, one KV cache per application), 128 experts with 8 routed per token, 26.4B parameters of which 3.4B are active per pass. Twenty layers attend over a 1024-token window and four (5, 11, 17, 23) are global; context is 1,048,576 tokens. Text and images in, text out. Apache-2.0 plus the vendor's acceptable-use policy. It runs on the generic layer with no family code in the engine; the output framing, tool format and reasoning ladder come from the checkpoint's own template.
+
+- **Checkpoint:** the vendor's own `thinkingmachines/Inkling-2-Mini` (19.5 GB, NVFP4 experts in layers 0-19, MXFP8 experts in 20-23, bf16 attention, embeddings and vision tower), the lossless reference. mlx-vlm 0.8.1 loads it as it is. The community MLX conversions use other tensor layouts (oMLX `model.layers.N.attn.in_proj`, mlx-lm `model.language_model.*`) that mlx-vlm 0.8.1 does not map; they are not served.
+- **Output:** every reply is a sequence of framed messages (`<|message_model|>` ... `<|end_message|>`): a thinking message, then the answer, or a JSON tool call. The server splits them into `reasoning_content`, `content` and `tool_calls`; frame markers never reach the text.
+- **Reasoning:** on by default (effort 0.9). `reasoning_effort` takes `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`; `none` / thinking off renders the template's lowest rung. The vendor notes the minimum does not fully disable reasoning, and that the model can loop in long reasoning: set `max_tokens`.
+- **Sampling:** the card gives no recommendation; the checkpoint's `generation_config.json` says temperature 1.0.
+- **Prefix cache:** RAM and SSD tiers; checkpoints past the 1024-token window validate (windowed layers store their last 1024 rows).
+- **Speculation:** none by default. The checkpoint ships a 3-layer DSpark-style draft head (`mtp.safetensors`) that is not wired in.
+- **Memory:** the famcheck server peaked at 27.6 GB (M5 Max).
+- **Receipt (real server, 2026-11-30, gpuq `1130-091729-00-inkling2-famcheck-merged`):** load, chat, stream, tools, reasoning and vision all pass.
+- **A loading bug found here:** the engine's VLM load skipped NVFP4 outer scales and served garbage for this model until 2026-11-30; a dropped scale tensor now refuses the load, and `tests/unit/test_load_model_mirror.py` guards the loader against upstream steps it does not mirror.
 
 ## Qwen3.8-Flash-Next under 80 GB (qwen4_exp)
 

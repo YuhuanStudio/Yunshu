@@ -89,3 +89,23 @@ def test_developer_is_the_organisation_the_checkpoints_own_card_names(tmp_path):
     r = _card(tmp_path, "See https://huggingface.co/mlx-community/x\n", "r")
     assert developer_from_card(r) == (None, None)
     assert identity("ms-marco-MiniLM-L-6-v2", "bert")["developer"] is None
+
+
+def test_inkling_is_named_and_attributed_to_thinking_machines(tmp_path):
+    for model_id in (
+        "thinkingmachines/Inkling-2-Mini",
+        "Inkling-2-Mini-oQ4e-mtp",
+        "mlx-community/Inkling-2-Mini-4bit",
+    ):
+        got = identity(model_id, "inkling2_loop")
+        assert got["developer"] == "Thinking Machines"
+        assert got["family_name"] == "Inkling"
+    assert derive_display_name("thinkingmachines/Inkling-2-Mini") == "Inkling 2 Mini"
+    # a conversion that names the original repo in its card is still Thinking Machines' model
+    (tmp_path / "README.md").write_text(
+        "---\nbase_model: thinkingmachines/Inkling-2-Mini\n---\n# conversion\n"
+    )
+    assert (
+        identity("Inkling-2-Mini-4bit", "inkling2_loop", tmp_path)["developer"]
+        == "Thinking Machines"
+    )

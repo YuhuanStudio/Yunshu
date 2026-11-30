@@ -67,6 +67,16 @@ Check a checkpoint before depending on it:
 
 Support in this table describes what the code handles. It is not a promise that every checkpoint of a family works with every feature.
 
+## Inkling-2-Mini (Thinking Machines)
+
+A looped mixture-of-experts model: the middle 12 of its 24 layers run three times per token, 128 experts with 8 routed per token, 26.4B parameters with 3.4B active per pass, 1M-token context, text and images in. It runs on the generic layer with no family code in the engine.
+
+- **Checkpoint:** the vendor's own `thinkingmachines/Inkling-2-Mini` (19.5 GB, NVFP4 and MXFP8 experts), the lossless reference. Community MLX conversions with other tensor layouts are not served.
+- **Output:** replies are framed messages; the server splits them into `reasoning_content`, `content` and `tool_calls`, and frame markers never reach the text.
+- **Reasoning:** on by default. `reasoning_effort` accepts `none` to `max`; `none` renders the template's lowest rung, which the vendor says does not fully disable reasoning. Set `max_tokens`: the model can loop in long reasoning.
+- **Prefix cache:** RAM and SSD tiers. **Speculation:** none by default.
+- **Memory:** about 27.6 GB peak on an M5 Max. Real-server receipt (2026-11-30): load, chat, stream, tools, reasoning and vision pass.
+
 ## Qwen3.8-Flash-Next under 80 GB (qwen4_exp)
 
 Default Flash-Next checkpoint (2026-11-09): `Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp` (77 GB on disk, PLE read from the SSD), chosen for the smaller footprint and more concurrent headroom. `Jundot/Qwen3.8-Flash-Next-oQ3e-mtp` (86 GB) stays a supported higher-precision alternative.

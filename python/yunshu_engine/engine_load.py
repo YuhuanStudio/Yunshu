@@ -1,3 +1,4 @@
+# Upstream (inspired): Blaizzy/mlx-vlm (MIT) mlx_vlm/utils.py load_model / load_model_weights @ v0.8.1 (tests/unit/test_load_model_mirror.py)
 """VLM checkpoint load: model/tokenizer/processor build, quantization and post-load wiring.
 
 Moved verbatim from engine.py (q4b, no behaviour change). Engine inherits LoadMixin; module-level
@@ -135,6 +136,70 @@ def _quantize_shape_safety_patch():
             _nn.Linear.to_quantized = _orig
 
     return _ctx()
+
+
+def scale_tensors_dropped(extra: Any) -> list[str]:
+    """The checkpoint tensors about to be dropped as unexpected that are quantization scales of a weight (NVFP4 outer scale,
+    global scale, pre-quant scale): losing one changes every output of its module, so the load refuses instead. A drafter head's
+    tensors (``mtp.`` prefix) are dropped on purpose and not counted."""
+    suffixes = (
+        "weight_scale_2",
+        "weight_global_scale",
+        "pre_quant_scale",
+        "weight_scale_inv",  # an fp8 checkpoint: the stock loader transforms it, this loader does not
+    )
+    return sorted(
+        k
+        for k in extra
+        if k.endswith(suffixes) and ".mtp." not in f".{k}" and not k.startswith("mtp.")
+    )
+
+
+def _native_quantization(model: Any, config: dict, model_path: Any) -> dict | None:
+    """The per-module quantization a checkpoint's native sidecar (``hf_quant_config.json``) declares, for a model class that
+    reads it (``quantization_from_metadata``) under a ModelOpt ``quantization_config``; None otherwise. Mirrors
+    ``mlx_vlm.utils.load_model``."""
+    read = getattr(model, "quantization_from_metadata", None)
+    qc = config.get("quantization_config")
+    if qc is None and isinstance(config.get("text_config"), dict):
+        qc = config["text_config"].get("quantization_config")
+    sidecar = Path(model_path) / "hf_quant_config.json"
+    if isinstance(qc, dict) and qc.get("quant_method") == "modelopt":
+        if qc.get("quant_algo") == "MXFP8":
+            # a ModelOpt MXFP8 export: the language module's own make_quantization_config (as the stock loader)
+            import importlib
+
+            language = getattr(model, "language_model", None)
+            module = (
+                importlib.import_module(type(language).__module__)
+                if language is not None
+                else None
+            )
+            make = getattr(module, "make_quantization_config", None)
+            if make is not None:
+                return make(model)  # type: ignore[no-any-return]
+        if read is not None and sidecar.exists():
+            import json
+
+            return read(json.loads(sidecar.read_text()))  # type: ignore[no-any-return]
+    return None
+
+
+def _transform_quantized_weights(weights: dict, config: dict) -> dict:
+    """Source-format quantized weights (ModelOpt NVFP4 scale layout, compressed-tensors) converted before the model's sanitize, and
+    the quantization the conversion implies recorded in ``config``, as ``mlx_vlm.utils.load_model`` does. A checkpoint with
+    neither passes through unchanged."""
+    from mlx_vlm.quantization.checkpoint import transform_quantized_weights
+
+    qc = config.get("quantization_config")
+    if qc is None and isinstance(config.get("text_config"), dict):
+        qc = config["text_config"].get("quantization_config")
+    weights, quantization = transform_quantized_weights(weights, qc)
+    if quantization is not None:
+        config["quantization"] = quantization
+        if (qc or {}).get("quant_method") != "fp8":
+            config["quantization_config"] = quantization
+    return weights
 
 
 def _derive_vlm_quantization(config: dict) -> dict | None:
@@ -505,6 +570,7 @@ class LoadMixin:
 
         model = model_class.Model(model_config)
         refuse_without_language_model(model, config)
+        weights = _transform_quantized_weights(weights, config)
         weights = hooks.prepare_weights(
             model,
             weights,
@@ -525,7 +591,9 @@ class LoadMixin:
         # derive the quantization dict (handles mxfp4 / compressed-tensors
         # quantization_config, incl. text_config nesting) instead of reading only the
         # top-level "quantization" key — see _derive_vlm_quantization.
-        quantization = _derive_vlm_quantization(config)
+        quantization = _native_quantization(
+            model, config, model_path
+        ) or _derive_vlm_quantization(config)
         if quantization is None and any(k.endswith(".scales") for k in weights):
             # Native packed tensors without a quantization block (e.g. mx fp4/fp8 packs):
             # the tensor shapes decide per module.
@@ -584,6 +652,13 @@ class LoadMixin:
                     next(iter(_quant_overrides.items())),
                 )
 
+        # NVFP4 outer scales (``weight_scale_2``): the modules that carry one become their scaled variants, as the
+        # stock loader does; without this the scales are dropped below as unexpected and every such expert is
+        # off by the outer scale (Inkling-2-Mini: ~4.5e-5, i.e. garbage text)
+        from mlx_vlm.quantization.nvfp4 import replace_scaled_quantized_linears
+
+        replace_scaled_quantized_linears(model, weights)
+
         # NOW the model's parameter set reflects QuantizedLinear's
         # (weight + scales + biases), so we can safely drop weights the
         # model does not expect (e.g. MTP heads).
@@ -591,8 +666,17 @@ class LoadMixin:
         weight_params = set(dict(weights).keys())
         extra = weight_params - model_params
         if extra:
-            logger.info(
-                f"Filtering {len(extra)} unexpected weights: {list(extra)[:5]}..."
+            dropped = scale_tensors_dropped(extra)
+            if dropped:
+                raise ValueError(
+                    f"{len(dropped)} quantization scale tensors of the checkpoint have no module to carry them "
+                    f"(first: {dropped[:3]}); loading without them would scale every such weight wrongly"
+                )
+            logger.warning(
+                "Filtering %d of %d checkpoint tensors the model has no parameter for: %s...",
+                len(extra),
+                len(weight_params),
+                sorted(extra)[:5],
             )
             weights = {k: v for k, v in weights.items() if k in model_params}
 

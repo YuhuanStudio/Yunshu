@@ -423,7 +423,7 @@ First-tier (tuned, full comparisons): **Qwen3.8-27B** and **Qwen3.8-Flash-Next**
 | Models | Serving path |
 |---|---|
 | Qwen3.5 / 3.6 / 3.8 family (Qwen3.8-27B tuned first) | Round driver (packed Qwen3.5 layer; packed Flash-Next layer for Qwen3.8-Flash-Next) with prefix cache and MTP / DFlash2 speculation |
-| Other mlx-vlm models (Gemma, GLM, Qwen-VL, Qwen-Omni, …) | Same round driver (generic layer: one upstream call per decoding row, so a request's output does not depend on other requests); no drafter by default: n-gram / suffix drafting for requests with `spec_decode` or with `YUNSHU_NGRAM_DEFAULT=1`, a Gemma 4 assistant or draft LM for requests with `spec_decode`, and the checkpoint MTP or DSpark head (`YUNSHU_GENERIC_HEAD`, experimental); images, audio and video input where the model supports them; prefix cache where the cache layout allows |
+| Other mlx-vlm models (Gemma, GLM, Qwen-VL, Qwen-Omni, Inkling-2-Mini, …) | Same round driver (generic layer: one upstream call per decoding row, so a request's output does not depend on other requests); no drafter by default: n-gram / suffix drafting for requests with `spec_decode` or with `YUNSHU_NGRAM_DEFAULT=1`, a Gemma 4 assistant or draft LM for requests with `spec_decode`, and the checkpoint MTP or DSpark head (`YUNSHU_GENERIC_HEAD`, experimental); images, audio and video input where the model supports them; prefix cache where the cache layout allows |
 | Text-only mlx-lm models | Same round driver (`text_mode`), with constraints, tools and logprobs |
 
 `/v1/models` returns each model's card: context length, output limit, and which inputs and features
