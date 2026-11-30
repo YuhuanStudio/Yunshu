@@ -1,3 +1,9 @@
+import {
+  expectPacing,
+  paceStart,
+  paceStop,
+  referencePacing,
+} from "./support/pacing";
 import { appendFileSync } from "node:fs";
 import { devices, expect, test, type Page } from "@playwright/test";
 import {
@@ -65,13 +71,18 @@ for (const [name, project] of PROJECTS) {
       test.setTimeout(90_000);
       const ctx = await browser.newContext(project);
       const page = await ctx.newPage();
+      const idle = await referencePacing(page);
       await replay(page, kind, 3, STABILITY_RECORDER);
       await page.goto(`/console/#/${route}`, { waitUntil: "domcontentloaded" });
       await page.waitForTimeout(4500);
       await reset(page);
+      await paceStart(page);
       await page.waitForTimeout(SECONDS * 1000);
+      const pace = await paceStop(page);
       const rec = await record(page);
-      expect(rec.frames.length).toBeGreaterThan(SECONDS * 15);
+      // the recorder's own samples only need to be enough to analyse; whether the page kept up is the pacing check
+      expect(rec.frames.length).toBeGreaterThan(SECONDS * 2);
+      expectPacing(pace, idle);
       const a = analyze(rec.frames, rec.keys, { boxed: rec.boxed });
       report(`${name} ${route}`, {
         steps: a.steps,

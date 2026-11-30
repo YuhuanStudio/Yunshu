@@ -8,6 +8,12 @@ import {
 import { clsOf } from "../scripts/review-analyze.mjs";
 import { ANIM_RECORDER, summarize } from "../scripts/anim-count.mjs";
 import { storm } from "./support/storm";
+import {
+  expectPacing,
+  paceStart,
+  paceStop,
+  referencePacing,
+} from "./support/pacing";
 
 // "It just keeps jumping": the storm feed (browser/support/storm.ts) changes every number on every
 // poll for 20 s (>= 200 updates). The recorder samples the box of every visible element every 50 ms.
@@ -47,17 +53,22 @@ for (const [name, project] of PROJECTS) {
       test.setTimeout(90_000);
       const ctx = await browser.newContext(project);
       const page = await ctx.newPage();
+      const idle = await referencePacing(page);
       await storm(page, STABILITY_RECORDER + ANIM_RECORDER);
       await page.goto(`/console/#/${route}`, { waitUntil: "domcontentloaded" });
       await page.waitForTimeout(6000);
       await ev(page, "() => { window.__stab.reset(); window.__anim.reset(); }");
+      await paceStart(page);
       await page.waitForTimeout(SECONDS * 1000);
+      const pace = await paceStop(page);
       const rec = await ev<Recording>(page, "() => window.__stab.stop()");
       const events = await ev<{ t: number; name: string }[]>(
         page,
         "() => window.__anim.stop()",
       );
-      expect(rec.frames.length).toBeGreaterThan(SECONDS * 15);
+      // the recorder's own samples only need to be enough to analyse; whether the page kept up is the pacing check
+      expect(rec.frames.length).toBeGreaterThan(SECONDS * 2);
+      expectPacing(pace, idle);
       const all = analyze(rec.frames, rec.keys, { boxed: rec.boxed });
       const band = analyze(
         select(rec.frames, rec.keys, (k) => k.startsWith("status-band")),

@@ -1309,7 +1309,10 @@ for (const width of [1440, 1100])
 // Rects after the pop-in animation has finished (its scale would otherwise read as movement).
 const frames = async (page: Page, selector: string, n = 10) => {
   await page.evaluate(() =>
-    Promise.all(document.getAnimations().map((a) => a.finished)),
+    // a cancelled animation rejects its `finished` (AbortError): it is over either way
+    Promise.all(
+      document.getAnimations().map((a) => a.finished.catch(() => {})),
+    ),
   );
   return page.evaluate(
     ([sel, count]) =>
