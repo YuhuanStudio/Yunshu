@@ -71,6 +71,8 @@ def test_paired_speed_aa_runs_and_same_commit_runs_count_as_aa():
     assert not sb.is_aa(
         {"label": "x", "base": {"commit": "a"}, "cand": {"commit": "b"}}
     )
+    # a candidate-only diagnostic (round_profile) has the same tree on both sides by construction and compares nothing: never an A/A
+    assert not sb.is_aa({"label": "modm-fn-dflash-profile", "suite": "round_profile", "base": same, "cand": same, "stages": []})
     s = sb.scoreboard(
         [
             {
@@ -110,3 +112,32 @@ def test_an_old_infra_run_that_was_an_operator_cancel_is_counted_as_one(tmp_path
     _run(tmp_path, "real", "PASS", 5)
     s = sb.scoreboard(sb.load_runs(tmp_path))
     assert s["cancelled"] == 1 and s["runs"] == 1 and s["infra_rate"] == 0
+
+
+def test_a_warm_ttft_under_the_warm_floor_is_not_an_underpowered_cell():
+    """fv2-aa-27b-1128: ttft_warm@1k was REFUSED as underpowered (recorded MDE +-3.0% against the 2% tolerance), but 3% of 13 ms is 0.4 ms, far under
+    the 8 ms warm floor that decides such a cell ok. A warm cell wider than the floor in ms, and every other cell, still counts."""
+    def run(metric, mde, base_ms):
+        return {"started": 1, "model": "m", "stages": [{"name": "speed", "numbers": {"pairs": [{"metric": metric, "mde_pct": mde, "n_pairs": 40, "base_median": base_ms}]}}]}
+
+    runs = [run("ttft_warm@1k", 2.99, 13.0)] * 3 + [run("ttft_warm@8k", 40.0, 30.0)] * 3 + [run("ttft_prefix@8k", 2.8, 106.0)] * 3
+    hist = sb.cell_mde_history(runs, "m")
+    assert "ttft_warm@1k" not in hist
+    assert sb.underpowered(hist, ["ttft_warm@1k", "ttft_warm@8k", "ttft_prefix@8k"], 2.0) == {"ttft_warm@8k": 40.0, "ttft_prefix@8k": 2.8}
+
+
+def test_a_cell_that_ended_at_a_lower_pair_cap_is_judged_at_todays_cap():
+    """The fresh A/A set was REFUSED on history: ttft_prefix@8k +-2.65% (27B), +-3.61% (Flash-Next), decode:prose +-2.56% (Flash-Next) came from runs that ended at the
+    old 40 / 60-sample caps. The caps are 240 / 180 now: the recorded interval projects by sqrt(old cap / new cap). A cell that was decided, not capped, is taken as recorded."""
+    def run(metric, mde, stopped, resident=True):
+        return {"started": 1, "model": "m", "stages": [{"name": "speed", "numbers": {"resident": resident, "pairs": [{"metric": metric, "mde_pct": mde, "n_pairs": 40, "stopped": stopped}]}}]}
+
+    runs = [run("ttft_prefix@8k", 3.61, "pair cap 40")] * 3 + [run("decode:prose", 2.56, "pair cap 60", False)] * 3 + [run("decode:code", 2.56, "decisive (ok) at 99% after 9 arm swaps", False)] * 3
+    hist = sb.cell_mde_history(runs, "m")
+    assert sb.underpowered(hist, ["ttft_prefix@8k", "decode:prose", "decode:code"], 2.0) == {"decode:code": 2.56}
+    assert round(hist["ttft_prefix@8k"][0], 2) == 1.47 and round(hist["decode:prose"][0], 2) == 1.48
+
+
+def test_a_drifted_cell_is_no_evidence_of_what_the_protocol_can_resolve():
+    run = {"started": 1, "model": "m", "stages": [{"name": "speed", "numbers": {"pairs": [{"metric": "ttft_prefix@8k", "mde_pct": 18.5, "n_pairs": 12, "stopped": "drift after 12 pairs: the number moves"}]}}]}
+    assert "ttft_prefix@8k" not in sb.cell_mde_history([run], "m")

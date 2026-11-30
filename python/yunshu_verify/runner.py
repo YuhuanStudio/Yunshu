@@ -14,7 +14,7 @@ import traceback
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from . import REPO_ROOT, executors, hostmem
+from . import REPO_ROOT, executors, hostmem, reasoning_budget
 from .executors import Ctx, Fail, Outcome
 from .executors._heartbeat import heartbeat
 from .spec import Cell
@@ -186,6 +186,9 @@ def run_cell(cell: Cell, ctx: Ctx) -> tuple[Outcome, float]:
     ctx.notes["current_cell"] = (
         cell.id
     )  # diag.Recorder tags the engine numbers of this cell's requests
+    ctx.notes["current_cell_params"] = getattr(cell, "params", None) or {}  # reasoning_budget: max_tokens_exact
+    ctx.notes["current_cell_kind"] = getattr(cell, "kind", "")
+    ctx.notes.pop("budget_hits", None)
     try:
         with heartbeat(ctx, cell.id):
             out = executors.executor(cell.kind)(cell, ctx) or Outcome()
@@ -202,6 +205,7 @@ def run_cell(cell: Cell, ctx: Ctx) -> tuple[Outcome, float]:
             ],
         )
     wall = time.monotonic() - t0
+    out = reasoning_budget.judge(ctx.notes, out, Outcome)
     out = judge_known_gap(cell, ctx, out)
     if cell.kind in PROCESS_SWAP_KINDS and ctx.client is not None:
         after = process_compressed(ctx.client)

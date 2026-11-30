@@ -305,7 +305,7 @@ def test_drift_in_both_arms_is_a_void_cell_not_a_regression_and_in_the_candidate
     moving is the machine or the protocol; the cell is void (INCONCLUSIVE). Only a candidate that drifts alone is the change's fault."""
     rng = random.Random(10)
     b = [120 + 14 * i + rng.gauss(0, 5) for i in range(30)]
-    c = [x * (1 + rng.gauss(0, 0.01)) for x in b]
+    c = [x * (1 + 0.01 * i + rng.gauss(0, 0.01)) for i, x in enumerate(b)]  # both climb and the candidate climbs faster: the ratio moves
     row = ps.summarize(WARM, b, c)
     assert row["verdict"] == "drift" and set(row["drift"]) == {"base", "cand"}
     verdict, why = ps.overall([row])
@@ -316,11 +316,43 @@ def test_drift_in_both_arms_is_a_void_cell_not_a_regression_and_in_the_candidate
     assert ps.overall([row])[0] == "FAIL"
 
 
+def test_a_trend_both_arms_share_is_decided_by_the_pairs_not_voided():
+    """A/A 11-28 (27B, resident): decode:code climbed 92 -> 106 tok/s and ttft_warm@1k 11 -> 14 ms over the repeats in BOTH arms (clocks warming
+    up), the paired deltas were 0.15% / 3.0%, and the run was INCONCLUSIVE on DRIFT. A common trend cancels in a paired ratio: the cell is
+    decided by the pairs (and says so), while a trend of one arm, or of both at different rates, still voids it."""
+    rng = random.Random(12)
+    b = [120 + 14 * i + rng.gauss(0, 3) for i in range(40)]
+    c = [x * (1 + rng.gauss(0, 0.004)) for x in b]
+    row = ps.summarize(ps.Workload("decode", tag="code"), b, c)
+    assert row["verdict"] == "ok" and not row["drift"]
+    assert set(row["common_mode_drift"]["arms"]) == {"base", "cand"} and abs(row["common_mode_drift"]["ratio_growth_pct"]) < 1
+    assert ps.overall([row])[0] == "PASS"
+
+
+def test_both_arms_drifting_with_a_pair_ratio_move_under_the_warm_floor_is_level_noise():
+    """b42 A/A (27B ttft_warm@8k, 23 ms): both arms drifted and the pairs' ratio moved 3.5% = 0.8 ms, over the 2% tolerance but a tenth of the 8 ms
+    warm floor. For a warm cell that is level noise; a candidate that drifts ALONE is still a FAIL (test_a_candidate_only_drift_still_fails)."""
+    rng = random.Random(14)
+    b = [12 + 0.15 * i + rng.gauss(0, 0.3) for i in range(60)]
+    c = [x * (1 + 0.001 * i + rng.gauss(0, 0.005)) for i, x in enumerate(b)]  # ratio +5% over the series, 0.6 ms
+    row = ps.summarize(WARM, b, c)
+    assert row["verdict"] != "drift" and row["common_mode_drift"]["ratio_growth_pct"] > 2.0
+    cold = ps.summarize(ps.Workload("ttft_cold", 70, 60), [x * 8 for x in b], [x * 8 for x in c])
+    assert cold["verdict"] == "drift"  # the same trend on a cell with no warm floor stays a void cell
+
+
+def test_ttft_prefix_cells_get_enough_pairs_to_reach_the_tolerance():
+    """b42 A/As: ttft_prefix@8k stopped at its 40-pair cap with MDE 2.8% (27B) and 4.8% (Flash-Next) against a 2% tolerance: INCONCLUSIVE by
+    construction. The 2% interval needs ~80 / ~250 pairs of ~0.6 s."""
+    cell = next(w for w in ps.default_workloads(sizes=[8192]) if w.kind == "ttft_prefix")
+    assert cell.max_pairs >= 240
+
+
 def test_a_drifting_cell_stops_sampling_at_once():
     rng = random.Random(11)
     run = ps.Run()
     b = [120 + 14 * i + rng.gauss(0, 5) for i in range(12)]
-    run.pairs[WARM.name] = {"base": b, "cand": [x * 1.01 for x in b]}
+    run.pairs[WARM.name] = {"base": b, "cand": [x * (1 + 0.02 * i) for i, x in enumerate(b)]}  # the candidate climbs faster than the base
     live = ps.decide(run, [WARM], 12, 2.0)
     assert live == [] and run.stopped[WARM.name].startswith("drift")
 
@@ -601,7 +633,7 @@ def test_both_arms_of_a_residency_share_the_prompt_nonce(tmp_path, monkeypatch):
             pass
 
     class Rec:
-        def __init__(self, client, model, workloads, decode_tokens, bodies, nonce=None):
+        def __init__(self, client, model, workloads, decode_tokens, bodies, nonce=None, **kw):
             made.append(nonce)
 
     monkeypatch.setattr(ps, "Sampler", Rec)

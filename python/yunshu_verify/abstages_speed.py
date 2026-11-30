@@ -301,6 +301,7 @@ class SpeedStages(StageHost):
             "budget_s": budget,
             "resident": self.resident(),
             "log_dir": str(self.dir / "logs"),
+            "pipelinable": ps.pipelinable(self.entry),
             "canary": stage == "speed",  # the worker samples the machine canary before its servers load and after they stop
         }
         if resid:
@@ -423,6 +424,11 @@ class SpeedStages(StageHost):
                 stage, [], [], nums,
                 [f"ENV: the host was busy during the measurement (job CPU-contended or paused, {1 + ab.TIMING_RETRIES} attempts): timing not trusted, rerun when quiet (the measured verdict was {res['verdict']})"],
             )  # fmt: skip
+        if res.get("pipelined"):
+            nums["pipelined_steps"] = res["pipelined"]  # per arm: samples, decode steps, pipelined steps, samples with none
+        off_path = [f"{r['metric']}: {r['why']}" for r in res.get("rows", []) if r.get("infra")]
+        if off_path:  # a decode sample on the un-pipelined path of a model that pipelines: not a measurement of what users get
+            return self.stage_result(stage, [], off_path, nums)
         if res["verdict"] == "FAIL":
             return self.stage_result(stage, res["why"], [], nums)
         return self.stage_result(stage, [], [], nums, list(res["why"]))

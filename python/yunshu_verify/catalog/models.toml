@@ -13,6 +13,8 @@
 #   blocked_env = ["K=reason", ...]: a setting the spec stages refuse for this model (on), with the reason
 #   spec_gap = "ROW: reason": a known engine gap the spec stages name instead of failing while the candidate engaged no drafter (INCONCLUSIVE, never green)
 #   nightly_days = ["mon", ...]: the weekdays it runs in `nightly --day auto` (a nightly model without it runs every night)
+#   reasoning_cannot_disable (trait) = the lowest effort still reasons first: the session adds the model's measured reasoning length to every cell's output-token
+#     limit (`reasoning_reserve_tokens = N` states it instead of measuring) and reports an empty, length-cut, reasoning-only answer as BUDGET (INCONCLUSIVE), not FAIL
 #   traits  = what the model is declared to serve; a cell that `requires` a trait the model lacks is N/A, with the trait named
 
 [[model]]

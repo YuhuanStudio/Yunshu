@@ -22,6 +22,7 @@ import math
 import os
 import pathlib
 import random
+import re
 import statistics
 import threading
 import time
@@ -32,7 +33,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from . import tokensize
-from .executors.identity import notes_text
+from .executors.identity import facts, notes_text
 
 TOL_PCT = 2.0  # a candidate may be this much worse (percent) and still pass
 MIN_PAIRS = 10  # no decision before this many paired blocks
@@ -55,6 +56,7 @@ DRIFT_GROWTH_PCT = (
     25.0  # and the later half's median differs from the earlier half's by this much
 )
 BUDGET_S = 780.0
+PREFIX_MAX_PAIRS = 240  # ttft_prefix@8k: per-pair spread 3.6% (27B) / 4.6% (Flash-Next) on recorded A/As; the 2% tolerance needs ~80 / ~250 pairs, and a pair is ~0.6 s, so 40 pairs left both INCONCLUSIVE at the cap
 DECODE_PAIRS_ALT = 180  # decode samples per cell when one arm is resident at a time: a swap takes 6 samples (chunk), so 60 samples were 10 groups (MDE 2-4%) against 48-52 pairs of a resident run
 BUDGET_ALTERNATING_S = 3000.0  # one arm resident at a time: every swap is a model load (and the larger decode cap needs the time)
 PREFIX_MIN_TOKENS = 3072  # the 2048-token checkpoint grid: a prefix shorter than 2 grid steps is not reusable (identity.LONG_PREFIX, 240 facts, is about 3.4k tokens)
@@ -80,7 +82,10 @@ DECODE_CTX_KIND = "decode_ctx"  # decode tokens/s of one stream from a warm prom
 CONC_KIND = "conc_decode"  # tag = the number of simultaneous streams: warm prompts of ``size`` tokens decoding together, per-stream tokens/s
 CONC_SIZE = 8192  # decode under concurrency does not need a cold 32K prefill per sample (190 s, ten pairs would be an hour): the prompts are warm, the streams really overlap
 CONC_STREAMS = (1, 2)
-CONC_ASK = "\nWrite a very long, detailed story that uses as many of the notes above as you can. Do not stop early."  # a bare notes prompt is answered in ~28 tokens: the stream must run the whole decode window
+# a bare notes prompt is answered in ~28 tokens, and Qwen3-Omni-Instruct answered even "write a long story" over 32K of notes in 1-3 tokens: the stream must run the whole decode window, and it must do so by its own
+# length. The engine's min_tokens would force it, but a request with min_tokens runs its row un-pipelined ("row not pipelined: processors", 0 pipelined steps): a rate measured there is not what a user gets.
+# A numbered list of 150 items, each a sentence of its own, is about 5000 tokens of natural reply.
+CONC_ASK = "\nWrite a numbered list of 150 items. Item k restates the k-th note above in one full sentence and adds one new related detail. Do not stop before item 150."
 CONC_MIN_OVERLAP = 0.5  # of the shorter stream's wall time the streams must have run together (else the sample measured two solo runs)
 LONG_TOKENS = 32768  # a prompt this long is a long-context workload: a cold prefill is minutes (27B 128K: 189 s), so pair counts and chunks shrink
 LONG_MIN_PAIRS = 4  # the decision floor of a long workload (a prefill is near-deterministic; ten pairs of 128K would be an hour)
@@ -596,6 +601,39 @@ class NotApplicable(RuntimeError):
     and does not make the run INCONCLUSIVE."""
 
 
+class NotPipelined(RuntimeError):  # noqa: N818
+    """A decode sample whose row ran un-pipelined on a model that pipelines plain rows: the engaged path is not the one users get, so the number is void (INFRA, never a verdict)."""
+
+
+PIPE_STATS: list[tuple[str, dict]] = []  # every Sampler's (arm, counts) of this worker: the result event sums them per arm
+
+
+def pipe_summary() -> dict[str, dict]:
+    out: dict[str, dict] = {}
+    for arm, st in PIPE_STATS:
+        o = out.setdefault(arm, {"samples": 0, "pipelined_steps": 0, "decode_steps": 0, "zero_pipelined": 0})
+        for k, v in st.items():
+            o[k] += v
+    return out
+
+
+IDLE_LINE = re.compile(r"round driver idle: (\d+) decode steps \((\d+) pipelined\)")
+PIPE_MIN_STEPS = 8  # a burst shorter than this has no steady state to pipeline (the first step of every burst is never ahead)
+PIPE_LOG_WAIT_S = 3.0  # the driver logs when it goes idle, which can be just after the response returned
+NOT_PIPELINED_TRAITS = frozenset({"mtp_weights", "dflash", "draft_lm_host"})  # a row that drafts runs rounds, not plain pipelined steps
+
+
+def pipelinable(entry: dict | None) -> bool:
+    """A plain decode row (no drafter declared by the catalog entry) queues the next step before reading the last one; zero pipelined steps on such a model is a wrong path."""
+    e = entry or {}
+    return bool(e) and not e.get("drafter") and not (NOT_PIPELINED_TRAITS & set(e.get("traits", ())))
+
+
+def idle_steps(log_text: str) -> list[tuple[int, int]]:
+    """[(decode steps, pipelined steps)] of every "round driver idle" line, in order."""
+    return [(int(a), int(b)) for a, b in IDLE_LINE.findall(log_text)]
+
+
 PIECE_TOKENS = 64  # the engine prefills a tail in 64-token pieces: each piece is one pass over the weights (27B: +50 ms)
 PREFIX_TAIL_MARGIN = 32  # tokens left under a prefix cell's target for the warm prompt's own header and the tail
 TAIL_WORDS = ("alpha", "bravo", "cedar", "delta", "ember", "frost", "grove", "haven", "ivory", "jolly", "karma", "lemon", "mango", "noble", "ocean", "piano")  # fmt: skip
@@ -673,7 +711,7 @@ def default_workloads(
         if (
             n >= PREFIX_MIN_TOKENS
         ):  # a hybrid model snapshots every 2048 tokens: a shorter prefix is not reusable with a new tail
-            out.append(Workload("ttft_prefix", n, cap or 40, min_pairs=lp))
+            out.append(Workload("ttft_prefix", n, cap or PREFIX_MAX_PAIRS, min_pairs=lp))
         out.append(
             Workload("ttft_cold", n, cap or (12 if n <= 2048 else 8), min_pairs=lp)
         )
@@ -814,6 +852,14 @@ def _moves_with_base(
     """True when the candidate's drift is shared by the base arm: the paired ratio cand/base (later half over earlier half, per residency)
     moved by less than half of the candidate's own growth. A step the whole machine took (clocks, a neighbour job) crosses the
     per-arm growth threshold in one arm and just misses it in the other; the ratio does not move, so it is not the candidate's state."""
+    growth = ratio_growth_pct(base, cand, halves)
+    return growth is not None and abs(growth) < 0.5 * abs(finding["growth_pct"])
+
+
+def ratio_growth_pct(base: list[float], cand: list[float], halves: list[list[int]] | None) -> float | None:
+    """How far the paired ratio cand/base moved from the earlier to the later half of the repeats (median over the residencies), in
+    percent; None when no residency has enough pairs to judge. Zero while both arms rise or fall together: the paired delta is a ratio
+    of adjacent samples, so a common trend (clocks, thermals, a neighbour) cancels in it and only a trend of ONE arm moves it."""
     idx = halves or [list(range(len(base)))]
     growths = []
     for ix in idx:
@@ -824,9 +870,7 @@ def _moves_with_base(
         lo, hi = statistics.median(r[:half]), statistics.median(r[-half:])
         if lo > 0:
             growths.append((hi / lo - 1.0) * 100.0)
-    if not growths:
-        return False
-    return abs(statistics.median(growths)) < 0.5 * abs(finding["growth_pct"])
+    return statistics.median(growths) if growths else None
 
 
 def drift_of(xs: list[float], group: int = 1) -> dict | None:
@@ -994,11 +1038,21 @@ def summarize(
             **drift["cand"],
             "common_mode": True,
         }  # both arms moved together: the machine, not the candidate
-    if drift:  # fails closed: a number that moves with the repeat index is not a measurement of either arm
+    common_mode = None
+    if set(drift) == {"base", "cand"}:
+        g = ratio_growth_pct(base, cand, halves)
+        flat = min(tol_pct, 0.5 * min(abs(f["growth_pct"]) for f in drift.values()))
+        # a warm TTFT is a few ms: both arms drifting and the pairs' ratio moving by less than the warm floor in ms is level noise, not an effect
+        warm_noise = w.kind == "ttft_warm" and g is not None and abs(g) / 100.0 * statistics.median(base) < WARM_FLOOR_MS
+        if g is not None and (abs(g) < flat or warm_noise):
+            common_mode = {"arms": drift, "ratio_growth_pct": round(g, 2)}  # both arms rose together: the pairs still compare them
+            drift = {}
+    if drift:  # fails closed: a number that moves with the repeat index in ONE arm (or against the other) is not a measurement
         verdict = "drift"
     return {
         "metric": w.name,
         "drift": drift or None,
+        **({"common_mode_drift": common_mode} if common_mode else {}),
         "unit": "tok/s" if w.higher_is_better else "ms",
         "n_pairs": n,
         "base_median": round(statistics.median(base), 3),
@@ -1044,8 +1098,7 @@ def header_float(resp, key: str) -> float | None:
 
 def ask(client, model: str, text: str, max_tokens: int, timeout: float = 600.0, min_tokens: int | None = None) -> dict:
     """One non-streaming request: the engine's own numbers (response headers) and the client wall time. ``min_tokens`` (the engine's vLLM-named option: EOS masked until
-    N tokens) forces a decode-rate sample to run its whole length whatever the model would rather say: Qwen3-Omni-Instruct answered the 32K filler-notes prompt in 1-3
-    tokens in both arms and the 80% completion rule voided the cell."""
+    N tokens) is NOT what a decode-rate sample sends: it runs the row un-pipelined (0 pipelined steps), so the rate would be the slow path's. A sample gets its length from its prompt."""
     t0 = time.perf_counter()
     timeout = capped_timeout(
         max(timeout, request_timeout_s(len(text) // 3))
@@ -1099,8 +1152,14 @@ class Sampler:
         decode_tokens: int = 128,
         bodies: dict[str, dict] | None = None,
         nonce: str | None = None,
+        log_path: Path | None = None,
+        pipelinable: bool = False,
+        arm: str = "",
     ):
         self.client, self.model, self.decode_tokens = client, model, decode_tokens
+        self.log_path, self.pipelinable = log_path, pipelinable
+        self.pipe_stats = {"samples": 0, "pipelined_steps": 0, "decode_steps": 0, "zero_pipelined": 0}
+        PIPE_STATS.append((arm, self.pipe_stats))
         self.bodies = bodies or {}
         self.warm: dict[int, str] = {}
         self.conc: dict[tuple[int, int], str] = {}
@@ -1127,7 +1186,7 @@ class Sampler:
                     if (w.size, i) not in self.conc:
                         # no per-arm nonce: both arms decode the same text, so the draft acceptance is the same
                         self.conc[(w.size, i)] = (
-                            f"[conc {i}] " + notes_text(self.n_facts(w.size)) + CONC_ASK
+                            f"[conc {i}] " + facts(self.n_facts(w.size)) + CONC_ASK
                         )
                         ask(client, model, self.conc[(w.size, i)], 1)
         for w in workloads:
@@ -1200,6 +1259,39 @@ class Sampler:
             raise RuntimeError(f"no fitted prompt for {target} tokens")
         return self.notes[target][0]
 
+    def _timed(self, fn, text: str, max_tokens: int, single: bool) -> dict:
+        """``fn(client, model, text, max_tokens)`` plus the engine's pipelined-step count of that request, read from the server log's "round driver idle" line (the row
+        pipelines plain decode steps; a request option such as min_tokens turns it off). On a pipelinable model a single-stream sample with none is NotPipelined."""
+        path = getattr(self, "log_path", None)
+        mark = Path(path).stat().st_size if path and Path(path).exists() else None
+        r = fn(self.client, self.model, text, max_tokens)
+        if mark is None or getattr(self, "pipe_blind", False):
+            return r
+        burst = None
+        t_end = time.monotonic() + PIPE_LOG_WAIT_S
+        while True:
+            with Path(path).open("rb") as f:
+                f.seek(mark)
+                new = idle_steps(f.read().decode("utf-8", "replace"))
+            burst = max(new, default=None)  # the request's own burst is the longest one since it started
+            if burst is not None or time.monotonic() >= t_end:
+                break
+            time.sleep(0.2)
+        if burst is None:
+            self.pipe_blind = True  # this server's log carries no "round driver idle" line (another log level / path): do not wait for it on every sample
+            return r
+        steps, ahead = burst
+        r["decode_steps"], r["pipelined_steps"] = steps, ahead
+        st = getattr(self, "pipe_stats", None)
+        if st is not None:
+            st["samples"] += 1
+            st["decode_steps"] += steps
+            st["pipelined_steps"] += ahead
+            st["zero_pipelined"] += int(ahead == 0)
+        if getattr(self, "pipelinable", False) and single and steps >= PIPE_MIN_STEPS and ahead == 0:
+            raise NotPipelined(f"a decode sample ran {steps} steps with 0 pipelined on a model that pipelines plain rows: the engaged path is not the one users get")
+        return r
+
     def _conc_sample(self, w: Workload) -> dict:
         """``int(w.tag)`` simultaneous streams from warm prompts: the engine's own per-stream decode tokens/s, averaged. A sample whose streams did
         not run together, or whose prompt was not served from the cache, is not what its name says."""
@@ -1211,7 +1303,7 @@ class Sampler:
 
         def one(t: str) -> dict:
             t0 = time.perf_counter()
-            r = ask(self.client, self.model, t, self.decode_tokens, min_tokens=self.decode_tokens)
+            r = self._timed(ask, t, self.decode_tokens, single=len(texts) == 1)
             spans.append(
                 (t0 + (r["ttft_ms"] or 0.0) / 1000.0, time.perf_counter())
             )  # the decode window: from the first token to the end
@@ -1260,13 +1352,7 @@ class Sampler:
                     )
             return r
         if w.kind == "decode":
-            r = ask(
-                self.client,
-                self.model,
-                f"[{shared_nonce}] {PROMPTS.get(w.tag, COUNT_PROMPT)}",
-                self.decode_tokens,
-                min_tokens=self.decode_tokens,
-            )
+            r = self._timed(ask, f"[{shared_nonce}] {PROMPTS.get(w.tag, COUNT_PROMPT)}", self.decode_tokens, single=True)
             if r["completion_tokens"] < self.decode_tokens * 0.8:
                 raise RuntimeError(
                     f"decode sample stopped after {r['completion_tokens']} tokens"
@@ -1328,6 +1414,9 @@ class Run:
     na: set[str] = field(
         default_factory=set
     )  # workloads that cannot be measured on this model by design (NotApplicable): a subset of ``failed``
+    infra: set[str] = field(
+        default_factory=set
+    )  # NotPipelined: the engaged path was not the one users get (a subset of ``failed``)
     cache_lost: set[str] = field(
         default_factory=set
     )  # warm-cache precondition missed in the candidate only: a regression (a subset of ``failed``)
@@ -1496,6 +1585,8 @@ def run_chunk(
                     run.failed[w.name] = str(exc)[:300]
                     if isinstance(exc, NotApplicable):
                         run.na.add(w.name)
+                    elif isinstance(exc, NotPipelined):
+                        run.infra.add(w.name)
     for w in list(live):
         if w.name in run.failed:
             live.remove(w)
@@ -1586,6 +1677,8 @@ def run_pairs(
                     run.failed[w.name] = str(exc)[:300]
                     if isinstance(exc, NotApplicable):
                         run.na.add(w.name)
+                    elif isinstance(exc, NotPipelined):
+                        run.infra.add(w.name)
                     elif isinstance(exc, CacheMiss):
                         _decide_cache_miss(arms, w, nonce, arm, exc, run)
                     live.remove(w)
@@ -1616,6 +1709,8 @@ def run_pairs(
                 )
             if w.name in run.cache_lost:
                 row["cache_lost"] = True
+            if w.name in run.infra:
+                row["infra"] = True
         row["stopped"] = run.stopped.get(w.name, "")
         wb, wc = run.wall[w.name]["base"], run.wall[w.name]["cand"]
         if wb and wc:
@@ -1818,6 +1913,9 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=None) -> 
             int(spec.get("decode_tokens", 128)),
             agent_bodies(spec.get("bodies_dir")),
             nonce=residency_nonce(str(spec.get("run_id", "")), per_arm[name]),
+            log_path=log,
+            pipelinable=bool(spec.get("pipelinable", False)),
+            arm=name,
         )
 
     arms: dict
@@ -1879,6 +1977,7 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=None) -> 
                 "verdict": verdict,
                 "why": why,
                 "resident": bool(spec.get("resident", True)),
+                "pipelined": pipe_summary(),
             }
         )
     finally:

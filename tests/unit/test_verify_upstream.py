@@ -283,23 +283,40 @@ def test_a_fake_upstream_answers_its_routes_and_records_them():
         fake.stop(up)
 
 
+def free_band_port() -> int:
+    """A port of the 18990-18999 band that nothing holds right now: other agents' servers and the console's browser suite listen in that band, so a fixed one is not ours to assume
+    (18996 was held by a `node` process and this test failed alone, five runs in five)."""
+    for port in range(18999, 18989, -1):
+        s = socket.socket()
+        try:
+            s.bind(("127.0.0.1", port))
+        except OSError:
+            continue
+        finally:
+            s.close()
+        return port
+    pytest.skip("every port of 18990-18999 is held by another process")
+
+
 def test_a_fake_upstream_is_stopped_and_its_port_is_free_again():
-    with fake.serving([page_upstream(port=18996)]) as ups:
-        assert ups["page"].port == 18996
+    port = free_band_port()
+    with fake.serving([page_upstream(port=port)]) as ups:
+        assert ups["page"].port == port
     s = socket.socket()
     try:
-        s.bind(("127.0.0.1", 18996))  # the executor released it
+        s.bind(("127.0.0.1", port))  # the executor released it
     finally:
         s.close()
 
 
 def test_a_port_held_by_another_run_is_infra_not_a_pass():
+    port = free_band_port()
     s = socket.socket()
-    s.bind(("127.0.0.1", 18997))
+    s.bind(("127.0.0.1", port))
     s.listen(1)
     try:
-        with pytest.raises(RuntimeError, match="18997 is not free"):
-            with fake.serving([page_upstream(port=18997)]):
+        with pytest.raises(RuntimeError, match=f"{port} is not free"):
+            with fake.serving([page_upstream(port=port)]):
                 pass
     finally:
         s.close()

@@ -19,6 +19,7 @@ NOISE_MAX_PCT = 5.0  # a speed verdict needs every metric's noise at or below th
 NOISE_MIN_ABS_S = (
     0.005  # a time metric whose noise is below this many seconds is timer jitter
 )
+NOISE_WARM_ABS_S = 0.008  # the warm TTFT floor of the paired cells (pairedspeed.WARM_FLOOR_MS): a restored prefix's TTFT jitters by ms
 TOL_PCT = 2.0
 CONFIRM_ROUNDS = 2
 TIMING_RETRIES = (
@@ -368,7 +369,7 @@ def noisy_cells(
         if (
             series[r["metric"]]["unit"] == "s"
             and r["noise_pct"] / 100.0 * max(r["base_median"], r["cand_median"])
-            <= NOISE_MIN_ABS_S
+            <= (NOISE_WARM_ABS_S if r["metric"].startswith("ttft_warm") else NOISE_MIN_ABS_S)
         ):
             continue
         out.append(r)

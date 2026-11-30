@@ -232,9 +232,10 @@ def _step_series(n, step_at, before, after, jitter):
     ]
 
 
-def test_a_step_both_arms_took_is_void_not_a_candidate_regression():
+def test_a_step_both_arms_took_is_decided_by_the_flat_pair_ratio_not_a_candidate_regression():
     """aap13-27b (A/A, same commit on both arms): ttft_warm@1k stepped 15 -> 19.5 ms at the same repeat in both arms; only the candidate's
-    growth crossed the 25 % line (26 %), so the cell was FAIL. The ratio cand/base is flat: the machine moved, the verdict is void."""
+    growth crossed the 25 % line (26 %), so the cell was FAIL. The ratio cand/base is flat: the machine moved, not the candidate. It was voided
+    (INCONCLUSIVE); a ratio that does not move is now decided by the pairs, which is what the interval measures."""
     w = ps.Workload("ttft_warm", 1024, 80)
     n = 48
     base = _step_series(
@@ -247,9 +248,8 @@ def test_a_step_both_arms_took_is_void_not_a_candidate_regression():
         "the fixture reproduces the one-arm detection"
     )
     row = ps.summarize(w, base, cand)
-    assert row["verdict"] == "drift" and set(row["drift"]) == {"base", "cand"}
-    verdict, _ = ps.overall([row])
-    assert verdict == "INCONCLUSIVE"
+    assert row["verdict"] == "ok" and not row["drift"] and row["common_mode_drift"]
+    assert ps.overall([row])[0] == "PASS"
 
 
 def test_a_candidate_only_drift_still_fails():

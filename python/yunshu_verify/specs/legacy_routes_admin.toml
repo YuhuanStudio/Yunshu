@@ -20,6 +20,7 @@ covers = [
 ]
 level = "L1"
 kind = "http_case"
+max_tokens_exact = true  # an exact output-token count is asserted: never scaled for an always-reasoning model
 target = ["inproc", "server"]
 est_s = 3
 step = [

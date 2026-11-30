@@ -19,7 +19,7 @@ import uuid
 from pathlib import Path
 from typing import Any, cast
 
-from . import REPO_ROOT, diag, paths, power, runner
+from . import REPO_ROOT, diag, paths, power, reasoning_budget, runner
 from .executors import Ctx, Outcome
 from .runner import Emit
 from .sources.models import load_catalog
@@ -303,7 +303,7 @@ def run_model(
             emit({**base, "status": "running", "load_s": round(load_s, 2)})
             rec = diag.Recorder()
             ctx = Ctx(
-                client=rec.attach(srv.client()),
+                client=reasoning_budget.wrap(rec.attach(srv.client()), entry, srv.model_id, rec.notes),
                 model=entry,
                 items=items,
                 notes=rec.notes,

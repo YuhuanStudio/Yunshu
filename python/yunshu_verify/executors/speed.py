@@ -272,7 +272,7 @@ def _decode(cell: Cell, ctx: Ctx) -> Outcome:
     ] = {}  # speculation counters per prompt, summed over every measured response
 
     def one(pname: str, text: str):
-        r = w.timed_stream(client, m, f"[session {uuid.uuid4().hex[:12]}] {text}", mx, min_tokens=floor)
+        r = w.timed_stream(client, m, f"[session {uuid.uuid4().hex[:12]}] {text}", mx)
         if len(r["tokens"]) < floor:
             raise Fail(
                 f"the generation stopped after {len(r['tokens'])} tokens (< {floor}): no decode rate can be measured"

@@ -67,6 +67,7 @@ step = [
 covers = ["route:POST /v1/responses"]
 level = "L1"
 kind = "http_case"
+max_tokens_exact = true  # an exact output-token count is asserted: never scaled for an always-reasoning model
 target = ["server"]
 requires = ["chat"]
 tiers = ["release", "nightly", "bringup"]

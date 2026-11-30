@@ -80,6 +80,16 @@ def test_noisy_cells_flags_noise_above_the_bound():
     assert ab.noisy_cells(sp["cells"], series)  # +-10 % noise > 5 %
 
 
+def test_a_warm_ttft_cell_whose_spread_is_under_the_warm_floor_is_not_noisy():
+    """b60 A/A (Flash-Next 32K): ttft_warm_s median 37 ms, rounds -7 / +16 / +28 / +3 % = 7 ms of spread, called noisy against the 5 ms
+    jitter bound and the run INCONCLUSIVE. A warm TTFT is a cache restore measured in ms: the paired cells' 8 ms warm floor applies here too."""
+    series = {"ttft_warm_s@32k": {"unit": "s", "base": [0.0367] * 4, "cand": [0.0341, 0.0427, 0.0469, 0.0378]}}
+    sp = ab.speed_compare(series)
+    assert not ab.noisy_cells(sp["cells"], series)
+    cold = {"ttft_cold_s@32k": {"unit": "s", "base": [0.0367] * 4, "cand": [0.0341, 0.0427, 0.0469, 0.0378]}}
+    assert ab.noisy_cells(ab.speed_compare(cold)["cells"], cold)  # the 5 ms bound still holds for everything else
+
+
 def test_missing_round_is_reported_missing():
     sp = ab.speed_compare({"x": {"unit": "s", "base": [1.0, 1.0], "cand": []}})
     assert sp["missing"] and not sp["ok"]

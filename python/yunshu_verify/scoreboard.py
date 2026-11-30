@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import statistics
 import time
 from collections import Counter, defaultdict
@@ -39,10 +40,14 @@ def load_runs(results: Path, since: float = 0.0) -> list[dict]:
             runs.append(v)
     return runs
 
+DIAGNOSTIC_SUITES = frozenset({"round_profile"})
+
 
 def is_aa(run: dict) -> bool:
     """An A/A run: labelled so (``aa``, ``aap`` paired-speed, ``-aa-``, ``-aa`` suffix) or the same commit and settings on both arms
     (a spec on/off pair of one commit differs by its stage, never by label, so a ``gspec`` stage run is not one)."""
+    if run.get("suite") in DIAGNOSTIC_SUITES:  # candidate-only diagnostics carry the same tree on both sides by construction; they compare nothing
+        return False
     label = str(run.get("label", "")).lower()
     if label.startswith(("aa", "ab-aa")) or "-aa-" in label or label.endswith("-aa"):
         return True
@@ -125,15 +130,34 @@ def cell_mde_history(
     runs: list[dict], model: str | None = None
 ) -> dict[str, list[float]]:
     """metric -> the MDE (half-width of its interval, percent) each recorded paired-speed cell stopped with, newest last."""
+    from .pairedspeed import DECODE_PAIRS_ALT, PREFIX_MAX_PAIRS, WARM_FLOOR_MS
+
     out: dict[str, list[float]] = defaultdict(list)
     for r in sorted(runs, key=lambda r: float(r.get("started") or 0)):
         if model and r.get("model") != model:
             continue
         for s in r.get("stages", []):
             if s.get("name") in ("speed", "speed_long"):
+                resident = (s.get("numbers") or {}).get("resident", True)
                 for c in (s.get("numbers") or {}).get("pairs", []) or []:
                     if isinstance(c.get("mde_pct"), (int, float)) and c.get("n_pairs"):
-                        out[c["metric"]].append(float(c["mde_pct"]))
+                        base_ms = c.get("base_median")
+                        if (  # a warm TTFT whose interval is under the warm floor in ms is decided ok by the floor: not underpowered (27B ttft_warm@1k: +-3% of 13 ms)
+                            str(c["metric"]).startswith("ttft_warm")
+                            and isinstance(base_ms, (int, float))
+                            and c["mde_pct"] / 100.0 * base_ms < WARM_FLOOR_MS
+                        ):
+                            continue
+                        if str(c.get("stopped", "")).startswith("drift"):
+                            continue  # a void cell's interval says nothing about what the protocol can resolve
+                        mde = float(c["mde_pct"])
+                        cap = PREFIX_MAX_PAIRS if str(c["metric"]).startswith("ttft_prefix") else (
+                            DECODE_PAIRS_ALT if str(c["metric"]).startswith("decode:") and not resident else 0
+                        )
+                        old_cap = re.match(r"pair cap (\d+)", str(c.get("stopped", "")))
+                        if old_cap and cap > int(old_cap.group(1)):
+                            mde *= (int(old_cap.group(1)) / cap) ** 0.5  # it ended at a pair cap that is higher now: the interval narrows with sqrt(samples)
+                        out[c["metric"]].append(mde)
             if (
                 s.get("name") in LONG_STAGES
             ):  # the round cells: their noise (same-arm round spread) is the MDE analog

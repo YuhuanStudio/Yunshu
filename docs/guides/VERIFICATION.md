@@ -725,9 +725,11 @@ gone). Coverage numbers come from `yunshu-verify coverage`; this guide does not 
 * **A pass the caller chose is honoured.** `cpu-heavy -- env PLAYWRIGHT_PASS=timing npx playwright test ...` (or `PLAYWRIGHT_PASS` in the inherited environment) runs only that pass: `timing` goes to the
   gpuq timing job alone (never also to the background pass, where a blank page renders 5-10 fps and every frame-count spec fails), `rest` runs at background QoS alone; any other value is refused (exit 2).
 
-* **Decode-rate samples force their length; a bringup cap is per model.** Every decode, decode-at-context and concurrent-stream sample (paired speed) and the `ab_speed_decode*` cells send
-  `min_tokens` (the engine masks EOS until N tokens), keeping the 80% completion check: Qwen3-Omni-Instruct answered the 32K filler-notes prompt in 1-3 tokens in both arms and voided
-  `decode_ctx@32k`. A catalog row may declare `bringup_timeout_min` (the bringup tier's session cap for that model: a first bringup loads 20 GB and walks the memory ladder, and
+* **Decode-rate samples get their length from the prompt, never from `min_tokens`; a bringup cap is per model.** A request with `min_tokens` runs its row un-pipelined (`round driver: row not pipelined:
+  processors`, 0 pipelined steps), so a decode rate measured with it is the slow path's, not what users get (W-SPEEDSTOCK, until the engine keeps min_tokens pipelined). The decode-at-context and concurrent
+  streams therefore end their prompt with "a numbered list of 150 items" (about 5000 tokens of natural reply: Qwen3-Omni-Instruct answered "write a long story" over 32K of notes in 1-3 tokens), the 80% completion
+  check stays, and every sample's pipelined-step count is read from the server log ("round driver idle: N decode steps (M pipelined)"; the row's `numbers.pipelined_steps` per arm). A single-stream sample of 8 or more steps with
+  none, on a model with no drafter (`pairedspeed.pipelinable`: a drafting model runs rounds, not plain steps), is `NotPipelined`: the cell is INFRA, never a verdict. A catalog row may declare `bringup_timeout_min` (the bringup tier's session cap for that model: a first bringup loads 20 GB and walks the memory ladder, and
   Inkling-2-Mini timed out at the global 25 min); it never lowers the tier cap and no other tier reads it.
 
 * **Models whose speed level differs from one server process to the next use the many-residencies profile** (catalog `speed_profile = "residencies"`: Qwen3-Omni, residency medians
@@ -742,3 +744,20 @@ gone). Coverage numbers come from `yunshu-verify coverage`; this guide does not 
   `--cancel` kills the running m3run job (or the named one) and removes its record; only runs started through `m3run` have one. The census chains (`test_fullcmp_e2e*`, about 2 h in all) skip on the
   bench machine unless asked for with `-m fullcmp_e2e` (or the test-only environment switch named in `tests/unit/conftest.py`), so a broad `pytest tests/unit` no longer starts them by collecting them.
 
+
+* **A/A false alarms: what the 7-day scoreboard (25 A/A runs, 44% not green, 16% FAIL, 20 that never ran) was made of, and the rules that came out of it.**
+  (1) A trend both arms share (clocks warming, a neighbour job) is no longer a void cell: the paired ratio cand/base is what the interval measures, and a common trend cancels in
+  it. When both arms drift and the ratio's earlier-to-later-half growth stays under the tolerance and under half of either arm's growth, the cell is decided by the pairs and the row
+  carries `common_mode_drift` (the arms' findings and the ratio growth); a trend of one arm alone, or of both at different rates, still voids or fails it (`pairedspeed.ratio_growth_pct`).
+  (2) For a warm TTFT, both arms drifting with the pair ratio moving by less than the warm floor (8 ms) is level noise, not an effect (27B ttft_warm@8k sits at 23 ms; the ratio moved 0.8 ms); a candidate drifting alone still fails. The same floor applies to the round-based
+  `speed_ttft_long` stage (Flash-Next 32K warm TTFT 37 ms with 7 ms of round spread was called noisy against the 5 ms bound) and to the submit-time underpowered check (a 3% MDE of 13 ms is 0.4 ms).
+  (3) `ttft_prefix` cells take up to 240 pairs (were 40): the recorded per-pair spread (27B 3.6%, Flash-Next 4.6%) needs ~80 / ~250 pairs for the 2% tolerance and a pair is ~0.6 s; a decided cell still stops early.
+  (4) A candidate-only diagnostic (`round_profile`) has the same tree on both sides by construction and is no A/A. (5) The 17 `keeper-aa` runs that never ran were duplicate gpuq labels (two models cut to the same 30
+  characters; fixed 11-28), the two `pub-live` runs ran from a deleted worktree (planner/harness from one frozen tree, 11-28), one kld_ref INFRA was a generic tokenizer whose window is not exactly 8192 tokens (11-24).
+
+* **Models whose reasoning cannot be switched off (catalog trait `reasoning_cannot_disable`).** Inkling-2-Mini's lowest effort still reasons first, so a cell asking for 4-64 output tokens got an empty
+  `content`, finish "length" and a full `reasoning_content`: 39 of 60 bring-up cells (run 20261130-111810-99b52412; quality_mmlu_pro 98/100, quality_needle 4/4) FAILED on the budget, not the answer.
+  For a model with the trait the session client (1) adds the model's measured reasoning length (three probe prompts x 1.5, clamped to 256-4096; `reasoning_reserve_tokens` in the catalog states it instead) to every
+  JSON request's output-token limit (`max_tokens`, `max_completion_tokens`, `max_output_tokens`, ollama `num_predict`; a cell that asserts the exact count sets `max_tokens_exact = true`), and (2) judges a FAIL
+  whose answers were empty, length-cut and reasoning-only as INCONCLUSIVE with a `BUDGET:` reason and `evidence.budget` (the original failure stays in the reasons). Streaming answers get the reserve but are not
+  classified. Code: `python/yunshu_verify/reasoning_budget.py`; the catalog row gets the trait with the Inkling line.
