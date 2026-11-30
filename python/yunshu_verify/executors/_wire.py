@@ -212,9 +212,11 @@ def timed_stream(
     prompt: str,
     max_tokens: int = 48,
     messages: list[dict] | None = None,
+    min_tokens: int | None = None,
 ) -> dict:
     """One greedy streamed completion: TTFT (s), decode tokens/s after the first token, the token strings and the reply text.
-    ``messages`` replaces the single user turn (a follow-up turn carries the conversation so far)."""
+    ``messages`` replaces the single user turn (a follow-up turn carries the conversation so far). ``min_tokens``: the engine masks EOS until N tokens
+    (a decode-rate cell forces its length; an instruct model would rather answer in 1-3 tokens)."""
     body = {
         "model": model,
         "messages": messages or [{"role": "user", "content": prompt}],
@@ -225,6 +227,7 @@ def timed_stream(
         "top_logprobs": 0,
         "stream": True,
         "stream_options": {"include_usage": True},
+        **({"min_tokens": min_tokens} if min_tokens else {}),
     }
     t0 = time.monotonic()
     first = last = None

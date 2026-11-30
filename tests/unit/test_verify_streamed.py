@@ -99,3 +99,72 @@ def test_glm_and_deepseek_declare_the_profile_and_nothing_else_does():
     from yunshu_verify.sources.models import load_catalog
 
     assert sorted(r["id"] for r in load_catalog() if r.get("streamed_giant")) == ["deepseek-v4-flash", "glm-5.3"]
+
+
+def write_residency_run(root: Path, name: str, model: str, residencies: int = 8, per: int = 6, sd: float = 8.0, base=92.0):
+    """A resident speed run with ``residencies`` server residencies: each residency pair's candidate-over-base delta is drawn from an alternating +-``sd`` pattern."""
+    d = root / name
+    d.mkdir(parents=True)
+    (d / "verdict.json").write_text(json.dumps({"model": model, "stages": []}))
+    ev = [{"t": "plan", "chunk": 1}]
+    for w in ("decode:prose", "decode:code", "ttft_warm@8k"):
+        for r in range(residencies):
+            shift = sd * (1 if r % 2 == 0 else -1) * (1 + 0.1 * (r % 3))
+            for i in range(per):
+                v = base * (1 + 0.01 * ((i % 3) - 1))
+                ev.append({"t": "pair", "workload": w, "base": v, "cand": v * (1 + shift / 100), "residency": r, "wall_base_ms": 1500.0})
+    (d / "speed.pairs.events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ev))
+
+
+def test_the_residency_sigma_comes_from_the_deltas_between_processes(tmp_path):
+    write_residency_run(tmp_path, "a", "omni", residencies=8, sd=8.0)
+    sg = ps.history_residency_sigma(tmp_path, "omni")
+    assert 6.0 < sg["decode:prose"]["sigma_pct"] < 10.0 and sg["decode:prose"]["n"] == 8
+    write_residency_run(tmp_path, "b", "short", residencies=2)
+    assert ps.history_residency_sigma(tmp_path, "short") == {}, "fewer than four residencies are no cluster estimate"
+    assert ps.history_residency_sigma(tmp_path, "nobody") == {}
+
+
+def test_the_residency_plan_counts_processes_states_its_mde_and_refuses_what_the_cap_cannot_reach():
+    sigma = {"decode:prose": {"sigma_pct": 6.0, "n": 12}, "decode:code": {"sigma_pct": 11.0, "n": 12}}
+    tight = ps.residency_plan({}, sigma, 2.0)
+    assert tight["refused"] and tight["underpowered"] and "NOT reachable" in tight["line"] and tight["budget_s"] <= ps.RESIDENCY_BUDGET_CAP_S + 120
+    allowed = ps.residency_plan({}, sigma, 2.0, allow_underpowered=True)
+    assert not allowed["refused"] and allowed["residencies"] % 2 == 0 and allowed["residencies"] >= ps.RESIDENCY_MIN
+    assert all(w["max_pairs"] == allowed["residencies"] * ps.RESIDENCY_BLOCK for w in allowed["workloads"])
+    assert [w["tag"] or w["kind"] for w in allowed["workloads"]] == ["prose", "code", "ttft_warm"]
+    loose = ps.residency_plan({}, sigma, 9.0)
+    assert not loose["underpowered"] and loose["residencies"] < allowed["residencies"] and loose["expected_mde"]["decode:code"] <= 9.0
+
+
+def test_a_quiet_model_needs_few_residencies():
+    sigma = {"decode:prose": {"sigma_pct": 0.5, "n": 12}, "decode:code": {"sigma_pct": 0.6, "n": 12}}
+    plan = ps.residency_plan({}, sigma, 2.0)
+    assert not plan["underpowered"] and plan["residencies"] == ps.RESIDENCY_MIN, "a 27B-like process variance reaches 2% at the minimum count"
+
+
+def test_the_prior_sigma_is_named_when_the_model_has_no_history():
+    plan = ps.residency_plan({}, {}, 5.0, allow_underpowered=True)
+    assert "prior process sigma" in plan["line"]
+
+
+def test_the_speed_stage_of_a_residency_model_uses_the_profile(tmp_path, repo, monkeypatch):  # noqa: F811
+    from yunshu_verify import abrun
+
+    real = session.catalog_entry
+    monkeypatch.setattr(session, "catalog_entry", lambda m: {**real(m), "speed_profile": "residencies"})
+    monkeypatch.setattr("yunshu_verify.abrun.catalog_entry", session.catalog_entry)
+    monkeypatch.setattr(abrun.Runner, "resident", lambda self: True)
+    code, v, gq, _ = run_ab(tmp_path / "a", repo, monkeypatch, BASE_SCRIPT, suite="speed", allow_underpowered=True)
+    spec = gq.submits[0]["spec"]
+    plan = stage(v, "speed")["numbers"]["residency_plan"]
+    assert spec["residencies"] == plan["residencies"] and spec["resident"] is True and "many-residencies profile" in plan["line"]
+    assert [w["tag"] or w["kind"] for w in spec["workloads"]] == ["prose", "code", "ttft_warm"]
+    code, v, gq, _ = run_ab(tmp_path / "b", repo, monkeypatch, BASE_SCRIPT, suite="speed")
+    assert gq.submits == [] and "allow-underpowered" in (v["infra_error"] or "")
+
+
+def test_only_omni_declares_the_residency_profile():
+    from yunshu_verify.sources.models import load_catalog
+
+    assert [r["id"] for r in load_catalog() if r.get("speed_profile") == "residencies"] == ["qwen3-omni-30b-a3b-instruct-4bit"]

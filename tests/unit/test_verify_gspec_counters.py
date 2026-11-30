@@ -174,7 +174,7 @@ def test_timed_stream_reports_the_counters_of_its_own_response():
 def test_decode_cell_sums_each_prompt_over_its_measured_responses(monkeypatch):
     calls = []
 
-    def fake(client, model, prompt, max_tokens=48):
+    def fake(client, model, prompt, max_tokens=48, min_tokens=None):
         calls.append(prompt)
         return {
             "ttft_s": 0.1,

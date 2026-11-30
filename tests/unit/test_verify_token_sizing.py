@@ -432,3 +432,29 @@ def test_a_resident_worker_reloads_both_servers_in_reversed_order_and_tags_the_p
     ]
     res = [e["residency"] for e in events if e["t"] == "pair"]
     assert res and res[0] == 0 and res[-1] == 3
+
+
+def test_the_worker_restarts_both_servers_as_many_times_as_the_spec_asks_for_residencies(tmp_path):
+    """The many-residencies profile: ``spec["residencies"]`` (not the default four) sets how often both arms restart."""
+    started: list[str] = []
+    events: list[dict] = []
+
+    def factory(model_dir, env, log, **kwargs):
+        s = FakeServer()
+        s.log = log
+        started.append(str(log))
+        return s
+
+    spec = {
+        "run_id": "t",
+        "model_dir": str(tmp_path),
+        "arms": [{"name": "base", "tree": None}, {"name": "cand", "tree": None}],
+        "workloads": [{"kind": "ttft_cold", "size": 1024, "max_pairs": 96, "tag": ""}],
+        "tol_pct": 2.0,
+        "budget_s": 60,
+        "resident": True,
+        "residencies": 8,
+        "log_dir": str(tmp_path),
+    }
+    ps.worker(spec, events.append, server_factory=factory)
+    assert len([e for e in events if e["t"] == "reload"]) == 7 and len(started) == 16

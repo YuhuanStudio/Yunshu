@@ -725,3 +725,15 @@ gone). Coverage numbers come from `yunshu-verify coverage`; this guide does not 
 * **A pass the caller chose is honoured.** `cpu-heavy -- env PLAYWRIGHT_PASS=timing npx playwright test ...` (or `PLAYWRIGHT_PASS` in the inherited environment) runs only that pass: `timing` goes to the
   gpuq timing job alone (never also to the background pass, where a blank page renders 5-10 fps and every frame-count spec fails), `rest` runs at background QoS alone; any other value is refused (exit 2).
 
+* **Decode-rate samples force their length; a bringup cap is per model.** Every decode, decode-at-context and concurrent-stream sample (paired speed) and the `ab_speed_decode*` cells send
+  `min_tokens` (the engine masks EOS until N tokens), keeping the 80% completion check: Qwen3-Omni-Instruct answered the 32K filler-notes prompt in 1-3 tokens in both arms and voided
+  `decode_ctx@32k`. A catalog row may declare `bringup_timeout_min` (the bringup tier's session cap for that model: a first bringup loads 20 GB and walks the memory ladder, and
+  Inkling-2-Mini timed out at the global 25 min); it never lowers the tier cap and no other tier reads it.
+
+* **Models whose speed level differs from one server process to the next use the many-residencies profile** (catalog `speed_profile = "residencies"`: Qwen3-Omni, residency medians
+  78.6-93.6 tok/s on one tree, residency-pair deltas -16..+17%, sd 5.6% on prose and 10.9% on code against 0.5% for the 27B). The interval counts PROCESSES (t(R-1) * sd / sqrt(R)),
+  so the only lever is the number of residencies: both arms restart every residency (the load order alternates), 8 samples per cell per arm in between, cells `decode:prose`,
+  `decode:code`, `ttft_warm@8k`. The plan (residencies, budget, expected MDE per cell, whether the tolerance is reachable within the 1 h cap) is printed at submit and stored in
+  `numbers.residency_plan`; an unreachable tolerance is refused unless `--allow-underpowered`; the sd comes from the model's own earlier resident runs (prior 8% without). The
+  per-process spread itself is a product question (a random ~19% speed per restart): `scripts/research/omni_process_variance.py` is the per-process diagnostic.
+

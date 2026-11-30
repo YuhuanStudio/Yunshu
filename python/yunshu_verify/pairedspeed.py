@@ -231,6 +231,101 @@ def fit_sizes(sizes: list[int], window: int | None, gen: int = 160, margin: int 
     return kept, [s for s in sizes if s not in kept]
 
 
+RESIDENCY_BLOCK = 8  # samples per cell per arm in one residency of the many-residencies profile
+RESIDENCY_MIN = 8  # fewest residencies the profile plans (an even count: the load order alternates)
+RESIDENCY_MAX = 80
+RESIDENCY_BUDGET_CAP_S = 3600.0  # the profile's default budget: an hour
+RESIDENCY_PRIOR_SIGMA = 8.0  # percent: the sd of the residency-pair deltas of Qwen3-Omni (27B: 0.5, the streamed giants not measured)
+RESIDENCY_LOAD_S = 40.0  # restart of both arms when the model has no history
+
+
+def history_residency_sigma(ab_root: Path, model_id: str) -> dict[str, dict]:
+    """Per workload the sd (percent) of the residency-pair deltas (candidate over base, median of one residency's samples) over the model's earlier resident speed
+    runs, with the number of residencies: the process-to-process variance that a count of samples cannot average away. Only runs with at least four residencies
+    count (the cluster estimator's unit)."""
+    deltas: dict[str, list[float]] = {}
+    for d in sorted(Path(ab_root).glob("*/verdict.json")) if Path(ab_root).is_dir() else []:
+        try:
+            if json.loads(d.read_text()).get("model") != model_id:
+                continue
+        except (OSError, ValueError):
+            continue
+        for f in d.parent.glob("speed.pairs*.events.jsonl"):
+            try:
+                evs = [json.loads(x) for x in f.read_text().splitlines() if x.strip()]
+            except (OSError, ValueError):
+                continue
+            if any(e.get("t") == "plan" and int(e.get("chunk") or 1) > 1 for e in evs):
+                continue  # alternating runs have no residency field
+            per: dict[str, dict[int, tuple[list[float], list[float]]]] = {}
+            for e in evs:
+                if e.get("t") == "pair" and e.get("base") and e.get("cand"):
+                    bc = per.setdefault(e["workload"], {}).setdefault(int(e.get("residency") or 0), ([], []))
+                    bc[0].append(float(e["base"]))
+                    bc[1].append(float(e["cand"]))
+            for w, by in per.items():
+                good = [(statistics.median(c) / statistics.median(b) - 1.0) * 100.0 for b, c in by.values() if len(b) >= 3]
+                if len(good) >= 4:
+                    deltas.setdefault(w, []).extend(good)
+    return {w: {"sigma_pct": statistics.stdev(v), "n": len(v)} for w, v in deltas.items() if len(v) >= 4}
+
+
+def residency_plan(history: dict[str, dict], sigma: dict[str, dict], tol_pct: float, *, allow_underpowered: bool = False, sizes: list[int] | None = None) -> dict:
+    """The many-residencies profile for a model whose speed level differs from one server process to the next (Qwen3-Omni: residency medians 78.6-93.6 tok/s on one
+    tree, pair deltas -16..+17%, sd about 8% against 0.5% for the 27B): the interval counts PROCESSES, so the only lever is the number of residencies. Both arms
+    restart every residency (the load order alternates), ``RESIDENCY_BLOCK`` samples of each cell per arm in between; the half width is t(R-1) * sd / sqrt(R). ``residencies``
+    is the smallest even count within the tolerance; when that needs more than ``RESIDENCY_BUDGET_CAP_S`` the plan is ``underpowered`` (refused unless
+    ``allow_underpowered``, then the count the cap affords) and the plan line states the MDE it can reach. Returns the workloads, residencies, budget, MDE and line."""
+    sizes = sizes or [8192]
+    cells = [("decode", "prose", 0), ("decode", "code", 0)] + [("ttft_warm", "", s) for s in sizes if s < LONG_TOKENS]
+    k = RESIDENCY_BLOCK
+    load_s = (history.get("_load_s") or {}).get("wall_s", RESIDENCY_LOAD_S)
+    info = []
+    prior = []
+    for kind, tag, size in cells:
+        w = Workload(kind, size, 1, tag=tag)
+        h = history.get(w.name)
+        wall = h["wall_s"] if h else (1.5 if kind == "decode" else 1.0)
+        sg = (sigma.get(w.name) or {}).get("sigma_pct")
+        if sg is None:
+            sg = RESIDENCY_PRIOR_SIGMA if kind == "decode" else 1.0
+            prior.append(w.name)
+        info.append((w, wall, sg))
+
+    def per_residency() -> float:
+        return 2 * load_s + 2 * k * sum(wall for _, wall, _ in info)
+
+    def mde(r: int, sg: float) -> float:
+        return t_crit(CONF, r - 1) * sg / math.sqrt(r)
+
+    def worst(r: int) -> float:
+        return max(mde(r, sg) for _, _, sg in info)
+
+    cap_r = max(RESIDENCY_MIN, min(RESIDENCY_MAX, int(RESIDENCY_BUDGET_CAP_S / (1.2 * per_residency())) // 2 * 2))
+    need = next((r for r in range(RESIDENCY_MIN, RESIDENCY_MAX + 1, 2) if worst(r) <= tol_pct), None)
+    underpowered = need is None or need > cap_r
+    residencies = cap_r if underpowered else need
+    budget = round(1.2 * residencies * per_residency() + 120)
+    mdes = {w.name: round(mde(residencies, sg), 2) for w, _, sg in info}
+    line = (
+        f"many-residencies profile: cells {', '.join(w.name for w, _, _ in info)}; {residencies} residencies (both arms restarted each, {k} samples/cell/arm), budget {budget / 60:.0f} min; "
+        + "expected MDE " + ", ".join(f"{n} +-{m:.1f}%" for n, m in mdes.items())
+        + f" (tolerance {tol_pct:g}%"
+        + (f"; NOT reachable within {RESIDENCY_BUDGET_CAP_S / 3600:g} h: underpowered" if underpowered else "")
+        + (f"; no history for {', '.join(prior)}: prior process sigma {RESIDENCY_PRIOR_SIGMA:g}%" if prior else "; process sigma from the model's own earlier runs")
+        + ")"
+    )
+    return {
+        "workloads": [Workload(w.kind, w.size, residencies * k, tag=w.tag).__dict__ for w, _, _ in info],
+        "residencies": residencies,
+        "budget_s": budget,
+        "expected_mde": mdes,
+        "underpowered": underpowered,
+        "refused": underpowered and not allow_underpowered,
+        "line": line,
+    }
+
+
 STREAM_BLOCK = 8  # samples per cell per arm in one residency block of the streamed profile
 STREAM_GROUPS_RUN = 6  # groups (a base block and a cand block each) of a run that accepts its MDE (--allow-underpowered)
 STREAM_MIN_GROUPS = 4
@@ -947,8 +1042,10 @@ def header_float(resp, key: str) -> float | None:
         return None
 
 
-def ask(client, model: str, text: str, max_tokens: int, timeout: float = 600.0) -> dict:
-    """One non-streaming request: the engine's own numbers (response headers) and the client wall time."""
+def ask(client, model: str, text: str, max_tokens: int, timeout: float = 600.0, min_tokens: int | None = None) -> dict:
+    """One non-streaming request: the engine's own numbers (response headers) and the client wall time. ``min_tokens`` (the engine's vLLM-named option: EOS masked until
+    N tokens) forces a decode-rate sample to run its whole length whatever the model would rather say: Qwen3-Omni-Instruct answered the 32K filler-notes prompt in 1-3
+    tokens in both arms and the 80% completion rule voided the cell."""
     t0 = time.perf_counter()
     timeout = capped_timeout(
         max(timeout, request_timeout_s(len(text) // 3))
@@ -963,6 +1060,7 @@ def ask(client, model: str, text: str, max_tokens: int, timeout: float = 600.0) 
                     "max_tokens": max_tokens,
                     "temperature": 0,
                     "enable_thinking": False,
+                    **({"min_tokens": min_tokens} if min_tokens else {}),
                 },
                 timeout=timeout,
             )
@@ -1113,7 +1211,7 @@ class Sampler:
 
         def one(t: str) -> dict:
             t0 = time.perf_counter()
-            r = ask(self.client, self.model, t, self.decode_tokens)
+            r = ask(self.client, self.model, t, self.decode_tokens, min_tokens=self.decode_tokens)
             spans.append(
                 (t0 + (r["ttft_ms"] or 0.0) / 1000.0, time.perf_counter())
             )  # the decode window: from the first token to the end
@@ -1167,6 +1265,7 @@ class Sampler:
                 self.model,
                 f"[{shared_nonce}] {PROMPTS.get(w.tag, COUNT_PROMPT)}",
                 self.decode_tokens,
+                min_tokens=self.decode_tokens,
             )
             if r["completion_tokens"] < self.decode_tokens * 0.8:
                 raise RuntimeError(
@@ -1770,6 +1869,7 @@ def worker(spec: dict, emit: Callable[[dict], None], *, server_factory=None) -> 
             chunk=chunk,
             emit=emit,
             reload=reload,
+            residencies=int(spec.get("residencies", RESIDENCIES)),
         )
         verdict, why = overall(rows)
         emit(

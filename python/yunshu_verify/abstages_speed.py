@@ -263,11 +263,24 @@ class SpeedStages(StageHost):
             if streamed["refused"]:
                 raise InfraError(f"{streamed['line']}: pass --allow-underpowered to run it and state that MDE")
             budget = float(self.a.budget_min) * 60 if self.a.budget_min else float(streamed["budget_s"])
+        resid = None
+        if not conc and stage == "speed" and not streamed and self.entry.get("speed_profile") == "residencies" and self.resident():
+            # the speed level differs from one server process to the next (Qwen3-Omni): the interval counts processes, so the profile restarts both arms many times
+            rsizes = [s for s in sizes if s < ps.LONG_TOKENS] if self.a.ctx else [8192]
+            rdir = self.dir.parent
+            resid = ps.residency_plan(
+                ps.history_costs(rdir, str(self.entry["id"])), ps.history_residency_sigma(rdir, str(self.entry["id"])), tol, sizes=rsizes or [8192],
+                allow_underpowered=bool(getattr(self.a, "allow_underpowered", False)),
+            )
+            self.log(resid["line"])
+            if resid["refused"]:
+                raise InfraError(f"{resid['line']}: pass --allow-underpowered to run it and state that MDE")
+            budget = float(self.a.budget_min) * 60 if self.a.budget_min else float(resid["budget_s"])
         spec: dict[str, Any] = {
             "run_id": self.run_id,
             "model_dir": str(self.model_dir),
             "arms": [self.arm_spec({"name": n}) for n in ("base", "cand")],
-            "workloads": streamed["workloads"] if streamed else [
+            "workloads": resid["workloads"] if resid else streamed["workloads"] if streamed else [
                 w.__dict__ | {}
                 for w in (
                     ps.conc_workloads(streams=conc_streams(self.a))
@@ -290,6 +303,8 @@ class SpeedStages(StageHost):
             "log_dir": str(self.dir / "logs"),
             "canary": stage == "speed",  # the worker samples the machine canary before its servers load and after they stop
         }
+        if resid:
+            spec["residencies"] = resid["residencies"]
         if streamed:
             spec["chunk"] = streamed["chunk"]
         elif plan:
@@ -375,6 +390,8 @@ class SpeedStages(StageHost):
             "client_wall_is_secondary": True,
             "canary_samples": (canaries.get("pre"), canaries.get("post")),
         }
+        if resid:
+            nums["residency_plan"] = {k: resid[k] for k in ("residencies", "budget_s", "expected_mde", "underpowered", "line")}
         if streamed:
             nums["streamed_plan"] = {k: streamed[k] for k in ("groups", "chunk", "budget_s", "expected_mde", "underpowered", "line")}
         if window_dropped:

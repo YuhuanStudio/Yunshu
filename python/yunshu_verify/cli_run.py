@@ -364,7 +364,7 @@ def cmd_gpu(a) -> int:
         a.tier or "all",
         "m5",
         gpu_s=gpu_s,
-        over_budget=queue.over_budget(gpu_s, a.tier),
+        over_budget=queue.over_budget(gpu_s, a.tier, entry),
     )
 
 

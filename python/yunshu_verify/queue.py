@@ -326,7 +326,7 @@ def submit_session(
     events_file.touch()  # gpuq's preflight wants every path of the command to exist
     load_s = _load_estimate(entry, models_dir)
     est = estimate_s(plan.run, load_s * max(1, len(groups)))
-    cap = TIER_CAP_GPU_MIN.get(tier or "merge", 45)
+    cap = tier_cap_min(entry, tier)
     timeout_min = min(float(cap), max(5.0, math.ceil((est * DRIFT + load_s) / 60)))
     gpu_s = wall0 = 0.0
     swap_bad: list[str] = []
@@ -495,5 +495,15 @@ def runner_outcome(status: str, reason: str):
     return Outcome(status, [reason])
 
 
-def over_budget(gpu_s: float, tier: str | None) -> bool:
-    return gpu_s > TIER_CAP_GPU_MIN.get(tier or "merge", 45) * 60
+def tier_cap_min(entry: dict | None, tier: str | None) -> float:
+    """The GPU-minute cap of a tier's session for one model: the tier's cap, except that a catalog row may declare ``bringup_timeout_min`` for the bringup tier (a first
+    bringup loads 20 GB and walks the memory ladder: Inkling-2-Mini timed out at the global 25 min inside memory_ladder). Per model, never a global raise; a value below the
+    tier's own cap is ignored."""
+    cap = float(TIER_CAP_GPU_MIN.get(tier or "merge", 45))
+    if tier == "bringup" and entry and entry.get("bringup_timeout_min"):
+        cap = max(cap, float(entry["bringup_timeout_min"]))
+    return cap
+
+
+def over_budget(gpu_s: float, tier: str | None, entry: dict | None = None) -> bool:
+    return gpu_s > tier_cap_min(entry, tier) * 60

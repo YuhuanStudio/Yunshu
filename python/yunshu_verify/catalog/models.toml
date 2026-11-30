@@ -179,6 +179,7 @@ engine = "VLM"
 family = "qwen3_omni_moe"
 devices = ["m5"]
 dir = "Qwen3-Omni-30B-A3B-Instruct-4bit"
+speed_profile = "residencies"  # the decode level differs from one server process to the next (residency medians 78.6-93.6 tok/s on one tree): pairedspeed.residency_plan
 traits = ["chat", "vision", "audio_in", "omni_speech", "routed_moe"]  # vision: images in chat (the Thinker is a VLM row; first run 11-24); audio_in: spoken audio as input_audio / audio_url in chat and Responses; omni_speech: Talker speech out (/v1/omni/speech/stream)
 cand_env = ["YUNSHU_NGRAM_DEFAULT=1"]
 note = "audio, image, video in; text and speech out (Thinker + Talker)"

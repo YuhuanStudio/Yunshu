@@ -351,6 +351,19 @@ def _underpowered_cells(a) -> int | None:
                 print("yunshu-verify ab: REFUSED: the tolerance is not reachable within the budget cap; --allow-underpowered runs it and states that MDE", file=sys.stderr)
                 return 2
             return None
+        if entry.get("speed_profile") == "residencies" and "speed" in stages:  # the many-residencies profile states its own MDE
+            tol = float(a.speed_tol) if a.speed_tol else ps.TOL_PCT
+            rsizes = [s for s in ps.ctx_sizes(a.ctx, True) if s < ps.LONG_TOKENS] if a.ctx else [8192]
+            rdir = Path(a.results or default_root()) / "ab"
+            plan = ps.residency_plan(
+                ps.history_costs(rdir, str(entry["id"])), ps.history_residency_sigma(rdir, str(entry["id"])), tol, sizes=rsizes or [8192],
+                allow_underpowered=bool(getattr(a, "allow_underpowered", False)),
+            )
+            print(f"yunshu-verify ab: {plan['line']}", file=sys.stderr if plan["refused"] else sys.stdout)
+            if plan["refused"]:
+                print("yunshu-verify ab: REFUSED: the tolerance is not reachable within the budget cap; --allow-underpowered runs it and states that MDE", file=sys.stderr)
+                return 2
+            return None
         sizes = ps.ctx_sizes(a.ctx, getattr(a, "short", False))
         skipped = tuple(getattr(a, "skip_ttft_prefill", None) or ())
         names = [
