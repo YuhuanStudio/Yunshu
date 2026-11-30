@@ -737,3 +737,8 @@ gone). Coverage numbers come from `yunshu-verify coverage`; this guide does not 
   `numbers.residency_plan`; an unreachable tolerance is refused unless `--allow-underpowered`; the sd comes from the model's own earlier resident runs (prior 8% without). The
   per-process spread itself is a product question (a random ~19% speed per restart): `scripts/research/omni_process_variance.py` is the per-process diagnostic.
 
+* **`m3run` cancels the remote run when it is killed, and `m3run --cancel [JOB]` can do it by hand.** SIGINT / SIGTERM / SIGHUP to the wrapper run the remote kill script (the recorded pid tree, never
+  by name) and then the local pipeline; a SIGKILLed wrapper is caught by the helper's own client-gone watcher within seconds, and a lock whose holder is gone frees itself (`lockf`).
+  `--cancel` kills the running m3run job (or the named one) and removes its record; only runs started through `m3run` have one. The census chains (`test_fullcmp_e2e*`, about 2 h in all) skip on the
+  bench machine unless asked for with `-m fullcmp_e2e` (or the test-only environment switch named in `tests/unit/conftest.py`), so a broad `pytest tests/unit` no longer starts them by collecting them.
+

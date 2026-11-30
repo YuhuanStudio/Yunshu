@@ -5,6 +5,9 @@
 #   scripts/dev/m3run [--model PATH]... [--also-tree NAME=REF]... [--no-lock] [--committed] [--no-cache] [--stall-min M] -- CMD ARGS...
 #   scripts/dev/m3run --repeat N [options] -- CMD ARGS...   N real runs in a row (never the result cache), one summary line each
 #   scripts/dev/m3run --status
+#   scripts/dev/m3run --cancel [JOB]   kill the run in progress on the helper (its recorded pid tree; only runs started through m3run)
+# SIGINT / SIGTERM / SIGHUP to this wrapper cancel the remote run too (a killed wrapper used to leave it holding the helper's lock); the helper's own watcher
+# (client-gone, every 2 s) is the second line of defence when the wrapper is SIGKILLed.
 #
 # The current tree (HEAD plus uncommitted tracked changes) is pushed to the helper's Yunshu checkout and checked
 # out in a detached worktree under .m3-wt/<name>; CMD runs there with that checkout's .venv first on PATH (use
@@ -67,10 +70,10 @@ eval "$(python3 "$(cd "$(dirname "$0")" && pwd)/../../python/yunshu_verify/paths
 HOST=${M3_HOST:-$YVP_M3_HOST}
 KEY=${M3_KEY:-$HOME/.ssh/yunshu_m3}
 REPO=${M3_REPO:-$YVP_M3_REPO}
-SSH=(ssh -i "$KEY" -o BatchMode=yes -o ConnectTimeout=10 "$HOST")
+SSH=(${M3RUN_SSH:-ssh} -i "$KEY" -o BatchMode=yes -o ConnectTimeout=10 "$HOST")   # M3RUN_SSH: a test seam (a fake remote)
 guard="$(dirname "$0")/m3run_guard.py"
 cache="$(dirname "$0")/m3run_cache.py"
-models=() rels=() alsos=() lock=1 committed=0 stall=15 status=0 nocache=0
+models=() rels=() alsos=() lock=1 committed=0 stall=15 status=0 nocache=0 cancel=0 cancel_id=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --model) models+=("$2"); rels+=("$(basename "${2%/}")"); shift 2 ;;
@@ -81,6 +84,7 @@ while [ $# -gt 0 ]; do
     --no-cache) nocache=1; shift ;;
     --stall-min) stall=$2; shift 2 ;;
     --status) status=1; shift ;;
+    --cancel) cancel=1; shift; case "${1:-}" in ""|-*) ;; *) cancel_id=$1; shift ;; esac ;;   # [JOB]: kill the running run on the helper (only runs started through m3run)
     --) shift; break ;;
     *) echo "m3run: unknown option $1 (put the command after --)" >&2; exit 2 ;;
   esac
@@ -88,6 +92,41 @@ done
 
 q() { printf '%q ' "$@"; }
 q1() { printf '%q' "$1"; }
+
+if [ $cancel = 1 ]; then
+  # The running run (or JOB) of the helper: its recorded process tree is killed by pid (never pkill) and its record removed; a queued waiter of the same lock is left alone.
+  # Only runs started through m3run have a record, so nothing else on the laptop can be touched. Without JOB only THIS worktree's running job is
+  # cancelled (another line's run needs its JOB id), and a record whose pid is gone or was recycled (the process is younger than the record) is only dropped, never signalled.
+  cancelscript=$(cat <<EOF
+cd $(q1 "$REPO") || exit 1
+found=0
+age() { local e=\$1 d=0 h=0 m s; if [[ "\$e" == *-* ]]; then d=\${e%%-*}; e=\${e#*-}; fi; IFS=: read -r a b c <<<"\$e"; if [ -n "\$c" ]; then h=\$a m=\$b s=\$c; else m=\$a s=\$b; fi; echo \$(( ((10#\$d*24+10#\$h)*60+10#\$m)*60+10#\$s )); }
+collect() { echo "\$1"; for c in \$(pgrep -P "\$1" 2>/dev/null); do collect "\$c"; done; }
+for f in .m3-home/m3run-jobs/*; do
+  [ -f "\$f" ] || continue
+  grep -qx 'state=running' "\$f" || continue
+  id=\$(sed -n 's/^id=//p' "\$f" | head -n 1)
+  if [ -z $(q1 "$cancel_id") ]; then [ "\$(sed -n 's/^wt=//p' "\$f" | head -n 1)" = $(q1 "$REPO/.m3-wt/$(basename "$(git rev-parse --show-toplevel)")") ] || continue
+  else [ "\$id" = $(q1 "$cancel_id") ] || continue; fi
+  pid=\$(sed -n 's/^pid=//p' "\$f" | head -n 1)
+  et=\$(ps -o etime= -p "\$pid" 2>/dev/null | tr -d ' ')
+  if [ -z "\$et" ] || [ \$(( \$(age "\$et") + 2 )) -lt \$(( \$(date +%s) - \$(stat -f %m "\$f") )) ]; then echo "m3run: record \$id is stale (pid \$pid gone or recycled); dropped, nothing signalled"; rm -f -- "\$f"; continue; fi
+  echo "m3run: cancelling \$id (pid \$pid, \$(sed -n 's/^wt=//p' "\$f" | head -n 1), \$(sed -n 's/^cmd=//p' "\$f" | head -n 1 | cut -c1-100))"
+  if [ -n "\$pid" ] && [ "\$pid" -eq "\$pid" ] 2>/dev/null; then
+    pids=\$(collect "\$pid")
+    kill -TERM \$pids 2>/dev/null || true
+    sleep 3
+    kill -KILL \$pids 2>/dev/null || true
+  fi
+  rm -f -- "\$f"
+  found=1
+done
+[ "\$found" = 1 ] || echo "m3run: no running m3run job on the helper"
+EOF
+)
+  "${SSH[@]}" "/bin/bash -c $(q "$cancelscript")"
+  exit $?
+fi
 
 if [ $status = 1 ]; then
   statusscript=$(cat <<EOF
@@ -307,13 +346,35 @@ kill -KILL \$pids 2>/dev/null || true
 EOF
 )
 tailf=$(mktemp)
-trap 'rm -f -- "$tailf"' EXIT
+statf=$(mktemp)
+trap 'rm -f -- "$tailf" "$statf"' EXIT
+collect_local() { echo "$1"; for c in $(pgrep -P "$1" 2>/dev/null); do collect_local "$c"; done; }
+# Killing this wrapper (SIGINT / SIGTERM / SIGHUP) must stop the run on the helper: the ssh child outlives a killed shell, so the remote run kept the helper's lock for
+# hours (a mistaken 2 h census held every worker's M3). The trap kills the remote run by its recorded pid, then the local pipeline.
+cancel_remote() {
+  trap - INT TERM HUP
+  echo "m3run: signalled; cancelling the run on the helper (job $job)" >&2
+  "${SSH[@]}" "/bin/bash -c $(q "$killscript")" >/dev/null 2>&1 || true
+  # shellcheck disable=SC2046
+  kill -TERM $(collect_local "$pipepid") 2>/dev/null || true
+  exit "$1"
+}
 set +e
-"${SSH[@]}" "/bin/bash -c $(q "$remote")" 2>&1 \
-  | python3 "$guard" watch --stall-min "$stall" --arm "m3run: running" -- \
-      "${SSH[@]}" "/bin/bash -c $(q "$killscript")" \
-  | tee "$tailf"
-statuses=("${PIPESTATUS[@]}")
+{
+  "${SSH[@]}" "/bin/bash -c $(q "$remote")" 2>&1 \
+    | python3 "$guard" watch --stall-min "$stall" --arm "m3run: running" -- \
+        "${SSH[@]}" "/bin/bash -c $(q "$killscript")" \
+    | tee "$tailf"
+  echo "${PIPESTATUS[*]}" > "$statf"
+} &
+pipepid=$!
+trap 'cancel_remote 130' INT
+trap 'cancel_remote 143' TERM
+trap 'cancel_remote 129' HUP
+wait "$pipepid"
+trap - INT TERM HUP
+read -r -a statuses < "$statf"
+[ "${#statuses[@]}" -gt 0 ] || statuses=(1)
 set -e
 rc=0
 for s in "${statuses[@]}"; do [ "$s" -eq 0 ] || rc=$s; done   # rightmost nonzero, as pipefail gave before

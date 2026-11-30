@@ -610,6 +610,11 @@ _NEEDS_BENCH_MACHINE = frozenset(
 )
 
 
+def _fullcmp_e2e_requested(config) -> bool:
+    """The census chains run only when asked for: the marker expression names them, or the environment flag is set."""
+    return "fullcmp_e2e" in (config.getoption("-m", default="") or "") or os.environ.get("YUNSHU_TEST_FULLCMP_E2E") not in (None, "", "0")
+
+
 def pytest_collection_modifyitems(config, items):
     # MS-153: every test carries exactly one tier marker (cpu / mlx / e2e / gpu), decided per file by tests/support/tiers.py
     from tests.support import tiers
@@ -640,6 +645,10 @@ def pytest_collection_modifyitems(config, items):
         is_e2e = name.startswith("test_fullcmp_e2e")
         if is_e2e:
             item.add_marker(pytest.mark.fullcmp_e2e)
+            if machine and not _fullcmp_e2e_requested(config):
+                # one chain is a named census (11-30 min a test, about 2 h in all): a broad `pytest tests/unit` on the bench machine must not start it by being collected
+                # (a mistaken full census held the helper's M3 lock for 2 h). Ask for it: `-m fullcmp_e2e` or YUNSHU_TEST_FULLCMP_E2E=1.
+                item.add_marker(pytest.mark.skip(reason="a named census chain (about 2 h in all): run it with -m fullcmp_e2e or YUNSHU_TEST_FULLCMP_E2E=1"))
             # one chain runs 11-30 min; the default per-test cap would kill it
             item.add_marker(pytest.mark.timeout(_FULLCMP_E2E_TIMEOUT_S))
         else:
